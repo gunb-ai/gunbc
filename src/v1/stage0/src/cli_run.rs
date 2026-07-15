@@ -13330,6 +13330,15 @@ mod reference_edge_producer_tests {
         );
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    // Census tool for Wave-0 (c) homonym qualification: run with
+    // `REFAMBIG_DUMP=1 cargo test -p v1-compiler ambiguous_bare_corpus_worklist -- --ignored --nocapture`
+    #[test]
+    #[ignore = "census tool — emits REFAMBIG lines when REFAMBIG_DUMP=1"]
+    fn ambiguous_bare_corpus_worklist() {
+        let roots = vec!["dag".to_string(), "src/v2".to_string()];
+        let _ = reference_resolution_facts(&roots, &roots, &[]);
+    }
 }
 
 // ── Non-fold-residue census (DESIGN §6) ──────────────────────────────────────────────────────────
