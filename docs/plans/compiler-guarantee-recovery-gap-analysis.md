@@ -2813,7 +2813,81 @@ enforces end to end.
    run. `unmeasured=0` on every reported total is therefore part of the claim: no zero above is a
    refusal wearing a zero.
 
-   Full reproductions as bytes: `docs/probes/direct_call_arg_type_relation_gaps_2026-08-22.md`.
+   **The reproductions, as bytes.** Carried here rather than in a separate probe
+   document, so there is one authority rather than two. Measured on `71d7da4e92`
+   plus the deletion, binary md5 `7e7da4bf5ef93fc24e2d8fd600e87a3b`. **These red
+   only on a tree carrying the deletion**; on stock main the modules are `v2.*`
+   and the exemption makes every cell silent, so reproducing there and reading the
+   silence as refutation is the trap to avoid.
+
+   Seam A — 12 lines, one red cell, one green control:
+
+   ```
+   module v2.probe.aliasgen
+   type Box<T>
+   fn takes_box<T>(b: Box<T>) -> Bool { true }
+   type IntBox = Box<Int>
+   fn c_alias_of_generic(b: IntBox) -> Bool { takes_box(b: b) }   // RED
+   fn c_direct_generic(b: Box<Int>)  -> Bool { takes_box(b: b) }  // GREEN control
+       type mismatch: expected 'Primitive(Box)', got 'Node(IntBox)'
+   ```
+
+   The expected side has **lost its type argument** and the got side is the
+   **alias unresolved** — neither was peeled.
+
+   Seam B — 3 modules, one red cell, one green control:
+
+   ```
+   module v2.probe.optdecl                       // the DECLARING module
+   import v2.std.optional { Optional }
+   type S2 = A2 { fs: String?, fl: Optional<String> } | B2 { z: Int }
+
+   module v2.probe.xsugar                        // RED
+   import v2.probe.optdecl { S2, A2, B2 }
+   import v2.std.optional { Optional }
+   fn takes_opt_s(o: Optional<String>) -> Bool { true }
+   fn c_cross_sugar(s: S2) -> Bool {
+     match s { A2 { fs: x, fl: y } => takes_opt_s(o: x)  B2 { z: _ } => true }
+   }
+       type mismatch: expected 'Coproduct(Optional)', got 'Primitive(String)'
+
+   module v2.probe.xlong                         // GREEN control
+   ... identical but passes `y`, the long-form field.  rc=0, zero mismatches.
+   ```
+
+   **These are prose and therefore cannot go red.** When either seam closes,
+   nothing here will notice that the reproduction now passes. The right home is
+   the expected-red roster that already carries a sibling
+   (`direct_call_arg_type_v2_module_red_probe`, rostered in
+   `v2.workflow.floor_expected_red` and consumed by
+   `dag/test/claim/direct_call_argument_type_witness_test.dag`). They were **not**
+   enrolled there by this row's author, deliberately: landing them as live `.dag`
+   under a `v2.*` name makes them silent (the exemption), and under a non-`v2`
+   name makes them refuse against the corpus immediately — so enrolment is a
+   change to that carrier's expected-red roster, not a file drop, and it belongs
+   to whoever owns the seam. **Enrolment is the residue this row leaves behind.**
+
+   **That last claim was measured, not assumed, and the measurement is a finding
+   in its own right that widens seam A well beyond cut B.** One shape, two module
+   names, run against a MAIN binary with the exemption LIVE (occurrence count 3/3,
+   binary md5 `64c35161bf74c4637087eda19bef3d02`):
+
+   | module | judged? | result |
+   |---|---|---|
+   | `v2.gatecheck.aliasgen` | exempt | rc=0, **0 mismatches** |
+   | `gatecheck.user.aliasgen` | judged | rc=1, `expected 'Primitive(BoxB)', got 'Node(IntBoxB)'` |
+
+   **So seam A is a live defect on main TODAY, for ordinary non-`v2` source, with
+   no deletion involved.** Any module outside `v2.*` that declares
+   `type Alias = Generic<Arg>` and passes it at a `Generic<T>` formal is falsely
+   refused right now. The `v2.*` exemption is the only reason the corpus does not
+   show it — the exemption is *masking* seam A, not merely coexisting with it.
+
+   This matters for the seam's disposition rather than for this row's: the decline
+   was reasoned as scope, on a residue surfaced by deleting the exemption. That
+   framing puts seam A inside cut B's blast radius. It is not — cut B only removes
+   the mask. The blast radius is every non-`v2` author who writes an alias of a
+   generic instantiation, and nothing in the repository currently counts them.
 
    **Disposition: the deletion REVEALS these seams and the refusal is CORRECT.** Neither is a rung drop
    caused by this change, and neither is repairable in `extdeps` — coercing the 19 sites would be
