@@ -2677,6 +2677,12 @@ enforces end to end.
    **This row is narrower than its first draft, and the narrowing is recorded below because the
    overstatement was mine.**)
 
+   **STATUS, so the tense is not misread: the deletion was EXECUTED AS A MEASUREMENT and has NOT
+   LANDED.** `module_skips_direct_call_arg_check` still exists on main. Cut B (PR #8924) is held by
+   decision on a declined precondition — see row 29 — so the five sites below still name a symbol that
+   is still there. What was measured is what *would* refuse, and the finding is about the census
+   mechanism, not about main's current state.
+
    INVALID STATE. DESIGN §3's replacement-migration doctrine rests on a mechanism: *in a fail-closed
    substrate the deletion IS the census — every real dependent refuses loudly.* A citation living in
    PROSE — a `String` whose content is commentary, or a §4c source annotation — cannot participate in
