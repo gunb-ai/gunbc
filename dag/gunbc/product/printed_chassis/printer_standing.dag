@@ -2,6 +2,7 @@ module product.printed_chassis.printer_standing
 
 import std.types { Bool, List, String, NonEmptyStr }
 import std.nat { Nat }
+import std.types { EpochMs }
 import product.placement_supply { PhysicalAssetIdentity }
 
 // WHETHER FEEDSTOCK HAS REACHED THE TOOLHEAD, WHICH IS NOT WHETHER A SLOT HOLDS A SPOOL.
@@ -32,13 +33,36 @@ type PrinterActivityStanding
   | PrinterHalted { error_code: Nat }
   | PrinterActivityUnobserved
 
-type PrinterStanding sole_constructor {
+// WHERE AN OBSERVATION CAME FROM, BECAUSE A CLASSIFICATION OVER IT INHERITS ITS PROVENANCE.
+type PrinterObservationSource
+  = LanMqttReport
+  | OperatorReported
+
+// AN OBSERVATION TO BE CLASSIFIED, NOT A STANDING TO BE SPENT -- AND THE NAME SAYS SO.
+//
+// A first revision called this PrinterStanding and marked it sole_constructor. Both were wrong, and
+// weakening the seal alone would have left the worse half in place: a type still NAMED like timeless
+// printer truth, now freely constructible. Adding a fixture constructor instead would have been
+// worse again, because functions here are public, so the fixture becomes a production mint whose
+// arguments the caller chooses.
+//
+// So this is an ordinary record with an honest name. Constructing one asserts exactly "here is an
+// observation population to classify" -- NOT that it came from printer-01, NOT that it is current,
+// and NOT that it may authorize a print. That is the same line the merged filament cut draws: a
+// caller-selected evidence population may truthfully produce an ASSESSMENT and must never produce
+// the value a manufacturing attempt trusts.
+//
+// WHAT GETS SEALED LATER PROVES A PARTICULAR READ, NOT PRINTER TRUTH. When the MQTT read route
+// exists, it mints a snapshot bound to that read, and this carrier is what the route consumes.
+type PrinterStandingObservation {
   printer: PhysicalAssetIdentity
+  source: PrinterObservationSource
+  observed_at: EpochMs
   activity: PrinterActivityStanding
   filament_path: FilamentPathStanding
 }
 
-type PrintDispatchRefusalCause
+type DispatchPreconditionUnmetCause
   = FeedstockSeatedButNotLoaded { slots_occupied: Nat }
   | FeedstockNotPresent
   | PrinterBusy { percent: Nat }
@@ -46,9 +70,16 @@ type PrintDispatchRefusalCause
   | ActivityNotObserved
   | FilamentPathNotObserved
 
-type PrintDispatchAdmission
-  = PrintDispatchAdmitted { printer: PhysicalAssetIdentity, slot: Nat }
-  | PrintDispatchRefused { printer: PhysicalAssetIdentity, cause: PrintDispatchRefusalCause }
+// AN ASSESSMENT, AND THE MET ARM IS NOT A LICENCE TO SUBMIT.
+//
+// DispatchPreconditionsMet says only that this observation shows nothing that forbids a print. It is
+// one input to a dispatch protocol, not the protocol: a durable one-shot spend must still be won
+// before any command is issued, because a submission whose outcome is unknown must BLOCK a retry
+// rather than invite one. Naming this arm "Admitted" invited exactly the reading that it authorizes
+// the effect, which is why it does not carry that word.
+type PrintDispatchAssessment
+  = DispatchPreconditionsMet { printer: PhysicalAssetIdentity, slot: Nat }
+  | DispatchPreconditionsUnmet { printer: PhysicalAssetIdentity, cause: DispatchPreconditionUnmetCause }
 
 // EVERY ARM REFUSES OR ADMITS BY NAME, AND THERE IS NO WILDCARD.
 //
@@ -57,27 +88,27 @@ type PrintDispatchAdmission
 // pointed at, silently, with nothing failing to compile. DESIGN section 5's absorbing fallback is a
 // failure arm that widens instead of refusing, and a wildcard over a closed coproduct is how it gets
 // written without anyone deciding to write it.
-fn admit_print_dispatch(standing: PrinterStanding) -> PrintDispatchAdmission {
-  match standing.activity {
+fn assess_print_dispatch(observation: PrinterStandingObservation) -> PrintDispatchAssessment {
+  match observation.activity {
     PrinterRunning { percent: p } =>
-      PrintDispatchRefused { printer: standing.printer, cause: PrinterBusy { percent: p } }
+      DispatchPreconditionsUnmet { printer: observation.printer, cause: PrinterBusy { percent: p } }
     PrinterHalted { error_code: e } =>
-      PrintDispatchRefused { printer: standing.printer, cause: PrinterInError { error_code: e } }
+      DispatchPreconditionsUnmet { printer: observation.printer, cause: PrinterInError { error_code: e } }
     PrinterActivityUnobserved =>
-      PrintDispatchRefused { printer: standing.printer, cause: ActivityNotObserved }
+      DispatchPreconditionsUnmet { printer: observation.printer, cause: ActivityNotObserved }
     PrinterIdle =>
-      match standing.filament_path {
+      match observation.filament_path {
         FeedstockAtToolhead { slot: s } =>
-          PrintDispatchAdmitted { printer: standing.printer, slot: s }
+          DispatchPreconditionsMet { printer: observation.printer, slot: s }
         FeedstockInSlotOnly { slots_occupied: n } =>
-          PrintDispatchRefused {
-            printer: standing.printer,
+          DispatchPreconditionsUnmet {
+            printer: observation.printer,
             cause: FeedstockSeatedButNotLoaded { slots_occupied: n },
           }
         FeedstockAbsent =>
-          PrintDispatchRefused { printer: standing.printer, cause: FeedstockNotPresent }
+          DispatchPreconditionsUnmet { printer: observation.printer, cause: FeedstockNotPresent }
         FeedstockPathUnobserved =>
-          PrintDispatchRefused { printer: standing.printer, cause: FilamentPathNotObserved }
+          DispatchPreconditionsUnmet { printer: observation.printer, cause: FilamentPathNotObserved }
       }
   }
 }
