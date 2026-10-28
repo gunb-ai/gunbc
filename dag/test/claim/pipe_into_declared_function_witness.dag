@@ -67,3 +67,25 @@ test fn an_undeclared_pipe_head_still_refuses_beside_its_declared_control() -> B
     "src/pipe_head_undeclared.rs", [], []
   )
 }
+
+// THE CRATE_PARTITION SITE CLASS (heal run 40427864248 refused gen 2 with E0282 on exactly this shape
+// under the unqualified-call parse: an `any` pipe inside a fold step, the emitted closure losing the
+// accumulator's declared type). Two arms, one shape:
+// - the EMIT arm is the ruling's RED: compile_dag_rust_emit_check runs the same emitter that produced
+//   gunbc_crate_partition.rs:702; it refuses at 28dbbf6 and must pass after the callee-keyed dispatch.
+// - the VALUE arm pins the meaning through evaluation (dedupe keeps first occurrences).
+test fn a_piped_any_inside_a_piped_fold_emits_a_typed_accumulator() -> Bool {
+  compile_dag_rust_emit_check(
+    "module pipe_fold_acc\nfn dedupe(xs: List<Int>) -> List<Int> { xs |> fold(init: [], f: (acc, x) => if acc |> any(seen => seen == x) { acc } else { acc |> list_push(x) }) }\n",
+    "src/pipe_fold_acc.rs", [], []
+  )
+}
+
+test fn a_piped_any_inside_a_piped_fold_keeps_its_values() -> Bool {
+  let deduped = [1, 2, 2, 3, 1] |> fold(
+    init: [],
+    f: (acc, x) => if acc |> any(seen => seen == x) { acc } else { acc |> list_push(x) }
+  )
+  (deduped |> count) == 3 && (deduped |> first) == Present { value: 1 }
+}
+
