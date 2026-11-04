@@ -11342,7 +11342,9 @@ fn is_v4_bridge_family(ctx: &InterpContext, func_name: &str, names: &[&str], mod
 /// Handler bodies for v2.std.collection grounding -- the map primitives over the host map builtins and
 /// the set primitives over the host set builtins, one seam for both families. Roster authority is
 /// `v1_interpreter_authored_roster_arms()`; generated lookup routes spellings
-/// before this macro matches on the generated enum variant.
+/// before this macro matches on the generated enum variant. Hand-authored because an arm matches host
+/// Value variants and calls a host builtin, which no .dag program can do; justified by the seed-growth
+/// row gunbc.collection_grounding_interpreter_seed_growth.
 macro_rules! v1_collection_grounding_arms {
     ($cb:ident, $fname:ident) => {
         $cb! {
