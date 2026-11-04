@@ -15,6 +15,19 @@ mod sort_by_decorate_once_test;
 #[cfg(test)]
 mod map_insert_record_shaped_refusal_test;
 
+// The collection-grounding SET cluster control trio (gunbc#15743, review 90465): the positive
+// route, the seam refusal with its per-family cause, and the delegate routing that keeps the
+// self-calling std.algebra bodies unreachable. Each carries the MUTATION it must go red under.
+// Built UNEXECUTED -- see each module header and the pull request body's owed-receipts list.
+#[cfg(test)]
+mod set_cluster_string_answers_test;
+
+#[cfg(test)]
+mod set_int_item_refusal_test;
+
+#[cfg(test)]
+mod set_cluster_delegate_routing_test;
+
 #[cfg(test)]
 mod unknown_pipeline_driver_refusal_test;
 
