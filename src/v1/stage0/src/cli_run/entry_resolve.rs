@@ -228,30 +228,10 @@ pub fn build_module_path_index_from_witness_roots() -> HashMap<String, String> {
     build_module_path_index(&default_source_roots())
 }
 
-/// The refusing form of `try_build_module_index`: a missing root, an unreadable directory, a
-/// non-UTF-8 source or a directory named like a `.dag` is an ordinary, user-caused condition and
-/// owes a typed located refusal, so it prints the cause and exits 1, the exit class the other
-/// infallible index consumers already carry (`refuse_module_index`). It never panics.
-pub(crate) fn build_module_index_or_refuse(source_roots: &[String]) -> ModuleSourceIndex {
-    match try_build_module_index(source_roots) {
-        Ok(index) => index,
-        Err(refusal) => refuse_module_index_build(&refusal),
-    }
-}
-
-/// `primary-precedence` pool indexing: the first root is authoritative; later roots
-/// fill only modules not already present (matches `gunbc compile --dependency-pool-index
-/// primary-precedence` in `dag_compile_clean_transport`).
-pub(crate) fn build_module_index_primary_precedence_or_refuse(
-    source_roots: &[String],
-) -> ModuleSourceIndex {
-    match try_build_module_index_primary_precedence(source_roots) {
-        Ok(index) => index,
-        Err(refusal) => refuse_module_index_build(&refusal),
-    }
-}
-
-fn refuse_module_index_build(refusal: &str) -> ! {
+/// The CLI boundary for the module-index-build refusal: print the located refusal and exit 1.
+/// The library build path (`try_build_module_index`, `try_build_module_index_primary_precedence`)
+/// only returns the refusal; the infallible consumers call this, never a unit-test path.
+pub(crate) fn refuse_module_index_build(refusal: &str) -> ! {
     eprintln!("module index refused: {refusal}");
     std::process::exit(1)
 }
@@ -1588,8 +1568,6 @@ fn multi_entry_index_shell_body(
     MultiEntryIndex {
         generation: next_index_generation(),
         source_files,
-        provider_layout: RefCell::new(None),
-        provider_snapshots: RefCell::new(std::collections::HashMap::new()),
         module_graph_facts: acquired_facts
             .unwrap_or_else(|| build_module_graph_facts_live(source_roots)),
         typed_module_cache: RefCell::new(std::collections::HashMap::new()),
@@ -2064,32 +2042,6 @@ pub(crate) fn resolve_entry_with_parse_cache_typed(
     out
 }
 
-/// The typed entry resolve the demand-acquired loop drives: the same load and core as
-/// `resolve_entry_with_parse_cache`, returning the core's NeedsAcquisition instead of rendering it.
-pub(crate) fn resolve_entry_typed(
-    index: &MultiEntryIndex,
-    entry_file: &str,
-) -> Result<CoreResolve, String> {
-    let depth = resolve_span_enter();
-    let span_started = std::time::Instant::now();
-    resolve_stage_slot_reset();
-    set_phase(FloorPhase::Resolve, entry_file);
-    let (sources, load_nanos) =
-        nanos_net_of_pool_parse(|| load_sources_for_entry_with_pool(index, entry_file));
-    let out = sources.and_then(|sources| {
-        resolve_stage_slot_add(|s| s.load += load_nanos);
-        resolved_graph_from_sources_with_index_typed(
-            index,
-            sources,
-            entry_file,
-            ResolvedGraphMemoShare::Memoize,
-        )
-        .map_err(ResolveFailure::into_message)
-    });
-    resolve_span_exit(depth, entry_file, span_started.elapsed().as_nanos());
-    out
-}
-
 pub(crate) fn resolve_entry_with_parse_cache_inner(
     index: &MultiEntryIndex,
     entry_file: &str,
@@ -2178,20 +2130,10 @@ pub(crate) enum ProviderLayoutAnswer {
     Unreadable,
 }
 
-/// The resolve core's typed outcome. NeedsAcquisition is not a failure: the closure demands
-/// providers that the builder's layout holds and its index does not, with the exact source the pool
-/// answer read, so the builder rebuilds from those bytes.
-pub(crate) enum CoreResolve {
-    Resolved(
-        Rc<v1_compiler_compile::ResolvedGraph>,
-        Rc<HashMap<String, Rc<NewlineIndex>>>,
-        Rc<im::Vector<Rc<ErrorNode>>>,
-    ),
-    NeedsAcquisition(Vec<(String, Rc<v1_compiler_compile::SourceFile>)>),
-}
-
-/// The terminal-caller wrapper: a builder that holds its whole pool never sees NeedsAcquisition,
-/// because only the demand-acquired index answers from a layout.
+/// The terminal-caller wrapper. A builder whose pool holds only what the index read never acquires a
+/// provider from outside it: the route that rebuilt a closure from a layout answer lives in
+/// `cli_run::demand_acquire`, and the machinery this core used to do it with was deleted along with the
+/// lossy run loop that drove it.
 pub(crate) fn resolved_graph_from_sources_with_index(
     index: &MultiEntryIndex,
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
@@ -2205,13 +2147,7 @@ pub(crate) fn resolved_graph_from_sources_with_index(
     ),
     ResolveFailure,
 > {
-    match resolved_graph_from_sources_with_index_typed(index, sources, phase_label, memo_share)? {
-        CoreResolve::Resolved(graph, si, diags) => Ok((graph, si, diags)),
-        CoreResolve::NeedsAcquisition(providers) => Err(ResolveFailure::Infrastructure(format!(
-            "generated providers {:?} are outside this closure, and this builder does not rebuild",
-            providers.iter().map(|(m, _)| m.clone()).collect::<Vec<_>>()
-        ))),
-    }
+    resolved_graph_from_sources_with_index_typed(index, sources, phase_label, memo_share)
 }
 
 pub(crate) fn resolved_graph_from_sources_with_index_typed(
@@ -2219,7 +2155,14 @@ pub(crate) fn resolved_graph_from_sources_with_index_typed(
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
     phase_label: &str,
     memo_share: ResolvedGraphMemoShare,
-) -> Result<CoreResolve, ResolveFailure> {
+) -> Result<
+    (
+        Rc<v1_compiler_compile::ResolvedGraph>,
+        Rc<HashMap<String, Rc<NewlineIndex>>>,
+        Rc<im::Vector<Rc<ErrorNode>>>,
+    ),
+    ResolveFailure,
+> {
     let entry_file = phase_label;
     index
         .module_graph_facts
@@ -2231,11 +2174,7 @@ pub(crate) fn resolved_graph_from_sources_with_index_typed(
     if let Some((graph, si, compile_clean_diags)) = index.resolved_graph_memo.borrow().get(&subject)
     {
         record_required_lane_judged_sources(&sources);
-        return Ok(CoreResolve::Resolved(
-            graph.clone(),
-            si.clone(),
-            compile_clean_diags.clone(),
-        ));
+        return Ok((graph.clone(), si.clone(), compile_clean_diags.clone()));
     }
 
     let mut modules: Vec<Rc<Node>> = Vec::new();
@@ -2372,26 +2311,16 @@ pub(crate) fn resolved_graph_from_sources_with_index_typed(
     // checked again; the closure only grows and the model refuses a module it already holds, so the
     // recursion reaches Complete or a typed refusal. One loop for every caller of this core.
     // A module in the index is held: its source text was read when the index was built, which
-    // refuses an unreadable or doubly-declared module. Outside it, only the demand-acquired index has
-    // an answer -- its layout's typed Holds / Lacks / Unreadable -- and a Holds keeps the bytes it read
-    // (provider_snapshots), so the rebuild acquires exactly those and never reads the provider again.
+    // refuses an unreadable or doubly-declared module. Outside it this index has NO answer: the
+    // layout-backed answer belonged to the lossy run loop that answered from a layout and rebuilt its
+    // own closure, and that machinery is deleted with the loop. The demand-acquired route answers each
+    // module from `layout_provider_answer` and rebuilds through
+    // `provider_acquire::compile_to_provider_fixed_point_with`, never through this core.
     let pool = |m: &str| {
         if index.source_files.contains_key(m) {
-            return super::provider_acquire::PoolAnswer::Holds;
-        }
-        let layout = index.provider_layout.borrow().clone();
-        match layout.map(|answer| answer(m)) {
-            Some(ProviderLayoutAnswer::Holds(source)) => {
-                index
-                    .provider_snapshots
-                    .borrow_mut()
-                    .insert(m.to_string(), source);
-                super::provider_acquire::PoolAnswer::Holds
-            }
-            Some(ProviderLayoutAnswer::Unreadable) => {
-                super::provider_acquire::PoolAnswer::Unreadable
-            }
-            Some(ProviderLayoutAnswer::Lacks) | None => super::provider_acquire::PoolAnswer::Lacks,
+            super::provider_acquire::PoolAnswer::Holds
+        } else {
+            super::provider_acquire::PoolAnswer::Lacks
         }
     };
     match super::provider_acquire::judge_closure(
@@ -2419,15 +2348,12 @@ pub(crate) fn resolved_graph_from_sources_with_index_typed(
             )?;
             let typed_refusal = match extended {
                 super::provider_acquire::Extension::Extended(merged) => {
-                    let acquired = match resolved_graph_from_sources_with_index_typed(
+                    let acquired = resolved_graph_from_sources_with_index_typed(
                         index,
                         merged,
                         phase_label,
                         memo_share,
-                    )? {
-                        CoreResolve::Resolved(graph, si, diags) => (graph, si, diags),
-                        needs @ CoreResolve::NeedsAcquisition(_) => return Ok(needs),
-                    };
+                    )?;
                     // In-process only: resolved_graph_memo lives on this one MultiEntryIndex, whose
                     // pool is immutable for the index's lifetime, so the post-acquisition graph is the
                     // answer for this subject in this run. No persisted or cross-process key is minted.
@@ -2437,21 +2363,24 @@ pub(crate) fn resolved_graph_from_sources_with_index_typed(
                             .borrow_mut()
                             .insert(subject.clone(), acquired.clone());
                     }
-                    return Ok(CoreResolve::Resolved(acquired.0, acquired.1, acquired.2));
+                    return Ok(acquired);
                 }
                 super::provider_acquire::Extension::Stalled => {
                     super::provider_acquire::stalled(&provider_demands, &modules)
                 }
                 super::provider_acquire::Extension::OutsideIndex(outside) => {
-                    // The layout holds these providers and this acquired closure does not: the
-                    // builder rebuilds its closure from the snapshots the pool answer read.
-                    let snapshots = index.provider_snapshots.borrow();
-                    return Ok(CoreResolve::NeedsAcquisition(
-                        outside
-                            .iter()
-                            .filter_map(|m| snapshots.get(m).map(|src| (m.clone(), src.clone())))
-                            .collect(),
-                    ));
+                    // Cannot arrive for THIS builder, and it is a guard rather than a route: the model
+                    // only ever demands acquisition of a module its pool answered Holds for, and this
+                    // core's pool answers Holds only for a module in `index.source_files` -- the same
+                    // map `provider_closure_of` consults before it can report a module outside the
+                    // index. The other builders that DO rebuild (the demand-acquired route, and
+                    // emit-check/the hermetic fixture through their own adapter) answer this variant
+                    // themselves. Refused loudly, never silently: a guard being quiet is not a guard
+                    // being dead.
+                    return Err(ResolveFailure::Infrastructure(format!(
+                        "generated providers {outside:?} are outside the whole-tree index, whose pool \
+                         holds only what the index itself read"
+                    )));
                 }
                 super::provider_acquire::Extension::Unreadable(failed) => {
                     super::provider_acquire::unreadable(
@@ -2510,11 +2439,7 @@ pub(crate) fn resolved_graph_from_sources_with_index_typed(
         );
     }
 
-    Ok(CoreResolve::Resolved(
-        typed,
-        source_indices,
-        compile_clean_diags,
-    ))
+    Ok((typed, source_indices, compile_clean_diags))
 }
 
 pub(crate) fn parse_module_node_from_index_source(
@@ -2660,7 +2585,7 @@ pub fn whole_tree_strict_sources(
     source_roots: &[String],
     exclude_substrings: &[String],
 ) -> Result<WholeTreeStrictSources, String> {
-    let index = build_module_index_or_refuse(source_roots);
+    let index = try_build_module_index(source_roots)?;
     let total = index.len();
     let all_sources: Vec<Rc<v1_compiler_compile::SourceFile>> = index
         .iter()
@@ -3113,24 +3038,16 @@ pub(crate) fn reference_pool_names(pool_roots: &[String]) -> Rc<ReferencePoolNam
     names
 }
 
-/// The heads reading of one pool file, `None` on a heads-grammar refusal.
+/// The heads reading of one pool file, `None` on a heads-grammar refusal. It is the pooled
+/// file-local reading (`pool_acquire::heads_reading_for`): the same parse over the same tokens,
+/// newline index and empty intern table this function used to run itself, so it is served rather
+/// than parsed again -- and, since a heads-only lex is no longer pinned, rather than re-lexed.
 fn parse_module_heads_tolerant(rel: &str, content: &str) -> Option<Rc<crate::v1_std_core::Node>> {
-    let filename = rel.to_string();
-    let tokens = super::pool_acquire::tokens_for(&filename, content);
-    let source_index = super::pool_acquire::newline_index_for(&filename, content);
-    let mut source_indices = HashMap::new();
-    source_indices.insert(filename, source_index);
-    let result = crate::v1_compiler_parse::parse_heads_with_table(
-        tokens,
-        Rc::new(source_indices),
-        crate::v1_std_core::empty_intern_table(),
-    )
-    .result
-    .clone();
-    if result.error.is_some() {
+    let reading = super::pool_acquire::heads_reading_for(rel, content);
+    if reading.error.is_some() {
         return None;
     }
-    result.module.clone()
+    reading.module.clone()
 }
 
 const REFERENCE_SELECTION_EXCLUDE: &[String] = &[];
@@ -3959,7 +3876,7 @@ mod strict_refusal_counts_blocking_diagnostics {
 #[cfg(test)]
 mod entry_resolve_refusal_tests {
     use super::{resolve_entry_with_index_typed, EntryResolveRefusal, ResolveFailure};
-    use crate::cli_run::build_multi_entry_index;
+    use crate::cli_run::{build_multi_entry_index, try_build_module_index};
     use std::fs;
 
     fn scratch(tag: &str) -> std::path::PathBuf {
@@ -4006,8 +3923,32 @@ mod entry_resolve_refusal_tests {
         .unwrap();
         fs::create_dir_all(dir.join("adir.dag")).unwrap();
         let roots = vec![dir.to_string_lossy().to_string()];
-        let index = build_multi_entry_index(&roots);
         let entry = |n: &str| dir.join(n).to_string_lossy().to_string();
+
+        // (1) A directory named like a `.dag` is an ordinary, user-caused condition that
+        // owes a TYPED, located refusal RETURNED to its caller — not std::process::exit
+        // from library code. gunbc.design_argument::fail_closed: every path fails with a
+        // typed, located diagnostic, and the CLI boundary (build_multi_entry_index) is the
+        // only thing that chooses the exit code. A library refusal that exits the process is
+        // not a typed refusal — it aborts every co-resident unit test in the harness, which
+        // is precisely the defect this replaces.
+        let refusal = match try_build_module_index(&roots) {
+            Err(refusal) => refusal,
+            Ok(_) => panic!(
+                "a directory named like a `.dag` must surface as a typed refusal, not abort the process"
+            ),
+        };
+        assert!(
+            refusal.contains("directory named like a") && refusal.contains("adir.dag"),
+            "the refusal must be located at the offending directory adir.dag, got: {refusal}"
+        );
+
+        // (2) With the misnamed directory gone the index builds and the resolver does its
+        // job: an entry that is not a module (never a file) did not reach its subject
+        // (EntryMissing); an entry that exists is never classified missing, whatever its
+        // closure then says (bad.dag's broken closure must not leak into classification).
+        fs::remove_dir_all(dir.join("adir.dag")).unwrap();
+        let index = build_multi_entry_index(&roots);
         assert!(matches!(
             resolve_entry_with_index_typed(&index, &entry("adir.dag")),
             Err(EntryResolveRefusal::EntryMissing { .. })

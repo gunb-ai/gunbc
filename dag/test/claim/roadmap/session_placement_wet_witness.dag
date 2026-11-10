@@ -25,7 +25,8 @@ import gunbc.roadmap.roadmap_session_attempt_slots_cutover {
 import gunbc.roadmap.roadmap_belt_actuate { belt_attempt_slots_cutover_record_write, belt_slots_cutover_pass_outcome, BeltPassRecorded }
 import gunbc.roadmap.dispatch_worker_unit_confinement { session_process_bounds }
 import extdeps.shell
-import gunbc.host.host_layout { srv1_host_layout, attempt_exit_inbox_dir, attempt_exit_refused_dir }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.spool_queue { SpoolAttemptExit, RolePending, RoleRefused, spool_open, spool_role_path }
 import gunbc.roadmap.roadmap_attempt_exit_spool { attempt_exit_entry_parts, AttemptWorkerRole, attempt_exit_record_put_mkdir_name, attempt_exit_record_observe, attempt_exit_spool_prepare, AttemptExitRecordNone, AttemptExitRecordPutFailed, AttemptExitRecordWriterUnsubstituted }
 import extdeps.systemd.service_exec { exec_word_render, ExecWordRendered, ExecWordRefused }
 import gunbc.deployment_risk { deployment_id }
@@ -36,7 +37,7 @@ import std.measure { Kibibyte, kibibyte, kibibyte_count }
 import gunbc.systemd_unit_invocation_liveness {
   SystemManager, unit_invocation_observation, unit_boot_observation,
 }
-import std.optional { Present, Absent }
+import std.optional { Optional, Present, Absent }
 import std.durable_compare_and_set { CasGeneration, cas_generation, cas_generation_first, cas_generation_count }
 import product.capacity.lease { LeaseGrant, LeaseFence, GrantIdentity }
 import product.capacity.event_chain { PartitionId }
@@ -62,7 +63,9 @@ import gunbc.roadmap.roadmap_dashboard_instance { srv2_deploy_dashboard_instance
 import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_worker_unit_properties, AttemptUnitAbsent }
 import gunbc.owned_directory { owned_directory_path }
 import gunbc.roadmap.operator_session_lease_release { operator_release_succeeded }
-import gunbc.roadmap.roadmap_session_placement { SessionPlacementGrant, SessionPlacementStores, session_unit_wire, session_attempt_record, session_placement_record_of, session_placement_record_json, session_placement_record_write, session_placement_record_basename, session_placement_release_basename, session_attempt_identity, session_placement_note_basename, SessionPlacementObservation, SessionPlacementObserved, SessionPlacementAbsent, SessionPlacementUnreadable, SessionPlacementForeign, SessionPlacementUnnameable, SessionGrantReading, SessionGrantRecorded, SessionGrantNotRecorded, SessionGrantUnreadable, SessionGrantForeign, SessionReleaseObservation, SessionReleaseNotRecorded, SessionReleased, SessionReleaseNothingHeld, SessionReleaseRefused, SessionReleaseUnreadable, session_placement_observation_of, session_placement_observe_at, SessionAbandonment, session_placement_abandon_at, SessionSettleDecision, SettleTerminateAndRelease, SettleReleaseOnly, SettleKeep, SettleDone, session_settle_decide, SessionSettlePass, SessionSettlePassRan, SessionSettlePassRefused, session_placement_settle_pass_at, session_placement_settle_pass, session_worker_unit_lifecycle_with_standing, session_operator_settle_one, session_operator_settle_decide, session_settle_execute, SessionHolderEvidence, SessionHolderEvidenceReading, SessionHolderEvidenceRead, SessionHolderEvidenceRefused, SessionSettlement, SessionSettlementReleaseAttempted, SessionSettlementKept, SessionSettlementDone, SessionSettlementRefused, SettleRetireUncharged, SessionSettlementRetiredUncharged, session_settle_release }
+import gunbc.roadmap.roadmap_attempt_occurrence { UnitRunOnSystemManager }
+import gunbc.roadmap.roadmap_session_placement {
+  SessionPlacementGrant, SessionPlacementStores, session_unit_wire, session_attempt_record, session_placement_record_of, session_placement_record_json, session_placement_record_write, session_placement_record_basename, session_placement_release_basename, session_attempt_identity, session_placement_note_basename, SessionPlacementObservation, SessionPlacementObserved, SessionPlacementAbsent, SessionPlacementUnreadable, SessionPlacementForeign, SessionPlacementUnnameable, SessionGrantReading, SessionGrantRecorded, SessionGrantNotRecorded, SessionGrantUnreadable, SessionGrantForeign, SessionReleaseObservation, SessionReleaseNotRecorded, SessionReleased, SessionReleaseNothingHeld, SessionReleaseRefused, SessionReleaseUnreadable, session_placement_observation_of, session_placement_observe_at, SessionAbandonment, session_placement_abandon_at, SessionSettleDecision, SettleTerminateAndRelease, SettleReleaseOnly, SettleKeep, SettleDone, session_settle_decide, SessionSettlePass, SessionSettlePassRan, SessionSettlePassRefused, session_placement_settle_pass_at, session_placement_settle_pass, session_worker_unit_lifecycle_with_standing, session_operator_settle_one, session_operator_settle_decide, session_settle_execute, SessionHolderEvidence, SessionHolderEvidenceReading, SessionHolderEvidenceRead, SessionHolderEvidenceRefused, SessionSettlement, SessionSettlementReleaseAttempted, SessionSettlementKept, SessionSettlementDone, SessionSettlementRefused, SettleRetireUncharged, SessionSettlementRetiredUncharged, session_settle_release }
 import extdeps.filesystem.filesystem_io {
   Filesystem, FilesystemFileObservation, filesystem_listing_observation, filesystem_read_outcome, filesystem_file_observation,
 }
@@ -287,7 +290,7 @@ fn colliding_slot(opened: EpochSecs) -> AttemptRecord {
 }
 
 fn record_bytes(node_id: String, attempt_key: String) -> String {
-  serialize_json(v: session_placement_record_json(r: session_placement_record_of(host: host, grant: grant_for(node_id: node_id, attempt_key: attempt_key, slot: slot_a(opened: 1000)), unit_properties: ["MemoryMax=8589934592", "CPUQuota=800%", "TasksMax=4096"])))
+  serialize_json(v: session_placement_record_json(r: session_placement_record_of(host: host, grant: grant_for(node_id: node_id, attempt_key: attempt_key, slot: slot_a(opened: 1000)), launch_manager: UnitRunOnSystemManager, unit_properties: ["MemoryMax=8589934592", "CPUQuota=800%", "TasksMax=4096"])))
 }
 
 fn planted(name: String, content: String) -> FilesystemFileObservation {
@@ -441,6 +444,10 @@ fn release_text(dir: String) -> String {
 // from the instance, and opens a slot through it: the slot lands in the directory setup created. The directory is
 // absent before setup, so a mint that read some other path is Unready and a write that went elsewhere is not
 // listed here: either leaves this control red.
+fn attempt_exit_inbox_dir(instance_root: String) -> Optional<String> {
+  spool_role_path(store: spool_open(kind: SpoolAttemptExit, instance_root: instance_root), role: RolePending)
+}
+
 test fn setup_and_the_first_lifecycle_write_address_the_same_store() -> Bool {
   let dir = fresh_dir(tag: "c0")
   let instance = instance_at(dir: dir)
@@ -506,7 +513,7 @@ test fn a_recorded_placement_whose_unit_never_started_is_released_bound_to_its_g
       let charged = match reserve_real(dir: dir) { Present { value: _ } => true  Absent => false }
       let rec = slot_a(opened: 1000)
       let opened = opened_ok(dir: dir, rec: rec)
-      let wrote = session_placement_record_write(stores: stores, host: host, grant: grant_for(node_id: node_a, attempt_key: key_a, slot: rec), unit_properties: ["MemoryMax=8589934592"])
+      let wrote = session_placement_record_write(stores: stores, host: host, grant: grant_for(node_id: node_a, attempt_key: key_a, slot: rec), launch_manager: UnitRunOnSystemManager, unit_properties: ["MemoryMax=8589934592"])
       let s = settlement_of(p: session_placement_settle_pass_at(stores: stores, host: host, lifecycle_of: lifecycle_absent, now: rec.launch_deadline + 1))
       let bound = match session_placement_observe_at(stores: stores, host: host, node_id: node_a, attempt_key: key_a) {
         SessionPlacementObserved { slot: _, grant, returned } =>
@@ -720,15 +727,22 @@ fn launched_with_unexpired_deadline(dir: String) -> Bool {
 // THE ARTIFACT IS SEEDED FROM THE RENDERER, not hand-written: it is the path the unit's ExecStopPost
 // would create, created as-is by something that never went through the manager's substitution.
 fn plant_unsubstituted_worker_exit_entry(instance_root: String) -> Bool {
-  match exec_word_render(parts: attempt_exit_entry_parts(inbox: attempt_exit_inbox_dir(instance_root: instance_root), node_id: node_a, attempt_key: key_a, role: AttemptWorkerRole)) {
-    ExecWordRefused { reason: _ } => false
-    ExecWordRendered { word } => shell.Mkdir.Parents(path: word as FilePath).success
+  match attempt_exit_inbox_dir(instance_root: instance_root) {
+    Absent => false
+    Present { value: inbox } =>
+      match exec_word_render(parts: attempt_exit_entry_parts(inbox: inbox, node_id: node_a, attempt_key: key_a, role: AttemptWorkerRole)) {
+        ExecWordRefused { reason: _ } => false
+        ExecWordRendered { word } => shell.Mkdir.Parents(path: word as FilePath).success
+      }
   }
 }
 
 // A spool entry planted by name, for the controls that need a specific one.
 fn plant_worker_exit_entry(instance_root: String, entry_name: String) -> Bool {
-  shell.Mkdir.Parents(path: join([attempt_exit_inbox_dir(instance_root: instance_root), "/", entry_name], "") as FilePath).success
+  match attempt_exit_inbox_dir(instance_root: instance_root) {
+    Absent => false
+    Present { value: inbox } => shell.Mkdir.Parents(path: join([inbox, "/", entry_name], "") as FilePath).success
+  }
 }
 
 // THE PASS RUNS FOR REAL -- slot store, records directory, ledger, matcher, spool listing -- with ONLY
@@ -914,8 +928,9 @@ test fn a_not_found_unit_in_the_boot_the_hold_was_acquired_in_keeps_the_seat() -
 
 // THE MANAGER STILL REPORTS THE RUN: the standing says an InvocationID is live, so the same process is
 // up whatever the name lookup answered, and the seat is kept even though the boot moved. The two
-// readings come from the same manager in production (session_holder_evidence reads the standing with
-// attempt_unit_property, which routes by attempt_unit_manager_is_system); this row seeds both to show
+// readings come from the same manager in production (session_holder_evidence admits on the
+// recorded launch manager -- session_launch_manager_admissible -- and reads the standing with
+// attempt_unit_property, which routes by attempt_unit_route); this row seeds both to show
 // the conjunction refuses when either half fails.
 test fn a_unit_that_still_reports_an_invocation_id_keeps_the_seat() -> Bool {
   let dir = fresh_dir(tag: "invlive")
@@ -964,8 +979,10 @@ test fn a_not_found_unit_with_no_ledger_acquisition_to_bind_to_keeps_the_seat() 
 
 test fn the_spool_put_refuses_a_name_whose_stop_variables_were_never_substituted() -> Bool {
   let dir = fresh_dir(tag: "putrefuse")
-  let inbox = attempt_exit_inbox_dir(instance_root: dir)
   let made = attempt_exit_spool_prepare(instance_root: dir)
+  match attempt_exit_inbox_dir(instance_root: dir) {
+   Absent => false
+   Present { value: inbox } =>
   match exec_word_render(parts: attempt_exit_entry_parts(inbox: inbox, node_id: node_a, attempt_key: key_a, role: AttemptWorkerRole)) {
     ExecWordRefused { reason: _ } => false
     ExecWordRendered { word } =>
@@ -985,6 +1002,7 @@ test fn the_spool_put_refuses_a_name_whose_stop_variables_were_never_substituted
           })
       }
   }
+  }
 }
 
 // THE STAGE srv1's ARTIFACT ACTUALLY SITS IN. A stop hook writes into inbox; the drain moves an entry it
@@ -996,7 +1014,10 @@ test fn the_production_observer_reads_the_refused_stage_where_srv1s_artifact_sit
   let dir = fresh_dir(tag: "refusedstage")
   let prepared = attempt_exit_spool_prepare(instance_root: dir)
   let entry = join([node_a, "+", key_a, "+worker+$\{INVOCATION_ID}+$\{SERVICE_RESULT}+$\{EXIT_CODE}+$\{EXIT_STATUS}"], "")
-  let planted = shell.Mkdir.Parents(path: join([attempt_exit_refused_dir(instance_root: dir), "/", entry], "") as FilePath).success
+  let planted = match spool_role_path(store: spool_open(kind: SpoolAttemptExit, instance_root: dir), role: RoleRefused) {
+    Absent => false
+    Present { value: refused } => shell.Mkdir.Parents(path: join([refused, "/", entry], "") as FilePath).success
+  }
   prepared && planted
     && (match attempt_exit_record_observe(instance_root: dir, node_id: node_a, attempt_key: key_a, role: AttemptWorkerRole) {
       AttemptExitRecordWriterUnsubstituted { entries, variables } =>
@@ -1264,7 +1285,7 @@ test fn a_second_cutover_pass_over_the_same_root_carries_nothing_and_the_tick_st
       // demanded (review 91388 could not confirm which; this position does not care). If the second pass
       // re-publishes, the generation moves and only after_second_pass can see it; if the first carry
       // misreports what it wrote, only this one can.
-      let after_first_pass = store_holds_reported_generation(store: s.slots, c: carry_first, reference: unit_a())
+      let after_first_pass = store_holds_reported_generation(store: s.slots.slots, c: carry_first, reference: unit_a())
       let outcome_first = belt_attempt_slots_cutover_record_write(
         stores: s,
         record: attempt_slots_cutover_record_mint(instance_id: "session-wet" as NonEmptyStr, census: census_first, carry: carry_first),
@@ -1282,7 +1303,7 @@ test fn a_second_cutover_pass_over_the_same_root_carries_nothing_and_the_tick_st
       // the store after both passes under EITHER evaluation order: if a let runs where it is written, the
       // passes above it have already run; if it runs where it is first demanded, the conjunct that demands
       // it is below them too.
-      let after_second_pass = store_holds_reported_generation(store: s.slots, c: carry_first, reference: unit_a())
+      let after_second_pass = store_holds_reported_generation(store: s.slots.slots, c: carry_first, reference: unit_a())
       let read_back = Filesystem.Read(path: path as FilePath)
       seeded
       // First tick: the abandoned slot moves into the store the settle pass enumerates.
@@ -2066,6 +2087,14 @@ fn store_generation_matches(store: SlotStore, reference: String, expected: CasGe
 // store side is a real read: read it once between two passes and once after, and the two answers differ
 // exactly when a pass wrote. (Reading a file where it is demanded is how this file sequences state at
 // all -- see launching_when_found and the slot_is_launching / slot_is_terminal pairs elsewhere.)
+// WHY THE ARGUMENT IS THE PLAIN STORE, NOT THE SEALED ONE. This helper wraps the read seam
+// gunbc.compute.attempt_lifecycle attempt_slot_read, which is declared over SlotStore, so the wrapper keeps
+// that declaration and the callers project the sealed store that SessionPlacementStores.slots carries (the
+// seal, 2e74dfc2 #14972) down to it with `.slots.slots` -- the same projection this file already makes for
+// attempt_slot_keys and attempt_slot_read, and the same one production makes when census hands
+// attempt_slots_census_entry its target.slots. Passing the sealed store itself is what refused to close this
+// whole file ("declared 'Product(SlotStore)', produced 'Product(SessionAttemptSlotsStore)')") from c92bda9a
+// (#15949), which wrote the call against the pre-seal world, until this row.
 fn store_holds_reported_generation(store: SlotStore, c: AttemptSlotsCarry, reference: String) -> Bool {
   match carry_report_of(c: c) {
     Absent => false

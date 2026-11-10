@@ -15,7 +15,7 @@ import extdeps.github.log_annotations {
 }
 import extdeps.languages.yaml.types { YamlValue, YamlKeyValue }
 import std.types { NonEmptyStr, SecretName, Unit, String, List }
-import std.measure { Second, second }
+import std.measure { Second, second, seconds_per_day }
 import std.os.types { KernelFamily }
 import extdeps.toolchain.types { Architecture }
 import extdeps.external_authority { ExternalAuthority }
@@ -148,7 +148,7 @@ type WorkflowTrigger
   | PullRequest { branches: List<String>, types: List<PullRequestActivity>, paths: List<String> }
   | Schedule { cron: CronSchedule }
   | WorkflowDispatch { inputs: List<DispatchInput> }
-  | WorkflowCall { inputs: List<DispatchInput> }
+  | WorkflowCall { inputs: List<WorkflowCallInput> }
   | WorkflowRunTriggered { workflows: List<String>, branches: List<String>, activity: WorkflowRunActivity }
   | MergeGroup
 
@@ -226,6 +226,22 @@ type DispatchInputType
   | InputBoolean
   | InputChoice { options: List<String> }
   | InputEnvironment
+
+// A REUSABLE WORKFLOW'S INPUT is not a dispatch input: GitHub admits only three types for
+// on.workflow_call.inputs.<input_id>.type -- boolean, number and string
+// (docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onworkflow_callinputsinput_idtype,
+// read 2026-11-09) -- so choice and environment have no constructor here rather than a refusal later.
+type WorkflowCallInput {
+  name: String
+  description: String?
+  required: Bool
+  type: WorkflowCallInputType
+}
+
+type WorkflowCallInputType
+  = CallInputString
+  | CallInputBoolean
+  | CallInputNumber
 
 type SecretScope = StepScope | JobScope | WorkflowScope
 
@@ -434,6 +450,19 @@ type ShellType = Bash | Sh | Pwsh | Python | Cmd
 
 
 data max_job_timeout_minutes: Int = 360
+
+// RE-RUNNING A WORKFLOW RUN: "You can re-run a workflow run up to 30 days after the initial run." GitHub Docs,
+// Actions, "Re-running workflows and jobs"
+// (https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/re-running-workflows-and-jobs).
+// A re-run is a new attempt of the same run: its created_at is the initial run's, so an artifact a later attempt
+// uploads can be up to this much younger than the run's creation instant.
+data workflow_rerun_window: Second = second(count: 30 * seconds_per_day())
+
+// THE WORKFLOW RUN TIME LIMIT: "Each workflow run is limited to 35 days. If a workflow run reaches this limit, the
+// workflow run is cancelled. This period includes execution duration, and time spent on waiting and approval."
+// GitHub Docs, Actions, "Usage limits, billing, and administration" -> Usage limits -> Workflow run time
+// (https://docs.github.com/en/actions/administering-github-actions/usage-limits-billing-and-administration).
+data workflow_run_time_limit: Second = second(count: 35 * seconds_per_day())
 
 data default_job_timeout_minutes: Int = 360
 

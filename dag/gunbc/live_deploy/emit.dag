@@ -177,6 +177,10 @@ import gunbc.live_deploy.slice_bounds {
 import gunbc.live_deploy.user_work_pool_slots {
   user_work_pool_slots, UserWorkPoolSlotsDerived,
 }
+import gunbc.live_deploy.srv1_worker_slice_receipt {
+  PeakBoundCheck, PeakBoundHolds, PeakBoundExceeded,
+  attempt_worker_concurrent_peak_check, user_work_cgroup_peak_check,
+}
 import gunbc.auth.approval_broker_placement { approval_broker_base_url_of_holder }
 import gunbc.auth.approval_broker_endpoint { approval_broker_base_url_env_name }
 import gunbc.owned_directory {
@@ -273,14 +277,13 @@ import gunbc.host.host_layout {
   belt_spawn_workdir_env_var,
   instance_receipts_dir,
   publication_spool_root,
-  publication_request_dir,
   publication_answer_dir,
-  publication_refused_dir,
   publication_bare_mirror_path,
-  attempt_exit_spool_root, attempt_exit_stalled_dir, attempt_exit_inbox_dir, attempt_exit_queued_dir, attempt_exit_running_dir, attempt_exit_done_dir, attempt_exit_refused_dir,
-  attempt_unit_spool_root, attempt_unit_spool_staging_dir, attempt_unit_spool_request_dir,
-  attempt_unit_spool_claimed_dir, attempt_unit_spool_answer_dir, attempt_unit_spool_stalled_dir,
+  attempt_exit_spool_root, attempt_exit_stalled_dir,
+  attempt_unit_spool_root, attempt_unit_spool_staging_dir,
+  attempt_unit_spool_answer_dir, attempt_unit_spool_stalled_dir,
 }
+import gunbc.spool_queue { SpoolAttemptExit, SpoolAttemptUnit, SpoolPublication, RoleDone, RoleRefused, spool_role_dirs, spool_watched_roles }
 import product.host_identity { HostIdentity }
 import gunbc.ownership { Ownership }
 import std.algebra { FreeSemigroup, list_tail }
@@ -386,7 +389,7 @@ fn ingress_binding_argument_text(arguments: List<String>) -> String {
 }
 
 // THE SERVED UNIT'S EXECSTART: `gunbc run` on the service's ingress binding (gunbc.http_ingress,
-// gunbc.plans.converged_ingress). There is no serve verb: the entry is the binding module, the
+// gunbc.plans.converged_ingress (deleted 2026-11-08)). There is no serve verb: the entry is the binding module, the
 // function its constructor, and every per-host value is a typed argument of that constructor --
 // which handler, the listener in its one text encoding, the release, and the per-request budgets. The
 // binding arguments are rendered once (gunbc.http_ingress http_ingress_binding_arguments) and follow the
@@ -963,12 +966,16 @@ fn live_deploy_publication_path_unit_file(spec: DeploymentSpec) -> SystemdUnitFi
       StartLimitIntervalSec { duration: systemd_time_span_of_seconds(d: belt_tick_cadence) },
       StartLimitBurst { count: "2" as NonEmptyStr },
     ],
-    path: [
-      PathUnit { target: deployment_publication_service_unit_name(names: spec.names) },
-      DirectoryNotEmpty { path: publication_request_dir(instance_root: spec.service.instance_root as String) as NonEmptyStr },
-      TriggerLimitIntervalSec { duration: systemd_time_span_of_seconds(d: belt_tick_cadence) },
-      TriggerLimitBurst { count: "2" as NonEmptyStr },
-    ],
+    path: concat(
+      concat(
+        [PathUnit { target: deployment_publication_service_unit_name(names: spec.names) }],
+        map(spool_role_dirs(kind: SpoolPublication, instance_root: spec.service.instance_root as String, roles: spool_watched_roles(kind: SpoolPublication)), d => DirectoryNotEmpty { path: d as NonEmptyStr }),
+      ),
+      [
+        TriggerLimitIntervalSec { duration: systemd_time_span_of_seconds(d: belt_tick_cadence) },
+        TriggerLimitBurst { count: "2" as NonEmptyStr },
+      ],
+    ),
     install: Installable { directives: [WantedBy { target: "paths.target" as NonEmptyStr }] },
   }
 }
@@ -1060,12 +1067,21 @@ fn live_deploy_attempt_unit_drain_path_unit_file(spec: DeploymentSpec) -> System
     unit: [
       Description { text: "gunbc attempt-unit spool drain: a start request was written" as NonEmptyStr },
     ],
-    path: [
-      PathUnit { target: deployment_attempt_unit_drain_service_unit_name(names: spec.names) },
-      DirectoryNotEmpty { path: attempt_unit_spool_request_dir(instance_root: spec.service.instance_root as String) as NonEmptyStr },
-      TriggerLimitIntervalSec { duration: systemd_time_span_of_seconds(d: belt_exit_trigger_limit_interval) },
-      TriggerLimitBurst { count: to_string(value: belt_exit_trigger_limit_burst) as NonEmptyStr },
-    ],
+    path: concat(
+      concat(
+        concat(
+          [PathUnit { target: deployment_attempt_unit_drain_service_unit_name(names: spec.names) }],
+          map(spool_role_dirs(kind: SpoolAttemptUnit, instance_root: spec.service.instance_root as String, roles: spool_watched_roles(kind: SpoolAttemptUnit)), d => DirectoryNotEmpty { path: d as NonEmptyStr }),
+        ),
+        // AN ATTEMPT ENDED (its exit record reached done/): bytes were freed, so the drain re-runs and requeues deferred/.
+        // PathChanged is edge-triggered, so it cannot spin the way a level on a non-empty directory would.
+        map(spool_role_dirs(kind: SpoolAttemptExit, instance_root: spec.service.instance_root as String, roles: [RoleDone]), d => PathChanged { path: d as NonEmptyStr }),
+      ),
+      [
+        TriggerLimitIntervalSec { duration: systemd_time_span_of_seconds(d: belt_exit_trigger_limit_interval) },
+        TriggerLimitBurst { count: to_string(value: belt_exit_trigger_limit_burst) as NonEmptyStr },
+      ],
+    ),
     install: Installable { directives: [WantedBy { target: "paths.target" as NonEmptyStr }] },
   }
 }
@@ -1173,13 +1189,16 @@ fn live_deploy_belt_credential_recovery_timer_unit_file(spec: DeploymentSpec) ->
 fn live_deploy_belt_exit_path_unit_file(spec: DeploymentSpec) -> SystemdUnitFile {
   PathUnitFile {
     unit: [Description { text: "gunbc roadmap belt: a unit exit was recorded" as NonEmptyStr }],
-    path: [
-      PathUnit { target: deployment_belt_exit_drain_service_unit_name(names: spec.names) },
-      DirectoryNotEmpty { path: attempt_exit_inbox_dir(instance_root: spec.service.instance_root as String) as NonEmptyStr },
-      DirectoryNotEmpty { path: attempt_exit_queued_dir(instance_root: spec.service.instance_root as String) as NonEmptyStr },
-      TriggerLimitIntervalSec { duration: systemd_time_span_of_seconds(d: belt_exit_trigger_limit_interval) },
-      TriggerLimitBurst { count: to_string(value: belt_exit_trigger_limit_burst) as NonEmptyStr },
-    ],
+    path: concat(
+      concat(
+        [PathUnit { target: deployment_belt_exit_drain_service_unit_name(names: spec.names) }],
+        map(spool_role_dirs(kind: SpoolAttemptExit, instance_root: spec.service.instance_root as String, roles: spool_watched_roles(kind: SpoolAttemptExit)), d => DirectoryNotEmpty { path: d as NonEmptyStr }),
+      ),
+      [
+        TriggerLimitIntervalSec { duration: systemd_time_span_of_seconds(d: belt_exit_trigger_limit_interval) },
+        TriggerLimitBurst { count: to_string(value: belt_exit_trigger_limit_burst) as NonEmptyStr },
+      ],
+    ),
     install: Installable { directives: [WantedBy { target: "paths.target" as NonEmptyStr }] },
   }
 }
@@ -1187,11 +1206,13 @@ fn live_deploy_belt_exit_path_unit_file(spec: DeploymentSpec) -> SystemdUnitFile
 fn live_deploy_belt_answer_path_unit_file(spec: DeploymentSpec) -> SystemdUnitFile {
   PathUnitFile {
     unit: [Description { text: "gunbc roadmap belt: a publication answer arrived" as NonEmptyStr }],
-    path: [
-      PathUnit { target: deployment_belt_discovery_service_unit_name(names: spec.names) },
-      PathChanged { path: publication_answer_dir(instance_root: spec.service.instance_root as String) as NonEmptyStr },
-      PathChanged { path: publication_refused_dir(instance_root: spec.service.instance_root as String) as NonEmptyStr },
-    ],
+    path: concat(
+      [
+        PathUnit { target: deployment_belt_discovery_service_unit_name(names: spec.names) },
+        PathChanged { path: publication_answer_dir(instance_root: spec.service.instance_root as String) as NonEmptyStr },
+      ],
+      map(spool_role_dirs(kind: SpoolPublication, instance_root: spec.service.instance_root as String, roles: [RoleRefused]), d => PathChanged { path: d as NonEmptyStr }),
+    ),
     install: Installable { directives: [WantedBy { target: "paths.target" as NonEmptyStr }] },
   }
 }
@@ -1412,6 +1433,12 @@ fn user_work_slice_unit_file() -> UserWorkSliceUnitFile {
   match user_work_pool_slots() {
     UserWorkPoolSlotsDerived { slots } => {
       let max = user_work_slice_memory_max_of(slots: slots)
+      match user_work_cgroup_peak_check(bound: max) {
+        PeakBoundExceeded { excess: _ } =>
+          UserWorkSliceUnitFileRefused {
+            cause: "user-work MemoryMax is below the recorded user-work cgroup peak (gunbc.live_deploy.srv1_worker_slice_receipt); refused, never widened (DESIGN 5)",
+          }
+        PeakBoundHolds { margin: _ } =>
       match user_work_slice_memory_high_of(memory_max: max) {
         UserWorkSliceHighGapExceedsMax =>
           UserWorkSliceUnitFileRefused {
@@ -1432,6 +1459,7 @@ fn user_work_slice_unit_file() -> UserWorkSliceUnitFile {
             },
           }
       }
+      }
     }
   }
 }
@@ -1441,6 +1469,12 @@ type AttemptWorkerSliceUnitFile
   | AttemptWorkerSliceUnitFileRefused { cause: String }
 
 fn attempt_worker_slice_unit_file() -> AttemptWorkerSliceUnitFile {
+  match attempt_worker_concurrent_peak_check(bound: attempt_worker_slice_memory_max) {
+    PeakBoundExceeded { excess: _ } =>
+      AttemptWorkerSliceUnitFileRefused {
+        cause: "attempt-worker MemoryMax is below the measured concurrent attempt peak-sum (gunbc.live_deploy.srv1_worker_slice_receipt); refused, never widened (DESIGN 5)",
+      }
+    PeakBoundHolds { margin: _ } =>
   match attempt_worker_slice_memory_high() {
     UserWorkSliceHighGapExceedsMax =>
       AttemptWorkerSliceUnitFileRefused {
@@ -1460,6 +1494,7 @@ fn attempt_worker_slice_unit_file() -> AttemptWorkerSliceUnitFile {
           install: NotInstallable,
         },
       }
+  }
   }
 }
 

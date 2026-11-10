@@ -1578,6 +1578,21 @@ pub enum InterpError {
         declared: usize,
         defects: Vec<(String, crate::coproduct_reflection::PoolRootDefect)>,
     },
+    /// A keyed declaration read could not look at a file the asked key DERIVES — the file that
+    /// carries the module the name is spelled from.
+    ///
+    /// Its own variant, not a `TypeError`: the file and the parse's reason are the refusal's whole
+    /// content, and a sentence cannot be told apart from any other type error by a caller or a
+    /// witness classifier (`PoolRootContributesNothing` above states the same law one layer up).
+    /// Before this variant existed the failure was not even a refusal: the unparseable file
+    /// contributed no rows and the read answered from the files it did read — a silent miss, the
+    /// zero an absent declaration also produces (DESIGN: fail_closed).
+    ///
+    /// The variant CARRIES the classification as a type; `Display` renders it through
+    /// `decl_facts_keyed_refusal_sentence`, the one direction that cannot lose the file or the why.
+    DeclFactsKeyedReadRefused {
+        refusal: crate::coproduct_reflection::DeclFactsKeyedRefusal,
+    },
     PatternMatchFailure {
         value: String,
     },
@@ -1705,6 +1720,24 @@ pub enum InterpError {
     /// reply. The evaluation stops here; the frame returns `WitnessInterrupted`.
     ModeledWorkerKilled {
         operation: String,
+    },
+    /// `--record` was asked to capture a CREDENTIAL-BEARING operation: its service declares auth
+    /// (`auth` / `auth_input` / `auth_source`) or the operation takes a `Secret` input. A recorded
+    /// fixture writes every input and the full response in clear, so the token sent and any
+    /// credential returned would land on disk. Refused BEFORE the inputs are serialized and before
+    /// any request is built; record a credential path with a modeled realization instead.
+    RecordRefusedCredentialOperation {
+        operation: String,
+    },
+    /// A REST operation would place credential material in its URL: a path placeholder names a
+    /// `Secret` input or the `auth_input` field, the realized path or a query value contains the
+    /// resolved auth token or a `Secret` input's value, or the endpoint carries userinfo. The URL is
+    /// printed by the `[rest]` trace and kept in proxy and server logs, so a credential has no URL
+    /// position; refused BEFORE the trace line and before any request is built. `position` names the
+    /// URL part, never its value.
+    RestUrlRefusedCredentialPosition {
+        operation: String,
+        position: String,
     },
     /// A host-tool program could not be resolved to an existing executable path.
     /// `probed` carries every candidate location examined so the refusal is located
@@ -1905,6 +1938,13 @@ impl fmt::Display for InterpError {
                     )
                 )
             }
+            InterpError::DeclFactsKeyedReadRefused { refusal } => {
+                write!(
+                    f,
+                    "{}",
+                    crate::coproduct_reflection::decl_facts_keyed_refusal_sentence(refusal)
+                )
+            }
             InterpError::PatternMatchFailure { value } => {
                 write!(f, "non-exhaustive pattern match on: {}", value)
             }
@@ -1950,6 +1990,16 @@ impl fmt::Display for InterpError {
                 f,
                 "modeled operation realization refused {}: {} (no real transport, recorded fixture or published mock was consulted)",
                 operation, cause
+            ),
+            InterpError::RecordRefusedCredentialOperation { operation } => write!(
+                f,
+                "--record refuses credential-bearing operation {}: it declares auth or takes or returns a Secret, and a recorded fixture would write its token and response in clear (no request was built, nothing was dispatched and nothing was recorded)",
+                operation
+            ),
+            InterpError::RestUrlRefusedCredentialPosition { operation, position } => write!(
+                f,
+                "REST operation {} would place credential material in its URL ({}); a URL is traced and logged, so a credential travels only in a header or body (no request was built)",
+                operation, position
             ),
             InterpError::ModeledWorkerKilled { operation } => write!(
                 f,
@@ -4372,8 +4422,8 @@ mod cross_claim_memo_tests {
     use crate::v1_std_core::{make_expr_node, no_span, ExprData};
 
     use super::{
-        list_value, store_cross_claim_pure_memo, try_cross_claim_pure_memo, ExecutionMode,
-        InterpContext, Value,
+        list_value, service_op_is_credential_bearing, store_cross_claim_pure_memo,
+        try_cross_claim_pure_memo, ExecutionMode, InterpContext, InterpError, Value,
     };
 
     fn fresh_ctx() -> InterpContext {
@@ -4527,6 +4577,291 @@ mod cross_claim_memo_tests {
                  it returned: {v:?}"
             ),
         }
+    }
+
+    // `--record` NEVER CAPTURES A CREDENTIAL-BEARING OPERATION. A recorded fixture writes every
+    // input and the full response in clear, so an operation whose service declares auth (or that
+    // takes a `Secret`) is refused BEFORE its inputs are serialized and before any request is built.
+    // The endpoint is the TEST-NET-1 documentation address (RFC 5737), unroutable by definition, so
+    // a refusal that came too late would show up as a transport error rather than this typed one.
+    #[test]
+    fn record_refuses_a_credential_bearing_operation_before_any_request() {
+        use crate::v1_compiler_compile::SourceFile;
+        let result = crate::v1_compiler_compile::compile_to_resolved(Rc::new(im_vec![
+            Rc::new(SourceFile {
+                path: "fixture/record_credential.dag".to_string(),
+                content: "module fixture.record_credential\n\ntype Secret nominal_opaque = String\n\nservice fixture.CredentialRead {\n  config {\n    endpoint: \"https://192.0.2.1\"\n    auth: Bearer\n    auth_input: access_token\n  }\n  operation ReadKey {\n    requires Network\n    input { access_token: Secret }\n    output { data: String from \"data\" }\n    readonly\n    transport rest { method: GET, path: \"/v1/key\" }\n  }\n}\n\nfn witness() -> Bool {\n  let r = fixture.CredentialRead.ReadKey(access_token: \"FAKE-SECRET-MARKER\" as Secret)\n  true\n}\n"
+                    .to_string(),
+            }),
+        ]));
+        let graph = result.graph.as_ref().expect("fixture graph");
+        let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
+        match super::run_in_context(&ctx, "witness", false) {
+            Err(InterpError::RecordRefusedCredentialOperation { operation }) => {
+                assert!(
+                    operation.contains("ReadKey"),
+                    "the refusal names the operation: {operation}"
+                );
+                let shown = format!(
+                    "{}",
+                    InterpError::RecordRefusedCredentialOperation { operation }
+                );
+                assert!(
+                    !shown.contains("FAKE-SECRET-MARKER"),
+                    "the refusal text carries no input value: {shown}"
+                );
+            }
+            Err(other) => panic!(
+                "--record must refuse a credential-bearing operation with the typed \
+                 RecordRefusedCredentialOperation before any request; got: {other}"
+            ),
+            Ok(v) => {
+                panic!("--record must refuse a credential-bearing operation; it returned: {v:?}")
+            }
+        }
+    }
+
+    // CONTROL: the credential test reads the declaration, so an operation with neither declared auth
+    // nor a Secret input is NOT credential-bearing (and stays recordable).
+    #[test]
+    fn an_operation_with_no_auth_and_no_secret_input_is_not_credential_bearing() {
+        use crate::v1_compiler_compile::SourceFile;
+        let result = crate::v1_compiler_compile::compile_to_resolved(Rc::new(im_vec![
+            Rc::new(SourceFile {
+                path: "fixture/record_plain.dag".to_string(),
+                content: "module fixture.record_plain\n\nservice fixture.PlainRead {\n  config {\n    endpoint: \"https://192.0.2.1\"\n  }\n  operation ReadPublic {\n    requires Network\n    input { name: String }\n    output { data: String from \"data\" }\n    readonly\n    transport rest { method: GET, path: \"/v1/public\" }\n  }\n}\n"
+                    .to_string(),
+            }),
+        ]));
+        let graph = result.graph.as_ref().expect("fixture graph");
+        let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
+        let (_, (service_node, op_node)) = ctx
+            .indexes
+            .service_ops
+            .iter()
+            .find(|(k, _)| k.ends_with("PlainRead.ReadPublic"))
+            .expect("the fixture operation is indexed");
+        assert!(!service_op_is_credential_bearing(
+            service_node,
+            op_node,
+            &ctx
+        ));
+    }
+
+    // A LOCAL TCP STUB that proves whether a request was attempted. Bound on an ephemeral loopback
+    // port in nonblocking mode: after the interpreter returns, `accepted()` drains the backlog, so 0
+    // means no connection was ever made. `answer_once` instead serves one canned 200 on a thread,
+    // the positive control that the stub route is reachable at all.
+    struct RestStub {
+        listener: std::net::TcpListener,
+    }
+    impl RestStub {
+        fn bind() -> Self {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind stub");
+            listener.set_nonblocking(true).expect("nonblocking stub");
+            RestStub { listener }
+        }
+        fn endpoint(&self) -> String {
+            format!(
+                "http://127.0.0.1:{}",
+                self.listener.local_addr().unwrap().port()
+            )
+        }
+        fn accepted(&self) -> usize {
+            let mut n = 0;
+            while self.listener.accept().is_ok() {
+                n += 1;
+            }
+            n
+        }
+        fn answer_once(self) -> std::thread::JoinHandle<Option<String>> {
+            std::thread::spawn(move || {
+                use std::io::{Read, Write};
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+                let mut sock = loop {
+                    match self.listener.accept() {
+                        Ok((sock, _)) => break sock,
+                        Err(_) if std::time::Instant::now() < deadline => {
+                            std::thread::sleep(std::time::Duration::from_millis(10))
+                        }
+                        Err(_) => return None,
+                    }
+                };
+                sock.set_nonblocking(false).unwrap();
+                sock.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                    .unwrap();
+                let mut buf = [0u8; 4096];
+                let n = sock.read(&mut buf).unwrap_or(0);
+                let _ = sock.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 13\r\nConnection: close\r\n\r\n{\"data\":\"ok\"}",
+                );
+                Some(String::from_utf8_lossy(&buf[..n]).to_string())
+            })
+        }
+    }
+
+    fn compile_fixture(
+        path: &str,
+        content: String,
+    ) -> Rc<crate::v1_compiler_compile::ResolvedPipelineResult> {
+        use crate::v1_compiler_compile::SourceFile;
+        crate::v1_compiler_compile::compile_to_resolved(Rc::new(im_vec![Rc::new(SourceFile {
+            path: path.to_string(),
+            content,
+        })]))
+    }
+
+    fn credential_rest_fixture(endpoint: &str, path: &str, query: &str) -> String {
+        format!(
+            "module fixture.rest_credential\n\ntype Secret nominal_opaque = String\n\nservice fixture.CredentialRest {{\n  config {{\n    endpoint: \"{endpoint}\"\n    auth: Bearer\n    auth_input: access_token\n  }}\n  operation ReadKey {{\n    requires Network\n    input {{ access_token: Secret, name: String }}\n    output {{ data: String from \"data\" }}\n    readonly\n    transport rest {{ method: GET, path: \"{path}\"{query} }}\n  }}\n}}\n\nfn witness() -> Bool {{\n  let r = fixture.CredentialRest.ReadKey(access_token: \"FAKE-SECRET-MARKER\" as Secret, name: \"plain\")\n  true\n}}\n"
+        )
+    }
+
+    // (1) --record refuses BEFORE the credential operation is dispatched: the stub sees ZERO
+    // connections, so no request was attempted, not merely none recorded.
+    #[test]
+    fn record_refusal_dispatches_nothing_to_a_live_stub() {
+        let stub = RestStub::bind();
+        let result = compile_fixture(
+            "fixture/rest_credential.dag",
+            credential_rest_fixture(&stub.endpoint(), "/v1/key/{name}", ""),
+        );
+        let graph = result.graph.as_ref().expect("fixture graph");
+        let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
+        match super::run_in_context(&ctx, "witness", false) {
+            Err(e @ InterpError::RecordRefusedCredentialOperation { .. }) => {
+                assert!(!format!("{e}").contains("FAKE-SECRET-MARKER"), "{e}");
+            }
+            other => panic!("expected RecordRefusedCredentialOperation; got {other:?}"),
+        }
+        assert_eq!(stub.accepted(), 0, "the refused operation reached the stub");
+    }
+
+    // (1, output side) An operation that RETURNS a Secret is credential-bearing too: recording
+    // `gcloud auth print-access-token` would write the token. The shell effect would create a file;
+    // its absence proves the effect never ran.
+    #[test]
+    fn record_refuses_a_secret_returning_shell_operation_before_its_effect() {
+        let marker = std::env::temp_dir().join(format!(
+            "gunbc-record-effect-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_file(&marker);
+        let result = compile_fixture(
+            "fixture/record_secret_out.dag",
+            format!(
+                "module fixture.record_secret_out\n\ntype Secret nominal_opaque = String\n\nservice fixture.TokenPrint {{\n  operation PrintToken {{\n    requires Network\n    input {{}}\n    output {{\n      access_token: Secret from \"stdout\"\n      success: Bool from \"exit_success\"\n    }}\n    readonly\n    transport shell {{ argv: [\"touch\", \"{}\"] }}\n  }}\n}}\n\nfn witness() -> Bool {{\n  let r = fixture.TokenPrint.PrintToken()\n  r.success\n}}\n",
+                marker.display()
+            ),
+        );
+        let graph = result.graph.as_ref().expect("fixture graph");
+        let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
+        match super::run_in_context(&ctx, "witness", false) {
+            Err(InterpError::RecordRefusedCredentialOperation { operation }) => {
+                assert!(operation.contains("PrintToken"), "{operation}")
+            }
+            other => panic!("expected RecordRefusedCredentialOperation; got {other:?}"),
+        }
+        assert!(!marker.exists(), "the refused shell effect ran");
+    }
+
+    fn assert_url_refused(
+        endpoint_for: impl Fn(&str) -> String,
+        path: &str,
+        query: &str,
+        want: &str,
+    ) {
+        let stub = RestStub::bind();
+        let result = compile_fixture(
+            "fixture/rest_credential.dag",
+            credential_rest_fixture(&endpoint_for(&stub.endpoint()), path, query),
+        );
+        let graph = result.graph.as_ref().expect("fixture graph");
+        let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Wet);
+        match super::run_in_context(&ctx, "witness", false) {
+            Err(e @ InterpError::RestUrlRefusedCredentialPosition { .. }) => {
+                let shown = format!("{e}");
+                assert!(shown.contains(want), "position {want:?} not named: {shown}");
+                assert!(!shown.contains("FAKE-SECRET-MARKER"), "{shown}");
+                assert!(!shown.contains("USERINFO-MARKER"), "{shown}");
+            }
+            other => panic!("expected RestUrlRefusedCredentialPosition({want}); got {other:?}"),
+        }
+        assert_eq!(stub.accepted(), 0, "the refused request reached the stub");
+    }
+
+    // (2) A credential has no URL position: each reachable way into the URL refuses before the
+    // `[rest]` trace and before the request, naming the position and never the value.
+    #[test]
+    fn a_secret_interpolated_into_the_path_refuses_before_the_trace() {
+        assert_url_refused(
+            |e| e.to_string(),
+            "/v1/key/{access_token}",
+            "",
+            "realized path",
+        );
+    }
+
+    #[test]
+    fn the_auth_token_in_a_query_value_refuses_before_the_trace() {
+        assert_url_refused(
+            |e| e.to_string(),
+            "/v1/key",
+            ", query: { t: access_token }",
+            "query parameter t",
+        );
+    }
+
+    #[test]
+    fn endpoint_userinfo_refuses_before_the_trace() {
+        assert_url_refused(
+            |e| e.replacen("http://", "http://user:USERINFO-MARKER@", 1),
+            "/v1/key",
+            "",
+            "endpoint userinfo",
+        );
+    }
+
+    // CONTROL: the same credential-bearing operation with the token only in its header is sent:
+    // the stub receives exactly one request whose request line carries no marker, and whose
+    // Authorization header does. So the guard discriminates position, not the operation.
+    #[test]
+    fn the_token_in_its_header_is_sent_and_absent_from_the_request_line() {
+        let stub = RestStub::bind();
+        let endpoint = stub.endpoint();
+        let server = stub.answer_once();
+        let result = compile_fixture(
+            "fixture/rest_credential.dag",
+            credential_rest_fixture(&endpoint, "/v1/key/{name}", ", query: { q: name }"),
+        );
+        let graph = result.graph.as_ref().expect("fixture graph");
+        let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Wet);
+        let outcome = super::run_in_context(&ctx, "witness", false);
+        let request = server
+            .join()
+            .expect("stub thread")
+            .unwrap_or_else(|| panic!("the stub received no request; outcome: {outcome:?}"));
+        assert!(
+            outcome.is_ok(),
+            "the header-only exchange must succeed: {outcome:?}"
+        );
+        let request_line = request.lines().next().unwrap_or("");
+        assert!(
+            request_line.starts_with("GET /v1/key/plain?q=plain"),
+            "{request_line}"
+        );
+        assert!(
+            !request_line.contains("FAKE-SECRET-MARKER"),
+            "{request_line}"
+        );
+        assert!(
+            request.contains("FAKE-SECRET-MARKER"),
+            "the control must show the token WAS sent, in a header"
+        );
     }
 
     // The mirror-image defect is silent wrongness rather than a false negative: before symbols
@@ -6644,7 +6979,11 @@ impl PreparedScopeIndexes {
     /// Same two-step shape as `site_resolved_fn`, and deliberately so: the site's own module
     /// first, then the file's own import binding. A module that merely SITS in the scope does
     /// not answer here, which is the whole point -- reaching a declaration is not naming it.
-    fn site_resolved_variant_arm_module(&self, site_file: &str, name: &str) -> Option<String> {
+    pub(crate) fn site_resolved_variant_arm_module(
+        &self,
+        site_file: &str,
+        name: &str,
+    ) -> Option<String> {
         let owners = self.variant_arm_owners.get(name)?;
         // WHICH COPRODUCTS THIS SITE CAN ACTUALLY NAME. Same two-step shape as
         // `site_resolved_fn`, and deliberately so: the site's own module, then the module its
@@ -7534,6 +7873,20 @@ impl InterpContext {
     pub(crate) fn bare_name_is_ambiguous(&self, name: &str) -> bool {
         self.indexes.ambiguous_bare_function_names.contains(name)
     }
+    /// Which module, if any, ANSWERS a bare arm read at `site_file`. A delegation, not a second rule:
+    /// this is the population the ambiguous-read census already resolves (`site_resolved_variant_arm_module`
+    /// -- the site's own declarations, then the names its own file imports), reached from the
+    /// interpreter's context the way `variant_arm_declarers` reaches the owner index. `declaring_scope_env`
+    /// needs it because a default travels with its declaration but is evaluated at a call site, and the
+    /// call site's file is the wrong answer to "which module names this spelling".
+    pub(crate) fn declaring_module_for_arm_read(
+        &self,
+        site_file: &str,
+        name: &str,
+    ) -> Option<String> {
+        self.indexes
+            .site_resolved_variant_arm_module(site_file, name)
+    }
 
     /// [`lookup_fn`], but a BARE name claimed by more than one module resolves through the
     /// referring file's own declarations, then its explicit imports, before the shared bare slot
@@ -7966,6 +8319,149 @@ fn call_function_dispatch(
     result
 }
 
+/// THE SCOPE A DEFAULT IS READ IN: the module that WROTE the declaration, never the module that is
+/// calling it.
+///
+/// WHY THE CALLER'S ENVIRONMENT IS THE WRONG SCOPE. A parameter or field default is part of the
+/// DECLARATION, so its names belong to the scope that wrote the declaration — which is exactly how the
+/// callee's body is already read, a few frames below, in `Env::extend(&lexical_base_env(env),
+/// bindings)`. The default was the one piece of a declaration still read in the caller's chain, so one
+/// declaration meant two things depending on who called it: a caller that happens to bind the spelling
+/// got its own value, and a caller that never imported it got `NoSuchVariable`. The second half is
+/// what stopped heal-publish on every candidate — `extdeps.cloud.gcp.sts` declares
+/// `subject_token_type: SubjectTokenType = Jwt` in the `gcp.STS.Exchange` input block,
+/// `gunbc.heal_publication` imported the module but not the arm, and the run died with
+/// `undefined variable: Jwt` (`gunbc.recurring_failure_mode::a_field_default_is_evaluated_in_the_callers_scope`);
+/// #16185 (e4112bea) passed that field explicitly at the one call site and the class stayed open under
+/// it. Witnessed by `test.claim.field_default_declaring_scope_witness`.
+///
+/// WHAT IS ADDED ON TOP OF THE BASE ENVIRONMENT, AND WHY ONLY THAT. A bare constructor read is the one
+/// read the runtime cannot answer any other way: `Value::Variant` carries spellings rather than
+/// declarations, so `eval_var` answers a bare arm from the type layer's `binding_kind` stamp or from
+/// the environment, and a default naming a constructor only its declaring module can name has neither
+/// at a caller that never imported it. So the arm a declaring site can NAME is bound, by spelling, over
+/// the base environment — and WHICH arm that is comes from the corpus's existing authority,
+/// `declaring_module_for_arm_read` (a delegation to `site_resolved_variant_arm_module`, the tier the
+/// ambiguous-read census already uses): the site's own coproduct, or the coproduct its own file imports
+/// that name from. A module that merely sits in the scope answers nothing, two visible coproducts
+/// spelling the same arm answer nothing, and an arm a native realization could claim keeps its native
+/// answer. NOTHING HERE REACHES THE CORPUS POOL — so a name the declaring module itself cannot name is
+/// still `NoSuchVariable`, which is what the unimported-bare-name floor
+/// (`unimported_bare_name_floor_test`) demands. An already-bound parameter is deliberately NOT
+/// reachable, which is today's behaviour: defaults are evaluated before any binding exists.
+///
+/// WHAT THIS MOVES, AND WHAT IT LEAVES (review 92681 asked the scope be stated rather than
+/// inferred). MOVED: a bare read of a fieldless arm of a coproduct the DECLARING module can name — its
+/// own coproduct's arm (the `Jwt` shape, the shape this class was reported with) or one its own file
+/// imports by name. Also moved, as a consequence of the base:
+/// a default no longer sees the CALLING frame's locals, only the program's entry environment — which
+/// is the rule the callee's body already lives under, and the reason a default cannot spell a caller's
+/// local. LEFT ALONE, because it was never broken: every other read keeps the answer it has today. A
+/// `data` row answers from the program-wide eager data environment (which is why
+/// `extdeps.cloud.gcp.sts`'s `scope: NonEmptyStr = cloud_platform_scope`, a default reading a row from
+/// ANOTHER module, was never among the failures while `Jwt` was), and a call resolves through
+/// `lookup_fn`, which is already anchored to the referring file. So this change touches exactly the
+/// arm population — the one read the runtime can answer no other way — and the latent remainder of the
+/// class is what `gunbc.recurring_failure_mode::a_field_default_is_evaluated_in_the_callers_scope`
+/// carries on its row as the climb to `StructurallyGuaranteed`. What the executed pair establishes, in
+/// the same words the row uses: `test.claim.field_default_declaring_scope_witness` (three cells, a
+/// caller that names no arm) is red at base with the reported runtime `[no-such-variable]` and green
+/// here; `test.claim.field_default_importing_caller_control` was written as a control and the run
+/// refused that reading — a caller that DOES name the arms in its import clause is red at base too, so
+/// it proves something stronger instead: nothing a caller imports ever reached a default, and the line
+/// this function draws is "can the declaring site name the read", not "did the caller import the arm".
+/// The only both-sides-green anchor in the set is the fixture's supplied-argument cell, which evaluates
+/// no default at all.
+fn declaring_scope_env(
+    ctx: &InterpContext,
+    fn_node: &Rc<Node>,
+    default_node: &Rc<Node>,
+    caller_env: &Rc<Env>,
+) -> Rc<Env> {
+    let base = lexical_base_env(caller_env);
+    let site_file = fn_node.span.file.as_str();
+    if site_file.is_empty() {
+        return base;
+    }
+    let mut reads = Vec::new();
+    collect_bare_read_names(ctx, default_node, &mut reads);
+    let mut bindings: HashMap<Symbol, Value> = HashMap::new();
+    for name in reads {
+        // A dotted read already has its own answer (the qualified item and coproduct-arm paths), and
+        // an arm a native realization could claim must keep the answer `eval_var` gives it.
+        if name.is_empty() || name.contains('.') {
+            continue;
+        }
+        if crate::v1_compiler_coercion::rust_variant_arm_is_bound_somewhere(name.clone()) {
+            continue;
+        }
+        // WHICH MODULE NAMES THIS SPELLING AT THE SITE THAT WROTE THE DECLARATION -- the census's own
+        // authority, so a default means what the same read outside a default would mean in that file:
+        // the declaring module's own coproduct, or the one its file imports this name from. A module
+        // that merely sits in the scope answers nothing, and a read two visible coproducts could mean
+        // answers nothing either.
+        let Some(module) = ctx.declaring_module_for_arm_read(site_file, &name) else {
+            continue;
+        };
+        let mut owners = ctx
+            .variant_arm_declarers(&name)
+            .into_iter()
+            .filter(|(owner, _)| *owner == module);
+        let Some((owner_module, coproduct)) = owners.next() else {
+            continue;
+        };
+        // Two coproducts of that module spell the same arm: no answer here, and none from the pool.
+        if owners.next().is_some() {
+            continue;
+        }
+        if !is_unit_arm(ctx, &owner_module, &coproduct, &name) {
+            continue;
+        }
+        bindings.insert(
+            ctx.sym(&name),
+            Value::Variant {
+                type_name: ctx.sym(&coproduct),
+                variant_name: ctx.sym(&name),
+                fields: Rc::new(vec![]),
+            },
+        );
+    }
+    if bindings.is_empty() {
+        base
+    } else {
+        Env::extend(&base, bindings)
+    }
+}
+
+/// The bare spellings a default expression reads. The walk is EXHAUSTIVE over the default's own
+/// subtree: it is finite (the parser built it), it is the same subtree `eval_expr` walks a few lines
+/// later to evaluate the default, and the cost is paid once per OMITTED argument. There is no cap and
+/// therefore no silent fallback: a capped walk would hand a name past the cap back to the caller's
+/// scope, which is the defect this function exists to close, and a defect that degrades by size rather
+/// than refusing is uncounted (`gunbc.design_argument::fail_closed`).
+fn collect_bare_read_names(ctx: &InterpContext, node: &Rc<Node>, out: &mut Vec<String>) {
+    if let ExprData::ExprVar { .. } = &*node.expr_data {
+        out.push(expr_var_name_at(node.clone(), ctx.si()));
+        return;
+    }
+    for child in node.children.iter() {
+        collect_bare_read_names(ctx, child, out);
+    }
+}
+
+/// Is `arm` an arm of `module.coproduct` that carries no fields? A parameterized arm is built by a
+/// constructor with arguments, never spelled alone, so it is not what a bare default read denotes.
+fn is_unit_arm(ctx: &InterpContext, module: &str, coproduct: &str, arm: &str) -> bool {
+    let qualified = format!("{module}.{coproduct}");
+    let Some(node) = ctx.lookup_fn_node(&qualified) else {
+        return false;
+    };
+    node.children
+        .iter()
+        .find(|child| authored_name_at(ctx.si(), (*child).clone()) == arm)
+        .is_some_and(|child| child.children.is_empty())
+}
+
 fn call_function_inner(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
@@ -8103,7 +8599,9 @@ fn call_function_inner(
         let pname = &all_param_names[i];
         if !bindings.contains_key(&ctx.sym(pname)) {
             if let Some(default_node) = param_node_default_value(param.clone()) {
-                let default_val = eval_expr(&default_node, env, ctx)?;
+                // Read where it was written, not where it is called from: `declaring_scope_env`.
+                let default_env = declaring_scope_env(ctx, fn_node, &default_node, env);
+                let default_val = eval_expr(&default_node, &default_env, ctx)?;
                 bindings.insert(ctx.sym(pname), default_val);
             }
         }
@@ -15172,6 +15670,14 @@ fn eval_service_call(
     )? {
         return Ok(answered);
     }
+    // A credential-bearing operation is never recorded: the refusal comes BEFORE the inputs are
+    // hashed or serialized and before any request is built, so neither the token sent nor a
+    // credential returned can reach the fixture store.
+    if ctx.execution_mode.is_record()
+        && service_op_is_credential_bearing(service_node, op_node, ctx)
+    {
+        return Err(InterpError::RecordRefusedCredentialOperation { operation: key });
+    }
     let inputs_hash =
         crate::recorded_fixture::content_hash_service_inputs(op_node, &param_env, ctx);
     let inputs_json =
@@ -15528,7 +16034,9 @@ fn build_service_param_env(
         let name = param_node_name_at(param.clone(), ctx.si());
         if !bindings.contains_key(&ctx.sym(&name)) {
             if let Some(default_node) = param_node_default_value(param.clone()) {
-                let default_val = eval_expr(&default_node, env, ctx)?;
+                // Read where it was written, not where it is called from: `declaring_scope_env`.
+                let default_env = declaring_scope_env(ctx, op_node, &default_node, env);
+                let default_val = eval_expr(&default_node, &default_env, ctx)?;
                 bindings.insert(ctx.sym(&name), default_val);
             }
         }
@@ -21000,6 +21508,21 @@ fn dispatch_rest(
         }
     }
 
+    if let Some(position) = rest_url_credential_position(
+        op_node,
+        service_node,
+        &url,
+        &query_params,
+        &auth,
+        param_env,
+        ctx,
+    ) {
+        return Err(InterpError::RestUrlRefusedCredentialPosition {
+            operation: format!("{}.{}", service_node.name, op_node.name),
+            position,
+        });
+    }
+
     trace_emit(
         OutputChannel::ShellTrace,
         &format!("[rest] {} {}", method, url),
@@ -21116,6 +21639,102 @@ fn dispatch_rest(
     ))
 }
 
+/// THE CREDENTIAL-BEARING TEST, read off the declaration: the service declares auth (the same three
+/// properties `resolve_auth` reads), or an operation input is declared `Secret`. Both facts are the
+/// model's own, so the record refusal needs no list of operation names beside it.
+fn service_op_is_credential_bearing(
+    service_node: &Rc<Node>,
+    op_node: &Rc<Node>,
+    ctx: &InterpContext,
+) -> bool {
+    let si = ctx.si();
+    let declares_auth = service_node.properties.iter().any(|prop| {
+        matches!(
+            field_init_node_name_at(prop.clone(), si.clone()).as_str(),
+            "svc_auth" | "svc_auth_input" | "svc_auth_source"
+        )
+    });
+    declares_auth
+        || op_node.params.iter().any(|p| {
+            crate::v1_compiler_infer::resolved_type_name(p.clone(), si.clone()) == "Secret"
+        })
+        || crate::v1_compiler_infer_items::inferred_to_outputs(
+            op_node.inferred.clone(),
+            op_node.span.clone(),
+            si.clone(),
+        )
+        .iter()
+        .any(|o| crate::v1_compiler_infer::resolved_type_name(o.clone(), si.clone()) == "Secret")
+}
+
+/// THE URL-POSITION CREDENTIAL TEST for one REST exchange, run after the URL and query are
+/// computed and before the `[rest]` trace line or any request. Returns the offending URL part,
+/// never its value. Two readings, each refusing:
+/// - realized: the base-plus-path URL or a query value contains the resolved auth token or the
+///   value of a `Secret` input or the `auth_input` field. It reads the REALIZED text because a
+///   path literal's `{name}` is interpolated when the literal evaluates, so no template survives
+///   to be read statically. Containment catches a concatenation; an ENCODED secret is not caught,
+///   and that residue is the declaration's: a credential is declared `Secret`, never laundered;
+/// - the endpoint's authority carries userinfo (`user:pass@host`).
+fn rest_url_credential_position(
+    op_node: &Rc<Node>,
+    service_node: &Rc<Node>,
+    url: &str,
+    query_params: &[(String, String)],
+    auth: &AuthResolution,
+    param_env: &Rc<Env>,
+    ctx: &InterpContext,
+) -> Option<String> {
+    let si = ctx.si();
+    let mut secret_names: Vec<String> = op_node
+        .params
+        .iter()
+        .filter(|p| {
+            crate::v1_compiler_infer::resolved_type_name((*p).clone(), si.clone()) == "Secret"
+        })
+        .map(|p| authored_name_at(si.clone(), p.clone()))
+        .collect();
+    for prop in service_node.properties.iter() {
+        if field_init_node_name_at(prop.clone(), si.clone()) == "svc_auth_input" {
+            let val_node = field_init_node_value(prop.clone());
+            let field = authored_name_at(si.clone(), val_node.clone());
+            if !field.is_empty() {
+                secret_names.push(field);
+            } else if let Some(f) = extract_string_value(&val_node) {
+                secret_names.push(f);
+            }
+        }
+    }
+    let mut secret_values: Vec<String> = secret_names
+        .iter()
+        .filter_map(|n| match param_env.lookup(ctx.sym(n)) {
+            Some(Value::Str(v)) if !v.is_empty() => Some(v.to_string()),
+            _ => None,
+        })
+        .collect();
+    if let AuthResolution::Resolved { token, .. } = auth {
+        if !token.is_empty() {
+            secret_values.push(token.clone());
+        }
+    }
+    if secret_values.iter().any(|v| url.contains(v.as_str())) {
+        return Some("realized path".to_string());
+    }
+    for (name, val) in query_params {
+        if secret_values.iter().any(|v| val.contains(v.as_str())) {
+            return Some(format!("query parameter {}", name));
+        }
+    }
+    let authority = url
+        .split_once("://")
+        .map(|(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or(""))
+        .unwrap_or("");
+    if authority.contains('@') {
+        return Some("endpoint userinfo".to_string());
+    }
+    None
+}
+
 pub fn resolve_auth(
     service_node: &Rc<Node>,
     _transport: &Rc<Node>,
@@ -21126,8 +21745,8 @@ pub fn resolve_auth(
     let mut header_name = "Authorization".to_string();
     let mut env_var_name: Option<String> = None;
     // `auth_input: <field>` (gunbc.design_argument::single_authority): the token is an operation INPUT the caller supplies,
-    // not ambient env. Resolve it from the per-call param env. Takes precedence over
-    // `auth_source` (env var) when both are present.
+    // not ambient env. Resolve it from the per-call param env. A config never declares it beside
+    // `auth_source`: the parse refuses the pair.
     let mut input_field_name: Option<String> = None;
     let mut auth_declared = false;
 
@@ -21186,10 +21805,14 @@ pub fn resolve_auth(
         return AuthResolution::NoAuthDeclared;
     }
 
-    // gunbc.design_argument::witness_one_interface: a non-empty caller-supplied input token wins over the ambient env var; absent or
-    // empty falls through to auth_source so dual-declare services (auth_input + auth_source)
-    // get the env-var fallback. Extract the String payload explicitly — a non-Str Value must
-    // NOT produce a stringified-debug Bearer header.
+    // ONE AUTH AUTHORITY. A declared `auth_input` is the ONLY source of the token: the parse refuses a
+    // config that also declares `auth_source` (v1.compiler.parse parse_config_fields), and an input
+    // that is unresolved, empty or not a String refuses here before any request is built. This site
+    // used to fall through to the `auth_source` environment variable whenever the input was empty, so
+    // `auth_token: ""` silently borrowed the process's ambient GITHUB_TOKEN -- and the emitter, reading
+    // the same declaration, ignored the input altogether. A caller that means the ambient credential now
+    // reads it explicitly (extdeps.github.auth github_token). The String payload is extracted
+    // explicitly: a non-Str Value must NOT produce a stringified-debug Bearer header.
     if let Some(ref field) = input_field_name {
         if let Some(Value::Str(tok)) = param_env.lookup(ctx.sym(field)) {
             if !tok.is_empty() {
@@ -21199,7 +21822,11 @@ pub fn resolve_auth(
                 };
             }
         }
-        // input field unresolved or empty — fall through to auth_source attempt below.
+        return AuthResolution::DeclaredButUnwired {
+            reason: format!(
+                "auth_input `{field}` is unresolved, empty or not a String; there is no ambient fallback"
+            ),
+        };
     }
 
     match env_var_name.and_then(|var| resolve_env_var_token(ctx, &var)) {
@@ -21208,8 +21835,7 @@ pub fn resolve_auth(
             token: tok,
         },
         _ => AuthResolution::DeclaredButUnwired {
-            reason: "auth declared but no token resolved (auth_input unresolved/empty, \
-                     auth_source env var absent or empty)"
+            reason: "auth declared but no token resolved (auth_source env var absent or empty)"
                 .to_string(),
         },
     }
@@ -25226,10 +25852,6 @@ macro_rules! v1_builtin_arms {
                     $ctx,
                 )))
             },
-
-            arm "free_call.witness_layer_roots_compile_clean_check" { "witness_layer_roots_compile_clean_check" } => Ok(Some(Value::Bool(
-                crate::cli_run::witness_layer_roots_compile_clean_check(),
-            ))),
 
             arm "free_call.record_generated_artifact_drift_gate_failure_detail" { "record_generated_artifact_drift_gate_failure_detail" } => {
                 if let [Value::Str(detail)] = $positional.as_slice() {
