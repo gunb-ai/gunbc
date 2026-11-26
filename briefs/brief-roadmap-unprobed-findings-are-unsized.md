@@ -1,0 +1,65 @@
+# Worker brief — node://roadmap-unprobed-findings-are-unsized
+LANE: roadmap planning (lane manager sleek-fox-889; escalate to me, not to the operator).
+Repo: gunbc. Base: origin/main at MY briefing was 1d8a1d397675 — BEFORE anything else, re-check current origin/main (git fetch; git log -1) and restate what changed since 1d8a1d397675 for the files you touch.
+DESIGN anchors (DESIGN.md at repo root): gunbc.design_argument::single_authority (estimates derived once), gunbc.design_ruling::estimates_are_one_representation_derived_upward (unsized is listed, never priced)
+Node headline (as of my briefing): an unprobed FindingsOf family makes the item unsized, named with its probe — never priced at one member
+
+## THE ROW, VERBATIM from origin/main 1d8a1d397675 dag/gunbc/roadmap/roadmap_authority.dag
+```
+    roadmap_node(
+      identity: "rn_O7KR37AVRN6K46KKYTTZQ5XPQQ",
+      id: "roadmap-unprobed-findings-are-unsized",
+      owner: "planning",
+      carriers: [
+        Pointer { label: "authority", path: "dag/gunbc/roadmap/roadmap_decomposition.dag" },
+        Pointer { label: "authority", path: "dag/gunbc/roadmap/roadmap_estimate_derivation.dag" },
+        Pointer { label: "witness", path: "dag/test/claim/roadmap/roadmap_estimate_derivation_witness.dag" },
+      ],
+      line: ticket(t: fields(
+        headline: "an unprobed FindingsOf family is unsized, never priced as one member",
+        boundary: "A FindingsOf family's member count is not known until its probe runs, so the pricing must not answer it with an Int. gunbc.design_ruling::estimates_are_one_representation_derived_upward rules that unsized is listed, never priced; the current population_members answers FindingsOf with 1 and piece_leaf_days multiplies the family's days by it, so every unprobed findings family is silently priced as exactly one member and that fabricated count reaches the portfolio totals unmarked. The fix removes the fabricated Int at its source (the population cardinality becomes typed, so stages_leaf_days and stages_leaf_count never see a member count for a findings family), and the one derivation refuses to price an item whose pieces include an unprobed FindingsOf family: it returns Unsized with a typed UnsizedWhy::FindingsUnprobed { family, probe } naming both the family and its probe. The leaf-rule check treats a findings family as non-empty by construction rather than by inventing a count of one. There is still exactly ONE pricing function; the item Gantt already refuses these as PiecesFindingsCount, so after this the Gantt and the derivation answer alike.",
+        displaced_cost: "Unprobed findings families reach the portfolio totals priced as one member each: 18 of them at this HEAD, unmarked, so every number the planning page and the portfolio total quote carries 18 fabricated single-member prices, and the item Gantt and the estimate derivation give two different answers for the same item.",
+        first_slice: "Add the UnsizedWhy::FindingsUnprobed { family, probe } arm and a typed population cardinality; make the derivation return Unsized for any item whose decomposition carries an unprobed FindingsOf family; red first, an item with a findings family answers Unsized naming its probe, and Produced/Reading families still price members x days.",
+        red_control: "Red against today's code, which prices a findings family at 1 x days: an item whose pieces include a FindingsOf family answers Unsized { FindingsUnprobed { family, probe } } naming the probe, NOT Derived at 1 x days; a Produced or Reading family still prices members x days; the live roadmap still derives; stages_leaf_count and the leaf-rule check report no invented member count for a findings family. List which live items flip to unsized.",
+        out_of_scope: "no change to how Produced/Reading families price; no change to the scheduler's order; no new pricing function; the probe execution itself and the findings table it writes are unchanged; sizing the roughly 290 nodes is its own lane",
+        handback: "a PR against main with a green dag-check gate and a red-first witness; the UnsizedWhy::FindingsUnprobed arm with its witness naming the probe; the list of live items that flip to unsized (measured, not asserted); and confirmation the estimates witnesses and the item Gantt's estimate-derivation consumers answer the same, coordinated with tidy-crane-257's #16729",
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "factory", contribution: "the estimates that cannot contradict must also never price what has not been measured: an unprobed findings family is listed as unsized, not defaulted to one member"),
+    ),
+```
+
+
+## Rules you carry (lane: roadmap planning; lane manager = sleek-fox-889)
+- Work only in your dispatched gunbc worktree off current origin/main; commit and push a PR branch. Do NOT merge anything; report PR number to me when at the bar.
+- BOUNDARY (Manager A owns until gunbc#16964 and #16965 land — both STILL OPEN as of 2026-11-24): dag/gunbc/roadmap/roadmap_event_cli.dag, roadmap_event_carrier.dag, roadmap_operator_acceptance.dag, the roadmap-events branch, and node roadmap-criteria-digest-validated-at-write. If your row turns out to need any of those files, STOP that work and message me.
+- Planning rule (gunbc.design_argument::planning_has_one_home, DESIGN.md at repo root): plan content may not become a dependency of any compiler build or generated output.
+- EVIDENCE: CI only parses/typechecks; a claim counts only if EXECUTED on srv1: HEAVY_OWNER=<your-session-id> /home/briansrls/bin/heavy-slot <cmd>, one stage per slot; this lane's ENTITLEMENT IS 2 CONCURRENT srv1 heavy slots per B's install announcement, of which YOU hold at most 1 (tree share of srv1's 12) — serialize your runs, and if you need a second slot for a bounded run ask me with need+duration. heavy-slot is strict FIFO (head-of-line): if acquisition fails while slots look free, capture `cat ~/.heavy-slots/queue; ls ~/.heavy-slots` and report that verbatim, not as saturation. Every run prints HOST, BOOT (cut -c1-8 /proc/sys/kernel/random/boot_id; srv1=c095c0cd), binary sha256 from disk, the commit the binary was BUILT from, the heavy-slot acquisition line, the heavy-slot-<pid>.scope cgroup, and the real rc (never a pipe's). Every search a conclusion rests on prints hit counts. Empty/NoAffected population is VOID, not green. srv1: ssh -n -o BatchMode=yes -o StrictHostKeyChecking=no -o HostName=srv1.tailecbe08.ts.net briansrls@srv1.tailecbe08.ts.net '<cmd>'; work only in ~/scratch/<your-session-id>; never pattern-kill; never list process args.
+- MEASURE ON MAIN FIRST (my read-only precheck below). If the work already landed, do NOT re-implement: verify and go through the historical pair — run the row's control at the closing commit's PARENT (must FAIL / RED) and at the closing commit (must PASS / GREEN), capturing raw output and real rc for both. Acceptance then proceeds normally: dashboard-ops work-item request-acceptance <node> --evidence "..."; the row's red_control text must name the pair before any recording. Recording is CLOSED until the operator announces (see UPDATE) — report such nodes to me as "requirements met, recording blocked".
+- If the row's premise or criteria changed on main since it was written, send me: the node, what changed, the evidence, and affected dependents. Hold, don't improvise.
+- Acceptance bar per row = its red_control and handback fields, verbatim below, executed.
+
+## Files this row touches (my map; verify before editing) + collision notes
+Touches: dag/gunbc/roadmap/roadmap_estimate_derivation.dag, dag/gunbc/roadmap/roadmap_decomposition.dag (stages_leaf_days), dag/test/claim/roadmap/roadmap_estimate_unprobed_findings_red_witness.dag + roadmap_estimate_derivation_witness.dag. Collides with roadmap-estimates-cannot-contradict (same two model files) and roadmap-schedule-leaf-expansion (roadmap_decomposition.dag) — stagger; coordinate with me before editing those files.
+
+## My read-only gap precheck on main (verify, do not trust)
+Main precheck (sleek-fox-889, 2026-11-24, origin/main 1d8a1d397675): LIKELY ALREADY CLOSED on main. Evidence: UnsizedWhy::FindingsUnprobed { family, probe } exists in dag/gunbc/roadmap/roadmap_estimate_derivation.dag:682 with findings_unprobed_cause (:687-690) over a FreeSemigroup (nonempty by construction); pieces_leaf_pricing (:353-362) returns typed Priced/Unpriced via stages_leaf_days; and the row's own RED-FIRST regression witness is kept on main: dag/test/claim/roadmap/roadmap_estimate_unprobed_findings_red_witness.dag. Candidate closing commit: 7e4702ce9604 ("estimates: an unprobed FindingsOf family is unsized, never priced as one member" #16744). Note the row text names tidy-crane-257's #16729 as a prerequisite — already on main (c8f67012daea), and check whether the "stages_leaf_count for the planning page's count read" (added in #16729, NOT this row's red control) was also absorbed; if so, record that in your handback so the count read is not claimed as this row's.
+SMALLEST CHECK: run roadmap_estimate_unprobed_findings_red_witness (value-level red) plus the row's red_control arms (mixed priced+unprobed -> Refused naming family and probe, zero contribution) at 7e4702ce9604^ (RED) and 7e4702ce9604 (GREEN).
+
+## What to send me
+One of: (a) "gap still open" + your plan against the row's files; (b) "already closed on main" + the historical-pair evidence (RED at parent, GREEN at commit, raw PASS/FAIL lines, real rc, HOST/BOOT/binary-sha/built-from-commit/heavy-slot lines for both runs); (c) a STOP: what changed, evidence, affected dependents. Then, if requirements met: dashboard-ops work-item request-acceptance roadmap-unprobed-findings-are-unsized --evidence "...", and report to me; if recording is blocked by #16964/#16965, say "requirements met, recording blocked".
+
+## Pair feasibility (sleek-fox-889 second pass, 2026-11-24, read-only)
+- roadmap_estimate_unprobed_findings_red_witness.dag does NOT exist at 7e4702ce9604^; but the witness header states it compiles against pre-fix main and fails at value level — the RED-FIRST backport (copy file into 7e4702ce9604^ tree, run) is the documented path. GREEN at 7e4702ce9604.
+- Also verify the FreeSemigroup nonempty-by-construction claim and stages_leaf_days typed Priced/Unpriced were in place at 7e4702ce9604 (they are prerequisites from #16729/c8f67012daea); name that dependency in the handback per the row's boundary note.
+- ADD (fourth pass, read-only): git log -S says FreeSemigroup entered roadmap_estimate_derivation.dag at 7e4702ce9604 ITSELF (1 hit), i.e. in this row's own commit — the row text attributing it to #16729 may refer to the decomposition side (stages_leaf_days). Check where the semigroup actually entered, and state the true dependency source in the handback rather than repeating the row's attribution.
+
+## STANDING RULE: both halves of a historical pair must be confirmed executable
+Before naming ANY RED/GREEN commit pair in row text (yours or a discovered closing pair), EXECUTE both halves on srv1 (or prove resolvability) and paste raw output with real unpiped rcs. A closing commit can be unresolvable (e.g. invalid cast in a transitively imported module) while its parent and a later fix both execute — see shell-dag-cron-entry-line-builder, where the named GREEN half refused import-chain resolution and the pair had to be re-pointed to an executable one. A resolve refusal is NOT a verdict; never record a pair you have not seen run at both commits.
+## UPDATE (lane manager, 2026-11-26, at staffing) — supersedes stale text above where they disagree
+- STAFFING BASE: origin/main f501bdf68ba118b2de7d1cf8da88fd3e094cf1a6 (fetch and verify tip before branching). LAB SERVED revision: a58ba3e3d4ae4725915cadbcf6275bc84a25152f (lab pair swapped break-glass 06:56Z; serves source a58ba3e3 + CI release-bins gunbc sha256 9c7449ef..., --version tree = a58ba3e3^{tree}).
+- BOUNDARY LIFTED: gunbc#16964 and #16965 are MERGED — the event-log code files (roadmap_event_cli.dag, roadmap_event_carrier.dag, roadmap_operator_acceptance.dag) and the roadmap-events branch are NO LONGER Manager A's exclusive; roadmap-criteria-digest-validated-at-write remains A's node — do not edit that node's row.
+- RECORDING: CLOSED until the OPERATOR announces (not the two PRs — that gate passed). Report at bar/acceptance as 'requirements met, recording blocked (operator recording gate)'.
+- SLOTS: lane cap is 2 CONCURRENT srv1 heavy slots now (B's install announcement); you hold at most 1 of them; ask me before assuming the second is free.
+- MINT CHECK PASSED: your row is present in a58ba3e3's roadmap_authority.dag and byte-identical to the briefing revision (rowdiff=0). Verbatim row above is authoritative.
+- PRE-DISPATCH POPULATION (B's standing rule): your first step re-runs every premise command your brief prints, at current tip, with command+revision+hit counts in your first report to me. A negative grep says inspected-and-absent, never semantic absence.
