@@ -1755,25 +1755,26 @@ fn provision_codex_runtime_reconcile(
           CodexRuntimeStepUnanswered { cause: c } =>
             match codex_runtime_observe_step(transport: transport, executable: executable) {
               CodexRuntimeStepRan { observed: settled } => {
-                let settled_output = concat(settled.stdout, concat(" ", settled.stderr))
                 if settled.success && codex_runtime_version_identity_satisfied(combined_output: settled.stdout) {
                   toolchain_ensure_reconcile(observed: settled, intent: intent, effect_label: "ProvisionCodexRuntime")
-                } else if !codex_runtime_version_output_answered(output: settled_output) {
-                  // The readback --version produced nothing usable to compare, so the materialize effect is
-                  // still UNKNOWN, not a definite mismatch: keep the materialization-unknown fault. (#17119 item 8.)
+                } else if !settled.success || !codex_runtime_version_output_answered(output: settled.stdout) {
+                  // NOT a mismatch: the readback either did not run to completion (exit != 0, e.g. 126 with
+                  // an empty stdout and a "Permission denied" on stderr) or printed nothing usable on stdout.
+                  // A definite mismatch requires exit 0 AND a stdout that reads as a version. The materialize
+                  // effect stays UNKNOWN and the materialization fault (c) is kept. (#17119 item 7.)
                   provision_codex_runtime_refuse(
                     host: host,
                     observed: CodexRuntimeTransportUnanswered {
-                      cause: concat(c, "; the settling --version readback produced no usable output to compare"),
-                    },
+                      cause: concat(c, "; the settling --version readback did not produce a usable version answer (exit ", concat(to_string(settled.exit_code), "), so the effect stays unknown"),
+                    ),
                     intent: intent,
                   )
                 } else {
                   provision_codex_runtime_refuse(
                     host: host,
                     observed: CodexRuntimeIdentityMismatch {
-                      observed_output: settled_output,
-                    },
+                      observed_output: settled.stdout,
+                    ),
                     intent: intent,
                   )
                 }
@@ -1819,7 +1820,6 @@ fn provision_codex_runtime_reconcile(
                     intent: intent,
                   )
                 CodexRuntimeStepRan { observed: read_back_result } => {
-                  let read_back_output = concat(read_back_result.stdout, concat(" ", read_back_result.stderr))
                   if read_back_result.success
                     && codex_runtime_version_identity_satisfied(combined_output: read_back_result.stdout)
                   {
@@ -1828,13 +1828,14 @@ fn provision_codex_runtime_reconcile(
                       intent: intent,
                       effect_label: "ProvisionCodexRuntime",
                     )
-                  } else if !codex_runtime_version_output_answered(output: read_back_output) {
-                    // The install answered success but the confirming --version gave nothing usable to
-                    // compare, so identity is UNKNOWN, not a definite mismatch. (#17119 item 8.)
+                  } else if !read_back_result.success || !codex_runtime_version_output_answered(output: read_back_result.stdout) {
+                    // The install answered success but the confirming --version either did not run to
+                    // completion (exit != 0) or printed nothing usable on stdout, so identity is UNKNOWN, not
+                    // a definite mismatch. A mismatch requires exit 0 AND a stdout that reads as a version. (#17119 item 7.)
                     provision_codex_runtime_refuse(
                       host: host,
                       observed: CodexRuntimeTransportUnanswered {
-                        cause: "the install answered success but the confirming --version readback produced no usable output to compare",
+                        cause: "the install answered success but the confirming --version readback did not produce a usable version answer (exit ",
                       },
                       intent: intent,
                     )
@@ -1842,7 +1843,7 @@ fn provision_codex_runtime_reconcile(
                     provision_codex_runtime_refuse(
                       host: host,
                       observed: CodexRuntimeIdentityMismatch {
-                        observed_output: read_back_output,
+                        observed_output: read_back_result.stdout,
                       },
                       intent: intent,
                     )
