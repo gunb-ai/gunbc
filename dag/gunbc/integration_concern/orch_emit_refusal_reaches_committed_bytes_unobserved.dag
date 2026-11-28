@@ -5,7 +5,8 @@ module gunbc.integration_concern.orch_emit_refusal_reaches_committed_bytes_unobs
 
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
-import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementEstablished, SuspectedCapabilityGap, orch_emit_refusal_reaches_committed_bytes_unobserved_review }
+import std.types { CommitSha }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, HistoricalDeclaration, Integrated, IntegrationConcern, IntegrationEvidence, RequirementEstablished, RetainedExecutionResult, SuspectedCapabilityGap, orch_emit_refusal_reaches_committed_bytes_unobserved_review }
 
 data orch_emit_refusal_reaches_committed_bytes_unobserved: IntegrationConcern = IntegrationConcern {
   identity: "orch_emit_refusal_reaches_committed_bytes_unobserved",
@@ -20,7 +21,7 @@ data orch_emit_refusal_reaches_committed_bytes_unobserved: IntegrationConcern = 
       decl_ref(module_path: "v2.workflow.ci_workflow_run_emit", decl_name: "ci_workflow_run_emit_refused_poison"),
     ],
   },
-  question: "does any gate at the artifact boundary observe __GUNBC_ORCH_EMIT_REFUSED__? It does not -- only test.claim.compiler_gate_contract_stamp_witness asserts the token absent on one script; gunbc.tier_o_artifact_emit scans only the __GUNBC_INVOKE_EMIT_REFUSED__ family. When ci_workflow_run_emit_pipeline returns a typed Outcome (the same cutover as the invoke emitter), delete the poison and that witness's string_contains together so no orch refusal can be committed unobserved.",
+  question: "close it by making ci_workflow_run_emit_pipeline return a typed Outcome<String>, carried through every job-body chain and unwrapped ONCE at gunbc.generated_artifact_emit artifact_generate into a typed, located ArtifactGenerationRefused, and deleting the poison ci_workflow_run_emit_refused_poison. This change did exactly that for this producer, so the mitigation it superseded -- a marker rendered into committed bytes with the one witness's string_contains as its only observer -- no longer stands for ci_workflow_run_emit_pipeline: the refusal is now typed at its source by type. The __GUNBC_ORCH_EMIT_REFUSED__ token STRING is a shared sentinel still minted by other producers, so the compiler-gate contract-stamp witness's string_contains on it is RETAINED ON PURPOSE (deleting it there would drop the only observer of that still-unretyped producer); that producer's own typed cutover is tracked by gunbc.integration_concern.contract_stamp_string_return_carries_no_typed_refusal.",
   sightings: FreeSemigroup {
     head: ConcernSighting {
       revision: "723fc05d265c4a0b9a97a3a73e0d6f58b1b2d28a",
@@ -32,7 +33,43 @@ data orch_emit_refusal_reaches_committed_bytes_unobserved: IntegrationConcern = 
       },
       account: "Recorded while integrating emitter_string_return_carries_no_typed_refusal. The operator asked, for the orch sentinel, whether anything observes it in rendered output. grep over the tree finds the token __GUNBC_ORCH_EMIT_REFUSED__ asserted absent in exactly one claim (the compiler-gate contract-stamp witness, a per-script assertion) and named in a comment beside fleet_keypair_mint's own token; gunbc.tier_o_artifact_emit.tier_o_workflow_produced scans only the invoke-family prefix. So the orch refusal is unobserved at the artifact boundary outside that one witness. Out of scope for the invoke-emitter PR (its producer is a different module and a different token); recorded so it is not left silent, to be dispatched as its own Outcome cutover.",
     },
-    tail: [],
+    tail: [
+      ConcernSighting {
+        revision: "d5e96be634791abc18fa40da23a8596f62e67629",
+        evidence: FreeSemigroup {
+          head: CitesDeclaration { declaration: decl_ref(module_path: "v2.workflow.ci_workflow_run_emit", decl_name: "ci_workflow_run_emit_pipeline") },
+          tail: [
+            CitesDeclaration { declaration: decl_ref(module_path: "gunbc.generated_artifact_emit", decl_name: "artifact_generate") },
+          ],
+        },
+        account: "Closed by the ci_workflow_run_emit Outcome cutover, scoped to this producer only. ci_workflow_run_emit_pipeline now returns Outcome<String>, carried through every job-body chain and unwrapped ONCE at gunbc.generated_artifact_emit artifact_generate into a typed, located ArtifactGenerationRefused; the poison ci_workflow_run_emit_refused_poison is deleted and no live caller references it. The string_contains on the shared token in the compiler-gate contract-stamp witness is retained on purpose (that producer still mints it; its own cutover is the sibling row). For compiler_gate_workflow and witness_floor_workflow the propagation is carried by the type and witnessed at heal_publisher_job, the one builder taking a bound-step list; no fabricated step is returned anywhere.",
+      },
+    ],
   },
-  disposition: Open,
+  disposition: Integrated { evidence: IntegrationEvidence {
+    integrated_at: "d5e96be634791abc18fa40da23a8596f62e67629" as CommitSha,
+    superseded: [
+      HistoricalDeclaration { at: "0495b2b19bf59d1135d075c587b630a7b1d08443" as CommitSha, module_path: "v2.workflow.ci_workflow_run_emit", decl_name: "ci_workflow_run_emit_refused_poison" },
+    ],
+    replacement: FreeSemigroup {
+      head: decl_ref(module_path: "v2.workflow.ci_workflow_run_emit", decl_name: "ci_workflow_run_emit_pipeline"),
+      tail: [
+        decl_ref(module_path: "gunbc.generated_artifact_emit", decl_name: "artifact_generate"),
+      ],
+    },
+    executions: FreeSemigroup {
+      head: RetainedExecutionResult {
+        control: decl_ref(module_path: "test.claim.orch_emit_refusal_witness", decl_name: "the_isolate_toolchain_intent_renders_and_carries_no_poison_holds"),
+        run: "claim_batch --source-root dag --source-root src/v2 --entry dag/test/claim/orch_emit_refusal_witness.dag --functions <all> --hermetic, srv1, seed 8b434ce74d6, at head d5e96be6347",
+        conclusion: "PASS at head d5e96be6347: the real isolation intent renders through the retyped producer to a byte-identical run body carrying no __GUNBC_ORCH_EMIT_REFUSED__ marker. With the full-corpus render (all 9 GeneratedArtifact variants, 738946 bytes, 0 refused, sha256 e21ce1e7a08c7a4e, BYTE_IDENTICAL against base 0495b2b1) this is the positive control the poison deletion's typed replacement rests on.",
+      },
+      tail: [
+        RetainedExecutionResult {
+          control: decl_ref(module_path: "test.claim.orch_emit_refusal_witness", decl_name: "a_multiline_comment_body_refuses_typed_at_the_producer_holds"),
+          run: "claim_batch --source-root dag --source-root src/v2 --entry dag/test/claim/orch_emit_refusal_witness.dag --functions <all> --hermetic, srv1, seed 8b434ce74d6, at head d5e96be6347",
+          conclusion: "PASS at head d5e96be6347: an unrenderable multiline-comment body refuses typed at the producer with a located diagnostic -- the discriminating RED the deleted string_contains's typed replacement rests on. 2/2 PASS, EXIT 0.",
+        },
+      ],
+    },
+  } },
 }
