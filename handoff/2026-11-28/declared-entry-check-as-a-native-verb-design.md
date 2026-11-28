@@ -43,7 +43,9 @@ compile entry is refused by name at emission.
 
 ## 3. How a fourth verb squares with "THE VERB SET IS CLOSED AND STARTS AT ONE"
 
-This is the question the manager asked, so it is answered first and literally. The rule, in full:
+This is the question the manager asked, so it is answered first and literally. The rule is the closed-set
+comment in `v2.cli.compile_cli`, sitting between `data compiler_pipeline_entry` and `type CliEmitTarget`
+(cited by the declarations it stands between, not by line):
 
 > THE VERB SET IS CLOSED AND STARTS AT ONE. `emit` is the verb the self-host frontier needs and the only one
 > whose realization exists today; a second verb is an arm here, which is a refusal that stops compiling if a
@@ -55,13 +57,17 @@ not implement is a compile-time refusal (exhaustive `match`) rather than a runti
 silent pass. What "starts at one" describes is the state of the *compile-pipeline family* when the file was
 written: `emit` was the only verb whose realization existed. It is not a cap.
 
-The file's own history is the precedent. `check-layout`, `check-references` and `parse-population` are three
-verbs admitted under exactly that discipline — one arm in `cli_roots_verbs` (`CliRootsDifferential`,
-`CliRootsCheckLayout`, `CliRootsCheckReferences`, `CliRootsParsePopulation`), one spelling row
-(`cli_verb_check_layout`, …), one per-verb usage string (`cli_roots_verb_usage`), and the work itself owned by
-`v2.cli.population_verbs` (`check_layout`, `parse_population`, …), while "this module owns only the argv that
-selects one and the status it maps to". Adding a verb is the **practice the rule governs**; the rule's force is
-that each addition must be visible to the compiler as an arm, not that the set stays small.
+The file's own history is the precedent. Three verbs are admitted under exactly that discipline, and each
+lives where its subject lives: one arm of `v2.cli.compile_cli::cli_roots_verbs`
+(`CliRootsDifferential`, `CliRootsCheckLayout`, `CliRootsCheckReferences`, `CliRootsParsePopulation`), one
+spelling row (spellings owned by `v2.cli.population_verb_names`, so this door is not the spelling authority),
+one per-verb usage string (`cli_roots_verb_usage`), and the work in a leaf — check-layout and parse-population
+in `v2.cli.population_verbs` (`check_layout`, `parse_population`), check-references in its own module
+`v2.cli.reference_check::check_references`, and the differential in `v2.cli.if_arm_reader_differential`, whose
+comment in this door reads "Named for exactly what it measures so it does not read as the general census" and
+which is deleted with its module. Meanwhile "this module owns only the argv that selects one and the status it
+maps to". Adding a verb is the **practice the rule governs**; the rule's force is that each addition must be
+visible to the compiler as an arm, not that the set stays small.
 
 The header also names the test a candidate verb must pass to belong here at all:
 
@@ -88,7 +94,9 @@ the whole test.
 Legality of the import is not assumed: the instrument is pinned by claim
 (`the_instrument_names_only_std_and_the_filesystem`) to `std` + `extdeps.filesystem.filesystem_io` and nothing
 else, and none of those reach `v2.compiler.compile`. If a future edit makes the instrument reach the compile
-entry, the emitter refuses the closure by name (the exactly-one rule) — the guard is the compiler, not a review
+entry, the emitter refuses the closure by name -- it admits exactly one `compiler_pipeline_entry` per
+closure, `v1.compiler.emit_rust::compiler_pipeline_entry_decl` answers `none` for both zero and two, and
+`compiler_pipeline_entry_is_ambiguous` refuses the emission — the guard is the compiler, not a review
 habit. The matcher's one declared divergence (the label rule carried as text, with its four tie-claims against
 `src/v1/stage0/src/v1_compiler_infer.rs`) is unaffected: the verb reuses the same instrument, so it cannot
 create a second copy of that rule.
