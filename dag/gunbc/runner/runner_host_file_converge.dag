@@ -3883,6 +3883,10 @@ type FleetHostFileOutcome
   = HostFileLeftInPlace
   | HostFileConvergedByWrite { converged: RemoteFileConverged }
   | HostFileWriteRefused { step: String, reason: String }
+  // dispatched, reply unread: the write may already be at the destination, so the effect is unknown.
+  // Distinct from HostFileWriteRefused (pre-dispatch, nothing was sent) so the live-work guard can
+  // count it as a POSSIBLE change while fleet_host_file_outcome_settled keeps it UNCONFIRMED.
+  | HostFileWriteUnanswered { step: String, reason: String }
   | HostFileNotAttempted { reason: String }
   | HostFileNotAppliedObserveOnly
 
@@ -3974,7 +3978,7 @@ fn write_fleet_host_file(
     // dispatched, reply unread: the file may already be at the destination; never claim ConvergedByWrite
     // and never run the mode-readback as if the write settled. Withhold with the cause, effect unknown.
     TypedRemoteFileConvergenceUnanswered { step: st, reason: why } =>
-      HostFileWriteRefused { step: st, reason: join([st, " was dispatched but its reply could not be read; effect unknown: ", why], "") }
+      HostFileWriteUnanswered { step: st, reason: join([st, " was dispatched but its reply could not be read; effect unknown: ", why], "") }
     TypedRemoteFileConverged { converged: c } =>
       match fleet_host_file_readback_refusal(metadata: observe_fleet_host_file_mode(subject: subject, context: context, file: planned.file)) {
         Absent => HostFileConvergedByWrite { converged: c }
@@ -3987,6 +3991,8 @@ fn fleet_host_file_outcome_settled(outcome: FleetHostFileOutcome) -> Bool {
   match outcome {
     HostFileLeftInPlace => true
     HostFileConvergedByWrite { converged: _ } => true
+    // dispatched, effect unknown: NOT settled. Convergence stays unconfirmed (no readback claims it).
+    HostFileWriteUnanswered { step: _, reason: _ } => false
     HostFileWriteRefused { step: _, reason: _ } => false
     HostFileNotAttempted { reason: _ } => false
     HostFileNotAppliedObserveOnly => false
@@ -3997,6 +4003,8 @@ fn runner_host_file_outcome_wire(outcome: FleetHostFileOutcome) -> String {
   match outcome {
     HostFileLeftInPlace => "left-in-place"
     HostFileConvergedByWrite { converged: _ } => "written-and-read-back"
+    // dispatched, reply unread: never "REFUSED", never "did not run", never "failed" — the effect is unknown.
+    HostFileWriteUnanswered { step: st, reason: why } => join(["DISPATCHED-EFFECT-UNKNOWN step=", st, " ", why], "")
     HostFileWriteRefused { step: st, reason: why } => join(["REFUSED step=", st, " ", why], "")
     HostFileNotAttempted { reason: why } => concat("NOT-ATTEMPTED ", why)
     HostFileNotAppliedObserveOnly => "observe-only"
@@ -5190,6 +5198,9 @@ fn fleet_host_file_result_of_planned(
 fn manager_reload_owed_for_results(results: List<FleetHostFileResult>, also_changed: Bool) -> Bool {
   also_changed || any(results, r => match r.outcome {
     HostFileConvergedByWrite { converged: _ } => true
+    // dispatched, reply unread: a POSSIBLE change. The live-work guard must treat it as pending so a
+    // reload is BARRED while a live slot is undrained (it stays unconfirmed for convergence elsewhere).
+    HostFileWriteUnanswered { step: _, reason: _ } => true
     HostFileLeftInPlace => false
     HostFileWriteRefused { step: _, reason: _ } => false
     HostFileNotAttempted { reason: _ } => false

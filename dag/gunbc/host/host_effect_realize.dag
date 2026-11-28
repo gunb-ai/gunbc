@@ -10927,9 +10927,11 @@ fn build_cache_fd_holder_read(
         SccacheServerTcpPort { port: _ } => ListenerNone
         SccacheServerUnixSocket { path: p } =>
           match build_cache_socket_inode_at_path(path: p, transport: transport) {
-            Absent => ListenerNone
-            Present { value: n } =>
+            InodeLookupUndecided { detail: d } =>
+              ListenerUndecided { detail: d }
+            ListenInodeFound { inode: n } =>
               fd_holder_of_find_output(read: build_cache_socket_holder_read(inode: n, transport: transport))
+            NoListenEntryAtPath => ListenerNone
           }
       }
   }
@@ -10942,18 +10944,30 @@ fn build_cache_fd_holder_read(
 // file's inode, so skipping the walk here because 'nothing is listening' would collapse them -- and
 // collapse them in the direction that unlinks a live process's socket.
 
-fn build_cache_socket_inode_at_path(path: NonEmptyStr, transport: HostEffectTransport) -> NonEmptyStr? {
+// THE STAT OF THE FILE'S OWN INODE IS A READ, AND AN UNREAD READ IS NOT AN ABSENT SOCKET. When there
+// is no LISTEN entry this read is what tells clause (3) whether a process still holds the socket
+// open. A leg that was dispatched but whose reply could not be read (BuildCacheReadUnread) — or one
+// the transport refused (BuildCacheReadRefused) — does NOT establish "no holder": collapsing it to
+// "absent" would let the stale-socket observer default a socket nobody could look at to EndpointStaleSocket
+// and ADMIT an unlink that severs a live process's descriptor. So a failed read carries its cause to
+// InodeLookupUndecided (the caller folds it to ListenerUndecided and withholds the unlink); only a
+// read that ANSWERED "no inode here" is the genuine absence that keeps ListenerNone.
+fn build_cache_socket_inode_at_path(path: NonEmptyStr, transport: HostEffectTransport) -> EndpointInodeLookup {
   match build_cache_host_read_observed(command: stat_inode_command(path: path as String), transport: transport) {
-    BuildCacheReadRefused { reason: _ } => none
-    BuildCacheReadUnread { reason: _ } => none
+    BuildCacheReadRefused { reason: why } =>
+      InodeLookupUndecided { detail: concat("the socket-inode stat was refused before it executed, so no holder could be checked: ", why) as NonEmptyStr }
+    BuildCacheReadUnread { reason: why } =>
+      InodeLookupUndecided { detail: concat("the socket-inode stat was dispatched but its reply could not be read, so no holder could be checked: ", why) as NonEmptyStr }
     BuildCacheReadRan { observed: o } =>
       if o.success == true {
         match trim(o.stdout) {
-          "" => none
-          inode => Present { value: inode as NonEmptyStr }
+          "" => NoListenEntryAtPath
+          inode => ListenInodeFound { inode: inode as NonEmptyStr }
         }
       } else {
-        none
+        // An answered non-zero stat (ENOENT on the path) establishes the file is simply not there —
+        // nothing to hold, so the genuine-absence arm.
+        NoListenEntryAtPath
       }
   }
 }
