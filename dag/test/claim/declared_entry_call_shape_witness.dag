@@ -511,8 +511,11 @@ test fn the_step_never_borrows_the_lanes_reuse_proxy() -> Bool {
   !w_has(hay: env, needle: "FAST_LANE_SKIP")
     && !w_has(hay: run, needle: "steps.fast_lane.outputs.skip")
     && !w_has(hay: run, needle: "fast_lane_reused")
-    && w_has(hay: env, needle: concat(declared_entry_base_env_name, concat(": ", w_dollar_brace(text: "{ github.event.pull_request.base.sha }}"))))
+    // What the step DOES bind, pinned: the event's two ends and the event name, and nothing about the lane.
+    && w_has(hay: env, needle: concat(declared_entry_base_env_name, concat(": ", w_dollar_brace(text: "{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}"))))
     && w_has(hay: env, needle: concat(declared_entry_head_env_name, concat(": ", w_dollar_brace(text: "{ github.event.pull_request.head.sha }}"))))
+    && w_has(hay: env, needle: concat(declared_entry_event_name_env_name, concat(": ", w_dollar_brace(text: "{ github.event_name }}"))))
+    && !w_has(hay: env, needle: "skip")
 }
 
 // THE DEFERRAL KEYS ON THE FACT, NOT THE PROXY. The env word records that a cache was restored; it does not
@@ -531,7 +534,9 @@ test fn the_deferral_asks_the_cli_in_hand_and_reads_only_its_exit_code() -> Bool
     && w_has(hay: run, needle: concat("if '[' ", concat(shv(name: "probe_rc"), " '-gt' '2' ']'")))
     && w_has(hay: run, needle: shv(name: "probe_rc"))
     // A carrier that answers NEITHER code is broken, not reused, and is refused rather than deferred.
-    && w_has(hay: run, needle: "this run's carrier is broken rather than reused")
+    // The needle stops before the apostrophe on purpose: the emitter shell-escapes it (`run'\''s`), and a
+    // needle that crossed it would be asserting the escaping rather than the refusal.
+    && w_has(hay: run, needle: "carrier is broken rather than reused")
 }
 
 // THE DEFERRAL IS TYPED AND LOCATED IN ITS REASON: it names the lane that was reused, the tool that is
@@ -542,7 +547,7 @@ test fn the_step_defers_on_a_carrier_without_the_verb_with_a_notice_that_names_t
   let run = w_step_run(step: w_step())
   w_has(hay: run, needle: "'deferred: the native CLI this job holds")
     && w_has(hay: run, needle: declared_entry_call_shape_carrier_notice)
-    && w_has(hay: run, needle: "have no ")
+    && w_has(hay: run, needle: "has no ")
     && w_has(hay: run, needle: cli_verb_check_entries)
     && w_has(hay: run, needle: "so nothing here can judge a .dag change")
     && w_has(hay: run, needle: "are NOT judged on this run")
@@ -577,7 +582,7 @@ test fn the_deferral_counts_only_a_population_assigned_above_it() -> Bool {
   // change to the arm's condition, which has its own claims and must not be duplicated here.
   let arm = w_before_first(
     hay: w_after_first(hay: run, marker: "deferred: the native CLI this job holds"),
-    marker: "this run's carrier is broken rather than reused"
+    marker: "carrier is broken rather than reused"
   )
   w_has(hay: w_before_first(hay: run, marker: declared_entry_deferral_tally_prefix), needle: "unjudged=$(")
     && w_has(hay: w_before_first(hay: run, marker: declared_entry_deferral_tally_prefix), needle: "unjudged_lines=$(")
@@ -585,7 +590,9 @@ test fn the_deferral_counts_only_a_population_assigned_above_it() -> Bool {
     && !w_has(hay: arm, needle: join(["$", "scope"], ""))
     && !w_has(hay: arm, needle: shv(name: "lines"))
     && !w_has(hay: arm, needle: join(["$", "lines"], ""))
-    && w_has(hay: arm, needle: "the widened reverse-importer set is not enumerable without the verb either")
+    // One literal, not two: the announcement concatenates "the widened" and the rest into separate quoted
+    // words (`the widened'' reverse-importer set`), so the needle names the half that is one literal.
+    && w_has(hay: arm, needle: "reverse-importer set is not enumerable without the verb either")
     && w_has(hay: run, needle: "the deferred scope could not be counted")
 }
 
@@ -642,7 +649,14 @@ test fn the_step_asks_the_verb_for_its_search_keys_and_for_no_verdict() -> Bool 
     && w_has(hay: w_before_first(hay: run, marker: "'git' 'grep'"), needle: concat("'", concat(cli_option_stems, "'")))
     && !w_has(hay: w_before_first(hay: run, marker: "'git' 'grep'"), needle: concat("'", concat(cli_option_candidates_from, "'")))
     && !w_has(hay: run, needle: "sed -n")
-    && !w_has(hay: run, needle: "gunbc.instruments.declared_entry_call_shape")
+    // No path to the instrument reaches a COMMAND: the module name appears once in the whole script, on the
+    // dissolve-marker first line, which is where the carrier's own debt is registered. Asking the verb is
+    // the only route to the judgement; the step never hands a file to an interpreter.
+    && (length(xs: filter(xs: split(s: run, delimiter: "\n"), predicate: fn(l) {
+         w_has(hay: l, needle: "gunbc.instruments.declared_entry_call_shape")
+       })) == 1)
+    && !w_has(hay: w_after_first(hay: run, marker: "'set' '-euo' 'pipefail'"),
+              needle: "gunbc.instruments.declared_entry_call_shape")
 }
 
 // THE REVERSE PASS IS NARROW AND ITS BUDGET ONLY REFUSES UPWARD. `git grep -l -F -f` answers in 8 s what the

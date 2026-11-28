@@ -26,6 +26,7 @@ module v2.test.claim.cli.entries_check_witness
 
 import std.types { Bool, List, String }
 import std.algebra { string_contains }
+import v2.std.text { string_join }
 import std.optional { optional_absent, optional_present }
 import std.process { ExitFailure, ExitSuccess }
 import extdeps.filesystem.filesystem_io { Filesystem }
@@ -55,7 +56,7 @@ data e_dir: String = "dag/test/fixture/declared_entry_call_shape"
 data e_leaf: String = "src/v2/cli/entries_check"
 
 fn e_list(name: String) -> String {
-  join([e_dir, "/", name, ".txt"], "")
+  string_join(fields: [e_dir, "/", name, ".txt"], separator: "")
 }
 
 // THE SAME BYTES THE LEAF WILL READ, taken from the file and not retyped here: the counts tie compares the
@@ -70,7 +71,7 @@ fn e_present(path: String) -> Optional<String> {
 }
 
 fn e_lines(list: List<String>) -> String {
-  join(list, "|")
+  string_join(fields: list, separator: "|")
 }
 
 // ---- the accepting arm ---------------------------------------------------------------------------------
@@ -251,10 +252,10 @@ test fn the_verdict_sentence_is_the_reports_own_parts_in_the_instruments_order()
 test fn the_stems_are_the_instruments_module_rule_and_not_a_path_mechanically_stripped() -> Bool {
   let stems = declared_entry_call_shape_stems(changed_paths: e_read(path: e_list(name: "scope_ok")))
   length(xs: stems) == 3
-    && string_contains(s: join(stems, "|"), pattern: "test.fixture.declared_entry_call_shape.caller_ok")
-    && string_contains(s: join(stems, "|"), pattern: "test.fixture.declared_entry_call_shape.callee")
-    && string_contains(s: join(stems, "|"), pattern: "test.fixture.declared_entry_call_shape.narrow_callee")
-    && !string_contains(s: join(stems, "|"), pattern: ".dag")
+    && string_contains(s: string_join(fields: stems, separator: "|"), pattern: "test.fixture.declared_entry_call_shape.caller_ok")
+    && string_contains(s: string_join(fields: stems, separator: "|"), pattern: "test.fixture.declared_entry_call_shape.callee")
+    && string_contains(s: string_join(fields: stems, separator: "|"), pattern: "test.fixture.declared_entry_call_shape.narrow_callee")
+    && !string_contains(s: string_join(fields: stems, separator: "|"), pattern: ".dag")
 }
 
 // A SCOPE WHOSE PATHS NAME NO MODULE GETS NO KEYS AND NO PASS -- the file under no governed root, which is
@@ -344,10 +345,11 @@ test fn the_entries_plan_asks_the_host_to_walk_no_roots() -> Bool {
 // resolver or a second scanner, it has become a second authority for what a call means, and this claim
 // reddens in CI where somebody reads it.
 test fn the_leaf_reaches_only_the_instrument_and_the_report_shape() -> Bool {
-  e_lines(list: declared_entry_call_shape_import_lines(path: join([e_leaf, ".dag"], ""))) == join([
+  e_lines(list: declared_entry_call_shape_import_lines(path: string_join(fields: [e_leaf, ".dag"], separator: ""))) == string_join(fields: [
     "import std.types { String }",
     "import std.optional { Absent, Optional, Present, optional_absent, optional_present }",
+    "import v2.std.text { string_join }",
     "import v2.cli.population_verbs { PopulationReport }",
     "import gunbc.instruments.declared_entry_call_shape { DeclaredEntryShapeReport, declared_entry_call_shape_report_from_files }",
-  ], "|")
+  ], separator: "|")
 }
