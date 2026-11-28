@@ -2315,13 +2315,14 @@ fn converge_checkout_step(fetch: ConvergeStep, detach: ConvergeStep) -> Converge
     StepDone => StepDone
     StepFailed { cause: dc } => match fetch {
       StepFailed { cause: fc } => StepFailed { cause: join(["git fetch of the pinned revision failed (", fc, "), so the detach could not reach it"], "") }
-      // The fetch succeeded and the detach's step failed. The detach's own cause already says WHICH kind
-      // of non-success it was: a dispatched leg whose reply was lost says "reply was lost / inconsistent
-      // wire shape, effect unknown" (from converge_exec_step), while a genuine non-zero exit says "exit N:
-      // <stderr>". Pass the detach's cause through verbatim -- do NOT prefix "git checkout --detach failed",
-      // which would call a dispatched, effect-unknown leg a definite failure (#17119 item 12; the full fix
-      // is a StepUnanswered arm, deferred -- see the recurring_failure_mode inventory).
-      StepDone => StepFailed { cause: dc }
+      // The fetch succeeded and the detach's step did not reach Done. The detach's own cause already says
+      // WHICH kind of non-success it was: a dispatched leg whose reply was lost says "reply was lost /
+      // inconsistent wire shape, effect unknown" (from converge_exec_step), while a genuine non-zero exit
+      // says "exit N: <stderr>". Prefix the operation name so the diagnostic still names the detach
+      // operation, but add NO "failed"/"did not run" verb -- that verb would call a dispatched,
+      // effect-unknown leg a definite failure (#17119 item 12; the full fix is a StepUnanswered arm,
+      // deferred -- see the recurring_failure_mode inventory).
+      StepDone => StepFailed { cause: join(["git checkout --detach: ", dc], "") }
     }
   }
 }

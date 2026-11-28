@@ -38,12 +38,20 @@ type CodexRuntimeObservation
   // (a pre-dispatch refusal -- nothing was sent); the provision sequence still refuses fail-closed (does not
   // converge), but never says the leg was refused or not run.
   | CodexRuntimeTransportUnanswered { cause: String }
+  // The confirming --version readback ANSWERED (it ran and returned) but the answer is not a usable version:
+  // a non-zero exit (e.g. 126 with an empty stdout) or stdout that does not read as a version. This is NOT
+  // CodexRuntimeTransportUnanswered (the reply would have had to be LOST -- here it arrived) and NOT
+  // CodexRuntimeIdentityMismatch (which asserts a definite wrong version -- a wrong-looking reply is not
+  // proof of a mismatch). Identity could not be ESTABLISHED; whether the runtime is provisioned stays unknown,
+  // and the observed exit is kept so the operator sees what actually happened. (#17119 item 7.)
+  | CodexRuntimeIdentityUnestablished { exit_code: Int, cause: String }
 
 type CodexRuntimeProvisionRefusal
   = RefusalIdentityMismatch
   | RefusalMaterializationFailed
   | RefusalTransport
   | RefusalTransportUnanswered
+  | RefusalIdentityUnestablished
   | RefusalHostUnsupported
 
 type CodexRuntimeProvisionVerdict
@@ -101,6 +109,20 @@ fn provision_codex_runtime_verdict(
             // because whether it took effect is UNKNOWN, not because nothing was sent.
             reason: concat(
               "host_codex_runtime_provision: a codex runtime provision leg was dispatched but its reply could not be read; whether it took effect is unknown; observed: ",
+              c,
+            ) as NonEmptyStr,
+          }
+        CodexRuntimeIdentityUnestablished { exit_code: exit_code, cause: c } =>
+          ProvisionRefused {
+            cause: RefusalIdentityUnestablished,
+            // The readback answered, so this is not "reply could not be read"; and a non-zero/blank read is
+            // not proof of a wrong version, so it is not a mismatch. Identity could not be established and the
+            // observed exit is kept. (#17119 item 7.)
+            reason: concat(
+              concat(
+                concat("host_codex_runtime_provision: bundled Codex identity could not be established; the --version readback answered with exit ", to_string(exit_code)),
+                " and did not yield a usable version, so whether the runtime is provisioned is unknown; observed: ",
+              ),
               c,
             ) as NonEmptyStr,
           }

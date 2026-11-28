@@ -695,6 +695,8 @@ test fn the_receipt_states_an_unread_readback_as_dispatched_unknown_not_nothing_
     cleanup: RemoteStepUnattempted { identity: "cleanup-fixture" as NonEmptyStr },
   })
   string_contains(s: wire, pattern: "grant-readback UNREAD")
-    && string_contains(s: wire, pattern: "dispatched, effect unknown")
+    && string_contains(s: wire, pattern: "unknown")
+    // the cause must name WHICH leg ran, not just that something was unread (review round-5 item II).
+    && string_contains(s: wire, pattern: "enumeration leg")
     && !string_contains(s: wire, pattern: "nothing was installed")
 }

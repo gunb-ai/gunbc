@@ -124,3 +124,45 @@ test fn witness_the_unconditional_sketch_differs_where_it_is_destructive() -> Bo
   ]
   states |> all(s => unconditional_unlink_sketch(observed: s) && (unlinks(observed: s, currency: current()) == false))
 }
+
+// G1 (#17119 round-5): FROM AN OBSERVED SOCKET WITH NO LISTENING ENTRY, the clause-(3) inode stat is
+// the read that decides whether a process still holds the socket open. Three inputs that do NOT
+// positively name an inode -- a lost reply, an answered EMPTY body, and an answered NON-ZERO exit --
+// must each leave the holder UNDECIDED and, through the REAL observer (stale_or_held) and the REAL
+// admission gate (admit_stale_socket_unlink), WITHHOLD the unlink. Before the fix the empty and
+// non-zero arms mapped to genuine absence (NoListenEntryAtPath), which folded to ListenerNone and so
+// made stale_or_held answer EndpointStaleSocket -- admitting an unlink that could sever a live
+// holder's descriptor. This claim drives the fix all the way to the gate, so it is red before it and
+// green after, and it does NOT hand-write the path state (only the reads), so a widened gate reds it.
+fn g1_unreadable_stat_leaves_holder_undecided_and_withholds(input: BuildCacheReadResult) -> Bool {
+  let inode = build_cache_socket_inode_from_stat_read(read: input)
+  // (a) the holder read is UNDECIDED, never an absence.
+  let holder_undecided = match inode {
+    InodeLookupUndecided { detail: _ } => true
+    _ => false
+  }
+  // (b) fold the inode lookup into a listener exactly as build_cache_fd_holder_read's no-listen branch does.
+  let listener = match inode {
+    InodeLookupUndecided { detail: d } => ListenerUndecided { detail: d }
+    ListenInodeFound { inode: _ } => ListenerNone
+    NoListenEntryAtPath => ListenerNone
+  }
+  let reads = build_cache_reads_without_owner(
+    boot_id: HostReadText { text: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" },
+    path_kind: PathKindSocket,
+    listen_inode: NoListenEntryAtPath,
+    listener: listener,
+  )
+  // (c) the real observer then the real gate: the unlink is NOT admitted.
+  holder_undecided && (unlinks(observed: stale_or_held(reads: reads), currency: current()) == false)
+}
+
+test fn witness_an_unreadable_inode_stat_never_admits_the_unlink() -> Bool {
+  let stat_inputs = [
+    BuildCacheReadUnread { reason: "the ssh reply arrived in an inconsistent wire shape" },
+    BuildCacheReadRan { observed: ShellExecObserved { exit_code: 0, success: true, stdout: "", stderr: "" } },
+    BuildCacheReadRan { observed: ShellExecObserved { exit_code: 255, success: false, stdout: "", stderr: "stat: cannot statx" } },
+  ]
+  stat_inputs |> all(input => g1_unreadable_stat_leaves_holder_undecided_and_withholds(input: input))
+}
+

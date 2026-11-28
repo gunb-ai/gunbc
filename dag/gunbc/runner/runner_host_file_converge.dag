@@ -115,6 +115,11 @@ import gunbc.typed_remote_file_write {
   TypedRemoteFileConverged,
   TypedRemoteFileConvergenceRefused,
   TypedRemoteFileConvergenceUnanswered,
+  TypedRemoteFileWriteProgress,
+  StagingBeforeRename,
+  RenamedOrAfter,
+  WriteProgressUnknown,
+  typed_remote_file_write_progress_of_step,
   RemoteFileComparisonReport,
   ComparisonIdentical,
   ComparisonDiffers,
@@ -1663,7 +1668,7 @@ fn runner_slot_reload_is_blocked_by_live_work(
   match population {
     SlotPopulationUnobservable { reason: _ } => true
     SlotPopulationObserved { units: us } => {
-      let write_pending = manager_reload_owed_for_results(results: results, also_changed: also_changed)
+      let write_pending = runner_host_file_write_possibly_changed_for_results(results: results, also_changed: also_changed)
       any(us, r =>
         match r.reach {
           ReachesLiveCgroup =>
@@ -3885,8 +3890,18 @@ type FleetHostFileOutcome
   | HostFileWriteRefused { step: String, reason: String }
   // dispatched, reply unread: the write may already be at the destination, so the effect is unknown.
   // Distinct from HostFileWriteRefused (pre-dispatch, nothing was sent) so the live-work guard can
-  // count it as a POSSIBLE change while fleet_host_file_outcome_settled keeps it UNCONFIRMED.
-  | HostFileWriteUnanswered { step: String, reason: String }
+  // count it as a POSSIBLE change while fleet_host_file_outcome_settled keeps it UNCONFIRMED. `progress`
+  // is the typed position of the lost reply relative to the atomic rename: it decides whether a reload is
+  // OWED (a lost reply before the rename replaced no bytes) without any consumer string-matching the step.
+  | HostFileWriteUnanswered { step: String, progress: TypedRemoteFileWriteProgress, reason: String }
+  // The write SUCCEEDED (bytes published at the destination) but the mode read-back could not verify the
+  // result. This is NOT a success carrier and NOT a refusal: the bytes ARE there, so it is a confirmed
+  // change for the live-work guard and reload-owed -- but it is UNSETTLED for actuation (the mode is
+  // unverified). It deliberately does NOT hold the sealed RemoteFileConverged success carrier (that seal
+  // exists so a "these exact bytes landed, verified" claim cannot be forged; this arm claims no verified
+  // success, so carrying ordinary path+reason is both honest and testable). Distinct from
+  // HostFileWriteRefused so a confirmed write is never reported as "nothing was sent / refused".
+  | HostFileWriteConvergedMetadataUnverified { path: String, reason: String }
   | HostFileNotAttempted { reason: String }
   | HostFileNotAppliedObserveOnly
 
@@ -3978,11 +3993,19 @@ fn write_fleet_host_file(
     // dispatched, reply unread: the file may already be at the destination; never claim ConvergedByWrite
     // and never run the mode-readback as if the write settled. Withhold with the cause, effect unknown.
     TypedRemoteFileConvergenceUnanswered { step: st, reason: why } =>
-      HostFileWriteUnanswered { step: st, reason: join([st, " was dispatched but its reply could not be read; effect unknown: ", why], "") }
+      HostFileWriteUnanswered {
+        step: st,
+        progress: typed_remote_file_write_progress_of_step(step: st),
+        reason: join([st, " was dispatched but its reply could not be read; effect unknown: ", why], ""),
+      }
     TypedRemoteFileConverged { converged: c } =>
       match fleet_host_file_readback_refusal(metadata: observe_fleet_host_file_mode(subject: subject, context: context, file: planned.file)) {
         Absent => HostFileConvergedByWrite { converged: c }
-        Present { value: why } => HostFileWriteRefused { step: "metadata-readback", reason: why }
+        // The bytes ARE published (the write converged); only the mode read-back is unreadable. That is a
+        // CONFIRMED change whose mode is unverified -- NOT a refusal. Labeling it HostFileWriteRefused would
+        // tell the live-work guard nothing changed, so a reload could reach live undrained work over a real
+        // change. Carry the path and the unverified-mode cause as their own arm (not the sealed success carrier).
+        Present { value: why } => HostFileWriteConvergedMetadataUnverified { path: planned.file.path as String, reason: why }
       }
   }
 }
@@ -3992,7 +4015,9 @@ fn fleet_host_file_outcome_settled(outcome: FleetHostFileOutcome) -> Bool {
     HostFileLeftInPlace => true
     HostFileConvergedByWrite { converged: _ } => true
     // dispatched, effect unknown: NOT settled. Convergence stays unconfirmed (no readback claims it).
-    HostFileWriteUnanswered { step: _, reason: _ } => false
+    HostFileWriteUnanswered { step: _, progress: _, reason: _ } => false
+    // bytes published but the mode read-back could not verify: UNSETTLED for actuation (the mode is unverified).
+    HostFileWriteConvergedMetadataUnverified { path: _, reason: _ } => false
     HostFileWriteRefused { step: _, reason: _ } => false
     HostFileNotAttempted { reason: _ } => false
     HostFileNotAppliedObserveOnly => false
@@ -4004,7 +4029,10 @@ fn runner_host_file_outcome_wire(outcome: FleetHostFileOutcome) -> String {
     HostFileLeftInPlace => "left-in-place"
     HostFileConvergedByWrite { converged: _ } => "written-and-read-back"
     // dispatched, reply unread: never "REFUSED", never "did not run", never "failed" — the effect is unknown.
-    HostFileWriteUnanswered { step: st, reason: why } => join(["DISPATCHED-EFFECT-UNKNOWN step=", st, " ", why], "")
+    HostFileWriteUnanswered { step: st, progress: _, reason: why } => join(["DISPATCHED-EFFECT-UNKNOWN step=", st, " ", why], "")
+    // bytes published, mode read-back unreadable: the write DID happen, so never "REFUSED" and never "did not
+    // run" -- the write landed, only its mode is unverified.
+    HostFileWriteConvergedMetadataUnverified { path: p, reason: why } => join(["WRITTEN-BUT-MODE-UNVERIFIED path=", p, " ", why], "")
     HostFileWriteRefused { step: st, reason: why } => join(["REFUSED step=", st, " ", why], "")
     HostFileNotAttempted { reason: why } => concat("NOT-ATTEMPTED ", why)
     HostFileNotAppliedObserveOnly => "observe-only"
@@ -5189,18 +5217,39 @@ fn fleet_host_file_result_of_planned(
   }
 }
 
-// A RELOAD IS OWED WHENEVER THIS RUN PUT A FRAGMENT ON DISK. The manager's own NeedDaemonReload word
-// is read by reload_runner_host_manager; it is NOT the gate HERE: a file written this instant is owed
-// a reload by THIS run even if the manager's poll has not flagged the unit yet (and a run that wrote a
-// template whose enable would name it must reload before the enable -- the ordering half of the parent's
-// ruling on converge run 43448221797). A leave-in-place, a refusal, a not-attempted and an observe-only
-// outcome each owe nothing; one write anywhere owes everything.
-fn manager_reload_owed_for_results(results: List<FleetHostFileResult>, also_changed: Bool) -> Bool {
+// TWO QUESTIONS THIS RUN'S WRITES ANSWER, and the earlier single predicate conflated them.
+// (a) POSSIBLY-CHANGED: did this run touch bytes such that a daemon-reload reaching a live, UNDRAINED slot
+// would land a change on running work? Anything that touched the write path -- a confirmed write, a write
+// whose reply was lost at ANY step (a lost reply before the rename still touched the staging path and a
+// later retry can still publish), and a published write whose mode read-back is unverified -- counts as a
+// possible change, so the live-work guard BARs the reload while live undrained work remains. A
+// leave-in-place, a genuine pre-dispatch refusal, a not-attempted and an observe-only owe the guard nothing.
+fn runner_host_file_write_possibly_changed_for_results(results: List<FleetHostFileResult>, also_changed: Bool) -> Bool {
   also_changed || any(results, r => match r.outcome {
     HostFileConvergedByWrite { converged: _ } => true
-    // dispatched, reply unread: a POSSIBLE change. The live-work guard must treat it as pending so a
-    // reload is BARRED while a live slot is undrained (it stays unconfirmed for convergence elsewhere).
-    HostFileWriteUnanswered { step: _, reason: _ } => true
+    HostFileWriteUnanswered { step: _, progress: _, reason: _ } => true
+    HostFileWriteConvergedMetadataUnverified { path: _, reason: _ } => true
+    HostFileLeftInPlace => false
+    HostFileWriteRefused { step: _, reason: _ } => false
+    HostFileNotAttempted { reason: _ } => false
+    HostFileNotAppliedObserveOnly => false
+  })
+}
+
+// (b) RELOAD-OWED: is there EVIDENCE a daemon-reload must run -- did a write replace the destination bytes?
+// A confirmed write and a published-but-mode-unverified write do. A lost reply BEFORE the rename replaced no
+// destination bytes, so it is not evidence a reload is owed and must not, alone, select PreReloadAttempt; a
+// lost reply AT/after the rename may have replaced them, so it is reload-owed evidence. A lost reply whose
+// step is outside the closed set is treated as reload-owed -- a daemon-reload is idempotent, so erring
+// toward reloading a change we cannot rule out is the safe direction. The manager's own NeedDaemonReload
+// word is a SEPARATE source (read by reload_runner_host_manager / the population pending read), not this.
+fn runner_host_file_reload_owed_for_results(results: List<FleetHostFileResult>, also_changed: Bool) -> Bool {
+  also_changed || any(results, r => match r.outcome {
+    HostFileConvergedByWrite { converged: _ } => true
+    HostFileWriteConvergedMetadataUnverified { path: _, reason: _ } => true
+    HostFileWriteUnanswered { step: _, progress: StagingBeforeRename, reason: _ } => false
+    HostFileWriteUnanswered { step: _, progress: RenamedOrAfter, reason: _ } => true
+    HostFileWriteUnanswered { step: _, progress: WriteProgressUnknown, reason: _ } => true
     HostFileLeftInPlace => false
     HostFileWriteRefused { step: _, reason: _ } => false
     HostFileNotAttempted { reason: _ } => false
@@ -5258,7 +5307,7 @@ fn runner_host_reload_ordering(
   let withheld_reason = "the slot memory-cap phase withheld the host (see caps WITHHELD) and a running, undrained slot carries a pending change; no daemon-reload may reach running slots"
   let pre = if barred && blocked {
     PreReloadWithheld { reason: withheld_reason }
-  } else if manager_reload_owed_for_results(results: results, also_changed: also_changed) || runner_slot_population_has_pending_reload_read(population: population) {
+  } else if runner_host_file_reload_owed_for_results(results: results, also_changed: also_changed) || runner_slot_population_has_pending_reload_read(population: population) {
     PreReloadAttempt
   } else {
     PreReloadNotOwed
@@ -5284,7 +5333,7 @@ fn runner_host_pre_actuation_reload(
   pending_on_manager: Bool,
 ) -> RunnerHostManagerReload
 {
-  let wrote = manager_reload_owed_for_results(results: results, also_changed: also_changed)
+  let wrote = runner_host_file_reload_owed_for_results(results: results, also_changed: also_changed)
   if !wrote && !pending_on_manager { ManagerReloadNotOwed } else {
     match mode {
       FleetHostFilesObserveOnly => ManagerReloadOwedNotAttempted { reason: "observe-only" }

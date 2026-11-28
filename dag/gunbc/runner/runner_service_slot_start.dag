@@ -165,12 +165,14 @@ fn service_slot_start_failure_reason(run: ServiceSlotStartRun) -> String {
       } else if not_active > 0 {
         "not every slot is active"
       } else {
-        // No slot was OBSERVED non-active and none was unread, yet the run is held: the failing units were
-        // never dispatched (not-started). Keep the not-started cause -- "not every slot is active" would
-        // assert a definite non-active for a unit that was never sent.
+        // No slot was OBSERVED non-active and none was unread, yet the run is held: the failing units' start
+        // was never confirmed. Their cause is "systemd-run exited N: ..." -- systemd-run RAN, so the unit WAS
+        // dispatched; this must not say "never dispatched". Keep the not-started cause and say the start was
+        // not confirmed (a start whose systemd-run exited non-zero never reached active, without asserting a
+        // definite non-active the readback never established).
         match filter(us, u => match u { ServiceSlotUnitNotStarted { unit: _, cause: _ } => true _ => false }).take(n: 1).last() {
           Present { value: ServiceSlotUnitNotStarted { unit: u, cause: c } } =>
-            join(["a slot was never dispatched: ", u as String, " not-started: ", c], "")
+            join(["start was not confirmed: ", u as String, " ", c], "")
           Absent => "no slot reached active"
         }
       }

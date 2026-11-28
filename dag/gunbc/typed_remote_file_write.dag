@@ -299,6 +299,31 @@ type TypedRemoteFileWriteStep {
   stdin_payload: String
 }
 
+// THE CLOSED WRITE SEQUENCE, TYPED WHERE THE LABELS ARE MINTED. The converge runs, in order, the steps
+// named by the literals below: unlink-staging, stage, validate, mode, the pre-rename re-read-compare,
+// then the atomic rename that publishes the bytes, then the post-rename compare. When a step's reply is
+// lost, whether the DESTINATION bytes were replaced depends on whether the failure was before or at/after
+// the rename -- and whether a daemon reload is owed depends on exactly that. This is the SINGLE AUTHORITY
+// that maps a minted step label to that typed position, so every consumer decides on a typed value rather
+// than string-matching a step label (gunbc.design_argument::fail_closed: no classification by refusal text).
+// A label outside this closed set is Unknown; it is never silently guessed onto either side.
+type TypedRemoteFileWriteProgress
+  = StagingBeforeRename      // reply lost before the rename: this run did NOT replace the destination bytes
+  | RenamedOrAfter           // the rename itself or the post-rename compare: the destination may have been replaced
+  | WriteProgressUnknown     // a step label outside the closed set: progress relative to the publish is unknown
+
+fn typed_remote_file_write_progress_of_step(step: String) -> TypedRemoteFileWriteProgress {
+  match step {
+    "unlink-staging" => StagingBeforeRename
+    "stage" => StagingBeforeRename
+    "validate" => StagingBeforeRename
+    "mode" => StagingBeforeRename
+    "rename" => RenamedOrAfter
+    "compare" => RenamedOrAfter
+    _ => if step == typed_remote_file_re_read_compare_step { StagingBeforeRename } else { WriteProgressUnknown }
+  }
+}
+
 fn typed_remote_file_fresh_staging_steps(write: TypedRemoteFileWrite) -> List<TypedRemoteFileWriteStep> {
   [
     TypedRemoteFileWriteStep {

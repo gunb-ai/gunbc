@@ -328,6 +328,7 @@ import gunbc.host.host_codex_runtime_provision_verdict {
   CodexRuntimeIdentityMismatch,
   CodexRuntimeTransportRefused,
   CodexRuntimeTransportUnanswered,
+  CodexRuntimeIdentityUnestablished,
   ProvisionConverged,
   ProvisionRefused,
 }
@@ -1759,14 +1760,16 @@ fn provision_codex_runtime_reconcile(
                 if settled.success && codex_runtime_version_identity_satisfied(combined_output: settled.stdout) {
                   toolchain_ensure_reconcile(observed: settled, intent: intent, effect_label: "ProvisionCodexRuntime")
                 } else if !settled.success || !codex_runtime_version_output_answered(output: settled.stdout) {
-                  // NOT a mismatch: the readback either did not run to completion (exit != 0, e.g. 126 with
-                  // an empty stdout and a "Permission denied" on stderr) or printed nothing usable on stdout.
-                  // A definite mismatch requires exit 0 AND a stdout that reads as a version. The materialize
-                  // effect stays UNKNOWN and the materialization fault (c) is kept. (#17119 item 7.)
+                  // NOT a mismatch and NOT a lost reply: the readback ANSWERED but its answer is not a usable
+                  // version (exit != 0, e.g. 126 with an empty stdout, or stdout that does not read as a
+                  // version). A definite mismatch requires exit 0 AND a stdout that reads as a version. Identity
+                  // could not be ESTABLISHED; the materialize effect stays UNKNOWN and the materialization fault
+                  // (c) is kept, with the observed exit. (#17119 item 7.)
                   provision_codex_runtime_refuse(
                     host: host,
-                    observed: CodexRuntimeTransportUnanswered {
-                      cause: concat(c, "; the settling --version readback did not produce a usable version answer (exit ", concat(to_string(settled.exit_code), "), so the effect stays unknown")),
+                    observed: CodexRuntimeIdentityUnestablished {
+                      exit_code: settled.exit_code,
+                      cause: c,
                     },
                     intent: intent,
                   )
@@ -1830,13 +1833,16 @@ fn provision_codex_runtime_reconcile(
                       effect_label: "ProvisionCodexRuntime",
                     )
                   } else if !read_back_result.success || !codex_runtime_version_output_answered(output: read_back_result.stdout) {
-                    // The install answered success but the confirming --version either did not run to
-                    // completion (exit != 0) or printed nothing usable on stdout, so identity is UNKNOWN, not
-                    // a definite mismatch. A mismatch requires exit 0 AND a stdout that reads as a version. (#17119 item 7.)
+                    // The install answered success but the confirming --version ANSWERED with something that is
+                    // not a usable version (exit != 0, e.g. 126, or stdout that does not read as a version). That
+                    // is neither a lost reply (it arrived) nor a definite mismatch (which needs exit 0 AND a
+                    // stdout that reads as a version). Identity could not be ESTABLISHED; the observed exit is
+                    // kept. (#17119 item 7.)
                     provision_codex_runtime_refuse(
                       host: host,
-                      observed: CodexRuntimeTransportUnanswered {
-                        cause: concat("the install answered success but the confirming --version readback did not produce a usable version answer (exit ", concat(to_string(read_back_result.exit_code), "), so the effect stays unknown")),
+                      observed: CodexRuntimeIdentityUnestablished {
+                        exit_code: read_back_result.exit_code,
+                        cause: "the install answered success but the confirming --version readback did not yield a usable version",
                       },
                       intent: intent,
                     )
@@ -10970,11 +10976,19 @@ fn build_cache_fd_holder_read(
 // open. A leg that was dispatched but whose reply could not be read (BuildCacheReadUnread) — or one
 // the transport refused (BuildCacheReadRefused) — does NOT establish "no holder": collapsing it to
 // "absent" would let the stale-socket observer default a socket nobody could look at to EndpointStaleSocket
-// and ADMIT an unlink that severs a live process's descriptor. So a failed read carries its cause to
-// InodeLookupUndecided (the caller folds it to ListenerUndecided and withholds the unlink); only a
-// read that ANSWERED "no inode here" is the genuine absence that keeps ListenerNone.
-fn build_cache_socket_inode_at_path(path: NonEmptyStr, transport: HostEffectTransport) -> EndpointInodeLookup {
-  match build_cache_host_read_observed(command: stat_inode_command(path: path as String), transport: transport) {
+// and ADMIT an unlink that severs a live process's descriptor. So a failed read — refused, unread,
+// a successful stat that returned an empty inode, or a non-zero stat — carries its cause to
+// InodeLookupUndecided (the caller folds it to ListenerUndecided and withholds the unlink). This read
+// yields a positive inode or it is UNDECIDED; it never itself claims genuine absence, because the path
+// was already observed to be a socket and only the completed /proc/net/unix LISTEN scan can establish
+// the absence that clause (3) needs.
+// THE PURE MAPPING, SEPARATED SO THE THREE UNREADABLE STAT INPUTS ARE TESTABLE AT THE REAL GATE
+// without a wet transport. Given the STAT's own read result it returns the clause-(3) endpoint inode
+// read: a positive inode, or UNDECIDED for every reply that does not positively name an inode. It
+// NEVER returns the genuine-absence arm, because this read runs only against a path already observed
+// to be a socket -- genuine absence is established only by the completed /proc/net/unix LISTEN scan.
+fn build_cache_socket_inode_from_stat_read(read: BuildCacheReadResult) -> EndpointInodeLookup {
+  match read {
     BuildCacheReadRefused { reason: why } =>
       InodeLookupUndecided { detail: concat("the socket-inode stat was refused before it executed, so no holder could be checked: ", why) as NonEmptyStr }
     BuildCacheReadUnread { reason: why } =>
@@ -10982,15 +10996,28 @@ fn build_cache_socket_inode_at_path(path: NonEmptyStr, transport: HostEffectTran
     BuildCacheReadRan { observed: o } =>
       if o.success == true {
         match trim(o.stdout) {
-          "" => NoListenEntryAtPath
+          // A SUCCESSFUL stat that returned NO INODE is not a read that answered "no inode here":
+          // a stat of an existing socket always yields one, so an empty body is an unread result.
+          // On an OBSERVED socket it does not establish the absence of a holder, so the holder stays
+          // UNDECIDED and the unlink is withheld, rather than defaulting to the genuine-absence arm.
+          "" =>
+            InodeLookupUndecided { detail: "the socket-inode stat answered success but returned an empty inode, which is not a read that establishes the socket has no holder; the holder is undecided and the unlink is withheld" as NonEmptyStr }
           inode => ListenInodeFound { inode: inode as NonEmptyStr }
         }
       } else {
-        // An answered non-zero stat (ENOENT on the path) establishes the file is simply not there —
-        // nothing to hold, so the genuine-absence arm.
-        NoListenEntryAtPath
+        // A NON-ZERO stat on an OBSERVED socket does NOT establish the file is absent: the path was
+        // already observed to be a socket, so a failed stat is a failed READ, not ENOENT-of-absence.
+        // Treat it as undecided (withhold the unlink) rather than defaulting a socket nobody could
+        // stat to genuine absence -- the direction that would admit severing a live holder's socket.
+        InodeLookupUndecided { detail: concat("the socket-inode stat answered a non-zero exit (", concat(to_string(o.exit_code), ")); the path was observed to be a socket, so a failed stat is a failed read, not absence, so the holder is undecided and the unlink is withheld")) as NonEmptyStr }
       }
   }
+}
+
+fn build_cache_socket_inode_at_path(path: NonEmptyStr, transport: HostEffectTransport) -> EndpointInodeLookup {
+  build_cache_socket_inode_from_stat_read(
+    read: build_cache_host_read_observed(command: stat_inode_command(path: path as String), transport: transport),
+  )
 }
 
 fn build_cache_socket_holder_read(inode: NonEmptyStr, transport: HostEffectTransport) -> HostRead {
