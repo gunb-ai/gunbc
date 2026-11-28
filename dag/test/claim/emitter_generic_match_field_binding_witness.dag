@@ -32,7 +32,7 @@ module test.claim.emitter_generic_match_field_binding_witness
 // generic-enum field bindings -- not any match binding, not arm order, not fn-return. Tracked at
 // gunbc.recurring_failure_mode generic_match_field_binding_keeps_its_type_parameter.
 
-fn w_generic_optional_field_binding_from_a_parameter_realizes_the_cast() -> Bool {
+test fn w_generic_optional_field_binding_from_a_parameter_realizes_the_cast() -> Bool {
   compile_dag_rust_emit_check(
     "module genmbind_a\nimport std.types { String, Bool, NonEmptyStr }\n\nfn use_c(p: Optional<NonEmptyStr>) -> String {\n  match p {\n    Absent {} => \"none\"\n    Present { value: v } => v as String\n  }\n}\n\ndata emit_hook_a: String = use_c(p: Present { value: \"a\" as NonEmptyStr })\n",
     "src/genmbind_a.rs",
@@ -41,7 +41,7 @@ fn w_generic_optional_field_binding_from_a_parameter_realizes_the_cast() -> Bool
   )
 }
 
-fn w_generic_optional_field_binding_from_an_fn_return_realizes_the_cast() -> Bool {
+test fn w_generic_optional_field_binding_from_an_fn_return_realizes_the_cast() -> Bool {
   compile_dag_rust_emit_check(
     "module genmbind_b\nimport std.types { String, Bool, NonEmptyStr }\n\nfn opt_b(b: Bool) -> Optional<NonEmptyStr> {\n  if b { Present { value: \"x\" as NonEmptyStr } } else { Present { value: \"y\" as NonEmptyStr } }\n}\n\nfn use_b(b: Bool) -> String {\n  let p = opt_b(b: b)\n  match p {\n    Absent {} => \"none\"\n    Present { value: v } => v as String\n  }\n}\n\ndata emit_hook_b: String = use_b(b: true)\n",
     "src/genmbind_b.rs",
@@ -50,7 +50,7 @@ fn w_generic_optional_field_binding_from_an_fn_return_realizes_the_cast() -> Boo
   )
 }
 
-fn w_nongeneric_enum_field_binding_still_emits() -> Bool {
+test fn w_nongeneric_enum_field_binding_still_emits() -> Bool {
   compile_dag_rust_emit_check(
     "module genmbind_g\nimport std.types { String, Bool, NonEmptyStr }\n\ntype GEnum = GOne { value: NonEmptyStr } | GOther\n\ndata g_one: GEnum = GOne { value: \"g\" as NonEmptyStr }\n\nfn use_g(e: GEnum) -> String {\n  match e {\n    GOne { value: v } => v as String\n    GOther => \"other\"\n  }\n}\n\ndata emit_hook_g: String = use_g(e: g_one)\n",
     "src/genmbind_g.rs",
@@ -68,7 +68,7 @@ fn w_nongeneric_enum_field_binding_still_emits() -> Bool {
 // COPRODUCT DECLARATION with the use site's resolved arguments, and that is the one place the field's
 // resolved node is bound, so the `as` crossing on the field bound out of the match emits realized with no
 // ``compile_error!``. This is the control that keeps a second path from coming back.
-fn w_generic_callee_field_binding_realizes_the_cast() -> Bool {
+test fn w_generic_callee_field_binding_realizes_the_cast() -> Bool {
   compile_dag_rust_emit_check(
     "module genmbind_c\nimport std.types { String, Bool, NonEmptyStr }\n\nfn f<T>(x: T) -> Optional<T> {\n  Present { value: x }\n}\n\nfn use_c(x: NonEmptyStr) -> String {\n  let p = f(x: x)\n  match p {\n    Absent {} => \"none\"\n    Present { value: v } => v as String\n  }\n}\n\ndata emit_hook_c: String = use_c(x: \"c\" as NonEmptyStr)\n",
     "src/genmbind_c.rs",
