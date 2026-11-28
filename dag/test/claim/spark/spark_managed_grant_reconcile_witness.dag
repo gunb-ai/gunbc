@@ -21,7 +21,7 @@ import gunbc.spark.managed_access_bootstrap {
   spark_managed_grant_argv,
   spark_managed_grant_sudoers_command,
 }
-import gunbc.spark.managed_access_bootstrap { GrantEnumerated, GrantAbsent, GrantProbeRefused }
+import gunbc.spark.managed_access_bootstrap { GrantEnumerated, GrantAbsent, GrantProbeRefused, GrantProbeUnanswered }
 import gunbc.spark.managed_grant_reconcile {
   spark_managed_grant_standing_from_outcome,
   spark_managed_grants_to_install,
@@ -593,4 +593,22 @@ test fn an_unread_standing_is_its_own_admission_and_not_nothing_needed() -> Bool
   spark_managed_grants_install_unobserved(outcome: GrantProbeRefused { cause: "leg refused" }).length()
       == spark_managed_grant_population.length()
     && spark_managed_grants_install_unobserved(outcome: GrantEnumerated { listing: srv6_listing_with_inspect }).length() == 0
+}
+
+// item 9 (round-4 sweep): an enumeration/probe leg that WAS DISPATCHED but came back unread
+// (overran / wire-inconsistent) is "the grant probe leg was dispatched; state unknown", NEVER
+// "the grant probe leg never ran" and never not-held. The classifier drives every downstream
+// standing, so this is the production decision.
+test fn an_unanswered_probe_is_dispatched_unknown_not_never_ran() -> Bool {
+  match spark_managed_grant_standing_from_outcome(
+    grant: linger_grant(),
+    outcome: GrantProbeUnanswered { cause: "the sudo -n -l leg overran its deadline" },
+  ) {
+    GrantHeld { grant: _ } => false
+    GrantNotHeld { grant: _ } => false
+    GrantStandingUnobserved { grant: _, cause: c } =>
+      string_contains(s: c as String, pattern: "dispatched")
+        && string_contains(s: c as String, pattern: "unknown")
+        && !string_contains(s: c as String, pattern: "never ran")
+  }
 }

@@ -41,6 +41,7 @@ import gunbc.spark.grant_privileged_operation {
   GrantReadbackConfirmed,
   GrantReadbackDisagreed,
   GrantReadbackNotAttempted,
+  GrantReadbackUnread,
   SparkGrantInstallAwaitingOperatorCredential,
 }
 import gunbc.remote_operation {
@@ -682,4 +683,18 @@ test fn a_dispatched_unknown_step_is_its_own_standing_never_failed() -> Bool {
         string_contains(remote_step_standing_wire(standing: refused), "failed:")
       _ => false
     }
+}
+
+// item 9 (round-4 sweep): an install leg that was DISPATCHED but whose enumeration reply came back
+// unread is "dispatched, effect unknown", NOT "not attempted: nothing was installed". The receipt
+// must say UNREAD/dispatched and must never claim nothing was installed.
+test fn the_receipt_states_an_unread_readback_as_dispatched_unknown_not_nothing_installed() -> Bool {
+  let wire = spark_grant_install_outcome_wire(outcome: SparkGrantInstallExecuted {
+    host: "srv6", grant: RebootThisHost, standings: [], privileged: [],
+    readback: GrantReadbackUnread { cause: "the enumeration leg was dispatched, its reply could not be read" as NonEmptyStr },
+    cleanup: RemoteStepUnattempted { identity: "cleanup-fixture" as NonEmptyStr },
+  })
+  string_contains(s: wire, pattern: "grant-readback UNREAD")
+    && string_contains(s: wire, pattern: "dispatched, effect unknown")
+    && !string_contains(s: wire, pattern: "nothing was installed")
 }

@@ -76,7 +76,7 @@ import gunbc.spark.managed_grant_reconcile {
 }
 import gunbc.spark.dgx_procurement { dgx_spark_procurement_intent }
 import gunbc.fleet.fleet_ssh_locus { prepare_fleet_ssh_agent_context, FleetSshContextReady, FleetSshContextRefused }
-import gunbc.spark.managed_access_bootstrap { SparkGrantOutcome, GrantEnumerated, GrantAbsent, GrantProbeRefused }
+import gunbc.spark.managed_access_bootstrap { SparkGrantOutcome, GrantEnumerated, GrantAbsent, GrantProbeRefused, GrantProbeUnanswered }
 import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_posix_accounts { fleet_bootstrap_principal_login }
 
@@ -526,10 +526,11 @@ fn spark_exact_grant_row(context: FleetSshExecutionContext, host: String, princi
       ProbeLegRefused { cause: why } => GrantProbeRefused { cause: why }
       // AN OVERRUN NEVER BECOMES GrantAbsent: "the probe ran out of wall clock" is not evidence that
       // the principal holds no grant, and reading it that way would authorize a grant change on a host
-      // whose state was simply not observed.
+      // whose state was simply not observed. It is not "refused before sending" either -- the leg WAS
+      // dispatched, so its state is UNKNOWN (GrantProbeUnanswered).
       ProbeLegOverran { deadline: d } =>
-        GrantProbeRefused { cause: typed_argv_exec_overran_reason(leg_hint: "grant-listing", deadline: d) }
-      ProbeLegWireInconsistent { cause: why } => GrantProbeRefused { cause: why as String }
+        GrantProbeUnanswered { cause: typed_argv_exec_overran_reason(leg_hint: "grant-listing", deadline: d) }
+      ProbeLegWireInconsistent { cause: why } => GrantProbeUnanswered { cause: why as String }
       ProbeLegRan { exit_code: e, success: ok, stdout: o, stderr: er } =>
         if ok {
           GrantEnumerated { listing: o }
@@ -553,6 +554,7 @@ fn spark_grant_report_refusal(report: SparkGrantReport) -> String? {
           Present { value: _ } => acc
           Absent => match row.outcome {
             GrantProbeRefused { cause: c } => Present { value: join(["host=", row.host, " principal=", row.principal, " probe-refused cause=", c], "") }
+            GrantProbeUnanswered { cause: c } => Present { value: join(["host=", row.host, " principal=", row.principal, " probe-unanswered (dispatched, reply unreadable, grant state unknown) cause=", c], "") }
             GrantEnumerated { listing: _ } => none
             GrantAbsent { detail: _ } => none
           }
@@ -578,6 +580,7 @@ fn spark_grant_row_listing_text(row: SparkGrantRow) -> String {
     GrantEnumerated { listing: l } => join(["grant host=", row.host, " principal=", row.principal, " enumerated:\n", l, "\n"], "")
     GrantAbsent { detail: d } => join(["grant host=", row.host, " principal=", row.principal, " NO-PASSWORDLESS-GRANT ", d, "\n"], "")
     GrantProbeRefused { cause: c } => join(["grant host=", row.host, " principal=", row.principal, " probe-refused cause=", c, "\n"], "")
+    GrantProbeUnanswered { cause: c } => join(["grant host=", row.host, " principal=", row.principal, " probe-unanswered (dispatched, reply unreadable, grant state unknown) cause=", c, "\n"], "")
   }
 }
 

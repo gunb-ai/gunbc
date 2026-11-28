@@ -954,6 +954,10 @@ type SparkGrantReadback
   = GrantReadbackConfirmed
   | GrantReadbackDisagreed { standing: NonEmptyStr }
   | GrantReadbackNotAttempted
+  // The enumeration leg WAS DISPATCHED and its reply could not be read, so the readback neither
+  // confirms nor disagrees: the grant effect is unknown. Distinct from NotAttempted (the install never
+  // ran) -- never render this as "nothing was installed". (#17119 item 9.)
+  | GrantReadbackUnread { cause: NonEmptyStr }
 
 type SparkGrantInstallOutcome
   = SparkGrantInstallAwaitingOperatorCredential {
@@ -1095,6 +1099,12 @@ fn spark_grant_install_execute(
                   )
                   let readback = if privileged_step_succeeded(outcome: installed) {
                     spark_grant_read_back(context: context, host: host, grant: g)
+                  } else if privileged_step_unanswered(outcome: installed) {
+                    // The install leg WAS DISPATCHED and its reply could not be read: the effect is
+                    // unknown, never "not attempted: nothing was installed".
+                    GrantReadbackUnread {
+                      cause: "the install leg was dispatched and its reply could not be read, so the drop-in effect is unknown" as NonEmptyStr,
+                    }
                   } else {
                     GrantReadbackNotAttempted
                   }
@@ -1112,6 +1122,7 @@ fn spark_grant_install_execute(
                         Present { value: ConfirmedGrantInstall { host: host, grant: g, attempt: spark_grant_install_ci_attempt_raw as NonEmptyStr } }
                       GrantReadbackDisagreed { standing: _ } => none
                       GrantReadbackNotAttempted => none
+                      GrantReadbackUnread { cause: _ } => none
                     },
                   }
                 }
@@ -1179,8 +1190,8 @@ fn spark_grant_read_back(
         standing: "the install reported success and the grantee's own sudo enumeration does not name the command" as NonEmptyStr,
       }
     GrantStandingUnobserved { grant: _, cause: c } =>
-      GrantReadbackDisagreed {
-        standing: join(["the grant could not be re-observed after installing it: ", c as String], "") as NonEmptyStr,
+      GrantReadbackUnread {
+        cause: join(["the enumeration leg was dispatched after the install, its reply could not be read, so the grant effect is unknown: ", c as String], "") as NonEmptyStr,
       }
   }
 }
@@ -1203,6 +1214,7 @@ fn spark_grant_install_succeeded(outcome: SparkGrantInstallOutcome) -> Bool {
              GrantReadbackConfirmed => true
              GrantReadbackDisagreed { standing: _ } => false
              GrantReadbackNotAttempted => false
+             GrantReadbackUnread { cause: _ } => false
            }
   }
 }
@@ -1273,6 +1285,8 @@ fn spark_grant_install_outcome_wire(outcome: SparkGrantInstallOutcome) -> String
           GrantReadbackDisagreed { standing: why } =>
             join(["    grant-readback DISAGREED ", why as String, "\n"], "")
           GrantReadbackNotAttempted => "    grant-readback not attempted: nothing was installed\n"
+          GrantReadbackUnread { cause: c } =>
+            join(["    grant-readback UNREAD (dispatched, effect unknown): ", c as String, "\n"], "")
         },
         "    staging-cleanup ", remote_step_standing_wire(standing: cl), "\n",
       ], "")
@@ -1305,8 +1319,8 @@ fn spark_grant_probe_outcome(
         argv: ["sudo", "-n", "-l"],
         transport: spark_grant_install_transport(context: context, target: target),
       ) {
-      TypedArgvExecOverran { deadline: d } => GrantProbeRefused { cause: typed_argv_exec_overran_reason(leg_hint: "spark privileged grant", deadline: d) }
-      TypedArgvExecWireInconsistent { fault: f } => GrantProbeRefused { cause: typed_argv_exec_wire_inconsistent_reason(leg_hint: "spark privileged grant", fault: f) }
+      TypedArgvExecOverran { deadline: d } => GrantProbeUnanswered { cause: typed_argv_exec_overran_reason(leg_hint: "spark privileged grant", deadline: d) }
+      TypedArgvExecWireInconsistent { fault: f } => GrantProbeUnanswered { cause: typed_argv_exec_wire_inconsistent_reason(leg_hint: "spark privileged grant", fault: f) }
         TypedArgvExecRefused { reason: why } => GrantProbeRefused { cause: why }
         TypedArgvExecConverged { result: r } =>
           if r.success {

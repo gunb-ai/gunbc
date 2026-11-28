@@ -215,6 +215,10 @@ type SparkGrantOutcome
   = GrantEnumerated { listing: String }
   | GrantAbsent { detail: String }
   | GrantProbeRefused { cause: String }
+  // The probe leg (sudo -n -l) WAS DISPATCHED and its reply came back unreadable -- it overran its
+  // deadline or arrived in an inconsistent wire shape. The grant state is unknown, NOT refused-before-
+  // sending and NOT absent. (#17119 item 9.)
+  | GrantProbeUnanswered { cause: String }
 
 // THE SUBJECT IS CARRIED IN THE VARIANT, and the account axis is why. `loginctl enable-linger`
 // takes the account whose linger is being enabled; `systemctl reboot` takes nothing, because it
