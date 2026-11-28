@@ -29,10 +29,13 @@ module test.claim.instruments.eh_f2_cause_print
 import std.types { String, Int, Bool }
 import std.process { ProcessExit, ExitFailure }
 import std.algebra { string_contains }
+import std.render_repeat_string_bootstrap { repeat_string }
 import gunbc.compile_diagnostic_census {
   CompileDiagnosticCensus,
+  CompileDiagnosticCensusRow,
   CensusObserved,
   CensusNotRunnable,
+  census_blocking_rows_of_class,
   compile_dag_diagnostic_census
 }
 
@@ -137,3 +140,98 @@ test fn p_cause_length() -> ProcessExit {
     reason: concat(concat(concat("p_cause_length LEN=", to_string(cause.length())), " CAUSE["), concat(cause, "]"))
   }
 }
+
+// ---------------------------------------------------------------------------
+// THE DEPTH PROBES (added 2026-11-28 after the s116 batch, printed here because the wall's two deep
+// legs disagree with each other and a third reading is the only way to say which is measuring). The
+// instrument module's `a_deep_unbound_element_below_the_removed_ceiling_is_still_judged` answered
+// DID NOT HOLD (`census observed 0`) at head 356962181a17 while its twin
+// `a_deep_fully_resolved_element_tree_is_still_admitted` answered HELD at 0 -- so at depth 24 NOTHING of
+// the target class is observed on either fixture, which is what a settlement that gives up looks like,
+// and NOT what a wall that judges one and declines the other looks like. The wall settles the carrier
+// through `#v1.compiler.env::settled_type(..., fuel: 16)` (src/v1/04_infer.dag:5681) and that walk
+// spends its fuel per alias substitution, `List` being a parameterized alias of `FreeMonoid`; 24 nested
+// `List`s need more than 16 substitutions, and `settled_type` answering `Absent` makes
+// `text_actual_at_run_of_non_char_element` return false -- no verdict, no row. These legs put the
+// measurement in front of that reading: one leg per depth, the count of BLOCKING rows of the target
+// class at the target subject printed beside the depth, on both cores. If the refusal is present at
+// depth 15 and 16 and gone at 17 and 24, the fuel is the cause and the fix is at that call site. If it
+// is gone at every depth, the reading above is wrong and the wall itself is silent at depth.
+// Prints, not assertions: exit 1 on every path so the harness always emits the line.
+// ---------------------------------------------------------------------------
+
+data depth_probe_class: String = "DeclaredTypeNotInhabited"
+
+data depth_probe_subject_head: String = "direct call argument for parameter 'right' [RefusedTextAtRunOfNonCharElement"
+
+fn depth_probe_literal(depth: Int, core: String) -> String {
+  concat(concat(repeat_string(s: "[", n: depth), core), repeat_string(s: "]", n: depth))
+}
+
+fn depth_probe_source(literal: String) -> String {
+  "module eh_f2_depth\n"
+    + "import std.algebra { list_append, is_empty }\n"
+    + "import std.types { String, List, Bool }\n"
+    + "fn probe() -> Bool { is_empty(xs: list_append(" + literal + ", \"bc\")) }\n"
+}
+
+fn depth_probe(arm: String, depth: Int, core: String) -> ProcessExit {
+  let source = depth_probe_source(literal: depth_probe_literal(depth: depth, core: core))
+  match compile_dag_diagnostic_census(source: source) {
+    CensusNotRunnable { cause: cause } =>
+      ExitFailure { code: 1, reason: concat(concat(concat(arm, " depth="), to_string(depth)), concat(" CAUSE[", concat(cause, "]"))) }
+    CensusObserved { rows: rows } =>
+      let of_class = census_blocking_rows_of_class(rows: rows, wanted: depth_probe_class)
+      let at_subject = of_class |> filter(r => string_contains(s: r.subject_name, pattern: depth_probe_subject_head))
+      let target_rows = at_subject |> count()
+      let total_rows = rows |> count()
+      ExitFailure {
+        code: 1,
+        reason: arm + " depth=" + to_string(depth) + " target_rows=" + to_string(target_rows) + " total_rows=" + to_string(total_rows)
+      }
+  }
+}
+
+test fn depth_settled_1() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 1, core: "\"a\"") }
+test fn depth_settled_8() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 8, core: "\"a\"") }
+test fn depth_settled_15() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 15, core: "\"a\"") }
+test fn depth_settled_16() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 16, core: "\"a\"") }
+test fn depth_settled_17() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 17, core: "\"a\"") }
+test fn depth_settled_20() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 20, core: "\"a\"") }
+test fn depth_settled_24() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 24, core: "\"a\"") }
+test fn depth_unsolved_8() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 8, core: "[]") }
+test fn depth_unsolved_24() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 24, core: "[]") }
+
+// THE TWO CONTROLS AT THE DEPTH WHERE THE REFUSAL IS MEASURED GONE: the same nesting with a list in the
+// right position must stay admitted (0 target rows), and list_push over the same nesting with an element
+// must stay admitted. If these also read 0 while the refusing shape reads 0, the wall is not merely
+// silent at depth -- it is silent at depth for every arm, which is a different fix.
+fn pair_at_depth(depth: Int) -> String {
+  "module eh_f2_depth_pair\n"
+    + "import std.algebra { list_append, is_empty }\n"
+    + "import std.types { String, List, Bool }\n"
+    + "fn probe() -> Bool { is_empty(xs: list_append(" + depth_probe_literal(depth: depth, core: "\"a\"") + ", " + depth_probe_literal(depth: depth, core: "\"bc\"") + ")) }\n"
+}
+
+fn push_at_depth(depth: Int) -> String {
+  "module eh_f2_depth_push\n"
+    + "import std.algebra { list_push, is_empty }\n"
+    + "import std.types { String, List, Bool }\n"
+    + "fn probe() -> Bool { is_empty(xs: list_push(xs: " + depth_probe_literal(depth: depth, core: "\"a\"") + ", item: \"bc\")) }\n"
+}
+
+fn ctl_probe(arm: String, source: String) -> ProcessExit {
+  match compile_dag_diagnostic_census(source: source) {
+    CensusNotRunnable { cause: cause } =>
+      ExitFailure { code: 1, reason: arm + " CAUSE[" + cause + "]" }
+    CensusObserved { rows: rows } =>
+      let of_class = census_blocking_rows_of_class(rows: rows, wanted: depth_probe_class)
+      let at_subject = of_class |> filter(r => string_contains(s: r.subject_name, pattern: depth_probe_subject_head))
+      let target_rows = at_subject |> count()
+      let total_rows = rows |> count()
+      ExitFailure { code: 1, reason: arm + " target_rows=" + to_string(target_rows) + " total_rows=" + to_string(total_rows) }
+  }
+}
+
+test fn ctl_pair_depth_2() -> ProcessExit { ctl_probe(arm: "CTL_PAIR depth=2", source: pair_at_depth(depth: 2)) }
+test fn ctl_push_depth_2() -> ProcessExit { ctl_probe(arm: "CTL_PUSH depth=2", source: push_at_depth(depth: 2)) }
