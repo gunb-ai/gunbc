@@ -49,10 +49,16 @@ import gunbc.gunbc_cli_command { gunbc_test_command }
 
 // THE ORCH-EMITTED SCRIPTS (Isolate toolchain homes, Pin rustup default) carry their refusal typed off
 // v2.workflow.ci_workflow_run_emit's retyped pipeline. The fabric spec renders them into committed
-// workflow bytes, so a refusal is refused HERE as a located FabricCiOrchEmitRefused, never written as an
-// empty string that the spec's own non-empty gate would silently drop into a coordinate-missing refusal
-// -- which would hide the emitter's actual reason. No fabricated default stands where construction was
-// available (gunbc.design_argument::fail_closed; gunbc.integration_concern::orch_emit_refusal_reaches_committed_bytes_unobserved).
+// workflow bytes, so a refusal is refused HERE as a typed, located FabricCiOrchEmitRefused naming the
+// refusing coordinate, never written as an empty string that the spec's own non-empty gate would drop as a
+// bare coordinate-missing -- which would lose WHICH step has no body. At this rung the degradation is
+// typed, located (by coordinate) and countable, which is what the fabric consumer needs to fail closed
+// (gunbc.design_argument::fail_closed). The emitter's own render reason is deliberately not re-serialised
+// into this cause: carrying a diagnostics field no fabric consumer reads would be a dangling declaration
+// (gunbc.design_argument::consumption), and the reason is instead observed at its source, where
+// test.claim.orch_emit_refusal_witness asserts the typed reason lexeme on the refused render. No fabricated
+// default stands where construction was available
+// (gunbc.integration_concern::orch_emit_refusal_reaches_committed_bytes_unobserved).
 
 // THE EXACT BUILD-LANE WORK, NOT ANOTHER CI COMMAND.
 //
