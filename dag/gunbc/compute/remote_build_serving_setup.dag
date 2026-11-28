@@ -1698,6 +1698,165 @@ fn serving_assessment_receipt_text(a: ServingAssessment) -> String {
 }
 
 // ---------------------------------------------------------------------------
+// THE CONVERGE'S DIAGNOSTIC LEDGER (permanent evidence; butch false-settle)
+// ---------------------------------------------------------------------------
+//
+// A serving converge that reports "settled / all items met" while making ZERO host
+// writes has told us a VERDICT without telling us what it SAW. Butch (srv14, converge
+// run 46134427230) did exactly that — "all items met", zero host writes — against a host
+// the standalone observe (run 46133360500) had just read as 11 drift items (no capacity
+// home, no stores, no compute root, no authorized_keys). From that receipt alone we cannot
+// tell WHICH link is the earliest unjustified boundary: did the observation read the
+// required paths PRESENT (a read/transport that lies about a failed exec), read them ABSENT
+// yet mint no deviation (an assessment hole), or never demand them at all (an EMPTY desired
+// set for the host — the roster-vs-candidate rendering suspect)? A settled that cannot show
+// what it saw is itself the fail_closed gap, so the receipt must carry the evidence.
+//
+// This ledger prints, for every required serving item, the EXACT observed leg value the
+// assessment was handed (Established true/false/value, or Refused/Unread with its cause)
+// beside the PER-ITEM DECISION the assessment actually reached, plus the host and the shape
+// of the desired state it rendered for. It is EVIDENCE ONLY: it re-derives no verdict — the
+// decision still comes solely from serving_assess — so it is the reporting surface the design
+// asks for ("make missing or uncertain dependencies explicit"), NOT a second representation
+// of a governing constraint. When a line shows Established{false} on a path whose verdict
+// reads satisfied, that visible contradiction NAMES the boundary.
+
+fn serving_leg_bool_text(a: ObservationAttempt<Bool, ServingLegFailure>) -> String {
+  match a {
+    ObservationEstablished { observed: b } => if b { concat("Established{", "true", "}") } else { concat("Established{", "false", "}") }
+    ObservationRefused { cause: c } => concat("Refused{", c.cause, "}")
+  }
+}
+
+fn serving_leg_str_text(a: ObservationAttempt<String, ServingLegFailure>) -> String {
+  match a {
+    ObservationEstablished { observed: v } => concat("Established{\"", v, "\"}")
+    ObservationRefused { cause: c } => concat("Refused{", c.cause, "}")
+  }
+}
+
+// The authorized_keys content is SECRET (it carries the key material and the forced-command line);
+// the ledger names only its PRESENCE shape, never its value — the same leak guarantee the plan
+// receipt keeps (serving_assessment_receipt_text never prints a secret value). The per-item DECISION
+// (present/absent/unread, satisfied/diverged) is what the boundary hunt needs, not the key bytes.
+fn serving_leg_redacted_str_text(a: ObservationAttempt<String, ServingLegFailure>) -> String {
+  match a {
+    ObservationEstablished { observed: v } => if v == "" { concat("Established{", "empty", "}") } else { concat("Established{", "redacted", "}") }
+    ObservationRefused { cause: c } => concat("Refused{", c.cause, "}")
+  }
+}
+
+fn serving_subject_value_text(v: ServingSubjectValue) -> String {
+  match v {
+    SubjectValueSkipped => "Skipped(no subject)"
+    SubjectValueRead { read: r } => serving_leg_str_text(a: r)
+    SubjectValueUnread { cause: c } => concat("Unread{", c, "}")
+  }
+}
+
+fn serving_opt_present_text(o: String?) -> String {
+  match o { Present { value: _ } => "present"  Absent => "ABSENT" }
+}
+
+// The item NAMES the assessment itself reached in each arm. Taken from serving_assess's own
+// output, never recomputed here — so a contradiction with the legs is the assessment's to own.
+fn serving_assessment_deviation_items(a: ServingAssessment) -> List<String> {
+  match a {
+    GoalDiverged { deviations: ds } => map(non_empty_to_list(ds), x => serving_deviation_item(dev: x))
+    GoalIndeterminate { known_deviations: ks, unknowns: _ } => map(non_empty_to_list(ks), x => serving_deviation_item(dev: x))
+    _ => []
+  }
+}
+
+fn serving_assessment_unknown_items(a: ServingAssessment) -> List<String> {
+  match a {
+    GoalIndeterminate { known_deviations: _, unknowns: us } => map(non_empty_to_list(us), u => u.item)
+    _ => []
+  }
+}
+
+// The per-line flag, derived from the assessment's OWN deviation/unknown item names — never an
+// independently-decided "satisfied". A line whose exact item is reported as a deviation is DIVERGED;
+// as an unknown, UNREAD; otherwise NO-DEVIATION-FLAGGED, which states only that the assessment flagged
+// no deviation under THIS exact item name — it is NOT a claim of satisfaction. The authoritative record
+// of what diverges is the DEV/UNREAD dump below (serving_assessment_deviation_list / _unknown_list), which
+// carries every deviation under the item name its own check minted (account.uid, store.root.mode,
+// group.gid_taken ...). A presence line like `account` legitimately shows NO-DEVIATION-FLAGGED while the
+// DEV dump names `account.uid`: the coarse line is observational, the dump is the verdict. This keeps ONE
+// authority over "what diverged" (gunbc.design_argument::single_authority) and never fabricates a positive
+// (gunbc.design_argument::fail_closed): nothing here can print "satisfied".
+fn serving_item_decision(item: String, dev_items: List<String>, unk_items: List<String>) -> String {
+  if any(dev_items, x => x == item) { "DIVERGED" }
+  else if any(unk_items, x => x == item) { "UNREAD" }
+  else { "NO-DEVIATION-FLAGGED" }
+}
+
+// The per-item evidence, one line each: the observed leg value the assessment had, then the honest flag
+// derived from the assessment's own deviations (never "satisfied"). On a bare host the presence legs print
+// Established{false} => DIVERGED — the smoking gun the butch investigation needs — and every divergent
+// item is named in full in the DEV/UNREAD dump.
+fn serving_diagnostic_ledger_text(host_name: String, d: RemoteBuildServingDesired, o: ServingObserved, a: ServingAssessment) -> String {
+  let dev_items = serving_assessment_deviation_items(a: a)
+  let unk_items = serving_assessment_unknown_items(a: a)
+  let line = (item, leg) => concat("  ", item, ": ", leg, " => ", serving_item_decision(item: item, dev_items: dev_items, unk_items: unk_items), "\n")
+  let header = concat(
+    "serving-diagnostic host=", host_name,
+    " forced_command=", serving_opt_present_text(o: d.forced_command_line),
+    " desired[store_root=", d.store_root,
+    ", store_staging=", d.store_staging,
+    ", checkout=", d.checkout_dir,
+    ", serve_binary=", d.serve_binary,
+    ", scratch=", d.scratch_root_dir,
+    ", compute_attempts=", d.compute_attempts_dir,
+    ", ledger_dirs=", to_string(count(d.ledger_dirs)),
+    ", group_members=", to_string(count(d.group_members)), "]\n",
+  )
+  let items = concat(
+    concat(
+      concat(
+        concat(
+          concat(
+            concat(
+              concat(
+                concat(
+                  concat(
+                    concat(
+                      line("store.root", serving_leg_bool_text(a: o.store_root)),
+                      line("store.staging", serving_leg_bool_text(a: o.store_staging))),
+                    line("scratch.root", serving_leg_bool_text(a: o.scratch_root))),
+                  line("compute.attempts", serving_leg_bool_text(a: o.compute_attempts))),
+                line("seed.serve_binary", serving_leg_bool_text(a: o.serve_binary))),
+              line("checkout", serving_leg_bool_text(a: o.checkout))),
+            line("toolchain", serving_leg_bool_text(a: o.toolchain))),
+          line("account", serving_leg_str_text(a: o.passwd))),
+        line("group.members", serving_leg_str_text(a: o.group))),
+      line("authorized_keys.forced_command", serving_leg_redacted_str_text(a: o.authorized_keys))),
+    line("host.arch", serving_leg_str_text(a: o.target_arch)),
+  )
+  let dev_lines = map(serving_assessment_deviation_list(a: a), x => concat("  DEV ", serving_deviation_text(dev: x), "\n"))
+  let unk_lines = map(serving_assessment_unknown_list(a: a), u => concat("  UNREAD ", u.item, ": ", u.cause, "\n"))
+  concat(header, concat(items, concat(join(dev_lines, ""), join(unk_lines, ""))))
+}
+
+// The deviation / unknown LISTs (not just their names) for the ledger's verbatim dump, so every
+// item the assessment judged — the modes, ledger rows, slice, linger, identity, seats, revisions
+// — is named in full, never hidden behind the presence-only lines above.
+fn serving_assessment_deviation_list(a: ServingAssessment) -> List<ServingDeviation> {
+  match a {
+    GoalDiverged { deviations: ds } => non_empty_to_list(ds)
+    GoalIndeterminate { known_deviations: ks, unknowns: _ } => non_empty_to_list(ks)
+    _ => []
+  }
+}
+
+fn serving_assessment_unknown_list(a: ServingAssessment) -> List<ServingUnknown> {
+  match a {
+    GoalIndeterminate { known_deviations: _, unknowns: us } => non_empty_to_list(us)
+    _ => []
+  }
+}
+
+// ---------------------------------------------------------------------------
 // readback: raw host reads -> the value-shaped ServingObserved
 // ---------------------------------------------------------------------------
 //
