@@ -30,7 +30,7 @@ import gunbc.runner.runner_host_file_converge {
 }
 import gunbc.typed_remote_file_write {
   RemoteFileModeOwnerReadWrite, RemoteFileViaNonInteractiveSudo, NoValidation,
-  typed_remote_file_write_seal, converge_typed_remote_file, TypedRemoteFileConverged, TypedRemoteFileConvergenceRefused,
+  typed_remote_file_write_seal, converge_typed_remote_file, TypedRemoteFileConverged, TypedRemoteFileConvergenceRefused, TypedRemoteFileConvergenceUnanswered,
   typed_remote_file_step, TypedRemoteFileStepRan, TypedRemoteFileStepArgvRefused, TypedRemoteFileStepLegRefused,
 }
 import gunbc.typed_argv_exec {  TypedArgvExecConverged, TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason, TypedArgvExecWireInconsistent, typed_argv_exec_wire_inconsistent_reason }
@@ -330,6 +330,8 @@ fn stage_run_file(subject: FleetHostFileSubject, context: FleetSshExecutionConte
   ) {
     TypedRemoteFileConverged { converged: _ } => none
     TypedRemoteFileConvergenceRefused { step: st, reason: why } => Present { value: join([f.name as String, " step=", st, " ", why], "") }
+    TypedRemoteFileConvergenceUnanswered { step: st, reason: why } =>
+      Present { value: join([f.name as String, " step=", st, " was dispatched but its reply could not be read; effect unknown: ", why], "") }
   }
 }
 

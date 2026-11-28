@@ -114,6 +114,7 @@ import gunbc.typed_remote_file_write {
   TypedRemoteFileWriteAdmissionRefused,
   TypedRemoteFileConverged,
   TypedRemoteFileConvergenceRefused,
+  TypedRemoteFileConvergenceUnanswered,
   RemoteFileComparisonReport,
   ComparisonIdentical,
   ComparisonDiffers,
@@ -3970,6 +3971,10 @@ fn write_fleet_host_file(
     validation: planned.file.validation,
   ) {
     TypedRemoteFileConvergenceRefused { step: st, reason: why } => HostFileWriteRefused { step: st, reason: why }
+    // dispatched, reply unread: the file may already be at the destination; never claim ConvergedByWrite
+    // and never run the mode-readback as if the write settled. Withhold with the cause, effect unknown.
+    TypedRemoteFileConvergenceUnanswered { step: st, reason: why } =>
+      HostFileWriteRefused { step: st, reason: join([st, " was dispatched but its reply could not be read; effect unknown: ", why], "") }
     TypedRemoteFileConverged { converged: c } =>
       match fleet_host_file_readback_refusal(metadata: observe_fleet_host_file_mode(subject: subject, context: context, file: planned.file)) {
         Absent => HostFileConvergedByWrite { converged: c }

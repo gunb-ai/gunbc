@@ -48,7 +48,7 @@ import gunbc.file_access { FileTreeScope }
 import gunbc.typed_remote_file_write { NoValidation,
   typed_remote_file_write_seal, converge_typed_remote_file,
   RemoteFileModeOwnerReadWriteGroupRead, RemoteFileViaNonInteractiveSudo,
-  TypedRemoteFileConverged, TypedRemoteFileConvergenceRefused,
+  TypedRemoteFileConverged, TypedRemoteFileConvergenceRefused, TypedRemoteFileConvergenceUnanswered,
 }
 
 data approval_keyring_config_dir: NonEmptyStr = "/etc/gunbc-roadmap"
@@ -236,6 +236,10 @@ fn keyring_install_file(
   ) {
     TypedRemoteFileConvergenceRefused { step: st, reason: why } =>
       exit_failure(reason: concat("approval keyring: ", concat(step, concat(" ", concat(st, concat(": ", why))))))
+    // dispatched, reply unread: the keyring file may already be written; do not chown a destination whose
+    // write effect is unknown, and do not claim it was not written. Withhold with the cause.
+    TypedRemoteFileConvergenceUnanswered { step: st, reason: why } =>
+      exit_failure(reason: join(["approval keyring: ", step, " ", st, " was dispatched but its reply could not be read; whether the keyring landed is unknown: ", why], ""))
     TypedRemoteFileConverged { converged: _ } =>
       keyring_elevated_exec(target: target, context: context, kind: ActuationLeg, command: keyring_chown_argv(path: dest), step: concat(step, "-chown"))
   }

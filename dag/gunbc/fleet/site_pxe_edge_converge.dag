@@ -91,6 +91,7 @@ import gunbc.typed_remote_file_write { NoValidation,
   TypedRemoteFileWriteAdmissionRefused,
   TypedRemoteFileConverged,
   TypedRemoteFileConvergenceRefused,
+  TypedRemoteFileConvergenceUnanswered,
   ComparisonIdentical,
   ComparisonDiffers,
   ComparisonUnavailable,
@@ -2559,6 +2560,9 @@ fn write_site_pxe_edge_file(target: SshTarget, context: FleetSshExecutionContext
         validation: NoValidation,
       ) {
         TypedRemoteFileConvergenceRefused { step: st, reason: why } => EdgeFileWriteRefused { step: st, reason: why }
+        // dispatched, reply unread: never claim WrittenAndReadBack for a write whose reply could not be
+        // read; withhold with the cause, effect unknown.
+        TypedRemoteFileConvergenceUnanswered { step: st, reason: why } => EdgeFileWriteRefused { step: st, reason: join([st, " dispatched, reply could not be read, effect unknown: ", why], "") }
         TypedRemoteFileConverged { converged: _ } => EdgeFileWrittenAndReadBack
       }
   }

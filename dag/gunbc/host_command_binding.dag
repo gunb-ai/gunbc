@@ -13,7 +13,7 @@ import gunbc.typed_argv_exec {  typed_argv_exec_over_fleet_ssh, TypedArgvExecOut
 import gunbc.file_access { FileTreeScope }
 import gunbc.typed_remote_file_write { NoValidation,
   converge_typed_remote_file, typed_remote_file_write_seal,
-  TypedRemoteFileConverged, TypedRemoteFileConvergenceRefused,
+  TypedRemoteFileConverged, TypedRemoteFileConvergenceRefused, TypedRemoteFileConvergenceUnanswered,
   RemoteFileModeOwnerReadWriteWorldRead, RemoteFileAsSessionPrincipal,
 }
 
@@ -169,6 +169,10 @@ fn host_write_file(host: CommandHost, path: NonEmptyStr, content: String, scope_
         TypedRemoteFileConvergenceRefused { step: s, reason: r } =>
           if s == "admission" { HostFileWriteRefused { reason: r } }
           else { HostFileWriteNotConverged { reason: concat(s, ": ", r) } }
+        // dispatched, reply unread: the bytes may already be at the destination; never report Written, and
+        // never a plain non-convergence that reads as "not written". Effect unknown, with the cause.
+        TypedRemoteFileConvergenceUnanswered { step: s, reason: r } =>
+          HostFileWriteNotConverged { reason: join([s, " was dispatched but its reply could not be read; effect unknown: ", r], "") }
       }
   }
 }

@@ -8,6 +8,7 @@ import gunbc.typed_remote_file_write {
   TypedRemoteFileConvergence,
   TypedRemoteFileConverged,
   TypedRemoteFileConvergenceRefused,
+  TypedRemoteFileConvergenceUnanswered,
 }
 import gunbc.typed_argv_exec { 
   TypedArgvExecOutcome,
@@ -84,6 +85,9 @@ fn remote_execution_permits_continuation(execution: RemoteOperationExecution) ->
     RemoteFileExecution { outcome: o } =>
       match o {
         TypedRemoteFileConvergenceRefused { step: _, reason: _ } => false
+        // a dispatched leg whose reply could not be read: never let the sequence run on over a change
+        // whose effect is unknown -- halt, like Failed, but stay typed apart so nothing retries it.
+        TypedRemoteFileConvergenceUnanswered { step: _, reason: _ } => false
         TypedRemoteFileConverged { converged: _ } => true
       }
   }
@@ -132,6 +136,10 @@ fn remote_step_standing_of(identity: NonEmptyStr, execution: RemoteOperationExec
           RemoteStepCompleted { identity: identity, execution: execution }
         TypedRemoteFileConvergenceRefused { step: _, reason: _ } =>
           RemoteStepFailed { identity: identity, execution: execution }
+        // the write was dispatched and its reply could not be read: the destination may already carry
+        // the bytes, so this is OutcomeUnknown (never Failed/"failed:<step>").
+        TypedRemoteFileConvergenceUnanswered { step: _, reason: _ } =>
+          RemoteStepOutcomeUnknown { identity: identity, execution: execution }
       }
   }
 }
@@ -195,6 +203,8 @@ fn remote_step_failure_cause(standing: RemoteStepStanding) -> String? {
           match o {
             TypedRemoteFileConvergenceRefused { step: st, reason: why } =>
               Present { value: join(["file-write refused at ", st, ": ", why], "") }
+            TypedRemoteFileConvergenceUnanswered { step: st, reason: why } =>
+              Present { value: join(["file-write dispatched at ", st, ", reply could not be read, effect unknown: ", why], "") }
             TypedRemoteFileConverged { converged: _ } => none
           }
       }

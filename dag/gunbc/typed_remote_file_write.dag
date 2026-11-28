@@ -266,6 +266,11 @@ type RemoteFileComparisonReport
 type TypedRemoteFileConvergence
   = TypedRemoteFileConverged { converged: RemoteFileConverged }
   | TypedRemoteFileConvergenceRefused { step: String, reason: String }
+  // A step WAS DISPATCHED (the bytes may already be at the destination) and its reply came back
+  // unreadable, so whether the write landed is UNKNOWN. Not Refused (which says the step was not
+  // dispatched or answered a refusal) -- a dispatched leg must never be read as "failed:<step>" or
+  // "not published". Halts the sequence like Refused, but is never retried without a readback. (#17119 item 7.)
+  | TypedRemoteFileConvergenceUnanswered { step: String, reason: String }
 
 // The staging sibling. It MUST share a directory with the destination: `mv` is atomic only within
 // one filesystem, and a suffix on the same path is the cheapest way to guarantee that without
@@ -716,7 +721,7 @@ fn typed_remote_file_step_outcome(
       value: TypedRemoteFileConvergenceRefused { step: step, reason: why as String },
     }
     TypedRemoteFileStepLegUnanswered { cause: why } => Present {
-      value: TypedRemoteFileConvergenceRefused {
+      value: TypedRemoteFileConvergenceUnanswered {
         step: step,
         reason: join(["remote step was dispatched but its reply could not be read; its effect on the host is unknown: ", why as String], ""),
       },
@@ -861,7 +866,7 @@ fn converge_typed_remote_file_locked(
             TypedRemoteFileStepLegRefused { cause: why } =>
               TypedRemoteFileConvergenceRefused { step: "compare", reason: why as String }
             TypedRemoteFileStepLegUnanswered { cause: why } =>
-              TypedRemoteFileConvergenceRefused {
+              TypedRemoteFileConvergenceUnanswered {
                 step: "compare",
                 reason: join(["the re-read compare was dispatched but its reply could not be read; whether the destination matches is unknown: ", why as String], ""),
               }
