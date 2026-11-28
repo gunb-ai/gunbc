@@ -406,17 +406,17 @@ test fn standing_gate_precedes_the_numeric_verdict() -> Bool {
 //
 // displaced_cost verbatim: "the RTX 2000 Ada catalog declares no memory_bandwidth and was still used where
 // bandwidth decides". READ THE SITE FIRST, because it is NOT the gpu_market fold above. That fold declares no
-// bandwidth cause at all: gunbc.gpu_market.realization_join's causes are MemoryAboveCatalog,
-// PowerCapAboveBoardCeiling and LinkAboveBoardEndpoint (dag/gunbc/gpu_market/realization_join.dag:49-51), and
-// its one bandwidth reading is pcie_generation_per_lane_bandwidth (:92) -- a LINK rate, not the catalog's
+// bandwidth cause at all: the causes of #gunbc.gpu_market.realization_join::RealizationJoinRefusal are
+// MemoryAboveCatalog, PowerCapAboveBoardCeiling and LinkAboveBoardEndpoint, and its one bandwidth reading is
+// #extdeps.storage.types::pcie_generation_per_lane_bandwidth -- a PCIe LINK rate, not the catalog's
 // memory_bandwidth. The consumer that decides on the catalog figure is the serving roofline:
-// gunbc.serving.flash_next_roofline::roofline_bandwidth (dag/gunbc/serving/flash_next_roofline.dag:48-53)
-// reads catalog.memory_bandwidth, and decode_step_floor (:152-157) divides the architecture's mandatory bytes
-// by it -- a card's decode floor IS a bandwidth decision, made by the row's own figure.
+// #gunbc.serving.flash_next_roofline::roofline_bandwidth reads the catalog row's memory_bandwidth, and
+// #gunbc.serving.flash_next_roofline::decode_step_floor divides the architecture's mandatory bytes by it -- a
+// card's decode floor IS a bandwidth decision, made on the row's own figure.
 //
-// THE SPECIMEN, FROM THE FILE: dag/extdeps/gpu/nvidia.dag:769 declares memory_bandwidth: none inside
-// nvidia_rtx_2000_ada_catalog (the row runs :760-780), and :779 declares dense_tensor_throughput: []. So the
-// row states neither a rate nor a compute figure, and every claim below that needs a card to REACH a floor
+// THE SPECIMEN, FROM THE ROW ITSELF: #extdeps.gpu.nvidia::nvidia_rtx_2000_ada_catalog declares
+// memory_bandwidth: none and dense_tensor_throughput: []. So the row states neither a rate nor a compute
+// figure, and every claim below that needs a card to REACH a floor
 // carries its own positive control -- the same card, field for field, with the lane's registered operator
 // figure -- rather than resting on an absence arm that a broken card would also pass.
 //
@@ -426,9 +426,10 @@ test fn standing_gate_precedes_the_numeric_verdict() -> Bool {
 // that standing IN ITS OWN STRUCTURE: RooflineFloor.rate_standing (dag/gunbc/serving/flash_next_roofline.dag:
 // 139-148) is the standing of the rate the floor divided by, and the obligation text is compared for EQUALITY
 // against the declaring module's own row, not matched for a word. And an operator-supplied override never
-// substitutes itself for a figure the catalog row grounds for itself -- roofline_bandwidth ignores the override
-// where the catalog states a figure (:49-51), and gpu_catalog_bandwidth (dag/extdeps/gpu/types.dag:223-235)
-// yields nothing unless EXACTLY ONE figure_citations entry names the field.
+// substitutes itself for a figure the catalog row grounds for itself: the override is ignored where the
+// catalog states a figure (#gunbc.serving.flash_next_roofline::roofline_bandwidth), and
+// #extdeps.gpu.types::gpu_catalog_bandwidth yields nothing unless EXACTLY ONE figure_citations entry names
+// the field.
 //
 // WHAT THEY DO NOT ASSERT, and why that is the boundary rather than an omission: no prediction, ceiling or
 // throughput NUMBER is claimed here (the row's out_of_scope puts the purchase decision out of reach, and the
@@ -438,11 +439,11 @@ test fn standing_gate_precedes_the_numeric_verdict() -> Bool {
 // provenance model" obeyed at the third site.
 //
 // NO OBSERVATION IS INVENTED HERE. The lane registers no ObservedGpuMemory for an RTX 2000 Ada card, so no
-// card for this row is built through gunbc.serving.flash_next_predictions::flash_next_card (:60), which would
-// demand one. Every card below is a REGISTERED card's own fields with the catalog row swapped for the
-// specimen -- the same technique the serving witness itself uses at
-// dag/test/claim/flash_next_serving_witness.dag:271. A number invented for a card would be a fleet observation
-// this repository never made, which is the failure this node exists to refuse.
+// card for this row is built through #gunbc.serving.flash_next_predictions::flash_next_card, which would demand
+// one. Every card below is a REGISTERED card's own fields with the catalog row swapped for the specimen -- the
+// technique the serving witness's own bandwidth claim uses (what that claim exercises is
+// #extdeps.gpu.types::gpu_catalog_bandwidth). A number invented for a card would be a fleet observation this
+// repository never made, which is the failure this node exists to refuse.
 
 fn bandwidth_card(b: RooflineCard, catalog: GpuDeviceCatalogRow, override: GpuBandwidthFigure?) -> RooflineCard {
   RooflineCard {
@@ -462,7 +463,8 @@ test fn a_row_declaring_no_bandwidth_answers_no_decode_floor_and_is_never_read_a
     Present { value: b } => {
       let silent = bandwidth_card(b: b, catalog: nvidia_rtx_2000_ada_catalog, override: none)
       let with_operator_rate = bandwidth_card(b: b, catalog: nvidia_rtx_2000_ada_catalog, override: Present { value: flash_next_b200_bandwidth_operator_figure })
-      // The figure is not there (nvidia.dag:769), so the fold must answer nothing: not a floor of zero, not a
+      // The row states no such figure (#extdeps.gpu.nvidia::nvidia_rtx_2000_ada_catalog::memory_bandwidth), so
+      // the fold must answer nothing: not a floor of zero, not a
       // bound, not a pass. And the positive control below is what makes this a claim rather than a tautology.
       (match roofline_bandwidth(card: silent) { none => true, Present { value: _ } => false })
         && (match decode_step_floor(arch: qwen3_8_flash_next_architecture, card: silent) { none => true, Present { value: _ } => false })
@@ -500,9 +502,10 @@ test fn a_decode_floor_divided_by_an_operator_transcription_carries_that_standin
 test fn an_operator_bandwidth_is_never_substituted_for_one_the_catalog_row_grounds_itself() -> Bool {
   match flash_next_b200_fp4_card {
     Present { value: b } => {
-      // The H200 NVL row states memory_bandwidth for itself (dag/extdeps/gpu/nvidia.dag:680) and grounds it
-      // with exactly one citation naming the field (:721). Hand that card the operator's uncited figure as an
-      // override and the floor must still stand on the catalog's own cited authority: an override that decided
+      // The H200 NVL row states memory_bandwidth for itself and grounds it with exactly one figure_citations
+      // entry naming the field (#extdeps.gpu.nvidia::nvidia_h200_nvl_catalog). Hand that card the operator's
+      // uncited figure as an override and the floor must still stand on the catalog's own cited authority: an
+      // override that decided
       // where the catalog grounds its own figure would let a transcription with no authority stand as the
       // vendor's statement -- the same substitution the rate-table refusal refuses.
       let grounded_with_override = bandwidth_card(b: b, catalog: nvidia_h200_nvl_catalog, override: Present { value: flash_next_b200_bandwidth_operator_figure })
