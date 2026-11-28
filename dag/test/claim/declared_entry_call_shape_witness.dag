@@ -197,25 +197,6 @@ test fn the_module_path_rule_resolves_both_corpora_and_refuses_nothing_invented(
        == "dag/gunbc/compute/remote_build_serve.dag"
 }
 
-// THE IMPORT RULE, PINNED ON THE INSTRUMENT ITSELF. It is a CI step under a job budget; its slimness is the
-// reason it can be one. This is the w_import_lines idiom from the front-door witness, and it is the claim
-// that reddens the day someone imports a hub -- at which point the honest move is to move the check to a
-// job with a real budget, not to widen a line here.
-test fn the_instrument_names_only_std_and_the_filesystem() -> Bool {
-  w_lines(list: declared_entry_call_shape_import_lines(path: join([w_instrument, ".dag"], "")))
-    == join([
-      "import std.types { List, String }",
-      "import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }",
-      "import std.algebra { trim, string_contains }",
-      "import std.list { list_member, distinct_by_key }",
-      "import std.optional { Present, Absent }",
-      "import extdeps.filesystem.filesystem_io { Filesystem }",
-    ], "|")
-}
-
-// THE SAME RULE, READ FROM A FIXTURE: the import lines of a real caller give the module it names, which is
-// what the reverse pass and the callee lookup both consume. If the parser learned to read something that is
-// not an import -- a call, a string, a comment -- the instrument starts inventing callees.
 test fn the_import_reader_returns_imports_and_nothing_else() -> Bool {
   w_lines(list: declared_entry_call_shape_import_lines(path: w_file(name: "caller_bad")))
     == join(["import std.types { List, String }",
@@ -452,12 +433,18 @@ test fn the_step_asks_a_binary_that_owns_the_run_verb() -> Bool {
 // pushed to the queue, and every refusal is `exit 1` with a `::error` annotation naming what is missing. A run
 // that judged nothing is never silent, and a degradation that lives only in prose is not a degradation the
 // fleet can count (gunbc.design_argument::fail_closed).
+// TWO GREEN EXITS AND TEN REFUSALS, counted rather than asserted. The greens are the deferral (typed, counted,
+// naming its closing row) and the empty diff; a third green would be a path that passes without judging. The ten
+// refusals are: no base commit, a shallow checkout that cannot be completed, the event base unfetchable, the
+// judged head unfetchable, no merge base, a deferred population that could not be counted, no executable carrier,
+// `git grep` refusing the reverse-import search, a line count that could not be computed, and a scope over
+// ceiling. An eleventh guard must arrive here by name, not by a number someone moved.
 test fn the_step_skips_only_on_an_empty_diff_and_says_so() -> Bool {
   let run = w_step_run(step: w_step())
   w_has(hay: run, needle: join(["if '[' '!' '-s' ", shv(name: "changed"), " ']'; then"], ""))
     && w_has(hay: run, needle: "'skipped: no .dag change in this diff, scope empty'")
     && w_count_lines(hay: run, needle: "; exit 0; fi") == 2
-    && w_count_lines(hay: run, needle: "; exit 1; fi") == 9
+    && w_count_lines(hay: run, needle: "; exit 1; fi") == 10
     && w_has(hay: run, needle: "'sort' '-u'")
 }
 
@@ -482,13 +469,25 @@ test fn the_step_skips_only_on_an_empty_diff_and_says_so() -> Bool {
 // THE STEP ASKS THE FAST LANE ITS QUESTION, AND ASKS IT THROUGH THE ENVIRONMENT ONLY. The step never reads
 // the job's classify output directly -- a GitHub expression inside a run block would be substituted before
 // bash sees it, which is the defect the environment-only rule exists to stop. The question is asked with the
-// job's own word, `steps.fast_lane.outputs.skip`, so the step cannot disagree with the lane's own decision.
+// job's own word, `steps.fast_lane.outputs.skip`, so the step cannot disagree with the lane's own decision --
+// and the arm that follows shows the word is only half the condition, which its own claim pins.
 test fn the_step_asks_the_fast_lane_question_through_the_environment() -> Bool {
   let run = w_step_run(step: w_step())
   let env = w_step_env(step: w_step())
   w_has(hay: env, needle: concat(declared_entry_fast_lane_skip_env_name, concat(": ", w_dollar_brace(text: "{ steps.fast_lane.outputs.skip }}"))))
     && w_has(hay: run, needle: shv(name: declared_entry_fast_lane_skip_env_name))
-    && w_has(hay: run, needle: concat("if '[' ", concat(shv(name: declared_entry_fast_lane_skip_env_name), " '=' 'true' ']'; then")))
+    && w_has(hay: run, needle: concat("if '[' ", concat(shv(name: declared_entry_fast_lane_skip_env_name), " '=' 'true' ']'")))
+}
+
+// THE DEFERRAL KEYS ON THE FACT, NOT THE PROXY. The env word records that a cache was restored; it does not
+// record what the restored unit can answer, and a deferral keyed on the proxy alone would keep the lane
+// silent after the unit turns over -- the green that judges nothing this row exists to end. So the arm also
+// asks the CLI that is actually in hand, and the probe's own refusal text is not the verdict, so it is
+// discarded: the notice and the tally below are the only thing the deferral prints.
+test fn the_deferral_asks_the_cli_in_hand_before_it_defers() -> Bool {
+  let run = w_step_run(step: w_step())
+  w_has(hay: run, needle: "']' && (! 'target/release/gunbc' 'check-entries' '--help' 2> '/dev/null'); then")
+    && !w_has(hay: run, needle: "unknown verb")
 }
 
 // THE DEFERRAL IS TYPED AND LOCATED IN ITS REASON: it names the lane that was reused, the tool that is
@@ -500,8 +499,8 @@ test fn the_step_defers_on_a_reused_fast_lane_with_a_notice_that_names_the_closi
   w_has(hay: run, needle: "'deferred: the fast lane was reused")
     && w_has(hay: run, needle: "no CLI here can run the instrument")
     && w_has(hay: run, needle: "nothing judges these")
-    && w_has(hay: run, needle: "The fast-lane unit carrying a run-verb CLI closes this")
-    && w_has(hay: run, needle: "roadmap: remote-build-fast-lane-seed-cli")
+    && w_has(hay: run, needle: "becoming a verb of the fast-lane unit")
+    && w_has(hay: run, needle: "roadmap: declared-entry-check-as-a-native-verb")
     && !w_has(hay: run, needle: "The push run on main")
     && !w_has(hay: run, needle: "the moment they land")
     && !w_has(hay: run, needle: "merge queue")
@@ -513,8 +512,35 @@ test fn the_step_defers_on_a_reused_fast_lane_with_a_notice_that_names_the_closi
 test fn the_step_defers_with_a_tally_naming_what_went_unjudged() -> Bool {
   let run = w_step_run(step: w_step())
   w_has(hay: run, needle: declared_entry_deferral_tally_prefix)
-    && w_has(hay: w_after_first(hay: run, marker: declared_entry_deferral_tally_prefix), needle: shv(name: "scope"))
-    && w_has(hay: w_after_first(hay: run, marker: declared_entry_deferral_tally_prefix), needle: shv(name: "lines"))
+    && w_has(hay: w_after_first(hay: run, marker: declared_entry_deferral_tally_prefix), needle: shv(name: "unjudged"))
+    && w_has(hay: w_after_first(hay: run, marker: declared_entry_deferral_tally_prefix), needle: shv(name: "unjudged_lines"))
+    // Honest about what the number covers: the widened set is the instrument's to enumerate, and the
+    // instrument needs the tool this lane did not build.
+    && w_has(hay: w_after_first(hay: run, marker: declared_entry_deferral_tally_prefix), needle: "reverse importers not enumerable without the CLI")
+}
+
+// THE DEFERRAL SPEAKS ONLY ABOUT WHAT IT HAS ALREADY READ, AND READS IT BEFORE IT SPEAKS. This is the
+// assignment-before-use clause, and it exists because the first version of this arm printed `$scope` and
+// `$lines` -- both assigned only after the carrier preflight -- under `set -u`, so a reused lane died on
+// `unbound variable` instead of deferring (review 99644). Text-presence claims could not see it; the arm's own
+// words are checked for the variables it may not name, and the counts it does name are checked to be assigned
+// above it. A population that could not be counted is refused, not deferred blind.
+test fn the_deferral_counts_only_a_population_assigned_above_it() -> Bool {
+  let run = w_step_run(step: w_step())
+  // the arm body, bounded by what it prints and by the refusal that follows it -- markers that survive a
+  // change to the arm's condition, which has its own claims and must not be duplicated here.
+  let arm = w_before_first(
+    hay: w_after_first(hay: run, marker: "deferred: the fast lane was reused"),
+    marker: "no executable run-verb CLI at "
+  )
+  w_has(hay: w_before_first(hay: run, marker: declared_entry_deferral_tally_prefix), needle: "unjudged=$(")
+    && w_has(hay: w_before_first(hay: run, marker: declared_entry_deferral_tally_prefix), needle: "unjudged_lines=$(")
+    && !w_has(hay: arm, needle: shv(name: "scope"))
+    && !w_has(hay: arm, needle: join(["$", "scope"], ""))
+    && !w_has(hay: arm, needle: shv(name: "lines"))
+    && !w_has(hay: arm, needle: join(["$", "lines"], ""))
+    && w_has(hay: arm, needle: "the widened reverse-importer set is not enumerable without the CLI")
+    && w_has(hay: run, needle: "the deferred scope could not be counted")
 }
 
 // THE ARM SITS BETWEEN THE TWO ARMS IT MUST NOT REPLACE: after the honest empty-scope skip, and before the

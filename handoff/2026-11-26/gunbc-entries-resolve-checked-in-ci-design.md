@@ -714,5 +714,39 @@ the reused PR lane defers, the queue does not run, and the push lane does not en
 affected is the majority of route edits. There is no other event that enrolls this step to fall back on:
 `merge_group` has never run on this repo and the `push` run on main does not carry a base commit, so this is a
 hole with a name, not coverage-by-another-event. What closes it is the fast-lane-unit change above, and the row
-is not called done until that lands -- no acceptance request before it. The witness tally at this head: **32 claims — 32 held, 0 did not hold, 0 unobserved**, one process, engine fresh at head under the freshness gate (inputs=267).
+is not called done until that lands -- no acceptance request before it. The witness tally at this head: **33 claims — 33 held, 0 did not hold, 0 unobserved**, one process, engine fresh
+at head under the freshness gate (inputs=267).
+
+**Addendum, 2026-11-28 (review 99547, and the two claims that had to change).** Two things moved since the
+paragraph above was written. First, the deferral stopped being keyed on the lane's *word*: the arm now fires when
+`steps.fast_lane.outputs.skip` says the cache was restored **and** the carrier in hand refuses `check-entries`
+(`! target/release/gunbc check-entries --help 2>/dev/null`), the refusal text discarded because a probe's usage
+line is not a verdict. The env output records that a cache came back; it does not record what the unit in it can
+answer, and a deferral keyed on the word alone would keep the lane silent after the unit turns over and starts
+answering -- the green that judged nothing, which is the defect this row exists to end and which
+`gunbc.read_set_publish` names `a_stale_serving_host_re_reads_a_verb_it_does_not_know_as_another_operations_operand`.
+Because the probe, the preflight and the verdict all read the same `declared_entry_gunbc_bin` row, they cannot
+disagree about which binary was asked; when the check moves to the lane's own native CLI the carrier row changes
+once and the deferral key moves with it. A fifth claim (`the_deferral_asks_the_cli_in_hand_before_it_defers`)
+pins the probe, and the executed-arm harness now has an arm that shows the deferral **not** firing on a reused
+lane whose carrier does answer, going red on the instrument's word instead. Second, the population statement got
+a table instead of prose: PR runs that build the compiler are judged; PR runs that reuse the fast lane are
+deferred with the typed, counted notice; the `push` run on main builds a compiler this step is not enrolled on.
+
+What closes all three lines is one row now, not two: **`declared-entry-check-as-a-native-verb`**, under
+`gunbc.plans.remote_build_bandwidth` (planning PR #17240), which absorbs the fast-lane-unit row
+`remote-build-fast-lane-seed-cli` rather than leaving a precondition standing beside the thing it prepares --
+the unit needs a newer generation of the CLI it already restores, which is why one change owns both halves. Its
+design note (`handoff/2026-11-28/declared-entry-check-as-a-native-verb-design.md`, written before code) carries
+the argument that a `check-entries` verb belongs to the family the closed verb set governs, and how it differs
+from the rejected shape below.
+
+**The rejection below is superseded in one particular, kept in the rest.** What was rejected there was handing
+the *fast-lane CLI a `run` verb*: an argv-interpreting verb on the restored unit bootstraps badly, because a unit
+published at an ancestor predates the verb and every reused run reads `unknown verb`. The closing row does not
+re-open that. It adds a typed verb that takes an explicit file list and source roots, owns no interpreter, and
+ships beside the check it judges, so the unit that carries the check carries the answer -- and the step's
+deferral key means the degradation is visible, and self-heals, exactly at the moment the unit turns over. The
+rest of the rejection stands: no fourth file is published in the unit, `gunbc.read_set_publish` and
+`gunbc.read_set_restore` are not touched here, and the push-lane enrolment stays out of this change.
 
