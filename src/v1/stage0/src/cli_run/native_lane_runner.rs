@@ -2780,6 +2780,7 @@ fn walk_cli_door(
     walk_native_acquisition_projection_controls(binary, workspace, scratch)?;
     walk_population_controls(binary, workspace, scratch)?;
     walk_reference_controls(binary, workspace)?;
+    walk_entries_controls(binary, workspace)?;
     let refusal_status = i64::from(refused.status.unwrap_or_default());
     eprintln!("v2-native-cli: door refused as cli_no_entry — exit {refusal_status}");
     Ok((door_exit_status, emitted_bytes, refusal_status))
@@ -3600,6 +3601,228 @@ fn walk_reference_controls(binary: &Path, workspace: &Path) -> Result<(), String
     eprintln!(
         "v2-native-cli: reference controls held (live roots resolve; holding fixture resolves every marker; \
          refusing fixture refuses each broken marker with its own finding)"
+    );
+    Ok(())
+}
+
+/// THE `check-entries` CONTROLS (src/v2/cli/entries_check.dag, roadmap row
+/// `declared-entry-check-as-a-native-verb`). Same host kind as `walk_reference_controls`: spawn the built
+/// CLI, compare the termination and the output. Every decision -- which call is mislabelled, which route
+/// names no file, which fixture may hide behind the control marker, what a scope means -- is the instrument's
+/// `.dag` fold; this walk only spawns and compares.
+///
+/// WHY THE DOOR EXECUTES THESE AT ALL. The check is a row of the required gate, and DESIGN.md's CI contract
+/// (`gunbc.design_document::ci_contract_blocks`) admits a new verdict only as "a row judged by a binary built
+/// from the seed's emission". A claim lane over the `.dag` source cannot discharge that: the thing in CI is
+/// THIS binary. So the door that already executes the emit verb executes this one too, on the same six
+/// fixture scope files the claim lane asserts over -- two interfaces on one fold, not two harnesses with two
+/// ideas of what a clean scope is.
+///
+/// THE STATUS EACH ARM REQUIRES IS THE DOOR'S, NOT ONE THIS HARNESS PICKS. A held verdict exits 0, a refused
+/// verdict exits 1 (`CLI_DOOR_REFUSAL_EXIT`, the general-error code `v2_cli_exit` gives a population that did
+/// not hold), and a usage refusal exits 2 (`CLI_DOOR_USAGE_REFUSAL_EXIT`, misuse). The two arms that end in
+/// `2` and in `1` are the ones a future edit must not "tidy": the CI step's deferral reads exactly the
+/// difference between those codes to tell a binary that has no such verb from a binary that has it and is
+/// refusing. Give a missing scope the misuse code, or an unknown verb the verdict code, and this walk goes red
+/// before the step can be fooled into deferring forever.
+const ENTRIES_FIXTURE_DIR: &str = "dag/test/fixture/declared_entry_call_shape";
+const ENTRIES_VERB: &str = "check-entries";
+const ENTRIES_SCOPE_OK: &str = "scope_ok.txt";
+const ENTRIES_SCOPE_CALLER_BAD: &str = "scope_caller_bad.txt";
+const ENTRIES_EXPECTED_CALLER_BAD: &str = "expected_caller_bad.txt";
+const ENTRIES_SCOPE_REVERSE: &str = "scope_reverse.txt";
+const ENTRIES_CANDIDATES_REVERSE: &str = "candidates_reverse.txt";
+const ENTRIES_EXPECTED_REVERSE: &str = "expected_reverse.txt";
+const ENTRIES_SCOPE_ROUTE_MISSING: &str = "scope_route_missing.txt";
+const ENTRIES_EXPECTED_ROUTE_MISSING: &str = "expected_route_missing.txt";
+/// THE OPTION SPELLINGS, as `v2.cli.parse_verdict_invocation` declares them and `v2.cli.compile_cli` parses
+/// them. Spelled here because this is host argv -- the same kind of token the census controls already spell
+/// -- and the authority stays the `.dag` declaration; the claim lane pins the parser's side of each spelling
+/// (`the_argv_selects_the_entries_verb_and_keeps_its_three_files_apart`), so a rename that moves one side and
+/// not the other is red in both places.
+const ENTRIES_OPTION_FILES_FROM: &str = "--files-from";
+const ENTRIES_OPTION_CANDIDATES_FROM: &str = "--candidates-from";
+const ENTRIES_OPTION_EXPECT_REFUSAL: &str = "--expect-refusal";
+const ENTRIES_OPTION_SOURCE_ROOT: &str = "--source-root";
+/// A scope list that is not in the tree. The arm needs "argv named a file nobody wrote", and naming a path
+/// that exists would test a different arm; a fixture file cannot be its own absence.
+const ENTRIES_SCOPE_ABSENT: &str = "no_such_scope_list.txt";
+
+fn entries_argv(items: &[(&str, &Path)]) -> Vec<String> {
+    let mut argv = vec![ENTRIES_VERB.to_string()];
+    for (option, path) in items {
+        argv.push(option.to_string());
+        argv.push(path.display().to_string());
+    }
+    argv
+}
+
+fn walk_entries_controls(binary: &Path, workspace: &Path) -> Result<(), String> {
+    let dir = workspace.join(ENTRIES_FIXTURE_DIR);
+    let list = |name: &str| dir.join(name);
+    for name in [
+        ENTRIES_SCOPE_OK,
+        ENTRIES_SCOPE_CALLER_BAD,
+        ENTRIES_EXPECTED_CALLER_BAD,
+        ENTRIES_SCOPE_REVERSE,
+        ENTRIES_CANDIDATES_REVERSE,
+        ENTRIES_EXPECTED_REVERSE,
+        ENTRIES_SCOPE_ROUTE_MISSING,
+        ENTRIES_EXPECTED_ROUTE_MISSING,
+    ] {
+        if !list(name).is_file() {
+            return Err(format!(
+                "V2-NATIVE REFUSAL cause=NativeEntriesControlScopeAbsent — {} is not a file, so no arm of \
+                 the entries controls has an input and a green here would describe nothing",
+                list(name).display()
+            ));
+        }
+    }
+    let fail = |cause: &str, run: &CliDoorRun| -> String {
+        format!(
+            "V2-NATIVE REFUSAL cause={cause} — status={:?} stdout={} stderr={}",
+            run.status,
+            population_excerpt_lines(&run.stdout, 40),
+            population_excerpt(&run.stderr)
+        )
+    };
+
+    eprintln!("v2-native-cli: entries controls — check-entries over the committed fixture scopes");
+    let holds = run_cli_door(
+        binary,
+        &entries_argv(&[(ENTRIES_OPTION_FILES_FROM, list(ENTRIES_SCOPE_OK).as_path())]),
+    )?;
+    // THE ACCEPTING ARM. Three clean fixtures, nothing refused, and a counts line that says what was read: a
+    // wiring that read no file answers with the empty-scope refusal here, and one that read the wrong file
+    // answers with a count nobody passed. `starts_with` because the counts line is the whole first line.
+    if holds.status != Some(0)
+        || !holds.stdout.starts_with("declared-entry call shape:")
+        || !holds.stdout.contains("3 changed")
+        || !holds.stdout.contains("0 label refusals")
+        || !holds.stdout.contains("0 missing entry files")
+    {
+        return Err(fail("NativeEntriesHoldingScopeDidNotHold", &holds));
+    }
+    eprintln!(
+        "v2-native-cli: entries holding scope — {}",
+        holds.stdout.lines().next().unwrap_or("")
+    );
+
+    // THE FORWARD REFUSAL, and the fixture is the real break: `claim_run`, passed to a declaration that names
+    // no such parameter (`a93c6559c97`, 1391 s and 13.3 GiB later than it should have been). The label and
+    // the file must both be named -- a refusal that says only "a call is wrong" is not located.
+    let mislabelled = run_cli_door(
+        binary,
+        &entries_argv(&[
+            (
+                ENTRIES_OPTION_FILES_FROM,
+                list(ENTRIES_SCOPE_CALLER_BAD).as_path(),
+            ),
+            (
+                ENTRIES_OPTION_EXPECT_REFUSAL,
+                list(ENTRIES_EXPECTED_CALLER_BAD).as_path(),
+            ),
+        ]),
+    )?;
+    if mislabelled.status != Some(CLI_DOOR_REFUSAL_EXIT)
+        || !mislabelled.stdout.contains("claim_run")
+        || !mislabelled.stdout.contains("caller_bad")
+    {
+        return Err(fail("NativeEntriesMislabelledCallNotRefused", &mislabelled));
+    }
+
+    // THE REVERSE REFUSAL, THROUGH argv. The scope names the declaration a PR edits; the caller still
+    // passing the gone parameter comes in only from the candidate index. Drop that option from the wiring and
+    // this arm holds on a tree that does not compile -- which is the whole reverse-break class, arriving
+    // again through a new door.
+    let reversed = run_cli_door(
+        binary,
+        &entries_argv(&[
+            (
+                ENTRIES_OPTION_FILES_FROM,
+                list(ENTRIES_SCOPE_REVERSE).as_path(),
+            ),
+            (
+                ENTRIES_OPTION_CANDIDATES_FROM,
+                list(ENTRIES_CANDIDATES_REVERSE).as_path(),
+            ),
+            (
+                ENTRIES_OPTION_EXPECT_REFUSAL,
+                list(ENTRIES_EXPECTED_REVERSE).as_path(),
+            ),
+        ]),
+    )?;
+    if reversed.status != Some(CLI_DOOR_REFUSAL_EXIT)
+        || !reversed.stdout.contains("1 reverse-imported")
+        || !reversed.stdout.contains("receipt_rel")
+        || !reversed.stdout.contains("wide_caller")
+    {
+        return Err(fail("NativeEntriesReverseBreakNotRefused", &reversed));
+    }
+
+    // THE SECOND REFUSAL THE INSTRUMENT OWES: a route literal naming an entry file that is not in the tree.
+    let missing_route = run_cli_door(
+        binary,
+        &entries_argv(&[
+            (
+                ENTRIES_OPTION_FILES_FROM,
+                list(ENTRIES_SCOPE_ROUTE_MISSING).as_path(),
+            ),
+            (
+                ENTRIES_OPTION_EXPECT_REFUSAL,
+                list(ENTRIES_EXPECTED_ROUTE_MISSING).as_path(),
+            ),
+        ]),
+    )?;
+    if missing_route.status != Some(CLI_DOOR_REFUSAL_EXIT)
+        || !missing_route.stdout.contains("no_such_entry_file.dag")
+    {
+        return Err(fail("NativeEntriesMissingRouteNotRefused", &missing_route));
+    }
+
+    // A SOURCE ROOT IS REFUSED, AS USAGE, BY THIS VERB. Every other verb takes it; this one walks no tree, so
+    // accepting it would let the verb mean two scopes at once. Exit 2, not 1: the invocation was unusable,
+    // which is the code the step's deferral reads as "no such verb", so the pairing of argv and code here is
+    // what keeps the two distinguishable.
+    let roots_refused = run_cli_door(
+        binary,
+        &entries_argv(&[
+            (ENTRIES_OPTION_SOURCE_ROOT, workspace.join("dag").as_path()),
+            (ENTRIES_OPTION_FILES_FROM, list(ENTRIES_SCOPE_OK).as_path()),
+        ]),
+    )?;
+    if roots_refused.status != Some(CLI_DOOR_USAGE_REFUSAL_EXIT)
+        || !roots_refused.stdout.contains("declared-entry call shape:")
+    {
+        return Err(fail(
+            "NativeEntriesSourceRootNotRefusedAsUsage",
+            &roots_refused,
+        ));
+    }
+
+    // THE DEFERRAL DISCRIMINATOR, AND THE REASON THIS ARM EXISTS. A scope list nobody wrote is a REFUSED
+    // VERDICT (the instrument's located empty-scope reason, exit 1), never a usage error: the CI step decides
+    // whether this binary has the verb by reading exactly this code, and an argv that carried no scope must
+    // not answer with the code that means "unknown verb". A green here is the step's deferral being honest.
+    let scope_absent = run_cli_door(
+        binary,
+        &entries_argv(&[(
+            ENTRIES_OPTION_FILES_FROM,
+            list(ENTRIES_SCOPE_ABSENT).as_path(),
+        )]),
+    )?;
+    if scope_absent.status != Some(CLI_DOOR_REFUSAL_EXIT)
+        || !scope_absent
+            .stdout
+            .contains("the step passed no changed .dag paths")
+    {
+        return Err(fail("NativeEntriesAbsentScopeNotAVerdict", &scope_absent));
+    }
+
+    eprintln!(
+        "v2-native-cli: entries controls held (clean scope holds and says its counts; the label break, the \
+         reverse break and the missing route each refuse with their own finding; a source root is usage; an \
+         absent scope is a verdict and not a usage error)"
     );
     Ok(())
 }

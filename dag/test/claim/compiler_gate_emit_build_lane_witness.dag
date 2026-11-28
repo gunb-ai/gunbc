@@ -23,7 +23,13 @@ import gunbc.instrument_targets { self_host_entry, v2_native_cli_entry }
 import gunbc.repo.repo_self_build { repo_self_seed_build_step_run, repo_self_test_typecheck_command }
 import gunbc.read_set_restore { fast_lane_full_run_if, fast_lane_reused_if, fast_lane_decision_step_name, fast_lane_layout_check_step_name, fast_lane_reference_check_step_name }
 import gunbc.witness.compiler_gate_contract_stamp { compiler_gate_contract_stamp_step_name, compiler_gate_contract_stamp_evidence_step_name }
-import gunbc.witness.declared_entry_call_shape_step { declared_entry_call_shape_step_name, declared_entry_call_shape_step_id, declared_entry_call_shape_if_condition, declared_entry_call_shape_instrument_entry }
+import gunbc.witness.declared_entry_call_shape_step { declared_entry_call_shape_step_name, declared_entry_call_shape_step_id, declared_entry_call_shape_if_condition }
+// THE CARRIER AND THE VERB, AS THE JOB AND THE DOOR DECLARE THEM. Pinned here rather than spelled, because
+// the claim is that this job hands the check the job's own native CLI -- the same `native_cli_bin` the two
+// whole-tree walks run -- and that the check asks it for the seed's own verb.
+import gunbc.parse_verdict_publish { native_cli_bin, parse_verdict_generation_one_basename }
+import gunbc.read_set_schema { fast_lane_native_cli_basename }
+import v2.cli.population_verb_names { cli_verb_check_entries }
 import gunbc.parse_verdict_restore { parse_verdict_locate_step_name }
 
 // WHAT THIS FILE DISCRIMINATES, after the operator ruling of 2026-10-09 collapsed the emit-build
@@ -839,6 +845,18 @@ test fn the_committed_witnesses_yml_carries_the_call_shape_step() -> Bool {
   let y = Filesystem.Read(path: ".github/workflows/witnesses.yml", expect: ExpectSuccess).content
   string_contains(s: y, pattern: declared_entry_call_shape_step_name)
     && string_contains(s: y, pattern: declared_entry_call_shape_step_id)
-    && string_contains(s: y, pattern: declared_entry_call_shape_instrument_entry)
+    && string_contains(s: y, pattern: cli_verb_check_entries)
+    // THE CARRIER IS THE JOB'S OWN ANSWER, ON BOTH LANES. The step's script asks the CLI `native_cli_bin`
+    // resolves to -- the restored fast-lane unit when the materialization was reused, the generation-one
+    // binary otherwise -- which is the same carrier the two whole-tree walks already use. A step naming its
+    // own binary path is how this check went red twice: once on a generator with no such verb, once on a
+    // compiler the reused run never builds.
+    && string_contains(s: y, pattern: native_cli_bin())
+    && string_contains(s: y, pattern: fast_lane_native_cli_basename)
+    && string_contains(s: y, pattern: parse_verdict_generation_one_basename)
+    // The corpus never goes to the v1 interpreter from this step: no `run` verb, no --entry/--function pair,
+    // no source-root pair for it to read (DESIGN.md gunbc.design_document::ci_contract_blocks).
+    && !string_contains(s: y, pattern: "--source-root 'dag'")
+    && !string_contains(s: y, pattern: "--function 'main'")
     && string_contains(s: y, pattern: declared_entry_call_shape_if_condition)
 }

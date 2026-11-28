@@ -92,6 +92,12 @@ import extdeps.languages.yaml.types { yaml_string, kv, YamlKeyValue }
 import v2.std.node { Node }
 import v2.std.diagnostic { Outcome, Accepted, Rejected, diagnostics_reason_lexemes }
 import v2.workflow.bash_emit { bash_emit_stmts }
+import v2.cli.population_verb_names { cli_verb_check_entries }
+// THE OPTION SPELLINGS ARE IMPORTED, NOT RE-SPOKE. The door (v2.cli.compile_cli) parses these tokens and
+// this step emits them; the module that declares them exists precisely so that pair cannot drift
+// (v2.cli.parse_verdict_invocation). The first version of this step spelled `run`, `--entry` and `--arg` by
+// hand beside an interpreter that owned them -- the same fork, in the other direction.
+import v2.cli.parse_verdict_invocation { cli_option_candidates_from, cli_option_files_from, cli_option_stems }
 import v2.extdeps.languages.bash_build {
   bash_build_and_then,
   bash_build_with_redir_stderr_to_file,
@@ -124,13 +130,6 @@ import v2.extdeps.languages.bash_build {
 data declared_entry_call_shape_step_name: String = "Declared entry call shape"
 
 data declared_entry_call_shape_step_id: String = "declared-entry-call-shape"
-
-// The instrument this step runs. The step names the FILE and the ENTRY FUNCTION; the instrument
-// module owns what it does with them.
-data declared_entry_call_shape_instrument_entry: String =
-  "dag/gunbc/instruments/declared_entry_call_shape.dag"
-
-data declared_entry_call_shape_entry_function: String = "main"
 
 // The scope files, spelled once each. They are written under `mktemp -d` rather than into the checkout:
 // the step is a read of the diff, not a producer, and a step that leaves untracked files in the tree
@@ -198,20 +197,6 @@ data declared_entry_head_env_name: String = "GUNBC_DECLARED_ENTRY_HEAD_SHA"
 data declared_entry_call_shape_if_condition: String =
   "github.event_name == 'pull_request' || github.event_name == 'merge_group'"
 
-// The CLI verb and the option tokens this invocation passes. These are the spellings the parser in
-// v1_compiler.cli_run reads; they are repeated here because 260 .dag files already spell them and no
-// module owns them, and minting a private authority for one consumer of a 260-consumer spelling is a
-// worse fork than the copy.
-data declared_entry_call_shape_verb: String = "run"
-
-data declared_entry_option_entry: String = "--entry"
-
-data declared_entry_option_function: String = "--function"
-
-data declared_entry_option_arg: String = "--arg"
-
-data declared_entry_option_source_root: String = "--source-root"
-
 // The two runner-annotation prefixes. The instrument's own findings reach stderr and the step blocks on its
 // exit status; these lines exist so the step's OWN degradations -- a skip, a refusal to judge -- are visible
 // in the run rather than only in text someone has to scroll, which is what makes them countable
@@ -221,48 +206,31 @@ data declared_entry_notice_prefix: String = "::notice title=declared entry call 
 
 data declared_entry_error_prefix: String = "::error title=declared entry call shape::"
 
-data declared_entry_changed_arg: String = "changed_paths_file"
+// THE TWO CODES THE DEFERRAL READS, and the one it compares against. The door answers an unknown verb (or an
+// unknown option) as usage -- `v2_cli_exit`'s `CliUsageRefused` arm, exit_code_misuse, which
+// src/v1/stage0/src/cli_run/mod.rs names CLI_DOOR_USAGE_REFUSAL_EXIT -- while the check, handed no scope at
+// all, answers with the instrument's own empty-scope refusal, a ProcessExit whose code `gunbc test`'s
+// convention maps to CLI_DOOR_REFUSAL_EXIT. Both live in Rust, so this step does not import them: it says
+// which code means which case, and the executed controls in src/v1/stage0/src/cli_run/native_lane_runner.rs
+// (walk_entries_controls) refuse if either ever moves. THE PROBE ITSELF CARRIES NO SCOPE, which is what makes
+// the deferral independent of the diff: only the binary in hand decides the answer.
+data declared_entry_probe_missing_verb_code: String = "2"
 
-data declared_entry_candidates_arg: String = "candidate_importers_file"
-
-data declared_entry_stems_arg: String = "stems_file"
-
-data declared_entry_call_shape_stems_function: String = "declared_entry_call_shape_stems_emit"
-
-// THE CARRIER OF THE `run` VERB. This is the FULL CLI, not the fast-lane's staged binary: the staged
-// `v2-native-cli-gen-one` / `gunbc-fast-lane-native-cli` is the native-CLI GENERATOR, whose verbs are
-// emit, check-layout, check-references and parse-population -- handed a `run`, it prints
-// `REFUSED: unknown verb run -- usage: <binary> emit ...` and exits 2 (observed on the required lane, run
-// 46025990627, step "Declared entry call shape"). The full CLI is this job's own "Build the compiler"
-// product (`cargo build --release -p v1-compiler --bin gunbc`), the same carrier the job's floor steps
-// already invoke at 'target/release/gunbc' and the one the shadow gate names as "the gunbc binary the CI
-// builds (same as the required gate)" (hosted_runner_shadow_gate_workflow.dag shadow_gate_gunbc_binary).
-// THE ONE PLACE THE CARRIER IS NAMED. The deferral probe, the preflight and the verdict all read this row
-// through the step's `bin` parameter, so they cannot disagree about which binary was asked. That is what makes
-// the deferral honest: it asks the same binary the verdict would. When the check becomes a verb of the lane's
-// own native CLI -- roadmap row declared-entry-check-as-a-native-verb -- the change lands here and the
-// deferral key moves with it, rather than one arm still blaming a binary the other no longer uses.
-data declared_entry_gunbc_bin: String = "target/release/gunbc"
+// HOW THE DEFERRAL NAMES THE CARRIER IT ASKED, in plain words: `native_cli_bin` renders a `${{ }}` expression
+// and copying that into a printed line would make the script's own text depend on the runner's interpolation.
+// The claim in this module's claim file pins these words to the two candidates that expression can resolve to,
+// so the notice cannot blame a binary the carrier is not.
+data declared_entry_call_shape_carrier_notice: String =
+  "the restored ./gunbc-fast-lane-native-cli, or v2-native-cli-gen-one under the runner temp"
 
 // The event that produced the run, as GitHub renders it into the script. A skip must name its own cause
 // in the annotation, and which event arrived is the fact that decided it.
 data declared_entry_event_name_expression: String = "${{ github.event_name }}"
 
-// WHETHER THIS JOB BUILT A COMPILER AT ALL, AS THE JOB ALREADY DECIDES IT. `steps.fast_lane.outputs.skip`
-// is the job's own answer to "is the materialization reused", written by its "Decide whether the fast-lane
-// unit covers this change" step and already consumed the same way by the whole-tree steps that run with the
-// restored CLI. Reading that output rather than re-deriving reuse keeps one authority for the question
-// (gunbc.design_argument::single_authority); the check only asks it, it never classifies.
-data declared_entry_fast_lane_skip_env_name: String = "GUNBC_DECLARED_ENTRY_FAST_LANE_SKIP"
-
-data declared_entry_fast_lane_skip_expression: String = "${{ steps.fast_lane.outputs.skip }}"
-
-data declared_entry_fast_lane_reused_value: String = "true"
-
 // The machine-readable tally a deferral leaves behind. One line, greppable, counting the work the PR lane
 // pushed to the queue: without it a deferral is prose, and prose is not countable
 // (gunbc.design_argument::fail_closed, "every degradation is typed, located and countable").
-data declared_entry_deferral_tally_prefix: String = "judged=0 reason=fast_lane_reused deferred="
+data declared_entry_deferral_tally_prefix: String = "judged=0 reason=native_cli_lacks_check_entries deferred="
 
 // ── THE SCRIPT, AS CONSTRUCTS ──────────────────────────────────────────────────────────────────────────
 //
@@ -332,34 +300,26 @@ fn cs_refusal(message: String) -> Node {
   cs_announce(prefix: declared_entry_error_prefix, message: message)
 }
 
-// One gunbc invocation, in this step's fixed shape: the job's binary, the verb, the job's source-root pair,
-// the instrument's file, one of its entries, and the step's own scope files. Both the key pass and the scan
-// are this shape, so the two calls cannot drift apart in their options.
-fn cs_gunbc_run(bin: String, source_roots: List<String>, entry_function: String, args: List<Node>) -> Node {
-  bash_build_command_with_words(words: concat(
-    concat(concat([w_lit(bin), w_lit(declared_entry_call_shape_verb)], root_args(source_roots)),
-           [w_lit(declared_entry_option_entry), w_lit(declared_entry_call_shape_instrument_entry),
-            w_lit(declared_entry_option_function), w_lit(entry_function)]),
-    // EVERY SCOPE FILE IS HANDED OVER AS `--arg name=value`: the option token and its value are separate
-    // words, and the pair is emitted per argument. A first draft folded the option into each value and
-    // shipped `--entry=...` with BARE `changed_paths_file=...` words -- an instrument invoked without its
-    // scope files, which is a refusal at the instrument and a red step, so the shape is said once here.
-    flat_map(args, arg => [w_lit(declared_entry_option_arg), arg])
-  ))
+// ONE `check-entries` INVOCATION, in this step's fixed shape: the job's native CLI, the verb, and the
+// option/value word pairs the caller names. Every call the step makes -- the deferral probe, the key pass,
+// the verdict -- is this one shape, so the three cannot drift apart in their options and the deferral asks
+// the same binary, in the same form, that will judge the run.
+fn cs_entries_run(bin: String, options: List<Node>) -> Node {
+  bash_build_command_with_words(words: concat([w_lit(bin), w_lit(cli_verb_check_entries)], options))
 }
 
-fn root_args(source_roots: List<String>) -> List<Node> {
-  flat_map(source_roots, root => [w_lit(declared_entry_option_source_root), w_lit(root)])
+// AN OPTION AND ITS VALUE, as two words. The value is a Node and not a String because the scope paths are
+// shell variables at this point: a literal with a dollar sign in it is not an expansion, and the first
+// version of this step learned that the hard way.
+fn cs_entries_option(option: String, value: Node) -> List<Node> {
+  [w_lit(option), value]
 }
 
 // THE STATEMENTS, in the order they must be true: establish the shell's discipline, take the base from the
 // event and REFUSE without one, prepare the scope files, prove the base, take the diff, skip only a diff
 // genuinely empty of .dag, ask the instrument for the search keys, narrow with the index, bound the scope,
 // and only then run the instrument over what survived.
-fn declared_entry_call_shape_scope_statements(
-  bin: String,
-  source_roots: List<String>
-) -> List<Node> {
+fn declared_entry_call_shape_scope_statements(bin: String) -> List<Node> {
   [
     cmd(["set", "-euo", "pipefail"]),
     // The base arrives through the step's environment (see the two environment names above); nothing here assigns it.
@@ -475,39 +435,43 @@ fn declared_entry_call_shape_scope_statements(
         bash_build_exit(code: "0")
       ],
     ),
-    // THE FAST LANE MAY HOLD THE TOOLCHAIN, AND THE LANE THAT CLOSES THIS CANNOT SKIP.
-    // `Build the compiler` is gated on `steps.fast_lane.outputs.skip != 'true'`: when the job's own classify
-    // step reuses the materialization it builds no compiler, and the only CLI that run has is the restored
-    // native CLI -- whose verbs are emit, check-layout, check-references and parse-population, no `run` (the
-    // job says so itself: "the whole-tree checks run with the native CLI main built at that commit (REUSED,
-    // not fresh)"). So a reused run holds nothing that can execute this instrument, whatever the diff says.
-    // That is a MISSING TOOL, not a finding about the diff, and failing the required job for it would put a
-    // defect of the pipeline on every author whose PR touches .dag outside the compiler's read set -- the
-    // majority of the population this check exists to judge. So the deferral is honest rather than fatal, and
-    // honest in the way fail_closed requires: TYPED (its own notice, naming the cause and the tool that was
-    // absent), LOCATED (this arm, between the empty-scope skip and the carrier preflight -- it fires only
-    // when there is real work and no way to do it), COUNTABLE (the tally line, naming how much was deferred).
-    // AND IT CLAIMS NO CLOSER IT DOES NOT HAVE. Two candidates were argued here and both are false as written,
-    // so neither is said anywhere in the emitted script -- there are claims refusing them. (a) The merge queue:
-    // the workflow declares `merge_group`, but the last 200 witnesses runs held none (184 pull_request, 16
-    // push), so the queue does not run. (b) The push run on main: it never reuses the fast lane and always
-    // builds, which sounds like the closer -- except this step is enrolled only on the events that carry a base
-    // commit, which is what refuses an unjudged run, and a `push` carries none. So main builds a compiler this
-    // step never asks. The honest statement is that in this population nothing judges the diff today; what ends
-    // that is the fast-lane unit carrying a run-verb CLI, named in the annotation by its row id
-    // (remote-build-fast-lane-seed-cli), with enrolling the push lane on a base it can compute as that row's
-    // second half. Design note §16 carries the same account.
+    // THE CARRIER IS THE JOB'S OWN NATIVE CLI, AND IT MAY NOT HAVE THE VERB YET.
+    // The step asks the native CLI this job actually holds -- `native_cli_bin`, the restored fast-lane unit on a
+    // reused run and the generation-one binary otherwise -- to answer `check-entries` with no scope at all. A
+    // carrier that HAS the verb refuses that invocation as the instrument's own empty scope (exit 1: "the step
+    // passed no changed .dag paths"); a carrier that does NOT have it refuses the argv as usage (exit 2: the
+    // door's `unknown verb` refusal, which is exactly what the required lane answered when this check was
+    // pointed at a `run` verb the native CLI never had -- run 46025990627). So the two codes separate the two
+    // cases with no proxy: no skip output, no `test -x` on a path the lane may not stage, no step name the job
+    // is free to rename. And the probe carries no scope file, so a PR's content cannot decide whether the check
+    // ran: the answer depends only on the binary in hand.
+    // A reused run is the POPULATION whose toolchain the compiler's read set never forces to be rebuilt -- the
+    // majority of the authors this check exists to judge -- and failing the required job for a missing tool
+    // would put a defect of the pipeline on all of them. So the deferral is honest rather than fatal, and honest
+    // the way fail_closed requires: TYPED (its own notice, naming the carrier in hand, the verb it lacks, and
+    // the exit code it answered with), LOCATED (this arm, between the empty-scope skip and the scope
+    // computation -- it fires only when there is real work and no way to do it), COUNTABLE (the tally line,
+    // naming how much was deferred). AND IT CLAIMS NO CLOSER IT DOES NOT HAVE. Two candidates were argued here
+    // and both are false as written, so neither is said anywhere in the emitted script -- there are claims
+    // refusing them. (a) The merge queue: the workflow declares `merge_group`, but the last 200 witnesses runs
+    // held none (184 pull_request, 16 push), so the queue does not run. (b) The push run on main: it never
+    // reuses the fast lane, so it always holds a freshly emitted CLI -- but this step is enrolled only on the
+    // events that carry a base commit, which is what refuses an unjudged run, and a `push` carries none. So main
+    // builds a compiler this step never asks. The honest statement is that in this population nothing judges the
+    // diff today; what ends that is the fast-lane unit carrying the check-entries CLI, named in the annotation by
+    // its row id (remote-build-fast-lane-seed-cli), with enrolling the push lane on a base it can compute as that
+    // row's second half. Design note §16 carries the same account.
     // WHAT IS DEFERRED IS COUNTED FROM WHAT HAS ALREADY BEEN READ -- `changed.txt`, which the diff above
     // produced and nothing else is needed for. It cannot be counted from `candidates.txt`: that file is the
-    // WIDENED set, and widening is the instrument's own job, which needs the CLI this lane did not build. So
-    // the tally is the changed files and their lines, and the notice says plainly that the widened
-    // reverse-importer set is not enumerable here. Assigning before the arm is also the only thing that proves
-    // the arm can run at all: the first version of this arm printed `$scope` and `$lines`, which `set -u` had
-    // not yet been given (both are assigned only after the carrier preflight), and the required job died on
-    // `unbound variable` instead of printing the deferral it was written to print -- review 99644 found it in
-    // the emitted script, and none of the claims could, because they read text and nobody had run the script.
-    // The count itself is refused if a changed file cannot be read: a deferral whose size is unknown is the
-    // same uncounted degradation a silent skip is (gunbc.design_argument::fail_closed).
+    // WIDENED set, and widening is the instrument's own job, which needs the verb this carrier lacks. So the
+    // tally is the changed files and their lines, and the notice says plainly that the widened reverse-importer
+    // set is not enumerable here. Assigning before the arm is also the only thing that proves the arm can run
+    // at all: the first version of this arm printed `$scope` and `$lines`, which `set -u` had not yet been
+    // given (both are assigned only after the carrier preflight), and the required job died on `unbound
+    // variable` instead of printing the deferral it was written to print -- review 99644 found it in the emitted
+    // script, and none of the claims could, because they read text and nobody had run the script. The count
+    // itself is refused if a changed file cannot be read: a deferral whose size is unknown is the same uncounted
+    // degradation a silent skip is (gunbc.design_argument::fail_closed).
     bash_build_assign(name: "unjudged", value: bash_build_word_cmdsubst(body: bash_build_pipe(
       left: bash_build_with_redir_from_file(inner: cmd(["wc", "-l"]), path: w_var("changed")),
       right: cmd(["tr", "-d", " "])
@@ -530,44 +494,49 @@ fn declared_entry_call_shape_scope_statements(
         bash_build_exit(code: "1")
       ],
     ),
+    // THE PROBE, AS AN EXIT CODE. The refusal text belongs to the door and is not this step's verdict, so it
+    // goes to /dev/null; the code is the whole answer. A probe that cannot be run at all (a missing or crashing
+    // carrier) lands above both codes and is refused below rather than reported as a deferral.
+    bash_build_assign_lit(name: "probe_rc", text: "0"),
+    bash_build_or_else(
+      left: bash_build_with_redir_stderr_to_file(inner: cs_entries_run(bin: bin, options: []), path: w_lit("/dev/null")),
+      right: bash_build_assign(name: "probe_rc", value: bash_build_word_exit_status())
+    ),
     bash_build_if_from_stmts(
-      // THE DEFERRAL KEYS ON THE FACT, NOT THE PROXY. `steps.fast_lane.outputs.skip` records that a cache
-      // was restored; it does not record what the restored unit can answer. The unit that carries no
-      // check-entries verb is the same defect gunbc.read_set_publish.dag names a_stale_serving_host_re_reads_a_
-      // verb_it_does_not_know_as_another_operations_operand, and a deferral keyed on the proxy would keep the
-      // lane silent after the unit turns over -- a green that had judged nothing, which is what this row exists
-      // to end. So the arm asks the CLI that is actually in hand, and defers only when THAT binary refuses the
-      // verb: a reused lane whose unit answers check-entries runs the real check, and the notice survives only
-      // where the judgement genuinely cannot be had. The probe's refusal text is not the verdict, so it goes to
-      // /dev/null; the notice below is the only thing the deferral prints.
-      cond: bash_build_and_then(
-        left: bash_build_test_bracket(words: [
-          w_var(declared_entry_fast_lane_skip_env_name), w_lit("="), w_lit(declared_entry_fast_lane_reused_value)
-        ], spelling: BracketQuoted),
-        right: bash_build_negation(inner: bash_build_with_redir_stderr_to_file(
-          inner: bash_build_command_with_words(words: [w_lit(bin), w_lit("check-entries"), w_lit("--help")]),
-          path: w_lit("/dev/null")
-        ))
-      ),
+      cond: bash_build_test_bracket(words: [w_var("probe_rc"), w_lit("-eq"), w_lit(declared_entry_probe_missing_verb_code)], spelling: BracketQuoted),
       then_stmts: [
         cs_announce_node(prefix: declared_entry_notice_prefix, message: bash_build_word_concat_from_nodes(parts: [
-          w_lit("deferred: the fast lane was reused, so this job built no compiler and no CLI here can run the instrument, and no other event enrolls this step -- nothing judges these "),
-          w_var("unjudged"), w_lit(" changed .dag files on this run (the widened reverse-importer set is not enumerable without the CLI that was not built). The check becoming a verb of the fast-lane unit's CLI closes this (roadmap: declared-entry-check-as-a-native-verb)")
+          w_lit("deferred: the native CLI this job holds ("), w_lit(declared_entry_call_shape_carrier_notice),
+          w_lit(") has no `"), w_lit(cli_verb_check_entries),
+          w_lit("` verb -- it answered the probe with the usage refusal, exit "),
+          w_lit(declared_entry_probe_missing_verb_code),
+          w_lit(" -- so nothing here can judge a .dag change, and no other event enrolls this step. The "),
+          w_var("unjudged"), w_lit(" changed .dag files named above are NOT judged on this run (the widened"),
+          w_lit(" reverse-importer set is not enumerable without the verb either). The check becoming a verb of"),
+          w_lit(" the fast-lane unit's CLI closes this (roadmap: declared-entry-check-as-a-native-verb)")
         ])),
         bash_build_command_with_words(words: [w_lit("echo"), bash_build_word_concat_from_nodes(parts: [
-          w_lit(declared_entry_deferral_tally_prefix), w_var("unjudged"), w_lit(" .dag files, "), w_var("unjudged_lines"), w_lit(" lines (changed; reverse importers not enumerable without the CLI)")
+          w_lit(declared_entry_deferral_tally_prefix), w_var("unjudged"), w_lit(" .dag files, "),
+          w_var("unjudged_lines"),
+          w_lit(" lines (changed; reverse importers not enumerable without the verb)")
         ])]),
         bash_build_exit(code: "0")
       ],
     ),
-    // THE CARRIER MUST EXIST BEFORE IT IS BLAMED -- when the job claimed it would build one. A full run that
-    // reaches here with no run-capable CLI is a contradiction inside the job itself: `Build the compiler`
-    // said it would run and its product is not there. That is refused, not skipped; a check that passes when
-    // it could not run is the green this row exists to end (gunbc.design_argument::fail_closed).
+    // A CARRIER THAT REFUSES THE PROBE FOR ANOTHER REASON IS NOT A REUSED RUN. Exit 0 and exit 1 both mean the
+    // verb is there (the check itself answers the probe with its empty-scope refusal); exit 2 means the verb is
+    // missing, handled above; anything else -- a missing binary, a crash, a signal -- is a broken run, and the
+    // step says so and stops rather than reporting a deferral it did not make. A check that passes when it could
+    // not run is the green this row exists to end (gunbc.design_argument::fail_closed).
     bash_build_if_from_stmts(
-      cond: bash_build_negation(inner: bash_build_command_with_words(words: [w_lit("test"), w_lit("-x"), w_lit(bin)])),
+      cond: bash_build_test_bracket(words: [w_var("probe_rc"), w_lit("-gt"), w_lit(declared_entry_probe_missing_verb_code)], spelling: BracketQuoted),
       then_stmts: [
-        cs_refusal(concat("no executable run-verb CLI at ", concat(bin, ": this is not a reused-fast-lane run, so the job promised a compiler build and this diff carries .dag changes for the check to judge. Re-run, or carry the CLI in the fast-lane cache"))),
+        cs_announce_node(declared_entry_error_prefix, bash_build_word_concat_from_nodes(parts: [
+          w_lit("the native CLI ("), w_lit(declared_entry_call_shape_carrier_notice),
+          w_lit(") answered the scopeless `"), w_lit(cli_verb_check_entries), w_lit("` probe with exit "),
+          w_var("probe_rc"), w_lit(": that is neither the check's own empty-scope refusal (1) nor the missing"),
+          w_lit(" verb's usage refusal (2), so this run's carrier is broken rather than reused")
+        ])),
         bash_build_exit(code: "1")
       ],
     ),
@@ -575,14 +544,12 @@ fn declared_entry_call_shape_scope_statements(
     // and a second spelling of it -- the first version re-derived the keys with `sed` -- had a silently
     // available disagreement: keys the grep matched nothing for, an empty scope, and a green that had judged
     // none of the reverse importers. The entry refuses its own empty key set.
-    cs_gunbc_run(
+    cs_entries_run(
       bin: bin,
-      source_roots: source_roots,
-      entry_function: declared_entry_call_shape_stems_function,
-      args: [
-        w_arg_path(declared_entry_changed_arg, declared_entry_call_shape_changed_name),
-        w_arg_path(declared_entry_stems_arg, declared_entry_call_shape_stems_name)
-      ]
+      options: concat(
+        cs_entries_option(cli_option_files_from, w_var("changed")),
+        cs_entries_option(cli_option_stems, w_var("stems"))
+      )
     ),
     bash_build_with_redir_to_file(inner: cmd([":"]), path: w_var("candidates")),
     bash_build_if_from_stmts(
@@ -662,14 +629,16 @@ fn declared_entry_call_shape_scope_statements(
       w_lit(" lines (changed plus reverse importers, diffed from the merge base "), w_var("merge_base"), w_lit(" of the event base "), w_var(declared_entry_base_env_name),
       w_lit(", budget "), w_lit(declared_entry_call_shape_line_ceiling), w_lit(")")
     ])]),
-    cs_gunbc_run(
+    // THE VERDICT ITSELF. The CLI answers in the instrument's words -- the counts line, then the findings,
+    // then its own verdict sentences -- and the step adds none of its own. Exit 0 is the check saying the
+    // scope holds; exit 1 is the check saying it does not; a usage refusal (2) cannot be produced by this
+    // argv, which is why the claims run the command through the door rather than asserting its shape here.
+    cs_entries_run(
       bin: bin,
-      source_roots: source_roots,
-      entry_function: declared_entry_call_shape_entry_function,
-      args: [
-        w_arg_path(declared_entry_changed_arg, declared_entry_call_shape_changed_name),
-        w_arg_path(declared_entry_candidates_arg, declared_entry_call_shape_candidate_name)
-      ]
+      options: concat(
+        cs_entries_option(cli_option_files_from, w_var("changed")),
+        cs_entries_option(cli_option_candidates_from, w_var("candidates"))
+      )
     )
   ]
 }
@@ -680,18 +649,12 @@ fn declared_entry_call_shape_scope_statements(
 // is exactly the green this row was written to end.
 data declared_entry_call_shape_emit_refused_poison: String = "__GUNBC_ORCH_EMIT_REFUSED__ gunbc declared-entry call shape step emission was rejected by v2.workflow.bash_emit: the scope statement tree could not be rendered. This literal must never reach a committed workflow; the gate below refuses instead."
 
-fn declared_entry_call_shape_script_outcome(
-  bin: String,
-  source_roots: List<String>
-) -> Outcome<String> {
-  bash_emit_stmts(statements: declared_entry_call_shape_scope_statements(bin: bin, source_roots: source_roots), set_e: false)
+fn declared_entry_call_shape_script_outcome(bin: String) -> Outcome<String> {
+  bash_emit_stmts(statements: declared_entry_call_shape_scope_statements(bin: bin), set_e: false)
 }
 
-fn declared_entry_call_shape_script(
-  bin: String,
-  source_roots: List<String>
-) -> String {
-  match declared_entry_call_shape_script_outcome(bin: bin, source_roots: source_roots) {
+fn declared_entry_call_shape_script(bin: String) -> String {
+  match declared_entry_call_shape_script_outcome(bin: bin) {
     Accepted { value: script, diagnostics: _ } => script
     // The reason travels with the poison. A carrier that says only "rejected" sends the next reader to
     // the emitter's source to learn what it refused; the diagnostic lexemes name it in the log line.
@@ -705,11 +668,8 @@ fn declared_entry_call_shape_script(
 // THE GATE, so a refusal to render stops the artifact rather than shipping it. Checked by the lane witness on
 // the rendered script, which is the path a PR actually walks: an unrenderable statement tree reddens the claim
 // before it can reddens a runner.
-fn declared_entry_call_shape_script_is_renderable(
-  bin: String,
-  source_roots: List<String>
-) -> Bool {
-  match declared_entry_call_shape_script_outcome(bin: bin, source_roots: source_roots) {
+fn declared_entry_call_shape_script_is_renderable(bin: String) -> Bool {
+  match declared_entry_call_shape_script_outcome(bin: bin) {
     Accepted { value: script, diagnostics: _ } =>
       !string_contains(s: script, pattern: "__GUNBC_ORCH_EMIT_REFUSED__")
         && string_contains(s: script, pattern: "git diff --name-only")
@@ -750,19 +710,15 @@ fn declared_entry_call_shape_env() -> List<YamlKeyValue> {
   [
     kv(key: declared_entry_base_env_name, value: yaml_string(s: declared_entry_base_sha_expression)),
     kv(key: declared_entry_event_name_env_name, value: yaml_string(s: declared_entry_event_name_expression)),
-    kv(key: declared_entry_head_env_name, value: yaml_string(s: declared_entry_head_sha_expression)),
-    kv(key: declared_entry_fast_lane_skip_env_name, value: yaml_string(s: declared_entry_fast_lane_skip_expression))
+    kv(key: declared_entry_head_env_name, value: yaml_string(s: declared_entry_head_sha_expression))
   ]
 }
 
-fn declared_entry_call_shape_step(
-  bin: String,
-  source_roots: List<String>
-) -> Step {
+fn declared_entry_call_shape_step(bin: String) -> Step {
   RunStep {
     name: Present { value: declared_entry_call_shape_step_name },
     id: Present { value: declared_entry_call_shape_step_id },
-    run: concat(declared_entry_call_shape_marker_line(), declared_entry_call_shape_script(bin: bin, source_roots: source_roots)),
+    run: concat(declared_entry_call_shape_marker_line(), declared_entry_call_shape_script(bin: bin)),
     shell: none,
     // NO ENVELOPE INPUT, ON PURPOSE. The envelope requirement this job sets on its subject steps
     // (GUNBC_MEMORY_ENVELOPE_REQUIRED=slot) is read by the TEST route -- v1_compiler.cli_run.target_invocation_host

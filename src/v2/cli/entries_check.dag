@@ -25,27 +25,60 @@ module v2.cli.entries_check
 import std.types { String }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import v2.cli.population_verbs { PopulationReport }
-import gunbc.instruments.declared_entry_call_shape {
-  DeclaredEntryShapeReport, declared_entry_call_shape_report_from_files
-}
+import gunbc.instruments.declared_entry_call_shape { DeclaredEntryShapeReport, declared_entry_call_shape_report_from_files }
 
-// THE THREE SCOPE FILES, named by argv and read by the instrument (declared_entry_call_shape_report_from_files
+// THE SCOPE FILES, named by argv and read by the instrument. `stems_file` is not a scope: it is where the
+// caller asks for the keys of its own candidate index, and the instrument writes it (cs_stems_write) because
+// turning a path into a module name is that module's rule -- the step that greps for importers may not spell
+// it again in shell. Absent means no keys were asked for. (declared_entry_call_shape_report_from_files
 // is the file-named form; cs_read stays the module's only reader). `expected_refusal_paths_file` is the door
 // of one's own control fixture: a file that declares itself a control is skipped by default -- otherwise the
 // CI step would refuse the very fixtures that prove it refuses -- and a harness that NAMES it has that file
 // judged. Absent means nothing extra is judged.
-// ALL THREE FILES ARE OPTIONAL HERE AND MAPPED ONCE, in this one function: an option argv did not carry
+// EVERY FILE IS OPTIONAL HERE AND MAPPED ONCE, in this one function: an option argv did not carry
 // becomes "" and the instrument decides what an empty list means (its empty-scope refusal for the changed
 // list, an unchanged scope for the candidate index, nothing judged for the expected refusals). Naming that
 // emptiness in two places -- argv's absence in the door and the empty list here -- is the second-authority
 // shape gunbc.design_argument::single_authority calls a fork, so the door carries Optional all the way down.
 fn entries_check(changed_paths_file: Optional<String>, candidate_importers_file: Optional<String>,
-                 expected_refusal_paths_file: Optional<String>) -> PopulationReport {
+                 expected_refusal_paths_file: Optional<String>,
+                 stems_file: Optional<String>) -> PopulationReport {
   let report = declared_entry_call_shape_report_from_files(
     changed_paths_file: entries_scope_file(file: changed_paths_file),
     candidate_importers_file: entries_scope_file(file: candidate_importers_file),
-    expected_refusal_paths_file: entries_scope_file(file: expected_refusal_paths_file))
-  PopulationReport { text: entries_text(report: report), held: report.held, detail: entries_detail(report: report) }
+    expected_refusal_paths_file: entries_scope_file(file: expected_refusal_paths_file),
+    stems_file: entries_scope_file(file: stems_file))
+  PopulationReport {
+    text: entries_verdict_sentence(report: report),
+    held: report.held,
+    detail: entries_status(report: report)
+  }
+}
+
+// THE WHOLE ANSWER, ON STDOUT, WHETHER IT HELD OR REFUSED. The other scoped verbs put their located lines
+// in the report text and their one sentence in the detail (`v2.cli.reference_check` does exactly this), and
+// the host prints the text on both arms -- findings that only reach the exit reason are findings a run log
+// buries. The composition is the instrument's own: counts, then "; ", then the findings, and on the
+// empty-scope refusal the counts are absent because nothing was read. So `entries_verdict_sentence` on a
+// report is byte-identical to the reason the CI step's exit carries: one fold, two shapes, claimed as such.
+fn entries_verdict_sentence(report: DeclaredEntryShapeReport) -> String {
+  if report.counts == "" {
+    report.detail
+  } else if report.detail == "" {
+    report.counts
+  } else {
+    join([report.counts, "; ", report.detail], "")
+  }
+}
+
+// THE ONE SENTENCE THE PROCESS STATUS CARRIES, and it says where the findings went rather than repeating
+// them: the status is for whoever reads the run's line, the text is for whoever fixes the call.
+data entries_status_held: String = "the named scope holds; the counts line names what was read"
+
+data entries_status_refused: String = "the named scope does not hold; the findings are on stdout"
+
+fn entries_status(report: DeclaredEntryShapeReport) -> String {
+  if report.held { entries_status_held } else { entries_status_refused }
 }
 
 // AN ABSENT FILE IS THE EMPTY PATH, and nothing else: cs_read on "" reads nothing, the instrument's scope
@@ -57,21 +90,11 @@ fn entries_scope_file(file: Optional<String>) -> String {
   }
 }
 
-// THE COUNTS LINE TRAVELS ON BOTH ARMS. On the empty-scope refusal the instrument has read no file, so it
-// prints no counts and the located refusal is the whole answer -- padding it with zeros would report a scope
-// that was never built.
-fn entries_text(report: DeclaredEntryShapeReport) -> String {
-  report.counts
-}
-
-fn entries_detail(report: DeclaredEntryShapeReport) -> String {
-  report.detail
-}
-
 // THE WITNESS API: what a claim asserts is the report the verb answers with, not a re-derivation of the
 // instrument's internals.
 fn entries_check_report(changed_paths_file: String, candidate_importers_file: String) -> PopulationReport {
   entries_check(changed_paths_file: optional_present(value: changed_paths_file),
                 candidate_importers_file: optional_present(value: candidate_importers_file),
-                expected_refusal_paths_file: optional_absent())
+                expected_refusal_paths_file: optional_absent(),
+                stems_file: optional_absent())
 }

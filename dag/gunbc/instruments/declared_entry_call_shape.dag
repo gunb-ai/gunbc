@@ -862,11 +862,23 @@ fn cs_verdict_judged(changed_paths: String, candidate_paths: String, judged: Lis
 // expected refusals (a file that declares itself a control is skipped by default; naming it here judges it
 // -- see declared_entry_call_shape_findings_judged for why the skip and the expectation are separate facts).
 // Reading them is this module's rule, cs_read and nothing else, so a CLI arm does not grow a second reader.
+// THE STEMS FILE IS THE CALLER'S CANDIDATE-INDEX KEY, written by this module's rule and nobody else's: the
+// CI step hands the keys to `git grep -l -F`, and the root-and-extension rule that turns a path into a module
+// name has exactly one author (cs_module_of_file). "" means the caller does not want keys -- see
+// cs_stems_write for why the keys are written BEFORE the verdict is computed: a scan that refused first would
+// leave the caller with no index to build and no way to ask for one.
 fn declared_entry_call_shape_report_from_files(changed_paths_file: String, candidate_importers_file: String,
-                                               expected_refusal_paths_file: String) -> DeclaredEntryShapeReport {
-  declared_entry_call_shape_report(changed_paths: cs_read(path: changed_paths_file),
-                                   candidate_paths: cs_read(path: candidate_importers_file),
-                                   expected_refusal_paths: cs_read(path: expected_refusal_paths_file))
+                                               expected_refusal_paths_file: String,
+                                               stems_file: String) -> DeclaredEntryShapeReport {
+  let changed = cs_changed(paths: cs_read(path: changed_paths_file))
+  let stems_refusal = if stems_file == "" { "" } else { cs_stems_write(changed: changed, stems_file: stems_file) }
+  if stems_refusal != "" {
+    DeclaredEntryShapeReport { held: false, counts: "", detail: stems_refusal }
+  } else {
+    declared_entry_call_shape_report(changed_paths: cs_read(path: changed_paths_file),
+                                     candidate_paths: cs_read(path: candidate_importers_file),
+                                     expected_refusal_paths: cs_read(path: expected_refusal_paths_file))
+  }
 }
 
 fn declared_entry_call_shape_report(changed_paths: String, candidate_paths: String,
@@ -996,25 +1008,39 @@ fn declared_entry_call_shape_changed_modules(changed_paths_file: String) -> Stri
 // version did spell it in shell, and the two spellings had a silent disagreement available: a stem set
 // the grep found nothing for, an empty candidate file, and a run that passed having judged nothing. So
 // keys are written here, and no keys over a non-empty changed set is a refusal rather than a green.
+// THE STEMS FOLD, ONCE. Returns "" when the keys are written and the located reason when they are not --
+// so the caller that exits (the interpreter entry below) and the caller that reports (the CLI's
+// `check-entries`, via declared_entry_call_shape_report_from_files) share one decision about what a usable
+// key set is. Two renderings of that rule is how a step ends up grepping with no keys and calling the empty
+// result a pass.
+// THE KEYS THEMSELVES, AS A VALUE: what the candidate index is searched for, without writing anything. The
+// witness lane pins this against the file `cs_stems_write` produces, so the key the grep receives and the
+// key the model decided cannot drift.
+fn declared_entry_call_shape_stems(changed_paths: String) -> List<String> {
+  cs_changed_modules(changed: cs_changed(paths: changed_paths))
+}
+
+fn cs_stems_write(changed: List<String>, stems_file: String) -> String {
+  let stems = cs_changed_modules(changed: changed)
+  if count(stems) == 0 {
+    join([
+      "declared-entry call shape: ", count(changed),
+      " changed .dag paths name no module, so the reverse-import search would run with no keys and find nothing; refusing to call that a pass"
+    ], "")
+  } else {
+    let w = Filesystem.Write(path: stems_file, content: concat(join(stems, "\n"), "\n"))
+    if w.success {
+      ""
+    } else {
+      join(["declared-entry call shape: the stems file ", stems_file, " is not writable: ", w.error], "")
+    }
+  }
+}
+
 fn declared_entry_call_shape_stems_emit(
   changed_paths_file: String,
   stems_file: String
 ) -> ProcessExit {
-  let changed = cs_changed(paths: cs_read(path: changed_paths_file))
-  let stems = cs_changed_modules(changed: changed)
-  if count(stems) == 0 {
-    exit_failure(reason: join([
-      "declared-entry call shape: ", count(changed),
-      " changed .dag paths name no module, so the reverse-import search would run with no keys and find nothing; refusing to call that a pass"
-    ], ""))
-  } else {
-    let w = Filesystem.Write(path: stems_file, content: concat(join(stems, "\n"), "\n"))
-    if w.success {
-      ExitSuccess
-    } else {
-      exit_failure(reason: join([
-        "declared-entry call shape: the stems file ", stems_file, " is not writable: ", w.error
-      ], ""))
-    }
-  }
+  let refusal = cs_stems_write(changed: cs_changed(paths: cs_read(path: changed_paths_file)), stems_file: stems_file)
+  if refusal == "" { ExitSuccess } else { exit_failure(reason: refusal) }
 }

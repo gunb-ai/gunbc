@@ -186,3 +186,42 @@ One row, replacing both `remote-build-fast-lane-seed-cli` and the fast-lane half
   refusing the verb, so a unit predating it still cannot produce a fabricated green.
 - **out_of_scope** any CI budget raise (`ci_job_budgets_closed_to_growth`); the read set's coverage rules;
   meeting `v1_required_lanes_withdrawn`'s trigger; a second judgement module.
+
+## 10. As built — the four deltas from this note, and why
+
+Built on `session/loyal-badger-240-entries-check-verb`. Each delta is a place where the code, after writing,
+said something the sketch above did not.
+
+1. **§5's invocation carries no source roots.** The sketch wrote `check-entries --source-root dag --source-root
+   src/v2 --files-from <path>`. The built arm carries the four scope FILES argv named and no roots: the verb
+   walks nothing, so `v2_cli_plan_source_roots` answers `Empty` for it and the door refuses a `--source-root`
+   handed to it as usage. A roots list that means "none" would be a second representation of "the caller named
+   nothing", which the instrument already decides once. Executed control:
+   `walk_entries_controls`'s `NativeEntriesSourceRootNotRefusedAsUsage` (the built CLI must answer exit 2).
+2. **The option spellings live where the door can be checked against them.** `--files-from`,
+   `--candidates-from`, `--expect-refusal` and `--stems` are declared in `v2.cli.parse_verdict_invocation` — the
+   module that exists so the emitter and the parser of these tokens cannot drift — and both the step and the
+   claims import them rather than spelling them. `--expect-refusal` is the instrument's control-naming list, so
+   a fixture that declares a refusal is judged when named and skipped when not, exactly as the instrument's own
+   entries do.
+3. **The deferral keys on a scopeless probe read as an exit code, not on `--help`.** The step runs the verb with
+   NO options and reads only its status: exit 2 (the door's usage refusal) means the carrier lacks the verb and
+   the step defers with its notice and `judged=0 reason=native_cli_lacks_check_entries deferred=…` tally and
+   exit 0; exit 1 (the instrument's own "the step passed no changed .dag paths") means the verb IS there and the
+   real check runs; anything above 2 is a carrier that is broken rather than reused, and is refused. `--help` is
+   not used because its text is the door's own wording, and a step that parsed it would fork the door's usage
+   message; the probe carries no scope file so a PR's content cannot decide whether the check ran.
+4. **The carrier is passed, not held.** `compiler_gate_fast_lane_check_bound_steps` passes the job's own
+   `native_cli_bin()` — the same expression the two whole-tree walks run (`check-layout`, `check-references`) —
+   and the step module takes one `bin` parameter, so it names no binary and imports no `gunbc.*` hub. This is
+   the fix for the second wrong carrier: the step had begun to name `target/release/gunbc`, a binary the reused
+   run never builds, which reddens the required job on the majority of the population this check judges
+   (review 99644's reused-fast-lane class). Both carriers are now one authority, and the claims refuse a step
+   that writes a path of its own.
+
+Two additions the note's §7 anticipated and delivered: the stems pass is the SAME verb with `--stems` and no
+`--candidates-from` (a scan and a verdict differ by which options were named, not by a second entry function),
+and the judgement module is `v2.cli.entries_check`, which imports the instrument and nothing else — the door
+arm stays argv and status, so `check-entries` acquires no closure of its own. **Falsifier kept:** if
+`check-entries` ever acquires a closure, the row dies; the claim that pins the leaf's imports to two modules is
+where that turns red.

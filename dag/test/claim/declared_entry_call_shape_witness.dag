@@ -36,9 +36,16 @@ import gunbc.instruments.declared_entry_call_shape {
 import gunbc.witness.declared_entry_call_shape_step {
   declared_entry_call_shape_step, declared_entry_call_shape_step_name,
   declared_entry_call_shape_if_condition, declared_entry_call_shape_line_ceiling,
-  declared_entry_call_shape_instrument_entry,
+  declared_entry_probe_missing_verb_code, declared_entry_call_shape_carrier_notice,
   declared_entry_base_env_name, declared_entry_event_name_env_name, declared_entry_head_env_name,
-  declared_entry_fast_lane_skip_env_name, declared_entry_deferral_tally_prefix
+  declared_entry_deferral_tally_prefix
+}
+// THE NEEDLES ARE IMPORTED, NOT RE-SPOKE. These are the tokens the door parses and the step emits; a witness
+// that typed them again would pass after either side changed its spelling, which is the drift this lane exists
+// to catch.
+import v2.cli.population_verb_names { cli_verb_check_entries }
+import v2.cli.parse_verdict_invocation {
+  cli_option_candidates_from, cli_option_files_from, cli_option_stems
 }
 import extdeps.languages.yaml.types {
   YamlKeyValue, YamlValue, YamlNull, YamlBool, YamlInt, YamlFloat, YamlString, YamlSequence,
@@ -265,19 +272,16 @@ test fn a_fixture_declared_a_control_is_skipped_by_a_scan_and_refused_when_named
 // nothing (so the caller nobody edited stops being checked), or a step that is enrolled in the job list
 // under a condition that skips it (the extdeps-gate defect: rostered, green, and never running).
 
-// WHAT THE EMBEDDING JOB PASSES (see the step's header: the binary, the source-root pair and the envelope
-// belong to the job, not to this file). This lane builds the step with the invocation the required job
-// really passes -- the same three values compiler_gate_workflow passes -- so the run text these claims read
-// is the run text CI will print. That the JOB passes them, and not merely that they render, is claimed in
+// WHAT THE EMBEDDING JOB PASSES. The step takes the native CLI as a parameter and nothing else: no source-root
+// pair (the verb reads no corpus), no carrier path of its own. This lane builds the step with the WORD the job's
+// own carrier expression resolves to on a reused run (`native_cli_bin`'s left branch), so the run text these
+// claims read is the run text CI prints. That the JOB passes the job's own answer -- `native_cli_bin`, the same
+// CLI the two whole-tree walks run -- is claimed in
 // dag/test/claim/compiler_gate_emit_build_lane_witness.dag, where the workflow module is already paid for.
-data w_step_bin: String = "target/release/gunbc"
-
-fn w_step_roots() -> List<String> {
-  ["dag", "src/v2"]
-}
+data w_step_bin: String = "./gunbc-fast-lane-native-cli"
 
 fn w_step() -> Step {
-  declared_entry_call_shape_step(bin: w_step_bin, source_roots: w_step_roots())
+  declared_entry_call_shape_step(bin: w_step_bin)
 }
 
 // A shell reference inside a NEEDLE, assembled for the same reason the step assembles its own: the string
@@ -433,21 +437,25 @@ test fn the_expressions_reach_the_document_through_the_environment_only() -> Boo
     && w_has(hay: env, needle: concat(declared_entry_head_env_name, concat(": ", w_dollar_brace(text: "{ github.event.pull_request.head.sha }}"))))
 }
 
-// THE BINARY ASKED IS THE ONE THAT OWNS THE `run` VERB. The first enrolled version was handed the fast-lane's
-// staged generator, whose verbs are emit / check-layout / check-references / parse-population: it printed
-// `REFUSED: unknown verb run` and reddened the required lane (run 46025990627, job 140597407049). The full CLI
-// is this job's own "Build the compiler" product, and a step reaching for the staged copy again is a red claim
-// here rather than a red runner. When the job did not build one at all -- a reused fast lane -- the step does
-// not blame the diff: it defers, in the open, to the lane that cannot reuse. See
-// the_step_defers_on_a_reused_fast_lane_and_counts_what_it_defers.
-test fn the_step_asks_a_binary_that_owns_the_run_verb() -> Bool {
+// THE BINARY ASKED IS THE JOB'S OWN NATIVE CLI, AND THE STEP INVENTS NO CARRIER OF ITS OWN. This route has now
+// blamed two wrong binaries: the first enrolled version was handed the fast-lane's staged generator, which
+// answered `REFUSED: unknown verb run` and reddened the required lane (run 46025990627, job 140597407049); the
+// second named `target/release/gunbc`, a binary the reused run -- the majority of the population this check
+// judges -- never builds, so the required job went red on a tool its own lane had skipped. Both were the step
+// carrying a carrier. So the step takes ONE parameter and the claims pin that no carrier path is written into
+// it: the missing-verb case is a typed deferral, and a broken carrier is a typed refusal. The `run` verb and
+// the interpreter's option shape are gone from this step entirely -- a step that asked the seed to interpret
+// the corpus is the defect DESIGN.md's gunbc.design_document::ci_contract_blocks names on this job.
+test fn the_step_asks_the_jobs_own_native_cli_and_invents_no_carrier() -> Bool {
   let run = w_step_run(step: w_step())
-  w_has(hay: run, needle: concat("'", concat(w_step_bin, "' 'run'")))
-    && w_has(hay: run, needle: concat("'test' '-x' '", concat(w_step_bin, "'")))
-    && w_has(hay: run, needle: "no executable run-verb CLI at ")
-    && !w_has(hay: run, needle: "v2-native-cli")
-    && !w_has(hay: run, needle: "gunbc-fast-lane-native-cli")
-    && !w_has(hay: run, needle: "runner.temp")
+  let text = Filesystem.Read(path: concat(w_step_module, ".dag"), expect: ExpectSuccess).content
+  w_has(hay: run, needle: concat("'", concat(w_step_bin, concat("' '", concat(cli_verb_check_entries, "'")))))
+    && !w_has(hay: run, needle: "'run'")
+    && !w_has(hay: run, needle: "'--entry'")
+    && !w_has(hay: run, needle: "'--function'")
+    && !w_has(hay: run, needle: "'--source-root'")
+    && !w_has(hay: text, needle: "target/release/gunbc")
+    && !w_has(hay: text, needle: "v1-compiler")
 }
 
 // THE SKIP IS THE EMPTY DIFF, AND THE ONLY OTHER PASS WITHOUT A JUDGEMENT IS A COUNTED DEFERRAL. Two
@@ -459,9 +467,10 @@ test fn the_step_asks_a_binary_that_owns_the_run_verb() -> Bool {
 // TWO GREEN EXITS AND TEN REFUSALS, counted rather than asserted. The greens are the deferral (typed, counted,
 // naming its closing row) and the empty diff; a third green would be a path that passes without judging. The ten
 // refusals are: no base commit, a shallow checkout that cannot be completed, the event base unfetchable, the
-// judged head unfetchable, no merge base, a deferred population that could not be counted, no executable carrier,
-// `git grep` refusing the reverse-import search, a line count that could not be computed, and a scope over
-// ceiling. An eleventh guard must arrive here by name, not by a number someone moved.
+// judged head unfetchable, no merge base, a deferred population that could not be counted, a carrier answering
+// the probe with neither known code, `git grep` refusing the reverse-import search, a line count that could not
+// be computed, and a scope over ceiling. An eleventh guard must arrive here by name, not by a number someone
+// moved.
 test fn the_step_skips_only_on_an_empty_diff_and_says_so() -> Bool {
   let run = w_step_run(step: w_step())
   w_has(hay: run, needle: join(["if '[' '!' '-s' ", shv(name: "changed"), " ']'; then"], ""))
@@ -494,12 +503,16 @@ test fn the_step_skips_only_on_an_empty_diff_and_says_so() -> Bool {
 // bash sees it, which is the defect the environment-only rule exists to stop. The question is asked with the
 // job's own word, `steps.fast_lane.outputs.skip`, so the step cannot disagree with the lane's own decision --
 // and the arm that follows shows the word is only half the condition, which its own claim pins.
-test fn the_step_asks_the_fast_lane_question_through_the_environment() -> Bool {
+test fn the_step_never_borrows_the_lanes_reuse_proxy() -> Bool {
   let run = w_step_run(step: w_step())
   let env = w_step_env(step: w_step())
-  w_has(hay: env, needle: concat(declared_entry_fast_lane_skip_env_name, concat(": ", w_dollar_brace(text: "{ steps.fast_lane.outputs.skip }}"))))
-    && w_has(hay: run, needle: shv(name: declared_entry_fast_lane_skip_env_name))
-    && w_has(hay: run, needle: concat("if '[' ", concat(shv(name: declared_entry_fast_lane_skip_env_name), " '=' 'true' ']'")))
+  // The proxy is gone from BOTH carriers: not in the environment, not in the script. What remains is the
+  // probe's own exit code, which the claims below pin.
+  !w_has(hay: env, needle: "FAST_LANE_SKIP")
+    && !w_has(hay: run, needle: "steps.fast_lane.outputs.skip")
+    && !w_has(hay: run, needle: "fast_lane_reused")
+    && w_has(hay: env, needle: concat(declared_entry_base_env_name, concat(": ", w_dollar_brace(text: "{ github.event.pull_request.base.sha }}"))))
+    && w_has(hay: env, needle: concat(declared_entry_head_env_name, concat(": ", w_dollar_brace(text: "{ github.event.pull_request.head.sha }}"))))
 }
 
 // THE DEFERRAL KEYS ON THE FACT, NOT THE PROXY. The env word records that a cache was restored; it does not
@@ -507,22 +520,32 @@ test fn the_step_asks_the_fast_lane_question_through_the_environment() -> Bool {
 // silent after the unit turns over -- the green that judges nothing this row exists to end. So the arm also
 // asks the CLI that is actually in hand, and the probe's own refusal text is not the verdict, so it is
 // discarded: the notice and the tally below are the only thing the deferral prints.
-test fn the_deferral_asks_the_cli_in_hand_before_it_defers() -> Bool {
+test fn the_deferral_asks_the_cli_in_hand_and_reads_only_its_exit_code() -> Bool {
   let run = w_step_run(step: w_step())
-  w_has(hay: run, needle: "']' && (! 'target/release/gunbc' 'check-entries' '--help' 2> '/dev/null'); then")
-    && !w_has(hay: run, needle: "unknown verb")
+  // THE PROBE CARRIES NO SCOPE AND NO `--help`: a scope file would let the diff decide whether the check ran,
+  // and `--help` is the door's own text, which is not a verdict this step may read. One probe, its refusal
+  // discarded to /dev/null, its code compared against the two codes the step knows.
+  w_count_lines(hay: run, needle: concat("'", concat(w_step_bin, concat("' '", concat(cli_verb_check_entries, "' 2> '/dev/null'"))))) == 1
+    && !w_has(hay: run, needle: "'--help'")
+    && w_has(hay: run, needle: concat("if '[' ", concat(shv(name: "probe_rc"), concat(" '-eq' '", concat(declared_entry_probe_missing_verb_code, "' ']'")))))
+    && w_has(hay: run, needle: concat("if '[' ", concat(shv(name: "probe_rc"), " '-gt' '2' ']'")))
+    && w_has(hay: run, needle: shv(name: "probe_rc"))
+    // A carrier that answers NEITHER code is broken, not reused, and is refused rather than deferred.
+    && w_has(hay: run, needle: "this run's carrier is broken rather than reused")
 }
 
 // THE DEFERRAL IS TYPED AND LOCATED IN ITS REASON: it names the lane that was reused, the tool that is
 // missing, the population it covers, and the row that closes it. Neither of the two false closers may
 // reappear -- the merge queue that has never run on this repo, and the push run on main that builds a
 // compiler this step is not enrolled on.
-test fn the_step_defers_on_a_reused_fast_lane_with_a_notice_that_names_the_closing_row() -> Bool {
+test fn the_step_defers_on_a_carrier_without_the_verb_with_a_notice_that_names_the_closing_row() -> Bool {
   let run = w_step_run(step: w_step())
-  w_has(hay: run, needle: "'deferred: the fast lane was reused")
-    && w_has(hay: run, needle: "no CLI here can run the instrument")
-    && w_has(hay: run, needle: "nothing judges these")
-    && w_has(hay: run, needle: "becoming a verb of the fast-lane unit")
+  w_has(hay: run, needle: "'deferred: the native CLI this job holds")
+    && w_has(hay: run, needle: declared_entry_call_shape_carrier_notice)
+    && w_has(hay: run, needle: "have no ")
+    && w_has(hay: run, needle: cli_verb_check_entries)
+    && w_has(hay: run, needle: "so nothing here can judge a .dag change")
+    && w_has(hay: run, needle: "are NOT judged on this run")
     && w_has(hay: run, needle: "roadmap: declared-entry-check-as-a-native-verb")
     && !w_has(hay: run, needle: "The push run on main")
     && !w_has(hay: run, needle: "the moment they land")
@@ -539,7 +562,7 @@ test fn the_step_defers_with_a_tally_naming_what_went_unjudged() -> Bool {
     && w_has(hay: w_after_first(hay: run, marker: declared_entry_deferral_tally_prefix), needle: shv(name: "unjudged_lines"))
     // Honest about what the number covers: the widened set is the instrument's to enumerate, and the
     // instrument needs the tool this lane did not build.
-    && w_has(hay: w_after_first(hay: run, marker: declared_entry_deferral_tally_prefix), needle: "reverse importers not enumerable without the CLI")
+    && w_has(hay: w_after_first(hay: run, marker: declared_entry_deferral_tally_prefix), needle: "reverse importers not enumerable without the verb")
 }
 
 // THE DEFERRAL SPEAKS ONLY ABOUT WHAT IT HAS ALREADY READ, AND READS IT BEFORE IT SPEAKS. This is the
@@ -553,8 +576,8 @@ test fn the_deferral_counts_only_a_population_assigned_above_it() -> Bool {
   // the arm body, bounded by what it prints and by the refusal that follows it -- markers that survive a
   // change to the arm's condition, which has its own claims and must not be duplicated here.
   let arm = w_before_first(
-    hay: w_after_first(hay: run, marker: "deferred: the fast lane was reused"),
-    marker: "no executable run-verb CLI at "
+    hay: w_after_first(hay: run, marker: "deferred: the native CLI this job holds"),
+    marker: "this run's carrier is broken rather than reused"
   )
   w_has(hay: w_before_first(hay: run, marker: declared_entry_deferral_tally_prefix), needle: "unjudged=$(")
     && w_has(hay: w_before_first(hay: run, marker: declared_entry_deferral_tally_prefix), needle: "unjudged_lines=$(")
@@ -562,17 +585,17 @@ test fn the_deferral_counts_only_a_population_assigned_above_it() -> Bool {
     && !w_has(hay: arm, needle: join(["$", "scope"], ""))
     && !w_has(hay: arm, needle: shv(name: "lines"))
     && !w_has(hay: arm, needle: join(["$", "lines"], ""))
-    && w_has(hay: arm, needle: "the widened reverse-importer set is not enumerable without the CLI")
+    && w_has(hay: arm, needle: "the widened reverse-importer set is not enumerable without the verb either")
     && w_has(hay: run, needle: "the deferred scope could not be counted")
 }
 
 // THE ARM SITS BETWEEN THE TWO ARMS IT MUST NOT REPLACE: after the honest empty-scope skip, and before the
-// carrier preflight -- so the preflight stays a refusal for the state it actually describes, a full run that
-// promised a build and produced no CLI.
-test fn the_step_places_the_deferral_between_the_empty_scope_skip_and_the_carrier_preflight() -> Bool {
+// broken-carrier refusal -- so the refusal stays a refusal for the state it actually describes, a carrier that
+// answered the probe with neither code, and a scope the step has not read is never counted as judged.
+test fn the_step_places_the_deferral_between_the_empty_scope_skip_and_the_broken_carrier_refusal() -> Bool {
   let run = w_step_run(step: w_step())
-  w_has(hay: w_before_first(hay: run, marker: "judged=0 reason=fast_lane_reused"), needle: "'skipped: no .dag change in this diff, scope empty'")
-    && w_has(hay: w_before_first(hay: run, marker: "no executable run-verb CLI at "), needle: "judged=0 reason=fast_lane_reused")
+  w_has(hay: w_before_first(hay: run, marker: declared_entry_deferral_tally_prefix), needle: "'skipped: no .dag change in this diff, scope empty'")
+    && w_has(hay: w_before_first(hay: run, marker: "this run's carrier is broken rather than reused"), needle: declared_entry_deferral_tally_prefix)
 }
 
 
@@ -610,12 +633,16 @@ test fn the_carriers_debt_is_registered_as_a_disposition() -> Bool {
 // THE SEARCH KEYS ARE THE MODEL'S, NOT THE SHELL'S. The stems come from the instrument's own path rule, so
 // there is one module-name grammar between the route that declares an entry and the check that resolves it;
 // the text-only entry is not on this route at all, and the shell invents no `sed` mapping of its own.
-test fn the_step_asks_the_instrument_for_its_search_keys() -> Bool {
+test fn the_step_asks_the_verb_for_its_search_keys_and_for_no_verdict() -> Bool {
   let run = w_step_run(step: w_step())
-  w_has(hay: run, needle: "'--function' 'declared_entry_call_shape_stems_emit'")
-    && w_has(hay: run, needle: "'--arg' 'stems_file='")
-    && !w_has(hay: run, needle: "'--function' 'declared_entry_call_shape_import_lines'")
+  // The key pass is the SAME verb with `--stems` and no `--candidates-from`: one door, one verb, and the
+  // difference between a scan and a verdict is which options were named -- not a second entry function the
+  // step could ask by hand. Both option tokens arrive from the module that declares them.
+  w_has(hay: w_before_first(hay: run, marker: "'git' 'grep'"), needle: concat("'", concat(cli_option_files_from, "'")))
+    && w_has(hay: w_before_first(hay: run, marker: "'git' 'grep'"), needle: concat("'", concat(cli_option_stems, "'")))
+    && !w_has(hay: w_before_first(hay: run, marker: "'git' 'grep'"), needle: concat("'", concat(cli_option_candidates_from, "'")))
     && !w_has(hay: run, needle: "sed -n")
+    && !w_has(hay: run, needle: "gunbc.instruments.declared_entry_call_shape")
 }
 
 // THE REVERSE PASS IS NARROW AND ITS BUDGET ONLY REFUSES UPWARD. `git grep -l -F -f` answers in 8 s what the
@@ -636,14 +663,18 @@ test fn the_step_widens_to_reverse_importers_and_bounds_its_scope_above_only() -
 // a file of paths, and each option is its own word with its own value word -- the first draft folded them
 // (`--entry=dag/...`, `changed_paths_file=...` unquoted) so the words it printed were not the words the
 // engine's own argument shape promises.
-test fn the_step_hands_the_instrument_its_scope_files() -> Bool {
+test fn the_step_hands_the_verb_its_scope_files_and_no_roots() -> Bool {
   let run = w_step_run(step: w_step())
-  w_has(hay: run, needle: "'--function' 'main'")
-    && w_has(hay: run, needle: "'--arg' 'changed_paths_file='")
-    && w_has(hay: run, needle: "'--arg' 'candidate_importers_file='")
-    && w_has(hay: run, needle: "'--source-root' 'dag'")
-    && !w_has(hay: run, needle: "--arg changed_paths_file=")
-    && !w_has(hay: run, needle: "--source-root=dag")
+  // The verdict pass names BOTH scope files, each as its own option word and its own value word. The folded
+  // forms (`--files-from=$changed`) are the shape a first draft shipped: the words it printed were then not
+  // the words the door parses. And the verb asks for NO source roots -- it resolves nothing, so a root option
+  // would be a knob the check could not honour (v2.cli.compile_cli's arm refuses one as usage; the executed
+  // control walk_entries_controls refuses a carrier that stopped refusing it).
+  w_has(hay: w_after_first(hay: run, marker: "'git' 'grep'"), needle: concat("'", concat(cli_option_files_from, "'")))
+    && w_has(hay: w_after_first(hay: run, marker: "'git' 'grep'"), needle: concat("'", concat(cli_option_candidates_from, "'")))
+    && !w_has(hay: run, needle: "--files-from=$changed")
+    && !w_has(hay: run, needle: "--source-root")
+    && !w_has(hay: run, needle: "'--source-root'")
 }
 
 // THE STEP MODULE STAYS SLIM, and the reason is not taste. Its first draft imported the job's binary
@@ -651,7 +682,13 @@ test fn the_step_hands_the_instrument_its_scope_files() -> Bool {
 // 13 min 54 s to resolve; the same lane without them resolves all seventeen claims in 4 m 57 s. This pin is
 // what keeps that from coming back by accretion: a single `import gunbc.<hub>` in the step module is a red
 // claim here, and the parameter list is where such a fact belongs -- supplied by the job that owns it, so
-// the step can be witnessed without importing the job.
+// the step can be witnessed without importing the job. THE CARRIER STILL HAS ONE AUTHORITY: the step takes the
+// native CLI as a parameter and the job passes `native_cli_bin`, the answer its two whole-tree walks already
+// run (compiler_gate_fast_lane_check_bound_steps, witnessed in compiler_gate_emit_build_lane_witness). Taking
+// that row by import here would put the hub's closure inside this lane for a fact the caller already owns --
+// exactly the accretion this pin refuses, and it is why the step module's `gunbc.` count must stay zero.
+// THE TWO v2.cli IMPORTS ARE NOT ACCRETION: they are the verb and option SPELLINGS the step emits and the door
+// parses, from the module that declares them (v2.cli.parse_verdict_invocation exists for this pair).
 data w_step_module: String = "dag/gunbc/witness/declared_entry_call_shape_step"
 
 fn w_step_module_imports() -> List<String> {
@@ -660,7 +697,7 @@ fn w_step_module_imports() -> List<String> {
 
 test fn the_step_module_imports_the_node_route_and_nothing_from_the_fleet_hubs() -> Bool {
   let lines = w_step_module_imports()
-  length(xs: lines) == 12
+  length(xs: lines) == 14
     && list_member(xs: lines, x: "import std.types { List, String }", eq: w_str_eq)
     && list_member(xs: lines, x: "import std.dissolution { DissolutionCondition, unbound_dissolution, dissolution_description }", eq: w_str_eq)
     && list_member(xs: lines, x: "import extdeps.github.actions { Step, RunStep }", eq: w_str_eq)
@@ -668,6 +705,8 @@ test fn the_step_module_imports_the_node_route_and_nothing_from_the_fleet_hubs()
     && (length(xs: filter(xs: lines, predicate: fn(l) { w_has(hay: l, needle: "v2.workflow.bash_emit") })) == 1)
     && (length(xs: filter(xs: lines, predicate: fn(l) { w_has(hay: l, needle: "v2.std.node") })) == 1)
     && (length(xs: filter(xs: lines, predicate: fn(l) { w_has(hay: l, needle: "extdeps.languages.yaml.types") })) == 1)
+    && (length(xs: filter(xs: lines, predicate: fn(l) { w_has(hay: l, needle: "v2.cli.population_verb_names") })) == 1)
+    && (length(xs: filter(xs: lines, predicate: fn(l) { w_has(hay: l, needle: "v2.cli.parse_verdict_invocation") })) == 1)
     && (length(xs: filter(xs: lines, predicate: fn(l) { w_has(hay: l, needle: "gunbc.") })) == 0)
 }
 

@@ -1,0 +1,353 @@
+module v2.test.claim.cli.entries_check_witness
+
+// THE WITNESS LANE FOR `check-entries` (src/v2/cli/entries_check.dag, roadmap row
+// `declared-entry-check-as-a-native-verb`).
+//
+// WHAT THIS LANE OWEs THAT THE INSTRUMENT'S OWN LANE DOES NOT. The instrument's claims
+// (test.claim.declared_entry_call_shape_witness) judge a scanner over text it is handed. This lane judges
+// the ONE thing the CLI adds: three argv-named files become one verdict, and the verdict is the instrument's
+// and nobody else's. So every claim below asserts against the instrument's OWN exposed answers
+// (`declared_entry_call_shape_counts`, `cs_empty_scope_refusal`, `declared_entry_call_shape_import_lines`)
+// rather than a string typed out here -- a claim that retyped the counts line or the empty-scope sentence
+// would keep passing the day the instrument changed them, which is the second-authority shape
+// gunbc.design_argument::single_authority calls a fork.
+//
+// THE ACCEPTING ARM IS THE ONE A BROKEN WIRING CANNOT SURVIVE. `a_clean_scope_holds…` runs three fixtures
+// that have nothing wrong with them; a wiring that read no file, or read the wrong one, reports either the
+// empty-scope refusal or a count of files nobody passed, and both are red here. The refusing arms are the
+// instrument's own controls, named as expected refusals -- the skip that keeps them out of a CI scan must not
+// also keep them out of the claim that proves the check refuses anything.
+//
+// WHY SOME ROWS RUN THE DOOR AND SOME RUN THE LEAF. The door's half (v2_cli_parse, v2_cli_main) is argv and
+// status, which is all the door owns; the leaf's half is the scope and the report, which is all the leaf
+// owns. No row here asserts a fact across the seam in both directions: the same fact is claimed at the one
+// interface that decides it (gunbc.design_argument::single_authority, a witness discriminates at ONE
+// interface), and the two executed CI arms of the row exercise the seam itself.
+
+import std.types { Bool, List, String }
+import std.algebra { string_contains }
+import std.optional { optional_absent, optional_present }
+import std.process { ExitFailure, ExitSuccess }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.process.posix_exit { exit_code_general_error, exit_code_success }
+import extdeps.process.gnu_bash_exit { exit_code_misuse }
+import v2.std.node { Symbol }
+import v2.cli.entries_check {
+  entries_check, entries_check_report, entries_scope_file, entries_status, entries_status_held,
+  entries_status_refused, entries_verdict_sentence
+}
+import v2.cli.compile_cli {
+  CliCheckEntries, CliPlanParsed, CliPlanRefused, CliVerb, v2_cli_exit, v2_cli_main, v2_cli_parse,
+  v2_cli_plan_source_roots
+}
+import v2.cli.population_verb_names { cli_verb_check_entries }
+import v2.cli.parse_verdict_invocation {
+  cli_option_candidates_from, cli_option_expect_refusal, cli_option_files_from, cli_option_source_root,
+  cli_option_stems
+}
+import gunbc.instruments.declared_entry_call_shape {
+  cs_empty_scope_refusal, declared_entry_call_shape_counts, declared_entry_call_shape_import_lines,
+  declared_entry_call_shape_failure_reason, declared_entry_call_shape_report_from_files,
+  declared_entry_call_shape_stems, declared_entry_call_shape_verdict_judged
+}
+
+data e_dir: String = "dag/test/fixture/declared_entry_call_shape"
+data e_leaf: String = "src/v2/cli/entries_check"
+
+fn e_list(name: String) -> String {
+  join([e_dir, "/", name, ".txt"], "")
+}
+
+// THE SAME BYTES THE LEAF WILL READ, taken from the file and not retyped here: the counts tie compares the
+// leaf's text against the instrument's own tally for THESE contents.
+fn e_read(path: String) -> String {
+  let read = Filesystem.Read(path: path)
+  if read.success { read.content } else { "" }
+}
+
+fn e_present(path: String) -> Optional<String> {
+  optional_present(value: path)
+}
+
+fn e_lines(list: List<String>) -> String {
+  join(list, "|")
+}
+
+// ---- the accepting arm ---------------------------------------------------------------------------------
+
+// A CLEAN SCOPE HOLDS, AND SAYS WHAT IT LOOKED AT. Three clean fixtures, no controls, nothing refused. This
+// is the arm a broken wiring cannot survive: read the wrong file and this is either the empty-scope refusal
+// or a count that names files nobody passed.
+test fn a_clean_scope_holds_and_says_what_it_looked_at() -> Bool {
+  let report = entries_check_report(changed_paths_file: e_list(name: "scope_ok"),
+                                    candidate_importers_file: e_list(name: "scope_ok"))
+  report.held
+    && string_contains(s: report.text, pattern: "3 changed")
+    && string_contains(s: report.text, pattern: "0 label refusals")
+    && string_contains(s: report.text, pattern: "0 missing entry files")
+    && report.detail == entries_status_held
+}
+
+// THE COUNTS LINE IS THE INSTRUMENT'S, BYTE FOR BYTE. Not a re-derivation in this lane and not a sentence
+// the leaf composes: whatever the instrument prints as its tally is exactly what the verb reports. Change the
+// wording in the instrument and this claim follows for free; make the leaf build its own sentence and this
+// claim reddens while the CI step still looks green.
+test fn the_counts_line_is_the_instruments_own_and_not_a_re_derivation() -> Bool {
+  let scope = e_list(name: "scope_ok")
+  let report = entries_check_report(changed_paths_file: scope, candidate_importers_file: scope)
+  report.text == declared_entry_call_shape_counts(changed_paths: e_read(path: scope),
+                                                  candidate_paths: e_read(path: scope))
+    && report.detail == entries_status(report: declared_entry_call_shape_report_from_files(
+         changed_paths_file: scope, candidate_importers_file: scope, expected_refusal_paths_file: ""))
+}
+
+// A CONTROL FIXTURE THE CALLER DID NOT NAME IS SKIPPED, AND SAYS SO IN THE SAME LINE. The CI step scans a PR
+// diff and must not refuse the fixtures that exist to be refused; the skip is disclosed in the counts line,
+// never silent.
+test fn an_unnamed_control_fixture_is_skipped_and_says_so() -> Bool {
+  let report = entries_check_report(changed_paths_file: e_list(name: "expected_reverse"),
+                                    candidate_importers_file: e_list(name: "expected_reverse"))
+  report.held && string_contains(s: report.text, pattern: "1 controls skipped")
+}
+
+// ---- the refusing arms ---------------------------------------------------------------------------------
+
+// THE FORWARD REFUSAL, OBSERVED AND NOT ASSUMED. `caller_bad.dag` passes `claim_run` -- the label the real
+// break used -- to a declaration that does not name it. Naming it as an expected refusal is what lifts the
+// skip: a claim that had to un-mark its own fixture to be refused would be a claim that quietly stopped
+// testing anything.
+test fn a_named_control_is_judged_and_the_finding_names_the_label_and_the_file() -> Bool {
+  let report = entries_check(changed_paths_file: e_present(path: e_list(name: "scope_caller_bad")),
+                             candidate_importers_file: e_present(path: e_list(name: "scope_caller_bad")),
+                             expected_refusal_paths_file: e_present(path: e_list(name: "expected_caller_bad")),
+                             stems_file: optional_absent())
+  !report.held
+    && string_contains(s: report.text, pattern: "claim_run")
+    && string_contains(s: report.text, pattern: "caller_bad")
+}
+
+// THE REVERSE PASS, THROUGH THE VERB AND NOT ONLY THROUGH THE SCANNER. The scope names the declaration a PR
+// edited; the caller still passing the gone parameter is not in the scope at all, and the candidate index is
+// what brings it in. Drop the candidate file from the wiring and this holds green on a tree that does not
+// compile -- which is the whole reverse-break defect, arriving again through a new door.
+test fn the_reverse_pass_refuses_a_caller_the_scope_never_named() -> Bool {
+  let report = entries_check(changed_paths_file: e_present(path: e_list(name: "scope_reverse")),
+                             candidate_importers_file: e_present(path: e_list(name: "candidates_reverse")),
+                             expected_refusal_paths_file: e_present(path: e_list(name: "expected_reverse")),
+                             stems_file: optional_absent())
+  !report.held
+    && string_contains(s: report.text, pattern: "1 reverse-imported")
+    && string_contains(s: report.text, pattern: "receipt_rel")
+    && string_contains(s: report.text, pattern: "wide_caller")
+}
+
+// A ROUTE NAMING A FILE THAT IS NOT IN THE TREE -- the second refusal the instrument owes, reached the same
+// way, on the instrument's own fixture.
+test fn a_route_naming_a_missing_file_is_named_in_the_detail() -> Bool {
+  let report = entries_check(changed_paths_file: e_present(path: e_list(name: "scope_route_missing")),
+                             candidate_importers_file: e_present(path: e_list(name: "scope_route_missing")),
+                             expected_refusal_paths_file: e_present(path: e_list(name: "expected_route_missing")),
+                             stems_file: optional_absent())
+  !report.held && string_contains(s: report.text, pattern: "no_such_entry_file.dag")
+}
+
+// THE TWO REFUSALS KEEP THEIR ORDER, AND THE ORDER IS SILENCE ABOUT THE SECOND. A scope carrying both
+// defects names the missing entry file and says NOTHING about the mislabelled call, because a route that
+// cannot be opened makes the call's declaration unreadable: reporting both at once would tell the reader to
+// fix a label in a file whose callee does not exist. The instrument decides this; the verb must not shuffle
+// it, and a verb that concatenated both lists would red here while still refusing.
+test fn a_scope_with_both_defects_names_the_missing_entry_and_withholds_the_label_finding() -> Bool {
+  let report = entries_check(changed_paths_file: e_present(path: e_list(name: "scope_both")),
+                             candidate_importers_file: e_present(path: e_list(name: "scope_both")),
+                             expected_refusal_paths_file: e_present(path: e_list(name: "expected_both")),
+                             stems_file: optional_absent())
+  !report.held
+    && string_contains(s: report.text, pattern: "no_such_entry_file.dag")
+    && !string_contains(s: report.text, pattern: "claim_run")
+}
+
+// ---- the refusals about the caller -----------------------------------------------------------------------
+
+// AN EMPTY SCOPE IS A BROKEN CALLER, NOT A PASS -- and the sentence is the instrument's, imported. The leaf
+// must not compose its own version of it, and must not pad the refusal with a counts line for files it never
+// read: `text` stays empty precisely because nothing was looked at.
+test fn an_empty_scope_refuses_with_the_instruments_own_words_and_no_fabricated_counts() -> Bool {
+  let report = entries_check_report(changed_paths_file: e_list(name: "no_such_scope_list"),
+                                    candidate_importers_file: e_list(name: "expected_reverse"))
+  !report.held && report.text == cs_empty_scope_refusal && report.detail == entries_status_refused
+}
+
+// THE SAME REFUSAL FOR A VERB INVOKED WITH NO OPTIONS AT ALL. The three scope files stay Optional through the
+// whole door and become the empty path ONCE, in `entries_scope_file`; a second mapping in the door or the
+// instrument would let an absent file mean two different things, and only one of them would be this refusal.
+test fn a_verb_with_no_options_at_all_answers_the_same_refusal_as_an_empty_scope() -> Bool {
+  let report = entries_check(changed_paths_file: optional_absent(),
+                             candidate_importers_file: optional_absent(),
+                             expected_refusal_paths_file: optional_absent(),
+                             stems_file: optional_absent())
+  !report.held && report.text == cs_empty_scope_refusal
+    && report.detail == entries_status_refused
+    && entries_scope_file(file: optional_absent()) == ""
+}
+
+// THE STATUS THE STEP'S DEFERRAL READS. A binary that HAS the verb answers a scope-less invocation with the
+// VERDICT code, because the refusal is about the subject; a binary that lacks the verb answers with the
+// MISUSE code, because the invocation named something it cannot parse. That difference is how the CI step
+// tells "no such verb yet, defer" from "the check refuses", and it is why an absent `--files-from` is a
+// refused verdict at the door rather than a usage error. Break the mapping and the step defers forever on a
+// binary that would have refused -- which is the fail-open this row exists to close.
+test fn a_scopeless_invocation_of_the_verb_exits_the_verdict_code_and_never_the_misuse_code() -> Bool {
+  match v2_cli_exit(outcome: v2_cli_main(argv: [cli_verb_check_entries])) {
+    ExitFailure { code: code, reason: _ } => code == exit_code_general_error && code != exit_code_misuse
+    ExitSuccess => false
+  }
+}
+
+test fn a_clean_invocation_of_the_verb_exits_success() -> Bool {
+  match v2_cli_exit(
+    outcome: v2_cli_main(argv: [cli_verb_check_entries, cli_option_files_from, e_list(name: "scope_ok")])) {
+    ExitSuccess => true
+    ExitFailure { code: code, reason: _ } => code == exit_code_success
+  }
+}
+
+// ONE FOLD, TWO SHAPES, CHECKED AND NOT ASSERTED. The CI step exits with the instrument's ProcessExit
+// reason; the verb prints its PopulationReport text. They must be the SAME BYTES -- otherwise the step and
+// the verb are two renderings of one verdict, free to drift, and a reader comparing a run's exit line with
+// what the CLI printed has no authority to trust. The step's arm goes through `..._verdict_judged`, the
+// verb's through the report, and this claim makes them meet.
+test fn the_verb_prints_byte_for_byte_what_the_step_exits_with() -> Bool {
+  let scope = e_list(name: "scope_caller_bad")
+  let refusals = e_list(name: "expected_caller_bad")
+  let via_verb = entries_check(changed_paths_file: e_present(path: scope),
+                               candidate_importers_file: e_present(path: scope),
+                               expected_refusal_paths_file: e_present(path: refusals),
+                             stems_file: optional_absent())
+  let via_step = declared_entry_call_shape_failure_reason(
+    exit: declared_entry_call_shape_verdict_judged(changed_paths: e_read(path: scope),
+                                                   candidate_paths: e_read(path: scope),
+                                                   expected_refusal_paths: e_read(path: refusals)))
+  via_verb.text == via_step && !via_verb.held && via_step != ""
+}
+
+// THE COMPOSITION IS THE LEAF'S ONLY DECISION ABOUT THE ANSWER'S SHAPE, and it is a function of the
+// instrument's report alone -- counts, findings, and the empty-scope arm that prints no counts. A leaf that
+// invented a counts line for a scope it never read, or dropped the findings into the status sentence, is red
+// here as well as in the arms above.
+test fn the_verdict_sentence_is_the_reports_own_parts_in_the_instruments_order() -> Bool {
+  let scope = e_list(name: "scope_ok")
+  let report = declared_entry_call_shape_report_from_files(changed_paths_file: scope,
+                                                            candidate_importers_file: scope,
+                                                            expected_refusal_paths_file: "",
+                                                            stems_file: "")
+  entries_verdict_sentence(report: report) == report.counts
+    && entries_status(report: report) == entries_status_held
+}
+
+// THE KEYS THE CALLER GREPS WITH ARE THE INSTRUMENT'S RULE, not a second spelling in shell. The step hands
+// `git grep -l -F` a key file the verb writes; the rule that turns `dag/gunbc/witness/x.dag` into
+// `gunbc.witness.x` has one author. This claim pins what that rule answers for the committed scope -- the
+// door's own control executes the write and compares the bytes.
+test fn the_stems_are_the_instruments_module_rule_and_not_a_path_mechanically_stripped() -> Bool {
+  let stems = declared_entry_call_shape_stems(changed_paths: e_read(path: e_list(name: "scope_ok")))
+  length(xs: stems) == 3
+    && string_contains(s: join(stems, "|"), pattern: "test.fixture.declared_entry_call_shape.caller_ok")
+    && string_contains(s: join(stems, "|"), pattern: "test.fixture.declared_entry_call_shape.callee")
+    && string_contains(s: join(stems, "|"), pattern: "test.fixture.declared_entry_call_shape.narrow_callee")
+    && !string_contains(s: join(stems, "|"), pattern: ".dag")
+}
+
+// A SCOPE WHOSE PATHS NAME NO MODULE GETS NO KEYS AND NO PASS -- the file under no governed root, which is
+// what `cs_module_of_file` answers "" for. The keys are what the reverse-import grep is
+// searched for; handing the caller an empty key file and calling the empty result a pass is how the reverse
+// break walks back into CI. The refusal is the instrument's, and the verb carries it as a refused verdict.
+test fn a_scope_naming_no_module_refuses_instead_of_handing_over_empty_keys() -> Bool {
+  let report = entries_check(changed_paths_file: e_present(path: e_list(name: "scope_no_modules")),
+                             candidate_importers_file: optional_absent(),
+                             expected_refusal_paths_file: optional_absent(),
+                             stems_file: optional_absent())
+  !report.held && string_contains(s: report.text, pattern: "name no module")
+}
+
+// ---- the door's own half, at the argv boundary ------------------------------------------------------------
+
+// THE SPELLING SELECTS THIS VERB AND NOT ITS NEIGHBOURS, and carries the three files it named, each still
+// Optional. A parser that mapped every scope option onto the first field, or folded two of them together,
+// would parse green and scan the wrong files -- and the two files that get folded are exactly the ones whose
+// difference is whether the reverse-import pass runs.
+test fn the_argv_selects_the_entries_verb_and_keeps_its_three_files_apart() -> Bool {
+  match v2_cli_parse(argv: [cli_verb_check_entries, cli_option_files_from, "changed.txt",
+                            cli_option_candidates_from, "candidates.txt",
+                            cli_option_expect_refusal, "refusals.txt",
+                            cli_option_stems, "stems.txt"]) {
+    CliPlanParsed { verb: verb } => e_verb_matches(verb: verb)
+    CliPlanRefused { reason: _, detail: _ } => false
+  }
+}
+
+fn e_verb_matches(verb: CliVerb) -> Bool {
+  match verb {
+    CliCheckEntries { changed_paths_file: changed, candidate_importers_file: candidates,
+                      expected_refusal_paths_file: refusals, stems_file: stems } =>
+      changed == optional_present(value: "changed.txt")
+        && candidates == optional_present(value: "candidates.txt")
+        && refusals == optional_present(value: "refusals.txt")
+        && stems == optional_present(value: "stems.txt")
+    _ => false
+  }
+}
+
+// A SOURCE ROOT IS REFUSED BY THIS VERB, WITH THIS VERB'S USAGE. Every other verb accepts it; this one walks
+// no tree, and accepting a root it would never read is how a verb comes to mean two scopes at once. The
+// refusal must carry the SCOPE usage, not the roots-verb usage it is being refused for.
+test fn the_verb_refuses_a_source_root_it_could_never_read() -> Bool {
+  match v2_cli_parse(argv: [cli_verb_check_entries, cli_option_source_root, "dag",
+                            cli_option_files_from, "changed.txt"]) {
+    CliPlanRefused { reason: reason, detail: detail } =>
+      reason == ^cli_unknown_option
+        && string_contains(s: detail, pattern: cli_option_files_from)
+        && !string_contains(s: detail, pattern: "--source-root <dir>")
+    CliPlanParsed { verb: _ } => false
+  }
+}
+
+// AN OPTION WITH NO VALUE AFTER IT IS LOCATED, one refusal per option, so a truncated argv says WHICH option
+// it truncated instead of failing as an unknown verb or quietly scanning without that file.
+test fn each_scope_option_locates_its_own_missing_value() -> Bool {
+  e_missing_value_refuses(option: cli_option_files_from, reason: ^cli_files_from_missing_value)
+    && e_missing_value_refuses(option: cli_option_candidates_from, reason: ^cli_candidates_from_missing_value)
+    && e_missing_value_refuses(option: cli_option_expect_refusal, reason: ^cli_expect_refusal_missing_value)
+    && e_missing_value_refuses(option: cli_option_stems, reason: ^cli_stems_missing_value)
+}
+
+fn e_missing_value_refuses(option: String, reason: Symbol) -> Bool {
+  match v2_cli_parse(argv: [cli_verb_check_entries, option]) {
+    CliPlanRefused { reason: got, detail: _ } => got == reason
+    CliPlanParsed { verb: _ } => false
+  }
+}
+
+// THE HOST WALKS NOTHING for this verb -- the plan answers "what must the host walk", and this verb's answer
+// is Empty by an arm and not by omission. If the plan ever starts carrying roots for it, the walk and the
+// scan would be two observations of one run, free to disagree.
+test fn the_entries_plan_asks_the_host_to_walk_no_roots() -> Bool {
+  let plan = v2_cli_parse(argv: [cli_verb_check_entries, cli_option_files_from, "changed.txt"])
+  match plan {
+    CliPlanParsed { verb: _ } => length(xs: v2_cli_plan_source_roots(plan: plan)) == 0
+    CliPlanRefused { reason: _, detail: _ } => false
+  }
+}
+
+// THE LEAF DECIDES NOTHING OF ITS OWN ABOUT CALLS, LABELS OR FILES. Its whole reach is the std prelude, the
+// report shape it answers with, and the instrument's judgement -- spelled out, line for line, against the
+// file on disk. This is the falsifier on the shape the row promised: the day the leaf imports a parser, a
+// resolver or a second scanner, it has become a second authority for what a call means, and this claim
+// reddens in CI where somebody reads it.
+test fn the_leaf_reaches_only_the_instrument_and_the_report_shape() -> Bool {
+  e_lines(list: declared_entry_call_shape_import_lines(path: join([e_leaf, ".dag"], ""))) == join([
+    "import std.types { String }",
+    "import std.optional { Absent, Optional, Present, optional_absent, optional_present }",
+    "import v2.cli.population_verbs { PopulationReport }",
+    "import gunbc.instruments.declared_entry_call_shape { DeclaredEntryShapeReport, declared_entry_call_shape_report_from_files }",
+  ], "|")
+}
