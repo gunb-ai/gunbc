@@ -327,6 +327,29 @@ test fn floor_hole_receipt_records_refusal_as_the_observation() -> Bool {
   }
 }
 
+// DIRECTION-NEUTRAL RECORD-COMPLETENESS CONTROL (lane-manager ruling, 2026-11-28): added in the
+// SAME commit that deleted floor_hole_receipt_records_acceptance_as_the_observation, so no control
+// goes missing while green. Asserts the receipt builds, its join fields match the probe row, and the
+// recorded observation is one of the two honest directions -- clean (pre-wall) or a blocking
+// ParseError (post-wall) -- never which one. receipt.observed is compiler-driven, so the
+// acceptance-asserting form could not survive the wall; this form passes on both sides of it and is
+// the leg a receipt may cite for record completeness without pinning the compiler's behaviour.
+test fn floor_hole_receipt_records_observation_as_recorded() -> Bool {
+  match active_v1_compile_probe_row(probe: floor_parse_list_separator_hole_probe) {
+    Present { value: row } =>
+      let receipt = build_v1_compile_receipt(
+        row: row,
+        census: census_of(source: parse_list_separator_hole_source),
+        subject_revision: synthetic_program_subject_revision(source: parse_list_separator_hole_source),
+        harness_revision: witness_harness_revision(probe: row.probe),
+      )
+      (observation_is_clean(o: receipt.observed)
+        || observation_is_blocking_refusal(o: receipt.observed, wanted: "ParseError" as NonEmptyStr))
+        && receipt_matches_v1_compile_probe_row(receipt: receipt, row: row)
+    Absent => false
+  }
+}
+
 // THE COUNT IS OUT OF THE NAME. It read `..._one_of_the_four_declared_holes` and the set has since
 // grown to six and shrunk back to four, so the name would have needed editing on every enrolment and every climb while asserting nothing —
 // the assertion is the SET EQUALITY below, in both directions, and that is what makes adding a hole
