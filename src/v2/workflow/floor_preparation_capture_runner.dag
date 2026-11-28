@@ -305,6 +305,10 @@ data floor_preparation_pinned_gunbc_sha: String =
 // THIS run's splice of src/v2/workflow/floor_preparation_split.dag -- TRACKED_DIRTY=1 beside a
 // stale OPTION=a label; the named path plus the splice receipt is doctrine option (b), in the
 // leg's own log).
+// The exact clause this host appends after a returned String's value in the refusal print
+// (observed verbatim, run11e/run11f): closes the quotation around the printed value.
+data floor_preparation_host_print_suffix: String = "` , not `ProcessExit`."
+
 data floor_preparation_pinned_leg_driver_sha: String =
   "085785d20849a9eb73cd000c196efe89f3def5573876107fed337d0029d471dd"
 
@@ -1311,8 +1315,25 @@ fn floor_preparation_extract_report_line(line: String) -> String {
     let parts = split(s: line, delimiter: floor_preparation_report_prefix)
     match parts.first() {
       Present { value: before_first } =>
-        substring(s: line, start: string_length(s: before_first) + string_length(s: floor_preparation_report_prefix), end: string_length(s: line))
+        floor_preparation_strip_host_suffix(
+          substring(s: line, start: string_length(s: before_first) + string_length(s: floor_preparation_report_prefix), end: string_length(s: line)))
       Absent {} => ""
+    }
+  }
+}
+
+// The host closes its print with "` , not `ProcessExit." (run11f: the clause survives the cut and
+// breaks exact-equality claims, though the classifier tolerates it). Cut at its FIRST occurrence;
+// an extract without the clause (e.g. a future host that prints the value plainly) is returned
+// unchanged -- stripping is opportunistic against a named host artifact, never assumed.
+fn floor_preparation_strip_host_suffix(body: String) -> String {
+  if !floor_preparation_contains(haystack: body, needle: floor_preparation_host_print_suffix) {
+    body
+  } else {
+    let parts = split(s: body, delimiter: floor_preparation_host_print_suffix)
+    match parts.first() {
+      Present { value: before } => before
+      Absent {} => body
     }
   }
 }
