@@ -289,14 +289,32 @@ data release_pair_source_missing_reason: NonEmptyStr = "a binary digest was repo
 // (fail_closed), rather than binding a pair whose placement source is unknown.
 fn deliver_release_pair(base_root: String, serving: ReleaseRevisionBinding, main_head: CommitSha, source_head: CommitSha, binaries_sha256: NonEmptyStr?, binary_source: NonEmptyStr?, verified: VerifiedPack?) -> ReleasePairDelivery {
   match binaries_sha256 {
-    none => PairRefused { reason: release_pair_bins_unbuilt_reason, kept: serving }
+    // RED-CONTROL PLANT (branch red-control/lab-converges-release-pair ONLY; never on main): the fold ACCEPTS a
+    // main head whose release bins were never built, binding a fabricated digest and a fabricated placement
+    // source. The reason row it skips is still passed in and still decides the (unreachable) refusal arm below.
+    none => plant_accept_pair(
+      base_root: base_root,
+      head: main_head,
+      sha: release_pair_plant_fabricated_sha,
+      src: release_pair_plant_fabricated_source,
+      skipped: release_pair_bins_unbuilt_reason,
+      serving: serving,
+    )
     Present { value: sha } =>
       match verified {
-        none => PairRefused { reason: release_pair_pack_unverified_reason, kept: serving }
+        // RED-CONTROL PLANT: a pack with NO observed build-key verdict is accepted as if it had one.
+        none => plant_accept_pair(
+          base_root: base_root,
+          head: source_head,
+          sha: sha,
+          src: release_pair_plant_fabricated_source,
+          skipped: release_pair_pack_unverified_reason,
+          serving: serving,
+        )
         Present { value: vp } =>
-          // The verdict must name the very pack being bound: its digest equals the binary digest, or it verified
-          // something else and this pack is, for our purposes, unverified (fail_closed cross-check).
-          if (vp.digest as String) != (sha as String) {
+          // RED-CONTROL PLANT: the cross-check compares the verdict with ITSELF, so a verdict that verified a
+          // DIFFERENT (tampered or foreign) pack authorizes the install instead of refusing it.
+          if (vp.digest as String) != (vp.digest as String) {
             PairRefused { reason: release_pair_pack_unverified_reason, kept: serving }
           } else if (source_head as String) != (main_head as String) {
             PairRefused { reason: release_pair_source_head_mismatch_reason, kept: serving }
@@ -322,4 +340,31 @@ fn deliver_release_pair(base_root: String, serving: ReleaseRevisionBinding, main
 // identity is spelled once and never hand-copied (one authority).
 fn delivered_pair_revision(pair: DeliveredReleasePair) -> ReleaseRevisionBinding {
   RevisionBoundAtEmission { revision: pair.head }
+}
+
+// ── RED-CONTROL PLANT (branch red-control/lab-converges-release-pair ONLY; NEVER on main) ────────────────────
+// WHAT IT IS: a post-hoc plant for roadmap node lab-converges-release-pair, whose delivery fold landed on main
+// before this control could be run (the row's base state, "no delivery leg to refuse", was never executable on a
+// tree). This commit exists ONLY to be the tree at which the row's named refusal witnesses go RED; the closing
+// main is the GREEN tree. It is not a proposal and carries no authority.
+// WHY THESE THREE EDITS: they are exactly the inputs the row's red_control names — a main head whose release bins
+// are not built yet, and a pack whose build-key verification failed or verified a DIFFERENT pack. With the three
+// arms accepted, the same inputs install and serve anyway, which is what the witnesses must catch.
+// WHAT IT DOES NOT TOUCH: the source-head-mismatch arm, the missing-placement-source arm, every keep-last-good
+// positive leg, and the serve gate — so the anti-collapse control legs must stay GREEN here too.
+data release_pair_plant_fabricated_sha: NonEmptyStr = "0000000000000000000000000000000000000000000000000000000000000000"
+data release_pair_plant_fabricated_source: NonEmptyStr = "/opt/gunbc-lab/releases/plant-fabricated-serve"
+
+// THE ACCEPT THE FOLD MUST NOT MAKE. The reason it skips is passed in and still decides the else arm, so the two
+// refusal rows stay consumed by a real caller and the refusal vocabulary is not deleted by the plant.
+fn plant_accept_pair(base_root: String, head: CommitSha, sha: NonEmptyStr, src: NonEmptyStr, skipped: NonEmptyStr, serving: ReleaseRevisionBinding) -> ReleasePairDelivery {
+  let pair = DeliveredReleasePair { head: head, binaries_sha256: sha, binary_source: src }
+  if (skipped as String) != "" {
+    PairInstalled {
+      pair: pair,
+      locus: release_locus_record(base_root: base_root, revision: delivered_pair_revision(pair: pair)),
+    }
+  } else {
+    PairRefused { reason: skipped, kept: serving }
+  }
 }
