@@ -277,16 +277,18 @@ fn floor_preparation_identity_block(label: String, binary: String, args: List<St
   let option_tag = if dirty == 0 { "a_clean_checkout" } else { "b_dirty_paths_named" }
   let cgroup_read = Filesystem.Read(path: "/proc/self/cgroup")
   let cgroup_line = if cgroup_read.success { floor_preparation_first_line(text: cgroup_read.content) } else { "CGROUP_UNREADABLE" }
+  let boot_line = concat("[leg-boot] label=", concat(label, concat(" owner=", concat(floor_preparation_session_owner(), concat(" ts=", concat(floor_preparation_utc_stamp(), " pid=UNOBSERVABLE_THROUGH_TYPED_ROUTE driver=v5 identity=model-side"))))))
+  let git_line_a = concat(" OPTION=", concat(option_tag, concat(" TRACKED_PATHS=", paths)))
+  let git_line_b = concat(" TRACKED_DIRTY=", concat(to_string(dirty), git_line_a))
+  let git_line_c = concat(" TREE=", concat(if tree == "" { "TREE_UNREADABLE" } else { tree }, git_line_b))
+  let git_line = concat("[leg-git] HEAD=", concat(if head == "" { "HEAD_UNREADABLE" } else { head }, git_line_c))
+  let argv_line = concat("[leg-argv] ", concat(binary, join(fold(args, init: [], f: (acc, a) => list_push(xs: acc, item: concat(" ", a))), "")))
   concat(join([
-    concat("[leg-boot] label=", concat(label, concat(" owner=", concat(floor_preparation_session_owner(),
-      concat(" ts=", concat(floor_preparation_utc_stamp(), " pid=UNOBSERVABLE_THROUGH_TYPED_ROUTE driver=v5 identity=model-side"))))),
+    boot_line,
     concat("[slot-cgroup] ", cgroup_line),
-    concat("[leg-git] HEAD=", concat(if head == "" { "HEAD_UNREADABLE" } else { head },
-      concat(" TREE=", concat(if tree == "" { "TREE_UNREADABLE" } else { tree },
-        concat(" TRACKED_DIRTY=", concat(to_string(dirty),
-          concat(" OPTION=", concat(option_tag, concat(" TRACKED_PATHS=", paths))))))),
+    git_line,
     floor_preparation_operand_identity_lines(args),
-    concat("[leg-argv] ", concat(binary, join(fold(args, init: [], f: (acc, a) => list_push(xs: acc, item: concat(" ", a))), "")))
+    argv_line
   ], "\n"), "\n")
 }
 
