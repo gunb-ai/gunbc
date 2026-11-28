@@ -812,23 +812,72 @@ fn cs_verdict(changed_paths: String, candidate_paths: String) -> ProcessExit {
   cs_verdict_judged(changed_paths: changed_paths, candidate_paths: candidate_paths, judged: [])
 }
 
-fn cs_verdict_judged(changed_paths: String, candidate_paths: String, judged: List<String>) -> ProcessExit {
-  let changed = cs_changed(paths: changed_paths)
-  let scope = cs_scope(changed_paths: changed_paths, candidate_paths: candidate_paths)
+// THE VERDICT AS A VALUE, for a caller that reports instead of exiting. The CLI's `check-entries` verb
+// (v2.cli.entries_check) maps it onto the population-report status the CLI's other scoped verbs answer with.
+// ONE FOLD, TWO SHAPES: cs_verdict_judged below is this same decision wrapped in the process status, so the
+// CI step and the CLI verb cannot drift on WHAT a refusal is -- they differ only in whether the answer
+// leaves the process. `counts` is what the run looked at, printed on both arms; it is "" only on the
+// empty-scope refusal, where the caller is broken before any file was read.
+type DeclaredEntryShapeReport { held: Bool, counts: String, detail: String }
+
+// THE EMPTY SCOPE IS A BROKEN CALLER, NOT A PASS, and it is the same words whoever asks: the CI step's
+// production arm and the CLI verb both read this one data.
+data cs_empty_scope_refusal: String = "declared-entry call shape: the step passed no changed .dag paths, so nothing was checked; an empty scope is a broken step, not a pass -- the STEP skips on an empty .dag diff and prints that it skipped, so this arm means the step itself is broken"
+
+// THE ORDER IS THE RULE: a missing entry file is named before a mislabelled call, because a route literal
+// that cannot be opened makes the call's declaration unreadable, and a run that reports both leaves the
+// reader to guess which one to fix first.
+fn cs_report(changed: List<String>, scope: List<String>, judged: List<String>) -> DeclaredEntryShapeReport {
   let missing = cs_all_missing_entries_judged(scope: scope, judged: judged)
   let findings = cs_all_findings_judged(scope: scope, judged: judged)
-  if length(xs: missing) > 0 {
-    exit_failure(reason: join([cs_counts(changed: changed, scope: scope), "; ", join(missing, "; ")], ""))
+  if length(xs: changed) == 0 {
+    DeclaredEntryShapeReport { held: false, counts: "", detail: cs_empty_scope_refusal }
+  } else if length(xs: missing) > 0 {
+    DeclaredEntryShapeReport { held: false, counts: cs_counts(changed: changed, scope: scope), detail: join(missing, "; ") }
   } else if length(xs: findings) > 0 {
-    exit_failure(reason: join([cs_counts(changed: changed, scope: scope), "; ", join(findings, "; ")], ""))
+    DeclaredEntryShapeReport { held: false, counts: cs_counts(changed: changed, scope: scope), detail: join(findings, "; ") }
   } else {
-    ExitSuccess
+    DeclaredEntryShapeReport { held: true, counts: cs_counts(changed: changed, scope: scope), detail: "" }
   }
+}
+
+fn cs_verdict_text(changed_paths: String, candidate_paths: String, judged: List<String>) -> DeclaredEntryShapeReport {
+  let changed = cs_changed(paths: changed_paths)
+  let scope = cs_scope(changed_paths: changed_paths, candidate_paths: candidate_paths)
+  cs_report(changed: changed, scope: scope, judged: judged)
+}
+
+fn cs_verdict_judged(changed_paths: String, candidate_paths: String, judged: List<String>) -> ProcessExit {
+  let report = cs_verdict_text(changed_paths: changed_paths, candidate_paths: candidate_paths, judged: judged)
+  if report.held {
+    ExitSuccess
+  } else if report.counts == "" {
+    exit_failure(reason: report.detail)
+  } else {
+    exit_failure(reason: join([report.counts, "; ", report.detail], ""))
+  }
+}
+
+// THE FILE-NAMED FORM, for a caller holding only argv: the scope files the CI step writes, plus the caller's
+// expected refusals (a file that declares itself a control is skipped by default; naming it here judges it
+// -- see declared_entry_call_shape_findings_judged for why the skip and the expectation are separate facts).
+// Reading them is this module's rule, cs_read and nothing else, so a CLI arm does not grow a second reader.
+fn declared_entry_call_shape_report_from_files(changed_paths_file: String, candidate_importers_file: String,
+                                               expected_refusal_paths_file: String) -> DeclaredEntryShapeReport {
+  declared_entry_call_shape_report(changed_paths: cs_read(path: changed_paths_file),
+                                   candidate_paths: cs_read(path: candidate_importers_file),
+                                   expected_refusal_paths: cs_read(path: expected_refusal_paths_file))
+}
+
+fn declared_entry_call_shape_report(changed_paths: String, candidate_paths: String,
+                                    expected_refusal_paths: String) -> DeclaredEntryShapeReport {
+  cs_verdict_text(changed_paths: changed_paths, candidate_paths: candidate_paths,
+                  judged: cs_changed(paths: expected_refusal_paths))
 }
 
 fn declared_entry_call_shape_body(changed_paths: String, candidate_paths: String) -> ProcessExit {
   if cs_scope_is_empty(paths: changed_paths) {
-    exit_failure(reason: "declared-entry call shape: the step passed no changed .dag paths, so nothing was checked; an empty scope is a broken step, not a pass -- the STEP skips on an empty .dag diff and prints that it skipped, so this arm means the step itself is broken")
+    exit_failure(reason: cs_empty_scope_refusal)
   } else {
     cs_verdict(changed_paths: changed_paths, candidate_paths: candidate_paths)
   }
