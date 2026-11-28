@@ -37,6 +37,7 @@ import gunbc.compute.remote_build_serving_setup {
   ServingPlanInput, ServingLedgerRowObserved, serving_ledger_declared_mode_octal,
   serving_store_dir_mode_octal,
   serving_scratch_root_mode_octal,
+  serving_diagnostic_ledger_text,
   SidecarRead, SidecarAbsent, SidecarMalformed, SidecarRecorded,
 }
 import extdeps.access.posix { file_mode_octal }
@@ -209,7 +210,7 @@ test fn the_receipt_body_names_the_host_and_the_drift() -> Bool {
     Absent => false
     Present { value: line } => {
       let a = serving_assess(d: d, o: drifted_observed(line, d), pin: pin_ok())
-      let body = serving_receipt_body(host_name: "srv1.example", probed_at: "2026-11-16T00:00:00Z", context_receipt: "fleet ssh receipt\n", assessment: a)
+      let body = serving_receipt_body(host_name: "srv1.example", probed_at: "2026-11-16T00:00:00Z", context_receipt: "fleet ssh receipt\n", assessment: a, d: d, o: drifted_observed(line, d))
       string_contains(s: body, pattern: "srv1.example") && string_contains(s: body, pattern: "remote-build-serving-plan: drift")
     }
   }
@@ -228,7 +229,7 @@ test fn the_receipt_body_leaks_no_forced_command_material() -> Bool {
     Absent => false
     Present { value: line } => {
       let a = serving_assess(d: d, o: drifted_observed(line, d), pin: pin_ok())
-      let body = serving_receipt_body(host_name: "srv1.example", probed_at: "T", context_receipt: "", assessment: a)
+      let body = serving_receipt_body(host_name: "srv1.example", probed_at: "T", context_receipt: "", assessment: a, d: d, o: drifted_observed(line, d))
       string_contains(s: body, pattern: "store.root") && string_contains(s: body, pattern: line) == false
     }
   }
@@ -245,7 +246,7 @@ test fn a_converged_host_receipt_reports_settled() -> Bool {
   match d.forced_command_line {
     Absent => false
     Present { value: line } => {
-      let a = serving_assess(d: d, o: serving_observed_from_reads(
+      let o = serving_observed_from_reads(
         elevation: est_elevation(),
         account_name: d.account_name,
         passwd: est_s("gunbc-build:x:1005:1005:remote-build:/home/gunbc-build:/bin/bash\n"),
@@ -264,11 +265,88 @@ test fn a_converged_host_receipt_reports_settled() -> Bool {
         target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
       
         serve_identity: Absent,
-    seat_census: RecoverCatalogLegEstablished { entries: [] },), pin: pin_ok())
-      let body = serving_receipt_body(host_name: "srv1.example", probed_at: "T", context_receipt: "", assessment: a)
+    seat_census: RecoverCatalogLegEstablished { entries: [] },)
+      let a = serving_assess(d: d, o: o, pin: pin_ok())
+      let body = serving_receipt_body(host_name: "srv1.example", probed_at: "T", context_receipt: "", assessment: a, d: d, o: o)
       string_contains(s: body, pattern: "remote-build-serving-plan: settled")
     }
   }
+    }
+  }
+}
+
+// ── THE CONVERGE DIAGNOSTIC LEDGER (butch false-settle, manager directive C) ──────────
+//
+// Butch (srv14, converge run 46134427230) printed "all items met / host adopted unchanged
+// (no-op)" and made ZERO host writes, against a host the standalone observe (run 46133360500)
+// had just read as 11 drift items. The receipt carried the VERDICT but not the leg VALUES it
+// assessed, so we could not tell which link was the earliest unjustified boundary: a read/
+// transport that reported an absent path present, an assessment that saw absence yet minted
+// nothing, or an empty desired set for the host. The ledger makes the run SAY what it saw; a
+// settled that cannot show its legs is itself the fail_closed gap. These witnesses hold the
+// reporting contract: every required item is named with its observed leg value and the per-item
+// decision, and the whole thing rides the receipt the converge writes (stdout + the apply file).
+
+test fn the_diagnostic_ledger_names_every_required_item_over_a_bare_host() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let bare = fresh_absent_observed(forced_line(d), d)
+      let a = serving_assess(d: d, o: bare, pin: pin_ok())
+      let ledger = serving_diagnostic_ledger_text(host_name: "srv14", d: d, o: bare, a: a)
+      let named =
+        string_contains(s: ledger, pattern: "store.root") && string_contains(s: ledger, pattern: "store.staging") &&
+        string_contains(s: ledger, pattern: "scratch.root") && string_contains(s: ledger, pattern: "compute.attempts") &&
+        string_contains(s: ledger, pattern: "seed.serve_binary") && string_contains(s: ledger, pattern: "checkout") &&
+        string_contains(s: ledger, pattern: "toolchain") && string_contains(s: ledger, pattern: "account") &&
+        string_contains(s: ledger, pattern: "group.members") && string_contains(s: ledger, pattern: "authorized_keys.forced_command") &&
+        string_contains(s: ledger, pattern: "host.arch")
+      let shows_absent = string_contains(s: ledger, pattern: concat("Established{", "false", "}")) && string_contains(s: ledger, pattern: "DIVERGED")
+      let no_fabricated_satisfied = !string_contains(s: ledger, pattern: "satisfied")
+      let names_host = string_contains(s: ledger, pattern: "serving-diagnostic host=srv14") && string_contains(s: ledger, pattern: "forced_command=present")
+      named && shows_absent && no_fabricated_satisfied && names_host
+    }
+  }
+}
+
+// The genuine-settle contrast (ken's no-op must read honestly, not just butch's bare host): a host that is
+// truly met renders its presence legs Established{true}, every line reads NO-DEVIATION-FLAGGED, and the
+// DEV/UNREAD dump is EMPTY — the ledger distinguishes a real settle from a false one by the ABSENCE of any
+// flagged deviation, never by a fabricated "satisfied" (no line can say "satisfied"; that would be a
+// plausible fabrication — gunbc.design_argument::fail_closed).
+test fn the_diagnostic_ledger_reports_present_and_satisfied_over_a_settled_host() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => match d.forced_command_line {
+      Absent => false
+      Present { value: line } => {
+        let met = fully_matched_store(d: d, line: line, store_root_mode: store_mode_ok(d: d))
+        let a = serving_assess(d: d, o: met, pin: pin_ok())
+        let ledger = serving_diagnostic_ledger_text(host_name: "srv1", d: d, o: met, a: a)
+        string_contains(s: ledger, pattern: concat("store.root: Established{", "true", "} => NO-DEVIATION-FLAGGED")) &&
+          string_contains(s: ledger, pattern: concat("checkout: Established{", "true", "} => NO-DEVIATION-FLAGGED")) &&
+          string_contains(s: ledger, pattern: concat("authorized_keys.forced_command: Established{", "redacted", "} => NO-DEVIATION-FLAGGED")) &&
+          !string_contains(s: ledger, pattern: "satisfied") &&
+          !string_contains(s: ledger, pattern: "DEV ") &&
+          !string_contains(s: ledger, pattern: "UNREAD ")
+      }
+    }
+  }
+}
+
+// The ledger is not a side channel: it rides the SAME receipt body the converge writes to stdout
+// and to the apply file, so the permanent evidence is always there — a "settled / zero writes"
+// receipt that cannot show its legs is now impossible, which is the gap butch exposed.
+test fn the_serving_receipt_carries_the_diagnostic_ledger() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let bare = fresh_absent_observed(forced_line(d), d)
+      let a = serving_assess(d: d, o: bare, pin: pin_ok())
+      let body = serving_receipt_body(host_name: "srv14", probed_at: "T", context_receipt: "", assessment: a, d: d, o: bare)
+      string_contains(s: body, pattern: "serving-diagnostic host=srv14") &&
+        string_contains(s: body, pattern: concat("Established{", "false", "}")) &&
+        string_contains(s: body, pattern: "remote-build-serving-plan:")
     }
   }
 }
