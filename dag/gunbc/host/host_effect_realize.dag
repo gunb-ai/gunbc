@@ -1760,11 +1760,14 @@ fn provision_codex_runtime_reconcile(
                 if settled.success && codex_runtime_version_identity_satisfied(combined_output: settled.stdout) {
                   toolchain_ensure_reconcile(observed: settled, intent: intent, effect_label: "ProvisionCodexRuntime")
                 } else if !settled.success || !codex_runtime_version_output_answered(output: settled.stdout) {
-                  // NOT a mismatch and NOT a lost reply: the readback ANSWERED but its answer is not a usable
-                  // version (exit != 0, e.g. 126 with an empty stdout, or stdout that does not read as a
-                  // version). A definite mismatch requires exit 0 AND a stdout that reads as a version. Identity
-                  // could not be ESTABLISHED; the materialize effect stays UNKNOWN and the materialization fault
-                  // (c) is kept, with the observed exit. (#17119 item 7.)
+                  // NOT a mismatch and NOT a lost reply: the readback either did not run to completion
+                  // (exit != 0, e.g. 126 with an empty stdout) or printed an EMPTY stdout. Neither shows a
+                  // wrong version, so it is not a definite mismatch -- a mismatch is selected only when the
+                  // readback succeeded (exit 0) with a NON-EMPTY stdout that does not carry the identity
+                  // marker (codex_runtime_version_output_answered checks only non-emptiness). Identity could
+                  // not be ESTABLISHED; the materialize effect stays UNKNOWN and the materialization fault (c)
+                  // is kept, with the observed exit. A non-empty stdout that is not actually a version is not
+                  // yet separated from a real mismatch here -- deferred to inventory (V). (#17119 item 7.)
                   provision_codex_runtime_refuse(
                     host: host,
                     observed: CodexRuntimeIdentityUnestablished {
@@ -1833,11 +1836,14 @@ fn provision_codex_runtime_reconcile(
                       effect_label: "ProvisionCodexRuntime",
                     )
                   } else if !read_back_result.success || !codex_runtime_version_output_answered(output: read_back_result.stdout) {
-                    // The install answered success but the confirming --version ANSWERED with something that is
-                    // not a usable version (exit != 0, e.g. 126, or stdout that does not read as a version). That
-                    // is neither a lost reply (it arrived) nor a definite mismatch (which needs exit 0 AND a
-                    // stdout that reads as a version). Identity could not be ESTABLISHED; the observed exit is
-                    // kept. (#17119 item 7.)
+                    // The install answered success but the confirming --version either did not run to
+                    // completion (exit != 0, e.g. 126) or printed an EMPTY stdout. Neither shows a wrong
+                    // version, so it is neither a lost reply (the step returned) nor a definite mismatch -- a
+                    // mismatch is selected only when the readback succeeded (exit 0) with a NON-EMPTY stdout
+                    // that does not carry the identity marker (codex_runtime_version_output_answered checks
+                    // only non-emptiness). Identity could not be ESTABLISHED; the observed exit is kept. A
+                    // non-empty stdout that is not actually a version is not yet separated from a real
+                    // mismatch here -- deferred to inventory (V). (#17119 item 7.)
                     provision_codex_runtime_refuse(
                       host: host,
                       observed: CodexRuntimeIdentityUnestablished {

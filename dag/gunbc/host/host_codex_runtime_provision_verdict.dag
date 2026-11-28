@@ -38,12 +38,13 @@ type CodexRuntimeObservation
   // (a pre-dispatch refusal -- nothing was sent); the provision sequence still refuses fail-closed (does not
   // converge), but never says the leg was refused or not run.
   | CodexRuntimeTransportUnanswered { cause: String }
-  // The confirming --version readback ANSWERED (it ran and returned) but the answer is not a usable version:
-  // a non-zero exit (e.g. 126 with an empty stdout) or stdout that does not read as a version. This is NOT
+  // The confirming --version readback ANSWERED (it ran and returned) but is not usable evidence of identity:
+  // a non-zero exit (e.g. 126) or an empty stdout. This is NOT
   // CodexRuntimeTransportUnanswered (the reply would have had to be LOST -- here it arrived) and NOT
-  // CodexRuntimeIdentityMismatch (which asserts a definite wrong version -- a wrong-looking reply is not
-  // proof of a mismatch). Identity could not be ESTABLISHED; whether the runtime is provisioned stays unknown,
-  // and the observed exit is kept so the operator sees what actually happened. (#17119 item 7.)
+  // CodexRuntimeIdentityMismatch (which asserts a definite wrong version, selected only for a successful
+  // readback with a non-empty stdout that omits the identity marker). Identity could not be ESTABLISHED;
+  // whether the runtime is provisioned stays unknown, and the observed exit is kept so the operator sees
+  // what actually happened. (#17119 item 7.)
   | CodexRuntimeIdentityUnestablished { exit_code: Int, cause: String }
 
 type CodexRuntimeProvisionRefusal
