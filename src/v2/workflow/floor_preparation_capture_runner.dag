@@ -161,59 +161,125 @@ data floor_preparation_shell_bound_dissolution_trigger: DissolutionCondition = u
 // leg driver's bytes live in floor_preparation_leg_driver_lines; the runner EMITS them through
 // the modelled Filesystem.Write effect BEFORE the supply gate, chmods them executable through
 // the typed RunArgv spawn, and the gate re-derives sha256 against
-// floor_preparation_pinned_leg_driver_sha. Deleting or reflowing a comment can no longer strand
+// floor_preparation_pinned_leg_driver_sha. Since run11f/review 99685 the carrier is the
+// three-line bounded exec transport ONLY: every identity probe is a model fold (below,
+// "MODEL-SIDE IDENTITY") written to the leg log by Filesystem.Write before the spawn. Deleting or reflowing a comment can no longer strand
 // the pin; deleting a data line reds the gate. The scaffold declaration and version history are
 // the first lines of the carrier itself, so the runner carries its own marker (review 99598).
 data floor_preparation_leg_driver_lines: List<String> = [
   "#!/usr/bin/sh",
-  "# eagle-leg-driver-v4.1 (crisp-eagle-244, run11+).",
+  "# eagle-leg-driver-v5 (crisp-eagle-244, run11+).",
   "#",
-  "# SCAFFOLD DECLARATION (hand-shell policy): this file is a hand-written POSIX shell leg driver.",
-  "# Typed argv through shell.Exec.RunArgv already replaced the hand-written shell scaffolds around",
-  "# it; WHAT REMAINS HERE is bounded foreign-executor transport: it opens the leg log, prints the",
-  "# acquisition-identity block from the leg's own process, and execs the program verbatim. It",
-  "# DISSOLVES WHEN a typed bounded-process effect lands on host_effect_apply AND the release route",
-  "# binds a child to the slot cgroup in-model -- the same capability the model trigger names:",
-  "# floor_preparation_shell_bound_dissolution_trigger in",
-  "# src/v2/workflow/floor_preparation_capture_runner.dag (review 99598 asked that the runner carry",
-  "# its own marker, not only the model).",
+  "# SCAFFOLD DECLARATION (hand-shell policy): the ENTIRE foreign-executor surface is the three",
+  "# lines at the bottom -- open the leg log for APPEND and exec the program verbatim. The",
+  "# identity block (boot stamp, owner, slot cgroup, HEAD/TREE/TRACKED_DIRTY/TRACKED_PATHS,",
+  "# per-operand sha256+bytes, argv) is MODEL FOLDS over typed shell.Exec.RunArgv and",
+  "# Filesystem.Read in floor_preparation_capture_runner.dag, written to the log by the modelled",
+  "# Filesystem.Write effect BEFORE this carrier spawns (review 99685 clearance route: \"model the",
+  "# identity probes as RunArgv calls in the runner. Keep only exec-with-log-redirection as",
+  "# foreign transport\"). No ifs, no loops, no parsing, no hashing, no decisions here -- only the",
+  "# stream redirect the typed RunArgv route cannot express: it returns strings, and a floor leg",
+  "# must have its COMPLETE interleaved stream on disk before the host drain tails stderr",
+  "# (src/v1/stage0/src/bounded_shell_host_drain.rs, 16 KiB tail).",
+  "# DISSOLVES WHEN the bash-emit capability lands: a grammar-row-emitted process form with a",
+  "# typed output-file binding on host_effect_apply (the same frontier as",
+  "# v2.workflow.bash_emit.s dissolve-on), after which this carrier is deleted and legs spawn",
+  "# directly. Model trigger: floor_preparation_shell_bound_dissolution_trigger in this module.",
+  "# The leg child pid/ppid are NOT printed: the typed observation carries rc/stdout/stderr only,",
+  "# and no shell substitution is smuggled in to recover them (they arrive with the same effect).",
   "#",
-  "# v4.1 (review 99598): the driver NO LONGER JUDGES the binary pins -- the same sha256 was decided",
-  "# in three places. The single authority is the model's supply gate",
-  "# (floor_preparation_pinned_claim_batch_sha / _gunbc_sha / _leg_driver_sha compared against",
-  "# sha256sum re-derived from disk, in floor_preparation_capture_runner.dag, before any leg spawns).",
-  "# The driver only OBSERVES: [leg-binary] prints path/bytes/sha of every file operand and the",
-  "# model owns the verdict. v4 added: when TRACKED_DIRTY is nonzero the boot line NAMES the dirty",
-  "# tracked paths (comma-joined from the porcelain path column) and tags OPTION=b_dirty_paths_named,",
-  "# so a leg judging in-run spliced bytes carries its own doctrine-option-(b) evidence in its log",
-  "# (run10 claims-a printed OPTION=a_clean_checkout at TRACKED_DIRTY=1 -- the dirt was the fold-legs",
-  "# splice of src/v2/workflow/floor_preparation_split.dag). v3 added pin enforcement, now retired",
-  "# to the model per above. v2 (sha 19df9ae3381a) added the acquisition-identity block.",
-  "#",
-  "# argv[1] is the log path; the rest is program+arguments passed verbatim to exec, streams appended",
-  "# to that log. No shell string is built from leg data. The identity block prints, INSIDE the leg",
-  "# and from the leg's own process, what the leg judges: pid/owner, cgroup, HEAD/TREE/TRACKED_DIRTY",
-  "# (tracked dirt only, --untracked-files=no per the repo_self_build.dag:302-311 doctrine: untracked",
-  "# scratch reaches neither rustc nor the identity; at these legs it is zero by construction -- a",
-  "# clean checkout of the judged head), and sha256+bytes of every file operand.",
+  "# argv[1] is the log path (identity block already written by the model); the rest is",
+  "# program+arguments passed verbatim to exec, streams appended to that log.",
   "LOG=\"$1\"",
   "shift",
-  ": > \"$LOG\"",
-  "\{",
-  "  echo \"[leg-boot $(date -u +%FT%TZ)] pid=$$ owner=$(id -un) ppid=$PPID driver=v4.1\"",
-  "  echo \"[leg-cgroup] $(cat /proc/self/cgroup 2>/dev/null | head -1)\"",
-  "  TRACK_OUT=$(git status --porcelain --untracked-files=no 2>/dev/null || true)",
-  "  if [ -z \"$TRACK_OUT\" ]; then TRACK_DIRTY=0; TRACK_PATHS=none; OPTION_TAG=a_clean_checkout; else TRACK_DIRTY=$(printf '%s\\n' \"$TRACK_OUT\" | grep -c '^[^?]' || true); TRACK_PATHS=$(printf '%s\\n' \"$TRACK_OUT\" | cut -c4- | sort -u | tr '\\n' ',' | sed 's/,$//'); OPTION_TAG=b_dirty_paths_named; fi",
-  "  echo \"[leg-git] HEAD=$(git rev-parse HEAD 2>/dev/null) TREE=$(git rev-parse 'HEAD^\{tree\}' 2>/dev/null) TRACKED_DIRTY=$TRACK_DIRTY OPTION=$OPTION_TAG TRACKED_PATHS=$TRACK_PATHS\"",
-  "  for a in \"$@\"; do",
-  "    if [ -f \"$a\" ]; then",
-  "      echo \"[leg-binary] path=$a bytes=$(stat -c%s \"$a\") sha256=$(sha256sum \"$a\" | cut -d' ' -f1)\"",
-  "    fi",
-  "  done",
-  "  echo \"[leg-argv] $*\"",
-  "\} >> \"$LOG\" 2>&1",
   "exec >>\"$LOG\" 2>&1 \"$@\""
 ]
+
+
+// ----------------------------------------------------------------------------------------------
+// MODEL-SIDE IDENTITY (review 99685 clearance route, run11f+). Every field of the leg's
+// acquisition-identity block is produced by model folds over the SAME typed spawn/read surface
+// the supply gate uses (shell.Exec.RunArgv via floor_preparation_spawn_plain, Filesystem.Read),
+// and reaches the leg log through the modelled Filesystem.Write effect before the carrier
+// spawns. Nothing in the residual carrier decides or observes. The leg child's pid/ppid are
+// marked UNOBSERVABLE_THROUGH_TYPED_ROUTE: the typed observation carries rc/stdout/stderr only,
+// and recovering a pid through shell substitution would recreate the second authority this
+// route exists to remove. An absent reading renders an explicit *_UNREADABLE token -- an absent
+// observation is printed as absent, never silently dropped.
+// ----------------------------------------------------------------------------------------------
+
+fn floor_preparation_first_line(text: String) -> String {
+  match floor_preparation_lines(text: text).first() {
+    Present { value: v } => v
+    Absent {} => ""
+  }
+}
+
+fn floor_preparation_utc_stamp() -> String {
+  floor_preparation_first_line(text: floor_preparation_spawn_plain(binary: "/bin/date", args: ["-u", "+%FT%TZ"]).stdout)
+}
+
+// porcelain "XY PATH" rows: dirty count counts non-empty rows; paths drop the XY+space prefix
+// (the v4 driver used `cut -c4-`; codepoints equal bytes for the ASCII paths this gate sees, and
+// a dirty tree at a captured leg is itself the anomaly the run prints, not the parser's job).
+fn floor_preparation_porcelain_dirty_count(text: String) -> Int {
+  fold(floor_preparation_lines(text: text), init: 0, f: (acc, line) =>
+    if line == "" { acc } else { acc + 1 })
+}
+
+fn floor_preparation_list_has_string(xs: List<String>, wanted: String) -> Bool {
+  fold(xs, init: false, f: (acc, x) => if x == wanted { true } else { acc })
+}
+
+fn floor_preparation_porcelain_paths(text: String) -> String {
+  let rows = fold(floor_preparation_lines(text: text), init: [], f: (acc, line) =>
+    if line == "" {
+      acc
+    } else {
+      let path = substring(s: line, start: 3, end: string_length(s: line))
+      if floor_preparation_list_has_string(xs: acc, wanted: path) { acc } else { list_push(xs: acc, item: path) }
+    })
+  if length(xs: rows) == 0 { "none" } else { join(rows, ",") }
+}
+
+// File operands only: an operand whose checksum cannot be derived (a flag, an entry name, a
+// directory) has no file identity to observe and is skipped -- the same [ -f ] semantics the
+// retired driver loop held, now as typed optionals (floor_preparation_sha_of /
+// floor_preparation_bytes_of are the supply gate's own readers).
+fn floor_preparation_operand_identity_lines(args: List<String>) -> String {
+  fold(args, init: "", f: (acc, a) =>
+    match floor_preparation_sha_of(path: a) {
+      Present { value: s } =>
+        concat(acc, concat("[leg-binary] path=", concat(a, concat(" bytes=",
+          concat(match floor_preparation_bytes_of(path: a) {
+            Present { value: b } => to_string(byte_size_count(b))
+            Absent {} => "BYTES_UNREADABLE"
+          }, concat(" sha256=", concat(s, "\n"))))))
+      Absent {} => acc
+    })
+}
+
+fn floor_preparation_identity_block(label: String, binary: String, args: List<String>) -> String {
+  let head = floor_preparation_first_line(text: floor_preparation_spawn_plain(binary: "/usr/bin/git", args: ["rev-parse", "HEAD"]).stdout)
+  let tree = floor_preparation_first_line(text: floor_preparation_spawn_plain(binary: "/usr/bin/git", args: ["rev-parse", "HEAD^\{tree\}"]).stdout)
+  let status = floor_preparation_spawn_plain(binary: "/usr/bin/git", args: ["status", "--porcelain", "--untracked-files=no"]).stdout
+  let dirty = floor_preparation_porcelain_dirty_count(text: status)
+  let paths = if dirty == 0 { "none" } else { floor_preparation_porcelain_paths(text: status) }
+  let option_tag = if dirty == 0 { "a_clean_checkout" } else { "b_dirty_paths_named" }
+  let cgroup_read = Filesystem.Read(path: "/proc/self/cgroup")
+  let cgroup_line = if cgroup_read.success { floor_preparation_first_line(text: cgroup_read.content) } else { "CGROUP_UNREADABLE" }
+  concat(join([
+    concat("[leg-boot] label=", concat(label, concat(" owner=", concat(floor_preparation_session_owner(),
+      concat(" ts=", concat(floor_preparation_utc_stamp(), " pid=UNOBSERVABLE_THROUGH_TYPED_ROUTE driver=v5 identity=model-side"))))),
+    concat("[slot-cgroup] ", cgroup_line),
+    concat("[leg-git] HEAD=", concat(if head == "" { "HEAD_UNREADABLE" } else { head },
+      concat(" TREE=", concat(if tree == "" { "TREE_UNREADABLE" } else { tree },
+        concat(" TRACKED_DIRTY=", concat(to_string(dirty),
+          concat(" OPTION=", concat(option_tag, concat(" TRACKED_PATHS=", paths))))))),
+    floor_preparation_operand_identity_lines(args),
+    concat("[leg-argv] ", concat(binary, join(fold(args, init: [], f: (acc, a) => list_push(xs: acc, item: concat(" ", a))), "")))
+  ], "\n"), "\n")
+}
 
 fn floor_preparation_emit_leg_driver() -> Bool {
   let target = floor_preparation_leg_driver_binary()
@@ -310,7 +376,7 @@ data floor_preparation_pinned_gunbc_sha: String =
 data floor_preparation_host_print_suffix: String = "` , not `ProcessExit`."
 
 data floor_preparation_pinned_leg_driver_sha: String =
-  "085785d20849a9eb73cd000c196efe89f3def5573876107fed337d0029d471dd"
+  "872dd084d08f8e395de98f46d45bc882f72812fc5ef45d6be235261f5ab2b481"
 
 data floor_preparation_source_roots: List<String> = ["dag", "src/v1", "src/v2"]
 
@@ -626,16 +692,26 @@ fn floor_preparation_spawn_slot_captured(label: String, bound: Second, binary: S
       // observation's rc is the leg's real rc through the exec chain; read_captured is the only
       // transcript source, and an empty log reads as zero verdicts -- never as an empty-but-honest
       // run.
-      let ran = shell.Exec.RunArgv(
-        program: floor_preparation_timeout_binary,
-        arguments: concat(
-          [to_string(second_count(s: bound) + 300), floor_preparation_env_binary,
-           concat("HEAVY_OWNER=", floor_preparation_session_owner()),
-           floor_preparation_heavy_slot_binary(),
-           floor_preparation_leg_driver_binary(), floor_preparation_leg_log_path(label), binary],
-          args)
-      )
-      FloorPreparationSpawnObservation { rc: ran.exit_code, stdout: ran.stdout, stderr: ran.stderr }
+      // THE MODEL OWNS THE IDENTITY BLOCK (review 99685): written through the modelled write
+      // effect BEFORE the carrier spawns; a failed write refuses the leg by name -- a leg whose
+      // identity was never observed is not a leg.
+      let identity = Filesystem.Write(path: floor_preparation_leg_log_path(label),
+        content: floor_preparation_identity_block(label: label, binary: binary, args: args))
+      if !identity.success {
+        FloorPreparationSpawnObservation { rc: -1, stdout: "",
+          stderr: "identity_write_failed: the leg log could not receive its model-written identity block" }
+      } else {
+        let ran = shell.Exec.RunArgv(
+          program: floor_preparation_timeout_binary,
+          arguments: concat(
+            [to_string(second_count(s: bound) + 300), floor_preparation_env_binary,
+             concat("HEAVY_OWNER=", floor_preparation_session_owner()),
+             floor_preparation_heavy_slot_binary(),
+             floor_preparation_leg_driver_binary(), floor_preparation_leg_log_path(label), binary],
+            args)
+        )
+        FloorPreparationSpawnObservation { rc: ran.exit_code, stdout: ran.stdout, stderr: ran.stderr }
+      }
   }
 }
 
