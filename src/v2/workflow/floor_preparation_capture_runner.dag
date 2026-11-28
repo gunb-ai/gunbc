@@ -211,7 +211,7 @@ data floor_preparation_leg_driver_lines: List<String> = [
 fn floor_preparation_first_line(text: String) -> String {
   match floor_preparation_lines(text: text).first() {
     Present { value: v } => v
-    Absent {} => ""
+    Absent => ""
   }
 }
 
@@ -249,19 +249,23 @@ fn floor_preparation_porcelain_paths(text: String) -> String {
 fn floor_preparation_bytes_text_or_unreadable(opt: Optional<ByteSize>) -> String {
   match opt {
     Present { value: b } => to_string(byte_size_count(b))
-    Absent {} => "BYTES_UNREADABLE"
+    Absent => "BYTES_UNREADABLE"
   }
 }
 
 fn floor_preparation_operand_identity_lines(args: List<String>) -> String {
-  fold(args, init: "", f: (acc, a) =>
-    match floor_preparation_sha_of(path: a) {
-      Present { value: s } =>
-        concat(acc, concat("[leg-binary] path=", concat(a, concat(" bytes=",
-          concat(floor_preparation_bytes_text_or_unreadable(floor_preparation_bytes_of(path: a)),
-            concat(" sha256=", concat(s, "\n"))))))
-      Absent {} => acc
-    })
+  fold(args, init: "", f: (acc, a) => match floor_preparation_operand_identity_pair(path: a) {
+    Present { value: row } => concat(acc, row)
+    Absent => acc
+  })
+}
+
+// One emitted row per operand, or Absent when the operand cannot be hashed.
+fn floor_preparation_operand_identity_pair(path: String) -> Optional<String> {
+  match floor_preparation_sha_of(path: path) {
+    Present { value: s } => Present { value: concat("[leg-binary] path=", concat(path, concat(" bytes=", concat(floor_preparation_bytes_text_or_unreadable(floor_preparation_bytes_of(path: path)), concat(" sha256=", concat(s, "\n")))))) }
+    Absent => Absent
+  }
 }
 
 fn floor_preparation_identity_block(label: String, binary: String, args: List<String>) -> String {
@@ -1395,10 +1399,8 @@ fn floor_preparation_extract_report_line(line: String) -> String {
   } else {
     let parts = split(s: line, delimiter: floor_preparation_report_prefix)
     match parts.first() {
-      Present { value: before_first } =>
-        floor_preparation_strip_host_suffix(
-          substring(s: line, start: string_length(s: before_first) + string_length(s: floor_preparation_report_prefix), end: string_length(s: line)))
-      Absent {} => ""
+      Present { value: before_first } => floor_preparation_strip_host_suffix(substring(s: line, start: string_length(s: before_first) + string_length(s: floor_preparation_report_prefix), end: string_length(s: line)))
+      Absent => ""
     }
   }
 }
