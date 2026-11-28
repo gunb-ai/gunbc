@@ -640,6 +640,9 @@ fn gpu_toolchain_ensure_outcome_text(o: GpuToolchainEnsureOutcome) -> String {
 type CdiGenerateOutcome
   = CdiGenerateRan { output: String }
   | CdiGenerateFailed { cause: String }
+  // The generate leg was DISPATCHED and its reply could not be read: whether a spec was written is
+  // unknown, so it is never CdiGenerateFailed (which asserts the generate did not produce a spec).
+  | CdiGenerateUnanswered { cause: String }
   | CdiGenerateSkipped { cause: String }
 
 fn runner_gpu_container_toolchain_generate_cdi_wet(packages_hold: Bool, transport: HostEffectTransport) -> CdiGenerateOutcome {
@@ -651,7 +654,7 @@ fn runner_gpu_container_toolchain_generate_cdi_wet(packages_hold: Bool, transpor
       // Dispatched, reply unreadable: the cdi-generate leg WAS sent and may have written a spec file, so its
       // on-disk effect is unknown. Reported as failed (the spec cannot be trusted as generated) with the typed
       // reason naming the real fault; it is never retried blindly, and never described as "not run".
-      RunArgvTransportUnanswered { cause: _, reason: r } => CdiGenerateFailed { cause: r }
+      RunArgvTransportUnanswered { cause: _, reason: r } => CdiGenerateUnanswered { cause: r }
       RunArgvTransportObserved { observed: o } =>
         if o.success {
           CdiGenerateRan { output: first_line(text: o.stdout) }
@@ -666,6 +669,7 @@ fn cdi_generate_outcome_holds(o: CdiGenerateOutcome) -> Bool {
   match o {
     CdiGenerateRan { output: _ } => true
     CdiGenerateFailed { cause: _ } => false
+    CdiGenerateUnanswered { cause: _ } => false
     CdiGenerateSkipped { cause: _ } => false
   }
 }
@@ -674,6 +678,7 @@ fn cdi_generate_outcome_text(o: CdiGenerateOutcome) -> String {
   match o {
     CdiGenerateRan { output: _ } => "cdi_generate=ran"
     CdiGenerateFailed { cause: c } => concat("cdi_generate=failed cause=", c)
+    CdiGenerateUnanswered { cause: c } => concat("cdi_generate=unanswered cause=", c, " (dispatched, reply could not be read; whether a spec was written is unknown)")
     CdiGenerateSkipped { cause: c } => concat("cdi_generate=skipped cause=", c)
   }
 }
@@ -760,12 +765,16 @@ type GpuDockerLabelsOutcome
   = GpuDockerLabelsGranted
   | GpuDockerLabelsRevoked
   | GpuDockerLabelsFailed { cause: String }
+  // The drop-in write was DISPATCHED and its reply could not be read: whether the label landed is
+  // unknown, so it is never GpuDockerLabelsFailed (which asserts the write did not land).
+  | GpuDockerLabelsUnanswered { cause: String }
 
 fn gpu_docker_labels_outcome_text(o: GpuDockerLabelsOutcome) -> String {
   match o {
     GpuDockerLabelsGranted => "gpu_docker_label=granted"
     GpuDockerLabelsRevoked => "gpu_docker_label=revoked"
     GpuDockerLabelsFailed { cause: c } => concat("gpu_docker_label=failed cause=", c)
+    GpuDockerLabelsUnanswered { cause: c } => concat("gpu_docker_label=unknown (dispatched, reply could not be read) cause=", c)
   }
 }
 
@@ -777,6 +786,7 @@ fn gpu_docker_labels_outcome_holds(o: GpuDockerLabelsOutcome, ready: Bool) -> Bo
     GpuDockerLabelsGranted => ready
     GpuDockerLabelsRevoked => !ready
     GpuDockerLabelsFailed { cause: _ } => false
+    GpuDockerLabelsUnanswered { cause: _ } => false
   }
 }
 
@@ -888,7 +898,7 @@ fn gpu_docker_labels_converge_wet(
         // dispatched, reply unread: the drop-in may already be written, so do not reload as if the write
         // succeeded and do not claim it did not happen; withhold with the cause, effect unknown.
         TypedRemoteFileConvergenceUnanswered { step: s, reason: r } =>
-          GpuDockerLabelsFailed { cause: join(["drop-in write ", s, " was dispatched but its reply could not be read; whether the drop-in landed is unknown: ", r], "") }
+          GpuDockerLabelsUnanswered { cause: join(["drop-in write ", s, " was dispatched but its reply could not be read; whether the drop-in landed is unknown: ", r], "") }
         TypedRemoteFileConverged { converged: _ } =>
           gpu_docker_labels_reload_then(success: GpuDockerLabelsGranted, reload: reload, transport: transport)
       }
@@ -2952,7 +2962,7 @@ fn gpu_container_provision_run_action(
         // dispatched, reply unread: never claim Provisioned, never retry a non-idempotent write without a
         // readback; withhold with the cause, effect unknown.
         TypedRemoteFileConvergenceUnanswered { step: st, reason: r } =>
-          [GpuContainerProvisionRefused { step: join([s, " ", st], ""), cause: join(["dispatched, reply could not be read, effect unknown: ", r], "") }]
+          [GpuContainerProvisionUnanswered { step: join([s, " ", st], ""), cause: join(["dispatched, reply could not be read, effect unknown: ", r], "") }]
         TypedRemoteFileConverged { converged: _ } =>
           [GpuContainerProvisioned { step: s }]
       }
@@ -2991,7 +3001,7 @@ fn gpu_container_provision_run_action(
         // dispatched, reply unread: never claim Provisioned, never retry a non-idempotent write without a
         // readback; withhold with the cause, effect unknown.
         TypedRemoteFileConvergenceUnanswered { step: st, reason: r } =>
-          [GpuContainerProvisionRefused { step: join([s, " ", st], ""), cause: join(["dispatched, reply could not be read, effect unknown: ", r], "") }]
+          [GpuContainerProvisionUnanswered { step: join([s, " ", st], ""), cause: join(["dispatched, reply could not be read, effect unknown: ", r], "") }]
         TypedRemoteFileConverged { converged: _ } =>
           [GpuContainerProvisioned { step: s }]
       }
