@@ -797,26 +797,34 @@ data gunbc_ci_fleet_converge_plan_step_timeout_minutes: Duration = 15
 
 // THE PLAN'S SERVE-ENTRY VERDICT STEP PAYS THE FOLD THE PLAN OWNS: the cold serve-entry compile
 // measured, in the transaction it replaces, typecheck_files ms=452671 plus
-// resolve_entry_graph_inclusive ms=614964 -- about 18 minutes of work (job 117824998335) -- and
-// the pair build, document write, and process start sit around it. Half an hour was that work
-// with room until plan run 43593733352 (2026-11-14) was killed at 30m in this step: on srv1 the
-// child compile alone measured 1607 s and the step 1798 s wall, 13.6 GB peak. Raised to 45 on the
-// operator's explicit sign-off, ruling gunbc.design_ruling serve_entry_verdict_step_raised_to_45_minutes.
-// The job backstop does not add this term, so the job's timeout is unchanged.
-// WHY THE VALUE IS 45, AND WHAT WOULD ADMIT 30. The bound sizes the program this step RUNS, and that
-// program pays exactly ONE cold serve of the entry: its command reaches the verdict through
-// #gunbc.live_deploy.plan_serve_entry_verdict::record_plan_serve_entry_compile_verdict, whose next hop is
-// observe_served_command_reaches_bind in gunbc.live_deploy.pre_swap_admission -- a `gunbc run` over the
-// source roots on the service's serve entry, driven to the clean bind refusal that admits the arm. That run
-// ingests and typechecks the entry's closure, so the term is compile-shaped, and this module names it in the
-// same terms its consumer uses (one serve compile inside the budget, never a split). A bound here must
-// contain that term, not argue with it. Lowering is the allowed direction for a CI budget
-// (#gunbc.design_ruling::ci_job_budgets_closed_to_growth), and the row that owns the return to 30 states its
-// own precondition: a run of THIS route, at a named revision, completing inside 30 minutes with its receipt.
-// Until that receipt is on record, 45 stands: it is the operator's own number
-// (#gunbc.design_ruling::serve_entry_verdict_step_raised_to_45_minutes), and a budget is never lowered to fit
-// a measurement that has not been made. The Duration below is the authority and the projection is generated
-// from it (#gunbc.design_argument::single_authority).
+// resolve_entry_graph_inclusive ms=614964 -- about 18 minutes of work (job 117824998335) -- and the
+// pair build, document write, and process start sit around it. Half an hour was that work with room
+// until plan run 43593733352 (2026-11-14) was killed at 30m in this step: on srv1 the child compile
+// alone measured 1607 s and the step 1798 s wall, 13.6 GB peak. That kill is why the bound went to 45 on
+// the operator's explicit sign-off, ruling #gunbc.design_ruling::serve_entry_verdict_step_raised_to_45_minutes
+// -- a stopgap whose own text named runtime reduction as
+// the selected remediation, not a figure meant to stand. The job backstop does not add this term, so
+// the job's timeout is unchanged.
+// WHY THE VALUE IS 30, AND WHAT ADMITTED IT. The bound sizes the program this step RUNS, not the
+// compile form: its command reaches the verdict through
+// #gunbc.live_deploy.plan_serve_entry_verdict::record_plan_serve_entry_compile_verdict, whose next hop
+// is observe_served_command_reaches_bind in gunbc.live_deploy.pre_swap_admission -- a `gunbc run` over
+// the source roots on the service's serve entry, driven to the clean bind refusal that admits the arm.
+// That run ingests and typechecks the entry's closure, so the term is compile-shaped, and this module
+// names it in the same terms its consumer uses (one serve compile inside the budget, never a split). A
+// bound here must contain that term, not argue with it. Lowering is the allowed direction for a CI
+// budget (#gunbc.design_ruling::ci_job_budgets_closed_to_growth), and the row that owns the return to
+// 30 states its own precondition: a run of THIS route, at a named revision, completing inside 30
+// minutes with its receipt. That precondition is met on the record, and the receipt is named here rather
+// than alluded to: fleet-converge plan run
+// 46158229254 at revision 5f24d1a1a69f4062b6824e8472bf29ec125f960c completed the step's own program on
+// srv1 in 1,608 s against the 1,800 s bound (step resolve 437,936 ms at closure_files 1937, the
+// served-command term 1,163.66 s), receipt /tmp/fleet-converge-plan/serve_entry_verdict.json, 723 B,
+// sha256 cd0654a7d9801ec252673c06cbb490d29f10a1e1649e171d2e8f8027cdeee3c7. Its limit travels with the
+// number: ONE sample at ONE revision on ONE host, 192 s (11%) of headroom, no load sampler on the
+// GitHub leg -- one measurement, not a distribution, and it is not read as licence to go below 30. The
+// Duration below is the authority and the projection is generated from it
+// (#gunbc.design_argument::single_authority).
 data gunbc_ci_plan_serve_entry_verdict_step_timeout_minutes: Duration = 30
 
 data gunbc_ci_spark_serving_step_timeout_minutes: Duration = 60
