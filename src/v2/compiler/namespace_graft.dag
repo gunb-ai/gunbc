@@ -9,6 +9,7 @@ import v2.std.diagnostic {
   Accepted,
   Diagnostic,
   ExternalContractUnknown,
+  NonEmptyDiagnostics,
   Outcome,
   Rejected,
   Unavailable,
@@ -521,6 +522,7 @@ fn namespace_graft_flatten_minus_decl_names(from_decls: List<Edge>, flattened: L
 type NamespaceGraftBody {
   edges: List<Edge>
   loss: Bool
+  uncarried_shells: List<Node>
 }
 
 fn namespace_graft_body_for_graft(root: Node) -> NamespaceGraftBody {
@@ -546,7 +548,8 @@ fn namespace_graft_body_for_graft(root: Node) -> NamespaceGraftBody {
   NamespaceGraftBody {
     edges: edges,
     loss: namespace_graft_subtree_count_emitted(n: working, sym: ^dag_surface_top_level_item)
-      > (count(units) + count(flattened))
+      > (count(units) + count(flattened)),
+    uncarried_shells: namespace_graft_uncarried_shells(working: working, unit_ids: unit_ids)
   }
 }
 
@@ -585,6 +588,61 @@ fn namespace_graft_subtree_count_emitted(n: Node, sym: Symbol) -> Int {
     acc + namespace_graft_subtree_count_emitted(n: e.target, sym: sym)
   })
 }
+
+// WHICH TOP-LEVEL SHELLS LOST THEIR ITEM (per-item instrument, swift-hawk-617 row
+// gunbc.rung_drop.native_route_graft_loss_refuses_the_resource_module_its_acquisitions_demand). The
+// conservation count below refuses on a NUMBER -- items_seen > units + flattened -- which says a module
+// dissolved an item and never says WHICH. The identity behind that number is mechanical: a shell either
+// contains its item (one of the top-level alternatives, reachable below any number of production shells
+// but never below a NESTED top-level-item shell -- that item belongs to the inner shell) or it is one of
+// the shells whose count the conservation charged and no unit matched. These two readers name those
+// shells so the refusal can anchor each at its authored bytes; the count verdict itself is unchanged.
+fn namespace_graft_collect_top_level_shells(node: Node) -> List<Node> {
+  match parse_production_emitted_identity_optional(node: node) {
+    Present { value: id } =>
+      if id == ^dag_surface_top_level_item {
+        [node]
+      } else {
+        fold(node.children, init: [], f: fn(acc, e) {
+          concat(acc, namespace_graft_collect_top_level_shells(node: e.target))
+        })
+      }
+    Absent =>
+      fold(node.children, init: [], f: fn(acc, e) {
+        concat(acc, namespace_graft_collect_top_level_shells(node: e.target))
+      })
+  }
+}
+
+fn namespace_graft_unit_in_subtree(n: Node, unit_ids: List<Symbol>) -> Bool {
+  match parse_production_emitted_identity_optional(node: n) {
+    Present { value: id } =>
+      if namespace_graft_id_is_top_level_item_unit(id: id, unit_ids: unit_ids) {
+        true
+      } else if id == ^dag_surface_top_level_item {
+        false
+      } else {
+        fold(n.children, init: false, f: fn(found, e) {
+          found || namespace_graft_unit_in_subtree(n: e.target, unit_ids: unit_ids)
+        })
+      }
+    Absent =>
+      fold(n.children, init: false, f: fn(found, e) {
+        found || namespace_graft_unit_in_subtree(n: e.target, unit_ids: unit_ids)
+      })
+  }
+}
+
+fn namespace_graft_uncarried_shells(working: Node, unit_ids: List<Symbol>) -> List<Node> {
+  fold(namespace_graft_collect_top_level_shells(node: working), init: [], f: fn(acc, shell) {
+    if namespace_graft_unit_in_subtree(n: shell, unit_ids: unit_ids) {
+      acc
+    } else {
+      list_snoc_item(xs: acc, item: shell)
+    }
+  })
+}
+
 
 // The body carries its identity projection first (namespace_graft_module_body_identity):
 // the producer marks where the spine ends. See the reader note beside
@@ -842,11 +900,32 @@ fn module_header_containment_graft(root: Node) -> Outcome<Node> {
           Cons { head: _, tail: _ } => {
             let graft_body = namespace_graft_body_for_graft(root: root)
             if graft_body.loss {
-              outcome_rejected(Diagnostic {
-                reason: ^namespace_graft_body_dissolved_refused,
-                at: node_locus(node: root),
-                correction: Unavailable { reason: ExternalContractUnknown }
-              })
+              // THE LOSS REFUSAL, AND WHERE IT POINTS. The head keeps the module-wide reason the door
+              // rows already own (v2.workflow.compile_door_cause_ownership) and the root locus; each
+              // uncarried shell adds an anchored diagnostic naming the item class that dissolved, at
+              // ITS OWN authored bytes. diagnostics_fatal is the LAST diagnostic (v2.std.diagnostic),
+              // so where items are identifiable the fatal carries the item reason and its byte range:
+              // the acquisition refusal text (v2.compiler.module_acquisition acquisition_refusal_text,
+              // AcquisitionMemberRefused) and the population verdict's `<line>:<column>`
+              // (acquisition_refusal_at) then report WHICH item died instead of one module-wide
+              // number. With no identifiable shell (loss from a count mismatch alone) the chain is
+              // just the head and the fatal reason is exactly what it was before this arm.
+              Rejected {
+                diagnostics: NonEmptyDiagnostics {
+                  head: Diagnostic {
+                    reason: ^namespace_graft_body_dissolved_refused,
+                    at: node_locus(node: root),
+                    correction: Unavailable { reason: ExternalContractUnknown }
+                  },
+                  tail: fold(graft_body.uncarried_shells, init: [], f: fn(acc, shell) {
+                    list_snoc_item(xs: acc, item: Diagnostic {
+                      reason: ^namespace_graft_item_uncarried_refused,
+                      at: node_locus(node: shell),
+                      correction: Unavailable { reason: ExternalContractUnknown }
+                    })
+                  })
+                }
+              }
             } else {
               bind_outcome(o: namespace_graft_merge_namespace_bodies(edges: graft_body.edges), f: fn(members) {
                 let body = namespace_graft_build_body_conj(edges: members, source: root)
