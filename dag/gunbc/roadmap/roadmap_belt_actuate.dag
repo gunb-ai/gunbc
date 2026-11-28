@@ -599,9 +599,10 @@ import gunbc.roadmap.roadmap_dispatch_actuator { host_exec_argv, dispatch_actuat
 import gunbc.roadmap.roadmap_attempt_continuation {
   PriorExecutionObservation,
   WorktreeStands, WorktreeReaped, WorktreeUnknown,
-  ContinuationPlan, StartInitial, AlreadyRunning, HoldUntil, Refuse, AlreadyComplete, NextAttempt, Restore, Resume,
+  ContinuationPlan, StartInitial, AlreadyRunning, HoldUntil, Refuse, AlreadyComplete, NextAttempt, Restore, Resume, StartFresh,
   RefuseCause, LedgerUnobservable,
   continuation_plan,
+  LineageVerb, ContinueLineage, lineage_verb_plan,
   BranchStanding, BranchLive, BranchGone, BranchUnknown,
   OperatorWorkerGone, OperatorNotConfirmed,
 }
@@ -2546,6 +2547,8 @@ fn belt_spawn_attempt_key(instance: HostDashboardInstance, node: RoadmapNode, pr
     AlreadyRunning { reason: _, attempt_key: _ } => belt_spawn_minted_key(instance: instance, node: node, probed_at: probed_at)
     HoldUntil { reason: _, attempt_key: _, redeliver_at: _ } => belt_spawn_minted_key(instance: instance, node: node, probed_at: probed_at)
     AlreadyComplete { reason: _ } => belt_spawn_minted_key(instance: instance, node: node, probed_at: probed_at)
+    // START FRESH mints a NEW key: the superseded lineage keeps its own key, state and branch untouched.
+    StartFresh { reason: _, superseded_attempt_key: _ } => belt_spawn_minted_key(instance: instance, node: node, probed_at: probed_at)
   }
 }
 
@@ -2563,8 +2566,9 @@ fn belt_actuate_spawn_for_instance(
   launch: LaunchIdentity,
   request: AttemptLaunchRequest,
   executor: DispatchExecutorRequest,
+  verb: LineageVerb,
 ) -> BeltSpawnOutcome {
-  let decision = belt_continuation_decision_for_instance(instance: instance, node_id: node.node)
+  let decision = belt_lineage_decision_for_instance(instance: instance, node_id: node.node, verb: verb)
   match belt_footprint_admission_for_instance(instance: instance) {
     FootprintRefused { step: fst, detail: fd } =>
       SpawnFailed {
@@ -2743,6 +2747,9 @@ fn belt_spawn_route_for_decision(decision: ContinuationPlan, request: AttemptLau
     ReviewRetry { reason, attempt_key: _ } => SpawnRouteNone { step: "continuation-review-resume", detail: reason }
     HoldUntil { reason, attempt_key: _, redeliver_at: _ } => SpawnRouteNone { step: "continuation-hold-until", detail: reason }
     AlreadyComplete { reason } => SpawnRouteNone { step: "continuation-complete", detail: reason }
+    // START FRESH is the first-attempt route (the instance's dispatch base ref), on any request: it is produced
+    // only by the operator's START FRESH verb, never by the autonomous wake's CONTINUE decision.
+    StartFresh { reason: _, superseded_attempt_key: _ } => SpawnRouteWorker
   }
 }
 
@@ -2861,27 +2868,85 @@ fn belt_actuate_spawn_exec_modeled(
   }
 }
 
-// WHETHER THIS NODE MAY SPAWN. The facts come from the same attempts ledger the commit and verify
-// passes read, so the decision sees exactly the provider state and verification segment the
-// dashboard shows; an unobservable ledger refuses here as it does there, because a spawn that cannot
-// tell whether committed work exists must not start over on top of it. The capture observation is
-// the same head-grain read the verify gate makes.
+// WHETHER THIS NODE MAY SPAWN, under CONTINUE (the default verb, and the only one the belt's wake asks).
 fn belt_continuation_decision_for_instance(instance: HostDashboardInstance, node_id: RoadmapNodeId) -> ContinuationPlan {
-  match belt_workflow_attempts_observe_for_instance(instance: instance) {
-    WorkflowAttemptsRefused { reason } =>
-      Refuse { cause: LedgerUnobservable { reason }, reason: join(["the attempts ledger is unobservable, so whether this node has committed work to continue cannot be decided: ", reason], "") }
-    WorkflowAttemptsObserved { attempts } => {
-      let mine = attempts |> filter(p => p.node_id == node_id as String)
-      match mine.first() {
-        Absent => continuation_plan(obs: none)
-        Present { value: p } => belt_continuation_decision_for_progress(instance: instance, node_id: node_id, progress: p)
-      }
-    }
+  belt_lineage_decision_for_instance(instance: instance, node_id: node_id, verb: ContinueLineage)
+}
+
+// WHETHER THIS NODE MAY SPAWN, under the operator's verb. The facts come from the same attempts ledger the commit
+// and verify passes read, so the decision sees exactly the provider state and verification segment the
+// dashboard shows; an unobservable ledger refuses here as it does there, because a spawn that cannot tell
+// whether committed work exists must not start over on top of it. The capture observation is the same
+// head-grain read the verify gate makes.
+//
+// THE LINEAGE DECIDED ON IS THE NODE'S CURRENT ONE. Every spawn re-points the attempt-current pointer at its own
+// key (attempt_current_pointer_argv_for_instance); the dispatch refs come back from git in refname order, and an
+// attempt key is a content hash of (node, ordinal), so "the first ref for this node" named an arbitrary lineage
+// once a node had two. With one ref that ref is the lineage; with several, the pointer names it, and a pointer
+// that is unreadable or names no ref of this node refuses typed rather than guessing a lineage to continue or to
+// supersede. Only THIS node's attempt is turned into a progress row: the decision used to build one for every
+// node's attempt on the instance and then keep one.
+fn belt_lineage_decision_for_instance(instance: HostDashboardInstance, node_id: RoadmapNodeId, verb: LineageVerb) -> ContinuationPlan {
+  match belt_current_attempt_ref_for_node(instance: instance, node_id: node_id) {
+    CurrentAttemptRefRefused { reason } =>
+      Refuse { cause: LedgerUnobservable { reason }, reason: join(["the node's current lineage could not be established, so whether it has committed work to continue or supersede cannot be decided: ", reason], "") }
+    CurrentAttemptRefAbsent => lineage_verb_plan(verb: verb, obs: none)
+    CurrentAttemptRefOf { attempt } =>
+      lineage_verb_plan(verb: verb, obs: Present { value: belt_prior_execution_observation(
+        instance: instance,
+        node_id: node_id,
+        progress: belt_workflow_progress_for_attempt_ref(instance: instance, panes: belt_attempt_panes_observe_for_instance(instance: instance), attempt: attempt),
+      ) })
   }
 }
 
-// THE DECISION OVER ONE ATTEMPT'S OWN FACTS, built from one progress row.
+type CurrentAttemptRef
+  = CurrentAttemptRefOf { attempt: DispatchAttemptRef }
+  | CurrentAttemptRefAbsent
+  | CurrentAttemptRefRefused { reason: String }
+
+fn belt_current_attempt_ref_for_node(instance: HostDashboardInstance, node_id: RoadmapNodeId) -> CurrentAttemptRef {
+  match belt_attempts_observe_for_instance(instance: instance) {
+    AttemptsRefused { reason } => CurrentAttemptRefRefused { reason: reason }
+    AttemptsObserved { attempts } =>
+      current_attempt_ref_among(
+        mine: attempts |> filter(a => (a.node_id as String) == (node_id as String)),
+        current: fn() { belt_current_attempt_key_read(instance: instance, node_id: node_id as String) },
+      )
+  }
+}
+
+// THE SELECTION, pure over this node's refs and a pointer read that is forced only when the node has more than
+// one lineage (a single-lineage node needs no pointer, and pre-pointer attempts keep deciding as they did).
+fn current_attempt_ref_among(mine: List<DispatchAttemptRef>, current: fn() -> BeltCurrentAttemptKey) -> CurrentAttemptRef {
+  match mine.first() {
+    Absent => CurrentAttemptRefAbsent
+    Present { value: only } =>
+      if count(mine) == 1 {
+        CurrentAttemptRefOf { attempt: only }
+      } else {
+        match current() {
+          BeltCurrentAttemptKeyUnreadable { reason } =>
+            CurrentAttemptRefRefused { reason: join(["the node has ", to_string(value: count(mine)), " lineages and its attempt-current pointer is unreadable: ", reason], "") }
+          BeltCurrentAttemptKeyRead { key } => {
+            let named = mine |> filter(a => a.attempt_key == key)
+            match named.first() {
+              Absent => CurrentAttemptRefRefused { reason: join(["the attempt-current pointer names attempt ", key, ", which no dispatch branch of this node carries"], "") }
+              Present { value: a } => CurrentAttemptRefOf { attempt: a }
+            }
+          }
+        }
+      }
+  }
+}
+
+// THE CONTINUE DECISION OVER ONE ATTEMPT'S OWN FACTS, built from one progress row.
 fn belt_continuation_decision_for_progress(instance: HostDashboardInstance, node_id: RoadmapNodeId, progress: WorkflowAttemptProgress) -> ContinuationPlan {
+  continuation_plan(obs: Present { value: belt_prior_execution_observation(instance: instance, node_id: node_id, progress: progress) })
+}
+
+// THE PRIOR EXECUTION OBSERVATION of one progress row: every fact either verb's plan reads, read once.
+fn belt_prior_execution_observation(instance: HostDashboardInstance, node_id: RoadmapNodeId, progress: WorkflowAttemptProgress) -> PriorExecutionObservation {
   // THE WORKTREE STANDING IS READ FIRST, AS IS -- nothing is inferred from what the caller wants next (DESIGN §5).
   // The submission capture and recovery live INSIDE the worktree, so they are read ONLY on the WorktreeStands arm;
   // the durable branch standing is the substitute read ONLY on the WorktreeReaped arm (the tree is gone, so there
@@ -2905,45 +2970,43 @@ fn belt_continuation_decision_for_progress(instance: HostDashboardInstance, node
     AttemptWorktreeUnobserved { path, cause } =>
       WorktreeUnknown { path: path, cause: cause }
   }
-  continuation_plan(
-    obs: Present { value: PriorExecutionObservation {
-      attempt_key: progress.attempt_key,
-      branch: progress.branch,
-      // The pure provider/evidence reading PLUS the seat-ledger reboot reconciliation. The second term
-      // is true only for a unit-backed attempt whose unit the seat ledger can positively place as ended
-      // (manager reports no such unit + boot began after the hold was acquired); a vendor pane attempt
-      // and any indeterminate reading keep it false, so a worker that might be live is always joined.
-      worker_terminal: belt_attempt_worker_terminal(provider: progress.provider, evidence: progress.process) || belt_prior_worker_unit_ended_by_seat_ledger(instance: instance, node_id: node_id as String, attempt_key: progress.attempt_key),
-      // GAP2: the host's OWN verdict on the prior worker's run this boot, from the single boot-after-hold
-      // authority. It lets the decision positively establish a worker that DIED IN A HOST REBOOT as gone even
-      // when belt_prior_worker_unit_ended_by_seat_ledger cannot (that reader refuses to judge an old-build
-      // record whose unit-start line predates it). See belt_prior_worker_run_host_liveness.
-      prior_run_host_liveness: belt_prior_worker_run_host_liveness(instance: instance, node_id: node_id as String, attempt_key: progress.attempt_key),
-      // The human "operator confirms the worker is gone" disposition, folded fail-closed (OperatorNotConfirmed
-      // until a human has written it through its human_write_admission route -- never set automatically).
-      operator_worker_gone: belt_operator_worker_gone(),
-      // THE SPENT WORKER ORDINALS, relayed DIRECTLY from the single authority (roadmap_session_placement.session_worker_ordinals_for_attempt,
-      // #16376). An ordinal is SPENT once a slot was opened under it, whether or not its worker ran, so a resume
-      // takes an ordinal past every one the slot set records. This belt call relays the authority's verdict; the
-      // decision folds it. The sum carries its OWN unobservable arm: an unreadable slot set reads
-      // SessionWorkerOrdinalsUnobservable and the decision FAILS CLOSED (refuses the resume), never re-deriving
-      // wakes+1 -- the srv1 permanent-block fix.
-      worker_slot_ordinals: session_worker_ordinals_for_attempt(instance: instance, node_id: node_id as String, attempt_key: progress.attempt_key),
-      standing: standing,
-      // THE LEDGER SEGMENTS survive a reap (they live in the ledger, not the tree), so they are read on every path
-      // -- genuinely independent of the standing, which is why they stay flat.
-      verification: workflow_segment_of_kind(segments: progress.segments, kind: VerificationWorkflowSegment),
-      review: workflow_segment_of_kind(segments: progress.segments, kind: ReviewWorkflowSegment),
-      goal_audit: workflow_segment_of_kind(segments: progress.segments, kind: GoalAuditWorkflowSegment),
-      verification_retry: belt_verify_retry_standing(instance: instance, progress: progress),
-      // The refused review's standing, read on the SAME taxonomy as the refused verification: the belt folds
-      // the current review round against the criterion standings so a review every reviewer died on is an
-      // environment refusal owed a re-run, one that spoke is about the candidate. Consulted only when the
-      // review segment is Refused, so its (git + state-read) cost is paid only on that path.
-      review_retry: belt_review_retry_standing(instance: instance, node_id: node_id, attempt_key: progress.attempt_key, segments: progress.segments),
-      now: now_epoch_seconds(),
-    } },
-  )
+  PriorExecutionObservation {
+    attempt_key: progress.attempt_key,
+    branch: progress.branch,
+    // The pure provider/evidence reading PLUS the seat-ledger reboot reconciliation. The second term
+    // is true only for a unit-backed attempt whose unit the seat ledger can positively place as ended
+    // (manager reports no such unit + boot began after the hold was acquired); a vendor pane attempt
+    // and any indeterminate reading keep it false, so a worker that might be live is always joined.
+    worker_terminal: belt_attempt_worker_terminal(provider: progress.provider, evidence: progress.process) || belt_prior_worker_unit_ended_by_seat_ledger(instance: instance, node_id: node_id as String, attempt_key: progress.attempt_key),
+    // GAP2: the host's OWN verdict on the prior worker's run this boot, from the single boot-after-hold
+    // authority. It lets the decision positively establish a worker that DIED IN A HOST REBOOT as gone even
+    // when belt_prior_worker_unit_ended_by_seat_ledger cannot (that reader refuses to judge an old-build
+    // record whose unit-start line predates it). See belt_prior_worker_run_host_liveness.
+    prior_run_host_liveness: belt_prior_worker_run_host_liveness(instance: instance, node_id: node_id as String, attempt_key: progress.attempt_key),
+    // The human "operator confirms the worker is gone" disposition, folded fail-closed (OperatorNotConfirmed
+    // until a human has written it through its human_write_admission route -- never set automatically).
+    operator_worker_gone: belt_operator_worker_gone(),
+    // THE SPENT WORKER ORDINALS, relayed DIRECTLY from the single authority (roadmap_session_placement.session_worker_ordinals_for_attempt,
+    // #16376). An ordinal is SPENT once a slot was opened under it, whether or not its worker ran, so a resume
+    // takes an ordinal past every one the slot set records. This belt call relays the authority's verdict; the
+    // decision folds it. The sum carries its OWN unobservable arm: an unreadable slot set reads
+    // SessionWorkerOrdinalsUnobservable and the decision FAILS CLOSED (refuses the resume), never re-deriving
+    // wakes+1 -- the srv1 permanent-block fix.
+    worker_slot_ordinals: session_worker_ordinals_for_attempt(instance: instance, node_id: node_id as String, attempt_key: progress.attempt_key),
+    standing: standing,
+    // THE LEDGER SEGMENTS survive a reap (they live in the ledger, not the tree), so they are read on every path
+    // -- genuinely independent of the standing, which is why they stay flat.
+    verification: workflow_segment_of_kind(segments: progress.segments, kind: VerificationWorkflowSegment),
+    review: workflow_segment_of_kind(segments: progress.segments, kind: ReviewWorkflowSegment),
+    goal_audit: workflow_segment_of_kind(segments: progress.segments, kind: GoalAuditWorkflowSegment),
+    verification_retry: belt_verify_retry_standing(instance: instance, progress: progress),
+    // The refused review's standing, read on the SAME taxonomy as the refused verification: the belt folds
+    // the current review round against the criterion standings so a review every reviewer died on is an
+    // environment refusal owed a re-run, one that spoke is about the candidate. Consulted only when the
+    // review segment is Refused, so its (git + state-read) cost is paid only on that path.
+    review_retry: belt_review_retry_standing(instance: instance, node_id: node_id, attempt_key: progress.attempt_key, segments: progress.segments),
+    now: now_epoch_seconds(),
+  }
 }
 
 // THE ONE 'IS THIS ATTEMPT'S LINEAGE ENDED' DERIVATION, read by the claim release (operator ruling M3). It is
@@ -2976,6 +3039,9 @@ fn belt_lineage_standing(instance: HostDashboardInstance, node_id: RoadmapNodeId
             // An environment-refused review is NOT ended: the review can still be re-run on the same attempt,
             // so the lineage reads open (the prior attempt is joined for a spawn, but it is not over).
             ReviewRetry { reason: _, attempt_key: _ } => LineageStandingOpen
+            // Unreachable from this CONTINUE fold (only start_fresh_plan builds it); were it read, it names the
+            // prior lineage as superseded, which ends it.
+            StartFresh { reason: _, superseded_attempt_key: _ } => LineageStandingEnded
             Refuse { cause: _, reason } => LineageStandingUnknown { detail: join(["the continuation decision refused, so lineage-endedness is unknown; the claim is kept (", reason, ")"], "") }
           }
       }
@@ -11700,6 +11766,7 @@ fn belt_dispatch_node_for_instance_over(
   node_id: String,
   request: AttemptLaunchRequest,
   executor: DispatchExecutorRequest,
+  verb: LineageVerb,
 ) -> BeltSpawnOutcome {
   // The lineage-terminality gate (belt_node_launch_refusal) runs FIRST, before the plan is forced: a
   // closed or RETIRED node spawns nothing under either operator verb, and an unreadable terminality is
@@ -11721,6 +11788,7 @@ fn belt_dispatch_node_for_instance_over(
         node_id: node_id,
         request: request,
         executor: executor,
+        verb: verb,
       )
     }
   }
@@ -11744,6 +11812,7 @@ fn belt_dispatch_node_staged(
     node_id: node_id,
     request: LaunchAutonomous,
     executor: ExecutorDefault,
+    verb: ContinueLineage,
   )
 }
 
@@ -11755,6 +11824,7 @@ fn belt_dispatch_node_staged_over(
   node_id: String,
   request: AttemptLaunchRequest,
   executor: DispatchExecutorRequest,
+  verb: LineageVerb,
 ) -> BeltSpawnOutcome {
   match (match launch_admission_staged(cause: Operator, standing: standing, graph: graph, merged: merged, node_id: node_id, reserved: 0) {
     LaunchStageDecided { admission } => admission
@@ -11801,6 +11871,7 @@ fn belt_dispatch_node_staged_over(
                 launch: identity,
                 request: request,
                 executor: executor,
+                verb: verb,
               )
             Absent =>
               SpawnFailed {

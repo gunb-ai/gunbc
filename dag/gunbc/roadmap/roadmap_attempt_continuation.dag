@@ -253,6 +253,13 @@ type ContinuationPlan
   // refusal with no verdict is not "still in motion"), NOT a new attempt, and NOT an approval.
   | ReviewRetry { reason: String, attempt_key: String }
   | AlreadyComplete { reason: String }
+  // StartFresh -- the operator's START FRESH over a prior lineage whose worker is known gone: the next attempt is
+  // minted under a NEW key from the instance's dispatch base ref (the first-attempt route), and the prior lineage
+  // is SUPERSEDED, not deleted -- its state, branch and worktree stay where they are, and the attempt-current
+  // pointer moves to the new key when the spawn publishes it. superseded_attempt_key names the lineage it ends,
+  // as a typed member rather than a phrase in the reason. Only start_fresh_plan produces it; the CONTINUE
+  // decision (continuation_plan) never does, so the belt's own wake can never abandon a lineage.
+  | StartFresh { reason: String, superseded_attempt_key: String }
   // Refuse carries BOTH a typed cause (so a consumer matches the DISTINCTION without parsing prose -- DESIGN
   // §4c "belongs in a typed carrier", §5 "fails with a typed, located diagnostic") AND a human-readable reason
   // (the belt shows it verbatim; it is a rendering, never the discriminator). The cause is the class; the
@@ -296,6 +303,44 @@ type RefuseCause
   // ("a session slot already exists for ...-worker-resumed-1.service ...; one attempt holds at most one
   // placement"). Guessing wakes+1 here is exactly that permanent block.
   | WorkerSlotsUnobservable { detail: String }
+
+// THE OPERATOR'S TWO VERBS (ruling gunbc.design_ruling dispatch_is_continue_or_start_fresh). CONTINUE is the
+// default of every dispatch and the belt's wake; START FRESH is the operator's explicit abandonment of the
+// current lineage. The verb changes only which plan is asked of the SAME prior observation -- one observation,
+// two questions, no second reading of the lineage.
+type LineageVerb
+  = ContinueLineage
+  | StartFreshLineage
+
+fn lineage_verb_plan(verb: LineageVerb, obs: PriorExecutionObservation?) -> ContinuationPlan {
+  match verb {
+    ContinueLineage => continuation_plan(obs: obs)
+    StartFreshLineage => start_fresh_plan(obs: obs)
+  }
+}
+
+// START FRESH. With no prior it is the first attempt, exactly as CONTINUE answers. A prior whose worker is NOT
+// known gone keeps CONTINUE's answer for a live run (join, restore-in-place, or a typed refusal), because
+// abandoning a lineage whose worker may still be writing would put two live attempts on one node -- the
+// double-spawn guard is the same gate (prior_worker_run_gone) CONTINUE uses, not a second one. A prior whose
+// worker IS known gone is superseded whatever its segments say: a verification receipt for criteria the node no
+// longer declares, a capture still owed, an unreadable ledger record or an approved candidate are all facts about
+// THAT lineage, and the operator's verb is the decision CONTINUE refuses to make for them. A closed or retired
+// node never reaches this fold (belt_node_launch_refusal refuses both verbs first).
+fn start_fresh_plan(obs: PriorExecutionObservation?) -> ContinuationPlan {
+  match obs {
+    Absent => continuation_plan(obs: obs)
+    Present { value: prior } =>
+      if !prior_worker_run_gone(prior) {
+        continuation_plan(obs: obs)
+      } else {
+        StartFresh {
+          reason: join(["START FRESH: the prior lineage ", prior.attempt_key, " (branch ", prior.branch, ") is superseded and left in place; the next attempt starts from the base ref under a new key"], ""),
+          superseded_attempt_key: prior.attempt_key,
+        }
+      }
+  }
+}
 
 // THE ONE DECISION FUNCTION, shared by the operator's CONTINUE verb and the belt's wake.
 // It reads ONLY the prior execution observation, never a desired state. No prior at all is the

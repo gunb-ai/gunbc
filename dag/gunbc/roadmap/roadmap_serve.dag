@@ -18,7 +18,7 @@ import gunbc.site.controls { site_client_path, site_client_source }
 import gunbc.roadmap.roadmap_style { roadmap_styles, roadmap_css }
 
 import gunbc.roadmap.roadmap_attempt_request_binding { AttemptLaunchRequest, LaunchAutonomous }
-import gunbc.roadmap.roadmap_dispatch_actuator { decode_dispatch_executor_request, DispatchExecutorRequestDecoded, DispatchExecutorRequestUnknown }
+import gunbc.roadmap.roadmap_dispatch_actuator { decode_dispatch_executor_request, DispatchExecutorRequestDecode, DispatchExecutorRequestDecoded, DispatchExecutorRequestUnknown, ExecutorDefault }
 import gunbc.roadmap.roadmap_event_log { StandingsObserved, NodeStandingRow, roadmap_issue_state, roadmap_standing_is_retired }
 
 import gunbc.roadmap.roadmap_issue_command { IssueCommandSubject, AssignIssue, CreateComment, RetireNode, IssueFormContext, issue_command_apply, issue_operation_nonce }
@@ -207,6 +207,7 @@ import extdeps.google.issue_tracker {
   issue_assignee_input_is_email, issue_assign_fabric_display,
 }
 import gunbc.roadmap.roadmap_presentation { stale_attempt_nodes }
+import gunbc.roadmap.roadmap_attempt_continuation { LineageVerb, ContinueLineage, StartFreshLineage }
 import gunbc.roadmap.roadmap_belt_actuate {
   BeltSpawnOutcome, Spawned, SpawnFailed, SpawnNotAdmitted, SpawnLaunchPending,
   belt_spawn_outcome_json, belt_launch_host_standing_for_page_over,
@@ -342,6 +343,7 @@ type RoadmapServeHandler
   | DashboardInstanceHandler
   | ProviderReadinessHandler
   | BeltDispatchHandler
+  | BeltStartFreshHandler
   | DispatchAssetHandler
   | SessionsJsonHandler
   | AttemptsJsonHandler
@@ -434,6 +436,7 @@ fn roadmap_serve_own_route_specs() -> List<ServedRouteSpec<RoadmapServeHandler>>
     ServedRouteSpec { method: GET, raw: "/projection.json", handler: ProjectionJsonHandler },
     ServedRouteSpec { method: GET, raw: roadmap_dispatch_asset_path, handler: DispatchAssetHandler },
     ServedRouteSpec { method: POST, raw: "/dispatch/\{node_id\}", handler: BeltDispatchHandler },
+    ServedRouteSpec { method: POST, raw: "/dispatch/\{node_id\}/start-fresh", handler: BeltStartFreshHandler },
     ServedRouteSpec { method: GET, raw: "/issue/\{node_id\}", handler: IssueDetailPageHandler },
     ServedRouteSpec { method: GET, raw: "/issue/\{node_id\}/assignment", handler: IssueAssignmentContextHandler },
     ServedRouteSpec { method: POST, raw: "/issue/\{node_id\}/assign", handler: IssueAssignHandler },
@@ -719,6 +722,31 @@ fn serve_dispatch_handler_response_over(
   request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>,
   observed_at: fn() -> Timestamp,
 ) -> ServeHttpResponse {
+  serve_lineage_dispatch_response_over(
+    instance: instance,
+    plan: plan,
+    params: params,
+    executor_request: decode_dispatch_executor_request(word: executor_word),
+    verb: ContinueLineage,
+    request: request,
+    observed_at: observed_at,
+  )
+}
+
+// THE DISPATCH BOTH VERBS SHARE: one write admission, one node-id binding, one launch. The executor arrives
+// already decoded (a pure decode, so taking it before the admission moves no effect ahead of it; its refusal is
+// still answered only after the admission): CONTINUE's /dispatch decodes its ?executor= word, and START FRESH
+// takes no executor input -- it asks for the default provider selection, as a /dispatch with no executor does
+// (operator 2026-11-29: executor choice belongs to a policy higher up, not to a route input).
+fn serve_lineage_dispatch_response_over(
+  instance: HostDashboardInstance,
+  plan: fn() -> RoadmapAuthorityProjection,
+  params: List<PathParamBinding>,
+  executor_request: DispatchExecutorRequestDecode,
+  verb: LineageVerb,
+  request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>,
+  observed_at: fn() -> Timestamp,
+) -> ServeHttpResponse {
   serve_after_human_write(request: request, authorization_policy: write_authorization_policy_for(deployment: instance.deployment), route_path: "/dispatch" as NonEmptyStr, action: ServeActionDispatchNode, observed_at: observed_at, proceed: fn() {
     let node_id = path_param_value(params: params, name: "node_id")
     if node_id == "" {
@@ -728,7 +756,7 @@ fn serve_dispatch_handler_response_over(
         body: "dispatch requires a node id path segment (fail-closed; empty binding is unreachable by construction)\n",
       )
     } else {
-      match decode_dispatch_executor_request(word: executor_word) {
+      match executor_request {
         DispatchExecutorRequestUnknown { word, known } =>
           serve_text_response(
             status: 400,
@@ -738,7 +766,7 @@ fn serve_dispatch_handler_response_over(
         DispatchExecutorRequestDecoded { request: executor } =>
           serve_dispatch_with_follow_ups(
             instance: instance,
-            r: belt_dispatch_node_for_instance_over(instance: instance, plan: plan, node_id: node_id, request: LaunchAutonomous, executor: executor),
+            r: belt_dispatch_node_for_instance_over(instance: instance, plan: plan, node_id: node_id, request: LaunchAutonomous, executor: executor, verb: verb),
           )
       }
     }
@@ -1783,6 +1811,11 @@ fn roadmap_serve_invoke_over(
       )
     BeltDispatchHandler =>
       serve_dispatch_handler_response_over(instance: instance, plan: plan, params: params, executor_word: uri_query_param(path: request.path, key: "executor"), request: request, observed_at: fn() { human_write_observed_at(security: request.security) })
+    // START FRESH is the operator's second verb (ruling dispatch_is_continue_or_start_fresh): the same dispatch,
+    // the same admission and write authorization, asking the lineage decision to supersede rather than continue.
+    // It takes no executor input: the default provider selection, as /dispatch without ?executor=.
+    BeltStartFreshHandler =>
+      serve_lineage_dispatch_response_over(instance: instance, plan: plan, params: params, executor_request: DispatchExecutorRequestDecoded { request: ExecutorDefault }, verb: StartFreshLineage, request: request, observed_at: fn() { human_write_observed_at(security: request.security) })
     DispatchAssetHandler => serve_text_response(status: 200, content_type: text_javascript_utf8, body: dispatch_client_js_source())
     IssueDetailPageHandler => serve_issue_detail_response_over(instance: instance, plan: plan(), params: params, request: request)
     IssueAssignmentContextHandler => serve_issue_assignment_context_over(instance: instance, plan: plan(), request: request, params: params)

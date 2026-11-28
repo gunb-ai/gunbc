@@ -12,9 +12,10 @@ import gunbc.roadmap.roadmap_model {  RoadmapNodeId }
 import gunbc.roadmap.roadmap_attempt_continuation {
   PriorExecutionObservation,
   WorktreeStanding, WorktreeStands, WorktreeReaped, WorktreeUnknown,
-  ContinuationPlan, StartInitial, AlreadyRunning, Resume, NextAttempt, Restore, AlreadyComplete, Refuse, ReviewRetry,
+  ContinuationPlan, StartInitial, AlreadyRunning, Resume, NextAttempt, Restore, AlreadyComplete, Refuse, ReviewRetry, StartFresh,
   RefuseCause, RetryExhausted, RetryLedgerUnreadable, BranchAbsent, BranchUndetermined, WorktreeUnobserved, CaptureStoreUnreadable, CaptureOwed, SegmentDamaged,
   continuation_plan,
+  start_fresh_plan, lineage_verb_plan, ContinueLineage, StartFreshLineage,
   OperatorWorkerGone, OperatorNotConfirmed, OperatorConfirmedGone,
   BranchStanding, BranchLive, BranchGone, BranchUnknown,
 }
@@ -691,4 +692,57 @@ test fn operator_confirmed_gone_is_not_joined() -> Bool {
   // A human "worker is gone" disposition takes it down the ENDED path even when the host could not be read.
   (match p { NextAttempt { reason: _, from_branch: _ } => true, Resume { reason: _, attempt_key: _, ordinal: _, causes: _ } => true, _ => false })
     && !(match p { AlreadyRunning { reason: r, attempt_key: _ } => r.contains("is live") && r.contains("JOINED") _ => false })
+}
+
+// START FRESH (ruling gunbc.design_ruling dispatch_is_continue_or_start_fresh). The prior here is the srv1 lab's
+// debt-rung-drop-measurement-bankruptcy-retire lineage on 2026-11-28: its worker is gone, its verification segment
+// is Refused, and the retry standing is unreadable because the receipt carries no typed refusal cause -- so
+// CONTINUE refuses and names the operator, who had no verb to answer with. RED CONTROL: CONTINUE over the SAME
+// observation still refuses, so a START FRESH that merely re-ran CONTINUE goes red here, and so does a CONTINUE
+// that quietly began abandoning lineages.
+test fn start_fresh_supersedes_a_lineage_continue_refuses_for_the_operator() -> Bool {
+  let o = refused_with(retry: RefusedRetryUnreadable { reason: "the refused verification receipt carries no typed refusal cause" })
+  (match start_fresh_plan(obs: Present { value: o }) {
+    StartFresh { reason, superseded_attempt_key } =>
+      superseded_attempt_key == "a1" && reason.contains("roadmap/n1/a1") && reason.contains("base ref")
+    _ => false
+  })
+    && (match continuation_plan(obs: Present { value: o }) {
+      Refuse { cause: RetryLedgerUnreadable { reason: _ }, reason: _ } => true
+      _ => false
+    })
+    && (match lineage_verb_plan(verb: StartFreshLineage, obs: Present { value: o }) {
+      StartFresh { reason: _, superseded_attempt_key: k } => k == "a1"
+      _ => false
+    })
+    && (match lineage_verb_plan(verb: ContinueLineage, obs: Present { value: o }) {
+      Refuse { cause: _, reason: _ } => true
+      _ => false
+    })
+}
+
+// START FRESH NEVER PUTS TWO LIVE ATTEMPTS ON A NODE. A prior whose worker is not known gone gets CONTINUE's
+// answer for a live run (here: joined under its own key). RED: it is not superseded.
+test fn start_fresh_over_a_live_worker_joins_and_supersedes_nothing() -> Bool {
+  let o = pri_reaped_not_terminal(standing: WorktreeStands { path: "/wt", capture: ready_capture(), recovery: SessionRecoveryNone })
+  (match start_fresh_plan(obs: Present { value: o }) {
+    AlreadyRunning { reason: _, attempt_key } => attempt_key == "a1"
+    _ => false
+  })
+    && !(match start_fresh_plan(obs: Present { value: o }) {
+      StartFresh { reason: _, superseded_attempt_key: _ } => true
+      _ => false
+    })
+}
+
+// START FRESH ON A NODE WITH NO PRIOR is the first attempt, exactly CONTINUE's answer. RED: nothing is superseded.
+test fn start_fresh_with_no_prior_is_the_first_attempt() -> Bool {
+  (match start_fresh_plan(obs: none) {
+    StartInitial { reason: _ } => true
+    _ => false
+  })
+    && !(match start_fresh_plan(obs: none) {
+      StartFresh { reason: _, superseded_attempt_key: _ } => true
+      _ => false
+    })
 }

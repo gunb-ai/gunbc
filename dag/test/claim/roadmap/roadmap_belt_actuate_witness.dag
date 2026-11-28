@@ -203,6 +203,7 @@ import gunbc.roadmap.roadmap_attempt_continuation {
   PriorExecutionObservation,
   WorktreeStanding, WorktreeStands, WorktreeReaped, WorktreeUnknown,
   continuation_plan,
+  ContinueLineage,
   BranchLive,
   OperatorNotConfirmed,
 }
@@ -226,6 +227,8 @@ import gunbc.roadmap.roadmap_launch_admission { occurrence_census_row }
 
 import gunbc.roadmap.roadmap_belt_actuate {
   BeltSpawnRoute, SpawnRouteWorker, SpawnRouteResume, SpawnRouteNextAttempt, SpawnRouteRestore, SpawnRouteNone, belt_spawn_route_for_decision,
+  current_attempt_ref_among, CurrentAttemptRefOf, CurrentAttemptRefAbsent, CurrentAttemptRefRefused,
+  BeltCurrentAttemptKeyRead, BeltCurrentAttemptKeyUnreadable,
   belt_branch_head_of, BeltBranchHead, BranchHeadPresent, BranchHeadAbsent, BranchHeadUndeterminable,
   VerifyOneReceiptObservation, VerifyOneReceiptAbsent, VerifyOneReceiptRecorded, VerifyOneReceiptUnreadable,
   VerifyOneGate, VerifyOneRun, VerifyOneNoOp, VerifyOneRefuse,
@@ -234,7 +237,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   IntegrationCoreIntegrated, IntegrationCoreDeferred, IntegrationCoreBlocked, IntegrationCoreUnreadable,
 }
 import gunbc.roadmap.roadmap_attempt_continuation {
-  StartInitial, AlreadyRunning, Refuse, AlreadyComplete, NextAttempt, Restore, Resume, RetryExhausted, RetryLedgerUnreadable, BranchAbsent, RecoveryRecordUnreadable, continuation_from_absent_capture,
+  StartInitial, AlreadyRunning, Refuse, AlreadyComplete, NextAttempt, Restore, Resume, StartFresh, RetryExhausted, RetryLedgerUnreadable, BranchAbsent, RecoveryRecordUnreadable, continuation_from_absent_capture,
 }
 import gunbc.roadmap.roadmap_belt_tick_cli {
   belt_verify_one_result_json, belt_integrate_one_result_json,
@@ -2580,6 +2583,7 @@ fn staged_post_over_canary(graph: LaunchGraphStanding, standing: LaunchHostStand
     node_id: node_id,
     request: LaunchAutonomous,
     executor: ExecutorDefault,
+    verb: ContinueLineage,
   )
 }
 
@@ -2867,6 +2871,12 @@ test fn no_spawn_command_is_reachable_from_an_unresolved_lineage() -> Bool {
     && (match next_attempt_claim { SpawnRouteNextAttempt { from_branch } => from_branch == "roadmap/n1/a1"  _ => false })
     && (match next_attempt_autonomous { SpawnRouteNone { step, detail: _ } => step == "continuation-await-operator"  _ => false })
     && (match fresh { SpawnRouteWorker => true  _ => false })
+    // START FRESH reaches the first-attempt worker off the base ref on the autonomous request too -- unlike
+    // NextAttempt above, because only the operator's START FRESH verb ever builds it.
+    && (match belt_spawn_route_for_decision(decision: StartFresh { reason: "operator START FRESH", superseded_attempt_key: "a1" }, request: LaunchAutonomous) {
+      SpawnRouteWorker => true
+      _ => false
+    })
     && (match belt_spawn_route_for_decision(decision: Resume { reason: "r", attempt_key: "a1", ordinal: 2, causes: ["c"] }, request: LaunchAutonomous) {
       SpawnRouteResume { attempt_key, ordinal } => attempt_key == "a1" && ordinal == 2
       _ => false
@@ -3613,4 +3623,38 @@ test fn the_continuation_cause_for_an_unreadable_log_is_unreadable_not_malformed
     Refuse { cause: RecoveryRecordUnreadable { detail }, reason: _ } => detail == "EIO"
     _ => false
   }
+}
+
+// THE LINEAGE A VERB DECIDES ON IS THE NODE'S CURRENT ONE. Dispatch refs arrive in refname order and attempt keys
+// are content hashes, so with two lineages the first ref is arbitrary; the attempt-current pointer names the one
+// the last spawn published. RED CONTROLS: the pointer's lineage wins over the ref listed first; a pointer that is
+// unreadable, or names no ref of the node, refuses rather than guessing; one lineage needs no pointer at all; no
+// lineage is the first attempt.
+fn lineage_ref(key: String) -> DispatchAttemptRef {
+  DispatchAttemptRef { node_id: "n1" as NonEmptyStr, branch: join(["dispatch/n1-a", key], "") as NonEmptyStr, attempt_key: key }
+}
+
+test fn the_decided_lineage_is_the_one_the_current_pointer_names() -> Bool {
+  let older = lineage_ref(key: "0000000000000001")
+  let newer = lineage_ref(key: "ffffffffffffffff")
+  (match current_attempt_ref_among(mine: [older, newer], current: fn() { BeltCurrentAttemptKeyRead { key: "ffffffffffffffff" } }) {
+    CurrentAttemptRefOf { attempt } => attempt.attempt_key == "ffffffffffffffff"
+    _ => false
+  })
+    && (match current_attempt_ref_among(mine: [older, newer], current: fn() { BeltCurrentAttemptKeyUnreadable { reason: "pointer missing" } }) {
+      CurrentAttemptRefRefused { reason } => reason.contains("pointer missing") && reason.contains("2 lineages")
+      _ => false
+    })
+    && (match current_attempt_ref_among(mine: [older, newer], current: fn() { BeltCurrentAttemptKeyRead { key: "1234123412341234" } }) {
+      CurrentAttemptRefRefused { reason } => reason.contains("1234123412341234")
+      _ => false
+    })
+    && (match current_attempt_ref_among(mine: [older], current: fn() { BeltCurrentAttemptKeyUnreadable { reason: "never read" } }) {
+      CurrentAttemptRefOf { attempt } => attempt.attempt_key == "0000000000000001"
+      _ => false
+    })
+    && (match current_attempt_ref_among(mine: [], current: fn() { BeltCurrentAttemptKeyUnreadable { reason: "never read" } }) {
+      CurrentAttemptRefAbsent => true
+      _ => false
+    })
 }
