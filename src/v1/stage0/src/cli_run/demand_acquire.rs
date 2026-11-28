@@ -426,22 +426,10 @@ fn demanded_module_names(
     let mut names: HashSet<String> = extract_import_paths(content).into_iter().collect();
     let self_module = extract_module_path(content).unwrap_or_default();
     if let Ok(refs) = parsed_file_references(path, content, &self_module, known) {
-        for import in &refs.imports {
-            names.insert(import.clone());
-        }
-        // Value/method chains are not module names: treating `x.foo.bar` as a layout
-        // prefix pulled compiler/std modules the import graph never named, and that
-        // set is what typecheck still pays ~9 GiB for on mtcollins1_boot_run.
-        // Authored types and dotted free names are the remaining qualified demands
-        // (e.g. `std.optional.Optional` without a matching import line).
-        for name in refs.bare.iter().chain(refs.authored_types.iter()) {
-            if name.contains('.') {
-                let segs: Vec<String> = name.split('.').map(str::to_string).collect();
-                if let Some(found) = longest_layout_module_prefix(&segs, custom) {
-                    names.insert(found);
-                }
-            }
-        }
+        names.extend(refs.imports.iter().cloned());
+        names.extend(super::qualified_reference_module_paths(&refs, |name| {
+            custom.contains_key(name) || layout_module_file_exists(name)
+        }));
     }
     names.into_iter().collect()
 }
@@ -554,22 +542,6 @@ fn layout_module_file_exists(name: &str) -> bool {
         c.insert(name.to_string(), exists);
         exists
     })
-}
-
-fn longest_layout_module_prefix(
-    chain: &[String],
-    custom: &std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>,
-) -> Option<String> {
-    if chain.len() < 2 {
-        return None;
-    }
-    for len in (2..=chain.len()).rev() {
-        let name = chain[..len].join(".");
-        if custom.contains_key(&name) || layout_module_file_exists(&name) {
-            return Some(name);
-        }
-    }
-    None
 }
 
 /// ONE MODULE'S SOURCE UNDER THE POOL ROOTS, BY SOURCE-ROOT AUTHORITY: each root, in order, is asked
@@ -1325,5 +1297,199 @@ mod tests {
         );
         assert!(has_route(&acquired), "the provider loop must acquire it");
         assert!(acquired.len() > unseeded.len());
+    }
+
+    const QUALIFIED_PROVIDER: &str = "module qp.lib\n\ntype Color\n  = Red\n  | Green\n\ntype Pair = Pair { left: Int, right: Int }\n\ndata base: Int = 3\n\nfn twice(x: Int) -> Int { x + x }\n";
+
+    fn qualified_fixture(entry_module: &str, entry_body: &str) -> (PathBuf, String, String) {
+        let dir = fixture_dir();
+        fs::create_dir_all(dir.join("qp")).expect("fixture qp dir");
+        fs::write(dir.join("qp/lib.dag"), QUALIFIED_PROVIDER).expect("provider");
+        let entry = dir.join(format!("qp/{entry_module}.dag"));
+        fs::write(&entry, format!("module qp.{entry_module}\n\n{entry_body}")).expect("entry");
+        let root = dir.to_string_lossy().into_owned();
+        let entry = entry.to_string_lossy().into_owned();
+        (dir, root, entry)
+    }
+
+    fn main_value(
+        graph: &crate::v1_compiler_compile::ResolvedGraph,
+        si: std::rc::Rc<im::HashMap<String, std::rc::Rc<crate::v1_std_core::NewlineIndex>>>,
+    ) -> String {
+        let ctx = crate::cli_run::make_eval_context(
+            graph,
+            si,
+            crate::v1_interpreter::ExecutionMode::Hermetic,
+        );
+        let value = match crate::v1_interpreter::run_in_context_with_args(&ctx, "main", &[], true) {
+            Ok(v) => format!("{v:?}"),
+            Err(e) => format!("{e:?}"),
+        };
+        std::mem::forget(ctx);
+        value
+    }
+
+    fn qualified_outcome(roots: &[String], entry: &str) -> (Vec<String>, Vec<String>, String) {
+        match resolve_entry_graph_demand_acquired(roots, entry) {
+            Ok((g, s)) => {
+                let names = acquired_module_names(&g);
+                let diags = diag_msgs(&g);
+                let value = if diags.is_empty() {
+                    main_value(&g, s)
+                } else {
+                    "not evaluated".to_string()
+                };
+                (names, diags, value)
+            }
+            Err(e) => (Vec::new(), vec![e], "not resolved".to_string()),
+        }
+    }
+
+    #[test]
+    fn a_qualified_reference_acquires_its_module_from_every_position() {
+        let rows = [
+            ("call_and_value", "fn main() -> Bool { qp.lib.twice(x: qp.lib.base) == 6 }\n"),
+            ("call_only", "fn main() -> Bool { qp.lib.twice(x: 3) == 6 }\n"),
+            (
+                "type_and_constructor",
+                "fn pick(c: qp.lib.Color) -> Int { 1 }\n\nfn main() -> Bool { qp.type_and_constructor.pick(c: qp.lib.Color.Red) == 1 }\n",
+            ),
+            (
+                "pattern",
+                "fn main() -> Bool {\n  match qp.lib.Color.Green {\n    qp.lib.Color.Red => false\n    qp.lib.Color.Green => true\n  }\n}\n",
+            ),
+            (
+                "record",
+                "fn main() -> Bool {\n  let p = qp.lib.Pair { left: 1, right: 2 }\n  p.left + p.right == 3\n}\n",
+            ),
+        ];
+        for (module, body) in rows {
+            let (dir, root, entry) = qualified_fixture(module, body);
+            let (names, diags, value) = qualified_outcome(&[root], &entry);
+            let _ = fs::remove_dir_all(&dir);
+            assert!(
+                names.iter().any(|n| n == "qp.lib"),
+                "{module}: qp.lib must be acquired from its qualified reference: {names:?} {diags:?}"
+            );
+            assert!(diags.is_empty(), "{module}: {diags:?}");
+            assert_eq!(value, "Bool(true)", "{module}");
+        }
+    }
+
+    #[test]
+    fn a_projection_off_a_binder_acquires_no_same_named_module() {
+        let (dir, root, entry) = qualified_fixture(
+            "projection",
+            "type Wrap = Wrap { lib: Int }\n\nfn read(qp: qp.projection.Wrap) -> Int { qp.lib }\n\nfn main() -> Bool { qp.projection.read(qp: qp.projection.Wrap { lib: 4 }) == 4 }\n",
+        );
+        let (names, diags, value) = qualified_outcome(&[root], &entry);
+        let _ = fs::remove_dir_all(&dir);
+        assert!(
+            !names.iter().any(|n| n == "qp.lib"),
+            "a projection off the parameter `qp` read the module qp.lib: {names:?}"
+        );
+        assert!(diags.is_empty(), "{diags:?}");
+        assert_eq!(value, "Bool(true)");
+    }
+
+    #[test]
+    fn a_qualified_path_naming_no_declaration_refuses_naming_the_path() {
+        let rows = [
+            (
+                "absent_module_call",
+                "fn main() -> Bool { qp.nomod.twice(x: 3) == 6 }\n",
+                "unresolved qualified reference 'qp.nomod.twice'",
+            ),
+            (
+                "absent_module_value",
+                "fn main() -> Bool { qp.nomod.base == 3 }\n",
+                "unresolved qualified reference 'qp.nomod.base'",
+            ),
+            (
+                "absent_member_value",
+                "fn main() -> Bool { qp.lib.nosuch == 3 }\n",
+                "unresolved qualified reference 'qp.lib.nosuch'",
+            ),
+            (
+                "absent_member_call",
+                "fn main() -> Bool { qp.lib.nosuch(x: 3) == 6 }\n",
+                "function 'qp.lib.nosuch' not found in scope",
+            ),
+        ];
+        for (module, body, expected) in rows {
+            let (dir, root, entry) = qualified_fixture(module, body);
+            let (_, diags, _) = qualified_outcome(&[root], &entry);
+            let _ = fs::remove_dir_all(&dir);
+            assert!(
+                diags.iter().any(|d| d.contains(expected)),
+                "{module}: expected a refusal naming the path ({expected}): {diags:?}"
+            );
+            assert!(
+                !diags.iter().any(|d| d.contains("undefined variable 'qp'")),
+                "{module}: the refusal named the root, not the path: {diags:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_bare_cross_module_reference_refuses_as_unbound() {
+        let (dir, root, entry) = qualified_fixture(
+            "bare",
+            "fn anchor(c: qp.lib.Color) -> Int { 0 }\n\nfn main() -> Bool { twice(x: 3) == 6 }\n",
+        );
+        let (names, diags, _) = qualified_outcome(&[root], &entry);
+        let _ = fs::remove_dir_all(&dir);
+        assert!(names.iter().any(|n| n == "qp.lib"), "{names:?}");
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.contains("function 'twice' not found in scope")),
+            "{diags:?}"
+        );
+    }
+
+    #[test]
+    #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
+    fn the_import_free_machine_width_range_loads_and_its_bare_red_refuses() {
+        let ws = crate::cli_run::process_workspace_root();
+        let source =
+            fs::read_to_string(ws.join("dag/std/machine_width_range.dag")).expect("module");
+        let qualified_call = "  std.integer_interval.integer_extent_admits(";
+        assert!(
+            !source.contains("\nimport "),
+            "std.machine_width_range must carry no import line"
+        );
+        assert!(
+            source.contains(qualified_call),
+            "the qualified call the red bares"
+        );
+        let main = "\nfn main() -> Bool {\n  qp.mwr.machine_width_admits(signedness: std.integer.Signedness.Unsigned, bits: std.measure.bit_width(count: 8), value: 255)\n    && !qp.mwr.machine_width_admits(signedness: std.integer.Signedness.Unsigned, bits: std.measure.bit_width(count: 8), value: 256)\n}\n";
+        let probe = |text: &str| {
+            let dir = fixture_dir();
+            fs::create_dir_all(dir.join("qp")).expect("fixture qp dir");
+            let entry = dir.join("qp/mwr.dag");
+            let renamed = text.replacen("module std.machine_width_range", "module qp.mwr", 1);
+            fs::write(&entry, format!("{renamed}{main}")).expect("entry");
+            let roots = [
+                ws.join("dag").to_string_lossy().into_owned(),
+                dir.to_string_lossy().into_owned(),
+            ];
+            let outcome = qualified_outcome(&roots, &entry.to_string_lossy());
+            let _ = fs::remove_dir_all(&dir);
+            outcome
+        };
+        let (names, diags, value) = probe(&source);
+        assert!(
+            names.iter().any(|n| n == "std.integer_interval"),
+            "{names:?}"
+        );
+        assert!(diags.is_empty(), "{diags:?}");
+        assert_eq!(value, "Bool(true)");
+        let (_, red, _) = probe(&source.replacen(qualified_call, "  integer_extent_admits(", 1));
+        assert!(
+            red.iter()
+                .any(|d| d.contains("function 'integer_extent_admits' not found in scope")),
+            "{red:?}"
+        );
     }
 }

@@ -406,7 +406,7 @@ use crate::v1_std_core::CompilerDiagnostic::{
     SiblingOperandEffectOrderUndetermined, SoleConstructorViolation,
     TextCrossingHasNoImplicitRoute, TextRepresentationUnidentifiedAtBoundary,
     TypeArgumentArityMismatch, TypeMismatch, TypeParameterInValuePosition, UnlistedVariantValueUse,
-    UnresolvedType, VariantCollision,
+    UnresolvedQualifiedReference, UnresolvedType, VariantCollision,
 };
 use crate::v1_std_core::Connective::{Arrow, Conj, Disj, NoConnective};
 use crate::v1_std_core::DeclarationMarker::Unmarked;
@@ -16875,6 +16875,90 @@ pub fn spine_root_is_shadowed(scope: Rc<InferScope>, root: String) -> bool {
     }
 }
 
+pub fn field_access_spine_root_node(mut __tco_loop_texpr: Rc<Node>) -> Rc<Node> {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut texpr = __tco_loop_texpr;
+            match (*texpr.expr_data.clone()).clone() {
+                ExprData::ExprFieldAccess { summary: _, .. } => {
+                    let __tco_0 = crate::v1_std_core::field_access_base(texpr);
+                    __tco_loop_texpr = __tco_0;
+                    continue;
+                }
+                _ => {
+                    break texpr.clone();
+                }
+            }
+        }
+    }
+}
+
+pub fn typed_var_is_unbound(typed: Rc<Node>) -> bool {
+    match (*typed.expr_data.clone()).clone() {
+        ExprData::ExprVar {
+            binding_kind: bk, ..
+        } => match bk.clone() {
+            Some(_) => false,
+            std::option::Option::None => {
+                let resolved = crate::v1_compiler_infer_types::resolved_type(typed.clone());
+                match resolved.inferred.clone() {
+                    Some(inferred) => crate::v1_std_core::is_compiler_error(inferred.clone()),
+                    std::option::Option::None => false,
+                }
+            }
+        },
+        _ => false,
+    }
+}
+
+pub fn unresolved_qualified_reference_optional(
+    receiver: Rc<Node>,
+    root: String,
+    path: String,
+    span: Rc<SourceSpan>,
+    scope: Rc<InferScope>,
+) -> Option<Rc<InferResult>> {
+    if (spine_root_is_shadowed(scope.clone(), root.clone())
+        || name_is_enclosing_declared_type_parameter(root.clone(), scope.clone()))
+    {
+        std::option::Option::None
+    } else {
+        if typed_var_is_unbound(
+            infer_expr(
+                field_access_spine_root_node(receiver),
+                scope.clone(),
+                std::option::Option::None,
+            )
+            .typed
+            .clone(),
+        ) {
+            Some(Rc::new(InferResult {
+                typed: crate::v1_std_core::make_expr_error_node(
+                    Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                    ExprErrorKind::SemanticExprError,
+                    v1_rt::concat(
+                        v1_rt::concat("unresolved qualified reference '".to_string(), path.clone()),
+                        "'".to_string(),
+                    ),
+                    span.clone(),
+                ),
+                emissions: infer_emissions_of_diagnostics(Rc::new(vec![
+                    crate::v1_std_core::make_error_node(
+                        Rc::new(CompilerDiagnostic::UnresolvedQualifiedReference {
+                            path: path.clone(),
+                            span: span.clone(),
+                        }),
+                        scope.module_name.clone(),
+                    ),
+                ])),
+            }))
+        } else {
+            std::option::Option::None
+        }
+    }
+}
+
 pub fn qualified_value_projection(
     texpr: Rc<Node>,
     scope: Rc<InferScope>,
@@ -16954,7 +17038,19 @@ pub fn qualified_or_service_projection(
     match qualified_value_projection(texpr.clone(), scope.clone(), span.clone(), expected) {
         Some(proj) => Some(proj.clone()),
         std::option::Option::None => match service_spine_projection(texpr.clone(), scope.clone()) {
-            std::option::Option::None => std::option::Option::None,
+            std::option::Option::None => match crate::v1_std_core::field_access_spine(
+                texpr.clone(),
+                scope.type_env.source_indices.clone(),
+            ) {
+                std::option::Option::None => std::option::Option::None,
+                Some(spine) => unresolved_qualified_reference_optional(
+                    crate::v1_std_core::field_access_base(texpr.clone()),
+                    spine.root.clone(),
+                    spine.dotted.clone(),
+                    span.clone(),
+                    scope.clone(),
+                ),
+            },
             Some(svc_type) => {
                 let svc_name = crate::v1_std_core::authored_name_at(
                     scope.type_env.source_indices.clone(),
@@ -19228,7 +19324,7 @@ Rc::new(InferResult {
                             match service_spine_projection(recv.clone(), scope.clone()) {
     Some(_) => std::option::Option::None,
     std::option::Option::None => match crate::v1_compiler_infer_env::declared_module_owner(scope.type_env.symbol_index.clone(), dotted.clone()) {
-    std::option::Option::None => std::option::Option::None,
+    std::option::Option::None => unresolved_qualified_reference_optional(recv.clone(), recv_spine.root.clone(), dotted.clone(), span.clone(), scope.clone()),
     Some(_) => Some(infer_expr(crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), dotted.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
     target: Rc::new(CallTargetIdentity::CallableTargetUndetermined),

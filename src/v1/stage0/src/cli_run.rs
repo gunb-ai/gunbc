@@ -5050,11 +5050,9 @@ fn extend_with_reference_closure_for_pool(
 }
 
 /// The module paths one source references, read from its full parse
-/// (`entry_resolve::parsed_file_references`): the paths its `import` lines name, and for every
-/// dotted spelling the reference walk recorded -- field chains, method-call chains, and qualified
-/// names at value and type positions -- the longest leading prefix of at least two segments that
-/// is a declared module path (a bare single identifier is a global-bare census
-/// reference, never a module projection; `longest_declared_module_prefix` over the chain).
+/// (`entry_resolve::parsed_file_references`): the paths its `import` lines name, and the modules
+/// its qualified references demand (`qualified_reference_module_paths`; a bare single identifier
+/// is a global-bare census reference, never a module projection).
 ///
 /// The parse is the authority for what is a reference: a string literal is data and an
 /// annotation is not program text (gunbc.design_argument::source_annotations), and neither produces a chain, so no erasure pass
@@ -5083,6 +5081,28 @@ fn module_paths_of_references(
     refs: &entry_resolve::ParsedFileReferences,
     module_names: &HashSet<String>,
 ) -> Vec<String> {
+    let mut out: BTreeSet<String> = refs
+        .imports
+        .iter()
+        .filter(|path| module_names.contains(path.as_str()))
+        .cloned()
+        .collect();
+    out.extend(qualified_reference_module_paths(refs, |name| {
+        module_names.contains(name)
+    }));
+    out.into_iter().collect()
+}
+
+/// THE ONE READING OF WHICH MODULES A SOURCE'S QUALIFIED REFERENCES DEMAND, whatever position each
+/// reference stands in -- a type, a constructor, a pattern, a record literal, a value or a call: for
+/// every dotted name, and every free chain whose head is not one of the module's own declarations,
+/// the longest leading prefix of at least two segments that `holds` answers is a module. The pool closure asks it of the pool's module names and the demand
+/// loader (`demand_acquire::demanded_module_names`) of the source layout, so the two closures read
+/// one rule.
+pub(crate) fn qualified_reference_module_paths(
+    refs: &entry_resolve::ParsedFileReferences,
+    holds: impl Fn(&str) -> bool,
+) -> BTreeSet<String> {
     let dotted_names = refs
         .bare
         .iter()
@@ -5090,29 +5110,23 @@ fn module_paths_of_references(
         .chain(refs.positions.undotted.iter())
         .filter(|name| name.contains('.'))
         .map(|name| name.split('.').map(str::to_string).collect::<Vec<_>>());
-    let mut out: BTreeSet<String> = refs
-        .imports
-        .iter()
-        .filter(|path| module_names.contains(path.as_str()))
-        .cloned()
-        .collect();
     // The walk records only maximal field chains (`collect_node_refs_inner`), so no recorded
     // chain is a receiver prefix naming a parent module the file never referenced.
-    let chains: Vec<Vec<String>> = refs
-        .chains
+    refs.positions
+        .free_chains
         .iter()
-        .chain(refs.positions.method_chains.iter())
+        .filter(|chain| !refs.self_declared.contains(&chain[0]))
         .cloned()
         .chain(dotted_names)
-        .collect();
-    for chain in chains.iter() {
-        if let Some(path) = longest_declared_module_prefix(chain, module_names) {
-            if path.contains('.') {
-                out.insert(path);
-            }
-        }
-    }
-    out.into_iter().collect()
+        .filter_map(|chain| longest_module_prefix(&chain, &holds))
+        .collect()
+}
+
+fn longest_module_prefix(chain: &[String], holds: &impl Fn(&str) -> bool) -> Option<String> {
+    (2..=chain.len())
+        .rev()
+        .map(|len| chain[..len].join("."))
+        .find(|name| holds(name))
 }
 
 const COMPILE_CLEAN_DIAGNOSTIC_POLICY_ENTRY: &str = "dag/gunbc/compile_clean_diagnostic_policy.dag";
@@ -24256,6 +24270,10 @@ pub(crate) struct BarePositions {
     /// Receiver chain plus method (`cron.Tab.List` in `cron.Tab.List()`), which `chains` does not
     /// carry because it records field-access chains only.
     pub(crate) method_chains: Vec<Vec<String>>,
+    /// The maximal field chains and the method chains whose head no enclosing binder holds. A
+    /// chain off a parameter, a `let` or a pattern binder is a projection and names no module
+    /// (v2.compiler.module_acquisition acquisition_head_is_candidate_module).
+    pub(crate) free_chains: Vec<Vec<String>>,
 }
 
 impl ExprVarClassification<'_> {
@@ -24486,6 +24504,9 @@ fn collect_node_refs_inner(
             // source never referenced. Every consumer of `chains` resolves chains that way, so
             // the prefix is withheld here, once, rather than filtered by each reader.
             if !chain_receiver {
+                if !bound.iter().any(|(n, _)| n == &chain[0]) {
+                    classify.bare_positions.free_chains.push(chain.clone());
+                }
                 chains.push(chain);
             }
             receiver_spine = true;
@@ -24498,6 +24519,9 @@ fn collect_node_refs_inner(
         // a bare free-function lookup, so no import could ever be owed for it. Only the chain is
         // kept, for the services-prefix lookup.
         if let Some(chain) = ref_field_chain(node) {
+            if !bound.iter().any(|(n, _)| n == &chain[0]) {
+                classify.bare_positions.free_chains.push(chain.clone());
+            }
             classify.bare_positions.method_chains.push(chain);
         }
         if let Some(receiver) = node.children.get(0) {
