@@ -455,5 +455,12 @@ test fn the_readback_is_keyed_on_the_host_identity_not_the_report_text() -> Bool
           _ => false
         }
     HostTruthNothingDeclared { host: _, axis: _, because: _ } => false
+    // The carrier's declared arm is a PRODUCT of five axes and four value shapes, and this claim judges only
+    // the marking shape on any axis; the fifteen declared-but-not-marking shapes (TruthSize, TruthUnbounded,
+    // TruthCount on each axis) are a witness that has nothing to say, and a witness with nothing to say
+    // refuses rather than falls through -- so the catch-all answers false, the same shape main's own
+    // fleet_host_truth_sources_witness uses for this carrier. Only the TruthMarking arm above can answer
+    // true, so the catch-all costs no assertion: it closes exhaustiveness, not the claim.
+    _ => false
   }
 }
