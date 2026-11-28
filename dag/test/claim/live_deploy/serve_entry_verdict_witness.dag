@@ -36,6 +36,11 @@ import gunbc.fleet.fleet_plan_artifact_location {
   fleet_plan_anchor_admission_text, fleet_plan_run_dir_claim_text, claim_fleet_plan_run_dir_exclusive_wet,
   FleetPlanRunDirClaim, RunDirClaimed, RunDirLeafExists, RunDirParentsRefused, RunDirCreateRefused,
   fleet_converge_plan_receipt_name, fleet_converge_apply_receipt_name,
+  admit_fleet_apply_receipt_dir_wet, admit_fleet_apply_receipt_dir_env_wet,
+  FleetApplyReceiptDirAdmission, ReceiptDirAdmitted, ReceiptDirEnvAbsent, ReceiptAbsent, ReceiptProbeRefused, ReceiptOutsideDir,
+  fleet_apply_receipt_dir_admission_text,
+  fleet_converge_apply_receipt_dir_env_name, fleet_converge_apply_receipt_dir_path_expr,
+  fleet_converge_plan_anchor_path_expr, fleet_converge_apply_receipt_upload_path,
 }
 import std.process { ExitSuccess, ExitFailure }
 import extdeps.filesystem.filesystem_io { Filesystem }
@@ -53,6 +58,7 @@ import gunbc.fleet.fleet_converge_receipt {
   read_fleet_converge_plan_receipt_at, read_fleet_converge_apply_receipt_at,
   FleetConvergeReceiptWrite, ReceiptWritten, ReceiptWriteRefused,
   FleetConvergeApplyReceipt, FleetConvergeApplyReceiptDecoded, FleetConvergeApplyReceiptUnreadable,
+  fleet_converge_plan_receipt_json,
 }
 import gunbc.actions_run_binding { ActionsRunBinding, actions_run_binding_json }
 import gunbc.fleet.fleet_converge_receipt {
@@ -898,4 +904,144 @@ test fn a_leaf_claim_refused_without_a_leaf_reports_create_refusal_not_collision
         }
     }
   }
+}
+
+// ── WET LEGS (viii)-(x): the apply receipt travels ALONE (review 99467, single_authority) ──────
+// The fork review 99467 named: the apply-receipt artifact was uploaded from the WHOLE anchor
+// directory, so it re-shipped every plan member, and the consumers' download landed that copy OVER
+// the plan bundle the operator named -- two independently produced carriers for one fact, and the
+// later reader of GUNBC_FLEET_CONVERGE_PLAN_ANCHOR could not tell which copy it got. The fix splits
+// the carriers: the upload is path-scoped to the single receipt file, the consumers' download lands
+// in a SIBLING admitted receipt dir, and the receipt reader admits that dir by the same containment
+// rules the pack admits the anchor by. These legs prove the split.
+
+// (viii) THE CARRIERS ARE DISJOINT IN THE MODEL: the upload carries exactly the receipt file from
+// the anchor (never the directory), and the receipt dir is a SIBLING of the anchor -- neither is
+// the anchor itself nor nested under it, so no download of one artifact can overwrite a member the
+// other carries.
+test fn the_apply_receipt_uploads_alone_and_downloads_beside_never_over_the_anchor() -> Bool {
+  fleet_converge_apply_receipt_upload_path() == join([fleet_converge_plan_anchor_path_expr, "/", fleet_converge_apply_receipt_name], "")
+    && fleet_converge_apply_receipt_dir_path_expr != fleet_converge_plan_anchor_path_expr
+    && !string_has_prefix(text: fleet_converge_apply_receipt_dir_path_expr, prefix: join([fleet_converge_plan_anchor_path_expr, "/"], ""))
+    && !string_has_prefix(text: fleet_converge_plan_anchor_path_expr, prefix: join([fleet_converge_apply_receipt_dir_path_expr, "/"], ""))
+}
+
+// (ix-a) The receipt dir is a REQUIRED input: absent env is a typed refusal naming the variable,
+// with no default and no fallback path -- the same contract as the anchor's.
+test fn an_absent_receipt_dir_is_a_typed_refusal_naming_the_variable() -> Bool {
+  match admit_fleet_apply_receipt_dir_env_wet() {
+    ReceiptDirEnvAbsent { variable: v, detail: _ } =>
+      v == fleet_converge_apply_receipt_dir_env_name
+        && string_contains(s: fleet_apply_receipt_dir_admission_text(a: ReceiptDirEnvAbsent { variable: v, detail: "w" }), pattern: "no default and no fallback path")
+    _ => false
+  }
+}
+
+// (ix-b) A receipt dir without the receipt is a typed refusal by path -- not read, not defaulted.
+test fn a_receipt_dir_without_a_receipt_is_a_typed_refusal() -> Bool {
+  wipe_anchor_witness_root_wet()
+    && match run_shell_commands(commands: [mkdir_parents_command(path: anchor_witness_dir(name: "receipt-absent"))], transport: LocalExec) {
+        ExitFailure { code: _, reason: _ } => false
+        ExitSuccess =>
+          match admit_fleet_apply_receipt_dir_wet(receipt_dir: anchor_witness_dir(name: "receipt-absent")) {
+            ReceiptAbsent { receipt_path: p } =>
+              p == fleet_plan_artifact_path_at(run_artifact_dir: anchor_witness_dir(name: "receipt-absent"), name: fleet_converge_apply_receipt_name)
+                && string_contains(s: fleet_apply_receipt_dir_admission_text(a: ReceiptAbsent { receipt_path: p }), pattern: "ApplyReceiptAbsent")
+            _ => false
+          }
+      }
+}
+
+// (ix-c) A symlinked receipt canonicalizes OUT of the dir and is refused; the canonical SEPARATOR
+// prefix rule, not a string prefix, decides -- the same containment the pack's admission applies.
+test fn a_symlinked_receipt_outside_the_dir_is_refused() -> Bool {
+  if !wipe_anchor_witness_root_wet() {
+    false
+  } else {
+    let outside = mktemp_outside_dir_wet()
+    let dir = anchor_witness_dir(name: "sym-receipt-dir")
+    let receipt_target = join([outside, "/", fleet_converge_apply_receipt_name], "")
+    let linked = join([dir, "/", fleet_converge_apply_receipt_name], "")
+    if outside == "" {
+      false
+    } else {
+      let dir_made = match run_shell_commands(commands: [mkdir_parents_command(path: dir)], transport: LocalExec) {
+        ExitSuccess => true
+        ExitFailure { code: _, reason: _ } => false
+      }
+      let receipt_written = Filesystem.Write(path: receipt_target, content: "{\"schema\":\"fleet-converge-apply-receipt/v1\"}")
+      let link_made = match run_shell_commands(commands: [ln_symbolic_force_command(target: receipt_target, link_name: linked)], transport: LocalExec) {
+        ExitSuccess => true
+        ExitFailure { code: _, reason: _ } => false
+      }
+      if !dir_made || !receipt_written.success || !link_made {
+        false
+      } else {
+        match admit_fleet_apply_receipt_dir_wet(receipt_dir: dir) {
+          ReceiptOutsideDir { canonical_dir: cd, canonical_receipt: cr } =>
+            cd != "" && cr == canonical_of_wet(path: receipt_target)
+              && !string_has_prefix(text: cr, prefix: join([cd, "/"], ""))
+              && string_contains(s: fleet_apply_receipt_dir_admission_text(a: ReceiptOutsideDir { receipt_dir: dir, receipt_path: linked, canonical_dir: cd, canonical_receipt: cr }), pattern: "ApplyReceiptOutsideDir")
+          _ => false
+        }
+      }
+    }
+  }
+}
+
+// (x) THE PLAN MEMBER BYTES ARE THE OPERATOR-NAMED ARTIFACT'S, UNCHANGED: after a receipt-dir
+// download lands a TAMPERED copy of the pack's constant name beside the real receipt, the anchor's
+// pack still reads byte-for-byte as the producer wrote it and the receipt reader still finds its
+// own file. This leg fails if a plan member's bytes ever differ from what the plan run minted --
+// the fork review 99467 measured, witnessed closed.
+test fn a_receipt_dir_carrying_a_tampered_pack_member_never_touches_the_anchor_bytes() -> Bool {
+  wipe_anchor_witness_root_wet()
+    && match claim_anchor_run_wet(run_id: "9301", attempt: "1") {
+        RunDirClaimed { run_artifact_dir: dir_a } =>
+          match run_shell_commands(commands: [mkdir_parents_command(path: anchor_witness_dir(name: "9301-receipt-dir"))], transport: LocalExec) {
+            ExitFailure { code: _, reason: _ } => false
+            ExitSuccess => {
+              let receipt_dir = anchor_witness_dir(name: "9301-receipt-dir")
+              let pack = per_run_fixture_receipt(run_artifact_dir: dir_a)
+              let producer_bytes = serialize_json(v: fleet_converge_plan_receipt_json(r: pack))
+              match write_fleet_converge_plan_receipt(r: pack) {
+                ReceiptWriteRefused { path: _, error: _ } => false
+                ReceiptWritten { path: pack_a } =>
+                  match write_fleet_converge_apply_receipt(apply_receipt_dir: receipt_dir, r: apply_fixture(plan_run_id: "9301")) {
+                    ReceiptWriteRefused { path: _, error: _ } => false
+                    ReceiptWritten { path: ra_path } => {
+                      // The planted member: the receipt artifact's copy of the pack NAME, with bytes
+                      // that are NOT the producer's -- exactly what the whole-dir upload used to ship.
+                      let tampered = Filesystem.Write(path: fleet_plan_artifact_path_at(run_artifact_dir: receipt_dir, name: fleet_converge_plan_receipt_name), content: "{\"schema\":\"fleet-converge-plan-receipt/v2\",\"run_artifact_dir\":\"/nowhere/else\"}")
+                      if !tampered.success {
+                        false
+                      } else {
+                        let anchor_read = Filesystem.Read(path: pack_a)
+                        match admit_fleet_plan_anchor_wet(anchor: dir_a) {
+                          AnchorAdmitted { anchor: _ } =>
+                            match admit_fleet_apply_receipt_dir_wet(receipt_dir: receipt_dir) {
+                              ReceiptDirAdmitted { receipt_dir: _ } =>
+                                anchor_read.success
+                                  && anchor_read.content == producer_bytes
+                                  && anchor_read.content != "{\"schema\":\"fleet-converge-plan-receipt/v2\",\"run_artifact_dir\":\"/nowhere/else\"}"
+                                  && match read_fleet_converge_plan_receipt_at(path: pack_a) {
+                                      FleetConvergePlanReceiptDecoded { receipt: ra } => ra.run_artifact_dir == dir_a
+                                      FleetConvergePlanReceiptUnreadable { reason: _ } => false
+                                    }
+                                  && match read_fleet_converge_apply_receipt_at(path: ra_path) {
+                                      FleetConvergeApplyReceiptDecoded { receipt: rr } => rr.plan_run_id == "9301"
+                                      FleetConvergeApplyReceiptUnreadable { reason: _ } => false
+                                    }
+                              _ => false
+                            }
+                          _ => false
+                        }
+                      }
+                    }
+                  }
+              }
+            }
+          }
+        _ => false
+      }
 }

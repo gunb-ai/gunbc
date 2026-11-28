@@ -59,11 +59,33 @@ data fleet_converge_run_artifact_attempt_env_name: String = "GUNBC_FLEET_CONVERG
 // recomposing it from the run identity.
 data fleet_converge_plan_receipt_name: String = "plan_receipt.json"
 
-// THE APPLY RECEIPT FILENAME of the same family. Apply writes it beside the pack it admitted -- under
+// THE APPLY RECEIPT FILENAME of the same family. Apply WRITES it beside the pack it admitted -- under
 // the anchor on a CI apply, under the same admitted handle on an operator-local apply -- and the
-// upload step carries it from there. There is no /tmp/fleet-converge-apply family anymore: one run's
-// apply receipt must not sit on one fixed path beside every other run's.
+// upload step carries ONLY THAT FILE: its path is scoped to <anchor>/apply_receipt.json, so the
+// artifact can never re-ship the plan bundle beside the receipt (review 99467: a whole-directory
+// upload made the receipt artifact a second carrier of every plan member). Cross-run consumers (the
+// dashboard, the desired-instance deploy, the rlm receipt job) download the receipt artifact into
+// their OWN admitted receipt directory and read <receipt_dir>/apply_receipt.json -- never over the
+// plan anchor -- so no member of the plan bundle the operator names with plan_artifact_hash /
+// plan_workflow_run_id can be silently replaced by the apply run's re-uploaded copy
+// (gunbc.design_argument::single_authority). There is no /tmp/fleet-converge-apply family anymore:
+// one run's apply receipt must not sit on one fixed path beside every other run's.
 data fleet_converge_apply_receipt_name: String = "apply_receipt.json"
+
+// The apply-receipt artifact's UPLOAD path: the ONE consumer anchor expression plus the constant
+// receipt name -- the same composition the apply job wrote under -- so the artifact carries exactly
+// the file the apply produced and nothing else.
+fn fleet_converge_apply_receipt_upload_path() -> String {
+  fleet_plan_artifact_path_at(run_artifact_dir: fleet_converge_plan_anchor_path_expr, name: fleet_converge_apply_receipt_name)
+}
+
+// THE CONSUMER'S RECEIPT DIRECTORY: the one expression the receipt download step's path and the
+// receipt-dir env value are emitted from, on the jobs that read the apply receipt across runs. It is
+// a SIBLING of the anchor, never the anchor itself: the plan bundle lands only in the anchor, the
+// apply receipt only here. Readers receive the two handles separately; both admissions refuse typed
+// when absent, and neither download can overwrite a member the other carries.
+data fleet_converge_apply_receipt_dir_env_name: String = "GUNBC_FLEET_CONVERGE_APPLY_RECEIPT_DIR"
+data fleet_converge_apply_receipt_dir_path_expr: String = "${{ runner.temp }}/fleet-converge-apply-receipt"
 
 // Compose the plan receipt (pack) path from a run-scoped plan-artifact directory. Used by the
 // PRODUCER (the plan step, which owns the dir) to write the pack into
@@ -182,6 +204,86 @@ fn admit_fleet_plan_anchor_wet(anchor: String) -> FleetPlanAnchorAdmission {
               PackOutsideAnchor {
                 anchor: anchor, pack_path: pack_path,
                 canonical_anchor: canonical_anchor, canonical_pack: canonical_pack,
+              }
+            }
+          }
+        }
+    }
+  }
+}
+
+// THE RECEIPT-DIR ADMISSION, the sibling of the anchor admission above, spelled the same way: the
+// receipt is a CONSTANT file name inside an ADMITTED directory. The probes are argv `realpath -e` of
+// the dir and of the receipt, each deciding by its OWN rc (no pipe), and containment is the canonical
+// SEPARATOR prefix, never a string prefix. Cross-run readers enter here for the apply receipt; the
+// four typed refusals are: env absent, receipt absent, realpath refused, receipt outside the dir.
+type FleetApplyReceiptDirAdmission
+  = ReceiptDirAdmitted { receipt_dir: String }
+  | ReceiptDirEnvAbsent { variable: String, detail: String }
+  | ReceiptAbsent { receipt_path: String }
+  | ReceiptProbeRefused { path: String, exit_code: Int, detail: String }
+  | ReceiptOutsideDir { receipt_dir: String, receipt_path: String, canonical_dir: String, canonical_receipt: String }
+
+fn fleet_apply_receipt_dir_admission_text(a: FleetApplyReceiptDirAdmission) -> String {
+  match a {
+    ReceiptDirAdmitted { receipt_dir: d } => join(["receipt dir admitted: ", d], "")
+    ReceiptDirEnvAbsent { variable: v, detail: d } =>
+      join(["ApplyReceiptDirAbsent — ", v, " ", d, "; the apply-receipt directory is a required input, there is no default and no fallback path"], "")
+    ReceiptAbsent { receipt_path: p } =>
+      join(["ApplyReceiptAbsent — no regular receipt file at ", p, "; the receipt dir does not carry this run's apply receipt"], "")
+    ReceiptProbeRefused { path: p, exit_code: c, detail: d } =>
+      join(["ApplyReceiptProbeRefused — realpath -e refused for ", p, " (exit ", to_string(c), "): ", d, "; refusing to decide containment on a path realpath cannot canonicalize"], "")
+    ReceiptOutsideDir { receipt_dir: d, receipt_path: p, canonical_dir: cd, canonical_receipt: cr } =>
+      join([
+        "ApplyReceiptOutsideDir — the receipt at ", p, " canonicalizes to ", cr,
+        ", which is not under the canonical receipt dir ", cd, " plus a separator; a symlinked or prefix-sibling receipt must not be read through this dir",
+      ], "")
+  }
+}
+
+// Read the receipt dir from its env name and admit it. Every cross-run apply-receipt reader enters
+// here, so the four typed refusals are spelled once.
+fn admit_fleet_apply_receipt_dir_env_wet() -> FleetApplyReceiptDirAdmission {
+  match actions_variable_read(name: fleet_converge_apply_receipt_dir_env_name) {
+    ActionsVariableAbsent { variable: v, detail: d } =>
+      ReceiptDirEnvAbsent { variable: v, detail: d }
+    ActionsVariablePresent { value: dir } =>
+      if dir == "" {
+        ReceiptDirEnvAbsent { variable: fleet_converge_apply_receipt_dir_env_name, detail: "is set but empty" }
+      } else {
+        admit_fleet_apply_receipt_dir_wet(receipt_dir: dir)
+      }
+  }
+}
+
+// Admit a RECEIPT DIRECTORY: the receipt must exist as a regular file directly reachable at the
+// constant name, both paths must canonicalize, and the canonical receipt must sit under the
+// canonical dir followed by a SEPARATOR -- mirror of the anchor rule; a string prefix is not
+// containment.
+fn admit_fleet_apply_receipt_dir_wet(receipt_dir: String) -> FleetApplyReceiptDirAdmission {
+  let receipt_path = fleet_plan_artifact_path_at(run_artifact_dir: receipt_dir, name: fleet_converge_apply_receipt_name)
+  match run_shell_command_capture(command: test_regular_file_command(path: receipt_path), transport: LocalExec) {
+    ProcessRefused { exit_code: _, stderr: _ } => ReceiptAbsent { receipt_path: receipt_path }
+    _ => match run_shell_command_capture(command: realpath_canonical_command(path: receipt_dir), transport: LocalExec) {
+      ProcessRefused { exit_code: c, stderr: e } =>
+        ReceiptProbeRefused { path: receipt_dir, exit_code: c, detail: trim(s: e) }
+      ProcessOutputAbsent =>
+        ReceiptProbeRefused { path: receipt_dir, exit_code: 0, detail: "realpath succeeded without printing a canonical path" }
+      ProcessOutputPresent { text: raw_dir } =>
+        match run_shell_command_capture(command: realpath_canonical_command(path: receipt_path), transport: LocalExec) {
+          ProcessRefused { exit_code: c, stderr: e } =>
+            ReceiptProbeRefused { path: receipt_path, exit_code: c, detail: trim(s: e) }
+          ProcessOutputAbsent =>
+            ReceiptProbeRefused { path: receipt_path, exit_code: 0, detail: "realpath succeeded without printing a canonical path" }
+          ProcessOutputPresent { text: raw_receipt } => {
+            let canonical_dir = trim(s: raw_dir)
+            let canonical_receipt = trim(s: raw_receipt)
+            if starts_with(s: canonical_receipt, prefix: join([canonical_dir, "/"], "")) {
+              ReceiptDirAdmitted { receipt_dir: receipt_dir }
+            } else {
+              ReceiptOutsideDir {
+                receipt_dir: receipt_dir, receipt_path: receipt_path,
+                canonical_dir: canonical_dir, canonical_receipt: canonical_receipt,
               }
             }
           }

@@ -30,6 +30,7 @@ import gunbc.actions_run_binding {
 }
 import gunbc.fleet.fleet_plan_artifact_location {
   admit_fleet_plan_anchor_env_wet, AnchorAdmitted, fleet_plan_anchor_admission_text,
+  admit_fleet_apply_receipt_dir_env_wet, ReceiptDirAdmitted, fleet_apply_receipt_dir_admission_text,
   fleet_plan_receipt_path_in, fleet_plan_artifact_path_at, fleet_converge_apply_receipt_name,
 }
 import gunbc.fleet.fleet_converge_receipt {
@@ -652,8 +653,11 @@ fn rlm_launch_deployment_receipt_bound(
   let routed_base = rlm_routed_base_url(spec: spec)
   let opened = window_snapshot(context: context, instance: instance, routed_base: routed_base)
   let origin_main = read_remote_main_hex()
-  // Both predecessor receipts live in the plan run's anchored artifact directory, admitted and
-  // containment-checked here; there is no fixed shared path to read them through.
+  // The two predecessor receipts arrive by SEPARATE admitted handles (review 99467;
+  // gunbc.design_argument::single_authority): the plan pack is carried only by the plan artifact
+  // downloaded into the anchor, the apply receipt only by the receipt artifact downloaded into the
+  // receipt dir. Each reader admits its own dir and reads one constant name inside it; neither
+  // download can overwrite a member the other carries.
   let receipt_anchor = admit_fleet_plan_anchor_env_wet()
   let plan = match receipt_anchor {
     AnchorAdmitted { anchor: a } => match read_fleet_converge_plan_receipt_at(path: fleet_plan_receipt_path_in(run_artifact_dir: a)) {
@@ -662,12 +666,12 @@ fn rlm_launch_deployment_receipt_bound(
     }
     refused => PlanReceiptUnreadable { reason: fleet_plan_anchor_admission_text(a: refused) }
   }
-  let apply = match receipt_anchor {
-    AnchorAdmitted { anchor: a } => match read_fleet_converge_apply_receipt_at(path: fleet_plan_artifact_path_at(run_artifact_dir: a, name: fleet_converge_apply_receipt_name)) {
+  let apply = match admit_fleet_apply_receipt_dir_env_wet() {
+    ReceiptDirAdmitted { receipt_dir: d } => match read_fleet_converge_apply_receipt_at(path: fleet_plan_artifact_path_at(run_artifact_dir: d, name: fleet_converge_apply_receipt_name)) {
       FleetConvergeApplyReceiptDecoded { receipt: a } => ApplyReceiptRead { receipt: a }
       FleetConvergeApplyReceiptUnreadable { reason: why } => ApplyReceiptUnreadable { reason: why }
     }
-    refused => ApplyReceiptUnreadable { reason: fleet_plan_anchor_admission_text(a: refused) }
+    refused => ApplyReceiptUnreadable { reason: fleet_apply_receipt_dir_admission_text(a: refused) }
   }
   let dashboard = match read_live_deploy_apply_receipt_at(path: live_deploy_apply_receipt_artifact_path_for(instance_id: instance.instance_id as String)) {
     LiveDeployApplyReceiptDecoded { receipt: d } => DashboardReceiptRead { receipt: d }
