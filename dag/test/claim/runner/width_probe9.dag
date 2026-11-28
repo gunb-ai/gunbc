@@ -1,0 +1,201 @@
+module test.claim.runner.width_probe9
+
+// TEMPORARY PROBE (not for commit). Reveals, through the REAL fold's envelope composition
+// (runner_slot_allocation::envelope_final + memory_admitted_width_of_envelope, the same calls the
+// committed-width fold makes at lines 602-617): srv4's memory axis under a ONE-SEAT ruled pool;
+// srv3's under its TWO-SEAT ruled pool; srv4's under the HOLD carve (one CI slot) and pool 0;
+// srv1's under grant vs footprint user-work pricings. Committed width = this memory axis while
+// memory binds (the equivalence claims below prove it at the realized committed widths).
+// The ladder claims compare ge(axis, n) against 1; the DID-NOT-HOLD diffs read as the ladder.
+import gunbc.fabric.fabric_control_plane_charge { HostFabricControlPlaneClaim, ControlPlaneNotPlaced, ControlPlaneClaimResolved, ControlPlaneClaimUnmeasured }
+import gunbc.live_deploy.served_slice_charge { HostServedDeploymentClaim, ServedDeploymentNotPlaced, ServedDeploymentClaimResolved, ServedDeploymentClaimUnmeasured }
+import gunbc.host.host_memory_observation { HostUsableRam, HostUsableRamMeasured, HostUsableRamConservativeLowerBound, HostUsableRamUnmeasured, HostFixedOverhead, HostFixedOverheadMeasured, HostFixedOverheadAllowance, HostFixedOverheadUnmeasured }
+import gunbc.runner.runner_slot_allocation {
+  HostWidthFacts, host_width_facts, SessionReservationBytesResolution, ReservationBytes,
+  ReservationBytesNotApplicable, ReservationBytesUnestablished,
+  RunnerMemoryEnvelope, RunnerMemoryEnvelopeDerived, RunnerMemoryEnvelopeUnestablished,
+  envelope_final, memory_admitted_width_of_envelope,
+  committed_width_of_over, gunbc_runner_committed_width, host_memory_admitted_width, RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved,
+  RunnerWidthUnresolvedCause, WidthMemoryDenominatorUnestablished, WidthSlotShapeInadmissible,
+  WidthComputeOfferAbsent, WidthServingMemoryUnestablished,
+  runner_slot_membership, RunnerSlotMembership, CommittedSlotMember,
+  SlotMembershipWidthUnresolved, SlotOutsideCommittedPopulation,
+  SlotServesFabricExecution, SlotServesGitHubActions,
+  transitional_ci_slot_memory_max_of_envelope_over, runner_memory_envelope_bytes_of,
+  gunbc_runner_slot_memory_max, microvm_slot_realization_rows,
+  MicrovmSlotRealization, MicrovmSlotRealizationRow, MicrovmSlotRealized,
+  host_authored_microvm_slots,
+}
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
+import gunbc.runner.runner_slot_desired { host_build_pool_reservation, ruled_seats_driven_pool }
+import gunbc.serving.serving_reservation { host_memory_reserved }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4, HostIdentity }
+import gunbc.live_deploy.slice_bounds { user_work_slot_memory_max }
+import gunbc.live_deploy.serving_child_observations { user_work_serving_census_headroom }
+import std.types { Bool, Int }
+import std.nat { Nat, Succ, Zero }
+import std.measure { ByteSize, byte_size, byte_size_count }
+import std.optional { Optional, Present, Absent }
+
+fn ge(a: Int, n: Int) -> Int { if n - a - 1 < 0 { 1 } else { 0 } }
+fn nat_of(k: Int) -> Nat { if k <= 0 { Zero } else { Succ { prev: nat_of(k - 1) } } }
+fn unit_i() -> Int { byte_size_count(b: user_work_slot_memory_max()) }
+fn census_i() -> Int { byte_size_count(b: user_work_serving_census_headroom()) }
+
+fn bytes_of(b: ByteSize) -> Int { byte_size_count(b: b) }
+
+fn usable_count(u: HostUsableRam) -> Int {
+  match u {
+    HostUsableRamMeasured { bytes: b, provenance: _ } => bytes_of(b)
+    HostUsableRamConservativeLowerBound { bytes: b, basis: _ } => bytes_of(b)
+    HostUsableRamUnmeasured { reason: _ } => -97
+  }
+}
+
+fn overhead_count(o: HostFixedOverhead) -> Int {
+  match o {
+    HostFixedOverheadMeasured { bytes: b, provenance: _ } => bytes_of(b)
+    HostFixedOverheadAllowance { bytes: b, reason: _ } => bytes_of(b)
+    HostFixedOverheadUnmeasured { reason: _ } => -99
+  }
+}
+
+fn session_count(s: SessionReservationBytesResolution) -> Int {
+  match s {
+    ReservationBytes { bytes: b } => bytes_of(b)
+    ReservationBytesNotApplicable => 0
+    ReservationBytesUnestablished { cause: _ } => -98
+  }
+}
+
+fn cp_count(c: HostFabricControlPlaneClaim) -> Int {
+  match c {
+    ControlPlaneNotPlaced => 0
+    ControlPlaneClaimResolved { memory: m } => bytes_of(m)
+    ControlPlaneClaimUnmeasured { cause: _ } => -95
+  }
+}
+
+fn dep_count(sd: HostServedDeploymentClaim) -> Int {
+  match sd {
+    ServedDeploymentNotPlaced => 0
+    ServedDeploymentClaimResolved { memory: m } => bytes_of(m)
+    ServedDeploymentClaimUnmeasured { cause: _ } => -94
+  }
+}
+
+fn serving_count(host: HostIdentity) -> Int {
+  match host_memory_reserved(host: host) {
+    Present { value: v } => bytes_of(v)
+    Absent => -96
+  }
+}
+
+// The fold's own envelope composition with a SUPPLIED build pool (envelope_final subtracts the
+// oomd floor internally, as the committed-width fold calls it at lines 602-604).
+fn axis_over(host: HostIdentity, pool: ByteSize) -> Int {
+  let f: HostWidthFacts = host_width_facts(host: host)
+  let us: Int = usable_count(f.usable_ram)
+  let ov: Int = overhead_count(f.fixed_overhead)
+  let se: Int = session_count(f.session)
+  let cp: Int = cp_count(f.control_plane)
+  let sd: Int = dep_count(f.served_deployment)
+  let sv: Int = serving_count(host)
+  if us < 0 { us } else {
+    if ov < 0 { ov } else {
+      if se < 0 { se } else {
+        if cp < 0 { cp } else {
+          if sd < 0 { sd } else {
+            if sv < 0 { sv } else {
+              match envelope_final(
+                usable: byte_size(us), overhead: byte_size(ov), session: byte_size(se),
+                control_plane: byte_size(cp), served_deployment: byte_size(sd),
+                serving: byte_size(sv), build_pool: pool) {
+                RunnerMemoryEnvelopeDerived { bytes: b } => memory_admitted_width_of_envelope(envelope: b, authored_slots: f.authored_slots)
+                RunnerMemoryEnvelopeUnestablished { cause: _ } => -93
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// srv4's realized rows: its authored set is empty (no microvm slots on srv4), so the standing
+// rows list is the honest input.
+fn row_srv1(i: Int) -> MicrovmSlotRealizationRow {
+  MicrovmSlotRealizationRow {
+    slot: RunnerSlotIdentity { host: operator_host_srv1, slot_index: nat_of(i) },
+    realization: MicrovmSlotRealized { observed_at: "probe", reading: "probe" },
+  }
+}
+fn rows_srv1_realized() -> List<MicrovmSlotRealizationRow> {
+  [row_srv1(13), row_srv1(14)]
+}
+
+// PROBE9: final-tree numbers at the branch-1 (one-seat srv4 card) table state.
+fn c4() -> Int { match gunbc_runner_committed_width(host: operator_host_srv4) { RunnerWidthDerived { slots: n } => n _ => -1 } }
+fn a4s1() -> Int { axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Succ { prev: Zero })) }
+fn a4lv() -> Int { axis_over(operator_host_srv4, host_build_pool_reservation(host: operator_host_srv4)) }
+fn ad4() -> Int { host_memory_admitted_width(host: operator_host_srv4) }
+fn a4c() -> Int { axis_over(operator_host_srv4, gunbc_runner_slot_memory_max()) }
+test fn p_a4c_9() -> Bool { ge(a4c(), 9) == 1 }
+test fn p_a4c_10() -> Bool { ge(a4c(), 10) == 1 }
+test fn p_a4c_11() -> Bool { ge(a4c(), 11) == 1 }
+test fn p_a4c_12() -> Bool { ge(a4c(), 12) == 1 }
+test fn p_a4c_13() -> Bool { ge(a4c(), 13) == 1 }
+test fn p_a4c_14() -> Bool { ge(a4c(), 14) == 1 }
+test fn p_a4c_15() -> Bool { ge(a4c(), 15) == 1 }
+test fn p_a4c_16() -> Bool { ge(a4c(), 16) == 1 }
+fn c3() -> Int { match gunbc_runner_committed_width(host: operator_host_srv3) { RunnerWidthDerived { slots: n } => n _ => -1 } }
+fn c1() -> Int { match gunbc_runner_committed_width(host: operator_host_srv1) { RunnerWidthDerived { slots: n } => n _ => -1 } }
+test fn p_c4_10() -> Bool { ge(c4(), 10) == 1 }
+test fn p_c4_11() -> Bool { ge(c4(), 11) == 1 }
+test fn p_c4_12() -> Bool { ge(c4(), 12) == 1 }
+test fn p_c4_13() -> Bool { ge(c4(), 13) == 1 }
+test fn p_c4_14() -> Bool { ge(c4(), 14) == 1 }
+test fn p_c4_15() -> Bool { ge(c4(), 15) == 1 }
+test fn p_c4_16() -> Bool { ge(c4(), 16) == 1 }
+test fn p_a4s1_10() -> Bool { ge(a4s1(), 10) == 1 }
+test fn p_a4s1_11() -> Bool { ge(a4s1(), 11) == 1 }
+test fn p_a4s1_12() -> Bool { ge(a4s1(), 12) == 1 }
+test fn p_a4s1_13() -> Bool { ge(a4s1(), 13) == 1 }
+test fn p_a4s1_14() -> Bool { ge(a4s1(), 14) == 1 }
+test fn p_a4s1_15() -> Bool { ge(a4s1(), 15) == 1 }
+test fn p_a4s1_16() -> Bool { ge(a4s1(), 16) == 1 }
+test fn p_a4lv_10() -> Bool { ge(a4lv(), 10) == 1 }
+test fn p_a4lv_11() -> Bool { ge(a4lv(), 11) == 1 }
+test fn p_a4lv_12() -> Bool { ge(a4lv(), 12) == 1 }
+test fn p_a4lv_13() -> Bool { ge(a4lv(), 13) == 1 }
+test fn p_a4lv_14() -> Bool { ge(a4lv(), 14) == 1 }
+test fn p_a4lv_15() -> Bool { ge(a4lv(), 15) == 1 }
+test fn p_a4lv_16() -> Bool { ge(a4lv(), 16) == 1 }
+test fn p_ad4_10() -> Bool { ge(ad4(), 10) == 1 }
+test fn p_ad4_11() -> Bool { ge(ad4(), 11) == 1 }
+test fn p_ad4_12() -> Bool { ge(ad4(), 12) == 1 }
+test fn p_ad4_13() -> Bool { ge(ad4(), 13) == 1 }
+test fn p_ad4_14() -> Bool { ge(ad4(), 14) == 1 }
+test fn p_ad4_15() -> Bool { ge(ad4(), 15) == 1 }
+test fn p_ad4_16() -> Bool { ge(ad4(), 16) == 1 }
+test fn p_c3_9() -> Bool { ge(c3(), 9) == 1 }
+test fn p_c3_10() -> Bool { ge(c3(), 10) == 1 }
+test fn p_c3_11() -> Bool { ge(c3(), 11) == 1 }
+test fn p_c3_12() -> Bool { ge(c3(), 12) == 1 }
+test fn p_c3_13() -> Bool { ge(c3(), 13) == 1 }
+test fn p_c1_4() -> Bool { ge(c1(), 4) == 1 }
+test fn p_c1_5() -> Bool { ge(c1(), 5) == 1 }
+test fn p_c1_6() -> Bool { ge(c1(), 6) == 1 }
+test fn p_c1_7() -> Bool { ge(c1(), 7) == 1 }
+test fn p_c1_8() -> Bool { ge(c1(), 8) == 1 }
+test fn p_pool_seat1() -> Bool {
+  byte_size_count(b: host_build_pool_reservation(host: operator_host_srv4))
+    == byte_size_count(b: ruled_seats_driven_pool(host: operator_host_srv4, seats: Succ { prev: Zero }))
+}
+test fn p_pool_carve() -> Bool {
+  byte_size_count(b: host_build_pool_reservation(host: operator_host_srv4))
+    == byte_size_count(b: gunbc_runner_slot_memory_max())
+}
+test fn p_pool_zero() -> Bool {
+  byte_size_count(b: host_build_pool_reservation(host: operator_host_srv4)) == 0
+}

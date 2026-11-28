@@ -1,0 +1,37 @@
+module test.claim.runner.conjunct_probe11
+
+// TEMPORARY probe (DO NOT COMMIT): behavioral contract for the a_live transitional-grant
+// conjuncts at this head. q1 pins the released arm's grant positive; q2 pins the charged
+// arm's grant strictly below the released arm's.
+
+import gunbc.runner.runner_slot_allocation {
+  HostWidthFacts, host_width_facts, runner_memory_envelope_bytes_of,
+  transitional_ci_slot_memory_max_of_envelope_over, host_authored_microvm_slots,
+  microvm_slot_realization_rows,
+}
+import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
+import std.measure { byte_size, byte_size_count }
+import test.claim.runner.runner_slot_allocation_witness { srv1_realized_rows }
+
+test fn q1_released_grant_positive() -> Bool {
+  let f: HostWidthFacts = host_width_facts(host: operator_host_srv1)
+  byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(
+    envelope: byte_size(runner_memory_envelope_bytes_of(f: f)),
+    authored_slots: host_authored_microvm_slots(host: operator_host_srv1),
+    transitional_count: 1,
+    rows: microvm_slot_realization_rows())) > 0
+}
+
+test fn q2_charged_grant_smaller() -> Bool {
+  let f: HostWidthFacts = host_width_facts(host: operator_host_srv1)
+  byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(
+    envelope: byte_size(runner_memory_envelope_bytes_of(f: f)),
+    authored_slots: host_authored_microvm_slots(host: operator_host_srv1),
+    transitional_count: 1,
+    rows: srv1_realized_rows()))
+    < byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(
+      envelope: byte_size(runner_memory_envelope_bytes_of(f: f)),
+      authored_slots: host_authored_microvm_slots(host: operator_host_srv1),
+      transitional_count: 1,
+      rows: microvm_slot_realization_rows()))
+}

@@ -1,0 +1,243 @@
+module test.claim.runner.width_probe7
+
+// TEMPORARY PROBE (not for commit). Reveals, through the REAL fold's envelope composition
+// (runner_slot_allocation::envelope_final + memory_admitted_width_of_envelope, the same calls the
+// committed-width fold makes at lines 602-617): srv4's memory axis under a ONE-SEAT ruled pool;
+// srv3's under its TWO-SEAT ruled pool; srv4's under the HOLD carve (one CI slot) and pool 0;
+// srv1's under grant vs footprint user-work pricings. Committed width = this memory axis while
+// memory binds (the equivalence claims below prove it at the realized committed widths).
+// The ladder claims compare ge(axis, n) against 1; the DID-NOT-HOLD diffs read as the ladder.
+import gunbc.fabric.fabric_control_plane_charge { HostFabricControlPlaneClaim, ControlPlaneNotPlaced, ControlPlaneClaimResolved, ControlPlaneClaimUnmeasured }
+import gunbc.live_deploy.served_slice_charge { HostServedDeploymentClaim, ServedDeploymentNotPlaced, ServedDeploymentClaimResolved, ServedDeploymentClaimUnmeasured }
+import gunbc.host.host_memory_observation { HostUsableRam, HostUsableRamMeasured, HostUsableRamConservativeLowerBound, HostUsableRamUnmeasured, HostFixedOverhead, HostFixedOverheadMeasured, HostFixedOverheadAllowance, HostFixedOverheadUnmeasured }
+import gunbc.runner.runner_slot_allocation {
+  HostWidthFacts, host_width_facts, SessionReservationBytesResolution, ReservationBytes,
+  ReservationBytesNotApplicable, ReservationBytesUnestablished,
+  RunnerMemoryEnvelope, RunnerMemoryEnvelopeDerived, RunnerMemoryEnvelopeUnestablished,
+  envelope_final, memory_admitted_width_of_envelope,
+  committed_width_of_over, RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved,
+  RunnerWidthUnresolvedCause, WidthMemoryDenominatorUnestablished, WidthSlotShapeInadmissible,
+  WidthComputeOfferAbsent, WidthServingMemoryUnestablished,
+  runner_slot_membership, RunnerSlotMembership, CommittedSlotMember,
+  SlotMembershipWidthUnresolved, SlotOutsideCommittedPopulation,
+  SlotServesFabricExecution, SlotServesGitHubActions,
+  transitional_ci_slot_memory_max_of_envelope_over, runner_memory_envelope_bytes_of,
+  gunbc_runner_slot_memory_max, microvm_slot_realization_rows,
+  MicrovmSlotRealization, MicrovmSlotRealizationRow, MicrovmSlotRealized,
+  host_authored_microvm_slots,
+}
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
+import gunbc.runner.runner_slot_desired { host_build_pool_reservation, ruled_seats_driven_pool }
+import gunbc.serving.serving_reservation { host_memory_reserved }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4, HostIdentity }
+import gunbc.live_deploy.slice_bounds { user_work_slot_memory_max }
+import gunbc.live_deploy.serving_child_observations { user_work_serving_census_headroom }
+import std.types { Bool, Int }
+import std.nat { Nat, Succ, Zero }
+import std.measure { ByteSize, byte_size, byte_size_count }
+import std.optional { Optional, Present, Absent }
+
+fn ge(a: Int, n: Int) -> Int { if n - a - 1 < 0 { 1 } else { 0 } }
+fn nat_of(k: Int) -> Nat { if k <= 0 { Zero } else { Succ { prev: nat_of(k - 1) } } }
+fn unit_i() -> Int { byte_size_count(b: user_work_slot_memory_max()) }
+fn census_i() -> Int { byte_size_count(b: user_work_serving_census_headroom()) }
+
+fn bytes_of(b: ByteSize) -> Int { byte_size_count(b: b) }
+
+fn usable_count(u: HostUsableRam) -> Int {
+  match u {
+    HostUsableRamMeasured { bytes: b, provenance: _ } => bytes_of(b)
+    HostUsableRamConservativeLowerBound { bytes: b, basis: _ } => bytes_of(b)
+    HostUsableRamUnmeasured { reason: _ } => -97
+  }
+}
+
+fn overhead_count(o: HostFixedOverhead) -> Int {
+  match o {
+    HostFixedOverheadMeasured { bytes: b, provenance: _ } => bytes_of(b)
+    HostFixedOverheadAllowance { bytes: b, reason: _ } => bytes_of(b)
+    HostFixedOverheadUnmeasured { reason: _ } => -99
+  }
+}
+
+fn session_count(s: SessionReservationBytesResolution) -> Int {
+  match s {
+    ReservationBytes { bytes: b } => bytes_of(b)
+    ReservationBytesNotApplicable => 0
+    ReservationBytesUnestablished { cause: _ } => -98
+  }
+}
+
+fn cp_count(c: HostFabricControlPlaneClaim) -> Int {
+  match c {
+    ControlPlaneNotPlaced => 0
+    ControlPlaneClaimResolved { memory: m } => bytes_of(m)
+    ControlPlaneClaimUnmeasured { cause: _ } => -95
+  }
+}
+
+fn dep_count(sd: HostServedDeploymentClaim) -> Int {
+  match sd {
+    ServedDeploymentNotPlaced => 0
+    ServedDeploymentClaimResolved { memory: m } => bytes_of(m)
+    ServedDeploymentClaimUnmeasured { cause: _ } => -94
+  }
+}
+
+fn serving_count(host: HostIdentity) -> Int {
+  match host_memory_reserved(host: host) {
+    Present { value: v } => bytes_of(v)
+    Absent => -96
+  }
+}
+
+// The fold's own envelope composition with a SUPPLIED build pool (envelope_final subtracts the
+// oomd floor internally, as the committed-width fold calls it at lines 602-604).
+fn axis_over(host: HostIdentity, pool: ByteSize) -> Int {
+  let f: HostWidthFacts = host_width_facts(host: host)
+  let us: Int = usable_count(f.usable_ram)
+  let ov: Int = overhead_count(f.fixed_overhead)
+  let se: Int = session_count(f.session)
+  let cp: Int = cp_count(f.control_plane)
+  let sd: Int = dep_count(f.served_deployment)
+  let sv: Int = serving_count(host)
+  if us < 0 { us } else {
+    if ov < 0 { ov } else {
+      if se < 0 { se } else {
+        if cp < 0 { cp } else {
+          if sd < 0 { sd } else {
+            if sv < 0 { sv } else {
+              match envelope_final(
+                usable: byte_size(us), overhead: byte_size(ov), session: byte_size(se),
+                control_plane: byte_size(cp), served_deployment: byte_size(sd),
+                serving: byte_size(sv), build_pool: pool) {
+                RunnerMemoryEnvelopeDerived { bytes: b } => memory_admitted_width_of_envelope(envelope: b, authored_slots: f.authored_slots)
+                RunnerMemoryEnvelopeUnestablished { cause: _ } => -93
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// srv4's realized rows: its authored set is empty (no microvm slots on srv4), so the standing
+// rows list is the honest input.
+fn row_srv1(i: Int) -> MicrovmSlotRealizationRow {
+  MicrovmSlotRealizationRow {
+    slot: RunnerSlotIdentity { host: operator_host_srv1, slot_index: nat_of(i) },
+    realization: MicrovmSlotRealized { observed_at: "probe", reading: "probe" },
+  }
+}
+fn rows_srv1_realized() -> List<MicrovmSlotRealizationRow> {
+  [row_srv1(13), row_srv1(14)]
+}
+
+test fn g_v4s1_0() -> Bool { ge(axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Zero)), 0) == 1 }
+test fn g_v4s1_1() -> Bool { ge(axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Zero)), 1) == 1 }
+test fn g_v4s1_2() -> Bool { ge(axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Zero)), 2) == 1 }
+test fn g_v4s1_3() -> Bool { ge(axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Zero)), 3) == 1 }
+test fn g_v4s1_4() -> Bool { ge(axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Zero)), 4) == 1 }
+test fn g_v4s1_5() -> Bool { ge(axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Zero)), 5) == 1 }
+test fn g_v4s1_6() -> Bool { ge(axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Zero)), 6) == 1 }
+test fn g_v4s1_7() -> Bool { ge(axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Zero)), 7) == 1 }
+test fn g_v4s1_8() -> Bool { ge(axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Zero)), 8) == 1 }
+test fn g_v4s1_9() -> Bool { ge(axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Zero)), 9) == 1 }
+test fn g_v4s1_10() -> Bool { ge(axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Zero)), 10) == 1 }
+test fn g_v4s1_11() -> Bool { ge(axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Zero)), 11) == 1 }
+test fn g_v4s1_12() -> Bool { ge(axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Zero)), 12) == 1 }
+test fn g_v4s1_13() -> Bool { ge(axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Zero)), 13) == 1 }
+test fn g_v4s1_14() -> Bool { ge(axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Zero)), 14) == 1 }
+test fn g_v4s1_15() -> Bool { ge(axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Zero)), 15) == 1 }
+test fn g_v4s1_16() -> Bool { ge(axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Zero)), 16) == 1 }
+test fn g_v4s1_17() -> Bool { ge(axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Zero)), 17) == 1 }
+test fn g_v4s1_18() -> Bool { ge(axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Zero)), 18) == 1 }
+test fn g_v4s1_19() -> Bool { ge(axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Zero)), 19) == 1 }
+test fn g_v4s1_20() -> Bool { ge(axis_over(operator_host_srv4, ruled_seats_driven_pool(host: operator_host_srv4, seats: Zero)), 20) == 1 }
+test fn g_v4sc_13() -> Bool { ge(axis_over(operator_host_srv4, gunbc_runner_slot_memory_max()), 13) == 1 }
+test fn g_v4sc_14() -> Bool { ge(axis_over(operator_host_srv4, gunbc_runner_slot_memory_max()), 14) == 1 }
+test fn g_v4sc_15() -> Bool { ge(axis_over(operator_host_srv4, gunbc_runner_slot_memory_max()), 15) == 1 }
+test fn g_v4sc_16() -> Bool { ge(axis_over(operator_host_srv4, gunbc_runner_slot_memory_max()), 16) == 1 }
+test fn g_v4sc_17() -> Bool { ge(axis_over(operator_host_srv4, gunbc_runner_slot_memory_max()), 17) == 1 }
+test fn g_v4s0_13() -> Bool { ge(axis_over(operator_host_srv4, byte_size(0)), 13) == 1 }
+test fn g_v4s0_14() -> Bool { ge(axis_over(operator_host_srv4, byte_size(0)), 14) == 1 }
+test fn g_v4s0_15() -> Bool { ge(axis_over(operator_host_srv4, byte_size(0)), 15) == 1 }
+test fn g_v4s0_16() -> Bool { ge(axis_over(operator_host_srv4, byte_size(0)), 16) == 1 }
+test fn g_v4s0_17() -> Bool { ge(axis_over(operator_host_srv4, byte_size(0)), 17) == 1 }
+test fn g_v4s0_18() -> Bool { ge(axis_over(operator_host_srv4, byte_size(0)), 18) == 1 }
+test fn g_v3s2_9() -> Bool { ge(axis_over(operator_host_srv3, ruled_seats_driven_pool(host: operator_host_srv3, seats: Succ { prev: Zero })), 9) == 1 }
+test fn g_v3s2_10() -> Bool { ge(axis_over(operator_host_srv3, ruled_seats_driven_pool(host: operator_host_srv3, seats: Succ { prev: Zero })), 10) == 1 }
+test fn g_v3s2_11() -> Bool { ge(axis_over(operator_host_srv3, ruled_seats_driven_pool(host: operator_host_srv3, seats: Succ { prev: Zero })), 11) == 1 }
+test fn g_v3s2_12() -> Bool { ge(axis_over(operator_host_srv3, ruled_seats_driven_pool(host: operator_host_srv3, seats: Succ { prev: Zero })), 12) == 1 }
+test fn g_v3s2_13() -> Bool { ge(axis_over(operator_host_srv3, ruled_seats_driven_pool(host: operator_host_srv3, seats: Succ { prev: Zero })), 13) == 1 }
+test fn g_v1f1_8() -> Bool { ge(axis_over(operator_host_srv1, byte_size(unit_i() * 1 + census_i())), 8) == 1 }
+test fn g_v1f1_9() -> Bool { ge(axis_over(operator_host_srv1, byte_size(unit_i() * 1 + census_i())), 9) == 1 }
+test fn g_v1f1_10() -> Bool { ge(axis_over(operator_host_srv1, byte_size(unit_i() * 1 + census_i())), 10) == 1 }
+test fn g_v1f2_5() -> Bool { ge(axis_over(operator_host_srv1, byte_size(unit_i() * 2 + census_i())), 5) == 1 }
+test fn g_v1f2_6() -> Bool { ge(axis_over(operator_host_srv1, byte_size(unit_i() * 2 + census_i())), 6) == 1 }
+test fn g_v1f2_7() -> Bool { ge(axis_over(operator_host_srv1, byte_size(unit_i() * 2 + census_i())), 7) == 1 }
+test fn g_v1f2_8() -> Bool { ge(axis_over(operator_host_srv1, byte_size(unit_i() * 2 + census_i())), 8) == 1 }
+test fn g_v1f2_9() -> Bool { ge(axis_over(operator_host_srv1, byte_size(unit_i() * 2 + census_i())), 9) == 1 }
+test fn g_v1f3_3() -> Bool { ge(axis_over(operator_host_srv1, byte_size(unit_i() * 3 + census_i())), 3) == 1 }
+test fn g_v1f3_4() -> Bool { ge(axis_over(operator_host_srv1, byte_size(unit_i() * 3 + census_i())), 4) == 1 }
+test fn g_v1f3_5() -> Bool { ge(axis_over(operator_host_srv1, byte_size(unit_i() * 3 + census_i())), 5) == 1 }
+test fn g_v1f3_6() -> Bool { ge(axis_over(operator_host_srv1, byte_size(unit_i() * 3 + census_i())), 6) == 1 }
+test fn g_v1f3_7() -> Bool { ge(axis_over(operator_host_srv1, byte_size(unit_i() * 3 + census_i())), 7) == 1 }
+test fn g_v1f3_8() -> Bool { ge(axis_over(operator_host_srv1, byte_size(unit_i() * 3 + census_i())), 8) == 1 }
+test fn g_v1a3_3() -> Bool { ge(axis_over(operator_host_srv1, byte_size(unit_i() * 4 + census_i())), 3) == 1 }
+test fn g_v1a3_4() -> Bool { ge(axis_over(operator_host_srv1, byte_size(unit_i() * 4 + census_i())), 4) == 1 }
+test fn g_v1a3_5() -> Bool { ge(axis_over(operator_host_srv1, byte_size(unit_i() * 4 + census_i())), 5) == 1 }
+test fn g_v1a3_6() -> Bool { ge(axis_over(operator_host_srv1, byte_size(unit_i() * 4 + census_i())), 6) == 1 }
+test fn g_v1a3_7() -> Bool { ge(axis_over(operator_host_srv1, byte_size(unit_i() * 4 + census_i())), 7) == 1 }
+test fn g_m1_1() -> Bool { ge(mem1(host: operator_host_srv1, idx: 1), 1) == 1 }
+test fn g_m1_2() -> Bool { ge(mem1(host: operator_host_srv1, idx: 1), 2) == 1 }
+test fn g_m2_1() -> Bool { ge(mem1(host: operator_host_srv1, idx: 2), 1) == 1 }
+test fn g_m2_2() -> Bool { ge(mem1(host: operator_host_srv1, idx: 2), 2) == 1 }
+test fn g_m3_1() -> Bool { ge(mem1(host: operator_host_srv1, idx: 3), 1) == 1 }
+test fn g_m3_2() -> Bool { ge(mem1(host: operator_host_srv1, idx: 3), 2) == 1 }
+test fn g_m4_1() -> Bool { ge(mem1(host: operator_host_srv1, idx: 4), 1) == 1 }
+test fn g_m4_2() -> Bool { ge(mem1(host: operator_host_srv1, idx: 4), 2) == 1 }
+test fn g_m5_1() -> Bool { ge(mem1(host: operator_host_srv1, idx: 5), 1) == 1 }
+test fn g_m5_2() -> Bool { ge(mem1(host: operator_host_srv1, idx: 5), 2) == 1 }
+test fn g_m6_1() -> Bool { ge(mem1(host: operator_host_srv1, idx: 6), 1) == 1 }
+test fn g_m6_2() -> Bool { ge(mem1(host: operator_host_srv1, idx: 6), 2) == 1 }
+test fn g_m7_1() -> Bool { ge(mem1(host: operator_host_srv1, idx: 7), 1) == 1 }
+test fn g_m7_2() -> Bool { ge(mem1(host: operator_host_srv1, idx: 7), 2) == 1 }
+test fn g_m13_1() -> Bool { ge(mem1(host: operator_host_srv1, idx: 13), 1) == 1 }
+test fn g_m13_2() -> Bool { ge(mem1(host: operator_host_srv1, idx: 13), 2) == 1 }
+test fn g_m14_1() -> Bool { ge(mem1(host: operator_host_srv1, idx: 14), 1) == 1 }
+test fn g_m14_2() -> Bool { ge(mem1(host: operator_host_srv1, idx: 14), 2) == 1 }
+test fn g_m3_1_1() -> Bool { ge(mem1(host: operator_host_srv3, idx: 1), 1) == 1 }
+test fn g_m3_1_2() -> Bool { ge(mem1(host: operator_host_srv3, idx: 1), 2) == 1 }
+test fn g_m3_5_1() -> Bool { ge(mem1(host: operator_host_srv3, idx: 5), 1) == 1 }
+test fn g_m3_5_2() -> Bool { ge(mem1(host: operator_host_srv3, idx: 5), 2) == 1 }
+test fn g_m3_6_1() -> Bool { ge(mem1(host: operator_host_srv3, idx: 6), 1) == 1 }
+test fn g_m3_6_2() -> Bool { ge(mem1(host: operator_host_srv3, idx: 6), 2) == 1 }
+test fn g_m3_7_1() -> Bool { ge(mem1(host: operator_host_srv3, idx: 7), 1) == 1 }
+test fn g_m3_7_2() -> Bool { ge(mem1(host: operator_host_srv3, idx: 7), 2) == 1 }
+test fn g_m3_13_1() -> Bool { ge(mem1(host: operator_host_srv3, idx: 13), 1) == 1 }
+test fn g_m3_13_2() -> Bool { ge(mem1(host: operator_host_srv3, idx: 13), 2) == 1 }
+test fn g_m3_14_1() -> Bool { ge(mem1(host: operator_host_srv3, idx: 14), 1) == 1 }
+test fn g_m3_14_2() -> Bool { ge(mem1(host: operator_host_srv3, idx: 14), 2) == 1 }
+fn rcw_live() -> RunnerWidthUnresolvedCause {
+  match committed_width_of_over(f: host_width_facts(host: operator_host_srv1), rows: microvm_slot_realization_rows) {
+    RunnerWidthUnresolved { cause: c } => c
+    _ => WidthComputeOfferAbsent { host: operator_host_srv1 }
+  }
+}
+test fn c2_shape() -> Bool { match rcw_live() { WidthSlotShapeInadmissible { reason: _ } => true _ => false } }
+test fn c2_denom() -> Bool { match rcw_live() { WidthMemoryDenominatorUnestablished { host: _, cause: _ } => true _ => false } }
+test fn c2_serving() -> Bool { match rcw_live() { WidthServingMemoryUnestablished { host: _, reason: _ } => true _ => false } }
+test fn c2_ok() -> Bool { match committed_width_of_over(f: host_width_facts(host: operator_host_srv1), rows: microvm_slot_realization_rows) { RunnerWidthDerived { slots: _ } => true _ => false } }
+test fn g_v1s0_7() -> Bool { ge(axis_over(operator_host_srv1, byte_size(0)), 7) == 1 }
+test fn g_v1s0_8() -> Bool { ge(axis_over(operator_host_srv1, byte_size(0)), 8) == 1 }
+test fn g_v1s0_9() -> Bool { ge(axis_over(operator_host_srv1, byte_size(0)), 9) == 1 }
+
+fn mem1(host: HostIdentity, idx: Int) -> Int {
+  match runner_slot_membership(host: host, slot_index: nat_of(idx)) {
+    CommittedSlotMember { identity: _, purpose: SlotServesFabricExecution } => 2
+    CommittedSlotMember { identity: _, purpose: SlotServesGitHubActions } => 1
+    _ => 0
+  }
+}

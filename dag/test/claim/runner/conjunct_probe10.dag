@@ -1,0 +1,76 @@
+module test.claim.runner.conjunct_probe10
+
+// TEMPORARY probe: splits a_live_microvm_controller_restores_the_charge_and_srv1s_width_falls_back
+// into its conjuncts to find which one fails at this head.
+
+import gunbc.runner.runner_slot_allocation {
+  HostWidthFacts, host_width_facts, runner_memory_envelope_bytes_of,
+  memory_admitted_width_of_envelope_over, transitional_ci_slot_memory_max_of_envelope_over,
+  committed_width_of_over, gunbc_runner_committed_width, RunnerWidthResolution,
+  RunnerWidthDerived, RunnerWidthUnresolved, RunnerWidthUnresolvedCause,
+  WidthSlotShapeInadmissible, host_authored_microvm_slots, microvm_slot_realization_rows,
+  gunbc_microvm_shakedown_slot_charge, authored_microvm_slot_charge, srv1_revision_job_slot,
+  host_memory_admitted_width,
+}
+import gunbc.runner.runner_slot_desired { gunbc_runner_slot_memory_max }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
+import std.measure { ByteSize, byte_size, byte_size_count }
+import test.claim.runner.runner_slot_allocation_witness { srv1_realized_rows }
+
+test fn q1_admitted_zero_under_charged_rows() -> Bool {
+  let f: HostWidthFacts = host_width_facts(host: operator_host_srv1)
+  let authored = host_authored_microvm_slots(host: operator_host_srv1)
+  memory_admitted_width_of_envelope_over(envelope: byte_size(runner_memory_envelope_bytes_of(f: f)), authored_slots: authored, rows: srv1_realized_rows()) == 0
+}
+test fn q2_live_admitted_five() -> Bool { host_memory_admitted_width(host: operator_host_srv1) == 5 }
+test fn q3_charged_fold_refuses_shape() -> Bool {
+  let f: HostWidthFacts = host_width_facts(host: operator_host_srv1)
+  match committed_width_of_over(f: f, rows: srv1_realized_rows()) {
+    RunnerWidthUnresolved { cause: WidthSlotShapeInadmissible { reason: _ } } => true
+    _ => false
+  }
+}
+test fn q4_live_committed_six() -> Bool {
+  match gunbc_runner_committed_width(host: operator_host_srv1) {
+    RunnerWidthDerived { slots: w } => w == 6
+    RunnerWidthUnresolved { cause: _ } => false
+  }
+}
+test fn q5_transitional_charged_equals_grant() -> Bool {
+  let f: HostWidthFacts = host_width_facts(host: operator_host_srv1)
+  let envelope = runner_memory_envelope_bytes_of(f: f)
+  let authored = host_authored_microvm_slots(host: operator_host_srv1)
+  let fleet = byte_size_count(b: gunbc_runner_slot_memory_max)
+  let shakedown_charge = byte_size_count(b: gunbc_microvm_shakedown_slot_charge())
+  let revision_charge = byte_size_count(b: authored_microvm_slot_charge(slot: srv1_revision_job_slot()))
+  let grant_charged = envelope - shakedown_charge - revision_charge - 1 * fleet
+  byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(
+    envelope: byte_size(runner_memory_envelope_bytes_of(f: f)), authored_slots: authored, transitional_count: 1, rows: srv1_realized_rows()))
+    == grant_charged
+}
+test fn q6_transitional_released_equals_grant() -> Bool {
+  let f: HostWidthFacts = host_width_facts(host: operator_host_srv1)
+  let envelope = runner_memory_envelope_bytes_of(f: f)
+  let authored = host_authored_microvm_slots(host: operator_host_srv1)
+  let fleet = byte_size_count(b: gunbc_runner_slot_memory_max)
+  let grant_released = envelope - 5 * fleet
+  byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(
+    envelope: byte_size(runner_memory_envelope_bytes_of(f: f)), authored_slots: authored, transitional_count: 1, rows: microvm_slot_realization_rows))
+    == grant_released
+}
+test fn q7_grants_differ() -> Bool {
+  let f: HostWidthFacts = host_width_facts(host: operator_host_srv1)
+  let envelope = runner_memory_envelope_bytes_of(f: f)
+  let fleet = byte_size_count(b: gunbc_runner_slot_memory_max)
+  let shakedown_charge = byte_size_count(b: gunbc_microvm_shakedown_slot_charge())
+  let revision_charge = byte_size_count(b: authored_microvm_slot_charge(slot: srv1_revision_job_slot()))
+  (envelope - shakedown_charge - revision_charge - 1 * fleet) != (envelope - 5 * fleet)
+}
+test fn q8_envelope_shape() -> Bool {
+  let f: HostWidthFacts = host_width_facts(host: operator_host_srv1)
+  let envelope = runner_memory_envelope_bytes_of(f: f)
+  let fleet = byte_size_count(b: gunbc_runner_slot_memory_max)
+  let shakedown_charge = byte_size_count(b: gunbc_microvm_shakedown_slot_charge())
+  let revision_charge = byte_size_count(b: authored_microvm_slot_charge(slot: srv1_revision_job_slot()))
+  envelope > 0 && fleet > 0 && shakedown_charge > 0 && revision_charge > 0
+}
