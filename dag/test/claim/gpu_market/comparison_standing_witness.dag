@@ -42,12 +42,15 @@ module test.claim.gpu_market.comparison_standing_witness
 import std.types { Bool, List, NonEmptyStr, String }
 import std.optional { Present, Absent }
 import std.list { first_where }
-import std.measure { mebibyte, milliwatt }
+import std.measure { mebibyte, milliwatt, byte_size_count, microsecond_count }
 import extdeps.storage.types { PcieLink, Gen4 }
-import extdeps.external_authority { TranscribedUncited }
-import extdeps.gpu.types { GpuBoardCatalogRow, GpuBoardAdmitted, GpuBoardRefused }
+import extdeps.external_authority { TranscribedUncited, CitedToAuthority, ObservedByReceipt }
+import extdeps.gpu.types { GpuBoardCatalogRow, GpuBoardAdmitted, GpuBoardRefused, GpuDeviceCatalogRow, GpuBandwidthFigure }
 import extdeps.gpu.amd { amd_radeon_ai_pro_r9700_board_catalog, r9700_figures_standing }
-import extdeps.gpu.nvidia { nvidia_rtx_2000_ada_board_catalog, nvidia_b200_sxm_board_catalog, nvidia_rtx_5090_board_catalog }
+import extdeps.gpu.nvidia { nvidia_rtx_2000_ada_board_catalog, nvidia_b200_sxm_board_catalog, nvidia_rtx_5090_board_catalog, nvidia_rtx_2000_ada_catalog, nvidia_h200_nvl_catalog }
+import extdeps.qwen.qwen3_8_flash_next { qwen3_8_flash_next_architecture }
+import gunbc.serving.flash_next_roofline { RooflineCard, roofline_bandwidth, decode_step_floor, mandatory_step_bytes }
+import gunbc.serving.flash_next_predictions { flash_next_b200_fp4_card, flash_next_b200_bandwidth_operator_figure, flash_next_b200_bandwidth_obligation }
 import gunbc.serving.serving_benchmark_run_receipt { ObservedGpu }
 import gunbc.gpu_market.realization_join {
   realization_check_board,
@@ -396,5 +399,133 @@ test fn standing_gate_precedes_the_numeric_verdict() -> Bool {
         BoardCheckPassed { carried: _ } => false
       }
     Absent => false
+  }
+}
+
+// ── THE THIRD NAMED SPECIMEN: THE FIGURE THAT IS NOT THERE, AT THE SITE WHERE BANDWIDTH DECIDES ────
+//
+// displaced_cost verbatim: "the RTX 2000 Ada catalog declares no memory_bandwidth and was still used where
+// bandwidth decides". READ THE SITE FIRST, because it is NOT the gpu_market fold above. That fold declares no
+// bandwidth cause at all: gunbc.gpu_market.realization_join's causes are MemoryAboveCatalog,
+// PowerCapAboveBoardCeiling and LinkAboveBoardEndpoint (dag/gunbc/gpu_market/realization_join.dag:49-51), and
+// its one bandwidth reading is pcie_generation_per_lane_bandwidth (:92) -- a LINK rate, not the catalog's
+// memory_bandwidth. The consumer that decides on the catalog figure is the serving roofline:
+// gunbc.serving.flash_next_roofline::roofline_bandwidth (dag/gunbc/serving/flash_next_roofline.dag:48-53)
+// reads catalog.memory_bandwidth, and decode_step_floor (:152-157) divides the architecture's mandatory bytes
+// by it -- a card's decode floor IS a bandwidth decision, made by the row's own figure.
+//
+// THE SPECIMEN, FROM THE FILE: dag/extdeps/gpu/nvidia.dag:769 declares memory_bandwidth: none inside
+// nvidia_rtx_2000_ada_catalog (the row runs :760-780), and :779 declares dense_tensor_throughput: []. So the
+// row states neither a rate nor a compute figure, and every claim below that needs a card to REACH a floor
+// carries its own positive control -- the same card, field for field, with the lane's registered operator
+// figure -- rather than resting on an absence arm that a broken card would also pass.
+//
+// WHAT THESE THREE CLAIMS ASSERT: the row's boundary at the consumer that selects the row. Absence answers
+// NOTHING -- neither a zero nor a pass (gunbc.design_argument::fail_closed) -- so a row declaring no bandwidth
+// produces no decode floor at all. A floor reached on a figure whose standing is TranscribedUncited carries
+// that standing IN ITS OWN STRUCTURE: RooflineFloor.rate_standing (dag/gunbc/serving/flash_next_roofline.dag:
+// 139-148) is the standing of the rate the floor divided by, and the obligation text is compared for EQUALITY
+// against the declaring module's own row, not matched for a word. And an operator-supplied override never
+// substitutes itself for a figure the catalog row grounds for itself -- roofline_bandwidth ignores the override
+// where the catalog states a figure (:49-51), and gpu_catalog_bandwidth (dag/extdeps/gpu/types.dag:223-235)
+// yields nothing unless EXACTLY ONE figure_citations entry names the field.
+//
+// WHAT THEY DO NOT ASSERT, and why that is the boundary rather than an omission: no prediction, ceiling or
+// throughput NUMBER is claimed here (the row's out_of_scope puts the purchase decision out of reach, and the
+// serving fold's arithmetic is not this node's to change); no standing is minted here -- every standing below
+// is imported from the module that declares it (gunbc.serving.flash_next_predictions for the operator figure
+// and its obligation, extdeps.gpu.nvidia for the rows), which is the row's "it does not create a second
+// provenance model" obeyed at the third site.
+//
+// NO OBSERVATION IS INVENTED HERE. The lane registers no ObservedGpuMemory for an RTX 2000 Ada card, so no
+// card for this row is built through gunbc.serving.flash_next_predictions::flash_next_card (:60), which would
+// demand one. Every card below is a REGISTERED card's own fields with the catalog row swapped for the
+// specimen -- the same technique the serving witness itself uses at
+// dag/test/claim/flash_next_serving_witness.dag:271. A number invented for a card would be a fleet observation
+// this repository never made, which is the failure this node exists to refuse.
+
+fn bandwidth_card(b: RooflineCard, catalog: GpuDeviceCatalogRow, override: GpuBandwidthFigure?) -> RooflineCard {
+  RooflineCard {
+    catalog: catalog,
+    bandwidth_override: override,
+    memory_bytes: b.memory_bytes,
+    weights_bytes: b.weights_bytes,
+    overhead_bytes: b.overhead_bytes,
+    gpu_memory_utilization: b.gpu_memory_utilization,
+    main_kv_element_bytes: b.main_kv_element_bytes,
+    math_datatype: b.math_datatype,
+  }
+}
+
+test fn a_row_declaring_no_bandwidth_answers_no_decode_floor_and_is_never_read_as_zero() -> Bool {
+  match flash_next_b200_fp4_card {
+    Present { value: b } => {
+      let silent = bandwidth_card(b: b, catalog: nvidia_rtx_2000_ada_catalog, override: none)
+      let with_operator_rate = bandwidth_card(b: b, catalog: nvidia_rtx_2000_ada_catalog, override: Present { value: flash_next_b200_bandwidth_operator_figure })
+      // The figure is not there (nvidia.dag:769), so the fold must answer nothing: not a floor of zero, not a
+      // bound, not a pass. And the positive control below is what makes this a claim rather than a tautology.
+      (match roofline_bandwidth(card: silent) { none => true, Present { value: _ } => false })
+        && (match decode_step_floor(arch: qwen3_8_flash_next_architecture, card: silent) { none => true, Present { value: _ } => false })
+        // POSITIVE CONTROL: the mandatory bytes are non-zero, and the IDENTICAL card with the registered
+        // operator rate does reach a floor of non-zero time. Without this arm the two refusals above would
+        // also be satisfied by a card that could never produce a floor at all.
+        && byte_size_count(b: mandatory_step_bytes(arch: qwen3_8_flash_next_architecture)) > 0
+        && (match decode_step_floor(arch: qwen3_8_flash_next_architecture, card: with_operator_rate) {
+             Present { value: f } => microsecond_count(m: f.time) > 0
+             none => false
+           })
+    }
+    none => false
+  }
+}
+
+test fn a_decode_floor_divided_by_an_operator_transcription_carries_that_standing_and_its_obligation() -> Bool {
+  match flash_next_b200_fp4_card {
+    Present { value: b } =>
+      match decode_step_floor(arch: qwen3_8_flash_next_architecture, card: bandwidth_card(b: b, catalog: nvidia_rtx_2000_ada_catalog, override: Present { value: flash_next_b200_bandwidth_operator_figure })) {
+        Present { value: f } => match f.rate_standing {
+          // The conclusion the fold returns carries the standing of the figure it divided by -- and not the
+          // word: the obligation is the declaring row's own text, compared for equality. A floor that reported
+          // a rate without saying it came from a transcription with no authority attached is the row's failure.
+          TranscribedUncited { read_obligation: o } => o == flash_next_b200_bandwidth_obligation
+          CitedToAuthority { authority: _ } => false
+          ObservedByReceipt { observed: _ } => false
+        }
+        none => false
+      }
+    none => false
+  }
+}
+
+test fn an_operator_bandwidth_is_never_substituted_for_one_the_catalog_row_grounds_itself() -> Bool {
+  match flash_next_b200_fp4_card {
+    Present { value: b } => {
+      // The H200 NVL row states memory_bandwidth for itself (dag/extdeps/gpu/nvidia.dag:680) and grounds it
+      // with exactly one citation naming the field (:721). Hand that card the operator's uncited figure as an
+      // override and the floor must still stand on the catalog's own cited authority: an override that decided
+      // where the catalog grounds its own figure would let a transcription with no authority stand as the
+      // vendor's statement -- the same substitution the rate-table refusal refuses.
+      let grounded_with_override = bandwidth_card(b: b, catalog: nvidia_h200_nvl_catalog, override: Present { value: flash_next_b200_bandwidth_operator_figure })
+      let grounded_plain = bandwidth_card(b: b, catalog: nvidia_h200_nvl_catalog, override: none)
+      match decode_step_floor(arch: qwen3_8_flash_next_architecture, card: grounded_with_override) {
+        Present { value: overridden } => match overridden.rate_standing {
+          CitedToAuthority { authority: _ } => match decode_step_floor(arch: qwen3_8_flash_next_architecture, card: grounded_plain) {
+            // Equal time, same arm: the override changed nothing, which is the only way an override is allowed
+            // to behave where the row already grounds the figure.
+            Present { value: plain } => match plain.rate_standing {
+              CitedToAuthority { authority: _ } => microsecond_count(m: overridden.time) == microsecond_count(m: plain.time)
+              TranscribedUncited { read_obligation: _ } => false
+              ObservedByReceipt { observed: _ } => false
+            }
+            none => false
+          }
+          // The uncited operator figure decided the floor. Substitution.
+          TranscribedUncited { read_obligation: _ } => false
+          ObservedByReceipt { observed: _ } => false
+        }
+        none => false
+      }
+    }
+    none => false
   }
 }
