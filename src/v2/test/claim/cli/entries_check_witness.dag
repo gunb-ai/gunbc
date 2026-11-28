@@ -25,11 +25,10 @@ module v2.test.claim.cli.entries_check_witness
 // interface), and the two executed CI arms of the row exercise the seam itself.
 
 import std.types { Bool, List, String }
-import std.algebra { string_contains }
-import v2.std.text { string_join }
+import std.algebra { Cons, Empty, is_empty, string_contains }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.optional { optional_absent, optional_present }
 import std.process { ExitFailure, ExitSuccess }
-import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.process.posix_exit { exit_code_general_error, exit_code_success }
 import extdeps.process.gnu_bash_exit { exit_code_misuse }
 import v2.std.node { Symbol }
@@ -47,31 +46,44 @@ import v2.cli.parse_verdict_invocation {
   cli_option_stems
 }
 import gunbc.instruments.declared_entry_call_shape {
-  cs_empty_scope_refusal, declared_entry_call_shape_counts, declared_entry_call_shape_import_lines,
+  cs_empty_scope_refusal, cs_read, declared_entry_call_shape_counts, declared_entry_call_shape_import_lines,
   declared_entry_call_shape_failure_reason, declared_entry_call_shape_report_from_files,
   declared_entry_call_shape_stems, declared_entry_call_shape_verdict_judged
 }
+
+// THESE CLAIMS READ. They compare the verb's answer against the bytes of the committed fixtures, through the
+// instrument's own reader, so the subject and the assertion cannot disagree about what was on disk; the
+// disposition says so rather than leaving the route to assume it.
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 data e_dir: String = "dag/test/fixture/declared_entry_call_shape"
 data e_leaf: String = "src/v2/cli/entries_check"
 
 fn e_list(name: String) -> String {
-  string_join(fields: [e_dir, "/", name, ".txt"], separator: "")
-}
-
-// THE SAME BYTES THE LEAF WILL READ, taken from the file and not retyped here: the counts tie compares the
-// leaf's text against the instrument's own tally for THESE contents.
-fn e_read(path: String) -> String {
-  let read = Filesystem.Read(path: path)
-  if read.success { read.content } else { "" }
+  concat(e_dir, concat("/", concat(name, ".txt")))
 }
 
 fn e_present(path: String) -> Optional<String> {
   optional_present(value: path)
 }
 
+// AN ASSERTION JOINER, and it decides nothing the corpus decides: it exists so a claim can compare a list
+// against the one string the verb printed. `concat` is the corpus's own text monoid; nothing here is a
+// second spelling of a rule.
+fn e_join(fields: List<String>, separator: String) -> String {
+  match fields {
+    Empty => ""
+    Cons { head: h, tail: t } =>
+      if is_empty(xs: t) {
+        h
+      } else {
+        concat(h, concat(separator, e_join(fields: t, separator: separator)))
+      }
+  }
+}
+
 fn e_lines(list: List<String>) -> String {
-  string_join(fields: list, separator: "|")
+  e_join(fields: list, separator: "|")
 }
 
 // ---- the accepting arm ---------------------------------------------------------------------------------
@@ -92,14 +104,17 @@ test fn a_clean_scope_holds_and_says_what_it_looked_at() -> Bool {
 // THE COUNTS LINE IS THE INSTRUMENT'S, BYTE FOR BYTE. Not a re-derivation in this lane and not a sentence
 // the leaf composes: whatever the instrument prints as its tally is exactly what the verb reports. Change the
 // wording in the instrument and this claim follows for free; make the leaf build its own sentence and this
-// claim reddens while the CI step still looks green.
+// claim reddens while the CI step still looks green. The scope text is handed over through the instrument's
+// own reader (cs_read), because that is the reader the subject uses: a second reader in this lane could
+// disagree about an unreadable file and pass.
 test fn the_counts_line_is_the_instruments_own_and_not_a_re_derivation() -> Bool {
   let scope = e_list(name: "scope_ok")
   let report = entries_check_report(changed_paths_file: scope, candidate_importers_file: scope)
-  report.text == declared_entry_call_shape_counts(changed_paths: e_read(path: scope),
-                                                  candidate_paths: e_read(path: scope))
+  report.text == declared_entry_call_shape_counts(changed_paths: cs_read(path: scope),
+                                                  candidate_paths: cs_read(path: scope))
     && report.detail == entries_status(report: declared_entry_call_shape_report_from_files(
-         changed_paths_file: scope, candidate_importers_file: scope, expected_refusal_paths_file: ""))
+         changed_paths_file: scope, candidate_importers_file: scope, expected_refusal_paths_file: "",
+         stems_file: ""))
 }
 
 // A CONTROL FIXTURE THE CALLER DID NOT NAME IS SKIPPED, AND SAYS SO IN THE SAME LINE. The CI step scans a PR
@@ -178,6 +193,23 @@ test fn an_empty_scope_refuses_with_the_instruments_own_words_and_no_fabricated_
   !report.held && report.text == cs_empty_scope_refusal && report.detail == entries_status_refused
 }
 
+// AN ABSENT PATH IS NO CONTENT AT THE READER, and not a host error either. The verb's absent options reach
+// the instrument as "" through entries_scope_file, and a host transport asked about no name at all raises its
+// own error: with that error reaching the caller the CI step would carry a transport message where this
+// module's typed empty-scope refusal belongs, and the reason the check refused would name the wrong thing.
+// RED CONTROL, observed at this head before the guard in cs_read existed: the same claim shape ended with
+// `TypeError { msg: "file transport resolved to an empty path" }`, naming no scope and no caller.
+test fn an_absent_path_reads_as_no_content_and_not_a_transport_error() -> Bool {
+  let report = declared_entry_call_shape_report_from_files(changed_paths_file: "",
+                                                           candidate_importers_file: "",
+                                                           expected_refusal_paths_file: "",
+                                                           stems_file: "")
+  cs_read(path: "") == ""
+    && !report.held
+    && report.counts == ""
+    && report.detail == cs_empty_scope_refusal
+}
+
 // THE SAME REFUSAL FOR A VERB INVOKED WITH NO OPTIONS AT ALL. The three scope files stay Optional through the
 // whole door and become the empty path ONCE, in `entries_scope_file`; a second mapping in the door or the
 // instrument would let an absent file mean two different things, and only one of them would be this refusal.
@@ -225,9 +257,9 @@ test fn the_verb_prints_byte_for_byte_what_the_step_exits_with() -> Bool {
                                expected_refusal_paths_file: e_present(path: refusals),
                              stems_file: optional_absent())
   let via_step = declared_entry_call_shape_failure_reason(
-    exit: declared_entry_call_shape_verdict_judged(changed_paths: e_read(path: scope),
-                                                   candidate_paths: e_read(path: scope),
-                                                   expected_refusal_paths: e_read(path: refusals)))
+    exit: declared_entry_call_shape_verdict_judged(changed_paths: cs_read(path: scope),
+                                                   candidate_paths: cs_read(path: scope),
+                                                   expected_refusal_paths: cs_read(path: refusals)))
   via_verb.text == via_step && !via_verb.held && via_step != ""
 }
 
@@ -250,12 +282,12 @@ test fn the_verdict_sentence_is_the_reports_own_parts_in_the_instruments_order()
 // `gunbc.witness.x` has one author. This claim pins what that rule answers for the committed scope -- the
 // door's own control executes the write and compares the bytes.
 test fn the_stems_are_the_instruments_module_rule_and_not_a_path_mechanically_stripped() -> Bool {
-  let stems = declared_entry_call_shape_stems(changed_paths: e_read(path: e_list(name: "scope_ok")))
+  let stems = declared_entry_call_shape_stems(changed_paths: cs_read(path: e_list(name: "scope_ok")))
   length(xs: stems) == 3
-    && string_contains(s: string_join(fields: stems, separator: "|"), pattern: "test.fixture.declared_entry_call_shape.caller_ok")
-    && string_contains(s: string_join(fields: stems, separator: "|"), pattern: "test.fixture.declared_entry_call_shape.callee")
-    && string_contains(s: string_join(fields: stems, separator: "|"), pattern: "test.fixture.declared_entry_call_shape.narrow_callee")
-    && !string_contains(s: string_join(fields: stems, separator: "|"), pattern: ".dag")
+    && string_contains(s: e_join(fields: stems, separator: "|"), pattern: "test.fixture.declared_entry_call_shape.caller_ok")
+    && string_contains(s: e_join(fields: stems, separator: "|"), pattern: "test.fixture.declared_entry_call_shape.callee")
+    && string_contains(s: e_join(fields: stems, separator: "|"), pattern: "test.fixture.declared_entry_call_shape.narrow_callee")
+    && !string_contains(s: e_join(fields: stems, separator: "|"), pattern: ".dag")
 }
 
 // A SCOPE WHOSE PATHS NAME NO MODULE GETS NO KEYS AND NO PASS -- the file under no governed root, which is
@@ -345,10 +377,9 @@ test fn the_entries_plan_asks_the_host_to_walk_no_roots() -> Bool {
 // resolver or a second scanner, it has become a second authority for what a call means, and this claim
 // reddens in CI where somebody reads it.
 test fn the_leaf_reaches_only_the_instrument_and_the_report_shape() -> Bool {
-  e_lines(list: declared_entry_call_shape_import_lines(path: string_join(fields: [e_leaf, ".dag"], separator: ""))) == string_join(fields: [
+  e_lines(list: declared_entry_call_shape_import_lines(path: concat(e_leaf, ".dag"))) == e_join(fields: [
     "import std.types { String }",
     "import std.optional { Absent, Optional, Present, optional_absent, optional_present }",
-    "import v2.std.text { string_join }",
     "import v2.cli.population_verbs { PopulationReport }",
     "import gunbc.instruments.declared_entry_call_shape { DeclaredEntryShapeReport, declared_entry_call_shape_report_from_files }",
   ], separator: "|")

@@ -78,9 +78,18 @@ fn cs_eq(a: String, b: String) -> Bool {
   a == b
 }
 
+// AN ABSENT PATH IS NO CONTENT, and this fn is that rule's only author. The verb's absent options arrive
+// here as "" (v2.cli.entries_check maps Optional to "" once and delegates the meaning), a scope file the step
+// never wrote is the same emptiness as a file with no lines, and a host transport is the wrong place to
+// decide it: asked about no name at all it raises its own error, which would replace the instrument's typed
+// empty-scope refusal with a transport message. Emptiness stays decided by the one authority that owns it.
 fn cs_read(path: String) -> String {
-  let read = Filesystem.Read(path: path)
-  if read.success { read.content } else { "" }
+  if path == "" {
+    ""
+  } else {
+    let read = Filesystem.Read(path: path)
+    if read.success { read.content } else { "" }
+  }
 }
 
 fn cs_lines(path: String) -> List<String> {
