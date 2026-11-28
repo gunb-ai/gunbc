@@ -7536,6 +7536,12 @@ impl InterpContext {
             for entry in fragment.fn_entries.iter() {
                 match entry {
                     FragmentFnEntry::Bare { name, item } => {
+                        // RED-CONTROL PROBE (never merged): do not carry this bare name into the
+                        // run's loaded index, so a modeled-realization dispatcher ask by that
+                        // string misses and the claim verdict, not a route refusal, answers.
+                        if name == "modeled_realization_admitted_in" {
+                            continue;
+                        }
                         *bare_name_counts.entry(name.clone()).or_default() += 1;
                         if first_write_wins {
                             fn_nodes.entry(name.clone()).or_insert(item.clone());
