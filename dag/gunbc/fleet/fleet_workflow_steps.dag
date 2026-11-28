@@ -804,9 +804,14 @@ data gunbc_ci_fleet_converge_plan_step_timeout_minutes: Duration = 15
 // operator's explicit sign-off, ruling gunbc.design_ruling serve_entry_verdict_step_raised_to_45_minutes.
 // The job backstop does not add this term, so the job's timeout is unchanged.
 // WHY 30, AND WHAT WOULD VOID IT. The bound sizes the program this step RUNS: its command reaches the
-// verdict through #gunbc.live_deploy.plan_serve_entry_verdict::record_plan_serve_entry_compile_verdict and
-// #gunbc.live_deploy.pre_swap_admission::observe_served_command_reaches_bind, which resolve, admit an arm,
-// bind and write. The term that made half an hour tight in November 2026 was a whole-closure COMPILE of the
+// verdict through #gunbc.live_deploy.plan_serve_entry_verdict::record_plan_serve_entry_compile_verdict,
+// which resolves, admits an arm, binds and writes (its next hop is observe_served_command_reaches_bind at
+// dag/gunbc/live_deploy/pre_swap_admission.dag:281, cited by position because the required `check-references`
+// instrument refuses it as a marked reference: that instrument reports gunbc.live_deploy.pre_swap_admission
+// as read but not normalized, so its declarations are not indexed -- v2-bootstrap run 46144411626 at
+// 2026-11-28T13:28:28Z, cause NativeMarkedReferenceDoesNotResolveOnTheLiveRoots. A marker nobody can verify
+// is not evidence; the position is. Do not re-mark it until that module normalizes on the live roots).
+// The term that made half an hour tight in November 2026 was a whole-closure COMPILE of the
 // entry -- a different program, owned by its own row (serve-entry-compile-inhabitance-wet-lane-cost) and
 // measured well above this bound -- so if this step is ever routed back to the compile form this value is
 // void and must be re-established before a deploy depends on it. The raise to 45 was the operator's, under
