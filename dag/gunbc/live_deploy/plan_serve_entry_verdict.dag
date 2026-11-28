@@ -59,6 +59,7 @@ import gunbc.live_deploy.apply {
   DesiredApplyRefused,
 }
 import gunbc.ci.ci_deploy_access { ci_deploy_srv1_access, DeployAccess }
+import gunbc.fleet.fleet_workflow_steps { gunbc_ci_plan_serve_entry_verdict_step_timeout_minutes }
 import gunbc.live_deploy.pre_swap_admission {
   ServeEntryCompileVerdict,
   ServeEntryCompileAdmitted,
@@ -169,7 +170,8 @@ fn plan_serve_entry_compile_demands(
   )
 }
 
-// THE ABOVE-BUDGET REFUSAL, PRE-SPEND. The approved step budget (45 min, no raise -- operator
+// THE ABOVE-BUDGET REFUSAL, PRE-SPEND. The approved step budget (#gunbc.fleet.fleet_workflow_steps::gunbc_ci_plan_serve_entry_verdict_step_timeout_minutes,
+// no raise -- operator
 // refusal of 2026-11-27, recorded with Manager B msg_719b81a1) carries EXACTLY ONE serve compile;
 // a covered roster whose rows demand more than one distinct COMPILE key cannot be witnessed inside
 // it, and splitting the step to dodge the bound is a budget increase by aggregation
@@ -189,7 +191,9 @@ fn plan_serve_entry_compile_budget_refusal(demands: List<ServeEntryCompileDemand
       value: join([
         "live_deploy: record_plan_serve_entry_compile_verdict — the covered roster demands ",
         int_to_decimal_string(value: demands.length()),
-        " distinct serve COMPILE identities, which exceeds the approved one-compile step budget (45 min, no raise): ",
+        " distinct serve COMPILE identities, which exceeds the approved one-compile step budget (",
+        int_to_decimal_string(value: gunbc_ci_plan_serve_entry_verdict_step_timeout_minutes),
+        " min, no raise): ",
         join(map(demands, d => serve_entry_compile_key_text(key: d.key)), " | "),
       ], ""),
     }

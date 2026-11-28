@@ -2,6 +2,8 @@ module test.claim.live_deploy.serve_entry_verdict_witness
 
 import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.algebra { string_contains, trim }
+import std.integer { int_to_decimal_string }
+import gunbc.fleet.fleet_workflow_steps { gunbc_ci_plan_serve_entry_verdict_step_timeout_minutes }
 import gunbc.live_deploy.pre_swap_admission {
   deployment_requires_plan_serve_entry_verdict,
   ServeEntryVerdictRecord,
@@ -957,7 +959,10 @@ test fn more_than_one_compile_key_refuses_pre_spend_naming_every_key() -> Bool {
         && string_contains(s: text, pattern: "dag/one_http_binding.dag")
         && string_contains(s: text, pattern: "dag/two_http_binding.dag")
         && string_contains(s: text, pattern: "other-compiler-hex")
-        && string_contains(s: text, pattern: "45 min")
+        && string_contains(s: text, pattern: join([
+             int_to_decimal_string(value: gunbc_ci_plan_serve_entry_verdict_step_timeout_minutes),
+             " min",
+           ], ""))
     Absent => false
   }
     && match plan_serve_entry_compile_budget_refusal(demands: inside_budget) {
