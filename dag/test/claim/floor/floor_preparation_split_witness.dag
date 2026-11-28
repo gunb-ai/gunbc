@@ -2,7 +2,7 @@ module test.claim.floor.floor_preparation_split_witness
 
 import std.types { Bool, Int, List, Present, Absent, String }
 import std.algebra { length, list_push }
-import std.measure { Millisecond, Second, second }
+import std.measure { Millisecond, Second, second, millisecond }
 import v2.workflow.floor_preparation_split {
   floor_preparation_any_row_starts_with,
   floor_preparation_attribution_all_rows_have_lines,
@@ -43,6 +43,7 @@ import v2.workflow.floor_preparation_split {
   floor_preparation_split_preparation_lines,
   floor_preparation_split_preparation_ms,
   floor_preparation_split_report,
+  floor_preparation_split_line,
   floor_preparation_split_total_ms,
   floor_preparation_total_ms,
   floor_preparation_untrimmed_capture,
@@ -54,6 +55,7 @@ import v2.workflow.floor_preparation_split {
 }
 
 import v2.workflow.floor_preparation_capture_runner {
+  floor_preparation_extract_report_line,
   floor_preparation_runner_modelled_steps,
   floor_preparation_leg_argv,
   floor_preparation_claims_leg_argv,
@@ -1140,4 +1142,24 @@ test fn floor_preparation_the_wall_bound_is_a_typed_second() -> Bool {
     && bound_operand_refuses(bound: second(count: 0))
     && !text_contains(runner_module_text(), "bound_seconds: Int")
     && text_contains(runner_module_text(), "-> Second")
+}
+
+// run11e (2026-11-28): the report entry returns String and the host prints it inside the
+// REFUSAL line; these claims pin the three properties the terminal gate needs -- the split line
+// is self-describing (protocol stamp makes it well-formed standalone), the extractor cuts the
+// report out of the host's print wrapper, and what comes out still classifies REPORT_READ.
+test fn floor_preparation_the_report_line_is_wellformed_by_construction() -> Bool {
+  floor_preparation_classify_report_line(line: floor_preparation_split_line(millisecond(count: 1000), millisecond(count: 1), 1, 1, 0, 0, 1, 0, millisecond(count: 1001))) == "REPORT_READ"
+}
+
+test fn floor_preparation_the_extractor_cuts_the_report_from_the_host_refusal_print() -> Bool {
+  let printed_line = floor_preparation_split_line(millisecond(count: 1000), millisecond(count: 1), 1, 1, 0, 0, 1, 0, millisecond(count: 1001))
+  let host_line = concat("error: function `floor_preparation_split_report` returned `", concat(printed_line, "`, not `ProcessExit`."))
+  floor_preparation_extract_report_line(line: host_line) == printed_line
+}
+
+test fn floor_preparation_the_extracted_host_print_classifies_as_report_read() -> Bool {
+  let printed_line = floor_preparation_split_line(millisecond(count: 1000), millisecond(count: 1), 1, 1, 0, 0, 1, 0, millisecond(count: 1001))
+  let host_line = concat("error: function `floor_preparation_split_report` returned `", concat(printed_line, "`, not `ProcessExit`."))
+  floor_preparation_classify_report_line(line: floor_preparation_extract_report_line(line: host_line)) == "REPORT_READ"
 }

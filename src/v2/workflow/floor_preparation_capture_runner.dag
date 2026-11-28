@@ -1297,6 +1297,26 @@ fn floor_preparation_has_phase_row(rows: List<String>) -> Bool {
     acc || starts_with(s: row, prefix: "[floor-phase] "))
 }
 
+
+// EXTRACT (run11e, 2026-11-28): the host has no success channel for a String-returning entry --
+// the whole returned report is printed inside the refusal line
+// "error: function `...` returned `REPORT`, not `ProcessExit`." So the report line is found by
+// CONTAINING the report prefix and taken FROM its first occurrence to end of line: the wrapper
+// before the prefix and the trailing backtick clause never reach the classifier. Empty string
+// when the prefix is absent, so the caller keeps its line-by-line filter.
+fn floor_preparation_extract_report_line(line: String) -> String {
+  if !floor_preparation_contains(haystack: line, needle: floor_preparation_report_prefix) {
+    ""
+  } else {
+    let parts = split(s: line, delimiter: floor_preparation_report_prefix)
+    match parts.first() {
+      Present { value: before_first } =>
+        substring(s: line, start: string_length(s: before_first) + string_length(s: floor_preparation_report_prefix), end: string_length(s: line))
+      Absent {} => ""
+    }
+  }
+}
+
 fn floor_preparation_capture_run() -> String {
   let env_missing = floor_preparation_required_env_missing()
   let env_receipt = floor_preparation_supply_env_receipt(
@@ -1567,12 +1587,14 @@ fn floor_preparation_capture_run() -> String {
             concat(concat(" rows_requested=", to_string(length(xs: requested_rows_rendered))),
               concat(concat(" phase_rows=", if phase_rows_present { "present" } else { "ABSENT" }),
                 concat(" write=", if splice_written { "ok" } else { "failed_or_refused" })))))))
-    // The host prints the returned String on the REFUSAL line -- observed on this host: the
-    // report text arrives on STDERR inside "error: function `floor_preparation_split_report`
-    // returned `...`, not `ProcessExit`", so the report lines are read from stderr.
+    // The host prints the returned String on the REFUSAL line -- observed on this host (run11e):
+    // the report text arrives on STDERR INSIDE "error: function `floor_preparation_split_report`
+    // returned `...`, not `ProcessExit`", so the report line is located by CONTAINING the prefix
+    // and extracted from its first occurrence; starts_with over stderr lines can never match and
+    // made the terminal gate refuse a complete report (the report-read defect run11e exposed).
     let report_lines = fold(floor_preparation_lines(text: report.stderr), init: [], f: (acc, line) =>
-      if starts_with(s: line, prefix: floor_preparation_report_prefix) {
-        list_push(xs: acc, item: line)
+      if floor_preparation_contains(haystack: line, needle: floor_preparation_report_prefix) {
+        list_push(xs: acc, item: floor_preparation_extract_report_line(line: line))
       } else { acc })
     let classifications = fold(report_lines, init: [], f: (acc, line) =>
       list_push(xs: acc, item: floor_preparation_classify_report_line(line: line)))
