@@ -42,7 +42,7 @@ import gunbc.runner.runner_host_file_converge { administrator_ssh_target }
 import gunbc.compute.remote_build_serving_setup { serving_toolchain_line_names_channel,
   remote_build_serving_desired, RemoteBuildServingDesired, ServingObserved,
   serving_observed_from_reads, serving_assess, serving_assess_readiness, ServingAssessment, ServingDeviation, serving_deviation_item,
-  serving_assessment_settled, serving_assessment_runnable, serving_assessment_receipt_text,
+  serving_assessment_settled, serving_assessment_runnable, serving_assessment_receipt_text, serving_diagnostic_ledger_text,
   ServingLegFailure, ServingPlanInput, ServingLedgerRowObserved, serving_ledger_item,
   serving_passwd_uid, serving_gate_and, serving_account_presence_gate,
   slice_cap_reason_text,
@@ -785,11 +785,12 @@ fn observe_host_reads(target: SshTarget, context: FleetSshExecutionContext, d: R
 // a plan receipt names what changes, it does not exfiltrate the host's secret material.
 // The full desired/observed values live in the witness, which is where they are proved.
 
-fn serving_receipt_body(host_name: String, probed_at: String, context_receipt: String, assessment: ServingAssessment) -> String {
+fn serving_receipt_body(host_name: String, probed_at: String, context_receipt: String, assessment: ServingAssessment, d: RemoteBuildServingDesired, o: ServingObserved) -> String {
   join([
     "remote_build_serving_observe host=", host_name, " probed_at=", probed_at, "\n",
     context_receipt,
     serving_assessment_receipt_text(a: assessment),
+    serving_diagnostic_ledger_text(host_name: host_name, d: d, o: o, a: assessment),
   ], "")
 }
 
@@ -827,7 +828,7 @@ fn remote_build_serving_observe_ci_wet_hosted(host: String?) -> ProcessExit {
                   // checkout/serve_binary drift (serving-observe-assesses-installed-revision). The converge
                   // entry below keeps serving_assess (advance) so a dispatched converge still moves a host.
                   let assessment = serving_assess_readiness(d: view.desired, o: view.observed, pin: pin)
-                  let body = serving_receipt_body(host_name: raw_host, probed_at: probed_at_word(reading: clock_now_probed_at()) as String, context_receipt: context_receipt, assessment: assessment)
+                  let body = serving_receipt_body(host_name: raw_host, probed_at: probed_at_word(reading: clock_now_probed_at()) as String, context_receipt: context_receipt, assessment: assessment, d: hi_desired, o: view.observed)
                   let w = Filesystem.Write(path: gunbc_ci_remote_build_serving_observe_receipt_path, content: body)
                   if w.success == false {
                     exit_failure(reason: join(["remote_build_serving_observe: receipt write failed: ", w.error, "\n", body], ""))
@@ -2479,9 +2480,9 @@ fn converge_apply_receipt_lines(executed: ConvergeExecuted, terminal: ConvergeAp
 // there is no arch arm). Write the plan receipt and fail; mutate NOTHING. The receipt routes through the
 // SAME execution-section function as the apply, with an empty fold, so it reads "refused-before-apply" —
 // never the "applied-then-refused" text an apply that mutated arms before refusing would print.
-fn converge_wet_refusal(host_name: String, context_receipt: String, assessment: ServingAssessment) -> ProcessExit {
+fn converge_wet_refusal(host_name: String, context_receipt: String, assessment: ServingAssessment, d: RemoteBuildServingDesired, o: ServingObserved) -> ProcessExit {
   let refuse_body = join([
-    serving_receipt_body(host_name: host_name, probed_at: probed_at_word(reading: clock_now_probed_at()) as String, context_receipt: context_receipt, assessment: assessment),
+    serving_receipt_body(host_name: host_name, probed_at: probed_at_word(reading: clock_now_probed_at()) as String, context_receipt: context_receipt, assessment: assessment, d: d, o: o),
     converge_apply_receipt_lines(executed: ConvergeExecuted { attempted: [], applied: [], failed: [], skipped: [] }, terminal: ApplyRefused { reason: "the plan refused before any write; the host was not mutated" }),
   ], "")
   let rw = Filesystem.Write(path: gunbc_ci_remote_build_serving_apply_receipt_path, content: refuse_body)
@@ -2493,8 +2494,8 @@ fn converge_wet_refusal(host_name: String, context_receipt: String, assessment: 
 }
 
 // The host is already settled: nothing to mutate, but the settled receipt is still owed.
-fn converge_wet_settled(host_name: String, context_receipt: String, assessment: ServingAssessment) -> ProcessExit {
-  let settled_body = serving_receipt_body(host_name: host_name, probed_at: probed_at_word(reading: clock_now_probed_at()) as String, context_receipt: context_receipt, assessment: assessment)
+fn converge_wet_settled(host_name: String, context_receipt: String, assessment: ServingAssessment, d: RemoteBuildServingDesired, o: ServingObserved) -> ProcessExit {
+  let settled_body = serving_receipt_body(host_name: host_name, probed_at: probed_at_word(reading: clock_now_probed_at()) as String, context_receipt: context_receipt, assessment: assessment, d: d, o: o)
   let sw = Filesystem.Write(path: gunbc_ci_remote_build_serving_apply_receipt_path, content: settled_body)
   if sw.success == false {
     exit_failure(reason: join(["remote_build_serving_converge: settled receipt write failed: ", sw.error, "\n", settled_body], ""))
@@ -2522,7 +2523,7 @@ fn converge_wet_apply(target: SshTarget, context: FleetSshExecutionContext, d: R
     ConvergeUnhandled { items: u } => ApplyUnhandled { items: u }
     ConvergePlan { writes: ws } => ApplyStillNeedsWrites { count: length(non_empty_to_list(ws)) }
   }
-  let body = serving_receipt_body(host_name: host_name, probed_at: probed_at_word(reading: clock_now_probed_at()) as String, context_receipt: context_receipt, assessment: after_assessment)
+  let body = serving_receipt_body(host_name: host_name, probed_at: probed_at_word(reading: clock_now_probed_at()) as String, context_receipt: context_receipt, assessment: after_assessment, d: after.desired, o: after.observed)
   // B3 + review 96096: the receipt names the failed write WITH ITS CAUSE and the writes that failure made
   // us SKIP; and (the applied-then-refused fix) it names the arms that DID settle, so an apply that mutated
   // the host before refusing is never mistaken for one that refused before touching it.
@@ -2571,9 +2572,9 @@ fn remote_build_serving_converge_ci_wet_hosted(host: String?) -> ProcessExit {
                   // so 'unrunnable' IS this match's ConvergeRefused arm. The predicate stays in the setup
                   // module, where its witness asserts the arm-by-arm meaning.
                   match decision {
-                    ConvergeRefused { reason: _ } => converge_wet_refusal(host_name: raw_host, context_receipt: context_receipt, assessment: assessment)
-                    ConvergeUnhandled { items: _ } => converge_wet_refusal(host_name: raw_host, context_receipt: context_receipt, assessment: assessment)
-                    ConvergeSettled => converge_wet_settled(host_name: raw_host, context_receipt: context_receipt, assessment: assessment)
+                    ConvergeRefused { reason: _ } => converge_wet_refusal(host_name: raw_host, context_receipt: context_receipt, assessment: assessment, d: view.desired, o: view.observed)
+                    ConvergeUnhandled { items: _ } => converge_wet_refusal(host_name: raw_host, context_receipt: context_receipt, assessment: assessment, d: view.desired, o: view.observed)
+                    ConvergeSettled => converge_wet_settled(host_name: raw_host, context_receipt: context_receipt, assessment: assessment, d: view.desired, o: view.observed)
                     ConvergePlan { writes: ws } => converge_wet_apply(target: target, context: context, d: d, pin: pin, host_name: raw_host, context_receipt: context_receipt, writes: ws)
                   }
                 }
