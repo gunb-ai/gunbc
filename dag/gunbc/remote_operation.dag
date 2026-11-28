@@ -185,7 +185,17 @@ fn remote_step_failure_cause(standing: RemoteStepStanding) -> String? {
             TypedArgvExecRefused { reason: _ } => none
             TypedArgvExecConverged { result: _ } => none
           }
-        RemoteFileExecution { outcome: _ } => none
+        RemoteFileExecution { outcome: o } =>
+          match o {
+            // A dispatched file step whose reply could not be read: the effect is unknown, so return its
+            // step and reason so the grant receipt carries cause= -- never none (which would render the
+            // dispatched-unknown as a bare label with no fault, and never "failed:<stage>").
+            TypedRemoteFileConvergenceUnanswered { step: st, reason: why } =>
+              Present { value: join(["file-write dispatched at ", st, ", reply could not be read, effect unknown: ", why], "") }
+            TypedRemoteFileConvergenceRefused { step: st, reason: why } =>
+              Present { value: join(["file-write refused at ", st, ": ", why], "") }
+            TypedRemoteFileConverged { converged: _ } => none
+          }
       }
     RemoteStepFailed { identity: _, execution: x } =>
       match x {
