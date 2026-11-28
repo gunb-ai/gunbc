@@ -1200,6 +1200,21 @@ fn witness_tree_destination_subtree_outcome_label(outcome: WitnessTreeSubtreeSca
   }
 }
 
+// THE PARENT-LISTING READING AS A LABEL, for the claim that pins the listing row's DIRECTORY
+// REQUIREMENT. Present and Missing both mean the listing RAN (exit 0) and either named or omitted the
+// wanted name; Unobservable means the listing could not be taken at all -- spawn refused, or a non-zero
+// exit, which is exactly the file-operand-with-trailing-separator refusal (ls(1): the operand must then
+// be a directory; measured exit 2 on the battery host). A listing that did not answer is never read as
+// an omission, so it can never fold to Absent and admit. Consumer: the (j) leg of
+// test.claim.roadmap.dispatch_worker_writable_sandbox_wet_witness (the foldadmits_mut mutant breaks it).
+fn witness_tree_parent_listing_state_label(parent: String, wanted: String) -> String {
+  match witness_tree_parent_listing_state(parent: parent, wanted: wanted) {
+    WitnessTreeComponentPresent {} => "Present"
+    WitnessTreeComponentMissing {} => "Missing"
+    WitnessTreeComponentUnobservable { cause: _ } => "Unobservable"
+  }
+}
+
 fn witness_tree_install_destinations_are_admitted(source: String, destination: String, root: String) -> Bool {
   let lines = witness_tree_entry_lines(root: source)
   lines != []
