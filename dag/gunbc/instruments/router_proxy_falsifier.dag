@@ -1233,6 +1233,17 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
   let unc_1 = dev_request(key: "ck-falsifier", session: "unc-1", body: model_body(model: "m-q"), path: "/v1/chat/completions")
   let unc_2 = dev_request(key: "ck-falsifier", session: "unc-2", body: model_body(model: "m-q"), path: "/v1/chat/completions")
   let uncapped_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
+  // 11c. ONE CONVERSATION, ONE WAIT (review of d066ee41). Mark 4334: oq's one slot back, no aqu. bound-1 has waited on m-q
+  // since 4331; warm-2 and unc-2 are flexible m-q waiters. bound-1 retries on the ALIAS and is served on its own oq: its
+  // wait is over under every name, so the free slot is a flexible waiter's and one of the two is still demand -- and
+  // warm-2's retry is then served on oq. The stale m-q record held that slot for a turn already done.
+  let w21 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-alias-retry.json", content: dev_upstreams_json_rented_admission(mark: "4334", aq: dev_oq_row()))
+  let alias_retry_copy = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-alias-retry.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
+  let alias_retry_reloaded = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
+  let alias_retry_models = await_models(mark: "4334", n: 20)
+  let alias_retry = dev_request(key: "ck-falsifier", session: "bound-1", body: model_body(model: "flash-next"), path: "/v1/chat/completions")
+  let alias_retry_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
+  let flexible_retry = dev_request(key: "ck-falsifier", session: "warm-2", body: model_body(model: "m-q"), path: "/v1/chat/completions")
   let removed = remove_all()
   [
     case_of(identity: "daemon_red_absent_daemon_reads_unavailable", held: match daemon_control { DaemonUnavailable { stderr: _ } => true DaemonAnswered => false }, observed: match daemon_control { DaemonUnavailable { stderr: _ } => "unavailable" DaemonAnswered => "answered" }),
@@ -1342,6 +1353,8 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
     case_of(identity: "dev_a_waiter_held_for_its_engine_takes_that_slot_before_a_flexible_one", held: w17.success && w18.success && w19.success && bound_binds_copy.exit_code == 0 && bound_binds_reloaded.exit_code == 0 && bound_waits_copy.exit_code == 0 && bound_waits_reloaded.exit_code == 0 && bound_slot_copy.exit_code == 0 && bound_slot_reloaded.exit_code == 0 && contains(s: bound_binds_models, p: "4330") && contains(s: bound_waits_models, p: "4331") && contains(s: bound_slot_models, p: "4332") && contains(s: bound_first, p: "auth=Bearer koq") && contains(s: bound_first, p: "\n200 exit=0") && contains(s: bound_refused, p: "\n429 exit=0") && (rented_unplaceable_for(text: bound_slot_stats, model: "m-q") == 1) && rented_asks(text: bound_slot_stats, model: "m-q"), observed: concat(one_line(s: bound_refused), one_line(s: bound_slot_stats))),
     // 11b: an uncapped rented row is bounded by its retention, so a new conversation it refused there is demand.
     case_of(identity: "dev_an_uncapped_rented_row_at_full_retention_is_demand", held: w20.success && uncapped_copy.exit_code == 0 && uncapped_reloaded.exit_code == 0 && contains(s: uncapped_models, p: "4333") && contains(s: unc_1, p: "auth=Bearer kaqu") && contains(s: unc_1, p: "\n200 exit=0") && contains(s: unc_2, p: "\n429 exit=0") && (rented_unplaceable_for(text: uncapped_stats, model: "m-q") == 2) && rented_asks(text: uncapped_stats, model: "m-q"), observed: concat(one_line(s: unc_2), one_line(s: uncapped_stats))),
+    // 11c: a conversation served under one name leaves no wait under another, so a turn already done holds no slot.
+    case_of(identity: "dev_a_conversation_served_on_the_alias_no_longer_waits_on_its_model", held: w21.success && alias_retry_copy.exit_code == 0 && alias_retry_reloaded.exit_code == 0 && contains(s: alias_retry_models, p: "4334") && contains(s: alias_retry, p: "auth=Bearer koq") && contains(s: alias_retry, p: "\n200 exit=0") && (rented_unplaceable_for(text: alias_retry_stats, model: "m-q") == 1) && contains(s: flexible_retry, p: "auth=Bearer koq") && contains(s: flexible_retry, p: "\n200 exit=0"), observed: concat(one_line(s: alias_retry), one_line(s: alias_retry_stats))),
     case_of(identity: "dev_a_retention_full_rented_row_is_demand_the_allocator_buys_for", held: w14.success && admission_copy.exit_code == 0 && admission_reloaded.exit_code == 0 && contains(s: admission_models, p: "4327") && contains(s: warm_1, p: "auth=Bearer kaq1") && contains(s: warm_1, p: "\n200 exit=0") && contains(s: warm_2, p: "\n429 exit=0") && contains(s: warm_stats, p: "\"full\":false") && (rented_unplaceable_for(text: warm_stats, model: "m-q") == 1) && rented_asks(text: warm_stats, model: "m-q"), observed: concat(one_line(s: warm_2), one_line(s: warm_stats))),
     // A WITHDRAWN RENTED ROW IS KNOWN, NOT A CONFLICT (review of e50999ce): warm-1's binding names aq1, now out of
     // service; it resumes with its explicit model and is re-placed on aq2, where the unknown-row rule answered 409.
@@ -1450,6 +1463,7 @@ fn falsifier_expected_identities() -> List<String> {
     "dev_a_waiter_an_owned_slot_can_take_is_not_rented_demand",
     "dev_a_waiter_held_for_its_engine_takes_that_slot_before_a_flexible_one",
     "dev_an_uncapped_rented_row_at_full_retention_is_demand",
+    "dev_a_conversation_served_on_the_alias_no_longer_waits_on_its_model",
     "dev_a_binding_to_an_out_of_service_rented_row_is_re_placed",
     "dev_refused_turns_are_stranded_demand_cleared_on_success",
     "dev_rented_turns_are_metered_and_the_rented_pool_reported",

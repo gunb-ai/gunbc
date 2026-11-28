@@ -255,18 +255,32 @@ fn flex_aws_notice_marks(owned: List<AwsEc2Instance>, notices: List<FlexAwsNotic
     if flex_aws_draining(i: i) { [] } else { [FlexAwsMarkSet { instance_id: i.instance_id, key: flex_aws_mark_drain, unix: now_unix }] }))
 }
 
-// A notice is settled when its card, as read back from EC2, carries both marks or is not live; a card not in the
-// roster is gone, unless some region's ownership was unreadable (then it may be there, unseen).
-fn flex_aws_notice_settled(owned: List<AwsEc2Instance>, instance_id: NonEmptyStr, blind: Bool) -> Bool {
+// THE CARD AN OPEN PURCHASE MAY HAVE MADE, which the owned roster may not list yet (review of d066ee41): the card its
+// record names or its token lists; UNNAMED when the purchase is open and no card is known, or its record is unreadable --
+// then any card the roster omits may be that one.
+type FlexAwsPurchaseCard
+  = FlexAwsNoPurchaseCard
+  | FlexAwsPurchaseNames { instance_id: NonEmptyStr }
+  | FlexAwsPurchaseUnnamed
+
+// A notice is settled when its card, as read back from EC2, carries both marks or is not live. A card not in the roster
+// is gone -- unless some region's ownership was unreadable (then it may be there, unseen), or it is, or may be, the card
+// of the open purchase: the roster lists a new card some time after its warning can arrive, and a warning acknowledged
+// then would leave the card to enter service with neither a held notice nor a mark (review of d066ee41).
+fn flex_aws_notice_settled(owned: List<AwsEc2Instance>, instance_id: NonEmptyStr, blind: Bool, purchase: FlexAwsPurchaseCard) -> Bool {
   match first_where(owned, i => (i.instance_id as String) == (instance_id as String)) {
     Present { value: i } => !flex_aws_live(i: i) || (flex_aws_noticed(i: i) && flex_aws_draining(i: i))
-    Absent => !blind
+    Absent => !blind && (match purchase {
+      FlexAwsNoPurchaseCard => true
+      FlexAwsPurchaseNames { instance_id: p } => (p as String) != (instance_id as String)
+      FlexAwsPurchaseUnnamed => false
+    })
   }
 }
 
 // The notices a pass carries to the next: every one, received now or held from before, not yet settled; one per card.
-fn flex_aws_notices_held(notices: List<FlexAwsNotice>, owned: List<AwsEc2Instance>, blind: Bool) -> List<FlexAwsNotice> {
-  distinct_by_key(xs: notices |> filter(n => !flex_aws_notice_settled(owned: owned, instance_id: flex_aws_notice_instance(n: n), blind: blind)), key: n => flex_aws_notice_instance(n: n) as String)
+fn flex_aws_notices_held(notices: List<FlexAwsNotice>, owned: List<AwsEc2Instance>, blind: Bool, purchase: FlexAwsPurchaseCard) -> List<FlexAwsNotice> {
+  distinct_by_key(xs: notices |> filter(n => !flex_aws_notice_settled(owned: owned, instance_id: flex_aws_notice_instance(n: n), blind: blind, purchase: purchase)), key: n => flex_aws_notice_instance(n: n) as String)
 }
 
 // The bookkeeping a pass writes from the router's reading: a card out of the router gets its unready clock, a

@@ -15,15 +15,16 @@ import std.apply_mode { Apply }
 import product.fabric.flex_aws_apply {
   FlexAwsLaunch, FlexAwsHold, FlexAwsDrain, FlexAwsDrainIdle, FlexAwsDemandFixed, FlexAwsRegionQuota, flex_aws_decide,
   FlexAwsInterruptionWarning, FlexAwsRebalanceRecommendation, flex_aws_notice_instance, flex_aws_notice_event, FlexAwsNotice,
+  FlexAwsNoPurchaseCard, FlexAwsPurchaseNames, FlexAwsPurchaseUnnamed,
 }
 import extdeps.cloud.aws_ec2 { AwsEc2ActionTerminate }
-import gunbc.serving.flex_aws_router_rows { FlexAwsRouterReading, FlexAwsCardUse }
+import gunbc.serving.flex_aws_router_rows { FlexAwsRouterReading, FlexAwsCardUse, FlexAwsEnrollable, FlexAwsRowsConverge, FlexAwsRowsConverged, FlexAwsRowsRefused, flex_aws_rows_converge }
 import gunbc.fleet.flex_aws_pass {
   flex_aws_reload_owed, flex_aws_inventory_gate, flex_aws_intent_gate,
   FlexAwsIntent, FlexAwsIntentOpen, FlexAwsIntentUnreadable, FlexAwsIntentNone, flex_aws_intent_json, flex_aws_intent_of,
   flex_aws_open_intent_at, flex_aws_name_intent_at, flex_aws_heartbeat_due,
   flex_aws_intent_step, FlexAwsIntentSettled, FlexAwsIntentListedUnowned, FlexAwsIntentUnlisted, FlexAwsIntentBoughtNothing, FlexAwsIntentUnread,
-  FlexAwsIntentNamedUnlisted, FlexAwsIntentNamedLeft,
+  FlexAwsIntentNamedUnlisted, FlexAwsIntentTerminated, FlexAwsIntentUndatedUnlisted, flex_aws_intent_naming, flex_aws_row_facts, FlexAwsIntentPass, flex_aws_purchase_card,
   FlexAwsRegionScan, FlexAwsRegionSkipped, FlexAwsQueueRead, flex_aws_scan_messages, flex_aws_scan_candidates, flex_aws_notices,
   FlexAwsLoopState, flex_aws_take_notices_at, flex_aws_loop_start_at,
   flex_aws_outstanding_of, flex_aws_admitted_policy,
@@ -80,7 +81,7 @@ fn intent(instance_id: String, dispatched: Int) -> FlexAwsIntent {
   FlexAwsIntent {
     token: "gunbc-flex-us-east-1b-1795575540" as NonEmptyStr, region: "us-east-1" as NonEmptyStr, zone: "us-east-1b" as NonEmptyStr,
     instance_type: "g7e.2xlarge" as NonEmptyStr, rate: rate(micros: 2350500), ami: "ami-0123" as NonEmptyStr, subnet: "subnet-0123" as NonEmptyStr,
-    security_group: "sg-0123" as NonEmptyStr, dispatched_unix: dispatched, instance_id: instance_id,
+    security_group: "sg-0123" as NonEmptyStr, dispatched_unix: Present { value: dispatched }, instance_id: instance_id,
   }
 }
 
@@ -100,7 +101,7 @@ fn listed(id: String) -> AwsEc2Instance {
 test fn the_purchase_record_reads_back_as_the_same_request() -> Bool {
   (match flex_aws_intent_of(text: flex_aws_intent_json(i: intent(instance_id: "", dispatched: now_unix))) {
     FlexAwsIntentOpen { intent: i } => ((i.token as String) == "gunbc-flex-us-east-1b-1795575540") && ((i.zone as String) == "us-east-1b") && (money_per_hour_micros(q: i.rate) == 2350500)
-      && ((i.ami as String) == "ami-0123") && ((i.subnet as String) == "subnet-0123") && ((i.security_group as String) == "sg-0123") && (i.dispatched_unix == now_unix) && (i.instance_id == "")
+      && ((i.ami as String) == "ami-0123") && ((i.subnet as String) == "subnet-0123") && ((i.security_group as String) == "sg-0123") && (match i.dispatched_unix { Present { value: d } => d == now_unix  Absent => false }) && (i.instance_id == "")
     _ => false
   })
   && (match flex_aws_intent_of(text: flex_aws_intent_json(i: intent(instance_id: "i-0new", dispatched: now_unix))) { FlexAwsIntentOpen { intent: i } => i.instance_id == "i-0new"  _ => false })
@@ -108,21 +109,23 @@ test fn the_purchase_record_reads_back_as_the_same_request() -> Bool {
   && (match flex_aws_intent_of(text: "not json") { FlexAwsIntentUnreadable { cause: _ } => true  _ => false })
 }
 
-// WHERE A PURCHASE STANDS IS READ BY ITS TOKEN, NEVER ASKED AGAIN (reviews of 7edc31fb and 4a2bfbe4). Its token lists
-// the card and the roster counts it: settled. Its token lists a card the roster does not list yet: counted, and that
-// card is the one it names. Unnamed, its token listing nothing: counted for fifteen minutes from dispatch (899 s still
-// counted), then closed -- the purchase made no card that runs. NAMED, its token listing nothing: the card exists, so
-// it is counted at fifteen minutes and at 7199 s, settled the moment the roster counts it, and read as gone only at
-// 7200 s, past the hour EC2 lists a card that terminated. A refused read, a token listing two cards, or a token listing
-// a card other than the one named, is never resolved. No step makes a purchase: the type has no arm that could.
+// WHERE A PURCHASE STANDS IS READ BY ITS TOKEN, NEVER ASKED AGAIN (reviews of 7edc31fb, 4a2bfbe4 and d066ee41). Its token
+// lists the card and the roster counts it: settled. Its token lists a running card the roster does not list yet: counted,
+// and that card is the one it names; listed TERMINATED instead, it is closed on EC2's report. Unnamed, its token listing
+// nothing: counted for fifteen minutes from dispatch (899 s still counted), then closed -- the purchase made no card that
+// runs. NAMED, its token listing nothing: the card exists, so it is counted at fifteen minutes, at two hours and at thirty
+// days -- no length of time closes it -- and settled the moment the roster counts it. A refused read, a token listing two
+// cards, or a token listing a card other than the one named, is never resolved. No step makes a purchase: the type has no
+// arm that could.
 test fn an_open_purchase_is_read_back_by_its_token() -> Bool {
   (match flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 60), token: AwsCliReadOk { value: [listed(id: "i-0new")] }, owned_ids: ["i-0new"], now_unix: now_unix) { FlexAwsIntentSettled { instance_id: c } => (c as String) == "i-0new"  _ => false })
-    && (match flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 60), token: AwsCliReadOk { value: [listed(id: "i-0new")] }, owned_ids: ["i-0other"], now_unix: now_unix) { FlexAwsIntentListedUnowned { instance_id: c } => (c as String) == "i-0new"  _ => false })
+    && (match flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 60), token: AwsCliReadOk { value: [running(id: "i-0new")] }, owned_ids: ["i-0other"], now_unix: now_unix) { FlexAwsIntentListedUnowned { instance_id: c } => (c as String) == "i-0new"  _ => false })
+    && (match flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 60), token: AwsCliReadOk { value: [listed(id: "i-0new")] }, owned_ids: ["i-0other"], now_unix: now_unix) { FlexAwsIntentTerminated { instance_id: c } => (c as String) == "i-0new"  _ => false })
     && (match flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 60), token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentUnlisted { age_seconds: a } => a == 60  _ => false })
     && (match flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 899), token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentUnlisted { age_seconds: _ } => true  _ => false })
-    && (match flex_aws_intent_step(i: intent(instance_id: "i-0new", dispatched: now_unix - 900), token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentNamedUnlisted { instance_id: c, age_seconds: a } => ((c as String) == "i-0new") && (a == 900)  _ => false })
-    && (match flex_aws_intent_step(i: intent(instance_id: "i-0new", dispatched: now_unix - 7199), token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentNamedUnlisted { instance_id: _, age_seconds: _ } => true  _ => false })
-    && (match flex_aws_intent_step(i: intent(instance_id: "i-0new", dispatched: now_unix - 7200), token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentNamedLeft { instance_id: c, age_seconds: a } => ((c as String) == "i-0new") && (a == 7200)  _ => false })
+    && (match flex_aws_intent_step(i: intent(instance_id: "i-0new", dispatched: now_unix - 900), token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentNamedUnlisted { instance_id: c } => (c as String) == "i-0new"  _ => false })
+    && (match flex_aws_intent_step(i: intent(instance_id: "i-0new", dispatched: now_unix - 7200), token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentNamedUnlisted { instance_id: _ } => true  _ => false })
+    && (match flex_aws_intent_step(i: intent(instance_id: "i-0new", dispatched: now_unix - 2592000), token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentNamedUnlisted { instance_id: _ } => true  _ => false })
     && (match flex_aws_intent_step(i: intent(instance_id: "i-0new", dispatched: now_unix - 60), token: AwsCliReadOk { value: [] }, owned_ids: ["i-0new"], now_unix: now_unix) { FlexAwsIntentSettled { instance_id: c } => (c as String) == "i-0new"  _ => false })
     && (match flex_aws_intent_step(i: intent(instance_id: "i-0new", dispatched: now_unix - 60), token: AwsCliReadOk { value: [listed(id: "i-0other")] }, owned_ids: ["i-0other"], now_unix: now_unix) { FlexAwsIntentUnread { cause: c } => c.contains("i-0new")  _ => false })
     && (match flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 900), token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentBoughtNothing { age_seconds: a } => a == 900  _ => false })
@@ -234,7 +237,7 @@ test fn an_opened_purchase_is_named_in_place_and_never_opened_twice() -> Bool {
   let named = flex_aws_name_intent_at(path: path, i: intent(instance_id: "i-0new", dispatched: 1795575540))
   let back = Filesystem.Read(path: path)
   (opened == "") && (again == "another purchase is already recorded") && (named == "")
-    && (match flex_aws_intent_of(text: back.content) { FlexAwsIntentOpen { intent: i } => (i.instance_id == "i-0new") && (i.dispatched_unix == 1795575540)  _ => false })
+    && (match flex_aws_intent_of(text: back.content) { FlexAwsIntentOpen { intent: i } => (i.instance_id == "i-0new") && (match i.dispatched_unix { Present { value: d } => d == 1795575540  Absent => false })  _ => false })
 }
 
 // A PURCHASE MADE LATE IN A SLOW PASS HOLDS ITS SLOT THROUGH AN EMPTY READ (review of 4a2bfbe4). The tick starts at
@@ -248,7 +251,7 @@ test fn a_purchase_made_late_in_a_slow_pass_holds_its_slot_through_an_empty_read
   let named = intent(instance_id: "i-0new", dispatched: t0 + 900)
   let unnamed = intent(instance_id: "", dispatched: t0 + 900)
   let quotas = [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 32 }]
-  (match flex_aws_intent_step(i: named, token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentNamedUnlisted { instance_id: c, age_seconds: a } => ((c as String) == "i-0new") && (a == 60)  _ => false })
+  (match flex_aws_intent_step(i: named, token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentNamedUnlisted { instance_id: c } => (c as String) == "i-0new"  _ => false })
     && (match flex_aws_decide(policy: flex_aws_admitted_policy(mode: Apply), demand: FlexAwsDemandFixed { cards: 1 }, candidates: [candidate()], owned: [], outstanding: [flex_aws_outstanding_of(i: named)], quotas: quotas, now_unix: now_unix) { FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => false  _ => true })
     && (match flex_aws_decide(policy: flex_aws_admitted_policy(mode: Apply), demand: FlexAwsDemandFixed { cards: 1 }, candidates: [candidate()], owned: [], outstanding: [], quotas: quotas, now_unix: now_unix) { FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true  _ => false })
     && (match flex_aws_intent_step(i: unnamed, token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentUnlisted { age_seconds: a } => a == 60  _ => false })
@@ -298,17 +301,130 @@ test fn a_notice_taken_is_kept_before_its_card_is_withdrawn() -> Bool {
   let previous = Filesystem.Write(path: path, content: flex_aws_held_json(held: []))
   let previous_copy = Filesystem.Write(path: before_path, content: flex_aws_held_json(held: []))
   let card = [running(id: "i-0warned")]
-  let taken = flex_aws_take_notices_at(path: path, received: [warning()], state: empty, owned: card, blind: false, apply: true)
+  let taken = flex_aws_take_notices_at(path: path, received: [warning()], state: empty, owned: card, blind: false, purchase: FlexAwsNoPurchaseCard, apply: true)
   previous.success && previous_copy.success && (taken.kept == "") && (ids(ns: taken.notices) == ["i-0warned"])
     && (match flex_aws_loop_start_at(path: path) {
       FlexAwsLoopStarted { state: st } => {
-        let fresh = flex_aws_take_notices_at(path: path, received: [], state: st, owned: card, blind: false, apply: true)
+        let fresh = flex_aws_take_notices_at(path: path, received: [], state: st, owned: card, blind: false, purchase: FlexAwsNoPurchaseCard, apply: true)
         (ids(ns: fresh.notices) == ["i-0warned"]) && (ids(ns: fresh.held) == ["i-0warned"]) && (fresh.kept == "")
       }
       FlexAwsLoopStartRefused { cause: _ } => false
     })
     && (match flex_aws_loop_start_at(path: before_path) {
-      FlexAwsLoopStarted { state: st } => count(flex_aws_take_notices_at(path: before_path, received: [], state: st, owned: card, blind: false, apply: true).notices) == 0
+      FlexAwsLoopStarted { state: st } => count(flex_aws_take_notices_at(path: before_path, received: [], state: st, owned: card, blind: false, purchase: FlexAwsNoPurchaseCard, apply: true).notices) == 0
       FlexAwsLoopStartRefused { cause: _ } => false
     })
+}
+
+fn quotas() -> List<FlexAwsRegionQuota> { [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 32 }] }
+
+fn launches(outstanding: List<FlexAwsIntent>) -> Bool {
+  match flex_aws_decide(policy: flex_aws_admitted_policy(mode: Apply), demand: FlexAwsDemandFixed { cards: 1 }, candidates: [candidate()], owned: [], outstanding: map(outstanding, i => flex_aws_outstanding_of(i: i)), quotas: quotas(), now_unix: now_unix) {
+    FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
+    _ => false
+  }
+}
+
+// ONE EMPTY READ DOES NOT RELEASE A PURCHASE EC2 JUST CONFIRMED (review of d066ee41). Two passes in sequence over a purchase
+// dispatched over two hours ago. On the first, its token lists its card RUNNING and the roster does not count it yet, so
+// the card is named in the record -- the pass's own write, fed to the next step. On the second, five seconds later, the
+// token and the roster both list nothing: the purchase is still counted, another launch stays blocked (the same field with
+// no open purchase launches), and thirty days later it is still counted. It ends on EC2's report -- its token listing the
+// card terminated -- or the moment the roster counts it; a running listing keeps it counted.
+test fn one_empty_read_does_not_release_a_purchase_ec2_just_confirmed() -> Bool {
+  let opened = intent(instance_id: "", dispatched: now_unix - 7300)
+  match flex_aws_intent_step(i: opened, token: AwsCliReadOk { value: [running(id: "i-0new")] }, owned_ids: [], now_unix: now_unix - 5) {
+    FlexAwsIntentListedUnowned { instance_id: c } => {
+      let named = flex_aws_intent_naming(i: opened, instance_id: c)
+      (match flex_aws_intent_step(i: named, token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentNamedUnlisted { instance_id: n } => (n as String) == "i-0new"  _ => false })
+        && !launches(outstanding: [named]) && launches(outstanding: [])
+        && (match flex_aws_intent_step(i: named, token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix + 2592000) { FlexAwsIntentNamedUnlisted { instance_id: _ } => true  _ => false })
+        && (match flex_aws_intent_step(i: named, token: AwsCliReadOk { value: [listed(id: "i-0new")] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentTerminated { instance_id: t } => (t as String) == "i-0new"  _ => false })
+        && (match flex_aws_intent_step(i: named, token: AwsCliReadOk { value: [running(id: "i-0new")] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentListedUnowned { instance_id: _ } => true  _ => false })
+        && (match flex_aws_intent_step(i: named, token: AwsCliReadOk { value: [] }, owned_ids: ["i-0new"], now_unix: now_unix) { FlexAwsIntentSettled { instance_id: _ } => true  _ => false })
+    }
+    _ => false
+  }
+}
+
+data old_record: String = "\{\"token\": \"gunbc-flex-us-east-1b-1795575540\", \"region\": \"us-east-1\", \"zone\": \"us-east-1b\", \"instance_type\": \"g7e.2xlarge\", \"rate_micros\": 2350500, \"ami\": \"ami-0123\", \"subnet\": \"subnet-0123\", \"security_group\": \"sg-0123\", \"created_unix\": 1795575540, \"instance_id\": \"\"}"
+
+data undated_record: String = "\{\"token\": \"gunbc-flex-us-east-1b-1795575540\", \"region\": \"us-east-1\", \"zone\": \"us-east-1b\", \"instance_type\": \"g7e.2xlarge\", \"rate_micros\": 2350500, \"ami\": \"ami-0123\", \"subnet\": \"subnet-0123\", \"security_group\": \"sg-0123\", \"instance_id\": \"\"}"
+
+// A PURCHASE RECORDED BY THE PREVIOUS RELEASE IS STILL READ (review of d066ee41: that release wrote `created_unix`, and
+// this one read such a record as UNREADABLE on every pass, never reaching its token). It keeps its token and its card,
+// its dispatch UNKNOWN: unnamed and unlisted it is counted a day later -- its tick's start, read as the dispatch, would
+// have closed it as having bought nothing -- and it blocks a launch; its token still names its card. Named and written
+// back, it reads back named and still undated, and is held as any named purchase. A record with neither field is
+// unreadable.
+test fn a_purchase_recorded_by_the_previous_release_is_still_read() -> Bool {
+  (match flex_aws_intent_of(text: old_record) {
+    FlexAwsIntentOpen { intent: i } =>
+      ((i.token as String) == "gunbc-flex-us-east-1b-1795575540") && (match i.dispatched_unix { Absent => true  Present { value: _ } => false })
+        && (match flex_aws_intent_step(i: i, token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix + 86400) { FlexAwsIntentUndatedUnlisted => true  _ => false })
+        && !launches(outstanding: [i])
+        && (match flex_aws_intent_step(i: i, token: AwsCliReadOk { value: [running(id: "i-0new")] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentListedUnowned { instance_id: c } => (c as String) == "i-0new"  _ => false })
+        && (match flex_aws_intent_of(text: flex_aws_intent_json(i: flex_aws_intent_naming(i: i, instance_id: "i-0new" as NonEmptyStr))) {
+          FlexAwsIntentOpen { intent: j } => (j.instance_id == "i-0new") && (match j.dispatched_unix { Absent => true  Present { value: _ } => false })
+            && (match flex_aws_intent_step(i: j, token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentNamedUnlisted { instance_id: _ } => true  _ => false })
+          _ => false
+        })
+    _ => false
+  })
+  && (match flex_aws_intent_of(text: undated_record) { FlexAwsIntentUnreadable { cause: _ } => true  _ => false })
+}
+
+fn enrollable(id: String) -> FlexAwsEnrollable { FlexAwsEnrollable { instance_id: id as NonEmptyStr, public_ip: "3.4.5.6" as NonEmptyStr, cert_pem: pem, pool_key: "pk" } }
+
+fn rows_pass(current: String, ready: List<FlexAwsEnrollable>, withdrawn: List<String>, now: Int) -> FlexAwsRowsConverge {
+  flex_aws_rows_converge(current: current, cards: ready, facts: flex_aws_row_facts, seen: ["i-0warned"], blind: false, withdrawn: withdrawn, now_unix: now, binding_ttl_seconds: 21600)
+}
+
+fn rows_text(r: FlexAwsRowsConverge) -> String { match r { FlexAwsRowsConverged { text: t, added: _, retired: _, expired: _, changed: _, routed: _ } => t  FlexAwsRowsRefused { cause: _ } => "" } }
+
+fn rows_routed(r: FlexAwsRowsConverge) -> List<String> { match r { FlexAwsRowsConverged { text: _, added: _, retired: _, expired: _, changed: _, routed: x } => x  FlexAwsRowsRefused { cause: c } => [concat("REFUSED ", c)] } }
+
+// REAL EXECUTION WHEN THE CUSTODY WRITE FAILS (review of d066ee41). Custody holds the previous pass's empty file and its
+// directory refuses writes. A process takes a warning for a running, unmarked, enrolled card: the write fails and says so,
+// and the old empty file is what custody still holds -- and the process withdraws the card from the router, whose row
+// records that a notice retired it. A FRESH process starts from that old file and receives nothing: it has no notice, and
+// sees the card unmarked and ready -- and still does not route it. The control: the same card retired for any other reason
+// is routed again once it is ready.
+test fn a_withdrawal_survives_a_failed_custody_write_and_a_restart() -> Bool {
+  let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_flex_unkept.XXXXXX").path
+  let path = concat(dir, "/flex-aws-notices-held.json")
+  let previous = Filesystem.Write(path: path, content: flex_aws_held_json(held: []))
+  let locked = shell.Chmod.RecursiveReadOnly(path: dir)
+  let card = [running(id: "i-0warned")]
+  let taken = flex_aws_take_notices_at(path: path, received: [warning()], state: FlexAwsLoopState { held: [], swept_unix: 0 }, owned: card, blind: false, purchase: FlexAwsNoPurchaseCard, apply: true)
+  let restarted = flex_aws_loop_start_at(path: path)
+  let unlocked = shell.Chmod.RecursiveWritable(path: dir)
+  let ready = [enrollable(id: "i-0warned")]
+  let enrolled = rows_pass(current: "[]", ready: ready, withdrawn: [], now: now_unix - 60)
+  let withdrawn = rows_pass(current: rows_text(r: enrolled), ready: [], withdrawn: ids(ns: taken.notices), now: now_unix)
+  let plain = rows_pass(current: rows_text(r: enrolled), ready: [], withdrawn: [], now: now_unix)
+  previous.success && locked.success && unlocked.success && (taken.kept != "") && (ids(ns: taken.notices) == ["i-0warned"])
+    && (rows_routed(r: enrolled) == ["aws-i-0warned"]) && (rows_routed(r: withdrawn) == [])
+    && (match restarted {
+      FlexAwsLoopStarted { state: st } => {
+        let fresh = flex_aws_take_notices_at(path: path, received: [], state: st, owned: card, blind: false, purchase: FlexAwsNoPurchaseCard, apply: true)
+        (count(fresh.notices) == 0) && (rows_routed(r: rows_pass(current: rows_text(r: withdrawn), ready: ready, withdrawn: ids(ns: fresh.notices), now: now_unix + 60)) == [])
+      }
+      FlexAwsLoopStartRefused { cause: _ } => false
+    })
+    && (rows_routed(r: rows_pass(current: rows_text(r: plain), ready: ready, withdrawn: [], now: now_unix + 60)) == ["aws-i-0warned"])
+}
+
+fn intent_pass(outstanding: Bool, card: String, blocked: String) -> FlexAwsIntentPass {
+  FlexAwsIntentPass { lines: [], outstanding: if outstanding { [flex_aws_outstanding_of(i: intent(instance_id: card, dispatched: now_unix - 60))] } else { [] }, card: card, region: "us-east-1", blocked: blocked }
+}
+
+// THE CARD A NOTICE IS WEIGHED AGAINST IS THE ONE THE RECONCILE LEFT OPEN (review of d066ee41): a purchase held with a card
+// known names it; held with none known, or a record that does not read, may have made any card; a closed record made none
+// the roster does not already account for.
+test fn the_notice_is_weighed_against_the_purchase_the_reconcile_left_open() -> Bool {
+  (match flex_aws_purchase_card(intent: intent_pass(outstanding: true, card: "i-0new", blocked: "")) { FlexAwsPurchaseNames { instance_id: c } => (c as String) == "i-0new"  _ => false })
+    && (match flex_aws_purchase_card(intent: intent_pass(outstanding: true, card: "", blocked: "")) { FlexAwsPurchaseUnnamed => true  _ => false })
+    && (match flex_aws_purchase_card(intent: intent_pass(outstanding: false, card: "", blocked: "the launch intent is unreadable: x")) { FlexAwsPurchaseUnnamed => true  _ => false })
+    && (match flex_aws_purchase_card(intent: intent_pass(outstanding: false, card: "i-0new", blocked: "")) { FlexAwsNoPurchaseCard => true  _ => false })
 }

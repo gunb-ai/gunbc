@@ -242,3 +242,42 @@ test fn a_noticed_cards_row_leaves_service_even_where_its_region_is_unread() -> 
     _ => false
   }
 }
+
+// A ROW A NOTICE RETIRED IS NOT ENROLLED AGAIN BY A PASS THAT FORGOT THE NOTICE (review of d066ee41: the custody write
+// failed, the mark write was not read back, and a restarted loop -- no notice, the card unmarked and healthy -- put the
+// card back in service). The pass that saw the notice withdraws i-0abc and its row leaves service stamped noticed_unix.
+// A later pass with no notice and the card ready leaves it out of service and unrouted, changing nothing -- still so past
+// the binding lifetime while EC2 lists the card -- and drops it once EC2 lists it no more and the lifetime has passed.
+// The control: the same row retired with no notice is taken back into service when the card is ready.
+test fn a_row_a_notice_retired_is_not_enrolled_again_by_a_pass_that_forgot_the_notice() -> Bool {
+  let abc = card(id: "i-0abc", ip: "3.4.5.6", body: "CCCC")
+  match converge(current: first_party, cards: [abc], now: 1000) {
+    FlexAwsRowsConverged { text: t, added: _, retired: _, expired: _, changed: _, routed: _ } =>
+      (match flex_aws_rows_converge(current: t, cards: [], facts: facts, seen: ["i-0abc"], blind: false, withdrawn: ["i-0abc"], now_unix: 1030, binding_ttl_seconds: ttl) {
+        FlexAwsRowsConverged { text: noticed, added: _, retired: r, expired: _, changed: _, routed: routed } =>
+          (r == ["aws-i-0abc"]) && (routed == []) && noticed.contains("\"noticed_unix\": 1030") && noticed.contains("\"in_service\": false")
+            && (match converge(current: noticed, cards: [abc], now: 1090) {
+              FlexAwsRowsConverged { text: _, added: a, retired: _, expired: e, changed: c, routed: rr } => (a == []) && (e == []) && (rr == []) && !c
+              FlexAwsRowsRefused { cause: _ } => false
+            })
+            && (match converge(current: noticed, cards: [abc], now: 1030 + ttl + 60) {
+              FlexAwsRowsConverged { text: still, added: a, retired: _, expired: e, changed: _, routed: rr } => (a == []) && (e == []) && (rr == []) && still.contains("\"noticed_unix\": 1030")
+              FlexAwsRowsRefused { cause: _ } => false
+            })
+            && (match flex_aws_rows_converge(current: noticed, cards: [], facts: facts, seen: [], blind: false, withdrawn: [], now_unix: 1030 + ttl, binding_ttl_seconds: ttl) {
+              FlexAwsRowsConverged { text: gone, added: _, retired: _, expired: e, changed: c, routed: _ } => c && (e == ["aws-i-0abc"]) && !gone.contains("aws-i-0abc")
+              FlexAwsRowsRefused { cause: _ } => false
+            })
+        FlexAwsRowsRefused { cause: _ } => false
+      })
+      && (match converge(current: t, cards: [], now: 1030) {
+        FlexAwsRowsConverged { text: plain, added: _, retired: _, expired: _, changed: _, routed: _ } =>
+          !plain.contains("noticed_unix") && (match converge(current: plain, cards: [abc], now: 1090) {
+            FlexAwsRowsConverged { text: _, added: a, retired: _, expired: _, changed: _, routed: rr } => (a == ["aws-i-0abc"]) && (rr == ["aws-i-0abc"])
+            FlexAwsRowsRefused { cause: _ } => false
+          })
+        FlexAwsRowsRefused { cause: _ } => false
+      })
+    FlexAwsRowsRefused { cause: _ } => false
+  }
+}

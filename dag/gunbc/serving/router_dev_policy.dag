@@ -317,12 +317,24 @@ fn router_dev_access_lines() -> List<String> {
     "  session = 'prefix:' .. ngx.md5((sys .. '\\0' .. first):sub(1, 4096))",
     "end",
     "local state = ngx.shared.router_state",
-    // STRANDED DEMAND: one record per refused conversation, keyed by the REQUESTED model, holding the time of
+    // STRANDED DEMAND: ONE record per refused CONVERSATION, keyed by the model it requested LAST, holding the time of
     // the FIRST refusal across retries so its age is how long the conversation has waited. The autoscaler reads
-    // the count and oldest age from /router/stats; the record expires on its own after the span.
+    // the count and oldest age from /router/stats; the record expires on its own after the span. A conversation names
+    // its model per request, so the same conversation can be refused on an explicit model and retry on the alias (or
+    // the reverse): its records under every name it can use -- the alias and each row's model -- are ONE wait, so a
+    // refusal folds them into the one record under the name it asked for now, keeping the earliest time, and a served
+    // turn clears them all (review of d066ee41: a bound session refused on its model retried on the alias and was
+    // served; the alias record went and the explicit one stayed, held the freed slot for a turn already done, and
+    // reported a waiter that does not exist -- one false waiter is enough to rent a card).
+    "local function clear_pending()",
+    "  state:delete('pending:' .. ROUTER_ALIAS .. '|' .. session)",
+    "  for _, u in ipairs(ROUTER_UPSTREAMS) do state:delete('pending:' .. u.model .. '|' .. session) end",
+    "end",
     "local function strand()",
-    "  local sk = 'pending:' .. tostring(body.model) .. '|' .. session",
-    "  state:set(sk, state:get(sk) or ngx.now(), " + to_string(second_count(s: router_dev_pending_ttl())) + ")",
+    "  local first = state:get('pending:' .. ROUTER_ALIAS .. '|' .. session)",
+    "  for _, u in ipairs(ROUTER_UPSTREAMS) do local t = state:get('pending:' .. u.model .. '|' .. session) if t and (not first or t < first) then first = t end end",
+    "  clear_pending()",
+    "  state:set('pending:' .. tostring(body.model) .. '|' .. session, first or ngx.now(), " + to_string(second_count(s: router_dev_pending_ttl())) + ")",
     "end",
     "local candidates = \{}",
     // An out-of-service row is out of the model entirely: it is not a candidate, is never picked, and is
@@ -393,7 +405,7 @@ fn router_dev_access_lines() -> List<String> {
     // It is reached only after begin_turn reserved the turn, which is where the turn is counted.
     "local function serve(pick, session, out, effort)",
     "  ngx.ctx.route = pick",
-    "  state:delete('pending:' .. tostring(body.model) .. '|' .. session)",
+    "  clear_pending()",
     "  state:set('seen:' .. session, ngx.now(), " + to_string(second_count(s: router_dev_binding_ttl())) + ")",
     "  ngx.req.set_header('X-Pool-Session', session)",
     "  ngx.req.set_header('X-Session-Id', session)",

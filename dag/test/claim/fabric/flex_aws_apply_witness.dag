@@ -23,7 +23,7 @@ import product.fabric.flex_aws_apply {
   FlexAwsTerminateDrainMarkUnreadable, FlexAwsTerminateNeverReady, FlexAwsMarkWrite, FlexAwsMarkSet, FlexAwsMarkClear,
   flex_aws_mark_unready, flex_aws_mark_idle, flex_aws_mark_drain, flex_aws_mark_noticed,
   flex_aws_read_notice, flex_aws_decide, flex_aws_run_request, flex_aws_marks, flex_aws_notice_marks, flex_aws_with_marks, flex_aws_steady,
-  FlexAwsOutstanding, flex_aws_notices_held, flex_aws_notice_settled,
+  FlexAwsOutstanding, flex_aws_notices_held, flex_aws_notice_settled, FlexAwsNoPurchaseCard, FlexAwsPurchaseNames, FlexAwsPurchaseUnnamed,
 }
 import gunbc.serving.flex_aws_router_rows { FlexAwsRouterReading, FlexAwsCardUse }
 
@@ -523,18 +523,39 @@ test fn a_purchase_not_yet_listed_counts_and_blocks_a_second() -> Bool {
 test fn a_failed_mark_write_and_an_empty_receive_keep_the_card_withdrawn() -> Bool {
   let warned = FlexAwsInterruptionWarning { instance_id: "i-0abc" as NonEmptyStr, action: AwsEc2ActionTerminate }
   let unmarked = [card(id: "i-0abc", launched: "2026-11-25T02:30:00+00:00")]
-  let held = flex_aws_notices_held(notices: [warned], owned: unmarked, blind: false)
+  let held = flex_aws_notices_held(notices: [warned], owned: unmarked, blind: false, purchase: FlexAwsNoPurchaseCard)
   let pass_two = flex_aws_with_marks(owned: unmarked, written: flex_aws_notice_marks(owned: unmarked, notices: concat([], held), now_unix: now_unix + 30))
   let drain_only = [tagged(id: "i-0abc", tags: [tag_at(key: flex_aws_mark_drain, unix: now_unix)])]
   let partial = flex_aws_notice_marks(owned: drain_only, notices: [warned], now_unix: now_unix + 30)
   (count(held) == 1)
     && (count(flex_aws_steady(owned: pass_two)) == 0)
     && (count(flex_aws_notice_marks(owned: unmarked, notices: held, now_unix: now_unix + 30)) == 2)
-    && (count(flex_aws_notices_held(notices: [warned], owned: drain_only, blind: false)) == 1)
+    && (count(flex_aws_notices_held(notices: [warned], owned: drain_only, blind: false, purchase: FlexAwsNoPurchaseCard)) == 1)
     && (count(partial) == 1)
     && (match partial.first() { Present { value: FlexAwsMarkSet { instance_id: _, key: k, unix: _ } } => (k as String) == (flex_aws_mark_noticed as String)  _ => false })
-    && flex_aws_notice_settled(owned: [warned_and_marked()], instance_id: "i-0abc" as NonEmptyStr, blind: false)
-    && (count(flex_aws_notices_held(notices: [warned], owned: [warned_and_marked()], blind: false)) == 0)
-    && flex_aws_notice_settled(owned: [], instance_id: "i-0abc" as NonEmptyStr, blind: false)
-    && !flex_aws_notice_settled(owned: [], instance_id: "i-0abc" as NonEmptyStr, blind: true)
+    && flex_aws_notice_settled(owned: [warned_and_marked()], instance_id: "i-0abc" as NonEmptyStr, blind: false, purchase: FlexAwsNoPurchaseCard)
+    && (count(flex_aws_notices_held(notices: [warned], owned: [warned_and_marked()], blind: false, purchase: FlexAwsNoPurchaseCard)) == 0)
+    && flex_aws_notice_settled(owned: [], instance_id: "i-0abc" as NonEmptyStr, blind: false, purchase: FlexAwsNoPurchaseCard)
+    && !flex_aws_notice_settled(owned: [], instance_id: "i-0abc" as NonEmptyStr, blind: true, purchase: FlexAwsNoPurchaseCard)
+}
+
+// A WARNING FOR THE CARD A PURCHASE IS STILL BRINGING UP IS HELD (review of d066ee41: the roster lists a new card some time
+// after its warning can arrive; the warning for an instance absent from the roster was settled whenever every region read,
+// so it was acknowledged before the purchase was reconciled, and the card entered service with neither a held notice nor a
+// mark). The warning names i-0new, which the open purchase names and the roster does not list yet: it is not settled, so it
+// is held and not acknowledged; once the roster lists the card, unmarked, the held notice owes both marks and the card is
+// not steady. An omitted card no purchase can have made still settles it -- another card named, or no purchase open --
+// and while an open purchase knows no card, any omitted card may be its card.
+test fn a_warning_for_the_card_a_purchase_is_bringing_up_is_held() -> Bool {
+  let warned = FlexAwsInterruptionWarning { instance_id: "i-0new" as NonEmptyStr, action: AwsEc2ActionTerminate }
+  let held = flex_aws_notices_held(notices: [warned], owned: [], blind: false, purchase: FlexAwsPurchaseNames { instance_id: "i-0new" as NonEmptyStr })
+  let listed = [card(id: "i-0new", launched: "2026-11-25T02:58:00+00:00")]
+  let owed = flex_aws_notice_marks(owned: listed, notices: held, now_unix: now_unix + 30)
+  (count(held) == 1)
+    && !flex_aws_notice_settled(owned: [], instance_id: "i-0new" as NonEmptyStr, blind: false, purchase: FlexAwsPurchaseNames { instance_id: "i-0new" as NonEmptyStr })
+    && !flex_aws_notice_settled(owned: [], instance_id: "i-0new" as NonEmptyStr, blind: false, purchase: FlexAwsPurchaseUnnamed)
+    && flex_aws_notice_settled(owned: [], instance_id: "i-0new" as NonEmptyStr, blind: false, purchase: FlexAwsPurchaseNames { instance_id: "i-0other" as NonEmptyStr })
+    && flex_aws_notice_settled(owned: [], instance_id: "i-0new" as NonEmptyStr, blind: false, purchase: FlexAwsNoPurchaseCard)
+    && (count(owed) == 2)
+    && (count(flex_aws_steady(owned: flex_aws_with_marks(owned: listed, written: owed))) == 0)
 }

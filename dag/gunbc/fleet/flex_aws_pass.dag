@@ -4,8 +4,8 @@ import std.types { Bool, Int, List, NonEmptyStr, String, FilePath }
 import std.optional { Present, Absent }
 import std.algebra { trim, length }
 import std.list { first_where, distinct_by_key }
-import extdeps.languages.json.emit { JsonValue, JsonNumber, JsonString, JsonArray, serialize_json, json_object, json_kv, json_string, json_int, json_array }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_field, FieldRead }
+import extdeps.languages.json.emit { JsonValue, JsonNumber, JsonString, JsonArray, serialize_json, json_object, json_kv, json_string, json_int, json_array, json_null }
+import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_field, FieldRead, json_member_presence, JsonMemberNull, JsonMemberValue, JsonMemberMissing, JsonMemberUnreadable }
 import std.apply_mode { ApplyMode, Plan, Apply, parse_apply_mode, ModeParsed, ModeParseRefused }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import std.nat { nat_range_inclusive }
@@ -19,7 +19,7 @@ import extdeps.exec.command { LocalExec }
 import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import gunbc.command_runner { run_shell_command_capture }
 import gunbc.clock_read { observer_clock_read, ObserverClockObserved, ObserverClockUnreadable, observer_instant_millis }
-import extdeps.cloud.aws_ec2 { AwsEc2IamInstanceProfileByName, AwsEc2Instance, AwsEc2Pending, AwsEc2Running, AwsEc2Tag }
+import extdeps.cloud.aws_ec2 { AwsEc2IamInstanceProfileByName, AwsEc2Instance, AwsEc2Pending, AwsEc2Running, AwsEc2Terminated, AwsEc2Tag }
 import extdeps.cloud.aws_cli {
   AwsCliRead, AwsCliReadOk, AwsCliReadRefused, AwsCliQueuedMessage,
   aws_cli_get_parameter, aws_cli_read_parameter_value, aws_cli_describe_subnets_in_default_vpc, aws_cli_read_subnet_ids,
@@ -41,7 +41,7 @@ import product.fabric.flex_aws_apply {
   FlexAwsDecision, FlexAwsDrain, FlexAwsTerminate, FlexAwsLaunch, FlexAwsHold,
   FlexAwsDrainWhy, FlexAwsDrainIdle, FlexAwsDrainSurplus, FlexAwsDrainMarkUnreadable,
   FlexAwsTerminateWhy, FlexAwsTerminateDrained, FlexAwsTerminateDrainTimedOut, FlexAwsTerminateDrainMarkUnreadable, FlexAwsTerminateNeverReady,
-  FlexAwsDemand, FlexAwsDemandFixed, FlexAwsDemandRouter, FlexAwsRegionQuota, FlexAwsOutstanding, flex_aws_notices_held, flex_aws_notice_settled,
+  FlexAwsDemand, FlexAwsDemandFixed, FlexAwsDemandRouter, FlexAwsRegionQuota, FlexAwsOutstanding, flex_aws_notices_held, flex_aws_notice_settled, FlexAwsPurchaseCard, FlexAwsNoPurchaseCard, FlexAwsPurchaseNames, FlexAwsPurchaseUnnamed,
   FlexAwsMarkWrite, FlexAwsMarkSet, FlexAwsMarkClear, flex_aws_marks, flex_aws_notice_marks, flex_aws_with_marks, flex_aws_steady,
   flex_aws_mark_drain, flex_aws_draining, flex_aws_live,
   FlexAwsInterruptionWarning, FlexAwsRebalanceRecommendation,
@@ -526,8 +526,9 @@ type FlexAwsIntent {
   subnet: NonEmptyStr
   security_group: NonEmptyStr
   // The second the purchase was dispatched: read when its record opens, the step immediately before RunInstances
-  // (flex_aws_dispatch_clock), never the tick's start. Every window over the purchase is measured from here.
-  dispatched_unix: Int
+  // (flex_aws_dispatch_clock), never the tick's start. The one window over the purchase -- an unnamed purchase's -- is
+  // measured from here. Absent for a record that does not know it (flex_aws_intent_dispatch).
+  dispatched_unix: Int?
   // "" until RunInstances names the card.
   instance_id: String
 }
@@ -549,7 +550,7 @@ fn flex_aws_intent_json(i: FlexAwsIntent) -> String {
     json_kv(key: "ami", value: json_string(s: i.ami as String)),
     json_kv(key: "subnet", value: json_string(s: i.subnet as String)),
     json_kv(key: "security_group", value: json_string(s: i.security_group as String)),
-    json_kv(key: "dispatched_unix", value: json_int(n: i.dispatched_unix)),
+    json_kv(key: "dispatched_unix", value: match i.dispatched_unix { Present { value: n } => json_int(n: n)  Absent => json_null() }),
     json_kv(key: "instance_id", value: json_string(s: i.instance_id)),
   ]))
 }
@@ -562,6 +563,30 @@ fn flex_aws_json_int_or_negative(v: JsonValue, key: String) -> Int {
   match json_field(obj: v, key: key) {
     FieldRead { value: x } => match x { JsonNumber { lexeme: _ } => match parse_int(s: serialize_json(v: x)) { Present { value: n } => n  Absent => -1 }  _ => -1 }
     _ => -1
+  }
+}
+
+// WHEN THE PURCHASE WAS DISPATCHED, as its record knows it. A record written before the dispatch clock (review of
+// d066ee41) carries `created_unix`, the start of its tick -- EARLIER than its dispatch, so read as the dispatch it
+// would close an unnamed purchase early, which is the defect the clock removed. It reads as UNKNOWN, keeping its token
+// and its card for the reconcile; so does `null`, which is how such a record is written back once it names its card.
+// A record with neither field is unreadable.
+type FlexAwsIntentDispatch
+  = FlexAwsDispatchAt { unix: Int }
+  | FlexAwsDispatchUnknown
+  | FlexAwsDispatchMissing
+
+// (json_member_presence, not json_field: json_field reads a null member as absent, which would make the written-back
+// record unreadable.)
+fn flex_aws_intent_dispatch(v: JsonValue) -> FlexAwsIntentDispatch {
+  match json_member_presence(obj: v, key: "dispatched_unix") {
+    JsonMemberNull => FlexAwsDispatchUnknown
+    JsonMemberValue { value: _ } => {
+      let n = flex_aws_json_int_or_negative(v: v, key: "dispatched_unix")
+      if n < 0 { FlexAwsDispatchMissing } else { FlexAwsDispatchAt { unix: n } }
+    }
+    JsonMemberMissing => if flex_aws_json_int_or_negative(v: v, key: "created_unix") >= 0 { FlexAwsDispatchUnknown } else { FlexAwsDispatchMissing }
+    JsonMemberUnreadable { cause: _ } => FlexAwsDispatchMissing
   }
 }
 
@@ -578,17 +603,18 @@ fn flex_aws_intent_of(text: String) -> FlexAwsIntentRead {
       let ami = flex_aws_json_text_or_empty(v: v, key: "ami")
       let subnet = flex_aws_json_text_or_empty(v: v, key: "subnet")
       let sg = flex_aws_json_text_or_empty(v: v, key: "security_group")
-      let created = flex_aws_json_int_or_negative(v: v, key: "dispatched_unix")
+      let dispatch = flex_aws_intent_dispatch(v: v)
       match checked_int_to_nat(n: flex_aws_json_int_or_negative(v: v, key: "rate_micros")) {
         Absent => FlexAwsIntentUnreadable { cause: "the launch intent has no rate_micros" }
         Present { value: micros } =>
-          if (token == "") || (region == "") || (zone == "") || (itype == "") || (ami == "") || (subnet == "") || (sg == "") || (created < 0) {
+          if (token == "") || (region == "") || (zone == "") || (itype == "") || (ami == "") || (subnet == "") || (sg == "") || (match dispatch { FlexAwsDispatchMissing => true  _ => false }) {
             FlexAwsIntentUnreadable { cause: "the launch intent is missing a field" }
           } else {
             FlexAwsIntentOpen { intent: FlexAwsIntent {
               token: token as NonEmptyStr, region: region as NonEmptyStr, zone: zone as NonEmptyStr, instance_type: itype as NonEmptyStr,
               rate: MoneyPerHour { amount: money_amount_micro(count: micros), currency: Usd },
-              ami: ami as NonEmptyStr, subnet: subnet as NonEmptyStr, security_group: sg as NonEmptyStr, dispatched_unix: created,
+              ami: ami as NonEmptyStr, subnet: subnet as NonEmptyStr, security_group: sg as NonEmptyStr,
+              dispatched_unix: match dispatch { FlexAwsDispatchAt { unix: n } => Present { value: n }  _ => none },
               instance_id: flex_aws_json_text_or_empty(v: v, key: "instance_id"),
             } }
           }
@@ -657,18 +683,21 @@ fn flex_aws_outstanding_of(i: FlexAwsIntent) -> FlexAwsOutstanding { FlexAwsOuts
 // only after the instance exists, and EC2 then lists it under its token -- eventually consistent, within seconds to
 // minutes (EC2 API reference, eventual consistency) -- until about an hour after it terminates. So:
 //   - listed by its token and by the owned roster: the roster counts it from here, and the record is closed;
-//   - listed by its token, not yet by the roster: counted, and named in the record if the record did not name it;
-//   - the record NAMES a card (RunInstances answered with it) and the token lists nothing: the card exists, so an empty
-//     listing is lag, never absence (review of 4a2bfbe4: a purchase made at the end of a slow pass was closed on the
-//     next pass's first empty read, and a fourth card could be bought). It is settled when the roster counts it, and
-//     otherwise counted until the token has listed nothing for longer than a card that ran stays listed after it
-//     terminates -- then it ran and left, and the record is closed;
+//   - listed by its token as TERMINATED, not by the roster: EC2 reports the card's end, and the record is closed;
+//   - listed by its token otherwise, not yet by the roster: counted, and named in the record if the record did not name it;
+//   - the record NAMES a card (RunInstances, or an earlier read of its token, answered with it) and neither the token nor
+//     the roster lists it: COUNTED, AND NOT CLOSED BY ANY LENGTH OF TIME (review of d066ee41: a purchase over two hours old
+//     was closed on one empty read the pass after its token listed it running -- two hours since dispatch is not two
+//     hours of observed absence, and EC2's hour of listing a TERMINATED card is no evidence that this one terminated).
+//     Only the roster taking it, EC2 reporting it terminated, or an operator removing the record ends it;
 //   - UNNAMED (the answer never reached the record) and not listed, inside the window from dispatch: counted -- the call
 //     may have landed and not be listed yet;
 //   - unnamed and not listed once the window from dispatch has passed: the purchase made no card that runs, and the
 //     record is closed. The window is longer than the read can lag and than the CLI can still be sending the call from a
 //     process that was killed (its standard-mode retries over the connect and read timeouts), and shorter than the hour a
 //     card that ran stays listed, so an empty answer after it cannot be a card that ran and already left;
+//   - unnamed and not listed, its dispatch UNKNOWN (a record written before the dispatch clock): there is no window to
+//     measure, so it is counted, and not closed by time;
 //   - the read refused, more than one card under one token, or a card other than the one the record names: counted,
 //     never closed.
 // Nothing here can create a card. The only RunInstances is the decided launch (flex_aws_launch), made after demand, the
@@ -676,25 +705,17 @@ fn flex_aws_outstanding_of(i: FlexAwsIntent) -> FlexAwsOutstanding { FlexAwsOuts
 // by supplying the token's answer and the roster.
 type FlexAwsIntentStep
   = FlexAwsIntentSettled { instance_id: NonEmptyStr }
+  | FlexAwsIntentTerminated { instance_id: NonEmptyStr }
   | FlexAwsIntentListedUnowned { instance_id: NonEmptyStr }
-  | FlexAwsIntentNamedUnlisted { instance_id: NonEmptyStr, age_seconds: Int }
-  | FlexAwsIntentNamedLeft { instance_id: NonEmptyStr, age_seconds: Int }
+  | FlexAwsIntentNamedUnlisted { instance_id: NonEmptyStr }
   | FlexAwsIntentUnlisted { age_seconds: Int }
+  | FlexAwsIntentUndatedUnlisted
   | FlexAwsIntentBoughtNothing { age_seconds: Int }
   | FlexAwsIntentUnread { cause: String }
 
 data flex_aws_intent_window_seconds: Int = 900
 
-// How long a named card may go unlisted under its token before it is read as gone: the hour EC2 keeps listing a
-// terminated card, again, so the empty answer cannot be the card still running behind a lagging read.
-data flex_aws_named_window_seconds: Int = 7200
-
-fn flex_aws_named_step(i: FlexAwsIntent, named: NonEmptyStr, owned_ids: List<String>, now_unix: Int) -> FlexAwsIntentStep {
-  let age = now_unix - i.dispatched_unix
-  if any(owned_ids, o => o == (named as String)) { FlexAwsIntentSettled { instance_id: named } }
-  else if age >= flex_aws_named_window_seconds { FlexAwsIntentNamedLeft { instance_id: named, age_seconds: age } }
-  else { FlexAwsIntentNamedUnlisted { instance_id: named, age_seconds: age } }
-}
+fn flex_aws_listed_terminated(c: AwsEc2Instance) -> Bool { match c.state.name { AwsEc2Terminated => true  _ => false } }
 
 fn flex_aws_intent_step(i: FlexAwsIntent, token: AwsCliRead<List<AwsEc2Instance>>, owned_ids: List<String>, now_unix: Int) -> FlexAwsIntentStep {
   match token {
@@ -705,11 +726,20 @@ fn flex_aws_intent_step(i: FlexAwsIntent, token: AwsCliRead<List<AwsEc2Instance>
         match listed.first() {
           Present { value: c } =>
             if (i.instance_id != "") && (i.instance_id != (c.instance_id as String)) { FlexAwsIntentUnread { cause: join(["the token lists ", c.instance_id as String, " but the record names ", i.instance_id], "") } }
-            else if any(owned_ids, o => o == (c.instance_id as String)) { FlexAwsIntentSettled { instance_id: c.instance_id } } else { FlexAwsIntentListedUnowned { instance_id: c.instance_id } }
+            else if any(owned_ids, o => o == (c.instance_id as String)) { FlexAwsIntentSettled { instance_id: c.instance_id } }
+            else if flex_aws_listed_terminated(c: c) { FlexAwsIntentTerminated { instance_id: c.instance_id } }
+            else { FlexAwsIntentListedUnowned { instance_id: c.instance_id } }
           Absent =>
-            if i.instance_id != "" { flex_aws_named_step(i: i, named: i.instance_id as NonEmptyStr, owned_ids: owned_ids, now_unix: now_unix) }
-            else if (now_unix - i.dispatched_unix) >= flex_aws_intent_window_seconds { FlexAwsIntentBoughtNothing { age_seconds: now_unix - i.dispatched_unix } }
-            else { FlexAwsIntentUnlisted { age_seconds: now_unix - i.dispatched_unix } }
+            if i.instance_id != "" {
+              if any(owned_ids, o => o == i.instance_id) { FlexAwsIntentSettled { instance_id: i.instance_id as NonEmptyStr } } else { FlexAwsIntentNamedUnlisted { instance_id: i.instance_id as NonEmptyStr } }
+            } else {
+              match i.dispatched_unix {
+                Absent => FlexAwsIntentUndatedUnlisted
+                Present { value: d } =>
+                  if (now_unix - d) >= flex_aws_intent_window_seconds { FlexAwsIntentBoughtNothing { age_seconds: now_unix - d } }
+                  else { FlexAwsIntentUnlisted { age_seconds: now_unix - d } }
+              }
+            }
         }
       }
   }
@@ -754,11 +784,12 @@ fn flex_aws_reconcile_intent(owned_ids: List<String>, now_unix: Int, apply: Bool
         let named = if !apply || (i.instance_id == (c as String)) { "" } else { flex_aws_name_intent(i: flex_aws_intent_naming(i: i, instance_id: c)) }
         flex_aws_intent_held(i: i, card: c as String, line: join(["launched ", c as String, "; waiting for the roster to list it", if named == "" { "" } else { concat(" (record NOT updated: ", concat(named, ")")) }], ""))
       }
-      FlexAwsIntentNamedUnlisted { instance_id: c, age_seconds: a } => flex_aws_intent_held(i: i, card: c as String, line: join(["named ", c as String, "; nothing listed under its token yet (", to_string(a), " s since dispatch); counted as a card"], ""))
-      FlexAwsIntentNamedLeft { instance_id: c, age_seconds: a } =>
-        if apply { flex_aws_intent_closed(i: i, card: c as String, why: join(["closed: its card ", c as String, " has not been listed under its token for ", to_string(a), " s since dispatch, so it ran and left"], "")) }
-        else { flex_aws_intent_held(i: i, card: c as String, line: join(["named ", c as String, "; unlisted ", to_string(a), " s since dispatch (plan: record kept)"], "")) }
+      FlexAwsIntentTerminated { instance_id: c } =>
+        if apply { flex_aws_intent_closed(i: i, card: c as String, why: join(["closed: its token lists ", c as String, " terminated"], "")) }
+        else { flex_aws_intent_held(i: i, card: c as String, line: join(["its token lists ", c as String, " terminated (plan: record kept)"], "")) }
+      FlexAwsIntentNamedUnlisted { instance_id: c } => flex_aws_intent_held(i: i, card: c as String, line: join(["named ", c as String, "; neither its token nor the roster lists it; counted as a card until the roster lists it or EC2 reports it terminated (only removing ", flex_aws_intent_path(), " by hand releases it otherwise)"], ""))
       FlexAwsIntentUnlisted { age_seconds: a } => flex_aws_intent_held(i: i, card: i.instance_id, line: join(["nothing listed under its token yet (", to_string(a), " s since dispatch); counted as a card"], ""))
+      FlexAwsIntentUndatedUnlisted => flex_aws_intent_held(i: i, card: i.instance_id, line: join(["nothing listed under its token, and the record does not know when it was dispatched; counted as a card until its token lists one (only removing ", flex_aws_intent_path(), " by hand releases it otherwise)"], ""))
       FlexAwsIntentBoughtNothing { age_seconds: a } =>
         if apply { flex_aws_intent_closed(i: i, card: i.instance_id, why: join(["closed: nothing listed under its token ", to_string(a), " s after dispatch and no card named, so the purchase made no card that runs"], "")) }
         else { flex_aws_intent_held(i: i, card: i.instance_id, line: join(["nothing listed under its token ", to_string(a), " s after dispatch (plan: record kept)"], "")) }
@@ -837,7 +868,7 @@ fn flex_aws_launch_in(region: NonEmptyStr, candidate: FlexAwsCandidate, ami: Non
           let intent = FlexAwsIntent {
             token: join(["gunbc-flex-", candidate.zone as String, "-", to_string(dispatched)], "") as NonEmptyStr,
             region: region, zone: candidate.zone, instance_type: candidate.instance_type, rate: rate,
-            ami: ami, subnet: subnet, security_group: sg, dispatched_unix: dispatched, instance_id: "",
+            ami: ami, subnet: subnet, security_group: sg, dispatched_unix: Present { value: dispatched }, instance_id: "",
           }
           let recorded = flex_aws_open_intent(i: intent)
           if recorded != "" { FlexAwsLaunchSettled { line: concat("write=launch REFUSED the purchase could not be recorded before it was made: ", recorded) } }
@@ -1206,13 +1237,13 @@ fn flex_aws_scan_quota(s: FlexAwsRegionScan) -> List<FlexAwsRegionQuota> {
 
 // THE NOTICE ACKNOWLEDGEMENT: a notice is deleted from its queue only once it is SETTLED as read back from EC2
 // (product.fabric.flex_aws_apply flex_aws_notice_settled): its card carries both marks, or is not live, or is not
-// ours and no region is unreadable. Marks this pass wrote are not yet read back, so a notice is never acknowledged
-// on the pass that first marks its card; it is held across passes until then.
-fn flex_aws_ack_notices(messages: List<FlexAwsRegionMessage>, owned: List<AwsEc2Instance>, blind: Bool) -> List<String> {
+// ours, no region is unreadable and it is not the open purchase's card. Marks this pass wrote are not yet read back, so
+// a notice is never acknowledged on the pass that first marks its card; it is held across passes until then.
+fn flex_aws_ack_notices(messages: List<FlexAwsRegionMessage>, owned: List<AwsEc2Instance>, blind: Bool, purchase: FlexAwsPurchaseCard) -> List<String> {
   flat_map(messages, rm => match flex_aws_read_notice(body: rm.message.body) {
     FlexAwsNoticeParsed { notice: n } => {
       let iid = flex_aws_notice_instance(n: n)
-      if flex_aws_notice_settled(owned: owned, instance_id: iid, blind: blind) {
+      if flex_aws_notice_settled(owned: owned, instance_id: iid, blind: blind, purchase: purchase) {
         match flex_aws_done(outcome: run_shell_command_capture(command: aws_cli_delete_message(credentials_file: flex_aws_credentials(), region: rm.region, queue_url: rm.queue_url, receipt_handle: rm.message.receipt_handle), transport: LocalExec)) {
           AwsCliReadOk { value: _ } => [concat("notice acknowledged ", iid as String)]
           AwsCliReadRefused { cause: c } => [join(["notice ack REFUSED ", iid as String, " ", c], "")]
@@ -1345,6 +1376,15 @@ fn flex_aws_loop_start_at(path: String) -> FlexAwsLoopStart {
   }
 }
 
+// The card the open purchase may have made, as the reconcile left it: none once the record is closed; the card it names
+// or its token lists while it is held; unnamed while it is held with no card known, or while the record is unreadable.
+fn flex_aws_purchase_card(intent: FlexAwsIntentPass) -> FlexAwsPurchaseCard {
+  if intent.blocked != "" { FlexAwsPurchaseUnnamed }
+  else if count(intent.outstanding) == 0 { FlexAwsNoPurchaseCard }
+  else if intent.card == "" { FlexAwsPurchaseUnnamed }
+  else { FlexAwsPurchaseNames { instance_id: intent.card as NonEmptyStr } }
+}
+
 fn flex_aws_held_json(held: List<FlexAwsNotice>) -> String { serialize_json(v: json_array(elements: map(held, n => flex_aws_notice_event(n: n)))) }
 
 // THE NOTICES ARE KEPT BEFORE ANY CARD IS WITHDRAWN (review of 4a2bfbe4). Apply takes a notice from its queue for a
@@ -1361,10 +1401,10 @@ type FlexAwsNoticeIntake {
   kept: String
 }
 
-fn flex_aws_take_notices_at(path: String, received: List<FlexAwsNotice>, state: FlexAwsLoopState, owned: List<AwsEc2Instance>, blind: Bool, apply: Bool) -> FlexAwsNoticeIntake {
+fn flex_aws_take_notices_at(path: String, received: List<FlexAwsNotice>, state: FlexAwsLoopState, owned: List<AwsEc2Instance>, blind: Bool, purchase: FlexAwsPurchaseCard, apply: Bool) -> FlexAwsNoticeIntake {
   let notices = concat(received, state.held)
   if !apply { FlexAwsNoticeIntake { notices: notices, held: [], kept: "" } } else {
-    let held = flex_aws_notices_held(notices: notices, owned: owned, blind: blind)
+    let held = flex_aws_notices_held(notices: notices, owned: owned, blind: blind, purchase: purchase)
     let w = Filesystem.Write(path: path, content: flex_aws_held_json(held: held))
     FlexAwsNoticeIntake { notices: notices, held: held, kept: if w.success { "" } else { w.error } }
   }
@@ -1378,9 +1418,9 @@ type FlexAwsPassResult {
 }
 
 // THE PASS, GLOBAL (operator ruling aws_spot_lowest_price_globally_2026_11_25): scan every region, decide once
-// over all of them, and make the one decision write in the region it is about. In order: notices -- received now
-// or held -- are kept in custody, then withdraw their cards at once, their missing marks are written, and they are acknowledged only once
-// read back settled; the open purchase is reconciled; the router is converged from the withdrawn roster; the
+// over all of them, and make the one decision write in the region it is about. In order: the open purchase is
+// reconciled; notices -- received now or held -- are kept in custody, then withdraw their cards at once, their missing
+// marks are written, and they are acknowledged only once read back settled; the router is converged from the withdrawn roster; the
 // router's reading gives demand and each card's use; the clocks are marked; the reload is re-sent if the router
 // does not route what the files say; the heartbeat is renewed; then the decision, over the roster as every mark
 // left it and counting the purchase in flight. A region whose ownership could not be read keeps its cards' rows
@@ -1395,21 +1435,24 @@ fn flex_aws_pass_text(policy: FlexAwsApplyPolicy, router: Bool, cards: Int, now_
   let candidates = flat_map(scans, x => flex_aws_scan_candidates(s: x))
   let messages = flat_map(scans, x => flex_aws_scan_messages(s: x))
   let quotas = flat_map(scans, x => flex_aws_scan_quota(s: x))
-  // 1. Notices: kept in custody first; then the card is withdrawn on this pass whatever the write does; acknowledged
+  // 1. The purchase in flight, read back by its token -- first, because the card it may have made is one the roster
+  // may not list yet, and a notice for that card is not settled by its absence (product.fabric.flex_aws_apply
+  // flex_aws_notice_settled).
+  let owned_ids = map(owned_read, i => i.instance_id as String)
+  let intent = flex_aws_reconcile_intent(owned_ids: owned_ids, now_unix: now_unix, apply: apply)
+  let purchase = flex_aws_purchase_card(intent: intent)
+  // 2. Notices: kept in custody first; then the card is withdrawn on this pass whatever the write does; acknowledged
   // only once read back.
-  let intake = flex_aws_take_notices_at(path: flex_aws_held_path(), received: flex_aws_notices(messages: map(messages, m => m.message)), state: state, owned: owned_read, blind: any_blind, apply: apply)
+  let intake = flex_aws_take_notices_at(path: flex_aws_held_path(), received: flex_aws_notices(messages: map(messages, m => m.message)), state: state, owned: owned_read, blind: any_blind, purchase: purchase, apply: apply)
   let notices = intake.notices
   let held = intake.held
   let notice_marks = if apply { flex_aws_notice_marks(owned: owned_read, notices: notices, now_unix: now_unix) } else { [] }
   let noticed = if apply { flex_aws_write_marks(owned: owned_in, marks: notice_marks) } else { FlexAwsMarked { lines: [], written: [] } }
-  let acked = if apply { flex_aws_ack_notices(messages: messages, owned: owned_read, blind: any_blind) } else { [] }
+  let acked = if apply { flex_aws_ack_notices(messages: messages, owned: owned_read, blind: any_blind, purchase: purchase) } else { [] }
   let held_line = concat(
     if count(held) == 0 { [] } else { [concat("notices held (not yet read back withdrawn): ", join(map(held, n => flex_aws_notice_instance(n: n) as String), ","))] },
     if intake.kept == "" { [] } else { [concat("notices NOT KEPT: ", intake.kept)] })
   let owned1 = map(owned_in, o => FlexAwsOwnedIn { region: o.region, instance: match flex_aws_with_marks(owned: [o.instance], written: notice_marks).first() { Present { value: i } => i  Absent => o.instance } })
-  // 2. The purchase in flight, read back by its token.
-  let owned_ids = map(owned_read, i => i.instance_id as String)
-  let intent = flex_aws_reconcile_intent(owned_ids: owned_ids, now_unix: now_unix, apply: apply)
   // 2b. What each live card is owed, and what the open purchase's card is owed while the roster does not list it yet.
   // The key is read decrypted only when the router converge will route on it.
   let decrypt = router && apply
