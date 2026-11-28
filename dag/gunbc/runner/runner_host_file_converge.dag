@@ -2508,7 +2508,7 @@ type RunnerSpecAccountStep
 fn runner_spec_account_step(login: NonEmptyStr, read: RunnerSpecAccountRead, mode: FleetHostFileConvergeMode, privilege: FleetHostPrivilegeStanding) -> RunnerSpecAccountStep {
   match read {
     RunnerSpecAccountReadPresent { uid: u } => RunnerSpecAccountSettled { standing: RunnerSpecAccountPresent { login: login, uid: u } }
-    RunnerSpecAccountReadUnreadable { cause: c } => RunnerSpecAccountSettled { standing: RunnerSpecAccountUnread { login: login, cause: concat("the account could not be read, so its existence is not established and nothing was created: ", c) as NonEmptyStr } }
+    RunnerSpecAccountReadUnreadable { cause: c } => RunnerSpecAccountSettled { standing: RunnerSpecAccountUnread { login: login, cause: concat("the initial getent could not read the account, so its existence is not established; useradd was WITHHELD (a create is not issued when existence cannot be confirmed): ", c) as NonEmptyStr } }
     RunnerSpecAccountReadAbsent =>
       match mode {
         FleetHostFilesObserveOnly => RunnerSpecAccountSettled { standing: RunnerSpecAccountMissing { login: login, cause: "absent; observe mode creates nothing" as NonEmptyStr } }
@@ -5557,7 +5557,7 @@ fn runner_spec_account_line(a: RunnerSpecAccountStanding) -> String {
     RunnerSpecAccountCreated { login: l, uid: u } => concat(l as String, " created uid=", to_string(u))
     RunnerSpecAccountMissing { login: l, cause: c } => concat(l as String, " MISSING: ", c as String)
     RunnerSpecAccountUnanswered { login: l, cause: c } => concat(l as String, " DISPATCHED-EFFECT-UNKNOWN: ", c as String)
-    RunnerSpecAccountUnread { login: l, cause: c } => concat(l as String, " UNREAD, existence not established, nothing dispatched: ", c as String)
+    RunnerSpecAccountUnread { login: l, cause: c } => concat(l as String, " UNREAD, existence not established, useradd withheld: ", c as String)
   }, "\n")
 }
 
