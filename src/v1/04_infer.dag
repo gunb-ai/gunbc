@@ -8115,57 +8115,49 @@ fn direct_call_formal_has_unbound_type_variable_at(n: Node, depth: Int) -> Bool 
 }
 
 // SEAM-LOCAL, OWNED BY THE ELEMENT-DEMAND JUDGEMENT OF A DIRECT-CALL ARGUMENT -- this is NOT the
-// shared predicate above and must not become it: the nine consumers of
-// direct_call_formal_has_unbound_type_variable keep today's semantics, and a global change here would
-// be the compiler's new opinion about every generic in the repo wearing a list_append costume
-// (measured: 3 338 of 41 463 direct-call argument positions would lose the verdict).
+// shared predicate above and must not become it. The shared predicate's consumers keep today's
+// semantics; its consumer enumeration, the population a global change would move, and this seam's
+// measured footprint are receipts on
+// gunbc.recurring_failure_mode.an_applied_generic_formal_is_called_unbound_through_the_declarations_own_parameter
+// (the first filing carried those figures here as prose, in two counts that disagreed with each
+// other, and review 99721 named it -- a count belongs in a typed carrier,
+// gunbc.design_argument::source_annotations).
 //
-// WHAT IT CHANGES, AND WHY IT IS CONFINED. The walk above follows a node's `Resolved` arm
-// unconditionally. For an APPLICATION node that arm is not the fact: the node carries its substituted
-// arguments as its own children, while its resolution is the DECLARATION-BODY EXPANSION --
-// `FreeMonoid<T>` unfolds to `Empty | Cons`, and the `T` sitting there is the CONTAINER declaration's
-// own parameter, bound there and nowhere near this call. Reading an applied node through its
-// resolution therefore hands the reader the expansion, and the walk calls the formal unbound on the
-// declaration's own parameter. That is the spelling-keyed reader
-// #v1.compiler.infer_env::generic_actual_position_type already condemns for the mirror-image read: "a
-// reader keyed on the bound node's name or spelling saw an unbound `T` although the slot's resolution
-// was established". #v1.compiler.infer_env::is_unsolved_type_variable learned to read `inferred`; this
-// read had not. Measured at the seam: FALSE_TO_TRUE=0 over 41 463 positions --
-// this predicate never claims a formal unbound where the shared one does not, it only declines to
-// claim it through an expansion -- and the 16 applications whose OWN params carry a real TypeVariable
-// still answer true, because only the Resolved arm is declined; `here`, `children` and `params` keep
-// walking. Applied nodes are judged by what was actually passed; only a bare leaf, whose fact lives in
-// its `inferred`, is allowed to follow its resolution.
+// WHAT IT CHANGES. The shared walk follows a node's `Resolved` arm unconditionally. For an
+// APPLICATION node that arm is not the fact: the node carries its substituted arguments as its own
+// children, while its resolution is the declaration-body expansion -- `FreeMonoid<T>` unfolds to
+// `Empty | Cons`, and the `T` sitting there is the CONTAINER declaration's own parameter, bound there
+// and nowhere near this call. Reading an applied node through its resolution hands the reader the
+// expansion, and the walk calls the formal unbound on the declaration's own parameter. The
+// spelling-keyed reader v1.compiler.infer_env::generic_actual_position_type already condemns the
+// mirror-image read: "a reader keyed on the bound node's name or spelling saw an unbound `T` although
+// the slot's resolution was established". v1.compiler.infer_env::is_unsolved_type_variable learned to
+// read `inferred`; this read had not. Only the `Resolved` arm is declined: `here`, `children` and
+// `params` keep walking, so an applied node is judged by what was actually passed, and only a bare
+// leaf -- whose fact lives in its `inferred` -- is allowed to follow its resolution.
+//
+// WHY IT STAYS HERE. The shared predicate is reached from several seams, and at least one of them
+// reads a true answer as ABSTAIN rather than as a refusal, so flipping it would not fire this wall;
+// which places, and what each read means, is carried on the row named above. That is a reason for a
+// seam-local predicate, not for a second policy: the refusal's ground is the shared class
+// #gunbc.design_argument::fail_closed, and the divergence and its trigger are recorded there too
+// (#gunbc.design_argument::conformance: diverges with a stated reason).
+//
 // THE WALK HAS NO DEPTH LIMIT, and needs none -- review 99438 blocked on the ceiling this used to
-// carry, and it was right. A ceiling answering `false` here does not degrade the answer, it REVERSES it:
-// `false` releases the pair as `UndecidableGenericFormal`, so an unsolved variable sitting below the
-// ceiling would have walked past the wall with no diagnostic at all -- the silent widen
-// #gunbc.design_argument::fail_closed forbids ("a failure arm refuses, never widens"), at a literal with no
-// stated basis, which §5 rejects separately. The bound is the input, not a number: a Node is a finite
-// acyclic value (#gunbc.design_argument::closed_grounded_substrate: cyclic relations are encoded acyclically, never
-// as cyclic values), and this walk descends only through `children`, `params`, and the `Resolved` arm of
-// a node with NO children -- no name lookup, no re-expansion, no growth -- so the recursion is bounded
-// by the size of what it was handed. The sibling walk in this file beside #callable_generic_names states
-// the same ground and the same consequence: "A depth cutoff answering `false` would accept every
-// mismatch below it -- the absorbing fallback gunbc.design_argument::fail_closed forbids." The shared predicate
-// above keeps its own ceiling and its nine consumers untouched; this one is seam-local, and the emitted
-// seed mirror in src/v1/stage0/src/v1_compiler_infer.rs is threaded the same way and wraps the body in
-// `stacker::maybe_grow`, so deep-but-finite trees grow the stack instead of the answer.
-// THE POSITION'S OWN ANSWER, NOT THE SHARED PREDICATE'S, because the shared one is used at three
-// sites with no way to say "this one only": element_demand_direct_call_argument_type_mismatch
-// (where a true answer must abstain, not refuse), instrument_census_probe (advisory), and
-// direct_call_arg_type_mismatch (where the refusal is already sound). Flipping the shared predicate
-// was measured: FALSE_TO_TRUE=0 over 41,463 formal positions -- none of them needed it -- and the
-// refusal still would not fire, because a true answer there means abstain.
-//
-// THE WALK IS THE STRUCTURE. A type node's shape is finite and acyclic -- `Node` carries no
-// reference back to a type it builds, so a chain of Resolved nodes cannot loop -- and the walk
-// covers each node's children and parameter declarations exactly once. The stack is grown
-// cooperatively (stacker::maybe_grow) rather than an arbitrary depth being answered `false`: an
-// unsolved variable that deep is still unsolved, and answering "no unbound variable" because the
-// walk stopped early would be the silent widen this wall exists to close (gunbc.design_argument::
-// fail_closed -- "A failure arm refuses, never widens, and every degradation is typed, located and
-// countable").
+// carry, and it was right. A ceiling answering `false` here does not degrade the answer, it REVERSES
+// it: `false` releases the pair as `UndecidableGenericFormal`, so an unsolved variable sitting below
+// the ceiling would have walked past the wall with no diagnostic at all -- the silent widen
+// #gunbc.design_argument::fail_closed forbids ("a failure arm refuses, never widens"), at a literal
+// with no stated basis. The bound is the input, not a number: a `Node` is a finite acyclic value
+// (#gunbc.design_argument::closed_grounded_substrate: cyclic relations are encoded acyclically, never
+// as cyclic values), and this walk descends only through `children`, `params`, and the `Resolved` arm
+// of a node with NO children -- no name lookup, no re-expansion, no growth -- so the recursion is
+// bounded by the size of what it was handed. The stack is grown cooperatively (`stacker::maybe_grow`,
+// emitted the same way in src/v1/stage0/src/v1_compiler_infer.rs) rather than an arbitrary depth
+// being answered `false`. The shared predicate above keeps its own ceiling untouched; that ceiling is
+// a fail-open `false` at this same seam, and its next-rung trigger and follow-up are carried as a
+// receipt on the row named above rather than settled here
+// (#gunbc.design_argument::root_generalization: "but not now" names its trigger and follow-up).
 fn element_demand_direct_call_argument_formal_is_unbound(n: Node) -> Bool {
   let here = if is_unsolved_type_variable(n: n) {
     true
@@ -18726,6 +18718,35 @@ fn unification_sees_one_element_collection(formal: Node, actual: Node, source_in
       == canonical_template_name(n: collection_carrier_node(n: actual), source_indices: source_indices)
 }
 
+// ONE CARRIER, BY THE ROSTER AND NOT BY A SPELLING IT GUESSED (review 99714). Both sides are already
+// registered element collections -- `node_is_collection` admits only a name whose spelling carries a
+// `container_template_alias_rows` row -- so the carrier question here is which ALGEBRA that row
+// declares, and this asks the roster on both sides and refuses when EITHER answer is absent: the
+// spelling reader `canonical_template_name` this replaced fell back to the raw authored name when its
+// roster lookup missed, which let two unrelated declarations agree on a name. An absent roster read
+// buys no agreement -- it declines the branch, exactly as unequal arities do, and binds nothing
+// (gunbc.design_argument::fail_closed: a failure arm refuses, never widens).
+// WHAT STILL KEYS ON A SPELLING, AND WHY IT IS NOT TURNED HERE. The row is looked up by the authored
+// name's LAST SEGMENT, so a user declaration spelled like a registered carrier would be read as one.
+// That key is not this branch's to turn: it is `is_declared_container_alias_spelling`'s, consulted by
+// every container question in this compiler, and the class is filed with its trigger on
+// gunbc.recurring_failure_mode.emitter_element_container_lowering_is_keyed_by_leaf_spelling -- "the
+// resolver recording a declaration reference on every type reference" retires the whole family, this
+// branch with it. The declaration-identity reader itself is out of reach at THIS seam, read from the
+// signatures rather than assumed: the only function here that produces a `DeclarationRef` from a type
+// node, `declaration_ref_of_type_node` (src/v1/04_env.dag:1845), takes a `TypeEnv`, and this path is
+// handed `source_indices` alone -- `unify_generics`, `unify_generic_child_pairs` and
+// `unify_callable_generics` carry no env, and the call sites that hold `scope.type_env` pass only
+// `scope.type_env.source_indices`. Comparing resolved `DeclarationRef`s at this branch therefore
+// means threading `TypeEnv` through those three functions and their recursions -- every generic
+// instantiation in the corpus. That threading is the same KIND of shared-path change whose footprint
+// the population receipt on
+// #gunbc.recurring_failure_mode.an_applied_generic_formal_is_called_unbound_through_the_declarations_own_parameter
+// records for the shared unbound-formal predicate -- a change to be made with a corpus measurement in
+// hand, not inside a wall whose controls are already booked. The sibling that matches by the same key
+// is `application_pair` at src/v1/04_infer.dag:5476; #gunbc.design_argument::root_generalization is
+// served by the class row naming that follow-up, and #gunbc.design_argument::conformance by this
+// paragraph: the divergence, its reason, and the rung that retires it, all stated.
 fn unify_generics(formal: Node, actual: Node, generic_names: List<String>, source_indices: Map<String, NewlineIndex>, acc: Map<String, Node>) -> Map<String, Node> {
   let bind_name = type_node_label(n: formal, source_indices: source_indices)
   let f_bare = formal.children |> count == 0 && formal.connective == NoConnective
