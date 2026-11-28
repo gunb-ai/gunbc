@@ -8042,6 +8042,10 @@ fn tree_install_directory_step(state: TreeInstallStepState, realm: TreeInstallRe
 // be unobserved stay distinct: a refused transport, a run that failed, and a line carrying no digest.
 type Sha256UnobservedCause
   = Sha256TransportRefused { reason: String }
+  // The sha256sum leg was dispatched but its reply ran past its deadline or arrived malformed, so the
+  // measurement was not read. This is NOT a transport refusal: the leg was sent and its effect is unknown,
+  // so it is never projected as the "nothing was sent" cause (review 99754; DESIGN.md fail_closed §5).
+  | Sha256TransportUnanswered { reason: String }
   | Sha256RunFailed { stderr: String }
   | Sha256LineUnparsed { stdout: String }
 
@@ -8059,10 +8063,11 @@ type Sha256Agreement
 fn sha256_observation_of_outcome(outcome: RunArgvTransportOutcome) -> Sha256Observation {
   match outcome {
     RunArgvTransportRefused { reason: r } => Sha256Unobserved { cause: Sha256TransportRefused { reason: r } }
-    // Dispatched, reply unreadable: the leg WAS sent and its effect is unknown. This read reports it
-    // not-observed with the typed reason, which already carries the specific fault (deadline / wire shape);
-    // the arm itself records that the leg was dispatched, not refused.
-    RunArgvTransportUnanswered { cause: _, reason: r } => Sha256Unobserved { cause: Sha256TransportRefused { reason: r } }
+    // Dispatched, reply unreadable: the leg WAS sent and its effect is unknown. It is NOT a transport
+    // refusal -- nothing here may claim the leg was never started. The dedicated Unanswered cause carries
+    // the specific fault (deadline / wire shape) so downstream projections never see the "nothing was sent"
+    // variant for a leg whose effect is unknown (review 99754).
+    RunArgvTransportUnanswered { cause: _, reason: r } => Sha256Unobserved { cause: Sha256TransportUnanswered { reason: r } }
     RunArgvTransportObserved { observed: o } =>
       if o.success == false {
         Sha256Unobserved { cause: Sha256RunFailed { stderr: o.stderr } }
@@ -8086,6 +8091,9 @@ fn observe_sha256_over_route(path: String, transport: HostEffectElevationRoute) 
 fn sha256_unobserved_cause_text(cause: Sha256UnobservedCause) -> String {
   match cause {
     Sha256TransportRefused { reason: r } => r
+    // Dispatched, reply unreadable: never rendered as a bare refusal -- the text names it dispatched with
+    // unknown effect so the digest stays unverified on a SENT leg, not on one that was never started.
+    Sha256TransportUnanswered { reason: r } => concat("the sha256sum leg was dispatched but its reply was unreadable, so the digest is unverified: ", r)
     Sha256RunFailed { stderr: e } => e
     Sha256LineUnparsed { stdout: _ } => "sha256sum printed no 64-hex digest field"
   }
