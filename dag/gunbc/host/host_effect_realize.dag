@@ -370,6 +370,7 @@ import gunbc.host.build_cache_daemon_ensure {
   EnsureDigestRefused,
   EnsureSkipped,
   EnsureTransportBlocked,
+  EnsureTransportUnanswered,
   ReadDigest,
   RefusedBeforeInstall,
   Runs,
@@ -1765,8 +1766,8 @@ fn provision_codex_runtime_reconcile(
                   provision_codex_runtime_refuse(
                     host: host,
                     observed: CodexRuntimeTransportUnanswered {
-                      cause: concat(c, "; the settling --version readback did not produce a usable version answer (exit ", concat(to_string(settled.exit_code), "), so the effect stays unknown"),
-                    ),
+                      cause: concat(c, "; the settling --version readback did not produce a usable version answer (exit ", concat(to_string(settled.exit_code), "), so the effect stays unknown")),
+                    },
                     intent: intent,
                   )
                 } else {
@@ -1774,7 +1775,7 @@ fn provision_codex_runtime_reconcile(
                     host: host,
                     observed: CodexRuntimeIdentityMismatch {
                       observed_output: settled.stdout,
-                    ),
+                    },
                     intent: intent,
                   )
                 }
@@ -1835,7 +1836,7 @@ fn provision_codex_runtime_reconcile(
                     provision_codex_runtime_refuse(
                       host: host,
                       observed: CodexRuntimeTransportUnanswered {
-                        cause: "the install answered success but the confirming --version readback did not produce a usable version answer (exit ",
+                        cause: concat("the install answered success but the confirming --version readback did not produce a usable version answer (exit ", concat(to_string(read_back_result.exit_code), "), so the effect stays unknown")),
                       },
                       intent: intent,
                     )
@@ -4545,12 +4546,18 @@ fn build_cache_fold_op_executed(
     // returned. An `if o.exit_code != 0` written here instead would put the same rule in two places, where
     // the digest gate already sits in one — and the two would be free to disagree, silently, about whether a
     // given leg stops the sequence.
-    // Dispatched, reply unreadable: the leg ran on the host and its effect is unknown; it does not reach the
-    // cited build_cache_ensure_leg_verdict (there is no observed exit to decide on), so it blocks like a refusal
-    // for control flow, but the typed cause records that the leg was in fact dispatched.
-    RunArgvTransportUnanswered { cause: _, reason: r } =>
+    // Dispatched, reply unreadable: the leg ran on the host and its effect is unknown. It does not reach the
+    // cited build_cache_ensure_leg_verdict (there is no observed exit to decide on), so it stops the sequence
+    // like a refusal for control flow -- but it is NOT a refusal: the leg was sent. EnsureTransportUnanswered
+    // is its own arm precisely so a downstream reader cannot confuse "sent, effect unknown" with "never sent"
+    // (EnsureTransportBlocked). The typed cause is folded into the reason via run_argv_transport_unanswered_cause_phrase,
+    // which names overran vs wire-inconsistent (review 99770; run_argv_transport_unanswered_cause_phrase).
+    RunArgvTransportUnanswered { cause: c, reason: r } =>
       BuildCacheEnsureFold {
-        executed: EnsureTransportBlocked { op: op, reason: r },
+        executed: EnsureTransportUnanswered {
+          op: op,
+          reason: run_argv_transport_unanswered_cause_phrase(cause: c, reason: r),
+        },
         digest_line: acc.digest_line,
       }
     RunArgvTransportObserved { observed: o } =>

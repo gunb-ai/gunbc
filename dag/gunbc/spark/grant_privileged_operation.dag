@@ -1191,8 +1191,11 @@ fn spark_grant_read_back(
         standing: "the install reported success and the grantee's own sudo enumeration does not name the command" as NonEmptyStr,
       }
     GrantStandingUnobserved { grant: _, cause: c } =>
+      // Attribute the uncertainty to the probe leg's OWN typed cause: a probe that was refused before
+      // dispatch says so ("never ran"), a probe whose reply was lost says dispatched-and-unreadable. The
+      // outer receipt must NOT claim the enumeration was dispatched when it was refused (#17119 round-5).
       GrantReadbackUnread {
-        cause: join(["the enumeration leg was dispatched after the install, its reply could not be read, so the grant effect is unknown: ", c as String], "") as NonEmptyStr,
+        cause: join(["the enumeration after the install did not settle the grant, so its effect is unknown: ", c], "") as NonEmptyStr,
       }
   }
 }
@@ -1287,7 +1290,10 @@ fn spark_grant_install_outcome_wire(outcome: SparkGrantInstallOutcome) -> String
             join(["    grant-readback DISAGREED ", why as String, "\n"], "")
           GrantReadbackNotAttempted => "    grant-readback not attempted: nothing was installed\n"
           GrantReadbackUnread { cause: c } =>
-            join(["    grant-readback UNREAD (dispatched, effect unknown): ", c as String, "\n"], "")
+            // The heading must not assert "dispatched": the cause attributes the uncertainty to whichever
+            // leg actually ran (a lost install reply, or a refused/lost enumeration), and for a lost install
+            // the enumeration never ran at all (#17119 round-5).
+            join(["    grant-readback UNREAD (effect unknown): ", c as String, "\n"], "")
         },
         "    staging-cleanup ", remote_step_standing_wire(standing: cl), "\n",
       ], "")

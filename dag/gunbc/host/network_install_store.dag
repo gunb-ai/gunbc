@@ -56,14 +56,14 @@ import gunbc.durable_exclusive_hold_file_store {
 import gunbc.host_state_root { HostStateTree, host_state_tree, host_state_tree_path }
 import gunbc.machine_intake.arrival_interlock { arrival_slot_key }
 import gunbc.host.network_install {
-  BindingAbsent, BindingReadBackMismatch, BindingStagedAndReadBack, BindingWriteFailed, HoldFree,
+  BindingAbsent, BindingReadBackMismatch, BindingRenameUnanswered, BindingStagedAndReadBack, BindingWriteFailed, HoldFree,
   HoldHeldBy, HoldUnreadable, JournalSlotUnreadable, NetworkInstallBindingEvidence,
   NetworkInstallCompletion, NetworkInstallHoldReading, NetworkInstallHoldRequest,
   NetworkInstallJournalQuery, NetworkInstallJournalReading, network_install_journal_reading,
   network_install_journal_slot_key,
 }
 import gunbc.fleet.site_pxe_edge_converge {
-  EdgeFileLeftInPlace, EdgeFileNotApplied, EdgeFileWrittenAndReadBack, EdgeFileWriteRefused,
+  EdgeFileLeftInPlace, EdgeFileNotApplied, EdgeFileWrittenAndReadBack, EdgeFileWriteRefused, EdgeFileWriteUnanswered,
   FleetSshExecutionContext, InstallAdmitted, InstallWithheld, SitePxeEdgeApply, SitePxeEdgeFileResult,
   SitePxeEdgeInstallRequest, SitePxeEdgeInstallStanding, SitePxeEdgeRun, SshTarget,
   run_site_pxe_edge, site_pxe_edge_ci_install_requests, site_pxe_edge_stale_settled,
@@ -228,12 +228,16 @@ type NetworkInstallEdgeFileStanding
   = EdgeFileNotAmongTheRun { subject: NonEmptyStr }
   | EdgeFileSettled { path: NonEmptyStr }
   | EdgeFileUnsettled { path: NonEmptyStr, reason: NonEmptyStr }
+  // The write leg was dispatched and its reply could not be read: the edge holds an UNVERIFIED file, which
+  // is a different thing from a file that read back with different bytes (a read-back mismatch). (#17119 item 11)
+  | EdgeFileUnsettledUnanswered { path: NonEmptyStr, reason: NonEmptyStr }
 
 fn network_install_edge_file_settled(standing: NetworkInstallEdgeFileStanding) -> Bool {
   match standing {
     EdgeFileSettled { path: _ } => true
     EdgeFileNotAmongTheRun { subject: _ } => false
     EdgeFileUnsettled { path: _, reason: _ } => false
+    EdgeFileUnsettledUnanswered { path: _, reason: _ } => false
   }
 }
 
@@ -244,12 +248,17 @@ fn network_install_edge_file_standing(
   fold(files, init: EdgeFileNotAmongTheRun { subject: subject }, f: (acc, r) => match acc {
     EdgeFileSettled { path: _ } => acc
     EdgeFileUnsettled { path: _, reason: _ } => acc
+    EdgeFileUnsettledUnanswered { path: _, reason: _ } => acc
     EdgeFileNotAmongTheRun { subject: wanted } =>
       if (r.file.subject as String) == (wanted as String) {
         match r.outcome {
           EdgeFileWrittenAndReadBack => EdgeFileSettled { path: r.file.path as NonEmptyStr }
           EdgeFileLeftInPlace => EdgeFileSettled { path: r.file.path as NonEmptyStr }
           EdgeFileWriteRefused { step: step, reason: reason } => EdgeFileUnsettled {
+            path: r.file.path as NonEmptyStr,
+            reason: join([step as String, ": ", reason as String], "") as NonEmptyStr,
+          }
+          EdgeFileWriteUnanswered { step: step, reason: reason } => EdgeFileUnsettledUnanswered {
             path: r.file.path as NonEmptyStr,
             reason: join([step as String, ": ", reason as String], "") as NonEmptyStr,
           }
@@ -309,6 +318,13 @@ fn network_install_store_binding_stage(
             path: path,
             reason: reason,
           }
+          // A dispatched rename whose reply was lost is NOT a read-back mismatch: the bytes were never
+          // read, so nothing established they differ from what was written. (#17119 item 11)
+          EdgeFileUnsettledUnanswered { path: path, reason: reason } => BindingRenameUnanswered {
+            client: client,
+            path: path,
+            reason: reason,
+          }
         }
       }
   }
@@ -341,5 +357,6 @@ fn network_install_store_binding_withdraw(
       EdgeFileNotAmongTheRun { subject: _ } => true
       EdgeFileSettled { path: _ } => false
       EdgeFileUnsettled { path: _, reason: _ } => false
+      EdgeFileUnsettledUnanswered { path: _, reason: _ } => false
     }
 }

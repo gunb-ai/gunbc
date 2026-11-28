@@ -41,7 +41,7 @@ import gunbc.spark.grant_privileged_operation {
 }
 import gunbc.spark.managed_grant_install {
   spark_retired_dropin_removal_settlement,
-  RetiredDropinRemoved, RetiredDropinRemovalWithheldOnRun, RetiredDropinRemovalFailed,
+  RetiredDropinRemoved, RetiredDropinRemovalUnsettled, RetiredDropinRemovalFailed,
 }
 
 // A CARRIED name, never a derived one -- the fixture supplies it exactly as an operator would.
@@ -419,10 +419,16 @@ test fn the_removal_settlement_distinguishes_unanswered_from_answered_exit0() ->
   let removed_ok = privileged_step_outcome_of_exec(command: removal, lease: lease_with(standing: enrolled()), exec: fleet_principal_leg_of_exec(session: FleetSshKeySession, exec: ok_exec))
   let withheld = spark_retired_dropin_removal_settlement(removed: removed_wire, readback_confirms: false)
   let withheld_ok = match withheld {
-    RetiredDropinRemovalWithheldOnRun { cause: c } =>
+    // REMOVAL-UNSETTLED is the dispatched-but-unreadable standing: it must name the removal as dispatched,
+    // say the reply could not be read, keep the wire fault text (the carried privileged_step_outcome_wire),
+    // and NEVER claim "rm exited 0" (the exit was never observed). (#17119 item 4.)
+    RetiredDropinRemovalUnsettled { cause: c } =>
       !string_contains(c as String, "rm exited 0")
-        && string_contains(c as String, "DISPATCHED")
+        && string_contains(c as String, "dispatched")
+        && string_contains(c as String, "reply could not be read")
         && string_contains(c as String, "effect is unknown")
+        // the specific fault is carried through from the leg's own wire rendering
+        && string_contains(c as String, "DISPATCHED, reply unreadable")
     _ => false
   }
   let failed = spark_retired_dropin_removal_settlement(removed: removed_ok, readback_confirms: false)

@@ -83,6 +83,7 @@ fn edge_before(outcome: SitePxeEdgeFileOutcome) -> SitePxeEdgeFileStanding {
     EdgeFileLeftInPlace => EdgeFileIdentical
     EdgeFileWrittenAndReadBack => EdgeFileAbsent
     EdgeFileWriteRefused { step: _, reason: _ } => EdgeFileAbsent
+    EdgeFileWriteUnanswered { step: _, reason: _ } => EdgeFileAbsent
     EdgeFileNotApplied { reason: _ } => EdgeFileAbsent
   }
 }
@@ -115,6 +116,7 @@ test fn w_the_written_and_read_back_user_data_file_is_settled() -> Bool {
       && (path as String) == "/srv/gunbc-site-pxe-edge/http/grub/seed/9c-6b-00-e7-ca-63/user-data"
     EdgeFileNotAmongTheRun { subject: _ } => false
     EdgeFileUnsettled { path: _, reason: _ } => false
+    EdgeFileUnsettledUnanswered { path: _, reason: _ } => false
   }
 }
 
@@ -129,6 +131,7 @@ test fn w_a_user_data_file_written_without_read_back_is_not_settled() -> Bool {
     EdgeFileSettled { path: _ } => false
     EdgeFileNotAmongTheRun { subject: _ } => false
     EdgeFileUnsettled { path: _, reason: reason } => (reason as String) == "content: cmp reported a difference"
+    EdgeFileUnsettledUnanswered { path: _, reason: _ } => false
   }
 }
 
@@ -139,6 +142,7 @@ test fn w_an_absent_user_data_file_is_not_among_the_run() -> Bool {
     EdgeFileNotAmongTheRun { subject: subject } => (subject as String) == (our_subject() as String)
     EdgeFileSettled { path: _ } => false
     EdgeFileUnsettled { path: _, reason: _ } => false
+    EdgeFileUnsettledUnanswered { path: _, reason: _ } => false
   }
 }
 
@@ -160,6 +164,7 @@ test fn w_another_client_s_file_is_not_this_client_s_binding() -> Bool {
     EdgeFileNotAmongTheRun { subject: _ } => true
     EdgeFileSettled { path: _ } => false
     EdgeFileUnsettled { path: _, reason: _ } => false
+    EdgeFileUnsettledUnanswered { path: _, reason: _ } => false
   }
 }
 

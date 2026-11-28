@@ -2444,6 +2444,9 @@ type SitePxeEdgeFileOutcome
   = EdgeFileLeftInPlace
   | EdgeFileWrittenAndReadBack
   | EdgeFileWriteRefused { step: String, reason: String }
+  // The write leg WAS DISPATCHED and its reply could not be read: the bytes may or may not be on the
+  // edge, so the outcome is neither written-and-read-back nor a pre-dispatch refusal (#17119 item 11).
+  | EdgeFileWriteUnanswered { step: String, reason: String }
   | EdgeFileNotApplied { reason: String }
 
 type SitePxeEdgeFileResult {
@@ -2528,6 +2531,7 @@ fn site_pxe_edge_file_outcome_settled(outcome: SitePxeEdgeFileOutcome) -> Bool {
     EdgeFileLeftInPlace => true
     EdgeFileWrittenAndReadBack => true
     EdgeFileWriteRefused { step: _, reason: _ } => false
+    EdgeFileWriteUnanswered { step: _, reason: _ } => false
     EdgeFileNotApplied { reason: _ } => false
   }
 }
@@ -2562,7 +2566,7 @@ fn write_site_pxe_edge_file(target: SshTarget, context: FleetSshExecutionContext
         TypedRemoteFileConvergenceRefused { step: st, reason: why } => EdgeFileWriteRefused { step: st, reason: why }
         // dispatched, reply unread: never claim WrittenAndReadBack for a write whose reply could not be
         // read; withhold with the cause, effect unknown.
-        TypedRemoteFileConvergenceUnanswered { step: st, reason: why } => EdgeFileWriteRefused { step: st, reason: join([st, " dispatched, reply could not be read, effect unknown: ", why], "") }
+        TypedRemoteFileConvergenceUnanswered { step: st, reason: why } => EdgeFileWriteUnanswered { step: st, reason: join([st, " dispatched, reply could not be read, effect unknown: ", why], "") }
         TypedRemoteFileConverged { converged: _ } => EdgeFileWrittenAndReadBack
       }
   }
@@ -3377,6 +3381,7 @@ fn site_pxe_edge_file_outcome_wire(outcome: SitePxeEdgeFileOutcome) -> String {
     EdgeFileLeftInPlace => "left-in-place"
     EdgeFileWrittenAndReadBack => "written-and-read-back"
     EdgeFileWriteRefused { step: st, reason: why } => join(["REFUSED step=", st, " ", why], "")
+    EdgeFileWriteUnanswered { step: st, reason: why } => join(["DISPATCHED-UNANSWERED step=", st, " ", why], "")
     EdgeFileNotApplied { reason: why } => concat("not-applied ", why)
   }
 }
