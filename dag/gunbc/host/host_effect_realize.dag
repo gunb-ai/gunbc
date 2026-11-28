@@ -6660,7 +6660,7 @@ fn credstore_copy_bracket(source: NonEmptyStr, dest: NonEmptyStr, file_name: Non
             if credstore_copy_succeeded(outcome: run(cmds.remove_file)) && credstore_copy_succeeded(outcome: run(cmds.remove_dir)) {
               CredstoreCopyNotEntered { cause: join(["the custody file's copy into the stage was dispatched but its reply could not be read, so whether it reached the stage is unknown; the stage was removed, so nothing is left on disk: ", run_argv_transport_unanswered_cause_phrase(cause: c, reason: r)], "") as NonEmptyStr }
             } else {
-              CredstoreCopyNotEnteredResidueRemains { cause: join(["the custody file's copy into the stage was dispatched but its reply could not be read AND the stage could not be removed, so material may remain and requires cleanup: ", run_argv_transport_unanswered_cause_phrase(cause: c, reason: r)], "") as NonEmptyStr }
+              CredstoreCopyNotEnteredResidueRemains { cause: join(["the custody file's copy into the stage was dispatched but its reply could not be read, AND the stage's removal was not confirmed (the staged file and/or the stage directory), so material may remain and requires cleanup: ", run_argv_transport_unanswered_cause_phrase(cause: c, reason: r)], "") as NonEmptyStr }
             }
           _ =>
             if credstore_copy_succeeded(outcome: copied) {
@@ -6683,7 +6683,7 @@ fn credstore_copy_bracket(source: NonEmptyStr, dest: NonEmptyStr, file_name: Non
               if removed {
                 CredstoreCopyNotEntered { cause: "the custody file could not be copied into the stage as the apply's principal; the stage was removed, so no copy is on disk" as NonEmptyStr }
               } else {
-                CredstoreCopyNotEnteredResidueRemains { cause: "the custody file could not be copied into the stage AND the stage could not be removed, so material may remain and requires cleanup" as NonEmptyStr }
+                CredstoreCopyNotEnteredResidueRemains { cause: "the custody file could not be copied into the stage, AND the stage's removal was not confirmed (the staged file and/or the stage directory), so material may remain and requires cleanup" as NonEmptyStr }
               }
             }
         }
@@ -6697,12 +6697,12 @@ fn credstore_copy_failure(bracket: CredstoreCopyBracket) -> Optional<String> {
     CredstoreCopyCompleted { installed: i } =>
       if i { Absent } else { Present { value: "the root install of the worker credential into the credstore failed; the stage was removed" } }
     CredstoreCopyCompletedResidueRemains { installed: i } =>
-      Present { value: if i { "the worker credential was installed, but its stage could not be removed, so a copy remains and requires cleanup" } else { "the root install of the worker credential failed AND its stage could not be removed, so a copy remains and requires cleanup" } }
+      Present { value: if i { "the worker credential was installed, but its staged copy's removal was not confirmed (the staged file and/or the stage directory), so a copy may remain and requires cleanup" } else { "the root install of the worker credential failed AND its staged copy's removal was not confirmed (the staged file and/or the stage directory), so a copy may remain and requires cleanup" } }
     // The root install was dispatched but its reply was unreadable: this is never Absent (success would be
     // fabricated) and never "install failed" -- the destination's arrival is unknown, and the carried cause
     // already names the wire fault / overrun (#17119 item 2).
     CredstoreCopyInstallUnanswered { residue_remains: rr, cause: c } =>
-      Present { value: if rr { join([c as String, "; its stage could not be removed either, so a copy may remain and requires cleanup"], "") } else { c as String } }
+      Present { value: if rr { join([c as String, "; and the staged copy's removal was not confirmed (the staged file and/or the stage directory), so a copy may remain and requires cleanup"], "") } else { c as String } }
     CredstoreCopyNotEntered { cause: c } => Present { value: c as String }
     CredstoreCopyNotEnteredResidueRemains { cause: c } => Present { value: c as String }
   }
