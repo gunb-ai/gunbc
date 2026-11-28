@@ -201,6 +201,31 @@ fn codex_runtime_transport_unanswered_refuses_fail_closed_never_says_refused() -
   }
 }
 
+// #17119 item 7. After a successful install, an ANSWERED --version readback that is not a usable version
+// (exit 126 with an empty stdout) is an identity that could not be ESTABLISHED, not a reply that was lost
+// and not a definite mismatch. The control drives the real render and pins the operator-visible text: it
+// must name "could not be established" and keep the observed exit, and must never read as the lost-reply
+// "could not be read", a refusal, or "did not run".
+fn codex_runtime_identity_unestablished_keeps_exit_and_never_says_reply_lost() -> Bool {
+  match provision_codex_runtime_verdict(
+    host: "srv1" as HostIdentity,
+    observed: CodexRuntimeIdentityUnestablished {
+      exit_code: 126,
+      cause: "Permission denied" as String,
+    },
+  ) {
+    ProvisionRefused { cause: RefusalIdentityUnestablished, reason: reason } =>
+      string_contains(s: reason as String, pattern: "identity could not be established")
+        && string_contains(s: reason as String, pattern: "exit 126")
+        && !string_contains(s: reason as String, pattern: "could not be read")
+        && !string_contains(s: reason as String, pattern: "not run")
+        && !string_contains(s: reason as String, pattern: "did not run")
+        && !string_contains(s: reason as String, pattern: "never sent")
+    ProvisionConverged { executable: _, version_line: _ } => false
+    ProvisionRefused { cause: _, reason: _ } => false
+  }
+}
+
 fn codex_runtime_host_unsupported_refuses_fail_closed() -> Bool {
   match provision_codex_runtime_verdict(
     host: "an-unknown-host" as HostIdentity,
