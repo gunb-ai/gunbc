@@ -216,7 +216,7 @@ fn floor_preparation_first_line(text: String) -> String {
 }
 
 fn floor_preparation_utc_stamp() -> String {
-  floor_preparation_first_line(text: floor_preparation_spawn_plain(binary: "/bin/date", args: ["-u", "+%FT%TZ"]).stdout)
+  floor_preparation_first_line(text: (floor_preparation_spawn_plain(binary: "/bin/date", args: ["-u", "+%FT%TZ"])).stdout)
 }
 
 // porcelain "XY PATH" rows: dirty count counts non-empty rows; paths drop the XY+space prefix
@@ -246,23 +246,28 @@ fn floor_preparation_porcelain_paths(text: String) -> String {
 // directory) has no file identity to observe and is skipped -- the same [ -f ] semantics the
 // retired driver loop held, now as typed optionals (floor_preparation_sha_of /
 // floor_preparation_bytes_of are the supply gate's own readers).
+fn floor_preparation_bytes_text_or_unreadable(opt: Optional<ByteSize>) -> String {
+  match opt {
+    Present { value: b } => to_string(byte_size_count(b))
+    Absent {} => "BYTES_UNREADABLE"
+  }
+}
+
 fn floor_preparation_operand_identity_lines(args: List<String>) -> String {
   fold(args, init: "", f: (acc, a) =>
     match floor_preparation_sha_of(path: a) {
       Present { value: s } =>
         concat(acc, concat("[leg-binary] path=", concat(a, concat(" bytes=",
-          concat(match floor_preparation_bytes_of(path: a) {
-            Present { value: b } => to_string(byte_size_count(b))
-            Absent {} => "BYTES_UNREADABLE"
-          }, concat(" sha256=", concat(s, "\n"))))))
+          concat(floor_preparation_bytes_text_or_unreadable(floor_preparation_bytes_of(path: a)),
+            concat(" sha256=", concat(s, "\n"))))))
       Absent {} => acc
     })
 }
 
 fn floor_preparation_identity_block(label: String, binary: String, args: List<String>) -> String {
-  let head = floor_preparation_first_line(text: floor_preparation_spawn_plain(binary: "/usr/bin/git", args: ["rev-parse", "HEAD"]).stdout)
-  let tree = floor_preparation_first_line(text: floor_preparation_spawn_plain(binary: "/usr/bin/git", args: ["rev-parse", "HEAD^\{tree\}"]).stdout)
-  let status = floor_preparation_spawn_plain(binary: "/usr/bin/git", args: ["status", "--porcelain", "--untracked-files=no"]).stdout
+  let head = floor_preparation_first_line(text: (floor_preparation_spawn_plain(binary: "/usr/bin/git", args: ["rev-parse", "HEAD"])).stdout)
+  let tree = floor_preparation_first_line(text: (floor_preparation_spawn_plain(binary: "/usr/bin/git", args: ["rev-parse", "HEAD^\{tree\}"])).stdout)
+  let status = (floor_preparation_spawn_plain(binary: "/usr/bin/git", args: ["status", "--porcelain", "--untracked-files=no"])).stdout
   let dirty = floor_preparation_porcelain_dirty_count(text: status)
   let paths = if dirty == 0 { "none" } else { floor_preparation_porcelain_paths(text: status) }
   let option_tag = if dirty == 0 { "a_clean_checkout" } else { "b_dirty_paths_named" }
