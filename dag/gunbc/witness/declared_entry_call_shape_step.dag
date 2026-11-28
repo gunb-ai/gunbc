@@ -93,6 +93,8 @@ import v2.std.node { Node }
 import v2.std.diagnostic { Outcome, Accepted, Rejected, diagnostics_reason_lexemes }
 import v2.workflow.bash_emit { bash_emit_stmts }
 import v2.extdeps.languages.bash_build {
+  bash_build_and_then,
+  bash_build_with_redir_stderr_to_file,
   BracketQuoted,
   bash_build_assign,
   bash_build_assign_lit,
@@ -235,6 +237,11 @@ data declared_entry_call_shape_stems_function: String = "declared_entry_call_sha
 // product (`cargo build --release -p v1-compiler --bin gunbc`), the same carrier the job's floor steps
 // already invoke at 'target/release/gunbc' and the one the shadow gate names as "the gunbc binary the CI
 // builds (same as the required gate)" (hosted_runner_shadow_gate_workflow.dag shadow_gate_gunbc_binary).
+// THE ONE PLACE THE CARRIER IS NAMED. The deferral probe, the preflight and the verdict all read this row
+// through the step's `bin` parameter, so they cannot disagree about which binary was asked. That is what makes
+// the deferral honest: it asks the same binary the verdict would. When the check becomes a verb of the lane's
+// own native CLI -- roadmap row declared-entry-check-as-a-native-verb -- the change lands here and the
+// deferral key moves with it, rather than one arm still blaming a binary the other no longer uses.
 data declared_entry_gunbc_bin: String = "target/release/gunbc"
 
 // The event that produced the run, as GitHub renders it into the script. A skip must name its own cause
@@ -490,17 +497,65 @@ fn declared_entry_call_shape_scope_statements(
     // that is the fast-lane unit carrying a run-verb CLI, named in the annotation by its row id
     // (remote-build-fast-lane-seed-cli), with enrolling the push lane on a base it can compute as that row's
     // second half. Design note §16 carries the same account.
+    // WHAT IS DEFERRED IS COUNTED FROM WHAT HAS ALREADY BEEN READ -- `changed.txt`, which the diff above
+    // produced and nothing else is needed for. It cannot be counted from `candidates.txt`: that file is the
+    // WIDENED set, and widening is the instrument's own job, which needs the CLI this lane did not build. So
+    // the tally is the changed files and their lines, and the notice says plainly that the widened
+    // reverse-importer set is not enumerable here. Assigning before the arm is also the only thing that proves
+    // the arm can run at all: the first version of this arm printed `$scope` and `$lines`, which `set -u` had
+    // not yet been given (both are assigned only after the carrier preflight), and the required job died on
+    // `unbound variable` instead of printing the deferral it was written to print -- review 99644 found it in
+    // the emitted script, and none of the claims could, because they read text and nobody had run the script.
+    // The count itself is refused if a changed file cannot be read: a deferral whose size is unknown is the
+    // same uncounted degradation a silent skip is (gunbc.design_argument::fail_closed).
+    bash_build_assign(name: "unjudged", value: bash_build_word_cmdsubst(body: bash_build_pipe(
+      left: bash_build_with_redir_from_file(inner: cmd(["wc", "-l"]), path: w_var("changed")),
+      right: cmd(["tr", "-d", " "])
+    ))),
+    bash_build_assign_lit(name: "defer_rc", text: "0"),
+    bash_build_or_else(
+      left: bash_build_assign(name: "unjudged_lines", value: bash_build_word_cmdsubst(body: bash_build_pipe(
+        left: bash_build_pipe(
+          left: bash_build_command_with_words(words: [w_lit("xargs"), w_lit("-r"), bash_build_word_concat_from_nodes(parts: [w_lit("-a"), w_var("changed")]), w_lit("cat")]),
+          right: cmd(["wc", "-l"])
+        ),
+        right: cmd(["tr", "-d", " "])
+      ))),
+      right: bash_build_assign(name: "defer_rc", value: bash_build_word_exit_status())
+    ),
     bash_build_if_from_stmts(
-      cond: bash_build_test_bracket(words: [
-        w_var(declared_entry_fast_lane_skip_env_name), w_lit("="), w_lit(declared_entry_fast_lane_reused_value)
-      ], spelling: BracketQuoted),
+      cond: bash_build_test_bracket(words: [w_var("defer_rc"), w_lit("-gt"), w_lit("0")], spelling: BracketQuoted),
+      then_stmts: [
+        cs_refusal("the deferred scope could not be counted: a changed .dag file could not be read. Refusing rather than deferring a population whose size is unknown"),
+        bash_build_exit(code: "1")
+      ],
+    ),
+    bash_build_if_from_stmts(
+      // THE DEFERRAL KEYS ON THE FACT, NOT THE PROXY. `steps.fast_lane.outputs.skip` records that a cache
+      // was restored; it does not record what the restored unit can answer. The unit that carries no
+      // check-entries verb is the same defect gunbc.read_set_publish.dag names a_stale_serving_host_re_reads_a_
+      // verb_it_does_not_know_as_another_operations_operand, and a deferral keyed on the proxy would keep the
+      // lane silent after the unit turns over -- a green that had judged nothing, which is what this row exists
+      // to end. So the arm asks the CLI that is actually in hand, and defers only when THAT binary refuses the
+      // verb: a reused lane whose unit answers check-entries runs the real check, and the notice survives only
+      // where the judgement genuinely cannot be had. The probe's refusal text is not the verdict, so it goes to
+      // /dev/null; the notice below is the only thing the deferral prints.
+      cond: bash_build_and_then(
+        left: bash_build_test_bracket(words: [
+          w_var(declared_entry_fast_lane_skip_env_name), w_lit("="), w_lit(declared_entry_fast_lane_reused_value)
+        ], spelling: BracketQuoted),
+        right: bash_build_negation(inner: bash_build_with_redir_stderr_to_file(
+          inner: bash_build_command_with_words(words: [w_lit(bin), w_lit("check-entries"), w_lit("--help")]),
+          path: w_lit("/dev/null")
+        ))
+      ),
       then_stmts: [
         cs_announce_node(prefix: declared_entry_notice_prefix, message: bash_build_word_concat_from_nodes(parts: [
           w_lit("deferred: the fast lane was reused, so this job built no compiler and no CLI here can run the instrument, and no other event enrolls this step -- nothing judges these "),
-          w_var("scope"), w_lit(" .dag files on this run. The fast-lane unit carrying a run-verb CLI closes this (roadmap: remote-build-fast-lane-seed-cli)")
+          w_var("unjudged"), w_lit(" changed .dag files on this run (the widened reverse-importer set is not enumerable without the CLI that was not built). The check becoming a verb of the fast-lane unit's CLI closes this (roadmap: declared-entry-check-as-a-native-verb)")
         ])),
         bash_build_command_with_words(words: [w_lit("echo"), bash_build_word_concat_from_nodes(parts: [
-          w_lit(declared_entry_deferral_tally_prefix), w_var("scope"), w_lit(" .dag files, "), w_var("lines"), w_lit(" lines")
+          w_lit(declared_entry_deferral_tally_prefix), w_var("unjudged"), w_lit(" .dag files, "), w_var("unjudged_lines"), w_lit(" lines (changed; reverse importers not enumerable without the CLI)")
         ])]),
         bash_build_exit(code: "0")
       ],
