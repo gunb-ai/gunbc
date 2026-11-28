@@ -500,6 +500,11 @@ fn host_memory_quiescent_user_work_slice_over_ssh(
       PeerSliceUnreadable { slice_unit: serving_child_slice_unit_name, reason: concat("the read leg was refused: ", why) }
     TypedArgvExecOverran { deadline: _ } =>
       PeerSliceUnreadable { slice_unit: serving_child_slice_unit_name, reason: "the read leg overran its ProbeLeg wall ceiling" }
+    // Dispatched, reply arrived with an inconsistent wire shape: the read is not-observed with the typed
+    // fault, never a fabricated slice standing. Sibling of host_memory_quiescent_read_over_ssh's arm below
+    // (#17119 root_generalization: the 4th arm is decided explicitly in EVERY matcher, not just the neighbour).
+    TypedArgvExecWireInconsistent { fault: f } =>
+      PeerSliceUnreadable { slice_unit: serving_child_slice_unit_name, reason: typed_argv_exec_wire_inconsistent_reason(leg_hint: "peer slice read", fault: f) }
     TypedArgvExecConverged { result: r } =>
       if r.exit_code != 0 {
         PeerSliceUnreadable { slice_unit: serving_child_slice_unit_name, reason: concat("systemctl show exited ", to_string(r.exit_code)) }
