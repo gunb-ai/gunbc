@@ -144,10 +144,20 @@ test fn attempt_worker_slice_keeps_two_runner_slots() -> Bool {
     && byte_size_count(b: attempt_worker_slice_memory_max) == 53687091200
 }
 
+// THE STATED MARGIN, pinned at the value the model computes: the bound
+// gunbc.live_deploy.slice_bounds::attempt_worker_slice_memory_max (two slots x
+// gunbc_runner_slot_memory_max_bytes 26843545600 = 53687091200) minus the sum of the three
+// concurrent journal peaks (19595788288 + 17555678823 + 13582834074 = 50734301185) is
+// 2952790015. The prior pin (2952790016) was wrong by one byte from the day it was written —
+// a mis-transcription, not drift: the readings (srv1_worker_slice_receipt.dag, #16068) and the
+// slot value (gunbc_runner_slot_memory_max_bytes, runner_slot_desired.dag since #12484, carried
+// by #13641's move) have not changed since they were authored, and
+// the claim only began being EXECUTED with the wet claim route, so the off-by-one never read
+// red until quiet-pike-440 ran the module at main 4d8e0a3f7cc.
 test fn the_concurrent_attempt_peak_sum_fits_the_attempt_worker_bound_with_stated_margin() -> Bool {
   match attempt_worker_concurrent_peak_check(bound: attempt_worker_slice_memory_max) {
     PeakBoundExceeded { excess: _ } => false
-    PeakBoundHolds { margin: m } => byte_size_count(b: m) == 2952790016
+    PeakBoundHolds { margin: m } => byte_size_count(b: m) == 2952790015
   }
 }
 
