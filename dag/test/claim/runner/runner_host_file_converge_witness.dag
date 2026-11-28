@@ -1461,7 +1461,7 @@ fn argv_or_empty(o: RetireeCgroupEventsRead) -> List<String> {
 
 fn batch_cause(b: CgroupEventsBatch) -> String {
   match b {
-    CgroupEventsBatchUnread { cause: c } => c
+    CgroupEventsBatchUnread { cause: c, dispatched: _ } => c
     CgroupEventsBatchRead { stdout: _, stderr: _ } => ""
   }
 }
@@ -1528,7 +1528,7 @@ test fn a_retiree_missing_from_a_batched_read_is_unobserved_never_retired() -> B
   let not_shown = standings_for(units: three_retirees(), show: blocks_for(units: others, active: "inactive", live_cgroup: true), batch: all_drained)
   let not_read = standings_for(units: three_retirees(), show: show_all, batch: CgroupEventsBatchRead { stdout: events_for(units: others, populated: "0"), stderr: "" })
   let populated = standings_for(units: three_retirees(), show: show_all, batch: CgroupEventsBatchRead { stdout: events_for(units: three_retirees(), populated: "1"), stderr: "" })
-  let refused = standings_for(units: three_retirees(), show: show_all, batch: CgroupEventsBatchUnread { cause: "refused" })
+  let refused = standings_for(units: three_retirees(), show: show_all, batch: CgroupEventsBatchUnread { cause: "refused", dispatched: false })
   all(standings_of(sts: not_shown, unit: omitted), st => retirement_is_unobserved(s: st))
     && all(standings_of(sts: not_read, unit: omitted), st => retirement_is_unobserved(s: st))
     && length(filter(not_read, st => retirement_is_complete(s: st))) == 2

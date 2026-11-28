@@ -2192,9 +2192,9 @@ fn runner_retiree_cgroup_events_read(readings: List<RetireeShowReading>) -> Reti
 // refused arm's says.
 fn runner_retiree_cgroup_events_unread(read: RetireeCgroupEventsRead) -> CgroupEventsBatch {
   match read {
-    RetireeCgroupEventsNotOwed => CgroupEventsBatchUnread { cause: "no retiree of this population holds a workload cgroup, so no read was owed" }
-    RetireeCgroupEventsRefused { cause: c } => CgroupEventsBatchUnread { cause: c }
-    RetireeCgroupEventsArgv { argv: _ } => CgroupEventsBatchUnread { cause: "the batched read was issued and its outcome is the caller's" }
+    RetireeCgroupEventsNotOwed => CgroupEventsBatchUnread { cause: "no retiree of this population holds a workload cgroup, so no read was owed", dispatched: false }
+    RetireeCgroupEventsRefused { cause: c } => CgroupEventsBatchUnread { cause: c, dispatched: false }
+    RetireeCgroupEventsArgv { argv: _ } => CgroupEventsBatchUnread { cause: "the batched read was issued and its outcome is the caller's", dispatched: true }
   }
 }
 
@@ -2236,9 +2236,9 @@ fn observe_runner_slot_population(
                 RetireeCgroupEventsRefused { cause: _ } => runner_retiree_cgroup_events_unread(read: read)
                 RetireeCgroupEventsArgv { argv: argv } =>
                   match run_fleet_host_leg(subject: fleet_subject_of(s: subject), context: context, leg: LegRetireeCgroupEvents { argv: argv }) {
-                  TypedArgvExecOverran { deadline: d } => CgroupEventsBatchUnread { cause: typed_argv_exec_overran_reason(leg_hint: "runner host file", deadline: d) }
-                  TypedArgvExecWireInconsistent { fault: f } => CgroupEventsBatchUnread { cause: typed_argv_exec_wire_inconsistent_reason(leg_hint: "runner host file", fault: f) }
-                    TypedArgvExecRefused { reason: why } => CgroupEventsBatchUnread { cause: why }
+                  TypedArgvExecOverran { deadline: d } => CgroupEventsBatchUnread { cause: typed_argv_exec_overran_reason(leg_hint: "runner host file", deadline: d), dispatched: true }
+                  TypedArgvExecWireInconsistent { fault: f } => CgroupEventsBatchUnread { cause: typed_argv_exec_wire_inconsistent_reason(leg_hint: "runner host file", fault: f), dispatched: true }
+                    TypedArgvExecRefused { reason: why } => CgroupEventsBatchUnread { cause: why, dispatched: false }
                     TypedArgvExecConverged { result: ev } => CgroupEventsBatchRead { stdout: ev.stdout, stderr: ev.stderr }
                   }
               }
