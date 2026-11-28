@@ -2623,6 +2623,14 @@ test fn g2_any_dispatched_write_bars_the_live_work_reload() -> Bool {
       let live = SlotPopulationObserved { units: [slot_rec(u: "actions-runner@srv1-01.service", status: SlotReloadNotPending, reach: ReachesLiveCgroup)] }
       runner_slot_reload_is_blocked_by_live_work(population: live, drained: [], results: [g2_result(desired: d, outcome: g2_unanswered(progress: RenamedOrAfter, step: "rename"))], also_changed: false)
         && runner_slot_reload_is_blocked_by_live_work(population: live, drained: [], results: [g2_result(desired: d, outcome: g2_unanswered(progress: StagingBeforeRename, step: "unlink-staging"))], also_changed: false)
+        // confirmed destination bytes followed by unread mode metadata is a POSSIBLE change and must bar the
+        // reload over a live undrained slot too.
+        && runner_slot_reload_is_blocked_by_live_work(
+          population: live,
+          drained: [],
+          results: [g2_result(desired: d, outcome: HostFileWriteConvergedMetadataUnverified { path: "/etc/runner-dropin.d/x.conf", reason: "the mode read-back could not be read" })],
+          also_changed: false,
+        )
     }
   }
 }
