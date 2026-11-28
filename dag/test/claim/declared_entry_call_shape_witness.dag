@@ -197,6 +197,29 @@ test fn the_module_path_rule_resolves_both_corpora_and_refuses_nothing_invented(
        == "dag/gunbc/compute/remote_build_serve.dag"
 }
 
+// WHY THIS IS PINNED AND NOT MERELY OBSERVED. The closing row
+// gunbc.roadmap.roadmap_authority::declared-entry-check-as-a-native-verb proposes importing this instrument
+// into the emitted CLI's closure as `check-entries`. Legality then rests on the instrument never reaching
+// v2.compiler.compile: if it did, the CLI closure would hold the compile entry and the emitter's
+// exactly-one-entry rule would refuse the whole binary ("exactly one `v2.compiler.compile` entry is required,
+// found N"), turning a CI step into one that judges nothing. The compiler is the guard; this claim is what
+// makes the guard's precondition checked rather than assumed. Deleting it does not break anything visible --
+// which is exactly why it is here.
+test fn the_instrument_names_only_std_and_the_filesystem() -> Bool {
+  w_lines(list: declared_entry_call_shape_import_lines(path: join([w_instrument, ".dag"], "")))
+    == join([
+      "import std.types { List, String }",
+      "import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }",
+      "import std.algebra { trim, string_contains }",
+      "import std.list { list_member, distinct_by_key }",
+      "import std.optional { Present, Absent }",
+      "import extdeps.filesystem.filesystem_io { Filesystem }",
+    ], "|")
+}
+
+// THE SAME RULE, READ FROM A FIXTURE: the import lines of a real caller give the module it names, which is
+// what the reverse pass and the callee lookup both consume. If the parser learned to read something that is
+// not an import -- a call, a string, a comment -- the instrument starts inventing callees.
 test fn the_import_reader_returns_imports_and_nothing_else() -> Bool {
   w_lines(list: declared_entry_call_shape_import_lines(path: w_file(name: "caller_bad")))
     == join(["import std.types { List, String }",
