@@ -149,7 +149,7 @@ test fn p_cause_length() -> ProcessExit {
 // `a_deep_fully_resolved_element_tree_is_still_admitted` answered HELD at 0 -- so at depth 24 NOTHING of
 // the target class is observed on either fixture, which is what a settlement that gives up looks like,
 // and NOT what a wall that judges one and declines the other looks like. The wall settles the carrier
-// through `#v1.compiler.env::settled_type(..., fuel: 16)` (src/v1/04_infer.dag:5681) and that walk
+// through `#v1.compiler.infer_env::settled_type` called with a fuel of 16 (src/v1/04_infer.dag:5681), and that walk
 // spends its fuel per alias substitution, `List` being a parameterized alias of `FreeMonoid`; 24 nested
 // `List`s need more than 16 substitutions, and `settled_type` answering `Absent` makes
 // `text_actual_at_run_of_non_char_element` return false -- no verdict, no row. These legs put the
@@ -162,7 +162,17 @@ test fn p_cause_length() -> ProcessExit {
 
 data depth_probe_class: String = "DeclaredTypeNotInhabited"
 
-data depth_probe_subject_head: String = "direct call argument for parameter 'right' [RefusedTextAtRunOfNonCharElement"
+// THE SUBJECT NEEDLES ARE BUILT, NOT CONSTANTED, because the same measurement is taken at three
+// different parameters: `right` for the two shapes that put the text beside a list, `item` for the push
+// control. The target needle names the refusal's own reason; the parameter needle names the POSITION
+// only, which is what makes a row of any class visible to the count that decides judged from silent.
+fn depth_probe_target_head(parameter: String) -> String {
+  "direct call argument for parameter '" + parameter + "' [RefusedTextAtRunOfNonCharElement"
+}
+
+fn depth_probe_parameter_head(parameter: String) -> String {
+  "direct call argument for parameter '" + parameter + "'"
+}
 
 fn depth_probe_literal(depth: Int, core: String) -> String {
   concat(concat(repeat_string(s: "[", n: depth), core), repeat_string(s: "]", n: depth))
@@ -175,32 +185,58 @@ fn depth_probe_source(literal: String) -> String {
     + "fn probe() -> Bool { is_empty(xs: list_append(" + literal + ", \"bc\")) }\n"
 }
 
-fn depth_probe(arm: String, depth: Int, core: String) -> ProcessExit {
+// EVERY LEG PRINTS THREE COUNTS, and the third one is the reason these legs exist. `target_rows` is
+// the refusal's footprint at the subject; `any_rows` is EVERY row of any class at that same subject,
+// which is what separates a call the compiler judged and admitted (0 target, >= 1 any) from a call it
+// never reached (0 target, 0 any). An accepted leg that reads 0/0 is not a passing control: it is the
+// wall being silent, and a control that cannot fail is worse than no control (the lane rule from
+// bold-pike-529, 2026-11-28: a leg with 0 target rows where the compiler stayed silent is UNOBSERVED,
+// never HELD). `total_rows` is the whole census, printed so a reader can see the run produced anything.
+fn depth_probe(arm: String, depth: Int, core: String, parameter: String) -> ProcessExit {
   let source = depth_probe_source(literal: depth_probe_literal(depth: depth, core: core))
   match compile_dag_diagnostic_census(source: source) {
     CensusNotRunnable { cause: cause } =>
       ExitFailure { code: 1, reason: concat(concat(concat(arm, " depth="), to_string(depth)), concat(" CAUSE[", concat(cause, "]"))) }
     CensusObserved { rows: rows } =>
       let of_class = census_blocking_rows_of_class(rows: rows, wanted: depth_probe_class)
-      let at_subject = of_class |> filter(r => string_contains(s: r.subject_name, pattern: depth_probe_subject_head))
+      let at_subject = of_class |> filter(r => string_contains(s: r.subject_name, pattern: depth_probe_target_head(parameter: parameter)))
+      let any_at_subject = rows |> filter(r => string_contains(s: r.subject_name, pattern: depth_probe_parameter_head(parameter: parameter)))
       let target_rows = at_subject |> count()
+      let any_rows = any_at_subject |> count()
       let total_rows = rows |> count()
       ExitFailure {
         code: 1,
-        reason: arm + " depth=" + to_string(depth) + " target_rows=" + to_string(target_rows) + " total_rows=" + to_string(total_rows)
+        reason: arm + " depth=" + to_string(depth) + " target_rows=" + to_string(target_rows) + " any_rows=" + to_string(any_rows) + " total_rows=" + to_string(total_rows)
       }
   }
 }
 
-test fn depth_settled_1() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 1, core: "\"a\"") }
-test fn depth_settled_8() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 8, core: "\"a\"") }
-test fn depth_settled_15() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 15, core: "\"a\"") }
-test fn depth_settled_16() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 16, core: "\"a\"") }
-test fn depth_settled_17() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 17, core: "\"a\"") }
-test fn depth_settled_20() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 20, core: "\"a\"") }
-test fn depth_settled_24() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 24, core: "\"a\"") }
-test fn depth_unsolved_8() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 8, core: "[]") }
-test fn depth_unsolved_24() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 24, core: "[]") }
+// THE TABLE IS EVERY DEPTH FROM ONE TO THE DEEPEST SHAPE THE WALL WAS EVER MEASURED ON, not a sample:
+// the boundary is the finding, and a sample cannot name it. Both cores are taken at every depth -- the
+// settled core (a String at `right`) and the unsolved core (an empty list, whose element nothing settles)
+// -- because a boundary that appears at the same depth on both is the shared walk giving up, and a
+// boundary on one core only is the element reading itself.
+test fn depth_settled_1() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 1, core: "\"a\"", parameter: "right") }
+test fn depth_settled_2() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 2, core: "\"a\"", parameter: "right") }
+test fn depth_settled_3() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 3, core: "\"a\"", parameter: "right") }
+test fn depth_settled_4() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 4, core: "\"a\"", parameter: "right") }
+test fn depth_settled_5() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 5, core: "\"a\"", parameter: "right") }
+test fn depth_settled_6() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 6, core: "\"a\"", parameter: "right") }
+test fn depth_settled_7() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 7, core: "\"a\"", parameter: "right") }
+test fn depth_settled_8() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 8, core: "\"a\"", parameter: "right") }
+test fn depth_settled_15() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 15, core: "\"a\"", parameter: "right") }
+test fn depth_settled_16() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 16, core: "\"a\"", parameter: "right") }
+test fn depth_settled_17() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 17, core: "\"a\"", parameter: "right") }
+test fn depth_settled_20() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 20, core: "\"a\"", parameter: "right") }
+test fn depth_settled_24() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 24, core: "\"a\"", parameter: "right") }
+test fn depth_unsolved_2() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 2, core: "[]", parameter: "right") }
+test fn depth_unsolved_3() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 3, core: "[]", parameter: "right") }
+test fn depth_unsolved_4() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 4, core: "[]", parameter: "right") }
+test fn depth_unsolved_5() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 5, core: "[]", parameter: "right") }
+test fn depth_unsolved_6() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 6, core: "[]", parameter: "right") }
+test fn depth_unsolved_7() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 7, core: "[]", parameter: "right") }
+test fn depth_unsolved_8() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 8, core: "[]", parameter: "right") }
+test fn depth_unsolved_24() -> ProcessExit { depth_probe(arm: "DEPTH", depth: 24, core: "[]", parameter: "right") }
 
 // THE TWO CONTROLS AT THE DEPTH WHERE THE REFUSAL IS MEASURED GONE: the same nesting with a list in the
 // right position must stay admitted (0 target rows), and list_push over the same nesting with an element
@@ -220,7 +256,7 @@ fn push_at_depth(depth: Int) -> String {
     + "fn probe() -> Bool { is_empty(xs: list_push(xs: " + depth_probe_literal(depth: depth, core: "\"a\"") + ", item: \"bc\")) }\n"
 }
 
-fn ctl_probe(arm: String, source: String) -> ProcessExit {
+fn ctl_probe(arm: String, source: String, parameter: String) -> ProcessExit {
   match compile_dag_diagnostic_census(source: source) {
     CensusNotRunnable { cause: cause } =>
       ExitFailure { code: 1, reason: arm + " CAUSE[" + cause + "]" }
@@ -233,5 +269,11 @@ fn ctl_probe(arm: String, source: String) -> ProcessExit {
   }
 }
 
-test fn ctl_pair_depth_2() -> ProcessExit { ctl_probe(arm: "CTL_PAIR depth=2", source: pair_at_depth(depth: 2)) }
-test fn ctl_push_depth_2() -> ProcessExit { ctl_probe(arm: "CTL_PUSH depth=2", source: push_at_depth(depth: 2)) }
+test fn ctl_pair_depth_1() -> ProcessExit { ctl_probe(arm: "CTL_PAIR depth=1", source: pair_at_depth(depth: 1), parameter: "right") }
+test fn ctl_pair_depth_2() -> ProcessExit { ctl_probe(arm: "CTL_PAIR depth=2", source: pair_at_depth(depth: 2), parameter: "right") }
+test fn ctl_pair_depth_8() -> ProcessExit { ctl_probe(arm: "CTL_PAIR depth=8", source: pair_at_depth(depth: 8), parameter: "right") }
+test fn ctl_pair_depth_24() -> ProcessExit { ctl_probe(arm: "CTL_PAIR depth=24", source: pair_at_depth(depth: 24), parameter: "right") }
+test fn ctl_push_depth_1() -> ProcessExit { ctl_probe(arm: "CTL_PUSH depth=1", source: push_at_depth(depth: 1), parameter: "item") }
+test fn ctl_push_depth_2() -> ProcessExit { ctl_probe(arm: "CTL_PUSH depth=2", source: push_at_depth(depth: 2), parameter: "item") }
+test fn ctl_push_depth_8() -> ProcessExit { ctl_probe(arm: "CTL_PUSH depth=8", source: push_at_depth(depth: 8), parameter: "item") }
+test fn ctl_push_depth_24() -> ProcessExit { ctl_probe(arm: "CTL_PUSH depth=24", source: push_at_depth(depth: 24), parameter: "item") }
