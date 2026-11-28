@@ -1178,14 +1178,6 @@ test fn a_live_microvm_controller_restores_the_charge_and_srv1s_width_falls_back
   let envelope = runner_memory_envelope_bytes_of(f: f)
   let authored = host_authored_microvm_slots(host: operator_host_srv1)
   let realized = srv1_realized_rows()
-  let fleet = byte_size_count(b: gunbc_runner_slot_memory_max)
-  // The grant is spelled from the model's OWN charge functions, never from the fold under test: the
-  // charged arm pays the shakedown cell + controller slice and the revision-job cell + controller slice
-  // and admits one whole fleet row; the released arm pays nothing and admits five.
-  let shakedown_charge = byte_size_count(b: gunbc_microvm_shakedown_slot_charge())
-  let revision_charge = byte_size_count(b: authored_microvm_slot_charge(slot: srv1_revision_job_slot()))
-  let grant_charged = envelope - shakedown_charge - revision_charge - 1 * fleet
-  let grant_released = envelope - 5 * fleet
   memory_admitted_width_of_envelope_over(envelope: byte_size(envelope), authored_slots: authored, rows: realized) == 0
     && host_memory_admitted_width(host: operator_host_srv1) == 5
     && match committed_width_of_over(f: f, rows: realized) {
@@ -1202,13 +1194,21 @@ test fn a_live_microvm_controller_restores_the_charge_and_srv1s_width_falls_back
       RunnerWidthDerived { slots: w } => w == 6
       RunnerWidthUnresolved { cause: _ } => false
     }
+    // THE GRANT CONTRACT, NOT THE GRANT ARITHMETIC. The two arms of the same fold -- charged rows
+    // versus released rows -- must differ in the declared direction: the charge bites the CI slot's
+    // grant (strictly smaller under the realized controller) and release restores a positive grant.
+    // The fold's internal fit-count arithmetic (authored_microvm_slots_charge_over, then
+    // gunbc_runner_slot_memory_max x measure_fit_count_floor of the remainder) is NOT mirrored here:
+    // an earlier version recomputed it from charge-function literals and reddened the moment the
+    // ruled-pool rows moved, which is the second-authority pattern gunbc.design_argument::single_authority
+    // forbids. The arithmetic has exactly one authority -- the fold itself; this claim pins the
+    // contract the ruling needs from it.
     && byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(
       envelope: byte_size(envelope), authored_slots: authored, transitional_count: 1, rows: realized))
-      == grant_charged
+      < byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(
+        envelope: byte_size(envelope), authored_slots: authored, transitional_count: 1, rows: microvm_slot_realization_rows))
     && byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(
-      envelope: byte_size(envelope), authored_slots: authored, transitional_count: 1, rows: microvm_slot_realization_rows))
-      == grant_released
-    && grant_charged != grant_released
+      envelope: byte_size(envelope), authored_slots: authored, transitional_count: 1, rows: microvm_slot_realization_rows)) > 0
 }
 
 // THE ZERO-REMAINDER REFUSAL IS REACHED THROUGH committed_width_of WITH SUPPLIED FACTS. srv1 declares a

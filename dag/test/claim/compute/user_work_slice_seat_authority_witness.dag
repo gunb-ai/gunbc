@@ -18,10 +18,14 @@ module test.claim.compute.user_work_slice_seat_authority_witness
 // anti-double-count (seat x count == reservation) so a seat-count drift reds here, locally.
 
 import std.types { Bool, String }
-import std.measure { ByteSize, byte_size_count }
+import std.measure { ByteSize, byte_size, byte_size_count }
+import std.nat { nat_mul }
+import std.optional { Present, Absent }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.compute.host_capacity { user_work_slice_memory_max_for_host, capacity_seat_for_reservation, compute_pool_slots }
-import gunbc.runner.runner_slot_desired { host_build_pool_reservation, build_pool_carve_is_due, gunbc_runner_slot_memory_max }
+import gunbc.runner.runner_slot_desired { host_build_pool_reservation, build_pool_carve_is_due, gunbc_runner_slot_memory_max, host_ruled_build_pool_seat_count }
+import gunbc.roadmap.roadmap_dashboard_instance { compute_build_memory_ceiling_default }
+import gunbc.live_deploy.serving_child_observations { serving_child_residency, user_work_request_footprint_of, user_work_serving_census_headroom }
 import gunbc.live_deploy.slice_bounds { user_work_slice_memory_max_of, user_work_slice_memory_swap_max }
 import gunbc.live_deploy.user_work_pool_slots { user_work_charged_slots }
 import gunbc.live_deploy.emit {
@@ -50,17 +54,43 @@ test fn a_carved_host_ceiling_is_exactly_its_build_pool_reservation() -> Bool {
     && ceiling_is_the_reservation(host: operator_host_srv4)
 }
 
-// THE ANTI-DOUBLE-COUNT (sleek-koi's invariant, count side). For a carved host the seat derived from the
-// reservation (capacity_seat_for_reservation) times the pool's seat count (compute_pool_slots) closes
-// back onto the reservation EXACTLY -- the slot leaves CI and the ledger pool holds it, once. Asserted
-// against compute_pool_slots today; the carve PR switches the count row and this still closes because it
-// reads, not hardcodes. If a seat-count drift ever lets count x seat != reservation, this reds locally
-// without waiting for the carve run.
+// THE ANTI-DOUBLE-COUNT (sleek-koi's invariant, count side) UNDER FOOTPRINT PRICING. The reservation
+// for a ruled host is seats x the per-request footprint + the serving census headroom (the footprint
+// authority landed with #17186; the seat is user_work_request_footprint_of, NOT the old uniform split
+// capacity_seat_for_reservation, which priced a pool with no census leg). The ledger closes:
+// seat x the host's ruled seat count + census headroom == reservation EXACTLY -- the slot leaves CI
+// and the ledger pool holds it, once. Everything is READ from the authority rows (footprint leaf,
+// census leaf, per-host ruled seat count); no literal bytes. If a seat-count drift ever lets
+// count x seat + census != reservation, this reds locally without waiting for the carve run.
 fn seat_count_closes_on_reservation(host: HostIdentity) -> Bool {
   let reservation = host_build_pool_reservation(host: host)
-  let seat = capacity_seat_for_reservation(reservation: reservation)
-  byte_size_count(b: reservation) > 0
-    && byte_size_count(b: seat) * compute_pool_slots == byte_size_count(b: reservation)
+  let seat = user_work_request_footprint_of(
+    unit_memory_max: compute_build_memory_ceiling_default,
+    child_residency: serving_child_residency(host: host))
+  match host_ruled_build_pool_seat_count(host: host) {
+    Present { value: seats } =>
+      byte_size_count(b: reservation) > 0
+        && byte_size_count(b: byte_size(count: nat_mul(a: byte_size_count(b: seat), b: seats)))
+             == byte_size_count(b: reservation) - byte_size_count(b: user_work_serving_census_headroom)
+    Absent => false
+  }
+}
+
+// SRV1'S DERIVED SEAT COUNT IS PINNED BY THIS CLOSURE. srv1 has no ruled row -- its pool is the
+// standing user-work pool at user_work_charged_slots, the count the CI-cost fold derived (largest
+// footprint seat count whose committed CI width stays within the ruled -2). The closure reads, per
+// seat, exactly what ruled_seats_driven_pool reads: footprint(unit ceiling, srv1 residency) x the
+// pinned count + census headroom == the standing pool the slice installs. If a re-rule moves the
+// count without moving user_work_charged_slots -- or moves the width fold out of step with the
+// count -- this reds here, on srv1, where the srv3/srv4 closures above cannot see it.
+test fn srv1s_pinned_seat_count_closes_the_standing_pool() -> Bool {
+  let seat = user_work_request_footprint_of(
+    unit_memory_max: compute_build_memory_ceiling_default,
+    child_residency: serving_child_residency(host: operator_host_srv1))
+  let standing = user_work_slice_memory_max_of(slots: user_work_charged_slots)
+  byte_size_count(b: standing) > 0
+    && byte_size_count(b: byte_size(count: nat_mul(a: byte_size_count(b: seat), b: user_work_charged_slots)))
+         == byte_size_count(b: standing) - byte_size_count(b: user_work_serving_census_headroom)
 }
 
 test fn the_seat_times_the_pool_count_reproduces_the_reservation() -> Bool {
