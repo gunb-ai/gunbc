@@ -16838,9 +16838,10 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
         }
         return concat("{ let mut __cons_v = (*", tail_val, ").clone(); __cons_v.insert(0, ", head_val, "); __cons_v }")
       }
-      let optional_variant = is_optional_variant_name(name: variant_surface_name) && (is_optional_parent(parent_enum: bare_parent_enum) || is_optional_parent(parent_enum: effective_parent) || resolved_type.return_cardinality == CardOptional)
+      let variant_leaf = qualified_last_segment(name: variant_surface_name)
+      let optional_variant = is_optional_variant_name(name: variant_leaf) && (is_optional_parent(parent_enum: bare_parent_enum) || is_optional_parent(parent_enum: effective_parent) || resolved_type.return_cardinality == CardOptional)
       let rust_tn = if optional_variant {
-        rust_optional_variant_spelling(name: variant_surface_name)
+        rust_optional_variant_spelling(name: variant_leaf)
       } else { tn }
       let ctor_verdict = if optional_variant {
         WitnessCtorPathResolved { path: rust_tn }
@@ -16851,7 +16852,7 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
         WitnessCtorPathResolved { path: p } => p
         WitnessCtorPathUnresolved { reason: r } => return rust_witness_ctor_refusal_expr(reason: r)
       }
-      if optional_variant && is_some_like_variant_name(name: variant_surface_name) && fields |> count == 1 {
+      if optional_variant && is_some_like_variant_name(name: variant_leaf) && fields |> count == 1 {
         match fields |> first {
           Present { value: f } =>
             let inner = emit_typed_expr(texpr: field_init_node_value(n: f), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
