@@ -1,0 +1,30 @@
+module gunbc.recurring_failure_mode.a_pattern_constructor_foreign_to_its_scrutinee_is_accepted
+
+import std.types { NonEmptyStr }
+import gunbc.recurring_failure_mode { AtCeiling, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { MechanicallyPreventable, Mitigatable }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+
+data a_pattern_constructor_foreign_to_its_scrutinee_is_accepted: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_pattern_constructor_foreign_to_its_scrutinee_is_accepted" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundOnRung { rung: Mitigatable },
+    standing: AtCeiling {
+      rung: MechanicallyPreventable,
+      ceiling_reason: "mechanically preventable (rung 2): v1.compiler.infer_patterns lookup_variant_in_type refuses a qualified pattern constructor the scrutinee's type does not declare with a located PatternConstructorForeignToScrutinee, and refuses a bare Present or Absent against the declared std.optional.Optional with BareOptionalConstructorAtDeclaredOptional."
+    }
+  },
+
+  receipts: [
+    "INVALID STATE: a match arm whose constructor belongs to a type other than the scrutinee's, accepted at type check.",
+    "HARM: `match xs.first() { std.optional.Optional.Present { value: _ } => false  std.optional.Optional.Absent => true }` over the T? cardinality sugar typechecked and the claim then failed at run time with `RuntimeError cause=pattern-match-failure detail=\"non-exhaustive pattern match on: Absent\"` (probe at 191b9266549, dag/test/claim/branded_list_first_optional_witness branded_list_first_content_hash_method_empty rewritten that way).",
+    "DISTINGUISHING FACTS. The dotted pattern branch found the constructor in its own declaration and, when the scrutinee's expansion did not declare it, answered with the foreign declaration's arm instead of refusing: the fall-through was the defect. A bare Present or Absent is the T? sugar's spelling only; the declared std.optional.Optional is written by path, which is what keeps the two optional representations from sharing one spelling.",
+  ],
+
+  evidence: [
+    DeclarationRef { module_path: "v1.compiler.infer_patterns", decl_name: "foreign_pattern_constructor_result", field: WholeDeclaration },
+    DeclarationRef { module_path: "test.claim.optional_constructor_spelling_witness", decl_name: "w_a_declared_optional_constructor_against_the_sugar_refuses_at_compile_time", field: WholeDeclaration },
+    DeclarationRef { module_path: "test.claim.optional_constructor_spelling_witness", decl_name: "w_bare_constructors_against_the_sugar_are_accepted", field: WholeDeclaration },
+  ],
+}

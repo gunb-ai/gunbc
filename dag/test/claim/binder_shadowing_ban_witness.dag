@@ -1,0 +1,70 @@
+module test.claim.binder_shadowing_ban_witness
+
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.types { List }
+import std.process { ProcessExit }
+import gunbc.compile_diagnostic_census { CompileDiagnosticCensus, CensusObserved, CensusNotRunnable }
+import gunbc.compile_census_probe { blocking_subject_census, total_rows_census, census_exit, census_verdict, census_verdict_all }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data parameter_shadows_import_source: String =
+  "module test.claim.tmp_binder_shadowing_probe\nimport std.types { Int }\nimport std.list { distinct_by_key }\nfn probe(distinct_by_key: Int) -> Int { distinct_by_key + 1 }\n"
+
+data let_shadows_module_declaration_source: String =
+  "module test.claim.tmp_binder_shadowing_probe\nimport std.types { Int }\nfn probe_helper_value() -> Int { 1 }\nfn probe() -> Int {\n  let probe_helper_value = 2\n  probe_helper_value + 1\n}\n"
+
+data lambda_shadows_outer_local_source: String =
+  "module test.claim.tmp_binder_shadowing_probe\nimport std.types { Int, List }\nfn probe(xs: List<Int>) -> List<Int> {\n  let probe_step = 1\n  map(xs, probe_step => probe_step + 1)\n}\n"
+
+data match_binder_shadows_parameter_source: String =
+  "module test.claim.tmp_binder_shadowing_probe\nimport std.types { Int }\nfn probe(probe_seen: Int, o: Int?) -> Int {\n  match o {\n    Present { value: probe_seen } => probe_seen\n    Absent => 0\n  }\n}\n"
+
+data unique_binders_source: String =
+  "module test.claim.tmp_binder_shadowing_probe\nimport std.types { Int, List }\nfn probe(probe_alpha: Int, xs: List<Int>, o: Int?) -> Int {\n  let probe_beta = probe_alpha + count(xs)\n  let probe_gamma = match o {\n    Present { value: probe_inner } => probe_inner\n    Absent => 0\n  }\n  probe_beta + probe_gamma\n}\n"
+
+data constructor_pattern_source: String =
+  "module test.claim.tmp_binder_shadowing_probe\nimport std.types { Int }\ntype ProbeHue = ProbeRed | ProbeBlue\nfn probe(h: ProbeHue) -> Int {\n  match h {\n    ProbeRed => 1\n    ProbeBlue => 2\n  }\n}\n"
+
+fn subject_rows_census(census: CompileDiagnosticCensus, wanted_class: String, wanted_subject: String) -> CompileDiagnosticCensus {
+  match census {
+    CensusObserved { rows: rows } => CensusObserved { rows: rows |> filter(r => r.diagnostic_class == wanted_class && r.subject_name == wanted_subject) }
+    CensusNotRunnable { cause: cause } => CensusNotRunnable { cause: cause }
+  }
+}
+
+fn refused_binder(source: String, binder: String) -> CompileDiagnosticCensus {
+  blocking_subject_census(source: source, wanted_class: "BinderShadowsVisibleName", wanted_subject: binder)
+}
+
+test fn w_parameter_shadowing_an_import_refuses() -> ProcessExit {
+  census_exit(verdict: census_verdict(census: refused_binder(source: parameter_shadows_import_source, binder: "distinct_by_key"), holds: fn(n) { n == 1 }))
+}
+
+test fn w_let_shadowing_a_module_declaration_refuses_and_names_its_uses() -> ProcessExit {
+  let census = total_rows_census(source: let_shadows_module_declaration_source)
+  census_verdict_all(verdicts: [
+    census_verdict(census: subject_rows_census(census: census, wanted_class: "BinderShadowsVisibleName", wanted_subject: "probe_helper_value"), holds: fn(n) { n == 1 }),
+    census_verdict(census: subject_rows_census(census: census, wanted_class: "ShadowingBinderOccurrence", wanted_subject: "probe_helper_value"), holds: fn(n) { n == 1 }),
+  ])
+}
+
+test fn w_lambda_parameter_shadowing_an_outer_local_refuses() -> ProcessExit {
+  census_exit(verdict: census_verdict(census: refused_binder(source: lambda_shadows_outer_local_source, binder: "probe_step"), holds: fn(n) { n == 1 }))
+}
+
+test fn w_match_binder_shadowing_a_parameter_refuses() -> ProcessExit {
+  census_exit(verdict: census_verdict(census: refused_binder(source: match_binder_shadows_parameter_source, binder: "probe_seen"), holds: fn(n) { n == 1 }))
+}
+
+test fn w_uniquely_named_binders_are_accepted() -> ProcessExit {
+  let census = total_rows_census(source: unique_binders_source)
+  census_verdict_all(verdicts: ["probe_alpha", "probe_beta", "probe_gamma", "probe_inner"] |> map(binder =>
+    census_verdict(census: subject_rows_census(census: census, wanted_class: "BinderShadowsVisibleName", wanted_subject: binder), holds: fn(n) { n == 0 })))
+}
+
+test fn w_a_constructor_pattern_is_not_a_binder() -> ProcessExit {
+  let census = total_rows_census(source: constructor_pattern_source)
+  census_verdict_all(verdicts: ["ProbeRed", "ProbeBlue"] |> map(binder =>
+    census_verdict(census: subject_rows_census(census: census, wanted_class: "BinderShadowsVisibleName", wanted_subject: binder), holds: fn(n) { n == 0 })))
+}

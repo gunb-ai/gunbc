@@ -1,0 +1,488 @@
+module gunbc.seed_refusal_fixer
+
+import std.types { Bool, List }
+import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
+import extdeps.filesystem.filesystem_io { Filesystem, filesystem_read_outcome, FilesystemReadSucceeded, FilesystemReadRefused }
+
+type SourceSite {
+  file: String
+  start: Int
+  end: Int
+}
+
+type RefusalRow {
+  site: SourceSite
+  site_key: String
+  fields: List<String>
+}
+
+type EditAction
+  = SpliceText { replacement: String }
+  | DeleteImportMember
+
+type SiteEdit {
+  site: SourceSite
+  expected: List<String>
+  action: EditAction
+  group: String
+}
+
+type ShadowedBinderDebtRow {
+  module_path: String
+  declaration: String
+  old_name: String
+  new_name: String
+}
+
+type SourceFile {
+  path: String
+  content: String
+  readable: Bool
+}
+
+type SpliceState {
+  content: String
+}
+
+data shadowed_binder_prefix: String = "shadowed_"
+data shadowed_binder_debt_path: String = "dag/gunbc/shadowed_binder_debt.dag"
+
+fn row_tokens(line: String, marker: String) -> List<String> {
+  match line |> split(delimiter: marker) |> skip(1) |> first {
+    Present { value: tail } =>
+      match tail |> split(delimiter: "]") |> first {
+        Present { value: body } => body |> split(delimiter: " ") |> filter(t => t != "")
+        Absent => []
+      }
+    Absent => []
+  }
+}
+
+fn row_field(fields: List<String>, key: String) -> String {
+  let prefix = concat(key, "=")
+  match fields |> filter(t => starts_with(t, prefix)) |> first {
+    Present { value: t } => substring(t, string_length(prefix), string_length(t))
+    Absent => ""
+  }
+}
+
+fn parse_site(site_text: String) -> SourceSite? {
+  let at_parts = site_text |> split(delimiter: "@")
+  let range_parts = match at_parts |> skip(1) |> first {
+    Present { value: r } => r |> split(delimiter: "-")
+    Absent => []
+  }
+  match at_parts |> first {
+    Present { value: file_text } =>
+      match range_parts |> first {
+        Present { value: start_text } =>
+          match range_parts |> skip(1) |> first {
+            Present { value: end_text } =>
+              match parse_int(start_text) {
+                Present { value: start_at } =>
+                  match parse_int(end_text) {
+                    Present { value: end_at } => Present { value: SourceSite { file: file_text, start: start_at, end: end_at } }
+                    Absent => none
+                  }
+                Absent => none
+              }
+            Absent => none
+          }
+        Absent => none
+      }
+    Absent => none
+  }
+}
+
+fn refusal_rows(diagnostic_lines: List<String>, marker: String) -> List<RefusalRow> {
+  let parsed = diagnostic_lines |> filter(l => string_contains(l, marker)) |> flat_map(l =>
+    let fields = row_tokens(line: l, marker: marker)
+    let site_text = row_field(fields: fields, key: "site")
+    match parse_site(site_text: site_text) {
+      Present { value: parsed_site } => [RefusalRow { site: parsed_site, site_key: site_text, fields: fields }]
+      Absent => []
+    })
+  let keyed = fold(parsed, init: empty_map(), f: (acc, r) => if map_has(acc, r.site_key) { acc } else { map_insert(acc, r.site_key, r) })
+  sorted_map_keys(keyed) |> flat_map(k => match map_get(keyed, k) { Present { value: r } => [r]  Absent => [] })
+}
+
+fn leading_underscores(text: String, at: Int) -> Int {
+  if at < string_length(text) && substring(text, at, at + 1) == "_" { leading_underscores(text: text, at: at + 1) } else { at }
+}
+
+fn renamed(binder_name: String) -> String {
+  let kept = leading_underscores(text: binder_name, at: 0)
+  concat(substring(binder_name, 0, kept), shadowed_binder_prefix, substring(binder_name, kept, string_length(binder_name)))
+}
+
+fn rename_text(binder_name: String, new_name: String, shorthand: Bool) -> String {
+  if shorthand { concat(binder_name, ": ", new_name) } else { new_name }
+}
+
+fn tally_by_site(diagnostic_lines: List<String>) -> Map<String, Int> {
+  fold(refusal_rows(diagnostic_lines: diagnostic_lines, marker: "[shadowing-tally "), init: empty_map(), f: (acc, r) =>
+    match parse_int(row_field(fields: r.fields, key: "uses")) {
+      Present { value: n } => map_insert(acc, r.site_key, n)
+      Absent => acc
+    })
+}
+
+fn owned_use_sites(binder_row: RefusalRow, owners: Map<String, List<RefusalRow>>) -> Map<String, RefusalRow> {
+  let owned = binder_owner_keys(binder_row: binder_row) |> flat_map(owner_key => match map_get(owners, owner_key) { Present { value: rows } => rows  Absent => [] })
+  fold(owned, init: empty_map(), f: (acc, o) =>
+    match map_get(acc, o.site_key) {
+      Present { value: _ } => if row_field(fields: o.fields, key: "kind") == "field-shorthand-use" { map_insert(acc, o.site_key, o) } else { acc }
+      Absent => map_insert(acc, o.site_key, o)
+    })
+}
+
+fn tally_agrees(binder_row: RefusalRow, owners: Map<String, List<RefusalRow>>, tallies: Map<String, Int>) -> Bool {
+  let use_count = owned_use_sites(binder_row: binder_row, owners: owners) |> map_values |> filter(o => row_field(fields: o.fields, key: "kind") != "label") |> count
+  match map_get(tallies, binder_row.site_key) {
+    Present { value: n } => n == use_count
+    Absent => false
+  }
+}
+
+fn chained_new_name(binder_row: RefusalRow, rows_by_site: Map<String, RefusalRow>, fuel: Int) -> String {
+  let binder_name = row_field(fields: binder_row.fields, key: "binder")
+  let shadowed_site = row_field(fields: binder_row.fields, key: "shadows")
+  if fuel <= 0 { renamed(binder_name: binder_name) }
+  else {
+    match map_get(rows_by_site, shadowed_site) {
+      Present { value: enclosing } =>
+        if row_field(fields: enclosing.fields, key: "binder") == binder_name { renamed(binder_name: chained_new_name(binder_row: enclosing, rows_by_site: rows_by_site, fuel: fuel - 1)) }
+        else { renamed(binder_name: binder_name) }
+      Absent => renamed(binder_name: binder_name)
+    }
+  }
+}
+
+fn occurrence_owner_key(occurrence: RefusalRow) -> String {
+  concat(row_field(fields: occurrence.fields, key: "owner"), "#", row_field(fields: occurrence.fields, key: "binder"))
+}
+
+fn binder_owner_keys(binder_row: RefusalRow) -> List<String> {
+  let binder_name = row_field(fields: binder_row.fields, key: "binder")
+  let lexical = concat(binder_row.site_key, "#", binder_name)
+  if row_field(fields: binder_row.fields, key: "kind") == "parameter" {
+    [lexical, concat("parameter-of:", row_field(fields: binder_row.fields, key: "owner"), "#", binder_name)]
+  } else { [lexical] }
+}
+
+fn occurrences_by_owner(occurrence_rows: List<RefusalRow>) -> Map<String, List<RefusalRow>> {
+  fold(occurrence_rows, init: empty_map(), f: (acc, o) =>
+    let owner_key = occurrence_owner_key(occurrence: o)
+    match map_get(acc, owner_key) {
+      Present { value: so_far } => map_insert(acc, owner_key, list_push(so_far, o))
+      Absent => map_insert(acc, owner_key, [o])
+    })
+}
+
+fn value_binder_rows(binder_rows: List<RefusalRow>) -> List<RefusalRow> {
+  binder_rows |> filter(r => row_field(fields: r.fields, key: "kind") != "type-parameter")
+}
+
+fn binder_group_edits(binder_row: RefusalRow, owners: Map<String, List<RefusalRow>>, new_name: String) -> List<SiteEdit> {
+  let binder_name = row_field(fields: binder_row.fields, key: "binder")
+  let by_site = owned_use_sites(binder_row: binder_row, owners: owners)
+  let binder_edit = SiteEdit { site: binder_row.site, expected: [binder_name], action: SpliceText { replacement: rename_text(binder_name: binder_name, new_name: new_name, shorthand: row_field(fields: binder_row.fields, key: "kind") == "pattern-shorthand") }, group: binder_row.site_key }
+  concat([binder_edit], sorted_map_keys(by_site) |> flat_map(k => match map_get(by_site, k) {
+    Present { value: o } => [SiteEdit { site: o.site, expected: [binder_name], action: SpliceText { replacement: rename_text(binder_name: binder_name, new_name: new_name, shorthand: row_field(fields: o.fields, key: "kind") == "field-shorthand-use") }, group: binder_row.site_key }]
+    Absent => []
+  }))
+}
+
+fn path_edits(diagnostic_lines: List<String>, marker: String) -> List<SiteEdit> {
+  refusal_rows(diagnostic_lines: diagnostic_lines, marker: marker) |> map(r =>
+    let spelled = row_field(fields: r.fields, key: "name")
+    SiteEdit { site: r.site, expected: if spelled == "none" { ["none", "null"] } else { [spelled] }, action: SpliceText { replacement: row_field(fields: r.fields, key: "path") }, group: "" })
+}
+
+fn false_import_edits(diagnostic_lines: List<String>) -> List<SiteEdit> {
+  refusal_rows(diagnostic_lines: diagnostic_lines, marker: "[false-import-member ") |> map(r =>
+    SiteEdit { site: r.site, expected: [row_field(fields: r.fields, key: "name")], action: DeleteImportMember, group: "" })
+}
+
+fn padded_offset(offset: Int) -> String {
+  let digits = to_string(value: offset)
+  concat(substring("000000000000", 0, 12 - string_length(digits)), digits)
+}
+
+fn trailing_blank_length(text: String) -> Int {
+  let stripped = replace(replace(text, " ", ""), "\t", "")
+  if stripped == "" { string_length(text) } else { -1 }
+}
+
+fn past_blanks(content: String, at: Int, fuel: Int) -> Int {
+  if fuel <= 0 || at >= string_length(content) { at }
+  else {
+    let here = substring(content, at, at + 1)
+    if here == " " || here == "\t" { past_blanks(content: content, at: at + 1, fuel: fuel - 1) } else { at }
+  }
+}
+
+fn member_deletion_range(content: String, site: SourceSite) -> SourceSite {
+  let after = past_blanks(content: content, at: site.end, fuel: 200)
+  if substring(content, after, after + 1) == "," {
+    SourceSite { file: site.file, start: site.start, end: past_blanks(content: content, at: after + 1, fuel: 200) }
+  } else {
+    let window_start = if site.start > 200 { site.start - 200 } else { 0 }
+    let before_text = substring(content, window_start, site.start)
+    let after_last_comma = match before_text |> split(delimiter: ",") |> last { Present { value: tail } => tail  Absent => before_text }
+    let gap = trailing_blank_length(text: after_last_comma)
+    if gap >= 0 && string_contains(before_text, ",") {
+      SourceSite { file: site.file, start: site.start - gap - 1, end: site.end }
+    } else {
+      let line_head = match before_text |> split(delimiter: "\n") |> last { Present { value: head } => head  Absent => before_text }
+      let rest_of_line = match substring(content, site.end, string_length(content)) |> split(delimiter: "\n") |> first { Present { value: rest } => rest  Absent => "" }
+      let line_end = site.end + string_length(rest_of_line)
+      SourceSite { file: site.file, start: site.start - string_length(line_head), end: if line_end < string_length(content) { line_end + 1 } else { line_end } }
+    }
+  }
+}
+
+fn apply_edit(state: SpliceState, e: SiteEdit) -> SpliceState {
+  match e.action {
+    SpliceText { replacement: r } =>
+      SpliceState { content: concat(substring(state.content, 0, e.site.start), r, substring(state.content, e.site.end, string_length(state.content))) }
+    DeleteImportMember =>
+      let cut = member_deletion_range(content: state.content, site: e.site)
+      SpliceState { content: concat(substring(state.content, 0, cut.start), substring(state.content, cut.end, string_length(state.content))) }
+  }
+}
+
+fn read_source(path: String) -> SourceFile {
+  let read = Filesystem.Read(path: path)
+  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    FilesystemReadRefused { error: _ } => SourceFile { path: path, content: "", readable: false }
+    FilesystemReadSucceeded { content } => SourceFile { path: path, content: content, readable: true }
+  }
+}
+
+fn edit_reads_its_refused_text(e: SiteEdit, sources: Map<String, SourceFile>) -> Bool {
+  match map_get(sources, e.site.file) {
+    Present { value: source } => source.readable && (e.expected |> any(x => x == substring(source.content, e.site.start, e.site.end)))
+    Absent => false
+  }
+}
+
+fn ordered_edits(edits: List<SiteEdit>) -> List<SiteEdit> {
+  let ordered_map = fold(edits, init: empty_map(), f: (acc, e) => map_insert(acc, concat(e.site.file, "@", padded_offset(offset: e.site.start), ":", padded_offset(offset: e.site.end)), e))
+  sorted_map_keys(ordered_map) |> flat_map(k => match map_get(ordered_map, k) { Present { value: e } => [e]  Absent => [] })
+}
+
+type OverlapScan {
+  previous: SiteEdit?
+  overlapping: List<SiteEdit>
+}
+
+fn overlapping_edits(ascending: List<SiteEdit>) -> List<SiteEdit> {
+  fold(ascending, init: OverlapScan { previous: none, overlapping: [] }, f: (scan, next_edit) =>
+    match scan.previous {
+      Present { value: prior } =>
+        if prior.site.file == next_edit.site.file && next_edit.site.start < prior.site.end {
+          OverlapScan { previous: Present { value: next_edit }, overlapping: concat(scan.overlapping, [prior, next_edit]) }
+        } else { OverlapScan { previous: Present { value: next_edit }, overlapping: scan.overlapping } }
+      Absent => OverlapScan { previous: Present { value: next_edit }, overlapping: scan.overlapping }
+    }).overlapping
+}
+
+fn edits_not_in_groups(edits: List<SiteEdit>, refused_groups: Map<String, Bool>, refused_sites: Map<String, Bool>) -> List<SiteEdit> {
+  edits |> filter(e =>
+    if e.group == "" { !map_has(refused_sites, concat(e.site.file, "@", to_string(value: e.site.start))) }
+    else { !map_has(refused_groups, e.group) })
+}
+
+fn write_outcome(path: String, content: String) -> ProcessExit {
+  let w = Filesystem.Write(path: path, content: content)
+  if w.success { ExitSuccess } else { exit_failure(reason: concat("write failed for ", path, ": ", w.error)) }
+}
+
+fn diagnostic_lines_of(diagnostics: String) -> List<String>? {
+  let read = Filesystem.Read(path: diagnostics)
+  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    FilesystemReadRefused { error: _ } => none
+    FilesystemReadSucceeded { content } => Present { value: content |> split(delimiter: "\n") }
+  }
+}
+
+fn debt_row_for(row: RefusalRow, new_name: String) -> ShadowedBinderDebtRow {
+  let segments = row_field(fields: row.fields, key: "in") |> split(delimiter: ".")
+  let segment_total = segments |> count
+  let binder_name = row_field(fields: row.fields, key: "binder")
+  ShadowedBinderDebtRow {
+    module_path: join(segments |> take(segment_total - 1), "."),
+    declaration: match segments |> skip(segment_total - 1) |> first { Present { value: d } => d  Absent => "" },
+    old_name: binder_name,
+    new_name: new_name
+  }
+}
+
+fn debt_row_text(row: ShadowedBinderDebtRow) -> String {
+  concat("  ShadowedBinderDebt { module_path: \"", row.module_path, "\", declaration: \"", row.declaration, "\", old_name: \"", row.old_name, "\", new_name: \"", row.new_name, "\" },\n")
+}
+
+data debt_roster_head: String = "module gunbc.shadowed_binder_debt\n\nimport std.types { List }\n\ntype ShadowedBinderDebt {\n  module_path: String\n  declaration: String\n  old_name: String\n  new_name: String\n}\n\ndata shadowed_binder_debt_rows: List<ShadowedBinderDebt> = [\n"
+
+fn existing_debt_rows(path: String) -> String {
+  let source = read_source(path: path)
+  if !source.readable { "" }
+  else {
+    match source.content |> split(delimiter: "= [\n") |> skip(1) |> first {
+      Present { value: rest } => match rest |> split(delimiter: "]\n") |> first { Present { value: rows_text } => rows_text  Absent => "" }
+      Absent => ""
+    }
+  }
+}
+
+type RenamedLabelRow {
+  file: String
+  line: Int
+  column: Int
+  label: String
+}
+
+fn trailing_location(line: String) -> String? {
+  match line |> split(delimiter: " (") |> last {
+    Present { value: tail } => if string_length(tail) > 1 && substring(tail, string_length(tail) - 1, string_length(tail)) == ")" { Present { value: substring(tail, 0, string_length(tail) - 1) } } else { none }
+    Absent => none
+  }
+}
+
+fn ends_with_location(line: String) -> Bool {
+  match trailing_location(line: line) {
+    Present { value: loc } => (loc |> split(delimiter: ":") |> count) >= 3 && string_contains(loc, ".dag:")
+    Absent => false
+  }
+}
+
+fn renamed_label_row(line: String) -> RenamedLabelRow? {
+  let rendered_marker = "]: call shape mismatch calling '"
+  let bracketed = starts_with(line, "error[") && string_contains(line, rendered_marker)
+  let trailing = starts_with(line, "call shape mismatch calling '") && ends_with_location(line: line)
+  if !((bracketed || trailing) && string_contains(line, "': no parameter named '")) { none }
+  else {
+    let location = if bracketed { substring(line, 6, string_length(line)) |> split(delimiter: "]") |> first } else { trailing_location(line: line) }
+    let label = match line |> split(delimiter: "no parameter named '") |> skip(1) |> first {
+      Present { value: tail } => match tail |> split(delimiter: "'") |> first { Present { value: l } => l  Absent => "" }
+      Absent => ""
+    }
+    let declared = match line |> split(delimiter: "(declared: [") |> skip(1) |> first {
+      Present { value: tail } => match tail |> split(delimiter: "]") |> first { Present { value: d } => d |> split(delimiter: ", ")  Absent => [] }
+      Absent => []
+    }
+    let renamed_formal_declared = declared |> any(d => d == renamed(binder_name: label))
+    let plain_formal_declared = declared |> any(d => d == label)
+    match location {
+      Present { value: loc } =>
+        let parts = loc |> split(delimiter: ":")
+        let part_total = parts |> count
+        if part_total < 3 || label == "" || !renamed_formal_declared || plain_formal_declared { none }
+        else {
+          match parse_int(match parts |> skip(part_total - 2) |> first { Present { value: l } => l  Absent => "" }) {
+            Present { value: line_number } =>
+              match parse_int(match parts |> skip(part_total - 1) |> first { Present { value: c } => c  Absent => "" }) {
+                Present { value: column_number } => Present { value: RenamedLabelRow { file: join(parts |> take(part_total - 2), ":"), line: line_number, column: column_number, label: label } }
+                Absent => none
+              }
+            Absent => none
+          }
+        }
+      Absent => none
+    }
+  }
+}
+
+fn offset_of_line_column(content: String, line_number: Int, column_number: Int) -> Int {
+  let before = content |> split(delimiter: "\n") |> take(line_number - 1)
+  fold(before, init: 0, f: (acc, text_line) => acc + string_length(text_line) + 1) + column_number - 1
+}
+
+fn renamed_label_edits(diagnostic_lines: List<String>, sources: Map<String, SourceFile>) -> List<SiteEdit> {
+  let rows = diagnostic_lines |> flat_map(l => match renamed_label_row(line: l) { Present { value: r } => [r]  Absent => [] })
+  let keyed = fold(rows, init: empty_map(), f: (acc, r) => map_insert(acc, concat(r.file, ":", to_string(value: r.line), ":", to_string(value: r.column)), r))
+  sorted_map_keys(keyed) |> flat_map(k => match map_get(keyed, k) {
+    Present { value: r } =>
+      match map_get(sources, r.file) {
+        Present { value: source } =>
+          let at = offset_of_line_column(content: source.content, line_number: r.line, column_number: r.column)
+          [SiteEdit { site: SourceSite { file: r.file, start: at, end: at + string_length(r.label) }, expected: [r.label], action: SpliceText { replacement: renamed(binder_name: r.label) }, group: "" }]
+        Absent => []
+      }
+    Absent => []
+  })
+}
+
+fn renamed_label_files(diagnostic_lines: List<String>) -> List<String> {
+  diagnostic_lines |> flat_map(l => match renamed_label_row(line: l) { Present { value: r } => [r.file]  Absent => [] })
+}
+
+fn kind_selected(kinds: List<String>, kind: String) -> Bool {
+  kinds |> any(k => k == kind)
+}
+
+fn refused_edit_text(e: SiteEdit, sources: Map<String, SourceFile>) -> String {
+  let found = match map_get(sources, e.site.file) { Present { value: source } => substring(source.content, e.site.start, e.site.end)  Absent => "" }
+  concat(e.site.file, "@", to_string(value: e.site.start), " reads '", found, "'")
+}
+
+fn fix_refusals(diagnostics: String, kinds: String) -> ProcessExit {
+  match diagnostic_lines_of(diagnostics: diagnostics) {
+    Absent => exit_failure(reason: concat("diagnostics unreadable: ", diagnostics))
+    Present { value: diagnostic_lines } =>
+      let selected = kinds |> split(delimiter: ",") |> filter(k => k != "")
+      let binder_rows = if kind_selected(kinds: selected, kind: "shadowing") { value_binder_rows(binder_rows: refusal_rows(diagnostic_lines: diagnostic_lines, marker: "[shadowing class=")) } else { [] }
+      let occurrence_rows = if kind_selected(kinds: selected, kind: "shadowing") { refusal_rows(diagnostic_lines: diagnostic_lines, marker: "[shadowing-occurrence ") } else { [] }
+      let owners = occurrences_by_owner(occurrence_rows: occurrence_rows)
+      let tallies = tally_by_site(diagnostic_lines: diagnostic_lines)
+      let complete_binders = binder_rows |> filter(b => tally_agrees(binder_row: b, owners: owners, tallies: tallies))
+      let incomplete_binders = binder_rows |> filter(b => !tally_agrees(binder_row: b, owners: owners, tallies: tallies))
+      let rows_by_site = fold(complete_binders, init: empty_map(), f: (acc, b) => map_insert(acc, b.site_key, b))
+      let new_names = fold(complete_binders, init: empty_map(), f: (acc, b) => map_insert(acc, b.site_key, chained_new_name(binder_row: b, rows_by_site: rows_by_site, fuel: 64)))
+      let proposed = ordered_edits(edits: concat(
+        if kind_selected(kinds: selected, kind: "false-import") { false_import_edits(diagnostic_lines: diagnostic_lines) } else { [] },
+        if kind_selected(kinds: selected, kind: "bare-optional") { path_edits(diagnostic_lines: diagnostic_lines, marker: "[bare-optional ") } else { [] },
+        if kind_selected(kinds: selected, kind: "elected-variant") { path_edits(diagnostic_lines: diagnostic_lines, marker: "[elected-variant ") } else { [] },
+        complete_binders |> flat_map(b => binder_group_edits(binder_row: b, owners: owners, new_name: match map_get(new_names, b.site_key) { Present { value: n } => n  Absent => renamed(binder_name: row_field(fields: b.fields, key: "binder")) }))))
+      let label_files = if kind_selected(kinds: selected, kind: "renamed-label") { renamed_label_files(diagnostic_lines: diagnostic_lines) } else { [] }
+      if (proposed |> count) == 0 && (label_files |> count) == 0 {
+        exit_failure(reason: concat("no applicable refusal rows of the kinds '", kinds, "' in ", diagnostics, " (", to_string(value: incomplete_binders |> count), " binder row(s) without a matching occurrence tally): an empty population is not evidence that nothing refuses"))
+      } else {
+        let file_paths = fold(concat(proposed |> map(e => e.site.file), label_files), init: empty_map(), f: (acc, file_path) => map_insert(acc, file_path, true)) |> sorted_map_keys
+        let sources = fold(file_paths, init: empty_map(), f: (acc, file_path) => map_insert(acc, file_path, read_source(path: file_path)))
+        let all_proposed = ordered_edits(edits: concat(proposed, if kind_selected(kinds: selected, kind: "renamed-label") { renamed_label_edits(diagnostic_lines: diagnostic_lines, sources: sources) } else { [] }))
+        let refused = concat(all_proposed |> filter(e => !edit_reads_its_refused_text(e: e, sources: sources)), overlapping_edits(ascending: all_proposed))
+        let refused_groups = fold(refused |> filter(e => e.group != ""), init: empty_map(), f: (acc, e) => map_insert(acc, e.group, true))
+        let refused_sites = fold(refused |> filter(e => e.group == ""), init: empty_map(), f: (acc, e) => map_insert(acc, concat(e.site.file, "@", to_string(value: e.site.start)), true))
+        let kept = edits_not_in_groups(edits: all_proposed, refused_groups: refused_groups, refused_sites: refused_sites)
+        let kept_files = fold(kept, init: empty_map(), f: (acc, e) =>
+          match map_get(acc, e.site.file) {
+            Present { value: so_far } => map_insert(acc, e.site.file, list_push(so_far, e))
+            Absent => map_insert(acc, e.site.file, [e])
+          })
+        let written = sorted_map_keys(kept_files) |> map(file_path =>
+          match map_get(kept_files, file_path) {
+            Present { value: file_edits } =>
+              match map_get(sources, file_path) {
+                Present { value: source } => write_outcome(path: file_path, content: fold(file_edits |> reverse, init: SpliceState { content: source.content }, f: (st, e) => apply_edit(state: st, e: e)).content)
+                Absent => exit_failure(reason: concat("no source read for ", file_path))
+              }
+            Absent => ExitSuccess
+          })
+        let renamed_binders = complete_binders |> filter(b => !map_has(refused_groups, b.site_key))
+        let roster_writes = if (renamed_binders |> count) == 0 { [] } else {
+          [write_outcome(path: shadowed_binder_debt_path, content: concat(debt_roster_head, existing_debt_rows(path: shadowed_binder_debt_path), join(renamed_binders |> map(b => debt_row_text(row: debt_row_for(row: b, new_name: match map_get(new_names, b.site_key) { Present { value: n } => n  Absent => "" }))), ""), "]\n"))]
+        }
+        let failures = concat(written, roster_writes) |> filter(x => match x { ExitSuccess => false  ExitFailure { code: _, reason: _ } => true })
+        let summary = concat(to_string(value: kept |> count), " edit(s) applied in ", to_string(value: kept_files |> map_keys |> count), " file(s); ", to_string(value: refused_sites |> map_keys |> count), " site(s) and ", to_string(value: refused_groups |> map_keys |> count), " binder group(s) left refused because their text did not read as the refusal named: ", join(refused |> take(5) |> map(e => refused_edit_text(e: e, sources: sources)), "; "))
+        match failures |> first {
+          Present { value: f } => f
+          Absent =>
+            if (incomplete_binders |> count) > 0 {
+              exit_failure(reason: concat(summary, "; ", to_string(value: incomplete_binders |> count), " binder(s) not renamed because their occurrence rows do not match their tally (the diagnostics channel lost rows, or carried none), first ", match incomplete_binders |> first { Present { value: b } => b.site_key  Absent => "" }))
+            } else if (refused |> count) > 0 { exit_failure(reason: summary) } else { ExitSuccess }
+        }
+      }
+  }
+}

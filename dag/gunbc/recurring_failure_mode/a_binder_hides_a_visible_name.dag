@@ -1,0 +1,32 @@
+module gunbc.recurring_failure_mode.a_binder_hides_a_visible_name
+
+import std.types { NonEmptyStr }
+import gunbc.recurring_failure_mode { AtCeiling, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { MechanicallyPreventable, OutsideTheLadder }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+
+data a_binder_hides_a_visible_name: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_binder_hides_a_visible_name" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundOnRung { rung: OutsideTheLadder },
+    standing: AtCeiling {
+      rung: MechanicallyPreventable,
+      ceiling_reason: "mechanically preventable (rung 2) in the seed: v1.compiler.infer refuses a let, parameter, lambda, for-each or match-pattern binder whose name is already visible where it is introduced, and v1.compiler.infer_resolve refuses a type parameter that hides a visible type, each with a located BinderShadowsVisibleName. The invalid source stays writable; the refusal is the wall."
+    }
+  },
+
+  receipts: [
+    "INVALID STATE: one bare name with two meanings in one scope, the binder's and the visible declaration's, decided by innermost-wins.",
+    "HARM: a text rewrite that qualifies each bare reference through the file's import lines turns `fn f(base: Int) -> Int { base + 1 }` beside `import qp.lib { base }` into `qp.lib.base + 1`, which still typechecks and silently changes the value. The seed inserted every binder over whatever was visible (v1.compiler.infer extend_scope), so nothing refused the source that made the rewrite unsafe.",
+    "DISTINGUISHING FACTS. (1) The binder is the defect site, not the reference: every reference the binder owns is bound correctly by innermost-wins, so no reference-side check can see it. (2) Field labels and named-argument labels are not binders, and a pattern atom that names a constructor is a constructor pattern. (3) The refusal carries its own rename plan: ShadowingBinderOccurrence rows name each occurrence the binder owns and each call-site label whose call the seed bound to the declaration owning a refused parameter, which is what gunbc.seed_refusal_fixer rename_shadowed_binders reads.",
+  ],
+
+  evidence: [
+    DeclarationRef { module_path: "v1.compiler.infer", decl_name: "binder_shadowed_name", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1.compiler.infer_env", decl_name: "module_level_name_shadowed", field: WholeDeclaration },
+    DeclarationRef { module_path: "gunbc.seed_refusal_fixer", decl_name: "rename_shadowed_binders", field: WholeDeclaration },
+    DeclarationRef { module_path: "test.claim.binder_shadowing_ban_witness", decl_name: "w_parameter_shadowing_an_import_refuses", field: WholeDeclaration },
+    DeclarationRef { module_path: "test.claim.binder_shadowing_ban_witness", decl_name: "w_uniquely_named_binders_are_accepted", field: WholeDeclaration },
+  ],
+}

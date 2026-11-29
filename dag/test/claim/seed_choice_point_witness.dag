@@ -1,0 +1,47 @@
+module test.claim.seed_choice_point_witness
+
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.types { List }
+import std.process { ProcessExit }
+import gunbc.compile_diagnostic_census { CompileDiagnosticCensus, CensusObserved, CensusNotRunnable, census_total_count }
+import gunbc.compile_census_probe { total_rows_census, census_exit, census_verdict, census_verdict_all, CensusUnobserved }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data false_import_member_source: String =
+  "module test.claim.tmp_choice_point_probe\nimport std.types { Bool, String }\nfn probe(flag: Bool) -> String { if flag { \"yes\" } else { \"no\" } }\n"
+
+data declared_import_member_source: String =
+  "module test.claim.tmp_choice_point_probe\nimport std.types { Bool }\nfn probe(flag: Bool) -> String { if flag { \"yes\" } else { \"no\" } }\n"
+
+data elected_variant_source: String =
+  "module test.claim.tmp_choice_point_probe\ntype ProbeFirst = ProbeShared | ProbeOnlyFirst\ntype ProbeSecond = ProbeShared | ProbeOnlySecond\nfn probe_first() -> ProbeFirst { ProbeShared }\nfn probe_second() -> ProbeSecond { ProbeShared }\nfn probe_unique() -> ProbeFirst { ProbeOnlyFirst }\n"
+
+fn subject_rows_census(census: CompileDiagnosticCensus, wanted_class: String, wanted_subject: String) -> CompileDiagnosticCensus {
+  match census {
+    CensusObserved { rows: rows } => CensusObserved { rows: rows |> filter(r => r.diagnostic_class == wanted_class && r.subject_name == wanted_subject) }
+    CensusNotRunnable { cause: cause } => CensusNotRunnable { cause: cause }
+  }
+}
+
+test fn w_a_kernel_name_imported_from_a_module_that_does_not_carry_it_refuses() -> ProcessExit {
+  let with_member = total_rows_census(source: false_import_member_source)
+  let without_member = total_rows_census(source: declared_import_member_source)
+  match without_member {
+    CensusObserved { rows: baseline_rows } =>
+      let baseline = census_total_count(rows: baseline_rows |> filter(r => r.diagnostic_class == "ImportMemberNotDeclaredByModule" && r.subject_name == "String"))
+      census_verdict_all(verdicts: [
+        census_verdict(census: subject_rows_census(census: with_member, wanted_class: "ImportMemberNotDeclaredByModule", wanted_subject: "String"), holds: fn(n) { n == baseline + 1 }),
+        census_verdict(census: subject_rows_census(census: without_member, wanted_class: "ImportMemberNotDeclaredByModule", wanted_subject: "Bool"), holds: fn(n) { n == 0 }),
+      ])
+    CensusNotRunnable { cause: cause } => census_exit(verdict: CensusUnobserved { cause: cause })
+  }
+}
+
+test fn w_a_variant_spelling_the_expected_type_elects_refuses() -> ProcessExit {
+  let census = total_rows_census(source: elected_variant_source)
+  census_verdict_all(verdicts: [
+    census_verdict(census: subject_rows_census(census: census, wanted_class: "VariantSpellingElectedByExpectedType", wanted_subject: "ProbeShared"), holds: fn(n) { n >= 1 }),
+    census_verdict(census: subject_rows_census(census: census, wanted_class: "VariantSpellingElectedByExpectedType", wanted_subject: "ProbeOnlyFirst"), holds: fn(n) { n == 0 }),
+  ])
+}
