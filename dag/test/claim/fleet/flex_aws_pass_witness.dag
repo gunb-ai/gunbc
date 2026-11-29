@@ -33,7 +33,7 @@ import gunbc.fleet.flex_aws_pass {
   FlexAwsRouterRevision, FlexAwsCardCredentials, FlexAwsParamPresent, FlexAwsParamAbsent, FlexAwsParamUnread, flex_aws_param_of, flex_aws_param_absent,
   flex_aws_probeable, FlexAwsProbeableNow, FlexAwsProbeableNot, flex_aws_deliveries, flex_aws_certificate_placeholder,
   flex_aws_held_of, flex_aws_held_json, FlexAwsLoopStarted, FlexAwsLoopStartRefused,
-  flex_aws_receive_command,
+  flex_aws_receive_command, flex_aws_notices_routed, flex_aws_held_with,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -272,6 +272,8 @@ fn running(id: String) -> AwsEc2Instance {
 
 fn warning() -> FlexAwsNotice { FlexAwsInterruptionWarning { instance_id: "i-0warned" as NonEmptyStr, action: AwsEc2ActionTerminate } }
 
+fn rebalance_for(id: String) -> FlexAwsNotice { FlexAwsRebalanceRecommendation { instance_id: id as NonEmptyStr } }
+
 fn ids(ns: List<FlexAwsNotice>) -> List<String> { map(ns, n => flex_aws_notice_instance(n: n) as String) }
 
 fn queued(n: FlexAwsNotice) -> AwsCliQueuedMessage { AwsCliQueuedMessage { receipt_handle: "rh-1" as NonEmptyStr, body: serialize_json(v: flex_aws_notice_event(n: n)) } }
@@ -299,7 +301,7 @@ test fn a_notice_taken_is_kept_before_its_card_is_withdrawn() -> Bool {
   let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_flex_held.XXXXXX").path
   let path = concat(dir, "/flex-aws-notices-held.json")
   let before_path = concat(dir, "/previous-pass.json")
-  let empty = FlexAwsLoopState { held: [], swept_unix: 0 }
+  let empty = FlexAwsLoopState { held: [], swept_unix: 0, regions: [] }
   let previous = Filesystem.Write(path: path, content: flex_aws_held_json(held: []))
   let previous_copy = Filesystem.Write(path: before_path, content: flex_aws_held_json(held: []))
   let card = [running(id: "i-0warned")]
@@ -398,7 +400,7 @@ test fn a_withdrawal_survives_a_failed_custody_write_and_a_restart() -> Bool {
   let previous = Filesystem.Write(path: path, content: flex_aws_held_json(held: []))
   let locked = shell.Chmod.RecursiveReadOnly(path: dir)
   let card = [running(id: "i-0warned")]
-  let taken = flex_aws_take_notices_at(path: path, received: [warning()], state: FlexAwsLoopState { held: [], swept_unix: 0 }, owned: card, blind: false, purchase: FlexAwsNoPurchaseCard, apply: true)
+  let taken = flex_aws_take_notices_at(path: path, received: [warning()], state: FlexAwsLoopState { held: [], swept_unix: 0, regions: [] }, owned: card, blind: false, purchase: FlexAwsNoPurchaseCard, apply: true)
   let restarted = flex_aws_loop_start_at(path: path)
   let unlocked = shell.Chmod.RecursiveWritable(path: dir)
   let ready = [enrollable(id: "i-0warned")]
@@ -442,4 +444,19 @@ test fn the_notice_queue_is_long_polled_whether_the_pass_acts_or_only_looks() ->
   acts.contains("sqs receive-message --region ap-south-1") && acts.contains("--wait-time-seconds 1 --visibility-timeout 60")
     && looks.contains("--wait-time-seconds 1 --visibility-timeout 0")
     && !acts.contains("--wait-time-seconds 0") && !looks.contains("--wait-time-seconds 0")
+}
+
+// THE NOTICE STEP WITHDRAWS WHAT THE ROUTER ROUTES (live interruption test, 2026-11-28). The step acts on one notice per
+// card whose card the router routes now, from the notices received and those held: a warning for a routed card is
+// acted on; a second notice for that card adds nothing; a notice for a card the router does not route (booting, or
+// already out of service) is left to the pass; a held notice whose card is still routed (a withdrawal that did not
+// land) is acted on again. What it keeps adds the new notices to the held ones without repeating a card.
+test fn the_notice_step_acts_on_the_routed_cards_a_notice_names() -> Bool {
+  let warned = warning()
+  let routed = flex_aws_notices_routed(notices: [warned, warned, rebalance_for(id: "i-0booting")], routed: ["i-0warned", "i-0other"])
+  let held_again = flex_aws_notices_routed(notices: [warned], routed: ["i-0warned"])
+  let none_routed = flex_aws_notices_routed(notices: [warned], routed: ["i-0other"])
+  (map(routed, n => flex_aws_notice_instance(n: n) as String) == ["i-0warned"])
+    && (count(held_again) == 1) && (count(none_routed) == 0)
+    && (map(flex_aws_held_with(held: [warned], more: [warned, rebalance_for(id: "i-0new")]), n => flex_aws_notice_instance(n: n) as String) == ["i-0warned", "i-0new"])
 }
