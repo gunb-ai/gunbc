@@ -3588,7 +3588,11 @@ fn shadowing_occurrence_rows(texpr: Node, typed: Node, scope: InferScope) -> Lis
 fn bare_optional_constructor_name(texpr: Node, scope: InferScope) -> String? {
   let spelled = match texpr.expr_data {
     ExprVar { binding_kind: _ } => expr_var_name_at(texpr: texpr, source_indices: scope.type_env.source_indices)
-    ExprRecordLit { parent_enum: _ } => record_lit_type_name_at(texpr: texpr, source_indices: scope.type_env.source_indices)
+    ExprRecordLit { parent_enum: _ } =>
+      match record_lit_type_name_at(texpr: texpr, source_indices: scope.type_env.source_indices) {
+        Present { value: type_name } => type_name
+        Absent => ""
+      }
     _ => ""
   }
   if spelled == "Present" || spelled == "Absent" { Present { value: spelled } } else { none }
