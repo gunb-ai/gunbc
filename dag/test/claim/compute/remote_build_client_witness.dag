@@ -4,10 +4,10 @@ import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
 import std.retry_law { RetryHintNone, retry_hint_from_delta }
 import extdeps.languages.json.emit { serialize_json }
-import std.process { ExitSuccess, ExitFailure }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import product.host_identity { HostIdentity }
 import extdeps.clock { ClockUnixMillisObserved, ClockUnixMillisRefused }
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex }
+import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_wire_hex }
 import gunbc.fleet.fleet_known_hosts_anchor {
   SshTargetResolved, SshTargetRefused, ssh_target_wire, anchored_host_key_row,
   FleetLegKind, FleetRemoteLeg, FleetBareWordLeg, ProbeLeg, portable_remote_words,
@@ -25,6 +25,8 @@ import std.measure { second, second_count, measure_le }
 import std.algebra { string_contains }
 import gunbc.compute.remote_build {
   RemoteBuildSourceRef, remote_build_source_ref_name, RemoteCompileEntry,
+  RemoteBuildRequest, RemoteBuildRunSnapshot, RemoteBuildSourceHandler, SourceOverSshBundle, SourceThroughGithubRef, remote_build_source_handler,
+  RemoteBuildHeldSnapshot, DeliverHeldSnapshot, DeliverGithubRef, remote_build_execution_requirements,
   HostServed, HostWorkFailed, HostCapacityFull, RemoteBuildAnswered, RemoteBuildNoHostAvailable, RemoteBuildAttempt,
   HostLegOverran, HostOutcomeUnknown, remote_build_answer_moves_on,
   RemoteBuildHostPin, PinRostered, PinOffRoster, remote_build_host_pin, remote_build_pinned_candidates, remote_build_pin_refusal,
@@ -42,7 +44,9 @@ import gunbc.compute.remote_build_client {
   remote_build_probe_leg_kind, remote_build_work_leg_kind, remote_build_work_leg_overrun_detail,
   remote_build_client_source_ref, remote_build_client_push_argv, remote_build_client_delete_argv,
   remote_build_client_target, remote_build_step_served, remote_build_run_served, remote_build_run_clean, remote_build_attempt_json,
-  RemoteBuildRun, RemoteBuildRan, RemoteBuildNotSent, RemoteBuildRequestResult, RemoteBuildRefDeleted,
+  RemoteBuildRun, RemoteBuildRan, RemoteBuildNotSent, RemoteBuildRequestResult, RemoteBuildRefDeleted, RemoteBuildNoRefPublished,
+  remote_build_source_publication, PublishNothing, PublishGithubRef,
+  remote_build_leg_source, LegSourceReady, LegSourceRefused, remote_build_snapshot_commit_args,
   RemoteSelectionSent, RemoteSelectionDeclined, RemoteSelectionFailed,
   remote_selection_operation, remote_selection_declined, remote_selection_failed, remote_not_sent_json,
   RemoteBuildClientJobRoot, JobRootReady, JobRootRefused, remote_build_client_job_root_decision,
@@ -77,17 +81,126 @@ test fn the_source_ref_is_the_commit_and_the_clock() -> Bool {
     && match remote_build_client_source_ref(commit: w_commit(), clock: ClockUnixMillisRefused { detail: "no clock" }) { Absent => true  Present { value: _ } => false }
 }
 
-// Both pushes name the repository the serving side fetches by its clone URL, never a remote name;
-// the publication maps the commit onto the ref, and the deletion pushes nothing onto it.
-test fn the_push_and_the_deletion_name_the_served_repository() -> Bool {
+// THE DEFAULT RUN PUBLISHES NOTHING. The handler a caller gets by naming none is the bundle over the ssh
+// leg, and its publication is no argv at all: no push, no delete, no URL. This is the claim the GitHub-free
+// default rests on. On the base this change replaces, remote_build_run_pinned ran
+// remote_build_client_push_argv -- `push --quiet https://github.com/gunb-ai/gunbc.git <commit>:<ref>` --
+// before every request, unconditionally, and deleted the ref after.
+// RED CONTROL: make remote_build_source_publication answer PublishGithubRef for SourceOverSshBundle and
+// the first half goes red.
+test fn the_default_run_publishes_nothing_and_names_no_github_url() -> Bool {
+  match w_source() {
+    Absent => false
+    Present { value: r } =>
+      match remote_build_source_handler(text: none) {
+        Absent => false
+        Present { value: default_handler } =>
+          match remote_build_source_publication(handler: default_handler, commit: w_commit(), source: r) {
+            PublishNothing => true
+            PublishGithubRef { push: _, delete: _ } => false
+          }
+      }
+  }
+}
+
+// THE GITHUB HANDLER, WHEN NAMED, is the old route and only it: both pushes name the repository the
+// serving side fetches by its clone URL, never a remote name; the publication maps the snapshot commit
+// onto the ref, and the deletion pushes nothing onto it.
+test fn the_github_handler_pushes_and_deletes_on_the_served_repository() -> Bool {
   match w_source() {
     Absent => false
     Present { value: r } => {
       let name = remote_build_source_ref_name(r: r) as String
-      remote_build_client_push_argv(commit: w_commit(), source: r) == ["push", "--quiet", "https://github.com/gunb-ai/gunbc.git", join([w_commit_hex, ":", name], "")]
-        && remote_build_client_delete_argv(source: r) == ["push", "--quiet", "https://github.com/gunb-ai/gunbc.git", concat(":", name)]
+      match remote_build_source_publication(handler: SourceThroughGithubRef, commit: w_commit(), source: r) {
+        PublishNothing => false
+        PublishGithubRef { push, delete } =>
+          push == ["push", "--quiet", "https://github.com/gunb-ai/gunbc.git", join([w_commit_hex, ":", name], "")]
+            && delete == ["push", "--quiet", "https://github.com/gunb-ai/gunbc.git", concat(":", name)]
+            && push == remote_build_client_push_argv(commit: w_commit(), source: r)
+            && delete == remote_build_client_delete_argv(source: r)
+      }
     }
   }
+}
+
+// ── WHAT ONE HOST IS SENT ──────────────────────────────────────────────────────────────────────────
+//
+// The two arms decided without an effect: a host whose listing holds the run's tree is sent nothing and
+// the leg names the commit THAT HOST holds; the GitHub handler is sent nothing and names P. The bundle arms
+// run git and are the wet control's.
+data w_tree_hex: String = "89abcdef0123456789abcdef0123456789abcdef"
+data w_parentless_hex: String = "fedcba9876543210fedcba9876543210fedcba98"
+data w_held_hex: String = "1111111111111111111111111111111111111111"
+
+fn w_oid(hex: String) -> GitObjectId {
+  match git_object_id_from_untagged_hex(hex: hex) { Present { value: c } => c  Absent => w_commit() }
+}
+
+fn w_request(handler: RemoteBuildSourceHandler) -> RemoteBuildRequest? {
+  match w_source() {
+    Absent => none
+    Present { value: r } => Present { value: RemoteBuildRequest {
+      snapshot: RemoteBuildRunSnapshot { worktree_commit: w_commit(), tree: w_oid(hex: w_tree_hex), parentless: w_oid(hex: w_parentless_hex) },
+      source: r, handler: handler, operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath },
+      requirements: remote_build_execution_requirements(architecture: none),
+    } }
+  }
+}
+
+test fn a_host_holding_the_tree_is_sent_nothing_and_named_its_own_commit() -> Bool {
+  match w_request(handler: SourceOverSshBundle) {
+    Absent => false
+    Present { value: req } =>
+      match remote_build_leg_source(worktree: "/nonexistent", request: req, held: [
+        RemoteBuildHeldSnapshot { commit: w_oid(hex: w_held_hex), tree: w_oid(hex: w_tree_hex) },
+      ]) {
+        LegSourceReady { commit, delivery, prerequisite, payload } =>
+          git_object_id_wire_hex(oid: commit) as String == w_held_hex
+            && match delivery { DeliverHeldSnapshot => true  _ => false }
+            && match prerequisite { Absent => true  Present { value: _ } => false }
+            && match payload { Absent => true  Present { value: _ } => false }
+        LegSourceRefused { detail: _ } => false
+      }
+  }
+}
+
+test fn the_github_handler_names_the_parentless_snapshot_and_sends_no_payload() -> Bool {
+  match w_request(handler: SourceThroughGithubRef) {
+    Absent => false
+    Present { value: req } =>
+      match remote_build_leg_source(worktree: "/nonexistent", request: req, held: [
+        RemoteBuildHeldSnapshot { commit: w_oid(hex: w_held_hex), tree: w_oid(hex: w_tree_hex) },
+      ]) {
+        LegSourceReady { commit, delivery, prerequisite: _, payload } =>
+          git_object_id_wire_hex(oid: commit) as String == w_parentless_hex
+            && match delivery { DeliverGithubRef => true  _ => false }
+            && match payload { Absent => true  Present { value: _ } => false }
+        LegSourceRefused { detail: _ } => false
+      }
+  }
+}
+
+// THE SNAPSHOT AND EDGE COMMITS ARE SIGNED BY THE MODELED IDENTITY, not ambient git config, and a parentless
+// snapshot carries no -p.
+test fn the_snapshot_commit_argv_carries_the_modeled_identity_and_its_parents() -> Bool {
+  let parentless = remote_build_snapshot_commit_args(tree: w_tree_hex, parents: [], message: "m")
+  let edge = remote_build_snapshot_commit_args(tree: w_tree_hex, parents: [w_held_hex], message: "m")
+  parentless == ["-c", concat("user.name=", compute_snapshot_author_name), "-c", concat("user.email=", compute_snapshot_author_email), "commit-tree", w_tree_hex, "-m", "m"]
+    && edge == ["-c", concat("user.name=", compute_snapshot_author_name), "-c", concat("user.email=", compute_snapshot_author_email), "commit-tree", w_tree_hex, "-p", w_held_hex, "-m", "m"]
+}
+
+// A HANDLER NOBODY DECLARED REFUSES BEFORE ANY EFFECT, exit 2, at every CLI. The worktree does not exist,
+// so an effect run before the refusal would have refused differently.
+fn w_refused_for_the_handler(e: ProcessExit) -> Bool {
+  match e {
+    ExitFailure { code, reason } => code == 2 && reason.contains("source_delivery must be bundle or github; got r2")
+    ExitSuccess => false
+  }
+}
+
+test fn an_unknown_source_delivery_refuses_before_any_effect() -> Bool {
+  w_refused_for_the_handler(e: remote_compile_cli(worktree: "/nonexistent-rb", entry: "dag/x.dag", receipt_path: "/nonexistent-rb/r.json", source_delivery: Present { value: "r2" }))
+    && w_refused_for_the_handler(e: remote_test_cli(worktree: "/nonexistent-rb", pattern: "//test/claim/compute:all", receipt_path: "/nonexistent-rb/r.json", source_delivery: Present { value: "r2" }))
 }
 
 // srv1 is reached as the remote-build account, at the address its host key is anchored at; a host
@@ -103,16 +216,16 @@ test fn a_roster_host_is_reached_as_the_build_account_at_its_anchored_address() 
 }
 
 fn w_run(results: List<RemoteBuildRequestResult>) -> RemoteBuildRun {
-  RemoteBuildRan { commit: w_commit_hex, source_ref: "refs/remote-build/x", results: results, cleanup: RemoteBuildRefDeleted }
+  RemoteBuildRan { commit: w_commit_hex, snapshot: w_commit_hex, handler: SourceOverSshBundle, source_ref: "refs/remote-build/x", results: results, cleanup: RemoteBuildNoRefPublished }
 }
 
 // A run is served only when every request was answered served; a work failure, a full roster or a
 // run that sent nothing is not.
 test fn a_run_is_served_only_when_every_request_was_served() -> Bool {
   let op = RemoteCompileEntry { entry: "dag/x.dag" as FilePath }
-  let served = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostServed { receipt: "{}" } } }
-  let failed = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostWorkFailed { receipt: "{}" } } }
-  let full = RemoteBuildRequestResult { operation: op, step: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: "srv1" as HostIdentity, answer: HostCapacityFull { detail: "full", retry: RetryHintNone } }] } }
+  let served = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostServed { receipt: "{}" } }, deliveries: [] }
+  let failed = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostWorkFailed { receipt: "{}" } }, deliveries: [] }
+  let full = RemoteBuildRequestResult { operation: op, step: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: "srv1" as HostIdentity, answer: HostCapacityFull { detail: "full", retry: RetryHintNone } }] }, deliveries: [] }
   remote_build_run_served(r: w_run(results: [served, served]))
     && !remote_build_run_served(r: w_run(results: [served, failed]))
     && !remote_build_run_served(r: w_run(results: [full]))
@@ -138,7 +251,7 @@ test fn the_capacity_receipt_records_the_retry_allowance() -> Bool {
 // the mixed case that used to exit 0 with the unreadable module only in a note.
 test fn a_selected_module_that_could_not_be_sent_fails_the_run() -> Bool {
   let op = RemoteCompileEntry { entry: "dag/x.dag" as FilePath }
-  let served = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostServed { receipt: "{}" } } }
+  let served = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostServed { receipt: "{}" } }, deliveries: [] }
   let unreadable = RemoteSelectionFailed { note: remote_not_sent_json(label: "//dag/y", reason: "git show could not read the file from the snapshot") }
   let declined = RemoteSelectionDeclined { note: remote_not_sent_json(label: "//dag/z", reason: "not a witness") }
   let sent = RemoteSelectionSent { operation: op }

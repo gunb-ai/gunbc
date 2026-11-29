@@ -45,7 +45,7 @@ import gunbc.compute.remote_build_wire {
   ServeRequestRefused, ServeHostFull, ServeWorkInFlight, ServeHostCannotServe, ServeReady,
   remote_build_serve_exit_code, remote_build_serve_ending_word,
   openssh_connection_failed_exit_code, remote_build_split_answer, remote_build_serve_cli_function,
-  remote_build_ending_of_answer,
+  remote_build_ending_of_answer, remote_build_held_snapshot_word,
 }
 import product.fabric.work {
   ExecutionRequirements, Shape, HardRequirements, CapacityClass, ControlPlaneCapacity,
@@ -126,13 +126,41 @@ fn remote_build_work_operation(op: RemoteBuildOperation) -> WorkOperation {
   }
 }
 
-// THE SOURCE TRAVELS THROUGH ORIGIN, NOT THROUGH THE SSH CHANNEL. The provider never fetches: it
-// resolves a commit that is already in its repo_root (gunbc.compute.work_provider_local
-// compute_resolve_subject). The requester pushes its snapshot commit to a hidden ref on origin,
-// refs/remote-build/<id>, and the serving host fetches that ref by name and admits it only if it
-// resolves to the commit the request names. gunb-ai/gunbc is a public repository, so the fetch needs no
-// credential on the serving host, and the SSH channel carries only words. Pushing the snapshot
-// publishes the worktree's tracked and unignored files exactly as pushing a branch does.
+// ── HOW THE SOURCE REACHES THE SERVING HOST ──────────────────────────────────────────────────────────
+//
+// The provider never fetches: it resolves a commit that is already in its repo_root
+// (gunbc.compute.work_provider_local compute_resolve_subject). Getting the commit there is SOURCE DELIVERY,
+// and it is one question with N handlers (gunbc.design_argument::single_authority: interface, realization
+// and policy are three facts). Every request names the handler that delivers its source, in its own word,
+// and the serving host answers by that handler alone. No handler stands in for another: a bundle that does
+// not verify refuses, and the request is never re-tried through GitHub.
+//
+//   bundle  THE DEFAULT. The request leg's stdin carries the base64 text of a git bundle, over the ssh
+//           channel the client already opens to the forced command. Nothing touches GitHub on either side.
+//   held    The serving host already retains the snapshot the words name (its ready probe listed it). No
+//           bytes cross, and the host refuses, typed, when it does not hold the commit after all.
+//   github  The client pushes the snapshot to a hidden ref on the public origin, refs/remote-build/<id>,
+//           the host fetches it anonymously and admits it only if it resolves to the named commit, and
+//           the client deletes the ref afterwards. A caller picks it explicitly; it is never a fallback.
+//
+// WHAT CROSSES IS EXACTLY WHAT THE HOST LACKS. The client snapshots its worktree to the commit S
+// (gunbc.compute.test_run snapshot_worktree) and mints from S's tree a PARENTLESS snapshot commit P: P's
+// identity carries the tree and nothing of the worktree's history, so the full bundle is one tree's
+// objects (measured 2026-11-29: 53,329,763 bytes, 9 s to create on this corpus), where a bundle of S with
+// its history is 374,464,598 bytes. The ready probe lists the snapshots the host retains with their trees
+// (gunbc.compute.remote_build_wire remote_build_held_snapshot_lines). If one has S's tree, the request
+// names THAT snapshot and delivers `held`. Otherwise, if the client also has a listed snapshot H, the
+// bundle carries P and an edge commit E (S's tree, parent H) with H as its prerequisite. git excludes from a
+// bundle only what the boundary commits reach, so E is what makes H's objects stay home (measured: a
+// one-line change bundles at 734 bytes this way, and at 53 MB with P alone `--not H`; extdeps.git.bundle
+// git_bundle_create_args). The host keeps P and lets E go unreferenced. With nothing in common the bundle
+// is P alone, which is the empty-set case of the same rule.
+//
+// THE SOURCE MANIFEST IS DERIVED FROM THE DELIVERED COMMIT, NOT COMPARED TO IT. A work subject is the
+// product.fabric.work SourceManifestRef the provider computes from the commit it materializes, which is a
+// sha256 manifest over declared roots and never a git tree id (gunbc.compute.work_request WorkSubject). A
+// commit id binds its tree by hash, so the serving host's one check is that the delivered snapshot ref
+// names the commit the words name (remote_build_admit_fetched_source), and the manifest follows from it.
 type RemoteBuildSourceRef sole_constructor { id: NonEmptyStr }
 
 data remote_build_source_ref_namespace: NonEmptyStr = "refs/remote-build/"
@@ -151,13 +179,112 @@ fn remote_build_source_ref_name(r: RemoteBuildSourceRef) -> NonEmptyStr {
   concat(remote_build_source_ref_namespace as String, r.id as String) as NonEmptyStr
 }
 
-// WHAT THE WORDS CARRY: the identity of the work to serve -- which commit, which source, which
-// operation. It names no machine and asks no question about one, and it is what the serving host
-// fetches and runs. This is the type the forced command's string decodes INTO, because a decode can
-// only produce what the words carry.
+// THE DELIVERY A REQUEST LEG NAMES. One word on the wire; the client chooses it per host from that host's
+// ready probe and the caller's handler (RemoteBuildSourceHandler), and the serving host runs exactly that
+// handler.
+type RemoteBuildSourceDelivery
+  = DeliverSourceBundle
+  | DeliverHeldSnapshot
+  | DeliverGithubRef
+
+data remote_build_delivery_bundle_word: NonEmptyStr = "bundle"
+data remote_build_delivery_held_word: NonEmptyStr = "held"
+data remote_build_delivery_github_word: NonEmptyStr = "github"
+
+fn remote_build_delivery_word(d: RemoteBuildSourceDelivery) -> NonEmptyStr {
+  match d {
+    DeliverSourceBundle => remote_build_delivery_bundle_word
+    DeliverHeldSnapshot => remote_build_delivery_held_word
+    DeliverGithubRef => remote_build_delivery_github_word
+  }
+}
+
+fn remote_build_delivery_of_word(word: String) -> RemoteBuildSourceDelivery? {
+  if word == (remote_build_delivery_bundle_word as String) {
+    Present { value: DeliverSourceBundle }
+  } else if word == (remote_build_delivery_held_word as String) {
+    Present { value: DeliverHeldSnapshot }
+  } else if word == (remote_build_delivery_github_word as String) {
+    Present { value: DeliverGithubRef }
+  } else {
+    none
+  }
+}
+
+// THE CALLER'S CHOICE OF HANDLER, made once per run. The bundle handler chooses bundle or held per host;
+// the GitHub handler always names github. Unknown text refuses before any effect.
+type RemoteBuildSourceHandler
+  = SourceOverSshBundle
+  | SourceThroughGithubRef
+
+fn remote_build_source_handler(text: String?) -> RemoteBuildSourceHandler? {
+  match text {
+    Absent => Present { value: SourceOverSshBundle }
+    Present { value: t } =>
+      if t == (remote_build_delivery_bundle_word as String) {
+        Present { value: SourceOverSshBundle }
+      } else if t == (remote_build_delivery_github_word as String) {
+        Present { value: SourceThroughGithubRef }
+      } else {
+        none
+      }
+  }
+}
+
+// THE TWO REFS A BUNDLE RECORDS, named from the request's source id so two runs sharing one repository
+// never share a name: the snapshot P at the source ref, and the edge commit beside it.
+fn remote_build_bundle_edge_ref_name(r: RemoteBuildSourceRef) -> NonEmptyStr {
+  concat(remote_build_source_ref_name(r: r) as String, ".edge") as NonEmptyStr
+}
+
+// ONE SNAPSHOT A SERVING HOST SAYS IT RETAINS, read from one ready-probe body line
+// ("snapshot <commit> <tree>", gunbc.compute.remote_build_wire remote_build_held_snapshot_lines).
+type RemoteBuildHeldSnapshot {
+  commit: GitObjectId
+  tree: GitObjectId
+}
+
+type RemoteBuildHeldReading
+  = HeldSnapshotsRead { held: List<RemoteBuildHeldSnapshot> }
+  | HeldSnapshotsUnreadable { line: String }
+
+fn remote_build_held_snapshot_of_line(line: String) -> RemoteBuildHeldSnapshot? {
+  let words = split(s: trim(line), delimiter: " ")
+  if count(words) != 3 || remote_build_word_at(words: words, i: 0) != (remote_build_held_snapshot_word as String) {
+    none
+  } else {
+    match git_object_id_from_untagged_hex(hex: remote_build_word_at(words: words, i: 1)) {
+      Absent => none
+      Present { value: commit } =>
+        match git_object_id_from_untagged_hex(hex: remote_build_word_at(words: words, i: 2)) {
+          Absent => none
+          Present { value: tree } => Present { value: RemoteBuildHeldSnapshot { commit: commit, tree: tree } }
+        }
+    }
+  }
+}
+
+// THE READY BODY'S SNAPSHOT LINES. Every line after the first that starts with the snapshot word must read
+// as one; a line that does not is a host speaking a listing the client cannot read, which refuses rather
+// than being skipped (a skipped line would turn a held snapshot into a full re-send).
+fn remote_build_held_snapshots_of_body(body: String) -> RemoteBuildHeldReading {
+  let lines = split(s: body, delimiter: "\n")
+    |> filter(l => starts_with(s: trim(l), prefix: concat(remote_build_held_snapshot_word as String, " ")))
+  let bad = lines |> filter(l => match remote_build_held_snapshot_of_line(line: l) { Absent => true  Present { value: _ } => false }) |> first
+  match bad {
+    Present { value: l } => HeldSnapshotsUnreadable { line: l }
+    Absent => HeldSnapshotsRead { held: lines |> flat_map(l => match remote_build_held_snapshot_of_line(line: l) { Present { value: h } => [h]  Absent => [] }) }
+  }
+}
+
+// WHAT THE WORDS CARRY: the identity of the work to serve -- which commit, which source, how the source
+// is delivered, which operation. It names no machine and asks no question about one, and it is what the
+// serving host admits and runs. This is the type the forced command's string decodes INTO, because a
+// decode can only produce what the words carry.
 type RemoteBuildWork {
   commit: GitObjectId
   source: RemoteBuildSourceRef
+  delivery: RemoteBuildSourceDelivery
   operation: RemoteBuildOperation
 }
 
@@ -176,17 +303,28 @@ type RemoteBuildWork {
 // are read where they are decided -- the client, before it places the request -- by
 // gunbc.fabric.fabric_executor_class::admit_execution_class; what the serving host owes is its own
 // admission, which its install already carries.
+// THE COMMIT IS NOT HERE: which snapshot commit a leg names, and how it is delivered, is decided per host
+// from that host's ready probe (gunbc.compute.remote_build_client remote_build_try_host). The request
+// carries the run's snapshot -- the snapshot commit S, its tree, and the parentless P minted from that
+// tree -- and the caller's handler.
 type RemoteBuildRequest {
-  commit: GitObjectId
+  snapshot: RemoteBuildRunSnapshot
   source: RemoteBuildSourceRef
+  handler: RemoteBuildSourceHandler
   operation: RemoteBuildOperation
   requirements: ExecutionRequirements
 }
 
-// THE WORDS' PROJECTION OF A REQUEST. The requirements are dropped exactly because the protocol does
-// not carry them; nothing here may read the projection as the whole request.
-fn remote_build_request_work(r: RemoteBuildRequest) -> RemoteBuildWork {
-  RemoteBuildWork { commit: r.commit, source: r.source, operation: r.operation }
+type RemoteBuildRunSnapshot {
+  worktree_commit: GitObjectId
+  tree: GitObjectId
+  parentless: GitObjectId
+}
+
+// THE WORDS' PROJECTION OF A REQUEST, for one leg. The requirements are dropped exactly because the
+// protocol does not carry them; nothing here may read the projection as the whole request.
+fn remote_build_request_work(r: RemoteBuildRequest, commit: GitObjectId, delivery: RemoteBuildSourceDelivery) -> RemoteBuildWork {
+  RemoteBuildWork { commit: commit, source: r.source, delivery: delivery, operation: r.operation }
 }
 
 // WHAT A REMOTE BUILD REQUIRES, AUTHORED WHERE THE BUILD IS ASKED FOR.
@@ -246,9 +384,13 @@ fn remote_build_execution_requirements(architecture: Architecture?) -> Execution
 // the serving side never hands the string to a shell. Claim functions are separate words for the same
 // reason (',' is outside the portable set).
 //
-//   remote-build-v1 <commit hex> <source ref id> compile <entry>
-//   remote-build-v1 <commit hex> <source ref id> claims <entry> <function> [<function> ...]
-//   remote-build-v1 <commit hex> <source ref id> gate <label>
+//   remote-build-v2 <commit hex> <source ref id> <delivery> compile <entry>
+//   remote-build-v2 <commit hex> <source ref id> <delivery> claims <entry> <function> [<function> ...]
+//   remote-build-v2 <commit hex> <source ref id> <delivery> gate <label>
+//
+// <delivery> is bundle, held or github (RemoteBuildSourceDelivery). The protocol word moved to v2 with
+// it, so a v1 host refuses these words rather than reading the delivery word as an operation
+// (gunbc.compute.remote_build_wire remote_build_protocol_word).
 //
 // A gate label is ONE word: extdeps.bazel.label's grammar admits exactly the characters the portable
 // set admits, so the canonical rendering of a Label is always one portable word, and a label that
@@ -268,7 +410,7 @@ fn remote_build_operation_words(op: RemoteBuildOperation) -> List<String> {
 
 fn remote_build_request_words(r: RemoteBuildWork) -> List<String> {
   concat(
-    [remote_build_protocol_word as String, git_object_id_wire_hex(oid: r.commit) as String, r.source.id as String],
+    [remote_build_protocol_word as String, git_object_id_wire_hex(oid: r.commit) as String, r.source.id as String, remote_build_delivery_word(d: r.delivery) as String],
     remote_build_operation_words(op: r.operation),
   )
 }
@@ -283,6 +425,7 @@ type RemoteBuildRequestRefusal
   | RequestTooShort { word_count: Int }
   | RequestCommitNotAnObjectId { text: String }
   | RequestSourceRefInvalid { text: String }
+  | RequestDeliveryUnknown { word: String }
   | RequestOperationUnknown { word: String }
   | RequestEntryOutsideCorpus { entry: String }
   | RequestCompileTakesOneEntry { word_count: Int }
@@ -325,7 +468,7 @@ fn remote_build_decode_request(text: String) -> RemoteBuildRequestDecode {
   match remote_build_first_unportable_word(words: words) {
     Present { value: w } => RemoteBuildRequestRefused { cause: RequestWordNotPortable { word: w } }
     Absent =>
-      if count(words) < 5 {
+      if count(words) < 6 {
         RemoteBuildRequestRefused { cause: RequestTooShort { word_count: count(words) } }
       } else {
         remote_build_decode_words(words: words)
@@ -337,6 +480,7 @@ fn remote_build_decode_words(words: List<String>) -> RemoteBuildRequestDecode {
   let protocol = remote_build_word_at(words: words, i: 0)
   let commit_text = remote_build_word_at(words: words, i: 1)
   let source_text = remote_build_word_at(words: words, i: 2)
+  let delivery_text = remote_build_word_at(words: words, i: 3)
   if protocol != (remote_build_protocol_word as String) {
     RemoteBuildRequestRefused { cause: RequestNotThisProtocol { first_word: protocol } }
   } else {
@@ -346,10 +490,14 @@ fn remote_build_decode_words(words: List<String>) -> RemoteBuildRequestDecode {
         match remote_build_source_ref(id: source_text) {
           Absent => RemoteBuildRequestRefused { cause: RequestSourceRefInvalid { text: source_text } }
           Present { value: source } =>
-            match remote_build_decode_operation(words: words |> skip(n: 3)) {
-              RemoteBuildOperationRefused { cause } => RemoteBuildRequestRefused { cause: cause }
-              RemoteBuildOperationDecoded { operation } =>
-                RemoteBuildWorkDecoded { work: RemoteBuildWork { commit: commit, source: source, operation: operation } }
+            match remote_build_delivery_of_word(word: delivery_text) {
+              Absent => RemoteBuildRequestRefused { cause: RequestDeliveryUnknown { word: delivery_text } }
+              Present { value: delivery } =>
+                match remote_build_decode_operation(words: words |> skip(n: 4)) {
+                  RemoteBuildOperationRefused { cause } => RemoteBuildRequestRefused { cause: cause }
+                  RemoteBuildOperationDecoded { operation } =>
+                    RemoteBuildWorkDecoded { work: RemoteBuildWork { commit: commit, source: source, delivery: delivery, operation: operation } }
+                }
             }
         }
     }
@@ -428,11 +576,12 @@ fn remote_build_gate_row_refusal(text: String, lookup: EmittedSubjectRowLookup) 
 
 fn remote_build_request_refusal_text(cause: RemoteBuildRequestRefusal) -> String {
   match cause {
-    RequestNotThisProtocol { first_word } => concat("not a remote-build-v1 request; first word: ", first_word)
+    RequestNotThisProtocol { first_word } => join(["not a ", remote_build_protocol_word as String, " request; first word: ", first_word], "")
     RequestWordNotPortable { word } => concat("a request word is outside the portable set [A-Za-z0-9._-/@:=]: ", word)
-    RequestTooShort { word_count } => concat("a request needs at least five words; saw ", to_string(value: word_count))
+    RequestTooShort { word_count } => concat("a request needs at least six words; saw ", to_string(value: word_count))
     RequestCommitNotAnObjectId { text } => concat("the commit word is not a git object id: ", text)
     RequestSourceRefInvalid { text } => concat("the source ref id is not one portable word without '/': ", text)
+    RequestDeliveryUnknown { word } => concat("unknown source delivery (bundle, held or github): ", word)
     RequestOperationUnknown { word } => concat("unknown operation (compile, claims or gate): ", word)
     RequestEntryOutsideCorpus { entry } => concat("the entry is not a .dag file under dag/ without '.' or '..' segments: ", entry)
     RequestCompileTakesOneEntry { word_count } => concat("compile takes exactly one entry; operation words: ", to_string(value: word_count))

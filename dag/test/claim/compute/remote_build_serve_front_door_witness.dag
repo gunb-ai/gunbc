@@ -4,7 +4,7 @@ import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.algebra { skip, trim, string_contains }
 import std.optional { Present, Absent }
 import std.list { first_where }
-import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadSucceeded, FilesystemReadRefused }
 import extdeps.linux.cgroup_v2 { cgroup_v2_mount_point }
 import extdeps.systemd { systemd_slice_cgroup_path, SliceCgroupPath, SliceNameNotASlice }
 import gunbc.live_deploy.serving_child_observations { serving_child_slice_unit_name }
@@ -30,16 +30,21 @@ import gunbc.compute.remote_build_serve_front_door {
   remote_build_serve_front_door_turn, remote_build_serve_front_door_probe_answer,
   remote_build_answer_body_is_a_receipt,
   RemoteBuildDoorAdmission, DoorAdmitted, DoorPoolFull, DoorLedgerUnreadable, DoorSubjectUnresolved,
+  RemoteBuildDoorHeldListing, DoorHeldListed, DoorHeldUnreadable,
+  remote_build_front_door_payload_admission, DoorPayloadAdmitted, DoorPayloadRefused,
 }
 import gunbc.compute.remote_build_wire {
   remote_build_capacity_retry_floor, remote_build_retry_after_word, remote_build_retry_hint_of_body,
+  remote_build_split_answer, remote_build_request_payload_byte_limit,
 }
+import extdeps.git.object_store { git_object_id_wire_hex }
 import std.retry_law { RetryHintDelay }
 import std.measure { second_count }
 import gunbc.compute.remote_build {
   RemoteBuildProbe, ProbeReady, ProbeUnreachable, remote_build_probe_from_exit,
   remote_build_probe_answer, HostRefusedRequest, HostCannotServe, remote_build_answer_of_ending,
   HostCapacityFull, remote_build_answer_moves_on,
+  HeldSnapshotsRead, HeldSnapshotsUnreadable, remote_build_held_snapshots_of_body,
 }
 
 // THE FRONT DOOR: what a probe leg costs, what it establishes, and what a request still pays.
@@ -134,6 +139,12 @@ fn w_admission_admitted() -> RemoteBuildDoorAdmission {
   DoorAdmitted { held: 0, seats: 2 }
 }
 
+// WHAT THE CHECKOUT RETAINS, supplied: nothing, unless a claim says otherwise. The wet reader
+// (remote_build_serve_front_door_held) runs git for-each-ref over the retained-snapshot namespace.
+fn w_held_listed_none() -> RemoteBuildDoorHeldListing {
+  DoorHeldListed { listing: "" }
+}
+
 fn w_turn(raw: String?, principal: RemoteBuildServePrincipal) -> RemoteBuildFrontDoorTurn {
   remote_build_serve_front_door_turn(
     host: w_serving_host(),
@@ -144,6 +155,7 @@ fn w_turn(raw: String?, principal: RemoteBuildServePrincipal) -> RemoteBuildFron
     raw_command: raw,
     principal: principal,
     ask_admission: _ => w_admission_admitted(),
+    ask_held: _ => w_held_listed_none(),
   )
 }
 
@@ -158,6 +170,7 @@ fn w_request_turn(admission: RemoteBuildDoorAdmission) -> RemoteBuildFrontDoorTu
     raw_command: Present { value: join([remote_build_protocol_word as String, " compile abc build"], "") },
     principal: w_principal_admitted(),
     ask_admission: _ => admission,
+    ask_held: _ => w_held_listed_none(),
   )
 }
 
@@ -238,9 +251,9 @@ test fn the_probe_is_recognized_by_its_whole_text() -> Bool {
   remote_build_leg_is_probe(raw: remote_build_probe_text as String)
     && remote_build_leg_is_probe(raw: concat(remote_build_probe_text as String, "  "))
     && !remote_build_leg_is_probe(raw: concat(remote_build_probe_text as String, " extra"))
-    && !remote_build_leg_is_probe(raw: "remote-build-v1 probe-and-build")
+    && !remote_build_leg_is_probe(raw: concat(remote_build_protocol_word as String, " probe-and-build"))
     && !remote_build_leg_is_probe(raw: "")
-    && match w_turn(raw: Present { value: "remote-build-v1 probe-and-build" }, principal: w_principal_admitted()) {
+    && match w_turn(raw: Present { value: concat(remote_build_protocol_word as String, " probe-and-build") }, principal: w_principal_admitted()) {
          FrontDoorHandOffToChild { hand_off: _ } => true
          _ => false
        }
@@ -351,6 +364,7 @@ test fn a_host_off_the_serving_row_is_refused_at_the_door() -> Bool {
     raw_command: Present { value: remote_build_probe_text as String },
     principal: w_principal_admitted(),
     ask_admission: _ => w_admission_admitted(),
+    ask_held: _ => w_held_listed_none(),
   ) {
     FrontDoorAnswer { ending: ServeHostCannotServe, detail: d } =>
       contains(haystack: d, needle: "not-a-serving-host")
@@ -368,11 +382,11 @@ test fn a_door_rendered_without_a_binary_or_a_checkout_runs_nothing() -> Bool {
     FrontDoorHandOffToChild { hand_off: _ } => true
     _ => false
   }
-    && match remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: "", repo_root: w_repo, leg_ceiling: w_leg_ceiling, accept_instant: w_accept_instant, raw_command: Present { value: remote_build_protocol_word as String }, principal: w_principal_admitted(), ask_admission: _ => w_admission_admitted()) {
+    && match remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: "", repo_root: w_repo, leg_ceiling: w_leg_ceiling, accept_instant: w_accept_instant, raw_command: Present { value: remote_build_protocol_word as String }, principal: w_principal_admitted(), ask_admission: _ => w_admission_admitted(), ask_held: _ => w_held_listed_none()) {
          FrontDoorAnswer { ending: ServeHostCannotServe, detail: _ } => true
          _ => false
        }
-    && match remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: "gunbc", repo_root: w_repo, leg_ceiling: w_leg_ceiling, accept_instant: w_accept_instant, raw_command: Present { value: remote_build_protocol_word as String }, principal: w_principal_admitted(), ask_admission: _ => w_admission_admitted()) {
+    && match remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: "gunbc", repo_root: w_repo, leg_ceiling: w_leg_ceiling, accept_instant: w_accept_instant, raw_command: Present { value: remote_build_protocol_word as String }, principal: w_principal_admitted(), ask_admission: _ => w_admission_admitted(), ask_held: _ => w_held_listed_none()) {
          FrontDoorAnswer { ending: ServeHostCannotServe, detail: _ } => true
          _ => false
        }
@@ -460,10 +474,86 @@ test fn a_probe_never_asks_the_ledger() -> Bool {
     raw_command: Present { value: remote_build_probe_text as String },
     principal: w_principal_admitted(),
     ask_admission: _ => DoorPoolFull { held: 9, seats: 2 },
+    ask_held: _ => w_held_listed_none(),
   ) {
     FrontDoorAnswer { ending: ServeReady, detail: _ } => true
     _ => false
   }
+}
+
+// ── WHAT THE READY PROBE REPORTS, AND WHAT THE DOOR HANDS ON ─────────────────────────────────────────
+
+data w_held_commit_hex: String = "0123456789abcdef0123456789abcdef01234567"
+data w_held_tree_hex: String = "89abcdef0123456789abcdef0123456789abcdef"
+
+// THE LISTING THE DOOR PRINTS IS THE LISTING THE CLIENT READS. The door is handed for-each-ref's own
+// "<commit> <tree>" lines; its ready answer, rendered to the bytes that cross the leg and split by the
+// client's own reader, yields exactly those snapshots. This is the pairing a thin bundle rests on: a
+// listing the client misread would make it send a full bundle to a host that already held the tree.
+test fn the_ready_probe_lists_what_the_checkout_retains_and_the_client_reads_it_back() -> Bool {
+  match remote_build_serve_front_door_turn(
+    host: w_serving_host(), serve_binary: w_bin, repo_root: w_repo, leg_ceiling: w_leg_ceiling,
+    accept_instant: w_accept_instant,
+    raw_command: Present { value: remote_build_probe_text as String },
+    principal: w_principal_admitted(),
+    ask_admission: _ => w_admission_admitted(),
+    ask_held: _ => DoorHeldListed { listing: join([w_held_commit_hex, " ", w_held_tree_hex, "\n"], "") },
+  ) {
+    FrontDoorAnswer { ending: ServeReady, detail } =>
+      match remote_build_serve_answer(ending: ServeReady, text: detail) {
+        CliWirePrintable { bytes, exit: _ } =>
+          match remote_build_held_snapshots_of_body(body: remote_build_split_answer(stdout: bytes).body) {
+            HeldSnapshotsRead { held } =>
+              count(held) == 1
+                && match held |> first {
+                  Present { value: h } => git_object_id_wire_hex(oid: h.commit) as String == w_held_commit_hex && git_object_id_wire_hex(oid: h.tree) as String == w_held_tree_hex
+                  Absent => false
+                }
+            HeldSnapshotsUnreadable { line: _ } => false
+          }
+        CliWireUnprintable { cause: _ } => false
+      }
+    _ => false
+  }
+}
+
+// A CHECKOUT THAT CANNOT SAY WHAT IT HOLDS IS NOT READY. Ready-with-nothing would buy a full bundle with a
+// hidden failure; the ending moves the walk on instead.
+test fn a_listing_the_door_cannot_read_is_not_ready() -> Bool {
+  match remote_build_serve_front_door_turn(
+    host: w_serving_host(), serve_binary: w_bin, repo_root: w_repo, leg_ceiling: w_leg_ceiling,
+    accept_instant: w_accept_instant,
+    raw_command: Present { value: remote_build_probe_text as String },
+    principal: w_principal_admitted(),
+    ask_admission: _ => w_admission_admitted(),
+    ask_held: _ => DoorHeldUnreadable { detail: "git for-each-ref exited 128" },
+  ) {
+    FrontDoorAnswer { ending: ServeHostCannotServe, detail } => contains(haystack: detail, needle: "git for-each-ref exited 128")
+    _ => false
+  }
+}
+
+// THE PAYLOAD CEILING. Above it the door refuses as the request's fault and hands nothing on; an unreadable
+// stdin is this host's; at or under it the bytes are handed on unchanged.
+test fn the_door_holds_the_payload_to_its_ceiling() -> Bool {
+  match remote_build_front_door_payload_admission(read: FilesystemReadSucceeded { content: "abcdefghi" }, limit: 8) {
+    DoorPayloadRefused { ending: ServeRequestRefused, detail } => contains(haystack: detail, needle: "is 9 bytes, above the declared ceiling of 8 bytes")
+    _ => false
+  }
+    && match remote_build_front_door_payload_admission(read: FilesystemReadSucceeded { content: "abcdefgh" }, limit: 8) {
+      DoorPayloadAdmitted { payload } => payload == "abcdefgh"
+      _ => false
+    }
+    && match remote_build_front_door_payload_admission(read: FilesystemReadRefused { error: "EIO" }, limit: 8) {
+      DoorPayloadRefused { ending: ServeHostCannotServe, detail: _ } => true
+      _ => false
+    }
+}
+
+// THE DECLARED CEILING HOLDS THE MEASURED FULL CASE WITH MARGIN: the base64 of the whole-corpus one-commit
+// bundle measured 71,106,352 bytes (53,329,892 bytes of bundle, 2026-11-29), and the ceiling is 128 MiB.
+test fn the_declared_ceiling_holds_the_measured_full_bundle() -> Bool {
+  remote_build_request_payload_byte_limit == 134217728 && remote_build_request_payload_byte_limit > 71106352
 }
 
 // THE RENDERER TRAP: A CONTRACT-LEGAL READY EXITS NON-ZERO. The exit law gives ServeReady the code 6
@@ -518,7 +608,15 @@ test fn the_probe_entry_imports_none_of_the_request_path() -> Bool {
     // THE INSTRUMENT IS READ: an empty reading would satisfy every arm below.
   if count(door) == 0 || count(request_entry) == 0 { return false }
   let forbidden = w_forbidden_probe_imports()
-  forbidden |> all(m => !(door |> any(l => contains(haystack: l, needle: m))))
+  // THE ONE GIT MODULE THE DOOR MAY READ is extdeps.git.bundle, the leaf that carries the retained-snapshot
+  // listing the ready probe now reports. It is admitted by name, and its own import lines are held to the
+  // same forbidden set, so admitting it cannot re-widen the closure through it.
+  let leaf = w_import_lines(path: "dag/extdeps/git/bundle.dag")
+  let door_rest = door |> filter(l => !contains(haystack: l, needle: w_admitted_git_leaf_import))
+  count(leaf) > 0
+    && (door |> any(l => contains(haystack: l, needle: w_admitted_git_leaf_import)))
+    && forbidden |> all(m => !(leaf |> any(l => contains(haystack: l, needle: m))))
+    && forbidden |> all(m => !(door_rest |> any(l => contains(haystack: l, needle: m))))
     && forbidden |> any(m => (request_entry |> any(l => contains(haystack: l, needle: m))))
       // and the door reads the leaves it is made of: the wire's answer mint, the principal leaf, the
       // capacity ledger (the PRE-HAND-OFF ADMISSION asks the ledger directly -- it may not route the
@@ -588,6 +686,8 @@ fn w_source(path: String) -> String {
   if !read.success { return "" }
   read.content
 }
+
+data w_admitted_git_leaf_import: String = "import extdeps.git.bundle {"
 
 // THE REQUEST PATH, BY NAME. Each of these is a module a probe has no business resolving: the roster and
 // its instance record, the provider and its seat machinery, the capacity ledger, git, systemd, ssh.
@@ -698,6 +798,10 @@ fn run_remote_build_serve_front_door_witness() -> ProcessExit {
     check_or_name(name: "a_contract_legal_ready_exits_six_and_the_client_still_reads_it_ready", held: a_contract_legal_ready_exits_six_and_the_client_still_reads_it_ready()),
     check_or_name(name: "a_receipt_goes_out_byte_exact_and_a_refusal_keeps_its_stderr", held: a_receipt_goes_out_byte_exact_and_a_refusal_keeps_its_stderr()),
     check_or_name(name: "the_probe_entry_imports_none_of_the_request_path", held: the_probe_entry_imports_none_of_the_request_path()),
+    check_or_name(name: "the_ready_probe_lists_what_the_checkout_retains_and_the_client_reads_it_back", held: the_ready_probe_lists_what_the_checkout_retains_and_the_client_reads_it_back()),
+    check_or_name(name: "a_listing_the_door_cannot_read_is_not_ready", held: a_listing_the_door_cannot_read_is_not_ready()),
+    check_or_name(name: "the_door_holds_the_payload_to_its_ceiling", held: the_door_holds_the_payload_to_its_ceiling()),
+    check_or_name(name: "the_declared_ceiling_holds_the_measured_full_bundle", held: the_declared_ceiling_holds_the_measured_full_bundle()),
     check_or_name(name: "the_request_entry_never_mints_ready", held: the_request_entry_never_mints_ready()),
   ], "")
   if red == "" {
