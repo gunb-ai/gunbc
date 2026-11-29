@@ -120,6 +120,7 @@ import gunbc.typed_remote_file_write {
   RenamedOrAfter,
   WriteProgressUnknown,
   typed_remote_file_write_progress_of_step,
+  typed_remote_file_refusal_is_post_publish,
   RemoteFileComparisonReport,
   ComparisonIdentical,
   ComparisonDiffers,
@@ -3902,6 +3903,12 @@ type FleetHostFileOutcome
   // success, so carrying ordinary path+reason is both honest and testable). Distinct from
   // HostFileWriteRefused so a confirmed write is never reported as "nothing was sent / refused".
   | HostFileWriteConvergedMetadataUnverified { path: String, reason: String }
+  // #17119 round-6 item 1: the rename PUBLISHED the new bytes, but the post-rename byte-verify step came back
+  // refused or inconclusive, so the content is not verified to match the payload. Publication is a FACT here,
+  // so this counts as a possible change for the live-work guard (a stopped slot must not reload over a live
+  // undrained slot) and a reload stays owed -- while content verification stays unsettled, never "matched"
+  // and never folded back into "nothing changed / refused". (#17119 round-6, host_effect_realize G2 post-rename.)
+  | HostFileWriteConvergedContentUnverified { path: String, reason: String }
   | HostFileNotAttempted { reason: String }
   | HostFileNotAppliedObserveOnly
 
@@ -3989,7 +3996,16 @@ fn write_fleet_host_file(
     privilege: RemoteFileViaNonInteractiveSudo,
     validation: planned.file.validation,
   ) {
-    TypedRemoteFileConvergenceRefused { step: st, reason: why } => HostFileWriteRefused { step: st, reason: why }
+    TypedRemoteFileConvergenceRefused { step: st, reason: why } =>
+      // A refusal AT the post-rename byte-verify step means the rename already published the bytes (the run
+      // short-circuits on any earlier refusal), so the destination DID change -- only the content match is
+      // unverifiable. That is a possible change for the live-work guard, NOT a "refused / nothing changed". Any
+      // other refusal (admission, pre-compare staging, or the rename itself) genuinely published nothing.
+      if typed_remote_file_refusal_is_post_publish(step: st) {
+        HostFileWriteConvergedContentUnverified { path: planned.file.path as String, reason: why }
+      } else {
+        HostFileWriteRefused { step: st, reason: why }
+      }
     // dispatched, reply unread: the file may already be at the destination; never claim ConvergedByWrite
     // and never run the mode-readback as if the write settled. Withhold with the cause, effect unknown.
     TypedRemoteFileConvergenceUnanswered { step: st, reason: why } =>
@@ -4018,6 +4034,8 @@ fn fleet_host_file_outcome_settled(outcome: FleetHostFileOutcome) -> Bool {
     HostFileWriteUnanswered { step: _, progress: _, reason: _ } => false
     // bytes published but the mode read-back could not verify: UNSETTLED for actuation (the mode is unverified).
     HostFileWriteConvergedMetadataUnverified { path: _, reason: _ } => false
+    // bytes published but the post-rename compare could not verify the content: UNSETTLED (content unconfirmed).
+    HostFileWriteConvergedContentUnverified { path: _, reason: _ } => false
     HostFileWriteRefused { step: _, reason: _ } => false
     HostFileNotAttempted { reason: _ } => false
     HostFileNotAppliedObserveOnly => false
@@ -4033,6 +4051,9 @@ fn runner_host_file_outcome_wire(outcome: FleetHostFileOutcome) -> String {
     // bytes published, mode read-back unreadable: the write DID happen, so never "REFUSED" and never "did not
     // run" -- the write landed, only its mode is unverified.
     HostFileWriteConvergedMetadataUnverified { path: p, reason: why } => join(["WRITTEN-BUT-MODE-UNVERIFIED path=", p, " ", why], "")
+    // bytes published, only the post-rename content compare is unavailable: the write DID happen and content is
+    // unverified -- never "REFUSED", never "did not run", never "nothing changed".
+    HostFileWriteConvergedContentUnverified { path: p, reason: why } => join(["PUBLISHED-BUT-CONTENT-UNVERIFIED path=", p, " ", why], "")
     HostFileWriteRefused { step: st, reason: why } => join(["REFUSED step=", st, " ", why], "")
     HostFileNotAttempted { reason: why } => concat("NOT-ATTEMPTED ", why)
     HostFileNotAppliedObserveOnly => "observe-only"
@@ -5229,6 +5250,8 @@ fn runner_host_file_write_possibly_changed_for_results(results: List<FleetHostFi
     HostFileConvergedByWrite { converged: _ } => true
     HostFileWriteUnanswered { step: _, progress: _, reason: _ } => true
     HostFileWriteConvergedMetadataUnverified { path: _, reason: _ } => true
+    // the rename published the bytes; a possible change for the live-work guard even though content is unverified.
+    HostFileWriteConvergedContentUnverified { path: _, reason: _ } => true
     HostFileLeftInPlace => false
     HostFileWriteRefused { step: _, reason: _ } => false
     HostFileNotAttempted { reason: _ } => false
@@ -5247,6 +5270,8 @@ fn runner_host_file_reload_owed_for_results(results: List<FleetHostFileResult>, 
   also_changed || any(results, r => match r.outcome {
     HostFileConvergedByWrite { converged: _ } => true
     HostFileWriteConvergedMetadataUnverified { path: _, reason: _ } => true
+    // the rename published the bytes: a reload is owed even though the post-rename compare could not verify content.
+    HostFileWriteConvergedContentUnverified { path: _, reason: _ } => true
     HostFileWriteUnanswered { step: _, progress: StagingBeforeRename, reason: _ } => false
     HostFileWriteUnanswered { step: _, progress: RenamedOrAfter, reason: _ } => true
     HostFileWriteUnanswered { step: _, progress: WriteProgressUnknown, reason: _ } => true

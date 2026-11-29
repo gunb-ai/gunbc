@@ -1581,6 +1581,30 @@ fn codex_runtime_version_output_answered(output: String) -> Bool {
   trim(s: output) != ""
 }
 
+// THE POST-INSTALL / POST-MATERIALIZE CONFIRMING --version DECISION, factored so a control drives the real
+// production choice (not a hand-built verdict). It runs ONLY when the readback step RETURNED (was not lost) --
+// a lost reply is CodexRuntimeStepUnanswered, folded upstream to TransportUnanswered, and never reaches here.
+// That separation is the point: an ANSWERED readback that did not run to completion (exit != 0, e.g. 126
+// "Permission denied") or printed an EMPTY stdout proves nothing about the version, so it is identity
+// UNESTABLISHED -- never "the reply could not be read", never a definite mismatch. A mismatch is selected only
+// when the readback succeeded (exit 0) with a NON-EMPTY stdout that does not carry the identity marker.
+// gunbc.design_argument::epistemic_humility: do not assert a wrong version the evidence does not show.
+// (#17119 round-6 item 3b.)
+type CodexRuntimeConfirmReadbackVerdict
+  = ConfirmReadbackIdentitySatisfied
+  | ConfirmReadbackIdentityUnestablished { exit_code: Int, cause: String }
+  | ConfirmReadbackIdentityMismatch { observed_output: String }
+
+fn codex_runtime_confirm_readback_verdict(read: ShellExecObserved, unestablished_cause: String) -> CodexRuntimeConfirmReadbackVerdict {
+  if read.success && codex_runtime_version_identity_satisfied(combined_output: read.stdout) {
+    ConfirmReadbackIdentitySatisfied
+  } else if !read.success || !codex_runtime_version_output_answered(output: read.stdout) {
+    ConfirmReadbackIdentityUnestablished { exit_code: read.exit_code, cause: unestablished_cause }
+  } else {
+    ConfirmReadbackIdentityMismatch { observed_output: read.stdout }
+  }
+}
+
 // The fail-closed reason for a typed-argv leg that overran its per-leg wall deadline. The host was
 // asked and never answered before the ceiling, so it is neither a refusal (nothing was asked) nor a
 // completion. The deadline VALUE is named so the overrun is not silently indistinguishable from a
@@ -1756,36 +1780,27 @@ fn provision_codex_runtime_reconcile(
           // the question independently; only when IT cannot settle do we stay unknown.
           CodexRuntimeStepUnanswered { cause: c } =>
             match codex_runtime_observe_step(transport: transport, executable: executable) {
-              CodexRuntimeStepRan { observed: settled } => {
-                if settled.success && codex_runtime_version_identity_satisfied(combined_output: settled.stdout) {
-                  toolchain_ensure_reconcile(observed: settled, intent: intent, effect_label: "ProvisionCodexRuntime")
-                } else if !settled.success || !codex_runtime_version_output_answered(output: settled.stdout) {
-                  // NOT a mismatch and NOT a lost reply: the readback either did not run to completion
-                  // (exit != 0, e.g. 126 with an empty stdout) or printed an EMPTY stdout. Neither shows a
-                  // wrong version, so it is not a definite mismatch -- a mismatch is selected only when the
-                  // readback succeeded (exit 0) with a NON-EMPTY stdout that does not carry the identity
-                  // marker (codex_runtime_version_output_answered checks only non-emptiness). Identity could
-                  // not be ESTABLISHED; the materialize effect stays UNKNOWN and the materialization fault (c)
-                  // is kept, with the observed exit. A non-empty stdout that is not actually a version is not
-                  // yet separated from a real mismatch here -- deferred to inventory (V). (#17119 item 7.)
-                  provision_codex_runtime_refuse(
-                    host: host,
-                    observed: CodexRuntimeIdentityUnestablished {
-                      exit_code: settled.exit_code,
-                      cause: c,
-                    },
-                    intent: intent,
-                  )
-                } else {
-                  provision_codex_runtime_refuse(
-                    host: host,
-                    observed: CodexRuntimeIdentityMismatch {
-                      observed_output: settled.stdout,
-                    },
-                    intent: intent,
-                  )
+              CodexRuntimeStepRan { observed: settled } =>
+                match codex_runtime_confirm_readback_verdict(read: settled, unestablished_cause: c) {
+                  ConfirmReadbackIdentitySatisfied =>
+                    toolchain_ensure_reconcile(observed: settled, intent: intent, effect_label: "ProvisionCodexRuntime")
+                  ConfirmReadbackIdentityUnestablished { exit_code: e, cause: unestab } =>
+                    // NOT a mismatch and NOT a lost reply: the readback either did not run to completion
+                    // (exit != 0, e.g. 126) or printed an EMPTY stdout -- neither shows a wrong version. Identity
+                    // could not be ESTABLISHED; the materialize effect stays UNKNOWN and the materialization fault
+                    // (c) is kept, with the observed exit. (#17119 item 7 / round-6 3b.)
+                    provision_codex_runtime_refuse(
+                      host: host,
+                      observed: CodexRuntimeIdentityUnestablished { exit_code: e, cause: unestab },
+                      intent: intent,
+                    )
+                  ConfirmReadbackIdentityMismatch { observed_output: o } =>
+                    provision_codex_runtime_refuse(
+                      host: host,
+                      observed: CodexRuntimeIdentityMismatch { observed_output: o },
+                      intent: intent,
+                    )
                 }
-              }
               CodexRuntimeStepRefused { reason: why } =>
                 // The readback was refused; the materialize leg was still dispatched-unknown, so KEEP that
                 // fault -- a refused readback does not turn "effect unknown" into a clean transport refusal. (#17119 item 8.)
@@ -1826,42 +1841,31 @@ fn provision_codex_runtime_reconcile(
                     observed: CodexRuntimeTransportUnanswered { cause: c },
                     intent: intent,
                   )
-                CodexRuntimeStepRan { observed: read_back_result } => {
-                  if read_back_result.success
-                    && codex_runtime_version_identity_satisfied(combined_output: read_back_result.stdout)
-                  {
-                    toolchain_ensure_reconcile(
-                      observed: read_back_result,
-                      intent: intent,
-                      effect_label: "ProvisionCodexRuntime",
-                    )
-                  } else if !read_back_result.success || !codex_runtime_version_output_answered(output: read_back_result.stdout) {
-                    // The install answered success but the confirming --version either did not run to
-                    // completion (exit != 0, e.g. 126) or printed an EMPTY stdout. Neither shows a wrong
-                    // version, so it is neither a lost reply (the step returned) nor a definite mismatch -- a
-                    // mismatch is selected only when the readback succeeded (exit 0) with a NON-EMPTY stdout
-                    // that does not carry the identity marker (codex_runtime_version_output_answered checks
-                    // only non-emptiness). Identity could not be ESTABLISHED; the observed exit is kept. A
-                    // non-empty stdout that is not actually a version is not yet separated from a real
-                    // mismatch here -- deferred to inventory (V). (#17119 item 7.)
-                    provision_codex_runtime_refuse(
-                      host: host,
-                      observed: CodexRuntimeIdentityUnestablished {
-                        exit_code: read_back_result.exit_code,
-                        cause: "the install answered success but the confirming --version readback did not yield a usable version",
-                      },
-                      intent: intent,
-                    )
-                  } else {
-                    provision_codex_runtime_refuse(
-                      host: host,
-                      observed: CodexRuntimeIdentityMismatch {
-                        observed_output: read_back_result.stdout,
-                      },
-                      intent: intent,
-                    )
+                CodexRuntimeStepRan { observed: read_back_result } =>
+                  match codex_runtime_confirm_readback_verdict(read: read_back_result, unestablished_cause: "the install answered success but the confirming --version readback did not yield a usable version") {
+                    ConfirmReadbackIdentitySatisfied =>
+                      toolchain_ensure_reconcile(
+                        observed: read_back_result,
+                        intent: intent,
+                        effect_label: "ProvisionCodexRuntime",
+                      )
+                    ConfirmReadbackIdentityUnestablished { exit_code: e, cause: c } =>
+                      // The install answered success but the confirming --version either did not run to
+                      // completion (exit != 0, e.g. 126) or printed an EMPTY stdout. Neither shows a wrong
+                      // version, so it is neither a lost reply (the step returned) nor a definite mismatch --
+                      // identity could not be ESTABLISHED; the observed exit is kept. (#17119 item 7 / round-6 3b.)
+                      provision_codex_runtime_refuse(
+                        host: host,
+                        observed: CodexRuntimeIdentityUnestablished { exit_code: e, cause: c },
+                        intent: intent,
+                      )
+                    ConfirmReadbackIdentityMismatch { observed_output: o } =>
+                      provision_codex_runtime_refuse(
+                        host: host,
+                        observed: CodexRuntimeIdentityMismatch { observed_output: o },
+                        intent: intent,
+                      )
                   }
-                }
               }
             }
         }

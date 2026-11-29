@@ -215,7 +215,6 @@ import gunbc.runner.runner_host_file_converge {
   runner_slot_population_read_completely,
   FleetHostFilePlanned,
   FleetHostFileResult,
-  manager_reload_owed_for_results,
   HostFileLeftInPlace,
   FleetHostFileOutcome,
   HostFileConvergedByWrite,
@@ -278,11 +277,21 @@ import gunbc.runner.runner_host_file_converge {
   PreReloadAttempt,
   HostFileWriteUnanswered,
   HostFileWriteConvergedMetadataUnverified,
+  HostFileWriteConvergedContentUnverified
+}
+
+// #17119 round-6 item 2: the progress type and its constructors live in gunbc.typed_remote_file_write, not the
+// runner module. CI compiles production (not dag/test), so this witness is typechecked by hand, not by CI.
+import gunbc.typed_remote_file_write {
   TypedRemoteFileWriteProgress,
   StagingBeforeRename,
   RenamedOrAfter,
   WriteProgressUnknown,
+  typed_remote_file_refusal_is_post_publish
 }
+
+// #17119 round-6 item 2: restore the systemd drop-in applicability leaf this witness compares against.
+import extdeps.systemd.unit_file { systemd_drop_in_applies_after }
 import gunbc.runner.runner_capability_labels { browser_ready_labels_dropin_path, gpu_docker_labels_dropin_path }
 import gunbc.host.host_axis_caps { derived_runner_slot_cap_members }
 
@@ -2451,12 +2460,12 @@ test fn a_written_fragment_owes_the_reload_and_nothing_else_does() -> Bool {
   // BY EXECUTION on butch instead: run 43448221797 WROTE the sudoers row, sudoers fragment and template
   // (HostFileConvergedByWrite prints) and the realization readback below proves the written units
   // reloaded and took effect. What this claim pins is the rest of the decision: nothing else owes it.
-  !manager_reload_owed_for_results(results: fixture_result(outcome: HostFileLeftInPlace), also_changed: false)
-    && !manager_reload_owed_for_results(results: fixture_result(outcome: HostFileWriteRefused { step: "rename", reason: "EACCES" }), also_changed: false)
-    && !manager_reload_owed_for_results(results: fixture_result(outcome: HostFileNotAttempted { reason: "withheld" }), also_changed: false)
-    && !manager_reload_owed_for_results(results: fixture_result(outcome: HostFileNotAppliedObserveOnly), also_changed: false)
-    && manager_reload_owed_for_results(results: [], also_changed: true)
-    && !manager_reload_owed_for_results(results: [], also_changed: false)
+  !runner_host_file_reload_owed_for_results(results: fixture_result(outcome: HostFileLeftInPlace), also_changed: false)
+    && !runner_host_file_reload_owed_for_results(results: fixture_result(outcome: HostFileWriteRefused { step: "rename", reason: "EACCES" }), also_changed: false)
+    && !runner_host_file_reload_owed_for_results(results: fixture_result(outcome: HostFileNotAttempted { reason: "withheld" }), also_changed: false)
+    && !runner_host_file_reload_owed_for_results(results: fixture_result(outcome: HostFileNotAppliedObserveOnly), also_changed: false)
+    && runner_host_file_reload_owed_for_results(results: [], also_changed: true)
+    && !runner_host_file_reload_owed_for_results(results: [], also_changed: false)
 }
 
 // A DISPATCHED useradd WHOSE REPLY COULD NOT BE READ SETTLES BY THE INDEPENDENT POST-WRITE GETENT,
@@ -2689,9 +2698,40 @@ test fn g2_published_mode_unverified_is_unsettled_but_a_confirmed_change() -> Bo
   }
 }
 
+// #17119 round-6 item 1: the producer classifies a convergence refusal by whether the rename already published.
+// A refusal AT the post-rename byte-compare step means the rename succeeded (the run short-circuits on any
+// earlier refusal), so it is a POSSIBLE change; a refusal at the rename itself, at admission, or at staging
+// published nothing. Drives the producer's real predicate, not a hand-built outcome.
+test fn g2_post_publish_predicate_recognises_the_compare_step_only() -> Bool {
+  typed_remote_file_refusal_is_post_publish(step: "compare")
+    && !typed_remote_file_refusal_is_post_publish(step: "rename")
+    && !typed_remote_file_refusal_is_post_publish(step: "admission")
+    && !typed_remote_file_refusal_is_post_publish(step: "unlink-staging")
+}
+
+// #17119 round-6 item 1 (the manager's mixed-slot case): rename answered OK, then the final byte-compare is
+// refused/unavailable. The bytes ARE published, so over a LIVE undrained slot the reload is BARRED (the stopped
+// slot must not reload while live work is undrained -- a fold to HostFileWriteRefused here would have said "no
+// change" and let the reload through), it stays UNSETTLED for actuation, and a reload is still OWED. RED before
+// the change (a compare refusal was folded into HostFileWriteRefused = no change = reload allowed over live work).
+test fn g2_compare_refusal_after_rename_bars_the_live_work_reload() -> Bool {
+  match teardown_desired() {
+    Absent => false
+    Present { value: d } => {
+      let live = SlotPopulationObserved { units: [slot_rec(u: "actions-runner@srv1-01.service", status: SlotReloadNotPending, reach: ReachesLiveCgroup)] }
+      let cu = HostFileWriteConvergedContentUnverified { path: "/etc/runner-dropin.d/x.conf", reason: "the post-rename byte compare came back unavailable" }
+      runner_slot_reload_is_blocked_by_live_work(population: live, drained: [], results: [g2_result(desired: d, outcome: cu)], also_changed: false)
+        && (fleet_host_file_outcome_settled(outcome: cu) == false)
+        && runner_host_file_reload_owed_for_results(results: [g2_result(desired: d, outcome: cu)], also_changed: false)
+        && runner_host_file_write_possibly_changed_for_results(results: [g2_result(desired: d, outcome: cu)], also_changed: false)
+        // the wire never calls it a refusal / not-run / failed.
+        && (string_contains(s: runner_host_file_outcome_wire(outcome: cu), pattern: "PUBLISHED-BUT-CONTENT-UNVERIFIED"))
+    }
+  }
+}
+
 // (II) The wire renderer never calls a dispatched-unknown write a refusal, "did not run", or "failed".
-test fn g2_dispatched_unknown_wire_never_says_refused_or_not_run() -> Bool {
-  let uw = runner_host_file_outcome_wire(outcome: g2_unanswered(progress: RenamedOrAfter, step: "rename"))
+test fn g2_dispatched_unknown_wire_never_says_refused_or_not_run() -> Bool {  let uw = runner_host_file_outcome_wire(outcome: g2_unanswered(progress: RenamedOrAfter, step: "rename"))
   let mw = runner_host_file_outcome_wire(outcome: HostFileWriteConvergedMetadataUnverified { path: "/etc/x.conf", reason: "mode unreadable" })
   string_contains(s: uw, pattern: "DISPATCHED-EFFECT-UNKNOWN")
     && !string_contains(s: uw, pattern: "REFUSED")

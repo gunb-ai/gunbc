@@ -20,6 +20,14 @@ import gunbc.host.host_codex_runtime_provision_verdict {
   codex_runtime_identity_unestablished_keeps_exit_and_never_says_reply_lost,
   codex_runtime_host_unsupported_refuses_fail_closed,
 }
+// #17119 round-6 item 3b: drive the REAL post-install confirming-readback decision (not a hand-built verdict).
+import gunbc.host.host_effect_realize {
+  ShellExecObserved,
+  codex_runtime_confirm_readback_verdict,
+  ConfirmReadbackIdentitySatisfied,
+  ConfirmReadbackIdentityUnestablished,
+  ConfirmReadbackIdentityMismatch,
+}
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -59,6 +67,38 @@ test fn design_witness_transport_unanswered_never_says_refused() -> Bool {
 
 test fn design_witness_identity_unestablished_keeps_exit_and_never_says_reply_lost() -> Bool {
   codex_runtime_identity_unestablished_keeps_exit_and_never_says_reply_lost()
+}
+
+// #17119 round-6 item 3b: drive the PRODUCTION choice (the real classifier the reconcile calls) with an ANSWERED
+// exit-126 --version after a successful install. The manager's acceptance case is exit 126, EMPTY stdout,
+// "Permission denied" on stderr. An answered-but-unusable read must select identity UNESTABLISHED and keep the
+// observed exit -- never a reply-lost verdict (this classifier is reached only when the reply RETURNED) and
+// never a definite mismatch (a blank/non-zero read shows nothing about the version).
+test fn design_witness_answered_nonzero_confirm_readback_is_unestablished_keeps_exit() -> Bool {
+  let read = ShellExecObserved { exit_code: 126, success: false, stdout: "", stderr: "Permission denied" }
+  match codex_runtime_confirm_readback_verdict(read: read, unestablished_cause: "the install answered success but the confirming --version readback did not yield a usable version") {
+    ConfirmReadbackIdentityUnestablished { exit_code: e, cause: c } => e == 126 && c != ""
+    ConfirmReadbackIdentitySatisfied => false
+    ConfirmReadbackIdentityMismatch { observed_output: _ } => false
+  }
+}
+
+// #17119 round-6 item 3b / inventory V-a: pin the classifier's boundary. An answered EMPTY stdout (even exit 0)
+// and an answered NON-EMPTY stdout both behave as the production code decides: empty -> UNESTABLISHED (nothing to
+// compare), non-empty-without-the-marker -> a real MISMATCH. So "any non-empty reply that is not a version" is a
+// mismatch ONLY because it is non-empty and answered -- the empty/zero case can never be a mismatch.
+test fn design_witness_confirm_readback_distinguishes_empty_from_garbage() -> Bool {
+  let empty_ok = ShellExecObserved { exit_code: 0, success: true, stdout: "   ", stderr: "" }
+  let garbage_ok = ShellExecObserved { exit_code: 0, success: true, stdout: "not-a-version-output", stderr: "" }
+  match codex_runtime_confirm_readback_verdict(read: empty_ok, unestablished_cause: "blank") {
+    ConfirmReadbackIdentityUnestablished { exit_code: e, cause: _ } =>
+      e == 0 &&
+      match codex_runtime_confirm_readback_verdict(read: garbage_ok, unestablished_cause: "blank") {
+        ConfirmReadbackIdentityMismatch { observed_output: o } => o == "not-a-version-output"
+        _ => false
+      }
+    _ => false
+  }
 }
 
 test fn design_witness_host_unsupported_refuses_fail_closed() -> Bool {

@@ -365,6 +365,21 @@ type RemoteFileValidation
 // The step's one spelling: the step list and the exit-code reasons both read it.
 data typed_remote_file_re_read_compare_step: String = "re-read-compare"
 
+// The post-rename byte-verify step. The locked run reaches it only AFTER the rename has replaced the
+// destination bytes (typed_remote_file_pre_compare_steps short-circuits on any earlier refusal), so a
+// convergence refusal AT this step means the write PUBLISHED and only the content verification is
+// unavailable -- whereas a refusal at the rename step itself means nothing published. One spelling here is
+// the single authority for that fact (gunbc.design_argument::single_authority); consumers classify on this
+// predicate, never on the reason text. (#17119 round-6 item 1.)
+data typed_remote_file_post_rename_compare_step: String = "compare"
+
+// True when a convergence refusal at `step` happened after the rename already published the bytes: the
+// destination may differ but it DID change, so a live-work guard must count it as a possible change and a
+// reload stays owed, while content verification stays unsettled.
+fn typed_remote_file_refusal_is_post_publish(step: String) -> Bool {
+  step == typed_remote_file_post_rename_compare_step
+}
+
 fn typed_remote_file_re_read_compare_argv(write: TypedRemoteFileWrite) -> List<String> {
   // The same argv as the post-rename read-back: cmp -s - <path>, fed the expected bytes on stdin. The
   // two purposes differ (one protects a rename, one confirms it), the shape is the same, and reusing it
@@ -528,9 +543,9 @@ fn remote_file_converged_from_report(
           converged: RemoteFileConverged { target: target, write: write },
         }
       ComparisonDiffers { reason: why } =>
-        TypedRemoteFileConvergenceRefused { step: "compare", reason: why }
+        TypedRemoteFileConvergenceRefused { step: typed_remote_file_post_rename_compare_step, reason: why }
       ComparisonUnavailable { reason: why } =>
-        TypedRemoteFileConvergenceRefused { step: "compare", reason: why }
+        TypedRemoteFileConvergenceRefused { step: typed_remote_file_post_rename_compare_step, reason: why }
     }
 
 data typed_remote_file_write_tee_command: String = "tee"
@@ -885,14 +900,14 @@ fn converge_typed_remote_file_locked(
           ) {
             TypedRemoteFileStepArgvRefused =>
               TypedRemoteFileConvergenceRefused {
-                step: "compare",
+                step: typed_remote_file_post_rename_compare_step,
                 reason: "remote argv refused as non-portable under the far-side shell re-parse allowlist",
               }
             TypedRemoteFileStepLegRefused { cause: why } =>
-              TypedRemoteFileConvergenceRefused { step: "compare", reason: why as String }
+              TypedRemoteFileConvergenceRefused { step: typed_remote_file_post_rename_compare_step, reason: why as String }
             TypedRemoteFileStepLegUnanswered { cause: why } =>
               TypedRemoteFileConvergenceUnanswered {
-                step: "compare",
+                step: typed_remote_file_post_rename_compare_step,
                 reason: join(["the re-read compare was dispatched but its reply could not be read; whether the destination matches is unknown: ", why as String], ""),
               }
             TypedRemoteFileStepRan { result: back } =>
