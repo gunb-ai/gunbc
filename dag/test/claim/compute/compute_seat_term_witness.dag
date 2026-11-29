@@ -85,8 +85,8 @@ test fn the_unit_properties_carry_the_term_and_the_ledger_term_is_their_sum() ->
   match compute_seat_term(requested_deadline: Present { value: 5900 }, now: 5000) {
     SeatTermSpent { deadline: _, now: _ } => false
     SeatTermGranted { runtime: r, ledger_seconds: l } => {
-      let bounded = compute_grant_unit_properties(granted: kibibyte(count: 1024), working_directory: "/tmp", process_bounds: none, runtime_max: Present { value: r })
-      let unbounded = compute_grant_unit_properties(granted: kibibyte(count: 1024), working_directory: "/tmp", process_bounds: none, runtime_max: none)
+      let bounded = compute_grant_unit_properties(granted: kibibyte(count: 1024), working_directory: "/tmp", process_bounds: Absent, runtime_max: Present { value: r })
+      let unbounded = compute_grant_unit_properties(granted: kibibyte(count: 1024), working_directory: "/tmp", process_bounds: Absent, runtime_max: Absent)
       let runtime_ok = match setting_value(properties: bounded, wanted: "RuntimeMaxSec") { Present { value: v } => v == "900"  Absent => false }
       let stop_ok = match setting_value(properties: bounded, wanted: "TimeoutStopSec") { Present { value: v } => v == to_string(value: second_count(s: compute_unit_stop_timeout))  Absent => false }
       let sum_ok = l == second_count(s: r) + second_count(s: compute_unit_stop_timeout)
