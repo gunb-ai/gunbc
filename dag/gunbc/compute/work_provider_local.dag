@@ -102,9 +102,9 @@ import gunbc.roadmap.roadmap_execution_contract {
 // either declaring module. The stop-observation arm ComputeUnitStopObservation's AttemptExitRecordAtStop
 // case is declared HERE and is not imported.
 import gunbc.roadmap.roadmap_attempt_exit_spool {
-  compute_attempt_exit_hook, compute_attempt_exit_record_listing, attempt_exit_record_matching,
+  compute_attempt_exit_hook, compute_attempt_exit_record_listing, attempt_exit_record_matching_worded,
   AttemptExitHookRendered, AttemptExitHookRefused,
-  RoadmapEntrySubject, ComputeEntrySubject, OtherEntrySubject,
+  RoadmapEntrySubject, ComputeEntrySubject, OtherEntrySubject, ComputeExitAttemptNamed, ComputeExitAttemptUnnamed,
   AttemptExitRecordFound, AttemptExitRecordNone, AttemptExitRecordUnreadable, AttemptExitRecordWriterUnsubstituted,
   AttemptProcessEnd, AttemptProcessExitedWith, AttemptProcessSignaled,
 }
@@ -1114,7 +1114,7 @@ fn compute_unit_sccache_setenv(user_runtime_dir: FilePath) -> List<SystemdSetenv
 type ComputeUnitStopObservation
   = NoStopObservation
   | SccacheStatsAtStop
-  | AttemptExitRecordAtStop { store: PartitionedSpoolStore, identity: String, record_owner: PosixOwnerNames }
+  | AttemptExitRecordAtStop { store: PartitionedSpoolStore, identity: String, reference: String, record_owner: PosixOwnerNames }
 
 // NONE WHEN AN ARM CANNOT BE RENDERED, and compute_run_unit then refuses the LAUNCH. A seat started with a
 // silently dropped stop hook is a seat whose end can never be observed -- the exact condition srv1 holds
@@ -1146,7 +1146,7 @@ fn compute_stop_observation_rendering(observation: ComputeUnitStopObservation) -
     // The record arm is ExecStopPost, the manager's LAST act for the unit: the record reports the unit's
     // end, including the exit status the manager must finish collecting before it can substitute the
     // variables this line carries.
-    AttemptExitRecordAtStop { store, identity, record_owner } => match compute_attempt_exit_hook(store: store, identity: identity, record_owner: record_owner) {
+    AttemptExitRecordAtStop { store, identity, reference, record_owner } => match compute_attempt_exit_hook(store: store, identity: identity, reference: reference, record_owner: record_owner) {
       AttemptExitHookRefused { reason } => StopObservationRefused { cause: reason }
       AttemptExitHookRendered { exec_line } => StopObservationProperty { property: ExecStopPostProperty, value: exec_line }
     }
@@ -1191,9 +1191,14 @@ fn compute_stop_observation_properties(observations: List<ComputeUnitStopObserva
 // has nowhere to be written even if it rendered. No claim of observability is made for such a seat, the door
 // answers SeatStopRecordNoUid and keeps it charged, and its end still comes from the provider's own wait on
 // the seat it started. That is a deployment the operator has to fix, not a seat we may settle on a guess.
-fn compute_seat_stop_observations(instance: HostDashboardInstance, identity: String) -> List<ComputeUnitStopObservation> {
+//
+// THE RECORD IS ASKED FOR UNDER THE ATTEMPT'S REFERENCE, beside the identity the unit is named by: one
+// identity is launched once per attempt (a stored failure is produced again by the next request), so only
+// the reference says WHICH launch a record ends (gunbc.roadmap.roadmap_attempt_exit_spool
+// compute_attempt_exit_entry_parts).
+fn compute_seat_stop_observations(instance: HostDashboardInstance, identity: String, reference: String) -> List<ComputeUnitStopObservation> {
   match compute_seat_exit_spool_dir(instance: instance) {
-    ComputeSeatExitSpoolDirResolved { store } => [AttemptExitRecordAtStop { store: store, identity: identity, record_owner: instance.directory_owner }]
+    ComputeSeatExitSpoolDirResolved { store } => [AttemptExitRecordAtStop { store: store, identity: identity, reference: reference, record_owner: instance.directory_owner }]
     ComputeSeatExitSpoolDirUidUnreadable { cause: _ } => []
   }
 }
@@ -1358,31 +1363,77 @@ fn seat_stop_record_wire(r: SeatStopRecord) -> String {
 }
 
 // THE SEAT'S RECORD, READ ONCE PER DECISION, from its own uid's directory only. The subject test is the
-// seat's identity: an entry for another seat, or a roadmap attempt's record, or an entry too broken to say
-// who wrote it, is not this seat's end.
-fn compute_seat_stop_record(instance: HostDashboardInstance, identity_hex: String) -> SeatStopRecord {
+// seat's ATTEMPT -- its identity AND its reference: an entry for another seat, another attempt of the same
+// identity, a roadmap attempt's record, or an entry too broken to say who wrote it, is not this seat's end.
+fn compute_seat_stop_record(instance: HostDashboardInstance, identity_hex: String, reference: String) -> SeatStopRecord {
   match compute_seat_exit_spool_dir(instance: instance) {
     ComputeSeatExitSpoolDirUidUnreadable { cause } => SeatStopRecordNoUid { cause: cause }
     ComputeSeatExitSpoolDirResolved { store } =>
-      match attempt_exit_record_matching(
-        // The match is on WHOSE seat the entry names. The entry subject's invocation is a positional part
-        // of the raw name (its purpose is to say "a record exists with these parts" before decoding, and to
-        // name an unusable one in the residue); the invocation that ends up in the freeing detail is the
-        // record's own single copy -- AttemptExitSubject carries no second one.
+      compute_seat_stop_record_from_listing(identity_hex: identity_hex, reference: reference, listing: compute_attempt_exit_record_listing(store: store))
+  }
+}
+
+// THE DECISION OVER A SUPPLIED LISTING, so the census interface is exercised on the listing it reads and
+// the wet read above is only the listing.
+//
+// AN ATTEMPT'S END IS ITS OWN NAMED RECORD. The hook names the attempt (identity + reference), and an
+// attempt's unit is started once -- systemd-run --wait, a transient service with no Restart= -- so two
+// records naming one attempt are two invocations this provider never made, refused and never chosen
+// between.
+//
+// A RECORD THAT DOES NOT NAME ITS ATTEMPT is the five-part shape the hook wrote before it named one. It
+// says some launch of this identity's unit ended. It is read only when no record names this attempt, and
+// only when it is the identity's ONLY such record -- the standard every reader applied while that was the
+// only shape, so a seat recorded under it is settled exactly as before. Two or more cannot be joined to
+// an attempt at all: the identity was launched once per attempt, each record is some attempt's end, and
+// which one is THIS attempt's is not in the record (srv4, 2026-11-29: 900ed7cf...#1 beside two ended
+// records). That is refused naming why, and the route for such a seat is the declared attestation
+// (gunbc.compute.attempt_lifecycle ProvenEndedSeatRelease), never a count of records against attempts.
+fn compute_seat_stop_record_from_listing(identity_hex: String, reference: String, listing: SpoolListing) -> SeatStopRecord {
+  // The match is on WHOSE attempt the entry names. The entry subject's invocation is a positional part of
+  // the raw name (its purpose is to say "a record exists with these parts" before decoding, and to name an
+  // unusable one in the residue); the invocation that ends up in the freeing detail is the record's own
+  // single copy -- AttemptExitSubject carries no second one.
+  let named = attempt_exit_record_matching_worded(
+    matches: s => match s {
+      ComputeEntrySubject { identity, attempt, invocation_id: _ } =>
+        identity == identity_hex && (match attempt {
+          ComputeExitAttemptNamed { reference: r } => r == reference
+          ComputeExitAttemptUnnamed => false
+        })
+      RoadmapEntrySubject { node_id: _, attempt_key: _, role: _, invocation_id: _ } => false
+      OtherEntrySubject { parts: _ } => false
+    },
+    listings: [listing],
+    repeated: names => join(["the attempt-exit spool holds ", to_string(value: count(names)), " exit records naming attempt ", reference, " of identity ", identity_hex, ", and this provider starts an attempt's unit once (systemd-run --wait, no Restart=), so the extra invocation was not its launch: ", join(names, ", ")], ""),
+  )
+  match named {
+    AttemptExitRecordNone =>
+      seat_stop_record_of(observation: attempt_exit_record_matching_worded(
         matches: s => match s {
-          ComputeEntrySubject { identity, invocation_id: _ } => identity == identity_hex
+          ComputeEntrySubject { identity, attempt, invocation_id: _ } =>
+            identity == identity_hex && (match attempt {
+              ComputeExitAttemptNamed { reference: _ } => false
+              ComputeExitAttemptUnnamed => true
+            })
           RoadmapEntrySubject { node_id: _, attempt_key: _, role: _, invocation_id: _ } => false
           OtherEntrySubject { parts: _ } => false
         },
-        listings: [compute_attempt_exit_record_listing(store: store)],
-      ) {
-        AttemptExitRecordFound { record } =>
-          SeatStopRecordFound { invocation_id: record.invocation_id, end: seat_stop_record_end_wire(end: record.end) }
-        AttemptExitRecordNone => SeatStopRecordNone
-        AttemptExitRecordUnreadable { reason } => SeatStopRecordUnreadable { cause: reason }
-        AttemptExitRecordWriterUnsubstituted { entries, variables } =>
-          SeatStopRecordWriterUnsubstituted { entries: entries, variables: variables }
-      }
+        listings: [listing],
+        repeated: names => join(["no exit record names attempt ", reference, ", and the spool holds ", to_string(value: count(names)), " records of identity ", identity_hex, " written before the stop hook named its attempt; that identity is launched once per attempt, so each is some attempt's end and which (if any) is this attempt's cannot be established -- a seat in this state is released by a declared proven-ended attestation, not by counting records: ", join(names, ", ")], ""),
+      ))
+    other => seat_stop_record_of(observation: other)
+  }
+}
+
+fn seat_stop_record_of(observation: AttemptExitRecordObservation) -> SeatStopRecord {
+  match observation {
+    AttemptExitRecordFound { record } =>
+      SeatStopRecordFound { invocation_id: record.invocation_id, end: seat_stop_record_end_wire(end: record.end) }
+    AttemptExitRecordNone => SeatStopRecordNone
+    AttemptExitRecordUnreadable { reason } => SeatStopRecordUnreadable { cause: reason }
+    AttemptExitRecordWriterUnsubstituted { entries, variables } =>
+      SeatStopRecordWriterUnsubstituted { entries: entries, variables: variables }
   }
 }
 
@@ -2301,7 +2352,7 @@ fn compute_run_opened(
     }
     let termination = observe_unit_termination(
       identity_hex: identity, attempt: AttemptWaitRecorded { completed: compute_attempt_completed(outcome: attempt.outcome) },
-      stop_record: compute_seat_stop_record(instance: instance, identity_hex: identity))
+      stop_record: compute_seat_stop_record(instance: instance, identity_hex: identity, reference: reference as String))
     let returned = if counted && unit_termination_frees_capacity(t: termination) {
       compute_release(reservation: reservation, reason: join(["grant of ", to_string(value: kibibyte_count(k: granted)), " KiB exceeded (oom-kill); retrying this attempt at the ceiling"], "") as NonEmptyStr)
     } else {
@@ -2496,7 +2547,7 @@ fn compute_run_and_settle(
   let outcome = attempt.outcome
   let launched = attempt.gate
   let standing = compute_capacity_standing(instance: instance)
-  let termination = observe_unit_termination(identity_hex: identity, attempt: AttemptWaitRecorded { completed: compute_attempt_completed(outcome: outcome) }, stop_record: compute_seat_stop_record(instance: instance, identity_hex: identity))
+  let termination = observe_unit_termination(identity_hex: identity, attempt: AttemptWaitRecorded { completed: compute_attempt_completed(outcome: outcome) }, stop_record: compute_seat_stop_record(instance: instance, identity_hex: identity, reference: reference as String))
   let returned = if unit_termination_frees_capacity(t: termination) {
     compute_release(reservation: reservation, reason: join(["work ", work_outcome_ending(o: outcome), ", unit ", unit_termination_wire(t: termination)], "") as NonEmptyStr)
   } else {
@@ -3650,7 +3701,7 @@ fn compute_run_leased(
         AttemptGateReady { record: rec2, generation: g2 } =>
           compute_spawn_and_collect(
             instance: instance, layout: layout, identity: identity, op: op, dependency: dependency,
-            granted: granted, grant_was_ceiling: grant_was_ceiling, launched: AttemptGateReady { record: rec2, generation: g2 }, runtime_max: runtime_max)
+            granted: granted, grant_was_ceiling: grant_was_ceiling, reference: rec2.reference, launched: AttemptGateReady { record: rec2, generation: g2 }, runtime_max: runtime_max)
       }
   }
 }
@@ -3663,6 +3714,7 @@ fn compute_spawn_and_collect(
   dependency: ComputeDependency,
   granted: Kibibyte,
   grant_was_ceiling: Bool,
+  reference: String,
   launched: AttemptGate,
   runtime_max: Second? = none,
 ) -> ComputeAttempt {
@@ -3683,7 +3735,7 @@ fn compute_spawn_and_collect(
   if is_compute_command_refused(command: command) {
     compute_claim_refusal_attempt(identity: identity, command: command, launched: launched)
   } else {
-    match compute_run_unit(instance: instance, layout: layout, identity_hex: identity, argv: compute_command_argv_words_of(command: command), env: compute_operation_env(op: op), launcher_env: [], granted: granted, user_runtime_dir: user_runtime_dir, stop_observations: compute_seat_stop_observations(instance: instance, identity: identity), path_virtualization: NoPathVirtualization, runtime_max: runtime_max) {
+    match compute_run_unit(instance: instance, layout: layout, identity_hex: identity, argv: compute_command_argv_words_of(command: command), env: compute_operation_env(op: op), launcher_env: [], granted: granted, user_runtime_dir: user_runtime_dir, stop_observations: compute_seat_stop_observations(instance: instance, identity: identity, reference: reference), path_virtualization: NoPathVirtualization, runtime_max: runtime_max) {
     ComputeUnitRunRefused { cause: cause } =>
       ComputeAttempt {
         outcome: WorkRefusedByInfrastructure { identity: identity, cause: UnitLaunchRefused { cause: cause } },
@@ -3945,7 +3997,8 @@ type UnitLifecycleSource
   | SuppliedUnitLifecycle { lifecycle: UnitLifecycle }
   | SuppliedStoppableUnit { before: UnitLifecycle, after_stop: UnitLifecycle }
 
-fn unit_lifecycle_from_source(source: UnitLifecycleSource, unit: NonEmptyStr) -> UnitLifecycle {
+fn unit_lifecycle_from_source(source: UnitLifecycleSource, record: AttemptRecord) -> UnitLifecycle {
+  let unit = record.unit as NonEmptyStr
   match source {
     // THE READING THAT HOLDS NO SEAT. Stated gap, now narrowed to its remainder: the two recovery
     // doors (compute_recover_cli's attempt door and the census door) reach the spool through the arm
@@ -3964,7 +4017,7 @@ fn unit_lifecycle_from_source(source: UnitLifecycleSource, unit: NonEmptyStr) ->
     ObserveUnitLifecycleWithSeatRecord { instance } =>
       match compute_unit_identity_from_name(unit: unit as String) {
         Absent => observe_unit_lifecycle(unit: unit, stop_record: SeatStopRecordNotConsulted { reason: join(["the unit name ", unit as String, " was not minted by the compute seat's own stem authority, so no exit-spool subject can be named for it"], "") })
-        Present { value: identity_hex } => observe_unit_lifecycle(unit: unit, stop_record: compute_seat_stop_record(instance: instance, identity_hex: identity_hex))
+        Present { value: identity_hex } => observe_unit_lifecycle(unit: unit, stop_record: compute_seat_stop_record(instance: instance, identity_hex: identity_hex, reference: record.reference))
       }
     SuppliedUnitLifecycle { lifecycle: l } => l
     SuppliedStoppableUnit { before: b, after_stop: _ } => b
@@ -4085,7 +4138,7 @@ fn compute_recover_attempt_in(seat: ComputeSeatStore, subject: ComputeCapacitySu
     AttemptSlotAbsent =>
       RecoveryRefused { detail: join(["no attempt slot exists for ", reference as String, "; there is no record binding that reference to a unit, and this door will not release a seat it cannot name the attempt of"], "") }
     AttemptSlotHeld { record: rec, generation: g } => {
-      let lifecycle = unit_lifecycle_from_source(source: source, unit: rec.unit as NonEmptyStr)
+      let lifecycle = unit_lifecycle_from_source(source: source, record: rec)
       match now_epoch_seconds() {
         Absent => RecoveryRefused { detail: "the host clock could not be read as epoch seconds, and the reserved-state trigger is a comparison against a deadline" }
         Present { value: now } =>
@@ -4330,7 +4383,7 @@ fn compute_recover_catalog_for(instance: HostDashboardInstance, stores: List<Com
 // unknown out. The census calls it for every slot whose charge the ledger accounts for; the never-charged
 // arm above never reaches it, because a unit that never existed has no lifecycle to observe.
 fn recover_census_classify(instance: HostDashboardInstance, pair: RecoverSlotPair, rec: AttemptRecord, now: EpochSecs, entries: List<RecoverCatalogEntry>) -> ComputeRecoverCatalog {
-  let lifecycle = unit_lifecycle_from_source(source: ObserveUnitLifecycleWithSeatRecord { instance: instance }, unit: rec.unit as NonEmptyStr)
+  let lifecycle = unit_lifecycle_from_source(source: ObserveUnitLifecycleWithSeatRecord { instance: instance }, record: rec)
   match recovery_write_authorization(record: rec, lifecycle: lifecycle, now: now, releases: proven_ended_seat_releases) {
     RecoveryWriteRefused { reason: r } =>
       RecoverCatalogUnknown { detail: join([pair.reference as String, ": ", r, "; the record names unit ", rec.unit], "") }
