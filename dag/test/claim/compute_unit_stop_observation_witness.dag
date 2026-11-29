@@ -29,8 +29,9 @@ import extdeps.systemd { MemoryMax }
 import extdeps.systemd.systemd_run { SystemdRunProperty, NamedUnitSetting }
 import std.types { String, FilePath }
 import std.measure { kibibyte }
+import product.capacity.capacity_vector { memory_only_vector }
 fn forged(instance: HostDashboardInstance, layout: ComputeLayout, dir: FilePath) -> ComputeUnitRunReading {
-  compute_run_unit(instance: instance, layout: layout, identity_hex: \"x\", argv: [], env: [], launcher_env: [], granted: kibibyte(count: 1), user_runtime_dir: dir, path_virtualization: NoPathVirtualization, stop_observations: [NamedUnitSetting { property: MemoryMax, value: \"infinity\" }])
+  compute_run_unit(instance: instance, layout: layout, identity_hex: \"x\", argv: [], env: [], launcher_env: [], bounds: memory_only_vector(memory: kibibyte(count: 1)), user_runtime_dir: dir, path_virtualization: NoPathVirtualization, stop_observations: [NamedUnitSetting { property: MemoryMax, value: \"infinity\" }])
 }
 "
 
@@ -44,8 +45,9 @@ import gunbc.compute.work_provider_local { compute_run_unit, ComputeUnitRunReadi
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import std.types { String, FilePath }
 import std.measure { kibibyte }
+import product.capacity.capacity_vector { memory_only_vector }
 fn stats_only(instance: HostDashboardInstance, layout: ComputeLayout, dir: FilePath) -> ComputeUnitRunReading {
-  compute_run_unit(instance: instance, layout: layout, identity_hex: \"x\", argv: [], env: [], launcher_env: [], granted: kibibyte(count: 1), user_runtime_dir: dir, path_virtualization: NoPathVirtualization, stop_observations: [SccacheStatsAtStop])
+  compute_run_unit(instance: instance, layout: layout, identity_hex: \"x\", argv: [], env: [], launcher_env: [], bounds: memory_only_vector(memory: kibibyte(count: 1)), user_runtime_dir: dir, path_virtualization: NoPathVirtualization, stop_observations: [SccacheStatsAtStop])
 }
 "
 
@@ -55,11 +57,12 @@ import gunbc.compute.host_capacity { compute_attempt_exit_spool_open, SpoolOpenR
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import std.types { String, FilePath }
 import std.measure { kibibyte }
+import product.capacity.capacity_vector { memory_only_vector }
 fn accepted(instance: HostDashboardInstance, layout: ComputeLayout, dir: FilePath) -> ComputeUnitRunReading {
   match compute_attempt_exit_spool_open(instance: instance) {
-    SpoolOpenReady { store } => compute_run_unit(instance: instance, layout: layout, identity_hex: \"x\", argv: [], env: [], launcher_env: [], granted: kibibyte(count: 1), user_runtime_dir: dir, path_virtualization: NoPathVirtualization, stop_observations: [SccacheStatsAtStop, AttemptExitRecordAtStop { store: store, identity: \"abc\", reference: \"abc#1\", record_owner: instance.directory_owner }])
-    SpoolOpenUidRoot => compute_run_unit(instance: instance, layout: layout, identity_hex: \"x\", argv: [], env: [], launcher_env: [], granted: kibibyte(count: 1), user_runtime_dir: dir, path_virtualization: NoPathVirtualization, stop_observations: [SccacheStatsAtStop])
-    SpoolOpenUidUnreadable => compute_run_unit(instance: instance, layout: layout, identity_hex: \"x\", argv: [], env: [], launcher_env: [], granted: kibibyte(count: 1), user_runtime_dir: dir, path_virtualization: NoPathVirtualization, stop_observations: [SccacheStatsAtStop])
+    SpoolOpenReady { store } => compute_run_unit(instance: instance, layout: layout, identity_hex: \"x\", argv: [], env: [], launcher_env: [], bounds: memory_only_vector(memory: kibibyte(count: 1)), user_runtime_dir: dir, path_virtualization: NoPathVirtualization, stop_observations: [SccacheStatsAtStop, AttemptExitRecordAtStop { store: store, identity: \"abc\", reference: \"abc#1\", record_owner: instance.directory_owner }])
+    SpoolOpenUidRoot => compute_run_unit(instance: instance, layout: layout, identity_hex: \"x\", argv: [], env: [], launcher_env: [], bounds: memory_only_vector(memory: kibibyte(count: 1)), user_runtime_dir: dir, path_virtualization: NoPathVirtualization, stop_observations: [SccacheStatsAtStop])
+    SpoolOpenUidUnreadable => compute_run_unit(instance: instance, layout: layout, identity_hex: \"x\", argv: [], env: [], launcher_env: [], bounds: memory_only_vector(memory: kibibyte(count: 1)), user_runtime_dir: dir, path_virtualization: NoPathVirtualization, stop_observations: [SccacheStatsAtStop])
   }
 }
 "

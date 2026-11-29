@@ -23,7 +23,7 @@ import extdeps.systemd.unit_file { systemd_system_credstore_directory }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_home_directory }
 import gunbc.harness.harness_operator_credential { OperatorCredentialFile, operator_route_credential_file, operator_route_certificate_file }
 import extdeps.systemd.systemd_run { EmptyCapabilityBoundingSet, NamedUnitSetting, SystemdRunProperty }
-import gunbc.compute.unit_bounds { UnitProcessBounds, compute_grant_unit_properties }
+import gunbc.compute.unit_bounds { UnitProcessBounds, compute_grant_unit_properties, unit_process_bounds_vector }
 import gunbc.roadmap.roadmap_attempt_occurrence { UnitLaunchManagerRoute, UnitRunOnSystemManager, UnitRunOnUserManager }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.spool_queue { SpoolAttemptExit, RolePending, spool_role_dirs }
@@ -318,7 +318,7 @@ fn dispatch_worker_unit_stream_properties(
     concat(
       // The agent-session unit carries no lease bound: its seat is QuiescenceRequired (gunbc.compute.host_capacity
       // agent_session_release_law), so its lifetime is governed by its settlement, not by a term the ledger frees.
-      compute_grant_unit_properties(granted: granted, working_directory: dispatch_worker_set_working_directory(set: set), process_bounds: Present { value: process_bounds }),
+      compute_grant_unit_properties(bounds: unit_process_bounds_vector(granted: granted, bounds: process_bounds), working_directory: dispatch_worker_set_working_directory(set: set)),
       concat(dispatch_model_driven_privilege_confinement_properties(launch_route: launch_route), dispatch_worker_umask_properties(instance: instance)),
     ),
     concat(

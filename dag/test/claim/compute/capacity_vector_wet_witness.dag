@@ -1,0 +1,235 @@
+module test.claim.compute.capacity_vector_wet_witness
+
+import extdeps.shell
+import std.types { Bool, Int, NonEmptyStr, String, FilePath, List }
+import std.measure { Kibibyte, kibibyte, kibibyte_count, millicore, task_count, bandwidth_of_bytes_per_second }
+import std.algebra { trim, string_contains }
+import std.optional { Present, Absent }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.owned_directory { owned_directory_path }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, host_capacity_carrier_of }
+import product.capacity.capacity_dimension { CapacityDimension, CpuDimension, capacity_dimension_wire }
+import gunbc.compute.unit_bounds { compute_grant_unit_properties }
+import extdeps.systemd.systemd_run { SystemdRunProperty, systemd_run_property_assignment, SystemdRunPropertyAssignmentReady, SystemdRunPropertyAssignmentRefused }
+import product.capacity.capacity_vector { CapacityVector }
+import gunbc.compute.host_capacity {
+  ComputeCapacitySubject, ComputeBuildPool, compute_root_directory, compute_capacity_directories, host_capacity_subject_in,
+  ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused,
+  compute_reserve_against, compute_seat_attempts, TermSeconds,
+  SeatShape, MemoryOnlySeat, HostShareSeat, HostCapacityObservation, HostAxisObserved, HostAxisUnread,
+  IoControllerDelegated, IoControllerNotDelegated, io_controller_standing_of, observe_host_capacity,
+  compute_seat, seat_capacity_ceilings, compute_capacity_store, ComputeCapacityStoreReady, ComputeCapacityStoreUnready,
+}
+import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
+
+// WET CONTROLS FOR THE MULTI-DIMENSION SEAT. Every reservation below is a real append to a real fabric
+// event log in a fresh temporary directory, through the production door (compute_reserve_against). The
+// host's readings are SUPPLIED (a HostCapacityObservation) so each cell isolates one axis; the pairing
+// claim the_real_observation_reads_this_machines_cpu_and_tasks runs the real producer.
+//
+// "ACROSS A RESTART" IS EACH CALL: compute_reserve_against holds no state between calls -- it reads the
+// partition from the store, folds it from the first event and decides at the head it read -- so the
+// second reservation below is decided by a fresh process-equivalent replay of what the first wrote.
+
+data gib: Int = 1048576
+
+fn fresh_root() -> String {
+  let made = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_capacity_vector.XXXXXX").path
+  let instance = instance_at(root: made)
+  let root_ok = shell.Mkdir.Parents(path: owned_directory_path(t: compute_root_directory(instance: instance)) as String).success
+  let cap_ok = all(compute_capacity_directories(instance: instance), d => shell.Mkdir.Parents(path: owned_directory_path(t: d) as String).success)
+  if root_ok && cap_ok { made as String } else { "" }
+}
+
+fn instance_at(root: String) -> HostDashboardInstance {
+  isolated_dashboard_instance(
+    deployment: deployment_id(name: "capacity-vector-wet" as NonEmptyStr),
+    instance_id: "capacity-vector-wet" as NonEmptyStr,
+    layout: srv1_host_layout(),
+    root: trim(s: root) as FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+    listen_port: 18097,
+    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
+    actuation: DashboardActuating,
+    actuator_host: srv1_host_layout().host_identity,
+  )
+}
+
+fn subject_at(root: String) -> ComputeCapacitySubject {
+  host_capacity_subject_in(requesting: instance_at(root: root), host_home: host_capacity_carrier_of(instance: instance_at(root: root)), pool: ComputeBuildPool).subject
+}
+
+// A four-CPU host with a large task ceiling and io NOT delegated, as srv1 and srv4 read on 2026-11-29.
+fn four_cpu_host() -> HostCapacityObservation {
+  HostCapacityObservation {
+    cpu: HostAxisObserved { ceiling: millicore(count: 4000) },
+    tasks: HostAxisObserved { ceiling: task_count(count: 1000000) },
+    io: IoControllerNotDelegated { controllers: "cpu memory pids" },
+  }
+}
+
+// ONE slot: each seat's CPU share is the WHOLE host, so two seats each fit and jointly need 8000 m of
+// 4000 m -- while their memory (1 GiB each of a 16 GiB appropriation on a 64 GiB host) fits many times.
+fn one_slot_seat() -> SeatShape { HostShareSeat { slots: 1, host: four_cpu_host() } }
+
+fn reserve(subject: ComputeCapacitySubject, reference: String, seat: SeatShape) -> ComputeReservation {
+  compute_reserve_against(
+    subject: subject, appropriation: kibibyte(count: 16 * gib), request: kibibyte(count: gib),
+    reference: reference as NonEmptyStr, term: TermSeconds { seconds: 600 },
+    total: kibibyte(count: 64 * gib), available: kibibyte(count: 64 * gib), seat: seat)
+}
+
+fn granted(r: ComputeReservation) -> Bool {
+  match r {
+    ComputeReserved { grant: _, partition: _, charged: _, store: _ } => true
+    ComputeCapacityFull { dimension: _, wire: _ } => false
+    ComputeHostBelowFloor { requested: _, available: _ } => false
+    ComputeReservationRefused { detail: _ } => false
+  }
+}
+
+fn full_on(r: ComputeReservation, dimension: CapacityDimension) -> Bool {
+  match r {
+    ComputeCapacityFull { dimension: d, wire: w } => d == dimension && string_contains(s: w, pattern: capacity_dimension_wire(d: dimension) as String)
+    ComputeReserved { grant: _, partition: _, charged: _, store: _ } => false
+    ComputeHostBelowFloor { requested: _, available: _ } => false
+    ComputeReservationRefused { detail: _ } => false
+  }
+}
+
+// THE DECISIVE CELL. Two requests that each fit every axis and jointly exceed ONLY CPU: exactly one is
+// granted, the other is refused naming CPU, and a third fresh replay of the same partition still sees
+// the first hold's CPU (it is refused too). On main the seat is memory-only, so the second is admitted.
+test fn two_seats_that_jointly_exceed_only_cpu_cannot_both_admit() -> Bool {
+  let subject = subject_at(root: fresh_root())
+  let first = reserve(subject: subject, reference: "vector-a", seat: one_slot_seat())
+  let second = reserve(subject: subject, reference: "vector-b", seat: one_slot_seat())
+  let third = reserve(subject: subject, reference: "vector-c", seat: one_slot_seat())
+  granted(r: first) && full_on(r: second, dimension: CpuDimension) && full_on(r: third, dimension: CpuDimension)
+}
+
+// THE CONTROL: the same two requests as memory-only seats both admit, so memory alone cannot explain the
+// refusal above -- this is the behaviour main has for every build seat.
+test fn the_same_two_requests_as_memory_only_seats_both_admit() -> Bool {
+  let subject = subject_at(root: fresh_root())
+  granted(r: reserve(subject: subject, reference: "memory-a", seat: MemoryOnlySeat))
+    && granted(r: reserve(subject: subject, reference: "memory-b", seat: MemoryOnlySeat))
+}
+
+// TWO SLOTS: each seat takes half the host's CPU, so two seats admit and a third is refused naming CPU.
+// The grant carries the vector it charged, which is what the unit renders (unit_bounds).
+test fn a_two_slot_build_seat_charges_half_the_host_cpu() -> Bool {
+  let subject = subject_at(root: fresh_root())
+  let seat = HostShareSeat { slots: 2, host: four_cpu_host() }
+  let a = reserve(subject: subject, reference: "half-a", seat: seat)
+  let b = reserve(subject: subject, reference: "half-b", seat: seat)
+  let c = reserve(subject: subject, reference: "half-c", seat: seat)
+  let charged_half = match a {
+    ComputeReserved { grant: _, partition: _, charged: v, store: _ } =>
+      (match v.cpu { Present { value: m } => m.count == 2000  Absent => false })
+        && (match v.tasks { Present { value: t } => t.count == 500000  Absent => false })
+        && kibibyte_count(k: v.memory) == gib
+    ComputeCapacityFull { dimension: _, wire: _ } => false
+    ComputeHostBelowFloor { requested: _, available: _ } => false
+    ComputeReservationRefused { detail: _ } => false
+  }
+  charged_half && granted(r: b) && full_on(r: c, dimension: CpuDimension)
+}
+
+// AN UNREAD AXIS REFUSES THE SEAT. A build seat whose host CPU reading failed would otherwise be admitted
+// unbounded on CPU; it refuses, naming the axis, and nothing is appended.
+test fn a_build_seat_whose_cpu_could_not_be_read_is_refused() -> Bool {
+  let subject = subject_at(root: fresh_root())
+  let host = HostCapacityObservation { cpu: HostAxisUnread { detail: "fixture: unreadable" }, tasks: HostAxisObserved { ceiling: task_count(count: 1000) }, io: IoControllerDelegated }
+  match reserve(subject: subject, reference: "unread", seat: HostShareSeat { slots: 1, host: host }) {
+    ComputeReservationRefused { detail: d } => string_contains(s: d, pattern: "cpu-millicores") && string_contains(s: d, pattern: "fixture: unreadable")
+    ComputeReserved { grant: _, partition: _, charged: _, store: _ } => false
+    ComputeCapacityFull { dimension: _, wire: _ } => false
+    ComputeHostBelowFloor { requested: _, available: _ } => false
+  }
+}
+
+// AN I/O CHARGE REFUSES WHERE IO IS NOT DELEGATED, naming the dimension and the reason, and never renders
+// an inert IO*Max=. Driven through compute_seat with a vector that charges write bandwidth.
+test fn an_io_charge_refuses_where_the_io_controller_is_not_delegated() -> Bool {
+  let root = fresh_root()
+  let subject = subject_at(root: root)
+  let vector = CapacityVector {
+    memory: kibibyte(count: gib), cpu: none, scratch_space: none,
+    io_read_bandwidth: none, io_write_bandwidth: Present { value: bandwidth_of_bytes_per_second(bytes: 1048576) },
+    io_read_operations: none, io_write_operations: none, tasks: none,
+  }
+  match compute_capacity_store(subject: subject) {
+    ComputeCapacityStoreUnready { detail: _ } => false
+    ComputeCapacityStoreReady { store: store } =>
+      match now_epoch_seconds() {
+        Absent => false
+        Present { value: now } =>
+          match compute_seat(subject: subject, store: store, request: vector, reference: "io" as NonEmptyStr, now: now, term: TermSeconds { seconds: 60 },
+              ceilings: seat_capacity_ceilings(memory: kibibyte(count: 16 * gib), seat: one_slot_seat())) {
+            ComputeReservationRefused { detail: d } =>
+              string_contains(s: d, pattern: "io-write-bits-per-second") && string_contains(s: d, pattern: "not delegated")
+            ComputeReserved { grant: _, partition: _, charged: _, store: _ } => false
+            ComputeCapacityFull { dimension: _, wire: _ } => false
+            ComputeHostBelowFloor { requested: _, available: _ } => false
+          }
+      }
+  }
+}
+
+// DELEGATION IS READ FROM cgroup.controllers, word by word: "io" is delegated only as its own word.
+test fn io_delegation_is_read_word_by_word() -> Bool {
+  (match io_controller_standing_of(controllers: "cpu io memory pids\n") { IoControllerDelegated => true  _ => false })
+    && (match io_controller_standing_of(controllers: "cpu memory pids\n") { IoControllerNotDelegated { controllers: c } => c == "cpu memory pids"  _ => false })
+    && (match io_controller_standing_of(controllers: "cpuio memory\n") { IoControllerDelegated => false  _ => true })
+}
+
+// THE PAIRING OBLIGATION: the real producer reads this machine's CPU and task ceilings, and they are
+// readings rather than shapes -- at least one CPU online, a pid_max above the default floor of 301.
+test fn the_real_observation_reads_this_machines_cpu_and_tasks() -> Bool {
+  let o = observe_host_capacity()
+  (match o.cpu { HostAxisObserved { ceiling: c } => c.count >= 1000 && c.count % 1000 == 0  HostAxisUnread { detail: _ } => false })
+    && (match o.tasks { HostAxisObserved { ceiling: t } => t.count > 301  HostAxisUnread { detail: _ } => false })
+}
+
+fn property_words(props: List<SystemdRunProperty>) -> List<String> {
+  props |> map(p => match systemd_run_property_assignment(property: p) {
+    SystemdRunPropertyAssignmentReady { assignment: a } => a
+    SystemdRunPropertyAssignmentRefused { cause: _ } => ""
+  })
+}
+
+// THE UNIT IS BOUNDED BY WHAT THE LEDGER CHARGED. The vector the reservation returns is rendered into the
+// unit: MemoryMax= is its memory in bytes, CPUQuota= its millicores as a percent, TasksMax= its tasks, and
+// no IO*Max= is rendered because no I/O was charged. One value read twice, not two values kept equal.
+test fn the_unit_renders_exactly_the_vector_the_ledger_charged() -> Bool {
+  let subject = subject_at(root: fresh_root())
+  match reserve(subject: subject, reference: "render", seat: HostShareSeat { slots: 2, host: four_cpu_host() }) {
+    ComputeReserved { grant: _, partition: _, charged: v, store: _ } => {
+      let words = property_words(props: compute_grant_unit_properties(bounds: v, working_directory: "/tmp/w"))
+      contains(words, join(["MemoryMax=", to_string(value: kibibyte_count(k: v.memory) * 1024)], ""))
+        && contains(words, "CPUQuota=200%")
+        && contains(words, "TasksMax=500000")
+        && count(filter(words, w => starts_with(s: w, prefix: "IO"))) == 0
+    }
+    ComputeCapacityFull { dimension: _, wire: _ } => false
+    ComputeHostBelowFloor { requested: _, available: _ } => false
+    ComputeReservationRefused { detail: _ } => false
+  }
+}
+
+// AN I/O CHARGE RENDERS AGAINST THE WORKING DIRECTORY'S BACKING DEVICE (systemd.resource-control(5): a
+// non-device path selects the block device of its file system), in bytes per second, read and write as
+// separate properties. This is the renderer only; the capacity door is what refuses an undelegated charge.
+test fn a_charged_io_axis_renders_its_own_property_in_bytes_per_second() -> Bool {
+  let v = CapacityVector {
+    memory: kibibyte(count: 1), cpu: none, scratch_space: none,
+    io_read_bandwidth: none, io_write_bandwidth: Present { value: bandwidth_of_bytes_per_second(bytes: 1048576) },
+    io_read_operations: none, io_write_operations: none, tasks: none,
+  }
+  let words = property_words(props: compute_grant_unit_properties(bounds: v, working_directory: "/tmp/w"))
+  contains(words, "IOWriteBandwidthMax=/tmp/w 1048576")
+    && count(filter(words, w => starts_with(s: w, prefix: "IORead"))) == 0
+    && count(filter(words, w => starts_with(s: w, prefix: "CPUQuota="))) == 0
+}

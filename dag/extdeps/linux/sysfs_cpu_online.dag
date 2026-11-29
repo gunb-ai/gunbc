@@ -1,0 +1,62 @@
+module extdeps.linux.sysfs_cpu_online
+
+import std.types { String, List, Int }
+import std.nat { Nat }
+import std.algebra { trim }
+import std.optional { Present, Absent }
+import extdeps.external_authority { ExternalAuthority }
+import extdeps.uri { Uri, Https }
+
+data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "docs.kernel.org/admin-guide/cputopology.html"
+  }
+}
+
+// /sys/devices/system/cpu/online: "CPUs that are online and being scheduled" (Documentation/admin-guide/
+// cputopology.rst), printed in the kernel's cpulist format -- comma-separated elements, each a decimal CPU
+// number or an inclusive range "a-b" (lib/vsprintf.c %*pbl, the format bitmap_parselist reads back).
+data sysfs_cpu_online_path: String = "/sys/devices/system/cpu/online"
+
+fn cpu_list_element_count(element: String) -> Nat? {
+  let parts = split(s: element, delimiter: "-")
+  if length(parts) == 1 {
+    match parse_int(s: element) { Absent => none  Present { value: n } => if n < 0 { none } else { Present { value: 1 } } }
+  } else if length(parts) == 2 {
+    match parts.get(index: 0) {
+      Absent => none
+      Present { value: a } =>
+        match parts.get(index: 1) {
+          Absent => none
+          Present { value: b } =>
+            match parse_int(s: a) {
+              Absent => none
+              Present { value: lo } =>
+                match parse_int(s: b) {
+                  Absent => none
+                  Present { value: hi } => if lo < 0 || hi < lo { none } else { Present { value: hi - lo + 1 } }
+                }
+            }
+        }
+    }
+  } else {
+    none
+  }
+}
+
+// THE NUMBER OF CPUs A cpulist NAMES. Any element that is not a CPU number or an ordered range makes the
+// whole reading absent: an unparseable list is no count, never a partial one.
+fn cpu_list_count(text: String) -> Nat? {
+  let body = trim(s: text)
+  if body == "" {
+    none
+  } else {
+    fold(split(s: body, delimiter: ","), init: Present { value: 0 }, f: (acc, e) =>
+      match acc {
+        Absent => none
+        Present { value: n } =>
+          match cpu_list_element_count(element: trim(s: e)) { Absent => none  Present { value: c } => Present { value: n + c } }
+      })
+  }
+}

@@ -34,6 +34,7 @@ import gunbc.fabric.fabric_source_snapshot {
   snapshot_identity_refusal_detail, admit_relative_source_path, RelativePathRefused, RelativePathAdmitted, snapshot_path_inside_composition,
 }
 import product.fabric.work { SourceManifestRef }
+import product.capacity.capacity_vector { CapacityVector }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_null_sha1_object_id, git_object_id_wire_hex }
 import extdeps.systemd { SystemdUnitProperty, ExecStopProperty, ExecStopPostProperty, BindPathsProperty, systemd_unit_property_wire }
 import extdeps.systemd.systemd_run {
@@ -937,10 +938,11 @@ fn compute_dependency_program(dependency: ComputeDependency, bin: GunbcBinary) -
 
 // THE PROPERTIES ARE A FOLD SO THE BOUND POLICY IS CHECKABLE, and the fold is
 // gunbc.compute.unit_bounds compute_grant_unit_properties -- the one authority from a grant to a
-// unit, shared with the agent session's unit. A compute unit states no process bounds.
-fn compute_unit_properties(layout: ComputeLayout, granted: Kibibyte, path_virtualization: ComputeUnitPathVirtualization) -> List<SystemdRunProperty> {
+// unit, shared with the agent session's unit. `bounds` is the vector the seat CHARGED, so the unit is
+// bounded on exactly the axes the ledger reserved.
+fn compute_unit_properties(layout: ComputeLayout, bounds: CapacityVector, path_virtualization: ComputeUnitPathVirtualization) -> List<SystemdRunProperty> {
   concat(
-    compute_grant_unit_properties(granted: granted, working_directory: compute_unit_working_directory(layout: layout, path_virtualization: path_virtualization), process_bounds: none),
+    compute_grant_unit_properties(bounds: bounds, working_directory: compute_unit_working_directory(layout: layout, path_virtualization: path_virtualization)),
     compute_path_virtualization_properties(layout: layout, path_virtualization: path_virtualization),
   )
 }
@@ -1235,7 +1237,7 @@ fn compute_seat_stop_observations(instance: HostDashboardInstance, identity: Str
 // launcher_env is applied to the systemd-run process via env(1), not as unit --setenv. Empty is
 // inherit; a cold instrument supplies XDG_RUNTIME_DIR / DBUS_SESSION_BUS_ADDRESS when the job env
 // has none. One fold: production and the instrument both call this.
-fn compute_run_unit(instance: HostDashboardInstance, layout: ComputeLayout, identity_hex: String, argv: List<String>, env: List<SystemdSetenvBinding>, launcher_env: List<EnvBinding>, granted: Kibibyte, user_runtime_dir: FilePath, stop_observations: List<ComputeUnitStopObservation>, path_virtualization: ComputeUnitPathVirtualization, lease_expires_at: EpochSecs? = none) -> ComputeUnitRunReading {
+fn compute_run_unit(instance: HostDashboardInstance, layout: ComputeLayout, identity_hex: String, argv: List<String>, env: List<SystemdSetenvBinding>, launcher_env: List<EnvBinding>, bounds: CapacityVector, user_runtime_dir: FilePath, stop_observations: List<ComputeUnitStopObservation>, path_virtualization: ComputeUnitPathVirtualization, lease_expires_at: EpochSecs? = none) -> ComputeUnitRunReading {
   let systemd_run = match instance.toolchain.systemd_run { Present { value: p } => p as String  Absent => "" }
   if systemd_run == "" {
     ComputeUnitRunExecuted { run: ComputeUnitRun {
@@ -1261,18 +1263,18 @@ fn compute_run_unit(instance: HostDashboardInstance, layout: ComputeLayout, iden
         ComputeUnitLeaseSpent { expires_at: e, now: n } => ComputeUnitLeaseSpentAtLaunch { expires_at: e, now: n }
         ComputeUnitLeaseUnlaunchable { cause } => ComputeUnitLeaseRefused { cause: cause }
         ComputeUnitNotLeased =>
-          compute_run_unit_submit(systemd_run: systemd_run, standing: standing, layout: layout, identity_hex: identity_hex, argv: argv, env: env, launcher_env: launcher_env, granted: granted, user_runtime_dir: user_runtime_dir, path_virtualization: path_virtualization, properties: stop_properties, setenv: [], lease: none)
+          compute_run_unit_submit(systemd_run: systemd_run, standing: standing, layout: layout, identity_hex: identity_hex, argv: argv, env: env, launcher_env: launcher_env, bounds: bounds, user_runtime_dir: user_runtime_dir, path_virtualization: path_virtualization, properties: stop_properties, setenv: [], lease: none)
         ComputeUnitLeaseLaunchable { bound: lease_bound, properties: lease_properties, setenv: lease_setenv } =>
-          compute_run_unit_submit(systemd_run: systemd_run, standing: standing, layout: layout, identity_hex: identity_hex, argv: argv, env: env, launcher_env: launcher_env, granted: granted, user_runtime_dir: user_runtime_dir, path_virtualization: path_virtualization, properties: concat(stop_properties, lease_properties), setenv: lease_setenv, lease: Present { value: lease_bound })
+          compute_run_unit_submit(systemd_run: systemd_run, standing: standing, layout: layout, identity_hex: identity_hex, argv: argv, env: env, launcher_env: launcher_env, bounds: bounds, user_runtime_dir: user_runtime_dir, path_virtualization: path_virtualization, properties: concat(stop_properties, lease_properties), setenv: lease_setenv, lease: Present { value: lease_bound })
       }
   }
   }
 }
 
-fn compute_run_unit_submit(systemd_run: String, standing: SummaryFormatStanding, layout: ComputeLayout, identity_hex: String, argv: List<String>, env: List<SystemdSetenvBinding>, launcher_env: List<EnvBinding>, granted: Kibibyte, user_runtime_dir: FilePath, path_virtualization: ComputeUnitPathVirtualization, properties: List<SystemdRunProperty>, setenv: List<SystemdSetenvBinding>, lease: ComputeUnitLeaseBound?) -> ComputeUnitRunReading {
+fn compute_run_unit_submit(systemd_run: String, standing: SummaryFormatStanding, layout: ComputeLayout, identity_hex: String, argv: List<String>, env: List<SystemdSetenvBinding>, launcher_env: List<EnvBinding>, bounds: CapacityVector, user_runtime_dir: FilePath, path_virtualization: ComputeUnitPathVirtualization, properties: List<SystemdRunProperty>, setenv: List<SystemdSetenvBinding>, lease: ComputeUnitLeaseBound?) -> ComputeUnitRunReading {
     match gunbc_user_work_wait_command(
       unit: compute_unit_name(identity_hex: identity_hex),
-      properties: concat(compute_unit_properties(layout: layout, granted: granted, path_virtualization: path_virtualization), properties),
+      properties: concat(compute_unit_properties(layout: layout, bounds: bounds, path_virtualization: path_virtualization), properties),
       setenv_bindings: concat(
         concat(
           concat(
@@ -2446,6 +2448,7 @@ fn compute_run_opened(
   op: WorkOperation,
   dependency: ComputeDependency,
   grant: WorkClassGrant,
+  charged: CapacityVector,
   reference: NonEmptyStr,
   reservation: ComputeReservation,
   opened: AttemptGate,
@@ -2453,7 +2456,7 @@ fn compute_run_opened(
   requested_deadline: EpochSecs? = none,
 ) -> ProvideResult {
   let granted = work_class_grant_amount(g: grant)
-  let attempt = compute_run_leased(instance: instance, commit: commit, layout: layout, identity: identity, op: op, dependency: dependency, granted: granted, grant_was_ceiling: work_class_grant_is_ceiling(g: grant), opened: opened, expires_at: expires_at)
+  let attempt = compute_run_leased(instance: instance, commit: commit, layout: layout, identity: identity, op: op, dependency: dependency, charged: charged, grant_was_ceiling: work_class_grant_is_ceiling(g: grant), opened: opened, expires_at: expires_at)
   if !compute_attempt_retries_at_ceiling(grant: grant, attempt: attempt) {
     compute_run_and_settle(instance: instance, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, grant: grant, attempt: attempt, reference: reference, reservation: reservation)
   } else {
@@ -2495,16 +2498,16 @@ fn compute_run_opened(
             let retry_opened = AttemptGateReady { record: rec, generation: g }
             let retry_reservation = compute_reserve_termed(instance: instance, reference: retry_reference, requested_deadline: requested_deadline, request: ceiling)
             match retry_reservation {
-              ComputeCapacityFull { wire: w } =>
+              ComputeCapacityFull { dimension: _, wire: w } =>
                 compute_refused_after_open(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: retry_opened, cause: HostComputeCapacityFull { wire: w })
               ComputeHostBelowFloor { requested: rq, available: av } =>
                 compute_refused_after_open(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: retry_opened, cause: HostBelowMemoryFloor { requested: rq, available: av })
               ComputeReservationRefused { detail: d } =>
                 compute_refused_after_open(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: retry_opened, cause: ComputeCapacityLedgerUnavailable { detail: d })
-              ComputeReserved { grant: retry_lease, partition: _, amount: _, store: _ } =>
+              ComputeReserved { grant: retry_lease, partition: _, charged: retry_charged, store: _ } =>
                 compute_run_ceiling_retry(
                   instance: instance, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op,
-                  dependency: dependency, grant: retry_grant, reference: retry_reference, reservation: retry_reservation, opened: retry_opened, expires_at: retry_lease.expires_at)
+                  dependency: dependency, grant: retry_grant, charged: retry_charged, reference: retry_reference, reservation: retry_reservation, opened: retry_opened, expires_at: retry_lease.expires_at)
             }
           }
         },
@@ -2526,6 +2529,7 @@ fn compute_run_ceiling_retry(
   op: WorkOperation,
   dependency: ComputeDependency,
   grant: WorkClassGrant,
+  charged: CapacityVector,
   reference: NonEmptyStr,
   reservation: ComputeReservation,
   opened: AttemptGate,
@@ -2537,7 +2541,7 @@ fn compute_run_ceiling_retry(
     AttemptGateReady { record: rec, generation: g } => {
       let retry = compute_run_leased(
         instance: instance, commit: commit, layout: layout, identity: identity, op: op, dependency: dependency,
-        granted: work_class_grant_amount(g: grant), grant_was_ceiling: true, opened: AttemptGateReady { record: rec, generation: g }, expires_at: expires_at)
+        charged: charged, grant_was_ceiling: true, opened: AttemptGateReady { record: rec, generation: g }, expires_at: expires_at)
       compute_run_and_settle(instance: instance, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, grant: grant, attempt: retry, reference: reference, reservation: reservation)
     }
   }
@@ -3644,16 +3648,16 @@ fn compute_reserve_opened(
 ) -> ProvideResult {
   let reservation = compute_reserve_termed(instance: instance, reference: reference, requested_deadline: requested_deadline, request: work_class_grant_amount(g: grant))
   match reservation {
-    ComputeCapacityFull { wire: w } =>
+    ComputeCapacityFull { dimension: _, wire: w } =>
       compute_refused_after_open(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: opened, cause: HostComputeCapacityFull { wire: w })
     ComputeHostBelowFloor { requested: rq, available: av } =>
       compute_refused_after_open(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: opened, cause: HostBelowMemoryFloor { requested: rq, available: av })
     ComputeReservationRefused { detail: d } =>
       compute_refused_after_open(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: opened, cause: ComputeCapacityLedgerUnavailable { detail: d })
-    ComputeReserved { grant: lease, partition: _, amount: _, store: _ } =>
+    ComputeReserved { grant: lease, partition: _, charged: charged, store: _ } =>
       compute_run_opened(
         instance: instance, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op,
-        dependency: dependency, grant: grant, reference: reference, reservation: reservation, opened: opened, expires_at: lease.expires_at, requested_deadline: requested_deadline)
+        dependency: dependency, grant: grant, charged: charged, reference: reference, reservation: reservation, opened: opened, expires_at: lease.expires_at, requested_deadline: requested_deadline)
   }
 }
 
@@ -4010,7 +4014,7 @@ fn compute_run_leased(
   identity: String,
   op: WorkOperation,
   dependency: ComputeDependency,
-  granted: Kibibyte,
+  charged: CapacityVector,
   grant_was_ceiling: Bool,
   opened: AttemptGate,
   expires_at: EpochSecs,
@@ -4039,7 +4043,7 @@ fn compute_run_leased(
         AttemptGateReady { record: rec2, generation: g2 } =>
           compute_spawn_and_collect(
             instance: instance, layout: layout, identity: identity, op: op, dependency: dependency,
-            granted: granted, grant_was_ceiling: grant_was_ceiling, reference: rec2.reference, launched: AttemptGateReady { record: rec2, generation: g2 }, expires_at: expires_at)
+            charged: charged, grant_was_ceiling: grant_was_ceiling, reference: rec2.reference, launched: AttemptGateReady { record: rec2, generation: g2 }, expires_at: expires_at)
       }
   }
 }
@@ -4050,7 +4054,7 @@ fn compute_spawn_and_collect(
   identity: String,
   op: WorkOperation,
   dependency: ComputeDependency,
-  granted: Kibibyte,
+  charged: CapacityVector,
   grant_was_ceiling: Bool,
   reference: String,
   launched: AttemptGate,
@@ -4073,7 +4077,7 @@ fn compute_spawn_and_collect(
   if is_compute_command_refused(command: command) {
     compute_claim_refusal_attempt(identity: identity, command: command, launched: launched)
   } else {
-    match compute_unit_run_split(identity: identity, reading: compute_run_unit(instance: instance, layout: layout, identity_hex: identity, argv: compute_command_argv_words_of(command: command), env: compute_operation_env(op: op), launcher_env: [], granted: granted, user_runtime_dir: user_runtime_dir, stop_observations: compute_seat_stop_observations(instance: instance, identity: identity, reference: reference), path_virtualization: NoPathVirtualization, lease_expires_at: Present { value: expires_at })) {
+    match compute_unit_run_split(identity: identity, reading: compute_run_unit(instance: instance, layout: layout, identity_hex: identity, argv: compute_command_argv_words_of(command: command), env: compute_operation_env(op: op), launcher_env: [], bounds: charged, user_runtime_dir: user_runtime_dir, stop_observations: compute_seat_stop_observations(instance: instance, identity: identity, reference: reference), path_virtualization: NoPathVirtualization, lease_expires_at: Present { value: expires_at })) {
     // THE SEAT WAS NOT STARTED, AND THE REFUSAL SAYS WHY: no attempt reaches the pool, so no charge is opened for a run
     // that could never have its end observed (compute_unit_run_split names each cause).
     ComputeUnitNotStarted { outcome } =>
@@ -4088,7 +4092,7 @@ fn compute_spawn_and_collect(
   ComputeAttempt {
     outcome: match run {
       ComputeExecFailed { exit_code, stdout: _, stderr: _ } =>
-        compute_failed_unit_outcome(summary: summary, identity: identity, exit_code: exit_code, op: op, granted: granted, grant_was_ceiling: grant_was_ceiling, log_path: compute_work_log_path(records: layout.records), lease: unit_run.lease, ended_at: unit_run.ended_at)
+        compute_failed_unit_outcome(summary: summary, identity: identity, exit_code: exit_code, op: op, granted: charged.memory, grant_was_ceiling: grant_was_ceiling, log_path: compute_work_log_path(records: layout.records), lease: unit_run.lease, ended_at: unit_run.ended_at)
       ComputeExecOk { stdout: _, stderr: _ } =>
         match compute_return_outputs(instance: instance, layout: layout, declared: work_declared_outputs(op: op)) {
           OutputsMismatch { detail } => WorkOutputMismatch { identity: identity, detail: detail }

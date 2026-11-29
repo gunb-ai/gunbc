@@ -146,6 +146,19 @@ type SystemdUnitProperty
   // transient unit accepts (systemd-run(1) --property), so the action belongs to the manager, not to a command.
   | SuccessActionProperty
   | FailureActionProperty
+  // systemd.resource-control(5) IOReadBandwidthMax= / IOWriteBandwidthMax= / IOReadIOPSMax= / IOWriteIOPSMax=:
+  // per-device ceilings on the unit's block I/O, each set as "PATH VALUE" -- PATH is a block device node or
+  // any file, in which case the backing block device of the file system holding it is used; VALUE is bytes
+  // per second (K/M/G/T suffixes, base 1024) or operations per second. They realize the cgroup v2 io
+  // controller's io.max rbps/wbps/riops/wiops keys, so they bind only where the io controller is enabled
+  // for the unit's cgroup -- under a user manager, only where io is delegated to it (Delegate=).
+  | IOReadBandwidthMaxProperty
+  | IOWriteBandwidthMaxProperty
+  | IOReadIOPSMaxProperty
+  | IOWriteIOPSMaxProperty
+  // systemd.resource-control(5) IODeviceWeight=: "PATH WEIGHT", the proportional share (1..10000) of one
+  // device's I/O time under contention -- a SHARE, not a ceiling, exactly as CPUWeight= is to CPUQuota=.
+  | IODeviceWeightProperty
 
 // THE WIRE SPELLING AS A SEALED WORD, SO THE CLOSED TYPE SURVIVES ALL THE WAY TO THE ARGV.
 //
@@ -244,6 +257,11 @@ fn systemd_unit_property_wire(property: SystemdUnitProperty) -> NonEmptyStr {
     ExecConditionProperty => "ExecCondition" as NonEmptyStr
     SuccessActionProperty => "SuccessAction" as NonEmptyStr
     FailureActionProperty => "FailureAction" as NonEmptyStr
+    IOReadBandwidthMaxProperty => "IOReadBandwidthMax" as NonEmptyStr
+    IOWriteBandwidthMaxProperty => "IOWriteBandwidthMax" as NonEmptyStr
+    IOReadIOPSMaxProperty => "IOReadIOPSMax" as NonEmptyStr
+    IOWriteIOPSMaxProperty => "IOWriteIOPSMax" as NonEmptyStr
+    IODeviceWeightProperty => "IODeviceWeight" as NonEmptyStr
   }
 }
 
@@ -328,6 +346,13 @@ fn systemd_property_carries_paths(property: SystemdUnitProperty) -> Bool {
     ExecConditionProperty => true
     SuccessActionProperty => false
     FailureActionProperty => false
+    // The PATH of an IO*Max= / IODeviceWeight= assignment names the DEVICE whose queue is bounded; the unit is
+    // not handed it and gains no access to it, so these do not carry paths in this predicate's sense.
+    IOReadBandwidthMaxProperty => false
+    IOWriteBandwidthMaxProperty => false
+    IOReadIOPSMaxProperty => false
+    IOWriteIOPSMaxProperty => false
+    IODeviceWeightProperty => false
   }
 }
 

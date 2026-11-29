@@ -1,6 +1,7 @@
 module test.claim.roadmap.worker_root_equivalent_socket_witness
 
 import gunbc.roadmap.dispatch_worker_unit_confinement { session_process_bounds }
+import product.capacity.capacity_vector { memory_only_vector }
 import std.types { Bool, String, List, NonEmptyStr }
 import extdeps.exec.command { argv_words }
 import extdeps.systemd.systemd_run {
@@ -52,7 +53,7 @@ test fn the_review_audit_and_supervisor_units_deny_the_sockets() -> Bool {
 }
 
 test fn the_verification_compute_unit_denies_the_sockets() -> Bool {
-  denies_every_socket(props: compute_grant_unit_properties(granted: kibibyte(count: 1024), working_directory: "/wt", process_bounds: none))
+  denies_every_socket(props: compute_grant_unit_properties(bounds: memory_only_vector(memory: kibibyte(count: 1024)), working_directory: "/wt"))
 }
 
 // CLAIM 3 (control): the denial removes socket paths only; the worker keeps its writable set.

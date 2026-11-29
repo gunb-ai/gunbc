@@ -1,6 +1,7 @@
 module gunbc.instruments.compute_wrong_capture
 
 import gunbc.compute.compute_attempt_slots_root { compute_seat_directory, ComputeFlatSeat }
+import product.capacity.capacity_vector { memory_only_vector }
 import gunbc.owned_directory { owned_directory_path }
 import gunbc.host.user_session_runtime { UserSessionRuntimeBound, UserSessionRuntimeAbsent, observe_user_session_runtime, user_session_unit_setenv, user_session_launcher_env }
 import std.types { String, Bool, Int, List, FilePath, NonEmptyStr }
@@ -168,7 +169,7 @@ fn wrong_capture_build(
     argv: compute_build_command_argv(instance: instance, layout: layout, op: work_default_build(), dependency: NoComputeDependency),
     env: wrong_capture_unit_env(runtime_dir: runtime_dir, homes: homes),
     launcher_env: user_session_launcher_env(runtime_dir: runtime_dir),
-    granted: compute_run_unit_cold_unit_grant(),
+    bounds: memory_only_vector(memory: compute_run_unit_cold_unit_grant()),
     user_runtime_dir: runtime_dir,
     // NoStopObservation: this instrument's evidence is the staged output blobs it reads out of the
     // target directory itself. From the unit's reading it takes only whether the build succeeded, so

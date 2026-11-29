@@ -7,6 +7,7 @@ import std.types { String, NonEmptyStr, Int, Bool, List, FilePath }
 import std.disposition { Disposition, Terminal }
 import std.measure { ByteSize, byte_size, HardwareThreadCount, hardware_thread_count, hardware_thread_count_value }
 import std.filesystem { path_basename }
+import std.optional { Present, Absent }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 import extdeps.languages.json.emit {
@@ -222,11 +223,31 @@ data firecracker_block_sector_size: ByteSize = byte_size(count: 512)
 // A drive is identified by a caller-chosen id and is EITHER the root device or not. Upstream lets
 // both flags be set independently; modelling is_root_device as a Bool beside is_read_only keeps
 // the upstream shape rather than inventing a coproduct the API does not have.
+// THE I/O RATE LIMITER, AS THE PINNED RELEASE'S API DECLARES IT (firecracker v1.16.1
+// src/firecracker/swagger/firecracker.yaml RateLimiter / TokenBucket; docs/api_requests/patch-block.md and
+// docs/design.md "I/O rate limiting"). A limiter is up to two token buckets: `bandwidth` counts bytes and
+// `ops` counts I/O operations. A bucket holds `size` tokens and refills completely every `refill_time`
+// milliseconds, so its sustained rate is size per refill_time; `one_time_burst` is an extra allowance spent
+// once at start and never refilled. An absent bucket is unlimited in that unit, which is the upstream
+// default, not a value this model invents. The limiter bounds the device as a whole: upstream has ONE
+// bandwidth bucket per drive, not one per direction.
+type FirecrackerTokenBucket {
+  size: Int
+  one_time_burst: Int?
+  refill_time: Int
+}
+
+type FirecrackerRateLimiter {
+  bandwidth: FirecrackerTokenBucket?
+  ops: FirecrackerTokenBucket?
+}
+
 type FirecrackerDrive {
   drive_id: NonEmptyStr
   path_on_host: FilePath
   is_root_device: Bool
   is_read_only: Bool
+  rate_limiter: FirecrackerRateLimiter?
 }
 
 // host_dev_name is the HOST's tap device. The guest MAC is caller-assigned; upstream generates one
@@ -320,13 +341,32 @@ fn firecracker_boot_source_json(b: FirecrackerBootSource) -> JsonValue {
   ])
 }
 
+fn firecracker_token_bucket_json(b: FirecrackerTokenBucket) -> JsonValue {
+  json_object(members: concat(
+    [json_kv(key: "size", value: json_int(n: b.size))],
+    concat(
+      match b.one_time_burst { Absent => []  Present { value: n } => [json_kv(key: "one_time_burst", value: json_int(n: n))] },
+      [json_kv(key: "refill_time", value: json_int(n: b.refill_time))],
+    ),
+  ))
+}
+
+fn firecracker_rate_limiter_json(r: FirecrackerRateLimiter) -> JsonValue {
+  json_object(members: concat(
+    match r.bandwidth { Absent => []  Present { value: b } => [json_kv(key: "bandwidth", value: firecracker_token_bucket_json(b: b))] },
+    match r.ops { Absent => []  Present { value: b } => [json_kv(key: "ops", value: firecracker_token_bucket_json(b: b))] },
+  ))
+}
+
+// AN ABSENT LIMITER IS AN ABSENT MEMBER, so a drive with none renders exactly the document it rendered
+// before the limiter was modeled.
 fn firecracker_drive_json(d: FirecrackerDrive) -> JsonValue {
-  json_object(members: [
+  json_object(members: concat([
     json_kv(key: "drive_id", value: json_string(s: d.drive_id as String)),
     json_kv(key: "path_on_host", value: json_string(s: d.path_on_host as String)),
     json_kv(key: "is_root_device", value: json_bool(b: d.is_root_device)),
     json_kv(key: "is_read_only", value: json_bool(b: d.is_read_only)),
-  ])
+  ], match d.rate_limiter { Absent => []  Present { value: r } => [json_kv(key: "rate_limiter", value: firecracker_rate_limiter_json(r: r))] }))
 }
 
 fn firecracker_network_interface_json(n: FirecrackerNetworkInterface) -> JsonValue {

@@ -64,7 +64,7 @@ import gunbc.live_deploy.slice_bounds { user_work_slice_unit_name }
 import gunbc.compute.unit_bounds {
   user_work_scope_service_unit_suffix, user_work_scope_scope_unit_suffix,
 }
-import gunbc.compute.host_capacity { compute_launching_uid }
+import gunbc.compute.host_capacity { compute_launching_uid, user_manager_cgroup_dir }
 import extdeps.filesystem.filesystem_io {
   Filesystem,
   FilesystemExactRead, FilesystemExactPathRead, FilesystemExactPathAbsent,
@@ -74,11 +74,6 @@ import extdeps.filesystem.filesystem_io {
 
 // ── THE DERIVATION ────────────────────────────────────────────────────────────────────────────
 
-data seat_user_slice_head: String = "user-"
-data seat_slice_tail: String = ".slice"
-data seat_user_service_head: String = "user@"
-data seat_user_service_tail: String = ".service"
-data seat_slice_directory: String = "user.slice"
 // The manager's default placement for transient units that carry no Slice=, and the declared-slice
 // parent's grandparent. Both are children of the user manager's own directory, which is the ROOT of
 // every enumeration below: if it cannot be listed, no absence anywhere under it is established.
@@ -100,17 +95,12 @@ fn seat_cgroup_candidate_parents() -> List<String> {
   [user_work_slice_unit_name as String, seat_default_app_slice]
 }
 
-// THE ROOT OF EVERY ENUMERATION: the seat's user manager's own directory.
-fn seat_user_service_dir(mount: NonEmptyStr, uid: Nat) -> NonEmptyStr {
-  cgroup_v2_child_path(
-    parent: cgroup_v2_child_path(
-      parent: cgroup_v2_child_path(parent: mount, child: seat_slice_directory as NonEmptyStr),
-      child: join([seat_user_slice_head, to_string(value: uid), seat_slice_tail], "") as NonEmptyStr),
-    child: join([seat_user_service_head, to_string(value: uid), seat_user_service_tail], "") as NonEmptyStr)
-}
+// THE ROOT OF EVERY ENUMERATION: the seat's user manager's own directory, spelled once by
+// gunbc.compute.host_capacity user_manager_cgroup_dir (the capacity door reads the same directory's
+// cgroup.controllers to learn which limits can bind below it).
 
 fn seat_cgroup_candidate_dir(mount: NonEmptyStr, uid: Nat, parent_relative: String) -> NonEmptyStr {
-  let base = seat_user_service_dir(mount: mount, uid: uid)
+  let base = user_manager_cgroup_dir(mount: mount, uid: uid)
   if parent_relative == "." {
     base
   } else {
@@ -256,7 +246,7 @@ fn parent_standing_from_exact_read(parent: String, read: FilesystemExactRead) ->
 // THE OBSERVATION, at a mount the witness can fake. Production passes the kernel's own row through
 // observe_seat_cgroup_end_proof below; a witness plants a whole fake tree under its own directory.
 fn observe_seat_cgroup(mount: NonEmptyStr, uid: Nat, unit: NonEmptyStr) -> SeatCgroupEndProof {
-  let root = seat_user_service_dir(mount: mount, uid: uid)
+  let root = user_manager_cgroup_dir(mount: mount, uid: uid)
   // The manager's own directory gates everything: if it cannot be listed, nothing under it is
   // enumerated, and a listing that succeeds without naming a documented parent's directory is still
   // a successful listing of that parent (empty), so only per-parent listing failures and the root

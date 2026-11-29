@@ -1,6 +1,7 @@
 module test.claim.compute.compute_seat_term_witness
 
 import std.types { Bool, String, List, NonEmptyStr, EpochSecs }
+import product.capacity.capacity_vector { memory_only_vector }
 import std.optional { Present, Absent }
 import std.measure { kibibyte, second, second_count }
 import std.durable_exclusive_hold { HolderLivenessUnobservable }
@@ -155,7 +156,7 @@ test fn the_leased_unit_carries_its_start_check_timeouts_and_runtime() -> Bool {
           let start_ok = match setting_value(properties: properties, wanted: "TimeoutStartSec") { Present { value: v } => v == to_string(value: second_count(s: compute_unit_start_timeout))  Absent => false }
           let stop_ok = match setting_value(properties: properties, wanted: "TimeoutStopSec") { Present { value: v } => v == to_string(value: second_count(s: compute_unit_stop_timeout))  Absent => false }
           let env_ok = setenv |> any(s => (s.name as String) == (compute_unit_start_guard_variable as String) && (s.value as String).contains("-lt"))
-          let unleased = compute_grant_unit_properties(granted: kibibyte(count: 1024), working_directory: "/tmp", process_bounds: Absent)
+          let unleased = compute_grant_unit_properties(bounds: memory_only_vector(memory: kibibyte(count: 1024)), working_directory: "/tmp")
           let unleased_ok = ["RuntimeMaxSec", "TimeoutStopSec", "TimeoutStartSec", "ExecCondition"] |> all(k => match setting_value(properties: unleased, wanted: k) { Absent => true  Present { value: _ } => false })
           // THE WHOLE LAUNCH RENDERS: the settings and the guard's environment go through systemd-run's own projection,
           // which refuses a value it cannot carry (a guard program ending in a newline was the first such refusal).

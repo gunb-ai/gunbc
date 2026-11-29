@@ -230,18 +230,36 @@ test fn a_one_dimensional_hold_carries_no_companions_member() -> Bool {
 
 test fn a_vector_hold_round_trips_through_the_wire() -> Bool {
   let text = w_wire(payload: w_first_hold().event.payload)
-  text.contains("\"companions\": {\"cpu-millicores\": 3000, \"tasks\": 100}")
+  text.contains("\"kind\": \"acquired-vector\"")
+    && text.contains("\"companions\": {\"cpu-millicores\": 3000, \"tasks\": 100}")
     && (match pool_event_decode(text: text) {
       EventUndecodable { reason: _ } => false
       EventDecoded { event: e } => e.payload == w_first_hold().event.payload
     })
 }
 
+fn w_acquire_text(kind: String, companions: String) -> String {
+  join(["{\"schema\":\"capacity-pool-event/v1\",\"partition\":\"p\",\"parent\":\"\",\"recorded_at\":1,\"actor\":\"w\",\"kind\":\"", kind,
+    "\",\"reference\":\"r\",\"amount\":1,\"term_seconds\":60", companions, "}"], "")
+}
+
+fn w_decodes(text: String) -> Bool {
+  match pool_event_decode(text: text) { EventUndecodable { reason: _ } => false  EventDecoded { event: _ } => true }
+}
+
 test fn an_empty_or_unknown_companions_member_is_undecodable() -> Bool {
-  let head = "{\"schema\":\"capacity-pool-event/v1\",\"partition\":\"p\",\"parent\":\"\",\"recorded_at\":1,\"actor\":\"w\",\"kind\":\"acquired\",\"reference\":\"r\",\"amount\":1,\"term_seconds\":60,\"companions\":"
-  (match pool_event_decode(text: join([head, "{}}"], "")) { EventUndecodable { reason: _ } => true  EventDecoded { event: _ } => false })
-    && (match pool_event_decode(text: join([head, "{\"gpu-count\":1}}"], "")) { EventUndecodable { reason: _ } => true  EventDecoded { event: _ } => false })
-    && (match pool_event_decode(text: join([head, "{\"tasks\":5}}"], "")) { EventUndecodable { reason: _ } => false  EventDecoded { event: _ } => true })
+  !w_decodes(text: w_acquire_text(kind: "acquired-vector", companions: ",\"companions\":{}"))
+    && !w_decodes(text: w_acquire_text(kind: "acquired-vector", companions: ",\"companions\":{\"gpu-count\":1}"))
+    && w_decodes(text: w_acquire_text(kind: "acquired-vector", companions: ",\"companions\":{\"tasks\":5}"))
+}
+
+// THE KIND WORD AND THE COMPANIONS MEMBER MUST AGREE. A companions member under "acquired" is exactly the
+// record a pre-vector reader would mis-fold as memory-only, so this reader refuses it too; and a vector
+// kind with no companions is not a spelling the encoder writes.
+test fn a_companions_member_under_the_scalar_kind_is_undecodable() -> Bool {
+  !w_decodes(text: w_acquire_text(kind: "acquired", companions: ",\"companions\":{\"tasks\":5}"))
+    && !w_decodes(text: w_acquire_text(kind: "acquired-vector", companions: ""))
+    && w_decodes(text: w_acquire_text(kind: "acquired", companions: ""))
 }
 
 // EVERY DIMENSION'S WIRE WORD DECODES BACK TO IT, so the roster the decoder reads names every member.

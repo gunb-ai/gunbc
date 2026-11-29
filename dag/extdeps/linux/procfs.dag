@@ -33,6 +33,9 @@ type ProcfsPath
   | ProcNetPnp
   | ProcSelfMountinfo
   | ProcUptime
+  // proc(5) /proc/sys/kernel/pid_max: one decimal, the value at which PIDs wrap -- one greater than the
+  // largest PID the kernel allocates, so the kernel's ceiling on concurrent tasks (processes and threads).
+  | ProcSysKernelPidMax
 
 // A FILE UNDER ONE PROCESS'S DIRECTORY, /proc/<pid>/<file> (proc(5)): stat and cmdline are
 // world-readable; exe, fd and environ need ptrace-read access to the process, so only a reader running
@@ -89,6 +92,7 @@ fn procfs_path_literal(p: ProcfsPath) -> NonEmptyStr {
     ProcNetPnp => "/proc/net/pnp"
     ProcSelfMountinfo => "/proc/self/mountinfo"
     ProcUptime => "/proc/uptime"
+    ProcSysKernelPidMax => "/proc/sys/kernel/pid_max"
   }
 }
 
@@ -127,6 +131,7 @@ data procfs_paths_read_by_this_repository: List<ProcfsPath> = [
   ProcSelfMountinfo,
   ProcNetPnp,
   ProcUptime,
+  ProcSysKernelPidMax,
 ]
 
 // THE TRANSPORT FOR READING procfs ON A HOST THAT MAY NOT BE THIS ONE. Every earlier procfs read in
@@ -343,6 +348,7 @@ fn procfs_path_provision(p: ProcfsPath) -> ProcfsPathProvision {
     ProcNetPnp => ProvidedWhenConfigured { option: "CONFIG_IP_PNP" as NonEmptyStr }
     ProcSelfMountinfo => ProvisionNotYetQualified
     ProcUptime => ProvisionNotYetQualified
+    ProcSysKernelPidMax => ProvisionNotYetQualified
     ProcNetTcp => ProvisionNotYetQualified
     ProcNetTcp6 => ProvisionNotYetQualified
   }

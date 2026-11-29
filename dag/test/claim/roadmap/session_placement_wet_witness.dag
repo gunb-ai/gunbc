@@ -213,8 +213,8 @@ fn launched_without_a_ledger_seat(dir: String) -> Bool {
 fn reserve_real(dir: String) -> LeaseGrant? {
   if !capacity_provisioned(dir: dir) { none } else {
   match compute_reserve_against(subject: subject_at(dir: dir), appropriation: fixture_appropriation, request: kibibyte(count: 1024), reference: unit_a() as NonEmptyStr, term: TermSeconds { seconds: 14400 }, total: kibibyte(count: 1073741824), available: kibibyte(count: 1073741824)) {
-    ComputeReserved { grant, partition: _, amount: _, store: _ } => Present { value: grant }
-    ComputeCapacityFull { wire: _ } => none
+    ComputeReserved { grant, partition: _, charged: _, store: _ } => Present { value: grant }
+    ComputeCapacityFull { dimension: _, wire: _ } => none
     ComputeHostBelowFloor { requested: _, available: _ } => none
     ComputeReservationRefused { detail: _ } => none
   }

@@ -51,9 +51,21 @@ type PoolEvent
   | PoolUpstreamObserved { remaining: Nat, term_seconds: Nat }
   | PoolResetObserved { reset_at: EpochSecs }
 
+// A VECTOR HOLD IS ITS OWN KIND WORD, AND THAT IS WHAT MAKES AN UPGRADE REPLAY-SAFE. A reader built before
+// the vector decodes "acquired" from reference, amount and term_seconds and would IGNORE an extra member --
+// so a vector hold written as "acquired" plus a companions member would fold, under that reader, as a
+// memory-only hold, and its CPU, task and disk charges would be invisible to the reader's admission: two
+// binaries on one host, one of them admitting work the other already reserved. Under its own kind word a
+// vector hold is a word the old decoder does not know, so the old reader refuses the WHOLE partition
+// (an undecodable event stops the fold) rather than mis-folding it: fail-closed across the version skew.
+// A hold with no companions keeps "acquired" and is byte-identical to the pre-vector event, so no
+// partition already on disk changes meaning.
+data pool_acquired_kind_word: String = "acquired"
+data pool_acquired_vector_kind_word: String = "acquired-vector"
+
 fn pool_event_kind_word(e: PoolEvent) -> String {
   match e {
-    PoolAcquired { reference: _, amount: _, term_seconds: _, companions: _ } => "acquired"
+    PoolAcquired { reference: _, amount: _, term_seconds: _, companions: cs } => if length(cs) == 0 { pool_acquired_kind_word } else { pool_acquired_vector_kind_word }
     PoolSettled { reference: _, actual: _ } => "settled"
     PoolReleased { reference: _, reason: _ } => "released"
     PoolLapsed => "lapsed"
@@ -120,7 +132,7 @@ fn companion_charge_of_member(m: JsonKeyValue) -> CompanionCharge? {
 }
 
 // DECODING IS STRICT IN EVERY DIRECTION THE ENCODER IS. Absent means a one-dimensional hold (and every
-// event written before the vector); present must be a non-empty object whose every key is a dimension
+// event written before the vector), which is only admitted under the "acquired" kind; present must be a non-empty object whose every key is a dimension
 // word with a magnitude, each dimension once. An empty object, an unknown word or a repeated dimension is
 // not a spelling the encoder produces, so it is undecodable rather than read as "no companions".
 type CompanionsDecode
@@ -157,7 +169,7 @@ fn pool_event_wire_text(event: ChainEvent<PoolEvent>) -> String {
 }
 
 fn pool_event_kind_decode(doc: JsonValue, word: String) -> PoolEvent? {
-  if word == "acquired" {
+  if word == pool_acquired_kind_word || word == pool_acquired_vector_kind_word {
     match member_nonempty(doc: doc, key: "reference") {
       Absent => none
       Present { value: r } =>
@@ -169,7 +181,15 @@ fn pool_event_kind_decode(doc: JsonValue, word: String) -> PoolEvent? {
               Present { value: t } =>
                 match companions_decode(doc: doc) {
                   CompanionsUndecodable => none
-                  CompanionsRead { charges: cs } => Present { value: PoolAcquired { reference: r, amount: a, term_seconds: t, companions: cs } }
+                  CompanionsRead { charges: cs } =>
+                    // The kind word and the member must agree: "acquired" carries no companions and
+                    // "acquired-vector" carries some. Either disagreement is a spelling the encoder never
+                    // produces, so it is undecodable rather than read as the other kind.
+                    if (word == pool_acquired_vector_kind_word) == (length(cs) > 0) {
+                      Present { value: PoolAcquired { reference: r, amount: a, term_seconds: t, companions: cs } }
+                    } else {
+                      none
+                    }
                 }
             }
         }

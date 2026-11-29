@@ -1,6 +1,7 @@
 module test.claim.compute.remote_build_serve_witness
 
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, EpochSecs }
+import product.capacity.capacity_vector { memory_only_vector }
 import std.optional { Present, Absent }
 import std.list { first_where }
 import std.algebra { skip, trim }
@@ -608,7 +609,7 @@ fn leased_properties_at(work_deadline: EpochSecs, now: EpochSecs) -> List<System
 
 test fn the_granted_unit_carries_its_remaining_wall_budget() -> Bool {
   let bounded = leased_properties_at(work_deadline: 5900, now: 5000)
-  let unbounded = compute_grant_unit_properties(granted: kibibyte(count: 1024), working_directory: "/tmp", process_bounds: Absent)
+  let unbounded = compute_grant_unit_properties(bounds: memory_only_vector(memory: kibibyte(count: 1024)), working_directory: "/tmp")
   bounded |> any(p => match p { NamedUnitSetting { property: RuntimeMaxSecProperty, value: v } => v == "900"  _ => false })
     && !(unbounded |> any(p => match p { NamedUnitSetting { property: RuntimeMaxSecProperty, value: _ } => true  _ => false }))
 }

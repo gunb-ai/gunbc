@@ -11,7 +11,9 @@ import gunbc.owned_directory { owned_directory_path }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, host_capacity_carrier_of }
 import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
 import extdeps.systemd.systemd_run { summary_format_standing, SummaryFormatStanding, SystemdRunProperty, SystemdSetenvBinding }
+import product.capacity.capacity_vector { memory_only_vector }
 import gunbc.compute.host_capacity {
+  seat_capacity_ceilings, MemoryOnlySeat,
   TermUntil, ComputeBuildPool, compute_root_directory, compute_capacity_directories, host_capacity_subject_in,
   ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused,
   compute_seat, compute_capacity_store, ComputeCapacityStoreReady, ComputeCapacityStoreUnready,
@@ -105,7 +107,7 @@ fn submit_with_bound(root: String, identity: String, bound: ComputeUnitLeaseBoun
           match compute_run_unit_submit(
             systemd_run: systemd_run_of(instance: instance), standing: standing_of(instance: instance, root: root),
             layout: layout_at(root: root, identity: identity), identity_hex: identity, argv: argv, env: [], launcher_env: [],
-            granted: kibibyte(count: 262144), user_runtime_dir: runtime_dir, path_virtualization: NoPathVirtualization,
+            bounds: memory_only_vector(memory: kibibyte(count: 262144)), user_runtime_dir: runtime_dir, path_virtualization: NoPathVirtualization,
             properties: properties, setenv: setenv, lease: Present { value: bound },
           ) {
             ComputeUnitRunExecuted { run } => match run.exec {
@@ -152,14 +154,14 @@ fn paused_attempt_cell(root: String) -> Bool {
       match compute_capacity_store(subject: subject) {
         ComputeCapacityStoreUnready { area: _, detail: _ } => false
         ComputeCapacityStoreReady { store } => {
-          let a = compute_seat(subject: subject, store: store, request: whole, reference: "lease-wet-A" as NonEmptyStr, now: now - 10, term: TermUntil { expires_at: e }, ceiling: whole)
-          let a_ok = match a { ComputeReserved { grant: g, partition: _, amount: _, store: _ } => g.expires_at == e  _ => false }
-          let b_early = match compute_seat(subject: subject, store: store, request: whole, reference: "lease-wet-B-early" as NonEmptyStr, now: e - 1, term: TermUntil { expires_at: e + 600 }, ceiling: whole) {
-            ComputeCapacityFull { wire: _ } => true
+          let a = compute_seat(subject: subject, store: store, request: memory_only_vector(memory: whole), reference: "lease-wet-A" as NonEmptyStr, now: now - 10, term: TermUntil { expires_at: e }, ceilings: seat_capacity_ceilings(memory: whole, seat: MemoryOnlySeat))
+          let a_ok = match a { ComputeReserved { grant: g, partition: _, charged: _, store: _ } => g.expires_at == e  _ => false }
+          let b_early = match compute_seat(subject: subject, store: store, request: memory_only_vector(memory: whole), reference: "lease-wet-B-early" as NonEmptyStr, now: e - 1, term: TermUntil { expires_at: e + 600 }, ceilings: seat_capacity_ceilings(memory: whole, seat: MemoryOnlySeat)) {
+            ComputeCapacityFull { dimension: _, wire: _ } => true
             _ => false
           }
-          let b_ok = match compute_seat(subject: subject, store: store, request: whole, reference: "lease-wet-B" as NonEmptyStr, now: e, term: TermUntil { expires_at: e + 600 }, ceiling: whole) {
-            ComputeReserved { grant: _, partition: _, amount: _, store: _ } => true
+          let b_ok = match compute_seat(subject: subject, store: store, request: memory_only_vector(memory: whole), reference: "lease-wet-B" as NonEmptyStr, now: e, term: TermUntil { expires_at: e + 600 }, ceilings: seat_capacity_ceilings(memory: whole, seat: MemoryOnlySeat)) {
+            ComputeReserved { grant: _, partition: _, charged: _, store: _ } => true
             _ => false
           }
           let identity = unit_identity(stem: "leasewetA", now: now)
@@ -167,7 +169,7 @@ fn paused_attempt_cell(root: String) -> Bool {
             Absent => false
             Present { value: runtime_dir } =>
               match compute_run_unit(instance: instance, layout: layout_at(root: root, identity: identity), identity_hex: identity,
-                argv: ["/usr/bin/touch", join([root, "/A-ran"], "")], env: [], launcher_env: [], granted: whole, user_runtime_dir: runtime_dir,
+                argv: ["/usr/bin/touch", join([root, "/A-ran"], "")], env: [], launcher_env: [], bounds: memory_only_vector(memory: whole), user_runtime_dir: runtime_dir,
                 stop_observations: [] as List<ComputeUnitStopObservation>, path_virtualization: NoPathVirtualization, lease_expires_at: Present { value: e }) {
                 ComputeUnitLeaseSpentAtLaunch { expires_at: x, now: n } => x == e && n >= now
                 _ => false

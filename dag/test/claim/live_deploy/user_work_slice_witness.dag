@@ -1,6 +1,7 @@
 module test.claim.live_deploy.user_work_slice_witness
 
 import extdeps.linux.cgroup_v2_memory { CgroupMemoryLevel, CgroupMemoryLevelRead, CgroupMemoryUnlimited, parse_cgroup_memory_limit }
+import product.capacity.capacity_vector { memory_only_vector }
 import std.types { Bool, String, List, NonEmptyStr, Int }
 import std.algebra { non_empty_to_list }
 import std.optional { Present, Absent }
@@ -210,7 +211,7 @@ test fn user_manager_backstop_is_work_slice_plus_remainder() -> Bool {
 }
 
 test fn the_grant_launch_binds_the_declared_slice_once() -> Bool {
-  let props = compute_grant_unit_properties(granted: kibibyte(count: 1024), working_directory: "/wt", process_bounds: none)
+  let props = compute_grant_unit_properties(bounds: memory_only_vector(memory: kibibyte(count: 1024)), working_directory: "/wt")
   !has_property(props: props, needle: slice_needle())
     && has_property(props: props, needle: "MemoryMax=1048576")
     && match gunbc_user_work_wait_command(unit: "gunbc-compute-t" as NonEmptyStr, properties: props, setenv_bindings: [], command_argv: ["true"]) {
