@@ -2584,23 +2584,20 @@ fn run_claim_selection(
     }
 }
 
-/// `gunbc.target_invocation` `BinaryInput`, mirrored.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BinaryInput {
-    NotNewer(String),
-    Newer(String),
-    Missing(String),
-    OutsideWorktree(String),
-}
+/// THE IDENTITY THIS BINARY CARRIES: the build slice it was compiled from, stamped by build.rs
+/// through `cli_run::build_slice_identity`. It is in the binary's bytes, so it travels with every
+/// copy (a store blob, a scratch path, a guest's staged seed) and no file beside the binary is read.
+pub const CARRIED_BUILD_SLICE_IDENTITY: &str = env!("GUNBC_BUILD_SLICE_IDENTITY");
 
-/// `gunbc.target_invocation` `BinaryInputObservation`, mirrored.
+/// `gunbc.target_invocation` `BinaryProvenanceObservation`, mirrored.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BinaryInputObservation {
+pub enum BinaryProvenanceObservation {
     Observed {
         binary: String,
-        inputs: Vec<BinaryInput>,
+        carried: String,
+        checkout: String,
     },
-    DepInfoUnreadable {
+    CheckoutSliceUnreadable {
         binary: String,
         reason: String,
     },
@@ -2611,12 +2608,12 @@ pub enum BinaryInputObservation {
 pub enum BinaryFreshness {
     Fresh {
         binary: String,
-        inputs: usize,
+        identity: String,
     },
     Stale {
         binary: String,
-        input: String,
-        why: String,
+        carried: String,
+        checkout: String,
     },
     Undecided {
         binary: String,
@@ -2624,70 +2621,48 @@ pub enum BinaryFreshness {
     },
 }
 
-fn binary_built_elsewhere(binary: &str, path: &str) -> BinaryFreshness {
-    BinaryFreshness::Undecided {
-        binary: binary.to_string(),
-        reason: format!(
-            "its dep-info names an input outside this worktree ({path}); it was built from another checkout, so nothing here says whether it answers for this one"
-        ),
-    }
-}
-
-/// `gunbc.target_invocation` `binary_freshness_step`, mirrored arm for arm.
-fn binary_freshness_step(acc: BinaryFreshness, input: &BinaryInput) -> BinaryFreshness {
-    match acc {
-        BinaryFreshness::Undecided { .. } => acc,
-        BinaryFreshness::Stale { ref binary, .. } => match input {
-            BinaryInput::OutsideWorktree(p) => binary_built_elsewhere(binary, p),
-            _ => acc,
-        },
-        BinaryFreshness::Fresh { binary, inputs } => match input {
-            BinaryInput::OutsideWorktree(p) => binary_built_elsewhere(&binary, p),
-            BinaryInput::Newer(p) => BinaryFreshness::Stale {
-                binary,
-                input: p.clone(),
-                why: "changed after the binary was built".to_string(),
-            },
-            BinaryInput::Missing(p) => BinaryFreshness::Stale {
-                binary,
-                input: p.clone(),
-                why: "no longer exists".to_string(),
-            },
-            BinaryInput::NotNewer(_) => BinaryFreshness::Fresh {
-                binary,
-                inputs: inputs + 1,
-            },
-        },
-    }
-}
-
-/// `gunbc.target_invocation` `assess_binary_freshness`, mirrored.
-pub fn assess_binary_freshness(observed: &BinaryInputObservation) -> BinaryFreshness {
+/// `gunbc.target_invocation` `assess_binary_freshness`, mirrored arm for arm.
+pub fn assess_binary_freshness(observed: &BinaryProvenanceObservation) -> BinaryFreshness {
     match observed {
-        BinaryInputObservation::DepInfoUnreadable { binary, reason } => {
+        BinaryProvenanceObservation::CheckoutSliceUnreadable { binary, reason } => {
             BinaryFreshness::Undecided {
                 binary: binary.clone(),
                 reason: reason.clone(),
             }
         }
-        BinaryInputObservation::Observed { binary, inputs } => inputs.iter().fold(
-            BinaryFreshness::Fresh {
-                binary: binary.clone(),
-                inputs: 0,
-            },
-            binary_freshness_step,
-        ),
+        BinaryProvenanceObservation::Observed {
+            binary,
+            carried,
+            checkout,
+        } => {
+            if carried == checkout {
+                BinaryFreshness::Fresh {
+                    binary: binary.clone(),
+                    identity: carried.clone(),
+                }
+            } else {
+                BinaryFreshness::Stale {
+                    binary: binary.clone(),
+                    carried: carried.clone(),
+                    checkout: checkout.clone(),
+                }
+            }
+        }
     }
 }
 
 /// `gunbc.target_invocation` `binary_freshness_rendered`, mirrored.
 pub fn binary_freshness_rendered(f: &BinaryFreshness) -> String {
     match f {
-        BinaryFreshness::Fresh { binary, .. } => {
-            format!("gunbc test: binary fresh against its dep-info: {binary}")
+        BinaryFreshness::Fresh { binary, identity } => {
+            format!("gunbc test: binary fresh against this checkout's build slice: {binary} ({identity})")
         }
-        BinaryFreshness::Stale { binary, input, why } => format!(
-            "gunbc test: REFUSED cause=StaleBinary — {binary}: input {input} {why}; rebuild before measuring"
+        BinaryFreshness::Stale {
+            binary,
+            carried,
+            checkout,
+        } => format!(
+            "gunbc test: REFUSED cause=StaleBinary — {binary}: it was built from build slice {carried} and this checkout's build slice is {checkout}; rebuild before measuring"
         ),
         BinaryFreshness::Undecided { binary, reason } => {
             format!("gunbc test: REFUSED cause=BinaryFreshnessUndecided — {binary}: {reason}")
@@ -2695,194 +2670,43 @@ pub fn binary_freshness_rendered(f: &BinaryFreshness) -> String {
     }
 }
 
-/// The inputs of a cargo dep-info file: the first rule's prerequisites, `\ `-escaped spaces
-/// unescaped. Cargo's uplifted `<bin>.d` is one rule, `<bin>: <input> <input> ...`.
-pub fn dep_info_inputs(dep_info: &str) -> Result<Vec<String>, String> {
-    let rule = dep_info
-        .lines()
-        .find(|l| !l.trim().is_empty() && !l.starts_with('#'))
-        .ok_or("dep-info carries no rule")?;
-    let (_, prerequisites) = rule
-        .split_once(": ")
-        .ok_or("dep-info rule has no `: ` separator")?;
-    let mut inputs = Vec::new();
-    let mut current = String::new();
-    let mut chars = prerequisites.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' if chars.peek() == Some(&' ') => {
-                current.push(' ');
-                chars.next();
-            }
-            ' ' => {
-                if !current.is_empty() {
-                    inputs.push(std::mem::take(&mut current));
-                }
-            }
-            other => current.push(other),
-        }
-    }
-    if !current.is_empty() {
-        inputs.push(current);
-    }
-    if inputs.is_empty() {
-        return Err("dep-info lists no inputs".to_string());
-    }
-    Ok(inputs)
-}
-
-/// THE CRATE THE BINARY WAS BUILT FROM is the directory of the first `Cargo.toml` its dep-info
-/// lists; the checkout is that manifest's `src/v1/stage0` ancestor. Comparing that ONE root
-/// against ours is the "built elsewhere" test -- not a list of excluded prefixes. Registry and
-/// sysroot inputs are outside every checkout and are judged by mtime like any other input.
-///
-/// Git paths are skipped, with a reason: build.rs watches `HEAD`, `index`, `packed-refs` and the
-/// branch ref only to re-stamp `GUNBC_BUILD_IDENTITY`, the version string. `packed-refs` moves on
-/// any fetch in any worktree, so judging them would refuse a binary whose code did not change --
-/// the spurious refusal this check exists not to make. The cost is that a fresh binary may print
-/// an older commit as its identity; its bytes are still those that commit built.
-pub fn classify_binary_inputs(
-    inputs: &[String],
+/// The effectful half: derive this checkout's build-slice identity, by the same function that
+/// stamped `carried`. A slice that cannot be read refuses. It is never a pass because the
+/// question could not be asked. `binary` names the running program in the message only.
+pub fn observe_binary_provenance_of(
+    binary: &str,
+    carried: &str,
     workspace: &std::path::Path,
-    built_at: std::time::SystemTime,
-) -> Result<Vec<BinaryInput>, String> {
-    // NO BUILD ROOT IS A REFUSAL, NOT A SKIPPED CHECK (review 74282). If no input names the
-    // crate manifest, the checkout the binary was built from is unknown, and judging the
-    // remaining inputs by mtime alone would answer `Fresh` for a binary another worktree built.
-    let build_root = inputs
-        .iter()
-        .find(|p| p.ends_with("/src/v1/stage0/Cargo.toml"))
-        .map(|p| p.trim_end_matches("/src/v1/stage0/Cargo.toml").to_string())
-        .ok_or_else(|| {
-            "its dep-info names no src/v1/stage0/Cargo.toml, so the checkout it was built from is unknown"
-                .to_string()
-        })?;
-    let mut out = Vec::new();
-    if std::path::Path::new(&build_root) != workspace {
-        out.push(BinaryInput::OutsideWorktree(build_root.clone()));
-    }
-    for input in inputs {
-        if input.contains("/.git/") {
-            continue;
-        }
-        // Only NotFound is `Missing`; any other stat failure (permission, I/O) is a reading we
-        // could not take, which refuses with its own cause rather than a wrong label (review 74474).
-        let classified = match std::fs::metadata(input).and_then(|m| m.modified()) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                BinaryInput::Missing(input.clone())
-            }
-            Err(e) => return Err(format!("cannot stat dep-info input {input}: {e}")),
-            Ok(modified) if modified > built_at => BinaryInput::Newer(input.clone()),
-            Ok(_) => BinaryInput::NotNewer(input.clone()),
-        };
-        out.push(classified);
-    }
-    Ok(out)
-}
-
-/// THE ANCHOR IS WHEN COMPILATION STARTED, NOT WHEN THE BINARY WAS LINKED. An input edited after
-/// rustc read it but before the link finished is older than the binary and newer than the
-/// compile, so comparing against the binary's mtime would answer `Fresh` where cargo rebuilds
-/// (calm-boar-904's objection on #13007). Cargo's own comparator is the unit's fingerprint
-/// dep-info, `.fingerprint/<pkg>-<hash>/dep-bin-<name>`, whose mtime it rewinds to build start.
-///
-/// THE UNIT IS DERIVED, NOT SEARCHED FOR BY NAME. The uplifted executable is a hard link to
-/// `deps/<name>-<hash>`; that file is found by inode, its `<hash>` names exactly one fingerprint
-/// directory, and `dep-bin-<name>` in it is the anchor. Many fingerprint directories carry
-/// `dep-bin-gunbc` (one per past build configuration), so picking by name or by newest mtime
-/// would be a guess. Every break in the chain -- no hard-link twin, two twins, zero or several
-/// fingerprint directories -- is an error, which refuses.
-pub fn build_start_anchor(exe: &std::path::Path) -> Result<std::time::SystemTime, String> {
-    use std::os::unix::fs::MetadataExt;
-    let profile_dir = exe
-        .parent()
-        .ok_or_else(|| format!("{} has no parent directory", exe.display()))?;
-    let name = exe
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or_else(|| format!("{} has no file name", exe.display()))?;
-    let inode = std::fs::metadata(exe)
-        .map_err(|e| format!("cannot stat {}: {e}", exe.display()))?
-        .ino();
-    let deps = profile_dir.join("deps");
-    let prefix = format!("{name}-");
-    let twins: Vec<String> = std::fs::read_dir(&deps)
-        .map_err(|e| format!("cannot list {}: {e}", deps.display()))?
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.metadata().map(|m| m.ino() == inode).unwrap_or(false))
-        .filter_map(|entry| entry.file_name().to_str().map(str::to_string))
-        .filter(|file| file.starts_with(&prefix) && !file.ends_with(".d"))
-        .collect();
-    let hash = match twins.as_slice() {
-        [one] => one[prefix.len()..].to_string(),
-        _ => {
-            return Err(format!(
-                "the binary has {} hard-link twins under {}, so the compile unit that built it is unknown",
-                twins.len(),
-                deps.display()
-            ))
-        }
-    };
-    let fingerprint = profile_dir.join(".fingerprint");
-    let suffix = format!("-{hash}");
-    let units: Vec<std::path::PathBuf> = std::fs::read_dir(&fingerprint)
-        .map_err(|e| format!("cannot list {}: {e}", fingerprint.display()))?
-        .filter_map(|entry| entry.ok().map(|e| e.path()))
-        .filter(|path| {
-            path.file_name()
-                .and_then(|n| n.to_str())
-                .map(|n| n.ends_with(&suffix))
-                .unwrap_or(false)
-        })
-        .collect();
-    let unit = match units.as_slice() {
-        [one] => one.join(format!("dep-bin-{name}")),
-        _ => {
-            return Err(format!(
-                "{} fingerprint units end in {suffix}, so the build-start anchor is unknown",
-                units.len()
-            ))
-        }
-    };
-    std::fs::metadata(&unit)
-        .and_then(|m| m.modified())
-        .map_err(|e| format!("cannot read the build-start anchor {}: {e}", unit.display()))
-}
-
-/// The effectful half: read the binary's dep-info, anchor at build start, and stat its inputs.
-/// Every failure is `DepInfoUnreadable`, which refuses -- never a pass because the question could
-/// not be asked.
-pub fn observe_binary_inputs_of(
-    exe: &std::path::Path,
-    workspace: &std::path::Path,
-) -> BinaryInputObservation {
-    let binary = exe.display().to_string();
-    let dep_info_path = exe.with_extension("d");
-    let observed = (|| {
-        let build_start = build_start_anchor(exe)?;
-        let text = std::fs::read_to_string(&dep_info_path)
-            .map_err(|e| format!("cannot read dep-info {}: {e}", dep_info_path.display()))?;
-        let inputs = dep_info_inputs(&text)?;
-        classify_binary_inputs(&inputs, workspace, build_start)
-    })();
-    match observed {
-        Ok(inputs) => BinaryInputObservation::Observed { binary, inputs },
-        Err(reason) => BinaryInputObservation::DepInfoUnreadable { binary, reason },
-    }
-}
-
-fn observe_binary_inputs() -> BinaryInputObservation {
-    match std::env::current_exe() {
-        Ok(exe) => observe_binary_inputs_of(&exe, &cli_run::process_workspace_root()),
-        Err(e) => BinaryInputObservation::DepInfoUnreadable {
-            binary: "<current_exe unreadable>".to_string(),
-            reason: e.to_string(),
+) -> BinaryProvenanceObservation {
+    match cli_run::build_slice_identity::build_slice_identity(workspace) {
+        Ok(checkout) => BinaryProvenanceObservation::Observed {
+            binary: binary.to_string(),
+            carried: carried.to_string(),
+            checkout,
+        },
+        Err(cause) => BinaryProvenanceObservation::CheckoutSliceUnreadable {
+            binary: binary.to_string(),
+            reason: format!(
+                "this checkout's build slice cannot be derived under {}: {cause}",
+                workspace.display()
+            ),
         },
     }
 }
 
-/// THE INVOCATION'S FIRST ACT: refuse a binary that no longer answers for its own inputs
-/// (`gunbc.target_invocation` `assess_binary_freshness`), then route. Kept beside `test_verb`
+fn observe_binary_provenance() -> BinaryProvenanceObservation {
+    let binary = std::env::current_exe()
+        .map(|exe| exe.display().to_string())
+        .unwrap_or_else(|e| format!("<current_exe unreadable: {e}>"));
+    observe_binary_provenance_of(
+        &binary,
+        CARRIED_BUILD_SLICE_IDENTITY,
+        &cli_run::process_workspace_root(),
+    )
+}
+
+/// THE INVOCATION'S FIRST ACT: refuse a binary that does not answer for this checkout's build
+/// slice (`gunbc.target_invocation` `assess_binary_freshness`), then route. Kept beside `test_verb`
 /// rather than inside it so the routing tests stay a function of the operand alone.
 /// WHAT A `gunbc test` INVOCATION ASKED FOR, as the CLI collected it. One struct rather than six
 /// parameters, because the admission below reads all of it together: the batch route decides whether the
@@ -3109,7 +2933,10 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
             };
         }
     };
-    let outcome = test_verb_after(options, &assess_binary_freshness(&observe_binary_inputs()));
+    let outcome = test_verb_after(
+        options,
+        &assess_binary_freshness(&observe_binary_provenance()),
+    );
     // THE PEAK-AND-SWAP RECEIPT, after the producer and whatever it spawned have run: read from
     // the cgroup that bounds the step (every child process was charged to it), against the
     // reading taken before the producer, so a cgroup that outlives the step -- the slot's --
@@ -3617,14 +3444,14 @@ fn test_verb_after(
 }
 
 /// THE FRESHNESS DECISION, ALONE: `Some` is the refusal a stale or undecided binary earns before any
-/// producer runs, `None` admits the run (after logging the fresh inputs). Split from
+/// producer runs, `None` admits the run (after logging the identity it matched). Split from
 /// `test_verb_after` so its witness exercises the decision without reaching `test_verb`'s producers,
 /// several of which set the process cwd (`process_cwd_mutation_reachability_gate`).
 fn stale_binary_refusal(freshness: &BinaryFreshness) -> Option<InvocationOutcome> {
     let line = binary_freshness_rendered(freshness);
     match freshness {
-        BinaryFreshness::Fresh { inputs, .. } => {
-            eprintln!("{line} inputs={inputs}");
+        BinaryFreshness::Fresh { .. } => {
+            eprintln!("{line}");
             None
         }
         BinaryFreshness::Stale { .. } | BinaryFreshness::Undecided { .. } => {
@@ -5002,37 +4829,39 @@ mod native_route_termination_tests {
 #[cfg(test)]
 mod binary_freshness_tests {
     use super::*;
+    use cli_run::build_slice_identity::{
+        build_slice_files, build_slice_identity, build_slice_roots,
+    };
+    use std::path::{Path, PathBuf};
 
-    /// THE OLD BEHAVIOUR RAN THE INSTRUMENT ON EVERY ARM BELOW; the stale and undecided arms are
-    /// the refusals it lacked. Mirrors `test.claim.target_invocation_witness`'s freshness tests.
-    #[test]
-    fn freshness_precedence_matches_the_model() {
-        let obs = |inputs: Vec<BinaryInput>| BinaryInputObservation::Observed {
+    fn observed(carried: &str, checkout: &str) -> BinaryProvenanceObservation {
+        BinaryProvenanceObservation::Observed {
             binary: "bin".into(),
-            inputs,
-        };
-        let fresh = assess_binary_freshness(&obs(vec![
-            BinaryInput::NotNewer("a".into()),
-            BinaryInput::NotNewer("b".into()),
-        ]));
-        assert!(matches!(fresh, BinaryFreshness::Fresh { inputs: 2, .. }));
-        match assess_binary_freshness(&obs(vec![
-            BinaryInput::NotNewer("a".into()),
-            BinaryInput::Newer("b".into()),
-            BinaryInput::Missing("c".into()),
-        ])) {
-            BinaryFreshness::Stale { input, .. } => assert_eq!(input, "b"),
-            other => panic!("{other:?}"),
+            carried: carried.into(),
+            checkout: checkout.into(),
         }
+    }
+
+    /// Mirrors `test.claim.target_invocation_witness`'s freshness tests: equal identities admit,
+    /// unequal refuse naming BOTH, an unreadable slice is undecided.
+    #[test]
+    fn freshness_matches_the_model() {
+        assert_eq!(
+            assess_binary_freshness(&observed("sha256:aa", "sha256:aa")),
+            BinaryFreshness::Fresh {
+                binary: "bin".into(),
+                identity: "sha256:aa".into()
+            }
+        );
+        let stale = assess_binary_freshness(&observed("sha256:aa", "sha256:bb"));
+        let line = binary_freshness_rendered(&stale);
+        assert!(line.contains("cause=StaleBinary"), "{line}");
+        assert!(
+            line.contains("sha256:aa") && line.contains("sha256:bb"),
+            "{line}"
+        );
         assert!(matches!(
-            assess_binary_freshness(&obs(vec![
-                BinaryInput::Newer("b".into()),
-                BinaryInput::OutsideWorktree("/w/other".into()),
-            ])),
-            BinaryFreshness::Undecided { .. }
-        ));
-        assert!(matches!(
-            assess_binary_freshness(&BinaryInputObservation::DepInfoUnreadable {
+            assess_binary_freshness(&BinaryProvenanceObservation::CheckoutSliceUnreadable {
                 binary: "bin".into(),
                 reason: "none".into()
             }),
@@ -5040,140 +4869,140 @@ mod binary_freshness_tests {
         ));
     }
 
-    /// The observation over REAL files: a file touched after the build instant is named; a
-    /// git watch path is skipped; another checkout's manifest is outside; escaped spaces parse.
-    #[test]
-    fn dep_info_classification_over_real_files() {
-        let dir = std::env::temp_dir().join(format!("freshness-{}", std::process::id()));
-        let ws = dir.join("ws");
-        std::fs::create_dir_all(ws.join("src/v1/stage0")).unwrap();
-        let old = ws.join("old file.rs");
-        std::fs::write(&old, "x").unwrap();
-        let built_at = std::time::SystemTime::now();
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        let new = ws.join("new.rs");
-        std::fs::write(&new, "y").unwrap();
-        let manifest = ws.join("src/v1/stage0/Cargo.toml");
-        std::fs::write(&manifest, "").unwrap();
-        let text = format!(
-            "/t/gunbc: {} {} {} {} /nowhere/.git/index\n",
-            manifest.display(),
-            old.display().to_string().replace(' ', "\\ "),
-            new.display(),
-            ws.join("gone.rs").display()
-        );
-        let inputs = dep_info_inputs(&text).unwrap();
-        assert_eq!(inputs.len(), 5);
-        let classified = classify_binary_inputs(&inputs, &ws, built_at).unwrap();
-        assert_eq!(
-            classified.len(),
-            4,
-            "the .git path is skipped: {classified:?}"
-        );
-        assert!(classified.contains(&BinaryInput::NotNewer(old.display().to_string())));
-        assert!(classified.contains(&BinaryInput::Newer(new.display().to_string())));
-        assert!(classified.contains(&BinaryInput::Missing(
-            ws.join("gone.rs").display().to_string()
-        )));
-        let elsewhere = classify_binary_inputs(&inputs, &dir.join("other"), built_at).unwrap();
-        assert_eq!(
-            elsewhere[0],
-            BinaryInput::OutsideWorktree(ws.display().to_string())
-        );
-        // NO MANIFEST, NO VERDICT: dep-info without the crate's Cargo.toml refuses rather than
-        // judging the other inputs by mtime alone (review 74282's silent-Fresh case).
-        let no_manifest = dep_info_inputs(&format!(
-            "/t/gunbc: {}\n",
-            old.display().to_string().replace(' ', "\\ ")
-        ))
-        .unwrap();
-        assert!(classify_binary_inputs(&no_manifest, &dir.join("other"), built_at).is_err());
-        let _ = std::fs::remove_dir_all(&dir);
+    fn write(root: &Path, rel: &str, body: &str) {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
     }
 
-    /// THE MID-BUILD EDIT (calm-boar-904): build_start < input_mtime < binary_mtime must be
-    /// StaleBinary. Against the binary's mtime it read Fresh. Laid out as cargo lays it out: an
-    /// uplifted binary hard-linked to deps/<name>-<hash>, and .fingerprint/<pkg>-<hash>/dep-bin-<name>
-    /// stamped at build start. A decoy unit with the same file name and a later stamp must not be
-    /// chosen, because only the hash names the unit.
+    /// A workspace shaped like this one: the root build files, the executable's package with its
+    /// projection, one linked partition crate, and non-members beside them.
+    fn fixture(root: &Path) {
+        let _ = std::fs::remove_dir_all(root);
+        for f in ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"] {
+            write(root, f, f);
+        }
+        write(root, "src/v1/stage0/Cargo.toml", "pkg");
+        write(root, "src/v1/stage0/build.rs", "fn main() {}");
+        write(
+            root,
+            "src/v1/stage0/linked_partition_crates.generated.txt",
+            "# header\nsrc/v1/part\n",
+        );
+        write(root, "src/v1/stage0/src/main.rs", "fn main() {}");
+        write(root, "src/v1/stage0/src/cli_run/deep.rs", "// deep");
+        write(root, "src/v1/part/Cargo.toml", "part");
+        write(root, "src/v1/part/src/lib.rs", "");
+        write(root, "src/v1/stage0/tests/integration.rs", "");
+        write(root, "dag/std/types.dag", "module std.types");
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("build-slice-{}-{name}", std::process::id()))
+    }
+
+    /// THE RELATION, OVER REAL FILES. The identity is the same for the same bytes at another path
+    /// (a copy of the checkout, the guest's staged tree), moves with any member, and does not move
+    /// with a dag/ edit or a test-only file outside the linked sources.
     #[test]
-    fn an_input_edited_during_the_build_is_stale() {
-        use std::time::{Duration, SystemTime};
-        let dir = std::env::temp_dir().join(format!("anchor-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let ws = dir.join("ws");
-        let release = dir.join("target/release");
-        std::fs::create_dir_all(ws.join("src/v1/stage0")).unwrap();
-        std::fs::create_dir_all(release.join("deps")).unwrap();
-        std::fs::create_dir_all(release.join(".fingerprint/pkg-abc123")).unwrap();
-        std::fs::create_dir_all(release.join(".fingerprint/pkg-decoy99")).unwrap();
-        let t0 = SystemTime::now() - Duration::from_secs(100);
-        let stamp = |path: &std::path::Path, at: SystemTime| {
-            std::fs::File::options()
-                .write(true)
-                .open(path)
-                .unwrap()
-                .set_modified(at)
-                .unwrap();
-        };
-        let start = release.join(".fingerprint/pkg-abc123/dep-bin-gunbc");
-        std::fs::write(&start, "").unwrap();
-        stamp(&start, t0);
-        let decoy = release.join(".fingerprint/pkg-decoy99/dep-bin-gunbc");
-        std::fs::write(&decoy, "").unwrap();
-        stamp(&decoy, t0 + Duration::from_secs(80));
-        let manifest = ws.join("src/v1/stage0/Cargo.toml");
-        std::fs::write(&manifest, "").unwrap();
-        stamp(&manifest, t0 - Duration::from_secs(10));
-        let edited = ws.join("edited.rs");
-        std::fs::write(&edited, "").unwrap();
-        stamp(&edited, t0 + Duration::from_secs(30));
-        let linked = release.join("deps/gunbc-abc123");
-        std::fs::write(&linked, "bin").unwrap();
-        stamp(&linked, t0 + Duration::from_secs(60));
-        let exe = release.join("gunbc");
-        std::fs::hard_link(&linked, &exe).unwrap();
-        std::fs::write(
-            release.join("gunbc.d"),
-            format!(
-                "{}: {} {}\n",
-                exe.display(),
-                manifest.display(),
-                edited.display()
-            ),
+    fn the_build_slice_identity_is_content_over_the_members_only() {
+        let a = scratch("a");
+        let b = scratch("b");
+        fixture(&a);
+        fixture(&b);
+        let base = build_slice_identity(&a).unwrap();
+        assert!(
+            base.starts_with("sha256:") && base.len() == 7 + 64,
+            "{base}"
+        );
+        assert_eq!(
+            build_slice_identity(&b).unwrap(),
+            base,
+            "location-independent"
+        );
+        write(&b, "dag/std/types.dag", "module std.types // edited");
+        write(&b, "src/v1/stage0/tests/integration.rs", "// edited");
+        assert_eq!(
+            build_slice_identity(&b).unwrap(),
+            base,
+            "non-members do not move it"
+        );
+        for member in [
+            "Cargo.lock",
+            "rust-toolchain.toml",
+            "src/v1/stage0/src/cli_run/deep.rs",
+            "src/v1/part/src/lib.rs",
+            "src/v1/stage0/build.rs",
+        ] {
+            fixture(&b);
+            write(&b, member, "edited");
+            assert_ne!(
+                build_slice_identity(&b).unwrap(),
+                base,
+                "{member} is a member"
+            );
+        }
+        // A FILE MOVED BETWEEN TWO MEMBERS IS A DIFFERENT SLICE: the path is in the preimage.
+        fixture(&b);
+        std::fs::rename(
+            b.join("src/v1/stage0/src/cli_run/deep.rs"),
+            b.join("src/v1/stage0/src/deep.rs"),
         )
         .unwrap();
-        assert_eq!(build_start_anchor(&exe).unwrap(), t0);
-        match assess_binary_freshness(&observe_binary_inputs_of(&exe, &ws)) {
-            BinaryFreshness::Stale { input, .. } => assert_eq!(input, edited.display().to_string()),
-            other => panic!("a mid-build edit must be stale: {other:?}"),
+        assert_ne!(build_slice_identity(&b).unwrap(), base);
+        // AN ABSENT MEMBER OR A PROJECTED CRATE WITH NO src REFUSES, never a smaller slice.
+        fixture(&b);
+        std::fs::remove_file(b.join("rust-toolchain.toml")).unwrap();
+        assert!(build_slice_identity(&b).is_err());
+        fixture(&b);
+        std::fs::remove_dir_all(b.join("src/v1/part/src")).unwrap();
+        assert!(build_slice_identity(&b).is_err());
+        let _ = std::fs::remove_dir_all(&a);
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    /// WATCHED EQUALS HASHED (the build script's `rerun-if-changed` list is `build_slice_roots`):
+    /// every hashed file lies under a watched root, so cargo cannot recompile a member without
+    /// rerunning the build script and restamping. Run over this checkout, not a fixture.
+    #[test]
+    fn every_hashed_file_lies_under_a_watched_root() {
+        let ws = cli_run::process_workspace_root();
+        let roots = build_slice_roots(&ws).unwrap();
+        let files = build_slice_files(&ws).unwrap();
+        assert!(files.len() > roots.len(), "{} files", files.len());
+        for (rel, _) in &files {
+            assert!(
+                roots
+                    .iter()
+                    .any(|r| rel == r.relative() || rel.starts_with(&format!("{}/", r.relative()))),
+                "{rel} is hashed and watched by no root"
+            );
         }
-        // THE OLD ANCHOR, FOR CONTRAST: against the binary's own mtime the same tree reads fresh.
-        let at_link = std::fs::metadata(&exe).unwrap().modified().unwrap();
-        let inputs =
-            dep_info_inputs(&std::fs::read_to_string(release.join("gunbc.d")).unwrap()).unwrap();
-        assert!(matches!(
-            assess_binary_freshness(&BinaryInputObservation::Observed {
-                binary: "b".into(),
-                inputs: classify_binary_inputs(&inputs, &ws, at_link).unwrap()
-            }),
-            BinaryFreshness::Fresh { .. }
-        ));
-        // A copied binary has no hard-link twin: undecided, not fresh.
-        let copied = release.join("copied");
-        std::fs::copy(&linked, &copied).unwrap();
-        assert!(build_start_anchor(&copied).is_err());
-        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// THE REAL PATH: this test binary was compiled from this checkout by the same build script, so
+    /// the identity it carries is the identity re-derived over the checkout. A tree edited after the
+    /// build makes this red, which is the refusal `gunbc test` owes that tree.
+    #[test]
+    fn the_carried_identity_is_this_checkouts_slice() {
+        let ws = cli_run::process_workspace_root();
+        assert_eq!(
+            assess_binary_freshness(&observe_binary_provenance_of(
+                "test",
+                CARRIED_BUILD_SLICE_IDENTITY,
+                &ws
+            )),
+            BinaryFreshness::Fresh {
+                binary: "test".into(),
+                identity: CARRIED_BUILD_SLICE_IDENTITY.into()
+            }
+        );
     }
 
     /// THE ROUTE: a stale verdict refuses with status 2 and never reaches the producer.
     #[test]
     fn a_stale_binary_is_refused_before_any_instrument_runs() {
-        let stale = BinaryFreshness::Stale {
-            binary: "bin".into(),
-            input: "a.rs".into(),
-            why: "changed after the binary was built".into(),
-        };
+        let stale = assess_binary_freshness(&observed("sha256:aa", "sha256:bb"));
         let outcome = stale_binary_refusal(&stale).expect("a stale binary is refused");
         assert_eq!(outcome.termination, Termination::Refused);
         assert!(
@@ -5181,7 +5010,8 @@ mod binary_freshness_tests {
             "{}",
             outcome.message
         );
-        assert!(outcome.message.contains("a.rs"));
+        let fresh = assess_binary_freshness(&observed("sha256:aa", "sha256:aa"));
+        assert!(stale_binary_refusal(&fresh).is_none());
     }
 }
 

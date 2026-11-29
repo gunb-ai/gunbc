@@ -49,10 +49,9 @@ import gunbc.target_binding {
   BareChannelEntryAbsent, BareChannelIndexRefused,
 }
 import gunbc.target_invocation {
-  BinaryInput, InputNotNewer, InputNewer, InputMissing, InputOutsideWorktree,
-  BinaryInputObservation, InputsObserved, DepInfoUnreadable,
+  BinaryProvenanceObservation, ProvenanceObserved, CheckoutSliceUnreadable,
   BinaryFreshness, BinaryFresh, BinaryStale, BinaryFreshnessUndecided,
-  assess_binary_freshness,
+  assess_binary_freshness, binary_freshness_rendered,
   TargetInvocationRoute, TargetInvocationRouted, TargetInvocationRouteRefused,
   TargetInvocationRefusal,
   OperandNotALabel, InvocationRegistryRefused, InvocationLabelNotCanonical,
@@ -1216,34 +1215,32 @@ test fn a_refused_single_target_renders_the_label_grammars_located_cause() -> Bo
 
 // STALE-BINARY CONTROLS. Before `assess_binary_freshness` existed every arm below ran its
 // instrument; the stale and undecided arms are the reds that old behaviour lacked. The fresh arm
-// is the positive control that an unrelated commit no longer refuses: no input moved.
-fn observed(inputs: List<BinaryInput>) -> BinaryInputObservation {
-  InputsObserved { binary: "bin", inputs: inputs }
+// is the positive control: a binary carrying this checkout's build-slice identity is admitted
+// wherever it sits, which the dep-info reading it replaced could not say for a copied binary.
+fn observed(carried: String, checkout: String) -> BinaryProvenanceObservation {
+  ProvenanceObserved { binary: "bin", carried: carried, checkout: checkout }
 }
 
-test fn a_binary_whose_inputs_did_not_move_is_fresh() -> Bool {
-  match assess_binary_freshness(observed: observed(inputs: [InputNotNewer { path: "a.rs" }, InputNotNewer { path: "b.dag" }])) {
-    BinaryFresh { binary: _, inputs: n } => n == 2
+test fn a_binary_carrying_this_checkouts_slice_is_fresh() -> Bool {
+  match assess_binary_freshness(observed: observed(carried: "sha256:aa", checkout: "sha256:aa")) {
+    BinaryFresh { binary: _, identity: i } => i == "sha256:aa"
     _ => false
   }
 }
 
-test fn the_first_changed_input_is_named_as_stale() -> Bool {
-  match assess_binary_freshness(observed: observed(inputs: [InputNotNewer { path: "a.rs" }, InputNewer { path: "b.rs" }, InputMissing { path: "c.rs" }])) {
-    BinaryStale { binary: _, input: p, why: _ } => p == "b.rs"
+test fn a_provenance_mismatch_is_stale_and_names_both_identities() -> Bool {
+  let verdict = assess_binary_freshness(observed: observed(carried: "sha256:aa", checkout: "sha256:bb"))
+  match verdict {
+    BinaryStale { binary: _, carried: c, checkout: k } =>
+      c == "sha256:aa" && k == "sha256:bb"
+        && string_contains(s: binary_freshness_rendered(f: verdict), pattern: "sha256:aa")
+        && string_contains(s: binary_freshness_rendered(f: verdict), pattern: "sha256:bb")
     _ => false
   }
 }
 
-test fn an_input_from_another_worktree_outranks_staleness() -> Bool {
-  match assess_binary_freshness(observed: observed(inputs: [InputNewer { path: "b.rs" }, InputOutsideWorktree { path: "/w/other/a.rs" }])) {
-    BinaryFreshnessUndecided { binary: _, reason: _ } => true
-    _ => false
-  }
-}
-
-test fn unreadable_dep_info_is_undecided_not_fresh() -> Bool {
-  match assess_binary_freshness(observed: DepInfoUnreadable { binary: "bin", reason: "no bin.d" }) {
+test fn an_underivable_checkout_slice_is_undecided_not_fresh() -> Bool {
+  match assess_binary_freshness(observed: CheckoutSliceUnreadable { binary: "bin", reason: "no rust-toolchain.toml" }) {
     BinaryFreshnessUndecided { binary: _, reason: _ } => true
     _ => false
   }

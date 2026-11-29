@@ -802,9 +802,11 @@ fn compiler_gate_emit_build_subject_bound_steps() -> List<CompilerGateBoundStep>
 // the cache never sees. The job builds the seed on every run the fast lane does not cover
 // (compiler_gate_emit_build_bound_steps guards it); the prelude itself carries no condition, because the
 // qualification floor (compiler_gate_floor_steps_after_checkout) runs it unconditionally.
-// THE LANE BUILDS `gunbc` IN ITS OWN CHECKOUT. `gunbc test` refuses a binary whose cargo dep-info it
-// cannot read inside this checkout (BinaryFreshnessUndecided, #13007), so a binary restored from
-// anywhere else is one the freshness guard rightly cannot judge.
+// THE LANE BUILDS `gunbc` IN ITS OWN CHECKOUT. `gunbc test` refuses a binary whose stamped build-slice
+// identity differs from this checkout's (gunbc.target_invocation assess_binary_freshness; #13007 for
+// the guard, which since the provenance cut judges a binary restored from elsewhere by the same
+// identity rather than refusing it as unjudgeable). Building here is this lane's choice, not the
+// guard's requirement.
 // THE v1 UNIT-TEST POPULATION IS TYPECHECKED ON THE REQUIRED CONTEXT, AND ITS ASSERTIONS RUN NOWHERE HERE.
 //
 // `cargo build` never compiles `#[cfg(test)]` code, so a step like this is the only thing between a
