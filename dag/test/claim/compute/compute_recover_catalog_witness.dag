@@ -51,7 +51,7 @@ import std.types { Bool, String, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
 import std.decl_ref { declaration_ref_display_key }
 import std.measure { kibibyte }
-import std.algebra { count_where, string_contains }
+import std.algebra { count_where, string_contains, list_at_optional }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import extdeps.shell
 import gunbc.host.host_layout { srv1_host_layout }
@@ -64,7 +64,7 @@ import gunbc.compute.attempt_lifecycle {
   AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused,
   RecoveryWriteTerminateAndRelease, RecoveryWriteReleaseSettled, RecoveryWriteDeclined, RecoveryWriteRefused,
   recovery_write_authorization, AttemptRecord, AttemptState, AttemptReserved, AttemptLaunching, AttemptTerminal, AttemptRecovered,
-  UnitLifecycleUnknown, UnitStillRunning,
+  UnitLifecycle, UnitLifecycleUnknown, UnitStillRunning, UnitTerminatedSuccess,
   ProvenEndedSeatRelease, proven_ended_seat_releases, proven_ended_row_for,
 }
 import gunbc.compute.compute_attempt_slots_root {
@@ -74,6 +74,9 @@ import gunbc.compute.compute_attempt_slots_root {
 import gunbc.compute.work_request { WorkEndedSucceeded }
 import gunbc.compute.work_provider_local {
   RecoverCatalogEstablished, RecoverCatalogUnknown, RecoverCatalogEntry, CatalogAuthorized, CatalogNeverCharged,
+  CatalogChargeReturned, CatalogChargeReturnedHolderLive,
+  returned_charge_standing, ReturnedChargeStanding, ReturnedChargeSettled, ReturnedChargeHolderLive, ReturnedChargeUnproven,
+  compute_recover_release, RecoverCatalogLegEstablished, RecoverCatalogLegEntry, CatalogLegChargeReturned, CatalogLegUnaccounted,
   ComputeRecovery, RecoveryReleased, RecoverySettledButHeld, RecoveryNothingHeld, RecoveryDeclined, RecoveryRefused,
   compute_recover_attempt,
   compute_recover_catalog_for, compute_recover_catalog_entry_line, compute_recover_catalog_cli, compute_attempt_record,
@@ -88,7 +91,7 @@ import gunbc.owned_directory { owned_directory_path }
 import gunbc.compute.host_capacity {
   attempt_exit_spool_done_dir, compute_capacity_subject, ComputeSubjectResolution, ComputeSubjectResolved, ComputeSubjectHostUnresolved,
   ComputeCapacityLedger, ComputeBuildPool, compute_root_directory, compute_capacity_directories, host_capacity_subject_in,
-  compute_reserve_against, ComputeReserved, compute_memory_ceiling,
+  compute_reserve_against, ComputeReserved, compute_memory_ceiling, ComputeReleased,
 }
 import gunbc.cli_wire { CliWireResponse, CliWirePrintable, CliWireUnprintable }
 
@@ -395,6 +398,8 @@ fn censusing_the_same_slot_twice_settles_nothing() -> Bool {
                   && render_entries(entries: first) == render_entries(entries: second)
                   && !any(second, e => match e {
                     CatalogNeverCharged { reference: _ } => false
+                    CatalogChargeReturned { reference: _, reason: _ } => false
+                    CatalogChargeReturnedHolderLive { reference: _, reason: _ } => false
                     CatalogAuthorized { reference: _, authorization: auth } => match auth {
                       RecoveryWriteTerminateAndRelease { reason: _ } => true
                       RecoveryWriteReleaseSettled { state: _, reason: _ } => true
@@ -562,6 +567,152 @@ test fn the_recovery_write_on_a_never_charged_slot_says_nothing_is_held() -> Boo
   refused_reservation_door_says_nothing_is_held()
 }
 
+// ── A TERMINAL SLOT WHOSE CHARGE THE LEDGER SHOWS RETURNED (srv4/srv1, 2026-11-29) ──────────
+// The ordinary end of a dispatched attempt: its own run released the charge and settled the slot, and the
+// slot stays in the store. Until 2026-11-29 the census read the ledger's "returned" as a standing charge and
+// rendered "settle" -- a release the converge planned (seat.stale) on every observe and the door could never
+// settle, because the ledger refuses a reference it is not holding (fleet-converge observe 46298271246: 14
+// seat.stale on srv4, 13 of them returned by their own run). These claims hold the census to the ledger's
+// fact: a returned charge with its unit's end proven is established and plans nothing; a held charge still
+// plans its release; a returned charge beside a LIVE unit is its own entry, never a settle and never a hold.
+//
+// THE ENDED PROOF ON THIS LANE. The census judges whether the return is consistent through
+// recovery_write_authorization, and on this lane the unit observer reads nothing, so the production route can
+// prove a unit's end here only through the operator's attestation roster (proven_ended_seat_releases), which
+// is keyed by reference. The route claims therefore key their slots by ruled references -- inside the claim's
+// OWN root, against the claim's OWN ledger. Nothing on any host is read or written; the roster is consulted
+// exactly as production consults it.
+fn witness_return_charge(root: String, reference: NonEmptyStr) -> Bool {
+  match compute_recover_release(subject: subject_at(root: root), reference: reference, reason: "the witness's own run returns the charge it took") {
+    ComputeReleased { partition: _, reference: _, reason: _ } => true
+    _ => false
+  }
+}
+
+// THE ROUTE, RED ON MAIN: a real slot, a real acquisition, a real release, a real settle. The census must
+// say charge-returned and plan nothing; on main it said settle, which the converge turned into seat.stale.
+// The door agrees: it reports nothing held rather than a release.
+fn returned_charge_censuses_no_write() -> Bool {
+  let root = witness_root(kind: "charge-returned")
+  let reference = "900ed7cf5d2578a29b5928193396397d3b3d75adaa4b0457a4225c90019c90ae#1" as NonEmptyStr
+  let opened = open_slot(root: root, seat: ComputeFlatSeat, identity: "9000000000000001", reference: reference)
+  match seat_store_of(root: root, seat: ComputeFlatSeat) {
+    Absent => false
+    Present { value: store } =>
+      opened
+        && witness_settle_slot(root: root, store: store, reference: reference)
+        && witness_return_charge(root: root, reference: reference)
+        && match compute_recover_catalog_for(instance: instance_at(root: root), stores: [store], ledger: subject_resolution_at(root: root)) {
+          RecoverCatalogUnknown { detail: _ } => false
+          RecoverCatalogEstablished { entries: es } =>
+            count_where(xs: es, predicate: e => true) == 1
+              && string_contains(s: render_entries(entries: es), pattern: join(["recover-catalog charge-returned ", reference as String], ""))
+              && string_contains(s: render_entries(entries: es), pattern: "charge returned at")
+              && !string_contains(s: render_entries(entries: es), pattern: "recover-catalog settle ")
+              && !string_contains(s: render_entries(entries: es), pattern: "recover-catalog terminate ")
+              && !string_contains(s: render_entries(entries: es), pattern: "recover-catalog unaccounted ")
+              && door_word(root: root, reference: reference) == "nothing-held"
+        }
+  }
+}
+
+test fn a_terminal_slot_whose_charge_was_returned_censuses_no_write() -> Bool {
+  returned_charge_censuses_no_write()
+}
+
+// THE CONTROL THE FIX MUST NOT OVER-REACH: the same route with the charge still HELD still censuses
+// settle -- the stale seat the recovery leg exists for -- and the door then actually releases it.
+fn held_charge_still_censuses_its_release() -> Bool {
+  let root = witness_root(kind: "charge-held")
+  let reference = "900ed7cf5d2578a29b5928193396397d3b3d75adaa4b0457a4225c90019c90ae#2" as NonEmptyStr
+  let opened = open_slot(root: root, seat: ComputeFlatSeat, identity: "9000000000000002", reference: reference)
+  match seat_store_of(root: root, seat: ComputeFlatSeat) {
+    Absent => false
+    Present { value: store } =>
+      opened
+        && witness_settle_slot(root: root, store: store, reference: reference)
+        && match compute_recover_catalog_for(instance: instance_at(root: root), stores: [store], ledger: subject_resolution_at(root: root)) {
+          RecoverCatalogUnknown { detail: _ } => false
+          RecoverCatalogEstablished { entries: es } =>
+            count_where(xs: es, predicate: e => true) == 1
+              && string_contains(s: render_entries(entries: es), pattern: join(["recover-catalog settle ", reference as String], ""))
+              && !string_contains(s: render_entries(entries: es), pattern: "recover-catalog charge-returned ")
+              && door_word(root: root, reference: reference) == "released"
+        }
+  }
+}
+
+test fn a_terminal_slot_whose_charge_is_held_still_censuses_its_release() -> Bool {
+  held_charge_still_censuses_its_release()
+}
+
+// THE ONE INTERFACE, SUPPLIED: returned_charge_standing over what the real decider answers for a terminal
+// record under each lifecycle. The live arm cannot be observed on this lane (no unit runs here), so its
+// discriminating input is supplied at this boundary, and the route claim above is the real path's execution.
+fn returned_terminal_record(reference: String) -> AttemptRecord {
+  attestation_record(reference: reference, unit: join(["gunbc-compute-", reference], ""), state: AttemptTerminal { verdict: AttemptRecovered, detail: "settled by its own run" })
+}
+
+data witness_returned_wire: String = "witness#1: charge returned at 2000 (ledger generation 7, released by: the run's own release)"
+
+fn returned_standing_for(reference: String, lifecycle: UnitLifecycle, releases: List<ProvenEndedSeatRelease>) -> ReturnedChargeStanding {
+  returned_charge_standing(returned: witness_returned_wire, authorization: recovery_write_authorization(record: returned_terminal_record(reference: reference), lifecycle: lifecycle, now: 3000, releases: releases))
+}
+
+fn leg_of_line(line: String) -> RecoverCatalogLegEntry? {
+  match recover_catalog_leg_reading(text: join([recover_catalog_words().established_header, "\n", line], "")) {
+    RecoverCatalogLegEstablished { entries: es } => list_at_optional(xs: es, index: 0)
+    _ => Absent
+  }
+}
+
+// RETURNED AND THE UNIT PROVEN ENDED: settled, and the line the census renders reads back as charge-returned,
+// never as stale -- the leg plans nothing from it.
+test fn a_returned_charge_with_an_ended_unit_reads_back_as_no_write() -> Bool {
+  let reference = "cafe00000000000000000000000000000000000000000000000000000000cafe#2"
+  match returned_standing_for(reference: reference, lifecycle: UnitTerminatedSuccess { detail: "witness: exited 0" }, releases: []) {
+    ReturnedChargeSettled { reason: why } =>
+      string_contains(s: why, pattern: "charge returned at 2000")
+        && match leg_of_line(line: compute_recover_catalog_entry_line(e: CatalogChargeReturned { reference: reference as NonEmptyStr, reason: why })) {
+          Present { value: CatalogLegChargeReturned { reference: r } } => (r as String) == reference
+          _ => false
+        }
+    ReturnedChargeHolderLive { reason: _ } => false
+    ReturnedChargeUnproven { reason: _ } => false
+  }
+}
+
+// THE SAFETY ARM: RETURNED WHILE THE UNIT IS OBSERVED RUNNING. Memory in use the pool no longer accounts for.
+// It must be neither settled (silence) nor a hold (the ledger holds nothing) nor stale (the release has
+// nothing to take back): its own arm, its own word, and its own leg entry -- the converge's unaccounted
+// deviation. An operator attestation does not change that: an observed live unit outranks it.
+test fn a_returned_charge_beside_a_live_unit_is_its_own_entry() -> Bool {
+  let reference = "011dfdd6994daf46de8174964505717cd12cb8a80d4c577aa9b4890f1ceb0448#1"
+  match returned_standing_for(reference: reference, lifecycle: UnitStillRunning { detail: "witness: the manager says active" }, releases: proven_ended_seat_releases) {
+    ReturnedChargeHolderLive { reason: why } => {
+      let line = compute_recover_catalog_entry_line(e: CatalogChargeReturnedHolderLive { reference: reference as NonEmptyStr, reason: why })
+      string_contains(s: why, pattern: "the unit is still running")
+        && string_contains(s: line, pattern: join(["recover-catalog unaccounted ", reference], ""))
+        && string_contains(s: line, pattern: "no recovery write can correct that")
+        && match leg_of_line(line: line) {
+          Present { value: CatalogLegUnaccounted { reference: r } } => (r as String) == reference
+          _ => false
+        }
+    }
+    ReturnedChargeSettled { reason: _ } => false
+    ReturnedChargeUnproven { reason: _ } => false
+  }
+}
+
+// RETURNED AND THE UNIT'S END NOT ESTABLISHED: unproven, so the census stays unknown exactly as it did before.
+test fn a_returned_charge_with_an_unread_unit_stays_unproven() -> Bool {
+  match returned_standing_for(reference: "cafe00000000000000000000000000000000000000000000000000000000cafe#3", lifecycle: UnitLifecycleUnknown { detail: "witness: the manager answers nothing" }, releases: []) {
+    ReturnedChargeUnproven { reason: why } => string_contains(s: why, pattern: "not proven ended") && string_contains(s: why, pattern: "charge returned at 2000")
+    ReturnedChargeSettled { reason: _ } => false
+    ReturnedChargeHolderLive { reason: _ } => false
+  }
+}
+
 // AN UNREADABLE LEDGER IS NOT AN ABSENT CHARGE. A terminal slot whose ledger cannot be consulted stays
 // observation-unknown, keeping the charge: skipping on an unreadable ledger would hand the pool-full fix to
 // any store failure. Red under a census that skipped on the ledger's absence instead of consulting it.
@@ -674,6 +825,11 @@ fn run_compute_recover_catalog_witness() -> ProcessExit {
     check_or_name(name: "a_refused_reservation_is_censused_never_charged", held: refused_reservation_censuses_never_charged()),
     check_or_name(name: "the_recovery_write_on_a_never_charged_slot_says_nothing_is_held", held: refused_reservation_door_says_nothing_is_held()),
     check_or_name(name: "a_terminal_slot_with_an_unconsultable_ledger_stays_unknown", held: terminal_slot_with_unconsultable_ledger_stays_unknown()),
+    check_or_name(name: "a_terminal_slot_whose_charge_was_returned_censuses_no_write", held: returned_charge_censuses_no_write()),
+    check_or_name(name: "a_terminal_slot_whose_charge_is_held_still_censuses_its_release", held: held_charge_still_censuses_its_release()),
+    check_or_name(name: "a_returned_charge_with_an_ended_unit_reads_back_as_no_write", held: a_returned_charge_with_an_ended_unit_reads_back_as_no_write()),
+    check_or_name(name: "a_returned_charge_beside_a_live_unit_is_its_own_entry", held: a_returned_charge_beside_a_live_unit_is_its_own_entry()),
+    check_or_name(name: "a_returned_charge_with_an_unread_unit_stays_unproven", held: a_returned_charge_with_an_unread_unit_stays_unproven()),
     check_or_name(name: "unknown_wire_line_is_read_as_the_census_answering", held: unknown_wire_line_is_read_as_the_census_answering()),
     check_or_name(name: "an_unknown_wire_line_with_no_detail_still_names_the_census", held: an_unknown_wire_line_with_no_detail_still_names_the_census()),
     check_or_name(name: "an_unknown_detail_quoting_the_census_word_stays_whole", held: an_unknown_detail_quoting_the_census_word_stays_whole()),

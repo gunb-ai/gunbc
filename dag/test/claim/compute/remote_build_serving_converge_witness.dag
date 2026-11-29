@@ -44,6 +44,7 @@ import extdeps.access.posix { file_mode_octal }
 import extdeps.rust.rustup { rustup_init_release, rustup_init_url }
 import gunbc.compute.work_provider_local {
   RecoverCatalogLegReading, RecoverCatalogLegEstablished, RecoverCatalogLegUnknown, RecoverCatalogLegDeferred, CatalogLegStale, CatalogLegHeld,
+  CatalogLegChargeReturned, CatalogLegUnaccounted,
   recover_catalog_words, recover_catalog_unknown_leg_reason,
 }
 import extdeps.filesystem.filesystem_io { Filesystem }
@@ -2635,6 +2636,37 @@ test fn a_legitimately_held_seat_plans_nothing() -> Bool {
   }
 }
 
+// RED ON MAIN (srv4, fleet-converge observe 46298271246): a terminal seat whose charge the ledger shows
+// RETURNED and whose unit is proven ended plans NOTHING. Main's census rendered it settle, and this plan
+// carried a RecoverStaleSeat on every observe that the door could never settle -- the ledger holds nothing
+// to release. The host stays settled.
+test fn a_returned_charge_plans_no_recovery() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let plan = plan_census(d: d, census: RecoverCatalogLegEstablished { entries: [CatalogLegChargeReturned { reference: "gunbc-build.job#4" as NonEmptyStr }] }, sidecar: Present { value: sidecar_recorded(pin_sha()) })
+      plan_is_settled(plan) && count_recover(plan_writes(plan)) == 0
+    }
+  }
+}
+
+// THE SAFETY ARM: a returned charge beside a LIVE unit is memory the pool no longer accounts for. The plan
+// must not call the host settled (silence) and must not plan a release that has nothing to take back: it is
+// UNHANDLED, naming seat.unaccounted, with no recovery write.
+test fn a_returned_charge_beside_a_live_unit_is_unhandled_not_recovered() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let plan = plan_census(d: d, census: RecoverCatalogLegEstablished { entries: [CatalogLegUnaccounted { reference: "gunbc-build.job#5" as NonEmptyStr }] }, sidecar: Present { value: sidecar_recorded(pin_sha()) })
+      count_recover(plan_writes(plan)) == 0
+        && match plan {
+          ConvergeUnhandled { items: unhandled } => any(unhandled, item => item == "seat.unaccounted")
+          _ => false
+        }
+    }
+  }
+}
+
 // RED CONTROL (unreadable slot): a census that could not establish itself — an unreadable slot, or one
 // reference sitting in two seat directories — is an unknown; unknowns dominate, the assessment is
 // indeterminate, and the plan REFUSES. The ARM is the assertion: a refused plan has nothing to
@@ -3536,6 +3568,8 @@ fn run_remote_build_serving_converge_witness() -> ProcessExit {
     check_or_name(name: "an_unknown_census_behind_the_pin_defers_and_never_strands_the_checkout", held: an_unknown_census_behind_the_pin_defers_and_never_strands_the_checkout()),
     check_or_name(name: "a_legitimately_held_seat_plans_nothing", held: a_legitimately_held_seat_plans_nothing()),
     check_or_name(name: "an_unreadable_seat_census_refuses_the_plan", held: an_unreadable_seat_census_refuses_the_plan()),
+    check_or_name(name: "a_returned_charge_plans_no_recovery", held: a_returned_charge_plans_no_recovery()),
+    check_or_name(name: "a_returned_charge_beside_a_live_unit_is_unhandled_not_recovered", held: a_returned_charge_beside_a_live_unit_is_unhandled_not_recovered()),
     check_or_name(name: "a_stale_seat_with_an_unmet_identity_defers_the_recovery", held: a_stale_seat_with_an_unmet_identity_defers_the_recovery()),
     check_or_name(name: "the_recovery_door_argv_binds_the_accounts_own_user_session", held: the_recovery_door_argv_binds_the_accounts_own_user_session()),
     check_or_name(name: "the_recovery_door_legs_ride_the_door_ceiling", held: the_recovery_door_legs_ride_the_door_ceiling()),

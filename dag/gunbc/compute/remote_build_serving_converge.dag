@@ -1513,6 +1513,10 @@ fn converge_step(acc: ConvergeDraft, d: RemoteBuildServingDesired, pin: ServingP
     // deferring means the checkout is not at the pin, which is itself the checkout drift that plans the
     // detach (an unreadable revision is an unknown, which indeterminate-blocks before this fold).
     StaleSeatCensusDeferred { reason: _ } => acc
+    // A returned charge beside a live unit: no write can correct it (the release has nothing to take back),
+    // so it is UNHANDLED and the plan refuses to execute around it -- never a recovery that cannot do
+    // anything, never a silent settle.
+    UnaccountedSeatMemory { reference: _ } => converge_draft_unhandled(acc, serving_deviation_item(dev: dev))
   }
 }
 
