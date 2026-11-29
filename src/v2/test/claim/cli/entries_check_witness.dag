@@ -29,7 +29,7 @@ import std.types { Bool, List, String }
 // position, and v2.std.text for the text operation this module composes with -- the same pair
 // v2.cli.parse_verdict_invocation and v2.test.claim.cli.population_verbs carry.
 import v2.std.text { String }
-import std.algebra { Cons, Empty, is_empty, string_contains }
+import std.algebra { length, string_concat_join, string_contains }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.optional { optional_absent, optional_present }
 import std.process { ExitFailure, ExitSuccess }
@@ -64,30 +64,23 @@ data e_dir: String = "dag/test/fixture/declared_entry_call_shape"
 data e_leaf: String = "src/v2/cli/entries_check"
 
 fn e_list(name: String) -> String {
-  concat(e_dir, concat("/", concat(name, ".txt")))
+  string_concat_join(fields: [e_dir, "/", name, ".txt"], separator: "")
 }
 
 fn e_present(path: String) -> Optional<String> {
   optional_present(value: path)
 }
 
-// AN ASSERTION JOINER, and it decides nothing the corpus decides: it exists so a claim can compare a list
-// against the one string the verb printed. `concat` is the corpus's own text monoid; nothing here is a
-// second spelling of a rule.
+// THE ASSERTION JOINER IS THE CORPUS'S OWN. A claim compares a list against the one string the verb printed,
+// and the text monoid that decides how a list becomes a string is `std.algebra`'s `string_concat_join` -- the
+// same one the instrument composes its counts line with. A hand-rolled fold over `Cons` here would be a
+// second spelling of that rule in the lane that exists to catch second spellings.
 fn e_join(fields: List<String>, separator: String) -> String {
-  match fields {
-    Empty => ""
-    Cons { head: h, tail: t } =>
-      if is_empty(xs: t) {
-        h
-      } else {
-        concat(h, concat(separator, e_join(fields: t, separator: separator)))
-      }
-  }
+  string_concat_join(fields: fields, separator: separator)
 }
 
 fn e_lines(list: List<String>) -> String {
-  e_join(fields: list, separator: "|")
+  string_concat_join(fields: list, separator: "|")
 }
 
 // ---- the accepting arm ---------------------------------------------------------------------------------
@@ -405,7 +398,7 @@ test fn the_entries_plan_asks_the_host_to_walk_no_roots() -> Bool {
 // resolver or a second scanner, it has become a second authority for what a call means, and this claim
 // reddens in CI where somebody reads it.
 test fn the_leaf_reaches_only_the_instrument_and_the_report_shape() -> Bool {
-  e_lines(list: declared_entry_call_shape_import_lines(path: concat(e_leaf, ".dag"))) == e_join(fields: [
+  e_lines(list: declared_entry_call_shape_import_lines(path: string_concat_join(fields: [e_leaf, ".dag"], separator: ""))) == e_join(fields: [
     "import std.types { String }",
     "import std.optional { Absent, Optional, Present, optional_absent, optional_present }",
     "import v2.cli.population_verbs { PopulationReport }",
