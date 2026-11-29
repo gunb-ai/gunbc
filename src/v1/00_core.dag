@@ -369,6 +369,32 @@ type TextFile {
 // would see from the code they were editing. A distinct constructor is therefore not a naming
 // preference: it is what makes the standing prohibition on adding bare variants to synthesis output
 // hold BY CONSTRUCTION rather than by a byte-diff that can only report 'not on this subject today'.
+type ShadowingBinderKind
+  = LetBinder
+  | ParameterBinder { module_path: String, declaration: String }
+  | LambdaParameterBinder
+  | PatternBinder
+  | PatternFieldShorthandBinder
+  | ForEachBinder
+  | TypeParameterBinder
+
+type ShadowedVisibleName
+  = ShadowsEnclosingBinder { span: SourceSpan }
+  | ShadowsModuleDeclaration { module_path: String, span: SourceSpan }
+  | ShadowsImportedMember { module_path: String }
+  | ShadowsSeedBuiltin
+  | ShadowsVisibleType { module_path: String }
+  | ShadowsModuleRoot
+
+type ShadowingOccurrenceOwner
+  = OwnedByBinderAt { span: SourceSpan }
+  | OwnedByParameterOf { module_path: String, declaration: String }
+
+type ShadowingOccurrenceKind
+  = ShadowingBinderUse
+  | ShadowingRecordFieldShorthandUse
+  | ShadowingParameterLabel
+
 type CompilerDiagnostic
   = UnresolvedImport   { module_path: String, importing_module: String, span: SourceSpan }
   | MissingExport      { name: String, module_path: String, importing_module: String, span: SourceSpan }
@@ -531,6 +557,19 @@ type CompilerDiagnostic
   // declarations were realized, and how many reads fell outside it. Advisory and non-blocking; the
   // measurement channel that tells 'the entry does not need it' from 'the checker was never told to
   // look' -- the second is a missing declared edge, and the count going up is how one is noticed.
+  | BinderShadowsVisibleName {
+      binder: String,
+      binder_kind: ShadowingBinderKind,
+      shadowed: ShadowedVisibleName,
+      enclosing_declaration: String,
+      span: SourceSpan
+    }
+  | ShadowingBinderOccurrence {
+      binder: String,
+      owner: ShadowingOccurrenceOwner,
+      occurrence: ShadowingOccurrenceKind,
+      span: SourceSpan
+    }
   | DeclarationRealizationProfile {
       grain: String,
       modules: Int,
@@ -778,6 +817,8 @@ fn diagnostic_to_span(d: CompilerDiagnostic) -> SourceSpan {
     TypeNameCarriesNoRecordConstructor { type_name: _, declared_variants: _, span: s } => s
     DeclarationRealizationGap { reader: _, target_module: _, name: _, span: s } => s
     DeclarationRealizationProfile { grain: _, modules: _, modules_realized: _, declarations: _, declarations_realized: _, gaps: _, summary: _, span: s } => s
+    BinderShadowsVisibleName { binder: _, binder_kind: _, shadowed: _, enclosing_declaration: _, span: s } => s
+    ShadowingBinderOccurrence { binder: _, owner: _, occurrence: _, span: s } => s
   }
 }
 
@@ -923,6 +964,82 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
       concat("read outside the realized set: reading check '", r, "' asked for the row of declaration '", n, "' in module '", m, "', which no demanded declaration names; realization refused instead of reporting it absent (declare the edge from '", r, "' to '", n, "' in v1.compiler.infer realization_edges, or the read is a silent miss)")
     DeclarationRealizationProfile { grain: g, modules: _, modules_realized: _, declarations: _, declarations_realized: _, gaps: _, summary: s, span: _ } =>
       concat("declaration-grain realization [", g, "]: ", s)
+    BinderShadowsVisibleName { binder: b, binder_kind: k, shadowed: v, enclosing_declaration: e, span: sp } =>
+      concat("binder , b,  (", shadowing_binder_kind_label(kind: k), ") shadows ", shadowed_visible_name_label(shadowed: v, name: b), ": a binder may not hide a name already visible where it is introduced, because the bare name then means two things in one scope; rename the binder [shadowing class=", shadowed_visible_name_class(shadowed: v), " binder=", b, " kind=", shadowing_binder_kind_key(kind: k), " site=", shadowing_span_key(span: sp), " owner=", shadowing_binder_kind_owner(kind: k), " in=", e, "]")
+    ShadowingBinderOccurrence { binder: b, owner: o, occurrence: k, span: sp } =>
+      concat("occurrence of the refused shadowing binder , b,  [shadowing-occurrence binder=", b, " kind=", shadowing_occurrence_kind_key(kind: k), " owner=", shadowing_occurrence_owner_key(owner: o), " site=", shadowing_span_key(span: sp), "]")
+  }
+}
+
+fn shadowing_span_key(span: SourceSpan) -> String {
+  concat(span.file, "@", to_string(value: span.start), "-", to_string(value: span.end))
+}
+
+fn shadowing_binder_kind_label(kind: ShadowingBinderKind) -> String {
+  match kind {
+    LetBinder => "let binder"
+    ParameterBinder { module_path: _, declaration: d } => concat("parameter of , d, ")
+    LambdaParameterBinder => "lambda parameter"
+    PatternBinder => "match-pattern binder"
+    PatternFieldShorthandBinder => "match-pattern field shorthand binder"
+    ForEachBinder => "for-each binder"
+    TypeParameterBinder => "type parameter"
+  }
+}
+
+fn shadowing_binder_kind_key(kind: ShadowingBinderKind) -> String {
+  match kind {
+    LetBinder => "let"
+    ParameterBinder { module_path: _, declaration: _ } => "parameter"
+    LambdaParameterBinder => "lambda"
+    PatternBinder => "pattern"
+    PatternFieldShorthandBinder => "pattern-shorthand"
+    ForEachBinder => "for-each"
+    TypeParameterBinder => "type-parameter"
+  }
+}
+
+fn shadowing_binder_kind_owner(kind: ShadowingBinderKind) -> String {
+  match kind {
+    ParameterBinder { module_path: m, declaration: d } => concat(m, ".", d)
+    _ => "-"
+  }
+}
+
+fn shadowed_visible_name_class(shadowed: ShadowedVisibleName) -> String {
+  match shadowed {
+    ShadowsEnclosingBinder { span: _ } => "a"
+    ShadowsModuleDeclaration { module_path: _, span: _ } => "b"
+    ShadowsImportedMember { module_path: _ } => "c"
+    ShadowsSeedBuiltin => "d"
+    ShadowsVisibleType { module_path: _ } => "e"
+    ShadowsModuleRoot => "f"
+  }
+}
+
+fn shadowed_visible_name_label(shadowed: ShadowedVisibleName, name: String) -> String {
+  match shadowed {
+    ShadowsEnclosingBinder { span: sp } => concat("the enclosing binder , name,  at ", shadowing_span_key(span: sp))
+    ShadowsModuleDeclaration { module_path: m, span: sp } => concat("the module-level declaration , m, ., name,  at ", shadowing_span_key(span: sp))
+    ShadowsImportedMember { module_path: m } => concat("the imported member , m, ., name, ")
+    ShadowsSeedBuiltin => concat("the seed builtin , name, , which has no declaration")
+    ShadowsVisibleType { module_path: m } => concat("the visible type , m, ., name, ")
+    ShadowsModuleRoot => concat("the module root segment , name, ")
+  }
+}
+
+fn shadowing_occurrence_kind_key(kind: ShadowingOccurrenceKind) -> String {
+  match kind {
+    ShadowingBinderUse => "use"
+    ShadowingRecordFieldShorthandUse => "field-shorthand-use"
+    ShadowingParameterLabel => "label"
+  }
+}
+
+fn shadowing_occurrence_owner_key(owner: ShadowingOccurrenceOwner) -> String {
+  match owner {
+    OwnedByBinderAt { span: sp } => shadowing_span_key(span: sp)
+    OwnedByParameterOf { module_path: m, declaration: d } => concat("parameter-of:", m, ".", d)
   }
 }
 
@@ -1069,6 +1186,8 @@ fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
     DeclarationRealizationGap { reader: _, target_module: _, name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     // The measurement row for the same change: rendered, counted, never blocking.
     DeclarationRealizationProfile { grain: _, modules: _, modules_realized: _, declarations: _, declarations_realized: _, gaps: _, summary: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
+    BinderShadowsVisibleName { binder: _, binder_kind: _, shadowed: _, enclosing_declaration: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+    ShadowingBinderOccurrence { binder: _, owner: _, occurrence: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateRenderedUncounted { reason: "the rename plan of a refused shadowing binder: each occurrence its binder owns, read off the resolution that bound it" } }
   }
 }
 

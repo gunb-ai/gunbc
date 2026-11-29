@@ -233,6 +233,8 @@ type SymbolIndex {
   type_head_exposures: Map<String, TypeHeadExposure>
   file_modules: Map<String, String>
   module_named_imports: Map<String, Map<String, String>>
+  module_all_imports: Map<String, List<String>>
+  module_roots: Map<String, Bool>
 }
 
 type Scope {
@@ -240,7 +242,7 @@ type Scope {
 }
 
 fn empty_symbol_index() -> SymbolIndex {
-  SymbolIndex { entries: empty_map(), global_bare: empty_map(), services: empty_map(), transparent_alias_rep: empty_map(), alias_cycles: empty_map(), type_head_exposures: empty_map(), file_modules: empty_map(), module_named_imports: empty_map() }
+  SymbolIndex { entries: empty_map(), global_bare: empty_map(), services: empty_map(), transparent_alias_rep: empty_map(), alias_cycles: empty_map(), type_head_exposures: empty_map(), file_modules: empty_map(), module_named_imports: empty_map(), module_all_imports: empty_map(), module_roots: empty_map() }
 }
 
 fn empty_type_env() -> TypeEnv {
@@ -423,7 +425,9 @@ fn symbol_index_insert(index: SymbolIndex, qualified_name: String, resolved: Nod
     alias_cycles: index.alias_cycles,
     type_head_exposures: index.type_head_exposures,
     file_modules: index.file_modules,
-    module_named_imports: index.module_named_imports
+    module_named_imports: index.module_named_imports,
+    module_all_imports: index.module_all_imports,
+    module_roots: index.module_roots
   }
 }
 
@@ -436,7 +440,9 @@ fn symbol_index_insert_decl(index: SymbolIndex, module_path: String, binding: Ty
     alias_cycles: index.alias_cycles,
     type_head_exposures: index.type_head_exposures,
     file_modules: index.file_modules,
-    module_named_imports: index.module_named_imports
+    module_named_imports: index.module_named_imports,
+    module_all_imports: index.module_all_imports,
+    module_roots: index.module_roots
   }
 }
 
@@ -449,7 +455,9 @@ fn symbol_index_insert_service(index: SymbolIndex, name: String, module_path: St
     alias_cycles: index.alias_cycles,
     type_head_exposures: index.type_head_exposures,
     file_modules: index.file_modules,
-    module_named_imports: index.module_named_imports
+    module_named_imports: index.module_named_imports,
+    module_all_imports: index.module_all_imports,
+    module_roots: index.module_roots
   }
 }
 
