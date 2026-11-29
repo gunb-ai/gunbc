@@ -180,7 +180,14 @@ fn occurrences_by_owner(occurrence_rows: List<RefusalRow>) -> Map<String, List<R
 }
 
 fn value_binder_rows(binder_rows: List<RefusalRow>) -> List<RefusalRow> {
-  binder_rows |> filter(r => row_field(fields: r.fields, key: "kind") != "type-parameter" && row_field(fields: r.fields, key: "class") != "d")
+  binder_rows |> filter(r => row_field(fields: r.fields, key: "kind") != "type-parameter" && binder_row_class(binder_row: r) != "d")
+}
+
+fn binder_row_class(binder_row: RefusalRow) -> String {
+  match binder_row.fields |> first {
+    Present { value: c } => c
+    Absent => ""
+  }
 }
 
 fn binder_group_edits(binder_row: RefusalRow, owners: Map<String, List<RefusalRow>>, new_name: String) -> List<SiteEdit> {
