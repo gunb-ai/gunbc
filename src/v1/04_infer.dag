@@ -17523,36 +17523,47 @@ fn parameter_default_emissions(item: Node, scope: InferScope) -> InferEmissions 
     }))
 }
 
-fn binder_owns_occurrence(binder_span: SourceSpan, d: CompilerDiagnostic) -> SourceSpan? {
+type ShadowingOwnedSite {
+  owner: String
+  site: String
+}
+
+fn shadowing_owned_site(d: CompilerDiagnostic) -> ShadowingOwnedSite? {
   match d {
-    ShadowingBinderOccurrence { binder: _, owner: OwnedByBinderAt { span: owner_span }, occurrence: ShadowingBinderUse, span: s } => if owner_span == binder_span { Present { value: s } } else { none }
-    ShadowingBinderOccurrence { binder: _, owner: OwnedByBinderAt { span: owner_span }, occurrence: ShadowingRecordFieldShorthandUse, span: s } => if owner_span == binder_span { Present { value: s } } else { none }
+    ShadowingBinderOccurrence { binder: _, owner: OwnedByBinderAt { span: owner_span }, occurrence: ShadowingBinderUse, span: s } => Present { value: ShadowingOwnedSite { owner: shadowing_span_key(span: owner_span), site: shadowing_span_key(span: s) } }
+    ShadowingBinderOccurrence { binder: _, owner: OwnedByBinderAt { span: owner_span }, occurrence: ShadowingRecordFieldShorthandUse, span: s } => Present { value: ShadowingOwnedSite { owner: shadowing_span_key(span: owner_span), site: shadowing_span_key(span: s) } }
     _ => none
   }
 }
 
+fn shadowing_owned_sites_by_binder(diagnostics: List<ErrorNode>) -> Map<String, Map<String, Bool>> {
+  fold(diagnostics, init: empty_map(), f: (acc, e) =>
+    match shadowing_owned_site(d: e.diagnostic) {
+      Present { value: o } =>
+        match map_get(acc, o.owner) {
+          Present { value: sites } => map_insert(acc, o.owner, map_insert(sites, o.site, true))
+          Absent => map_insert(acc, o.owner, map_insert(empty_map(), o.site, true))
+        }
+      Absent => acc
+    })
+}
+
 fn shadowing_tally_rows(diagnostics: List<ErrorNode>) -> List<ErrorNode> {
+  let owned = shadowing_owned_sites_by_binder(diagnostics: diagnostics)
   diagnostics |> flat_map(e =>
     match e.diagnostic {
       BinderShadowsVisibleName { binder: b, binder_kind: k, shadowed: _, enclosing_declaration: _, span: binder_span } =>
         match k {
           TypeParameterBinder => []
           _ =>
-            let owned = fold(diagnostics, init: empty_map(), f: (acc, other) =>
-              match binder_owns_occurrence(binder_span: binder_span, d: other.diagnostic) {
-                Present { value: s } => map_insert(acc, shadowing_span_key(span: s), true)
-                Absent => acc
-              })
-            [make_error_node(diagnostic: ShadowingBinderTally { binder: b, uses: owned |> map_keys |> count, span: binder_span }, module_name: e.module_name)]
+            let uses = match map_get(owned, shadowing_span_key(span: binder_span)) {
+              Present { value: sites } => sites |> map_keys |> count
+              Absent => 0
+            }
+            [make_error_node(diagnostic: ShadowingBinderTally { binder: b, uses: uses, span: binder_span }, module_name: e.module_name)]
         }
       _ => []
     })
-}
-
-fn with_shadowing_tallies(emissions: InferEmissions) -> InferEmissions {
-  let tallies = shadowing_tally_rows(diagnostics: emissions.diagnostics)
-  if (tallies |> count) == 0 { emissions }
-  else { infer_emissions_concat(left: emissions, right: infer_emissions_of_diagnostics(diagnostics: tallies)) }
 }
 
 fn infer_item(item: Node, scope: InferScope, data_values: List<Node>) -> TypedItemResult {
@@ -17626,7 +17637,7 @@ fn infer_item(item: Node, scope: InferScope, data_values: List<Node>) -> TypedIt
         has_non_tail_self_call: expr_has_non_tail_self_call(texpr: body_typed, fn_name: authored_name_at(source_indices: scope.type_env.source_indices, node: item), in_tail: true, source_indices: scope.type_env.source_indices),
         match_pattern: none, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: NoExprData
       },
-      emissions: with_shadowing_tallies(emissions: infer_emissions_concat_all(chunks: [transport_emissions, props_emissions, infer_emissions_of_diagnostics(diagnostics: parameter_shadowing_diags(item: item, scope: scope)), body_emissions, infer_emissions_of_diagnostics(diagnostics: return_conformance_diags), parameter_default_emissions(item: item, scope: scope)]))
+      emissions: infer_emissions_concat_all(chunks: [transport_emissions, props_emissions, infer_emissions_of_diagnostics(diagnostics: parameter_shadowing_diags(item: item, scope: scope)), body_emissions, infer_emissions_of_diagnostics(diagnostics: return_conformance_diags), parameter_default_emissions(item: item, scope: scope)])
     }
   }
   else if item.body != none && item.params |> count == 0 {
@@ -17644,7 +17655,7 @@ fn infer_item(item: Node, scope: InferScope, data_values: List<Node>) -> TypedIt
                properties: typed_properties, type_annotation: typed_anno,
         is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: NoExprData
       },
-      emissions: with_shadowing_tallies(emissions: infer_emissions_concat_all(chunks: [transport_emissions, props_emissions, val_emissions]))
+      emissions: infer_emissions_concat_all(chunks: [transport_emissions, props_emissions, val_emissions])
     }
   }
   else if item.params |> count > 0 && item.body == none {
@@ -17657,7 +17668,7 @@ fn infer_item(item: Node, scope: InferScope, data_values: List<Node>) -> TypedIt
                properties: typed_properties, type_annotation: typed_anno,
         is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: NoExprData
       },
-      emissions: with_shadowing_tallies(emissions: infer_emissions_concat_all(chunks: [transport_emissions, props_emissions, infer_emissions_of_diagnostics(diagnostics: parameter_shadowing_diags(item: item, scope: scope)), parameter_default_emissions(item: item, scope: scope)]))
+      emissions: infer_emissions_concat_all(chunks: [transport_emissions, props_emissions, infer_emissions_of_diagnostics(diagnostics: parameter_shadowing_diags(item: item, scope: scope)), parameter_default_emissions(item: item, scope: scope)])
     }
   }
   else {
@@ -22771,7 +22782,7 @@ fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String,
     diagnostics: frontier_occurrence_budget_checked(
       module_name: resolved_module_name,
       module_span: resolved.module.span,
-      diagnostics: concat(env_diags, ctx.diagnostics, infer_emissions.diagnostics, grounded.diagnostics, audit_diags, kernel_mint_shape_diagnostics(env: env, module_name: resolved_module_name, module_span: resolved.module.span), seed_diags)),
+      diagnostics: concat(env_diags, ctx.diagnostics, infer_emissions.diagnostics, shadowing_tally_rows(diagnostics: infer_emissions.diagnostics), grounded.diagnostics, audit_diags, kernel_mint_shape_diagnostics(env: env, module_name: resolved_module_name, module_span: resolved.module.span), seed_diags)),
     provider_demands: infer_emissions.provider_demands,
     binding_forks: env_result.binding_forks
   }
