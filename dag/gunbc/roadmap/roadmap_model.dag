@@ -85,12 +85,14 @@ type WorkItemDispatch
 
 // ONE NODE INTERFACE, OPTIONAL DISPATCH FACTS (operator ruling, 2026-09-30). A project, a
 // milestone and a task are the same record; what distinguishes them is which dispatch facts a row
-// supplies. parent and centering are optional and absent unless the row passes them, exactly like an
+// supplies. parent is optional and absent unless the row passes it, exactly like an
 // unbound execution contract (ExecutionContractUnspecified) or an unsized row (Unsized): an absent
 // fact is not a failure to author, it is a reason the node is NOT READY, and readiness is derived
 // from these fields by ONE predicate (gunbc.roadmap.roadmap_readiness node_readiness) that the
 // dispatcher's admission and the page both read. A container is simply a node that supplies no
-// centering and no contract and has members.
+// contract and has members. There is no per-row centering plan: centering is the periodic
+// on-track check over a running attempt (gunbc.design_ruling centering_is_a_periodic_check_not_a_planning_input),
+// and it reads this row's existing ticket fields through gunbc.roadmap.roadmap_alignment.
 //
 // parent is where the node sits in the functional decomposition: MemberOf names the project this
 // node's work advances and argues why (the contribution belongs to the edge, so it rides with the
@@ -113,7 +115,6 @@ type RoadmapNode {
   execution: WorkItemExecutionContract
   owner: String
   parent: NodeParent?
-  centering: NonEmptyStr?
 }
 
 // THE ROADMAP'S ADAPTER ONTO THE TASK SIZER, and the only place a RoadmapNode meets it. The

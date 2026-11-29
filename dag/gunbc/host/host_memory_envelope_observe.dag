@@ -640,8 +640,8 @@ fn host_memory_envelope_observe_peer_wet(subject: String) -> ProcessExit {
   let hi = subject as HostIdentity
   match host_memory_quiescent_read_for_subject(hi: hi) {
     HostMemQuiescentReadRefused { host: _, reason: why } => exit_failure(reason: concat(why, "\n"))
-    HostMemQuiescentReadObserved { read: read } => {
-      let text = host_memory_quiescent_receipt_text(read: read)
+    HostMemQuiescentReadObserved { read: read, user_work_slice: slice } => {
+      let text = host_memory_quiescent_receipt_text(read: read, user_work_slice: slice)
       // Two carriers, two consumers, one observation: the envelope path is host_memory_observe's canonical
       // step-gated receipt (what the step script cats after the wet, identical to the self read -- the peer
       // read is the SAME mode, so its receipt lands at the same place the step checks); the quiescent path is

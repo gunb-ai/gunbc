@@ -1,0 +1,145 @@
+module test.claim.roadmap.roadmap_dispatch_orientation_witness
+
+import std.types { String, List, Bool, NonEmptyStr }
+import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, ManualAcceptance, Dispatchable }
+import gunbc.roadmap.roadmap_status { TicketLine, line_ticket }
+import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes }
+import gunbc.roadmap.roadmap_belt { ManualReady }
+import gunbc.roadmap.roadmap_launch_canary {
+  roadmap_launch_canary_parent_identity, roadmap_launch_canary_execution_contract,
+  roadmap_launch_canary_ticket, roadmap_launch_canary_parent_lineage,
+}
+import gunbc.roadmap.roadmap_dispatch_orientation { dispatch_orientation_preamble }
+import gunbc.roadmap.roadmap_launch_admission {
+  Operator, LaunchAdmitted, LaunchRefused,
+  launch_admission, LaunchGraphStanding, launch_graph_of_document,
+}
+import gunbc.roadmap.roadmap_dispatch_actuator {
+  dispatch_brief_with_orientation, dispatch_slot_fields,
+}
+import test.claim.roadmap.roadmap_launch_canary_witness { canary_doc }
+import test.claim.roadmap.roadmap_launch_admission_fixture { launch_fixture_standing_clear }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// CENTERING IS NOT A PLANNING INPUT (operator ruling 2026-11-29, gunbc.design_ruling
+// centering_is_a_periodic_check_not_a_planning_input), each clause on a PLANTED input: (1) a node
+// whose row supplies dispatch and a contract and nothing else ADMITS -- RED if any per-row plan gate
+// survives (the former witness asserted the opposite, a refusal naming centering); (2) the
+// dispatched brief carries the shared orientation preamble EXACTLY ONCE and the row's own
+// first_slice, read through the production slot fields; (3) the preamble does not restate how to
+// test (the system prompt derives it); (4) the preamble no longer calls itself centering, since
+// centering now names the periodic alignment check (a meaning fork otherwise); (5) the six
+// shell-to-dag rows of the live authority render their first_slice, which now carries the plan text
+// their deleted centering field held. Fixtures are constructed here; nothing reads a live host.
+
+fn planless_node() -> RoadmapNode {
+  RoadmapNode {
+    identity: roadmap_launch_canary_parent_identity,
+    node: "orientation-fixture-planless" as NonEmptyStr as RoadmapNodeId,
+    line: TicketLine { ticket: roadmap_launch_canary_ticket() },
+    carriers: [],
+    dispatch: Dispatchable { repo: "gunbc", acceptance: ManualAcceptance },
+    execution: roadmap_launch_canary_execution_contract(),
+    owner: "",
+    parent: roadmap_launch_canary_parent_lineage(),
+  }
+}
+
+fn graph_of(n: RoadmapNode) -> LaunchGraphStanding {
+  launch_graph_of_document(doc: canary_doc(nodes: [n], edges: []), accepted: [], withheld: [])
+}
+
+test fn a_node_with_dispatch_and_contract_and_no_plan_admits() -> Bool {
+  match launch_admission(
+    cause: Operator,
+    standing: launch_fixture_standing_clear(mode: ManualReady),
+    graph: graph_of(n: planless_node()),
+    merged: [],
+    node_id: "orientation-fixture-planless",
+    reserved: 0,
+  ) {
+    LaunchAdmitted { identity: _ } => true
+    LaunchRefused { refusal: _ } => false
+  }
+}
+
+// count(split(s, x)) == 2 exactly when x occurs exactly once in s.
+fn occurs_exactly_once(s: String, x: String) -> Bool {
+  count(split(s: s, delimiter: x)) == 2
+}
+
+fn brief_for(n: RoadmapNode) -> String {
+  dispatch_brief_with_orientation(fields: dispatch_slot_fields(node: n, repo: "gunbc"))
+}
+
+fn first_slice_of(n: RoadmapNode) -> String {
+  match line_ticket(item: n.line) {
+    Present { value: t } => t.first_slice
+    Absent => ""
+  }
+}
+
+test fn the_brief_carries_the_orientation_preamble_exactly_once_and_the_first_slice() -> Bool {
+  let brief = brief_for(n: planless_node())
+  occurs_exactly_once(s: brief, x: dispatch_orientation_preamble)
+    && first_slice_of(n: planless_node()) != ""
+    && string_contains(s: brief, pattern: first_slice_of(n: planless_node()))
+}
+
+// The preamble is one authority for orientation and NOT a second one for testing: the test route is
+// derived in the system prompt (gunbc.harness.harness_guidance IterateNarrowThenAccept). RED on the
+// former text, which spelled the route and cited a DESIGN.md section that does not exist.
+test fn the_preamble_does_not_restate_how_to_test() -> Bool {
+  !string_contains(s: dispatch_orientation_preamble, pattern: "Operational essentials")
+    && !string_contains(s: dispatch_orientation_preamble, pattern: "test_process_command")
+    && string_contains(s: dispatch_orientation_preamble, pattern: "IterateNarrowThenAccept")
+}
+
+// RED on the former preamble, which opened "Centering (supplied, ...)" and pointed the worker at a
+// per-node centering plan section the brief no longer has.
+test fn the_preamble_does_not_call_itself_centering() -> Bool {
+  !string_contains(s: dispatch_orientation_preamble, pattern: "Centering")
+    && !string_contains(s: dispatch_orientation_preamble, pattern: "centering")
+}
+
+// THE SHELL->DAG MIGRATION BATCH 1 ROWS (operator ruling 2026-09-20), read from the live authority:
+// each of the ten rows carries its plan on the row, and the plan renders into that node's brief.
+// AMENDED 2026-10-19 (Charter 2 retained_shell_script carve): the batch originally held ten rows.
+// shell-dag-floor-peak-calibration-rows stays in the authority with its identity and id, but its
+// line is now a PlainLine { content: "… deleted as an authored row (#14467, Charter 2 carve)" }: its subject
+// (the earlier claim read a `SupersededLine { by: … }` row; the retirement is a Retired event in the
+// roadmap event log now, not something the row states): its subject
+// (v2.workflow.ci_floor_peak_emit) and its acceptance artifact
+// (dag/test/claim/shell/shell_dag_floor_peak_calibration_rows_witness.dag) were both measured to
+// have NO consumer outside their own two witnesses, so they are deleted as dangling under gunbc.design_argument::consumption
+// and the shell text this row would have typed no longer exists. A superseded row carries no
+// plan, so it drops out of THIS list while the node itself remains -- which is what lets
+// the srv1 lab lineages under it resolve to a terminal superseded standing instead of vanishing.
+// AMENDED AGAIN (gunbc.plans.closure_consolidation P1): shell-dag-ci-fmt-gate-line,
+// shell-dag-ci-deploy-invoke-prelude and shell-dag-ci-heal-regen-invoke are superseded the same way.
+// Their subjects in gunbc.ci.ci_spec reached no workflow and no executing route, so the subjects and
+// their red-by-design witnesses were deleted and the three rows leave this list. The other six rows
+// are the operator's batch, unchanged.
+data shell_dag_migration_node_ids: List<String> = [
+  "shell-dag-cron-entry-line-builder",
+  "shell-dag-compile-pool-slice-install",
+  "shell-dag-slot-population-census-read",
+  "shell-dag-codex-app-server-trip-script",
+  "shell-dag-live-deploy-install-owned",
+  "shell-dag-live-deploy-restart-tailscale",
+]
+
+fn declared_row_first_slice_renders(id: String) -> Bool {
+  match declared_roadmap_nodes() |> filter(n => (n.node as String) == id) |> first {
+    Absent => false
+    Present { value: n } =>
+      first_slice_of(n: n) != "" && string_contains(s: brief_for(n: n), pattern: first_slice_of(n: n))
+  }
+}
+
+test fn the_six_shell_dag_migration_nodes_render_their_first_slice() -> Bool {
+  count(shell_dag_migration_node_ids) == 6
+    && all(shell_dag_migration_node_ids, id => declared_row_first_slice_renders(id: id))
+}

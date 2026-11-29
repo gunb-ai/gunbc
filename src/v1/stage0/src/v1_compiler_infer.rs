@@ -369,7 +369,9 @@ pub use crate::v1_compiler_infer_types::{
     ArithmeticRequirement, KernelTypeBuild, TextJudgment, TextNotAskedReason,
 };
 pub use crate::v1_compiler_ownership::fold_terminal_expr;
-pub use crate::v1_compiler_resolve::{ModuleGraph, ResolvedImport, ResolvedModule};
+pub use crate::v1_compiler_resolve::{
+    get_declared_names, ModuleGraph, ResolvedImport, ResolvedModule,
+};
 use crate::v1_compiler_type_head_exposure::TypeHeadExposure::{
     ExposedTypeHead, MalformedApplicationHead, OpaqueTypeHead, StuckTypeHead,
 };
@@ -30942,18 +30944,22 @@ pub fn realization_names(
         let declaration_index = items.iter().cloned().fold(
             v1_rt::rc_empty_map::<String, Rc<Vec<_>>>(),
             |idx: _, item: _| {
-                let nm = crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone());
-                v1_rt::rc_map_insert(
-                    idx.clone(),
-                    nm.clone(),
-                    v1_rt::rc_list_push(
-                        match v1_rt::map_get(&idx, nm.clone()) {
-                            Some(l) => l.clone(),
-                            std::option::Option::None => Rc::new(vec![]),
-                        },
-                        item.clone(),
-                    ),
-                )
+                crate::v1_compiler_resolve::get_declared_names(item.clone(), source_indices.clone())
+                    .iter()
+                    .cloned()
+                    .fold(idx, |ix: _, nm: String| {
+                        v1_rt::rc_map_insert(
+                            ix.clone(),
+                            nm.clone(),
+                            v1_rt::rc_list_push(
+                                match v1_rt::map_get(&ix, nm.clone()) {
+                                    Some(l) => l.clone(),
+                                    std::option::Option::None => Rc::new(vec![]),
+                                },
+                                item.clone(),
+                            ),
+                        )
+                    })
             },
         );
         let demand_seeds = v1_rt::concat(

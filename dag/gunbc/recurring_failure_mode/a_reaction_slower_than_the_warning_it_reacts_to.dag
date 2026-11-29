@@ -1,0 +1,30 @@
+module gunbc.recurring_failure_mode.a_reaction_slower_than_the_warning_it_reacts_to
+
+import std.types { NonEmptyStr }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data a_reaction_slower_than_the_warning_it_reacts_to: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_reaction_slower_than_the_warning_it_reacts_to" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundBelowTheLadder,
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: Mitigatable },
+      ceiling: MechanicallyPreventable,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "a measurement of the longest stretch between notice steps over whole passes, checked below the two-minute warning, SUFFICIENT FOR every notice -- not one sample -- to withdraw its card before AWS reclaims it",
+    },
+  },
+
+  receipts: [
+    "**a warning is read only by a step that also does slow, unrelated work, so the reaction time is the slow step's period, and the period exceeds the warning.** INVALID STATE: a card AWS has announced it will reclaim is still routed when it is reclaimed. HARM: conversations placed on it in the warning window fail when it disappears, instead of being placed elsewhere; the withdrawal the warning existed to buy arrives after the card is gone.",
+    "SPECIMEN, 2026-11-28 (live AWS FIS interruption test of the flex AWS loop after gunbc#17108 merged, card in ap-south-1): the loop reads every region's notice queue inside the same pass that scans nine regions' offerings, prices and quotas, about 4.5 minutes a pass. The warning was sent at 22:19:22 UTC and AWS (FIS) reclaimed the card at 22:21:25; the pass that had started at 22:18:29 wrote the marks at 22:22:00, retired the router row at 22:22:05 -- 40 s after the card was gone -- and terminated it at 22:22:49. The pass did act on the notice (it was the rebalance recommendation sent beside the warning) and the outcome after reclaim was right: the row stamped noticed, never enrolled again, no replacement bought. Only the timing failed.",
+    "REPAIR: gunbc.fleet.flex_aws_pass flex_aws_notice_step reads only the queues of the regions holding a live card and withdraws every routed card a notice names, through the pass's own router converge read as a pass that saw no card; it runs at the start of the pass, after each region's scan, after the router converge and before the decision, so the longest stretch without one is one region's scan, or the tail of a pass and the wait before the next. SECOND LIVE TEST, 2026-11-29 (card i-00c4be40e34a0f6bd, us-west-2): FIS sent the notices at 01:53:25 UTC; the step retired the router row, stamped noticed_unix, at 01:53:27; AWS reclaimed the card at 01:55:28 -- withdrawn 2 minutes BEFORE the reclaim, where the first test withdrew 40 s after it. One sample: it measures that the step runs and acts, not the worst case, which is bounded by the schedule above and is not yet measured.",
+    "THIRD LIVE TEST, 2026-11-29 (card i-08537844831cca6c4, us-west-2, gunbc#17266 at 049e204a, the step now taking what it reads): FIS sent the notices at 03:50:53 UTC; the step retired the row, stamped noticed_unix, at 03:51:22 (29 s); AWS reclaimed the card at 03:53:40. Two samples now, 2 s and 29 s; the worst case is still unmeasured.",
+    "RUNG NOW: mitigatable -- the step's reaction is bounded by the loop's own schedule, but nothing checks that bound; the router stops routing to an upstream that fails, and the stamped row is not re-enrolled. CEILING: mechanically preventable -- an instrument that times the longest stretch between notice steps over a pass and refuses one above the warning; the reclaim itself is AWS's and stays outside the modeled guarantee.",
+  ],
+
+  evidence: [],
+}

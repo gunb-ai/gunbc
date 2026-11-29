@@ -1,0 +1,29 @@
+module gunbc.recurring_failure_mode.a_wait_keyed_by_the_name_it_was_asked_under_outlives_the_turn_that_ended_it
+
+import std.types { NonEmptyStr }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { Mitigatable, StructurallyImpossible }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data a_wait_keyed_by_the_name_it_was_asked_under_outlives_the_turn_that_ended_it: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_wait_keyed_by_the_name_it_was_asked_under_outlives_the_turn_that_ended_it" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundBelowTheLadder,
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: Mitigatable },
+      ceiling: StructurallyImpossible,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "a stranded-demand record keyed by the conversation alone, with the requested model a field of the record, SUFFICIENT FOR one conversation to hold at most one wait under any spelling of its model",
+    },
+  },
+
+  receipts: [
+    "**a record of one fact is keyed by the name the request happened to use, not by the fact's identity, so one fact has as many records as it has spellings -- and the step that ends the fact deletes only the record under the spelling it was ended with.** INVALID STATE: a conversation already served still counted as waiting. HARM: the stale wait reserves a free slot for a turn that is over and reports a waiter that does not exist; one false waiter is enough to rent a card.",
+    "SPECIMEN, gunbc#17108 at d066ee41 (external review, 2026-11-28): gunbc.serving.router_dev_policy keyed stranded demand 'pending:<requested model>|<session>'. A bound session and a flexible one were both refused on the explicit model. One owned slot freed, and the bound session retried on the alias, was served on its own engine and finished. Its success deleted only the alias key. The explicit-model key, held for its engine, still took the freed slot in /router/stats, which reported one unplaceable waiter while the flexible session's next request took that slot at once.",
+    "REPAIR: the records under every name a conversation can use -- the alias and each row's model -- are one wait. A refusal folds them into the record under the name asked for now, keeping the earliest time, and a served turn clears them all (clear_pending, strand). The same fold is applied by hand to srv1's live router. Rostered as gunbc.instruments.router_proxy_falsifier dev_a_conversation_served_on_the_alias_no_longer_waits_on_its_model; the falsifier does not execute on any runner (gunbc#17194), so the case has run only in a local OpenResty harness.",
+    "RUNG NOW: mitigatable -- the fold is a runtime cleanup, and its one case runs on no runner. CEILING: structurally impossible once the record's key is the conversation alone, so a second record for one conversation has no key to live under.",
+  ],
+
+  evidence: [],
+}

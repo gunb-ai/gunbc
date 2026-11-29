@@ -1,6 +1,6 @@
 module test.claim.roadmap.roadmap_launch_canary_witness
 
-import std.types { String, Bool, List, NonEmptyStr }
+import std.types { String, Bool, List }
 import gunbc.roadmap.roadmap_model {
   RoadmapNodeId, RoadmapNodeIdentity, RoadmapNode, RoadmapEdge,
   ManualAcceptance,
@@ -37,7 +37,6 @@ import gunbc.roadmap.roadmap_launch_canary {
   roadmap_launch_canary_edge, roadmap_launch_canary_execution_contract,
   roadmap_launch_canary_ticket, roadmap_launch_canary_oracle_entry, roadmap_launch_canary_oracle_function,
   roadmap_launch_canary_parent_lineage,
-  roadmap_launch_canary_parent_centering_plan, roadmap_launch_canary_child_centering_plan,
 }
 import test.manual.roadmap_launch_canary_oracle {
   roadmap_launch_canary_nonce,
@@ -76,17 +75,6 @@ fn canary_node(
     execution: execution,
     owner: "",
     parent: roadmap_launch_canary_parent_lineage(),
-    centering: Present { value: canary_plan_for(id: id) },
-  }
-}
-
-// The canaries carry every readiness fact a real node carries: each is a root of the synthetic
-// graph and each has its own centering plan (gunbc.roadmap.roadmap_launch_canary).
-fn canary_plan_for(id: RoadmapNodeId) -> NonEmptyStr {
-  if id == roadmap_launch_canary_parent_node_id() {
-    roadmap_launch_canary_parent_centering_plan as NonEmptyStr
-  } else {
-    roadmap_launch_canary_child_centering_plan as NonEmptyStr
   }
 }
 
@@ -259,7 +247,6 @@ fn canary_parent_derivable() -> RoadmapNode {
     execution: roadmap_launch_canary_execution_contract(),
     owner: "",
     parent: roadmap_launch_canary_parent_lineage(),
-    centering: Present { value: roadmap_launch_canary_parent_centering_plan as NonEmptyStr },
   }
 }
 
