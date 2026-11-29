@@ -1,0 +1,28 @@
+module gunbc.recurring_failure_mode.a_reaction_slower_than_the_warning_it_reacts_to
+
+import std.types { NonEmptyStr }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data a_reaction_slower_than_the_warning_it_reacts_to: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_reaction_slower_than_the_warning_it_reacts_to" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundBelowTheLadder,
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: Mitigatable },
+      ceiling: MechanicallyPreventable,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "a notice path that reads the notice queues and withdraws a noticed card from the router without the market scan, run often enough that its worst-case reaction (one interval plus one notice step) is below the two-minute warning, SUFFICIENT FOR a card to leave the router before AWS reclaims it, with that bound measured on a live interruption",
+    },
+  },
+
+  receipts: [
+    "**a warning is read only by a step that also does slow, unrelated work, so the reaction time is the slow step's period, and the period exceeds the warning.** INVALID STATE: a card AWS has announced it will reclaim is still routed when it is reclaimed. HARM: conversations placed on it in the warning window fail when it disappears, instead of being placed elsewhere; the withdrawal the warning existed to buy arrives after the card is gone.",
+    "SPECIMEN, 2026-11-28 (live AWS FIS interruption test of the flex AWS loop after gunbc#17108 merged, card in ap-south-1): the loop reads every region's notice queue inside the same pass that scans nine regions' offerings, prices and quotas, about 4.5 minutes a pass. The warning was sent at 22:19:22 UTC and AWS (FIS) reclaimed the card at 22:21:25; the pass that had started at 22:18:29 wrote the marks at 22:22:00, retired the router row at 22:22:05 -- 40 s after the card was gone -- and terminated it at 22:22:49. The pass did act on the notice (it was the rebalance recommendation sent beside the warning) and the outcome after reclaim was right: the row stamped noticed, never enrolled again, no replacement bought. Only the timing failed.",
+    "RUNG NOW: mitigatable -- the router stops routing to an upstream that fails, and the stamped row is not re-enrolled. CEILING: mechanically preventable -- the reaction is a property of the loop's own schedule, so a notice step with a bounded period can be built and its bound checked; the reclaim itself is AWS's and stays outside the modeled guarantee.",
+  ],
+
+  evidence: [],
+}

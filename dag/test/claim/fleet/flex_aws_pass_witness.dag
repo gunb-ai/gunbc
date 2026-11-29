@@ -2,6 +2,7 @@ module test.claim.fleet.flex_aws_pass_witness
 
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.exec.command { argv_words }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, String, NonEmptyStr, List, Int }
 import std.optional { Present, Absent }
@@ -32,6 +33,7 @@ import gunbc.fleet.flex_aws_pass {
   FlexAwsRouterRevision, FlexAwsCardCredentials, FlexAwsParamPresent, FlexAwsParamAbsent, FlexAwsParamUnread, flex_aws_param_of, flex_aws_param_absent,
   flex_aws_probeable, FlexAwsProbeableNow, FlexAwsProbeableNot, flex_aws_deliveries, flex_aws_certificate_placeholder,
   flex_aws_held_of, flex_aws_held_json, FlexAwsLoopStarted, FlexAwsLoopStartRefused,
+  flex_aws_receive_command,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -427,4 +429,17 @@ test fn the_notice_is_weighed_against_the_purchase_the_reconcile_left_open() -> 
     && (match flex_aws_purchase_card(intent: intent_pass(outstanding: true, card: "", blocked: "")) { FlexAwsPurchaseUnnamed => true  _ => false })
     && (match flex_aws_purchase_card(intent: intent_pass(outstanding: false, card: "", blocked: "the launch intent is unreadable: x")) { FlexAwsPurchaseUnnamed => true  _ => false })
     && (match flex_aws_purchase_card(intent: intent_pass(outstanding: false, card: "i-0new", blocked: "")) { FlexAwsNoPurchaseCard => true  _ => false })
+}
+
+// THE NOTICE QUEUE IS LONG-POLLED (live interruption test, 2026-11-28). A receive with --wait-time-seconds 0 is a
+// short poll, which samples some of SQS's servers: a real interruption warning sat visible in the queue while
+// about six of the loop's short polls answered empty. Both the pass that acts (visibility 60) and the pass that only
+// looks (visibility 0) must wait at least a second, which makes SQS query every server. RED for a wait of 0.
+test fn the_notice_queue_is_long_polled_whether_the_pass_acts_or_only_looks() -> Bool {
+  let url = "https://sqs.ap-south-1.amazonaws.com/x/gunbc-flex-notices" as NonEmptyStr
+  let acts = join(argv_words(command: flex_aws_receive_command(region: "ap-south-1" as NonEmptyStr, queue_url: url, apply: true)), " ")
+  let looks = join(argv_words(command: flex_aws_receive_command(region: "ap-south-1" as NonEmptyStr, queue_url: url, apply: false)), " ")
+  acts.contains("sqs receive-message --region ap-south-1") && acts.contains("--wait-time-seconds 1 --visibility-timeout 60")
+    && looks.contains("--wait-time-seconds 1 --visibility-timeout 0")
+    && !acts.contains("--wait-time-seconds 0") && !looks.contains("--wait-time-seconds 0")
 }

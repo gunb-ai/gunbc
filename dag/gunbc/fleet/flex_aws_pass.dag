@@ -15,7 +15,7 @@ import std.measure { second, second_count, money_amount_micro, money_per_hour_mi
 import extdeps.currency.currency { Usd }
 import extdeps.entropy { Urandom }
 import extdeps.filesystem.filesystem_io { Filesystem, filesystem_exact_read, FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized, filesystem_create_new, FilesystemCreated, filesystem_delete, FilesystemDeleted, FilesystemDeleteTargetAbsent, FilesystemDeleteRefused, FilesystemDeleteKindUnrecognized, FilesystemCreateTargetOccupied, FilesystemCreateRefused, FilesystemCreateKindUnrecognized }
-import extdeps.exec.command { LocalExec }
+import extdeps.exec.command { LocalExec, ArgvCommand }
 import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import gunbc.command_runner { run_shell_command_capture }
 import gunbc.clock_read { observer_clock_read, ObserverClockObserved, ObserverClockUnreadable, observer_instant_millis }
@@ -170,13 +170,24 @@ type FlexAwsQueue
 // receive-message with nothing queued prints nothing; that is the empty answer (aws_cli_read_messages). Apply
 // takes the messages for a minute (it marks the cards, then deletes each message); Plan only looks, with a
 // zero visibility timeout, so a Plan pass never hides a notice from the loop.
+// Both LONG-poll for flex_aws_notice_wait_seconds. A short poll samples some of SQS's servers, so its empty
+// answer is not an observed absence: on 2026-11-28 a real interruption warning (sent by AWS FIS to a card this
+// loop owned) sat visible in the ap-south-1 queue while about six of the loop's short polls answered empty, and
+// was first received some 18 minutes later; on a scratch queue holding one message, 5 of 20 short polls
+// answered empty and 0 of 20 one-second long polls did. The cost is at most the wait per region per pass.
+data flex_aws_notice_wait_seconds: Int = 1
+
+fn flex_aws_receive_command(region: NonEmptyStr, queue_url: NonEmptyStr, apply: Bool) -> ArgvCommand {
+  aws_cli_receive_messages(credentials_file: flex_aws_credentials(), region: region, queue_url: queue_url, visibility_seconds: if apply { 60 } else { 0 }, wait_seconds: flex_aws_notice_wait_seconds)
+}
+
 fn flex_aws_read_queue(region: NonEmptyStr, apply: Bool) -> FlexAwsQueue {
   match flex_aws_outcome_text(outcome: run_shell_command_capture(command: aws_cli_get_queue_url(credentials_file: flex_aws_credentials(), region: region, queue_name: flex_aws_notice_queue), transport: LocalExec)) {
     AwsCliReadRefused { cause: c } => FlexAwsQueueRefused { cause: c }
     AwsCliReadOk { value: t } => match aws_cli_read_queue_url(stdout: t) {
       AwsCliReadRefused { cause: c } => FlexAwsQueueRefused { cause: c }
       AwsCliReadOk { value: url } =>
-        match flex_aws_done(outcome: run_shell_command_capture(command: aws_cli_receive_messages(credentials_file: flex_aws_credentials(), region: region, queue_url: url, visibility_seconds: if apply { 60 } else { 0 }), transport: LocalExec)) {
+        match flex_aws_done(outcome: run_shell_command_capture(command: flex_aws_receive_command(region: region, queue_url: url, apply: apply), transport: LocalExec)) {
           AwsCliReadRefused { cause: c } => FlexAwsQueueRefused { cause: c }
           AwsCliReadOk { value: body } => match aws_cli_read_messages(stdout: body) {
             AwsCliReadRefused { cause: c } => FlexAwsQueueRefused { cause: c }
