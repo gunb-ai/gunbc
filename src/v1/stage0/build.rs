@@ -65,14 +65,19 @@ fn watch_seed_build_inputs(manifest_dir: &Path) {
         let path = repo_root.join(name);
         if path.is_file() {
             println!("cargo:rerun-if-changed={}", path.display());
-        } else if path.symlink_metadata().is_err() {
-            absent.push(name);
         } else {
-            panic!(
-                "gunbc build: the seed build input {} is not a file; gunbc.seed_build_inputs \
-                 declares a file there",
-                path.display()
-            );
+            match path.symlink_metadata() {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => absent.push(name),
+                Err(e) => panic!(
+                    "gunbc build: cannot stat the seed build input {}: {e}",
+                    path.display()
+                ),
+                Ok(_) => panic!(
+                    "gunbc build: the seed build input {} is not a file; gunbc.seed_build_inputs \
+                     declares a file there",
+                    path.display()
+                ),
+            }
         }
     }
     println!(

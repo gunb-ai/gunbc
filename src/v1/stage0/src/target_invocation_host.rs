@@ -5401,6 +5401,46 @@ mod native_route_termination_tests {
 mod binary_freshness_tests {
     use super::*;
 
+    static TEMP_DIR_SEQUENCE: std::sync::atomic::AtomicUsize =
+        std::sync::atomic::AtomicUsize::new(0);
+
+    struct ExclusiveTempDir(std::path::PathBuf);
+
+    impl ExclusiveTempDir {
+        fn create(stem: &str) -> Self {
+            let parent = std::env::temp_dir();
+            for _ in 0..64 {
+                let dir = parent.join(format!(
+                    "{stem}-{}-{}",
+                    std::process::id(),
+                    TEMP_DIR_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                ));
+                match std::fs::create_dir(&dir) {
+                    Ok(()) => return ExclusiveTempDir(dir),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => panic!("fixture directory {}: {e}", dir.display()),
+                }
+            }
+            panic!(
+                "no unclaimed fixture directory name under {}",
+                parent.display()
+            )
+        }
+    }
+
+    impl std::ops::Deref for ExclusiveTempDir {
+        type Target = std::path::Path;
+        fn deref(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for ExclusiveTempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     /// THE OLD BEHAVIOUR RAN THE INSTRUMENT ON EVERY ARM BELOW; the stale and undecided arms are
     /// the refusals it lacked. Mirrors `test.claim.target_invocation_witness`'s freshness tests.
     #[test]
@@ -5446,7 +5486,7 @@ mod binary_freshness_tests {
     /// git watch path is skipped; another checkout's manifest is outside; escaped spaces parse.
     #[test]
     fn dep_info_classification_over_real_files() {
-        let dir = std::env::temp_dir().join(format!("freshness-{}", std::process::id()));
+        let dir = ExclusiveTempDir::create("freshness");
         let ws = dir.join("ws");
         std::fs::create_dir_all(ws.join("src/v1/stage0")).unwrap();
         let old = ws.join("old file.rs");
@@ -5489,13 +5529,11 @@ mod binary_freshness_tests {
         ))
         .unwrap();
         assert!(classify_binary_inputs(&no_manifest, &[], &dir.join("other"), built_at).is_err());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_binary_built_in_another_checkout_is_judged_by_content() {
-        let dir = std::env::temp_dir().join(format!("freshness-content-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = ExclusiveTempDir::create("freshness-content");
         let checkout = |name: &str, lib: &str| {
             let root = dir.join(name);
             std::fs::create_dir_all(root.join("src/v1/stage0/src")).unwrap();
@@ -5569,13 +5607,11 @@ mod binary_freshness_tests {
             }
             other => panic!("{other:?}"),
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_workspace_build_file_that_differs_from_this_checkout_is_stale() {
-        let dir = std::env::temp_dir().join(format!("freshness-manifest-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = ExclusiveTempDir::create("freshness-manifest");
         let checkout = |name: &str, overflow_checks: &str, jobs: &str| {
             let root = dir.join(name);
             std::fs::create_dir_all(root.join("src/v1/stage0/src")).unwrap();
@@ -5663,13 +5699,11 @@ mod binary_freshness_tests {
             }
             other => panic!("{other:?}"),
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_seed_input_absent_at_build_is_a_difference_where_it_is_present() {
-        let dir = std::env::temp_dir().join(format!("freshness-absent-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = ExclusiveTempDir::create("freshness-absent");
         let checkout = |name: &str| {
             let root = dir.join(name);
             std::fs::create_dir_all(root.join("src/v1/stage0/src")).unwrap();
@@ -5719,13 +5753,11 @@ mod binary_freshness_tests {
             }
             other => panic!("a pin file added after the build must be stale: {other:?}"),
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_change_below_a_watched_directory_is_stale_at_any_depth() {
-        let dir = std::env::temp_dir().join(format!("freshness-nested-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = ExclusiveTempDir::create("freshness-nested");
         let checkout = |name: &str| {
             let root = dir.join(name);
             std::fs::create_dir_all(root.join("src/v1/stage0/src/cli_run")).unwrap();
@@ -5778,7 +5810,6 @@ mod binary_freshness_tests {
             ),
             other => panic!("{other:?}"),
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// THE MID-BUILD EDIT (calm-boar-904): build_start < input_mtime < binary_mtime must be
@@ -5789,8 +5820,7 @@ mod binary_freshness_tests {
     #[test]
     fn an_input_edited_during_the_build_is_stale() {
         use std::time::{Duration, SystemTime};
-        let dir = std::env::temp_dir().join(format!("anchor-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = ExclusiveTempDir::create("anchor");
         let ws = dir.join("ws");
         let release = dir.join("target/release");
         std::fs::create_dir_all(ws.join("src/v1/stage0")).unwrap();
@@ -5853,7 +5883,6 @@ mod binary_freshness_tests {
         let copied = release.join("copied");
         std::fs::copy(&linked, &copied).unwrap();
         assert!(build_start_anchor(&copied).is_err());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// THE ROUTE: a stale verdict refuses with status 2 and never reaches the producer.
