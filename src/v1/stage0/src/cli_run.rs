@@ -9331,9 +9331,9 @@ mod closure_edge_demand_tests {
         );
     }
 
-    /// The same missing module with no import is field access on unbound `ghost`, not a
-    /// qualified module path. A green here with the import-specimen diagnostic would mean
-    /// the two spellings had been collapsed.
+    /// The same missing module with no import is a qualified reference whose root nothing
+    /// binds, so it refuses naming the whole path -- and as its own class, not the
+    /// import-specimen diagnostic, which would mean the two spellings had been collapsed.
     #[test]
     fn host_reconcile_refuses_unimported_ghost_provider_as_field_access() {
         let fixture = Fixture::new(&[(
@@ -9358,8 +9358,9 @@ mod closure_edge_demand_tests {
             "unimported ghost.provider.one() must refuse"
         );
         assert!(
-            err.contains("ghost") && !err.contains("ghost.provider"),
-            "unimported spelling is unbound ghost, not a module-path ghost.provider: {err}"
+            err.contains("unresolved qualified reference 'ghost.provider.one'")
+                && !err.contains("UnresolvedImport"),
+            "unimported spelling refuses naming its path, not as the import specimen: {err}"
         );
     }
 

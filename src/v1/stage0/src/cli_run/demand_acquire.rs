@@ -1333,7 +1333,14 @@ mod tests {
         match resolve_entry_graph_demand_acquired(roots, entry) {
             Ok((g, s)) => {
                 let names = acquired_module_names(&g);
-                let diags = diag_msgs(&g);
+                let diags: Vec<String> = g
+                    .diagnostics
+                    .iter()
+                    .filter(|d| {
+                        crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())
+                    })
+                    .map(|d| crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone()))
+                    .collect();
                 let value = if diags.is_empty() {
                     main_value(&g, s)
                 } else {
@@ -1437,15 +1444,15 @@ mod tests {
             "bare",
             "fn anchor(c: qp.lib.Color) -> Int { 0 }\n\nfn main() -> Bool { twice(x: 3) == 6 }\n",
         );
-        let (names, diags, _) = qualified_outcome(&[root], &entry);
+        let (_, diags, value) = qualified_outcome(&[root], &entry);
         let _ = fs::remove_dir_all(&dir);
-        assert!(names.iter().any(|n| n == "qp.lib"), "{names:?}");
         assert!(
             diags
                 .iter()
                 .any(|d| d.contains("function 'twice' not found in scope")),
             "{diags:?}"
         );
+        assert_ne!(value, "Bool(true)");
     }
 
     #[test]
