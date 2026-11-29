@@ -9,9 +9,9 @@ import extdeps.linux.cgroup_v2_memory {
 import std.algebra { trim, string_contains }
 import std.optional { Present, Absent }
 import std.nat { Nat, nat_min }
-import std.measure { ByteSize, Kibibyte, kibibyte_to_byte_size, byte_size, byte_size_count, Millicore, millicore_count, Second, second_count }
+import std.measure { ByteSize, Kibibyte, kibibyte_to_byte_size, byte_size, byte_size_count, Millicore, millicore_count, Second, second, second_count }
 import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused }
-import extdeps.systemd { SystemdUnitProperty, InaccessiblePathsProperty, MemoryMax, MemoryHigh, MemorySwapMax, SliceProperty, WorkingDirectoryProperty, KillModeProperty, CPUQuota, TasksMax, RuntimeMaxSecProperty }
+import extdeps.systemd { SystemdUnitProperty, InaccessiblePathsProperty, MemoryMax, MemoryHigh, MemorySwapMax, SliceProperty, WorkingDirectoryProperty, KillModeProperty, CPUQuota, TasksMax, RuntimeMaxSecProperty, TimeoutStopSecProperty }
 import extdeps.exec.command { argv_words }
 import extdeps.systemd.systemd_run {
   SystemdRunProperty, NamedUnitSetting, SystemdRunCommandReading, SystemdRunCommandReady, SystemdRunCommandRefused,
@@ -116,6 +116,17 @@ fn worker_root_equivalent_socket_denial_properties() -> List<SystemdRunProperty>
 // unit's whole cgroup at that instant. It lands on the granted unit that carries the work, never on the
 // process that prints the answer, so a unit that dies at its bound is still answered with a header by
 // its parent (see gunbc.compute.remote_build remote_build_ending_of_provide).
+//
+// A BOUNDED UNIT ALSO DECLARES HOW LONG ITS STOP MAY TAKE, because the bound is a lease and the lease's ledger
+// term must outlast the kill. systemd.service(5): when RuntimeMaxSec= elapses the unit is stopped -- SIGTERM to
+// every process in the cgroup (KillMode=control-group), then, if any survives TimeoutStopSec=, SIGKILL. So the
+// unit is gone no later than RuntimeMaxSec + TimeoutStopSec after it started. Leaving TimeoutStopSec= to the
+// manager's DefaultTimeoutStopSec= (systemd-system.conf(5); 90 s upstream) would make that sum depend on a
+// host's manager configuration, which no reader of the ledger can see; the unit sets it, so the one value below
+// is both what the unit is given and what the ledger term adds (gunbc.compute.work_provider_local
+// compute_seat_term).
+data compute_unit_stop_timeout: Second = second(count: 90)
+
 fn compute_grant_unit_properties(granted: Kibibyte, working_directory: String, process_bounds: UnitProcessBounds?, runtime_max: Second? = none) -> List<SystemdRunProperty> {
   concat(
     worker_root_equivalent_socket_denial_properties(),
@@ -135,7 +146,10 @@ fn compute_grant_unit_properties(granted: Kibibyte, working_directory: String, p
     },
     match runtime_max {
       Absent => []
-      Present { value: s } => [NamedUnitSetting { property: RuntimeMaxSecProperty, value: to_string(value: second_count(s: s)) as NonEmptyStr }]
+      Present { value: s } => [
+        NamedUnitSetting { property: RuntimeMaxSecProperty, value: to_string(value: second_count(s: s)) as NonEmptyStr },
+        NamedUnitSetting { property: TimeoutStopSecProperty, value: to_string(value: second_count(s: compute_unit_stop_timeout)) as NonEmptyStr },
+      ]
     },
     ),
     ),

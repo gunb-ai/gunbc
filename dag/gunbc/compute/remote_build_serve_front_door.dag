@@ -26,6 +26,7 @@ import gunbc.compute.remote_build_serve_principal {
   remote_build_serve_probe_principal,
 }
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
+import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
 import gunbc.compute.host_capacity {
   host_capacity_subject, ComputeSubjectResolution, ComputeSubjectResolved, ComputeSubjectHostUnresolved,
   ComputeCapacityStoreStanding, ComputeCapacityStoreReady, ComputeCapacityStoreUnready,
@@ -235,8 +236,8 @@ fn remote_build_serve_front_door_probe_answer(host: String, principal: RemoteBui
 // THE PRE-HAND-OFF ADMISSION.
 //
 // WHAT THE DOOR ASKS THE POOL BEFORE IT BOOTS A CHILD. A seat is an open charge in the pool's
-// own ledger (gunbc.compute.host_capacity compute_seat_charge_scans: ScanOpen is held, every
-// other scan is not), and the pool's size is the declared seat count the ledger's appropriation
+// own ledger (gunbc.compute.host_capacity compute_seat_charge_scans: a ScanOpen still inside its term is
+// held, every other scan is not), and the pool's size is the declared seat count the ledger's appropriation
 // divides by (host_capacity_pool_slots_for_home -- the same read that sizes the reservation, one
 // authority for both questions). The door holds no policy of its own: it counts open charges
 // against declared seats and nothing else.
@@ -276,12 +277,16 @@ fn remote_build_serve_front_door_admission(host: String) -> RemoteBuildDoorAdmis
         ComputeCapacityStoreReady { store: store } =>
           match compute_seat_charge_scans(store: store, partition: subject.partition) {
             ChargeScansUnreadable { detail: detail } => DoorLedgerUnreadable { detail: detail }
-            ChargeScansRead { scans: scans, generation: _ } => {
-              // HELD IS WHAT IS OPEN, by the ledger's own answer per reference -- never a directory
-              // listing, which cannot tell a live holder from a corpse (that is why the settle pass
-              // reads this map and not the filesystem).
+            ChargeScansRead { scans: scans, generation: _ } =>
+              match now_epoch_seconds() {
+                Absent => DoorLedgerUnreadable { detail: "the host clock could not be read as epoch seconds, so which open charges are still inside their term is not established" }
+                Present { value: now } => {
+              // HELD IS WHAT IS OPEN AND STILL INSIDE ITS TERM, by the ledger's own answer per reference --
+              // never a directory listing. A charge past its term no longer holds memory: its unit ran under
+              // RuntimeMaxSec and systemd evicted it, and the build pool's law counts it free from then
+              // (gunbc.compute.host_capacity compute_build_release_law) -- the same answer the ledger fold gives.
               let held = length(map_keys(m: scans) |> filter(k => match scans.get(k) {
-                Present { value: s } => match s { ScanOpen { acquired_at: _ } => true  _ => false }
+                Present { value: s } => match s { ScanOpen { acquired_at: _, expires_at: until } => now < until  _ => false }
                 Absent => false
               }))
               let seats = host_capacity_pool_slots_for_home(home: subject.home, pool: ComputeBuildPool)
@@ -290,7 +295,8 @@ fn remote_build_serve_front_door_admission(host: String) -> RemoteBuildDoorAdmis
               } else {
                 DoorAdmitted { held: held, seats: seats }
               }
-            }
+                }
+              }
           }
       }
   }

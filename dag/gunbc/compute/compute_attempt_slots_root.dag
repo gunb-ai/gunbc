@@ -8,13 +8,9 @@ import gunbc.compute.host_capacity { compute_root }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared }
 import gunbc.managed_directory { DirectoryOwnerAllEveryoneTraverse, DeclaredDirectoryMode }
-import extdeps.filesystem.filesystem_io {
-  Filesystem, filesystem_listing_observation, filesystem_listing_entry_names,
-  FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused,
-}
 
 // THE COMPUTE ATTEMPT SLOT STORES' ROOT (their consumers are gunbc.compute.work_provider_local, which opens,
-// launches and settles a compute attempt, and gunbc.compute.compute_seat_ensure, which discharges it).
+// launches and settles a compute attempt).
 //
 // THE STORE IS A FAMILY, ONE PER SEAT. A dispatch-owned seat's slots live in a directory named by the dispatch
 // attempt's own key, so the attempt's terminal path reads ITS directory and the cost is proportional to the
@@ -41,13 +37,6 @@ fn compute_seat_of(owner: AttemptOwner) -> ComputeSeat {
     DispatchOwned { node_id: _, attempt_key: k } => ComputeDispatchSeat { attempt_key: k }
     DirectInvocation { why: _ } => ComputeFlatSeat
     OwnerUnrecorded { why: _ } => ComputeFlatSeat
-  }
-}
-
-fn compute_seat_wire(seat: ComputeSeat) -> String {
-  match seat {
-    ComputeFlatSeat => compute_attempt_slots.member as String
-    ComputeDispatchSeat { attempt_key: k } => join([compute_dispatch_seat_prefix, k], "")
   }
 }
 
@@ -109,37 +98,12 @@ fn compute_seat_directory(instance: HostDashboardInstance, seat: ComputeSeat) ->
 }
 
 // THE PRODUCER LEASE NAMES ITS HOLDER BY THE SEAT'S DIRECTORY, a text written into a lease file
-// (gunbc.compute.work_provider_local compute_provide_produce) and compared back by the discharge
-// (gunbc.compute.compute_seat_ensure seat_drop_lease_if_held_by). It is derived here so the spelling has one
-// home, and it stays byte-identical to what live leases already carry: changing it would make every lease taken
-// before the change read as another holder's and never drop. DECLARED RESIDUAL: the holder text contains the
-// seat's path, so a reader of a lease file can see where the seat lives; nothing mints a store from it (the
-// only mint is compute_seat_store). It dissolves when the producer lease moves onto a slot keyed by the seat
-// identity, the exclusion-store change gunbc.compute.compute_seat_ensure already names as outside its slice.
+// (gunbc.compute.work_provider_local compute_provide_produce). It is derived here so the spelling has one home,
+// and it stays byte-identical to what live leases already carry: changing it would make every lease taken before
+// the change read as another holder's. DECLARED RESIDUAL: the holder text contains the seat's path, so a reader
+// of a lease file can see where the seat lives; nothing mints a store from it (the only mint is
+// compute_seat_store). It dissolves when the producer exclusion moves onto the seat's own termed lease
+// (gunbc.rung_drop dead_producer_exclusion_not_reclaimed_with_its_seat).
 fn compute_seat_holder_line(instance: HostDashboardInstance, seat: ComputeSeat) -> String {
   join(["holder ", compute_seat_path(instance: instance, seat: seat) as String, "\n"], "")
-}
-
-// THE DISPATCH SEATS THAT EXIST, read from the attempts directory's own `dispatch-*` entries. A listing that
-// cannot be read is not an empty one; the attempts directory being absent is not "no seats" either, it is
-// unreadable, and the caller decides what that means.
-type ComputeSeatListing
-  = ComputeSeatsListed { seats: List<ComputeSeat> }
-  | ComputeSeatsUnreadable { reason: String }
-
-fn compute_dispatch_seats(instance: HostDashboardInstance) -> ComputeSeatListing {
-  let dir = compute_attempts_path(instance: instance) as String
-  let listed = Filesystem.List(path: dir)
-  match filesystem_listing_observation(directory: dir, success: listed.success, entries: listed.entries, error: listed.error) {
-    FilesystemDirectoryListed(admitted) =>
-      ComputeSeatsListed { seats: filesystem_listing_entry_names(listing: admitted)
-        |> filter(n => starts_with(s: n, prefix: compute_dispatch_seat_prefix))
-        |> map(n => ComputeDispatchSeat { attempt_key: substring(s: n, start: string_length(s: compute_dispatch_seat_prefix), end: string_length(s: n)) }) }
-    FilesystemDirectoryListingRefused { directory: _, error: e } => ComputeSeatsUnreadable { reason: join(["the attempts directory could not be listed: ", e], "") }
-    FilesystemDirectorySubjectRefused { directory: _, cause: c } => ComputeSeatsUnreadable { reason: join(["the attempts directory could not be listed: ", c], "") }
-  }
-}
-
-fn compute_seat_listed(listing: List<ComputeSeat>, attempt_key: String) -> Bool {
-  any(listing, s => match s { ComputeDispatchSeat { attempt_key: k } => k == attempt_key  ComputeFlatSeat => false })
 }

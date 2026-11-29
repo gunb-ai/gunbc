@@ -1,0 +1,98 @@
+module test.claim.compute.compute_seat_term_witness
+
+import std.types { Bool, String, List, NonEmptyStr, EpochSecs }
+import std.optional { Present, Absent }
+import std.measure { kibibyte, second_count }
+import std.durable_exclusive_hold { HolderLivenessUnobservable }
+import std.resource_release_law { resource_capacity_after_expiry, CapacityFreed, LeaseNotExpired, CapacityHeldPendingQuiescence }
+import extdeps.systemd { RuntimeMaxSecProperty, TimeoutStopSecProperty }
+import extdeps.systemd.systemd_run { SystemdRunProperty, NamedUnitSetting }
+import gunbc.compute.host_capacity { compute_build_release_law, agent_session_release_law }
+import gunbc.compute.unit_bounds { compute_grant_unit_properties, compute_unit_stop_timeout }
+import gunbc.compute.work_provider_local {
+  compute_reservation_term_seconds, ComputeSeatTerm, SeatTermGranted, SeatTermSpent, compute_seat_term, compute_seat_launch_runtime,
+}
+
+// A COMPUTE SEAT IS A TERMED LEASE (gunbc.design_ruling compute_seat_is_a_termed_lease_evicted_at_expiry_2026_11_29),
+// witnessed at the interfaces that carry it, with every input supplied: the release law's arm, the term the
+// provider derives, and the unit properties that term becomes. The route -- compute_seat acquiring on the real
+// ledger and the real fold answering at the expiry instant -- is witnessed once, on the wet lane, by
+// test.claim.compute.host_capacity_wet_witness an_expired_build_seat_folds_as_free_from_its_term_and_not_before.
+
+fn unobservable() -> HolderLivenessUnobservable { HolderLivenessUnobservable { cause: "supplied: nothing reads the holder" as NonEmptyStr } }
+
+// AN EXPIRED BUILD CHARGE FOLDS AS FREE, WITH NO PROOF STEP. The discriminating red is main's law: under
+// QuiescenceRequired the same expired charge with an unobservable holder is CapacityHeldPendingQuiescence, which
+// is the arm that kept dead holders' seats charged. One second before expiry the charge is held under either law,
+// and the session pool keeps the quiescence law.
+test fn an_expired_build_charge_is_free_and_an_unexpired_one_is_held() -> Bool {
+  let freed = match resource_capacity_after_expiry(law: compute_build_release_law, expires_at: 1000, at: 1000, holder: unobservable()) { CapacityFreed => true  _ => false }
+  let held = match resource_capacity_after_expiry(law: compute_build_release_law, expires_at: 1000, at: 999, holder: unobservable()) { LeaseNotExpired { until: u } => u == 1000  _ => false }
+  let session_held = match resource_capacity_after_expiry(law: agent_session_release_law, expires_at: 1000, at: 1000, holder: unobservable()) { CapacityHeldPendingQuiescence => true  _ => false }
+  freed && held && session_held
+}
+
+// THE TERM. No deadline takes the cap; a near deadline takes what is left of it; a far one is capped; a deadline at
+// or before now is no term. Every granted term's ledger seconds are its runtime plus the unit's stop timeout.
+test fn the_seat_term_is_the_remaining_deadline_capped_and_its_ledger_term_adds_the_stop_timeout() -> Bool {
+  let stop = second_count(s: compute_unit_stop_timeout)
+  let none_given = match compute_seat_term(requested_deadline: none, now: 5000) {
+    SeatTermGranted { runtime: r, ledger_seconds: l } => second_count(s: r) == compute_reservation_term_seconds && l == compute_reservation_term_seconds + stop
+    SeatTermSpent { deadline: _, now: _ } => false
+  }
+  let near = match compute_seat_term(requested_deadline: Present { value: 5900 }, now: 5000) {
+    SeatTermGranted { runtime: r, ledger_seconds: l } => second_count(s: r) == 900 && l == 900 + stop
+    SeatTermSpent { deadline: _, now: _ } => false
+  }
+  let far = match compute_seat_term(requested_deadline: Present { value: 5000 + 99999 }, now: 5000) {
+    SeatTermGranted { runtime: r, ledger_seconds: _ } => second_count(s: r) == compute_reservation_term_seconds
+    SeatTermSpent { deadline: _, now: _ } => false
+  }
+  let at = match compute_seat_term(requested_deadline: Present { value: 5000 }, now: 5000) { SeatTermSpent { deadline: _, now: _ } => true  SeatTermGranted { runtime: _, ledger_seconds: _ } => false }
+  let past = match compute_seat_term(requested_deadline: Present { value: 4000 }, now: 5000) { SeatTermSpent { deadline: d, now: n } => d == 4000 && n == 5000  SeatTermGranted { runtime: _, ledger_seconds: _ } => false }
+  none_given && near && far && at && past
+}
+
+// THE UNIT'S BOUND AT LAUNCH ends the kill by the ledger's expires_at: the ledger's expiry less the stop timeout,
+// less now. Nothing is left once that instant is reached, and the provider does not launch.
+test fn the_unit_bound_at_launch_ends_the_kill_by_the_ledger_expiry() -> Bool {
+  let stop = second_count(s: compute_unit_stop_timeout)
+  let expires = 10000
+  let inside = match compute_seat_launch_runtime(expires_at: expires, now: 9000) { Present { value: s } => second_count(s: s) + stop == 1000  Absent => false }
+  let last = match compute_seat_launch_runtime(expires_at: expires, now: expires - stop) { Absent => true  Present { value: _ } => false }
+  let after = match compute_seat_launch_runtime(expires_at: expires, now: expires) { Absent => true  Present { value: _ } => false }
+  inside && last && after
+}
+
+fn setting_value(properties: List<SystemdRunProperty>, wanted: String) -> String? {
+  fold(properties, init: none, f: (acc, p) => match acc {
+    Present { value: _ } => acc
+    Absent => match p {
+      NamedUnitSetting { property: q, value: v } => match q {
+        RuntimeMaxSecProperty => if wanted == "RuntimeMaxSec" { Present { value: v as String } } else { none }
+        TimeoutStopSecProperty => if wanted == "TimeoutStopSec" { Present { value: v as String } } else { none }
+        _ => none
+      }
+      _ => none
+    }
+  })
+}
+
+// THE UNIT CARRIES THE TERM. A granted term renders RuntimeMaxSec= equal to its runtime and TimeoutStopSec= equal
+// to the stop timeout, and the ledger term is exactly their sum -- so the charge frees only after systemd has
+// finished the kill. A unit given no bound carries neither.
+test fn the_unit_properties_carry_the_term_and_the_ledger_term_is_their_sum() -> Bool {
+  match compute_seat_term(requested_deadline: Present { value: 5900 }, now: 5000) {
+    SeatTermSpent { deadline: _, now: _ } => false
+    SeatTermGranted { runtime: r, ledger_seconds: l } => {
+      let bounded = compute_grant_unit_properties(granted: kibibyte(count: 1024), working_directory: "/tmp", process_bounds: none, runtime_max: Present { value: r })
+      let unbounded = compute_grant_unit_properties(granted: kibibyte(count: 1024), working_directory: "/tmp", process_bounds: none, runtime_max: none)
+      let runtime_ok = match setting_value(properties: bounded, wanted: "RuntimeMaxSec") { Present { value: v } => v == "900"  Absent => false }
+      let stop_ok = match setting_value(properties: bounded, wanted: "TimeoutStopSec") { Present { value: v } => v == to_string(value: second_count(s: compute_unit_stop_timeout))  Absent => false }
+      let sum_ok = l == second_count(s: r) + second_count(s: compute_unit_stop_timeout)
+      let none_ok = match setting_value(properties: unbounded, wanted: "RuntimeMaxSec") { Absent => true  Present { value: _ } => false }
+        && match setting_value(properties: unbounded, wanted: "TimeoutStopSec") { Absent => true  Present { value: _ } => false }
+      runtime_ok && stop_ok && sum_ok && none_ok
+    }
+  }
+}

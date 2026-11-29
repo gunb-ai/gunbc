@@ -17,7 +17,11 @@ import gunbc.compute.host_capacity {
   ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused,
   compute_reserve_on, compute_reserve_against, compute_release, ComputeRelease, ComputeNothingToRelease, ComputeReleased, ComputeReleaseRefused,
   ComputeCapacityStanding, ComputeCapacityStandingRead, ComputeCapacityStandingUnread, compute_capacity_standing_on,
+  AgentSessionPool, compute_seat, compute_capacity_store, ComputeCapacityStoreReady, ComputeCapacityStoreUnready, compute_memory_root_pool, compute_partition_read_budget,
 }
+import gunbc.fabric.fabric_event_log { fabric_seat_observe, SeatRoomObserved, SeatFullObserved, SeatStandingUnobserved, SeatStandingStoreRefused }
+import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
+import std.optional { Present, Absent }
 
 // WET CONTROLS FOR THE HOST'S COMPUTE MEMORY POOL. Every reservation below is a real append to a
 // real event log on a real temporary directory. The host's memory reading is SUPPLIED to the ledger
@@ -381,6 +385,63 @@ test fn the_real_reservation_route_admits_exactly_what_the_reading_backs() -> Bo
           ComputeCapacityFull { wire: _ } => false
           ComputeReservationRefused { detail: _ } => false
         }
+      }
+  }
+}
+
+// THE ROUTE OF THE TERMED LEASE, END TO END ON A REAL LEDGER (gunbc.design_ruling
+// compute_seat_is_a_termed_lease_evicted_at_expiry_2026_11_29). compute_seat acquires a build seat for a 60 s term
+// through the real fabric event log, and the real fold (fabric_seat_observe over the pool root the subject
+// carries) is asked at two instants: one second before the charge's own expires_at it is held, and at expires_at
+// the whole appropriation is free again -- with no release, no census and no proof that anything ended. The
+// session pool's subject, taking the same seat on its own partition, is still held at its expiry: the law is the
+// pool's, and only the build pool is fenced by its unit. On main both pools were QuiescenceRequired, so the
+// build pool's expiry reading was held and this claim was red.
+test fn an_expired_build_seat_folds_as_free_from_its_term_and_not_before() -> Bool {
+  let root = fresh_root()
+  let instance = instance_at(root: root)
+  let home = host_capacity_carrier_of(instance: instance)
+  let build = host_capacity_subject_in(requesting: instance, host_home: home, pool: ComputeBuildPool).subject
+  let session = host_capacity_subject_in(requesting: instance, host_home: home, pool: AgentSessionPool { slots: 4 }).subject
+  let app = kibibyte(count: one_gibibyte_in_kibibytes * 4)
+  let req = kibibyte(count: one_gibibyte_in_kibibytes)
+  let ok = match now_epoch_seconds() {
+    Absent => false
+    Present { value: now } =>
+      expiry_frees(subject: build, app: app, req: req, now: now, reference: "wet-term-build#1" as NonEmptyStr, expect_freed: true)
+        && expiry_frees(subject: session, app: app, req: req, now: now, reference: "wet-term-session#1" as NonEmptyStr, expect_freed: false)
+  }
+  let removed = shell.Remove.RecursiveForce(path: root)
+  ok && removed.success
+}
+
+fn headroom_at(subject: ComputeCapacitySubject, app: Kibibyte, at: Int) -> Int {
+  match compute_capacity_store(subject: subject) {
+    ComputeCapacityStoreUnready { area: _, detail: _ } => 0 - 1
+    ComputeCapacityStoreReady { store: store } =>
+      match fabric_seat_observe(store: store, partition: subject.partition, root: compute_memory_root_pool(subject: subject, ceiling: app), at: at, budget: compute_partition_read_budget) {
+        SeatRoomObserved { headroom: h, generation: _ } => kibibyte_count(k: h)
+        SeatFullObserved { generation: _ } => 0
+        SeatStandingUnobserved { step: _, reason: _ } => 0 - 1
+        SeatStandingStoreRefused { cause: _ } => 0 - 1
+      }
+  }
+}
+
+fn expiry_frees(subject: ComputeCapacitySubject, app: Kibibyte, req: Kibibyte, now: Int, reference: NonEmptyStr, expect_freed: Bool) -> Bool {
+  match compute_capacity_store(subject: subject) {
+    ComputeCapacityStoreUnready { area: _, detail: _ } => false
+    ComputeCapacityStoreReady { store: store } =>
+      match compute_seat(subject: subject, store: store, request: req, reference: reference, now: now, term_seconds: 60, ceiling: app) {
+        ComputeReserved { grant: g, partition: _, amount: _, store: _ } =>
+          g.expires_at == now + 60
+            && headroom_at(subject: subject, app: app, at: g.expires_at - 1) == kibibyte_count(k: app) - kibibyte_count(k: req)
+            && (if expect_freed {
+                 headroom_at(subject: subject, app: app, at: g.expires_at) == kibibyte_count(k: app)
+               } else {
+                 headroom_at(subject: subject, app: app, at: g.expires_at) == kibibyte_count(k: app) - kibibyte_count(k: req)
+               })
+        _ => false
       }
   }
 }

@@ -44,7 +44,7 @@ import product.capacity.event_chain { PartitionId }
 import gunbc.fabric.fabric_storage_client { FabricStorageLocalFiles }
 import gunbc.compute.host_capacity { compute_capacity_directories, ComputeCapacityStoreStanding, ComputeCapacityStoreReady, ComputeCapacityStoreUnready }
 import gunbc.compute.host_capacity {
-  ComputeCapacitySubject, host_capacity_subject_in, AgentSessionPool, compute_reserve_against, compute_capacity_store, compute_release_on,
+  ComputeCapacitySubject, host_capacity_subject_in, AgentSessionPool, compute_reserve_against, compute_capacity_store, compute_release_on, agent_session_release_law,
   compute_seat_acquisition_at, SeatAcquisitionRead, SeatAcquisitionNotHeld, SeatAcquisitionRefused,
   compute_seat_charge_returned, ComputeSeatCharge, SeatChargeReturned, SeatChargeStillHeld, SeatChargeNeverAcquired, SeatChargeUnproven, ReturnedByRelease,
   ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused,
@@ -226,7 +226,7 @@ fn reserve_real(dir: String) -> LeaseGrant? {
 fn ledger_still_holds(dir: String) -> Bool {
   match compute_capacity_store(subject: subject_at(dir: dir)) {
     ComputeCapacityStoreUnready { area: _, detail: _ } => false
-    ComputeCapacityStoreReady { store: ledger } => match compute_release_on(store: ledger, partition: subject_at(dir: dir).partition, appropriation: kibibyte(count: 0), reference: unit_a() as NonEmptyStr, reason: "witness probe") {
+    ComputeCapacityStoreReady { store: ledger } => match compute_release_on(store: ledger, partition: subject_at(dir: dir).partition, appropriation: kibibyte(count: 0), release_law: agent_session_release_law, reference: unit_a() as NonEmptyStr, reason: "witness probe") {
       ComputeReleased { partition: _, reference: _, reason: _ } => true
       ComputeNothingToRelease { detail: _ } => false
       ComputeReleaseRefused { detail: _ } => false
@@ -776,7 +776,7 @@ data fixture_boot_margin: EpochSecs = 100000000
 data fixture_boot_within_skew: EpochSecs = 60
 
 fn fixture_acquisition_at(stores: SessionPlacementStores) -> EpochSecs? {
-  match compute_seat_acquisition_at(store: stores.store, partition: stores.partition, ceiling: kibibyte(count: 0), reference: unit_a()) {
+  match compute_seat_acquisition_at(store: stores.store, partition: stores.partition, ceiling: kibibyte(count: 0), release_law: agent_session_release_law, reference: unit_a()) {
     SeatAcquisitionNotHeld { reference: _ } => none
     SeatAcquisitionRefused { detail: _ } => none
     SeatAcquisitionRead { reference: _, acquired_at: at, generation: _ } => Present { value: at }
@@ -1670,7 +1670,7 @@ test fn a_charge_returned_before_any_pass_reached_the_slot_is_read_from_the_part
       // ledger state through session_settle_release would ALSO write a settled-release placement record,
       // which is a different state and would send the next pass down the "closed and released" arm instead
       // of the one under test. So the release goes straight to gunbc.compute.host_capacity.compute_release_on.
-      ledger_returned(Present { value: compute_release_on(store: s.store, partition: s.partition, appropriation: fixture_appropriation, reference: unit_a() as NonEmptyStr, reason: "witness: the ledger release that ran while the slot was unreachable" as NonEmptyStr) })
+      ledger_returned(Present { value: compute_release_on(store: s.store, partition: s.partition, appropriation: fixture_appropriation, release_law: agent_session_release_law, reference: unit_a() as NonEmptyStr, reason: "witness: the ledger release that ran while the slot was unreachable" as NonEmptyStr) })
   }
   let charge = match stores {
     Absent => SeatChargeUnproven { detail: "no fixture stores" }
@@ -1704,7 +1704,7 @@ test fn an_orphan_whose_charge_the_ledger_already_returned_is_retired_as_bookkee
       // ledger state through session_settle_release would ALSO write a settled-release placement record,
       // which is a different state and would send the next pass down the "closed and released" arm instead
       // of the one under test. So the release goes straight to gunbc.compute.host_capacity.compute_release_on.
-      ledger_returned(Present { value: compute_release_on(store: s.store, partition: s.partition, appropriation: fixture_appropriation, reference: unit_a() as NonEmptyStr, reason: "witness: the ledger release that ran while the slot was unreachable" as NonEmptyStr) })
+      ledger_returned(Present { value: compute_release_on(store: s.store, partition: s.partition, appropriation: fixture_appropriation, release_law: agent_session_release_law, reference: unit_a() as NonEmptyStr, reason: "witness: the ledger release that ran while the slot was unreachable" as NonEmptyStr) })
   }
   let before = match stores {
     Absent => 0
@@ -1755,7 +1755,7 @@ test fn a_slot_already_retired_as_bookkeeping_reports_done_and_owes_no_second_re
       // ledger state through session_settle_release would ALSO write a settled-release placement record,
       // which is a different state and would send the next pass down the "closed and released" arm instead
       // of the one under test. So the release goes straight to gunbc.compute.host_capacity.compute_release_on.
-      ledger_returned(Present { value: compute_release_on(store: s.store, partition: s.partition, appropriation: fixture_appropriation, reference: unit_a() as NonEmptyStr, reason: "witness: the ledger release that ran while the slot was unreachable" as NonEmptyStr) })
+      ledger_returned(Present { value: compute_release_on(store: s.store, partition: s.partition, appropriation: fixture_appropriation, release_law: agent_session_release_law, reference: unit_a() as NonEmptyStr, reason: "witness: the ledger release that ran while the slot was unreachable" as NonEmptyStr) })
   }
   let first = match stores {
     Absent => SessionSettlementRefused { unit: unit_a(), detail: "no fixture stores" }
@@ -1828,6 +1828,7 @@ test fn a_launching_slot_whose_holder_is_observed_alive_is_kept_even_though_the_
       store: v.store,
       partition: v.partition,
       appropriation: fixture_appropriation,
+      release_law: agent_session_release_law,
       reference: unit_a() as NonEmptyStr,
       reason: "returned by hand while the holder was still up",
     ))
