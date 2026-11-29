@@ -203,7 +203,7 @@ import gunbc.roadmap.roadmap_attempt_continuation {
   PriorExecutionObservation,
   WorktreeStanding, WorktreeStands, WorktreeReaped, WorktreeUnknown,
   continuation_plan,
-  ContinueLineage,
+  ContinueLineage, StartFreshLineage,
   BranchLive,
   OperatorNotConfirmed,
 }
@@ -260,8 +260,10 @@ import gunbc.roadmap.roadmap_launch_admission {
 import gunbc.roadmap.roadmap_readiness { ReadinessGap, GapInReview, GapDependencies, GapContract, readiness_gap_label }
 import test.claim.roadmap.roadmap_launch_admission_fixture {
   launch_fixture_standing_pending, launch_fixture_standing_halt_transition,
+  launch_fixture_standing, launch_fixture_revision_observed, launch_fixture_session, launch_fixture_standing_sessions_unobserved,
 }
 import gunbc.roadmap.roadmap_launch_canary {
+  roadmap_launch_canary_parent_node_id,
   roadmap_launch_canary_child_identity, roadmap_launch_canary_child_node_id,
   roadmap_launch_canary_edge, roadmap_launch_canary_execution_contract,
 }
@@ -2873,7 +2875,7 @@ test fn no_spawn_command_is_reachable_from_an_unresolved_lineage() -> Bool {
     && (match fresh { SpawnRouteWorker => true  _ => false })
     // START FRESH reaches the first-attempt worker off the base ref on the autonomous request too -- unlike
     // NextAttempt above, because only the operator's START FRESH verb ever builds it.
-    && (match belt_spawn_route_for_decision(decision: StartFresh { reason: "operator START FRESH", superseded_attempt_key: "a1" }, request: LaunchAutonomous) {
+    && (match belt_spawn_route_for_decision(decision: StartFresh { reason: "operator START FRESH" }, request: LaunchAutonomous) {
       SpawnRouteWorker => true
       _ => false
     })
@@ -3655,6 +3657,41 @@ test fn the_decided_lineage_is_the_one_the_current_pointer_names() -> Bool {
     })
     && (match current_attempt_ref_among(mine: [], current: fn() { BeltCurrentAttemptKeyUnreadable { reason: "never read" } }) {
       CurrentAttemptRefAbsent => true
+      _ => false
+    })
+}
+
+
+// START FRESH PASSES THE SAME LIVE-WORKER GATE AS EVERY DISPATCH, and it is the one prior-attempt fact START FRESH
+// depends on. The gate reads the node's occurrence census -- systemd attempt units through attempt_unit_observation
+// and tmux containers (a systemd-held live unit refusing AlreadyLive is test.claim.roadmap.roadmap_attempt_occurrence_witness
+// a_systemd_held_attempt_is_live_and_occupies) -- and it runs before any lineage plan is asked, so a live worker
+// refuses START FRESH exactly as it refuses CONTINUE (never two live attempts per node), and an unobservable census
+// is the one honest refusal. Both are decided from the supplied standing, so no host is reached. RED CONTROL: the
+// same canary node admits under a clear standing (test.claim.roadmap.roadmap_launch_admission_witness
+// witness_second_operator_admission_is_already_live's first leg), so the refusals below are the gate's, not the node's.
+fn staged_start_fresh_over_canary(standing: LaunchHostStanding) -> BeltSpawnOutcome {
+  belt_dispatch_node_staged_over(
+    instance: srv1_live_dashboard_instance(),
+    standing: standing,
+    graph: launch_fixture_canary_graph(),
+    merged: [],
+    node_id: roadmap_launch_canary_parent_node_id() as String,
+    request: LaunchAutonomous,
+    executor: ExecutorDefault,
+    verb: StartFreshLineage,
+  )
+}
+
+test fn start_fresh_refuses_beside_a_live_worker_and_on_an_unobservable_census() -> Bool {
+  let parent = roadmap_launch_canary_parent_node_id() as String
+  let running = launch_fixture_session(node_id: parent, process: WorkerProcessRunning { command: "gunbc" as NonEmptyStr })
+  (match staged_start_fresh_over_canary(standing: launch_fixture_standing(mode: ManualReady, revision: launch_fixture_revision_observed(), live: [running], max_concurrent: 3)) {
+    SpawnNotAdmitted { node_id: _, refusal: LaunchAlreadyLive { session_name } } => session_name == running.session_name
+    _ => false
+  })
+    && (match staged_start_fresh_over_canary(standing: launch_fixture_standing_sessions_unobserved(mode: ManualReady)) {
+      SpawnNotAdmitted { node_id: _, refusal: LaunchSessionsUnobservable { reason: _ } } => true
       _ => false
     })
 }

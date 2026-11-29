@@ -2547,8 +2547,8 @@ fn belt_spawn_attempt_key(instance: HostDashboardInstance, node: RoadmapNode, pr
     AlreadyRunning { reason: _, attempt_key: _ } => belt_spawn_minted_key(instance: instance, node: node, probed_at: probed_at)
     HoldUntil { reason: _, attempt_key: _, redeliver_at: _ } => belt_spawn_minted_key(instance: instance, node: node, probed_at: probed_at)
     AlreadyComplete { reason: _ } => belt_spawn_minted_key(instance: instance, node: node, probed_at: probed_at)
-    // START FRESH mints a NEW key: the superseded lineage keeps its own key, state and branch untouched.
-    StartFresh { reason: _, superseded_attempt_key: _ } => belt_spawn_minted_key(instance: instance, node: node, probed_at: probed_at)
+    // START FRESH mints a NEW key: every prior lineage keeps its own key, state and branch untouched.
+    StartFresh { reason: _ } => belt_spawn_minted_key(instance: instance, node: node, probed_at: probed_at)
   }
 }
 
@@ -2749,7 +2749,7 @@ fn belt_spawn_route_for_decision(decision: ContinuationPlan, request: AttemptLau
     AlreadyComplete { reason } => SpawnRouteNone { step: "continuation-complete", detail: reason }
     // START FRESH is the first-attempt route (the instance's dispatch base ref), on any request: it is produced
     // only by the operator's START FRESH verb, never by the autonomous wake's CONTINUE decision.
-    StartFresh { reason: _, superseded_attempt_key: _ } => SpawnRouteWorker
+    StartFresh { reason: _ } => SpawnRouteWorker
   }
 }
 
@@ -2868,31 +2868,34 @@ fn belt_actuate_spawn_exec_modeled(
   }
 }
 
-// WHETHER THIS NODE MAY SPAWN, under CONTINUE (the default verb, and the only one the belt's wake asks).
-fn belt_continuation_decision_for_instance(instance: HostDashboardInstance, node_id: RoadmapNodeId) -> ContinuationPlan {
-  belt_lineage_decision_for_instance(instance: instance, node_id: node_id, verb: ContinueLineage)
+// WHETHER THIS NODE MAY SPAWN, under the operator's verb. CONTINUE's decision is passed as a thunk that START
+// FRESH never forces (gunbc.roadmap.roadmap_attempt_continuation lineage_verb_plan): a fresh attempt reads no ref
+// listing, no attempt-current pointer and no prior attempt's records, so nothing about an old lineage can refuse
+// it. Its liveness precondition is the launch admission's live gate, which every dispatch passed before reaching
+// here.
+fn belt_lineage_decision_for_instance(instance: HostDashboardInstance, node_id: RoadmapNodeId, verb: LineageVerb) -> ContinuationPlan {
+  lineage_verb_plan(verb: verb, continue_plan: fn() { belt_continuation_decision_for_instance(instance: instance, node_id: node_id) })
 }
 
-// WHETHER THIS NODE MAY SPAWN, under the operator's verb. The facts come from the same attempts ledger the commit
-// and verify passes read, so the decision sees exactly the provider state and verification segment the
-// dashboard shows; an unobservable ledger refuses here as it does there, because a spawn that cannot tell
-// whether committed work exists must not start over on top of it. The capture observation is the same
-// head-grain read the verify gate makes.
+// WHETHER THIS NODE MAY SPAWN UNDER CONTINUE (the default verb, and the only one the belt's wake asks). The facts come from the same attempts ledger the commit and verify passes read, so the
+// decision sees exactly the provider state and verification segment the dashboard shows; an unobservable ledger
+// refuses here as it does there, because a spawn that cannot tell whether committed work exists must not start
+// over on top of it. The capture observation is the same head-grain read the verify gate makes.
 //
 // THE LINEAGE DECIDED ON IS THE NODE'S CURRENT ONE. Every spawn re-points the attempt-current pointer at its own
 // key (attempt_current_pointer_argv_for_instance); the dispatch refs come back from git in refname order, and an
 // attempt key is a content hash of (node, ordinal), so "the first ref for this node" named an arbitrary lineage
 // once a node had two. With one ref that ref is the lineage; with several, the pointer names it, and a pointer
-// that is unreadable or names no ref of this node refuses typed rather than guessing a lineage to continue or to
-// supersede. Only THIS node's attempt is turned into a progress row: the decision used to build one for every
-// node's attempt on the instance and then keep one.
-fn belt_lineage_decision_for_instance(instance: HostDashboardInstance, node_id: RoadmapNodeId, verb: LineageVerb) -> ContinuationPlan {
+// that is unreadable or names no ref of this node refuses typed rather than guessing a lineage to continue. Only
+// THIS node's attempt is turned into a progress row: the decision used to build one for every node's attempt on
+// the instance and then keep one.
+fn belt_continuation_decision_for_instance(instance: HostDashboardInstance, node_id: RoadmapNodeId) -> ContinuationPlan {
   match belt_current_attempt_ref_for_node(instance: instance, node_id: node_id) {
     CurrentAttemptRefRefused { reason } =>
-      Refuse { cause: LedgerUnobservable { reason }, reason: join(["the node's current lineage could not be established, so whether it has committed work to continue or supersede cannot be decided: ", reason], "") }
-    CurrentAttemptRefAbsent => lineage_verb_plan(verb: verb, obs: none)
+      Refuse { cause: LedgerUnobservable { reason }, reason: join(["the node's current lineage could not be established, so whether it has committed work to continue cannot be decided: ", reason], "") }
+    CurrentAttemptRefAbsent => continuation_plan(obs: none)
     CurrentAttemptRefOf { attempt } =>
-      lineage_verb_plan(verb: verb, obs: Present { value: belt_prior_execution_observation(
+      continuation_plan(obs: Present { value: belt_prior_execution_observation(
         instance: instance,
         node_id: node_id,
         progress: belt_workflow_progress_for_attempt_ref(instance: instance, panes: belt_attempt_panes_observe_for_instance(instance: instance), attempt: attempt),
@@ -3039,9 +3042,9 @@ fn belt_lineage_standing(instance: HostDashboardInstance, node_id: RoadmapNodeId
             // An environment-refused review is NOT ended: the review can still be re-run on the same attempt,
             // so the lineage reads open (the prior attempt is joined for a spawn, but it is not over).
             ReviewRetry { reason: _, attempt_key: _ } => LineageStandingOpen
-            // Unreachable from this CONTINUE fold (only start_fresh_plan builds it); were it read, it names the
-            // prior lineage as superseded, which ends it.
-            StartFresh { reason: _, superseded_attempt_key: _ } => LineageStandingEnded
+            // Unreachable from this CONTINUE fold (only start_fresh_plan builds it). Were it read, it would say a
+            // new lineage replaced this one, which ends it.
+            StartFresh { reason: _ } => LineageStandingEnded
             Refuse { cause: _, reason } => LineageStandingUnknown { detail: join(["the continuation decision refused, so lineage-endedness is unknown; the claim is kept (", reason, ")"], "") }
           }
       }
