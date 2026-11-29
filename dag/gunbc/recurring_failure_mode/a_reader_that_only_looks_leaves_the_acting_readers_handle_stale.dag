@@ -1,0 +1,29 @@
+module gunbc.recurring_failure_mode.a_reader_that_only_looks_leaves_the_acting_readers_handle_stale
+
+import std.types { NonEmptyStr }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data a_reader_that_only_looks_leaves_the_acting_readers_handle_stale: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_reader_that_only_looks_leaves_the_acting_readers_handle_stale" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundBelowTheLadder,
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: Mitigatable },
+      ceiling: MechanicallyPreventable,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "a witness that every receive of the notice queues an Apply pass makes takes the message for flex_aws_notice_take_seconds and hands it to the acknowledging pass, SUFFICIENT FOR no second reader to exist between a message's receive and its delete",
+    },
+  },
+
+  receipts: [
+    "**a read that is harmless to the data is not harmless to the protocol: in a queue, every receive mints a new receipt handle, and a delete with an older handle reports success and deletes nothing (SQS API reference, DeleteMessage).** So a second reader that only LOOKS, interleaved between another reader's receive and its delete, silently turns that delete into a no-op. INVALID STATE: a message the acting reader believes acknowledged is still queued. HARM: the acknowledged notice is read again by every later pass, and a second message behind it can be starved by a long poll that returns only the first.",
+    "SPECIMEN, 2026-11-29 (second live AWS FIS interruption test, gunbc#17266 at 05aeb732): the new notice step read each live region's queue with visibility 0 -- looking, so as not to hide anything from the pass -- several times a pass. The pass received the rebalance recommendation and acknowledged it; the interruption warning stayed queued, received 102 times, never deleted, while the pass reported each acknowledgement as done.",
+    "REPAIR: the notice step TAKES what it reads (flex_aws_notice_take_seconds, 900 s, longer than a pass) and hands it to the pass in FlexAwsLoopState taken; the pass acts on and acknowledges those as its own messages, and deletes a terminated card's notices from what the step took too (flex_aws_queue_with). Each message then has exactly one reader between its receive and its delete. Witnessed by test.claim.fleet.flex_aws_pass_witness the_pass_deletes_what_the_notice_step_took_in_that_region (red when the step's messages are dropped from the queue the pass deletes from).",
+    "RUNG NOW: mitigatable -- the hand-off is plumbing the claim covers, but nothing checks that the step's own receive takes rather than looks. CEILING: mechanically preventable.",
+  ],
+
+  evidence: [],
+}
