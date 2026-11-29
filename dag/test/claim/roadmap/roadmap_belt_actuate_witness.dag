@@ -26,7 +26,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
 import gunbc.roadmap.roadmap_execution_contract { GunbcClaimValidation, CargoFmtValidation }
 import gunbc.compute.compute_seat_ensure { SeatDischargeRan, SeatDischargeRefused, SeatDischargeSkipped, SeatEnsureNoop, SeatEnsureRefused, SeatEnsureRed }
 
-import gunbc.roadmap.roadmap_submission { CaptureAbsent }
+import gunbc.roadmap.roadmap_submission { CaptureAbsent, CaptureNotAttempted }
 import gunbc.roadmap.roadmap_fanin { IntegrationReceiptAbsent }
 import gunbc.roadmap.roadmap_event_log { RoadmapEventId }
 import gunbc.roadmap.roadmap_attempt_request_binding { LaunchForClaim }
@@ -1295,6 +1295,12 @@ fn fixture_verification_subject(node_id: String) -> VerificationSubject {
 }
 
 fn completed_attempt_progress(node_id: String) -> WorkflowAttemptProgress {
+  attempt_progress_with_capture(node_id: node_id, capture: CaptureAbsent)
+}
+
+// The same completed-turn fixture with its capture observation supplied: CaptureAbsent is the settled
+// handed-in-nothing shape (Submission failed); CaptureNotAttempted is the owed one (Submission pending).
+fn attempt_progress_with_capture(node_id: String, capture: SubmissionCaptureObservation) -> WorkflowAttemptProgress {
   workflow_attempt_progress(evidence: WorkflowAttemptEvidence {
     node_id: node_id,
     attempt_key: "feedfacefeedface",
@@ -1336,7 +1342,7 @@ fn completed_attempt_progress(node_id: String) -> WorkflowAttemptProgress {
     },
     publication_source: ReceiptSourceAbsent,
     review: review_report_absent(reason: "fixture"),
-    submission_capture: CaptureAbsent,
+    submission_capture: capture,
     integration: IntegrationReceiptAbsent,
     goal_audit: [],
     session_placement: SessionPlacementAbsent { unit: "" },
@@ -3717,7 +3723,7 @@ fn two_lineages() -> List<DispatchAttemptRef> {
 fn one_node_observation_under(pointer_key: String) -> BeltWorkflowAttempts {
   let selection = dispatch_attempt_current_selection(attempts: two_lineages(), pointer: node => BeltCurrentAttemptKeyRead { key: pointer_key })
   WorkflowAttemptsObserved {
-    attempts: selection.current |> filter(a => a.attempt_key == "feedfacefeedface") |> map(a => completed_attempt_progress(node_id: a.node_id as String)),
+    attempts: selection.current |> filter(a => a.attempt_key == "feedfacefeedface") |> map(a => attempt_progress_with_capture(node_id: a.node_id as String, capture: CaptureNotAttempted { reason: "the belt's commit step has not settled this head" })),
     undecided: selection.undecided,
   }
 }
