@@ -32,7 +32,7 @@ import gunbc.typed_argv_exec { TypedArgvExecConverged, TypedArgvExecOutcome, Typ
 // shape every host-side door run shares. The leg itself decides nothing.
 import gunbc.compute.work_request { GunbcDriver, gunbc_binary_name, gunbc_cargo_package }
 import gunbc.compute.work_provider_local {
-  RecoverCatalogLegReading, RecoverCatalogLegEstablished, RecoverCatalogLegUnknown, RecoverCatalogLegDeferred, recover_catalog_leg_reading, recover_catalog_unknown_leg_reason,
+  RecoverCatalogLegReading, RecoverCatalogLegUnknown, RecoverCatalogLegDeferred, recover_catalog_leg_reading, recover_catalog_unknown_leg_reason,
   RecoverDoorSettled, RecoverDoorDeclined, RecoverDoorUnknown, RecoverDoorUnmapped, recover_door_verdict,
   RecoverReadbackFacts, RecoverReadbackUnknown, recover_readback_reading,
   ReadbackRecordTerminal, ReadbackRecordActive, ReadbackRecordAbsent, ReadbackChargeStillHeld,
@@ -357,18 +357,6 @@ fn serving_leg_sha256(item: String, target: SshTarget, context: FleetSshExecutio
 fn serving_leg_checkout_revision(item: String, target: SshTarget, context: FleetSshExecutionContext, dir: String, owner: String) -> ObservationAttempt<String, ServingLegFailure> {
   serving_leg_first_token(item: item, target: target, context: context, argv: argv_words(command: sudo_elevate_as_command(user: owner as NonEmptyStr, command: argv_words(command: git_rev_parse_head_command(repository_dir: dir)))))
 }
-
-// THE CENSUS DOOR ADDRESS, declared ONCE (single_authority, review 99668): the door's own invocation
-// (converge_gunbc_door_argv's entry, serving_leg_seat_census's function) reads these two data and
-// NOTHING else spells the door's identity. There is deliberately no carrier PROBE: no substring of
-// the checkout's bytes decides whether the door exists (fail_closed: "a typecheck and a .contains()
-// grep are not consumers"; closed_grounded_substrate: "a heuristic is never necessary"). The door's
-// OWN RUN is the carrier question — it resolves its entry through the checkout's real resolver, so
-// any declaration the resolver accepts counts and any it rejects answers as an unknown census leg,
-// named in the receipt, never a silent verdict. A rename or move is loud on both sides of the same
-// two data: the invocation fails, the census says so.
-data census_door_module_tail: String = "/dag/gunbc/compute/work_provider_local.dag"
-data census_door_function: String = "compute_recover_catalog_serving_cli"
 
 fn serving_leg_arch(item: String, target: SshTarget, context: FleetSshExecutionContext) -> ObservationAttempt<String, ServingLegFailure> {
   serving_leg_first_token(item: item, target: target, context: context, argv: argv_words(command: uname_machine_command()))
@@ -810,24 +798,19 @@ fn observe_host_reads(target: SshTarget, context: FleetSshExecutionContext, d: R
     SliceLegProvenAbsentCap => serving_slice_cap_account_absent()
     SliceLegReadSystemd => serving_leg_slice_cap(target: target, context: context, uid: serving_uid)
   }
-  // THE CENSUS DOOR LIVES IN THE CHECKOUT'S DAG AND RUNS THROUGH THE INSTALLED BINARY, so it is asked
-  // where those carriers plausibly exist — the decision is census_door_gate, a pure function over the
-  // read values so a claim exercises it without a host. The gate asks whenever the checkout's identity
-  // is ESTABLISHED, never demanding equality with the moving dispatched tip: a checkout detached by a
-  // past plan at revision P can never again equal a later dispatch's tip, and equality-only gated the
-  // census off forever on every host whose checkout trails main — srv1's stranded recovery, manager
-  // ruling 2026-11-28. Whether the door actually EXISTS at P is answered by the door's own run, not by
-  // a probe over its bytes (review 99668): a tree that lacks it exits "function is not in the loaded
-  // entry" (measured on srv1, run 44984397614), which folds into an UNKNOWN census — and
-  // census_reading_for_checkout downgrades that to a DEFERRAL exactly while the checkout is established
-  // behind the pin, so the checkout write this plan carries lands the door and the next assessment asks
-  // it. An unknown census at an ALIGNED host still dominates (fail_closed): recovery never plans toward
-  // a census nobody read. Where a carrier is PROVEN absent — binary uninstalled, attempts directory
-  // missing — the gate DEFERS instead: nothing was read and refused, the write the same assessment
-  // carries makes the door exist, and a doomed run is not asked (never a fabricated empty census, and
-  // never an unknown for a door that was simply not asked).
+  // THE CENSUS DOOR IS CARRIED BY THE CHECKOUT, so it is asked only where it exists — the decision is
+  // census_door_gate, a pure function over the read values so a claim exercises it without a host. The
+  // recovery doors (compute_recover_catalog_serving_cli and its two apply siblings) live in the checkout's dag;
+  // a checkout not yet detached at the dispatched revision does not contain them, and asking its stale
+  // tree answers "function compute_recover_catalog_cli is not in the loaded entry" — measured on srv1,
+  // run 44984397614, 2026-11-22. An unknown census dominates the assessment (fail_closed), and an
+  // indeterminate assessment plans nothing — so asking a door that cannot exist would strand the very
+  // checkout write that carries it, forever. The leg DEFERS with the reason when the gate says DEFER:
+  // no door runs, the plan carries no recovery write, the receipt says so, and the next assessment —
+  // with the checkout detached at the pin — asks the door. Never a fabricated empty census, and never
+  // an unknown for a door that was simply not asked.
   let seat_census = match census_door_gate(checkout_revision: checkout_revision_value, serve_binary: serve_binary, compute_attempts: compute_attempts, dispatched_revision: pin.dispatched_revision) {
-    CensusGateAsk => census_reading_for_checkout(leg: serving_leg_seat_census(elevation: elevation, target: target, context: context, d: d, uid: serving_uid), checkout_revision: checkout_revision_value, dispatched_revision: pin.dispatched_revision)
+    CensusGateAsk => serving_leg_seat_census(elevation: elevation, target: target, context: context, d: d, uid: serving_uid)
     CensusGateDefer { reason: r } => RecoverCatalogLegDeferred { reason: r }
   }
   // The user manager's linger state, read unelevated alongside the cap: it is the precondition for that
@@ -1688,7 +1671,7 @@ fn converge_gunbc_door_argv(d: RemoteBuildServingDesired, function: String, argu
   match gunbc_installed_run_with_named_arguments_command(
     binary: d.serve_binary as NonEmptyStr,
     source_roots: [concat(repo, "/dag"), concat(repo, "/src/v2")],
-    entry: concat(repo, census_door_module_tail),
+    entry: concat(repo, "/dag/gunbc/compute/work_provider_local.dag"),
     function: function,
     arguments: arguments
   ) {
@@ -1744,71 +1727,28 @@ fn converge_as_user_outcome(kind: FleetLegKind, target: SshTarget, context: Flee
   )
 }
 
-// AN UNKNOWN CENSUS ON A CHECKOUT THAT TRAILS THE PIN IS A DEFERRAL, NOT A VERDICT (reviews 99586
-// and 99668). This decides what an unfavourable door ANSWER means — including the answer of a tree
-// that does not carry the door at all: its run exits "function is not in the loaded entry" and lands
-// here as Unknown. A door
-// that cannot run at revision P (its sources no longer load under the dispatched binary, a signature
-// the binary no longer accepts) answers Unknown — and an Unknown census dominates the assessment, an
-// indeterminate assessment plans nothing, and the checkout write that would replace that very tree
-// never lands: the permanent stall returns by a new route, which the manager's 2026-11-28 ruling
-// forbids ("a checkout behind the pin is drift the apply writes, and the census runs in the
-// post-checkout assessment"). So while the checkout is ESTABLISHED BEHIND the dispatched revision, an
-// Unknown downgrades to Deferred, naming the detachment that reopens the census. Every other reading
-// keeps its meaning: an ESTABLISHED census answers live seat facts read through the door and plans
-// recovery whatever revision carried the door code; an Unknown at an ALIGNED host (or where alignment
-// was never established) is an observation the model genuinely lacks — it dominates, and recovery
-// refuses toward it (fail_closed: never plan a write toward an unreadable seat).
-fn census_reading_for_checkout(leg: RecoverCatalogLegReading, checkout_revision: Optional<ObservationAttempt<String, ServingLegFailure>>, dispatched_revision: String) -> RecoverCatalogLegReading {
-  let behind = match checkout_revision {
-    Present { value: ObservationEstablished { observed: v } } => match v == dispatched_revision {
-      true => false
-      false => true
-    }
-    // A REFUSED revision read proves nothing about trailing; "behind" is never assumed, so the
-    // census answer keeps its own meaning (fail_closed) — same fail-closed choice as Absent.
-    Present { value: ObservationRefused { cause: _ } } => false
-    Absent => false
-  }
-  match leg {
-    RecoverCatalogLegUnknown { detail: d } => match behind {
-      true => RecoverCatalogLegDeferred { reason: join(["the census door at the trailing checkout revision could not answer (", d, "); the checkout write this plan carries detaches that tree at the dispatched revision ", dispatched_revision, " and the census is asked again from that tree"], "") }
-      false => RecoverCatalogLegUnknown { detail: d }
-    }
-    RecoverCatalogLegEstablished { entries: es } => RecoverCatalogLegEstablished { entries: es }
-    RecoverCatalogLegDeferred { reason: r } => RecoverCatalogLegDeferred { reason: r }
-  }
-}
-
 // Whether the census door may be asked at all, decided over the READ values so a claim exercises the
 // gate without a host (witness_one_interface: the witness supplies the reads at the boundary). The door
-// needs THREE carriers to exist to be asked: the serving CHECKOUT (the door lives in the checkout's
-// dag — asked whenever the checkout's identity is ESTABLISHED, NOT by equality with the moving
-// dispatched tip, which a checkout detached at a past plan's revision can never satisfy again:
-// equality gated the census off forever on every host trailing main — the defect the manager's
-// 2026-11-28 ruling removes; whether the door is really AT that revision is what the door's own run
-// answers, review 99668 — see census_reading_for_checkout for what a failing run means), the INSTALLED
-// SERVE BINARY (the door is run through that program), and the account's compute ATTEMPTS DIRECTORY
-// (the door's census IS a Filesystem.List of that directory, which gunbc.compute.compute_attempt_slots_root
-// refuses as unread when absent — ken, #17238). So it is asked where the revision is ESTABLISHED
-// (identity must know which checkout answered) and no carrier is PROVEN absent or unobservable; an
-// unestablished or refused revision defers — an unknown checkout cannot say which tree answered.
-// DEFER is not UNKNOWN: nothing was read and refused as a census answer (fail_closed reserves unknown
-// for that), and it is never an established-empty census.
+// is carried by THREE things it must exist to be asked: the serving CHECKOUT (the door lives in the
+// checkout's dag), the INSTALLED SERVE BINARY (the door is run through that program), and the account's
+// compute ATTEMPTS DIRECTORY (the door's census IS a Filesystem.List of that directory, which
+// gunbc.compute.compute_attempt_slots_root refuses as unread when it is absent). So it exists only where
+// the checkout stands AT the dispatched revision, the binary is not proven absent, and the attempts
+// directory is not proven absent; an unestablished or refused read defers too — a host whose carrier is
+// not settled cannot be known to carry the door. DEFER is not UNKNOWN: nothing was read and refused
+// (fail_closed reserves unknown for that), and it is never an established-empty census.
 type CensusGate
   = CensusGateAsk
   | CensusGateDefer { reason: String }
 
 fn census_door_gate(checkout_revision: Optional<ObservationAttempt<String, ServingLegFailure>>, serve_binary: ObservationAttempt<Bool, ServingLegFailure>, compute_attempts: ObservationAttempt<Bool, ServingLegFailure>, dispatched_revision: String) -> CensusGate {
-  // The revision must be ESTABLISHED so the receipt and the census reason can name WHICH checkout
-  // answered. It is NOT compared to the dispatched tip here, and the door's existence at that revision
-  // is not decided here either: the door runs and either answers or names itself unknown
-  // (census_reading_for_checkout decides what the unknown means; review 99668 forbids a byte-scan from
-  // deciding it).
   let checkout_gate = match checkout_revision {
-    Present { value: ObservationEstablished { observed: _ } } => CensusGateAsk
-    Absent => CensusGateDefer { reason: join(["the serving checkout's revision is not established against the dispatched revision ", dispatched_revision, "; the census door is asked only from a checkout whose identity is known"], "") }
-    Present { value: ObservationRefused { cause: c } } => CensusGateDefer { reason: join(["the serving checkout's revision read was refused (", c.cause, "), so no established checkout can be named as the census answer's source"], "") }
+    Present { value: ObservationEstablished { observed: v } } => match v == dispatched_revision {
+      true => CensusGateAsk
+      false => CensusGateDefer { reason: join(["the serving checkout stands at ", v, ", not the dispatched revision ", dispatched_revision, "; the recovery door lives in the checkout, so the census waits for the assessment after the checkout write detaches it"], "") }
+    }
+    Absent => CensusGateDefer { reason: join(["the serving checkout's revision is not established against the dispatched revision ", dispatched_revision, "; the census door is asked only from a checkout known to carry it"], "") }
+    Present { value: ObservationRefused { cause: c } } => CensusGateDefer { reason: join(["the serving checkout's revision read was refused (", c.cause, "), so the census door — which that checkout carries — cannot be known to exist"], "") }
   }
   // THE CENSUS DOOR IS CARRIED BY THE INSTALLED SERVE BINARY AS WELL AS THE CHECKOUT. The door is run
   // AS the account through the installed binary (converge_gunbc_door_argv runs d.serve_binary, the same
@@ -1859,7 +1799,7 @@ fn serving_leg_seat_census(elevation: ObservationAttempt<Bool, ServingLegFailure
       Absent => RecoverCatalogLegUnknown { detail: "the serving account's uid is unobserved, so the census door cannot be placed in its user session" }
       Present { value: serving_uid } => match converge_gunbc_door_argv(
         d: d,
-        function: census_door_function,
+        function: "compute_recover_catalog_serving_cli",
         arguments: [NamedArgumentRequest { name: "host", value: d.host as String }],
         runtime_dir: user_session_runtime_dir(uid: serving_uid)
       ) {
