@@ -3702,8 +3702,22 @@ fn scratch_index_for_fixture_closure_extension() -> Result<MultiEntryIndex, Stri
     Ok(scratch)
 }
 
+fn fixture_module_provider_path(
+    ws: &Path,
+    module_path: &str,
+    module_index: &HashMap<String, String>,
+) -> Option<String> {
+    if let Some(rel_path) = module_index.get(module_path) {
+        return Some(rel_path.clone());
+    }
+    let rest = module_path.strip_prefix("fixture.closure.rustc_")?;
+    let rel_path = format!("fixtures/fixture_closure_rustc/{rest}.dag");
+    ws.join(&rel_path).is_file().then_some(rel_path)
+}
+
 fn fixture_demanded_module_paths(
     content: &str,
+    ws: &Path,
     module_index: &HashMap<String, String>,
     known: &HashSet<String>,
 ) -> Vec<String> {
@@ -3717,7 +3731,7 @@ fn fixture_demanded_module_paths(
     ) {
         names.extend(refs.imports.iter().cloned());
         names.extend(qualified_reference_module_paths(&refs, |name| {
-            module_index.contains_key(name)
+            fixture_module_provider_path(ws, name, module_index).is_some()
         }));
     }
     names.into_iter().collect()
@@ -3737,55 +3751,35 @@ fn fixture_imported_corpus_sources(
     let mut seen: HashMap<String, Rc<v1_compiler_compile::SourceFile>> = HashMap::new();
     let mut queue: Vec<String> = vec![entry_content.to_string()];
     while let Some(content) = queue.pop() {
-        for module_path in fixture_demanded_module_paths(&content, module_index, &known) {
+        for module_path in fixture_demanded_module_paths(&content, &ws, module_index, &known) {
             if seen.contains_key(&module_path) {
                 continue;
             }
-            if let Some(rel_path) = module_index.get(&module_path) {
-                let file_content =
-                    match demand_acquire::read_derived_roster_module_under(&ws, &module_path)? {
-                        Some(derived) => derived.content.clone(),
-                        None => std::fs::read_to_string(ws.join(rel_path)).map_err(|e| {
-                            format!("fixture closure: module {module_path} at {rel_path} could not be read: {e}")
-                        })?,
-                    };
-                // STEP 0 (census cost): a real corpus read on the census resolve path.
-                CENSUS_COST_DISK_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                CENSUS_COST_DISK_READ_BYTES.fetch_add(
-                    file_content.len() as u64,
-                    std::sync::atomic::Ordering::Relaxed,
-                );
-                seen.insert(
-                    module_path,
-                    Rc::new(v1_compiler_compile::SourceFile {
-                        path: rel_path.clone(),
-                        content: file_content.clone(),
-                    }),
-                );
-                queue.push(file_content);
-            } else if let Some(rest) = module_path.strip_prefix("fixture.closure.rustc_") {
-                let rel_path = format!("fixtures/fixture_closure_rustc/{rest}.dag");
-                let abs_path = ws.join(&rel_path);
-                if abs_path.is_file() {
-                    let file_content = std::fs::read_to_string(&abs_path).map_err(|e| {
+            let Some(rel_path) = fixture_module_provider_path(&ws, &module_path, module_index)
+            else {
+                continue;
+            };
+            let file_content =
+                match demand_acquire::read_derived_roster_module_under(&ws, &module_path)? {
+                    Some(derived) => derived.content.clone(),
+                    None => std::fs::read_to_string(ws.join(&rel_path)).map_err(|e| {
                         format!("fixture closure: module {module_path} at {rel_path} could not be read: {e}")
-                    })?;
-                    // STEP 0 (census cost): a real corpus read on the census resolve path.
-                    CENSUS_COST_DISK_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    CENSUS_COST_DISK_READ_BYTES.fetch_add(
-                        file_content.len() as u64,
-                        std::sync::atomic::Ordering::Relaxed,
-                    );
-                    seen.insert(
-                        module_path,
-                        Rc::new(v1_compiler_compile::SourceFile {
-                            path: rel_path,
-                            content: file_content.clone(),
-                        }),
-                    );
-                    queue.push(file_content);
-                }
-            }
+                    })?,
+                };
+            // STEP 0 (census cost): a real corpus read on the census resolve path.
+            CENSUS_COST_DISK_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            CENSUS_COST_DISK_READ_BYTES.fetch_add(
+                file_content.len() as u64,
+                std::sync::atomic::Ordering::Relaxed,
+            );
+            seen.insert(
+                module_path,
+                Rc::new(v1_compiler_compile::SourceFile {
+                    path: rel_path,
+                    content: file_content.clone(),
+                }),
+            );
+            queue.push(file_content);
         }
     }
     Ok(seen.into_iter().map(|(_, v)| v).collect())
@@ -3898,6 +3892,34 @@ mod fixture_demand_closure_tests {
                 "an indexed module whose bytes cannot be read was dropped from the closure: {:?}",
                 sources.iter().map(|s| s.path.clone()).collect::<Vec<_>>()
             ),
+        }
+    }
+
+    #[test]
+    fn a_fixture_closure_provider_loads_the_same_bytes_imported_or_qualified() {
+        let provider = "fixture.closure.rustc_argv_collision_list_alias";
+        let provider_path = "fixtures/fixture_closure_rustc/argv_collision_list_alias.dag";
+        let on_disk = std::fs::read_to_string(super::process_workspace_root().join(provider_path))
+            .expect("the provider fixture reads");
+        let module_index: HashMap<String, String> = HashMap::new();
+        let imported = format!(
+            "module fixture_provider\n\nimport {provider} {{ ListCollisionKeep }}\n\nfn keep(xs: ListCollisionKeep) -> ListCollisionKeep {{ xs }}\n"
+        );
+        let qualified = format!(
+            "module fixture_provider\n\nfn keep(xs: {provider}.ListCollisionKeep) -> {provider}.ListCollisionKeep {{ xs }}\n"
+        );
+        for (spelling, entry) in [("imported", imported), ("qualified", qualified)] {
+            let sources = super::fixture_imported_corpus_sources(&entry, &module_index)
+                .unwrap_or_else(|e| panic!("the {spelling} closure reads: {e}"));
+            let held: Vec<_> = sources
+                .iter()
+                .map(|s| (s.path.clone(), s.content == on_disk))
+                .collect();
+            assert_eq!(
+                held,
+                vec![(provider_path.to_string(), true)],
+                "the {spelling} spelling loads the provider once, from its fixture path, with its bytes"
+            );
         }
     }
 
