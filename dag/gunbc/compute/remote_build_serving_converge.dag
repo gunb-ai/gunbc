@@ -1671,13 +1671,27 @@ fn serving_door_leg_kind() -> FleetLegKind {
 // The as-account run that KEEPS the exit code. converge_as_user collapses a non-zero run into a
 // failed step, erasing the three-way answer; the recovery doors' verdict lives IN the code and must
 // arrive whole at recover_door_verdict.
+// IT RIDES THE QUOTED ROUTE (typed_argv_exec_over_fleet_ssh_posix), as converge_sudo and
+// serving_leg_stat do, because its argv carries DATA rather than builder words: a door's named
+// arguments are model values (an attempt-slot reference is `<sha>#N`, its receipt path embeds that
+// reference), and the bare-word route admits only the portable alphabet, which refuses `#`. Observe
+// run 46231010593 (2026-11-29) read the consequence: every recovery door was refused before it ran,
+// so no host could release a stale seat (srv1 held 17). The route is decided HERE, once, for every
+// as-account door run -- the recovery door and its read-back both carry the reference -- rather than
+// per call, so no door's words decide which transport it gets.
 fn converge_as_user_outcome(kind: FleetLegKind, target: SshTarget, context: FleetSshExecutionContext, account: String, argv: List<String>) -> TypedArgvExecOutcome {
-  typed_argv_exec_over_fleet_ssh(
+  typed_argv_exec_over_fleet_ssh_posix(
     kind: kind,
     target: target,
     context: context,
-    argv: argv_words(command: sudo_elevate_as_command(user: account as NonEmptyStr, command: argv))
+    argv: converge_as_user_argv(account: account, argv: argv)
   )
+}
+
+// The words an as-account run sends: the command, elevated to the account through sudo -u. Declared
+// apart from the exec so a claim holds the exact argv the leg carries without a host.
+fn converge_as_user_argv(account: String, argv: List<String>) -> List<String> {
+  argv_words(command: sudo_elevate_as_command(user: account as NonEmptyStr, command: argv))
 }
 
 // AN UNKNOWN CENSUS ON A CHECKOUT THAT TRAILS THE PIN IS A DEFERRAL, NOT A VERDICT (reviews 99586
@@ -1831,6 +1845,20 @@ fn serving_leg_seat_census(elevation: ObservationAttempt<Bool, ServingLegFailure
   }
 }
 
+// The recovery door's named arguments for one seat. The receipt is named by the raw reference
+// (gunbc.compute.work_provider_local compute_reservation_reference, `<identity>#<ordinal>`): `#` is an
+// ordinary byte in a POSIX filename, the reference is unique per hold so no two seats share a receipt,
+// the quoted route carries the word intact, and the door writes the path as a value through
+// Filesystem.Write -- a path it cannot write is the door's own exit 2 (compute_recover_exit), never a
+// silent success. So the `#` was a transport refusal, not a naming defect, and the name stays.
+fn converge_recover_door_arguments(d: RemoteBuildServingDesired, reference: NonEmptyStr) -> List<NamedArgumentRequest> {
+  [
+    NamedArgumentRequest { name: "host", value: d.host as String },
+    NamedArgumentRequest { name: "reference", value: reference as String },
+    NamedArgumentRequest { name: "receipt_path", value: join([d.checkout_dir as String, "/recover-", reference as String, ".receipt.json"], "") },
+  ]
+}
+
 // The apply: open the recovery door once, as the serving account, over the ssh edge. The exit goes
 // through the ONE declared mapping; the settled answer is then CHECKED against the world by the two
 // read-backs before this step claims done. The receipt path is the door's own copy of the outcome,
@@ -1840,16 +1868,11 @@ fn serving_leg_seat_census(elevation: ObservationAttempt<Bool, ServingLegFailure
 // the engine wraps it into the capped gunbc-user-work.slice this converge maintains. An account whose
 // uid cannot be re-read at apply is a refusal, never a door exec the bounds gate would itself refuse.
 fn converge_recover_stale_seat(target: SshTarget, context: FleetSshExecutionContext, d: RemoteBuildServingDesired, reference: NonEmptyStr) -> ConvergeStep {
-  let repo = d.checkout_dir as String
   match converge_resolve_serving_session(target: target, context: context, d: d) {
     ServingSessionAccountUnread { cause: c } => StepFailed { cause: join(["the account could not be re-read for the recovery of ", reference as String, ": ", c], "") }
     ServingSessionUidUnknown => StepFailed { cause: join(["the serving account's uid is not in the re-read passwd, so the recovery door for ", reference as String, " cannot be placed in its user session"], "") }
     ServingSessionEstablished { runtime_dir: runtime_dir } => {
-        match converge_gunbc_door_argv(d: d, function: "compute_recover_serving_cli", arguments: [
-          NamedArgumentRequest { name: "host", value: d.host as String },
-          NamedArgumentRequest { name: "reference", value: reference as String },
-          NamedArgumentRequest { name: "receipt_path", value: join([repo, "/recover-", reference as String, ".receipt.json"], "") },
-        ], runtime_dir: runtime_dir) {
+        match converge_gunbc_door_argv(d: d, function: "compute_recover_serving_cli", arguments: converge_recover_door_arguments(d: d, reference: reference), runtime_dir: runtime_dir) {
           Absent => StepFailed { cause: join(["the recovery run's named arguments for ", reference as String, " could not be admitted"], "") }
           Present { value: argv } => {
             let door = converge_as_user_outcome(kind: serving_door_leg_kind(), target: target, context: context, account: d.account_name, argv: argv)
