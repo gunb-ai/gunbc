@@ -1680,10 +1680,20 @@ fn serving_assessment_runnable(a: ServingAssessment) -> Bool {
 // The receipt: the terminal state, each drift item by NAME, and the cause of every unread
 // leg — but NEVER the value of a secret item (the forced-command line / key material). The
 // structured assessment carries values for the apply; the receipt stays leak-free.
-fn serving_assessment_receipt_text(a: ServingAssessment) -> String {
+fn serving_assessment_receipt_text(a: ServingAssessment, applied: List<String>) -> String {
   let head = concat("remote-build-serving-plan: ", serving_assessment_terminal(a: a), "\n")
   match a {
-    GoalSatisfied { evidence: _ } => concat(head, "all items met — host adopted unchanged (no-op)\n")
+    GoalSatisfied { evidence: _ } => if length(applied) == 0 {
+      // The GENUINE no-op: a converged entry that drafted and ran ZERO writes because the host was already
+      // met (ken's settle). Only THIS arm may claim the host was adopted unchanged.
+      concat(head, "all items met — host adopted unchanged (no-op)\n")
+    } else {
+      // An apply that MUTATED the host and then re-observed settled: it is NOT a no-op. The receipt names every
+      // write it applied, so a run that wrote can never read as 'adopted unchanged' (the butch false-settle:
+      // 7 writes applied, yet the head said 'host adopted unchanged (no-op)'). The applied names are the same
+      // action keys converge_execute_plan recorded, so the receipt and the fold share one authority.
+      concat(concat(concat(head, "all items met — host converged by applying ", to_string(length(applied)), " write(s), now settled:\n"), join(map(applied, w => concat("  - applied: ", w, "\n")), "")))
+    }
     GoalDiverged { deviations: ds } =>
       concat(head, "drift (the apply's work):\n", join(map(non_empty_to_list(ds), x => concat("  - ", serving_deviation_text(x), "\n")), ""))
     GoalIndeterminate { known_deviations: ks, unknowns: us } =>

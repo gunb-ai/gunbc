@@ -443,64 +443,85 @@ type ServingSliceCap {
 // The three memory controls the slice leg reads back, in one list so the argv and the parsed keys agree.
 data serving_slice_cap_properties: List<SystemdUnitProperty> = [MemoryMax, MemoryHigh, MemorySwapMax]
 
-// The value `systemctl show` prints for one memory control mapped to the slice's OWN typed carrier. The
-// decoding is delegated to the ONE systemctl-show authority, extdeps.systemd::parse_systemd_memory_limit_show
-// (which recognises systemctl's unbounded spelling `infinity`, a blank value, and a byte count) and its
-// SystemdCgroupMemoryLimit is then mapped onto the admission's carrier -- so `systemctl show` has exactly one
-// decoder, not a second spelling beside the cgroup-file parser. An ABSENT key, a blank, or anything the
-// decoder cannot turn into a byte count all mean NO cap is in force (an unbounded control is a `max`/blank on
-// a unit that never set one), which is the safe, install-licensing direction; only a decoded byte count is a
-// finite cap the admission can compare to the ceiling.
-fn serving_slice_property_value(value: String?) -> CgroupMemoryLimitValue {
-  let raw = match value {
-    Absent => ""
-    Present { value: v } => trim(s: v)
-  }
-  match parse_systemd_memory_limit_show(raw: raw) {
-    MemoryLimitBytes { bytes: b } => CgroupMemoryLimited { bytes: b }
-    MemoryLimitUnbounded => CgroupMemoryUnlimited
-    MemoryLimitAbsent => CgroupMemoryUnlimited
+// The value `systemctl show` prints for one memory control, mapped to the slice's OWN typed carrier by
+// serving_slice_control_read below -- which delegates the decode to the ONE systemctl-show authority,
+// extdeps.systemd::parse_systemd_memory_limit_show (recognising systemctl's unbounded spelling `infinity`,
+// a blank, and a byte count), so `systemctl show` has exactly one decoder. An ABSENT key or a blank is NOT a
+// cap: it is an UNREAD control (ObservationRefused), never silently 'unbounded' -- see serving_slice_control_read.
+
+// Read the slice's declared properties through the serving account's user manager, keeping the outcomes the
+// admission needs distinct. The whole read is ONE exec (`systemctl show --property=MemoryMax,MemoryHigh,
+// MemorySwapMax <slice>`). The three outcomes are kept DISTINCT and NEVER conflated: a transport refusal
+// (ssh/sudo could not run systemctl at all), a non-zero exit whose stderr is systemd's user-bus-down spelling
+// (the per-user manager not up / not lingering), or a body that omits/blanks a control, are all UNKNOWNS --
+// a control nobody read is ServingUnknown, so `serving_assess` folds GoalIndeterminate and both the observe
+// and the apply refuse (fail_closed: an unread fact is never turned into a cap). A control is ESTABLISHED only
+// when the live manager echoed it with a decodable byte count or an explicit unbounded spelling ('infinity'/
+// 'max'): that is the pure decision the slice leg and its witness share -- a loaded UNIT declaring MemoryMax=
+// ceiling / MemorySwapMax=0 reads CAPPED here (the reading that lets an installed, active-but-empty slice
+// settle), one declaring 'infinity' reads UNCAPPED (licenses the install). The one-way safety that used to
+// live here ('an unreachable manager reads uncapped, so it installs') is GONE on purpose: it fabricated a
+// slice state nobody read, which is what made butch's observe fold 'unbounded' and the converge settle on a
+// cap it never saw. The install is now licensed by REAL observations only -- the linger leg
+// (serving_leg_linger, ranked before the slice) and the proven-absent-account read
+// (serving_slice_cap_account_absent) -- never by a blank read.
+// One control's read from a `systemctl show` body, kept ESTABLISHED only when the manager actually answered
+// it. ESTABLISHED iff the property is present AND decodes to a byte count or to systemd's OWN unbounded
+// spelling ('infinity'/'max'); a MISSING key or a blank value means the manager did not answer that control,
+// so it is REFUSED (nobody read it). fail_closed (gunbc.design_argument::fail_closed): an unread control is a
+// loud, typed, located unknown, NEVER silently turned into 'uncapped'. A real, live manager always echoes all
+// three keys for `show -p MemoryMax,MemoryHigh,MemorySwapMax` (even when 'infinity'), so a genuinely capped
+// slice keeps reading CAPPED and a genuinely uncapped one keeps reading UNCAPPED; only a manager that answered
+// nothing folds to unknown.
+fn serving_slice_control_read(key: String, value: String?) -> ObservationAttempt<CgroupMemoryLimitValue, ServingLegFailure> {
+  match value {
+    Absent => serving_slice_control_unread(key: key, why: "property absent from the systemctl show output")
+    Present { value: v } => {
+      let t = trim(s: v)
+      if t == "" {
+        serving_slice_control_unread(key: key, why: "property blank in the systemctl show output")
+      } else {
+        match parse_systemd_memory_limit_show(raw: t) {
+          MemoryLimitBytes { bytes: b } => ObservationEstablished { observed: CgroupMemoryLimited { bytes: b } }
+          MemoryLimitUnbounded => ObservationEstablished { observed: CgroupMemoryUnlimited }
+          MemoryLimitAbsent => serving_slice_control_unread(key: key, why: concat("property value undecodable: ", t))
+        }
+      }
+    }
   }
 }
 
-// Read the slice's declared properties through the serving account's user manager, keeping the three
-// outcomes the admission needs distinct. The whole read is ONE exec. A transport refusal (ssh/sudo could
-// not run systemctl at all) is an UNKNOWN on every control: a slice nobody could read is never presented as
-// capped or uncapped, it just is not assessed (ServingUnknown -> the host is indeterminate). A `systemctl
-// show` that ran answers the declared properties; a non-zero exit is the serving user manager being
-// unreachable, and a PRESENT account whose manager is not up carries no cap at all, so it reads uncapped --
-// which licenses the install and the enable-linger that starts the manager, after which the readback answers
-// honestly. The direction is one-way: an unreachable manager is uncapped (installs), never falsely capped.
-// Map the TEXT a `systemctl show --property=MemoryMax,MemoryHigh,MemorySwapMax <slice>` prints to the
-// slice's typed cap. One exec answers all three controls, so the whole cap is decoded from one body. This
-// is the pure decision the slice leg (and its witness) share: a slice whose cgroup control files do not
-// exist yet but whose LOADED UNIT declares MemoryMax=ceiling / MemorySwapMax=0 reads CAPPED here -- the
-// reading that lets an installed, active-but-empty slice settle instead of refusing forever. A manager
-// unreachable or a control spelling 'infinity'/'max'/absent is uncapped; a transport failure is refused
-// before this function is ever reached (see serving_leg_slice_cap), so an unread slice is never decoded.
+fn serving_slice_control_unread(key: String, why: String) -> ObservationAttempt<CgroupMemoryLimitValue, ServingLegFailure> {
+  ObservationRefused { cause: ServingLegFailure { item: "user_work.slice", cause: concat("systemctl show gave no usable ", key, ": ", why) } }
+}
+
 fn serving_slice_cap_of_show(text: String) -> ServingSliceCap {
+  let wire_max = systemd_unit_property_wire(property: MemoryMax) as String
+  let wire_high = systemd_unit_property_wire(property: MemoryHigh) as String
+  let wire_swap = systemd_unit_property_wire(property: MemorySwapMax) as String
   ServingSliceCap {
-    max: ObservationEstablished { observed: serving_slice_property_value(value: systemctl_show_property_value(text: text, key: systemd_unit_property_wire(property: MemoryMax) as String)) },
-    high: ObservationEstablished { observed: serving_slice_property_value(value: systemctl_show_property_value(text: text, key: systemd_unit_property_wire(property: MemoryHigh) as String)) },
-    swap: ObservationEstablished { observed: serving_slice_property_value(value: systemctl_show_property_value(text: text, key: systemd_unit_property_wire(property: MemorySwapMax) as String)) },
+    max: serving_slice_control_read(key: wire_max, value: systemctl_show_property_value(text: text, key: wire_max)),
+    high: serving_slice_control_read(key: wire_high, value: systemctl_show_property_value(text: text, key: wire_high)),
+    swap: serving_slice_control_read(key: wire_swap, value: systemctl_show_property_value(text: text, key: wire_swap)),
   }
 }
 
-// The cap a present account's UNREACHABLE user manager reads: every control established-unbounded, i.e.
-// uncapped. A manager that is not up has no slice cap in force, so there is nothing to honour yet -- uncapped
-// licenses the install and the enable-linger that starts the manager. Reached ONLY when
-// serving_slice_cap_of_exec has matched systemd's user-bus-down spelling (extdeps.systemd.systemctl::
-// systemctl_user_manager_unreachable) for this account; every other
-// non-zero `systemctl` failure is REFUSED (see serving_slice_cap_of_exec), so a reading nobody made cannot
-// reach this branch. One-way and safe: it only ever LICENSES a (re)install, it can never report a slice
-// settled, because 'settled' is decided by a separate zero-exit `systemctl show` read-back
-// (serving_slice_cap_of_show), not here.
+// The cap a present account's UNREACHABLE user manager reads: an UNREAD fact, never a fabricated cap.
+// Reached ONLY when serving_slice_cap_of_exec has matched systemd's user-bus-down spelling
+// (extdeps.systemd.systemctl::systemctl_user_manager_unreachable) for this account. A manager that is not up
+// has not ANSWERED the three controls -- it has not told us they are unbounded -- so reading it as
+// established-uncapped would let `serving_assess` mint a UserWorkSliceUncapped deviation (and a converge a
+// slice write) for a host whose slice state was never actually observed. That was the false-settle: the
+// morning observe read the cap through a not-lingering manager, folded 'unbounded' (a value it never saw),
+// and drifted/settled on it. fail_closed (gunbc.design_argument::fail_closed): "a wrong answer is a loud,
+// typed, located error, never a warning or a plausible fabrication"; an unread control is ServingUnknown, so
+// the host is indeterminate, NOT settled and NOT falsely drifted. The enable-linger write is licensed by the
+// LINGER leg (serving_leg_linger reads `loginctl show-user ... -p Linger`, which answers unelevated even when
+// the per-user manager is down) and is ranked strictly before the slice write (EnsureUserManagerLinger rank 7
+// < InstallUserWorkSlice rank 8), so a manager that is not up is started by the linger item before the slice
+// is ever read back -- an unreachable slice read never has to stand in for 'install me'.
 fn serving_slice_cap_unreachable_manager() -> ServingSliceCap {
-  ServingSliceCap {
-    max: ObservationEstablished { observed: CgroupMemoryUnlimited },
-    high: ObservationEstablished { observed: CgroupMemoryUnlimited },
-    swap: ObservationEstablished { observed: CgroupMemoryUnlimited },
-  }
+  serving_slice_cap_refused("systemctl --user: the serving account's user manager is not reachable (not logged in or lingering); the slice cap is UNREAD")
 }
 
 // All three controls refused from ONE located cause: nobody read the slice, so serving_assess folds a
@@ -539,22 +560,34 @@ fn serving_slice_cap_account_absent() -> ServingSliceCap {
   }
 }
 
-// WHICH cap the observe's slice leg reads, decided PURELY over the account gate so a claim exercises the
-// real decision without a host (witness_one_interface: the witness supplies the reads at the boundary;
-// census_door_gate below is the precedent for pulling a host-bearing decision into a pure function). A
-// CONFIRMED-ABSENT account (passwd Established, row absent) has no per-user slice to ask systemctl about,
-// so the leg reads serving_slice_cap_account_absent -- a proven absence, contributing an install-target
-// DEVIATION the converge satisfies with EnsureAccount (rank 1) then InstallUserWorkSlice (rank 8). The other
-// two arms keep the reserved behaviour: an account PRESENT, or a passwd read that was itself REFUSED (nobody
-// read the account), falls through to the live systemctl read (serving_leg_slice_cap), where a refused or
-// unresolvable control is an unknown -- never a fabricated install. Reverting this gate so every arm reads
-// systemd again makes a fresh host indeterminate; the gate claims in the converge witness go red exactly then.
+// WHICH cap the observe's slice leg reads, decided PURELY over the account gate AND the linger leg so a
+// claim exercises the real decision without a host (witness_one_interface: the witness supplies the reads
+// at the boundary; census_door_gate below is the precedent for pulling a host-bearing decision into a pure
+// function). The account gate: a CONFIRMED-ABSENT account (passwd Established, row absent) has no per-user
+// slice to ask systemctl about, so the leg reads serving_slice_cap_account_absent -- a proven absence,
+// contributing an install-target DEVIATION the converge satisfies with EnsureAccount (rank 1) then
+// InstallUserWorkSlice (rank 8). The linger gate on a PRESENT account: a CONFIRMED-PRESENT account that
+// loginctl PROVES is not lingering has no running per-user manager (loginctl is read unelevated against the
+// system manager, so this is a real observation even with the user manager down), and a per-user slice in a
+// manager that is not up yet has provably never been capped -- asking `systemctl --user show` of a downed
+// manager answers only a bus refusal, which would poison the whole assessment as an unknown, refuse the
+// converge, and strand the one write that lifts the manager (enable-linger, rank 7) forever. Such a host
+// therefore ALSO takes the install-target read, and the converge drafts EnsureUserManagerLinger (rank 7)
+// then InstallUserWorkSlice (rank 8) off known deviations. Every other leg keeps the reserved behaviour: a
+// lingering account, or a linger read that was itself REFUSED (an unread state must not silently become a
+// deviation -- it stays an unknown), or a passwd read that was REFUSED, falls through to the live systemctl
+// read (serving_leg_slice_cap), where a refused or unresolvable control is an unknown -- never a fabricated
+// install. Reverting this gate so every arm reads systemd again makes a fresh host AND a not-lingering host
+// indeterminate; the gate claims in the converge witness go red exactly then.
 type ServingSliceLegChoice = SliceLegProvenAbsentCap | SliceLegReadSystemd
 
-fn serving_slice_leg_choice(account_gate: ObservationAttempt<Bool, ServingLegFailure>) -> ServingSliceLegChoice {
+fn serving_slice_leg_choice(account_gate: ObservationAttempt<Bool, ServingLegFailure>, user_manager_linger: ObservationAttempt<Bool, ServingLegFailure>) -> ServingSliceLegChoice {
   match account_gate {
     ObservationEstablished { observed: false } => SliceLegProvenAbsentCap
-    ObservationEstablished { observed: true } => SliceLegReadSystemd
+    ObservationEstablished { observed: true } => match user_manager_linger {
+      ObservationEstablished { observed: false } => SliceLegProvenAbsentCap
+      _ => SliceLegReadSystemd
+    }
     ObservationRefused { cause: _ } => SliceLegReadSystemd
   }
 }
@@ -709,7 +742,17 @@ fn observe_host_reads(target: SshTarget, context: FleetSshExecutionContext, d: R
     ObservationRefused { cause: _ } => Absent
   }
   let serving_uid = serving_passwd_uid(text: passwd_opt, name: d.account_name)
-  let slice_cap = match serving_slice_leg_choice(account_gate: account_gate) {
+  // The user manager's linger leg, read unelevated (against the SYSTEM manager, so it works even when the
+  // per-user manager is down) BEFORE the slice decision, because the slice decision consumes it. Gated on
+  // the account being present, as the rustup/toolchain legs are: a confirmed-absent account has no user
+  // manager to ask loginctl about (a failed lookup is not a lingering answer), so it reads not-lingering,
+  // which lets the enable leg plan and run right after useradd. A present account runs the live read; a
+  // refused read there stays an unknown -- it must NOT silently become a deviation.
+  let linger = match account_gate {
+    ObservationEstablished { observed: false } => ObservationEstablished { observed: false }
+    _ => serving_leg_linger(item: "user_manager.linger", target: target, context: context, account: d.account_name as NonEmptyStr)
+  }
+  let slice_cap = match serving_slice_leg_choice(account_gate: account_gate, user_manager_linger: linger) {
     SliceLegProvenAbsentCap => serving_slice_cap_account_absent()
     SliceLegReadSystemd => serving_leg_slice_cap(target: target, context: context, uid: serving_uid)
   }
@@ -733,18 +776,7 @@ fn observe_host_reads(target: SshTarget, context: FleetSshExecutionContext, d: R
     CensusGateAsk => census_reading_for_checkout(leg: serving_leg_seat_census(elevation: elevation, target: target, context: context, d: d, uid: serving_uid), checkout_revision: checkout_revision_value, dispatched_revision: pin.dispatched_revision)
     CensusGateDefer { reason: r } => RecoverCatalogLegDeferred { reason: r }
   }
-  // The user manager's linger state, read unelevated alongside the cap: it is the precondition for that
-  // cgroup to persist, so it is observed in the same pass. It is GATED on the account being present, exactly
-  // as the rustup/toolchain legs are: a confirmed-absent account (a fresh host) has no user manager to ask
-  // loginctl about -- `loginctl show-user <nobody>` fails to look up the user, which is NOT a lingering
-  // answer and would otherwise poison the whole assessment as an unknown and stop the account leg ever
-  // planning. A proven-absent account therefore reads not-lingering (established-false), so the enable leg
-  // is planned and, ranked just above the account, runs right after useradd. Only a present (or unread) gate
-  // runs the live read; a refused read there stays an unknown.
-  let linger = match account_gate {
-    ObservationEstablished { observed: false } => ObservationEstablished { observed: false }
-    _ => serving_leg_linger(item: "user_manager.linger", target: target, context: context, account: d.account_name as NonEmptyStr)
-  }
+  // (The user manager's linger leg is read ABOVE, ahead of the slice decision that consumes it.)
   let o = serving_observed_from_reads(
     elevation: elevation,
     account_name: d.account_name,
@@ -785,11 +817,11 @@ fn observe_host_reads(target: SshTarget, context: FleetSshExecutionContext, d: R
 // a plan receipt names what changes, it does not exfiltrate the host's secret material.
 // The full desired/observed values live in the witness, which is where they are proved.
 
-fn serving_receipt_body(host_name: String, probed_at: String, context_receipt: String, assessment: ServingAssessment, d: RemoteBuildServingDesired, o: ServingObserved) -> String {
+fn serving_receipt_body(host_name: String, probed_at: String, context_receipt: String, assessment: ServingAssessment, d: RemoteBuildServingDesired, o: ServingObserved, applied: List<String>) -> String {
   join([
     "remote_build_serving_observe host=", host_name, " probed_at=", probed_at, "\n",
     context_receipt,
-    serving_assessment_receipt_text(a: assessment),
+    serving_assessment_receipt_text(a: assessment, applied: applied),
     serving_diagnostic_ledger_text(host_name: host_name, d: d, o: o, a: assessment),
   ], "")
 }
@@ -828,7 +860,7 @@ fn remote_build_serving_observe_ci_wet_hosted(host: String?) -> ProcessExit {
                   // checkout/serve_binary drift (serving-observe-assesses-installed-revision). The converge
                   // entry below keeps serving_assess (advance) so a dispatched converge still moves a host.
                   let assessment = serving_assess_readiness(d: view.desired, o: view.observed, pin: pin)
-                  let body = serving_receipt_body(host_name: raw_host, probed_at: probed_at_word(reading: clock_now_probed_at()) as String, context_receipt: context_receipt, assessment: assessment, d: hi_desired, o: view.observed)
+                  let body = serving_receipt_body(host_name: raw_host, probed_at: probed_at_word(reading: clock_now_probed_at()) as String, context_receipt: context_receipt, assessment: assessment, d: hi_desired, o: view.observed, applied: [])
                   let w = Filesystem.Write(path: gunbc_ci_remote_build_serving_observe_receipt_path, content: body)
                   if w.success == false {
                     exit_failure(reason: join(["remote_build_serving_observe: receipt write failed: ", w.error, "\n", body], ""))
@@ -2482,7 +2514,7 @@ fn converge_apply_receipt_lines(executed: ConvergeExecuted, terminal: ConvergeAp
 // never the "applied-then-refused" text an apply that mutated arms before refusing would print.
 fn converge_wet_refusal(host_name: String, context_receipt: String, assessment: ServingAssessment, d: RemoteBuildServingDesired, o: ServingObserved) -> ProcessExit {
   let refuse_body = join([
-    serving_receipt_body(host_name: host_name, probed_at: probed_at_word(reading: clock_now_probed_at()) as String, context_receipt: context_receipt, assessment: assessment, d: d, o: o),
+    serving_receipt_body(host_name: host_name, probed_at: probed_at_word(reading: clock_now_probed_at()) as String, context_receipt: context_receipt, assessment: assessment, d: d, o: o, applied: []),
     converge_apply_receipt_lines(executed: ConvergeExecuted { attempted: [], applied: [], failed: [], skipped: [] }, terminal: ApplyRefused { reason: "the plan refused before any write; the host was not mutated" }),
   ], "")
   let rw = Filesystem.Write(path: gunbc_ci_remote_build_serving_apply_receipt_path, content: refuse_body)
@@ -2495,7 +2527,7 @@ fn converge_wet_refusal(host_name: String, context_receipt: String, assessment: 
 
 // The host is already settled: nothing to mutate, but the settled receipt is still owed.
 fn converge_wet_settled(host_name: String, context_receipt: String, assessment: ServingAssessment, d: RemoteBuildServingDesired, o: ServingObserved) -> ProcessExit {
-  let settled_body = serving_receipt_body(host_name: host_name, probed_at: probed_at_word(reading: clock_now_probed_at()) as String, context_receipt: context_receipt, assessment: assessment, d: d, o: o)
+  let settled_body = serving_receipt_body(host_name: host_name, probed_at: probed_at_word(reading: clock_now_probed_at()) as String, context_receipt: context_receipt, assessment: assessment, d: d, o: o, applied: [])
   let sw = Filesystem.Write(path: gunbc_ci_remote_build_serving_apply_receipt_path, content: settled_body)
   if sw.success == false {
     exit_failure(reason: join(["remote_build_serving_converge: settled receipt write failed: ", sw.error, "\n", settled_body], ""))
@@ -2523,7 +2555,7 @@ fn converge_wet_apply(target: SshTarget, context: FleetSshExecutionContext, d: R
     ConvergeUnhandled { items: u } => ApplyUnhandled { items: u }
     ConvergePlan { writes: ws } => ApplyStillNeedsWrites { count: length(non_empty_to_list(ws)) }
   }
-  let body = serving_receipt_body(host_name: host_name, probed_at: probed_at_word(reading: clock_now_probed_at()) as String, context_receipt: context_receipt, assessment: after_assessment, d: after.desired, o: after.observed)
+  let body = serving_receipt_body(host_name: host_name, probed_at: probed_at_word(reading: clock_now_probed_at()) as String, context_receipt: context_receipt, assessment: after_assessment, d: after.desired, o: after.observed, applied: executed.applied)
   // B3 + review 96096: the receipt names the failed write WITH ITS CAUSE and the writes that failure made
   // us SKIP; and (the applied-then-refused fix) it names the arms that DID settle, so an apply that mutated
   // the host before refusing is never mistaken for one that refused before touching it.
