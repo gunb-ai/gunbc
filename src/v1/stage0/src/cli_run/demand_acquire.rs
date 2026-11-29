@@ -1492,11 +1492,14 @@ mod tests {
         );
         assert!(diags.is_empty(), "{diags:?}");
         assert_eq!(value, "Bool(true)");
-        let (_, red, _) = probe(&source.replacen(qualified_call, "  integer_extent_admits(", 1));
+        let (_, red, red_value) =
+            probe(&source.replacen(qualified_call, "  integer_extent_admits(", 1));
         assert!(
             red.iter()
-                .any(|d| d.contains("function 'integer_extent_admits' not found in scope")),
+                .any(|d| d.contains("bare reference 'integer_extent_admits'")
+                    || d.contains("function 'integer_extent_admits' not found in scope")),
             "{red:?}"
         );
+        assert_ne!(red_value, "Bool(true)");
     }
 }
