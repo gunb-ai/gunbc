@@ -1,0 +1,31 @@
+module test.fixture.demanded_scope.variant_spelled_coproduct_measure
+
+import std.types { Int }
+
+// The shape of std.measure that the srv1 lab belt obligations refused on (2026-11-29): an alias whose
+// right-hand side spells only VARIANTS (Memory, Kibi) of coproducts it never names (Quantity, Scale).
+type Quantity =
+    Time
+  | Memory
+
+type Scale =
+    One
+  | Kibi
+
+type Measure<Q, S, M> {
+  count: M
+}
+
+type Kibibyte = Measure<Memory, Kibi, Int>
+
+type MeasureSubtraction<Q, S>
+  = MeasureDifference { value: Measure<Q, S, Int> }
+  | MeasureSubtrahendExceedsMinuend
+
+fn measure_sub<Q, S>(a: Measure<Q, S, Int>, b: Measure<Q, S, Int>) -> MeasureSubtraction<Q, S> {
+  if a.count < b.count {
+    MeasureSubtrahendExceedsMinuend
+  } else {
+    MeasureDifference { value: Measure { count: a.count - b.count } }
+  }
+}

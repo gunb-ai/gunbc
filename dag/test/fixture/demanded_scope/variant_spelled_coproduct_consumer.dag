@@ -1,0 +1,22 @@
+module test.fixture.demanded_scope.variant_spelled_coproduct_consumer
+
+import test.fixture.demanded_scope.variant_spelled_coproduct_measure { Kibibyte, measure_sub, MeasureDifference, MeasureSubtrahendExceedsMinuend }
+
+// Red control for a declaration scope changing an answer: the same declaration fell_by is admitted under
+// EveryDeclaration (gunbc compile --entry) and refused under ReachableFrom (gunbc run --function
+// reaches_fell_by), because the scoped realization never realizes Quantity and Scale, so the unit-variant
+// evidence for Memory and Kibi is absent when '==' on Measure<Memory, Kibi, Int> is judged.
+fn fell_by(before: Kibibyte, after: Kibibyte, granted: Kibibyte) -> Bool {
+  match measure_sub(a: before, b: after) {
+    MeasureDifference { value: d } => d == granted
+    MeasureSubtrahendExceedsMinuend => false
+  }
+}
+
+fn reaches_fell_by(k: Kibibyte) -> Bool {
+  fell_by(before: k, after: k, granted: k)
+}
+
+fn reaches_nothing() -> Bool {
+  true
+}
