@@ -1004,6 +1004,7 @@ pub struct EmitGraphInfo {
     pub read_only_params: Rc<BTreeSet<String>>,
     pub clone_bounded_type_params: Rc<HashMap<String, Rc<BTreeSet<String>>>>,
     pub map_key_required_type_names: Rc<BTreeSet<String>>,
+    pub open_sum_type_identities: Rc<BTreeSet<String>>,
     pub clone_impl_required_type_params: Rc<HashMap<String, Rc<BTreeSet<String>>>>,
     pub map_key_bounded_type_params: Rc<HashMap<String, Rc<BTreeSet<String>>>>,
     pub fn_generic_param_names: Rc<Vec<String>>,
@@ -1053,6 +1054,7 @@ pub fn empty_emit_graph_info() -> Rc<EmitGraphInfo> {
         read_only_params: v1_rt::rc_empty_set::<String>(),
         clone_bounded_type_params: v1_rt::rc_empty_map::<String, Rc<BTreeSet<String>>>(),
         map_key_required_type_names: v1_rt::rc_empty_set::<String>(),
+        open_sum_type_identities: v1_rt::rc_empty_set::<String>(),
         clone_impl_required_type_params: v1_rt::rc_empty_map::<String, Rc<BTreeSet<String>>>(),
         map_key_bounded_type_params: v1_rt::rc_empty_map::<String, Rc<BTreeSet<String>>>(),
         fn_generic_param_names: Rc::new(vec![]),
@@ -1095,16 +1097,17 @@ pub fn emit_info_with_fn_type_context(
         let __rb_20_0 = emit_info.read_only_params.clone();
         let __rb_21_0 = emit_info.clone_bounded_type_params.clone();
         let __rb_22_0 = emit_info.map_key_required_type_names.clone();
-        let __rb_23_0 = emit_info.clone_impl_required_type_params.clone();
-        let __rb_24_0 = emit_info.map_key_bounded_type_params.clone();
-        let __rb_25_0 = generic_param_names.clone();
-        let __rb_26_0 = env.clone();
-        let __rb_27_0 = emit_info.fn_return_type.clone();
-        let __rb_28_0 = emit_info.expected_type.clone();
-        let __rb_29_0 = emit_info.tco_cursor_params.clone();
-        let __rb_30_0 = emit_info.tco_cursor_tails.clone();
-        let __rb_31_0 = emit_info.trmc_out.clone();
-        let __rb_32_0 = emit_info.dying_base_sites.clone();
+        let __rb_23_0 = emit_info.open_sum_type_identities.clone();
+        let __rb_24_0 = emit_info.clone_impl_required_type_params.clone();
+        let __rb_25_0 = emit_info.map_key_bounded_type_params.clone();
+        let __rb_26_0 = generic_param_names.clone();
+        let __rb_27_0 = env.clone();
+        let __rb_28_0 = emit_info.fn_return_type.clone();
+        let __rb_29_0 = emit_info.expected_type.clone();
+        let __rb_30_0 = emit_info.tco_cursor_params.clone();
+        let __rb_31_0 = emit_info.tco_cursor_tails.clone();
+        let __rb_32_0 = emit_info.trmc_out.clone();
+        let __rb_33_0 = emit_info.dying_base_sites.clone();
         let mut __rb_h = emit_info;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
@@ -1131,16 +1134,17 @@ pub fn emit_info_with_fn_type_context(
                 __rb_r.read_only_params = __rb_20_0;
                 __rb_r.clone_bounded_type_params = __rb_21_0;
                 __rb_r.map_key_required_type_names = __rb_22_0;
-                __rb_r.clone_impl_required_type_params = __rb_23_0;
-                __rb_r.map_key_bounded_type_params = __rb_24_0;
-                __rb_r.fn_generic_param_names = __rb_25_0;
-                __rb_r.fn_type_env = __rb_26_0;
-                __rb_r.fn_return_type = __rb_27_0;
-                __rb_r.expected_type = __rb_28_0;
-                __rb_r.tco_cursor_params = __rb_29_0;
-                __rb_r.tco_cursor_tails = __rb_30_0;
-                __rb_r.trmc_out = __rb_31_0;
-                __rb_r.dying_base_sites = __rb_32_0;
+                __rb_r.open_sum_type_identities = __rb_23_0;
+                __rb_r.clone_impl_required_type_params = __rb_24_0;
+                __rb_r.map_key_bounded_type_params = __rb_25_0;
+                __rb_r.fn_generic_param_names = __rb_26_0;
+                __rb_r.fn_type_env = __rb_27_0;
+                __rb_r.fn_return_type = __rb_28_0;
+                __rb_r.expected_type = __rb_29_0;
+                __rb_r.tco_cursor_params = __rb_30_0;
+                __rb_r.tco_cursor_tails = __rb_31_0;
+                __rb_r.trmc_out = __rb_32_0;
+                __rb_r.dying_base_sites = __rb_33_0;
             }
             None => {
                 __rb_h = Rc::new(EmitGraphInfo {
@@ -1167,16 +1171,17 @@ pub fn emit_info_with_fn_type_context(
                     read_only_params: __rb_20_0,
                     clone_bounded_type_params: __rb_21_0,
                     map_key_required_type_names: __rb_22_0,
-                    clone_impl_required_type_params: __rb_23_0,
-                    map_key_bounded_type_params: __rb_24_0,
-                    fn_generic_param_names: __rb_25_0,
-                    fn_type_env: __rb_26_0,
-                    fn_return_type: __rb_27_0,
-                    expected_type: __rb_28_0,
-                    tco_cursor_params: __rb_29_0,
-                    tco_cursor_tails: __rb_30_0,
-                    trmc_out: __rb_31_0,
-                    dying_base_sites: __rb_32_0,
+                    open_sum_type_identities: __rb_23_0,
+                    clone_impl_required_type_params: __rb_24_0,
+                    map_key_bounded_type_params: __rb_25_0,
+                    fn_generic_param_names: __rb_26_0,
+                    fn_type_env: __rb_27_0,
+                    fn_return_type: __rb_28_0,
+                    expected_type: __rb_29_0,
+                    tco_cursor_params: __rb_30_0,
+                    tco_cursor_tails: __rb_31_0,
+                    trmc_out: __rb_32_0,
+                    dying_base_sites: __rb_33_0,
                 });
             }
         }
@@ -1212,16 +1217,17 @@ pub fn emit_info_with_fn_return(
         let __rb_20_0 = emit_info.read_only_params.clone();
         let __rb_21_0 = emit_info.clone_bounded_type_params.clone();
         let __rb_22_0 = emit_info.map_key_required_type_names.clone();
-        let __rb_23_0 = emit_info.clone_impl_required_type_params.clone();
-        let __rb_24_0 = emit_info.map_key_bounded_type_params.clone();
-        let __rb_25_0 = emit_info.fn_generic_param_names.clone();
-        let __rb_26_0 = emit_info.fn_type_env.clone();
-        let __rb_27_0 = fn_return_type.clone();
+        let __rb_23_0 = emit_info.open_sum_type_identities.clone();
+        let __rb_24_0 = emit_info.clone_impl_required_type_params.clone();
+        let __rb_25_0 = emit_info.map_key_bounded_type_params.clone();
+        let __rb_26_0 = emit_info.fn_generic_param_names.clone();
+        let __rb_27_0 = emit_info.fn_type_env.clone();
         let __rb_28_0 = fn_return_type.clone();
-        let __rb_29_0 = emit_info.tco_cursor_params.clone();
-        let __rb_30_0 = emit_info.tco_cursor_tails.clone();
-        let __rb_31_0 = emit_info.trmc_out.clone();
-        let __rb_32_0 = emit_info.dying_base_sites.clone();
+        let __rb_29_0 = fn_return_type.clone();
+        let __rb_30_0 = emit_info.tco_cursor_params.clone();
+        let __rb_31_0 = emit_info.tco_cursor_tails.clone();
+        let __rb_32_0 = emit_info.trmc_out.clone();
+        let __rb_33_0 = emit_info.dying_base_sites.clone();
         let mut __rb_h = emit_info;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
@@ -1248,16 +1254,17 @@ pub fn emit_info_with_fn_return(
                 __rb_r.read_only_params = __rb_20_0;
                 __rb_r.clone_bounded_type_params = __rb_21_0;
                 __rb_r.map_key_required_type_names = __rb_22_0;
-                __rb_r.clone_impl_required_type_params = __rb_23_0;
-                __rb_r.map_key_bounded_type_params = __rb_24_0;
-                __rb_r.fn_generic_param_names = __rb_25_0;
-                __rb_r.fn_type_env = __rb_26_0;
-                __rb_r.fn_return_type = __rb_27_0;
-                __rb_r.expected_type = __rb_28_0;
-                __rb_r.tco_cursor_params = __rb_29_0;
-                __rb_r.tco_cursor_tails = __rb_30_0;
-                __rb_r.trmc_out = __rb_31_0;
-                __rb_r.dying_base_sites = __rb_32_0;
+                __rb_r.open_sum_type_identities = __rb_23_0;
+                __rb_r.clone_impl_required_type_params = __rb_24_0;
+                __rb_r.map_key_bounded_type_params = __rb_25_0;
+                __rb_r.fn_generic_param_names = __rb_26_0;
+                __rb_r.fn_type_env = __rb_27_0;
+                __rb_r.fn_return_type = __rb_28_0;
+                __rb_r.expected_type = __rb_29_0;
+                __rb_r.tco_cursor_params = __rb_30_0;
+                __rb_r.tco_cursor_tails = __rb_31_0;
+                __rb_r.trmc_out = __rb_32_0;
+                __rb_r.dying_base_sites = __rb_33_0;
             }
             None => {
                 __rb_h = Rc::new(EmitGraphInfo {
@@ -1284,16 +1291,17 @@ pub fn emit_info_with_fn_return(
                     read_only_params: __rb_20_0,
                     clone_bounded_type_params: __rb_21_0,
                     map_key_required_type_names: __rb_22_0,
-                    clone_impl_required_type_params: __rb_23_0,
-                    map_key_bounded_type_params: __rb_24_0,
-                    fn_generic_param_names: __rb_25_0,
-                    fn_type_env: __rb_26_0,
-                    fn_return_type: __rb_27_0,
-                    expected_type: __rb_28_0,
-                    tco_cursor_params: __rb_29_0,
-                    tco_cursor_tails: __rb_30_0,
-                    trmc_out: __rb_31_0,
-                    dying_base_sites: __rb_32_0,
+                    open_sum_type_identities: __rb_23_0,
+                    clone_impl_required_type_params: __rb_24_0,
+                    map_key_bounded_type_params: __rb_25_0,
+                    fn_generic_param_names: __rb_26_0,
+                    fn_type_env: __rb_27_0,
+                    fn_return_type: __rb_28_0,
+                    expected_type: __rb_29_0,
+                    tco_cursor_params: __rb_30_0,
+                    tco_cursor_tails: __rb_31_0,
+                    trmc_out: __rb_32_0,
+                    dying_base_sites: __rb_33_0,
                 });
             }
         }
@@ -1329,16 +1337,17 @@ pub fn emit_info_with_expected_type(
         let __rb_20_0 = emit_info.read_only_params.clone();
         let __rb_21_0 = emit_info.clone_bounded_type_params.clone();
         let __rb_22_0 = emit_info.map_key_required_type_names.clone();
-        let __rb_23_0 = emit_info.clone_impl_required_type_params.clone();
-        let __rb_24_0 = emit_info.map_key_bounded_type_params.clone();
-        let __rb_25_0 = emit_info.fn_generic_param_names.clone();
-        let __rb_26_0 = emit_info.fn_type_env.clone();
-        let __rb_27_0 = emit_info.fn_return_type.clone();
-        let __rb_28_0 = expected_type.clone();
-        let __rb_29_0 = emit_info.tco_cursor_params.clone();
-        let __rb_30_0 = emit_info.tco_cursor_tails.clone();
-        let __rb_31_0 = emit_info.trmc_out.clone();
-        let __rb_32_0 = emit_info.dying_base_sites.clone();
+        let __rb_23_0 = emit_info.open_sum_type_identities.clone();
+        let __rb_24_0 = emit_info.clone_impl_required_type_params.clone();
+        let __rb_25_0 = emit_info.map_key_bounded_type_params.clone();
+        let __rb_26_0 = emit_info.fn_generic_param_names.clone();
+        let __rb_27_0 = emit_info.fn_type_env.clone();
+        let __rb_28_0 = emit_info.fn_return_type.clone();
+        let __rb_29_0 = expected_type.clone();
+        let __rb_30_0 = emit_info.tco_cursor_params.clone();
+        let __rb_31_0 = emit_info.tco_cursor_tails.clone();
+        let __rb_32_0 = emit_info.trmc_out.clone();
+        let __rb_33_0 = emit_info.dying_base_sites.clone();
         let mut __rb_h = emit_info;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
@@ -1365,16 +1374,17 @@ pub fn emit_info_with_expected_type(
                 __rb_r.read_only_params = __rb_20_0;
                 __rb_r.clone_bounded_type_params = __rb_21_0;
                 __rb_r.map_key_required_type_names = __rb_22_0;
-                __rb_r.clone_impl_required_type_params = __rb_23_0;
-                __rb_r.map_key_bounded_type_params = __rb_24_0;
-                __rb_r.fn_generic_param_names = __rb_25_0;
-                __rb_r.fn_type_env = __rb_26_0;
-                __rb_r.fn_return_type = __rb_27_0;
-                __rb_r.expected_type = __rb_28_0;
-                __rb_r.tco_cursor_params = __rb_29_0;
-                __rb_r.tco_cursor_tails = __rb_30_0;
-                __rb_r.trmc_out = __rb_31_0;
-                __rb_r.dying_base_sites = __rb_32_0;
+                __rb_r.open_sum_type_identities = __rb_23_0;
+                __rb_r.clone_impl_required_type_params = __rb_24_0;
+                __rb_r.map_key_bounded_type_params = __rb_25_0;
+                __rb_r.fn_generic_param_names = __rb_26_0;
+                __rb_r.fn_type_env = __rb_27_0;
+                __rb_r.fn_return_type = __rb_28_0;
+                __rb_r.expected_type = __rb_29_0;
+                __rb_r.tco_cursor_params = __rb_30_0;
+                __rb_r.tco_cursor_tails = __rb_31_0;
+                __rb_r.trmc_out = __rb_32_0;
+                __rb_r.dying_base_sites = __rb_33_0;
             }
             None => {
                 __rb_h = Rc::new(EmitGraphInfo {
@@ -1401,16 +1411,17 @@ pub fn emit_info_with_expected_type(
                     read_only_params: __rb_20_0,
                     clone_bounded_type_params: __rb_21_0,
                     map_key_required_type_names: __rb_22_0,
-                    clone_impl_required_type_params: __rb_23_0,
-                    map_key_bounded_type_params: __rb_24_0,
-                    fn_generic_param_names: __rb_25_0,
-                    fn_type_env: __rb_26_0,
-                    fn_return_type: __rb_27_0,
-                    expected_type: __rb_28_0,
-                    tco_cursor_params: __rb_29_0,
-                    tco_cursor_tails: __rb_30_0,
-                    trmc_out: __rb_31_0,
-                    dying_base_sites: __rb_32_0,
+                    open_sum_type_identities: __rb_23_0,
+                    clone_impl_required_type_params: __rb_24_0,
+                    map_key_bounded_type_params: __rb_25_0,
+                    fn_generic_param_names: __rb_26_0,
+                    fn_type_env: __rb_27_0,
+                    fn_return_type: __rb_28_0,
+                    expected_type: __rb_29_0,
+                    tco_cursor_params: __rb_30_0,
+                    tco_cursor_tails: __rb_31_0,
+                    trmc_out: __rb_32_0,
+                    dying_base_sites: __rb_33_0,
                 });
             }
         }

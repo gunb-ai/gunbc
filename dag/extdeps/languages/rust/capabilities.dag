@@ -391,6 +391,28 @@ fn phantom_opaque_carrier_derive_traits() -> List<RustCapability> {
   }
 }
 
+// AN ABSTRACT TYPE WITH DECLARED INHABITANTS is realized as an open sum over them (v1_rt OpenSum,
+// gunbc#17194), which holds its arm behind an Rc: it cannot be Copy, and it implements no Hash, so a
+// map-key requirement on it refuses at the declaration rather than deriving a trait it lacks.
+fn open_sum_carrier_derive_traits() -> List<RustCapability> {
+  Cons {
+    head: RustDebug,
+    tail: Cons {
+      head: RustClone,
+      tail: Cons {
+        head: RustPartialEq,
+        tail: Cons {
+          head: RustEq,
+          tail: Cons {
+            head: RustSerialize,
+            tail: Cons { head: RustDeserialize, tail: Empty }
+          }
+        }
+      }
+    }
+  }
+}
+
 fn map_key_required_derive_traits() -> List<RustCapability> {
   Cons { head: RustEq, tail: Cons { head: RustHash, tail: Empty } }
 }

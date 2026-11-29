@@ -1894,6 +1894,78 @@ pub fn filesystem_read(path: String) -> FilesystemReadResult {
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("failed to read {}: {}", path, e));
     FilesystemReadResult { content }
 }
+/// AN ABSTRACT TYPE'S VALUE IS ONE OF ITS DECLARED INHABITANTS (gunbc#17194, operator ruling
+/// 2026-11-28: a sum over the declared inhabitants). The arms are declared where each inhabitant is
+/// bound, in modules that import the abstract type, so the declaring module cannot name them: a
+/// closed enum there would be an edge from the abstract type to every inhabitant, the reverse of the
+/// source graph. The arm is therefore tagged by its Rust type, and two values are equal only when
+/// they are the same arm holding equal values.
+pub trait OpenSumArm: std::fmt::Debug {
+    fn open_sum_arm_any(&self) -> &dyn std::any::Any;
+    fn open_sum_arm_eq(&self, other: &dyn OpenSumArm) -> bool;
+    fn open_sum_arm_json(&self) -> Result<serde_json::Value, String>;
+}
+
+impl<T: std::any::Any + std::fmt::Debug + PartialEq + serde::Serialize> OpenSumArm for T {
+    fn open_sum_arm_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn open_sum_arm_eq(&self, other: &dyn OpenSumArm) -> bool {
+        match other.open_sum_arm_any().downcast_ref::<T>() {
+            Some(o) => self == o,
+            None => false,
+        }
+    }
+    fn open_sum_arm_json(&self) -> Result<serde_json::Value, String> {
+        serde_json::to_value(self).map_err(|e| e.to_string())
+    }
+}
+
+#[derive(Clone)]
+pub struct OpenSum(pub std::rc::Rc<dyn OpenSumArm>);
+
+impl OpenSum {
+    pub fn arm<T: OpenSumArm + 'static>(value: T) -> Self {
+        OpenSum(std::rc::Rc::new(value))
+    }
+    pub fn holds<T: std::any::Any + PartialEq>(&self, other: &T) -> bool {
+        match self.0.open_sum_arm_any().downcast_ref::<T>() {
+            Some(v) => v == other,
+            None => false,
+        }
+    }
+}
+
+impl std::fmt::Debug for OpenSum {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl PartialEq for OpenSum {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.open_sum_arm_eq(&*other.0)
+    }
+}
+
+impl Eq for OpenSum {}
+
+impl serde::Serialize for OpenSum {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.0.open_sum_arm_json() {
+            Ok(v) => serde::Serialize::serialize(&v, serializer),
+            Err(e) => Err(serde::ser::Error::custom(e)),
+        }
+    }
+}
+
+/// A serialized arm does not name which inhabitant it was, so decoding refuses rather than guess.
+impl<'de> serde::Deserialize<'de> for OpenSum {
+    fn deserialize<D: serde::Deserializer<'de>>(_deserializer: D) -> Result<Self, D::Error> {
+        Err(serde::de::Error::custom("an abstract type's value is one of its declared inhabitants, and its serialized form names none: it is constructed by an inhabitant's binding, never decoded"))
+    }
+}
+
 /// Substrate `Int` arithmetic: the interpreter refuses on overflow and on a zero divisor
 /// (v1.interpreter eval_int_binop / eval_unaryop); release-profile i64 operators wrap. The emitter
 /// realizes every Int operator through these (extdeps.languages.rust.emit
