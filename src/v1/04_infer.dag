@@ -4,7 +4,7 @@ import v1.compiler.infer_sigs { call_target_declared_sig, call_target_is_locally
 import v1.compiler.infer_types { declaration_carried_through_resolution, declaration_is_std_optional, std_optional_declaration_ref, type_node_is_callable, node_declaration_identity, node_declaration_file }
 import v1.compiler.infer_env { module_level_name_shadowed }
 import std.syntax { LitNull }
-import v1.std.core { BareOptionalConstructorAtDeclaredOptional }
+import v1.std.core { BareOptionalConstructorAtDeclaredOptional, VariantSpellingElectedByExpectedType }
 import v1.std.core {
   BinderShadowsVisibleName, ShadowingBinderOccurrence,
   ShadowingBinderKind, LetBinder, ParameterBinder, LambdaParameterBinder, PatternBinder, PatternFieldShorthandBinder, ForEachBinder,
@@ -943,6 +943,36 @@ fn variant_parent_identity_of(owner: Node?, scope: InferScope) -> VariantParentI
 // value binding of the same spelling (a let or parameter) still binds lexically: only a name the
 // scope does not bind as a value is elected here. An Optional-cardinality expected type does not
 // decide: its own level is Optional, whose arms are Absent and Present.
+fn variant_election_rows(texpr: Node, name: String, decided: Node, scope: InferScope) -> List<ErrorNode> {
+  if name == "Present" || name == "Absent" || contains(name, ".") { [] }
+  else {
+    let decided_name = authored_name_at(source_indices: scope.type_env.source_indices, node: decided)
+    let spelled_reading = lookup_variant_parent_enum(scope: scope, name: name)
+    let agrees = match spelled_reading {
+      Present { value: owner_name } => owner_name == decided_name
+      Absent => false
+    }
+    if agrees { [] }
+    else {
+      let chosen_path = match variant_parent_identity_of(owner: Present { value: decided }, scope: scope) {
+        VariantParentIdentified { key: VariantParentDeclaration { declaration: d } } => concat(d.module_path as String, ".", d.decl_name as String, ".", name)
+        _ => concat(decided_name, ".", name)
+      }
+      let reading = match spelled_reading {
+        Present { value: owner_name } => concat("'", owner_name, ".", name, "'")
+        Absent => "no single owner"
+      }
+      [make_error_node(diagnostic: VariantSpellingElectedByExpectedType { name: name, chosen_path: chosen_path, unexpected_reading: reading, span: node_name_span(n: texpr) }, module_name: scope.module_name)]
+    }
+  }
+}
+
+fn with_variant_election_rows(result: InferResult, texpr: Node, name: String, decided: Node, scope: InferScope) -> InferResult {
+  let rows = variant_election_rows(texpr: texpr, name: name, decided: decided, scope: scope)
+  if (rows |> count) == 0 { result }
+  else { InferResult { typed: result.typed, emissions: infer_emissions_concat(left: result.emissions, right: infer_emissions_of_diagnostics(diagnostics: rows)) } }
+}
+
 fn expected_decided_variant_value(texpr: Node, name: String, decided: Node, expected: Node?, scope: InferScope) -> InferResult {
   let decided_name = authored_name_at(source_indices: scope.type_env.source_indices, node: decided)
   InferResult {
@@ -11447,7 +11477,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
         Absent =>
       match expected_deciding_variant_owner(expected: expected, name: name, scope: scope) {
         Present { value: decided } =>
-          expected_decided_variant_value(texpr: texpr, name: name, decided: decided, expected: expected, scope: scope)
+          with_variant_election_rows(result: expected_decided_variant_value(texpr: texpr, name: name, decided: decided, expected: expected, scope: scope), texpr: texpr, name: name, decided: decided, scope: scope)
         Absent =>
       if kernel_spelling_ambiguous_and_unbound(name: name, scope: scope) {
         ambiguous_reference_refusal(name: name, candidates: kernel_variant_owner_candidates(env: scope.type_env, name: name), span: span, scope: scope)

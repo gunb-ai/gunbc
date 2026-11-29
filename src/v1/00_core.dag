@@ -580,6 +580,18 @@ type CompilerDiagnostic
       scrutinee_type: String,
       span: SourceSpan
     }
+  | VariantSpellingElectedByExpectedType {
+      name: String,
+      chosen_path: String,
+      unexpected_reading: String,
+      span: SourceSpan
+    }
+  | ImportMemberNotDeclaredByModule {
+      name: String,
+      module_path: String,
+      importing_module: String,
+      span: SourceSpan
+    }
   | DeclarationRealizationProfile {
       grain: String,
       modules: Int,
@@ -831,6 +843,8 @@ fn diagnostic_to_span(d: CompilerDiagnostic) -> SourceSpan {
     ShadowingBinderOccurrence { binder: _, owner: _, occurrence: _, span: s } => s
     BareOptionalConstructorAtDeclaredOptional { constructor: _, path: _, span: s } => s
     PatternConstructorForeignToScrutinee { constructor: _, scrutinee_type: _, span: s } => s
+    ImportMemberNotDeclaredByModule { name: _, module_path: _, importing_module: _, span: s } => s
+    VariantSpellingElectedByExpectedType { name: _, chosen_path: _, unexpected_reading: _, span: s } => s
   }
 }
 
@@ -980,6 +994,10 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
       concat("binder , b,  (", shadowing_binder_kind_label(kind: k), ") shadows ", shadowed_visible_name_label(shadowed: v, name: b), ": a binder may not hide a name already visible where it is introduced, because the bare name then means two things in one scope; rename the binder [shadowing class=", shadowed_visible_name_class(shadowed: v), " binder=", b, " kind=", shadowing_binder_kind_key(kind: k), " site=", shadowing_span_key(span: sp), " owner=", shadowing_binder_kind_owner(kind: k), " in=", e, "]")
     BareOptionalConstructorAtDeclaredOptional { constructor: c, path: p, span: sp } =>
       concat("bare '", c, "' names only the T? cardinality sugar's constructor, and this position is the declared std.optional.Optional; write '", p, "' [bare-optional name=", c, " path=", p, " site=", shadowing_span_key(span: sp), "]")
+    VariantSpellingElectedByExpectedType { name: n, chosen_path: p, unexpected_reading: r, span: sp } =>
+      concat("'", n, "' has more than one meaning here: the expected type elects '", p, "', while the spelling alone reads ", r, "; write '", p, "' [elected-variant name=", n, " path=", p, " site=", shadowing_span_key(span: sp), "]")
+    ImportMemberNotDeclaredByModule { name: n, module_path: m, importing_module: i, span: sp } =>
+      concat("import of '", n, "' from module '", m, "' (imported by '", i, "') names a member that module neither declares nor imports: the bare '", n, "' is the kernel name whatever the import says, so the import is a second spelling of a fact it does not carry; delete the member [false-import-member name=", n, " module=", m, " site=", shadowing_span_key(span: sp), "]")
     PatternConstructorForeignToScrutinee { constructor: c, scrutinee_type: t, span: _ } =>
       concat("pattern constructor '", c, "' does not belong to the scrutinee's type '", t, "': a pattern names a constructor of the value it matches, and this one could only fail at run time")
     ShadowingBinderOccurrence { binder: b, owner: o, occurrence: k, span: sp } =>
@@ -1205,6 +1223,8 @@ fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
     BinderShadowsVisibleName { binder: _, binder_kind: _, shadowed: _, enclosing_declaration: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     BareOptionalConstructorAtDeclaredOptional { constructor: _, path: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     PatternConstructorForeignToScrutinee { constructor: _, scrutinee_type: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+    ImportMemberNotDeclaredByModule { name: _, module_path: _, importing_module: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+    VariantSpellingElectedByExpectedType { name: _, chosen_path: _, unexpected_reading: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     ShadowingBinderOccurrence { binder: _, owner: _, occurrence: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateRenderedUncounted { reason: "the rename plan of a refused shadowing binder: each occurrence its binder owns, read off the resolution that bound it" } }
   }
 }

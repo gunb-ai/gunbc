@@ -13,7 +13,7 @@ import gunbc.structural_realization_bindings { kernel_mint_declaration_rows }
 import v1.std.core {
   Node, Connective, Conj, Disj, NoConnective,
   ErrorNode, make_error_node,
-  UnresolvedImport, MissingExport, ImportShadowedByLocalDefinition, ImportCollidesWithKernelName,
+  UnresolvedImport, MissingExport, ImportShadowedByLocalDefinition, ImportCollidesWithKernelName, ImportMemberNotDeclaredByModule,
   KernelMintDeclarationAmbiguousAtImport,
   DuplicateModule, DuplicateDeclaration, CircularDependency,
   ModuleItemTypeDeclaration,
@@ -343,6 +343,16 @@ fn resolve_import(
             make_error_node(diagnostic: MissingExport { name: authored_name_at(source_indices: source_indices, node: child), module_path: import_path, importing_module: importing_module, span: child.span }, module_name: importing_module)
           )
       }
+      let carried_set = carried_member_names(module: target_mod, source_indices: source_indices)
+      let false_member_diags = if import_is_all(n: import) { [] } else {
+        import.children
+          |> filter(child =>
+            let member = authored_name_at(source_indices: source_indices, node: child)
+            map_has(m: kernel_type_set, key: member) && map_has(m: carried_set, key: member) == false)
+          |> map(child =>
+            make_error_node(diagnostic: ImportMemberNotDeclaredByModule { name: authored_name_at(source_indices: source_indices, node: child), module_path: import_path, importing_module: importing_module, span: child.span }, module_name: importing_module)
+          )
+      }
       let type_decl_names = module_type_declaration_names(module: target_mod, source_indices: source_indices)
       let kernel_collision_diags = if import_is_all(n: import) {
         map_keys(type_decl_names) |> flat_map(name =>
@@ -377,10 +387,17 @@ fn resolve_import(
           specific_names: import_specific_names_at(n: import, source_indices: source_indices),
           target_module: Present { value: target_mod }
         },
-        diagnostics: concat(concat(name_diags, shadow_diags), kernel_collision_diags)
+        diagnostics: concat(concat(name_diags, shadow_diags), kernel_collision_diags, false_member_diags)
       }
     }
   }
+}
+
+fn carried_member_names(module: Node, source_indices: Map<String, NewlineIndex>) -> Map<String, Bool> {
+  let item_names = module_items(n: module) |> map(item => get_item_name(item: item, source_indices: source_indices))
+  let variant_names = module_items(n: module) |> flat_map(item => get_variant_names(item: item, source_indices: source_indices))
+  let imported_names = module_imports(n: module) |> flat_map(imp => if import_is_all(n: imp) { [] } else { import_specific_names_at(n: imp, source_indices: source_indices) })
+  fold(concat(item_names, variant_names, imported_names), init: empty_map(), f: (acc, member) => map_insert(acc, member, true))
 }
 
 fn get_exported_names(module: Node, source_indices: Map<String, NewlineIndex>) -> List<String> {
