@@ -165,7 +165,8 @@ fn fleet_ssh_attempt_identity(raw: String) -> FleetSshAttemptIdentity? {
   }
 }
 
-// The sole mint, admitted to exactly one production declaration. Sealing matters here for the same
+// The sole mint, admitted to exactly one production declaration (materialize_known_hosts_anchor_under, which the
+// default-root materialize_known_hosts_anchor delegates to). Sealing matters here for the same
 // reason it matters on TransportScript: without it, any caller could author a KnownHostsAnchor
 // naming any path with any two identities it chose, and the content binding above would be a
 // convention rather than a wall. A record literal in another module is exactly the forgery the
@@ -177,7 +178,7 @@ fn known_hosts_anchor_seal(
   attempt: FleetSshAttemptIdentity,
 ) -> KnownHostsAnchor
   admit_callers: [
-    decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "materialize_known_hosts_anchor"),
+    decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "materialize_known_hosts_anchor_under"),
     decl_ref(module_path: "test.claim.typed_remote_file_write_fleet_ssh_fixture", decl_name: "known_hosts_anchor_hermetic_witness_fixture"),
     decl_ref(module_path: "test.claim.typed_remote_file_write_fleet_ssh_fixture", decl_name: "rental_known_hosts_anchor_hermetic_witness_fixture"),
     decl_ref(module_path: "test.claim.typed_remote_file_write_fleet_ssh_fixture", decl_name: "fleet_ssh_execution_context_at_witness_fixture"),
@@ -453,8 +454,19 @@ fn fleet_known_hosts_registry_identity() -> ContentHash {
 // rented inventory's host keys are another, and a path that named only the fleet's would let two
 // registries share a file.
 fn known_hosts_anchor_path(attempt: FleetSshAttemptIdentity, registry_identity: ContentHash) -> NonEmptyStr {
+  known_hosts_anchor_path_under(root: known_hosts_anchor_default_root, attempt: attempt, registry_identity: registry_identity)
+}
+
+// THE SAME FILE UNDER A CALLER-NAMED ROOT. The default root is the relative target/ of the directory a
+// run stands in (CI and a checkout-run client); a caller that stands in a directory it may not write --
+// a dedicated dispatch worker, whose harness runs in the controller checkout it does not own
+// (gunbc.roadmap.dispatch_worker_unit_confinement dispatch_pane_working_directory) -- names its own
+// writable root instead. One spelling of the name either way.
+data known_hosts_anchor_default_root: String = "target"
+
+fn known_hosts_anchor_path_under(root: String, attempt: FleetSshAttemptIdentity, registry_identity: ContentHash) -> NonEmptyStr {
   join([
-    "target/fleet-ssh-attempt-", attempt as String,
+    root, "/fleet-ssh-attempt-", attempt as String,
     "-known-hosts-", serialize_content_hash(hash: registry_identity) as String,
   ], "") as NonEmptyStr
 }
@@ -480,6 +492,11 @@ fn fleet_known_hosts_anchor_path(attempt: FleetSshAttemptIdentity) -> NonEmptySt
 // successful write to the wrong place is exactly the failure mode this replaces.
 fn materialize_known_hosts_anchor(attempt: FleetSshAttemptIdentity, rows: List<KnownHostKeyRow>) -> KnownHostsMaterializationOutcome
 {
+  materialize_known_hosts_anchor_under(root: known_hosts_anchor_default_root, attempt: attempt, rows: rows)
+}
+
+fn materialize_known_hosts_anchor_under(root: String, attempt: FleetSshAttemptIdentity, rows: List<KnownHostKeyRow>) -> KnownHostsMaterializationOutcome
+{
   if length(rows) == 0 {
     KnownHostsRefused {
       first: "known-hosts materialization refused: the enrollment registry is empty, so there is no host key to anchor to and every fleet SSH leg would be unverified",
@@ -493,7 +510,7 @@ fn materialize_known_hosts_anchor(attempt: FleetSshAttemptIdentity, rows: List<K
     Absent => {
     let fragment = canonical_known_hosts_fragment(rows: rows)
     let registry_identity = canonical_known_hosts_identity(rows: rows)
-    let path = known_hosts_anchor_path(attempt: attempt, registry_identity: registry_identity)
+    let path = known_hosts_anchor_path_under(root: root, attempt: attempt, registry_identity: registry_identity)
     let existing = Filesystem.Read(path: path as String)
     let already = existing.success && existing.content == fragment
     let written = if already { true } else {

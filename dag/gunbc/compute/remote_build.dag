@@ -67,6 +67,7 @@ import extdeps.toolchain.types {
 // narrow (gunbc.design_argument::single_authority). The capability is read the same way for the same
 // reason; see its row for what is and is not claimed about it.
 import gunbc.floor.floor_demand { gunbc_internal_fleet_trust_domain, linux_rust_toolchain_capability }
+import gunbc.compute.remote_build_client_key { RemoteBuildClientKey, remote_build_client_key_dispatch_worker }
 import gunbc.fabric.fabric_executor_class {
   ExecutorExecutionClass, ExecutionClassAdmission, ExecutionClassAdmitted,
   ExecutionClassArchitectureRefused, ExecutionClassUnclassified,
@@ -753,11 +754,8 @@ data remote_build_ssh_key_fingerprint: NonEmptyStr = "SHA256:k67OfQZ5M/BbWBDP2Qq
 // Each new member lands in the change that carries its REAL public half (clever-raven-401, 2026-11-19:
 // a placeholder public key is a fabricated value; an admission list carrying one is worse than a shorter
 // list — gunbc.design_argument::fail_closed).
-type RemoteBuildClientKey {
-  label: NonEmptyStr
-  public_key: SshPublicKey
-  fingerprint: NonEmptyStr
-}
+// The key type lives in the leaf gunbc.compute.remote_build_client_key (RemoteBuildClientKey), because the root
+// attempt-unit launcher and the harness read the dispatch-worker row and may not reach this module.
 
 // The operator key — the existing scaffold key (see the provenance doc on remote_build_ssh_key above).
 data remote_build_client_key_operator: RemoteBuildClientKey = RemoteBuildClientKey {
@@ -846,16 +844,28 @@ data remote_build_ci_ssh_privkey_secret: SecretRef = SecretRef {
   hash_state: HashPending,
 }
 
-// THE CLOSED LIST. Three members: operator, session, and hosted-ci. Each joins in the change that
-// carries its REAL public half — never a placeholder (a placeholder is a fabricated value; an admission
-// list carrying one is worse than a shorter list — gunbc.design_argument::fail_closed). The hosted-ci key
-// landed with its public half on 2026-11-19 (admitted in gunbc #16770, merged 088e6446); its private half
-// is the Secret Manager secret remote_build_ci_ssh_privkey_secret, NOT a GitHub Actions secret.
-data remote_build_admitted_client_keys: List<RemoteBuildClientKey> = [
+// THE CLOSED LIST. Three standing members: operator, session, and hosted-ci; and a fourth, the dispatch-worker
+// key, admitted by its own row in gunbc.compute.remote_build_client_key, which stays none until its real public
+// half lands. Each joins in the change that carries its REAL public half — never a placeholder (a placeholder is a
+// fabricated value; an admission list carrying one is worse than a shorter list — gunbc.design_argument::fail_closed).
+// The hosted-ci key landed with its public half on 2026-11-19 (admitted in gunbc #16770, merged 088e6446); its
+// private half is the Secret Manager secret remote_build_ci_ssh_privkey_secret, NOT a GitHub Actions secret.
+data remote_build_standing_client_keys: List<RemoteBuildClientKey> = [
   remote_build_client_key_operator,
   remote_build_client_key_session,
   remote_build_client_key_ci,
 ]
+
+// The list given the dispatch-worker row, apart from the datum so a claim can supply either arm.
+fn remote_build_admitted_client_keys_with(dispatch_worker: RemoteBuildClientKey?) -> List<RemoteBuildClientKey> {
+  match dispatch_worker {
+    Present { value: k } => concat(remote_build_standing_client_keys, [k])
+    Absent => remote_build_standing_client_keys
+  }
+}
+
+data remote_build_admitted_client_keys: List<RemoteBuildClientKey> =
+  remote_build_admitted_client_keys_with(dispatch_worker: remote_build_client_key_dispatch_worker)
 
 // The admitted public keys projected out of the closed list, for client-side verification. The client
 // accepts its identity file iff the derived public half matches any admitted key.

@@ -18,7 +18,7 @@ import extdeps.systemd {
   SystemdUnitNameOverlong,
 }
 import gunbc.roadmap.roadmap_session_placement { session_unit_wire }
-import extdeps.systemd.systemd_run { SystemdRunCommandReady, SystemdRunCommandRefused }
+import extdeps.systemd.systemd_run { SystemdRunCommandReady, SystemdRunCommandRefused, LoadCredentialSetting }
 import gunbc.roadmap.roadmap_dashboard_instance {
   WorkerIsServiceUser, dashboard_instance_worker_user,
   HostDashboardInstance, srv1_live_dashboard_instance, srv1_lab_dashboard_instance,
@@ -40,9 +40,12 @@ import gunbc.live_deploy.emit {
 import gunbc.live_deploy.apply_legs {
   DeployApplyLeg, DeployApplyPlan, ApplyPlanReady, ApplyPlanRefused, ApplyLegCommand, ApplyLegInstallFile, ApplyLegRetract,
   ApplyLegRootHelperSnapshot, HelperSnapshotInstall, HelperSnapshotRetireSuperseded, apply_staged_leg, deploy_apply_plan_legs, deploy_apply_leg_step,
-  ApplyLegCredstoreCopy, credstore_copy_stage_command, credstore_copy_commands,
+  ApplyLegCredstoreCopy, credstore_copy_stage_command, credstore_copy_commands, credstore_copy_legs_for,
 }
-import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worker_credentials }
+import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worker_credentials, dispatch_worker_credentials_with, dispatch_worker_credential_entries, DispatchWorkerCredential }
+import gunbc.roadmap.dispatch_worker_handed_set { dispatch_worker_set_credential_settings }
+import test.fixture.remote_build_dispatch_worker_key { dispatch_worker_fixture_key }
+import gunbc.compute.remote_build_client_key { remote_build_dispatch_worker_identity_file }
 import gunbc.live_deploy.retract_legs { RetractRemoveForce }
 import test.claim.live_deploy.apply_emission_projection { claim_oidc_now_for }
 import std.algebra { non_empty_to_list }
@@ -1298,7 +1301,7 @@ test fn the_dedicated_worker_starts_trusting_only_its_own_worktree() -> Bool {
 
 fn credstore_copy_legs_of(legs: List<DeployApplyLeg>) -> List<DeployApplyLeg> {
   filter(legs, l => match l {
-    ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => true
+    ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _, expected_public_key: _ } => true
     _ => false
   })
 }
@@ -1316,11 +1319,11 @@ test fn the_lab_apply_installs_exactly_the_credstore_file_the_worker_start_loads
   let creds = dispatch_worker_credentials(instance: lab)
   let words = worker_start_words(instance: lab)
   let loads = filter(words, w => starts_with(s: w, prefix: "LoadCredential="))
-  count(creds) == 2 && count(copies) == count(creds) && count(loads) == count(creds)
+  count(creds) > 0 && count(copies) == count(creds) && count(loads) == count(creds)
     && leg_index(legs: legs, step: "worker-credstore-dir") >= 0
     && leg_index(legs: legs, step: "worker-credstore-dir") < leg_index(legs: legs, step: "worker-credstore-copy")
     && all(copies, l => match l {
-      ApplyLegCredstoreCopy { step: _, source: s, dest: d, file_name: f } =>
+      ApplyLegCredstoreCopy { step: _, source: s, dest: d, file_name: f, expected_public_key: _ } =>
         any(loads, w => w == join(["LoadCredential=", f as String, ":", d as String], ""))
           && !any(words, w => string_contains(s: w, pattern: s as String))
       _ => false
@@ -1381,4 +1384,54 @@ test fn a_claimed_body_refusal_carries_the_read_error() -> Bool {
     AttemptSystemUnitClaimedBodyRefused { reason } => string_contains(s: reason, pattern: "EACCES")
     _ => false
   }
+}
+
+// THE REMOTE-BUILD IDENTITY IS HANDED EXACTLY WHEN THE DOOR ADMITS IT, AND THE DEPLOY AND THE LAUNCH AGREE IN BOTH
+// STATES (gunbc.design_ruling dispatch_workers_validate_through_the_remote_build). For the lab's dedicated worker, with
+// the key row empty and with it filled (the fixture key), the credential list, the deploy's credstore copy legs
+// (gunbc.live_deploy.apply_legs credstore_copy_legs_for) and the unit's LoadCredential= settings
+// (gunbc.roadmap.dispatch_worker_handed_set dispatch_worker_set_credential_settings over
+// dispatch_worker_credential_entries) are one set: each copy's destination and name is exactly a LoadCredential=
+// source and identifier. Only the filled state carries the identity, and its copy carries the fixture's public half
+// for the deploy to verify the staged file against. The service user's worker is handed nothing in either state. RED
+// on a launcher that hands the key while the row is empty, a deploy that installs a credential the unit does not
+// load (or the reverse), or a keyed copy that carries no expected key.
+fn credstore_and_load_agree(creds: List<DispatchWorkerCredential>) -> Bool {
+  let copies = credstore_copy_legs_of(legs: credstore_copy_legs_for(credentials: creds))
+  let loads = dispatch_worker_set_credential_settings(set: dispatch_worker_credential_entries(credentials: creds))
+  count(copies) == count(creds) && count(loads) == count(creds)
+    && all(copies, l => match l {
+      ApplyLegCredstoreCopy { step: _, source: _, dest: d, file_name: f, expected_public_key: _ } =>
+        any(loads, w => match w {
+          LoadCredentialSetting { identifier: i, source: src } => (i as String) == (f as String) && (src as String) == (d as String)
+          _ => false
+        })
+      _ => false
+    })
+}
+
+test fn the_dispatch_worker_key_is_handed_only_once_admitted_and_only_to_a_dedicated_worker() -> Bool {
+  let lab = srv1_lab_dashboard_instance()
+  let live = srv1_live_dashboard_instance()
+  let id = remote_build_dispatch_worker_identity_file.identifier as String
+  let before = dispatch_worker_credentials_with(instance: lab, dispatch_worker_key: Absent)
+  let after = dispatch_worker_credentials_with(instance: lab, dispatch_worker_key: Present { value: dispatch_worker_fixture_key })
+  let keyed = filter(credstore_copy_legs_for(credentials: after), l => match l {
+    ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: f, expected_public_key: _ } => (f as String) == id
+    _ => false
+  })
+  !any(before, c => (c.identifier as String) == id)
+    && count(after) == count(before) + 1 && any(after, c => (c.identifier as String) == id)
+    && credstore_and_load_agree(creds: before) && credstore_and_load_agree(creds: after)
+    && count(keyed) == 1
+    && all(keyed, l => match l {
+      ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _, expected_public_key: k } =>
+        match k {
+          Present { value: key } => (key.material as String) == (dispatch_worker_fixture_key.public_key.material as String)
+          Absent => false
+        }
+      _ => false
+    })
+    && count(dispatch_worker_credentials_with(instance: live, dispatch_worker_key: Present { value: dispatch_worker_fixture_key })) == 0
+    && count(dispatch_worker_credentials_with(instance: live, dispatch_worker_key: Absent)) == 0
 }

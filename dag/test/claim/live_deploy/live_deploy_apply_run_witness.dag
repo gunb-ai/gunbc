@@ -42,6 +42,9 @@ import gunbc.live_deploy.release_locus { RevisionBoundAtEmission }
 import std.types { CommitSha }
 import extdeps.crypto.hash { Digest, sha256_digest }
 import test.claim.live_deploy.deploy_release_fixture { deploy_witness_full_install_plan }
+import test.fixture.remote_build_dispatch_worker_key { dispatch_worker_fixture_key }
+import gunbc.compute.remote_build { remote_build_client_key_session }
+import extdeps.ssh.keys { ssh_public_key_line }
 
 fn observed(code: Int, err: String) -> RunArgvTransportOutcome {
   RunArgvTransportObserved { observed: ShellExecObserved { exit_code: code, success: code == 0, stdout: "", stderr: err } }
@@ -357,7 +360,7 @@ test fn the_executable_plan_verifies_the_source_before_and_the_install_after() -
         ApplyLegRetract { step: _, leg: _ } => false
         ApplyLegDependency { dep: _ } => false
         ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => false
-        ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => false
+        ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _, expected_public_key: _ } => false
         ApplyLegDiagnosedCommand { step: _, command: _, diagnosis: _ } => false
         ApplyLegSystemctl { step: _, action: _, unit: _ } => false
         ApplyLegDiagnosedSystemctl { step: _, action: _, unit: _ } => false
@@ -514,7 +517,7 @@ fn leg_words(leg: DeployApplyLeg) -> List<String> {
     ApplyLegRetract { step: _, leg: _ } => []
     ApplyLegDependency { dep: _ } => []
     ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => []
-    ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => []
+    ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _, expected_public_key: _ } => []
     // systemctl legs name themselves through the typed pair; their words are the rendered command
     // (systemctl_leg_render_command), so what a leg NAMES is exactly what it would RUN (review 96024).
     ApplyLegSystemctl { step: _, action: a, unit: u } => systemctl_leg_render_command(action: a, unit: u).arguments
@@ -561,7 +564,7 @@ fn credstore_port(mktemp: Int, copy: Int, root: Int, rmdir: Int) -> fn(ArgvComma
 }
 
 fn credstore_run(port: fn(ArgvCommand) -> RunArgvTransportOutcome) -> CredstoreCopyBracket {
-  credstore_copy_bracket(source: "/home/svc/k" as NonEmptyStr, dest: "/etc/credstore/k-lab" as NonEmptyStr, file_name: "k" as NonEmptyStr, run: port)
+  credstore_copy_bracket(source: "/home/svc/k" as NonEmptyStr, dest: "/etc/credstore/k-lab" as NonEmptyStr, file_name: "k" as NonEmptyStr, expected_public_key: none, run: port)
 }
 
 test fn the_credstore_copy_bracket_answers_each_remedy() -> Bool {
@@ -573,3 +576,33 @@ test fn the_credstore_copy_bracket_answers_each_remedy() -> Bool {
     && (match credstore_run(port: credstore_port(mktemp: 1, copy: 0, root: 0, rmdir: 0)) { CredstoreCopyNotEntered { cause: _ } => true  _ => false })
 }
 
+
+// A KEY WITH A DECLARED ROW IS INSTALLED ONLY IF THE STAGED FILE IS THAT KEY (gunbc.host.host_effect_realize
+// credstore_copy_bracket; gunbc.design_ruling dispatch_workers_validate_through_the_remote_build). The port answers
+// `ssh-keygen -y` with the line the staged file would derive to. The dispatch-worker fixture key's own line installs;
+// the SESSION key's line -- a key the door admits, so it would authenticate -- installs nothing and the stage is
+// removed; a derivation that fails installs nothing. RED on a bracket that installs without deriving, or that compares
+// against any admitted key instead of the declared one.
+fn credstore_key_port(derived_code: Int, derived_line: String) -> fn(ArgvCommand) -> RunArgvTransportOutcome {
+  fn(c) {
+    match argv_words(command: c).first() {
+      Absent => observed(code: 1, err: "")
+      Present { value: p } =>
+        if p == "mktemp" { observed_out(code: 0, out: "/tmp/gunbc-credstore.abc123\n") }
+        else if p == "ssh-keygen" { observed_out(code: derived_code, out: derived_line) }
+        else { observed(code: 0, err: "") }
+    }
+  }
+}
+
+fn credstore_key_run(port: fn(ArgvCommand) -> RunArgvTransportOutcome) -> CredstoreCopyBracket {
+  credstore_copy_bracket(source: "/home/svc/.ssh/gunbc-remote-build-dispatch-worker" as NonEmptyStr, dest: "/etc/credstore/gunbc-remote-build-identity-lab" as NonEmptyStr, file_name: "gunbc-remote-build-identity" as NonEmptyStr, expected_public_key: Present { value: dispatch_worker_fixture_key.public_key }, run: port)
+}
+
+test fn the_credstore_copy_installs_a_keyed_credential_only_if_it_is_that_key() -> Bool {
+  let worker_line = ssh_public_key_line(k: dispatch_worker_fixture_key.public_key)
+  let session_line = ssh_public_key_line(k: remote_build_client_key_session.public_key)
+  (match credstore_key_run(port: credstore_key_port(derived_code: 0, derived_line: worker_line)) { CredstoreCopyCompleted { installed: i } => i  _ => false })
+    && (match credstore_key_run(port: credstore_key_port(derived_code: 0, derived_line: session_line)) { CredstoreCopyNotEntered { cause: _ } => true  _ => false })
+    && (match credstore_key_run(port: credstore_key_port(derived_code: 1, derived_line: "")) { CredstoreCopyNotEntered { cause: _ } => true  _ => false })
+}

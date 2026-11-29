@@ -222,9 +222,22 @@ fn test_run(instance: HostDashboardInstance, worktree: String, pattern_text: Str
   }
 }
 
+// A RUN THAT RAN NO CLAIM DID NOT SUCCEED. A selection whose modules are all declined (or not witnesses) executed
+// nothing, so it is not a pass: the remote twin already refuses that selection before sending it
+// (gunbc.compute.remote_build_client remote_test_cli, "the pattern selected no module with a planned claim"), and
+// the two routes of one tool must not disagree on the same input (gunbc.harness.harness_tool harness_validate_worktree).
+fn test_run_ran_a_claim(modules: List<ModuleRun>) -> Bool {
+  any(modules, m => match m {
+    ModuleRan { label: _, module_path: _, planned: _, declined: _, ending: _, identity: _, document: _, host_record: _ } => true
+    ModuleAllDeclined { label: _, module_path: _, declined: _ } => false
+    ModuleUnreadable { label: _, path: _, reason: _ } => false
+    ModuleNotAWitness { label: _, path: _, reason: _ } => false
+  })
+}
+
 fn test_run_succeeded(r: TestRunReport) -> Bool {
   match r {
-    TestRunCompleted { pattern: _, commit: _, modules } => count(modules) > 0 && all(modules, m => module_run_succeeded(r: m))
+    TestRunCompleted { pattern: _, commit: _, modules } => count(modules) > 0 && test_run_ran_a_claim(modules: modules) && all(modules, m => module_run_succeeded(r: m))
     TestRunRefused { pattern: _, step: _, detail: _ } => false
   }
 }

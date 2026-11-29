@@ -86,7 +86,7 @@ import gunbc.harness.harness_tool {
   harness_execute_tool_use, harness_outcome_text, harness_outcome_is_error,
   harness_run_command_schema, harness_run_command_description,
   harness_wait_schema, harness_wait_description, harness_job_id_schema, harness_job_output_description, harness_job_kill_description,
-  HarnessValidationRoute, ValidationNotOffered, ValidationRoutedTo, harness_validate_worktree_schema, harness_validate_worktree_description,
+  HarnessValidationRoute, ValidationNotOffered, ValidationRoutedTo, ValidationRoutedRemote, harness_validate_worktree_schema, harness_validate_worktree_description,
 }
 import gunbc.harness.harness_tool_kind { harness_tool_of_wire_name, harness_tool_read_item_type, harness_tool_wire_name, RunCommandTool, WaitJobsTool, ReadJobOutputTool, KillJobTool }
 import extdeps.llm.anthropic_messages_api {
@@ -795,6 +795,8 @@ fn harness_tool_contract_json(shape: HarnessWireShape, validation: HarnessValida
     match validation {
       ValidationNotOffered => []
       ValidationRoutedTo { repo_root: _ } =>
+        [harness_tool_declaration_json(shape: shape, name: "validate_worktree", description: harness_validate_worktree_description, schema: harness_validate_worktree_schema())]
+      ValidationRoutedRemote { identity_file: _, job_root: _, expected_key: _ } =>
         [harness_tool_declaration_json(shape: shape, name: "validate_worktree", description: harness_validate_worktree_description, schema: harness_validate_worktree_schema())]
     },
   ))
