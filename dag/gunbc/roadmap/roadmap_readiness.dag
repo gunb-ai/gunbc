@@ -25,7 +25,7 @@ import gunbc.roadmap.roadmap_lineage {
 // dispatch fact it could carry is present and satisfied; otherwise it is NotReady and the value
 // names every missing or unsatisfied fact, in one fixed order. The dispatcher's launch admission
 // refuses with this value (gunbc.roadmap.roadmap_launch_admission LaunchNotReady), the page renders it
-// ("not ready: missing centering, contract") and hides NotReady leaves by it, and the derived
+// ("not ready: missing dispatch binding, contract") and hides NotReady leaves by it, and the derived
 // closing-contract minting (gunbc.roadmap.roadmap_authority) mints only for a node whose ONLY gap is its
 // contract. Three surfaces, one value: none of them re-derives a fact this module decides.
 //
@@ -41,7 +41,6 @@ type ReadinessGap
   = GapInReview
   | GapParent
   | GapRoot { detail: String }
-  | GapCentering
   | GapDispatch
   | GapContract { detail: String }
   | GapNotAgentWork { mode: NonAgentWorkMode }
@@ -71,13 +70,6 @@ fn readiness_lineage_gaps(node: RoadmapNode, lineage: LineageWalk) -> List<Readi
   }
 }
 
-fn readiness_centering_gaps(node: RoadmapNode) -> List<ReadinessGap> {
-  match node.centering {
-    Absent => [GapCentering]
-    Present { value: _ } => []
-  }
-}
-
 fn readiness_dispatch_gaps(node: RoadmapNode) -> List<ReadinessGap> {
   match node.dispatch {
     NotDispatchable => [GapDispatch]
@@ -101,10 +93,9 @@ fn readiness_dependency_gaps(unmet_parents: List<String>) -> List<ReadinessGap> 
 fn node_readiness_gaps(node: RoadmapNode, lineage: LineageWalk, unmet_parents: List<String>, merged: List<Int>) -> List<ReadinessGap> {
   concat(readiness_state_gaps(node: node, merged: merged),
     concat(readiness_lineage_gaps(node: node, lineage: lineage),
-      concat(readiness_centering_gaps(node: node),
-        concat(readiness_dispatch_gaps(node: node),
-          concat(readiness_contract_gaps(node: node),
-            readiness_dependency_gaps(unmet_parents: unmet_parents))))))
+      concat(readiness_dispatch_gaps(node: node),
+        concat(readiness_contract_gaps(node: node),
+          readiness_dependency_gaps(unmet_parents: unmet_parents)))))
 }
 
 fn node_readiness(node: RoadmapNode, lineage: LineageWalk, unmet_parents: List<String>, merged: List<Int>) -> NodeReadiness {
@@ -125,7 +116,6 @@ fn readiness_gap_is_contract(g: ReadinessGap) -> Bool {
     GapInReview => false
     GapParent => false
     GapRoot { detail: _ } => false
-    GapCentering => false
     GapDispatch => false
     GapNotAgentWork { mode: _ } => false
     GapDependencies { blockers: _ } => false
@@ -133,7 +123,7 @@ fn readiness_gap_is_contract(g: ReadinessGap) -> Bool {
 }
 
 // THE MINTING RULE: a derived "write the closing check" task exists exactly for a node whose only
-// gap is its contract. A node missing anything else -- a container with no centering, an unsized
+// gap is its contract. A node missing anything else -- a container with no dispatch binding, an unsized
 // row, an unrooted one -- mints nothing, so a stubbed project can never grow a closing-contract task.
 fn readiness_only_contract_missing(r: NodeReadiness) -> Bool {
   match r {
@@ -143,15 +133,14 @@ fn readiness_only_contract_missing(r: NodeReadiness) -> Bool {
 }
 
 // THE MINTING RULE'S NODE-LOCAL NECESSARY CONDITION. Every gap readiness_only_contract_missing
-// can count is either node-local (state, centering, dispatch, contract) or read from the caller's
+// can count is either node-local (state, dispatch, contract) or read from the caller's
 // graph (lineage, dependencies), and a node whose only gap is its contract has, in particular, only
 // its contract among the node-local ones. So a caller asking the minting question over a population
 // may skip the lineage walk and the dependency read for a node this rules out; it does not decide
 // minting, node_readiness still does, for every node it admits.
 fn readiness_node_local_gaps(node: RoadmapNode, merged: List<Int>) -> List<ReadinessGap> {
   concat(readiness_state_gaps(node: node, merged: merged),
-    concat(readiness_centering_gaps(node: node),
-      concat(readiness_dispatch_gaps(node: node), readiness_contract_gaps(node: node))))
+    concat(readiness_dispatch_gaps(node: node), readiness_contract_gaps(node: node)))
 }
 
 fn readiness_may_be_only_contract_missing(node: RoadmapNode, merged: List<Int>) -> Bool {
@@ -164,7 +153,6 @@ fn readiness_gap_label(g: ReadinessGap) -> String {
     GapInReview => "in review"
     GapParent => "parent"
     GapRoot { detail: _ } => "root"
-    GapCentering => "centering"
     GapDispatch => "dispatch binding"
     GapContract { detail: _ } => "contract"
     GapNotAgentWork { mode } => join(["not agent work (", non_agent_work_mode_label(mode: mode), ")"], "")
@@ -177,7 +165,6 @@ fn readiness_gap_reason(g: ReadinessGap) -> String {
     GapInReview => "its implementation evidence is in review; acceptance, not a relaunch, is next"
     GapParent => "no parent: the row declares no place in the decomposition"
     GapRoot { detail } => detail
-    GapCentering => "no centering plan: the row supplies no plan for a worker"
     GapDispatch => "no dispatch binding: a launch needs the repository the work happens in and the acceptance evidence it must return"
     GapContract { detail } => detail
     GapNotAgentWork { mode } => join([non_agent_work_mode_label(mode: mode), ": this work is not for an agent"], "")
@@ -194,7 +181,6 @@ fn readiness_gap_blockers(g: ReadinessGap) -> List<String> {
     GapInReview => []
     GapParent => []
     GapRoot { detail: _ } => []
-    GapCentering => []
     GapDispatch => []
     GapContract { detail: _ } => []
     GapNotAgentWork { mode: _ } => []
@@ -216,7 +202,6 @@ fn readiness_gap_display(g: ReadinessGap) -> String {
     GapInReview => readiness_gap_label(g: g)
     GapParent => readiness_gap_label(g: g)
     GapRoot { detail: _ } => readiness_gap_label(g: g)
-    GapCentering => readiness_gap_label(g: g)
     GapDispatch => readiness_gap_label(g: g)
     GapContract { detail: _ } => readiness_gap_label(g: g)
     GapNotAgentWork { mode: _ } => readiness_gap_label(g: g)
@@ -246,7 +231,7 @@ fn readiness_gap_reason_with_retired(g: ReadinessGap, retired: List<String>) -> 
   }
 }
 
-// The page's one sentence for the value: "ready" or "not ready: missing centering, contract".
+// The page's one sentence for the value: "ready" or "not ready: missing dispatch binding, contract".
 fn readiness_text(r: NodeReadiness) -> String {
   match r {
     ReadyToDispatch => "ready"
