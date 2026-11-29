@@ -42,7 +42,8 @@ import gunbc.live_deploy.apply_legs {
   ApplyLegRootHelperSnapshot, HelperSnapshotInstall, HelperSnapshotRetireSuperseded, apply_staged_leg, deploy_apply_plan_legs, deploy_apply_leg_step,
   ApplyLegCredstoreCopy, credstore_copy_stage_command, credstore_copy_commands,
 }
-import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worker_credentials }
+import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worker_credentials, dispatch_worker_credentials_with }
+import gunbc.compute.remote_build_client_key { remote_build_dispatch_worker_identity_file }
 import gunbc.live_deploy.retract_legs { RetractRemoveForce }
 import test.claim.live_deploy.apply_emission_projection { claim_oidc_now_for }
 import std.algebra { non_empty_to_list }
@@ -1381,4 +1382,28 @@ test fn a_claimed_body_refusal_carries_the_read_error() -> Bool {
     AttemptSystemUnitClaimedBodyRefused { reason } => string_contains(s: reason, pattern: "EACCES")
     _ => false
   }
+}
+
+// THE REMOTE-BUILD IDENTITY IS HANDED EXACTLY WHEN THE DOOR ADMITS IT (gunbc.design_ruling
+// dispatch_workers_validate_through_the_remote_build). The lab's dedicated worker is handed the dispatch-worker key,
+// under the identifier the harness looks up, only on the admitted arm; the service user's worker is handed nothing on
+// either arm. RED on a launcher that hands the key before admission (every launch would then need a custody file the
+// operator has not placed) or never hands it.
+test fn the_dispatch_worker_key_is_handed_only_once_admitted_and_only_to_a_dedicated_worker() -> Bool {
+  let lab = srv1_lab_dashboard_instance()
+  let live = srv1_live_dashboard_instance()
+  let id = remote_build_dispatch_worker_identity_file.identifier as String
+  let before = dispatch_worker_credentials_with(instance: lab, remote_build_key_admitted: false)
+  let after = dispatch_worker_credentials_with(instance: lab, remote_build_key_admitted: true)
+  count(before) == 2 && !any(before, c => (c.identifier as String) == id)
+    && count(after) == 3 && any(after, c => (c.identifier as String) == id)
+    && count(dispatch_worker_credentials_with(instance: live, remote_build_key_admitted: true)) == 0
+    && count(dispatch_worker_credentials_with(instance: live, remote_build_key_admitted: false)) == 0
+}
+
+// A DEDICATED HARNESS WORKER RUNS IN ITS WORKTREE; A SERVICE-USER ONE KEEPS THE INSTANCE REPOSITORY. RED on a
+// dedicated worker left in the repository it cannot write (the remote client's relative job root would land there).
+test fn a_dedicated_harness_worker_runs_in_its_worktree() -> Bool {
+  dispatch_pane_working_directory(provider: GunbcHarnessProvider, instance: srv1_lab_dashboard_instance(), worktree_path: "/wt") == "/wt"
+    && dispatch_pane_working_directory(provider: GunbcHarnessProvider, instance: srv1_live_dashboard_instance(), worktree_path: "/wt") == (srv1_live_dashboard_instance().repo_root as String)
 }

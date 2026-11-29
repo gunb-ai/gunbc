@@ -16,6 +16,7 @@ import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import gunbc.compute.test_run {
   test_pattern_cli, compile_entry_cli, test_process_receipt_path, compile_process_receipt_path,
 }
+import gunbc.compute.remote_build_client { remote_test_cli, remote_compile_cli }
 import gunbc.harness.harness_wire { HarnessWireBlock, WireToolUseBlock }
 import gunbc.harness.harness_tool_kind {
   HarnessTool, RunCommandTool, ReadFileTool, WriteFileTool, EditFileTool, ValidateWorktreeTool,
@@ -189,9 +190,18 @@ type HarnessToolEnvironment {
 // (gunbc.compute.work_provider_local compute_provide, a ComputeBuildPool grant, its own unit and
 // memory cap). A role with no deployment to resolve (probe, review) is not offered the tool, and a
 // call that reaches it anyway is a typed refusal, never a run in this process's own cgroup.
+//
+// A DEDICATED WORKER IS ROUTED TO THE REMOTE BUILD INSTEAD (ValidationRoutedRemote). The compute pool's local
+// provider writes the instance's service-owned state -- git worktree add in the instance repository, scratch under
+// its compute root, the shared materialization store -- so a dedicated worker account submitting there is refused
+// (srv1 lab, 2026-11-28: "detected dubious ownership" on the instance repository, the first of those writes). Its
+// validation goes to gunbc.compute.remote_build_client's remote twins of the same two entries, authenticating with
+// the dispatch-worker key handed to its unit (gunbc.compute.remote_build_client_key); identity_file is that key's
+// path in the unit's credentials directory. Ruling: gunbc.design_ruling dispatch_workers_validate_through_the_remote_build.
 type HarnessValidationRoute
   = ValidationNotOffered
   | ValidationRoutedTo { repo_root: String }
+  | ValidationRoutedRemote { identity_file: String }
 
 
 fn harness_tool_environment(
@@ -779,30 +789,11 @@ fn harness_execute_tool_use(
                   harness_unchanged_refusal(
                     environment: environment,
                     disposition: ToolEffectRefused {
-                      detail: "validate_worktree is not offered to this harness role: no deployment root is routed for it, and it never falls back to running the build or test in this process",
+                      detail: harness_validation_not_offered_detail,
                     },
                   )
-                ValidationRoutedTo { repo_root } =>
-                  match harness_tool_use_input_string(block: block, member: "kind") {
-                    Absent =>
-                      harness_unchanged_refusal(
-                        environment: environment,
-                        disposition: ToolInputMemberMissing { tool: "validate_worktree", member: "kind" },
-                      )
-                    Present { value: kind } =>
-                      match harness_tool_use_input_string(block: block, member: "target") {
-                        Absent =>
-                          harness_unchanged_refusal(
-                            environment: environment,
-                            disposition: ToolInputMemberMissing { tool: "validate_worktree", member: "target" },
-                          )
-                        Present { value: target } =>
-                          HarnessToolStep {
-                            environment: environment,
-                            outcome: harness_validate_worktree(environment: environment, repo_root: repo_root, kind: kind, target: target),
-                          }
-                      }
-                  }
+                ValidationRoutedTo { repo_root: _ } => harness_validate_worktree_step(environment: environment, block: block)
+                ValidationRoutedRemote { identity_file: _ } => harness_validate_worktree_step(environment: environment, block: block)
               }
           }
       }
@@ -844,16 +835,56 @@ fn harness_unimplemented_tool_detail(tool: HarnessTool) -> String {
 // THE DURATION LIMIT HERE IS THE PROVIDER'S, not the shell-job backstop: that limit kills
 // a shell child, and this call has no child to kill. The provider's own bounds (the unit's
 // RuntimeMaxSec and the lease term) end a validation that does not finish.
-fn harness_validate_worktree(environment: HarnessToolEnvironment, repo_root: String, kind: String, target: String) -> HarnessToolOutcome {
+fn harness_validate_worktree_step(environment: HarnessToolEnvironment, block: HarnessWireBlock) -> HarnessToolStep {
+  match harness_tool_use_input_string(block: block, member: "kind") {
+    Absent =>
+      harness_unchanged_refusal(
+        environment: environment,
+        disposition: ToolInputMemberMissing { tool: "validate_worktree", member: "kind" },
+      )
+    Present { value: kind } =>
+      match harness_tool_use_input_string(block: block, member: "target") {
+        Absent =>
+          harness_unchanged_refusal(
+            environment: environment,
+            disposition: ToolInputMemberMissing { tool: "validate_worktree", member: "target" },
+          )
+        Present { value: target } =>
+          HarnessToolStep {
+            environment: environment,
+            outcome: harness_validate_worktree(environment: environment, kind: kind, target: target),
+          }
+      }
+  }
+}
+
+// WHERE THE SUBMISSION GOES IS THE ROUTE'S, AND BOTH ROUTES WRITE THE SAME RECEIPT NAMES. The remote twins
+// (gunbc.compute.remote_build_client remote_test_cli / remote_compile_cli) take the same worktree, pattern or entry
+// and receipt path as the local entries and return the same ProcessExit, so the outcome below reads one shape. They
+// are called with this process's working directory as their job root's parent, which is why a dedicated worker
+// runs in its worktree (gunbc.roadmap.dispatch_worker_unit_confinement dispatch_pane_working_directory).
+fn harness_validate_worktree(environment: HarnessToolEnvironment, kind: String, target: String) -> HarnessToolOutcome {
   let worktree = environment.working_directory as String
   if kind == "test" {
     harness_validation_outcome(
-      exit: test_pattern_cli(repo_root: repo_root, worktree: worktree, pattern: target, receipt_path: test_process_receipt_path(worktree: worktree)),
+      exit: match environment.validation {
+        ValidationRoutedTo { repo_root } =>
+          test_pattern_cli(repo_root: repo_root, worktree: worktree, pattern: target, receipt_path: test_process_receipt_path(worktree: worktree))
+        ValidationRoutedRemote { identity_file } =>
+          remote_test_cli(worktree: worktree, pattern: target, receipt_path: test_process_receipt_path(worktree: worktree), identity_file: Present { value: identity_file })
+        ValidationNotOffered => ExitFailure { code: 2, reason: harness_validation_not_offered_detail }
+      },
       receipt_path: test_process_receipt_path(worktree: worktree),
     )
   } else if kind == "compile" {
     harness_validation_outcome(
-      exit: compile_entry_cli(repo_root: repo_root, worktree: worktree, entry: target, receipt_path: compile_process_receipt_path(worktree: worktree)),
+      exit: match environment.validation {
+        ValidationRoutedTo { repo_root } =>
+          compile_entry_cli(repo_root: repo_root, worktree: worktree, entry: target, receipt_path: compile_process_receipt_path(worktree: worktree))
+        ValidationRoutedRemote { identity_file } =>
+          remote_compile_cli(worktree: worktree, entry: target, receipt_path: compile_process_receipt_path(worktree: worktree), identity_file: Present { value: identity_file })
+        ValidationNotOffered => ExitFailure { code: 2, reason: harness_validation_not_offered_detail }
+      },
       receipt_path: compile_process_receipt_path(worktree: worktree),
     )
   } else {
@@ -864,6 +895,8 @@ fn harness_validate_worktree(environment: HarnessToolEnvironment, repo_root: Str
     }
   }
 }
+
+data harness_validation_not_offered_detail: String = "validate_worktree is not offered to this harness role: no deployment root is routed for it, and it never falls back to running the build or test in this process"
 
 fn harness_validation_outcome(exit: ProcessExit, receipt_path: String) -> HarnessToolOutcome {
   match exit {

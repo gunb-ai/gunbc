@@ -1,0 +1,58 @@
+module gunbc.compute.remote_build_client_key
+
+import std.types { Bool, NonEmptyStr }
+import std.optional { Present, Absent }
+import extdeps.ssh.keys { SshPublicKey }
+import gunbc.harness.harness_operator_credential { OperatorCredentialFile }
+
+// A REMOTE-BUILD CLIENT KEY THE SERVING DOOR ADMITS, A LEAF THE ROSTER, THE ROOT LAUNCHER AND THE HARNESS ALL READ.
+// The roster (gunbc.compute.remote_build remote_build_admitted_client_keys) renders the forced-command
+// authorized_keys the serving converge installs on every roster host and the public halves the client checks its
+// identity file against. The root attempt-unit launcher (gunbc.roadmap.dispatch_worker_unit_confinement
+// dispatch_worker_credentials) hands a dedicated worker its key, and the harness (gunbc.harness.harness_cli
+// harness_worker_validation_route) decides from the same row whether that worker validates remotely. The launcher
+// re-derives its confinement from source on every start and must not reach the remote-build world to learn one
+// row (the same reason gunbc.harness.harness_operator_credential is a leaf), so the type and the dispatch-worker
+// row live here, below all three.
+type RemoteBuildClientKey {
+  label: NonEmptyStr
+  public_key: SshPublicKey
+  fingerprint: NonEmptyStr
+}
+
+// THE DISPATCH-WORKER KEY: a dedicated remote-build identity for dispatched workers that run as a dedicated account
+// (gunbc.roadmap.roadmap_dashboard_instance WorkerDedicatedAccount -- the srv1 lab). Operator, 2026-11-29: "regarding
+// the labs main source repo - i think we need to get them onto remote builds if theyr'e not already", and, asked
+// whether a dedicated worker key delivered to the worker unit as a systemd credential and admitted at the serving
+// door was acceptable: "yes you can" (gunbc.design_ruling dispatch_workers_validate_through_the_remote_build).
+//
+// ABSENT UNTIL ITS REAL PUBLIC HALF LANDS. The roster is a closed list whose members join only with their real
+// public half, never a placeholder (gunbc.compute.remote_build remote_build_admitted_client_keys), so this row is
+// none until the key is minted and its public half is written here. While it is none nothing changes anywhere: no
+// worker is handed a credential, no harness routes remotely, the door's list is the three keys it had. The moment
+// it is Present the three consumers move together, because each reads this one row: the door admits it at the next
+// serving converge, the launcher hands its private half, and the harness routes validation through the remote twin.
+// There is no second switch to forget.
+data remote_build_client_key_dispatch_worker: RemoteBuildClientKey? = none
+
+fn remote_build_dispatch_worker_key_admitted_of(key: RemoteBuildClientKey?) -> Bool {
+  match key {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn remote_build_dispatch_worker_key_admitted() -> Bool {
+  remote_build_dispatch_worker_key_admitted_of(key: remote_build_client_key_dispatch_worker)
+}
+
+// WHERE THE DISPATCH-WORKER KEY'S PRIVATE HALF IS HELD AND UNDER WHAT NAME THE WORKER FINDS IT. Custody is the
+// instance service user's own 0600 file (relative_path under its home), copied by the deploy as that user into a
+// root-owned credstore file (gunbc.live_deploy.apply_legs credstore_copy_legs) and handed to the dedicated worker's
+// unit with LoadCredential= under `identifier`, exactly as the operator route's key is
+// (gunbc.roadmap.dispatch_worker_unit_confinement dispatch_worker_credentials). The worker reads it from
+// $CREDENTIALS_DIRECTORY/<identifier> and passes that path to the remote client as identity_file.
+data remote_build_dispatch_worker_identity_file: OperatorCredentialFile = OperatorCredentialFile {
+  relative_path: ".ssh/gunbc-remote-build-dispatch-worker" as NonEmptyStr,
+  identifier: "gunbc-remote-build-identity" as NonEmptyStr,
+}

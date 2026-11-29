@@ -4,12 +4,14 @@ import std.types { Bool, String, FilePath }
 import extdeps.languages.json.emit { json_kv, json_string, json_object }
 import gunbc.harness.harness_wire { WireToolUseBlock, HarnessWireShape, AnthropicMessagesShape, OpenAiChatCompletionsShape }
 import gunbc.harness.harness_tool {
-  HarnessToolEnvironment, harness_tool_environment, HarnessValidationRoute, ValidationNotOffered, ValidationRoutedTo,
+  HarnessToolEnvironment, harness_tool_environment, HarnessValidationRoute, ValidationNotOffered, ValidationRoutedTo, ValidationRoutedRemote,
   HarnessToolOutcome, ToolCompleted, ToolJob, ToolReport, ToolRefused, ToolEffectRefused, ToolInputMemberMissing,
   harness_execute_tool_use, harness_validate_worktree_call,
 }
 import gunbc.harness.harness_turn { harness_tool_contract_wire }
-import gunbc.harness.harness_cli { harness_worker_system_prompt_at }
+import gunbc.harness.harness_cli { harness_worker_system_prompt_at, harness_worker_validation_route_of }
+import gunbc.harness.harness_operator_route { OperatorCredentialHandedByManager, OperatorCredentialInHome, OperatorCredentialUnlocated }
+import gunbc.compute.remote_build_client_key { remote_build_dispatch_worker_identity_file }
 
 // THE WITNESSES OF validate_worktree: a worker's build/test is a SUBMISSION made by the harness
 // process, not a second compiler process booted in the worker's cgroup. The dispatch below never
@@ -95,4 +97,65 @@ test fn the_worker_prompt_names_the_tool_and_no_longer_a_gunbc_run_command() -> 
   prose.contains("validate_worktree")
     && prose.contains(harness_validate_worktree_call(kind: "test", target: "//dag/test/claim/<package>/..."))
     && !prose.contains("gunbc run")
+}
+
+// THE DEDICATED WORKER'S CALL REACHES THE REMOTE TWIN, NOT THE LOCAL PROVIDER (gunbc.design_ruling
+// dispatch_workers_validate_through_the_remote_build). The worktree does not exist, so the remote client refuses at
+// its own snapshot step -- before any key is read or host contacted -- and its verb names it. RED if the remote
+// route dispatched to gunbc.compute.test_run: that refusal names the instance lookup instead (the control above).
+test fn a_remote_routed_test_call_reaches_the_remote_twin_and_not_the_local_provider() -> Bool {
+  match harness_execute_tool_use(environment: env_with(validation: ValidationRoutedRemote { identity_file: "/nonexistent/credentials/key" }), block: call(kind: "test", target: "//dag/test/claim/x/...")).outcome {
+    ToolCompleted { text, exit_code, standing: _ } =>
+      exit_code != 0 && text.contains("gunbc remote test") && !text.contains("no dashboard instance is rooted at")
+    ToolJob { id: _, text: _ } => false
+    ToolReport { text: _, standing: _ } => false
+    ToolRefused { disposition: _ } => false
+  }
+}
+
+test fn a_remote_routed_compile_call_reaches_the_remote_twin_and_not_the_local_provider() -> Bool {
+  match harness_execute_tool_use(environment: env_with(validation: ValidationRoutedRemote { identity_file: "/nonexistent/credentials/key" }), block: call(kind: "compile", target: "dag/gunbc/roadmap/roadmap_serve.dag")).outcome {
+    ToolCompleted { text, exit_code, standing: _ } =>
+      exit_code != 0 && text.contains("gunbc remote compile") && !text.contains("no dashboard instance is rooted at")
+    ToolJob { id: _, text: _ } => false
+    ToolReport { text: _, standing: _ } => false
+    ToolRefused { disposition: _ } => false
+  }
+}
+
+test fn the_contract_offers_validate_worktree_on_the_remote_route() -> Bool {
+  let remote = ValidationRoutedRemote { identity_file: "/c/k" }
+  harness_tool_contract_wire(shape: AnthropicMessagesShape, validation: remote).contains("validate_worktree")
+    && harness_tool_contract_wire(shape: OpenAiChatCompletionsShape, validation: remote).contains("validate_worktree")
+}
+
+// WHICH ROUTE A WORKER GETS. A dedicated worker (the manager handed it a credentials directory) is routed remotely
+// exactly when the dispatch-worker key is admitted, with the key at the identifier the launcher hands; a service
+// user's worker (home custody) and an unlocated custody keep the local route; and while the key is not admitted
+// every worker keeps it. RED on a route that goes remote before the key is admitted (the launcher would not have
+// handed the file), or that sends a service user's worker remote.
+test fn a_dedicated_worker_goes_remote_only_once_the_key_is_admitted() -> Bool {
+  let handed = OperatorCredentialHandedByManager { directory: "/run/credentials/u" }
+  let expected_key = join(["/run/credentials/u/", remote_build_dispatch_worker_identity_file.identifier as String], "")
+  let remote_when_admitted = match harness_worker_validation_route_of(repo_root: "/r", remote_build_key_admitted: true, custody: handed) {
+    ValidationRoutedRemote { identity_file } => identity_file == expected_key
+    ValidationRoutedTo { repo_root: _ } => false
+    ValidationNotOffered => false
+  }
+  let local_before_admission = match harness_worker_validation_route_of(repo_root: "/r", remote_build_key_admitted: false, custody: handed) {
+    ValidationRoutedTo { repo_root } => repo_root == "/r"
+    ValidationRoutedRemote { identity_file: _ } => false
+    ValidationNotOffered => false
+  }
+  let home_stays_local = match harness_worker_validation_route_of(repo_root: "/r", remote_build_key_admitted: true, custody: OperatorCredentialInHome { home: "/home/svc" }) {
+    ValidationRoutedTo { repo_root } => repo_root == "/r"
+    ValidationRoutedRemote { identity_file: _ } => false
+    ValidationNotOffered => false
+  }
+  let unlocated_stays_local = match harness_worker_validation_route_of(repo_root: "/r", remote_build_key_admitted: true, custody: OperatorCredentialUnlocated) {
+    ValidationRoutedTo { repo_root } => repo_root == "/r"
+    ValidationRoutedRemote { identity_file: _ } => false
+    ValidationNotOffered => false
+  }
+  remote_when_admitted && local_before_admission && home_stays_local && unlocated_stays_local
 }

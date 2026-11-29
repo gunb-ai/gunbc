@@ -22,6 +22,7 @@ import extdeps.systemd {
 import extdeps.systemd.unit_file { systemd_system_credstore_directory }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_home_directory }
 import gunbc.harness.harness_operator_credential { OperatorCredentialFile, operator_route_credential_file, operator_route_certificate_file }
+import gunbc.compute.remote_build_client_key { remote_build_dispatch_worker_identity_file, remote_build_dispatch_worker_key_admitted }
 import extdeps.systemd.systemd_run { EmptyCapabilityBoundingSet, NamedUnitSetting, SystemdRunProperty }
 import gunbc.compute.unit_bounds { UnitProcessBounds, compute_grant_unit_properties }
 import gunbc.roadmap.roadmap_attempt_occurrence { UnitLaunchManagerRoute, UnitRunOnSystemManager, UnitRunOnUserManager }
@@ -206,13 +207,25 @@ fn dispatch_worker_git_trust_environment(instance: HostDashboardInstance, attemp
   }
 }
 
+// THE HARNESS WORKER RUNS WHERE IT MAY WRITE. It loads its modules by absolute --source-root and --entry
+// (gunbc.roadmap.roadmap_dispatch_actuator gunbc_harness_spawn_argv), so its working directory names no module. A
+// service-user worker owns the instance repository and keeps it. A dedicated worker account cannot write the
+// instance repository (it is the service user's), so any working-directory-relative write it makes there is refused
+// -- and the remote-build client it validates through (gunbc.compute.remote_build_client) keeps its ssh job root,
+// known-hosts anchor and control sockets under a RELATIVE target/ of the directory it runs in, relative because an
+// absolute socket path under an attempt worktree overflows sun_path. Its working directory is therefore its own
+// worktree, as every other provider's already is.
 fn dispatch_pane_working_directory(
   provider: DispatchCliProvider,
   instance: HostDashboardInstance,
   worktree_path: String,
 ) -> String {
   match provider {
-    GunbcHarnessProvider => instance.repo_root as String
+    GunbcHarnessProvider =>
+      match instance.worker {
+        WorkerIsServiceUser => instance.repo_root as String
+        WorkerDedicatedAccount => worktree_path
+      }
     ReplayDispatchProvider => instance.repo_root as String
     ClaudeCodeProvider => worktree_path
     CodexDispatchProvider => worktree_path
@@ -422,9 +435,25 @@ fn dispatch_worker_credential(instance: HostDashboardInstance, file: OperatorCre
 }
 
 fn dispatch_worker_credentials(instance: HostDashboardInstance) -> List<DispatchWorkerCredential> {
+  dispatch_worker_credentials_with(instance: instance, remote_build_key_admitted: remote_build_dispatch_worker_key_admitted())
+}
+
+// THE REMOTE-BUILD IDENTITY IS HANDED EXACTLY WHEN THE DOOR ADMITS IT. A dedicated worker validates through the
+// remote build (gunbc.design_ruling dispatch_workers_validate_through_the_remote_build), authenticating with the
+// dispatch-worker key (gunbc.compute.remote_build_client_key remote_build_client_key_dispatch_worker). The key's row is
+// the one switch: while it is none the worker is handed nothing new and its validation stays where it was; once it is
+// Present the deploy copies the custody file into the credstore (this list feeds credstore_copy_legs) and every
+// worker unit loads it. Handing a credential before its public half is admitted would make every launch depend on a
+// custody file the operator has not placed yet, so the two cannot move apart. Supplied as a Bool so a claim can read
+// both arms.
+fn dispatch_worker_credentials_with(instance: HostDashboardInstance, remote_build_key_admitted: Bool) -> List<DispatchWorkerCredential> {
   match instance.worker {
     WorkerIsServiceUser => []
-    WorkerDedicatedAccount => [dispatch_worker_credential(instance: instance, file: operator_route_credential_file), dispatch_worker_credential(instance: instance, file: operator_route_certificate_file)]
+    WorkerDedicatedAccount =>
+      concat(
+        [dispatch_worker_credential(instance: instance, file: operator_route_credential_file), dispatch_worker_credential(instance: instance, file: operator_route_certificate_file)],
+        if remote_build_key_admitted { [dispatch_worker_credential(instance: instance, file: remote_build_dispatch_worker_identity_file)] } else { [] },
+      )
   }
 }
 
