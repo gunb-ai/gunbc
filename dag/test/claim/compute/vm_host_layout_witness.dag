@@ -20,7 +20,7 @@ fn pinned_path(a: GuestBaseArtifact) -> String {
 }
 
 // The aarch64 release resolves, its binary path carries version and arch, and x86_64 has no row yet.
-fn the_firecracker_binary_path_is_the_pinned_release_per_arch() -> Bool {
+test fn the_firecracker_binary_path_is_the_pinned_release_per_arch() -> Bool {
   let aarch64 = match firecracker_release_for(arch: FirecrackerAarch64) {
     Present { value: r } => (vm_firecracker_binary_path(rel: r) as String) == "/opt/gunbc/vm/firecracker-v1.16.1-aarch64"
     Absent => false
@@ -34,7 +34,7 @@ fn the_firecracker_binary_path_is_the_pinned_release_per_arch() -> Bool {
 
 // The kernel and the rootfs land at their own digests, distinct from each other, and the algorithm is a
 // segment of the path, so a sha512 digest with the same hex text is a different path.
-fn a_guest_image_path_is_its_digest() -> Bool {
+test fn a_guest_image_path_is_its_digest() -> Bool {
   let kernel = pinned_path(a: runner_guest_kernel_artifact)
   let rootfs = pinned_path(a: runner_guest_base_rootfs_artifact)
   kernel == "/opt/gunbc/vm/images/sha256/cb1291c66bca75bc11cb9c8357fcef9965bb1786dffcb42a60923c3e0e49f319"
