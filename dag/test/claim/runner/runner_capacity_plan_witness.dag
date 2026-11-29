@@ -518,9 +518,15 @@ test fn the_ruled_rows_are_staged_until_the_roster_admits_them() -> Bool {
     && ruled_pool_seat_count_from_footprint(host: operator_host_srv14, reservation: byte_size(206158430208)) == 6
     && byte_size_count(
       b: ruled_pool_seat_of(reservation: byte_size(206158430208), seats: 6)) == 34359738368
+    // BUTCH'S LEDGER HOME, STILL STAGED, READS THE FLEET DIVISOR: his ruled seat count is Absent
+    // while the roster has not admitted him, so host_capacity_pool_slots_for_home falls through to
+    // the fleet default (compute_pool_slots), not his ruled pool -- the same "prices nothing live"
+    // this claim asserts, now on the ledger-appropriation arm. It is the change detector for his
+    // step 6: the moment the roster admits him, his ruled pool (six footprint seats) replaces this
+    // divisor, exactly as ken's ruled 1 seat replaced it for ken when this lane admitted him.
     && host_capacity_pool_slots_for_home(
          home: host_capacity_ledger_home(
-           host: "host-e2d4b7" as NonEmptyStr,
+           host: "srv14" as NonEmptyStr,
            build_seat: compute_build_memory_ceiling_default,
          ),
          pool: ComputeBuildPool,
