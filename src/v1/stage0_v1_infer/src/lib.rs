@@ -79,6 +79,9 @@ pub mod v1_compiler_infer_resolve;
 #[path = "../../stage0/src/v1_compiler_infer_service.rs"]
 pub mod v1_compiler_infer_service;
 #[rustfmt::skip]
+#[path = "../../stage0/src/v1_compiler_infer_demand_key.rs"]
+pub mod v1_compiler_infer_demand_key;
+#[rustfmt::skip]
 #[path = "../../stage0/src/v1_compiler_infer_sigs.rs"]
 pub mod v1_compiler_infer_sigs;
 #[rustfmt::skip]
