@@ -647,7 +647,7 @@ mod tests {
             "infer_emissions_filter_diagnostics",
             "infer_emissions_concat_all",
         ];
-        const FINALIZATION: &[&str] = &["typecheck_module"];
+        const FINALIZATION: &[&str] = &["typecheck_module_demanded"];
         let path = "src/v1/04_infer.dag";
         let content = std::fs::read_to_string(super::super::process_workspace_root().join(path))
             .expect("04_infer.dag is readable");
