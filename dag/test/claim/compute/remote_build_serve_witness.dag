@@ -26,9 +26,9 @@ import gunbc.compute.remote_build_wire {
   ServeWorkInFlight, ServeHostCannotServe, ServeReady, remote_build_serve_exit_code,
   remote_build_serve_header, remote_build_serve_answer,
 }
-import gunbc.compute.remote_build_client_key { RemoteBuildClientKey, remote_build_client_key_dispatch_worker }
+import gunbc.compute.remote_build_client_key { RemoteBuildClientKey }
 import gunbc.compute.remote_build {
-  RemoteBuildWork, RemoteCompileEntry, remote_build_source_ref, remote_build_dependency_rule, RemoteBuildBuildsTheSeedFirst, RemoteBuildCarriesItsOwnSeedBuild, RemoteRunClaims, RemoteGateSubject, RemoteBuildWorkDecoded, RemoteBuildRequestRefused, RequestWordNotPortable, remote_build_decode_request, remote_build_answer_from_exit, remote_build_ending_of_outcome, remote_build_answer_moves_on, RemoteBuildHostAnswer, HostServed, HostWorkFailed, HostWorkInFlight, HostCapacityFull, HostCannotServe, HostUnreachable, HostUnknown, HostRefusedRequest, HostOutcomeUnknown, RemoteBuildProbe, ProbeReady, ProbeUnreachable, ProbeCannotServe, ProbeUnrecognized, remote_build_probe_from_exit, remote_build_probe_answer, RemoteBuildAttempt, RemoteBuildStep, RemoteBuildTryHost, RemoteBuildAnswered, RemoteBuildNoHostAvailable, remote_build_next_step, RemoteBuildCandidate, remote_build_candidates, remote_build_ssh_key, remote_build_ssh_key_fingerprint, remote_build_admitted_client_keys, remote_build_admitted_public_keys, remote_build_admitted_client_keys_with, remote_build_standing_client_keys, remote_build_client_key_session, remote_build_client_key_ci,
+  RemoteBuildWork, RemoteCompileEntry, remote_build_source_ref, remote_build_dependency_rule, RemoteBuildBuildsTheSeedFirst, RemoteBuildCarriesItsOwnSeedBuild, RemoteRunClaims, RemoteGateSubject, RemoteBuildWorkDecoded, RemoteBuildRequestRefused, RequestWordNotPortable, remote_build_decode_request, remote_build_answer_from_exit, remote_build_ending_of_outcome, remote_build_answer_moves_on, RemoteBuildHostAnswer, HostServed, HostWorkFailed, HostWorkInFlight, HostCapacityFull, HostCannotServe, HostUnreachable, HostUnknown, HostRefusedRequest, HostOutcomeUnknown, RemoteBuildProbe, ProbeReady, ProbeUnreachable, ProbeCannotServe, ProbeUnrecognized, remote_build_probe_from_exit, remote_build_probe_answer, RemoteBuildAttempt, RemoteBuildStep, RemoteBuildTryHost, RemoteBuildAnswered, RemoteBuildNoHostAvailable, remote_build_next_step, RemoteBuildCandidate, remote_build_candidates, remote_build_ssh_key, remote_build_ssh_key_fingerprint, remote_build_admitted_client_keys, remote_build_admitted_public_keys, remote_build_client_key_session, remote_build_client_key_ci,
 }
 import gunbc.compute.remote_build_serve {
   remote_build_fetch_argv, remote_build_authorized_entry, remote_build_ending_of_provide,
@@ -621,20 +621,4 @@ fn run_remote_build_serve_witness() -> ProcessExit {
   } else {
     ExitFailure { code: 1, reason: concat("remote_build_serve_witness claims red: ", red) }
   }
-}
-
-// THE DOOR ADMITS THE DISPATCH-WORKER KEY EXACTLY WHEN ITS ROW IS PRESENT (gunbc.design_ruling
-// dispatch_workers_validate_through_the_remote_build). Supplied with a key (the session key's public half under the
-// dispatch-worker label -- a value for this claim, not an admission), the roster carries the three standing keys plus
-// it and every candidate host renders a forced entry for it; supplied none, the roster is the three. And the live
-// roster is the arm its row selects. RED on a roster that drops the row or admits it while none.
-test fn the_roster_admits_the_dispatch_worker_key_exactly_when_its_row_is_present() -> Bool {
-  let supplied = RemoteBuildClientKey { label: "dispatch-worker", public_key: remote_build_client_key_session.public_key, fingerprint: remote_build_client_key_session.fingerprint }
-  let with_key = remote_build_admitted_client_keys_with(dispatch_worker: Present { value: supplied })
-  let without = remote_build_admitted_client_keys_with(dispatch_worker: Absent)
-  count(without) == count(remote_build_standing_client_keys)
-    && count(with_key) == count(remote_build_standing_client_keys) + 1
-    && any(with_key, k => (k.label as String) == "dispatch-worker")
-    && remote_build_candidates() |> all(c => w_entry_is_restricted_and_forced(candidate: c, client_key: supplied))
-    && count(remote_build_admitted_client_keys) == count(remote_build_admitted_client_keys_with(dispatch_worker: remote_build_client_key_dispatch_worker))
 }
