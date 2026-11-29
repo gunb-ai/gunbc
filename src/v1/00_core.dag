@@ -991,7 +991,7 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
     DeclarationRealizationProfile { grain: g, modules: _, modules_realized: _, declarations: _, declarations_realized: _, gaps: _, summary: s, span: _ } =>
       concat("declaration-grain realization [", g, "]: ", s)
     BinderShadowsVisibleName { binder: b, binder_kind: k, shadowed: v, enclosing_declaration: e, span: sp } =>
-      concat("binder , b,  (", shadowing_binder_kind_label(kind: k), ") shadows ", shadowed_visible_name_label(shadowed: v, name: b), ": a binder may not hide a name already visible where it is introduced, because the bare name then means two things in one scope; rename the binder [shadowing class=", shadowed_visible_name_class(shadowed: v), " binder=", b, " kind=", shadowing_binder_kind_key(kind: k), " site=", shadowing_span_key(span: sp), " owner=", shadowing_binder_kind_owner(kind: k), " in=", e, " shadows=", shadowed_binder_site_key(shadowed: v), "]")
+      concat("binder '", b, "' (", shadowing_binder_kind_label(kind: k), ") shadows ", shadowed_visible_name_label(shadowed: v, name: b), ": a binder may not hide a name already visible where it is introduced, because the bare name then means two things in one scope; rename the binder [shadowing class=", shadowed_visible_name_class(shadowed: v), " binder=", b, " kind=", shadowing_binder_kind_key(kind: k), " site=", shadowing_span_key(span: sp), " owner=", shadowing_binder_kind_owner(kind: k), " in=", e, " shadows=", shadowed_binder_site_key(shadowed: v), "]")
     ShadowingBinderTally { binder: b, uses: n, span: sp } =>
       concat("the refused shadowing binder '", b, "' owns ", to_string(value: n), " occurrence(s) in its declaration [shadowing-tally binder=", b, " uses=", to_string(value: n), " site=", shadowing_span_key(span: sp), "]")
     VariantSpellingElectedByExpectedType { name: n, chosen_path: p, unexpected_reading: r, span: sp } =>
@@ -1001,7 +1001,7 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
     PatternConstructorForeignToScrutinee { constructor: c, scrutinee_type: t, span: _ } =>
       concat("pattern constructor '", c, "' does not belong to the scrutinee's type '", t, "': a pattern names a constructor of the value it matches, and this one could only fail at run time")
     ShadowingBinderOccurrence { binder: b, owner: o, occurrence: k, span: sp } =>
-      concat("occurrence of the refused shadowing binder , b,  [shadowing-occurrence binder=", b, " kind=", shadowing_occurrence_kind_key(kind: k), " owner=", shadowing_occurrence_owner_key(owner: o), " site=", shadowing_span_key(span: sp), "]")
+      concat("occurrence of the refused shadowing binder '", b, "' [shadowing-occurrence binder=", b, " kind=", shadowing_occurrence_kind_key(kind: k), " owner=", shadowing_occurrence_owner_key(owner: o), " site=", shadowing_span_key(span: sp), "]")
   }
 }
 
@@ -1012,7 +1012,7 @@ fn shadowing_span_key(span: SourceSpan) -> String {
 fn shadowing_binder_kind_label(kind: ShadowingBinderKind) -> String {
   match kind {
     LetBinder => "let binder"
-    ParameterBinder { module_path: _, declaration: d } => concat("parameter of , d, ")
+    ParameterBinder { module_path: _, declaration: d } => concat("parameter of '", d, "'")
     LambdaParameterBinder => "lambda parameter"
     PatternBinder => "match-pattern binder"
     PatternFieldShorthandBinder => "match-pattern field shorthand binder"
@@ -1053,12 +1053,12 @@ fn shadowed_visible_name_class(shadowed: ShadowedVisibleName) -> String {
 
 fn shadowed_visible_name_label(shadowed: ShadowedVisibleName, name: String) -> String {
   match shadowed {
-    ShadowsEnclosingBinder { span: sp } => concat("the enclosing binder , name,  at ", shadowing_span_key(span: sp))
-    ShadowsModuleDeclaration { module_path: m, span: sp } => concat("the module-level declaration , m, ., name,  at ", shadowing_span_key(span: sp))
-    ShadowsImportedMember { module_path: m } => concat("the imported member , m, ., name, ")
-    ShadowsSeedBuiltin => concat("the seed builtin , name, , which has no declaration")
-    ShadowsVisibleType { module_path: m } => concat("the visible type , m, ., name, ")
-    ShadowsModuleRoot => concat("the module root segment , name, ")
+    ShadowsEnclosingBinder { span: sp } => concat("the enclosing binder '", name, "' at ", shadowing_span_key(span: sp))
+    ShadowsModuleDeclaration { module_path: m, span: sp } => concat("the module-level declaration '", m, ".", name, "' at ", shadowing_span_key(span: sp))
+    ShadowsImportedMember { module_path: m } => concat("the imported member '", m, ".", name, "'")
+    ShadowsSeedBuiltin => concat("the seed builtin '", name, "', which has no declaration")
+    ShadowsVisibleType { module_path: m } => concat("the visible type '", m, ".", name, "'")
+    ShadowsModuleRoot => concat("the module root segment '", name, "'")
   }
 }
 
