@@ -1771,18 +1771,11 @@ fn serving_opt_present_text(o: String?) -> String {
 // The item NAMES the assessment itself reached in each arm. Taken from serving_assess's own
 // output, never recomputed here — so a contradiction with the legs is the assessment's to own.
 fn serving_assessment_deviation_items(a: ServingAssessment) -> List<String> {
-  match a {
-    GoalDiverged { deviations: ds } => map(non_empty_to_list(ds), x => serving_deviation_item(dev: x))
-    GoalIndeterminate { known_deviations: ks, unknowns: _ } => map(non_empty_to_list(ks), x => serving_deviation_item(dev: x))
-    _ => []
-  }
+  map(serving_assessment_deviation_list(a: a), x => serving_deviation_item(dev: x))
 }
 
 fn serving_assessment_unknown_items(a: ServingAssessment) -> List<String> {
-  match a {
-    GoalIndeterminate { known_deviations: _, unknowns: us } => map(non_empty_to_list(us), u => u.item)
-    _ => []
-  }
+  map(serving_assessment_unknown_list(a: a), u => u.item)
 }
 
 // The per-line flag, derived from the assessment's OWN deviation/unknown item names — never an
@@ -1854,7 +1847,7 @@ fn serving_diagnostic_ledger_text(host_name: String, d: RemoteBuildServingDesire
 fn serving_assessment_deviation_list(a: ServingAssessment) -> List<ServingDeviation> {
   match a {
     GoalDiverged { deviations: ds } => non_empty_to_list(ds)
-    GoalIndeterminate { known_deviations: ks, unknowns: _ } => non_empty_to_list(ks)
+    GoalIndeterminate { known_deviations: ks, unknowns: _ } => ks
     _ => []
   }
 }

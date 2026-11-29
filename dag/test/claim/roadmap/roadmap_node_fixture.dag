@@ -1,6 +1,6 @@
 module test.claim.roadmap.roadmap_node_fixture
 
-import std.types { String, Int, List, Bool, NonEmptyStr }
+import std.types { String, Int, List, Bool }
 import gunbc.roadmap.roadmap_model {
   RoadmapNode, RoadmapNodeIdentity, NodeParent, AdmittedRoot, PrsMerged, ManualAcceptance, Dispatchable,
 }
@@ -28,10 +28,6 @@ fn fx_complete_parent() -> NodeParent? {
   Present { value: AdmittedRoot }
 }
 
-fn fx_plan() -> NonEmptyStr? {
-  Present { value: "fixture centering plan" as NonEmptyStr }
-}
-
 fn fx_authored(identity: String, id: String, content: String) -> RoadmapNode {
   roadmap_node(identity: identity, id: id, owner: "", carriers: [], line: AuthoredLine { content: content })
 }
@@ -41,7 +37,7 @@ fn fx_authored_wi(identity: String, id: String, content: String, repo: String) -
     line: AuthoredLine { content: content },
     dispatch: Present { value: Dispatchable { repo: repo, acceptance: ManualAcceptance } },
     execution: Present { value: roadmap_launch_canary_execution_contract() },
-    parent: fx_complete_parent(), centering: fx_plan())
+    parent: fx_complete_parent())
 }
 
 fn fx_derivable(identity: String, id: String, prs: List<Int>, title: String, description: String) -> RoadmapNode {
@@ -53,7 +49,7 @@ fn fx_derivable_wi(identity: String, id: String, prs: List<Int>, title: String, 
     line: DerivableLine { prs: prs, title: title, description: description },
     dispatch: Present { value: Dispatchable { repo: repo, acceptance: PrsMerged } },
     execution: Present { value: roadmap_launch_canary_execution_contract() },
-    parent: fx_complete_parent(), centering: fx_plan())
+    parent: fx_complete_parent())
 }
 
 fn fx_ticket_row(identity: String, id: String, t: TicketFields) -> RoadmapNode {
@@ -65,6 +61,6 @@ fn fx_ticket_wi(identity: String, id: String, t: TicketFields, repo: String) -> 
     line: TicketLine { ticket: t },
     dispatch: Present { value: Dispatchable { repo: repo, acceptance: ManualAcceptance } },
     execution: Present { value: roadmap_launch_canary_execution_contract() },
-    parent: fx_complete_parent(), centering: fx_plan())
+    parent: fx_complete_parent())
 }
 

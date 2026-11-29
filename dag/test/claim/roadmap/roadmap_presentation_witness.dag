@@ -1,7 +1,7 @@
 module test.claim.roadmap.roadmap_presentation_witness
 
 import gunbc.roadmap.roadmap_project { membership_index }
-import gunbc.roadmap.roadmap_readiness { ReadinessGap, GapDependencies, GapCentering }
+import gunbc.roadmap.roadmap_readiness { ReadinessGap, GapDependencies, GapDispatch }
 import test.claim.roadmap.roadmap_node_fixture { fx_authored, fx_authored_wi, fx_derivable, fx_derivable_wi, fx_ticket_row, fx_ticket_wi }
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -1738,7 +1738,7 @@ fn fx_explanation_view(scheduling: WorkScheduling, activity: ActivityView) -> Wo
 test fn witness_issue_status_label_present_tense_cases() -> Bool {
   issue_status_label(view: fx_explanation_view(scheduling: SchedulingReady, activity: NoActiveWork)) == "Ready"
     && issue_status_label(view: fx_explanation_view(scheduling: SchedulingNotReady { missing: [GapDependencies { blockers: ["a", "b"] }] }, activity: NoActiveWork)) == "Blocked"
-    && issue_status_label(view: fx_explanation_view(scheduling: SchedulingNotReady { missing: [GapCentering] }, activity: NoActiveWork)) == "Blocked"
+    && issue_status_label(view: fx_explanation_view(scheduling: SchedulingNotReady { missing: [GapDispatch] }, activity: NoActiveWork)) == "Blocked"
     && issue_status_label(view: fx_explanation_view(scheduling: SchedulingReady, activity: ActivityUnobservable { reason: "attempts ledger refused" })) == "Unknown"
     && issue_status_label(view: fx_explanation_view(scheduling: SchedulingReady, activity: CompletedWork { outcome: "All obligations complete", evidence: [], obligations: [] })) == "Ready"
     && issue_status_label(view: fx_explanation_view(scheduling: SchedulingReady, activity: ActiveWork {
@@ -1798,7 +1798,6 @@ fn fx_aln_ticket(id: String, headline: String, brief: String) -> RoadmapNode {
     execution: ExecutionContractUnspecified,
     owner: "presentation-fixture",
     parent: none,
-    centering: none,
   }
 }
 
@@ -1819,7 +1818,6 @@ fn fx_aln_with_parent(n: RoadmapNode, memberships: List<gunbc.roadmap.roadmap_ne
       Present { value: m } => Present { value: gunbc.roadmap.roadmap_model.MemberOf { project: m.project, contribution: m.contribution as NonEmptyStr } }
       Absent => if (n.node as String) == "gunbc-project-root" { Present { value: gunbc.roadmap.roadmap_model.AdmittedRoot } } else { none }
     },
-    centering: n.centering,
   }
 }
 
@@ -2007,7 +2005,7 @@ fn fx_visibility_row(scheduling: WorkScheduling, activity: ActivityView, node_id
 }
 
 test fn witness_page_hides_a_not_ready_leaf_and_nothing_in_progress() -> Bool {
-  let not_ready = SchedulingNotReady { missing: [GapCentering] }
+  let not_ready = SchedulingNotReady { missing: [GapDispatch] }
   let memberships = [gunbc.roadmap.roadmap_nesting.RoadmapMembership { member: "vis-member", project: "vis-project", contribution: "fixture contribution" }]
   row_is_shown(row: fx_visibility_row(scheduling: SchedulingReady, activity: NoActiveWork, node_id: "vis-ready-leaf"), memberships: memberships)
     && !row_is_shown(row: fx_visibility_row(scheduling: not_ready, activity: NoActiveWork, node_id: "vis-idle-leaf"), memberships: memberships)

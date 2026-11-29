@@ -1023,13 +1023,16 @@ fn aws_cli_get_queue_url(credentials_file: FilePath, region: NonEmptyStr, queue_
     arguments: ["--queue-name", queue_name as String])
 }
 
-// Up to ten messages, without waiting: the pass reads what is queued now and returns.
-// ReceiveMessage hides what it returns for the visibility timeout (SQS developer guide). A reader that will
-// act on and then delete the messages takes them for a minute; a reader that only looks (a Plan pass) takes
+// Up to ten messages. ReceiveMessage hides what it returns for the visibility timeout (SQS developer guide). A
+// reader that will act on and then delete the messages takes them for a while; a reader that only looks takes
 // them with timeout 0, so it hides nothing from the reader that acts.
-fn aws_cli_receive_messages(credentials_file: FilePath, region: NonEmptyStr, queue_url: NonEmptyStr, visibility_seconds: Int) -> ArgvCommand {
+// WaitTimeSeconds 0 is SHORT polling: SQS samples a subset of its servers, and an empty answer does not mean
+// the queue is empty (SQS developer guide, "short and long polling": short polling may return no messages even
+// when the queue holds some). Any wait of 1 s or more is long polling, which queries every server, so an empty
+// answer is an observed absence. The wait is the caller's policy, not a fact of the operation.
+fn aws_cli_receive_messages(credentials_file: FilePath, region: NonEmptyStr, queue_url: NonEmptyStr, visibility_seconds: Int, wait_seconds: Int) -> ArgvCommand {
   aws_cli_command(credentials_file: credentials_file, region: region, service: "sqs" as NonEmptyStr, operation: "receive-message" as NonEmptyStr,
-    arguments: ["--queue-url", queue_url as String, "--max-number-of-messages", "10", "--wait-time-seconds", "0", "--visibility-timeout", to_string(visibility_seconds)])
+    arguments: ["--queue-url", queue_url as String, "--max-number-of-messages", "10", "--wait-time-seconds", to_string(wait_seconds), "--visibility-timeout", to_string(visibility_seconds)])
 }
 
 fn aws_cli_delete_message(credentials_file: FilePath, region: NonEmptyStr, queue_url: NonEmptyStr, receipt_handle: NonEmptyStr) -> ArgvCommand {

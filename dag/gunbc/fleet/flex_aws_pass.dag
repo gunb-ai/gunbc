@@ -15,7 +15,7 @@ import std.measure { second, second_count, money_amount_micro, money_per_hour_mi
 import extdeps.currency.currency { Usd }
 import extdeps.entropy { Urandom }
 import extdeps.filesystem.filesystem_io { Filesystem, filesystem_exact_read, FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized, filesystem_create_new, FilesystemCreated, filesystem_delete, FilesystemDeleted, FilesystemDeleteTargetAbsent, FilesystemDeleteRefused, FilesystemDeleteKindUnrecognized, FilesystemCreateTargetOccupied, FilesystemCreateRefused, FilesystemCreateKindUnrecognized }
-import extdeps.exec.command { LocalExec }
+import extdeps.exec.command { LocalExec, ArgvCommand }
 import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import gunbc.command_runner { run_shell_command_capture }
 import gunbc.clock_read { observer_clock_read, ObserverClockObserved, ObserverClockUnreadable, observer_instant_millis }
@@ -77,7 +77,7 @@ import gunbc.serving.router_dev_policy { router_dev_srv1_host_state_dir, router_
 import gunbc.serving.flex_aws_router_rows {
   FlexAwsEnrollable, FlexAwsRowFacts, FlexAwsRowsConverged, FlexAwsRowsRefused, flex_aws_rows_converge, flex_aws_ca_converge,
   flex_aws_read_router_stats, FlexAwsStatsReadOk, FlexAwsStatsRefused, FlexAwsRouterReading, FlexAwsCardUse,
-  flex_aws_row_name, flex_aws_row_instance_ids, flex_aws_row_prefix,
+  flex_aws_row_name, flex_aws_row_instance_ids, flex_aws_row_prefix, flex_aws_routed_ids,
 }
 
 // ONE AWS PASS: observe the policy's region, read the queued notices, decide (product.fabric.flex_aws_apply),
@@ -170,13 +170,32 @@ type FlexAwsQueue
 // receive-message with nothing queued prints nothing; that is the empty answer (aws_cli_read_messages). Apply
 // takes the messages for a minute (it marks the cards, then deletes each message); Plan only looks, with a
 // zero visibility timeout, so a Plan pass never hides a notice from the loop.
+// Both LONG-poll for flex_aws_notice_wait_seconds. A short poll samples some of SQS's servers, so its empty
+// answer is not an observed absence: on 2026-11-28 a real interruption warning (sent by AWS FIS to a card this
+// loop owned) sat visible in the ap-south-1 queue while about six of the loop's short polls answered empty, and
+// was first received some 18 minutes later; on a scratch queue holding one message, 5 of 20 short polls
+// answered empty and 0 of 20 one-second long polls did. The cost is at most the wait per region per pass.
+data flex_aws_notice_wait_seconds: Int = 1
+
+// HOW LONG APPLY TAKES A MESSAGE: longer than a pass. Every receive of a message issues a new receipt handle, and
+// DeleteMessage deletes only with the most recent one -- an older handle "succeeds" and deletes nothing (SQS API
+// reference, DeleteMessage). Whoever acknowledges a message must therefore be its last reader: the notice step takes
+// what it reads and hands it to the pass (FlexAwsLoopState taken), and a message taken for longer than a pass is read
+// by nobody else before the pass that holds it acknowledges it. (Live test 2026-11-29: a step that only LOOKED read the
+// warning a hundred times between the pass's receive and its delete, and the warning was never deleted.)
+data flex_aws_notice_take_seconds: Int = 900
+
+fn flex_aws_receive_command(region: NonEmptyStr, queue_url: NonEmptyStr, apply: Bool) -> ArgvCommand {
+  aws_cli_receive_messages(credentials_file: flex_aws_credentials(), region: region, queue_url: queue_url, visibility_seconds: if apply { flex_aws_notice_take_seconds } else { 0 }, wait_seconds: flex_aws_notice_wait_seconds)
+}
+
 fn flex_aws_read_queue(region: NonEmptyStr, apply: Bool) -> FlexAwsQueue {
   match flex_aws_outcome_text(outcome: run_shell_command_capture(command: aws_cli_get_queue_url(credentials_file: flex_aws_credentials(), region: region, queue_name: flex_aws_notice_queue), transport: LocalExec)) {
     AwsCliReadRefused { cause: c } => FlexAwsQueueRefused { cause: c }
     AwsCliReadOk { value: t } => match aws_cli_read_queue_url(stdout: t) {
       AwsCliReadRefused { cause: c } => FlexAwsQueueRefused { cause: c }
       AwsCliReadOk { value: url } =>
-        match flex_aws_done(outcome: run_shell_command_capture(command: aws_cli_receive_messages(credentials_file: flex_aws_credentials(), region: region, queue_url: url, visibility_seconds: if apply { 60 } else { 0 }), transport: LocalExec)) {
+        match flex_aws_done(outcome: run_shell_command_capture(command: flex_aws_receive_command(region: region, queue_url: url, apply: apply), transport: LocalExec)) {
           AwsCliReadRefused { cause: c } => FlexAwsQueueRefused { cause: c }
           AwsCliReadOk { value: body } => match aws_cli_read_messages(stdout: body) {
             AwsCliReadRefused { cause: c } => FlexAwsQueueRefused { cause: c }
@@ -1341,6 +1360,11 @@ fn flex_aws_sweep_orphans(scans: List<FlexAwsRegionScan>, keep: String, now_unix
 type FlexAwsLoopState {
   held: List<FlexAwsNotice>
   swept_unix: Int
+  // The regions where the last pass saw a live card of ours: the queues the notice step reads.
+  regions: List<NonEmptyStr>
+  // The messages the notice step took since the pass last read its queues: the pass acts on and acknowledges them as
+  // its own, because nobody else can read them until it has (flex_aws_notice_take_seconds).
+  taken: List<FlexAwsRegionMessage>
 }
 
 fn flex_aws_held_path() -> String { flex_aws_custody_path(name: "flex-aws-notices-held.json") }
@@ -1355,7 +1379,7 @@ fn flex_aws_held_of(text: String) -> FlexAwsLoopStart {
       let read = map(es, e => flex_aws_read_notice(body: serialize_json(v: e)))
       let parsed = flat_map(read, r => match r { FlexAwsNoticeParsed { notice: n } => [n]  _ => [] })
       if count(parsed) != count(es) { FlexAwsLoopStartRefused { cause: "a held notice does not read back as a notice" } }
-      else { FlexAwsLoopStarted { state: FlexAwsLoopState { held: parsed, swept_unix: 0 } } }
+      else { FlexAwsLoopStarted { state: FlexAwsLoopState { held: parsed, swept_unix: 0, regions: [], taken: [] } } }
     }
     _ => FlexAwsLoopStartRefused { cause: "the held notices are not one JSON array" }
   }
@@ -1370,7 +1394,7 @@ fn flex_aws_loop_start_at(path: String) -> FlexAwsLoopStart {
       FlexAwsLoopStartRefused { cause: e } => FlexAwsLoopStartRefused { cause: concat("THE HELD NOTICES DO NOT READ BACK: ", e) }
       FlexAwsLoopStarted { state: st } => FlexAwsLoopStarted { state: st }
     }
-    FilesystemExactPathAbsent { path: _ } => FlexAwsLoopStarted { state: FlexAwsLoopState { held: [], swept_unix: 0 } }
+    FilesystemExactPathAbsent { path: _ } => FlexAwsLoopStarted { state: FlexAwsLoopState { held: [], swept_unix: 0, regions: [], taken: [] } }
     FilesystemExactPathUnreadable { path: _, kind: _, error: e } => FlexAwsLoopStartRefused { cause: concat("THE HELD NOTICES COULD NOT BE READ: ", e) }
     FilesystemExactPathKindUnrecognized { path: _, observed: o, error: e } => FlexAwsLoopStartRefused { cause: join(["THE HELD NOTICES COULD NOT BE READ: ", o, ": ", e], "") }
   }
@@ -1410,6 +1434,115 @@ fn flex_aws_take_notices_at(path: String, received: List<FlexAwsNotice>, state: 
   }
 }
 
+// THE NOTICE STEP (live interruption test, 2026-11-28): AWS warns two minutes before it reclaims a spot card, and a
+// pass takes about four and a half -- it reads the notice queues inside a scan of nine regions' offerings, prices and
+// quotas -- so a warning read by the pass alone withdrew its card 40 s after AWS had taken it. The step reads only the
+// queues of the regions where the last pass saw a live card, TAKING what it reads and handing it to the pass, which
+// acts on and acknowledges it as its own (flex_aws_notice_take_seconds), and withdraws from the router every card it routes that a notice -- received now
+// or held -- names. It keeps the notices first, as the pass does (flex_aws_take_notices_at), then withdraws through the
+// pass's own router converge, read as a pass that saw no card (`owned` empty, `blind`): every row of ours not named by
+// a notice is an unseen row and passes through as it is, and the named one is retired and stamped noticed. It runs at
+// the start of the pass, after each region's scan, after the router converge and before the decision, so the longest
+// stretch without one is one region's scan or the tail of a pass and the wait before the next. With no live card it
+// reads nothing.
+type FlexAwsNoticeStep {
+  state: FlexAwsLoopState
+  lines: List<String>
+  // "" when every notice the step kept was written, else why not -- carried to the tick as the pass's own is.
+  kept: String
+}
+
+// The notices -- one per card -- whose card the router routes now.
+fn flex_aws_notices_routed(notices: List<FlexAwsNotice>, routed: List<String>) -> List<FlexAwsNotice> {
+  distinct_by_key(xs: notices |> filter(n => any(routed, i => i == (flex_aws_notice_instance(n: n) as String))), key: n => flex_aws_notice_instance(n: n) as String)
+}
+
+fn flex_aws_held_with(held: List<FlexAwsNotice>, more: List<FlexAwsNotice>) -> List<FlexAwsNotice> {
+  concat(held, more |> filter(n => !any(held, h => (flex_aws_notice_instance(n: h) as String) == (flex_aws_notice_instance(n: n) as String))))
+}
+
+fn flex_aws_kept_join(a: String, b: String) -> String { if a == "" { b } else if b == "" { a } else { join([a, "; ", b], "") } }
+
+fn flex_aws_step_queue_line(region: NonEmptyStr, q: FlexAwsQueue) -> List<String> {
+  match q { FlexAwsQueueRead { url: _, messages: _ } => []  FlexAwsQueueRefused { cause: c } => [join(["notice-step ", region as String, " queue REFUSED ", c], "")] }
+}
+
+fn flex_aws_step_messages(region: NonEmptyStr, q: FlexAwsQueue) -> List<FlexAwsRegionMessage> {
+  match q { FlexAwsQueueRead { url: u, messages: ms } => map(ms, m => FlexAwsRegionMessage { region: region, queue_url: u, message: m })  FlexAwsQueueRefused { cause: _ } => [] }
+}
+
+// A region's queue as the pass read it, with the messages the notice step took in that region: what the pass deletes a
+// terminated card's notices from. A queue the pass could not read still yields what the step took from it.
+fn flex_aws_queue_with(q: FlexAwsQueue, region: NonEmptyStr, taken: List<FlexAwsRegionMessage>) -> FlexAwsQueue {
+  let here = taken |> filter(t => (t.region as String) == (region as String))
+  match q {
+    FlexAwsQueueRead { url: u, messages: ms } => FlexAwsQueueRead { url: u, messages: concat(ms, map(here, t => t.message)) }
+    FlexAwsQueueRefused { cause: c } => match here.first() {
+      Present { value: t } => FlexAwsQueueRead { url: t.queue_url, messages: map(here, x => x.message) }
+      Absent => FlexAwsQueueRefused { cause: c }
+    }
+  }
+}
+
+fn flex_aws_notice_step(state: FlexAwsLoopState) -> FlexAwsNoticeStep {
+  if count(state.regions) == 0 { FlexAwsNoticeStep { state: state, lines: [], kept: "" } } else {
+    let queues = map(state.regions, r => FlexAwsStepQueue { region: r, queue: flex_aws_read_queue(region: r, apply: true) })
+    let queue_lines = flat_map(queues, q => flex_aws_step_queue_line(region: q.region, q: q.queue))
+    let took = flat_map(queues, q => flex_aws_step_messages(region: q.region, q: q.queue))
+    let received = flex_aws_notices(messages: map(took, t => t.message))
+    let st = FlexAwsLoopState { held: state.held, swept_unix: state.swept_unix, regions: state.regions, taken: concat(state.taken, took) }
+    let rows_read = Filesystem.Read(path: router_dev_srv1_host_state_dir() + "/upstreams.json")
+    if !rows_read.success { FlexAwsNoticeStep { state: st, lines: concat(queue_lines, [concat("notice-step router REFUSED unreadable: ", rows_read.error)]), kept: "" } } else {
+      let pending = flex_aws_notices_routed(notices: concat(received, st.held), routed: flex_aws_routed_ids(current: rows_read.content))
+      if count(pending) == 0 { FlexAwsNoticeStep { state: st, lines: queue_lines, kept: "" } } else {
+        match observer_clock_read() {
+          ObserverClockUnreadable { detail: d } => FlexAwsNoticeStep { state: st, lines: concat(queue_lines, [concat("notice-step REFUSED the clock could not be read: ", d)]), kept: "" }
+          ObserverClockObserved { instant: at } => {
+            let now_unix = observer_instant_millis(instant: at) / milliseconds_per_second()
+            let held = flex_aws_held_with(held: st.held, more: pending)
+            let w = Filesystem.Write(path: flex_aws_held_path(), content: flex_aws_held_json(held: held))
+            let ids = map(pending, n => flex_aws_notice_instance(n: n) as String)
+            let converged = flex_aws_router_converge(owned: [], creds: [], blind: true, withdrawn: ids, now_unix: now_unix)
+            FlexAwsNoticeStep {
+              state: FlexAwsLoopState { held: held, swept_unix: st.swept_unix, regions: st.regions, taken: st.taken },
+              lines: concat(queue_lines, concat([join(["notice-step at=", to_string(now_unix), " withdrawing=", join(ids, ","), if w.success { "" } else { concat(" NOT KEPT: ", w.error) }], "")], converged.lines)),
+              kept: if w.success { "" } else { w.error },
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+type FlexAwsStepQueue {
+  region: NonEmptyStr
+  queue: FlexAwsQueue
+}
+
+// One more step after `prev`, when the pass applies with the router; its lines and any refused write accumulate.
+fn flex_aws_step_after(prev: FlexAwsNoticeStep, on: Bool) -> FlexAwsNoticeStep {
+  if !on { prev } else {
+    let s = flex_aws_notice_step(state: prev.state)
+    FlexAwsNoticeStep { state: s.state, lines: concat(prev.lines, s.lines), kept: flex_aws_kept_join(a: prev.kept, b: s.kept) }
+  }
+}
+
+type FlexAwsScanned {
+  scans: List<FlexAwsRegionScan>
+  step: FlexAwsNoticeStep
+}
+
+fn flex_aws_scan_then_step(acc: FlexAwsScanned, region: NonEmptyStr, apply: Bool, now_unix: Int, on: Bool) -> FlexAwsScanned {
+  let s = flex_aws_scan_region(region: region, apply: apply, now_unix: now_unix)
+  FlexAwsScanned { scans: concat(acc.scans, [s]), step: flex_aws_step_after(prev: acc.step, on: on) }
+}
+
+// The regions holding a live card of ours, once each.
+fn flex_aws_live_regions(owned: List<FlexAwsOwnedIn>) -> List<NonEmptyStr> {
+  distinct_by_key(xs: map(owned |> filter(o => flex_aws_live(i: o.instance)), o => o.region), key: r => r as String)
+}
+
 type FlexAwsPassResult {
   text: String
   state: FlexAwsLoopState
@@ -1427,13 +1560,17 @@ type FlexAwsPassResult {
 // and heartbeat, and blocks every launch.
 fn flex_aws_pass_text(policy: FlexAwsApplyPolicy, router: Bool, cards: Int, now_unix: Int, state: FlexAwsLoopState) -> FlexAwsPassResult {
   let apply = match policy.actuation { Apply => true  Plan => false }
-  let scans = map(flex_aws_scan_regions, r => flex_aws_scan_region(region: r, apply: apply, now_unix: now_unix))
+  // 0. The notice step at the start, and again after each region's scan.
+  let on = router && apply
+  let scanned = fold(flex_aws_scan_regions, init: FlexAwsScanned { scans: [], step: flex_aws_step_after(prev: FlexAwsNoticeStep { state: state, lines: [], kept: "" }, on: on) }, f: (acc, r) => flex_aws_scan_then_step(acc: acc, region: r, apply: apply, now_unix: now_unix, on: on))
+  let scans = scanned.scans
+  let stepped = scanned.step
   let owned_in = flat_map(scans, x => flex_aws_scan_owned(s: x))
   let owned_read = map(owned_in, o => o.instance)
   let blind = flat_map(scans, x => flex_aws_scan_blind(s: x))
   let any_blind = count(blind) > 0
   let candidates = flat_map(scans, x => flex_aws_scan_candidates(s: x))
-  let messages = flat_map(scans, x => flex_aws_scan_messages(s: x))
+  let messages = concat(flat_map(scans, x => flex_aws_scan_messages(s: x)), stepped.state.taken)
   let quotas = flat_map(scans, x => flex_aws_scan_quota(s: x))
   // 1. The purchase in flight, read back by its token -- first, because the card it may have made is one the roster
   // may not list yet, and a notice for that card is not settled by its absence (product.fabric.flex_aws_apply
@@ -1443,7 +1580,7 @@ fn flex_aws_pass_text(policy: FlexAwsApplyPolicy, router: Bool, cards: Int, now_
   let purchase = flex_aws_purchase_card(intent: intent)
   // 2. Notices: kept in custody first; then the card is withdrawn on this pass whatever the write does; acknowledged
   // only once read back.
-  let intake = flex_aws_take_notices_at(path: flex_aws_held_path(), received: flex_aws_notices(messages: map(messages, m => m.message)), state: state, owned: owned_read, blind: any_blind, purchase: purchase, apply: apply)
+  let intake = flex_aws_take_notices_at(path: flex_aws_held_path(), received: flex_aws_notices(messages: map(messages, m => m.message)), state: stepped.state, owned: owned_read, blind: any_blind, purchase: purchase, apply: apply)
   let notices = intake.notices
   let held = intake.held
   let notice_marks = if apply { flex_aws_notice_marks(owned: owned_read, notices: notices, now_unix: now_unix) } else { [] }
@@ -1463,6 +1600,9 @@ fn flex_aws_pass_text(policy: FlexAwsApplyPolicy, router: Bool, cards: Int, now_
   // 3. The router, from the withdrawn roster; rows of cards in unreadable regions are kept unless a notice names them.
   let withdrawn = map(notices, n => flex_aws_notice_instance(n: n) as String)
   let converged = if router && apply { flex_aws_router_converge(owned: owned1, creds: creds, blind: any_blind, withdrawn: withdrawn, now_unix: now_unix) } else { FlexAwsRouterConverge { lines: ["router=skipped"], revision: none, reloaded: false } }
+  // 3b. The notice step again, for a warning that arrived since the scans.
+  let regions = flex_aws_live_regions(owned: owned1)
+  let step_mid = flex_aws_step_after(prev: FlexAwsNoticeStep { state: FlexAwsLoopState { held: held, swept_unix: state.swept_unix, regions: regions, taken: [] }, lines: [], kept: "" }, on: on)
   // 4. The router's reading.
   let live_ids = map(owned1 |> filter(o => flex_aws_live(i: o.instance)), o => o.instance.instance_id)
   let demand_read = if router { flex_aws_router_demand(max_cards: cards, instance_ids: live_ids, apply: apply) } else { AwsCliReadOk { value: FlexAwsDemandFixed { cards: cards } } }
@@ -1497,6 +1637,8 @@ fn flex_aws_pass_text(policy: FlexAwsApplyPolicy, router: Bool, cards: Int, now_
   let cleanup_lines = if apply { flex_aws_cleanup_terminated(owned: owned2) } else { [] }
   let sweep_due = apply && ((now_unix - state.swept_unix) >= flex_aws_sweep_interval_seconds)
   let sweep_lines = if sweep_due { flex_aws_sweep_orphans(scans: scans, keep: intent.card, now_unix: now_unix) } else { [] }
+  // 7b. The notice step once more, before the decision and its write.
+  let step_late = flex_aws_step_after(prev: step_mid, on: on)
   // 8. The decision, over the roster as the marks left it and the purchase in flight. An incomplete inventory or an
   // unreadable intent launches nothing.
   let owned = map(owned2, o => o.instance)
@@ -1519,7 +1661,7 @@ fn flex_aws_pass_text(policy: FlexAwsApplyPolicy, router: Bool, cards: Int, now_
         Absent => concat("write=drain REFUSED no region for ", i as String)
       }
       FlexAwsTerminate { instance_id: i, why: _ } => match flex_aws_region_of(owned: owned2, instance_id: i) {
-        Present { value: r } => flex_aws_terminate(region: r, instance_id: i, queue: flex_aws_scan_queue(scans: scans, region: r))
+        Present { value: r } => flex_aws_terminate(region: r, instance_id: i, queue: flex_aws_queue_with(q: flex_aws_scan_queue(scans: scans, region: r), region: r, taken: stepped.state.taken))
         Absent => concat("write=terminate REFUSED no region for ", i as String)
       }
       FlexAwsLaunch { candidate: c, max_price: _, fallbacks: f } => flex_aws_launch(attempts: concat([c], f))
@@ -1529,8 +1671,8 @@ fn flex_aws_pass_text(policy: FlexAwsApplyPolicy, router: Bool, cards: Int, now_
   let text = join(concat(concat(
     [join(["aws-pass mode=", if apply { "apply" } else { "plan" }, " now=", to_string(now_unix)], ""), demand_line],
     concat(map(scans, x => flex_aws_scan_line(s: x)), concat(owned_lines, map(messages, m => flex_aws_notice_line(m: m.message))))),
-    concat(flex_aws_ranked_lines(cs: candidates), concat(concat(concat(concat(noticed.lines, concat(acked, held_line)), concat(intent.lines, delivered)), concat(converged.lines, if reload_line == "" { [] } else { [reload_line] })), concat(concat(clocked.lines, concat([heartbeat_line], concat(cleanup_lines, sweep_lines))), [decided, written])))), "\n")
-  FlexAwsPassResult { text: text, state: FlexAwsLoopState { held: held, swept_unix: if sweep_due { now_unix } else { state.swept_unix } }, kept: intake.kept }
+    concat(flex_aws_ranked_lines(cs: candidates), concat(concat(concat(concat(noticed.lines, concat(acked, held_line)), concat(intent.lines, delivered)), concat(concat(stepped.lines, converged.lines), if reload_line == "" { [] } else { [reload_line] })), concat(concat(concat(step_late.lines, clocked.lines), concat([heartbeat_line], concat(cleanup_lines, sweep_lines))), [decided, written])))), "\n")
+  FlexAwsPassResult { text: text, state: FlexAwsLoopState { held: step_late.state.held, swept_unix: if sweep_due { now_unix } else { state.swept_unix }, regions: regions, taken: step_late.state.taken }, kept: flex_aws_kept_join(a: flex_aws_kept_join(a: stepped.kept, b: intake.kept), b: step_late.kept) }
 }
 
 // AN INCOMPLETE INVENTORY LAUNCHES NOTHING: a card in a region whose ownership could not be read may exist, so
@@ -1704,7 +1846,7 @@ fn flex_aws_tick(policy: FlexAwsApplyPolicy, router: Bool, cards: Int, state: Fl
 // it only by observing that.
 fn flex_aws_ticks(policy: FlexAwsApplyPolicy, router: Bool, cards: Int, ticks: Int, wait: Int) -> String {
   match policy.actuation {
-    Plan => flex_aws_ticks_from(policy: policy, router: router, cards: cards, ticks: ticks, wait: wait, state: FlexAwsLoopState { held: [], swept_unix: 0 })
+    Plan => flex_aws_ticks_from(policy: policy, router: router, cards: cards, ticks: ticks, wait: wait, state: FlexAwsLoopState { held: [], swept_unix: 0, regions: [], taken: [] })
     Apply => match flex_aws_apply_hold_take() {
       FlexAwsApplyHoldRefused { cause: c } => concat("THE APPLY HOLD WAS NOT TAKEN: ", c)
       FlexAwsApplyHoldTaken { held: h } => {
