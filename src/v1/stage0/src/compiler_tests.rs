@@ -606,7 +606,18 @@ mod compiler_tests {
                 &go_spec.tco.temp_var_prefix,
                 "continue",
             );
-            let src = concat!(
+            let compile_fixture = |src: &str| {
+                crate::v1_compiler_compile::compile_sources(
+                    std::rc::Rc::new(im::vector![std::rc::Rc::new(
+                        crate::v1_compiler_compile::SourceFile {
+                            path: "tco_slot_fixture.dag".to_string(),
+                            content: src.to_string(),
+                        }
+                    )]),
+                    crate::v1_compiler_artifact::RenderTarget::Rust,
+                )
+            };
+            let shadowing = compile_fixture(concat!(
                 "module tco_slot_fixture\n",
                 "fn walk(acc: Int, n: Int) -> Int {\n",
                 "  if n == 0 { acc } else {\n",
@@ -614,16 +625,24 @@ mod compiler_tests {
                 "    walk(acc, n - 1)\n",
                 "  }\n",
                 "}\n",
+            ));
+            assert!(
+                shadowing.diagnostics.iter().any(|e| matches!(
+                    &e.diagnostic,
+                    crate::v1_std_core::CompilerDiagnostic::BinderShadowsVisibleName { binder, .. } if binder == "acc"
+                )),
+                "a let that hides the parameter it rebinds refuses, got {:?}",
+                shadowing.diagnostics
             );
-            let compiled = crate::v1_compiler_compile::compile_sources(
-                std::rc::Rc::new(im::vector![std::rc::Rc::new(
-                    crate::v1_compiler_compile::SourceFile {
-                        path: "tco_slot_fixture.dag".to_string(),
-                        content: src.to_string(),
-                    }
-                )]),
-                crate::v1_compiler_artifact::RenderTarget::Rust,
-            );
+            let compiled = compile_fixture(concat!(
+                "module tco_slot_fixture\n",
+                "fn walk(acc: Int, n: Int) -> Int {\n",
+                "  if n == 0 { acc } else {\n",
+                "    let shadowed_acc = acc + 1\n",
+                "    walk(shadowed_acc, n - 1)\n",
+                "  }\n",
+                "}\n",
+            ));
             assert!(
                 compiled.diagnostics.is_empty(),
                 "fixture must compile, got {:?}",
