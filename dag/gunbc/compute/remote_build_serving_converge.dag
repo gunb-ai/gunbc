@@ -35,14 +35,20 @@ import gunbc.compute.remote_build_serving_setup { serving_toolchain_line_names_c
   serving_assessment_settled, serving_assessment_runnable, serving_assessment_receipt_text, serving_diagnostic_ledger_text,
   ServingLegFailure, ServingPlanInput, ServingLedgerRowObserved, serving_ledger_item,
   serving_passwd_uid, serving_gate_and, serving_account_presence_gate,
-  slice_cap_reason_text,
+  slice_cap_reason_text, serving_deviation_text, serving_membership_groups,
+  UserManagerCredential, UserManagerNotRunning, UserManagerRunning, UserManagerRestartStanding, RestartAdmissible,
+  PinnedFileObserved,
 }
+import gunbc.fleet.fleet_posix_accounts { FleetOwnedGroup, HostOwnedGroup }
+import extdeps.linux.procfs { procfs_pid_file_path, procfs_status_supplementary_gids }
+import extdeps.linux.etc_group { etc_group_entries, etc_group_entry_named }
 import gunbc.compute.unit_bounds {
   user_work_slice_cgroup_admission, SliceCapped, SliceUncapped, SliceUnknown,
   gunbc_user_work_scope_command,
 }
-import extdeps.systemd.systemd_run { SystemdRunCommandReading, SystemdRunCommandReady, SystemdRunCommandRefused, systemd_run_option_words_refused_cause_detail }
-import extdeps.access.posix { FileMode, file_mode_octal }
+import extdeps.systemd.systemd_run { SystemdRunCommandReading, SystemdRunCommandReady, SystemdRunCommandRefused, systemd_run_option_words_refused_cause_detail, systemd_run_version_command, systemd_run_user_wait_command, SystemdSummaryPrintingWaitReady, SystemdSummaryPrintingWaitRefused, systemd_run_wait_summary, summary_format_standing, SystemdRunWaitSummary, ServiceResultRead, ServiceResultSuccess, ServiceResultExitCode }
+import extdeps.virtualization.firecracker { firecracker_requires_kvm_device }
+import extdeps.access.posix { FileMode, file_mode_octal, file_mode_of_octal_text }
 import extdeps.languages.json.emit { json_object, json_kv, json_string, serialize_json }
 import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused, GoalSatisfied, GoalDiverged, GoalIndeterminate, GoalAssessmentRefused }
 import std.algebra { trim, string_contains, non_empty_to_list, FreeSemigroup, list_sort_by_key, int_total_order }
@@ -57,7 +63,7 @@ import extdeps.tools.stat { stat_owner_user_name_command, stat_owner_group_name_
 import extdeps.sudo.elevation { sudo_elevate_argv, sudo_elevate_as_command }
 import extdeps.exec.command { ArgvCommand, argv_words, LocalExec, env_prefixed_command, env_prefixed_command_in }
 import extdeps.shadow.account_creation { groupadd_with_gid_argv, useradd_declared_account_argv, usermod_append_group_argv }
-import extdeps.tools.gnu_coreutils {true_command, cat_command, mktemp_directory_command, coreutils_install_file_owned_argv, install_directory_owned_argv_command }
+import extdeps.tools.gnu_coreutils {true_command, date_utc_epoch_seconds_command, cat_command, mktemp_directory_command, coreutils_install_file_owned_argv, install_directory_owned_argv_command }
 import extdeps.posix.test_utility { test_directory_command, test_executable_command, test_regular_file_command }
 // PR-1c: the identity sidecar leg reads the file through the ONE serve-side identity reader (single
 // format authority, so the converge writer and the serve reader cannot drift) and carries the result as
@@ -76,11 +82,14 @@ import gunbc.live_deploy.emit { user_work_slice_unit_file_for_host_ceiling, User
 import gunbc.live_deploy.slice_bounds { user_work_slice_unit_name, user_work_slice_memory_swap_max, user_work_slice_memory_high_of, UserWorkSliceHighDerived, UserWorkSliceHighGapExceedsMax }
 import gunbc.live_deploy.spec { gunbc_user_work_slice_unit_path }
 import extdeps.systemd.unit_file { serialize_systemd_unit_file }
-import extdeps.systemd.systemctl { systemctl_user_daemon_reload_argv, systemctl_user_start_for_uid_argv, systemctl_user_show_for_uid_argv, systemctl_show_property_value, systemctl_user_manager_unreachable }
-import extdeps.systemd { SystemdUnitProperty, MemoryMax, MemoryHigh, MemorySwapMax, systemd_unit_property_wire, SystemdCgroupMemoryLimit, MemoryLimitAbsent, MemoryLimitBytes, MemoryLimitUnbounded, parse_systemd_memory_limit_show }
+import gunbc.systemd_unit_names { serving_manager_work_unit_prefixes }
+import gunbc.systemctl_list_units { systemctl_list_units_line_nonempty, systemctl_list_units_line_as_unit }
+import extdeps.systemd.systemctl { systemctl_list_user_units_for_uid_argv, systemd_user_manager_unit, systemctl_show_property_argv, systemctl_restart_argv, systemctl_user_daemon_reload_argv, systemctl_user_start_for_uid_argv, systemctl_user_show_for_uid_argv, systemctl_show_property_value, systemctl_user_manager_unreachable }
+import extdeps.systemd { SystemdUnitProperty, MainPID, MemoryMax, MemoryHigh, MemorySwapMax, systemd_unit_property_wire, SystemdCgroupMemoryLimit, MemoryLimitAbsent, MemoryLimitBytes, MemoryLimitUnbounded, parse_systemd_memory_limit_show }
 // The user-manager leg reads Linger and enables it through the one shared loginctl model (unelevated read,
 // elevated enable) -- the same argv the runner lane uses, never a second spelling.
-import extdeps.systemd.loginctl { loginctl_show_user_linger_command, loginctl_enable_linger_argv, loginctl_linger_reading, LoginctlLingerEnabled, LoginctlLingerDisabled, LoginctlLingerUnread }
+import gunbc.compute.remote_build_admission_hold { remote_build_admission_hold_dir, remote_build_admission_hold_path, remote_build_admission_hold_term_seconds, admission_hold_text }
+import extdeps.systemd.loginctl { loginctl_show_user_sessions_command, loginctl_sessions_reading, LoginctlSessions, LoginctlSessionsUnread, loginctl_show_user_linger_command, loginctl_enable_linger_argv, loginctl_linger_reading, LoginctlLingerEnabled, LoginctlLingerDisabled, LoginctlLingerUnread }
 // The slice's memory controls carry the same typed value the reader uses (gunbc.compute.unit_bounds::
 // observed_cgroup_bound), so the cap comparison and the wrap admission share one carrier; the VALUE itself is
 // decoded by the one systemctl-show authority, extdeps.systemd::parse_systemd_memory_limit_show, below.
@@ -91,6 +100,8 @@ import extdeps.github.actions_environment { github_sha_variable_name }
 import extdeps.rust.rustup {rustup_toolchain_file_channel, rustup_toolchain_list_command, RustupChannelNamed, RustupChannelAbsent, RustupChannelUnsupportedForm, rustup_toolchain_install_command,
   rustup_init_release, rustup_init_url, rustup_linux_gnu_triple, rustup_init_install_command }
 import extdeps.tools.curl { curl_download_command }
+import extdeps.tools.tar { tar_extract_member_command }
+import gunbc.host.pinned_upstream_file { PinnedUpstreamFile, PinnedWholeFile, PinnedArchiveMember, pinned_file_installed_sha256 }
 import extdeps.tools.chmod { chmod_set_mode_command, chmod_binary_path }
 import extdeps.tools.gnu_coreutils { rm_recursive_force_command }
 
@@ -619,6 +630,208 @@ fn serving_leg_linger(item: String, target: SshTarget, context: FleetSshExecutio
   }
 }
 
+// THE SERVING USER MANAGER'S EFFECTIVE CREDENTIAL. /etc/group says what a NEW login gets; the manager that
+// spawns the compute and VM units (user@<uid>.service, the lingering `systemd --user`) holds whatever groups
+// it had when it started. Read in two unelevated legs: the system manager's MainPID for the unit, then that
+// process's /proc/<pid>/status Groups line (status is world-readable). MainPID 0 is "no manager running",
+// a proven fact rather than an unread one. Any other unreadable step is an unknown.
+fn serving_leg_user_manager_groups(target: SshTarget, context: FleetSshExecutionContext, account: String, uid: Int?) -> ObservationAttempt<UserManagerCredential, ServingLegFailure> {
+  let item = "user_manager.groups"
+  match uid {
+    Absent => ObservationRefused { cause: ServingLegFailure { item: item, cause: "account uid unknown; the manager unit is not locatable" } }
+    Present { value: u } => match serving_leg_read(item: item, target: target, context: context, argv: systemctl_show_property_argv(unit: systemd_user_manager_unit(uid: u), property: MainPID)) {
+      ObservationRefused { cause: c } => ObservationRefused { cause: c }
+      ObservationEstablished { observed: out } => {
+        let pid = trim(s: out)
+        if pid == "0" {
+          ObservationEstablished { observed: UserManagerNotRunning }
+        } else if pid == "" {
+          ObservationRefused { cause: ServingLegFailure { item: item, cause: "systemctl show printed no MainPID" } }
+        } else {
+          match serving_leg_read(item: item, target: target, context: context, argv: argv_words(command: cat_command(path: procfs_pid_file_path(pid: pid, file: "status")))) {
+            ObservationRefused { cause: c } => ObservationRefused { cause: c }
+            ObservationEstablished { observed: status } => match procfs_status_supplementary_gids(content: status) {
+              Absent => ObservationRefused { cause: ServingLegFailure { item: item, cause: "the manager's /proc status carries no readable Groups line" } }
+              Present { value: gids } => ObservationEstablished { observed: UserManagerRunning { gids: gids, live_work_units: serving_leg_manager_work_units(target: target, context: context, uid: u), kvm_from_work_unit: serving_leg_kvm_from_work_unit(target: target, context: context, account: account, uid: u) } }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// The pinned-file write for a deviation's path: the desired row at that path. Absent, wrong bytes and wrong
+// mode share one remedy, because the install rewrites bytes and mode together.
+fn converge_pinned_file_write(acc: ConvergeDraft, d: RemoteBuildServingDesired, path: FilePath) -> ConvergeDraft {
+  match first_where(d.pinned_files, keep: f => (f.install_path as String) == (path as String)) {
+    Present { value: f } => ConvergeDraft { writes: concat([EnsurePinnedFile { file: f }], acc.writes), unhandled: acc.unhandled }
+    Absent => converge_draft_unhandled(acc, concat("pinned_file:", path as String))
+  }
+}
+
+// ONE PINNED FILE OBSERVED: presence, then under a confirmed-present file its sha256 and its mode. One
+// hash of one path; nothing is fetched.
+fn serving_leg_pinned_file(elevation: ObservationAttempt<Bool, ServingLegFailure>, target: SshTarget, context: FleetSshExecutionContext, f: PinnedUpstreamFile) -> PinnedFileObserved {
+  let path = f.install_path as String
+  let present = serving_leg_test(elevation: elevation, item: concat("pinned_file:", path), target: target, context: context, probe: test_regular_file_command(path: path))
+  match present {
+    ObservationEstablished { observed: false } => PinnedFileObserved { path: f.install_path, present: present, sha256: Absent, mode: Absent }
+    _ => PinnedFileObserved {
+      path: f.install_path,
+      present: present,
+      sha256: Present { value: serving_leg_sha256(item: concat("pinned_file:", path, ".sha256"), target: target, context: context, path: path) },
+      mode: Present { value: serving_leg_stat(item: concat("pinned_file:", path, ".mode"), target: target, context: context, stat_argv: stat_mode_argv(path: path)) },
+    }
+  }
+}
+
+// THE PINNED-FILE INSTALL. In a private staging directory owned by the connecting user: fetch the url,
+// REQUIRE the fetched bytes to hash to the row's fetched_sha256 (a mismatch refuses: nothing is unpacked or
+// installed), take the named member out of the archive for a member row and require ITS hash too, create the
+// row's directories root-owned, install the file at its owner and mode, and read its sha256 back from the
+// install path. The staging directory is removed whatever happened; a failed removal is reported.
+fn converge_install_pinned_file(target: SshTarget, context: FleetSshExecutionContext, f: PinnedUpstreamFile) -> ConvergeStep {
+  match converge_private_stage_dir(target: target, context: context) {
+    StageFailed { cause: c } => StepFailed { cause: c }
+    StageReady { dir: stage } => {
+      let installed = converge_pinned_file_from_stage(target: target, context: context, f: f, stage: stage)
+      let cleanup = converge_exec_step(outcome: typed_argv_exec_over_fleet_ssh_posix(kind: ProvisioningLeg, target: target, context: context, argv: argv_words(command: rm_recursive_force_command(path: stage))))
+      match installed {
+        StepFailed { cause: c } => StepFailed { cause: c }
+        StepDone => match cleanup {
+          StepDone => StepDone
+          StepFailed { cause: c } => StepFailed { cause: join([f.install_path as String, " installed, but removing its staging directory ", stage, " failed: ", c], "") }
+        }
+      }
+    }
+  }
+}
+
+fn converge_pinned_file_from_stage(target: SshTarget, context: FleetSshExecutionContext, f: PinnedUpstreamFile, stage: String) -> ConvergeStep {
+  let fetched = concat(stage, "/fetched")
+  let what = f.install_path as String
+  match converge_exec_step(outcome: typed_argv_exec_over_fleet_ssh_posix(kind: ProvisioningLeg, target: target, context: context, argv: argv_words(command: curl_download_command(url: f.url as String, destination: fetched)))) {
+    StepFailed { cause: c } => StepFailed { cause: concat(what, " fetch: ", c) }
+    StepDone => match converge_pinned_digest_step(what: concat(what, " fetched bytes"), read: serving_leg_sha256(item: "pinned_file.fetched.sha256", target: target, context: context, path: fetched), want: f.fetched_sha256 as String) {
+      StepFailed { cause: c } => StepFailed { cause: c }
+      StepDone => match converge_pinned_source(target: target, context: context, f: f, stage: stage, fetched: fetched) {
+        PinnedSourceFailed { cause: c } => StepFailed { cause: c }
+        PinnedSourceReady { path: source } => match converge_pinned_directories(target: target, context: context, row: f, dirs: f.directories) {
+          StepFailed { cause: c } => StepFailed { cause: c }
+          StepDone => match converge_sudo(kind: ProvisioningLeg, target: target, context: context, argv: sudo_elevate_argv(command: coreutils_install_file_owned_argv(mode: file_mode_octal(mode: f.mode) as NonEmptyStr, owner: f.owner, group: f.group, source: source, dest: what))) {
+            StepFailed { cause: c } => StepFailed { cause: concat(what, " install: ", c) }
+            StepDone => converge_pinned_digest_step(what: concat(what, " installed file"), read: serving_leg_sha256(item: concat("pinned_file:", what, ".sha256"), target: target, context: context, path: what), want: pinned_file_installed_sha256(f: f) as String)
+          }
+        }
+      }
+    }
+  }
+}
+
+// A digest that must match: equal is done; a different digest refuses and names both, so the receipt says
+// which bytes arrived. An unreadable digest is a failed step too.
+fn converge_pinned_digest_step(what: String, read: ObservationAttempt<String, ServingLegFailure>, want: String) -> ConvergeStep {
+  match read {
+    ObservationEstablished { observed: got } => if got == want { StepDone } else {
+      StepFailed { cause: join([what, " hash ", got, ", the row pins ", want, "; refused, nothing installed from them"], "") }
+    }
+    ObservationRefused { cause: c } => StepFailed { cause: join([what, " sha256 unreadable: ", c.cause], "") }
+  }
+}
+
+type PinnedSource
+  = PinnedSourceReady { path: String }
+  | PinnedSourceFailed { cause: String }
+
+// The file to install from: the fetched bytes themselves, or the named member extracted from them and
+// verified against its own digest.
+fn converge_pinned_source(target: SshTarget, context: FleetSshExecutionContext, f: PinnedUpstreamFile, stage: String, fetched: String) -> PinnedSource {
+  match f.source {
+    PinnedWholeFile => PinnedSourceReady { path: fetched }
+    PinnedArchiveMember { member: m, member_sha256: h, member_digest_standing: _ } => {
+      // The private staging directory itself is the extract root: it exists, and only the connecting user can
+      // write into it, so nothing can be swapped in between the extract and the install.
+      let into = stage
+      match converge_exec_step(outcome: typed_argv_exec_over_fleet_ssh_posix(kind: ProvisioningLeg, target: target, context: context, argv: argv_words(command: tar_extract_member_command(archive: fetched, into_directory: into, member: m as String)))) {
+        StepFailed { cause: c } => PinnedSourceFailed { cause: join(["extracting ", m as String, ": ", c], "") }
+        StepDone => {
+          let member_path = join([into, "/", m as String], "")
+          match converge_pinned_digest_step(what: concat("archive member ", m as String), read: serving_leg_sha256(item: "pinned_file.member.sha256", target: target, context: context, path: member_path), want: h as String) {
+            StepFailed { cause: c } => PinnedSourceFailed { cause: c }
+            StepDone => PinnedSourceReady { path: member_path }
+          }
+        }
+      }
+    }
+  }
+}
+
+// The row's directories, outermost first, each at the row's owner, group and directory mode.
+fn converge_pinned_directories(target: SshTarget, context: FleetSshExecutionContext, row: PinnedUpstreamFile, dirs: List<FilePath>) -> ConvergeStep {
+  fold(dirs, init: StepDone, f: (step, dir) => match step {
+    StepFailed { cause: c } => StepFailed { cause: c }
+    StepDone => match converge_sudo(kind: ProvisioningLeg, target: target, context: context, argv: sudo_elevate_argv(command: argv_words(command: install_directory_owned_argv_command(mode: row.directory_mode, owner: row.owner, group: row.group, path: dir as String)))) {
+      StepDone => StepDone
+      StepFailed { cause: c } => StepFailed { cause: join(["directory ", dir as String, ": ", c], "") }
+    }
+  })
+}
+
+// THE END CHECK: a transient unit the account's OWN manager starts opens /dev/kvm for reading and writing.
+// It runs as the account through sudo -u with the account's bus, so systemd-run is only the client and the
+// unit gets the manager's credential, exactly as a compute seat does. The answer is the unit's own Result
+// from the summary systemd-run prints (systemd_run_wait_summary), never the transport's exit status:
+// success means the device opened, exit-code means test refused it, and anything else is an unknown.
+data serving_kvm_probe_unit_prefix: String = "gunbc-kvm-probe-"
+
+fn serving_kvm_probe_argv() -> List<String> {
+  ["test", "-r", firecracker_requires_kvm_device as String, "-a", "-w", firecracker_requires_kvm_device as String]
+}
+
+fn serving_leg_kvm_from_work_unit(target: SshTarget, context: FleetSshExecutionContext, account: String, uid: Int) -> ObservationAttempt<Bool, ServingLegFailure> {
+  let item = "user_manager.kvm"
+  let env = user_session_launcher_env(runtime_dir: user_session_runtime_dir(uid: uid))
+  match systemd_run_version_command() {
+    SystemdRunCommandRefused { cause: c } => ObservationRefused { cause: ServingLegFailure { item: item, cause: systemd_run_option_words_refused_cause_detail(cause: c) } }
+    SystemdRunCommandReady { command: version } => match converge_as_user_outcome(kind: ProbeLeg, target: target, context: context, account: account, argv: argv_words(command: env_prefixed_command(bindings: env, command: version))) {
+      TypedArgvExecRefused { reason: r } => ObservationRefused { cause: ServingLegFailure { item: item, cause: concat("systemd-run --version refused: ", r) } }
+      TypedArgvExecOverran { deadline: d } => ObservationRefused { cause: ServingLegFailure { item: item, cause: typed_argv_exec_overran_reason(leg_hint: "kvm probe", deadline: d) } }
+      TypedArgvExecConverged { result: vr } => match systemd_run_user_wait_command(unit: concat(serving_kvm_probe_unit_prefix, to_string(uid)) as NonEmptyStr, properties: [], setenv_bindings: [], command_argv: serving_kvm_probe_argv()) {
+        SystemdSummaryPrintingWaitRefused { cause: c } => ObservationRefused { cause: ServingLegFailure { item: item, cause: systemd_run_option_words_refused_cause_detail(cause: c) } }
+        SystemdSummaryPrintingWaitReady { wait: w } => match converge_as_user_outcome(kind: ProbeLeg, target: target, context: context, account: account, argv: argv_words(command: env_prefixed_command(bindings: env, command: w.command))) {
+          TypedArgvExecRefused { reason: r } => ObservationRefused { cause: ServingLegFailure { item: item, cause: concat("kvm probe refused: ", r) } }
+          TypedArgvExecOverran { deadline: d } => ObservationRefused { cause: ServingLegFailure { item: item, cause: typed_argv_exec_overran_reason(leg_hint: "kvm probe", deadline: d) } }
+          TypedArgvExecConverged { result: r } => serving_kvm_probe_reading(summary: systemd_run_wait_summary(launcher: w, standing: summary_format_standing(version_line: vr.stdout), stderr: r.stderr))
+        }
+      }
+    }
+  }
+}
+
+fn serving_kvm_probe_reading(summary: SystemdRunWaitSummary) -> ObservationAttempt<Bool, ServingLegFailure> {
+  match summary.result {
+    ServiceResultRead { result: ServiceResultSuccess } => ObservationEstablished { observed: true }
+    ServiceResultRead { result: ServiceResultExitCode } => ObservationEstablished { observed: false }
+    _ => ObservationRefused { cause: ServingLegFailure { item: "user_manager.kvm", cause: "the probe unit's result was not success or exit-code" } }
+  }
+}
+
+// THE MANAGER'S LIVE WORK UNITS: `systemctl --user --machine=<uid>@ list-units` of active, activating and
+// deactivating services whose names carry a work-unit prefix (gunbc.systemd_unit_names
+// serving_manager_work_unit_prefixes), run under sudo so it reaches the account's manager. Each output row
+// starts with the unit id. A failed listing is an unknown, never an empty population.
+fn serving_leg_manager_work_units(target: SshTarget, context: FleetSshExecutionContext, uid: Int) -> ObservationAttempt<List<String>, ServingLegFailure> {
+  let patterns = map(serving_manager_work_unit_prefixes(), p => concat(p, "*"))
+  match serving_leg_read(item: "user_manager.work_units", target: target, context: context, argv: sudo_elevate_argv(command: systemctl_list_user_units_for_uid_argv(uid: uid, patterns: patterns))) {
+    ObservationRefused { cause: c } => ObservationRefused { cause: c }
+    ObservationEstablished { observed: out } => ObservationEstablished { observed: map(
+      filter(split(s: trim(out), delimiter: "\n"), line => systemctl_list_units_line_nonempty(line: line)),
+      line => systemctl_list_units_line_as_unit(line: line) as String,
+    ) }
+  }
+}
+
 fn observe_host_reads(target: SshTarget, context: FleetSshExecutionContext, d: RemoteBuildServingDesired, pin: ServingPlanInput) -> ServingObservedView {
   // The elevation precondition is read ONCE and handed to the sudo-dependent legs (typed precondition, not
   // a per-leg re-check). If 'sudo -n true' is refused, the 'test'-based legs short-circuit to refused, and
@@ -757,8 +970,14 @@ fn observe_host_reads(target: SshTarget, context: FleetSshExecutionContext, d: R
     user_work_slice_high: slice_cap.high,
     user_work_slice_swap: slice_cap.swap,
     user_manager_linger: linger,
+    // A confirmed-absent account has no manager; a present one is read from the manager's own process.
+    user_manager_groups: match account_gate {
+      ObservationEstablished { observed: false } => ObservationEstablished { observed: UserManagerNotRunning }
+      _ => serving_leg_user_manager_groups(target: target, context: context, account: d.account_name, uid: serving_uid)
+    },
     target_arch: serving_leg_arch(item: "host.arch", target: target, context: context),
     ledger_rows: map(d.ledger_dirs, t => serving_ledger_row_read(target: target, context: context, t: t)),
+    pinned_files: map(d.pinned_files, f => serving_leg_pinned_file(elevation: elevation, target: target, context: context, f: f)),
   )
   ServingObservedView { desired: d, observed: o }
 }
@@ -893,8 +1112,18 @@ fn remote_build_serving_observe_ci_wet() -> ProcessExit {
 // serving_assessment_receipt_text and never echoes an action's content.
 type ConvergeAction =
     EnsureGroup { name: String, gid: Int }
-  | EnsureAccount { name: String, uid: Int, gid: Int, primary_group: String, home: String, shell: String, supplementary: List<NonEmptyStr> }
-  | EnsureGroupMembership { group_name: String, group_gid: Int, member: String }
+  // useradd creates the account and its primary group membership ONLY. Supplementary membership is not
+  // a creation-time argument: it is EnsureGroupMembership, one row per (group, member), drafted from the
+  // per-row observation on every run.
+  | EnsureAccount { name: String, uid: Int, gid: Int, primary_group: String, home: String, shell: String }
+  | EnsureGroupMembership { group_name: String, member: String }
+  // Restart the serving account's user manager (user@<uid>.service) so it runs initgroups again and holds
+  // the groups the membership writes added. Drafted only from UserManagerGroupsStale with no seat held;
+  // ranked after membership. Read back by the manager's own credential.
+  | RestartUserManager { uid: Int, groups: List<String> }
+  // A PINNED UPSTREAM FILE the host does not carry at its pinned bytes and mode
+  // (gunbc.host.pinned_upstream_file): fetch, verify, extract, install, read back.
+  | EnsurePinnedFile { file: PinnedUpstreamFile }
   | EnsureDirectory { path: String, owner_user: String, owner_group: String, mode: FileMode }
   | EnsureAuthorizedKeys { path: String, owner_user: String, content: String }
   | EnsureCheckout { dir: String, clone_url: String, revision: String, as_user: String }
@@ -984,21 +1213,25 @@ fn converge_draft_unhandled(acc: ConvergeDraft, item: String) -> ConvergeDraft {
 }
 
 fn converge_account(d: RemoteBuildServingDesired) -> ConvergeAction {
-  EnsureAccount { name: d.account_name, uid: d.account_uid, gid: d.account_gid, primary_group: d.account_group_name, home: d.account_home, shell: d.account_shell, supplementary: d.supplementary_groups }
+  EnsureAccount { name: d.account_name, uid: d.account_uid, gid: d.account_gid, primary_group: d.account_group_name, home: d.account_home, shell: d.account_shell }
 }
 
-// The account's OWN primary group (gunbc-build @ account_gid), created ONLY when the observe proved it
-// absent (GroupAbsent). It is DISTINCT from the ledger group (gunbc-compute @ group_gid). The account arm
-// no longer creates any group itself — group creation is driven purely by observation, so a group that
-// already exists is never re-issued (and groupadd never runs with -f, which silently drops -g on a taken
-// gid). converge_step routes GroupAbsent here by name; a wrong-gid/taken gid goes to unhandled.
+// A group the observe PROVED absent (GroupAbsent) is created at the gid its OWNER declares: the account's
+// primary group at account_gid, or a membership row's FleetOwnedGroup at its gid. Group creation is
+// driven purely by observation, so a group that already exists is never re-issued (and groupadd never runs
+// with -f, which silently drops -g on a taken gid). A name no owned declaration carries goes unhandled:
+// a host-owned group never reaches here (its absence is HostGroupAbsent), and nothing fabricates a gid.
 fn converge_ensure_group(acc: ConvergeDraft, d: RemoteBuildServingDesired, name: String) -> ConvergeDraft {
   if name == d.account_group_name {
     ConvergeDraft { writes: concat([EnsureGroup { name: name, gid: d.account_gid }], acc.writes), unhandled: acc.unhandled }
-  } else if name == d.group_name {
-    ConvergeDraft { writes: concat([EnsureGroup { name: name, gid: d.group_gid }], acc.writes), unhandled: acc.unhandled }
   } else {
-    converge_draft_unhandled(acc, concat("group.", name))
+    match first_where(serving_membership_groups(d: d), keep: g => (g.name as String) == name) {
+      Present { value: g } => match g.ownership {
+        FleetOwnedGroup { gid } => ConvergeDraft { writes: concat([EnsureGroup { name: name, gid: gid }], acc.writes), unhandled: acc.unhandled }
+        HostOwnedGroup => converge_draft_unhandled(acc, concat("group.", name, ".host_owned"))
+      }
+      Absent => converge_draft_unhandled(acc, concat("group.", name))
+    }
   }
 }
 
@@ -1009,11 +1242,11 @@ fn converge_add_account(acc: ConvergeDraft, d: RemoteBuildServingDesired) -> Con
   ConvergeDraft { writes: concat([converge_account(d)], acc.writes), unhandled: acc.unhandled }
 }
 
-// usermod -aG <member> <group> needs the LEDGER group to exist; it is guaranteed by the GroupAbsent-driven
-// EnsureGroup at d.group_gid, ranked ahead of membership. No group is created here.
-fn converge_group_membership(acc: ConvergeDraft, d: RemoteBuildServingDesired) -> ConvergeDraft {
-  let rows = fold(d.group_members, init: acc.writes, f: (w, member) => concat([EnsureGroupMembership { group_name: d.group_name, group_gid: d.group_gid, member: member }], w))
-  ConvergeDraft { writes: rows, unhandled: acc.unhandled }
+// ONE membership row's write: usermod -aG <group> <member>. The group exists by then: an owned group
+// the observe proved absent is created by EnsureGroup (rank 0), and a host-owned group that is absent
+// made the whole plan unhandled.
+fn converge_group_member(acc: ConvergeDraft, group: String, member: String) -> ConvergeDraft {
+  ConvergeDraft { writes: concat([EnsureGroupMembership { group_name: group, member: member }], acc.writes), unhandled: acc.unhandled }
 }
 
 fn converge_store_directories(acc: ConvergeDraft, path: String, d: RemoteBuildServingDesired) -> ConvergeDraft {
@@ -1252,8 +1485,13 @@ fn converge_ledger_directory(acc: ConvergeDraft, d: RemoteBuildServingDesired, p
 fn converge_kind_rank(a: ConvergeAction) -> Int {
   match a {
     EnsureGroup { name: _, gid: _ } => 0
-    EnsureAccount { name: _, uid: _, gid: _, primary_group: _, home: _, shell: _, supplementary: _ } => 1
-    EnsureGroupMembership { group_name: _, group_gid: _, member: _ } => 2
+    EnsureAccount { name: _, uid: _, gid: _, primary_group: _, home: _, shell: _ } => 1
+    EnsureGroupMembership { group_name: _, member: _ } => 2
+    // After every membership write it makes effective, and before anything that runs under the manager.
+    RestartUserManager { uid: _, groups: _ } => 3
+    // Root-owned and independent of the account; before the serve binary, so a host that cannot hold its VM
+    // files stops the pass before it is admitted as a builder.
+    EnsurePinnedFile { file: _ } => 8
     EnsureDirectory { path: _, owner_user: _, owner_group: _, mode: _ } => 3
     EnsureLedgerDirectory { path: _, owner_user: _, owner_group: _, mode: _ } => 3
     EnsureAuthorizedKeys { path: _, owner_user: _, content: _ } => 4
@@ -1284,8 +1522,10 @@ fn converge_kind_rank(a: ConvergeAction) -> Int {
 fn converge_action_key(a: ConvergeAction) -> String {
   match a {
     EnsureGroup { name: n, gid: _ } => concat("group:", n)
-    EnsureAccount { name: n, uid: _, gid: _, primary_group: _, home: _, shell: _, supplementary: _ } => concat("account:", n)
-    EnsureGroupMembership { group_name: g, group_gid: _, member: m } => concat("member:", g, ":", m)
+    EnsureAccount { name: n, uid: _, gid: _, primary_group: _, home: _, shell: _ } => concat("account:", n)
+    EnsureGroupMembership { group_name: g, member: m } => concat("member:", g, ":", m)
+    RestartUserManager { uid: u, groups: _ } => concat("user_manager:", to_string(u))
+    EnsurePinnedFile { file: f } => concat("pinned_file:", f.install_path as String)
     EnsureDirectory { path: p, owner_user: _, owner_group: _, mode: _ } => concat("dir:", p)
     EnsureLedgerDirectory { path: p, owner_user: _, owner_group: _, mode: _ } => concat("ledger:", p)
     EnsureAuthorizedKeys { path: p, owner_user: _, content: _ } => concat("ak:", p)
@@ -1314,18 +1554,6 @@ fn converge_order(ws: List<ConvergeAction>) -> List<ConvergeAction> {
   list_sort_by_key(xs: ws, key: a => converge_kind_rank(a), order: int_total_order())
 }
 
-// B4 (side-chat review of 2026-11-16): an EXTRA member — observed but not declared anywhere in the
-// roster — means REMOVAL, and no removal is modelled (a bulk group rewrite could silently evict a legitimate
-// member of a shared group; a human decides). So the classifier must not route it through
-// converge_group_membership, which only ever ADDS: it records the item unhandled and the wet apply
-// refuses the host, mutating nothing. Witnesses: ledger_group_extra_member_is_unhandled_not_planned.
-fn converge_membership_has_extra(desired: List<String>, observed: List<String>) -> Bool {
-  match first_where(observed, keep: m => list_member(xs: desired, x: m, eq: (a, b) => a == b) == false) {
-    Present { value: _ } => true
-    Absent => false
-  }
-}
-
 fn converge_step(acc: ConvergeDraft, d: RemoteBuildServingDesired, pin: ServingPlanInput, target_arch: ObservationAttempt<String, ServingLegFailure>, rustup: ObservationAttempt<Bool, ServingLegFailure>, dev: ServingDeviation) -> ConvergeDraft {
   match dev {
     // A present-absent item routes by its declared item name (the only place the item string is
@@ -1335,7 +1563,6 @@ fn converge_step(acc: ConvergeDraft, d: RemoteBuildServingDesired, pin: ServingP
     // 'observed: none'. An item name no arm names falls to unhandled, so a new presence item is refused
     // rather than silently dropped.
     PresentAbsent { item } => match item {
-      "group.members" => converge_group_membership(acc, d)
       "store.root" => converge_store_directories(acc, d.store_root, d)
       "store.staging" => converge_store_directories(acc, d.store_staging, d)
       "scratch.root" => converge_scratch_root_directory(acc, d)
@@ -1370,23 +1597,31 @@ fn converge_step(acc: ConvergeDraft, d: RemoteBuildServingDesired, pin: ServingP
       Absent => converge_add_account(acc, d)
       Present { value: _ } => converge_draft_unhandled(acc, serving_deviation_item(dev: dev))
     }
-    // B4 (side-chat review of 2026-11-16): the membership write ONLY ADDS members (usermod -aG); nothing
-    // here models REMOVAL. An EXTRA member in an otherwise-right group is therefore not remediable:
-    // classifying it as the membership write would report settled forever (the write settles nothing —
-    // the observe still drifts), a green plan that never converges. So 'extra member present' is
-    // UNHANDLED — the apply refuses and a human removes the member. Missing members (and a group whose
-    // row is unread/absent) keep the add-write.
-    GroupMembersMismatch { desired: ds, observed: o } => match o {
-      Present { value: ms } =>
-        if converge_membership_has_extra(desired: ds, observed: ms) {
-          converge_draft_unhandled(acc, serving_deviation_item(dev: dev))
-        } else {
-          converge_group_membership(acc, d)
-        }
-      Absent => converge_group_membership(acc, d)
+    // One missing membership row is one usermod -aG. Members of an owned group that no row declares are
+    // UNHANDLED (B4): the write only ADDS, and removal is not modelled because the converge keeps no record
+    // of which memberships it wrote, so it cannot tell a member it dropped from one a person added. Routing
+    // them to the add-write would report a plan that never converges. The trigger that would admit removal
+    // is a durable record of the memberships this converge wrote. A host-owned group that is absent is
+    // never created, so it is unhandled too and the apply refuses the host.
+    GroupMemberAbsent { group, member } => converge_group_member(acc, group, member)
+    PinnedFileAbsent { path } => converge_pinned_file_write(acc, d, path)
+    PinnedFileDigestMismatch { path, observed: _ } => converge_pinned_file_write(acc, d, path)
+    PinnedFileModeMismatch { path, declared: _, observed: _ } => converge_pinned_file_write(acc, d, path)
+    GroupMembersUndeclared { group: _, members: _ } => converge_draft_unhandled(acc, serving_deviation_item(dev: dev))
+    HostGroupAbsent { name: _ } => converge_draft_unhandled(acc, serving_deviation_item(dev: dev))
+    KvmUnreachableFromWorkUnit { account_name: _ } => converge_draft_unhandled(acc, serving_deviation_text(dev: dev))
+    // The running user manager lacks a group /etc/group grants (or will, after this plan's membership
+    // write): restart it so its --user units inherit the group. A restart ends every unit the manager runs,
+    // so a live work unit defers it, and an unread unit listing does too. Both are unhandled, so the apply
+    // refuses and mutates nothing, and the next run re-reads the manager. A seat's unit lives at most its
+    // term (gunbc.compute.host_capacity compute_build_release_law, FencedResource), so the deferral ends
+    // without a waiting state.
+    UserManagerGroupsStale { missing, restart } => match restart {
+      RestartAdmissible => ConvergeDraft { writes: concat([RestartUserManager { uid: d.account_uid, groups: missing }], acc.writes), unhandled: acc.unhandled }
+      _ => converge_draft_unhandled(acc, serving_deviation_text(dev: dev))
     }
     // A required group the observe PROVED absent is created at its own declared gid (converge_ensure_group
-    // picks account_gid vs group_gid by name). A group present at the wrong gid, or a declared gid already
+    // reads the gid off the group's owner). A group present at the wrong gid, or a declared gid already
     // held by a different name, is NOT auto-renumbered or stolen — it goes unhandled and the apply refuses.
     GroupAbsent { name } => converge_ensure_group(acc, d, name)
     GroupGidMismatch { name: _, desired: _, observed: _ } => converge_draft_unhandled(acc, serving_deviation_item(dev: dev))
@@ -1742,6 +1977,164 @@ fn converge_enable_user_manager_linger(target: SshTarget, context: FleetSshExecu
   }
 }
 
+// Restart user@<uid>.service and READ BACK the credential it now runs with: the restarted manager must hold
+// every group the plan named, resolved through a fresh /etc/group read (a host-owned group's gid is the
+// host's). A manager that did not come back, or came back without a group, fails the write; the executor
+// stops there, so nothing that runs under the manager is installed behind a stale credential.
+// THE RESTART RUNS UNDER A HELD ADMISSION (gunbc.compute.remote_build_admission_hold). In order:
+//   1. read the host clock and write the hold, expiring one term from now, and read it back;
+//   2. require that no request is in flight (the account has no login session; every forced-command
+//      connection opens one) and that no work unit is live under the manager;
+//   3. restart, and read back the credential and the /dev/kvm end check;
+//   4. remove the hold and read back that it is gone.
+// The hold is removed whatever step 2 or 3 answered; a removal that fails is reported, and the hold still
+// lapses at its expiry, so a dead converge cannot wedge the host.
+fn converge_restart_user_manager(target: SshTarget, context: FleetSshExecutionContext, account: String, uid: Int, groups: List<String>) -> ConvergeStep {
+  match converge_host_epoch_seconds(target: target, context: context) {
+    Absent => StepFailed { cause: "the host clock could not be read, so no termed admission hold can be written; the manager was not restarted" }
+    Present { value: now } => {
+      let expires_at = now + remote_build_admission_hold_term_seconds
+      match converge_write_admission_hold(target: target, context: context, expires_at: expires_at) {
+        StepFailed { cause: c } => StepFailed { cause: concat("admission hold: ", c) }
+        StepDone => {
+          let restarted = converge_restart_under_hold(target: target, context: context, account: account, uid: uid, groups: groups)
+          let released = converge_remove_admission_hold(target: target, context: context)
+          match released {
+            StepDone => restarted
+            StepFailed { cause: r } => match restarted {
+              StepDone => StepFailed { cause: join(["the manager restarted, but the admission hold was not removed (", r, "); it lapses at epoch ", to_string(expires_at)], "") }
+              StepFailed { cause: c } => StepFailed { cause: join([c, "; and the admission hold was not removed (", r, "); it lapses at epoch ", to_string(expires_at)], "") }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn converge_restart_under_hold(target: SshTarget, context: FleetSshExecutionContext, account: String, uid: Int, groups: List<String>) -> ConvergeStep {
+  match serving_leg_account_sessions(target: target, context: context, account: account) {
+    ObservationRefused { cause: c } => StepFailed { cause: concat("the account's sessions were not read under the hold: ", c.cause) }
+    ObservationEstablished { observed: sessions } => if count(sessions) > 0 {
+      StepFailed { cause: concat("a request is in flight under the account (session ", join(sessions, ","), "), so the manager was not restarted") }
+    } else {
+      match serving_leg_manager_work_units(target: target, context: context, uid: uid) {
+        ObservationRefused { cause: c } => StepFailed { cause: concat("the manager's unit listing was refused under the hold: ", c.cause) }
+        ObservationEstablished { observed: live } => if count(live) > 0 {
+          StepFailed { cause: concat("a work unit is live under the hold, so the manager was not restarted: ", join(live, ",")) }
+        } else { converge_restart_user_manager_now(target: target, context: context, account: account, uid: uid, groups: groups) }
+      }
+    }
+  }
+}
+
+// The host's own clock, epoch seconds: the hold's expiry is the front door's clock, never the executor's.
+fn converge_host_epoch_seconds(target: SshTarget, context: FleetSshExecutionContext) -> Int? {
+  match serving_leg_read(item: "host.clock", target: target, context: context, argv: argv_words(command: date_utc_epoch_seconds_command())) {
+    ObservationRefused { cause: _ } => none
+    ObservationEstablished { observed: out } => match parse_int(s: trim(s: out)) {
+      Present { value: n } => if n < 0 { none } else { Present { value: n } }
+      Absent => none
+    }
+  }
+}
+
+// The account's live login sessions (extdeps.systemd.loginctl loginctl_sessions_reading).
+fn serving_leg_account_sessions(target: SshTarget, context: FleetSshExecutionContext, account: String) -> ObservationAttempt<List<String>, ServingLegFailure> {
+  let item = "account.sessions"
+  match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg, target: target, context: context, argv: argv_words(command: loginctl_show_user_sessions_command(subject: account as NonEmptyStr))) {
+    TypedArgvExecRefused { reason: reason } => ObservationRefused { cause: ServingLegFailure { item: item, cause: concat("ssh refused: ", reason) } }
+    TypedArgvExecOverran { deadline: d } => ObservationRefused { cause: ServingLegFailure { item: item, cause: typed_argv_exec_overran_reason(leg_hint: "account sessions", deadline: d) } }
+    TypedArgvExecConverged { result: r } => match loginctl_sessions_reading(exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr) {
+      LoginctlSessions { sessions } => ObservationEstablished { observed: sessions }
+      LoginctlSessionsUnread { cause: c } => ObservationRefused { cause: ServingLegFailure { item: item, cause: c } }
+    }
+  }
+}
+
+// WRITE THE HOLD, READ IT BACK: its directory root:root 0755, then the one-line marker root:root 0644 through
+// a private staging directory, then the installed bytes must equal the text the front door will parse.
+fn converge_write_admission_hold(target: SshTarget, context: FleetSshExecutionContext, expires_at: Int) -> ConvergeStep {
+  let path = remote_build_admission_hold_path as String
+  let content = admission_hold_text(expires_at: expires_at)
+  match file_mode_of_octal_text(text: "0755") {
+    Absent => StepFailed { cause: "the declared 0755 directory mode does not parse" }
+    Present { value: dir_mode } => match converge_sudo(kind: ProvisioningLeg, target: target, context: context, argv: sudo_elevate_argv(command: argv_words(command: install_directory_owned_argv_command(mode: dir_mode, owner: "root" as NonEmptyStr, group: "root" as NonEmptyStr, path: remote_build_admission_hold_dir as String)))) {
+      StepFailed { cause: c } => StepFailed { cause: concat("hold directory: ", c) }
+      StepDone => {
+        let staging_local = "target/gunbc-admission-hold.upload"
+        let local_write = Filesystem.Write(path: staging_local, content: content)
+        if local_write.success == false {
+          StepFailed { cause: join(["local staging write of ", staging_local, " failed: ", local_write.error], "") }
+        } else {
+          match converge_private_stage_dir(target: target, context: context) {
+            StageFailed { cause: c } => StepFailed { cause: c }
+            StageReady { dir: stage } => {
+              let remote_staging = concat(stage, "/hold.upload")
+              let installed = match converge_upload(target: target, context: context, local_path: staging_local as NonEmptyStr, remote_path: remote_staging as NonEmptyStr) {
+                StepFailed { cause: c } => StepFailed { cause: c }
+                StepDone => match converge_sudo(kind: ProvisioningLeg, target: target, context: context, argv: sudo_elevate_argv(command: coreutils_install_file_owned_argv(mode: "0644" as NonEmptyStr, owner: "root" as NonEmptyStr, group: "root" as NonEmptyStr, source: remote_staging, dest: path))) {
+                  StepFailed { cause: c } => StepFailed { cause: concat("install: ", c) }
+                  StepDone => converge_readback_step(what: "admission hold", read: serving_leg_read(item: "admission.hold", target: target, context: context, argv: serving_cat_sudo(path)), want: content)
+                }
+              }
+              let cleanup = converge_exec_step(outcome: typed_argv_exec_over_fleet_ssh_posix(kind: ProvisioningLeg, target: target, context: context, argv: argv_words(command: rm_recursive_force_command(path: stage))))
+              match installed {
+                StepFailed { cause: c } => StepFailed { cause: c }
+                StepDone => match cleanup {
+                  StepDone => StepDone
+                  StepFailed { cause: c } => StepFailed { cause: join(["the hold was written, but removing its staging directory ", stage, " failed: ", c], "") }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// REMOVE THE HOLD, READ BACK THAT IT IS GONE.
+fn converge_remove_admission_hold(target: SshTarget, context: FleetSshExecutionContext) -> ConvergeStep {
+  let path = remote_build_admission_hold_path as String
+  match converge_sudo(kind: ProvisioningLeg, target: target, context: context, argv: sudo_elevate_argv(command: argv_words(command: rm_recursive_force_command(path: path)))) {
+    StepFailed { cause: c } => StepFailed { cause: concat("rm: ", c) }
+    StepDone => match serving_leg_test(elevation: ObservationEstablished { observed: true }, item: "admission.hold", target: target, context: context, probe: test_regular_file_command(path: path)) {
+      ObservationEstablished { observed: false } => StepDone
+      ObservationEstablished { observed: true } => StepFailed { cause: "the hold is still present after its removal" }
+      ObservationRefused { cause: c } => StepFailed { cause: concat("the hold's removal was not read back: ", c.cause) }
+    }
+  }
+}
+
+fn converge_restart_user_manager_now(target: SshTarget, context: FleetSshExecutionContext, account: String, uid: Int, groups: List<String>) -> ConvergeStep {
+  match converge_sudo(kind: ActuationLeg, target: target, context: context, argv: sudo_elevate_argv(command: systemctl_restart_argv(unit: systemd_user_manager_unit(uid: uid)))) {
+    StepFailed { cause: c } => StepFailed { cause: concat("restart user manager: ", c) }
+    StepDone => match serving_leg_read(item: "group.members", target: target, context: context, argv: serving_cat_sudo("/etc/group")) {
+      ObservationRefused { cause: c } => StepFailed { cause: concat("/etc/group read refused after the manager restart: ", c.cause) }
+      ObservationEstablished { observed: t } => match serving_leg_user_manager_groups(target: target, context: context, account: account, uid: Present { value: uid }) {
+        ObservationRefused { cause: c } => StepFailed { cause: concat("manager credential unreadable after restart: ", c.cause) }
+        ObservationEstablished { observed: UserManagerNotRunning } => StepFailed { cause: "the user manager is not running after its restart" }
+        ObservationEstablished { observed: UserManagerRunning { gids, live_work_units: _, kvm_from_work_unit: kvm } } => {
+          let entries = etc_group_entries(text: t)
+          let still = filter(groups, n => match etc_group_entry_named(entries: entries, name: n as NonEmptyStr) {
+            Absent => true
+            Present { value: e } => any(gids, g => g == e.gid) == false
+          })
+          if count(still) > 0 { StepFailed { cause: concat("the restarted user manager still lacks: ", join(still, ",")) } } else {
+            // The end check, read back: a unit the restarted manager starts must open /dev/kvm.
+            match kvm {
+              ObservationEstablished { observed: true } => StepDone
+              ObservationEstablished { observed: false } => StepFailed { cause: "the restarted manager holds its groups, but a unit it starts still cannot open /dev/kvm" }
+              ObservationRefused { cause: c } => StepFailed { cause: concat("the /dev/kvm probe after the restart was not read: ", c.cause) }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 fn converge_install_user_work_slice(target: SshTarget, context: FleetSshExecutionContext, d: RemoteBuildServingDesired, unit_path: String, memory_max: ByteSize, memory_high: ByteSize, expected_content: String) -> ConvergeStep {
   let staging_local = "target/gunbc-user-work-slice.upload"
   let local_write = Filesystem.Write(path: staging_local, content: expected_content)
@@ -1968,9 +2361,11 @@ fn converge_run_write(target: SshTarget, context: FleetSshExecutionContext, d: R
     // (e.g. exit 4, "GID '1006' already exists") are the cause the receipt names — and the wet apply
     // refuses rather than adopting a wrong gid. Ordered FIRST by converge_order.
     EnsureGroup { name: n, gid: g } => converge_sudo(kind: ProvisioningLeg, target: target, context: context, argv: sudo_elevate_argv(command: groupadd_with_gid_argv(name: n as NonEmptyStr, gid: g)))
-    EnsureAccount { name: n, uid: u, gid: g, primary_group: _, home: h, shell: sh, supplementary: sup } =>
-      converge_sudo(kind: ProvisioningLeg, target: target, context: context, argv: sudo_elevate_argv(command: useradd_declared_account_argv(name: n as NonEmptyStr, uid: u, gid: g, shell: sh as NonEmptyStr, home: h as NonEmptyStr, supplementary: sup)))
-    EnsureGroupMembership { group_name: gname, group_gid: _, member: m } => converge_sudo(kind: ProvisioningLeg, target: target, context: context, argv: sudo_elevate_argv(command: map(usermod_append_group_argv(login: m as NonEmptyStr, group: gname as NonEmptyStr), w => w as String)))
+    EnsureAccount { name: n, uid: u, gid: g, primary_group: _, home: h, shell: sh } =>
+      converge_sudo(kind: ProvisioningLeg, target: target, context: context, argv: sudo_elevate_argv(command: useradd_declared_account_argv(name: n as NonEmptyStr, uid: u, gid: g, shell: sh as NonEmptyStr, home: h as NonEmptyStr)))
+    RestartUserManager { uid: u, groups: gs } => converge_restart_user_manager(target: target, context: context, account: d.account_name, uid: u, groups: gs)
+    EnsurePinnedFile { file: f } => converge_install_pinned_file(target: target, context: context, f: f)
+    EnsureGroupMembership { group_name: gname, member: m } => converge_sudo(kind: ProvisioningLeg, target: target, context: context, argv: sudo_elevate_argv(command: map(usermod_append_group_argv(login: m as NonEmptyStr, group: gname as NonEmptyStr), w => w as String)))
     EnsureDirectory { path: p, owner_user: ou, owner_group: og, mode: mo } => converge_sudo(kind: ProvisioningLeg, target: target, context: context, argv: sudo_elevate_argv(command: argv_words(command: install_directory_owned_argv_command(mode: mo, owner: ou as NonEmptyStr, group: og as NonEmptyStr, path: p))))
     EnsureAuthorizedKeys { path: p, owner_user: ou, content: c } => converge_install_content(target: target, context: context, staging_local: "target/gunbc-authorized_keys.upload", path: p, owner: ou, group: d.account_group_name, mode: d.authorized_keys_mode, content: c)
     EnsureCheckout { dir: dir, clone_url: url, revision: rev, as_user: usr } => converge_run_checkout(target: target, context: context, dir: dir, url: url, rev: rev, usr: usr)

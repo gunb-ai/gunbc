@@ -3,7 +3,7 @@ module gunbc.compute.vm_guest_artifacts
 import std.types { String, NonEmptyStr, Bool }
 import extdeps.crypto.hash { Digest, sha256_digest }
 import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable }
-import extdeps.virtualization.firecracker { firecracker_ci_smoke_kernel_url, firecracker_ci_smoke_rootfs_url }
+import extdeps.virtualization.firecracker { firecracker_ci_smoke_kernel_url, firecracker_ci_smoke_rootfs_url, firecracker_ci_smoke_kernel_url_x86_64, firecracker_ci_smoke_rootfs_url_x86_64, FirecrackerArch, FirecrackerAarch64, FirecrackerX86_64 }
 
 // THE BASE ARTIFACTS ARE CITED BY URL AND NOT BY DIGEST, AND THAT IS UPSTREAM'S GAP RATHER THAN
 // OURS. extdeps.virtualization.firecracker records it in full: the vendor publishes a kernel and an
@@ -96,6 +96,51 @@ data runner_guest_base_rootfs_artifact: GuestBaseArtifact = GuestBaseArtifact {
 }
 
 
+
+// THE x86_64 PAIR, PINNED THE SAME WAY AND ONLY AS FAR. The vendor publishes the same two CI artifacts under
+// its x86_64 prefix, again with no digest beside them, so these digests are this fleet's FIRST OBSERVATION
+// of those bytes and nothing more: an inference that later fetches match the first one, never a vendor
+// citation (DESIGN 4d). They were measured on srv2 on 2026-11-29 by a plain fetch of each URL. The same
+// fetch re-measured the aarch64 pair above, and both matched their 2026-09-05 pins.
+data vm_guest_kernel_artifact_x86_64: GuestBaseArtifact = GuestBaseArtifact {
+  url: firecracker_ci_smoke_kernel_url_x86_64 as NonEmptyStr,
+  filename: "vmlinux-6.1.128" as NonEmptyStr,
+  integrity: ArtifactDigestPinned {
+    digest: sha256_digest(hex: "27a8310b9a727517e9eb02044524b6ceb77de5728e3491b6974d5c846227ecc8" as NonEmptyStr),
+    provenance: FirstObservedOnFetch {
+      observed_from: "srv2 via a direct fetch of the x86_64 CI prefix (rb-host-setup-ensures)" as NonEmptyStr,
+      observed_on: "2026-11-29" as NonEmptyStr,
+    },
+  },
+}
+
+data vm_guest_rootfs_artifact_x86_64: GuestBaseArtifact = GuestBaseArtifact {
+  url: firecracker_ci_smoke_rootfs_url_x86_64 as NonEmptyStr,
+  filename: "ubuntu-24.04.squashfs" as NonEmptyStr,
+  integrity: ArtifactDigestPinned {
+    digest: sha256_digest(hex: "88821a26b5a38c92b84a064d452167d7f80f9e17cf4441d1ebbae7569e340aee" as NonEmptyStr),
+    provenance: FirstObservedOnFetch {
+      observed_from: "srv2 via a direct fetch of the x86_64 CI prefix (rb-host-setup-ensures)" as NonEmptyStr,
+      observed_on: "2026-11-29" as NonEmptyStr,
+    },
+  },
+}
+
+// THE GUEST KERNEL AND ROOTFS FOR A HOST ARCHITECTURE. The host-setup converge installs these and the VM
+// primitive boots them; both read them from here, so neither selects its own pair.
+fn vm_guest_kernel_for(arch: FirecrackerArch) -> GuestBaseArtifact {
+  match arch {
+    FirecrackerAarch64 => runner_guest_kernel_artifact
+    FirecrackerX86_64 => vm_guest_kernel_artifact_x86_64
+  }
+}
+
+fn vm_guest_rootfs_for(arch: FirecrackerArch) -> GuestBaseArtifact {
+  match arch {
+    FirecrackerAarch64 => runner_guest_base_rootfs_artifact
+    FirecrackerX86_64 => vm_guest_rootfs_artifact_x86_64
+  }
+}
 
 fn runner_guest_base_dir(root: String) -> String {
   join([root, "/base"], "")
