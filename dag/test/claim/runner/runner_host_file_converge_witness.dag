@@ -37,6 +37,7 @@ import gunbc.runner.runner_slot_retirement {
   retirement_unit,
   retirement_is_complete,
   retirement_is_unobserved,
+  RetirementUnobserved,
   CgroupEventsBatch,
   CgroupEventsBatchRead,
   CgroupEventsBatchUnread,
@@ -190,6 +191,7 @@ import gunbc.runner.runner_host_file_converge {
   SlotUnitUnread,
   SlotRetiredAsDeclared,
   SlotRetirementIncomplete,
+  SlotRetirementUnobserved,
   classify_runner_slot_unit_against_retirement,
   RunnerSlotUnitResult,
   RunnerSlotPopulation,
@@ -213,7 +215,6 @@ import gunbc.runner.runner_host_file_converge {
   runner_slot_population_read_completely,
   FleetHostFilePlanned,
   FleetHostFileResult,
-  manager_reload_owed_for_results,
   HostFileLeftInPlace,
   FleetHostFileOutcome,
   HostFileConvergedByWrite,
@@ -251,6 +252,49 @@ import gunbc.runner.runner_host_file_converge {
   runner_host_superseded_dropin_paths,
   runner_host_control_shadow_paths,
 }
+import gunbc.runner.runner_host_file_converge {
+  deploy_slot_account_standing_after_dispatched_create,
+  runner_spec_account_standing_after_dispatched_create,
+  runner_spec_account_standing_after_answered_create, runner_spec_account_step,
+  RunnerSpecAccountStep, RunnerSpecAccountSettled, RunnerSpecAccountUnread, RunnerSpecAccountReadAbsent,
+  DeploySlotAccountReadPresent, DeploySlotAccountReadUnreadable,
+  RunnerSpecAccountReadPresent, RunnerSpecAccountReadUnreadable,
+  RunnerSpecAccountUnanswered,
+  RunnerSpecAccountStanding,
+  runner_spec_account_line,
+  runner_host_file_run_text,
+  deploy_slot_account_line, deploy_slot_account_is_held,
+}
+// G2 (#17119 round-5): the reloaded ordering authority and the split reload-owed / live-work predicates,
+// plus the two dispatched-unknown write outcomes, so the controls drive the real gate not a hand-write.
+import gunbc.runner.runner_host_file_converge {
+  fleet_host_file_outcome_settled,
+  runner_host_file_outcome_wire,
+  runner_host_file_write_possibly_changed_for_results,
+  runner_host_file_reload_owed_for_results,
+  runner_host_reload_ordering,
+  host_file_write_outcome_of_refusal,
+  PreReloadNotOwed,
+  PreReloadAttempt,
+  PreReloadWithheld,
+  CapPhaseWithheld,
+  HostFileWriteUnanswered,
+  HostFileWriteConvergedMetadataUnverified,
+  HostFileWriteConvergedContentUnverified
+}
+
+// #17119 round-6 item 2: the progress type and its constructors live in gunbc.typed_remote_file_write, not the
+// runner module. CI compiles production (not dag/test), so this witness is typechecked by hand, not by CI.
+import gunbc.typed_remote_file_write {
+  TypedRemoteFileWriteProgress,
+  StagingBeforeRename,
+  RenamedOrAfter,
+  WriteProgressUnknown,
+  typed_remote_file_refusal_is_post_publish,
+  typed_remote_file_post_rename_compare_step
+}
+
+// #17119 round-6 item 2: restore the systemd drop-in applicability leaf this witness compares against.
 import extdeps.systemd.unit_file { systemd_drop_in_applies_after }
 import gunbc.runner.runner_capability_labels { browser_ready_labels_dropin_path, gpu_docker_labels_dropin_path }
 import gunbc.host.host_axis_caps { derived_runner_slot_cap_members }
@@ -959,6 +1003,7 @@ fn standing_wire_of(st: RunnerSlotUnitStanding) -> String {
     SlotUnitNotLoaded { load_state: l } => concat("not-loaded:", l)
     SlotRetiredAsDeclared => "retired"
     SlotRetirementIncomplete { cause: _ } => "retirement-incomplete"
+    SlotRetirementUnobserved { cause: _ } => "retirement-unobserved"
     SlotUnitUnread => "unread"
   }
 }
@@ -1445,7 +1490,7 @@ fn argv_or_empty(o: RetireeCgroupEventsRead) -> List<String> {
 
 fn batch_cause(b: CgroupEventsBatch) -> String {
   match b {
-    CgroupEventsBatchUnread { cause: c } => c
+    CgroupEventsBatchUnread { cause: c, dispatched: _ } => c
     CgroupEventsBatchRead { stdout: _, stderr: _ } => ""
   }
 }
@@ -1512,7 +1557,7 @@ test fn a_retiree_missing_from_a_batched_read_is_unobserved_never_retired() -> B
   let not_shown = standings_for(units: three_retirees(), show: blocks_for(units: others, active: "inactive", live_cgroup: true), batch: all_drained)
   let not_read = standings_for(units: three_retirees(), show: show_all, batch: CgroupEventsBatchRead { stdout: events_for(units: others, populated: "0"), stderr: "" })
   let populated = standings_for(units: three_retirees(), show: show_all, batch: CgroupEventsBatchRead { stdout: events_for(units: three_retirees(), populated: "1"), stderr: "" })
-  let refused = standings_for(units: three_retirees(), show: show_all, batch: CgroupEventsBatchUnread { cause: "refused" })
+  let refused = standings_for(units: three_retirees(), show: show_all, batch: CgroupEventsBatchUnread { cause: "refused", dispatched: false })
   all(standings_of(sts: not_shown, unit: omitted), st => retirement_is_unobserved(s: st))
     && all(standings_of(sts: not_read, unit: omitted), st => retirement_is_unobserved(s: st))
     && length(filter(not_read, st => retirement_is_complete(s: st))) == 2
@@ -2419,10 +2464,312 @@ test fn a_written_fragment_owes_the_reload_and_nothing_else_does() -> Bool {
   // BY EXECUTION on butch instead: run 43448221797 WROTE the sudoers row, sudoers fragment and template
   // (HostFileConvergedByWrite prints) and the realization readback below proves the written units
   // reloaded and took effect. What this claim pins is the rest of the decision: nothing else owes it.
-  !manager_reload_owed_for_results(results: fixture_result(outcome: HostFileLeftInPlace), also_changed: false)
-    && !manager_reload_owed_for_results(results: fixture_result(outcome: HostFileWriteRefused { step: "rename", reason: "EACCES" }), also_changed: false)
-    && !manager_reload_owed_for_results(results: fixture_result(outcome: HostFileNotAttempted { reason: "withheld" }), also_changed: false)
-    && !manager_reload_owed_for_results(results: fixture_result(outcome: HostFileNotAppliedObserveOnly), also_changed: false)
-    && manager_reload_owed_for_results(results: [], also_changed: true)
-    && !manager_reload_owed_for_results(results: [], also_changed: false)
+  !runner_host_file_reload_owed_for_results(results: fixture_result(outcome: HostFileLeftInPlace), also_changed: false)
+    && !runner_host_file_reload_owed_for_results(results: fixture_result(outcome: HostFileWriteRefused { step: "rename", reason: "EACCES" }), also_changed: false)
+    && !runner_host_file_reload_owed_for_results(results: fixture_result(outcome: HostFileNotAttempted { reason: "withheld" }), also_changed: false)
+    && !runner_host_file_reload_owed_for_results(results: fixture_result(outcome: HostFileNotAppliedObserveOnly), also_changed: false)
+    && runner_host_file_reload_owed_for_results(results: [], also_changed: true)
+    && !runner_host_file_reload_owed_for_results(results: [], also_changed: false)
+}
+
+// A DISPATCHED useradd WHOSE REPLY COULD NOT BE READ SETTLES BY THE INDEPENDENT POST-WRITE GETENT,
+// NEVER AS AccountMissing (#17119 manager item 5, follow-up of #16984). useradd was SENT, so the
+// account may exist; the only honest settle is getent. Both converge paths (deploy-slot and spec-account)
+// settle a dispatched create through one pure fold, driven here to its typed receipt and exit: a readback
+// that CONFIRMS presence settles present/created (held/settled true); a readback that cannot settle leaves
+// the effect UNKNOWN (held/settled false) and the receipt is never MISSING / still-absent / refused -- it
+// WAS sent. Red-by-mutation: fold DeploySlotAccountReadUnreadable and RunnerSpecAccountReadUnreadable back
+// into DeploySlotAccountMissing / RunnerSpecAccountMissing and this returns false.
+fn a_dispatched_account_create_settles_by_getent_never_missing() -> Bool {
+  let ds_present = deploy_slot_account_standing_after_dispatched_create(readback: DeploySlotAccountReadPresent { uid: 999, passwd_line: "jobuser:x:999:999::/home/jobuser:" as NonEmptyStr }, dispatch_cause: "useradd reply was inconsistent (wire fault)")
+  let ds_present_line = deploy_slot_account_line(ds_present)
+  let ds_present_ok = deploy_slot_account_is_held(ds_present)
+    && string_contains(s: ds_present_line, pattern: "created")
+    && !string_contains(s: ds_present_line, pattern: "MISSING")
+    && !string_contains(s: ds_present_line, pattern: "UNKNOWN")
+  let ds_unknown = deploy_slot_account_standing_after_dispatched_create(readback: DeploySlotAccountReadUnreadable { cause: "the getent reply carried an inconsistent wire shape" as NonEmptyStr }, dispatch_cause: "useradd reply was inconsistent (wire fault)")
+  let ds_unknown_line = deploy_slot_account_line(ds_unknown)
+  let ds_unknown_ok = !deploy_slot_account_is_held(ds_unknown)
+    && string_contains(s: ds_unknown_line, pattern: "UNKNOWN")
+    && !string_contains(s: ds_unknown_line, pattern: "MISSING")
+    && !string_contains(s: ds_unknown_line, pattern: "never")
+    && !string_contains(s: ds_unknown_line, pattern: "still absent")
+    && !string_contains(s: ds_unknown_line, pattern: "refused")
+  let sp_login = "gunbc-runner" as NonEmptyStr
+  let sp_present = runner_spec_account_standing_after_dispatched_create(login: sp_login, readback: RunnerSpecAccountReadPresent { uid: 998 }, dispatch_cause: "useradd reply was inconsistent (wire fault)")
+  let sp_present_ok = runner_spec_account_settled(sp_present)
+    && (match sp_present { RunnerSpecAccountCreated { login: l, uid: _ } => (l as String) == "gunbc-runner" _ => false })
+  let sp_unknown = runner_spec_account_standing_after_dispatched_create(login: sp_login, readback: RunnerSpecAccountReadUnreadable { cause: "the getent reply carried an inconsistent wire shape" as NonEmptyStr }, dispatch_cause: "useradd reply was inconsistent (wire fault)")
+  let sp_unknown_ok = !runner_spec_account_settled(sp_unknown)
+    && (match sp_unknown { RunnerSpecAccountUnanswered { login: l, cause: c } => (l as String) == "gunbc-runner" && string_contains(s: (c as String), pattern: "dispatched") && !string_contains(s: (c as String), pattern: "still absent") _ => false })
+  ds_present_ok && ds_unknown_ok && ds_unknown_never_never_sent_check() && sp_present_ok && sp_unknown_ok
+}
+
+// the deploy-slot unknown receipt never reads a sent leg as never-sent
+fn ds_unknown_never_never_sent_check() -> Bool {
+  let ds_unknown = deploy_slot_account_standing_after_dispatched_create(readback: DeploySlotAccountReadUnreadable { cause: "the getent reply carried an inconsistent wire shape" as NonEmptyStr }, dispatch_cause: "useradd reply was inconsistent (wire fault)")
+  let line = deploy_slot_account_line(ds_unknown)
+  !string_contains(s: line, pattern: "never")
+    && !string_contains(s: line, pattern: "still absent")
+    && !string_contains(s: line, pattern: "refused")
+}
+
+// #17119 item 5: an UNREADABLE INITIAL spec getent is UNREAD (existence not established), NOT Missing, and is
+// never counted as settled. Red-by-mutation: revert the initial Unreadable arm to RunnerSpecAccountMissing and
+// the Unread match fails -> false.
+test fn the_spec_initial_unreadable_getent_is_unread_not_missing() -> Bool {
+  match runner_spec_account_step(login: "gunbc-runner" as NonEmptyStr, read: RunnerSpecAccountReadUnreadable { cause: "the getent leg overran its deadline" as NonEmptyStr }, mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable) {
+    RunnerSpecAccountSettled { standing: RunnerSpecAccountUnread { cause: c } } =>
+      string_contains(s: c as String, pattern: "deadline")
+        && !runner_spec_account_settled(a: RunnerSpecAccountUnread { login: "gunbc-runner" as NonEmptyStr, cause: c })
+    _ => false
+  }
+}
+
+// #17119 item 5: after an ANSWERED useradd the post-write getent SETLES: a present readback settles Created
+// (settled); an unreadable readback leaves the effect UNKNOWN (Unanswered), never Missing. Red-by-mutation:
+// revert the answered-create Unreadable arm to RunnerSpecAccountMissing -> the Unanswered match fails -> false.
+test fn the_spec_answered_create_readback_settles_or_stays_unknown() -> Bool {
+  let present = runner_spec_account_standing_after_answered_create(login: "gunbc-runner" as NonEmptyStr, readback: RunnerSpecAccountReadPresent { uid: 998 }, exit_code: 0, stderr: "")
+  let present_ok = match present { RunnerSpecAccountCreated { uid: u } => u == 998 && runner_spec_account_settled(a: present) _ => false }
+  let unknown = runner_spec_account_standing_after_answered_create(login: "gunbc-runner" as NonEmptyStr, readback: RunnerSpecAccountReadUnreadable { cause: "readback reply inconsistent" as NonEmptyStr }, exit_code: 0, stderr: "")
+  let unknown_ok = match unknown { RunnerSpecAccountUnanswered { cause: c } => string_contains(s: c as String, pattern: "answered") && string_contains(s: c as String, pattern: "readback reply inconsistent") && !runner_spec_account_settled(a: unknown) _ => false }
+  present_ok && unknown_ok
+}
+
+// #17119 item 5: a dispatched spec create whose readback could not read the account keeps the dispatch cause
+// (deadline vs wire) alongside the readback cause and stays Unanswered. Red-by-mutation: drop dispatch_cause
+// and "wire" disappears -> false.
+test fn the_spec_dispatched_create_unreadable_readback_keeps_the_dispatch_cause() -> Bool {
+  let st = runner_spec_account_standing_after_dispatched_create(login: "gunbc-runner" as NonEmptyStr, readback: RunnerSpecAccountReadUnreadable { cause: "readback reply inconsistent" as NonEmptyStr }, dispatch_cause: "useradd reply was inconsistent (wire)")
+  match st {
+    RunnerSpecAccountUnanswered { cause: c } =>
+      string_contains(s: c as String, pattern: "wire")
+        && string_contains(s: c as String, pattern: "readback reply inconsistent")
+        && !runner_spec_account_settled(a: st)
+    _ => false
+  }
+}
+
+// item 6 (round-4 sweep): the batched cgroup.events read for a MASKED retiree is a dispatched
+// leg. When that reply is unread (a RetirementUnobserved standing from the unread batch), the unit
+// is SlotRetirementUnobserved, NOT SlotRetirementIncomplete. The completeness gate must REJECT a
+// population carrying an unread retirement: a gate may not be satisfied by an unread result.
+test fn an_unanswered_masked_retiree_cgroup_batch_is_not_read_completely() -> Bool {
+  let unread_batch = classify_runner_slot_unit_against_retirement(
+    retirements: [RetirementUnobserved { unit: "actions-runner@srv1-01.service", cause: "the batched cgroup.events reply was unreadable" }],
+    reading: reading(load: "masked", reload: "no", kill: "control-group", exit: "main"),
+    expect: fixture_expect())
+  let population = SlotPopulationObserved { units: [RunnerSlotUnitResult { unit: "actions-runner@srv1-01.service" as NonEmptyStr, standing: unread_batch, reload: SlotReloadNotPending, reach: ReachesLiveCgroup }] }
+  standing_wire_of(st: unread_batch) == "retirement-unobserved"
+    && !runner_slot_population_read_completely(population: population)
+}
+
+// item 5 (round-4 sweep): runner_host_file_run_text now renders run.spec_accounts. A DISPATCHED-UNKNOWN
+// (Unanswered) spec account must render its dispatched/effect-unknown standing and cause, in BOTH apply
+// and observe, and must never be rendered as MISSING/absent/not-created. Drives the production
+// renderer runner_spec_account_line through runner_host_file_run_text.
+fn spec_account_run_text(mode: FleetHostFileConvergeMode, standing: RunnerSpecAccountStanding) -> String {
+  match witness_subject() {
+    Absent => ""
+    Present { value: s } => runner_host_file_run_text(run: RunnerHostFileRun {
+      subject: s,
+      mode: mode,
+      privilege: AdministratorPrivilegeAvailable,
+      results: [],
+      withheld: [],
+      pre_actuation_reload: ManagerReloaded,
+      actuation_admission: ActuationAdmitted,
+      actuations: [],
+      residue: ResidueAlreadyAbsent,
+      reload: ManagerReloadNotOwed,
+      slots: population_of(standings: [SlotTeardownEffective]),
+      cap_phase: runner_host_cap_phase_not_owed,
+      deploy_account: HostHasNoDeploySlot,
+      spec_accounts: [standing],
+      slot_trees: [],
+      superseded: [],
+      deploy_readings: [],
+    })
+  }
+}
+
+test fn the_run_text_renders_a_dispatched_unknown_spec_account_not_as_absence() -> Bool {
+  let unanswered = RunnerSpecAccountUnanswered { login: "ghrunner", cause: "the account-creation leg was dispatched; the getent readback could not read the account, so its existence is unknown: getent unreadable" }
+  let apply_text = spec_account_run_text(mode: FleetHostFilesApply, standing: unanswered)
+  let observe_text = spec_account_run_text(mode: FleetHostFilesObserveOnly, standing: unanswered)
+  string_contains(s: apply_text, pattern: "ghrunner DISPATCHED-EFFECT-UNKNOWN")
+    && string_contains(s: apply_text, pattern: "the account-creation leg was dispatched")
+    && !string_contains(s: apply_text, pattern: "ghrunner MISSING")
+    && string_contains(s: observe_text, pattern: "ghrunner DISPATCHED-EFFECT-UNKNOWN")
+    && !string_contains(s: observe_text, pattern: "ghrunner MISSING")
+}
+
+// ── G2 (#17119 round-5): the reload-owed vs live-work split, and the two dispatched-unknown write
+// outcomes. The live-work guard and the PreReloadAttempt selection were ONE predicate; the manager's
+// (a)/(b) acceptances are tested here against the real gate (runner_host_reload_ordering) and the real
+// guard (runner_slot_reload_is_blocked_by_live_work), not a hand-written decision. All outcomes here are
+// pure-constructible (the published-but-mode-unverified arm deliberately does not hold the sealed
+// RemoteFileConverged success carrier), so these controls run without a serving host.
+
+fn g2_result(desired: FleetHostFileDesired, outcome: FleetHostFileOutcome) -> FleetHostFileResult {
+  FleetHostFileResult {
+    planned: FleetHostFilePlanned {
+      file: desired,
+      observation: FleetHostFileObservation { content: HostFileIdentical, file_metadata: PathsRootOnly, ancestors: PathsRootOnly, absent_ancestors: [] },
+      action: HostFileLeaveInPlace,
+    },
+    outcome: outcome,
+  }
+}
+
+fn g2_unanswered(progress: TypedRemoteFileWriteProgress, step: String) -> FleetHostFileOutcome {
+  HostFileWriteUnanswered { step: step, progress: progress, reason: "the reply could not be read; effect unknown" }
+}
+
+// (a) THE LIVE-WORK GUARD counts ANY dispatched write -- reply lost before the rename OR at it -- as a
+// POSSIBLE change, so the reload is BARRED while a live, undrained slot remains.
+test fn g2_any_dispatched_write_bars_the_live_work_reload() -> Bool {
+  match teardown_desired() {
+    Absent => false
+    Present { value: d } => {
+      let live = SlotPopulationObserved { units: [slot_rec(u: "actions-runner@srv1-01.service", status: SlotReloadNotPending, reach: ReachesLiveCgroup)] }
+      runner_slot_reload_is_blocked_by_live_work(population: live, drained: [], results: [g2_result(desired: d, outcome: g2_unanswered(progress: RenamedOrAfter, step: "rename"))], also_changed: false)
+        && runner_slot_reload_is_blocked_by_live_work(population: live, drained: [], results: [g2_result(desired: d, outcome: g2_unanswered(progress: StagingBeforeRename, step: "unlink-staging"))], also_changed: false)
+        // confirmed destination bytes followed by unread mode metadata is a POSSIBLE change and must bar the
+        // reload over a live undrained slot too.
+        && runner_slot_reload_is_blocked_by_live_work(
+          population: live,
+          drained: [],
+          results: [g2_result(desired: d, outcome: HostFileWriteConvergedMetadataUnverified { path: "/etc/runner-dropin.d/x.conf", reason: "the mode read-back could not be read" })],
+          also_changed: false,
+        )
+    }
+  }
+}
+
+// (b) THE RELOAD-OWED SPLIT through the real ordering gate: a lost reply BEFORE the rename replaced no
+// destination bytes, so with no pending reload read and no other change it must NOT select PreReloadAttempt;
+// a lost reply AT the rename may have replaced them and DOES select it. RED before the split (the single
+// predicate counted every unanswered as owed and selected PreReloadAttempt on the staging loss too).
+test fn g2_preload_attempt_is_owed_by_a_publish_not_a_staging_loss() -> Bool {
+  match teardown_desired() {
+    Absent => false
+    Present { value: d } => {
+      let no_pending = SlotPopulationObserved { units: [slot_rec(u: "actions-runner@srv1-01.service", status: SlotReloadNotPending, reach: ReachesLiveCgroup)] }
+      let staging = runner_host_reload_ordering(cap_phase: runner_host_cap_phase_not_owed, population: no_pending, results: [g2_result(desired: d, outcome: g2_unanswered(progress: StagingBeforeRename, step: "unlink-staging"))], also_changed: false)
+      let renamed = runner_host_reload_ordering(cap_phase: runner_host_cap_phase_not_owed, population: no_pending, results: [g2_result(desired: d, outcome: g2_unanswered(progress: RenamedOrAfter, step: "rename"))], also_changed: false)
+      match staging.pre {
+        PreReloadNotOwed => true
+        _ => false
+      }
+        && match renamed.pre {
+          PreReloadAttempt => true
+          _ => false
+        }
+    }
+  }
+}
+
+// (b) predicate-level: the reload-owed predicate alone -- false on a pre-rename loss, true at/after the
+// rename and on an unrecognised step (erring toward reloading a change we cannot rule out).
+test fn g2_unanswered_progress_splits_the_reload_owed_predicate() -> Bool {
+  match teardown_desired() {
+    Absent => false
+    Present { value: d } => {
+      let staging = g2_result(desired: d, outcome: g2_unanswered(progress: StagingBeforeRename, step: "unlink-staging"))
+      let renamed = g2_result(desired: d, outcome: g2_unanswered(progress: RenamedOrAfter, step: "rename"))
+      let unknown = g2_result(desired: d, outcome: g2_unanswered(progress: WriteProgressUnknown, step: "surprise"))
+      (fleet_host_file_outcome_settled(outcome: g2_unanswered(progress: RenamedOrAfter, step: "rename")) == false)
+        && (runner_host_file_reload_owed_for_results(results: [staging], also_changed: false) == false)
+        && runner_host_file_reload_owed_for_results(results: [renamed], also_changed: false)
+        && runner_host_file_reload_owed_for_results(results: [unknown], also_changed: false)
+    }
+  }
+}
+
+// (a/b) The published-but-mode-unverified write: UNSETTLED for actuation, yet a CONFIRMED change for the
+// live-work guard AND reload-owed (never a "nothing happened" refusal).
+test fn g2_published_mode_unverified_is_unsettled_but_a_confirmed_change() -> Bool {
+  match teardown_desired() {
+    Absent => false
+    Present { value: d } => {
+      let m = HostFileWriteConvergedMetadataUnverified { path: "/etc/runner-dropin.d/x.conf", reason: "the mode read-back could not be read" }
+      (fleet_host_file_outcome_settled(outcome: m) == false)
+        && runner_host_file_write_possibly_changed_for_results(results: [g2_result(desired: d, outcome: m)], also_changed: false)
+        && runner_host_file_reload_owed_for_results(results: [g2_result(desired: d, outcome: m)], also_changed: false)
+    }
+  }
+}
+
+// #17119 round-6 item 1: the producer classifies a convergence refusal by whether the rename already published.
+// A refusal AT the post-rename byte-compare step means the rename succeeded (the run short-circuits on any
+// earlier refusal), so it is a POSSIBLE change; a refusal at the rename itself, at admission, or at staging
+// published nothing. Drives the producer's real predicate, not a hand-built outcome.
+test fn g2_post_publish_predicate_recognises_the_compare_step_only() -> Bool {
+  typed_remote_file_refusal_is_post_publish(step: "compare")
+    && !typed_remote_file_refusal_is_post_publish(step: "rename")
+    && !typed_remote_file_refusal_is_post_publish(step: "admission")
+    && !typed_remote_file_refusal_is_post_publish(step: "unlink-staging")
+}
+
+// #17119 round-6 item 1 (the manager's mixed-slot case): rename answered OK, then the final byte-compare is
+// refused/unavailable. The bytes ARE published, so over a LIVE undrained slot the reload is BARRED (the stopped
+// slot must not reload while live work is undrained -- a fold to HostFileWriteRefused here would have said "no
+// change" and let the reload through), it stays UNSETTLED for actuation, and a reload is still OWED. RED before
+// the change (a compare refusal was folded into HostFileWriteRefused = no change = reload allowed over live work).
+test fn g2_compare_refusal_after_rename_bars_the_live_work_reload() -> Bool {
+  match teardown_desired() {
+    Absent => false
+    Present { value: d } => {
+      // A live, undrained, clean slot plus a stopped slot that still carries a pending reload read.
+      let population = SlotPopulationObserved { units: [
+        slot_rec(u: "actions-runner@srv1-01.service", status: SlotReloadNotPending, reach: ReachesLiveCgroup),
+        slot_rec(u: "actions-runner@srv1-02.service", status: SlotReloadOwed, reach: ReloadInert),
+      ] }
+      // Drive the REAL production conversion, not a hand-built outcome: a post-rename byte-compare refusal
+      // through host_file_write_outcome_of_refusal is a published-but-content-unverified write (a possible
+      // change); a pre-rename refusal through the SAME helper stays a plain refusal (no change). If the
+      // conversion were folded back to HostFileWriteRefused for every step, the first result would no longer
+      // block the live work and the withheld gate would not select PreReloadWithheld -- so this is red before
+      // the change.
+      let cu = host_file_write_outcome_of_refusal(
+        path: "/etc/runner-dropin.d/x.conf", step: typed_remote_file_post_rename_compare_step, reason: "the post-rename byte compare came back unavailable")
+      let pre_rename = host_file_write_outcome_of_refusal(
+        path: "/etc/runner-dropin.d/x.conf", step: "rename", reason: "the rename leg refused before publishing")
+      let withheld_cap = CapPhaseWithheld { cause: "the memory-cap phase withheld the host" }
+      let over_live_work = runner_host_reload_ordering(
+        cap_phase: withheld_cap, population: population, results: [g2_result(desired: d, outcome: cu)], also_changed: false)
+      let pre_publish = runner_host_reload_ordering(
+        cap_phase: withheld_cap, population: population, results: [g2_result(desired: d, outcome: pre_rename)], also_changed: false)
+      // (a) the published-but-content-unverified write bars the reload over the live undrained slot.
+      (match over_live_work.pre {
+        PreReloadWithheld { reason: _ } => true
+        _ => false
+      })
+        // the same gate on a genuine pre-publish refusal does NOT withhold the reload over live work.
+        && (match pre_publish.pre {
+          PreReloadWithheld { reason: _ } => false
+          _ => true
+        })
+        // and the published-but-content-unverified outcome is still unsettled, reload-owed, a possible change,
+        // and the wire never calls it a refusal / not-run / failed.
+        && (fleet_host_file_outcome_settled(outcome: cu) == false)
+        && runner_host_file_reload_owed_for_results(results: [g2_result(desired: d, outcome: cu)], also_changed: false)
+        && runner_host_file_write_possibly_changed_for_results(results: [g2_result(desired: d, outcome: cu)], also_changed: false)
+        && (string_contains(s: runner_host_file_outcome_wire(outcome: cu), pattern: "PUBLISHED-BUT-CONTENT-UNVERIFIED"))
+    }
+  }
+}
+
+// (II) The wire renderer never calls a dispatched-unknown write a refusal, "did not run", or "failed".
+test fn g2_dispatched_unknown_wire_never_says_refused_or_not_run() -> Bool {  let uw = runner_host_file_outcome_wire(outcome: g2_unanswered(progress: RenamedOrAfter, step: "rename"))
+  let mw = runner_host_file_outcome_wire(outcome: HostFileWriteConvergedMetadataUnverified { path: "/etc/x.conf", reason: "mode unreadable" })
+  string_contains(s: uw, pattern: "DISPATCHED-EFFECT-UNKNOWN")
+    && !string_contains(s: uw, pattern: "REFUSED")
+    && !string_contains(s: uw, pattern: "did not run")
+    && string_contains(s: mw, pattern: "WRITTEN-BUT-MODE-UNVERIFIED")
+    && !string_contains(s: mw, pattern: "REFUSED")
+    && !string_contains(s: mw, pattern: "did not run")
+    && !string_contains(s: mw, pattern: "failed")
 }

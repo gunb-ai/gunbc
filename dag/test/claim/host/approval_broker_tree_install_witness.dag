@@ -11,9 +11,9 @@ import gunbc.host.host_effect_realize {
   tree_binary_agreement,
   Sha256Side, SourceSide, InstalledSide, Sha256Agreement, Sha256Agrees, Sha256Differs, Sha256SideUnobserved,
   Sha256Observation, Sha256Observed, Sha256Unobserved,
-  Sha256UnobservedCause, Sha256TransportRefused, Sha256RunFailed, Sha256LineUnparsed,
+  Sha256UnobservedCause, Sha256TransportRefused, Sha256TransportUnanswered, Sha256RunFailed, Sha256LineUnparsed,
   sha256_observation_of_outcome, sha256_observations_agreement,
-  RunArgvTransportOutcome, RunArgvTransportObserved, RunArgvTransportRefused, ShellExecObserved,
+  RunArgvTransportOutcome, RunArgvTransportObserved, RunArgvTransportRefused, RunArgvTransportUnanswered, RunArgvTransportUnansweredCause, TransportUnansweredOverran, ShellExecObserved,
   approval_broker_tree_install,
   ApprovalBrokerTreeInstallVerdict,
   TreeInstallRefused,
@@ -201,6 +201,7 @@ fn obs_of(stdout: String) -> Sha256Observation {
 fn is_refused(o: Sha256Observation, want: String) -> Bool {
   match o {
     Sha256Unobserved { cause: Sha256TransportRefused { reason: r } } => r == want
+    Sha256Unobserved { cause: Sha256TransportUnanswered { reason: _ } } => false
     Sha256Unobserved { cause: Sha256RunFailed { stderr: _ } } => false
     Sha256Unobserved { cause: Sha256LineUnparsed { stdout: _ } } => false
     Sha256Observed { digest: _ } => false
@@ -211,6 +212,7 @@ fn is_failed(o: Sha256Observation, want: String) -> Bool {
   match o {
     Sha256Unobserved { cause: Sha256RunFailed { stderr: e } } => e == want
     Sha256Unobserved { cause: Sha256TransportRefused { reason: _ } } => false
+    Sha256Unobserved { cause: Sha256TransportUnanswered { reason: _ } } => false
     Sha256Unobserved { cause: Sha256LineUnparsed { stdout: _ } } => false
     Sha256Observed { digest: _ } => false
   }
@@ -220,8 +222,24 @@ fn is_unparsed(o: Sha256Observation, want: String) -> Bool {
   match o {
     Sha256Unobserved { cause: Sha256LineUnparsed { stdout: t } } => t == want
     Sha256Unobserved { cause: Sha256TransportRefused { reason: _ } } => false
+    Sha256Unobserved { cause: Sha256TransportUnanswered { reason: _ } } => false
     Sha256Unobserved { cause: Sha256RunFailed { stderr: _ } } => false
     Sha256Observed { digest: _ } => false
+  }
+}
+
+// A dispatched sha256 leg whose reply was unreadable is its OWN cause (Sha256TransportUnanswered): it is
+// not a transport refusal (nothing was NOT sent -- the leg went out) and not a run failure or unparsed
+// line. This is the review-99754/99758 collapse the PR exists to remove, asserted on the real producer.
+test fn an_unanswered_sha256_leg_is_not_a_refusal() -> Bool {
+  let unanswered = sha256_observation_of_outcome(outcome: RunArgvTransportUnanswered { cause: TransportUnansweredOverran, reason: "reply deadline" })
+  match unanswered {
+    Sha256Unobserved { cause: Sha256TransportUnanswered { reason: r } } =>
+      r == "reply deadline"
+        && !is_refused(o: unanswered, want: "reply deadline")
+        && !is_failed(o: unanswered, want: "reply deadline")
+        && !is_unparsed(o: unanswered, want: "reply deadline")
+    _ => false
   }
 }
 
@@ -252,6 +270,7 @@ test fn an_unobserved_side_disagrees_with_its_cause_preserved() -> Bool {
     Sha256SideUnobserved { side: InstalledSide, cause: Sha256RunFailed { stderr: e } } => e == "boom"
     Sha256SideUnobserved { side: SourceSide, cause: _ } => false
     Sha256SideUnobserved { side: InstalledSide, cause: Sha256TransportRefused { reason: _ } } => false
+    Sha256SideUnobserved { side: InstalledSide, cause: Sha256TransportUnanswered { reason: _ } } => false
     Sha256SideUnobserved { side: InstalledSide, cause: Sha256LineUnparsed { stdout: _ } } => false
     Sha256Agrees => false
     Sha256Differs => false

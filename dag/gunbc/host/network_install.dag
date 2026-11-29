@@ -413,6 +413,9 @@ type NetworkInstallBindingEvidence
   | BindingAbsent { client: NonEmptyStr }
   | BindingWriteFailed { client: NonEmptyStr, reason: NonEmptyStr }
   | BindingReadBackMismatch { client: NonEmptyStr, path: NonEmptyStr, reason: NonEmptyStr }
+  // The rename/reply leg was dispatched and its reply could not be read, so whether the edge serves the
+  // staged bytes is UNKNOWN -- this is not a read-back mismatch, which requires an observed difference.
+  | BindingRenameUnanswered { client: NonEmptyStr, path: NonEmptyStr, reason: NonEmptyStr }
 
 // THE PATH THE EDGE HOLDS, if the read-back named one. "none" is the honest answer for a binding that never
 // landed: the receipt must still print a field, and it must not print a path that does not exist.
@@ -420,6 +423,7 @@ fn network_install_binding_path(binding: NetworkInstallBindingEvidence) -> NonEm
   match binding {
     BindingStagedAndReadBack { client: _, path: path } => path
     BindingReadBackMismatch { client: _, path: path, reason: _ } => path
+    BindingRenameUnanswered { client: _, path: path, reason: _ } => path
     BindingAbsent { client: _ } => "none"
     BindingWriteFailed { client: _, reason: _ } => "none"
   }
@@ -595,6 +599,15 @@ fn network_install_admit_subject(
       cause: EdgeBindingNotStaged {
         host: host, client: client,
         reason: concat("the staged file did not read back as written: ", reason),
+      }
+    }
+    // A dispatched rename whose reply was lost: refuse the boot, but say the rename was DISPATCHED and its
+    // effect is UNKNOWN -- never "did not read back as written", which would claim an observed difference
+    // that no reply ever established (#17119 item 11).
+    BindingRenameUnanswered { client: client, path: _, reason: reason } => NetworkInstallDispatchRefused {
+      cause: EdgeBindingNotStaged {
+        host: host, client: client,
+        reason: concat("the rename was dispatched but its reply could not be read, so whether the edge serves the staged bytes is unknown: ", reason),
       }
     }
     BindingStagedAndReadBack { client: _, path: _ } => match admit_install_boot_subject(

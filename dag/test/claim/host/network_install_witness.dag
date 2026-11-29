@@ -26,6 +26,7 @@ module test.claim.host.network_install_witness
 import std.logic { Bool }
 import std.types { List, NonEmptyStr, String, EpochMs, Milliseconds }
 import std.optional { Optional, Present, Absent }
+import std.algebra { string_contains }
 import std.decl_ref { decl_ref }
 import product.host_identity { HostIdentity }
 import extdeps.bmc.endpoint { BmcControllerEndpoint }
@@ -106,11 +107,11 @@ import gunbc.host.network_install {
   admit_network_install_completion, network_install_journal_payload,
   NetworkInstallHoldReading, HoldFree, HoldHeldBy, HoldUnreadable,
   NetworkInstallBindingEvidence, BindingStagedAndReadBack, BindingAbsent, BindingWriteFailed,
-  BindingReadBackMismatch,
+  BindingReadBackMismatch, BindingRenameUnanswered,
   NetworkInstallOsObservation, InstalledOsObserved, InstalledOsNotObserved,
   network_install_client_for, network_install_requests_for,
   NetworkInstallDispatch, NetworkInstallDispatchAdmitted, NetworkInstallDispatchRefused,
-  InstallAlreadyCompleted, JournalUnreadable, network_install_dispatch_admission,
+  InstallAlreadyCompleted, JournalUnreadable, EdgeBindingNotStaged, network_install_dispatch_admission,
   NetworkInstallRunReceipt, network_install_refused_receipt, network_install_receipt_lines,
   NetworkInstallBootVerdict, InstallBootProceeds, InstallBootWithheld, network_install_boot_verdict,
 }
@@ -791,6 +792,32 @@ test fn w_a_binding_that_did_not_read_back_plans_no_boot_step() -> Bool {
     decided_at: 1793300001000
   ) {
     NetworkInstallDispatchRefused { cause: _ } => true
+    NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
+  }
+}
+
+// A DISPATCHED RENAME WHOSE REPLY WAS LOST IS NOT A READ-BACK MISMATCH. The bytes were never read, so no
+// observed difference exists; the refusal must say the rename was dispatched and the effect is unknown, and
+// must NEVER claim "did not read back as written" (which would assert an observation that never happened).
+// The boot is still refused (no unverified bytes are served). (#17119 item 11.)
+test fn w_a_dispatched_unanswered_rename_refuses_with_effect_unknown_not_mismatch() -> Bool {
+  match dispatch(
+    journal: JournalSlotAbsent,
+    hold: HoldFree,
+    binding: BindingRenameUnanswered {
+      client: "9c:6b:00:e7:ca:63" as NonEmptyStr,
+      path: "/srv/tftp/grub/grub.cfg-01-9c-6b-00-e7-ca-63" as NonEmptyStr,
+      reason: "rename dispatched, reply could not be read" as NonEmptyStr,
+    },
+    population: population_of(host: install_unit),
+    reading: reported_disk(host: install_unit, read_at: reading_instant),
+    decided_at: 1793300001000
+  ) {
+    NetworkInstallDispatchRefused { cause: EdgeBindingNotStaged { host: _, client: _, reason: r } } =>
+      string_contains(s: r, pattern: "rename was dispatched")
+        && string_contains(s: r, pattern: "unknown")
+        && !string_contains(s: r, pattern: "did not read back as written")
+    NetworkInstallDispatchRefused { cause: _ } => false
     NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
   }
 }

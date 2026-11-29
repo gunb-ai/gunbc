@@ -35,10 +35,10 @@ import gunbc.fleet.fleet_known_hosts_anchor { ActuationLeg,FleetSshExecutionCont
 import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for }
 import gunbc.fleet.fleet_bootstrap_principal { executor_bootstrap_principal }
 import gunbc.file_access { FileTreeScope, path_ancestor_prefixes }
-import gunbc.typed_argv_exec {  typed_argv_exec_over_fleet_ssh, TypedArgvExecConverged, TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
+import gunbc.typed_argv_exec {  typed_argv_exec_over_fleet_ssh, TypedArgvExecConverged, TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason, TypedArgvExecWireInconsistent, typed_argv_exec_wire_inconsistent_reason }
 import gunbc.typed_remote_file_write { NoValidation,
   RemoteFileMode, RemoteFileModeOwnerReadWrite, RemoteFileViaNonInteractiveSudo,
-  TypedRemoteFileConverged, TypedRemoteFileConvergenceRefused,
+  TypedRemoteFileConverged, TypedRemoteFileConvergenceRefused, TypedRemoteFileConvergenceUnanswered,
   typed_remote_file_write_seal, converge_typed_remote_file, TypedRemoteFileWriteAdmissionRefused, TypedRemoteFileWriteAdmitted,
 }
 import gunbc.runner.runner_host_deploy {
@@ -263,6 +263,7 @@ fn run_admin_leg(
   match transport {
     FleetSsh { target, context , kind: kind} => match typed_argv_exec_over_fleet_ssh(kind: kind,target: target, context: context, argv: argv_words(command: command)) {
     TypedArgvExecOverran { deadline: d } => ApplyLegRefused { reason: typed_argv_exec_overran_reason(leg_hint: "microvm network apply", deadline: d) }
+    TypedArgvExecWireInconsistent { fault: f } => ApplyLegRefused { reason: typed_argv_exec_wire_inconsistent_reason(leg_hint: "microvm network apply", fault: f) }
       TypedArgvExecRefused { reason: why } => ApplyLegRefused { reason: why }
       TypedArgvExecConverged { result: r } => ApplyLegRan { exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr }
     }
@@ -467,6 +468,9 @@ fn write_staged_file(
         mode: RemoteFileModeOwnerReadWrite, privilege: RemoteFileViaNonInteractiveSudo,
         validation: NoValidation,) {
         TypedRemoteFileConvergenceRefused { step: st, reason: why } => StagedWriteRefused { step: st, reason: why }
+        // dispatched, reply unread: never claim StagedWritten for a write whose reply could not be read;
+        // withhold with the cause, effect unknown.
+        TypedRemoteFileConvergenceUnanswered { step: st, reason: why } => StagedWriteRefused { step: st, reason: join([st, " dispatched, reply could not be read, effect unknown: ", why], "") }
         TypedRemoteFileConverged { converged: _ } => StagedWritten
       }
       LocalShell => write_local_staged_file(file: file, scope: runner_microvm_admin_staging_scope)

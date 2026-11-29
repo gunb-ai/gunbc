@@ -3,6 +3,14 @@ module test.claim.typed_remote_file_converge_witness
 import extdeps.network.endpoint { SocketAddress, socket_address, host_by_name }
 import extdeps.dns.domain_name { DnsLabel, HostName, DomainName, PartiallyQualified }
 import std.types { Bool, String, NonEmptyStr, FilePath, List }
+import gunbc.remote_operation {
+  RemoteOperationExecution,
+  RemoteFileExecution,
+  remote_step_standing_of,
+  remote_step_standing_wire,
+  RemoteStepOutcomeUnknown,
+}
+
 import gunbc.file_access { FileTreeScope }
 import std.materialization_ladder { string_list_contains }
 import std.measure { second }
@@ -47,6 +55,7 @@ import gunbc.typed_remote_file_write {
   TypedRemoteFileConvergence,
   TypedRemoteFileConverged,
   TypedRemoteFileConvergenceRefused,
+  TypedRemoteFileConvergenceUnanswered,
   RemoteFileComparisonReport,
   ComparisonIdentical,
   ComparisonDiffers,
@@ -351,6 +360,7 @@ test fn the_converge_route_yields_a_receipt_naming_the_exact_write_and_target() 
                 && ((ssh_target_wire(target: c.target) as String) == (ssh_target_wire(target: witness_converge_ssh_target) as String))
                 && ((c.target.principal as String) == (witness_converge_ssh_target.principal as String))
             TypedRemoteFileConvergenceRefused { step: _, reason: _ } => false
+            TypedRemoteFileConvergenceUnanswered { step: _, reason: _ } => false
           }
         Absent => false
       }
@@ -522,5 +532,26 @@ test fn an_unvalidated_write_has_no_re_read_compare_step() -> Bool {
         typed_remote_file_pre_compare_steps(write: w, mode: RemoteFileModeOwnerReadWriteWorldRead, validation: NoValidation),
         init: false,
         f: (found, st) => found || st.step == "re-read-compare")
+  }
+}
+
+// item 7 (round-4 sweep): the SEQUENCE RECEIPT (the Spark stage receipt) renders remote_step_standing_wire.
+// A dispatched file write (rename) whose reply could not be read is dispatched-unknown: the classifier
+// (remote_step_standing_of, the one exhaustive classifier) must give RemoteStepOutcomeUnknown, and the
+// receipt line must say "unknown:", NEVER "failed:<stage>". This drives the production classifier + wire.
+test fn a_dispatched_unknown_file_write_lands_as_unknown_not_failed_in_the_receipt() -> Bool {
+  let execution = RemoteFileExecution {
+    outcome: TypedRemoteFileConvergenceUnanswered {
+      step: "rename",
+      reason: "remote step was dispatched but its reply could not be read; its effect on the host is unknown: reply inconsistent",
+    },
+  }
+  let standing = remote_step_standing_of(identity: "gpu-labels-dropin" as NonEmptyStr, execution: execution)
+  let wire = remote_step_standing_wire(standing: standing)
+  match standing {
+    RemoteStepOutcomeUnknown { identity: _, execution: _ } =>
+      string_contains(s: wire, pattern: "unknown:")
+        && !string_contains(s: wire, pattern: "failed:")
+    _ => false
   }
 }

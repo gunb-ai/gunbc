@@ -28,6 +28,8 @@ import gunbc.host.host_operation_exec {
   CgroupReadEvents,
   HostOperationObserved,
   HostOperationRefused,
+  HostOperationOutcomeUnanswered,
+  host_operation_unanswered_reason,
   HostOperationOutcome,
   host_operation_exec,
 }
@@ -1000,6 +1002,8 @@ fn cgroup_occupancy_from_reads(
   match directory_test {
     HostOperationRefused { operation: _, reason: why } =>
       CgroupUnobserved { cause: join(["the slot cgroup directory test refused: ", why], "") }
+    HostOperationOutcomeUnanswered { operation: _, cause: c } =>
+      CgroupUnobserved { cause: host_operation_unanswered_reason(operation: "the slot cgroup directory test", cause: c) }
     HostOperationObserved { stdout: _, success: exists, stderr: _ } =>
       if !exists {
         CgroupAbsent
@@ -1007,6 +1011,8 @@ fn cgroup_occupancy_from_reads(
         match events_read {
           HostOperationRefused { operation: _, reason: why } =>
             CgroupUnobserved { cause: join(["cgroup.events could not be read: ", why], "") }
+          HostOperationOutcomeUnanswered { operation: _, cause: c } =>
+            CgroupUnobserved { cause: host_operation_unanswered_reason(operation: "the cgroup.events read", cause: c) }
           HostOperationObserved { stdout: body, success: ok, stderr: _ } =>
             if !ok {
               CgroupUnobserved { cause: "reading cgroup.events exited unsuccessfully, so subtree occupancy is unknown" }
@@ -1055,6 +1061,8 @@ fn observe_slot_cgroup_occupancy(
         let dir = host_operation_exec(transport: transport, operation: CgroupPathIsDirectory { path: cgroup_path })
         match dir {
           HostOperationRefused { operation: _, reason: _ } =>
+            cgroup_occupancy_from_reads(directory_test: dir, events_read: dir)
+          HostOperationOutcomeUnanswered { operation: _, cause: _ } =>
             cgroup_occupancy_from_reads(directory_test: dir, events_read: dir)
           HostOperationObserved { stdout: _, success: exists, stderr: _ } =>
             if !exists {
@@ -1428,11 +1436,15 @@ fn transition_baseline_rows(host: HostIdentity) -> List<String> {
 
 // ONE READ OF EVERY RETIREE'S `cgroup.events`, AS ITS HOST ANSWERED IT. `CgroupEventsBatchRead`
 // carries the whole `FILE:LINE` stdout of extdeps.tools.grep grep_fixed_string_in_tree_argv over
-// the `populated` key; `CgroupEventsBatchUnread` is a batch that never ran or was refused, which
-// leaves every retiree with a live cgroup unobserved.
+// the `populated` key; `CgroupEventsBatchUnread` is a batch that produced no reading. Its `dispatched`
+// flag separates the two honest causes: `dispatched: false` -- the read was never issued (no read was
+// owed, or the leg was refused before dispatch), so it genuinely did not run; `dispatched: true` -- the
+// read leg WAS issued but its reply ran past its deadline or arrived in an inconsistent wire shape, so
+// the effect is unknown and it is never described as "did not run" (#17119 item 6, round-5). Either way
+// every retiree with a live cgroup is left unobserved; only the wording of the cause differs.
 type CgroupEventsBatch
   = CgroupEventsBatchRead { stdout: String, stderr: String }
-  | CgroupEventsBatchUnread { cause: String }
+  | CgroupEventsBatchUnread { cause: String, dispatched: Bool }
 
 fn retirement_cgroup_events_path(control_group: String) -> NonEmptyStr {
   cgroup_v2_events_path(cgroup_path: join([cgroup_v2_mount_point as String, trim(s: control_group)], "") as NonEmptyStr)
@@ -1451,7 +1463,12 @@ fn cgroup_occupancy_from_batched_events(control_group: String, batch: CgroupEven
     CgroupAbsent
   } else {
     match batch {
-      CgroupEventsBatchUnread { cause: c } => CgroupUnobserved { cause: join(["the batched cgroup.events read did not run: ", c], "") }
+      CgroupEventsBatchUnread { cause: c, dispatched: d } =>
+        if d {
+          CgroupUnobserved { cause: join(["the batched cgroup.events read was dispatched but its reply could not be read, so the occupancy is unknown: ", c], "") }
+        } else {
+          CgroupUnobserved { cause: join(["the batched cgroup.events read did not run: ", c], "") }
+        }
       CgroupEventsBatchRead { stdout: out, stderr: err } => {
         let prefix = concat(retirement_cgroup_events_path(control_group: control_group) as String, ":")
         let own = map(filter(split(s: out, delimiter: "\n"), l => starts_with(s: l, prefix: prefix)), l => substring(s: l, start: string_length(s: prefix), end: string_length(s: l)))

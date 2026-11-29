@@ -25,6 +25,7 @@ import gunbc.spark.managed_access_bootstrap {
   GrantEnumerated,
   GrantAbsent,
   GrantProbeRefused,
+  GrantProbeUnanswered,
   ReadFabricModuleEeprom,
 }
 
@@ -131,6 +132,11 @@ fn spark_managed_grant_standing_from_outcome(
       GrantStandingUnobserved {
         grant: grant,
         cause: join(["the grant probe leg never ran: ", c], "") as NonEmptyStr,
+      }
+    GrantProbeUnanswered { cause: c } =>
+      GrantStandingUnobserved {
+        grant: grant,
+        cause: join(["the grant probe leg was dispatched and its reply could not be read, so the grant state is unknown: ", c], "") as NonEmptyStr,
       }
   }
 }

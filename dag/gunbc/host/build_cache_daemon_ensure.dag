@@ -155,13 +155,22 @@ type BuildCacheDaemonEnsurePlan = EnsureOps { ops: List<BuildCacheEnsureOp> } | 
 //   EnsureTransportBlocked   the transport refused to run an operation at all, carrying the transport's own
 //                            refusal text. Deliberately NOT an EnsureFailed with an invented exit code:
 //                            there was no process and therefore no exit code, and putting one in the
-//                            operator-visible reason would be a fabricated observation.
+//                            operator-visible reason would be a fabricated observation. This arm is the
+//                            PRE-DISPATCH refusal ONLY -- nothing reached the host.
+//   EnsureTransportUnanswered the leg WAS DISPATCHED and its reply could not be read (overran, or came back
+//                            in an inconsistent wire shape): the operation may have taken effect, so the
+//                            standing is unknown. Named apart from EnsureTransportBlocked because the two
+//                            carry opposite contracts -- "never sent" vs "sent, effect unknown" -- and a
+//                            downstream readback/retry decision turns on which (gunbc.design_argument::
+//                            single_authority, fail_closed; review 99770). The `reason` carries the typed
+//                            cause's class (overran / wire-inconsistent) so the diagnostic stays located.
 type BuildCacheEnsureExecuted
   = EnsureSkipped
   | EnsurePlanRefused { reason: String }
   | EnsureCompleted
   | EnsureFailed { op: BuildCacheEnsureOp, observed: BuildCacheHostRunObserved }
   | EnsureTransportBlocked { op: BuildCacheEnsureOp, reason: String }
+  | EnsureTransportUnanswered { op: BuildCacheEnsureOp, reason: String }
   | EnsureDigestRefused { op: BuildCacheEnsureOp, refusal: VerifiedBinaryInstallRefusal }
 
 // WHAT DECIDING ONE LEG PRODUCES, as ONE value so the caller cannot read a stop as a success. `LegPassed`
@@ -352,6 +361,7 @@ fn build_cache_ensure_fold_is_progressing(fold_state: BuildCacheEnsureFold) -> B
     EnsurePlanRefused { reason: _ } => false
     EnsureFailed { op: _, observed: _ } => false
     EnsureTransportBlocked { op: _, reason: _ } => false
+    EnsureTransportUnanswered { op: _, reason: _ } => false
     EnsureDigestRefused { op: _, refusal: _ } => false
   }
 }
@@ -900,6 +910,10 @@ fn build_cache_ensure_executed_observation(
               DaemonUnresponsive { detail: build_cache_failure_detail(op: o, observed: f) as NonEmptyStr }
             EnsureTransportBlocked { op: o, reason: r } =>
               DaemonUnresponsive { detail: build_cache_op_blocked_detail(op: o, reason: r) as NonEmptyStr }
+            // Dispatched, reply unread: NEVER "could not run" -- it ran. Say the effect is unknown so a
+            // downstream reader does not treat the leg as absent and skip a readback or re-issue the mutation.
+            EnsureTransportUnanswered { op: o, reason: r } =>
+              DaemonUnresponsive { detail: build_cache_op_unanswered_detail(op: o, reason: r) as NonEmptyStr }
             // THE DIGEST GATE, as the operator sees it. Its text carries BOTH digests and says outright
             // that nothing was installed, because the incident it reports is "an unverified release came
             // off the network and we did not run it" — an observation that has to be legible without the
@@ -936,6 +950,21 @@ fn build_cache_op_blocked_detail(op: BuildCacheEnsureOp, reason: String) -> Stri
       shell_command_text_of_argv(argv: argv_words(command: op.argv)),
       " on the host: ",
       reason,
+    ],
+    "",
+  )
+}
+
+// THE DISPATCHED-BUT-UNREADABLE LEG, as the operator sees it: it ran, so the wording must not say it could
+// not run; the effect is unknown, so the wording must not claim the effect landed or did not land.
+fn build_cache_op_unanswered_detail(op: BuildCacheEnsureOp, reason: String) -> String {
+  join(
+    [
+      "the build-cache ensure dispatched ",
+      shell_command_text_of_argv(argv: argv_words(command: op.argv)),
+      " on the host but its reply could not be read: ",
+      reason,
+      " so whether it took effect is unknown",
     ],
     "",
   )

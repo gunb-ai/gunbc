@@ -16,7 +16,17 @@ import gunbc.host.host_codex_runtime_provision_verdict {
   codex_runtime_identity_ok_converges,
   codex_runtime_materialization_failed_refuses_fail_closed,
   codex_runtime_transport_refused_refuses_fail_closed,
+  codex_runtime_transport_unanswered_refuses_fail_closed_never_says_refused,
+  codex_runtime_identity_unestablished_keeps_exit_and_never_says_reply_lost,
   codex_runtime_host_unsupported_refuses_fail_closed,
+}
+// #17119 round-6 item 3b: drive the REAL post-install confirming-readback decision (not a hand-built verdict).
+import gunbc.host.host_effect_realize {
+  ShellExecObserved,
+  codex_runtime_confirm_readback_verdict,
+  ConfirmReadbackIdentitySatisfied,
+  ConfirmReadbackIdentityUnestablished,
+  ConfirmReadbackIdentityMismatch,
 }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
@@ -49,6 +59,41 @@ test fn design_witness_materialization_failed_refuses_fail_closed() -> Bool {
 
 test fn design_witness_transport_refused_refuses_fail_closed() -> Bool {
   codex_runtime_transport_refused_refuses_fail_closed()
+}
+
+test fn design_witness_transport_unanswered_never_says_refused() -> Bool {
+  codex_runtime_transport_unanswered_refuses_fail_closed_never_says_refused()
+}
+
+test fn design_witness_identity_unestablished_keeps_exit_and_never_says_reply_lost() -> Bool {
+  codex_runtime_identity_unestablished_keeps_exit_and_never_says_reply_lost()
+}
+
+// #17119 round-6 item 3b: drive the PRODUCTION choice (the real classifier the reconcile calls) with an ANSWERED
+// exit-126 --version after a successful install. The manager's acceptance case is exit 126, EMPTY stdout,
+// "Permission denied" on stderr. An answered-but-unusable read must select identity UNESTABLISHED and keep the
+// observed exit -- never a reply-lost verdict (this classifier is reached only when the reply RETURNED) and
+// never a definite mismatch (a blank/non-zero read shows nothing about the version).
+test fn design_witness_answered_nonzero_confirm_readback_is_unestablished_keeps_exit() -> Bool {
+  let read = ShellExecObserved { exit_code: 126, success: false, stdout: "", stderr: "Permission denied" }
+  match codex_runtime_confirm_readback_verdict(read: read, unestablished_cause: "the install answered success but the confirming --version readback did not yield a usable version") {
+    ConfirmReadbackIdentityUnestablished { exit_code: e, cause: c } => e == 126 && c != ""
+    ConfirmReadbackIdentitySatisfied => false
+    ConfirmReadbackIdentityMismatch { observed_output: _ } => false
+  }
+}
+
+// #17119 round-6 item 3b / inventory V-a: an answered EMPTY stdout (even exit 0) must be UNESTABLISHED, never a
+// mismatch -- there is nothing to compare against, so the version cannot be shown wrong. Whether a NON-EMPTY
+// reply that lacks the version marker is reported as a mismatch or as unestablished is a KNOWN DEFERRED GAP
+// (inventory V: "Codex exit-0 garbage can produce IdentityMismatch without a usable version"), so this control
+// deliberately does NOT pin the non-empty case: pinning it here would freeze the deferred bug in place.
+test fn design_witness_confirm_readback_distinguishes_empty_from_garbage() -> Bool {
+  let empty_ok = ShellExecObserved { exit_code: 0, success: true, stdout: "   ", stderr: "" }
+  match codex_runtime_confirm_readback_verdict(read: empty_ok, unestablished_cause: "blank") {
+    ConfirmReadbackIdentityUnestablished { exit_code: e, cause: _ } => e == 0
+    _ => false
+  }
 }
 
 test fn design_witness_host_unsupported_refuses_fail_closed() -> Bool {
