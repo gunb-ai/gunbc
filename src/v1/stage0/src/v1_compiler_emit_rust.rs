@@ -3404,15 +3404,6 @@ pub fn alias_rhs_container_arg(
     }
 }
 
-pub fn rust_fn_sig_leaf_name_dotted_note() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "Construction wall for the dotted-render class in FN-SIG TYPE position (sibling of coerce_primitive_type_dotted_fallback_note for primitives and emit_typed_record_lit's bare_qualified_name for record-lit construction). render_rust_fn_sig_type / render_rust_decl_type all extract a leaf type's name via authored_name_at and then both (a) key lookups against is_container_type/shared_types/closed_alias_peel_verdict and (b) pass that same string as literal Rust output via render_rust_shared_type_with_optional's `rendered` argument. A namespace-qualified closure-param or aliased-decl type (e.g. impl Fn(v2.lens.complexity_accumulator_copy.Finding) -> bool) previously reached (b) verbatim -- dots and all, an invalid Rust token sequence rustc reports as 'expected one of !, (, +, ::, or <, found .'. Since every lookup in (a) is keyed on the bare declared name (same reasoning as alias_rhs_qualified_name_routing_note below), the fix is to route the leaf-name extraction through rust_fn_sig_leaf_name (which wraps authored_name_at with qualified_last_segment, the single authority) so both the lookup key and the emitted text are bare together -- not a second dotted-name fallback forked per call site. Every already-bare name renders exactly as before.".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
-}
-
 pub fn rust_fn_sig_leaf_name(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     n: Rc<Node>,
@@ -3432,30 +3423,18 @@ pub fn rust_qualified_type_reference_spelling(
     {
         let authored = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
         let leaf = crate::v1_std_core::qualified_last_segment(authored.clone());
-        let qualified = (leaf.clone() != authored.clone());
-        let identity = if qualified.clone() {
-            crate::v1_compiler_infer_env::type_reference_declaration_ref(
+        if ((rendered.clone() != leaf.clone()) || (leaf.clone() == authored.clone())) {
+            rendered.clone()
+        } else {
+            match crate::v1_compiler_infer_env::type_reference_declaration_ref(
                 n.clone(),
                 source_indices.clone(),
                 env.clone(),
-            )
-        } else {
-            n.declaration.clone()
-        };
-        if (rendered.clone() != leaf.clone()) {
-            rendered.clone()
-        } else {
-            match identity.clone() {
+            ) {
                 Some(d) => match (*d.field.clone()).clone() {
                     DeclField::WholeDeclaration => {
-                        if (((d.module_path.clone() == env.module_path.clone())
+                        if ((d.module_path.clone() == env.module_path.clone())
                             || (d.decl_name.clone() != leaf.clone()))
-                            || !(qualified.clone()
-                                || rust_leaf_binds_another_declaration(
-                                    leaf.clone(),
-                                    d.module_path.clone(),
-                                    env.clone(),
-                                )))
                         {
                             rendered.clone()
                         } else {
@@ -3478,23 +3457,6 @@ pub fn rust_qualified_type_reference_spelling(
                 std::option::Option::None => rendered.clone(),
             }
         }
-    }
-}
-
-pub fn rust_leaf_binds_another_declaration(
-    leaf: String,
-    module_path: String,
-    env: Rc<TypeEnv>,
-) -> bool {
-    match v1_rt::map_get(&env.symbol_index.global_bare.clone(), leaf.clone())
-        .as_deref()
-        .cloned()
-    {
-        Some(GlobalBareLookupState::GlobalBareUniqueBinding {
-            module_path: mp, ..
-        }) => (mp.clone() != module_path.clone()),
-        Some(GlobalBareLookupState::GlobalBareAmbiguousBinding { candidates: _, .. }) => true,
-        std::option::Option::None => false,
     }
 }
 
