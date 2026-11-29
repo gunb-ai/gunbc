@@ -2204,7 +2204,7 @@ fn rust_leaf_binds_another_declaration(leaf: String, module_path: String, env: T
 fn render_rust_leaf_type_by_declaration(n: Node, tn: String, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> String {
   let nominal = coerce_primitive_type(decision: type_reference_realization(n: n, dag_name: tn, target: Rust), dag_name: tn)
   let spelled = rust_qualified_type_reference_spelling(n: n, rendered: nominal, source_indices: source_indices, env: env)
-  if spelled == nominal || n.children |> count > 0 || n.connective != NoConnective {
+  if n.connective != NoConnective || spelled == nominal || n.children |> count > 0 {
     render_node_type(n: n, target: Rust, shared_types: shared_types, source_indices: source_indices)
   } else {
     render_rust_shared_type_with_optional(n: n, type_name: qualified_last_segment(name: tn), rendered: spelled, shared_types: shared_types)
