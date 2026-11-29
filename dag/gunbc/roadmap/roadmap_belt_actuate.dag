@@ -371,6 +371,7 @@ import gunbc.roadmap.roadmap_verification_receipt { belt_verification_refused_ca
   VerificationSubject,
   VerificationSubjectObservation,
   VerificationSubjectObserved,
+  VerificationSubjectAwaitingSelection,
   VerificationSubjectUnobserved,
   ValidationExecution,
   VerificationReceipt,
@@ -6059,10 +6060,7 @@ fn belt_verification_subject_from_selection(
   match selection {
     SelectionUnaddressable { cause } =>
       VerificationSubjectUnobserved { reason: cause }
-    SelectionAbsent =>
-      VerificationSubjectUnobserved {
-        reason: "the belt has not selected a verification window for this head yet",
-      }
+    SelectionAbsent => VerificationSubjectAwaitingSelection
     SelectionUnreadable { cause } =>
       VerificationSubjectUnobserved { reason: cause }
     SelectionMalformed { cause } =>
@@ -10728,6 +10726,7 @@ fn belt_verify_one_gated(instance: HostDashboardInstance, node_id: String, attem
             head: revision as CommitSha,
             selection: selection,
           ) {
+            VerificationSubjectAwaitingSelection => belt_verify_one_run(instance: instance, node_id: node_id, attempt_key: attempt_key, mode: mode)
             VerificationSubjectUnobserved { reason: _ } => belt_verify_one_run(instance: instance, node_id: node_id, attempt_key: attempt_key, mode: mode)
             VerificationSubjectObserved { subject } =>
               {
@@ -12306,6 +12305,8 @@ fn belt_publish_admission_for(
         head: subject.expected_head,
         selection: selection,
       ) {
+        VerificationSubjectAwaitingSelection =>
+          PublishWithheld { reason: "the belt has not selected a verification window for this head yet, so no verified candidate exists to publish" as NonEmptyStr }
         VerificationSubjectUnobserved { reason } =>
           PublishWithheld { reason: join(["the verification subject is unobserved: ", reason], "") as NonEmptyStr }
         VerificationSubjectObserved { subject: expected } =>
@@ -13424,6 +13425,12 @@ fn belt_candidate_subject_reading(
         head: head,
         selection: selection,
       ) {
+        VerificationSubjectAwaitingSelection =>
+          CandidateSubjectSettled {
+            verdict: VerificationNotPassed {
+              reason: "the belt has not selected a verification window for this head yet, so no verified candidate exists to integrate",
+            },
+          }
         VerificationSubjectUnobserved { reason } =>
           CandidateSubjectSettled { verdict: VerificationUnreadable { reason: reason } }
         VerificationSubjectObserved { subject } =>

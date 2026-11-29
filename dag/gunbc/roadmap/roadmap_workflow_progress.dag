@@ -90,6 +90,7 @@ import gunbc.roadmap.roadmap_validation_oracle {
 import gunbc.roadmap.roadmap_verification_receipt {
   VerificationSubjectObservation,
   VerificationSubjectObserved,
+  VerificationSubjectAwaitingSelection,
   VerificationSubjectUnobserved,
   VerificationReceiptFileSource,
   VerificationEvidence,
@@ -725,6 +726,7 @@ fn handoff_verification_standing(
   verification_source: VerificationReceiptFileSource,
 ) -> HandoffVerificationStanding {
   match verification_subject {
+    VerificationSubjectAwaitingSelection => VerificationOutstanding
     VerificationSubjectUnobserved { reason } =>
       VerificationStandingRefused {
         reason: join(["the verification question cannot be constructed for this head: ", reason], ""),
@@ -1089,6 +1091,12 @@ fn verification_segment(
       }
     SelectionObserved { head: _, window_identity: _ } =>
       match verification_subject {
+        VerificationSubjectAwaitingSelection =>
+          WorkflowSegment {
+            kind: VerificationWorkflowSegment,
+            state: WorkflowSegmentPending,
+            detail: "the belt has not selected a verification window for this head yet",
+          }
         VerificationSubjectUnobserved { reason } =>
           WorkflowSegment {
             kind: VerificationWorkflowSegment,
