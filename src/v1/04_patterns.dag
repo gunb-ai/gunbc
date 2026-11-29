@@ -1,7 +1,7 @@
 module v1.compiler.infer_patterns
 
 import v1.compiler.infer_env { node_with_children }
-import v1.std.core { BareOptionalConstructorAtDeclaredOptional, PatternConstructorForeignToScrutinee, make_file_span }
+import v1.std.core { PatternConstructorForeignToScrutinee }
 import std.occurrence_identity { OccurrenceSynthetic }
 
 import std.types { SourceSpan }
@@ -357,11 +357,8 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: Sou
         node_lookup_failed(diagnostics: [])
       } else {
         let optional_cardinality_subject = scrut_opt && authored_name_at(source_indices: source_indices, node: scrut_node) != "Optional"
-        let declared_optional_subject = !optional_cardinality_subject && authored_name_at(source_indices: source_indices, node: scrut_node) == "Optional" && (variant_name == "Present" || variant_name == "Absent")
         let witness_subject = is_witness_type_name(name: authored_name_at(source_indices: source_indices, node: scrut_node)) && scrut_node.children |> count == 1
-        if declared_optional_subject {
-          node_lookup_failed(diagnostics: [make_error_node(diagnostic: BareOptionalConstructorAtDeclaredOptional { constructor: variant_name, path: concat("std.optional.Optional.", variant_name), span: make_file_span(file: site.file, start: site.start, end: site.start + string_length(variant_name)) }, module_name: module_name)])
-        } else if optional_cardinality_subject && variant_name == "Present" {
+        if optional_cardinality_subject && variant_name == "Present" {
           node_lookup_resolved(node: synthesize_optional_present_variant(scrut: scrut_node))
         } else if optional_cardinality_subject && variant_name == "Absent" {
           node_lookup_resolved(node: none_type)

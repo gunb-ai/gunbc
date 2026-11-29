@@ -2,31 +2,78 @@ module test.claim.optional_constructor_spelling_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { List }
+import std.optional { Optional }
 import std.process { ProcessExit }
 import gunbc.compile_diagnostic_census { CompileDiagnosticCensus, CensusObserved, CensusNotRunnable }
-import gunbc.compile_census_probe { total_rows_census, census_exit, census_verdict, census_verdict_all }
+import gunbc.compile_census_probe { total_rows_census, total_blocking_census, census_exit, census_verdict, census_verdict_all }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data declared_optional_pattern_on_sugar_source: String =
-  "module test.claim.tmp_optional_spelling_probe\nimport std.types { Int, Bool, List }\nfn probe(xs: List<Int>) -> Bool {\n  match xs |> first {\n    std.optional.Optional.Present { value: _ } => false\n    std.optional.Optional.Absent => true\n  }\n}\n"
+  "module test.claim.tmp_optional_spelling_probe\nimport std.types { List }\nfn probe(xs: List<Int>) -> Bool {\n  match xs |> first {\n    std.optional.Optional.Present { value: _ } => false\n    std.optional.Optional.Absent => true\n  }\n}\n"
 
 data sugar_pattern_on_sugar_source: String =
-  "module test.claim.tmp_optional_spelling_probe\nimport std.types { Int, Bool, List }\nfn probe(xs: List<Int>) -> Bool {\n  match xs |> first {\n    Present { value: _ } => false\n    Absent => true\n  }\n}\n"
+  "module test.claim.tmp_optional_spelling_probe\nimport std.types { List }\nfn probe(xs: List<Int>) -> Bool {\n  match xs |> first {\n    Present { value: _ } => false\n    Absent => true\n  }\n}\n"
 
 data bare_pattern_on_declared_optional_source: String =
-  "module test.claim.tmp_optional_spelling_probe\nimport std.types { Int }\nimport std.optional { Optional }\nfn probe(o: Optional<Int>) -> Int {\n  match o {\n    Present { value: v } => v\n    Absent => 0\n  }\n}\n"
+  "module test.claim.tmp_optional_spelling_probe\nimport std.optional { Optional }\nfn probe(o: Optional<Int>) -> Int {\n  match o {\n    Present { value: v } => v\n    Absent => 0\n  }\n}\n"
 
 data bare_construction_at_declared_optional_source: String =
-  "module test.claim.tmp_optional_spelling_probe\nimport std.types { Int }\nimport std.optional { Optional }\nfn probe() -> Optional<Int> { Present { value: 1 } }\n"
+  "module test.claim.tmp_optional_spelling_probe\nimport std.optional { Optional }\nfn made() -> Optional<Int> { Present { value: 1 } }\nfn absent() -> Optional<Int> { Absent }\nfn nothing() -> Optional<Int> { none }\n"
 
 data path_spelling_at_declared_optional_source: String =
-  "module test.claim.tmp_optional_spelling_probe\nimport std.types { Int }\nimport std.optional { Optional }\nfn made() -> Optional<Int> { std.optional.Optional.Present { value: 1 } }\nfn probe(o: Optional<Int>) -> Int {\n  match o {\n    std.optional.Optional.Present { value: v } => v\n    std.optional.Optional.Absent => 0\n  }\n}\n"
+  "module test.claim.tmp_optional_spelling_probe\nimport std.optional { Optional }\nfn made() -> Optional<Int> { std.optional.Optional.Present { value: 1 } }\nfn probe(o: Optional<Int>) -> Int {\n  match o {\n    std.optional.Optional.Present { value: v } => v\n    std.optional.Optional.Absent => 0\n  }\n}\n"
+
+data variant_shared_with_declared_optional_source: String =
+  "module test.claim.tmp_optional_spelling_probe\nimport std.optional { Optional }\ntype Seen = Present { value: Int } | Absent\nfn seen() -> Seen { Present { value: 1 } }\nfn made() -> Optional<Int> { Present { value: 1 } }\n"
+
+data bare_pattern_foreign_to_its_scrutinee_source: String =
+  "module test.claim.tmp_optional_spelling_probe\ntype Seen = Present { value: Int } | Gone\nfn probe(s: Seen) -> Int {\n  match s {\n    Present { value: v } => v\n    Absent => 0\n  }\n}\n"
 
 fn subject_rows_census(census: CompileDiagnosticCensus, wanted_class: String, wanted_subject: String) -> CompileDiagnosticCensus {
   match census {
     CensusObserved { rows: rows } => CensusObserved { rows: rows |> filter(r => r.diagnostic_class == wanted_class && r.subject_name == wanted_subject) }
     CensusNotRunnable { cause: cause } => CensusNotRunnable { cause: cause }
+  }
+}
+
+fn class_rows_census(census: CompileDiagnosticCensus, wanted_class: String) -> CompileDiagnosticCensus {
+  match census {
+    CensusObserved { rows: rows } => CensusObserved { rows: rows |> filter(r => r.diagnostic_class == wanted_class) }
+    CensusNotRunnable { cause: cause } => CensusNotRunnable { cause: cause }
+  }
+}
+
+fn sugar_to_declared(xs: List<Int>) -> Optional<Int> { xs |> first }
+
+fn bare_present() -> Optional<Int> { Present { value: 7 } }
+
+fn bare_absent() -> Optional<Int> { Absent }
+
+fn null_absent() -> Optional<Int> { none }
+
+fn path_present() -> Optional<Int> { std.optional.Optional.Present { value: 7 } }
+
+fn path_absent() -> Optional<Int> { std.optional.Optional.Absent }
+
+fn read_by_bare(o: Optional<Int>) -> Int {
+  match o {
+    Present { value: v } => v
+    Absent => 0 - 1
+  }
+}
+
+fn read_by_path(o: Optional<Int>) -> Int {
+  match o {
+    std.optional.Optional.Present { value: v } => v
+    std.optional.Optional.Absent => 0 - 1
+  }
+}
+
+fn read_by_sugar(o: Int?) -> Int {
+  match o {
+    Present { value: v } => v
+    Absent => 0 - 1
   }
 }
 
@@ -39,27 +86,49 @@ test fn w_a_declared_optional_constructor_against_the_sugar_refuses_at_compile_t
 }
 
 test fn w_bare_constructors_against_the_sugar_are_accepted() -> ProcessExit {
-  let census = total_rows_census(source: sugar_pattern_on_sugar_source)
-  census_verdict_all(verdicts: ["Present", "Absent"] |> flat_map(c => [
-    census_verdict(census: subject_rows_census(census: census, wanted_class: "PatternConstructorForeignToScrutinee", wanted_subject: c), holds: fn(n) { n == 0 }),
-    census_verdict(census: subject_rows_census(census: census, wanted_class: "BareOptionalConstructorAtDeclaredOptional", wanted_subject: c), holds: fn(n) { n == 0 }),
-  ]))
+  census_exit(verdict: census_verdict(census: total_blocking_census(source: sugar_pattern_on_sugar_source), holds: fn(n) { n == 0 }))
 }
 
-test fn w_a_bare_pattern_against_the_declared_optional_refuses() -> ProcessExit {
-  let census = total_rows_census(source: bare_pattern_on_declared_optional_source)
-  census_verdict_all(verdicts: ["Present", "Absent"] |> map(c =>
-    census_verdict(census: subject_rows_census(census: census, wanted_class: "BareOptionalConstructorAtDeclaredOptional", wanted_subject: c), holds: fn(n) { n >= 1 })))
+test fn w_a_bare_pattern_against_the_declared_optional_is_accepted() -> ProcessExit {
+  census_exit(verdict: census_verdict(census: total_blocking_census(source: bare_pattern_on_declared_optional_source), holds: fn(n) { n == 0 }))
 }
 
-test fn w_a_bare_construction_at_the_declared_optional_refuses() -> ProcessExit {
-  census_exit(verdict: census_verdict(census: subject_rows_census(census: total_rows_census(source: bare_construction_at_declared_optional_source), wanted_class: "BareOptionalConstructorAtDeclaredOptional", wanted_subject: "Present"), holds: fn(n) { n >= 1 }))
+test fn w_a_bare_construction_at_the_declared_optional_is_accepted() -> ProcessExit {
+  census_exit(verdict: census_verdict(census: total_blocking_census(source: bare_construction_at_declared_optional_source), holds: fn(n) { n == 0 }))
 }
 
 test fn w_the_path_spelling_at_the_declared_optional_is_accepted() -> ProcessExit {
-  let census = total_rows_census(source: path_spelling_at_declared_optional_source)
-  census_verdict_all(verdicts: ["std.optional.Optional.Present", "std.optional.Optional.Absent"] |> flat_map(c => [
-    census_verdict(census: subject_rows_census(census: census, wanted_class: "PatternConstructorForeignToScrutinee", wanted_subject: c), holds: fn(n) { n == 0 }),
-    census_verdict(census: subject_rows_census(census: census, wanted_class: "BareOptionalConstructorAtDeclaredOptional", wanted_subject: c), holds: fn(n) { n == 0 }),
-  ]))
+  census_exit(verdict: census_verdict(census: total_blocking_census(source: path_spelling_at_declared_optional_source), holds: fn(n) { n == 0 }))
+}
+
+test fn w_a_type_sharing_a_constructor_with_the_declared_optional_refuses() -> ProcessExit {
+  let census = total_rows_census(source: variant_shared_with_declared_optional_source)
+  census_exit(verdict: census_verdict(census: class_rows_census(census: census, wanted_class: "VariantCollision"), holds: fn(n) { n >= 1 }))
+}
+
+test fn w_a_bare_pattern_foreign_to_its_scrutinee_refuses() -> ProcessExit {
+  let census = total_rows_census(source: bare_pattern_foreign_to_its_scrutinee_source)
+  census_exit(verdict: census_verdict(census: class_rows_census(census: census, wanted_class: "VariantNotFound"), holds: fn(n) { n >= 1 }))
+}
+
+test fn w_bare_path_and_sugar_constructions_of_the_declared_optional_are_one_value() -> Bool {
+  bare_present() == path_present()
+    && bare_absent() == path_absent()
+    && null_absent() == path_absent()
+    && sugar_to_declared(xs: [7]) == path_present()
+    && sugar_to_declared(xs: []) == path_absent()
+}
+
+test fn w_bare_path_and_sugar_patterns_read_one_value() -> Bool {
+  read_by_bare(o: sugar_to_declared(xs: [])) == 0 - 1
+    && read_by_bare(o: sugar_to_declared(xs: [5])) == 5
+    && read_by_path(o: sugar_to_declared(xs: [])) == 0 - 1
+    && read_by_path(o: sugar_to_declared(xs: [5])) == 5
+    && read_by_path(o: bare_absent()) == 0 - 1
+    && read_by_path(o: bare_present()) == 7
+    && read_by_path(o: null_absent()) == 0 - 1
+    && read_by_bare(o: path_absent()) == 0 - 1
+    && read_by_bare(o: path_present()) == 7
+    && read_by_sugar(o: path_absent()) == 0 - 1
+    && read_by_sugar(o: path_present()) == 7
 }

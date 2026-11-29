@@ -442,7 +442,6 @@ fn fix_refusals(diagnostics: String, kinds: String) -> ProcessExit {
       let new_names = fold(complete_binders, init: empty_map(), f: (acc, b) => map_insert(acc, b.site_key, chained_new_name(binder_row: b, rows_by_site: rows_by_site, fuel: 64)))
       let proposed = ordered_edits(edits: concat(
         if kind_selected(kinds: selected, kind: "false-import") { false_import_edits(diagnostic_lines: diagnostic_lines) } else { [] },
-        if kind_selected(kinds: selected, kind: "bare-optional") { path_edits(diagnostic_lines: diagnostic_lines, marker: "[bare-optional ") } else { [] },
         if kind_selected(kinds: selected, kind: "elected-variant") { path_edits(diagnostic_lines: diagnostic_lines, marker: "[elected-variant ") } else { [] },
         complete_binders |> flat_map(b => binder_group_edits(binder_row: b, owners: owners, new_name: match map_get(new_names, b.site_key) { Present { value: n } => n  Absent => renamed(binder_name: row_field(fields: b.fields, key: "binder")) }))))
       let label_files = if kind_selected(kinds: selected, kind: "renamed-label") { renamed_label_files(diagnostic_lines: diagnostic_lines) } else { [] }

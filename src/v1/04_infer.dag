@@ -4,7 +4,7 @@ import v1.compiler.infer_sigs { call_target_declared_sig, call_target_is_locally
 import v1.compiler.infer_types { declaration_carried_through_resolution, declaration_is_std_optional, std_optional_declaration_ref, type_node_is_callable, node_declaration_identity, node_declaration_file }
 import v1.compiler.infer_env { module_level_name_shadowed }
 import std.syntax { LitNull }
-import v1.std.core { BareOptionalConstructorAtDeclaredOptional, VariantSpellingElectedByExpectedType, make_file_span, ShadowingBinderTally, TypeParameterBinder, shadowing_span_key, CompilerDiagnostic }
+import v1.std.core { VariantSpellingElectedByExpectedType, make_file_span, ShadowingBinderTally, TypeParameterBinder, shadowing_span_key, CompilerDiagnostic }
 import v1.std.core {
   BinderShadowsVisibleName, ShadowingBinderOccurrence,
   ShadowingBinderKind, LetBinder, ParameterBinder, LambdaParameterBinder, PatternBinder, PatternFieldShorthandBinder, ForEachBinder,
@@ -3585,53 +3585,8 @@ fn shadowing_occurrence_rows(texpr: Node, typed: Node, scope: InferScope) -> Lis
   }
 }
 
-fn bare_optional_constructor_name(texpr: Node, scope: InferScope) -> String? {
-  let spelled = match texpr.expr_data {
-    ExprVar { binding_kind: _ } => expr_var_name_at(texpr: texpr, source_indices: scope.type_env.source_indices)
-    ExprRecordLit { parent_enum: _ } =>
-      match record_lit_type_name_at(texpr: texpr, source_indices: scope.type_env.source_indices) {
-        Present { value: type_name } => type_name
-        Absent => ""
-      }
-    _ => ""
-  }
-  if spelled == "Present" || spelled == "Absent" { Present { value: spelled } } else { none }
-}
-
-fn is_declared_optional_type(t: Node, scope: InferScope) -> Bool {
-  t.return_cardinality == Required && t.connective == Disj && authored_name_at(source_indices: scope.type_env.source_indices, node: t) == "Optional"
-}
-
-fn expected_is_declared_optional(expected: Node?, scope: InferScope) -> Bool {
-  match expected {
-    Present { value: e } => e.return_cardinality == Required && authored_name_at(source_indices: scope.type_env.source_indices, node: e) == "Optional"
-    Absent => false
-  }
-}
-
-fn bare_optional_constructor_rows(texpr: Node, typed: Node, scope: InferScope, expected: Node?) -> List<ErrorNode> {
-  match bare_optional_constructor_name(texpr: texpr, scope: scope) {
-    Present { value: constructor } =>
-      if is_declared_optional_type(t: resolved_type(n: typed), scope: scope) || expected_is_declared_optional(expected: expected, scope: scope) {
-        [make_error_node(diagnostic: BareOptionalConstructorAtDeclaredOptional { constructor: constructor, path: concat("std.optional.Optional.", constructor), span: node_name_span(n: texpr) }, module_name: scope.module_name)]
-      } else { [] }
-    Absent =>
-      match texpr.expr_data {
-        ExprLiteral { value: LitNull } =>
-          match expected {
-            Present { value: e } =>
-              if is_declared_optional_type(t: e, scope: scope) || expected_is_declared_optional(expected: expected, scope: scope) {
-                [make_error_node(diagnostic: BareOptionalConstructorAtDeclaredOptional { constructor: "none", path: "std.optional.Optional.Absent", span: texpr.span }, module_name: scope.module_name)]
-              } else { [] }
-            Absent => []
-          }
-        _ => []
-      }
-  }
-}
-
 fn with_reference_rows(result: InferResult, texpr: Node, scope: InferScope, expected: Node?) -> InferResult {
-  let rows = concat(shadowing_occurrence_rows(texpr: texpr, typed: result.typed, scope: scope), bare_optional_constructor_rows(texpr: texpr, typed: result.typed, scope: scope, expected: expected))
+  let rows = shadowing_occurrence_rows(texpr: texpr, typed: result.typed, scope: scope)
   if (rows |> count) == 0 { result }
   else { InferResult { typed: result.typed, emissions: infer_emissions_concat(left: result.emissions, right: infer_emissions_of_diagnostics(diagnostics: rows)) } }
 }
