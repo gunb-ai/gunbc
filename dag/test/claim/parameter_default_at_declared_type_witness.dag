@@ -65,3 +65,16 @@ test fn a_well_formed_record_default_at_a_record_parameter_is_accepted() -> Bool
 test fn a_non_negative_literal_default_at_a_nat_parameter_is_accepted() -> Bool {
   pdw_refusal_count(source: pdw_source(default: "3")) == 0
 }
+
+fn pdw_qualified_default_source() -> String {
+  "module pdw.qualified_default\n\nfn read(x: std.integer.Int = test.fixture.qualified_spellings.default_base) -> std.integer.Int {\n  x\n}\n\nfn read_default() -> std.integer.Int {\n  read()\n}\n"
+}
+
+test fn a_qualified_default_fills_the_emitted_call_from_its_declaration() -> Bool {
+  compile_dag_rust_emit_check(
+    pdw_qualified_default_source(),
+    "src/pdw_qualified_default.rs",
+    ["read(crate::test_fixture_qualified_spellings::default_base())"],
+    ["compile_error!"]
+  )
+}

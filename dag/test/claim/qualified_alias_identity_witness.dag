@@ -28,6 +28,40 @@ data other_leaf_source: String = "module qai.owner_b\n\ntype ByteWidth {\n  flag
 
 data one_owner_entry_source: String = "module qai.entry\n\nfn takes_both(bits: qai.owner_a.BitWidth, other: qai.owner_b.ByteWidth) -> Bool { true }\n"
 
+data owner_b_same_shape_source: String = "module qai.owner_b\n\ntype BitWidth {\n  m: Int\n}\n"
+
+data imported_owner_entry_source: String = "module qai.entry\n\nimport qai.owner_b { BitWidth }\n\nfn takes_both(bits: qai.owner_a.BitWidth, other: BitWidth) -> Bool { true }\n"
+
+data imported_owner_field_entry_source: String = "module qai.entry\n\nimport qai.owner_b { BitWidth }\n\ntype Holder {\n  bits: qai.owner_a.BitWidth\n}\n\nfn takes_imported(other: BitWidth) -> Bool { true }\n"
+
+data pick_a_source: String = "module qai.pick_a\n\nfn pick(x: Int) -> Int { x }\n\ndata seed_a: Int = 1\n"
+
+data pick_b_source: String = "module qai.pick_b\n\nfn pick(x: Int) -> Int { x }\n\ndata seed_b: Int = 2\n"
+
+data callback_entry_source: String = "module qai.entry\n\nfn apply(pick: fn(Int) -> Int, x: Int) -> Int { pick(x) }\n\nfn seeds_differ() -> Bool { qai.pick_a.seed_a != qai.pick_b.seed_b }\n"
+
+fn imported_owner_run(entry_source: String) -> MultiModuleCompileFixtureOutcome {
+  compile_fixture(MultiModuleCompileFixture {
+    sources: [
+      fixture_source("qai/entry.dag", entry_source),
+      fixture_source("qai/owner_a.dag", owner_a_source),
+      fixture_source("qai/owner_b.dag", owner_b_same_shape_source)
+    ],
+    entry: "qai/entry.dag"
+  })
+}
+
+fn callback_run() -> MultiModuleCompileFixtureOutcome {
+  compile_fixture(MultiModuleCompileFixture {
+    sources: [
+      fixture_source("qai/entry.dag", callback_entry_source),
+      fixture_source("qai/pick_a.dag", pick_a_source),
+      fixture_source("qai/pick_b.dag", pick_b_source)
+    ],
+    entry: "qai/entry.dag"
+  })
+}
+
 fn two_owner_run() -> MultiModuleCompileFixtureOutcome {
   compile_fixture(MultiModuleCompileFixture {
     sources: [
@@ -78,6 +112,18 @@ test fn a_leaf_rendered_bare_for_two_owners_refuses_as_ambiguous() -> std.types.
 
 test fn a_leaf_with_one_owner_in_the_closure_compiles() -> std.types.Bool {
   completed_clean(one_owner_run())
+}
+
+test fn a_qualified_parameter_beside_an_imported_homonym_refuses_as_ambiguous() -> std.types.Bool {
+  refused_as_ambiguous_bit_width(imported_owner_run(entry_source: imported_owner_entry_source))
+}
+
+test fn a_qualified_field_beside_an_imported_homonym_compiles() -> std.types.Bool {
+  completed_clean(imported_owner_run(entry_source: imported_owner_field_entry_source))
+}
+
+test fn a_call_through_a_function_parameter_is_not_an_ambiguous_reference() -> std.types.Bool {
+  completed_clean(callback_run())
 }
 
 test fn qualified_homonym_fields_render_by_their_declarations() -> std.types.Bool {

@@ -5064,9 +5064,9 @@ fn collect_value_ref_names(n: Node, source_indices: Map<String, NewlineIndex>, t
           if nm != "" { [nm] } else { [] }
         _ => []
       }
-    ExprCall { call_semantics: _, descent_evidence: _ } =>
+    ExprCall { call_semantics: cs, descent_evidence: _ } =>
       let nm = authored_name_at(source_indices: source_indices, node: n)
-      if nm != "" { [nm] } else { [] }
+      if nm == "" || call_semantics_is_function_value(cs: cs) { [] } else { [nm] }
     ExprRecordLit { parent_enum: _ } =>
       record_lit_ref_names(n: n, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum)
     _ => []
@@ -6026,12 +6026,57 @@ fn reference_derived_use_line_plan(items: List<Node>, unlisted_type_names: List<
     )
     let lines = typed_lines |> map(l => l.text)
     let qualified_rows = qualified_type_reference_rows(emit_info: emit_info, names: qualified_item_emit_surface_compatibility_names(candidates: origin_candidates) |> filter(nm => emit_map_has(m: emitted_source_token_set, key: qualified_last_segment(name: nm))), this_module_name: this_module_name, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)
+    let rebound_rows = match map_get(module_index.by_name, this_module_name) {
+      Present { value: tm } =>
+        unique_strings(items: items |> flat_map(item => signature_leaves_bound_to_another_declaration(item: item, env: tm.type_env)))
+          |> filter(leaf => emit_map_has(m: emitted_source_token_set, key: leaf))
+          |> map(leaf => ReferenceDerivedCandidateRow { module_name: this_module_name, name: leaf, disposition: CandidateLeafAmbiguous })
+      Absent => []
+    }
     let this_module_filename = rust_module_emit_filename(module_name: this_module_name)
     ReferenceDerivedUseLinePlan {
       lines: lines,
-      rows: concat(rows, qualified_rows),
+      rows: concat(rows, concat(qualified_rows, rebound_rows)),
       edges: rust_use_line_edges(from: this_module_filename, lines: typed_lines)
     }
+  }
+}
+
+fn signature_type_reference_nodes(n: Node, source_indices: Map<String, NewlineIndex>) -> List<Node> {
+  let applied = n.connective == NoConnective && n.children |> count > 0 && authored_name_at(source_indices: source_indices, node: n) != ""
+  concat([n], n.children |> flat_map(ch => signature_type_reference_nodes(n: if applied { ch } else { child_type_node(ch: ch) }, source_indices: source_indices)))
+}
+
+fn bare_type_reference_bound_to_another_declaration(n: Node, env: TypeEnv) -> Bool {
+  let authored = authored_name_at(source_indices: env.source_indices, node: n)
+  if authored == "" || string_contains(s: authored, pattern: ".") || is_kernel_type(name: authored) { false } else {
+    match type_reference_declaration_ref(n: n, source_indices: env.source_indices, env: env) {
+      Present { value: d } =>
+        match d.field {
+          WholeDeclaration =>
+            if (d.module_path as String) == env.module_path || (d.decl_name as String) != authored { false } else {
+              match lookup_type_by_name(env: env, name: authored) {
+                Present { value: bound } =>
+                  match declaration_ref_of_declaration_node(decl: bound, source_indices: env.source_indices, env: env) {
+                    Present { value: b } => !declaration_ref_eq(a: b, b: d)
+                    Absent => false
+                  }
+                Absent => false
+              }
+            }
+          _ => false
+        }
+      Absent => false
+    }
+  }
+}
+
+fn signature_leaves_bound_to_another_declaration(item: Node, env: TypeEnv) -> List<String> {
+  if item.module_item_kind != ModuleItemFunction { [] } else {
+    concat(function_value_params(params: item.params) |> map(p => param_node_type_expr(n: p)), [resolved_type(n: item)])
+      |> flat_map(t => signature_type_reference_nodes(n: t, source_indices: env.source_indices))
+      |> filter(n => bare_type_reference_bound_to_another_declaration(n: n, env: env))
+      |> map(n => authored_name_at(source_indices: env.source_indices, node: n))
   }
 }
 
@@ -6059,9 +6104,9 @@ fn reference_derived_use_line_plan(items: List<Node>, unlisted_type_names: List<
 // alone. A QUALIFIED reference already names its provider in its own spelling, so the global
 // ambiguity never attaches to it -- the question is only whether the named qualifier declares the
 // leaf as a type and exports it, the same construction wall the ItemFound arm passes, now asked by
-// identity lookup at the qualifier. The ambiguous
-// row still stands for the reference whose qualifier does NOT declare the leaf -- that one is
-// genuinely unresolvable here.
+// identity lookup at the qualifier. A qualifier that does NOT declare the leaf records nothing in
+// either arm: resolve refuses a type path that names nothing, and any other qualified name is the
+// value route's.
 fn qualified_type_reference_rows(names: List<String>, this_module_name: String, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex) -> List<ReferenceDerivedCandidateRow> {
   names |> flat_map(name =>
     if !string_contains(s: name, pattern: ".") { [] } else {
@@ -6077,7 +6122,7 @@ fn qualified_type_reference_rows(names: List<String>, this_module_name: String, 
             match lookup_item_by_identity(registry: registry, id: DeclaredCallableIdentity { owner_module_path: qualifier, decl_name: leaf }) {
               Present { value: info } =>
                 qualified_type_reference_row_for_info(name: name, leaf: leaf, qualifier: qualifier, this_module_name: this_module_name, info: info, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)
-              Absent => [ReferenceDerivedCandidateRow { module_name: this_module_name, name: name, disposition: CandidateLeafAmbiguous }]
+              Absent => []
             }
           ItemFound { info: info } =>
             qualified_type_reference_row_for_info(name: name, leaf: leaf, qualifier: qualifier, this_module_name: this_module_name, info: info, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)
@@ -14299,11 +14344,18 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
   }
 }
 
+fn callee_typed_params(callee: ItemInfo, emit_info: EmitGraphInfo) -> List<Node> {
+  match map_get(emit_info.fn_decl_identity_items, type_decl_identity(owner_module: callee.module_name, decl_name: callee.name)) {
+    Present { value: typed } => typed.params
+    Absent => callee.params
+  }
+}
+
 fn fill_default_args(ordered: List<Node>, callee: ItemInfo?, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> List<Node> {
   match callee {
     Present { value: info } =>
       let provided_names = ordered |> map(a => match arg_name_at(n: a, source_indices: scope.type_env.source_indices) { Present { value: n } => n  Absent => "" })
-      let missing_with_defaults = info.params |> filter(p =>
+      let missing_with_defaults = callee_typed_params(callee: info, emit_info: emit_info) |> filter(p =>
         let is_provided = provided_names |> any(n => n == param_node_name_at(n: p, source_indices: scope.type_env.source_indices))
         if is_provided { false }
         else { param_node_default_value(n: p) != none }
