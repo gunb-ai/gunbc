@@ -1767,15 +1767,20 @@ fn settled_slice_high(ceiling: ByteSize) -> ObservationAttempt<CgroupMemoryLimit
   }
 }
 
-// KEN'S CANDIDATE ROW DOES NOT OPEN THE LIVE GATE. ken (operator_host_e2d4b7) is in the candidate set -- that
-// enables the OBSERVE/CONVERGE arm so the converge can create its /opt/gunbc/compute/capacity home -- but it is
-// NOT on gunbc.compute.remote_build_hosts::remote_build_serving_hosts, so it is not in client dispatch either:
-// remote_build_host_is_serving reads that roster, the ONE live dispatch gate. Red control: srv9 (retired) is
-// neither candidate nor serving, so the candidate arm is not vacuously true; if candidacy ever leaked straight
-// into the roster, ken's !remote_build_host_is_serving goes red.
-test fn ken_candidate_row_does_not_admit_to_roster_or_dispatch() -> Bool {
+// THE CANDIDATE ROW AND THE LIVE DISPATCH GATE ARE SEPARATE ROWS. ken (operator_host_e2d4b7) is in the
+// candidate set AND now on gunbc.compute.remote_build_hosts::remote_build_serving_hosts -- admitted by this
+// lane only AFTER his serving setup converged (settle receipt 46129726881), so his candidacy did not leak into
+// the roster: the admission was earned separately, and remote_build_host_is_serving (the ONE live dispatch gate)
+// reads the roster, not the candidate row. The candidate/roster distinction stays live and needs a red control,
+// which butch (operator_host_srv14) now carries: he is in the candidate set (the converge creates his
+// /opt/gunbc/compute/capacity home) but is NOT yet on the roster (his step 6 is pending). Red control: srv9
+// (retired) is neither candidate nor serving, so the candidate arm is not vacuously true; if candidacy ever
+// leaked straight into the roster, butch's !remote_build_host_is_serving goes red.
+test fn the_candidate_row_is_separate_from_the_live_gate() -> Bool {
   any(remote_build_serving_candidate_hosts(), h => h == operator_host_e2d4b7)
-    && !remote_build_host_is_serving(host: operator_host_e2d4b7)
+    && remote_build_host_is_serving(host: operator_host_e2d4b7)
+    && any(remote_build_serving_candidate_hosts(), h => h == operator_host_srv14)
+    && !remote_build_host_is_serving(host: operator_host_srv14)
     && !any(remote_build_serving_candidate_hosts(), h => h == operator_host_srv9)
     && !remote_build_host_is_serving(host: operator_host_srv9)
 }
@@ -2003,7 +2008,7 @@ fn run_remote_build_serving_setup_witness() -> ProcessExit {
     check_or_name(name: "unreadable_file_mode_under_present_subject_is_indeterminate", held: unreadable_file_mode_under_present_subject_is_indeterminate()),
     check_or_name(name: "candidate_host_serving_ledger_rows_equal_the_admitted_host_capacity_rows", held: candidate_host_serving_ledger_rows_equal_the_admitted_host_capacity_rows()),
     check_or_name(name: "pre_admission_ledger_posture_is_not_the_serving_posture", held: pre_admission_ledger_posture_is_not_the_serving_posture()),
-    check_or_name(name: "ken_candidate_row_does_not_admit_to_roster_or_dispatch", held: ken_candidate_row_does_not_admit_to_roster_or_dispatch()),
+    check_or_name(name: "the_candidate_row_is_separate_from_the_live_gate", held: the_candidate_row_is_separate_from_the_live_gate()),
     check_or_name(name: "fresh_host_group_members_are_a_single_converge_ensured_principal", held: fresh_host_group_members_are_a_single_converge_ensured_principal()),
     check_or_name(name: "fresh_host_deduped_desired_settles_against_the_single_observed_member", held: fresh_host_deduped_desired_settles_against_the_single_observed_member()),
     check_or_name(name: "a_undeduped_second_member_diverges_at_plan_time", held: a_undeduped_second_member_diverges_at_plan_time()),
