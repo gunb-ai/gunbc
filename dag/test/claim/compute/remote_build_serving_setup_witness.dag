@@ -1767,20 +1767,23 @@ fn settled_slice_high(ceiling: ByteSize) -> ObservationAttempt<CgroupMemoryLimit
   }
 }
 
-// THE CANDIDATE ROW AND THE LIVE DISPATCH GATE ARE SEPARATE ROWS. ken (operator_host_e2d4b7) is in the
-// candidate set AND now on gunbc.compute.remote_build_hosts::remote_build_serving_hosts -- admitted by this
-// lane only AFTER his serving setup converged (settle receipt 46129726881), so his candidacy did not leak into
-// the roster: the admission was earned separately, and remote_build_host_is_serving (the ONE live dispatch gate)
-// reads the roster, not the candidate row. The candidate/roster distinction stays live and needs a red control,
-// which butch (operator_host_srv14) now carries: he is in the candidate set (the converge creates his
-// /opt/gunbc/compute/capacity home) but is NOT yet on the roster (his step 6 is pending). Red control: srv9
-// (retired) is neither candidate nor serving, so the candidate arm is not vacuously true; if candidacy ever
-// leaked straight into the roster, butch's !remote_build_host_is_serving goes red.
+// THE CANDIDATE ROW AND THE LIVE DISPATCH GATE ARE SEPARATE ROWS. ken (operator_host_e2d4b7) and butch
+// (operator_host_srv14) are in the candidate set AND on gunbc.compute.remote_build_hosts::remote_build_serving_hosts
+// -- each admitted only AFTER his serving setup converged (ken: settle receipt 46129726881; butch: settle run
+// 46222110898), so neither candidacy leaked into the roster: the admissions were earned separately, and
+// remote_build_host_is_serving (the ONE live dispatch gate) reads the roster, not the candidate row. The
+// candidate/roster distinction stays live and needs a red control, which srv2 (operator_host_srv2) now carries:
+// it is in the candidate set (the provisioning authority its ledger posture follows) but is NOT on the roster
+// (its runner is down and its serving setup unobserved). Red control: srv9 (retired) is neither candidate nor
+// serving, so the candidate arm is not vacuously true; if candidacy ever leaked straight into the roster,
+// srv2's !remote_build_host_is_serving goes red.
 test fn the_candidate_row_is_separate_from_the_live_gate() -> Bool {
   any(remote_build_serving_candidate_hosts(), h => h == operator_host_e2d4b7)
     && remote_build_host_is_serving(host: operator_host_e2d4b7)
     && any(remote_build_serving_candidate_hosts(), h => h == operator_host_srv14)
-    && !remote_build_host_is_serving(host: operator_host_srv14)
+    && remote_build_host_is_serving(host: operator_host_srv14)
+    && any(remote_build_serving_candidate_hosts(), h => h == operator_host_srv2)
+    && !remote_build_host_is_serving(host: operator_host_srv2)
     && !any(remote_build_serving_candidate_hosts(), h => h == operator_host_srv9)
     && !remote_build_host_is_serving(host: operator_host_srv9)
 }

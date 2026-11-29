@@ -35,9 +35,6 @@ import gunbc.compute.host_capacity {
   ruled_pool_seat_count_from_footprint,
   user_work_slice_memory_max_for_host,
   capacity_seat_for_reservation,
-  user_work_pool_slots,
-  user_work_slice_memory_max_of,
-  UserWorkPoolSlotsDerived,
   compute_pool_slots,
 }
 import gunbc.roadmap.roadmap_dashboard_instance { host_capacity_ledger_home, compute_build_memory_ceiling_default }
@@ -477,60 +474,56 @@ test fn ken_ruled_pool_is_one_footprint_seat_and_the_carve_never_refuses_it() ->
       }
 }
 
-// THE RULED ROW OF A HOST NOT YET ADMITTED PRICES NOTHING LIVE. Butch (srv14) is the one host the capacity
-// ruling has sized but the serving roster (gunbc.compute.remote_build_hosts::remote_build_serving_hosts) has
-// not yet admitted -- ken, srv3 and srv4 are ruled AND rostered, so their ruled pools are live (ken's is
-// pinned in ken_ruled_pool_is_one_footprint_seat_and_the_carve_never_refuses_it above). butch's ruled row, with
-// him off the roster, prices NOTHING live: reservation zero (the pool arm needs the roster), the seat
-// conversion Absent, the slice the standing user-work pool. The rostered shapes are priced PURELY
-// here -- the fleet division for butch's 192 GiB, the fleet multiplier for an unruly home -- so the
-// change that admits him (butch: step 6 of his lane) flips LIVE facts
-// through code that is already witnessed, never code that first runs on admission day. Review 98990
-// asked whether butch's slice changes too: it cannot today, and when it lands the ruled arm gives
-// the slice the ruled pool, the same relationship the carve arm has always had between slice and
-// carve -- one ceiling authority per host posture (gunbc.design_argument::single_authority).
-test fn the_ruled_rows_are_staged_until_the_roster_admits_them() -> Bool {
-  !remote_build_host_is_serving(host: operator_host_srv14)
-    && byte_size_count(b: host_build_pool_reservation(host: operator_host_srv14)) == 0
-    && match build_pool_ruled_seat_count_for_host(host: operator_host_srv14) {
-        Present { value: _ } => false
-        Absent => true
-      }
-    && byte_size_count(b: host_capacity_build_seat(host: operator_host_srv14))
-      == byte_size_count(b: compute_build_memory_ceiling_default)
-    && match user_work_pool_slots() {
-        UserWorkPoolSlotsDerived { slots: s } =>
-          byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv14))
-            == byte_size_count(b: user_work_slice_memory_max_of(slots: s))
-      }
-    && host_ci_width_is_ruled_zero(host: operator_host_srv14)
-    // BUTCH'S ROSTERED SHAPE IS NO LONGER THE FLEET DIVISION. His ruling sized the pool and
-    // named no count (his row speaks in the pool voice), so the capacity ruling's standing rule
-    // divides it: floor((pool - census headroom) / per-request footprint) = SIX 32 GiB seats --
-    // six concurrent builds where the fleet divisor admitted two. The footprint is read from the
-    // authority rows (resident child, per-request door, census), never written here; if the
-    // instrument raises the child bound, this claim moves with it -- that is the change detector
-    // doing its job. The fleet constant below stays only where it always belonged: unruly shapes.
-    && match host_ruled_build_pool_seat_count(host: operator_host_srv14) {
-        Present { value: _ } => false
-        Absent => true
-      }
-    && ruled_pool_seat_count_from_footprint(host: operator_host_srv14, reservation: byte_size(206158430208)) == 6
-    && byte_size_count(
-      b: ruled_pool_seat_of(reservation: byte_size(206158430208), seats: 6)) == 34359738368
-    // BUTCH'S LEDGER HOME, STILL STAGED, READS THE FLEET DIVISOR: his ruled seat count is Absent
-    // while the roster has not admitted him, so host_capacity_pool_slots_for_home falls through to
-    // the fleet default (compute_pool_slots), not his ruled pool -- the same "prices nothing live"
-    // this claim asserts, now on the ledger-appropriation arm. It is the change detector for his
-    // step 6: the moment the roster admits him, his ruled pool (six footprint seats) replaces this
-    // divisor, exactly as ken's ruled 1 seat replaced it for ken when this lane admitted him.
-    && host_capacity_pool_slots_for_home(
-         home: host_capacity_ledger_home(
-           host: "srv14" as NonEmptyStr,
-           build_seat: compute_build_memory_ceiling_default,
-         ),
-         pool: ComputeBuildPool,
-       ) == compute_pool_slots
+// BUTCH'S RULED POOL IS LIVE ONCE THE ROSTER ADMITS HIM. Until this lane butch (srv14) was the one host the
+// capacity ruling had sized but the serving roster (gunbc.compute.remote_build_hosts::remote_build_serving_hosts)
+// had not admitted, and this claim pinned that his ruled row priced NOTHING live -- reservation zero, seat
+// conversion Absent, the slice the standing user-work pool, his ledger home at the fleet divisor -- while the
+// rostered shapes were priced PURELY (a_ruled_pool_of_many_footprint_sizes_admits_many_builds_not_two below),
+// so the admission would flip live facts through code already witnessed. This is that flip, asserted as the
+// change detector said it would read: his ruling sized the pool (192 GiB) and named no count, so the seat
+// count is the standing footprint division of THAT pool, the seat is the pool over that count, the slice is
+// the pool, and his ledger home appropriates the same count -- every figure pinned against the ruled-row
+// authority and the derivation, never a literal, so it moves with the instrument rows. Review 98990 asked
+// whether butch's slice changes too: it does now, and only now, because the ruled arm gives the slice the
+// ruled pool once he is rostered -- one ceiling authority per host posture
+// (gunbc.design_argument::single_authority). No ruled host is left un-admitted, so the un-rostered arm of
+// build_pool_ruled_seat_count_for_host has no live subject after this change; it is a roster read, not a
+// parameter, so no fixture can supply one.
+test fn butch_ruled_pool_is_live_once_the_roster_admits_him() -> Bool {
+  match host_ruled_build_pool_reservation(host: operator_host_srv14) {
+    Absent => false
+    Present { value: pool } => {
+      let seats = ruled_pool_seat_count_from_footprint(host: operator_host_srv14, reservation: pool)
+      remote_build_host_is_serving(host: operator_host_srv14)
+        // the pool voice: the ruling named the pool, not a count, so the count is derived.
+        && match host_ruled_build_pool_seat_count(host: operator_host_srv14) {
+            Present { value: _ } => false
+            Absent => true
+          }
+        && byte_size_count(b: host_build_pool_reservation(host: operator_host_srv14)) == byte_size_count(b: pool)
+        && match build_pool_ruled_seat_count_for_host(host: operator_host_srv14) {
+            Present { value: s } => s == seats
+            Absent => false
+          }
+        // SIX footprint seats at today's rows, not the fleet two (the pure claim below derives the six).
+        && seats == 6
+        && seats != compute_pool_slots
+        && byte_size_count(b: host_capacity_build_seat(host: operator_host_srv14))
+          == byte_size_count(b: ruled_pool_seat_of(reservation: pool, seats: seats))
+        && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv14)) == byte_size_count(b: pool)
+        // ruled, not carved: his CI width is the ruled zero and no CI slot is held back for the pool.
+        && host_ci_width_is_ruled_zero(host: operator_host_srv14)
+        && remote_build_pool_slot_reservation(host: operator_host_srv14) == 0
+        // HIS LEDGER HOME NOW APPROPRIATES THE RULED COUNT, not the fleet divisor it read while staged.
+        && host_capacity_pool_slots_for_home(
+             home: host_capacity_ledger_home(
+               host: "srv14" as NonEmptyStr,
+               build_seat: host_capacity_build_seat(host: operator_host_srv14),
+             ),
+             pool: ComputeBuildPool,
+           ) == seats
+    }
+  }
 }
 
 // THE RED OF serving-pool-seat-count-follows-the-build-ceiling, priced at the FOOTPRINT: A POOL
