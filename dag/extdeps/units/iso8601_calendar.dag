@@ -46,8 +46,8 @@ fn iso8601_unix_seconds_at(date: Iso8601CivilDate, since_midnight: Int) -> Int {
 // two leaves that spell hour, minute and second out (the roadmap timestamp parser and the recovery
 // capture mint) composed the three products by hand, word for word. The minute factor is a Nat in
 // extdeps.units.iso8601 and every consumer here counts seconds in Int, so the cast lives with the rule.
-fn iso8601_seconds_since_midnight(hour: Int, minute: Int, second: Int) -> Int {
-  hour * iso8601_seconds_per_hour() + minute * (iso8601_seconds_per_minute() as Int) + second
+fn iso8601_seconds_since_midnight(hour: Int, minute: Int, shadowed_second: Int) -> Int {
+  hour * iso8601_seconds_per_hour() + minute * (iso8601_seconds_per_minute() as Int) + shadowed_second
 }
 
 fn iso8601_days_from_civil(y: Int, m: Int, d: Int) -> Int {
@@ -132,7 +132,7 @@ type Iso8601UtcInstant {
 // Seconds since 1970-01-01T00:00:00Z at that instant, negative before the epoch: total, like the day count it
 // composes, so a caller that must refuse a pre-epoch instant refuses it itself.
 fn iso8601_utc_instant_epoch_seconds(i: Iso8601UtcInstant) -> Int {
-  iso8601_unix_seconds_at(date: i.date, since_midnight: iso8601_seconds_since_midnight(hour: i.hour, minute: i.minute, second: i.second))
+  iso8601_unix_seconds_at(date: i.date, since_midnight: iso8601_seconds_since_midnight(hour: i.hour, minute: i.minute, shadowed_second: i.second))
 }
 
 // The instant in the text form `date -u +%Y-%m-%dT%H:%M:%SZ` prints -- the string a host read is compared to.
@@ -150,12 +150,12 @@ fn iso8601_utc_instant_text(i: Iso8601UtcInstant) -> String {
 // into March 3 and hand back a real, wrong instant, which is the plausible output fail_closed refuses
 // (gunbc.design_argument::fail_closed, "no plausible output is fabricated"). The constructor and the text reader
 // now refuse the same set of dates, which is the point of keeping one day-in-month rule here.
-fn iso8601_utc_instant_parts_are_valid(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int) -> Bool {
+fn iso8601_utc_instant_parts_are_valid(year: Int, month: Int, day: Int, hour: Int, minute: Int, shadowed_second: Int) -> Bool {
   (month >= 1 && month <= 12)
     && (day >= 1 && day <= iso8601_gregorian_days_in_month(y: year, m: month))
     && (hour >= 0 && hour <= 23)
     && (minute >= 0 && minute <= 59)
-    && (second >= 0 && second <= 59)
+    && (shadowed_second >= 0 && shadowed_second <= 59)
 }
 
 // THE CHECKED CONSTRUCTOR, returning Optional: gunbc.design_ruling::
@@ -166,11 +166,11 @@ fn iso8601_utc_instant_parts_are_valid(year: Int, month: Int, day: Int, hour: In
 // plausible epoch count or a plausible rendered date-time from an out-of-range clock face. "Making it unwritable"
 // is a claim about call sites, not reachability -- `dag` has no visibility modifier -- which is why the witnesses
 // call this constructor with each out-of-range part and require Absent.
-fn iso8601_utc_instant(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int) -> Iso8601UtcInstant? {
-  if !iso8601_utc_instant_parts_are_valid(year: year, month: month, day: day, hour: hour, minute: minute, second: second) {
+fn iso8601_utc_instant(year: Int, month: Int, day: Int, hour: Int, minute: Int, shadowed_second: Int) -> Iso8601UtcInstant? {
+  if !iso8601_utc_instant_parts_are_valid(year: year, month: month, day: day, hour: hour, minute: minute, shadowed_second: shadowed_second) {
     none
   } else {
-    Present { value: Iso8601UtcInstant { date: Iso8601CivilDate { year: year, month: month, day: day }, hour: hour, minute: minute, second: second } }
+    Present { value: Iso8601UtcInstant { date: Iso8601CivilDate { year: year, month: month, day: day }, hour: hour, minute: minute, second: shadowed_second } }
   }
 }
 
@@ -245,7 +245,7 @@ fn iso8601_utc_epoch_seconds(text: String) -> Second? {
                               {
                                 let epoch = iso8601_unix_seconds_at(
                                   date: Iso8601CivilDate { year: y, month: m, day: d },
-                                  since_midnight: iso8601_seconds_since_midnight(hour: hh, minute: mm, second: ss),
+                                  since_midnight: iso8601_seconds_since_midnight(hour: hh, minute: mm, shadowed_second: ss),
                                 )
                                 if epoch < 0 {
                                   none
