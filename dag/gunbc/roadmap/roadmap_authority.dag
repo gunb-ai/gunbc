@@ -3185,6 +3185,22 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       parent: in_project(project: "work-execution-redesign", contribution: "Closes the last way two allocators can claim the same machine."),
     ),
     roadmap_node(
+      identity: "rn_MBXHPXVVT8N8VPSANPXYARDRBN",
+      id: "belt-steps-are-durable-requests",
+      owner: "factory",
+      carriers: carrier(path: "dag/gunbc/roadmap/roadmap_belt_tick_cli.dag"),
+      line: ticket(t: fields(
+        headline: "The belt's control-plane steps are durable requests consumed by warm services, not one CLI compile per step",
+        boundary: "Operator, 2026-11-29, verbatim: 'i think all of this should be services/requests as much as possible, not CLI' and 'we have a durable request design somewhere, i meant to use that'. The design to inhabit is gunbc.durable_handoff_host (HostAcceptedRequest, the gunbc.spool_queue stage law the belt exit and publication spools already use) with gunbc.durable_handoff_rest (PUT and GET /requests/\{id\}); the missing piece is the consumer, named by gunbc.integration_concern.durable_request_attempt_integration. Population observed on the srv1 lab 2026-11-29: the two roadmap_ingress services are already warm; nine per-event CLI entry points are not -- belt_attempt_obligations_cli (per attempt stage), belt_exit_drain_cli, belt_publication_answer_drain_cli, belt_launch_enqueue_cli, belt_observe_once_cli, belt_credential_recovery_cli (all gunbc.roadmap.roadmap_belt_tick_cli), attempt_system_unit_launch_cli (root launcher), publication_helper_run_once_cli (publication identity), and the deploy-time repository_converge_owner_wet / ensure_deployed_tree_remote_wet. Principal boundaries stay real: one warm consumer per principal (service user, root launcher, publication identity), and genuinely heavy effects (worker sessions, claim runs, builds) stay bounded units started from accepted requests, without a program compile of their own.",
+        displaced_cost: "Every belt step recompiles the roughly 500-file roadmap closure (8 to 15 CPU-minutes, 6 to 7 GB) for seconds of work the served process could do warm: on 2026-11-29 one capture retried 14 times at about 11 minutes each. And two compilations of one program disagreed -- gunbc run of belt_attempt_obligations_cli refused gunbc.compute.compute_seat_ensure equality admission while gunbc compile of the same entry was clean -- so every step after a worker failed while the served pages stayed healthy.",
+        first_slice: "One stage end to end: the capture stage of belt_attempt_obligations_cli becomes an accepted request in the durable handoff store, consumed inside the lab's warm served process, its exit recorded through the existing spool; then delete that stage's CLI arm and its transient unit.",
+        red_control: "A capture request accepted while its consumer is down is consumed exactly once after restart; a duplicate request reattaches to the first and captures once; with the consumer deleted the request stays pending and queue health reads it stale, never silently dropped.",
+        out_of_scope: "Ordinary build and test placement (work-exec-1 to work-exec-4), the stored program image (demand-serve-program-image), and credential custody.",
+        handback: "The migrated stage, its deleted CLI arm and unit, the three controls executed, and the remaining step roster with each step's principal and its consumer."
+      )),
+      parent: in_project(project: "work-execution-redesign", contribution: "The belt's own control plane joins the one durable route instead of paying a CLI compile per step."),
+    ),
+    roadmap_node(
       identity: "rn_01M7TXSXC3G6ES2BKYBJF0MZ9Y",
       id: "remote-build-ci-bridge",
       owner: "fleet",
