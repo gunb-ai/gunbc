@@ -165,7 +165,8 @@ fn fleet_ssh_attempt_identity(raw: String) -> FleetSshAttemptIdentity? {
   }
 }
 
-// The sole mint, admitted to exactly one production declaration. Sealing matters here for the same
+// The sole mint, admitted to exactly one production declaration (materialize_known_hosts_anchor_under, which the
+// default-root materialize_known_hosts_anchor delegates to). Sealing matters here for the same
 // reason it matters on TransportScript: without it, any caller could author a KnownHostsAnchor
 // naming any path with any two identities it chose, and the content binding above would be a
 // convention rather than a wall. A record literal in another module is exactly the forgery the
@@ -177,7 +178,7 @@ fn known_hosts_anchor_seal(
   attempt: FleetSshAttemptIdentity,
 ) -> KnownHostsAnchor
   admit_callers: [
-    decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "materialize_known_hosts_anchor"),
+    decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "materialize_known_hosts_anchor_under"),
     decl_ref(module_path: "test.claim.typed_remote_file_write_fleet_ssh_fixture", decl_name: "known_hosts_anchor_hermetic_witness_fixture"),
     decl_ref(module_path: "test.claim.typed_remote_file_write_fleet_ssh_fixture", decl_name: "rental_known_hosts_anchor_hermetic_witness_fixture"),
     decl_ref(module_path: "test.claim.typed_remote_file_write_fleet_ssh_fixture", decl_name: "fleet_ssh_execution_context_at_witness_fixture"),
