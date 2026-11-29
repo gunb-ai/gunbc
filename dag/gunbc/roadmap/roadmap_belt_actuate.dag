@@ -95,15 +95,17 @@ import gunbc.roadmap.roadmap_authority {
   authored_merged_prs,
 }
 import gunbc.roadmap.roadmap_belt {
-  SpawnMode, Paused, ManualReady, AutomaticReady, spawn_mode_label, spawn_mode_of_label,
   BeltCapacity,
   BeltReconcile,
   belt_reconcile,
   belt_reconcile_refusal_count,
-  roadmap_belt_production_spawn_mode,
-  DispatchMember, DesiredMember, ObservedMember, dispatch_member_key,
+  DispatchMember,
+  DesiredMember,
+  ObservedMember,
+  dispatch_member_key,
   belt_reconcile_upsert_count,
 }
+import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, AutomaticReady, spawn_mode_label, spawn_mode_of_label }
 import gunbc.roadmap.roadmap_launch_admission {
   LaunchCause, Operator, Timer,
   LaunchRefusal,
@@ -5019,7 +5021,7 @@ fn belt_tick_teardown_ok_count(t: BeltTickResult) -> Int {
 }
 
 // One belt tick against the LIVE roadmap reads the roadmap authority + merged PRs, builds the ready
-// frontier, and reconciles it in the production spawn mode (ManualReady) at the default capacity.
+// frontier, and reconciles it in the instance's declared spawn mode (instance.belt_spawn_mode) at its capacity.
 // gunbc.roadmap.roadmap_belt_tick_cli belt_run_once_cli is the executable entrypoint (`gunbc run --function belt_run_once_cli`, wet):
 // it requires the deployment's GUNBC_BELT_SPAWN_WORKDIR, resolves that root to its dashboard
 // instance, ticks against it, and persists the BeltTickReceipt and the served observation.
@@ -5042,7 +5044,7 @@ fn belt_run_once_in(
       BeltTickResult {
         host_refusal: Present { value: LaunchAuthorityUnobserved { detail: detail } },
         wholesale: TickPassesRun,
-        reconcile: belt_tick_empty_reconcile(state: roadmap_belt_production_spawn_mode),
+        reconcile: belt_tick_empty_reconcile(state: instance.belt_spawn_mode),
         spawn_outcomes: [],
         teardown_outcomes: [],
         seat_discharge: compute_seat_discharge_pass_in(instance: instance),
@@ -5054,7 +5056,7 @@ fn belt_run_once_in(
     RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld } =>
       belt_tick_for_instance(
         instance: instance,
-        state: roadmap_belt_production_spawn_mode,
+        state: instance.belt_spawn_mode,
         frontier: spawn_frontier(
           doc: doc, merged: authored_merged_prs(), accepted: accepted, withheld: withheld,
         ),
@@ -11645,7 +11647,7 @@ fn belt_launch_host_standing_for_instance(instance: HostDashboardInstance, mode:
 }
 
 fn belt_launch_host_standing(instance: HostDashboardInstance) -> LaunchHostStanding {
-  belt_launch_host_standing_for_instance(instance: instance, mode: roadmap_belt_production_spawn_mode)
+  belt_launch_host_standing_for_instance(instance: instance, mode: instance.belt_spawn_mode)
 }
 
 // POST /dispatch/<node_id> IS A PROJECTION OF THE SHARED ADMISSION (RLM-1). The route observes the
