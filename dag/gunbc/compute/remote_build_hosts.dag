@@ -82,10 +82,25 @@ import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2,
 // RETURN, NAMED SO IT IS NOT RE-ADMITTED ON A GUESS: a serving converge on srv1 at or after 2387c5493bb9 --
 // the same run that executes the seat-recovery leg -- and the row comes back in the change that converge's
 // read-back proves. Nothing here re-adds it on hope.
+// KEN (host-e2d4b7) ADMITTED. ken joins the ONE live dispatch gate now that the three gates the candidate-row
+// comment (below) named as pending are met, each on its own read: (1) its /opt/gunbc/compute/capacity serving
+// home is traversable (the capacity ruling #17181 gave his ruled 1-seat pool a home, and the host_capacity
+// home-for-host resolves it by host); (2) its execution-class row is ExecutionClassObserved with arch X86_64
+// (gunbc.fabric.fabric_executor_class), so an x86 request places on it and the arch row is provenance, not
+// assertion; (3) its serving setup has CONVERGED -- settle receipt 46129726881 read every required item met
+// from an earlier apply, so the account, group, authorized_keys, stores and capacity home are on disk. That
+// receipt predates #17269 (an unread slice no longer folds into a cap), so it is re-read after it: observe run
+// 46231017471 at c436b77cfbf read every item -- serve binary, toolchain, checkout, forced command, host.arch
+// x86_64 -- NO-DEVIATION, and its one drift is the user_work.slice memory.max ceiling, an apply item. Its
+// build pool is the ruled 1-seat pool (ruled_seats_driven_pool, ~29 GiB at the footprint rows), which is what
+// keeps two concurrent requests inside the slice -- ken was never rostered onto the pre-#17181 2-slot / 44 GiB
+// pricing, which OOMs at two, and the ruled pool is why the roster waited for #17181. The tailnet SSH gap on
+// tag:serving (gunbc.serving.serving_host_key_login) is the build lane's concern, not a roster gate.
 fn remote_build_serving_hosts() -> List<HostIdentity> {
   [
     "srv3" as HostIdentity,
     "srv4" as HostIdentity,
+    operator_host_e2d4b7,
   ]
 }
 // THE CANDIDATE ROW: WHICH HOSTS THE SERVING SETUP IS PROVISIONED ON. Deliberately NOT the live dispatch gate
@@ -106,18 +121,16 @@ fn remote_build_serving_hosts() -> List<HostIdentity> {
 // leaves THIS row only when the serving route is withdrawn from it -- account removed, home dealt with, ledger
 // content settled.
 fn remote_build_serving_candidate_hosts() -> List<HostIdentity> {
-  // ken (operator_host_e2d4b7) joins the CANDIDATE set only: it is admitted for the OBSERVE/CONVERGE arms so
-  // the converge can create its /opt/gunbc/compute/capacity home. This does NOT put ken on
-  // remote_build_serving_hosts nor into client dispatch -- that roster stays the ONE live gate, and ken's
-  // roster join is separately gated on its capacity ledger having a traversable home (the build-lane concern
-  // at gunbc.integration_concern, decider the build lane). Its build seat is priced against MEASURED bytes --
-  // gunbc.host / test.claim.fleet.ken_build_host_gate_witness proves two seats fit over the live 56 GiB
-  // serving charge -- so the srv14 "no quiescent read" bar does not apply here.
-  //
-  // READ WITH THE POSTURE NOTE ABOVE: ken is a candidate rooted at the host capacity home, so its ledger is
-  // planned group-shared for the remote-build account from this row -- which is what the converge needs to
-  // write the home it is being admitted to create. Nothing acts on that yet: ken is x86 and has no converge
-  // path, so the posture is a plan awaiting an executor, not a change to a live host.
+  // ken (operator_host_e2d4b7) is in the CANDIDATE set, which admits him for the OBSERVE/CONVERGE arms so the
+  // converge created his /opt/gunbc/compute/capacity home. CANDIDACY IS NOT THE DISPATCH GATE: being on this row
+  // is what let the converge write that home; the live dispatch roster is the SEPARATE row above
+  // (remote_build_serving_hosts), and ken now sits on it too -- the gate his candidacy was waiting on (a
+  // traversable capacity home, the build-lane concern at gunbc.integration_concern) is met: #17181 ruled his
+  // 1-seat pool a home, and his serving setup converged on settle receipt 46129726881. So his ledger is
+  // group-shared for the remote-build account from THIS row (compute_ledger_sharing_carrier), which is the
+  // posture the converge wrote the home under. His build seat is priced against MEASURED bytes --
+  // test.claim.fleet.ken_build_host_gate_witness proves two seats fit over the live 56 GiB serving charge -- so
+  // the srv14 "no quiescent read" bar does not apply here.
   //
   // butch (operator_host_srv14) joins the CANDIDATE set only, on the same footing as ken: admitted for the
   // OBSERVE/CONVERGE arms so a peer executor (srv1) can create its /opt/gunbc/compute/capacity serving home.

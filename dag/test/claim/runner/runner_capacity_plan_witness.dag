@@ -394,10 +394,12 @@ test fn every_ruled_build_pool_host_is_ruled_out_of_ci_and_carries_no_ledger() -
 // PEAK, so every build on ken would OOM or be refused. Here the ruled division fits the peak in one seat
 // and the fleet division does not -- asserted as bytes, not prose. ROSTERING KEN NEVER REFUSES AT THE
 // CARVE: the carve would be due (ken carries no ledger of his own), the ruled amount outranks it, the
-// plan holds zero slots back, and the ruled-zero committed width clears at zero. While ken is off the
-// roster the row answers only in the table: every host-facing fn still answers the old facts (reservation
-// zero, seat conversion absent), so the ruling does not re-price a host the roster has not admitted --
-// the unrostered figure the surveying lane read (the 44 GiB unreserved user-work slice) stands until step 6.
+// plan holds zero slots back, and the ruled-zero committed width clears at zero. KEN IS NOW ON THE
+// SERVING ROSTER (this lane admits him on his settle receipt), so the ruled facts are LIVE, not staged:
+// every host-facing fn answers the ruled values -- reservation = ruled_seats_driven_pool(ken, 1), the
+// seat count = the ruling's one, the slice = that pool -- and the body pins all three against the ruled-
+// row authority, never a literal. The 44 GiB unreserved user-work slice the surveying lane read while he
+// was off the roster is superseded by the ruled pool the roster now admits.
 test fn ken_ruled_pool_is_one_footprint_seat_and_the_carve_never_refuses_it() -> Bool {
   // ken's row is the capacity ruling's: ONE seat, the pool resolved from the footprint authority
   // (1 x footprint + census headroom -- ~29 GiB at today's rows), the bytes composed by
@@ -462,20 +464,27 @@ test fn ken_ruled_pool_is_one_footprint_seat_and_the_carve_never_refuses_it() ->
           c == 0 && r == 0 && s == 0
         ReservationExceedsCommittedWidth { committed_slots: _, reserved_slots: _ } => false
       }
-    && !remote_build_host_is_serving(host: operator_host_e2d4b7)
-    && host_build_pool_reservation(host: operator_host_e2d4b7) == byte_size(0)
+    // ROSTERED (this lane): ken is now on the serving roster, so the ruled pool is a LIVE fact, not a
+    // staged one. The three values the fold derives for a rostered ken are pinned here against the
+    // ruled-row authority -- the `pool` binding above -- never a literal, so the seat/slice re-render
+    // with the ruled rows and this claim moves with them, not with a number written here.
+    && remote_build_host_is_serving(host: operator_host_e2d4b7)
+    && byte_size_count(b: host_build_pool_reservation(host: operator_host_e2d4b7)) == byte_size_count(b: pool)
+    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_e2d4b7)) == byte_size_count(b: pool)
     && match build_pool_ruled_seat_count_for_host(host: operator_host_e2d4b7) {
-        Present { value: _ } => false
-        Absent => true
+        Present { value: s } => s == 1
+        Absent => false
       }
 }
 
-// THE RULINGS ARE STAGED, NOT YET ADMITTED. The remote-build serving roster is srv3 and srv4
-// (gunbc.compute.remote_build_hosts::remote_build_serving_hosts), so NO ruled host is rostered today:
-// both ruled rows price NOTHING live -- reservation zero (the pool arm needs the roster), the seat
+// THE RULED ROW OF A HOST NOT YET ADMITTED PRICES NOTHING LIVE. Butch (srv14) is the one host the capacity
+// ruling has sized but the serving roster (gunbc.compute.remote_build_hosts::remote_build_serving_hosts) has
+// not yet admitted -- ken, srv3 and srv4 are ruled AND rostered, so their ruled pools are live (ken's is
+// pinned in ken_ruled_pool_is_one_footprint_seat_and_the_carve_never_refuses_it above). butch's ruled row, with
+// him off the roster, prices NOTHING live: reservation zero (the pool arm needs the roster), the seat
 // conversion Absent, the slice the standing user-work pool. The rostered shapes are priced PURELY
 // here -- the fleet division for butch's 192 GiB, the fleet multiplier for an unruly home -- so the
-// change that admits either host (butch: step 6 of his lane; ken: his step 6) flips LIVE facts
+// change that admits him (butch: step 6 of his lane) flips LIVE facts
 // through code that is already witnessed, never code that first runs on admission day. Review 98990
 // asked whether butch's slice changes too: it cannot today, and when it lands the ruled arm gives
 // the slice the ruled pool, the same relationship the carve arm has always had between slice and
@@ -509,9 +518,15 @@ test fn the_ruled_rows_are_staged_until_the_roster_admits_them() -> Bool {
     && ruled_pool_seat_count_from_footprint(host: operator_host_srv14, reservation: byte_size(206158430208)) == 6
     && byte_size_count(
       b: ruled_pool_seat_of(reservation: byte_size(206158430208), seats: 6)) == 34359738368
+    // BUTCH'S LEDGER HOME, STILL STAGED, READS THE FLEET DIVISOR: his ruled seat count is Absent
+    // while the roster has not admitted him, so host_capacity_pool_slots_for_home falls through to
+    // the fleet default (compute_pool_slots), not his ruled pool -- the same "prices nothing live"
+    // this claim asserts, now on the ledger-appropriation arm. It is the change detector for his
+    // step 6: the moment the roster admits him, his ruled pool (six footprint seats) replaces this
+    // divisor, exactly as ken's ruled 1 seat replaced it for ken when this lane admitted him.
     && host_capacity_pool_slots_for_home(
          home: host_capacity_ledger_home(
-           host: "host-e2d4b7" as NonEmptyStr,
+           host: "srv14" as NonEmptyStr,
            build_seat: compute_build_memory_ceiling_default,
          ),
          pool: ComputeBuildPool,
@@ -610,13 +625,15 @@ test fn a_ruled_pool_of_many_footprint_sizes_admits_many_builds_not_two() -> Boo
       }
 }
 
-// THE UNROSTERED UNIT HOLDS BACK NOTHING, AND NEEDS NO ROW TO SAY SO. ken is enrolled for CI participation and
-// absent from the serving roster, so both the carve and its slot-unit reading are zero; his join decision lives
-// in the register, not in this plan.
-test fn the_unrostered_unit_holds_back_no_slot_and_owes_its_join_to_the_roster() -> Bool {
-  !remote_build_host_is_serving(host: operator_host_e2d4b7)
+// A RULED HOST HOLDS BACK NO CI SLOT. ken is enrolled for CI participation and is now on the serving
+// roster (this lane admits him), but his build pool is RULED, not carved from a CI runner slot -- the ruled
+// reservation outranks the carve -- so the slot-unit his plan holds back is zero. His pool is priced against
+// the ruled rows (pinned in ken_ruled_pool_is_one_footprint_seat_and_the_carve_never_refuses_it above); this
+// claim keeps the distinct fact that the carve moved no CI slot, which a ruled-not-carved host owes to the
+// ruling rather than to a runner it never held.
+test fn the_ruled_host_holds_back_no_ci_slot() -> Bool {
+  remote_build_host_is_serving(host: operator_host_e2d4b7)
     && remote_build_pool_slot_reservation(host: operator_host_e2d4b7) == 0
-    && host_build_pool_reservation(host: operator_host_e2d4b7) == byte_size(0)
 }
 
 // A HOST THAT CARRIES ITS OWN LEDGER IS NEVER CARVED, SO DERIVING THE RESERVATION MOVED NO MEASURED PLAN.
@@ -636,12 +653,14 @@ test fn the_ledger_carrying_host_holds_no_carved_slot() -> Bool {
     && remote_build_pool_slot_reservation(host: operator_host_srv1) == 0
 }
 
-// THE CARVE-OUT IS A HELD SLOT, NOT A SERVING MEMBERSHIP. Our host is reserved, enrolled for CI, and absent
-// from the remote-build serving roster that another lane owns -- and because it has never been measured, the
-// plan admits NO positive width for it. Both halves are asserted so the carve-out cannot drift into either a
-// roster entry or a phantom slot count on an unsurveyed machine.
-test fn the_reserved_host_is_not_a_serving_member_and_gets_no_unmeasured_width() -> Bool {
-  !any(remote_build_serving_hosts(), h => h == operator_host_e2d4b7)
+// A SERVING MEMBER, STILL NO UNMEASURED WIDTH. ken is reserved, enrolled for CI, and -- since this lane --
+// ON the remote-build serving roster. He is still admitted NO positive CI width, because he has never been
+// measured: no row in gunbc.session_reservation_policy sizes host-e2d4b7, so the width fold refuses at its
+// session-denominator gate before the ruled-zero arm can answer, and the plan admits no width for an
+// unsurveyed machine. The roster join and the no-width fact are both asserted so the ruling cannot drift
+// into a phantom width on a host whose session reservation has never been read.
+test fn the_serving_member_host_still_gets_no_unmeasured_width() -> Bool {
+  any(remote_build_serving_hosts(), h => h == operator_host_e2d4b7)
     && any(fleet_enrollments, e => e.host == operator_host_e2d4b7)
     && match admit_runner_capacity_width(
       committed: committed_width_of(host: operator_host_e2d4b7),
