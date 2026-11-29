@@ -48,6 +48,7 @@ data new_server_bringup_intention: String = "gunbc.plans.new_server_bringup"
 data gunbhub_source_of_truth_intention: String = "gunbc.plans.gunbhub_source_of_truth"
 data github_actions_retirement_intention: String = "gunbc.plans.github_actions_retirement"
 data demand_engine_intention: String = "gunbc.plans.demand_engine_program"
+data diagnostics_carry_their_fix_intention: String = "gunbc.plans.diagnostics_carry_their_fix"
 data gunb_ai_served_from_gunbc_intention: String = "gunbc.plans.gunb_ai_served_from_gunbc"
 data findings_reach_a_replan_intention: String = "gunbc.plans.findings_reach_a_replan"
 data remote_build_bandwidth_intention: String = "gunbc.plans.remote_build_bandwidth"
@@ -325,8 +326,12 @@ data roadmap_intention_bindings: List<IntentionBinding> = [
   serves(node: "schedulers-on-the-engine", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 1),
   serves(node: "reuse-decided-by-measurement", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 2),
   serves(node: "a-change-pays-only-for-what-it-invalidates", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 3),
-  serves(node: "repeated-pure-demand-is-a-compiler-error", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 0),
+  serves(node: "callee-effect-reach-is-transitive", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 0),
+  serves(node: "compiler-derives-the-demand-key-tree", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 1),
+  serves(node: "pure-demand-is-produced-once-per-evaluation", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 2),
   serves(node: "hand-authored-computation-demand-facts-deleted", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 0),
+  // gunbc.plans.diagnostics_carry_their_fix: a mechanical refusal carries a fix the compiler dry-runs and shows.
+  serves(node: "a-refusal-carries-a-dry-run-fix", module_path: diagnostics_carry_their_fix_intention, plan: "diagnostics_carry_their_fix_plan", layer: 0),
   // gunbc.plans.gunb_ai_served_from_gunbc (2026-11-24): the cutover, then the refresh that waits on it.
   serves(node: "gunb-ai-deploy-cutover", module_path: gunb_ai_served_from_gunbc_intention, plan: "gunb_ai_served_from_gunbc_plan", layer: 0),
   serves(node: "gunb-ai-content-refresh", module_path: gunb_ai_served_from_gunbc_intention, plan: "gunb_ai_served_from_gunbc_plan", layer: 1),
@@ -395,8 +400,9 @@ data intention_terminals: List<IntentionTerminals> = [
   // read_set_convergence's terminals here are the sinks of heal's lines of work: the P7 milestone and the three
   // separately accepted affected-round items. The plan's other consumers (A1 to A3) join as their items are filed.
   // demand_engine_program: the one-file bar is the intention's first done-when and the sink of its work items;
-  // the repeated-demand refusal and the deletion it replaces are done-when (5), with no edge to the one-file bar.
-  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.demand_engine_program", decl_name: "demand_engine_program_plan"), terminals: [nid(s: "a-change-pays-only-for-what-it-invalidates"), nid(s: "repeated-pure-demand-is-a-compiler-error"), nid(s: "hand-authored-computation-demand-facts-deleted")] },
+  // demand identity's one production per key and the deletion of what it replaces are done-when (5), with no edge to the one-file bar.
+  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.demand_engine_program", decl_name: "demand_engine_program_plan"), terminals: [nid(s: "a-change-pays-only-for-what-it-invalidates"), nid(s: "pure-demand-is-produced-once-per-evaluation"), nid(s: "hand-authored-computation-demand-facts-deleted")] },
+  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.diagnostics_carry_their_fix", decl_name: "diagnostics_carry_their_fix_plan"), terminals: [nid(s: "a-refusal-carries-a-dry-run-fix")] },
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.read_set_convergence", decl_name: "read_set_convergence_plan"), terminals: [nid(s: "heal-planning-only-in-a-minute"), nid(s: "heal-observation-reuse-by-subject"), nid(s: "heal-bootstrap-seed-reuse"), nid(s: "heal-terminal-emission-elision")] },
   // new_server_bringup's terminals: the first milestone, bobo onboarded end to end, and the end of each line of work
   // the plan keeps off bobo's path (later platform routes and generalizations); each such row is its own line's end.

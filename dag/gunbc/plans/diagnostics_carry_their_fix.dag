@@ -1,0 +1,52 @@
+module gunbc.plans.diagnostics_carry_their_fix
+
+import std.dissolution { unbound_dissolution }
+import gunbc.plan { Plan, PlanRetiresWhen, PlanIsAuthorityOnly }
+import std.markdown { MarkdownBlock }
+import gunbc.markdown_helpers { h2, p, li, ul, quote }
+
+fn diagnostics_carry_their_fix_body() -> List<MarkdownBlock> {
+  [
+    h2(text: "1. Intention"),
+    p(text: "**What.** When the compiler refuses and the remedy follows mechanically from the fact the refusal states, the diagnostic carries the fix as a structural edit. The compiler can dry-run that fix: apply it in memory, recompile what it invalidates, and show the user the source diff and the re-check verdict before anything is written. Applying it is a separate change, admitted like any other."),
+    p(text: "**Why.** In the operator's words (2026-11-29):"),
+    quote(blocks: [p(text: "personally what i want is a self editing codebase, but i'm not sure where we are yet")]),
+    quote(blocks: [p(text: "the self editing stuff is more general (like, when we have an error, can we dry run the fix and show the user?) - i'm not sure we have a design node for any of that, you can add it somewhere if you want")]),
+    p(text: "**What this plan is not.**"),
+    ul(items: [
+      li(text: "Not an automatic merge. An applied fix is an ordinary change under the same review and required checks."),
+      li(text: "Not a heuristic. A fix is carried only when it follows from the fact the diagnostic states. A remedy that needs a choice stays a refusal that names the choices (DESIGN section 5: a failure arm refuses, never widens), and a fix preserves today's meaning, the standard the ambiguity cut's fixer already holds."),
+      li(text: "Not a mode that accepts. A dry run reports; it never turns a refusal into an acceptance (DESIGN section 5: the stopped-line audit reports, it does not green)."),
+    ]),
+    h2(text: "2. What exists"),
+    ul(items: [
+      li(text: "**Structural edits.** `v2.std.node` `Edit` (a path and a replacement node) and `v2.lens.application` `apply_edit`. One lens already proposes its own repair as an `Edit`: `v2.lens.common.graph_invariant` `graph_reach_root_replacement_edit`."),
+      li(text: "**Rewrites that reach disk, one engine per migration, all text-level.** `gunbc.instruments.layout_migration_rewrite` (pure, refuses to guess, reports what it cannot decide; the caller applies the text); byte-span `SourceEdit`s for repointing references (`v2.test.claim.source_reference_repoint_witness`); the names cut's corpus-wide path rewrite (`gunbc.plans.names_without_imports`); the shadowing ban's fixer on branch `seed-shadowing-ban`."),
+    ]),
+    h2(text: "3. The missing pieces"),
+    ul(items: [
+      li(text: "**One carrier.** A diagnostic with an attached fix: the edit, the fact it is derived from, and the evidence that it preserves meaning. Today each migration builds its own engine instead."),
+      li(text: "**Structural edit to source.** A structural edit becomes `.dag` source through the emit direction of the `.dag` grammar (DESIGN section 4: one grammar read in both directions), keeping the annotation channel of DESIGN section 4c. Every rewrite that reaches disk today is text-level."),
+      li(text: "**The dry run.** Apply in memory, recompile the closure the edit invalidates, and report the diff and the re-check verdict. A fix whose re-check refuses is not shown as a fix."),
+      li(text: "**Admission of an applied fix.** It is an ordinary change. Where the fix is derived from identity (two occurrences with equal key trees, `gunbc.plans.demand_engine_program` section 2.3.1), the equal key is its meaning-preservation evidence."),
+    ]),
+    h2(text: "4. First consumers"),
+    ul(items: [
+      li(text: "The shadowing ban's rename to `shadowed_<name>`, a refusal whose remedy is already mechanical."),
+      li(text: "Demand identity's consolidation edits: bind once, pass the value down, hoist out of a loop. They follow from an equal key tree, so they are meaning-preserving by construction once `compiler-derives-the-demand-key-tree` lands."),
+    ]),
+    h2(text: "5. Done when"),
+    ul(items: [
+      li(text: "A refusal from the production compiler carries its fix, and `gunbc` dry-runs it and prints the source diff and the re-check verdict without writing."),
+      li(text: "At least two diagnostic classes carry fixes through the one carrier, and no migration-specific rewrite engine is added beside it."),
+    ]),
+  ]
+}
+
+data diagnostics_carry_their_fix_plan: Plan = Plan {
+  projection: PlanIsAuthorityOnly,
+  slug: "diagnostics-carry-their-fix",
+  title: "Diagnostics carry their fix: dry-run it, show it, admit it as a change",
+  body: diagnostics_carry_their_fix_body(),
+  retirement: PlanRetiresWhen { condition: unbound_dissolution(description: "Section 5 holds on the tree, and the carrier, the dry run and the source emission are the compiler's own declarations. Then this document is deleted.") },
+}
