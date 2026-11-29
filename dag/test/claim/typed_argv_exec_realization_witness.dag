@@ -19,6 +19,7 @@ import gunbc.typed_argv_exec {
   TypedArgvExecConverged,
   TypedArgvExecRefused,
 }
+import gunbc.fleet.fleet_known_hosts_anchor { portable_remote_words }
 import gunbc.host.host_effect {
   HostOs,
   LocalShell,
@@ -287,4 +288,20 @@ test fn witness_sudo_all_grant_under_a_service_runas_admits_nothing() -> Bool {
     listing: "User briansrls may run the following commands on srv1:\n    (gunbc-ntfy) NOPASSWD: ALL",
     probe: "/usr/bin/tailscale" as SudoNopasswdGrantListProbeShape,
   )
+}
+
+// THE TWO SEAMS ANSWER DIFFERENT QUESTIONS, AND BOTH ANSWERS ARE PINNED (review 99804). The
+// attempt-slot key must ride the anchored fleet seam -- srv1 run 46204548964 proved the recovery
+// doors die without it -- while the unanchored SshShell seam, whose consumers are fixed verbs and
+// probes with no measured need for the hash, still refuses the same word. The widening stopped at
+// the seam where it was argued; it did not leak into its neighbour.
+test fn the_slot_key_hash_is_admitted_at_the_fleet_seam_and_still_refused_at_the_typed_seam() -> Bool {
+  match portable_remote_words(raws: ["reference=011dfdd6994daf46de8174964505717cd12cb8a80d4c577aa9b4890f1ceb0448#1"]) {
+    Present { value: _ } =>
+      match typed_argv_shell_safe_refusal_argv(argv: ["reference=011dfdd6994daf46de8174964505717cd12cb8a80d4c577aa9b4890f1ceb0448#1"]) {
+        Present { value: _ } => true
+        Absent => false
+      }
+    Absent => false
+  }
 }

@@ -988,8 +988,27 @@ fn portable_remote_word_text_ok(text: String, i: Int, len: Int) -> Bool {
 }
 
 // Refuses rather than quoting: quoting would make the word survive THIS shell, and the remote shell
-// is not known to be the same one. The allowlist is the same conservative alphabet the existing
-// typed-argv edge already enforces, reused rather than re-spelled.
+// is not known to be the same one.
+//
+// RELATIONSHIP TO THE TYPED-ARGV EDGE, stated because these two alphabets are NOT one decision in
+// two places and a reader is entitled to know which decision each makes. gunbc.typed_argv_exec::
+// typed_argv_portable_argv_char_allowed (dag/gunbc/typed_argv_exec.dag) guards the SshShell seam --
+// typed_argv_exec_over_ssh / typed_argv_probe_over_ssh, reached WITHOUT the anchored context this
+// file's wall requires, and its consumers are fixed verbs and probe argv (hostname sets, receipt
+// collection, roadmap verify, reach probes). This wall guards the ANCHORED fleet seam, whose legs
+// carry MODEL-DATA words -- slot keys, paths, query text -- and whose alphabet has therefore grown
+// under MEASURED demand on this seam and nowhere else: comma for the '?' probe (see the argument
+// above) and hash for the attempt-slot key (see the hash argument above). Each growth demanded its
+// own POSIX rule, its own measured refusal, and its own red controls; none of that demand has ever
+// appeared at the SshShell seam, whose narrower alphabet is what its consumers actually need.
+// A second spelling is only a fork when both places must answer the same question (DESIGN.md
+// gunbc.design_argument::single_authority); these answer different questions -- "safe for a trusted
+// anchored leg carrying model data" versus "safe for an unanchored bare-endpoint leg" -- and
+// collapsing them by proximity would widen the unanchored seam with no consumer, the exact
+// relaxation the wall exists to refuse. THE GENERALIZATION TRIGGER, per
+// gunbc.design_argument::root_generalization: the FIRST time a typed-argv-edge consumer measures a
+// refusal on a word the model needs to carry, that edge consumes this file's predicate rather than
+// re-spelling characters, and the follow-up is named here so the trigger is not left unowned.
 fn portable_remote_word(raw: String) -> PortableRemoteWord? {
   if raw != "" && !portable_remote_word_leading_hash(text: raw) && portable_remote_word_text_ok(text: raw, i: 0, len: length(raw)) {
     Present { value: PortableRemoteWord { value: raw as NonEmptyStr } }
