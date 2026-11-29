@@ -699,24 +699,14 @@ pub fn get_exported_names(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<String>> {
     {
-        let item_names = Rc::new({
-            let mut __result = Vec::new();
-            for item in crate::v1_std_core::module_items(module.clone())
-                .iter()
-                .cloned()
-            {
-                __result.push(get_item_name(item.clone(), source_indices.clone()));
-            }
-            __result
-        });
-        let variant_names = Rc::new({
+        let declared_names = Rc::new({
             let mut __result = Vec::new();
             for item in crate::v1_std_core::module_items(module.clone())
                 .iter()
                 .cloned()
             {
                 __result.extend(
-                    (*get_variant_names(item.clone(), source_indices.clone()))
+                    (*get_declared_names(item.clone(), source_indices.clone()))
                         .iter()
                         .cloned(),
                 );
@@ -745,13 +735,20 @@ pub fn get_exported_names(
             __result
         });
         v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(item_names.clone(), variant_names.clone()),
-                imported_names.clone(),
-            ),
+            v1_rt::concat(declared_names.clone(), imported_names.clone()),
             Rc::new(v1_rt::map_keys(&kernel_type_set())),
         )
     }
+}
+
+pub fn get_declared_names(
+    item: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<String>> {
+    v1_rt::concat(
+        Rc::new(vec![get_item_name(item.clone(), source_indices.clone())]),
+        get_variant_names(item.clone(), source_indices.clone()),
+    )
 }
 
 pub fn get_item_name(

@@ -1,0 +1,175 @@
+module test.claim.compute.seat_stop_record_attempt_witness
+
+import std.types { Bool, String, NonEmptyStr, List }
+import std.algebra { string_contains }
+import std.optional { Optional, Present, Absent }
+import extdeps.posix.identity { PosixOwnerNames }
+import gunbc.spool_queue { SpoolListing, SpoolListed }
+import gunbc.compute.host_capacity { compute_attempt_exit_spool_open, PartitionedSpoolStore, SpoolOpenReady, SpoolOpenUidUnreadable, SpoolOpenUidRoot }
+import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
+import gunbc.roadmap.roadmap_attempt_exit_spool {
+  compute_attempt_exit_hook, AttemptExitHookRendered, AttemptExitHookRefused,
+  attempt_exit_entry_decode, AttemptExitEntryDecoded, AttemptExitEntryMalformed,
+  ComputeAttemptExit, RoadmapAttemptExit, ComputeExitAttemptNamed, ComputeExitAttemptUnnamed,
+}
+import gunbc.systemd_unit_names { compute_unit_name }
+import gunbc.compute.work_provider_local {
+  compute_seat_stop_record_from_listing,
+  SeatStopRecord, SeatStopRecordFound, SeatStopRecordNone, SeatStopRecordUnreadable,
+  SeatStopRecordWriterUnsubstituted, SeatStopRecordNoUid, SeatStopRecordNotConsulted,
+}
+
+// THE CENSUS INTERFACE, SUPPLIED (DESIGN §3 witness rule): the spool listing is the value the seat's door
+// reads, so each case below constructs it instead of creating directories. The identity is srv4's
+// receipt (fleet-converge run 46234846985); the two five-part names are the two records that spool held.
+data receipt_identity: String = "900ed7cf5d2578a29b5928193396397d3b3d75adaa4b0457a4225c90019c90ae"
+data receipt_first_attempt: String = "900ed7cf5d2578a29b5928193396397d3b3d75adaa4b0457a4225c90019c90ae#1"
+data receipt_second_attempt: String = "900ed7cf5d2578a29b5928193396397d3b3d75adaa4b0457a4225c90019c90ae#2"
+data receipt_unnamed_first: String = "900ed7cf5d2578a29b5928193396397d3b3d75adaa4b0457a4225c90019c90ae+77ddd9141b4a48409ee230096d1ed632+exit-code+exited+1"
+data receipt_unnamed_second: String = "900ed7cf5d2578a29b5928193396397d3b3d75adaa4b0457a4225c90019c90ae+d1b44bfeb7814f8b81214637ab8b5746+exit-code+exited+1"
+data named_first: String = "900ed7cf5d2578a29b5928193396397d3b3d75adaa4b0457a4225c90019c90ae+900ed7cf5d2578a29b5928193396397d3b3d75adaa4b0457a4225c90019c90ae#1+77ddd9141b4a48409ee230096d1ed632+exit-code+exited+1"
+data named_second: String = "900ed7cf5d2578a29b5928193396397d3b3d75adaa4b0457a4225c90019c90ae+900ed7cf5d2578a29b5928193396397d3b3d75adaa4b0457a4225c90019c90ae#2+d1b44bfeb7814f8b81214637ab8b5746+exit-code+exited+1"
+
+fn read_first(names: List<String>) -> SeatStopRecord {
+  compute_seat_stop_record_from_listing(identity_hex: receipt_identity, reference: receipt_first_attempt, listing: SpoolListed { names: names })
+}
+
+fn found_under(r: SeatStopRecord, invocation: String) -> Bool {
+  match r {
+    SeatStopRecordFound { invocation_id, end } => invocation_id == invocation && end == "exit(1)"
+    _ => false
+  }
+}
+
+fn unreadable_saying(r: SeatStopRecord, a: String, b: String) -> Bool {
+  match r {
+    SeatStopRecordUnreadable { cause } => string_contains(s: cause, pattern: a) && string_contains(s: cause, pattern: b)
+    _ => false
+  }
+}
+
+// THE FIX: two attempts of one identity, each with its own named record, each read as ITS OWN end. Red on
+// an identity-keyed reader, which sees two records for #1 and refuses -- the srv4 census refusal.
+test fn two_attempts_of_one_identity_each_find_their_own_end() -> Bool {
+  let names = [named_first, named_second]
+  found_under(r: read_first(names: names), invocation: "77ddd9141b4a48409ee230096d1ed632")
+    && found_under(
+      r: compute_seat_stop_record_from_listing(identity_hex: receipt_identity, reference: receipt_second_attempt, listing: SpoolListed { names: names }),
+      invocation: "d1b44bfeb7814f8b81214637ab8b5746")
+}
+
+// ANOTHER ATTEMPT'S END IS NOT THIS ATTEMPT'S. An identity-keyed reader answers Found here, handing #1 the
+// record #2's unit wrote -- the fail-open direction: an attempt whose own launch has not happened would read
+// as ended because an earlier or later launch of the same unit name did.
+test fn another_attempts_named_record_is_not_this_attempts_end() -> Bool {
+  match read_first(names: [named_second]) {
+    SeatStopRecordNone => true
+    _ => false
+  }
+}
+
+test fn one_named_record_is_the_attempts_end() -> Bool {
+  found_under(r: read_first(names: [named_first]), invocation: "77ddd9141b4a48409ee230096d1ed632")
+}
+
+test fn no_record_for_the_attempt_is_none() -> Bool {
+  match read_first(names: [] as List<String>) {
+    SeatStopRecordNone => true
+    _ => false
+  }
+}
+
+// STILL REFUSED: two invocations recorded under ONE attempt are two starts this provider never made
+// (systemd-run --wait, no Restart=). The refusal names that cause and both entries.
+test fn two_records_naming_one_attempt_refuse_naming_the_repeat() -> Bool {
+  let again = "900ed7cf5d2578a29b5928193396397d3b3d75adaa4b0457a4225c90019c90ae+900ed7cf5d2578a29b5928193396397d3b3d75adaa4b0457a4225c90019c90ae#1+d1b44bfeb7814f8b81214637ab8b5746+exit-code+exited+1"
+  unreadable_saying(r: read_first(names: [named_first, again]), a: "starts an attempt's unit once", b: "d1b44bfeb7814f8b81214637ab8b5746")
+}
+
+// THE srv4 RECEIPT, as it stands on disk: two records written before the hook named its attempt. They
+// cannot be joined to an attempt, so the seat is still refused -- now naming WHY (the identity is launched
+// once per attempt) and the declared route, instead of asserting the unit runs once.
+test fn two_unnamed_records_of_one_identity_refuse_naming_the_per_attempt_launch() -> Bool {
+  let r = read_first(names: [receipt_unnamed_first, receipt_unnamed_second])
+  unreadable_saying(r: r, a: "launched once per attempt", b: "proven-ended attestation")
+    && unreadable_saying(r: r, a: receipt_unnamed_first, b: receipt_unnamed_second)
+}
+
+// THE STANDARD BEFORE THE CHANGE IS KEPT for a lone unnamed record: a seat recorded under the old shape
+// settles exactly as it did, so the change does not strand the seats it did not cause.
+test fn a_lone_unnamed_record_reads_as_before() -> Bool {
+  found_under(r: read_first(names: [receipt_unnamed_first]), invocation: "77ddd9141b4a48409ee230096d1ed632")
+}
+
+// THE ATTEMPT'S OWN RECORD OUTRANKS UNNAMED ONES: a named record is read without consulting the old shape,
+// so the srv4 pair cannot make a later, named attempt unreadable.
+test fn a_named_record_outranks_unnamed_records_of_the_identity() -> Bool {
+  found_under(r: read_first(names: [receipt_unnamed_first, receipt_unnamed_second, named_first]), invocation: "77ddd9141b4a48409ee230096d1ed632")
+}
+
+// THE SIX-PART RECORD DECODES TO ITS ATTEMPT, and its unit is still derived from the identity by the
+// launcher's own builder.
+test fn a_named_record_decodes_to_its_attempt_and_the_identitys_unit() -> Bool {
+  match attempt_exit_entry_decode(entry_name: named_first) {
+    AttemptExitEntryDecoded { record } =>
+      (record.unit as String) == (compute_unit_name(identity_hex: receipt_identity) as String)
+        && (match record.subject {
+             ComputeAttemptExit { identity, attempt: ComputeExitAttemptNamed { reference } } => identity == receipt_identity && reference == receipt_first_attempt
+             _ => false
+           })
+    AttemptExitEntryMalformed { entry_name: _, reason: _ } => false
+  }
+}
+
+fn hook_owner() -> PosixOwnerNames {
+  PosixOwnerNames { user: "svc" as NonEmptyStr, group: "grp" as NonEmptyStr }
+}
+
+fn sealed_store() -> Optional<PartitionedSpoolStore> {
+  match compute_attempt_exit_spool_open(instance: srv1_live_dashboard_instance()) {
+    SpoolOpenReady { store } => Present { value: store }
+    SpoolOpenUidUnreadable => Absent
+    SpoolOpenUidRoot => Absent
+  }
+}
+
+fn basename_of(path: String) -> String {
+  fold(path.split(sep: "/"), init: path, f: (acc, part) => if part == "" { acc } else { part })
+}
+
+// INHABITANCE, ASSERTING THE ROUTE: the REAL hook render names the attempt, and the name it leaves -- with
+// the manager's substitution of the four stop variables applied -- is the record the census reader finds
+// for that attempt and for no other. A hook that dropped the reference, or a reader keyed on the identity
+// alone, turns this red.
+test fn the_real_hook_names_the_attempt_and_the_reader_finds_it() -> Bool {
+  match sealed_store() {
+    Absent => false
+    Present { value: store } => match compute_attempt_exit_hook(store: store, identity: receipt_identity, reference: receipt_first_attempt, record_owner: hook_owner()) {
+      AttemptExitHookRefused { reason: _ } => false
+      AttemptExitHookRendered { exec_line } => {
+        let substituted = (exec_line as String)
+          .replace(from: "$\{INVOCATION_ID}", to: "77ddd9141b4a48409ee230096d1ed632")
+          .replace(from: "$\{SERVICE_RESULT}", to: "exit-code")
+          .replace(from: "$\{EXIT_CODE}", to: "exited")
+          .replace(from: "$\{EXIT_STATUS}", to: "1")
+        let name = basename_of(path: substituted)
+        name == named_first
+          && found_under(r: read_first(names: [name]), invocation: "77ddd9141b4a48409ee230096d1ed632")
+          && (match compute_seat_stop_record_from_listing(identity_hex: receipt_identity, reference: receipt_second_attempt, listing: SpoolListed { names: [name] }) {
+               SeatStopRecordNone => true
+               _ => false
+             })
+      }
+    }
+  }
+}
+
+test fn the_hook_refuses_a_reference_carrying_the_separator() -> Bool {
+  match sealed_store() {
+    Absent => false
+    Present { value: store } => match compute_attempt_exit_hook(store: store, identity: receipt_identity, reference: "900ed7cf#1+forged", record_owner: hook_owner()) {
+      AttemptExitHookRefused { reason } => string_contains(s: reason, pattern: "separator")
+      AttemptExitHookRendered { exec_line: _ } => false
+    }
+  }
+}

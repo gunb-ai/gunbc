@@ -114,7 +114,7 @@ import v1.std.core { leaf_node_with_span, make_pattern_binder_declaration_node, 
   AdmitCallersEntry, admit_callers_entry_uninterpretable_spans, admit_callers_entry_coords,
   default_ident_span, node_name_span, type_reference_provenance
 }
-import v1.compiler.resolve { ModuleGraph, ResolvedModule, ResolvedImport }
+import v1.compiler.resolve { ModuleGraph, ResolvedModule, ResolvedImport, get_declared_names }
 import v1.compiler.infer_types {
   TextJudgment, TextJudgedIn, TextNotAsked, TextNotAskedInVariantFieldSummary,
   nominal_type_ref, make_container_type, make_callable_type, KernelTypeBuild,
@@ -18015,9 +18015,11 @@ fn realization_read_names(n: Node, source_indices: Map<String, NewlineIndex>) ->
 // name -- so a row reached only by an implicit-read edge is realized in whatever module declares it.
 fn realization_names(modules: List<ResolvedModule>, seeds: List<String>, source_indices: Map<String, NewlineIndex>) -> Map<String, Bool> {
   let items = fold(modules, init: [], f: (acc, m) => concat(acc, module_items(n: m.module)))
+  // Keyed by every name the declaration answers to (v1.compiler.resolve get_declared_names), so a variant
+  // spelled in a reached declaration realizes the coproduct that declares it.
   let declaration_index = fold(items, init: empty_map(), f: (idx, item) =>
-    let nm = authored_name_at(source_indices: source_indices, node: item)
-    map_insert(idx, nm, list_push(match map_get(idx, nm) { Present { value: l } => l  Absent => [] }, item)))
+    fold(get_declared_names(item: item, source_indices: source_indices), init: idx, f: (ix, nm) =>
+      map_insert(ix, nm, list_push(match map_get(ix, nm) { Present { value: l } => l  Absent => [] }, item))))
   let demand_seeds = concat(seeds, runtime_key_reader_seed_names(modules: modules, source_indices: source_indices))
   let seeded = fold(demand_seeds, init: empty_map(), f: (acc, name) => map_insert(acc, name, true))
   let first = fold(map_keys(seeded), init: DemandWave { demanded: seeded, fresh: map_keys(seeded) }, f: (w, nm) =>

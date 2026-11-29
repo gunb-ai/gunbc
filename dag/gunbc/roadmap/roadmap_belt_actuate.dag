@@ -16553,7 +16553,7 @@ fn belt_exit_running_reconcile_at(root: String, observe: fn(String, String) -> A
           // A COMPUTE SEAT'S RECORD IS NOT THIS BELT'S TO DRAIN. It sits in the roadmap spool, where no
           // route writes it, and its identity is not an attempt coordinate: refused by name and left in
           // place for an operator to see, never moved and never read as an attempt.
-          ComputeAttemptExit { identity } =>
+          ComputeAttemptExit { identity, attempt: _ } =>
             [BeltExitEntryRefused { entry: n, reason: join(["the exit record names compute seat identity ", identity, ", which the roadmap belt does not own and cannot resolve to an attempt"], "") }]
         }
       })
@@ -16595,7 +16595,7 @@ fn belt_exit_obligation_entry_at(root: String, entry: String, observe: fn(String
           // A COMPUTE SEAT'S RECORD IS NOT THIS BELT'S TO DRAIN. It sits in the roadmap spool, where no
           // route writes it, and its identity is not an attempt coordinate: refused by name and left in
           // place for an operator to see, never moved and never read as an attempt.
-          ComputeAttemptExit { identity } =>
+          ComputeAttemptExit { identity, attempt: _ } =>
             [BeltExitEntryRefused { entry: entry, reason: join(["the exit record names compute seat identity ", identity, ", which the roadmap belt does not own and cannot resolve to an attempt"], "") }]
     }
   }
@@ -17146,7 +17146,7 @@ fn belt_exit_queued_sweep_at(root: String, enqueue: fn(String, String) -> BeltOb
           }
           // A QUEUED RECORD FOR A COMPUTE SEAT IS NOT AN OBLIGATION HAND-OFF. There is no attempt to
           // start, so nothing is enqueued; the entry is refused by name and stays where it is.
-          ComputeAttemptExit { identity } =>
+          ComputeAttemptExit { identity, attempt: _ } =>
             concat(acc, [BeltExitEntryRefused { entry: n, reason: join(["the queued record names compute seat identity ", identity, ", which the roadmap belt does not own and cannot resolve to an attempt"], "") }])
         }
       })
