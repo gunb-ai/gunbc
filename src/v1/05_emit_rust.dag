@@ -538,7 +538,7 @@ fn render_rust_type_without_applied_binding(n: Node, shared_types: Set<String>, 
     } else {
       match realization_host_numeric_spelling(decision: type_reference_realization_in_env(n: n, dag_name: qualified_last_segment(name: tn), env: emit_info.fn_type_env, source_indices: source_indices)) {
         Present { value: host } => rust_carrier_optional_wrap(n: n, rendered: host)
-        Absent => render_node_type(n: n, target: Rust, shared_types: shared_types, source_indices: source_indices)
+        Absent => render_rust_leaf_type_by_declaration(n: n, tn: tn, shared_types: shared_types, source_indices: source_indices, env: emit_info.fn_type_env)
       }
     }
   }
@@ -1782,7 +1782,7 @@ fn render_rust_applied_type(n: Node, generic_param_names: List<String>, shared_t
 
     match rust_seed_host_container_base(name: base_name) {
       Present { value: host } => host
-      Absent => rust_named_type_base(name: base_name, decision: type_reference_realization(n: n, dag_name: base_name, target: Rust))
+      Absent => rust_qualified_type_reference_spelling(n: n, rendered: rust_named_type_base(name: base_name, decision: type_reference_realization(n: n, dag_name: base_name, target: Rust)), source_indices: source_indices, env: env)
     }
   } else {
 
@@ -1793,7 +1793,7 @@ fn render_rust_applied_type(n: Node, generic_param_names: List<String>, shared_t
       ClosedAliasPeelZeroParam => {
       let bare = match rust_seed_host_container_base(name: base_name) {
         Present { value: host } => host
-        Absent => rust_applied_type_base(name: base_name, decision: type_reference_realization(n: n, dag_name: base_name, target: Rust))
+        Absent => rust_qualified_type_reference_spelling(n: n, rendered: rust_applied_type_base(name: base_name, decision: type_reference_realization(n: n, dag_name: base_name, target: Rust)), source_indices: source_indices, env: env)
       }
       render_rust_shared_type_if_needed(type_name: base_name, rendered: bare, shared_types: shared_types)
       }
@@ -1828,7 +1828,7 @@ fn render_rust_applied_type(n: Node, generic_param_names: List<String>, shared_t
 fn render_rust_applied_nonpeeling_type(n: Node, base_name: String, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
   let base = match rust_seed_host_container_base(name: base_name) {
     Present { value: host } => host
-    Absent => rust_applied_type_base(name: base_name, decision: type_reference_realization(n: n, dag_name: base_name, target: Rust))
+    Absent => rust_qualified_type_reference_spelling(n: n, rendered: rust_applied_type_base(name: base_name, decision: type_reference_realization(n: n, dag_name: base_name, target: Rust)), source_indices: source_indices, env: env)
   }
   let peel = is_parametric_opaque_type_by_name(env: env, type_name: base_name)
   let args = n.children |> map(arg =>
@@ -2002,16 +2002,16 @@ fn render_rust_decl_type(n: Node, generic_param_names: List<String>, shared_type
   } else if n.connective == NoConnective && n.children |> count == 0 && is_host_text_carrier_type(n: n, source_indices: source_indices) {
     rust_carrier_optional_wrap(n: n, rendered: render_rust_text_carrier(shared_types: shared_types))
   } else if n.connective == NoConnective && n.children |> count == 0 && set_contains(shared_types, name) {
-    let rendered = rust_render_type_leaf_name(n: n, name: name, env: env)
+    let rendered = rust_qualified_type_reference_spelling(n: n, rendered: rust_render_type_leaf_name(n: n, name: name, env: env), source_indices: source_indices, env: env)
     render_rust_shared_type_with_optional(n: n, type_name: name, rendered: rendered, shared_types: shared_types)
   } else if n.connective == NoConnective && n.children |> count > 0 {
     match rust_render_checkpoint_scalar_bare(n: n, source_indices: source_indices, shared_types: shared_types, env: env) {
       Present { value: scalar } => render_rust_shared_type_with_optional(n: n, type_name: rust_fn_sig_leaf_name(source_indices: source_indices, n: n), rendered: scalar, shared_types: shared_types)
       Absent =>
     if !is_container_type(name: name) && closed_alias_peels_zero_param(env: env, n: n) {
-      render_rust_shared_type_with_optional(n: n, type_name: name, rendered: name, shared_types: shared_types)
+      render_rust_shared_type_with_optional(n: n, type_name: name, rendered: rust_qualified_type_reference_spelling(n: n, rendered: name, source_indices: source_indices, env: env), shared_types: shared_types)
     } else {
-    let base = rust_applied_type_base(name: name, decision: type_reference_realization(n: n, dag_name: name, target: Rust))
+    let base = rust_qualified_type_reference_spelling(n: n, rendered: rust_applied_type_base(name: name, decision: type_reference_realization(n: n, dag_name: name, target: Rust)), source_indices: source_indices, env: env)
     let peel = is_parametric_opaque_type_by_name(env: env, type_name: name)
     let arg_list = n.children |> map(arg =>
       let typed_arg = render_rust_decl_type_container_arg(arg: arg, source_indices: source_indices, env: env)
@@ -2112,7 +2112,7 @@ fn render_rust_fn_sig_type(n: Node, generic_param_names: List<String>, shared_ty
   if n.connective == NoConnective && n.children |> count == 0 && is_host_text_carrier_type(n: n, source_indices: source_indices) {
     rust_carrier_optional_wrap(n: n, rendered: render_rust_text_carrier(shared_types: shared_types))
   } else if n.connective == NoConnective && n.children |> count == 0 && name != "" && name != "String" && !is_container_type(name: name) && closed_alias_peels_zero_param(env: env, n: n) && rust_fn_sig_preserves_authored_alias_leaf(name: name, decision: type_reference_realization(n: n, dag_name: name, target: Rust)) {
-    render_rust_shared_type_with_optional(n: n, type_name: name, rendered: name, shared_types: shared_types)
+    render_rust_shared_type_with_optional(n: n, type_name: name, rendered: rust_qualified_type_reference_spelling(n: n, rendered: name, source_indices: source_indices, env: env), shared_types: shared_types)
   // THE SAME ASK, FN-SIGNATURE SIDE. This arm renders the AUTHORED base name with its arguments, which
   // is what a canonical-spelled carrier application at a parameter or return position got: the field
   // renderer lowered `FinitePowerSet<Int>` to the target's `Rc<BTreeSet<i64>>` while this one emitted the
@@ -2121,7 +2121,7 @@ fn render_rust_fn_sig_type(n: Node, generic_param_names: List<String>, shared_ty
   // through `is_container_type`; the carrier's own spelling is out only once the arm below's predicate is
   // asked here too.
   } else if n.connective == NoConnective && n.children |> count > 0 && !is_container_type(name: name) && closed_alias_peels_zero_param(env: env, n: n) && !node_is_element_collection(n: n, source_indices: source_indices) {
-    render_rust_shared_type_with_optional(n: n, type_name: name, rendered: name, shared_types: shared_types)
+    render_rust_shared_type_with_optional(n: n, type_name: name, rendered: rust_qualified_type_reference_spelling(n: n, rendered: name, source_indices: source_indices, env: env), shared_types: shared_types)
   } else if generic_param_names |> count > 0 {
     render_rust_decl_type(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
   } else {
@@ -2171,6 +2171,44 @@ data rust_fn_sig_leaf_name_dotted_note: String = "Construction wall for the dott
 
 fn rust_fn_sig_leaf_name(source_indices: Map<String, NewlineIndex>, n: Node) -> String {
   qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: n))
+}
+
+fn rust_qualified_type_reference_spelling(n: Node, rendered: String, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> String {
+  let authored = authored_name_at(source_indices: source_indices, node: n)
+  let leaf = qualified_last_segment(name: authored)
+  let qualified = leaf != authored
+  let identity = if qualified { type_reference_declaration_ref(n: n, source_indices: source_indices, env: env) } else { n.declaration }
+  if rendered != leaf {
+    rendered
+  } else {
+    match identity {
+      Present { value: d } =>
+        match d.field {
+          WholeDeclaration =>
+            if (d.module_path as String) == env.module_path || (d.decl_name as String) != leaf || !(qualified || rust_leaf_binds_another_declaration(leaf: leaf, module_path: d.module_path as String, env: env)) { rendered } else { concat("crate::", module_to_filename(name: d.module_path as String), "::", leaf) }
+          _ => rendered
+        }
+      Absent => rendered
+    }
+  }
+}
+
+fn rust_leaf_binds_another_declaration(leaf: String, module_path: String, env: TypeEnv) -> Bool {
+  match map_get(env.symbol_index.global_bare, leaf) {
+    Present { value: GlobalBareUniqueBinding { module_path: mp, binding: _ } } => mp != module_path
+    Present { value: GlobalBareAmbiguousBinding { candidates: _ } } => true
+    Absent => false
+  }
+}
+
+fn render_rust_leaf_type_by_declaration(n: Node, tn: String, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> String {
+  let nominal = coerce_primitive_type(decision: type_reference_realization(n: n, dag_name: tn, target: Rust), dag_name: tn)
+  let spelled = rust_qualified_type_reference_spelling(n: n, rendered: nominal, source_indices: source_indices, env: env)
+  if spelled == nominal || n.children |> count > 0 || n.connective != NoConnective {
+    render_node_type(n: n, target: Rust, shared_types: shared_types, source_indices: source_indices)
+  } else {
+    render_rust_shared_type_with_optional(n: n, type_name: qualified_last_segment(name: tn), rendered: spelled, shared_types: shared_types)
+  }
 }
 
 data alias_rhs_qualified_name_routing_note: String = "Construction wall for the dotted-render class. A namespace-QUALIFIED name in a type position (post-PR 6848 resolution) arrives from authored_name_at as the full dotted spelling, e.g. std.algebra.FreeMonoid. Every routing lookup on this path — alias_rhs_rust_qualify_module_filename via lookup_item, rust_seed_host_container_base, alias_base_is_zero_param_decl, is_parametric_opaque_type_base, shared_types — is keyed on the BARE declared name, so a dotted spelling matched nothing, def_mod fell back to the local module, and the else arm rendered the dotted string VERBATIM into Rust. That is not valid Rust: rustc reports 'expected one of !, (, +, ::, ;, <, or where, found .', a PARSE error, which then masks every later error in the module.
@@ -2248,7 +2286,7 @@ fn render_rust_alias_rhs_type(n: Node, generic_param_names: List<String>, shared
           match rust_scalar_checkpoint_reference_base(decision: type_reference_realization(n: n, dag_name: leaf, target: Rust)) {
             Present { value: scalar } => scalar
             Absent => {
-              let rendered = rust_render_type_leaf_name(n: n, name: leaf, env: scope.type_env)
+              let rendered = rust_qualified_type_reference_spelling(n: n, rendered: rust_render_type_leaf_name(n: n, name: leaf, env: scope.type_env), source_indices: source_indices, env: scope.type_env)
               render_rust_shared_type_if_needed(type_name: leaf, rendered: rendered, shared_types: shared_types)
             }
           }
@@ -5992,38 +6030,32 @@ fn reference_derived_use_line_plan(items: List<Node>, unlisted_type_names: List<
       concat(block_lines, fallback)
     )
     let lines = typed_lines |> map(l => l.text)
-    let names_already_in_lines = lines |> flat_map(l => imported_names_in_use_line(line: l))
-    let qualified_rows = qualified_type_reference_rows(emit_info: emit_info, names: qualified_item_emit_surface_compatibility_names(candidates: origin_candidates) |> filter(nm => emit_map_has(m: emitted_source_token_set, key: qualified_last_segment(name: nm))), this_module_name: this_module_name, already: already, names_already_in_lines: names_already_in_lines, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)
-    let qualified_lines = qualified_type_reference_use_lines(rows: qualified_rows, registry: registry)
+    let qualified_rows = qualified_type_reference_rows(emit_info: emit_info, names: qualified_item_emit_surface_compatibility_names(candidates: origin_candidates) |> filter(nm => emit_map_has(m: emitted_source_token_set, key: qualified_last_segment(name: nm))), this_module_name: this_module_name, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)
     let this_module_filename = rust_module_emit_filename(module_name: this_module_name)
     ReferenceDerivedUseLinePlan {
-      lines: concat(lines, qualified_lines |> map(l => l.text)),
+      lines: lines,
       rows: concat(rows, qualified_rows),
-      edges: rust_use_line_edges(from: this_module_filename, lines: concat(typed_lines, qualified_lines))
+      edges: rust_use_line_edges(from: this_module_filename, lines: typed_lines)
     }
   }
 }
 
-// A QUALIFIED TYPE REFERENCE REACHES EMISSION AS ITS LEAF AND NEEDS THE LEAF'S USE-LINE. The type
-// renderers spell `std.determinism.Determinism` as bare `Determinism` (rust_fn_sig_leaf_name). A
-// reference the resolver binds reaches the surface walk as that leaf and is decided by the
-// bare-name route above; a reference the resolver leaves authored reaches it in its DOTTED spelling
-// -- never an identifier token in the emitted source, so the candidate filter dropped it before any
-// disposition was assigned. This route decides the dotted ones. (The v2.std.determinism E0425 that
-// motivated it was the OTHER case, measured by tracing this route's inputs: the leaf arrived bare
-// and the bare-name route classified it as the v2.lens.registry VARIANT of the same spelling; that
-// is the type-position exemption in reference_derived_candidate_disposition, not this route.) The qualifier IS the provider the author named, so the line is synthesized from it
-// directly -- under the same construction wall every other synthesized use-line passes:
-// provider_proven_exports_symbol must hold for the leaf on that module, or nothing is emitted and
-// the name stays a loud unresolved symbol. A first cut keyed this on the qualified item-registry
-// overlay instead; that overlay carries no row for the reference and the cut was a measured
-// NON-EVENT (falsifier m12 reddened nothing; the two sites stayed), so it is replaced, not kept.
+// A QUALIFIED TYPE REFERENCE IS SPELLED BY ITS DECLARATION'S CRATE PATH, AND THIS ROUTE ONLY DECIDES.
+// The type renderers spell `std.determinism.Determinism` as `crate::std_determinism::Determinism`
+// (rust_qualified_type_reference_spelling), read from the reference's declaration the way a qualified
+// value reference is (emit_qualified_value_ref_crate_ident). This route used to synthesize one
+// `use crate::<qualifier>::<Leaf>;` per dotted reference, keyed by the leaf: a second qualified
+// reference sharing that leaf (std.measure.BitWidth beside another module's alias BitWidth<T>) was
+// dropped and both bound the first line (E0107, gunbc#17268). The rows below are the census of the
+// dotted references the surface walk collects -- a reference the resolver leaves authored reaches it
+// in its DOTTED spelling, never an identifier token in the emitted source -- and the construction wall
+// is unchanged: provider_proven_exports_symbol must hold for the leaf on the named qualifier.
 // THE SURFACE WALK ALSO COLLECTS QUALIFIED VALUE HEADS, AND THOSE ARE NOT THIS ROUTE'S. The first
 // regeneration of this function synthesized `pub use crate::v2_std_nat::Succ;` for every
 // `v2.std.nat.Succ { prev: .. }` record literal (E0603, sixteen sites): a variant reaches the surface
 // walk in the same dotted spelling as a type, and Rust admits a variant only through its parent
 // enum, which the value route already imports. So the leaf must be a TYPE the registry declares in
-// the named qualifier before any line is synthesized; every other qualified name is the value
+// the named qualifier before a row is recorded; every other qualified name is the value
 // route's, and this route says nothing about it. Each decision this route does take is a census row
 // beside the bare-name rows -- the qualified spelling is the row's name, so the two never collide.
 //
@@ -6032,19 +6064,16 @@ fn reference_derived_use_line_plan(items: List<Node>, unlisted_type_names: List<
 // alone. A QUALIFIED reference already names its provider in its own spelling, so the global
 // ambiguity never attaches to it -- the question is only whether the named qualifier declares the
 // leaf as a type and exports it, the same construction wall the ItemFound arm passes, now asked by
-// identity lookup at the qualifier. Declining used to drop the use-line for a reference the author
-// had fully resolved: measured as the eight E0425/E0433 `Nat` sites in v2_lens_fact_density.rs,
-// whose `v2.std.nat.Nat` co-resides with the std.nat alias in the 00_compile closure. The ambiguous
+// identity lookup at the qualifier. The ambiguous
 // row still stands for the reference whose qualifier does NOT declare the leaf -- that one is
 // genuinely unresolvable here.
-fn qualified_type_reference_rows(names: List<String>, this_module_name: String, emit_info: EmitGraphInfo, already: Map<String, Bool>, names_already_in_lines: List<String>, registry: Map<String, ItemInfo>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex) -> List<ReferenceDerivedCandidateRow> {
-  let leaves_done = names_already_in_lines |> fold(init: empty_map(), f: (acc, nm) => map_insert(acc, nm, true))
+fn qualified_type_reference_rows(names: List<String>, this_module_name: String, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex) -> List<ReferenceDerivedCandidateRow> {
   names |> flat_map(name =>
     if !string_contains(s: name, pattern: ".") { [] } else {
       let leaf = qualified_last_segment(name: name)
       let segments = name |> split(delimiter: ".")
       let qualifier = segments |> take(n: (segments |> count) - 1) |> join(separator: ".")
-      if qualifier == this_module_name || emit_map_has(m: already, key: leaf) || emit_map_has(m: leaves_done, key: leaf) || is_kernel_type(name: leaf) {
+      if qualifier == this_module_name || is_kernel_type(name: leaf) {
         []
       } else {
         match lookup_item_by_leaf(leaf: leaf, registry: registry, emit_info: emit_info) {
@@ -6065,7 +6094,7 @@ fn qualified_type_reference_rows(names: List<String>, this_module_name: String, 
 
 // The qualifier-keyed decision both lookup arms share (gunbc.design_argument::minimize_redundancy -- one derivation, two
 // call sites): the leaf must be a TYPE the qualifier declares, and the qualifier must prove it
-// exports the symbol, before any use-line is synthesized.
+// exports the symbol, before a survived row is recorded.
 fn qualified_type_reference_row_for_info(name: String, leaf: String, qualifier: String, this_module_name: String, info: ItemInfo, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex) -> List<ReferenceDerivedCandidateRow> {
   if !(registry_row_is_type_declared_in(info: info, module_name: qualifier)) {
     []
@@ -6079,19 +6108,6 @@ fn qualified_type_reference_row_for_info(name: String, leaf: String, qualifier: 
 // Named because `info.kind == TypeItem` is a comparison the .dag surface reads as a record literal.
 fn registry_row_is_type_declared_in(info: ItemInfo, module_name: String) -> Bool {
   if info.module_name != module_name { false } else { match info.kind { TypeItem => true  _ => false } }
-}
-
-fn qualified_type_reference_use_lines(rows: List<ReferenceDerivedCandidateRow>, registry: Map<String, ItemInfo>) -> List<RustUseLine> {
-  let typed = rows |> flat_map(r =>
-    match r.disposition {
-      CandidateSurvived { provider_module: provider } =>
-        [RustUseLine { target_module: module_to_filename(name: provider), text: concat(rust_visibility_prefix(), "use crate::", module_to_filename(name: provider), "::", emit_import_name(owner_module: provider, n: qualified_last_segment(name: r.name), registry: registry), ";") }]
-      _ => []
-    }
-  )
-  canonical_string_set(items: typed |> map(l => l.text)) |> flat_map(text =>
-    typed |> filter(l => l.text == text) |> take(n: 1)
-  )
 }
 
 // One module's emission and the refusals that withhold publishing it, returned together. The file

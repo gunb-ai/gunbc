@@ -3006,9 +3006,8 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "spawns cargo over an emitted closure (minutes); RED at gunbc#17268: v1.compiler.emit_rust qualified_type_reference_rows keeps one use line per leaf, so std.measure.BitWidth is never imported and bits: BitWidth binds the homonym alias (rustc E0107)"]
     fn the_qualified_alias_homonym_fixture_closure_compiles() {
-        let source = "module qualified_alias_identity\n\nfn admits(bits: std.measure.BitWidth, other: test.fixture.qualified_alias_homonym.BitWidth<Int>) -> Bool { true }\n";
+        let source = "module qualified_alias_identity\n\nfn takes_both_bit_widths(bits: std.measure.BitWidth, other: test.fixture.qualified_alias_homonym.BitWidth<Int>) -> Bool { true }\n";
         let probe_root = local_emit_compile_probe_root().expect("probe root");
         let outcome = fixture_closure_rustc_verdict(source, &probe_root);
         if let FixtureClosureOutcome::Measured { crate_dir, .. } = &outcome {

@@ -624,7 +624,7 @@ pub fn render_rust_type_without_applied_binding(
                                         } else {
                                             match crate::v1_compiler_coercion::realization_host_numeric_spelling(type_reference_realization_in_env(n.clone(), crate::v1_std_core::qualified_last_segment(tn.clone()), emit_info.fn_type_env.clone(), source_indices.clone())) {
     Some(host) => rust_carrier_optional_wrap(n.clone(), host.clone()),
-    std::option::Option::None => crate::v1_compiler_emit::render_node_type(n.clone(), RenderTarget::Rust, shared_types.clone(), source_indices.clone()),
+    std::option::Option::None => render_rust_leaf_type_by_declaration(n.clone(), tn.clone(), shared_types.clone(), source_indices.clone(), emit_info.fn_type_env.clone()),
 }
                                         }
                                     }
@@ -2649,13 +2649,18 @@ pub fn render_rust_applied_type(
         if ((n.children.clone().len() as i64) == 0) {
             match rust_seed_host_container_base(base_name.clone()) {
                 Some(host) => host.clone(),
-                std::option::Option::None => rust_named_type_base(
-                    base_name.clone(),
-                    crate::v1_compiler_coercion::type_reference_realization(
-                        n.clone(),
+                std::option::Option::None => rust_qualified_type_reference_spelling(
+                    n.clone(),
+                    rust_named_type_base(
                         base_name.clone(),
-                        RenderTarget::Rust,
+                        crate::v1_compiler_coercion::type_reference_realization(
+                            n.clone(),
+                            base_name.clone(),
+                            RenderTarget::Rust,
+                        ),
                     ),
+                    source_indices.clone(),
+                    env.clone(),
                 ),
             }
         } else {
@@ -2670,14 +2675,21 @@ pub fn render_rust_applied_type(
                         ClosedAliasPeelVerdict::ClosedAliasPeelZeroParam => {
                             let bare = match rust_seed_host_container_base(base_name.clone()) {
                                 Some(host) => host.clone(),
-                                std::option::Option::None => rust_applied_type_base(
-                                    base_name.clone(),
-                                    crate::v1_compiler_coercion::type_reference_realization(
+                                std::option::Option::None => {
+                                    rust_qualified_type_reference_spelling(
                                         n.clone(),
-                                        base_name.clone(),
-                                        RenderTarget::Rust,
-                                    ),
-                                ),
+                                        rust_applied_type_base(
+                                            base_name.clone(),
+                                            crate::v1_compiler_coercion::type_reference_realization(
+                                                n.clone(),
+                                                base_name.clone(),
+                                                RenderTarget::Rust,
+                                            ),
+                                        ),
+                                        source_indices.clone(),
+                                        env.clone(),
+                                    )
+                                }
                             };
                             render_rust_shared_type_if_needed(
                                 base_name.clone(),
@@ -2726,13 +2738,18 @@ pub fn render_rust_applied_nonpeeling_type(
     {
         let base = match rust_seed_host_container_base(base_name.clone()) {
             Some(host) => host.clone(),
-            std::option::Option::None => rust_applied_type_base(
-                base_name.clone(),
-                crate::v1_compiler_coercion::type_reference_realization(
-                    n.clone(),
+            std::option::Option::None => rust_qualified_type_reference_spelling(
+                n.clone(),
+                rust_applied_type_base(
                     base_name.clone(),
-                    RenderTarget::Rust,
+                    crate::v1_compiler_coercion::type_reference_realization(
+                        n.clone(),
+                        base_name.clone(),
+                        RenderTarget::Rust,
+                    ),
                 ),
+                source_indices.clone(),
+                env.clone(),
             ),
         };
         let peel = is_parametric_opaque_type_by_name(env.clone(), base_name.clone());
@@ -3000,9 +3017,14 @@ pub fn render_rust_decl_type(
                                 && v1_rt::set_contains(&shared_types, name.clone()))
                             {
                                 {
-                                    let rendered = rust_render_type_leaf_name(
+                                    let rendered = rust_qualified_type_reference_spelling(
                                         n.clone(),
-                                        name.clone(),
+                                        rust_render_type_leaf_name(
+                                            n.clone(),
+                                            name.clone(),
+                                            env.clone(),
+                                        ),
+                                        source_indices.clone(),
                                         env.clone(),
                                     );
                                     render_rust_shared_type_with_optional(
@@ -3041,12 +3063,17 @@ pub fn render_rust_decl_type(
                                                 render_rust_shared_type_with_optional(
                                                     n.clone(),
                                                     name.clone(),
-                                                    name.clone(),
+                                                    rust_qualified_type_reference_spelling(
+                                                        n.clone(),
+                                                        name.clone(),
+                                                        source_indices.clone(),
+                                                        env.clone(),
+                                                    ),
                                                     shared_types.clone(),
                                                 )
                                             } else {
                                                 {
-                                                    let base = rust_applied_type_base(name.clone(), crate::v1_compiler_coercion::type_reference_realization(n.clone(), name.clone(), RenderTarget::Rust));
+                                                    let base = rust_qualified_type_reference_spelling(n.clone(), rust_applied_type_base(name.clone(), crate::v1_compiler_coercion::type_reference_realization(n.clone(), name.clone(), RenderTarget::Rust)), source_indices.clone(), env.clone());
                                                     let peel = is_parametric_opaque_type_by_name(
                                                         env.clone(),
                                                         name.clone(),
@@ -3272,7 +3299,12 @@ pub fn render_rust_fn_sig_type(
                         render_rust_shared_type_with_optional(
                             n.clone(),
                             name.clone(),
-                            name.clone(),
+                            rust_qualified_type_reference_spelling(
+                                n.clone(),
+                                name.clone(),
+                                source_indices.clone(),
+                                env.clone(),
+                            ),
                             shared_types.clone(),
                         )
                     } else {
@@ -3288,7 +3320,12 @@ pub fn render_rust_fn_sig_type(
                             render_rust_shared_type_with_optional(
                                 n.clone(),
                                 name.clone(),
-                                name.clone(),
+                                rust_qualified_type_reference_spelling(
+                                    n.clone(),
+                                    name.clone(),
+                                    source_indices.clone(),
+                                    env.clone(),
+                                ),
                                 shared_types.clone(),
                             )
                         } else {
@@ -3384,6 +3421,119 @@ pub fn rust_fn_sig_leaf_name(
         source_indices,
         n,
     ))
+}
+
+pub fn rust_qualified_type_reference_spelling(
+    n: Rc<Node>,
+    rendered: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
+) -> String {
+    let authored = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
+    let leaf = crate::v1_std_core::qualified_last_segment(authored.clone());
+    let qualified = leaf.clone() != authored.clone();
+    let identity = if qualified {
+        crate::v1_compiler_infer_env::type_reference_declaration_ref(
+            n.clone(),
+            source_indices.clone(),
+            env.clone(),
+        )
+    } else {
+        n.declaration.clone()
+    };
+    if rendered.clone() != leaf.clone() {
+        rendered
+    } else {
+        match identity {
+            Some(d) => match (*d.field.clone()).clone() {
+                DeclField::WholeDeclaration => {
+                    if d.module_path.clone() == env.module_path.clone()
+                        || d.decl_name.clone() != leaf.clone()
+                        || !(qualified
+                            || rust_leaf_binds_another_declaration(
+                                leaf.clone(),
+                                d.module_path.clone(),
+                                env.clone(),
+                            ))
+                    {
+                        rendered
+                    } else {
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    "crate::".to_string(),
+                                    crate::gunbc_rust_emitted_edge::module_to_filename(
+                                        d.module_path.clone(),
+                                    ),
+                                ),
+                                "::".to_string(),
+                            ),
+                            leaf.clone(),
+                        )
+                    }
+                }
+                _ => rendered,
+            },
+            std::option::Option::None => rendered,
+        }
+    }
+}
+
+pub fn rust_leaf_binds_another_declaration(
+    leaf: String,
+    module_path: String,
+    env: Rc<TypeEnv>,
+) -> bool {
+    match v1_rt::map_get(&env.symbol_index.global_bare, leaf.clone()) {
+        Some(state) => match (*state).clone() {
+            GlobalBareLookupState::GlobalBareUniqueBinding {
+                module_path: mp, ..
+            } => mp.clone() != module_path.clone(),
+            GlobalBareLookupState::GlobalBareAmbiguousBinding { .. } => true,
+        },
+        std::option::Option::None => false,
+    }
+}
+
+pub fn render_rust_leaf_type_by_declaration(
+    n: Rc<Node>,
+    tn: String,
+    shared_types: Rc<BTreeSet<String>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
+) -> String {
+    let nominal = crate::v1_compiler_coercion::coerce_primitive_type(
+        crate::v1_compiler_coercion::type_reference_realization(
+            n.clone(),
+            tn.clone(),
+            RenderTarget::Rust,
+        ),
+        tn.clone(),
+    );
+    let spelled = rust_qualified_type_reference_spelling(
+        n.clone(),
+        nominal.clone(),
+        source_indices.clone(),
+        env.clone(),
+    );
+    if spelled.clone() == nominal.clone()
+        || (n.children.clone().len() as i64) > 0
+        || n.connective.clone() != Connective::NoConnective
+    {
+        crate::v1_compiler_emit::render_node_type(
+            n.clone(),
+            RenderTarget::Rust,
+            shared_types.clone(),
+            source_indices.clone(),
+        )
+    } else {
+        render_rust_shared_type_with_optional(
+            n.clone(),
+            crate::v1_std_core::qualified_last_segment(tn.clone()),
+            spelled,
+            shared_types.clone(),
+        )
+    }
 }
 
 pub fn alias_rhs_qualified_name_routing_note() -> String {
@@ -3611,7 +3761,7 @@ pub fn render_rust_alias_rhs_type(
                                             );
                                             match rust_scalar_checkpoint_reference_base(crate::v1_compiler_coercion::type_reference_realization(n.clone(), leaf.clone(), RenderTarget::Rust)) {
     Some(scalar) => { break scalar.clone(); },
-    std::option::Option::None => { let rendered = rust_render_type_leaf_name(n.clone(), leaf.clone(), scope.type_env.clone());
+    std::option::Option::None => { let rendered = rust_qualified_type_reference_spelling(n.clone(), rust_render_type_leaf_name(n.clone(), leaf.clone(), scope.type_env.clone()), source_indices.clone(), scope.type_env.clone());
 break render_rust_shared_type_if_needed(leaf.clone(), rendered, shared_types.clone()); },
 }
                                         }
@@ -10844,13 +10994,6 @@ v1_rt::concat(block_lines.clone(), fallback.clone())
             }
             __result
         });
-        let names_already_in_lines = Rc::new({
-            let mut __result = Vec::new();
-            for l in lines.iter().cloned() {
-                __result.extend((*imported_names_in_use_line(l.clone())).iter().cloned());
-            }
-            __result
-        });
         let qualified_rows = qualified_type_reference_rows(
             Rc::new({
                 let mut __result = Vec::new();
@@ -10872,34 +11015,18 @@ v1_rt::concat(block_lines.clone(), fallback.clone())
             }),
             this_module_name.clone(),
             emit_info.clone(),
-            already.clone(),
-            names_already_in_lines,
             registry.clone(),
             export_sets.clone(),
             typed_modules.clone(),
             source_indices.clone(),
             module_index.clone(),
         );
-        let qualified_lines =
-            qualified_type_reference_use_lines(qualified_rows.clone(), registry.clone());
         let this_module_filename =
             crate::gunbc_rust_emitted_edge::rust_module_emit_filename(this_module_name.clone());
         Rc::new(ReferenceDerivedUseLinePlan {
-            lines: v1_rt::concat(
-                lines.clone(),
-                Rc::new({
-                    let mut __result = Vec::new();
-                    for l in qualified_lines.iter().cloned() {
-                        __result.push(l.text.clone());
-                    }
-                    __result
-                }),
-            ),
+            lines: lines.clone(),
             rows: v1_rt::concat(rows.clone(), qualified_rows.clone()),
-            edges: rust_use_line_edges(
-                this_module_filename,
-                v1_rt::concat(typed_lines.clone(), qualified_lines.clone()),
-            ),
+            edges: rust_use_line_edges(this_module_filename, typed_lines.clone()),
         })
     }
 }
@@ -10908,8 +11035,6 @@ pub fn qualified_type_reference_rows(
     names: Rc<Vec<String>>,
     this_module_name: String,
     emit_info: Rc<EmitGraphInfo>,
-    already: Rc<HashMap<String, bool>>,
-    names_already_in_lines: Rc<Vec<String>>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     export_sets: Rc<HashMap<String, Rc<HashMap<String, bool>>>>,
     typed_modules: Rc<Vec<Rc<TypedModule>>>,
@@ -10917,12 +11042,6 @@ pub fn qualified_type_reference_rows(
     module_index: Rc<ModuleIndex>,
 ) -> Rc<Vec<Rc<ReferenceDerivedCandidateRow>>> {
     {
-        let leaves_done = names_already_in_lines.iter().cloned().fold(
-            v1_rt::rc_empty_map::<String, bool>(),
-            |acc: Rc<HashMap<String, bool>>, nm: String| {
-                v1_rt::rc_map_insert(acc, nm.clone(), true)
-            },
-        );
         Rc::new({
             let mut __result = Vec::new();
             for name in names.iter().cloned() {
@@ -10943,15 +11062,7 @@ pub fn qualified_type_reference_rows(
                                 v1_rt::int_sub((segments.clone().len() as i64), 1),
                             ))
                             .join(&".".to_string());
-                            if ((((qualifier.clone() == this_module_name.clone())
-                                || crate::v1_compiler_infer_types::emit_map_has(
-                                    already.clone(),
-                                    leaf.clone(),
-                                ))
-                                || crate::v1_compiler_infer_types::emit_map_has(
-                                    leaves_done.clone(),
-                                    leaf.clone(),
-                                ))
+                            if ((qualifier.clone() == this_module_name.clone())
                                 || crate::std_types::is_kernel_type(leaf.clone()))
                             {
                                 Rc::new(vec![])
@@ -11075,88 +11186,6 @@ pub fn registry_row_is_type_declared_in(info: Rc<ItemInfo>, module_name: String)
             ItemKind::TypeItem => true,
             _ => false,
         }
-    }
-}
-
-pub fn qualified_type_reference_use_lines(
-    rows: Rc<Vec<Rc<ReferenceDerivedCandidateRow>>>,
-    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-) -> Rc<Vec<Rc<RustUseLine>>> {
-    {
-        let typed = Rc::new({
-            let mut __result = Vec::new();
-            for r in rows.iter().cloned() {
-                __result.extend(
-                    (*match (*r.disposition.clone()).clone() {
-                        ReferenceDerivedCandidateDisposition::CandidateSurvived {
-                            provider_module: provider,
-                            ..
-                        } => Rc::new(vec![Rc::new(RustUseLine {
-                            target_module: crate::gunbc_rust_emitted_edge::module_to_filename(
-                                provider.clone(),
-                            ),
-                            text: v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            v1_rt::concat(
-                                                rust_visibility_prefix(),
-                                                "use crate::".to_string(),
-                                            ),
-                                            crate::gunbc_rust_emitted_edge::module_to_filename(
-                                                provider.clone(),
-                                            ),
-                                        ),
-                                        "::".to_string(),
-                                    ),
-                                    emit_import_name(
-                                        provider.clone(),
-                                        crate::v1_std_core::qualified_last_segment(r.name.clone()),
-                                        registry.clone(),
-                                    ),
-                                ),
-                                ";".to_string(),
-                            ),
-                        })]),
-                        _ => Rc::new(vec![]),
-                    })
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        });
-        Rc::new({
-            let mut __result = Vec::new();
-            for text in canonical_string_set(Rc::new({
-                let mut __result = Vec::new();
-                for l in typed.iter().cloned() {
-                    __result.push(l.text.clone());
-                }
-                __result
-            }))
-            .iter()
-            .cloned()
-            {
-                __result.extend(
-                    (*Rc::new(v1_rt::list_take(
-                        &Rc::new({
-                            let mut __result = Vec::new();
-                            for l in typed.iter().cloned() {
-                                if (l.text.clone() == text.clone()) {
-                                    __result.push(l);
-                                }
-                            }
-                            __result
-                        }),
-                        1,
-                    )))
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        })
     }
 }
 
