@@ -255,12 +255,11 @@ fn dispatch_doc_html_for_with_merged(rn: RoadmapNode, merged: List<Int>) -> Html
   try_serialize_html_source(node: roadmap_page_launch(doc: doc, merged: merged, launch: dispatch_doc_standing(), accepted: [], withheld: []))
 }
 
-// The ready fixture carries the launch canary's PARENT id: the centering gate (operator ruling
-// 2026-09-19, gunbc.roadmap.roadmap_centering declared_node_centerings) refuses any id its roster
-// does not name before the dependency and capacity gates run, so a fixture-minted id would read
-// back centering_absent rather than the admission this witness's subject is about. The canary ids
-// are the admission's owned synthetic graph, rostered for exactly this use (the same pattern as
-// test.claim.roadmap.roadmap_launch_admission_witness rlm_ready_node).
+// The ready fixture carries the launch canary's PARENT id: the canary ids are the admission's owned
+// synthetic graph, rostered for exactly this use (the same pattern as
+// test.claim.roadmap.roadmap_launch_admission_witness rlm_ready_node). The per-row centering gate
+// that once forced this is deleted (gunbc.design_ruling centering_is_a_periodic_check_not_a_planning_input);
+// the canary ids stay because they are the graph the admission witnesses already share.
 fn ready_dispatch_node() -> RoadmapNode {
   launch_fixture_with_contract(rn: fx_authored_wi(identity: "rnfx_7KPP33Y7P6BH9CBVKZ03", id: "roadmap-launch-canary",
     content: "dispatch-me",
@@ -409,9 +408,8 @@ test fn witness_supporting_facts_live_in_disclosure_not_head() -> Bool {
 }
 
 // The blocked child carries the launch canary's FOLLOWUP id for the same reason as
-// ready_dispatch_node above: the centering gate runs before the dependencies gate, and only a
-// rostered id lets the admission reach the DependenciesBlocked refusal this workspace exists to
-// exercise. The parents keep fixture-minted ids -- the dependencies gate asks whether they are
+// ready_dispatch_node above: it keeps the admission inside the shared canary graph, so it reaches
+// the DependenciesBlocked refusal this workspace exists to exercise. The parents keep fixture-minted ids -- the dependencies gate asks whether they are
 // accepted, never whether they are dispatchable.
 fn blocked_dispatch_workspace_html() -> HtmlEmitResult {
   let policy_blocker = fx_authored(identity: "rnfx_ENDCMSJ7A7XTXK91KKZD", id: "disp-policy-blocker",
@@ -2253,7 +2251,7 @@ test fn witness_issue_rail_counts_unmet_prerequisites_from_readiness() -> Bool {
     render_html(serialize_html_source(node: gunbc.site.element.field_list.field_list(input: gunbc.site.element.field_list.FieldList { rows: gunbc.roadmap.roadmap_page.issue_prerequisites_rail_rows(view: issue_detail_fixture_view_scheduled(scheduling: scheduling), blocked_by: blocked_by) })))
   }
   let unmet = row(gunbc.roadmap.roadmap_presentation.SchedulingNotReady { missing: [gunbc.roadmap.roadmap_readiness.GapDependencies { blockers: ["issue-detail-parent"] }] })
-  let other_gap = row(gunbc.roadmap.roadmap_presentation.SchedulingNotReady { missing: [gunbc.roadmap.roadmap_readiness.GapCentering] })
+  let other_gap = row(gunbc.roadmap.roadmap_presentation.SchedulingNotReady { missing: [gunbc.roadmap.roadmap_readiness.GapDispatch] })
   count(blocked_by.rows) == 1
     && row(gunbc.roadmap.roadmap_presentation.SchedulingReady) == "<dl class=\"el-field-list\"></dl>"
     && string_contains(s: unmet, pattern: "<dt class=\"el-field-list-label\">Unmet Prerequisites</dt><dd class=\"el-field-list-value\"><button class=\"el-field-list-action\" type=\"button\" title=\"1 issue\" data-tab-chip=\"dependencies\">1 issue</button></dd>")
