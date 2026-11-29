@@ -3314,6 +3314,42 @@ test fn the_subtree_scan_admits_only_what_it_positively_saw() -> Bool {
   let boundary_sealed = witness_tree_install_destinations_are_admitted(
     source: source, destination: sealed_target, root: sealed_target,
   )
+  // THE SOURCE WALK'S OWN LINKS ARE A SECOND AUTHORITY THE GATE OWNS, not an afterthought of the
+  // destination scan: `witness_tree_source_links_stay_inside` refuses a source whose walk reports a
+  // symlink the fold would plant outside the supplied tree. It is discriminated here, at the same gate
+  // and beside the boundary legs, because the battery found it carrying NO teeth at all -- replacing the
+  // conjunct with `true` left every claim in the file HELD (measured 2026-11-29 at 1cd84e2: the only
+  // consumers were the two boundary legs, and both stage a link-free source, so the fold shipped as
+  // specification-without-execution). Each leg below stages its own source tree; `&& true` turns the two
+  // refusal legs RED, and dropping the guard's arms answers true where this answers false.
+  let esc_abs_source = join([root, "/esc/abs-source/dag"], "")
+  let esc_abs_staged = wet_ok(command: mkdir_parents_command(path: join([esc_abs_source, "/sub"], "")))
+  let esc_abs_planted = wet_ok(command: ln_symbolic_force_command(
+    target: "/etc/hostname", link_name: join([esc_abs_source, "/abs_link"], ""),
+  ))
+  let esc_abs_admitted = witness_tree_install_destinations_are_admitted(
+    source: esc_abs_source, destination: join([root, "/esc/abs-repo/dag"], ""), root: join([root, "/esc/abs-repo/dag"], ""),
+  )
+  let esc_up_source = join([root, "/esc/up-source/dag"], "")
+  let esc_up_staged = wet_ok(command: mkdir_parents_command(path: join([esc_up_source, "/sub"], "")))
+  let esc_up_planted = wet_ok(command: ln_symbolic_force_command(
+    target: "../../escape", link_name: join([esc_up_source, "/up_link"], ""),
+  ))
+  let esc_up_admitted = witness_tree_install_destinations_are_admitted(
+    source: esc_up_source, destination: join([root, "/esc/up-repo/dag"], ""), root: join([root, "/esc/up-repo/dag"], ""),
+  )
+  // THE CONTROL THAT KEEPS THE GUARD HONEST IN BOTH DIRECTIONS: an ABSOLUTE symlink that points back
+  // INTO the supplied tree, under the destination's own spelling, is still refused -- the rule is the
+  // target's SPELLING, not a stat of where it stands -- while the link-free source the boundary legs
+  // already admitted (boundary_missing) stays admitted, so the refusal is not a refusal-everything guard.
+  let esc_ok_source = join([root, "/esc/ok-source/dag"], "")
+  let esc_ok_staged = wet_ok(command: mkdir_parents_command(path: join([esc_ok_source, "/sub"], "")))
+  let esc_ok_planted = wet_ok(command: ln_symbolic_force_command(
+    target: "/nonexistent-elsewhere", link_name: join([esc_ok_source, "/out_link"], ""),
+  ))
+  let esc_outside_admitted = witness_tree_install_destinations_are_admitted(
+    source: esc_ok_source, destination: join([root, "/esc/ok-repo/dag"], ""), root: join([root, "/esc/ok-repo/dag"], ""),
+  )
   // (h) THE SPELLING OF A PATH IS NOT ITS IDENTITY. A base kept verbatim from a fixture and then joined
   // with another "/" arrives as "/a/b/" -- and std.filesystem's two helpers disagree exactly there:
   // path_parent_directory drops one slash-segment INCLUDING the empty one, while path_basename skips empty
@@ -3427,6 +3463,9 @@ test fn the_subtree_scan_admits_only_what_it_positively_saw() -> Bool {
       && !gp_admitted && !ro_admitted
       && empty_staged && sealed_not_provably_empty && empty_provably_empty
       && boundary_missing && !boundary_sealed
+      && esc_abs_staged && esc_abs_planted && esc_up_staged && esc_up_planted
+      && esc_ok_staged && esc_ok_planted
+      && !esc_abs_admitted && !esc_up_admitted && !esc_outside_admitted
       && present_names != []
       && spell_trailing_answer == "LinkFree" && spell_doubled_answer == "LinkFree"
       && spell_trailing_admitted && spell_doubled_admitted
