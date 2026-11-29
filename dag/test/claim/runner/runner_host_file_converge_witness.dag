@@ -273,8 +273,11 @@ import gunbc.runner.runner_host_file_converge {
   runner_host_file_write_possibly_changed_for_results,
   runner_host_file_reload_owed_for_results,
   runner_host_reload_ordering,
+  host_file_write_outcome_of_refusal,
   PreReloadNotOwed,
   PreReloadAttempt,
+  PreReloadWithheld,
+  CapPhaseWithheld,
   HostFileWriteUnanswered,
   HostFileWriteConvergedMetadataUnverified,
   HostFileWriteConvergedContentUnverified
@@ -287,7 +290,8 @@ import gunbc.typed_remote_file_write {
   StagingBeforeRename,
   RenamedOrAfter,
   WriteProgressUnknown,
-  typed_remote_file_refusal_is_post_publish
+  typed_remote_file_refusal_is_post_publish,
+  typed_remote_file_post_rename_compare_step
 }
 
 // #17119 round-6 item 2: restore the systemd drop-in applicability leaf this witness compares against.
@@ -2718,13 +2722,41 @@ test fn g2_compare_refusal_after_rename_bars_the_live_work_reload() -> Bool {
   match teardown_desired() {
     Absent => false
     Present { value: d } => {
-      let live = SlotPopulationObserved { units: [slot_rec(u: "actions-runner@srv1-01.service", status: SlotReloadNotPending, reach: ReachesLiveCgroup)] }
-      let cu = HostFileWriteConvergedContentUnverified { path: "/etc/runner-dropin.d/x.conf", reason: "the post-rename byte compare came back unavailable" }
-      runner_slot_reload_is_blocked_by_live_work(population: live, drained: [], results: [g2_result(desired: d, outcome: cu)], also_changed: false)
+      // A live, undrained, clean slot plus a stopped slot that still carries a pending reload read.
+      let population = SlotPopulationObserved { units: [
+        slot_rec(u: "actions-runner@srv1-01.service", status: SlotReloadNotPending, reach: ReachesLiveCgroup),
+        slot_rec(u: "actions-runner@srv1-02.service", status: SlotReloadOwed, reach: ReloadInert),
+      ] }
+      // Drive the REAL production conversion, not a hand-built outcome: a post-rename byte-compare refusal
+      // through host_file_write_outcome_of_refusal is a published-but-content-unverified write (a possible
+      // change); a pre-rename refusal through the SAME helper stays a plain refusal (no change). If the
+      // conversion were folded back to HostFileWriteRefused for every step, the first result would no longer
+      // block the live work and the withheld gate would not select PreReloadWithheld -- so this is red before
+      // the change.
+      let cu = host_file_write_outcome_of_refusal(
+        path: "/etc/runner-dropin.d/x.conf", step: typed_remote_file_post_rename_compare_step, reason: "the post-rename byte compare came back unavailable")
+      let pre_rename = host_file_write_outcome_of_refusal(
+        path: "/etc/runner-dropin.d/x.conf", step: "rename", reason: "the rename leg refused before publishing")
+      let withheld_cap = CapPhaseWithheld { cause: "the memory-cap phase withheld the host" }
+      let over_live_work = runner_host_reload_ordering(
+        cap_phase: withheld_cap, population: population, results: [g2_result(desired: d, outcome: cu)], also_changed: false)
+      let pre_publish = runner_host_reload_ordering(
+        cap_phase: withheld_cap, population: population, results: [g2_result(desired: d, outcome: pre_rename)], also_changed: false)
+      // (a) the published-but-content-unverified write bars the reload over the live undrained slot.
+      (match over_live_work.pre {
+        PreReloadWithheld { reason: _ } => true
+        _ => false
+      })
+        // the same gate on a genuine pre-publish refusal does NOT withhold the reload over live work.
+        && (match pre_publish.pre {
+          PreReloadWithheld { reason: _ } => false
+          _ => true
+        })
+        // and the published-but-content-unverified outcome is still unsettled, reload-owed, a possible change,
+        // and the wire never calls it a refusal / not-run / failed.
         && (fleet_host_file_outcome_settled(outcome: cu) == false)
         && runner_host_file_reload_owed_for_results(results: [g2_result(desired: d, outcome: cu)], also_changed: false)
         && runner_host_file_write_possibly_changed_for_results(results: [g2_result(desired: d, outcome: cu)], also_changed: false)
-        // the wire never calls it a refusal / not-run / failed.
         && (string_contains(s: runner_host_file_outcome_wire(outcome: cu), pattern: "PUBLISHED-BUT-CONTENT-UNVERIFIED"))
     }
   }

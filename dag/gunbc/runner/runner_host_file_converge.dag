@@ -3982,6 +3982,21 @@ fn create_fleet_host_absent_ancestors(
   }
 }
 
+// THE JUDGMENT over a refused remote-file write leg, apart from the leg that takes it. A refusal AT the
+// post-rename byte-verify step means the rename already published the bytes (the run short-circuits on any
+// earlier refusal), so the destination DID change -- only the content match is unverifiable: a possible change
+// for the live-work guard, NOT "refused / nothing changed". Any other refusal (admission, pre-compare staging,
+// or the rename itself) genuinely published nothing. The single place this decision lives -- write_fleet_host_file
+// and the witness both route a TypedRemoteFileConvergenceRefused through it, so a fold back to a plain refusal
+// cannot leave the control green.
+fn host_file_write_outcome_of_refusal(path: String, step: String, reason: String) -> FleetHostFileOutcome {
+  if typed_remote_file_refusal_is_post_publish(step: step) {
+    HostFileWriteConvergedContentUnverified { path: path, reason: reason }
+  } else {
+    HostFileWriteRefused { step: step, reason: reason }
+  }
+}
+
 fn write_fleet_host_file(
   subject: FleetHostFileSubject,
   context: FleetSshExecutionContext,
@@ -3997,15 +4012,7 @@ fn write_fleet_host_file(
     validation: planned.file.validation,
   ) {
     TypedRemoteFileConvergenceRefused { step: st, reason: why } =>
-      // A refusal AT the post-rename byte-verify step means the rename already published the bytes (the run
-      // short-circuits on any earlier refusal), so the destination DID change -- only the content match is
-      // unverifiable. That is a possible change for the live-work guard, NOT a "refused / nothing changed". Any
-      // other refusal (admission, pre-compare staging, or the rename itself) genuinely published nothing.
-      if typed_remote_file_refusal_is_post_publish(step: st) {
-        HostFileWriteConvergedContentUnverified { path: planned.file.path as String, reason: why }
-      } else {
-        HostFileWriteRefused { step: st, reason: why }
-      }
+      host_file_write_outcome_of_refusal(path: planned.file.path as String, step: st, reason: why)
     // dispatched, reply unread: the file may already be at the destination; never claim ConvergedByWrite
     // and never run the mode-readback as if the write settled. Withhold with the cause, effect unknown.
     TypedRemoteFileConvergenceUnanswered { step: st, reason: why } =>

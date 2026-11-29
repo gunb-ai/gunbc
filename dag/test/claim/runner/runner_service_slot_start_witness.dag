@@ -102,14 +102,22 @@ test fn an_answered_nonzero_start_confirms_not_confirmed_and_keeps_the_exit() ->
       match host_boot_id_of_capture_run(run: KernelBootId { boot_id: u }) {
         Absent => false
         Present { value: b } => {
-          let run = ServiceSlotStartRan {
-            host: "mtcollins1",
-            boot: b,
-            revision: oid(hex: revision as String),
-            units: [ServiceSlotUnitNotStarted { unit: unit, cause: "systemd-run exited 126: Permission denied" }],
-          }
+          // Drive the ACTUAL start branch: an ANSWERED non-zero start (exit 126, "Permission denied") fed
+          // through service_slot_start_unit_decision -- the same function service_slot_start_unit calls --
+          // yields the not-started standing carrying the exit, NOT a hand-built standing. The production
+          // renderer then keeps the heading AND the observed exit, and never says dispatch never happened.
+          let answered_126 = RunArgvTransportObserved { observed: ShellExecObserved { exit_code: 126, success: false, stdout: "", stderr: "Permission denied" } }
+          let not_started = service_slot_start_unit_decision(
+            unit: unit, start: answered_126,
+            readback: fn() { RunArgvTransportRefused { reason: "the readback is never reached on a non-zero start" } })
+          let run = ServiceSlotStartRan { host: "mtcollins1", boot: b, revision: revision, units: [not_started] }
           let reason = service_slot_start_failure_reason(run: run)
-          string_contains(s: reason, pattern: "start was not confirmed")
+          // the decision, not a hand-built value, produced a not-started standing naming the exit.
+          (match not_started {
+            ServiceSlotUnitNotStarted { unit: _, cause: c } => string_contains(s: c, pattern: "systemd-run exited 126")
+            _ => false
+          })
+            && string_contains(s: reason, pattern: "start was not confirmed")
             && string_contains(s: reason, pattern: "systemd-run exited 126")
             && !string_contains(s: reason, pattern: "never dispatched")
             && !string_contains(s: reason, pattern: "not every slot is active")
