@@ -3731,7 +3731,7 @@ const FIXTURE_DEMAND_SOURCE_PATH: &str = "fixture_demand.dag";
 fn fixture_imported_corpus_sources(
     entry_content: &str,
     module_index: &HashMap<String, String>,
-) -> Vec<Rc<v1_compiler_compile::SourceFile>> {
+) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
     let ws = process_workspace_root();
     let known: HashSet<String> = module_index.keys().cloned().collect();
     let mut seen: HashMap<String, Rc<v1_compiler_compile::SourceFile>> = HashMap::new();
@@ -3742,27 +3742,34 @@ fn fixture_imported_corpus_sources(
                 continue;
             }
             if let Some(rel_path) = module_index.get(&module_path) {
-                let abs_path = ws.join(rel_path);
-                if let Ok(file_content) = std::fs::read_to_string(&abs_path) {
-                    // STEP 0 (census cost): a real corpus read on the census resolve path.
-                    CENSUS_COST_DISK_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    CENSUS_COST_DISK_READ_BYTES.fetch_add(
-                        file_content.len() as u64,
-                        std::sync::atomic::Ordering::Relaxed,
-                    );
-                    seen.insert(
-                        module_path,
-                        Rc::new(v1_compiler_compile::SourceFile {
-                            path: rel_path.clone(),
-                            content: file_content.clone(),
-                        }),
-                    );
-                    queue.push(file_content);
-                }
+                let file_content =
+                    match demand_acquire::read_derived_roster_module_under(&ws, &module_path)? {
+                        Some(derived) => derived.content.clone(),
+                        None => std::fs::read_to_string(ws.join(rel_path)).map_err(|e| {
+                            format!("fixture closure: module {module_path} at {rel_path} could not be read: {e}")
+                        })?,
+                    };
+                // STEP 0 (census cost): a real corpus read on the census resolve path.
+                CENSUS_COST_DISK_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                CENSUS_COST_DISK_READ_BYTES.fetch_add(
+                    file_content.len() as u64,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+                seen.insert(
+                    module_path,
+                    Rc::new(v1_compiler_compile::SourceFile {
+                        path: rel_path.clone(),
+                        content: file_content.clone(),
+                    }),
+                );
+                queue.push(file_content);
             } else if let Some(rest) = module_path.strip_prefix("fixture.closure.rustc_") {
                 let rel_path = format!("fixtures/fixture_closure_rustc/{rest}.dag");
                 let abs_path = ws.join(&rel_path);
-                if let Ok(file_content) = std::fs::read_to_string(&abs_path) {
+                if abs_path.is_file() {
+                    let file_content = std::fs::read_to_string(&abs_path).map_err(|e| {
+                        format!("fixture closure: module {module_path} at {rel_path} could not be read: {e}")
+                    })?;
                     // STEP 0 (census cost): a real corpus read on the census resolve path.
                     CENSUS_COST_DISK_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     CENSUS_COST_DISK_READ_BYTES.fetch_add(
@@ -3781,7 +3788,7 @@ fn fixture_imported_corpus_sources(
             }
         }
     }
-    seen.into_iter().map(|(_, v)| v).collect()
+    Ok(seen.into_iter().map(|(_, v)| v).collect())
 }
 
 fn close_fixture_imported_corpus(
@@ -3818,7 +3825,7 @@ pub(crate) fn extend_fixture_imports_on_process_shared_index(
     entry_content: &str,
     module_index: &HashMap<String, String>,
 ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-    let imported = fixture_imported_corpus_sources(entry_content, module_index);
+    let imported = fixture_imported_corpus_sources(entry_content, module_index)?;
     let layers = witness_layer_roots();
     let index = entry_resolve::try_index_for_run_or_owned_pool(&layers)?;
     close_fixture_imported_corpus(imported, &index)
@@ -3849,7 +3856,7 @@ pub(crate) fn resolve_virtual_source_with_imports(
     entry_content: &str,
     module_index: &HashMap<String, String>,
 ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-    let imported = fixture_imported_corpus_sources(entry_content, module_index);
+    let imported = fixture_imported_corpus_sources(entry_content, module_index)?;
     let mut sources = if imported.is_empty() {
         imported
     } else {
@@ -3863,6 +3870,67 @@ pub(crate) fn resolve_virtual_source_with_imports(
         content: entry_content.to_string(),
     }));
     Ok(sources)
+}
+
+#[cfg(test)]
+mod fixture_demand_closure_tests {
+    use super::{build_module_path_index_from_witness_roots, resolve_virtual_source_with_imports};
+    use im::HashMap;
+
+    #[test]
+    fn a_fixture_demand_on_an_unreadable_indexed_module_refuses_naming_it() {
+        let mut module_index: HashMap<String, String> = HashMap::new();
+        module_index.insert(
+            "qp.ghostfile".to_string(),
+            "target/fixture-demand-absent/ghostfile.dag".to_string(),
+        );
+        let outcome = resolve_virtual_source_with_imports(
+            "fixture.dag",
+            "module fixture_ghost\n\nfn main() -> Int { qp.ghostfile.thing }\n",
+            &module_index,
+        );
+        match outcome {
+            Err(cause) => assert!(
+                cause.contains("qp.ghostfile") && cause.contains("ghostfile.dag"),
+                "the refusal names the module and its path: {cause}"
+            ),
+            Ok(sources) => panic!(
+                "an indexed module whose bytes cannot be read was dropped from the closure: {:?}",
+                sources.iter().map(|s| s.path.clone()).collect::<Vec<_>>()
+            ),
+        }
+    }
+
+    #[test]
+    #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
+    fn a_fixture_reference_to_a_derived_roster_acquires_it_from_its_authority() {
+        let roster = "gunbc.layout_namespace_row.roster";
+        let authority = super::demand_acquire::read_derived_roster_module(roster)
+            .expect("roster authority reads")
+            .expect("roster authority holds the roster");
+        let module_index = build_module_path_index_from_witness_roots();
+        assert!(
+            module_index.contains_key(roster),
+            "the module index names the roster"
+        );
+        let sources = resolve_virtual_source_with_imports(
+            "fixture.dag",
+            "module fixture_roster\n\nfn size() -> Int { gunbc.layout_namespace_row.roster.layout_namespace_row_roster |> count }\n",
+            &module_index,
+        )
+        .unwrap_or_else(|e| panic!("the fixture closure closes: {e}"));
+        let held: Vec<_> = sources
+            .iter()
+            .filter(|s| s.content == authority.content)
+            .map(|s| s.path.clone())
+            .collect();
+        assert_eq!(
+            held.len(),
+            1,
+            "the roster joins the closure once, with its authority's bytes: {:?}",
+            sources.iter().map(|s| s.path.clone()).collect::<Vec<_>>()
+        );
+    }
 }
 
 /// The rendered `(expected, got)` pair of a census group, projected from the host fold.
@@ -24194,6 +24262,8 @@ enum ExprVarClass {
     BoundByLet,
     /// Bound by an enclosing match pattern.
     BoundByMatchPattern,
+    /// Bound by an enclosing `for` over its body.
+    BoundByForEach,
     /// Not bound here, and this module declares it — resolves locally, no cross-module edge.
     DeclaredInThisModule,
     /// Not bound here, and some other module declares it — the cross-module reference edge that
@@ -24377,7 +24447,8 @@ impl ExprVarClassification<'_> {
         match class {
             ExprVarClass::BoundByParameter
             | ExprVarClass::BoundByLet
-            | ExprVarClass::BoundByMatchPattern => self.bound_occurrences_suppressed += 1,
+            | ExprVarClass::BoundByMatchPattern
+            | ExprVarClass::BoundByForEach => self.bound_occurrences_suppressed += 1,
             ExprVarClass::DeclaredInThisModule | ExprVarClass::DeclaredElsewhere => {
                 self.free_reference_edges += 1
             }
@@ -24655,7 +24726,10 @@ fn collect_node_refs_inner(
     // On the prepared tree a block is a child list and a `let` is one of its members, carrying
     // its bound name on the node and its VALUE as its only child. So the value is walked in the
     // scope that precedes the binding — `let x = x` reads the outer `x`, as it must — and the
-    // name enters scope for the members that follow it.
+    // name enters scope for the members that follow it. A `for` binds the same way over its
+    // body, the member after its collection.
+    let foreach_variable = matches!(&*node.expr_data, ExprData::ExprForEach)
+        .then(|| crate::v1_std_core::foreach_variable_at(node.clone(), source_indices.clone()));
     let siblings_restore_to = bound.len();
     for (idx, c) in node.children.iter().enumerate() {
         let child_is_receiver = receiver_spine && idx == 0;
@@ -24676,11 +24750,31 @@ fn collect_node_refs_inner(
                 bound.push((c.name.clone(), ExprVarClass::BoundByLet));
             }
         }
+        if let (0, Some(variable)) = (idx, &foreach_variable) {
+            if variable.is_empty() {
+                classify.refuse_binder("for binding", "no authored name recoverable from its span");
+            } else {
+                bound.push((variable.clone(), ExprVarClass::BoundByForEach));
+            }
+        }
     }
     bound.truncate(siblings_restore_to);
     for p in node.params.iter() {
         if let Some(t) = &p.type_annotation {
             collect_type_ref_names_positioned(t, bare, classify);
+        }
+        if let Some(default) = crate::v1_std_core::param_node_default_value(p.clone()) {
+            let mut module_scope: Vec<(String, ExprVarClass)> = Vec::new();
+            collect_node_refs_inner(
+                &default,
+                bare,
+                chains,
+                false,
+                false,
+                &mut module_scope,
+                source_indices,
+                classify,
+            );
         }
     }
     if let Some(b) = &node.body {

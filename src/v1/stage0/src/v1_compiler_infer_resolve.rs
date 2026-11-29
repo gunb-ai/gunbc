@@ -25,8 +25,8 @@ pub use crate::v1_compiler_infer_env::{
     authored_name, bare_name_miss_diagnostic, declaration_ref_of_declaration_node,
     env_with_type_variable_bindings, is_recursive_type, is_recursive_type_by_name,
     is_recursive_type_for, lookup_binding_by_name, lookup_type, lookup_type_by_name,
-    lookup_type_for, lookup_unit_variant_phantom_type, qualified_all_but_last,
-    substitute_type_slots, substitute_type_slots_scoped, symbol_index_lookup,
+    lookup_type_for, lookup_unit_variant_phantom_type, substitute_type_slots,
+    substitute_type_slots_scoped, symbol_index_lookup,
     type_ref_measure_binding_authority, width_resolution_declaration, TypeBinding, TypeEnv,
     TypeRefMeasureBinding, UnitVariantContribution, UnitVariantPhantomLookup,
 };
@@ -3964,13 +3964,16 @@ pub fn qualified_reference_with_declaration(
             env.symbol_index.clone(),
             type_name.clone(),
         ) {
-            Some(_) => node_with_declaration(
-                n.clone(),
-                crate::std_decl_ref::decl_ref(
-                    crate::v1_compiler_infer_env::qualified_all_but_last(type_name.clone()),
-                    crate::v1_std_core::qualified_last_segment(type_name.clone()),
-                ),
-            ),
+            Some(selected) => {
+                match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
+                    selected.clone(),
+                    env.source_indices.clone(),
+                    env.clone(),
+                ) {
+                    Some(d) => node_with_declaration(n.clone(), d.clone()),
+                    std::option::Option::None => n.clone(),
+                }
+            }
             std::option::Option::None => n.clone(),
         }
     }
