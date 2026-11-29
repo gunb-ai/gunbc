@@ -678,13 +678,13 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
 }), Rc::new(CliSubcommandRow {
     verb: "test".to_string(),
     variant: "Test".to_string(),
-    doc: Rc::new(vec!["Run a target named by an absolute label or a bazel-style target PATTERN, and".to_string(), "report the standing its own producer answers in. An exact label routes to".to_string(), "its bound producer. A set form (`//pkg:all`, `//pkg:*`, `//pkg/...`) is".to_string(), "admitted and refused with status 2: it runs only through the native test".to_string(), "route, never the interpreter. A form the pattern grammar does not admit, or".to_string(), "an unbound or unknown target, refuses rather than reporting a pass.".to_string()]),
+    doc: Rc::new(vec!["Run targets named by absolute labels or bazel-style target PATTERNS, and".to_string(), "report the standing their route answers in. A pattern inside `//v2/...`".to_string(), "runs through the native test route, never the interpreter; one inside".to_string(), "`//test/claim/...` runs the claims it contains on the claim route; any other".to_string(), "exact label routes to its bound producer. A set form (`//pkg:all`,".to_string(), "`//pkg:*`, `//pkg/...`) outside both universes is refused with status 2. A".to_string(), "form the pattern grammar does not admit, or an unbound or unknown target,".to_string(), "refuses rather than reporting a pass.".to_string()]),
     operands: Rc::new(vec![Rc::new(CliOperandRow {
     field: "operands".to_string(),
     placeholder: "TARGET_PATTERN".to_string(),
     value: CliOperandValue::CliTargetPatternOperand {},
     arity: CliOperandArity::CliOneOrMoreOperands {},
-    doc: Rc::new(vec!["Names of the claims to run: absolute labels (`//dag/test/claim/x:the_claim`),".to_string(), "a package (`//dag/test/claim/x`) or a subtree (`//dag/test/claim/...`).".to_string(), "Several operands run exactly the claims they denote, together in ONE".to_string(), "process; an identity two operands both denote is selected once.".to_string(), "`:all` is not a claim selection here -- it is refused on the claim route.".to_string()]),
+    doc: Rc::new(vec!["Names of the claims to run: absolute labels (`//test/claim/x:the_claim`),".to_string(), "one module's claims (`//test/claim/x:all`) or a subtree (`//test/claim/x/...`).".to_string(), "Several operands run exactly the claims they denote, together in ONE".to_string(), "process; an identity two operands both denote is selected once.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 })]),
     options: Rc::new(vec![Rc::new(CliOptionRow {
