@@ -1,6 +1,7 @@
 module gunbc.recurring_failure_mode.a_path_admission_guard_that_judges_the_string_and_not_the_location
 
 import std.decl_ref { decl_ref }
+import std.types { NonEmptyStr }
 import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
 import gunbc.guarantee_rung { MechanicallyPreventable, Mitigatable }
 import gunbc.rung_climb { ClimbableButUnbuilt }
@@ -17,13 +18,7 @@ import gunbc.rung_climb { ClimbableButUnbuilt }
 // adopts that row's ruling about its own repair rather than restating it as coverage, and says so in the
 // receipts.
 data a_path_admission_guard_that_judges_the_string_and_not_the_location: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_path_admission_guard_that_judges_the_string_and_not_the_location",
-  discovered_at: "2026-11-20",
-  discovered_by: "the REQUEST_CHANGES review (GitHub review 5999428189) of gunb-ai/gunbc#15794, corroborated by two sibling sightings in the same review round: #15602 derived a per-attempt credential runtime root by joining a caller-chosen reference into the instance root unchecked, and #15574 joined a metering entry name into the store directory unchecked",
-
-  symptom: "A guard asked whether a path is inside an admitted area answers from the path's CHARACTERS, so a name whose lexemes are not what its location is -- a '.' or '..' component, or any component a symlink stands in for -- passes the words and lands elsewhere. The admission also runs AFTER the artifact it was supposed to police, so the un-admitted work is already on disk by the time the refusal arrives.",
-
-  root_cause: "The path was modelled as text and the guard was written as a text test -- a prefix compare, a startswith, a regex -- while nothing in the signature says which of the two things a String is. The invalid state, a location judged while only its name is in hand, is expressible; and both shapes the corpus uses to build such paths (a prefix compare, and a join over components one of which came from outside the module) admit exactly the spelling the guard was meant to refuse.",
+  identity: "a_path_admission_guard_that_judges_the_string_and_not_the_location" as NonEmptyStr,
 
   rung: RungRead {
     found_at: FoundOnRung { rung: Mitigatable },
@@ -36,6 +31,12 @@ data a_path_admission_guard_that_judges_the_string_and_not_the_location: Recurri
   },
 
   receipts: [
+    "DISCOVERED 2026-11-20 by the REQUEST_CHANGES review (GitHub review 5999428189) of gunb-ai/gunbc#15794, corroborated by two sibling sightings in the same review round: #15602 derived a per-attempt credential runtime root by joining a caller-chosen reference into the instance root unchecked, and #15574 joined a metering entry name into the store directory unchecked.",
+
+    "SYMPTOM: A guard asked whether a path is inside an admitted area answers from the path's CHARACTERS, so a name whose lexemes are not what its location is -- a '.' or '..' component, or any component a symlink stands in for -- passes the words and lands elsewhere. The admission also runs AFTER the artifact it was supposed to police, so the un-admitted work is already on disk by the time the refusal arrives.",
+
+    "ROOT CAUSE: The path was modelled as text and the guard was written as a text test -- a prefix compare, a startswith, a regex -- while nothing in the signature says which of the two things a String is. The invalid state, a location judged while only its name is in hand, is expressible; and both shapes the corpus uses to build such paths (a prefix compare, and a join over components one of which came from outside the module) admit exactly the spelling the guard was meant to refuse.",
+
     "NAMED AS A CLASS BY THIS ROUND, which is what the obligation asks for. Three sightings, no shared file: (i) a witness fixture's scratch base and helper-locus base, both supplied from the environment, whose admission asked only whether the STRING starts with a literal prefix; (ii) a per-attempt credential runtime root formed by joining a caller-chosen reference into an instance root, with no check that the reference is one segment (#15602, repaired there by making a path-segment carrier the sole constructor); (iii) a metering entry name joined into a store directory, same shape, same repair (#15574). What the three share is not the filesystem, not the subsystem, and not the code: it is that a decision about a LOCATION was taken from a NAME.",
 
     "THE CEILINGS DIFFER BY REPAIR FORM, AND RECORDING THE CLASS TOGETHER IS WHAT MAKES THAT VISIBLE. The segment form ((ii) and (iii)) deletes the invalid state: once a segment carrier is the only thing that can be joined, a name containing a separator or a traversal cannot be spelled, so the guard becomes a type fact. The resolved-ancestry form ((i), and the only form available where a caller must still be able to name an arbitrary base) deletes nothing: it keeps the caller's string and asks the kernel, per call, where it actually is. Strong, and a rung below -- it refuses every name whose spelling or symlink aliases resolve outside the admitted root, but the answer it gets is the answer at the moment of asking, and the write that relies on it happens after.",
