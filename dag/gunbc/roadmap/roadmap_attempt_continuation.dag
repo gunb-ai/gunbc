@@ -253,6 +253,11 @@ type ContinuationPlan
   // refusal with no verdict is not "still in motion"), NOT a new attempt, and NOT an approval.
   | ReviewRetry { reason: String, attempt_key: String }
   | AlreadyComplete { reason: String }
+  // StartFresh -- the operator's START FRESH: a new attempt minted under a NEW key from the instance's dispatch
+  // base ref (the first-attempt route). Prior lineages are left exactly where they are -- state, branch and
+  // worktree untouched -- and the attempt-current pointer moves to the new key when the spawn publishes it. It is
+  // built only by start_fresh_plan, never by the CONTINUE decision, so the belt's own wake never produces it.
+  | StartFresh { reason: String }
   // Refuse carries BOTH a typed cause (so a consumer matches the DISTINCTION without parsing prose -- DESIGN
   // §4c "belongs in a typed carrier", §5 "fails with a typed, located diagnostic") AND a human-readable reason
   // (the belt shows it verbatim; it is a rendering, never the discriminator). The cause is the class; the
@@ -296,6 +301,38 @@ type RefuseCause
   // ("a session slot already exists for ...-worker-resumed-1.service ...; one attempt holds at most one
   // placement"). Guessing wakes+1 here is exactly that permanent block.
   | WorkerSlotsUnobservable { detail: String }
+
+// THE OPERATOR'S TWO VERBS (ruling gunbc.design_ruling dispatch_is_continue_or_start_fresh). CONTINUE is the
+// default of every dispatch and the belt's wake, and it decides over the prior lineage's evidence; START FRESH
+// is the operator's explicit request for a separate new attempt, and it reads none of that evidence.
+type LineageVerb
+  = ContinueLineage
+  | StartFreshLineage
+
+// THE VERB SELECTS THE QUESTION, AND START FRESH ASKS NONE OF THE PRIOR. CONTINUE's decision arrives as a thunk
+// because it reads the prior lineage's evidence (the current pointer, the provider events, the receipts, the
+// capture), and START FRESH must never pay for or depend on that read: an unreadable or legacy agent log, a
+// receipt for criteria the node no longer declares, a capture still owed -- each is a fact about the old lineage,
+// and a fresh attempt is a separate agent that has nothing to inherit from it.
+fn lineage_verb_plan(verb: LineageVerb, continue_plan: fn() -> ContinuationPlan) -> ContinuationPlan {
+  match verb {
+    ContinueLineage => continue_plan()
+    StartFreshLineage => start_fresh_plan()
+  }
+}
+
+// START FRESH. The one prior-attempt fact it depends on is whether a worker for this node is live NOW, and that
+// is not decided here: the launch admission's live gate (gunbc.roadmap.roadmap_launch_admission launch_gate_live,
+// over the occurrence census whose systemd rows read each attempt unit's manager state through
+// gunbc.roadmap.roadmap_dispatch_actuator attempt_unit_observation) runs before any spawn under either verb and
+// admits only a node with no live, retained or unreadable occurrence. So by the time this plan is asked, no worker
+// for the node is live, and the answer is a new attempt -- never two live attempts per node, and never a refusal
+// because an old lineage's records cannot be read.
+fn start_fresh_plan() -> ContinuationPlan {
+  StartFresh {
+    reason: "START FRESH: a new attempt from the base ref under a new key; no worker for this node is live (the launch admission's live gate admitted it), and every prior lineage is left in place unread",
+  }
+}
 
 // THE ONE DECISION FUNCTION, shared by the operator's CONTINUE verb and the belt's wake.
 // It reads ONLY the prior execution observation, never a desired state. No prior at all is the

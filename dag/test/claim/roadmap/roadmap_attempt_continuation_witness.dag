@@ -12,9 +12,10 @@ import gunbc.roadmap.roadmap_model {  RoadmapNodeId }
 import gunbc.roadmap.roadmap_attempt_continuation {
   PriorExecutionObservation,
   WorktreeStanding, WorktreeStands, WorktreeReaped, WorktreeUnknown,
-  ContinuationPlan, StartInitial, AlreadyRunning, Resume, NextAttempt, Restore, AlreadyComplete, Refuse, ReviewRetry,
+  ContinuationPlan, StartInitial, AlreadyRunning, Resume, NextAttempt, Restore, AlreadyComplete, Refuse, ReviewRetry, StartFresh,
   RefuseCause, RetryExhausted, RetryLedgerUnreadable, BranchAbsent, BranchUndetermined, WorktreeUnobserved, CaptureStoreUnreadable, CaptureOwed, SegmentDamaged,
   continuation_plan,
+  lineage_verb_plan, ContinueLineage, StartFreshLineage,
   OperatorWorkerGone, OperatorNotConfirmed, OperatorConfirmedGone,
   BranchStanding, BranchLive, BranchGone, BranchUnknown,
 }
@@ -691,4 +692,44 @@ test fn operator_confirmed_gone_is_not_joined() -> Bool {
   // A human "worker is gone" disposition takes it down the ENDED path even when the host could not be read.
   (match p { NextAttempt { reason: _, from_branch: _ } => true, Resume { reason: _, attempt_key: _, ordinal: _, causes: _ } => true, _ => false })
     && !(match p { AlreadyRunning { reason: r, attempt_key: _ } => r.contains("is live") && r.contains("JOINED") _ => false })
+}
+
+// START FRESH (ruling gunbc.design_ruling dispatch_is_continue_or_start_fresh; operator 2026-11-29: "i would just
+// assume it starts another separate agent? like, why would the lab need to be able to read the old logs
+// regardless?"). The prior below is the srv1 lab's Nov-era shape: its agent log ends in a legacy event the current
+// reader refuses (session.handed_in), so the provider never reads terminal and the host liveness is unobservable --
+// the worker reads NOT known gone, and CONTINUE joins it. Its unit is inactive, which the launch admission's live
+// gate establishes before any plan is asked (witnessed at that gate, and composed with START FRESH in
+// test.claim.roadmap.roadmap_belt_actuate_witness). START FRESH plans a separate new attempt without forcing the
+// CONTINUE thunk. RED CONTROLS: the CONTINUE verb over the same prior joins (so a START FRESH that consulted the
+// prior's evidence goes red here -- the 11-28 implementation answered AlreadyRunning), and the thunk is genuinely
+// CONTINUE's answer, not a constant.
+fn legacy_log_prior() -> PriorExecutionObservation {
+  pri_reaped_not_terminal(standing: WorktreeStands { path: "/wt", capture: ready_capture(), recovery: SessionRecoveryNone })
+}
+
+test fn start_fresh_over_an_unreadable_agent_log_plans_a_separate_new_attempt() -> Bool {
+  (match lineage_verb_plan(verb: StartFreshLineage, continue_plan: fn() { continuation_plan(obs: Present { value: legacy_log_prior() }) }) {
+    StartFresh { reason } => reason.contains("new attempt from the base ref") && reason.contains("new key")
+    _ => false
+  })
+    && (match lineage_verb_plan(verb: ContinueLineage, continue_plan: fn() { continuation_plan(obs: Present { value: legacy_log_prior() }) }) {
+      AlreadyRunning { reason: _, attempt_key } => attempt_key == "a1"
+      _ => false
+    })
+}
+
+// START FRESH IS INDEPENDENT OF EVERY OLD-LINEAGE READING. Over a prior whose verification refused with an
+// unreadable retry standing (the debt-rung-drop-measurement-bankruptcy-retire receipt of 2026-11-28, criteria
+// moved), CONTINUE refuses for the operator, and START FRESH still plans the same fresh attempt. RED: CONTINUE's
+// refusal is the one the operator could not answer before this verb existed.
+test fn start_fresh_answers_the_same_whatever_the_old_lineage_says() -> Bool {
+  (match lineage_verb_plan(verb: StartFreshLineage, continue_plan: fn() { continuation_plan(obs: Present { value: refused_with(retry: RefusedRetryUnreadable { reason: "the refused verification receipt carries no typed refusal cause" }) }) }) {
+    StartFresh { reason: _ } => true
+    _ => false
+  })
+    && (match lineage_verb_plan(verb: ContinueLineage, continue_plan: fn() { continuation_plan(obs: Present { value: refused_with(retry: RefusedRetryUnreadable { reason: "the refused verification receipt carries no typed refusal cause" }) }) }) {
+      Refuse { cause: RetryLedgerUnreadable { reason: _ }, reason: _ } => true
+      _ => false
+    })
 }

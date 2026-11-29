@@ -169,6 +169,24 @@ fn occurrence_record_for_node(records: List<DurableAttemptRecord>, node: String)
   (records |> filter(r => r.node == node)).first()
 }
 
+// WHICH DURABLE RECORDS THE JOIN CAN USE: exactly those a present container would join (occurrence_of_container
+// below) -- a tmux session's node, or a unit's parsed (node, attempt). A record no container names joins nothing
+// and adds no census row (occurrence_census_row maps a containerless occurrence to none), so an ended attempt's
+// record is not a liveness fact and its producer need not read it: one malformed launch record from an
+// unrelated, long-finished attempt can no longer refuse a census that has no live container for it.
+fn occurrence_record_demanded(containers: List<ObservedContainerRow>, node: String, attempt: String) -> Bool {
+  any(containers, row => match row.container {
+    AttemptContainerTmux { session } =>
+      starts_with(s: session, prefix: occurrence_tmux_session_prefix)
+        && substring(s: session, start: string_length(s: occurrence_tmux_session_prefix), end: string_length(s: session)) == node
+    AttemptContainerSystemdUnit { unit } =>
+      match occurrence_unit_identity(unit: unit) {
+        OccurrenceIdentityParsed { node: n, attempt: a } => n == node && a == attempt
+        OccurrenceIdentityUnparseable { cause: _ } => false
+      }
+  })
+}
+
 // ONE CONTAINER, ONE OCCURRENCE. The arm assignment is total: parsed identity plus a joining
 // durable record is Observed; parsed identity without one is Unclassified (the liveness was read;
 // the ownership was not established); a name that does not parse is Malformed; a name that is not

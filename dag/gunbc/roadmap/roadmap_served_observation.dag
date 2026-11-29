@@ -285,7 +285,7 @@ fn served_observation_daily_surface_over(instance: HostDashboardInstance, plan: 
   let standings = served_standings_after_snapshot_close(read: roadmap_standings_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance)))
   let profiles = served_observation_profiles_for_instance(instance: instance)
   let page = match observed {
-    WorkflowAttemptsObserved { attempts } =>
+    WorkflowAttemptsObserved { attempts, undecided: _ } =>
       roadmap_daily_workspace_page_for_projection_observed_stale(
         proj: plan,
         attempts: attempts,
@@ -341,7 +341,7 @@ fn served_observation_attempts_surface_for_instance(instance: HostDashboardInsta
 // the attempt is stale, so the wire is given the same revision comparison the pages make.
 fn served_observation_workflow_surface_for_instance(instance: HostDashboardInstance, observed: BeltWorkflowAttempts, launch: LaunchHostStanding) -> ServedObservationSurface {
   let stale_nodes = match observed {
-    WorkflowAttemptsObserved { attempts } => stale_attempt_nodes(observations: served_attempt_revision_observations(instance: instance, attempts: attempts), current_revision_hex: served_current_revision_hex(launch: launch))
+    WorkflowAttemptsObserved { attempts, undecided: _ } => stale_attempt_nodes(observations: served_attempt_revision_observations(instance: instance, attempts: attempts), current_revision_hex: served_current_revision_hex(launch: launch))
     WorkflowAttemptsRefused { reason: _ } => []
   }
   ServedObservationSurface {
@@ -1187,9 +1187,9 @@ fn served_observation_standing_response_for_instance(instance: HostDashboardInst
 }
 
 fn served_observation_issue_query_surface(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed: BeltWorkflowAttempts, launch: LaunchHostStanding) -> ServedObservationSurface {
-  let attempts = match observed { WorkflowAttemptsObserved { attempts } => attempts WorkflowAttemptsRefused { reason: _ } => [] }
+  let attempts = match observed { WorkflowAttemptsObserved { attempts, undecided: _ } => attempts WorkflowAttemptsRefused { reason: _ } => [] }
   let body = issue_query_snapshot_for_projection(proj: plan, attempts: attempts,
-    attempts_refused: match observed { WorkflowAttemptsObserved { attempts: _ } => none WorkflowAttemptsRefused { reason } => Present { value: reason } },
+    attempts_refused: match observed { WorkflowAttemptsObserved { attempts: _, undecided: _ } => none WorkflowAttemptsRefused { reason } => Present { value: reason } },
     standings: served_standings_after_snapshot_close(read: roadmap_standings_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance))), launch: launch,
     stale_nodes: stale_attempt_nodes(observations: served_attempt_revision_observations(instance: instance, attempts: attempts), current_revision_hex: served_current_revision_hex(launch: launch)),
     profiles: served_observation_profiles_for_instance(instance: instance))

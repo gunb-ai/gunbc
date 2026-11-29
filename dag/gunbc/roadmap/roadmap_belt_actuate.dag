@@ -580,7 +580,7 @@ import gunbc.roadmap.roadmap_attempt_occurrence {
   AttemptOccurrenceForeign, AttemptOccurrenceMalformed,
   AttemptContainer, AttemptContainerTmux, AttemptContainerSystemdUnit, attempt_container_name,
   ObservedContainerRow, DurableAttemptRecord,
-  occurrence_population, occurrence_population_conserved, occurrence_unit_identity,
+  occurrence_population, occurrence_population_conserved, occurrence_unit_identity, occurrence_record_demanded,
   OccurrenceIdentity, OccurrenceIdentityParsed, OccurrenceIdentityUnparseable,
 }
 import gunbc.roadmap.roadmap_submission {
@@ -602,9 +602,10 @@ import gunbc.roadmap.roadmap_dispatch_actuator { host_exec_argv, dispatch_actuat
 import gunbc.roadmap.roadmap_attempt_continuation {
   PriorExecutionObservation,
   WorktreeStands, WorktreeReaped, WorktreeUnknown,
-  ContinuationPlan, StartInitial, AlreadyRunning, HoldUntil, Refuse, AlreadyComplete, NextAttempt, Restore, Resume,
+  ContinuationPlan, StartInitial, AlreadyRunning, HoldUntil, Refuse, AlreadyComplete, NextAttempt, Restore, Resume, StartFresh,
   RefuseCause, LedgerUnobservable,
   continuation_plan,
+  LineageVerb, ContinueLineage, lineage_verb_plan,
   BranchStanding, BranchLive, BranchGone, BranchUnknown,
   OperatorWorkerGone, OperatorNotConfirmed,
 }
@@ -2549,6 +2550,8 @@ fn belt_spawn_attempt_key(instance: HostDashboardInstance, node: RoadmapNode, pr
     AlreadyRunning { reason: _, attempt_key: _ } => belt_spawn_minted_key(instance: instance, node: node, probed_at: probed_at)
     HoldUntil { reason: _, attempt_key: _, redeliver_at: _ } => belt_spawn_minted_key(instance: instance, node: node, probed_at: probed_at)
     AlreadyComplete { reason: _ } => belt_spawn_minted_key(instance: instance, node: node, probed_at: probed_at)
+    // START FRESH mints a NEW key: every prior lineage keeps its own key, state and branch untouched.
+    StartFresh { reason: _ } => belt_spawn_minted_key(instance: instance, node: node, probed_at: probed_at)
   }
 }
 
@@ -2566,8 +2569,9 @@ fn belt_actuate_spawn_for_instance(
   launch: LaunchIdentity,
   request: AttemptLaunchRequest,
   executor: DispatchExecutorRequest,
+  verb: LineageVerb,
 ) -> BeltSpawnOutcome {
-  let decision = belt_continuation_decision_for_instance(instance: instance, node_id: node.node)
+  let decision = belt_lineage_decision_for_instance(instance: instance, node_id: node.node, verb: verb)
   match belt_footprint_admission_for_instance(instance: instance) {
     FootprintRefused { step: fst, detail: fd } =>
       SpawnFailed {
@@ -2746,6 +2750,9 @@ fn belt_spawn_route_for_decision(decision: ContinuationPlan, request: AttemptLau
     ReviewRetry { reason, attempt_key: _ } => SpawnRouteNone { step: "continuation-review-resume", detail: reason }
     HoldUntil { reason, attempt_key: _, redeliver_at: _ } => SpawnRouteNone { step: "continuation-hold-until", detail: reason }
     AlreadyComplete { reason } => SpawnRouteNone { step: "continuation-complete", detail: reason }
+    // START FRESH is the first-attempt route (the instance's dispatch base ref), on any request: it is produced
+    // only by the operator's START FRESH verb, never by the autonomous wake's CONTINUE decision.
+    StartFresh { reason: _ } => SpawnRouteWorker
   }
 }
 
@@ -2864,27 +2871,100 @@ fn belt_actuate_spawn_exec_modeled(
   }
 }
 
-// WHETHER THIS NODE MAY SPAWN. The facts come from the same attempts ledger the commit and verify
-// passes read, so the decision sees exactly the provider state and verification segment the
-// dashboard shows; an unobservable ledger refuses here as it does there, because a spawn that cannot
-// tell whether committed work exists must not start over on top of it. The capture observation is
-// the same head-grain read the verify gate makes.
+// WHETHER THIS NODE MAY SPAWN, under the operator's verb. CONTINUE's decision is passed as a thunk that START
+// FRESH never forces (gunbc.roadmap.roadmap_attempt_continuation lineage_verb_plan): a fresh attempt reads no ref
+// listing, no attempt-current pointer and no prior attempt's records, so nothing about an old lineage can refuse
+// it. Its liveness precondition is the launch admission's live gate, which every dispatch passed before reaching
+// here.
+fn belt_lineage_decision_for_instance(instance: HostDashboardInstance, node_id: RoadmapNodeId, verb: LineageVerb) -> ContinuationPlan {
+  lineage_verb_plan(verb: verb, continue_plan: fn() { belt_continuation_decision_for_instance(instance: instance, node_id: node_id) })
+}
+
+// WHETHER THIS NODE MAY SPAWN UNDER CONTINUE (the default verb, and the only one the belt's wake asks). The facts come from the same attempts ledger the commit and verify passes read, so the
+// decision sees exactly the provider state and verification segment the dashboard shows; an unobservable ledger
+// refuses here as it does there, because a spawn that cannot tell whether committed work exists must not start
+// over on top of it. The capture observation is the same head-grain read the verify gate makes.
+//
+// THE LINEAGE DECIDED ON IS THE NODE'S CURRENT ONE. Every spawn re-points the attempt-current pointer at its own
+// key (attempt_current_pointer_argv_for_instance); the dispatch refs come back from git in refname order, and an
+// attempt key is a content hash of (node, ordinal), so "the first ref for this node" named an arbitrary lineage
+// once a node had two. With one ref that ref is the lineage; with several, the pointer names it, and a pointer
+// that is unreadable or names no ref of this node refuses typed rather than guessing a lineage to continue. Only
+// THIS node's attempt is turned into a progress row: the decision used to build one for every node's attempt on
+// the instance and then keep one.
 fn belt_continuation_decision_for_instance(instance: HostDashboardInstance, node_id: RoadmapNodeId) -> ContinuationPlan {
-  match belt_workflow_attempts_observe_for_instance(instance: instance) {
+  match belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: node_id as String }) {
     WorkflowAttemptsRefused { reason } =>
-      Refuse { cause: LedgerUnobservable { reason }, reason: join(["the attempts ledger is unobservable, so whether this node has committed work to continue cannot be decided: ", reason], "") }
-    WorkflowAttemptsObserved { attempts } => {
-      let mine = attempts |> filter(p => p.node_id == node_id as String)
-      match mine.first() {
+      Refuse { cause: LedgerUnobservable { reason }, reason: join(["the node's current lineage could not be established, so whether it has committed work to continue cannot be decided: ", reason], "") }
+    WorkflowAttemptsObserved { attempts, undecided: _ } =>
+      match attempts.first() {
         Absent => continuation_plan(obs: none)
         Present { value: p } => belt_continuation_decision_for_progress(instance: instance, node_id: node_id, progress: p)
       }
-    }
   }
 }
 
-// THE DECISION OVER ONE ATTEMPT'S OWN FACTS, built from one progress row.
+type CurrentAttemptRef
+  = CurrentAttemptRefOf { attempt: DispatchAttemptRef }
+  | CurrentAttemptRefAbsent
+  | CurrentAttemptRefRefused { reason: String }
+
+// THE SELECTION, pure over this node's refs and a pointer read that is forced only when the node has more than
+// one lineage (a single-lineage node needs no pointer, and pre-pointer attempts keep deciding as they did).
+fn current_attempt_ref_among(mine: List<DispatchAttemptRef>, current: fn() -> BeltCurrentAttemptKey) -> CurrentAttemptRef {
+  match mine.first() {
+    Absent => CurrentAttemptRefAbsent
+    Present { value: only } =>
+      if count(mine) == 1 {
+        CurrentAttemptRefOf { attempt: only }
+      } else {
+        match current() {
+          BeltCurrentAttemptKeyUnreadable { reason } =>
+            CurrentAttemptRefRefused { reason: join(["the node has ", to_string(value: count(mine)), " lineages and its attempt-current pointer is unreadable: ", reason], "") }
+          BeltCurrentAttemptKeyRead { key } => {
+            let named = mine |> filter(a => a.attempt_key == key)
+            match named.first() {
+              Absent => CurrentAttemptRefRefused { reason: join(["the attempt-current pointer names attempt ", key, ", which no dispatch branch of this node carries"], "") }
+              Present { value: a } => CurrentAttemptRefOf { attempt: a }
+            }
+          }
+        }
+      }
+  }
+}
+
+// ONE ANSWER TO "WHICH ATTEMPT IS CURRENT?", for every reader: the page, the workflow wire, the obligation run,
+// the CONTINUE decision, the lineage standing. Per node it is current_attempt_ref_among -- the one lineage, or the
+// one the attempt-current pointer names -- and a node it cannot decide is carried as undecided, never answered
+// by refname order (the selection this replaces took the first ref per node, so a fresh attempt whose key sorted
+// after its predecessor's was read as not current and its obligations were skipped).
+type CurrentAttemptUndecided {
+  node_id: String
+  reason: String
+}
+
+type CurrentAttemptSelection {
+  current: List<DispatchAttemptRef>
+  undecided: List<CurrentAttemptUndecided>
+}
+
+fn dispatch_attempt_current_selection(attempts: List<DispatchAttemptRef>, pointer: fn(String) -> BeltCurrentAttemptKey) -> CurrentAttemptSelection {
+  let nodes = fold(attempts, init: [], f: (acc, a) => if any(acc, n => n == (a.node_id as String)) { acc } else { append(acc, [a.node_id as String]) })
+  fold(nodes, init: CurrentAttemptSelection { current: [], undecided: [] }, f: (acc, node) =>
+    match current_attempt_ref_among(mine: attempts |> filter(a => (a.node_id as String) == node), current: fn() { pointer(node) }) {
+      CurrentAttemptRefOf { attempt } => CurrentAttemptSelection { current: append(acc.current, [attempt]), undecided: acc.undecided }
+      CurrentAttemptRefAbsent => acc
+      CurrentAttemptRefRefused { reason } => CurrentAttemptSelection { current: acc.current, undecided: append(acc.undecided, [CurrentAttemptUndecided { node_id: node, reason: reason }]) }
+    })
+}
+
+// THE CONTINUE DECISION OVER ONE ATTEMPT'S OWN FACTS, built from one progress row.
 fn belt_continuation_decision_for_progress(instance: HostDashboardInstance, node_id: RoadmapNodeId, progress: WorkflowAttemptProgress) -> ContinuationPlan {
+  continuation_plan(obs: Present { value: belt_prior_execution_observation(instance: instance, node_id: node_id, progress: progress) })
+}
+
+// THE PRIOR EXECUTION OBSERVATION of one progress row: every fact either verb's plan reads, read once.
+fn belt_prior_execution_observation(instance: HostDashboardInstance, node_id: RoadmapNodeId, progress: WorkflowAttemptProgress) -> PriorExecutionObservation {
   // THE WORKTREE STANDING IS READ FIRST, AS IS -- nothing is inferred from what the caller wants next (DESIGN §5).
   // The submission capture and recovery live INSIDE the worktree, so they are read ONLY on the WorktreeStands arm;
   // the durable branch standing is the substitute read ONLY on the WorktreeReaped arm (the tree is gone, so there
@@ -2908,45 +2988,43 @@ fn belt_continuation_decision_for_progress(instance: HostDashboardInstance, node
     AttemptWorktreeUnobserved { path, cause } =>
       WorktreeUnknown { path: path, cause: cause }
   }
-  continuation_plan(
-    obs: Present { value: PriorExecutionObservation {
-      attempt_key: progress.attempt_key,
-      branch: progress.branch,
-      // The pure provider/evidence reading PLUS the seat-ledger reboot reconciliation. The second term
-      // is true only for a unit-backed attempt whose unit the seat ledger can positively place as ended
-      // (manager reports no such unit + boot began after the hold was acquired); a vendor pane attempt
-      // and any indeterminate reading keep it false, so a worker that might be live is always joined.
-      worker_terminal: belt_attempt_worker_terminal(provider: progress.provider, evidence: progress.process) || belt_prior_worker_unit_ended_by_seat_ledger(instance: instance, node_id: node_id as String, attempt_key: progress.attempt_key),
-      // GAP2: the host's OWN verdict on the prior worker's run this boot, from the single boot-after-hold
-      // authority. It lets the decision positively establish a worker that DIED IN A HOST REBOOT as gone even
-      // when belt_prior_worker_unit_ended_by_seat_ledger cannot (that reader refuses to judge an old-build
-      // record whose unit-start line predates it). See belt_prior_worker_run_host_liveness.
-      prior_run_host_liveness: belt_prior_worker_run_host_liveness(instance: instance, node_id: node_id as String, attempt_key: progress.attempt_key),
-      // The human "operator confirms the worker is gone" disposition, folded fail-closed (OperatorNotConfirmed
-      // until a human has written it through its human_write_admission route -- never set automatically).
-      operator_worker_gone: belt_operator_worker_gone(),
-      // THE SPENT WORKER ORDINALS, relayed DIRECTLY from the single authority (roadmap_session_placement.session_worker_ordinals_for_attempt,
-      // #16376). An ordinal is SPENT once a slot was opened under it, whether or not its worker ran, so a resume
-      // takes an ordinal past every one the slot set records. This belt call relays the authority's verdict; the
-      // decision folds it. The sum carries its OWN unobservable arm: an unreadable slot set reads
-      // SessionWorkerOrdinalsUnobservable and the decision FAILS CLOSED (refuses the resume), never re-deriving
-      // wakes+1 -- the srv1 permanent-block fix.
-      worker_slot_ordinals: session_worker_ordinals_for_attempt(instance: instance, node_id: node_id as String, attempt_key: progress.attempt_key),
-      standing: standing,
-      // THE LEDGER SEGMENTS survive a reap (they live in the ledger, not the tree), so they are read on every path
-      // -- genuinely independent of the standing, which is why they stay flat.
-      verification: workflow_segment_of_kind(segments: progress.segments, kind: VerificationWorkflowSegment),
-      review: workflow_segment_of_kind(segments: progress.segments, kind: ReviewWorkflowSegment),
-      goal_audit: workflow_segment_of_kind(segments: progress.segments, kind: GoalAuditWorkflowSegment),
-      verification_retry: belt_verify_retry_standing(instance: instance, progress: progress),
-      // The refused review's standing, read on the SAME taxonomy as the refused verification: the belt folds
-      // the current review round against the criterion standings so a review every reviewer died on is an
-      // environment refusal owed a re-run, one that spoke is about the candidate. Consulted only when the
-      // review segment is Refused, so its (git + state-read) cost is paid only on that path.
-      review_retry: belt_review_retry_standing(instance: instance, node_id: node_id, attempt_key: progress.attempt_key, segments: progress.segments),
-      now: now_epoch_seconds(),
-    } },
-  )
+  PriorExecutionObservation {
+    attempt_key: progress.attempt_key,
+    branch: progress.branch,
+    // The pure provider/evidence reading PLUS the seat-ledger reboot reconciliation. The second term
+    // is true only for a unit-backed attempt whose unit the seat ledger can positively place as ended
+    // (manager reports no such unit + boot began after the hold was acquired); a vendor pane attempt
+    // and any indeterminate reading keep it false, so a worker that might be live is always joined.
+    worker_terminal: belt_attempt_worker_terminal(provider: progress.provider, evidence: progress.process) || belt_prior_worker_unit_ended_by_seat_ledger(instance: instance, node_id: node_id as String, attempt_key: progress.attempt_key),
+    // GAP2: the host's OWN verdict on the prior worker's run this boot, from the single boot-after-hold
+    // authority. It lets the decision positively establish a worker that DIED IN A HOST REBOOT as gone even
+    // when belt_prior_worker_unit_ended_by_seat_ledger cannot (that reader refuses to judge an old-build
+    // record whose unit-start line predates it). See belt_prior_worker_run_host_liveness.
+    prior_run_host_liveness: belt_prior_worker_run_host_liveness(instance: instance, node_id: node_id as String, attempt_key: progress.attempt_key),
+    // The human "operator confirms the worker is gone" disposition, folded fail-closed (OperatorNotConfirmed
+    // until a human has written it through its human_write_admission route -- never set automatically).
+    operator_worker_gone: belt_operator_worker_gone(),
+    // THE SPENT WORKER ORDINALS, relayed DIRECTLY from the single authority (roadmap_session_placement.session_worker_ordinals_for_attempt,
+    // #16376). An ordinal is SPENT once a slot was opened under it, whether or not its worker ran, so a resume
+    // takes an ordinal past every one the slot set records. This belt call relays the authority's verdict; the
+    // decision folds it. The sum carries its OWN unobservable arm: an unreadable slot set reads
+    // SessionWorkerOrdinalsUnobservable and the decision FAILS CLOSED (refuses the resume), never re-deriving
+    // wakes+1 -- the srv1 permanent-block fix.
+    worker_slot_ordinals: session_worker_ordinals_for_attempt(instance: instance, node_id: node_id as String, attempt_key: progress.attempt_key),
+    standing: standing,
+    // THE LEDGER SEGMENTS survive a reap (they live in the ledger, not the tree), so they are read on every path
+    // -- genuinely independent of the standing, which is why they stay flat.
+    verification: workflow_segment_of_kind(segments: progress.segments, kind: VerificationWorkflowSegment),
+    review: workflow_segment_of_kind(segments: progress.segments, kind: ReviewWorkflowSegment),
+    goal_audit: workflow_segment_of_kind(segments: progress.segments, kind: GoalAuditWorkflowSegment),
+    verification_retry: belt_verify_retry_standing(instance: instance, progress: progress),
+    // The refused review's standing, read on the SAME taxonomy as the refused verification: the belt folds
+    // the current review round against the criterion standings so a review every reviewer died on is an
+    // environment refusal owed a re-run, one that spoke is about the candidate. Consulted only when the
+    // review segment is Refused, so its (git + state-read) cost is paid only on that path.
+    review_retry: belt_review_retry_standing(instance: instance, node_id: node_id, attempt_key: progress.attempt_key, segments: progress.segments),
+    now: now_epoch_seconds(),
+  }
 }
 
 // THE ONE 'IS THIS ATTEMPT'S LINEAGE ENDED' DERIVATION, read by the claim release (operator ruling M3). It is
@@ -2960,10 +3038,10 @@ fn belt_continuation_decision_for_progress(instance: HostDashboardInstance, node
 // undecidable plan (Refuse) reads LineageStandingUnknown -- which the release ALSO keeps, with a typed reason, never
 // fabricating an ending over uncertainty (DESIGN §5, fail closed).
 fn belt_lineage_standing(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> LineageStanding {
-  match belt_workflow_attempts_observe_for_instance(instance: instance) {
+  match belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: node_id as String }) {
     WorkflowAttemptsRefused { reason } =>
       LineageStandingUnknown { detail: join(["the attempts ledger is unobservable, so lineage-endedness cannot be established; the claim is kept (", reason, ")"], "") }
-    WorkflowAttemptsObserved { attempts } => {
+    WorkflowAttemptsObserved { attempts, undecided: _ } => {
       let mine = attempts |> filter(p => p.node_id == node_id as String && p.attempt_key == attempt_key)
       match mine.first() {
         Absent => LineageStandingUnknown { detail: join(["no attempt row for ", attempt_key, " was observed on this node, so its lineage-endedness is unknown; the claim is kept"], "") }
@@ -2979,6 +3057,9 @@ fn belt_lineage_standing(instance: HostDashboardInstance, node_id: RoadmapNodeId
             // An environment-refused review is NOT ended: the review can still be re-run on the same attempt,
             // so the lineage reads open (the prior attempt is joined for a spawn, but it is not over).
             ReviewRetry { reason: _, attempt_key: _ } => LineageStandingOpen
+            // Unreachable from this CONTINUE fold (only start_fresh_plan builds it). Were it read, it would say a
+            // new lineage replaced this one, which ends it.
+            StartFresh { reason: _ } => LineageStandingEnded
             Refuse { cause: _, reason } => LineageStandingUnknown { detail: join(["the continuation decision refused, so lineage-endedness is unknown; the claim is kept (", reason, ")"], "") }
           }
       }
@@ -5261,7 +5342,7 @@ type BeltAttemptPanes
   | BeltAttemptPanesRefused { reason: String }
 
 type BeltWorkflowAttempts
-  = WorkflowAttemptsObserved { attempts: List<WorkflowAttemptProgress> }
+  = WorkflowAttemptsObserved { attempts: List<WorkflowAttemptProgress>, undecided: List<CurrentAttemptUndecided> }
   | WorkflowAttemptsRefused { reason: String }
 
 // The workflow route joins the latest published attempt state to process evidence at node grain.
@@ -5649,42 +5730,54 @@ fn belt_occurrence_record_for_attempt(instance: HostDashboardInstance, attempt: 
   }
 }
 
-// One unobservable attempt refuses the whole census rather than shrinking it silently: a census with
-// a hole is not a census. The refusal names every attempt whose record could not be observed. An
-// established absence is not a hole: the attempt contributes no record, exactly as the join reads it.
+// One unobservable DEMANDED record refuses the whole census rather than shrinking it silently: a census
+// with a hole is not a census. Only records a present container demands are read (occurrence_population_over),
+// so the hole is always a live container whose identity cannot be joined. The refusal names every such
+// attempt. An established absence is not a hole: the attempt contributes no record, as the join reads it.
 type BeltAttemptOccurrenceRecords
   = BeltAttemptOccurrenceRecordsObserved { records: List<DurableAttemptRecord> }
   | BeltAttemptOccurrenceRecordsRefused { reason: NonEmptyStr }
 
-fn belt_occurrence_records_for_instance(instance: HostDashboardInstance) -> BeltAttemptOccurrenceRecords {
-  match belt_attempts_observe_for_instance(instance: instance) {
-    AttemptsRefused { reason } =>
-      BeltAttemptOccurrenceRecordsRefused { reason: join(["the attempt population is unobservable: ", reason], "") }
-    AttemptsObserved { attempts } => {
-      let outcomes = map(attempts, a => belt_occurrence_record_for_attempt(instance: instance, attempt: a))
-      let refusal_reasons = fold(outcomes, init: [], f: (acc, o) => match o {
-        AttemptOccurrenceRecordRefused { reason } => concat(acc, [reason as String])
-        AttemptOccurrenceRecordAbsent { absence: _ } => acc
-        AttemptOccurrenceRecordDecoded { record: _ } => acc
-      })
-      if any(outcomes, o => match o {
-        AttemptOccurrenceRecordRefused { reason: _ } => true
-        AttemptOccurrenceRecordAbsent { absence: _ } => false
-        AttemptOccurrenceRecordDecoded { record: _ } => false
-      }) {
-        BeltAttemptOccurrenceRecordsRefused { reason: join(refusal_reasons, "; ") as NonEmptyStr }
-      } else {
-        BeltAttemptOccurrenceRecordsObserved {
-          records: flat_map(outcomes, o => match o {
-            AttemptOccurrenceRecordDecoded { record: r } => [r]
-            AttemptOccurrenceRecordAbsent { absence: _ } => []
-            AttemptOccurrenceRecordRefused { reason: _ } => []
-          }),
-        }
-      }
+// THE RECORDS, folded from the reads the census made. One refused read refuses the records: every read here is
+// one a present container demanded (occurrence_population_over), so a refusal is a live container whose
+// identity cannot be joined, and a census with that hole is not a census.
+fn occurrence_records_of_reads(reads: List<AttemptOccurrenceRecordRead>) -> BeltAttemptOccurrenceRecords {
+  let refusal_reasons = fold(reads, init: [], f: (acc, o) => match o {
+    AttemptOccurrenceRecordRefused { reason } => concat(acc, [reason as String])
+    AttemptOccurrenceRecordAbsent { absence: _ } => acc
+    AttemptOccurrenceRecordDecoded { record: _ } => acc
+  })
+  if count(refusal_reasons) > 0 {
+    BeltAttemptOccurrenceRecordsRefused { reason: join(refusal_reasons, "; ") as NonEmptyStr }
+  } else {
+    BeltAttemptOccurrenceRecordsObserved {
+      records: flat_map(reads, o => match o {
+        AttemptOccurrenceRecordDecoded { record: r } => [r]
+        AttemptOccurrenceRecordAbsent { absence: _ } => []
+        AttemptOccurrenceRecordRefused { reason: _ } => []
+      }),
     }
   }
 }
+
+// THE CENSUS OVER OBSERVED CONTAINERS, pure over what the host answered. Only the records a present container
+// demands are read (gunbc.roadmap.roadmap_attempt_occurrence occurrence_record_demanded): the census answers
+// "which attempts are live", and an ended attempt with no container is not part of that answer, so its launch
+// record -- however old or malformed -- is never read and can never refuse it.
+fn occurrence_population_over(
+  containers: List<ObservedContainerRow>,
+  attempts: List<DispatchAttemptRef>,
+  record_of: fn(DispatchAttemptRef) -> AttemptOccurrenceRecordRead,
+) -> BeltOccurrencePopulation {
+  let demanded = attempts |> filter(a => occurrence_record_demanded(containers: containers, node: a.node_id as String, attempt: a.attempt_key))
+  match occurrence_records_of_reads(reads: map(demanded, a => record_of(a))) {
+    BeltAttemptOccurrenceRecordsRefused { reason } =>
+      OccurrencePopulationRefused { reason: join(["the durable attempt records are unobservable; occurrence identity cannot be joined: ", reason as String], "") }
+    BeltAttemptOccurrenceRecordsObserved { records } =>
+      OccurrencePopulationObserved { occurrences: occurrence_population(containers: containers, records: records) }
+  }
+}
+
 fn belt_attempt_occurrences_observe_for_instance(instance: HostDashboardInstance) -> BeltOccurrencePopulation {
   match belt_sessions_observe_for_instance(instance: instance) {
     ObserveRefused { reason } =>
@@ -5694,24 +5787,39 @@ fn belt_attempt_occurrences_observe_for_instance(instance: HostDashboardInstance
         Absent =>
           OccurrencePopulationRefused { reason: "the user manager's gunbc unit population is unobservable; the census over half the population is unknowable" }
         Present { value: unit_names } =>
-          match belt_occurrence_records_for_instance(instance: instance) {
-            BeltAttemptOccurrenceRecordsRefused { reason } =>
-              OccurrencePopulationRefused { reason: join(["the durable attempt records are unobservable; occurrence identity cannot be joined: ", reason], "") }
-            BeltAttemptOccurrenceRecordsObserved { records } =>
-              OccurrencePopulationObserved {
-                occurrences: occurrence_population(
-                  containers: concat(
-                    map(live, s => ObservedContainerRow {
-                      container: AttemptContainerTmux { session: s.session_name },
-                      process: s.worker.process,
-                    }),
-                    map(unit_names, u => belt_occurrence_unit_row(unit: u)),
-                  ),
-                  records: records,
+          match belt_attempts_observe_for_instance(instance: instance) {
+            AttemptsRefused { reason } =>
+              OccurrencePopulationRefused { reason: join(["the durable attempt records are unobservable; occurrence identity cannot be joined: the attempt population is unobservable: ", reason], "") }
+            AttemptsObserved { attempts } =>
+              occurrence_population_over(
+                containers: concat(
+                  map(live, s => ObservedContainerRow {
+                    container: AttemptContainerTmux { session: s.session_name },
+                    process: s.worker.process,
+                  }),
+                  map(unit_names, u => belt_occurrence_unit_row(unit: u)),
                 ),
-              }
+                attempts: attempts,
+                record_of: a => belt_occurrence_record_for_attempt(instance: instance, attempt: a),
+              )
           }
       }
+  }
+}
+
+// THE LAUNCH CENSUS ROWS of a population, the one mapping the launch admission's live gate reads.
+fn launch_sessions_of_population(population: BeltOccurrencePopulation) -> LaunchSessionsStanding {
+  match population {
+    OccurrencePopulationObserved { occurrences } =>
+      LaunchSessionsObserved {
+        live: fold(occurrences, init: [], f: fn(acc, o) {
+          match occurrence_census_row(o: o) {
+            Absent => acc
+            Present { value: row } => concat(acc, [row])
+          }
+        }),
+      }
+    OccurrencePopulationRefused { reason } => LaunchSessionsUnobserved { reason: reason }
   }
 }
 
@@ -5780,18 +5888,6 @@ fn attempt_process_for_node(
       }
     }
   }
-}
-
-fn dispatch_attempt_ref_first_per_node(
-  attempts: List<DispatchAttemptRef>,
-) -> List<DispatchAttemptRef> {
-  fold(attempts, init: [], f: fn(acc, attempt) {
-    if any(acc, existing => existing.node_id == attempt.node_id) {
-      acc
-    } else {
-      append(acc, [attempt])
-    }
-  })
 }
 
 fn belt_validation_summary_for_node(
@@ -8717,7 +8813,7 @@ fn belt_metering_attempts_for_instance(
   match belt_workflow_attempts_observe_for_instance(instance: instance) {
     WorkflowAttemptsRefused { reason } =>
       [MeteringPersistRefused { cause: join(["the attempts ledger is unobservable, so no attempt can be metered or sealed: ", reason], "") }]
-    WorkflowAttemptsObserved { attempts } =>
+    WorkflowAttemptsObserved { attempts, undecided: _ } =>
       concat(
         map(attempts, progress => belt_metering_for_attempt(instance: instance, progress: progress)),
         belt_metering_departed(instance: instance, attempts: attempts),
@@ -10837,7 +10933,7 @@ fn belt_verify_pass_outcome_from(outcomes: List<BeltVerifyOutcome>) -> BeltPassO
 
 // WHICH NODES AN OBSERVATION COVERS. The daily page observes every node once per tick; the issue
 // page observes one node per request. Both are the SAME observation -- the same dispatch-ref census,
-// the same current-attempt selection (dispatch_attempt_ref_first_per_node), the same progress
+// the same current-attempt selection (dispatch_attempt_current_selection), the same progress
 // fold -- narrowed before the per-attempt progress is read, so the two surfaces cannot disagree
 // about what a node's current attempt is, and the issue request pays only for its own node.
 type WorkflowAttemptScope
@@ -10865,17 +10961,36 @@ fn belt_workflow_attempts_observe_scoped(
     AttemptsRefused { reason } =>
       WorkflowAttemptsRefused { reason: reason }
     AttemptsObserved { attempts } => {
-      let panes = belt_attempt_panes_observe_for_instance(instance: instance)
-      WorkflowAttemptsObserved {
-        attempts: dispatch_attempt_ref_first_per_node(attempts: attempts)
-          |> filter(attempt => workflow_attempt_scope_admits(scope: scope, attempt: attempt))
-          |> map(attempt => belt_workflow_progress_for_attempt_ref(
-            instance: instance,
-            panes: panes,
-            attempt: attempt,
-          )),
+      // Scope first, so a one-node read reads only that node's attempt-current pointer.
+      let selection = dispatch_attempt_current_selection(
+        attempts: attempts |> filter(attempt => workflow_attempt_scope_admits(scope: scope, attempt: attempt)),
+        pointer: node => belt_current_attempt_key_read(instance: instance, node_id: node),
+      )
+      match scope {
+        // A ONE-NODE READ WHOSE NODE IS UNDECIDED REFUSES: every one-node consumer (the obligation run, the
+        // CONTINUE decision, the lineage standing, the issue page) acts on THE current attempt, and none may
+        // act on a guessed one.
+        WorkflowAttemptsOneNode { node_id: _ } =>
+          match selection.undecided.first() {
+            Present { value: u } =>
+              WorkflowAttemptsRefused { reason: join(["the current attempt of node ", u.node_id, " is undecided: ", u.reason], "") }
+            Absent => belt_workflow_attempts_of_selection(instance: instance, selection: selection)
+          }
+        WorkflowAttemptsAllNodes => belt_workflow_attempts_of_selection(instance: instance, selection: selection)
       }
     }
+  }
+}
+
+fn belt_workflow_attempts_of_selection(instance: HostDashboardInstance, selection: CurrentAttemptSelection) -> BeltWorkflowAttempts {
+  let panes = belt_attempt_panes_observe_for_instance(instance: instance)
+  WorkflowAttemptsObserved {
+    attempts: selection.current |> map(attempt => belt_workflow_progress_for_attempt_ref(
+      instance: instance,
+      panes: panes,
+      attempt: attempt,
+    )),
+    undecided: selection.undecided,
   }
 }
 
@@ -10969,10 +11084,16 @@ fn belt_workflow_attempts_json_value_for_instance(
         json_kv(key: "reason", value: json_string(s: reason)),
         json_kv(key: "belt_tick", value: belt_tick_receipt_wire_json_from_read(tick_read: tick_read)),
       ])
-    WorkflowAttemptsObserved { attempts } =>
+    WorkflowAttemptsObserved { attempts, undecided } =>
       json_object(members: [
         json_kv(key: "schema", value: json_string(s: "roadmap-workflow/v1")),
         json_kv(key: "observe_refused", value: json_bool(b: false)),
+        // A node whose current attempt cannot be decided is NAMED, never dropped from the wire and never
+        // answered with an arbitrary one of its lineages (dispatch_attempt_current_selection).
+        json_kv(key: "current_attempt_undecided", value: json_array(elements: map(undecided, u => json_object(members: [
+          json_kv(key: "node_id", value: json_string(s: u.node_id)),
+          json_kv(key: "reason", value: json_string(s: u.reason)),
+        ])))),
         json_kv(
           key: "attempts",
           value: json_array(elements: map(
@@ -11007,7 +11128,7 @@ fn belt_workflow_attempts_http_status(
 ) -> Int {
   match observed {
     WorkflowAttemptsRefused { reason: _ } => 503
-    WorkflowAttemptsObserved { attempts: _ } => 200
+    WorkflowAttemptsObserved { attempts: _, undecided: _ } => 200
   }
 }
 
@@ -11556,18 +11677,7 @@ fn belt_launch_host_standing_for_instance_with_capacity(
 // exactly as a tmux-held one does; a population that cannot be fully observed refuses rather than
 // answering over half of it.
 fn belt_launch_sessions_for_instance(instance: HostDashboardInstance) -> LaunchSessionsStanding {
-  match belt_attempt_occurrences_observe_for_instance(instance: instance) {
-    OccurrencePopulationObserved { occurrences } =>
-      LaunchSessionsObserved {
-        live: fold(occurrences, init: [], f: fn(acc, o) {
-          match occurrence_census_row(o: o) {
-            Absent => acc
-            Present { value: row } => concat(acc, [row])
-          }
-        }),
-      }
-    OccurrencePopulationRefused { reason } => LaunchSessionsUnobserved { reason: reason }
-  }
+  launch_sessions_of_population(population: belt_attempt_occurrences_observe_for_instance(instance: instance))
 }
 
 // The one place tmux is listed for a launch decision: a pending session set on an otherwise
@@ -11701,6 +11811,7 @@ fn belt_dispatch_node_for_instance_over(
   node_id: String,
   request: AttemptLaunchRequest,
   executor: DispatchExecutorRequest,
+  verb: LineageVerb,
 ) -> BeltSpawnOutcome {
   // The lineage-terminality gate (belt_node_launch_refusal) runs FIRST, before the plan is forced: a
   // closed or RETIRED node spawns nothing under either operator verb, and an unreadable terminality is
@@ -11722,6 +11833,7 @@ fn belt_dispatch_node_for_instance_over(
         node_id: node_id,
         request: request,
         executor: executor,
+        verb: verb,
       )
     }
   }
@@ -11745,6 +11857,7 @@ fn belt_dispatch_node_staged(
     node_id: node_id,
     request: LaunchAutonomous,
     executor: ExecutorDefault,
+    verb: ContinueLineage,
   )
 }
 
@@ -11756,6 +11869,7 @@ fn belt_dispatch_node_staged_over(
   node_id: String,
   request: AttemptLaunchRequest,
   executor: DispatchExecutorRequest,
+  verb: LineageVerb,
 ) -> BeltSpawnOutcome {
   match (match launch_admission_staged(cause: Operator, standing: standing, graph: graph, merged: merged, node_id: node_id, reserved: 0) {
     LaunchStageDecided { admission } => admission
@@ -11802,6 +11916,7 @@ fn belt_dispatch_node_staged_over(
                 launch: identity,
                 request: request,
                 executor: executor,
+                verb: verb,
               )
             Absent =>
               SpawnFailed {
@@ -14608,7 +14723,7 @@ fn belt_integration_census(instance: HostDashboardInstance, member_ids: List<Str
   match belt_workflow_attempts_observe_for_instance(instance: instance) {
     WorkflowAttemptsRefused { reason } =>
       CensusUnreadable { detail: join(["the attempts ledger is unobservable, so the project's integration standing is unknown: ", reason], "") }
-    WorkflowAttemptsObserved { attempts } => {
+    WorkflowAttemptsObserved { attempts, undecided: _ } => {
       let states = map(member_ids, member => {
         let progresses = attempts |> filter(p => p.node_id == member)
         match progresses.first() {
@@ -15788,9 +15903,19 @@ type BeltAttemptProgressRead
 // attempt that is no longer current is not run -- a successor attempt has replaced it, and acting on
 // the predecessor would publish or verify a head the node has moved past.
 fn belt_attempt_progress_read(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> BeltAttemptProgressRead {
-  match belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: node_id }) {
+  belt_attempt_progress_of_observation(
+    observed: belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: node_id }),
+    node_id: node_id,
+    attempt_key: attempt_key,
+  )
+}
+
+// WHETHER THE OBLIGATION'S ATTEMPT IS THE NODE'S CURRENT ONE, pure over the one-node observation, whose
+// current attempt is dispatch_attempt_current_selection's -- the same answer the CONTINUE decision and the page read.
+fn belt_attempt_progress_of_observation(observed: BeltWorkflowAttempts, node_id: String, attempt_key: String) -> BeltAttemptProgressRead {
+  match observed {
     WorkflowAttemptsRefused { reason } => BeltAttemptProgressRefused { reason: reason }
-    WorkflowAttemptsObserved { attempts } =>
+    WorkflowAttemptsObserved { attempts, undecided: _ } =>
       match (attempts |> filter(p => p.attempt_key == attempt_key)).first() {
         Present { value: p } => BeltAttemptProgressFound { progress: p }
         Absent => BeltAttemptNotCurrent { reason: join(["attempt ", attempt_key, " is not the current attempt of node ", node_id], "") }
@@ -16191,7 +16316,7 @@ fn belt_discovery_owed(instance: HostDashboardInstance, attempts: List<WorkflowA
 fn belt_discover_for_instance(instance: HostDashboardInstance) -> BeltDiscovery {
   match belt_workflow_attempts_observe_for_instance(instance: instance) {
     WorkflowAttemptsRefused { reason } => BeltDiscoveryRefused { reason: join(["the attempts ledger is unobservable, so no outstanding obligation can be discovered: ", reason], "") }
-    WorkflowAttemptsObserved { attempts } => {
+    WorkflowAttemptsObserved { attempts, undecided: _ } => {
       // One acceptance-history load for the whole pass — the closure below runs per attempt, and
       // the history does not depend on the attempt (review 90991; gunbc.design_argument::how_to_work cost-shape rule).
       let history = roadmap_operator_close_history(layout: roadmap_event_carrier_layout_for_instance(instance: instance))
