@@ -1481,31 +1481,31 @@ fn resolve_item_types(item: Node, env: TypeEnv, module_name: String) -> ItemReso
     Present { value: members } => [make_error_node(diagnostic: TypeAliasCycle { members: members, span: item.span }, module_name: module_name)]
     Absent => []
   }
-  let env = env_with_type_variable_bindings(env: env, tp_names: tp_names)
-  let param_results = map(item.params, p => resolve_param(param: p, env: env, module_name: module_name))
+  let shadowed_env = env_with_type_variable_bindings(env: env, tp_names: tp_names)
+  let param_results = map(item.params, p => resolve_param(param: p, env: shadowed_env, module_name: module_name))
   let resolved_params = map(param_results, pr => pr.param)
   let param_diags = flat_map(param_results, pr => pr.diagnostics)
 
   let ret_result = if is_parametric_type_alias_decl(item: item) {
     match item.inferred {
-      Present { value: Resolved { node: authored_rhs } } => resolve_nominal_alias_rhs(n: authored_rhs, env: env, module_name: module_name)
-      _ => resolve_optional_node(n: item.inferred, env: env, module_name: module_name)
+      Present { value: Resolved { node: authored_rhs } } => resolve_nominal_alias_rhs(n: authored_rhs, env: shadowed_env, module_name: module_name)
+      _ => resolve_optional_node(n: item.inferred, env: shadowed_env, module_name: module_name)
     }
   } else {
-    resolve_optional_node(n: item.inferred, env: env, module_name: module_name)
+    resolve_optional_node(n: item.inferred, env: shadowed_env, module_name: module_name)
   }
   let ret_resolved = ret_result.resolved
   let ret_diags = ret_result.diagnostics
   let resolved_ret = if item.inferred == none { none } else { Present { value: Resolved { node: ret_resolved } } }
 
-  let use_results = map(item.uses, u => resolve_resource_use(ru: u, env: env, module_name: module_name))
+  let use_results = map(item.uses, u => resolve_resource_use(ru: u, env: shadowed_env, module_name: module_name))
   let resolved_uses = map(use_results, ur => ur.resource_use)
   let use_diags = flat_map(use_results, ur => ur.diagnostics)
 
   let body_resolved = if item.body == none {
     ExprResolveResult { expr: item, diagnostics: [] }
   } else {
-    resolve_expr_types(texpr: item.body.value, env: env, module_name: module_name)
+    resolve_expr_types(texpr: item.body.value, env: shadowed_env, module_name: module_name)
   }
   let resolved_body = if item.body == none { none } else { Present { value: body_resolved.expr } }
   let body_diags = if item.body == none { [] } else { body_resolved.diagnostics }
@@ -1513,7 +1513,7 @@ fn resolve_item_types(item: Node, env: TypeEnv, module_name: String) -> ItemReso
   let anno_resolved = if item.type_annotation == none {
     NodeResolveResult { resolved: unit_type, diagnostics: [] }
   } else {
-    resolve_node(n: item.type_annotation.value, env: env, module_name: module_name)
+    resolve_node(n: item.type_annotation.value, env: shadowed_env, module_name: module_name)
   }
   let resolved_anno = if item.type_annotation == none { none } else { Present { value: anno_resolved.resolved } }
   let anno_diags = anno_resolved.diagnostics
@@ -1521,22 +1521,22 @@ fn resolve_item_types(item: Node, env: TypeEnv, module_name: String) -> ItemReso
   let transport_resolved = if item.transport == none {
     TransportResolveResult { transport: undeclared_transport_node(occurrence_identity: OccurrenceSynthetic, span: no_span()), diagnostics: [] }
   } else {
-    resolve_transport_binding(transport: item.transport.value, env: env, module_name: module_name)
+    resolve_transport_binding(transport: item.transport.value, env: shadowed_env, module_name: module_name)
   }
   let resolved_transport = if item.transport == none { none } else { Present { value: transport_resolved.transport } }
   let transport_diags = transport_resolved.diagnostics
 
-  let prop_results = map(item.properties, p => resolve_field_init(field_init: p, env: env, module_name: module_name))
+  let prop_results = map(item.properties, p => resolve_field_init(field_init: p, env: shadowed_env, module_name: module_name))
   let resolved_props = map(prop_results, pr => pr.field_init)
   let prop_diags = flat_map(prop_results, pr => pr.diagnostics)
 
   let child_results = if item.connective == Conj && item.transport == none {
     item.children |> map(child =>
       let authored_type = field_node_type_expr(n: child)
-      let tr = resolve_node(n: authored_type, env: env, module_name: module_name)
-      let type_diags = concat(tr.diagnostics, missing_generic_args_diagnostics(n: authored_type, env: env, module_name: module_name))
+      let tr = resolve_node(n: authored_type, env: shadowed_env, module_name: module_name)
+      let type_diags = concat(tr.diagnostics, missing_generic_args_diagnostics(n: authored_type, env: shadowed_env, module_name: module_name))
       ItemResolveResult {
-        item: Node { ident: Absent, occurrence_identity: child.occurrence_identity, name: child.name, span: child.span, ident_span: child.ident_span, children: field_children_with_stamped_type(field: child, source_indices: env.source_indices), connective: child.connective, params: child.params, inferred: field_inferred_with_declaration(field: child, binders: tp_names, env: env), return_cardinality: child.return_cardinality, uses: child.uses, body: child.body, transport: child.transport, properties: concat(child.properties, tr.resolved.properties), type_annotation: child.type_annotation, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: child.module_item_kind, declaration_marker: child.declaration_marker, declaration: child.declaration, expr_data: NoExprData },
+        item: Node { ident: Absent, occurrence_identity: child.occurrence_identity, name: child.name, span: child.span, ident_span: child.ident_span, children: field_children_with_stamped_type(field: child, source_indices: shadowed_env.source_indices), connective: child.connective, params: child.params, inferred: field_inferred_with_declaration(field: child, binders: tp_names, env: shadowed_env), return_cardinality: child.return_cardinality, uses: child.uses, body: child.body, transport: child.transport, properties: concat(child.properties, tr.resolved.properties), type_annotation: child.type_annotation, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: child.module_item_kind, declaration_marker: child.declaration_marker, declaration: child.declaration, expr_data: NoExprData },
         diagnostics: type_diags
       }
     )
@@ -1544,10 +1544,10 @@ fn resolve_item_types(item: Node, env: TypeEnv, module_name: String) -> ItemReso
     item.children |> map(variant =>
       let field_results = variant.children |> map(field =>
         let authored_type = field_node_type_expr(n: field)
-        let tr = resolve_node(n: authored_type, env: env, module_name: module_name)
-        let type_diags = concat(tr.diagnostics, missing_generic_args_diagnostics(n: authored_type, env: env, module_name: module_name))
+        let tr = resolve_node(n: authored_type, env: shadowed_env, module_name: module_name)
+        let type_diags = concat(tr.diagnostics, missing_generic_args_diagnostics(n: authored_type, env: shadowed_env, module_name: module_name))
         ItemResolveResult {
-          item: Node { ident: Absent, occurrence_identity: field.occurrence_identity, name: field.name, span: field.span, ident_span: field.ident_span, children: field_children_with_stamped_type(field: field, source_indices: env.source_indices), connective: field.connective, params: field.params, inferred: field_inferred_with_declaration(field: field, binders: tp_names, env: env), return_cardinality: field.return_cardinality, uses: field.uses, body: field.body, transport: field.transport, properties: concat(field.properties, tr.resolved.properties), type_annotation: field.type_annotation, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: field.module_item_kind, declaration_marker: field.declaration_marker, declaration: field.declaration, expr_data: NoExprData },
+          item: Node { ident: Absent, occurrence_identity: field.occurrence_identity, name: field.name, span: field.span, ident_span: field.ident_span, children: field_children_with_stamped_type(field: field, source_indices: shadowed_env.source_indices), connective: field.connective, params: field.params, inferred: field_inferred_with_declaration(field: field, binders: tp_names, env: shadowed_env), return_cardinality: field.return_cardinality, uses: field.uses, body: field.body, transport: field.transport, properties: concat(field.properties, tr.resolved.properties), type_annotation: field.type_annotation, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: field.module_item_kind, declaration_marker: field.declaration_marker, declaration: field.declaration, expr_data: NoExprData },
           diagnostics: type_diags
         }
       )
@@ -1559,20 +1559,20 @@ fn resolve_item_types(item: Node, env: TypeEnv, module_name: String) -> ItemReso
       }
     )
   } else {
-    map(item.children, child => resolve_item_types(item: child, env: env, module_name: module_name))
+    map(item.children, child => resolve_item_types(item: child, env: shadowed_env, module_name: module_name))
   }
   let child_diags = flat_map(child_results, cr => cr.diagnostics)
-  let owner = decl_ref(module_path: module_name, decl_name: authored_name(env: env, node: item))
+  let owner = decl_ref(module_path: module_name, decl_name: authored_name(env: shadowed_env, node: item))
   let resolved_children = if (item.connective == Conj || item.connective == Disj) && item.transport == none {
-    map(child_results, cr => binder_marked_member(member: cr.item, owner: owner, binders: tp_names, env: env))
+    map(child_results, cr => binder_marked_member(member: cr.item, owner: owner, binders: tp_names, env: shadowed_env))
   } else {
     map(child_results, cr => cr.item)
   }
   let is_function_item = match item.module_item_kind { ModuleItemFunction => true  _ => false }
-  let stamped_params = if is_function_item { map(resolved_params, p => reference_param_with_declaration(param: p, binders: tp_names, env: env)) } else { resolved_params }
-  let stamped_ret = if is_function_item { reference_inferred_with_declaration(inferred: resolved_ret, binders: tp_names, env: env) } else { resolved_ret }
-  let marked_params = map(stamped_params, p => binder_marked_param(param: p, owner: owner, binders: tp_names, env: env))
-  let marked_ret = binder_marked_inferred(inferred: stamped_ret, owner: owner, binders: tp_names, env: env)
+  let stamped_params = if is_function_item { map(resolved_params, p => reference_param_with_declaration(param: p, binders: tp_names, env: shadowed_env)) } else { resolved_params }
+  let stamped_ret = if is_function_item { reference_inferred_with_declaration(inferred: resolved_ret, binders: tp_names, env: shadowed_env) } else { resolved_ret }
+  let marked_params = map(stamped_params, p => binder_marked_param(param: p, owner: owner, binders: tp_names, env: shadowed_env))
+  let marked_ret = binder_marked_inferred(inferred: stamped_ret, owner: owner, binders: tp_names, env: shadowed_env)
 
   ItemResolveResult {
     item: Node {

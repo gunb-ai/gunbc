@@ -867,11 +867,11 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
     MethodExistenceFrontierAdmitted { method: m, receiver_type: t, trigger: tr, span: _ } => concat("method '", m, "' on receiver type '", t, "' is admitted by a declared unresolved-method frontier row; dissolves on: ", tr)
     AlgebraApplicationEvidenceUnavailable { receiver_type: t, argument_index: i, span: _ } => concat("algebra receiver application evidence unavailable for '", t, "' at argument ", to_string(value: i), ": structural members are not type arguments")
     TextCrossingHasNoImplicitRoute { expected: e, got: g, route: r, span: _ } => concat(concat(concat(concat(concat(concat("text crossing with no implicit route: expected ", e), ", got "), g), " -- host text and a code-point sequence meet only through a declared conversion plan; call "), r), " (std.coercion, named by gunbc.structural_realization_bindings conversion_plan_rows)")
-    GeneratedProviderUnavailable { declaration: d, cause: c, span: _ } => generated_provider_unavailable_message(declaration: d, cause: c)
+    GeneratedProviderUnavailable { declaration: shadowed_d, cause: c, span: _ } => generated_provider_unavailable_message(declaration: shadowed_d, cause: c)
     TextRepresentationUnidentifiedAtBoundary { position: p, span: _ } => concat(concat("text boundary unjudged at ", p), ": one side is identified text and the other side's type carries no declaration identity the compiler can read, so the text wall makes no verdict here and base type compatibility decides (gunbc.rung_drop text_boundary_identity_wall; trigger: the resolver records declaration identity on every type reference)")
     ReceiverTypeUnestablished { method: _, span: _ } => "the receiver's own type was never established, so nothing is known about the method's existence here; this is an upstream type-propagation deficit, not a fact about the method"
-    FrontierOccurrenceBudgetExceeded { method: m, receiver_type: t, declared: d, observed: o, span: _ } =>
-      concat(concat(concat("the declared frontier row for '", m), concat("' on receiver type '", t)), concat(concat("' no longer matches what this module contains: the row declares ", to_string(value: d)), concat(" occurrence(s) and ", to_string(value: o))), " were observed here. If MORE were observed, a new unresolved call has appeared and the receiver's type should be established rather than the count raised. If FEWER were observed, the deficit has partly dissolved and the row must be lowered or deleted so the ratchet keeps its new ground. The count is an equality, not a ceiling, in both directions.")
+    FrontierOccurrenceBudgetExceeded { method: m, receiver_type: t, declared: shadowed_d, observed: o, span: _ } =>
+      concat(concat(concat("the declared frontier row for '", m), concat("' on receiver type '", t)), concat(concat("' no longer matches what this module contains: the row declares ", to_string(value: shadowed_d)), concat(" occurrence(s) and ", to_string(value: o))), " were observed here. If MORE were observed, a new unresolved call has appeared and the receiver's type should be established rather than the count raised. If FEWER were observed, the deficit has partly dissolved and the row must be lowered or deleted so the ratchet keeps its new ground. The count is an equality, not a ceiling, in both directions.")
     TestCodeReferenced { referrer: r, target: t, span: _ } => concat("'", r, "' references test code '", t, "': a `test` declaration is entered only by the witness runner, so no declaration may call, name or import it. Move shared logic into an ordinary fn, or delete a test that only re-asserts other tests")
     MissingField       { field: f, type_name: t, span: _ }        => concat("missing required field '", f, "' in literal of type '", t, "'")
     SiblingOperandEffectOrderUndetermined { construct: c, first_operand: a, second_operand: b, span: _ } => concat("two sibling operands of '", c, "' each reach a declared effect ('", a, "' and '", b, "'), and nothing in the model orders them: sibling position is not a sequencing authority, and two realizations of this program may run them in opposite orders. Bind them with let, in the order this program needs, before constructing '", c, "'")
@@ -889,7 +889,7 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
       concat("where-refinement unenforced: predicate '", p, "' on '", t, "' — ", r)
     VariantCollision { variant: v, enum1: e1, enum2: e2, span: _ } => concat("variant '", v, "' appears in both '", e1, "' and '", e2, "'")
     SoleConstructorViolation { type_name: t, span: _ } => concat("sole_constructor type '", t, "' cannot be constructed outside its defining module")
-    KernelMintShapeMismatch { declaration_name: d, cause: c, span: _ } => concat("kernel mint binding: '", d, "' is bound to a kernel mint (gunbc.structural_realization_bindings kernel_mint_declaration_rows) but ", c)
+    KernelMintShapeMismatch { declaration_name: shadowed_d, cause: c, span: _ } => concat("kernel mint binding: '", shadowed_d, "' is bound to a kernel mint (gunbc.structural_realization_bindings kernel_mint_declaration_rows) but ", c)
     OptionalCastNotEliminated { source_type: st, target_type: tt, span: _ } =>
       concat("cannot cast optional '", st, "' to '", tt, "': a cast does not eliminate the absence, it re-types the wrapper — match on Present/Absent first")
     BareNoneNotAdmittedByFieldType { field: f, type_name: t, declared_type: dt, span: _ } =>
@@ -960,14 +960,14 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
       concat("equality is not defined for '", t, "': it is declared equality-inadmissible (it carries provenance that derived '==' would compare) — compare through the erasure route (node_equal_ignoring_provenance for structure, node_same_occurrence for identity) instead of '=='")
     EqualityMemberUnjudgeable { type_name: t, member: m, span: _ } =>
       concat("equality admission for '", t, "' cannot be judged: ", m, " — '==' is refused rather than admitted on an unjudged member")
-    EqualityInstantiationBlindGenericSite { operand_type: t, declaration: d, span: _ } =>
-      concat("census row (gunbc.rung_drop derived_equality_residual_field_equality): '==' over type variable '", t, "' in ", d, " is admitted instantiation-blind, so it carries no equality plan")
-    CollectionKeyReachesEqualityRoute { key_type: t, declaration: d, span: _ } =>
-      concat("census row (gunbc.rung_drop derived_equality_residual_field_equality): collection key type '", t, "' in ", d, " reaches a routed equality declaration, so membership uses derived equality, not the plan")
+    EqualityInstantiationBlindGenericSite { operand_type: t, declaration: shadowed_d, span: _ } =>
+      concat("census row (gunbc.rung_drop derived_equality_residual_field_equality): '==' over type variable '", t, "' in ", shadowed_d, " is admitted instantiation-blind, so it carries no equality plan")
+    CollectionKeyReachesEqualityRoute { key_type: t, declaration: shadowed_d, span: _ } =>
+      concat("census row (gunbc.rung_drop derived_equality_residual_field_equality): collection key type '", t, "' in ", shadowed_d, " reaches a routed equality declaration, so membership uses derived equality, not the plan")
     EqualityOptionalityMismatch { optional_side: side, span: _ } =>
       concat("'==' compares an optional value with a required one (the ", side, " operand is optional): no declared coercion lifts T into T?, so the comparison has no single meaning -- match on the optional")
-    TypeArgumentArityMismatch { type_name: t, supplied: s, declared: d, span: _ } =>
-      concat("type argument arity mismatch applying '", t, "': ", to_string(value: s), " type argument(s) supplied, ", to_string(value: d), " type parameter(s) declared")
+    TypeArgumentArityMismatch { type_name: t, supplied: s, declared: shadowed_d, span: _ } =>
+      concat("type argument arity mismatch applying '", t, "': ", to_string(value: s), " type argument(s) supplied, ", to_string(value: shadowed_d), " type parameter(s) declared")
     TypeArgumentKindMismatch { type_name: t, param_name: p, kind_name: k, supplied: sup, span: _ } =>
       concat("type argument does not inhabit the declared kind applying '", t, "': parameter '", p, "' is declared '", k, "', and '", sup, "' is not one of its inhabitants")
     TypeParameterInValuePosition { name: n, span: _ } =>
@@ -3347,13 +3347,13 @@ fn merge_intern_tables(tables: List<InternTable>) -> InternTable {
       alloc: merged.authored_token_ordinals.allocator,
       min_next: t.authored_token_ordinals
     )
-    let merged = intern_table_with_authored_token_ordinals(
+    let shadowed_merged = intern_table_with_authored_token_ordinals(
       table: merged,
       authored_token_ordinals: authored_token_ordinal_space_from_allocator(
         alloc: merged_allocator
       )
     )
-    t.strings |> fold(init: merged, f: (m, s) =>
+    t.strings |> fold(init: shadowed_merged, f: (m, s) =>
       if s == "" { m } else { intern(table: m, s: s).table }
     )
   )

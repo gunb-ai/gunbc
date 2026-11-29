@@ -1103,20 +1103,20 @@ fn compute_service_fields(fallback_transport: Node, op_children: List<Node>, sou
 
 fn service_field_decls(fs: ServiceFieldSet, t: ServiceFieldTemplates) -> List<String> {
   let result = []
-  let result = if fs.has_rest { concat(result, [t.rest_decl]) } else { result }
-  let result = if fs.has_auth { concat(result, [t.auth_decl]) } else { result }
-  let result = if fs.has_shell { concat(result, [t.shell_decl]) } else { result }
-  let result = if fs.has_file { concat(result, [t.file_decl]) } else { result }
-  result
+  let shadowed_result = if fs.has_rest { concat(result, [t.rest_decl]) } else { result }
+  let shadowed_shadowed_result = if fs.has_auth { concat(shadowed_result, [t.auth_decl]) } else { shadowed_result }
+  let shadowed_shadowed_shadowed_result = if fs.has_shell { concat(shadowed_shadowed_result, [t.shell_decl]) } else { shadowed_shadowed_result }
+  let shadowed_shadowed_shadowed_shadowed_result = if fs.has_file { concat(shadowed_shadowed_shadowed_result, [t.file_decl]) } else { shadowed_shadowed_shadowed_result }
+  shadowed_shadowed_shadowed_shadowed_result
 }
 
 fn service_field_ctors(fs: ServiceFieldSet, t: ServiceFieldTemplates) -> List<String> {
   let result = []
-  let result = if fs.has_rest { concat(result, [t.rest_ctor]) } else { result }
-  let result = if fs.has_auth { concat(result, [t.auth_ctor]) } else { result }
-  let result = if fs.has_shell { concat(result, [t.shell_ctor]) } else { result }
-  let result = if fs.has_file { concat(result, [t.file_ctor]) } else { result }
-  result
+  let shadowed_result = if fs.has_rest { concat(result, [t.rest_ctor]) } else { result }
+  let shadowed_shadowed_result = if fs.has_auth { concat(shadowed_result, [t.auth_ctor]) } else { shadowed_result }
+  let shadowed_shadowed_shadowed_result = if fs.has_shell { concat(shadowed_shadowed_result, [t.shell_ctor]) } else { shadowed_shadowed_result }
+  let shadowed_shadowed_shadowed_shadowed_result = if fs.has_file { concat(shadowed_shadowed_shadowed_result, [t.file_ctor]) } else { shadowed_shadowed_shadowed_result }
+  shadowed_shadowed_shadowed_shadowed_result
 }
 
 // ---------------------------------------------------------------------------
@@ -2209,32 +2209,32 @@ fn emit_unified_tco_expr(
       args: input.args, params: params, target: target,
       recurse: child => recurse_expr(child, input.scope, input.depth),
       source_indices: input.scope.type_env.source_indices),
-    emit_non_self_call: frame => shared_tco_non_self_call(
-      frame: frame, target: target, spec: spec,
+    emit_non_self_call: shadowed_frame => shared_tco_non_self_call(
+      frame: shadowed_frame, target: target, spec: spec,
       recurse_call: (f, args, scope, depth) => emit_typed_call_unified(
         func: f, args: args, call_semantics: none, target: target, registry: registry, scope: scope,
         recurse: n => recurse_expr(n, scope, depth))),
-    emit_if: frame => shared_tco_if(
-      frame: frame, fn_name: fn_name, params: params, target: target, spec: spec,
+    emit_if: shadowed_frame => shared_tco_if(
+      frame: shadowed_frame, fn_name: fn_name, params: params, target: target, spec: spec,
       recurse_expr: recurse_expr,
       recurse_tco: (expr, scope, depth) => unified_tco_recurse(expr: expr, scope: scope, depth: depth,
         fn_name: fn_name, params: params, target: target, registry: registry,
         recurse_expr: recurse_expr, render_match: render_match, render_init_stmts: render_init_stmts)),
     emit_match: render_match,
-    emit_let: frame => shared_tco_let(
-      frame: frame, fn_name: fn_name, params: params, target: target,
+    emit_let: shadowed_frame => shared_tco_let(
+      frame: shadowed_frame, fn_name: fn_name, params: params, target: target,
       recurse_expr: recurse_expr,
       recurse_tco: (expr, scope, depth) => unified_tco_recurse(expr: expr, scope: scope, depth: depth,
         fn_name: fn_name, params: params, target: target, registry: registry,
         recurse_expr: recurse_expr, render_match: render_match, render_init_stmts: render_init_stmts)),
-    emit_block: frame => shared_tco_block(
-      frame: frame, fn_name: fn_name, params: params, target: target, spec: spec,
+    emit_block: shadowed_frame => shared_tco_block(
+      frame: shadowed_frame, fn_name: fn_name, params: params, target: target, spec: spec,
       emit_init_stmts: render_init_stmts,
       recurse_tco: (expr, scope, depth) => unified_tco_recurse(expr: expr, scope: scope, depth: depth,
         fn_name: fn_name, params: params, target: target, registry: registry,
         recurse_expr: recurse_expr, render_match: render_match, render_init_stmts: render_init_stmts)),
-    emit_default_return: frame => shared_tco_default_return(
-      frame: frame, spec: spec, recurse_expr: recurse_expr))
+    emit_default_return: shadowed_frame => shared_tco_default_return(
+      frame: shadowed_frame, spec: spec, recurse_expr: recurse_expr))
 }
 
 fn emit_unified_tco_body(
@@ -2336,7 +2336,7 @@ fn emit_unified_tco_match_arm(
   let body_str = emit_match_arm_body_stmt(target: target, body_str: emit_unified_tco_expr(
     frame: TcoFrame { expr: arm_body(n: arm), scope: scope, depth: body_depth },
     fn_name: fn_name, params: params, target: target, registry: registry,
-    recurse_expr: (expr, scope, depth) => emit_unified_typed_expr(texpr: expr, target: target, registry: registry, scope: scope, depth: depth, fuel: 1024, render_pattern: render_pattern),
+    recurse_expr: (expr, shadowed_scope, shadowed_depth) => emit_unified_typed_expr(texpr: expr, target: target, registry: registry, scope: shadowed_scope, depth: shadowed_depth, fuel: 1024, render_pattern: render_pattern),
     render_match: frame => emit_unified_tco_match(frame: frame, fn_name: fn_name, params: params, target: target, registry: registry, render_pattern: render_pattern, render_init_stmts: render_init_stmts),
     render_init_stmts: render_init_stmts))
   emit_match_arm_line(arm: arm, target: target, case_depth: case_depth, body_depth: body_depth,
@@ -2350,10 +2350,10 @@ fn emit_tco_unified(
     render_pattern: fn(MatchPattern) -> String) -> String {
   emit_unified_tco_body(
     texpr: texpr, fn_name: fn_name, params: params, target: target, registry: registry, scope: scope, depth: depth,
-    recurse_expr: (expr, scope, depth) => emit_unified_typed_expr(texpr: expr, target: target, registry: registry, scope: scope, depth: depth, fuel: 1024, render_pattern: render_pattern),
+    recurse_expr: (expr, shadowed_scope, shadowed_depth) => emit_unified_typed_expr(texpr: expr, target: target, registry: registry, scope: shadowed_scope, depth: shadowed_depth, fuel: 1024, render_pattern: render_pattern),
     render_match: frame => emit_unified_tco_match(frame: frame, fn_name: fn_name, params: params, target: target, registry: registry, render_pattern: render_pattern,
-      render_init_stmts: (stmts, scope, depth) => emit_unified_init_block_stmts(remaining: stmts, text: [], scope: scope, depth: depth, target: target, registry: registry, render_pattern: render_pattern)),
-    render_init_stmts: (stmts, scope, depth) => emit_unified_init_block_stmts(remaining: stmts, text: [], scope: scope, depth: depth, target: target, registry: registry, render_pattern: render_pattern))
+      render_init_stmts: (stmts, shadowed_scope, shadowed_depth) => emit_unified_init_block_stmts(remaining: stmts, text: [], scope: shadowed_scope, depth: shadowed_depth, target: target, registry: registry, render_pattern: render_pattern)),
+    render_init_stmts: (stmts, shadowed_scope, shadowed_depth) => emit_unified_init_block_stmts(remaining: stmts, text: [], scope: shadowed_scope, depth: shadowed_depth, target: target, registry: registry, render_pattern: render_pattern))
 }
 
 fn emit_unified_typed_func_body(body: Node, target: RenderTarget, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int) -> String {

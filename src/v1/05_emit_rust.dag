@@ -1327,7 +1327,7 @@ fn rust_witness_type_arg_from_expected_type(emit_info: EmitGraphInfo, shared_typ
   }
 }
 
-fn rust_witness_type_arg_for_variant(variant_name: String, resolved_type: Node, fields: List<Node>, shared_types: Set<String>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
+fn rust_witness_type_arg_for_variant(variant_name: String, shadowed_resolved_type: Node, fields: List<Node>, shared_types: Set<String>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
   if variant_name == "Holds" {
     match rust_witness_type_arg_from_holds_value_field(fields: fields, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices) {
       Present { value: arg } => Present { value: arg }
@@ -1336,10 +1336,10 @@ fn rust_witness_type_arg_for_variant(variant_name: String, resolved_type: Node, 
   } else if variant_name == "Violates" {
     match rust_witness_type_arg_from_expected_type(emit_info: emit_info, shared_types: shared_types, source_indices: source_indices) {
       Present { value: arg } => Present { value: arg }
-      Absent => rust_witness_carrier_from_witness_headed_type_node(type_node: resolved_type, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices)
+      Absent => rust_witness_carrier_from_witness_headed_type_node(type_node: shadowed_resolved_type, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices)
     }
   } else {
-    rust_witness_carrier_from_type_node(type_node: resolved_type, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices)
+    rust_witness_carrier_from_type_node(type_node: shadowed_resolved_type, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices)
   }
 }
 
@@ -1356,13 +1356,13 @@ type WitnessCtorPathVerdict
   = WitnessCtorPathResolved { path: String }
   | WitnessCtorPathUnresolved { reason: String }
 
-fn rust_witness_variant_ctor_path(variant_name: String, ctor_name: String, effective_parent: String?, resolved_type: Node, fields: List<Node>, shared_types: Set<String>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> WitnessCtorPathVerdict {
+fn rust_witness_variant_ctor_path(variant_name: String, ctor_name: String, effective_parent: String?, shadowed_resolved_type: Node, fields: List<Node>, shared_types: Set<String>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> WitnessCtorPathVerdict {
   match effective_parent {
     Present { value: parent } =>
       if !rust_witness_parent_leaf(parent: parent) {
         WitnessCtorPathResolved { path: rust_variant_path(parent: parent, rust_name: variant_name) }
       } else {
-        match rust_witness_type_arg_for_variant(variant_name: variant_name, resolved_type: resolved_type, fields: fields, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices) {
+        match rust_witness_type_arg_for_variant(variant_name: variant_name, shadowed_resolved_type: shadowed_resolved_type, fields: fields, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices) {
           Present { value: arg } => WitnessCtorPathResolved { path: concat("Witness::<", arg, ">::", variant_name) }
           Absent => WitnessCtorPathUnresolved { reason: concat("witness carrier type arg unresolved for variant ", variant_name) }
         }
@@ -2980,8 +2980,8 @@ fn data_item_type_is_coproduct_wire_contract(item: Node, imports: List<Node>, so
   }
 }
 
-fn module_defines_local_coproduct_wire_contract_type(module_items: List<Node>, source_indices: Map<String, NewlineIndex>) -> Bool {
-  module_items
+fn module_defines_local_coproduct_wire_contract_type(shadowed_module_items: List<Node>, source_indices: Map<String, NewlineIndex>) -> Bool {
+  shadowed_module_items
     |> any(item =>
       (
         is_type_def_item(item: item)
@@ -2992,10 +2992,10 @@ fn module_defines_local_coproduct_wire_contract_type(module_items: List<Node>, s
     )
 }
 
-fn is_coproduct_wire_contract_row(item: Node, module_items: List<Node>, imports: List<Node>, source_indices: Map<String, NewlineIndex>) -> Bool {
+fn is_coproduct_wire_contract_row(item: Node, shadowed_module_items: List<Node>, imports: List<Node>, source_indices: Map<String, NewlineIndex>) -> Bool {
   if (item.module_item_kind != ModuleItemDataValue) {
     false
-  } else if module_defines_local_coproduct_wire_contract_type(module_items: module_items, source_indices: source_indices) {
+  } else if module_defines_local_coproduct_wire_contract_type(shadowed_module_items: shadowed_module_items, source_indices: source_indices) {
     false
   } else if !data_item_type_is_coproduct_wire_contract(item: item, imports: imports, source_indices: source_indices) {
     false
@@ -3027,21 +3027,21 @@ fn emit_coproduct_wire_contract_target_validation(contract_item: Node, local_cop
   }
 }
 
-fn emit_coproduct_wire_contract_validations(module_items: List<Node>, imports: List<Node>, local_coproduct_names: List<String>, source_indices: Map<String, NewlineIndex>) -> String {
+fn emit_coproduct_wire_contract_validations(shadowed_module_items: List<Node>, imports: List<Node>, local_coproduct_names: List<String>, source_indices: Map<String, NewlineIndex>) -> String {
   if local_coproduct_names |> count == 0 {
     ""
   } else {
-    module_items
-      |> filter(item => is_coproduct_wire_contract_row(item: item, module_items: module_items, imports: imports, source_indices: source_indices))
+    shadowed_module_items
+      |> filter(item => is_coproduct_wire_contract_row(item: item, shadowed_module_items: shadowed_module_items, imports: imports, source_indices: source_indices))
       |> map(item => emit_coproduct_wire_contract_target_validation(contract_item: item, local_coproduct_names: local_coproduct_names, source_indices: source_indices))
       |> filter(text => text != "")
       |> join(separator: "\n")
   }
 }
 
-fn resolve_local_coproduct_wire_policy(coproduct_name: String, all_unit_variants: Bool, module_items: List<Node>, imports: List<Node>, source_indices: Map<String, NewlineIndex>) -> RustEnumWireSerde? {
-  let contracts = module_items
-    |> filter(item => is_coproduct_wire_contract_row(item: item, module_items: module_items, imports: imports, source_indices: source_indices) && coproduct_wire_contract_targets(contract_item: item, coproduct_name: coproduct_name, source_indices: source_indices))
+fn resolve_local_coproduct_wire_policy(coproduct_name: String, all_unit_variants: Bool, shadowed_module_items: List<Node>, imports: List<Node>, source_indices: Map<String, NewlineIndex>) -> RustEnumWireSerde? {
+  let contracts = shadowed_module_items
+    |> filter(item => is_coproduct_wire_contract_row(item: item, shadowed_module_items: shadowed_module_items, imports: imports, source_indices: source_indices) && coproduct_wire_contract_targets(contract_item: item, coproduct_name: coproduct_name, source_indices: source_indices))
   if contracts |> count == 0 {
     none
   } else if contracts |> count == 1 {
@@ -3077,7 +3077,7 @@ fn resolve_local_coproduct_wire_policy(coproduct_name: String, all_unit_variants
 // with the contracts sibling's imports -- both call sites build them identically.
 fn resolve_emission_coproduct_wire_policy(coproduct_name: String, item: Node, wire_items: List<Node>, wire_imports: List<Node>, wire_contract_item: Node?, scoped_data_items: Map<String, List<Node>>, source_indices: Map<String, NewlineIndex>) -> RustEnumWireSerde {
   let all_unit_variants = item.children |> all(child => child.children |> count == 0)
-  match resolve_local_coproduct_wire_policy(coproduct_name: coproduct_name, all_unit_variants: all_unit_variants, module_items: wire_items, imports: wire_imports, source_indices: source_indices) {
+  match resolve_local_coproduct_wire_policy(coproduct_name: coproduct_name, all_unit_variants: all_unit_variants, shadowed_module_items: wire_items, imports: wire_imports, source_indices: source_indices) {
     Present { value: local_policy } => local_policy
     Absent =>
       if all_unit_variants {
@@ -6118,7 +6118,7 @@ fn emit_module_full_with_dispositions(typed_module: TypedModule, ctx: EmitRustCo
 fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, emit_info: EmitGraphInfo, shared_types: Set<String>, svc_module_map: Map<String, String>, data_items: Map<String, Node>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex, unlisted_type_names: List<String>) -> ModuleEmission {
   let m = typed_module.module
   let scope = module_emit_scope(typed_module: typed_module)
-  let emit_info = EmitGraphInfo {
+  let shadowed_emit_info = EmitGraphInfo {
     item_leaf_owner_modules: emit_info.item_leaf_owner_modules,
     bare_import_owner_index: emit_info.bare_import_owner_index,
     type_summaries: emit_info.type_summaries,
@@ -6169,7 +6169,7 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
         || is_type_decl_item(item: item, source_indices: scope.type_env.source_indices)
       )
       |> map(item => authored_name(env: scope.type_env, node: item)),
-    phantom_zst_marker_owed_names(markers: collect_phantom_zst_markers(items: typed_module.items, env: scope.type_env, emit_info: emit_info))
+    phantom_zst_marker_owed_names(markers: collect_phantom_zst_markers(items: typed_module.items, env: scope.type_env, emit_info: shadowed_emit_info))
   )
   let module_import_items = module_imports(n: m)
   let this_module_name = authored_name(env: scope.type_env, node: m)
@@ -6185,10 +6185,10 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
       && authored_name_at(source_indices: scope.type_env.source_indices, node: i) == "wire_contract")
     |> first
   let items_str = typed_module.items
-    |> map(item => emit_typed_item(item: item, module_name: authored_name(env: scope.type_env, node: m), registry: registry, scope: scope, shared_types: shared_types, emit_info: emit_info, wire_contract_item: wire_contract_item, data_items: scoped_data_items, module_items: wire_context_items, imports: wire_context_imports, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index))
+    |> map(item => emit_typed_item(item: item, module_name: authored_name(env: scope.type_env, node: m), registry: registry, scope: scope, shared_types: shared_types, emit_info: shadowed_emit_info, wire_contract_item: wire_contract_item, data_items: scoped_data_items, shadowed_module_items: wire_context_items, imports: wire_context_imports, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index))
     |> join(separator: "\n\n")
   let prelude = emit_prelude(module_name: this_module_name)
-  let rendered_imports = emit_imports(imports: module_imports(n: m), emit_info: emit_info, registry: registry, local_names: local_type_names, export_sets: export_sets, typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index, supplement_items: typed_module.items, module_env: Present { value: scope.type_env }, from_module: rust_module_emit_filename(module_name: this_module_name), applied_type_argument_names: applied_type_argument_names)
+  let rendered_imports = emit_imports(imports: module_imports(n: m), emit_info: shadowed_emit_info, registry: registry, local_names: local_type_names, export_sets: export_sets, typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index, supplement_items: typed_module.items, module_env: Present { value: scope.type_env }, from_module: rust_module_emit_filename(module_name: this_module_name), applied_type_argument_names: applied_type_argument_names)
   let imports_str = rendered_imports.text
   let dag_import_lines = if imports_str == "" { [] } else { imports_str |> split(delimiter: "\n") }
   let already_imported_names = concat(
@@ -6200,7 +6200,7 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
       unlisted_type_names: unlisted_type_names,
       this_module_name: authored_name(env: scope.type_env, node: m),
       registry: registry,
-      emit_info: emit_info,
+      emit_info: shadowed_emit_info,
       local_type_names: local_type_names,
       already_imported_names: already_imported_names,
       export_sets: export_sets,
@@ -6245,11 +6245,11 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
   let local_coproduct_names = typed_module.items
     |> filter(item => is_type_def_item(item: item) && is_coproduct_type(n: item))
     |> map(item => authored_name(env: scope.type_env, node: item))
-  let coproduct_wire_contract_validations = emit_coproduct_wire_contract_validations(module_items: wire_context_items, imports: wire_context_imports, local_coproduct_names: local_coproduct_names, source_indices: scope.type_env.source_indices)
+  let coproduct_wire_contract_validations = emit_coproduct_wire_contract_validations(shadowed_module_items: wire_context_items, imports: wire_context_imports, local_coproduct_names: local_coproduct_names, source_indices: scope.type_env.source_indices)
   let coproduct_wire_contract_validation_section = if coproduct_wire_contract_validations == "" { "" } else { concat(coproduct_wire_contract_validations, "\n\n") }
   let local_uses_str = if local_enum_uses |> count == 0 { "" }
     else { concat("\n", local_enum_uses |> join(separator: "\n")) }
-  let phantom_zst_markers = emit_module_phantom_zst_markers(items: typed_module.items, env: scope.type_env, emit_info: emit_info)
+  let phantom_zst_markers = emit_module_phantom_zst_markers(items: typed_module.items, env: scope.type_env, emit_info: shadowed_emit_info)
   let phantom_section = if phantom_zst_markers == "" { "" } else { concat("\n\n", phantom_zst_markers) }
   let module_emit_path = rust_module_emit_path(module_name: authored_name(env: scope.type_env, node: m))
   let module_attrs = if authored_name(env: scope.type_env, node: m) == "std.error_primitives" {
@@ -8171,7 +8171,7 @@ fn rust_kernel_grounded_type_decl(module_name: String, item_text: String) -> Str
 // carry, and which therefore stay as walls: the TYPE STRUCTURE axis (Conj/Disj vs leaf vs opaque),
 // which splits one kind and keeps its predicates; and the PRESENCE of body / type_annotation, which
 // stays optional on Node, so the function and data arms match rather than unwrap.
-fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemInfo>, scope: InferScope, shared_types: Set<String>, emit_info: EmitGraphInfo, wire_contract_item: Node?, data_items: Map<String, List<Node>>, module_items: List<Node>, imports: List<Node>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex) -> String {
+fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemInfo>, scope: InferScope, shared_types: Set<String>, emit_info: EmitGraphInfo, wire_contract_item: Node?, data_items: Map<String, List<Node>>, shadowed_module_items: List<Node>, imports: List<Node>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex) -> String {
   let env = scope.type_env
   let qualified_name = concat(module_name, ".", authored_name(env: env, node: item))
   let item_text = authored_name(env: env, node: item)
@@ -8186,7 +8186,7 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
         match rust_kernel_grounded_type_decl(module_name: module_name, item_text: item_text) {
           Present { value: grounded_decl } => grounded_decl
           Absent =>
-            emit_type_def_from_connective(item: item, recursive_types: emit_info.recursive_type_set, shared_types: shared_types, env: env, emit_info: emit_info, wire_contract_item: wire_contract_item, data_items: data_items, module_items: module_items, imports: imports)
+            emit_type_def_from_connective(item: item, recursive_types: emit_info.recursive_type_set, shared_types: shared_types, env: env, emit_info: emit_info, wire_contract_item: wire_contract_item, data_items: data_items, shadowed_module_items: shadowed_module_items, imports: imports)
         }
       } else if is_type_alias_item(item: item, source_indices: env.source_indices) {
 
@@ -8365,7 +8365,7 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
       if item.children |> count == 0 {
         emit_rust_item_refusal(item_text: item_text, reason: "service declares no operations")
       } else {
-        emit_service_def(item: item, registry: registry, shared_types: shared_types, env: env, emit_info: emit_info, data_values: service_data_values(items: module_items), imported_data_values: service_imported_data_values(module_name: module_name, module_index: module_index, source_indices: env.source_indices))
+        emit_service_def(item: item, registry: registry, shared_types: shared_types, env: env, emit_info: emit_info, data_values: service_data_values(items: shadowed_module_items), imported_data_values: service_imported_data_values(module_name: module_name, module_index: module_index, source_indices: env.source_indices))
       }
     ModuleItemResource =>
       emit_resource_def(item: item, shared_types: shared_types, env: env)
@@ -8601,7 +8601,7 @@ fn emit_item_clone_bound_refusal(item: Node, item_name: String, emit_info: EmitG
 // a plain-field positive control, and a converse control requiring that a callable over UNBOUNDED
 // parameters still emits bare), PLUS the regen fixed point over the live callable-field carriers
 // as the regression control that the 16 derive carriers did not gain a header bound.
-fn emit_type_def_from_connective(item: Node, recursive_types: Set<String>, shared_types: Set<String>, env: TypeEnv, emit_info: EmitGraphInfo, wire_contract_item: Node?, data_items: Map<String, List<Node>>, module_items: List<Node>, imports: List<Node>) -> String {
+fn emit_type_def_from_connective(item: Node, recursive_types: Set<String>, shared_types: Set<String>, env: TypeEnv, emit_info: EmitGraphInfo, wire_contract_item: Node?, data_items: Map<String, List<Node>>, shadowed_module_items: List<Node>, imports: List<Node>) -> String {
   let item_text = authored_name(env: env, node: item)
   let is_product = is_product_type(n: item)
   if is_product {
@@ -8642,7 +8642,7 @@ fn emit_type_def_from_connective(item: Node, recursive_types: Set<String>, share
     let type_params = emit_type_params(params: item.params, source_indices: env.source_indices)
     concat(rust_visibility_prefix(), "type ", item_text, type_params, " = ", render_rust_diagnostics_carrier_applied(shared_types: shared_types), ";")
   } else {
-    let serde_policy = resolve_emission_coproduct_wire_policy(coproduct_name: item_text, item: item, wire_items: module_items, wire_imports: imports, wire_contract_item: wire_contract_item, scoped_data_items: data_items, source_indices: env.source_indices)
+    let serde_policy = resolve_emission_coproduct_wire_policy(coproduct_name: item_text, item: item, wire_items: shadowed_module_items, wire_imports: imports, wire_contract_item: wire_contract_item, scoped_data_items: data_items, source_indices: env.source_indices)
     let rename_validations = variant_rename_validations_for_policy(children: item.children, env: env, serde_policy: serde_policy)
     let policy_validation = match serde_policy.error_message {
       Present { value: message } => emit_rust_compile_error_item(message: message)
@@ -8676,17 +8676,17 @@ fn emit_type_def_from_connective(item: Node, recursive_types: Set<String>, share
     )
     let clone_bound_refusal = emit_item_clone_bound_refusal(item: item, item_name: item_text, emit_info: emit_info, source_indices: env.source_indices)
     let enum_text = emit_enum_from_children(name: item_text, type_params: type_params, generic_param_names: generic_param_names, header_clone_param_names: header_clone_param_names, children: item.children, recursive_types: recursive_types, shared_types: shared_types, env: env, serde_policy: serde_policy, emit_info: emit_info)
-    let validations = if clone_bound_refusal == "" {
+    let shadowed_validations = if clone_bound_refusal == "" {
       validations
     } else if validations == "" {
       clone_bound_refusal
     } else {
       concat(validations, "\n", clone_bound_refusal)
     }
-    if validations == "" {
+    if shadowed_validations == "" {
       enum_text
     } else {
-      concat(validations, "\n", enum_text)
+      concat(shadowed_validations, "\n", enum_text)
     }
   }
 }
@@ -8713,8 +8713,8 @@ type RecordLiteralPhantom
   | RecordLiteralNoPhantomField
   | RecordLiteralDeclarationUnresolved { cause: String }
 
-fn record_literal_phantom_field(resolved_type: Node, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> RecordLiteralPhantom {
-  match resolve_type_decl_reference(index: emit_info.type_decl_items, type_expr: resolved_type, source_indices: source_indices) {
+fn record_literal_phantom_field(shadowed_resolved_type: Node, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> RecordLiteralPhantom {
+  match resolve_type_decl_reference(index: emit_info.type_decl_items, type_expr: shadowed_resolved_type, source_indices: source_indices) {
     TypeDeclResolved { identity: _, decl: decl } =>
       if (decl.connective == Conj) {
         let pnames = decl.params |> map(p => generic_param_name_at(n: p, source_indices: source_indices))
@@ -10749,7 +10749,7 @@ fn emit_func_def(
   let ret_str = emit_func_inferred(inferred: inferred, shared_types: shared_types, source_indices: scope.type_env.source_indices, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env)
   let body_scope = build_params_scope(scope: with(scope, { caller_decl_name: name }), params: params)
   let si = scope.type_env.source_indices
-  let body_scope = fold(uses, init: body_scope, f: (s, u) =>
+  let shadowed_body_scope = fold(uses, init: body_scope, f: (s, u) =>
     extend_scope(scope: s, name: resource_use_name_at(n: u, source_indices: si), resolved: resource_use_resource(n: u), provenance: SubValueUnknown)
   )
   let use_tco = is_tco_eligible(id: DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, registry: registry, source_indices: si)
@@ -10757,11 +10757,11 @@ fn emit_func_def(
     let value_params = emit_tco_params(params: params, generic_param_names: [], shared_types: shared_types, source_indices: si, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env)
     let effect_params = emit_func_params(params: [], uses: uses, service_names: service_names, shared_types: shared_types, source_indices: si, read_only_params: emit_info.read_only_params, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env)
     let all_params = [value_params, effect_params] |> filter(part => part != "") |> join(separator: ", ")
-    let loop_body = emit_typed_tco_body(texpr: body, fn_name: name, params: params, registry: registry, scope: body_scope, depth: depth + 1, shared_types: shared_types, emit_info: emit_info)
+    let loop_body = emit_typed_tco_body(texpr: body, fn_name: name, params: params, registry: registry, scope: shadowed_body_scope, depth: depth + 1, shared_types: shared_types, emit_info: emit_info)
     return concat(rust_visibility_prefix(), rust_items().async_prefix, rust_items().func_keyword, " ", emit_ident(name: name, target: Rust),
       "(", all_params, ")", ret_str, " {\n    Ok(", loop_body, ")\n}")
   }
-  let body_str = emit_func_body(body: body, registry: registry, scope: body_scope, depth: depth + 1, shared_types: shared_types, emit_info: emit_info)
+  let body_str = emit_func_body(body: body, registry: registry, scope: shadowed_body_scope, depth: depth + 1, shared_types: shared_types, emit_info: emit_info)
   let items = rust_items()
   concat(rust_visibility_prefix(), items.async_prefix, items.func_keyword, " ", emit_ident(name: name, target: Rust),
     "(", params_str, ")", ret_str, " {\n",
@@ -11053,9 +11053,9 @@ fn needs_reference_node(n: Node, source_indices: Map<String, NewlineIndex>) -> B
   if n.connective != NoConnective || n.children |> count > 0 {
     true
   } else {
-    let is_copy = is_rust_value_type(n: n, source_indices: source_indices)
+    let shadowed_is_copy = is_rust_value_type(n: n, source_indices: source_indices)
       || (is_product_type(n: n) && n.children |> count == 0)
-    is_copy == false
+    shadowed_is_copy == false
   }
 }
 
@@ -12206,7 +12206,7 @@ fn effective_variant_parent_from_resolved(leaf_name: String, rt: Node, binding_k
 // The lexical scope's answer is consumed here, once, for both value-reference emitters (emit_var_ref and
 // emit_typed_expr_base both reach a variant parent only through this fn): LocalValueBinding and
 // MatchBoundBinding are lexical, so no variant parent; every other kind keeps the existing resolution.
-fn effective_variant_parent(name: String, binding_kind: VarBindingKind?, resolved_type: InferredNode?, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
+fn effective_variant_parent(name: String, binding_kind: VarBindingKind?, shadowed_resolved_type: InferredNode?, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
   match binding_kind {
     Present { value: LocalValueBinding } => none
     Present { value: MatchBoundBinding } => none
@@ -12219,7 +12219,7 @@ fn effective_variant_parent(name: String, binding_kind: VarBindingKind?, resolve
       match cached {
         Present { value: parent } => Present { value: parent }
         Absent =>
-          match resolved_type {
+          match shadowed_resolved_type {
             Present { value: Resolved { node: rt } } =>
               effective_variant_parent_from_resolved(leaf_name: leaf_name, rt: rt, binding_kind: binding_kind, emit_info: emit_info, source_indices: source_indices)
             _ => variant_parent_from_binding_kind(binding_kind: binding_kind)
@@ -12296,8 +12296,8 @@ fn emit_value_ref_ident(name: String, self_module: String, registry: Map<String,
 // a named counted interim INSIDE this single decision with an explicit dissolution trigger — never
 // restore an escaping Optional default at callers.
 
-fn emit_none_keyword_for_resolved_type(resolved_type: InferredNode?) -> String {
-  match resolved_type {
+fn emit_none_keyword_for_resolved_type(shadowed_resolved_type: InferredNode?) -> String {
+  match shadowed_resolved_type {
     Present { value: Resolved { node: rt } } =>
       match rt.return_cardinality {
         CardOptional => emit_keyword(key: "null", target: Rust)
@@ -12307,11 +12307,11 @@ fn emit_none_keyword_for_resolved_type(resolved_type: InferredNode?) -> String {
   }
 }
 
-fn emit_var_ref(name: String, binding_kind: VarBindingKind?, resolved_type: InferredNode?, shared_types: Set<String>, registry: Map<String, ItemInfo>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>, module_name: String) -> String {
+fn emit_var_ref(name: String, binding_kind: VarBindingKind?, shadowed_resolved_type: InferredNode?, shared_types: Set<String>, registry: Map<String, ItemInfo>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>, module_name: String) -> String {
   let resolved_name = value_ref_normalize_self_module(name: name, module_name: module_name)
   let leaf_name = value_ref_qualified_leaf(name: resolved_name)
-  let variant_parent = effective_variant_parent(name: resolved_name, binding_kind: binding_kind, resolved_type: resolved_type, emit_info: emit_info, source_indices: source_indices)
-  if (leaf_name == "none" || leaf_name == "None") && variant_parent == none { emit_none_keyword_for_resolved_type(resolved_type: resolved_type) }
+  let variant_parent = effective_variant_parent(name: resolved_name, binding_kind: binding_kind, shadowed_resolved_type: shadowed_resolved_type, emit_info: emit_info, source_indices: source_indices)
+  if (leaf_name == "none" || leaf_name == "None") && variant_parent == none { emit_none_keyword_for_resolved_type(shadowed_resolved_type: shadowed_resolved_type) }
   else if leaf_name == "true" || leaf_name == "false" { emit_keyword(key: leaf_name, target: Rust) }
   else if rust_native_variant_spelling_of_binding(binding_kind: binding_kind, leaf_name: leaf_name) != none {
     match rust_native_variant_spelling_of_binding(binding_kind: binding_kind, leaf_name: leaf_name) {
@@ -12352,7 +12352,7 @@ fn emit_var_ref(name: String, binding_kind: VarBindingKind?, resolved_type: Infe
                 ident
               } else if moves_by_value {
                 ident
-              } else { match resolved_type {
+              } else { match shadowed_resolved_type {
                 Present { value: _ } => apply_type_template1(template: sharing.clone_value, arg0: ident)
                 _ => ident
               } }
@@ -12363,7 +12363,7 @@ fn emit_var_ref(name: String, binding_kind: VarBindingKind?, resolved_type: Infe
             let ident = emit_value_ref_ident(name: resolved_name, self_module: module_name, registry: registry, emit_info: emit_info)
             let ident_str = if moves_by_value {
               ident
-            } else { match resolved_type {
+            } else { match shadowed_resolved_type {
               Present { value: _ } => apply_type_template1(template: sharing.clone_value, arg0: ident)
               _ => ident
             } }
@@ -12393,7 +12393,7 @@ type ValueRefRouting
 fn classify_value_ref(texpr: Node, module_name: String, binding_kind: VarBindingKind?, registry: Map<String, ItemInfo>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> ValueRefRouting {
   let n = expr_var_name_at(texpr: texpr, source_indices: source_indices)
   let leaf_name = value_ref_qualified_leaf(name: n)
-  let variant_parent = effective_variant_parent(name: n, binding_kind: binding_kind, resolved_type: texpr.inferred, emit_info: emit_info, source_indices: source_indices)
+  let variant_parent = effective_variant_parent(name: n, binding_kind: binding_kind, shadowed_resolved_type: texpr.inferred, emit_info: emit_info, source_indices: source_indices)
   if (leaf_name == "none" || leaf_name == "None") && variant_parent == none {
     ValueRefKeywordNone
   } else if leaf_name == "true" || leaf_name == "false" {
@@ -12416,7 +12416,7 @@ fn emit_typed_expr_base(texpr: Node, registry: Map<String, ItemInfo>, scope: Inf
   match texpr.expr_data {
     ExprVar { binding_kind: binding_kind } =>
       match classify_value_ref(texpr: texpr, module_name: scope.module_name, binding_kind: binding_kind, registry: registry, emit_info: emit_info, source_indices: si) {
-        ValueRefKeywordNone => emit_none_keyword_for_resolved_type(resolved_type: texpr.inferred)
+        ValueRefKeywordNone => emit_none_keyword_for_resolved_type(shadowed_resolved_type: texpr.inferred)
         ValueRefKeywordBool { leaf_name: leaf_name } => emit_keyword(key: leaf_name, target: Rust)
         ValueRefNative { spelling: spelling } => spelling
         ValueRefVariant { leaf_name: leaf_name, enum_name: enum_name } =>
@@ -12963,7 +12963,7 @@ fn emit_rust_expr_var(expr: Node, registry: Map<String, ItemInfo>, shared_types:
       let occurrence_info = if moved_here {
         with(emit_info, { movable: set_insert(emit_info.movable, n) })
       } else { emit_info }
-      emit_var_ref(name: n, binding_kind: binding_kind, resolved_type: expr.inferred, shared_types: shared_types, registry: registry, emit_info: occurrence_info, source_indices: source_indices, module_name: module_name)
+      emit_var_ref(name: n, binding_kind: binding_kind, shadowed_resolved_type: expr.inferred, shared_types: shared_types, registry: registry, emit_info: occurrence_info, source_indices: source_indices, module_name: module_name)
       }
     _ => emit_error_expr(message: "emit_rust_expr_var expected ExprVar", target: Rust)
   }
@@ -13284,11 +13284,11 @@ fn emit_rust_expr_record_lit(expr: Node, registry: Map<String, ItemInfo>, scope:
           }
         Absent => ()
       }
-      let raw = emit_typed_record_lit(type_name: peeled_type_name, fields: fs, parent_enum: parent_enum, resolved_type: expanded_rt, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+      let raw = emit_typed_record_lit(type_name: peeled_type_name, fields: fs, parent_enum: parent_enum, shadowed_resolved_type: expanded_rt, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
       let rc_name = match parent_enum {
         Present { value: en } => en
         Absent =>
-          match contextual_variant_parent(variant_name: variant_name, parent_enum: parent_enum, resolved_type: expanded_rt, emit_info: emit_info, source_indices: si) {
+          match contextual_variant_parent(variant_name: variant_name, parent_enum: parent_enum, shadowed_resolved_type: expanded_rt, emit_info: emit_info, source_indices: si) {
             Present { value: p } => p
             Absent =>
 
@@ -13497,9 +13497,9 @@ fn is_enum_type_name(type_name: String, type_summaries: TypeSummaryIndex) -> Typ
   is_enum_in_summaries(type_summaries: type_summaries, type_name: type_name)
 }
 
-fn contextual_variant_parent_from_type_name(variant_name: String, resolved_type: Node, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
-  let rt_name = authored_name_at(source_indices: source_indices, node: resolved_type)
-  if resolved_type.ident_span != none && rt_name != variant_name && match variant_belongs_to_enum(type_summaries: emit_info.type_summaries, variant_name: variant_name, enum_name: rt_name) {
+fn contextual_variant_parent_from_type_name(variant_name: String, shadowed_resolved_type: Node, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
+  let rt_name = authored_name_at(source_indices: source_indices, node: shadowed_resolved_type)
+  if shadowed_resolved_type.ident_span != none && rt_name != variant_name && match variant_belongs_to_enum(type_summaries: emit_info.type_summaries, variant_name: variant_name, enum_name: rt_name) {
     QuestionDecided { value: v } => v
     _ => false
   } {
@@ -13509,15 +13509,15 @@ fn contextual_variant_parent_from_type_name(variant_name: String, resolved_type:
   }
 }
 
-fn contextual_variant_parent_absent(variant_name: String, resolved_type: Node, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
-  match resolved_type.return_cardinality {
+fn contextual_variant_parent_absent(variant_name: String, shadowed_resolved_type: Node, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
+  match shadowed_resolved_type.return_cardinality {
     CardOptional =>
-      if is_optional_variant_name(name: variant_name) { Present { value: "Optional" } } else { contextual_variant_parent_from_type_name(variant_name: variant_name, resolved_type: resolved_type, emit_info: emit_info, source_indices: source_indices) }
-    _ => contextual_variant_parent_from_type_name(variant_name: variant_name, resolved_type: resolved_type, emit_info: emit_info, source_indices: source_indices)
+      if is_optional_variant_name(name: variant_name) { Present { value: "Optional" } } else { contextual_variant_parent_from_type_name(variant_name: variant_name, shadowed_resolved_type: shadowed_resolved_type, emit_info: emit_info, source_indices: source_indices) }
+    _ => contextual_variant_parent_from_type_name(variant_name: variant_name, shadowed_resolved_type: shadowed_resolved_type, emit_info: emit_info, source_indices: source_indices)
   }
 }
 
-fn contextual_variant_parent(variant_name: String, parent_enum: String?, resolved_type: Node, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
+fn contextual_variant_parent(variant_name: String, parent_enum: String?, shadowed_resolved_type: Node, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
   match parent_enum {
     Present { value: explicit_parent } =>
       if match variant_belongs_to_enum(type_summaries: emit_info.type_summaries, variant_name: variant_name, enum_name: explicit_parent) {
@@ -13526,7 +13526,7 @@ fn contextual_variant_parent(variant_name: String, parent_enum: String?, resolve
       } {
         Present { value: explicit_parent }
       } else { none }
-    Absent => contextual_variant_parent_absent(variant_name: variant_name, resolved_type: resolved_type, emit_info: emit_info, source_indices: source_indices)
+    Absent => contextual_variant_parent_absent(variant_name: variant_name, shadowed_resolved_type: shadowed_resolved_type, emit_info: emit_info, source_indices: source_indices)
   }
 }
 
@@ -14448,7 +14448,7 @@ fn lambda_scope_from_children(scope: InferScope, params: List<String>, param_nod
     let param_type = match param_nodes |> skip(idx) |> first {
       Present { value: pn } =>
         match pn.inferred {
-          Present { value: Resolved { node: resolved_type } } => resolved_type
+          Present { value: Resolved { node: shadowed_resolved_type } } => shadowed_resolved_type
           _ => type_variable_node(id: "lambda_param")
         }
       Absent => type_variable_node(id: "lambda_param")
@@ -15952,7 +15952,7 @@ fn emit_typed_match_arm_strs(arms: List<Node>, registry: Map<String, ItemInfo>, 
     let absent_arm_index = match_unguarded_absent_arm_index(arm_nodes: arms)
     arms |> enumerate |> map(pair =>
       emit_typed_match_arm(arm: pair.second, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, scrut_type: scrut_type, match_result_type: match_result_type, string_from_mode: false, scrutinee_unwrapped: scrutinee_unwrapped,
-        present_binding: optional_match_arm_sees_present_value(scrutinee_type: scrut_rt, arm_pattern: arm_pattern(n: pair.second), arm_index: pair.first, absent_arm_index: absent_arm_index))
+        present_binding: optional_match_arm_sees_present_value(scrutinee_type: scrut_rt, shadowed_arm_pattern: arm_pattern(n: pair.second), arm_index: pair.first, absent_arm_index: absent_arm_index))
     )
   } else {
     rc_grouped_match_arm_strs(arms: arms, scope: scope, shared_types: shared_types, emit_info: emit_info, scrut_type: scrut_type, allow_deeper: true,
@@ -16028,7 +16028,7 @@ fn emit_typed_match(scrutinee: Node, arms: List<Node>, registry: Map<String, Ite
   } else if needs_string_from {
     let sf_absent_arm_index = match_unguarded_absent_arm_index(arm_nodes: arms)
     let sf_arm_strs = arms |> enumerate |> map(pair => emit_typed_match_arm(arm: pair.second, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, scrut_type: scrut_type, match_result_type: match_result_type, string_from_mode: true, scrutinee_unwrapped: false,
-      present_binding: optional_match_arm_sees_present_value(scrutinee_type: resolved_type(n: scrutinee), arm_pattern: arm_pattern(n: pair.second), arm_index: pair.first, absent_arm_index: sf_absent_arm_index)))
+      present_binding: optional_match_arm_sees_present_value(scrutinee_type: resolved_type(n: scrutinee), shadowed_arm_pattern: arm_pattern(n: pair.second), arm_index: pair.first, absent_arm_index: sf_absent_arm_index)))
     let sf_arms_str = sf_arm_strs |> join(separator: "\n")
     concat("match ", scrut_str, " {\n", sf_arms_str, "\n}")
   } else {
@@ -16043,7 +16043,7 @@ fn emit_typed_match_arm_body_str(arm: Node, registry: Map<String, ItemInfo>, sco
     ExprVar { binding_kind: body_binding_kind } =>
       let body_name = expr_var_name_at(texpr: arm_b, source_indices: si)
       if variant_parent_from_binding_kind(binding_kind: body_binding_kind) != none {
-        emit_var_ref(name: body_name, binding_kind: body_binding_kind, resolved_type: Present { value: Resolved { node: match_result_type } }, shared_types: shared_types, registry: registry, emit_info: emit_info, source_indices: si, module_name: scope.module_name)
+        emit_var_ref(name: body_name, binding_kind: body_binding_kind, shadowed_resolved_type: Present { value: Resolved { node: match_result_type } }, shared_types: shared_types, registry: registry, emit_info: emit_info, source_indices: si, module_name: scope.module_name)
       } else {
         emit_typed_expr(texpr: arm_b, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
       }
@@ -16501,7 +16501,7 @@ fn emit_field_value_with_context(field_value: Node, struct_node: Node, outer_typ
             Absent => pe
           }
           let nested_rt = expand_type_for_field_access(n: resolved_type(n: field_value), env: scope.type_env, module_name: scope.module_name).resolved
-          let raw = emit_typed_record_lit(type_name: tn, fields: inner_fields, parent_enum: corrected_parent, resolved_type: nested_rt, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+          let raw = emit_typed_record_lit(type_name: tn, fields: inner_fields, parent_enum: corrected_parent, shadowed_resolved_type: nested_rt, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
           let rc_name = match corrected_parent {
             Present { value: en } => en
             Absent => variant_name
@@ -16676,13 +16676,13 @@ fn find_unique_struct_name_by_fields(field_names: List<String>, type_summaries: 
 // enum the resolved type is when the variant belongs to it, else the literal's own bare parent. ONE
 // judgment, read by the Cons lowering below and by tail recursion modulo cons (trmc_cons_tail_call), so
 // the two cannot disagree on which literals are the FreeMonoid carrier's Cons.
-fn record_lit_variant_parent(variant_surface_name: String, bare_parent_enum: String?, resolved_type: Node, emit_info: EmitGraphInfo, si: Map<String, NewlineIndex>) -> String? {
-  match contextual_variant_parent(variant_name: variant_surface_name, parent_enum: bare_parent_enum, resolved_type: resolved_type, emit_info: emit_info, source_indices: si) {
+fn record_lit_variant_parent(variant_surface_name: String, bare_parent_enum: String?, shadowed_resolved_type: Node, emit_info: EmitGraphInfo, si: Map<String, NewlineIndex>) -> String? {
+  match contextual_variant_parent(variant_name: variant_surface_name, parent_enum: bare_parent_enum, shadowed_resolved_type: shadowed_resolved_type, emit_info: emit_info, source_indices: si) {
     Present { value: context_parent } => Present { value: context_parent }
     Absent =>
-      let rt_is_type_var = if resolved_type.inferred != none { is_type_variable(inferred: resolved_type.inferred.value) } else { false }
-      let rt_name = qualified_last_segment(name: authored_name_at(source_indices: si, node: resolved_type))
-      if resolved_type.ident_span != none && rt_name != variant_surface_name && !rt_is_type_var && rt_name != "Error"
+      let rt_is_type_var = if shadowed_resolved_type.inferred != none { is_type_variable(inferred: shadowed_resolved_type.inferred.value) } else { false }
+      let rt_name = qualified_last_segment(name: authored_name_at(source_indices: si, node: shadowed_resolved_type))
+      if shadowed_resolved_type.ident_span != none && rt_name != variant_surface_name && !rt_is_type_var && rt_name != "Error"
         && match variant_belongs_to_enum(type_summaries: emit_info.type_summaries, variant_name: variant_surface_name, enum_name: rt_name) {
           QuestionDecided { value: v } => v
           _ => false
@@ -16701,13 +16701,13 @@ fn record_lit_is_host_freemonoid_cons(tn: String, effective_parent: String?) -> 
   tn == "Cons" && parent_enum_is_freemonoid(p: effective_parent)
 }
 
-fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: String?, resolved_type: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
-  let struct_name = explicit_record_struct_name(type_name: type_name, inferred_node: resolved_type, shared_types: shared_types, source_indices: scope.type_env.source_indices)
+fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: String?, shadowed_resolved_type: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+  let struct_name = explicit_record_struct_name(type_name: type_name, inferred_node: shadowed_resolved_type, shared_types: shared_types, source_indices: scope.type_env.source_indices)
   let qualified_name = match struct_name {
     Present { value: sn } => Present { value: sn }
     Absent =>
-      let rt_name = authored_name_at(source_indices: scope.type_env.source_indices, node: resolved_type)
-      if resolved_type.ident_span != none && (type_summary_decided(index: emit_info.type_summaries, key: rt_name) != none) {
+      let rt_name = authored_name_at(source_indices: scope.type_env.source_indices, node: shadowed_resolved_type)
+      if shadowed_resolved_type.ident_span != none && (type_summary_decided(index: emit_info.type_summaries, key: rt_name) != none) {
         Present { value: rt_name }
       } else { none }
   }
@@ -16725,8 +16725,8 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
   }
   match bare_qualified_name {
     Absent =>
-      let is_product = is_product_type(n: resolved_type)
-      if is_product && resolved_type.ident_span == none {
+      let is_product = is_product_type(n: shadowed_resolved_type)
+      if is_product && shadowed_resolved_type.ident_span == none {
         if fields |> count == 1 {
           match fields |> first {
             Present { value: f } =>
@@ -16815,7 +16815,7 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
       let tn_is_known_struct = (type_summary_decided(index: emit_info.type_summaries, key: tn) != none)
       let ctor_name = if tn_is_known_struct { tn }
         else {
-          let resolved_struct = resolve_node(n: resolved_type, env: scope.type_env, module_name: scope.module_name).resolved
+          let resolved_struct = resolve_node(n: shadowed_resolved_type, env: scope.type_env, module_name: scope.module_name).resolved
           if (resolved_struct.connective == Conj) {
             let resolved_field_names = resolved_struct.children |> map(c => authored_name_at(source_indices: si, node: c))
             match find_unique_struct_name_by_fields(field_names: resolved_field_names, type_summaries: emit_info.type_summaries) {
@@ -16825,7 +16825,7 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
           } else { tn }
         }
       let ctor_alias_resolved = ctor_name != tn
-      let effective_parent = record_lit_variant_parent(variant_surface_name: variant_surface_name, bare_parent_enum: bare_parent_enum, resolved_type: resolved_type, emit_info: emit_info, si: si)
+      let effective_parent = record_lit_variant_parent(variant_surface_name: variant_surface_name, bare_parent_enum: bare_parent_enum, shadowed_resolved_type: shadowed_resolved_type, emit_info: emit_info, si: si)
       let host_freemonoid_cons = record_lit_is_host_freemonoid_cons(tn: tn, effective_parent: effective_parent)
       if host_freemonoid_cons {
         let head_val = match fields |> filter(f => field_init_node_name_at(n: f, source_indices: si) == "head") |> first {
@@ -16839,14 +16839,14 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
         return concat("{ let mut __cons_v = (*", tail_val, ").clone(); __cons_v.insert(0, ", head_val, "); __cons_v }")
       }
       let variant_leaf = qualified_last_segment(name: variant_surface_name)
-      let optional_variant = is_optional_variant_name(name: variant_leaf) && (is_optional_parent(parent_enum: bare_parent_enum) || is_optional_parent(parent_enum: effective_parent) || resolved_type.return_cardinality == CardOptional)
+      let optional_variant = is_optional_variant_name(name: variant_leaf) && (is_optional_parent(parent_enum: bare_parent_enum) || is_optional_parent(parent_enum: effective_parent) || shadowed_resolved_type.return_cardinality == CardOptional)
       let rust_tn = if optional_variant {
         rust_optional_variant_spelling(name: variant_leaf)
       } else { tn }
       let ctor_verdict = if optional_variant {
         WitnessCtorPathResolved { path: rust_tn }
       } else {
-        rust_witness_variant_ctor_path(variant_name: rust_tn, ctor_name: ctor_name, effective_parent: effective_parent, resolved_type: resolved_type, fields: fields, shared_types: shared_types, emit_info: emit_info, source_indices: si)
+        rust_witness_variant_ctor_path(variant_name: rust_tn, ctor_name: ctor_name, effective_parent: effective_parent, shadowed_resolved_type: shadowed_resolved_type, fields: fields, shared_types: shared_types, emit_info: emit_info, source_indices: si)
       }
       let display_tn = match ctor_verdict {
         WitnessCtorPathResolved { path: p } => p
@@ -16860,7 +16860,7 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
           Absent => concat(display_tn, " {}")
         }
       } else if fields |> count == 0 {
-        let host_freemonoid_carrier = authored_name_at(source_indices: si, node: resolved_type)
+        let host_freemonoid_carrier = authored_name_at(source_indices: si, node: shadowed_resolved_type)
         match rust_seed_host_freemonoid_empty(carrier_name: host_freemonoid_carrier) {
           Present { value: grounded } => grounded
           Absent => concat(display_tn, " {}")
@@ -16878,7 +16878,7 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
           match fields |> first {
             Present { value: f } =>
               let f_value = field_init_node_value(n: f)
-              let val_str = emit_field_value_with_context(field_value: f_value, struct_node: resolved_type, outer_type_name: bare_qualified_name, field_name: "0", registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+              let val_str = emit_field_value_with_context(field_value: f_value, struct_node: shadowed_resolved_type, outer_type_name: bare_qualified_name, field_name: "0", registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
               let needs_wrap = is_optional_struct_field(emit_info: emit_info, struct_name: variant_summary_name, field_name: "0")
                 && is_already_optional(texpr: f_value, emit_info: emit_info, scope: scope) == false
               let field_val = if needs_wrap {
@@ -16890,7 +16890,7 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
         } else {
         let field_strs = fields |> map(f =>
           let f_name = field_init_node_name_at(n: f, source_indices: scope.type_env.source_indices)
-          let stored_val = emit_stored_record_field(f: f, resolved_type: resolved_type, outer_type_name: bare_qualified_name, summary_name: variant_summary_name, ctor_name: ctor_name, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+          let stored_val = emit_stored_record_field(f: f, shadowed_resolved_type: shadowed_resolved_type, outer_type_name: bare_qualified_name, summary_name: variant_summary_name, ctor_name: ctor_name, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
           concat("    ", emit_ident(name: f_name, target: Rust), ": ", stored_val, ",")
         )
         let provided_names = fields |> map(f => field_init_node_name_at(n: f, source_indices: scope.type_env.source_indices))
@@ -16928,7 +16928,7 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
           Absent => []
         }
 
-        let phantom_strs = match record_literal_phantom_field(resolved_type: resolved_type, emit_info: emit_info, source_indices: si) {
+        let phantom_strs = match record_literal_phantom_field(shadowed_resolved_type: shadowed_resolved_type, emit_info: emit_info, source_indices: si) {
           RecordLiteralPhantomField => [concat("    ", rust_phantom_field_name(), ": std::marker::PhantomData,")]
           RecordLiteralNoPhantomField => []
           RecordLiteralDeclarationUnresolved { cause: cause } => return emit_rust_compile_error_expr(message: concat("record literal's type names no single declaration, so whether it carries a phantom field is undecided: ", cause))
@@ -16965,10 +16965,10 @@ fn record_field_storage(f_name: String, f_value: Node, summary_name: String, cto
 // wrapped Some(..) when the field is optional and the value is not already, then wrapped for the
 // field's storage (callable Rc, Box). The struct literal and the dying-base reuse form both read it,
 // so the two cannot disagree on what a field holds.
-fn emit_stored_record_field(f: Node, resolved_type: Node, outer_type_name: String?, summary_name: String, ctor_name: String, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_stored_record_field(f: Node, shadowed_resolved_type: Node, outer_type_name: String?, summary_name: String, ctor_name: String, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
   let f_name = field_init_node_name_at(n: f, source_indices: scope.type_env.source_indices)
   let f_value = field_init_node_value(n: f)
-  let val_str = emit_field_value_with_context(field_value: f_value, struct_node: resolved_type, outer_type_name: outer_type_name, field_name: f_name, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+  let val_str = emit_field_value_with_context(field_value: f_value, struct_node: shadowed_resolved_type, outer_type_name: outer_type_name, field_name: f_name, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   let field_val = match record_field_storage(f_name: f_name, f_value: f_value, summary_name: summary_name, ctor_name: ctor_name, scope: scope, shared_types: shared_types, emit_info: emit_info) {
     StoredPromotedToSome => concat("Some(", val_str, ")")
     StoredOptionalSlot => val_str
@@ -17065,14 +17065,14 @@ fn dying_literal_plan(lit: Node, registry: Map<String, ItemInfo>, scope: InferSc
                 struct_name: inner_tn,
                 inits: inner_fields |> map(g => DyingLitInit {
                   name: field_init_node_name_at(n: g, source_indices: si),
-                  stored: emit_stored_record_field(f: g, resolved_type: inner_rt, outer_type_name: Present { value: inner_tn }, summary_name: inner_tn, ctor_name: inner_tn, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+                  stored: emit_stored_record_field(f: g, shadowed_resolved_type: inner_rt, outer_type_name: Present { value: inner_tn }, summary_name: inner_tn, ctor_name: inner_tn, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
                 })
               }
             }
           // The field render runs only on the arm that reads it (gunbc.design_argument::demand_before_materialization, deleted demand): a
           // nested field's renders are its DyingLitInit ones above, computed from the INNER
           // type/name - the outer render was built and discarded for every nested field.
-          Absent => DyingLitField { name: f_name, shape: DyingPlain { stored: emit_stored_record_field(f: f, resolved_type: rt, outer_type_name: Present { value: tn }, summary_name: tn, ctor_name: tn, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info) } }
+          Absent => DyingLitField { name: f_name, shape: DyingPlain { stored: emit_stored_record_field(f: f, shadowed_resolved_type: rt, outer_type_name: Present { value: tn }, summary_name: tn, ctor_name: tn, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info) } }
         }
       )
       Present { value: DyingLitPlan { struct_name: tn, fields: planned } }
@@ -17839,7 +17839,7 @@ fn trmc_cons_tail_call(n: Node, fn_name: String, emit_info: EmitGraphInfo, si: M
     ExprRecordLit { parent_enum: pe } =>
       let tn = match record_lit_type_name_at(texpr: n, source_indices: si) { Present { value: t } => t  Absent => "" }
       let bare_parent = match pe { Present { value: p } => Present { value: qualified_last_segment(name: p) }  Absent => none }
-      let carrier_cons = record_lit_is_host_freemonoid_cons(tn: tn, effective_parent: record_lit_variant_parent(variant_surface_name: tn, bare_parent_enum: bare_parent, resolved_type: resolved_type(n: n), emit_info: emit_info, si: si))
+      let carrier_cons = record_lit_is_host_freemonoid_cons(tn: tn, effective_parent: record_lit_variant_parent(variant_surface_name: tn, bare_parent_enum: bare_parent, shadowed_resolved_type: resolved_type(n: n), emit_info: emit_info, si: si))
       let names = n.children |> map(f => field_init_node_name_at(n: f, source_indices: si))
       let shaped = carrier_cons && (names |> count) == 2 && names |> any(x => x == "head") && names |> any(x => x == "tail")
       if !shaped { none } else {
@@ -18240,13 +18240,13 @@ fn emit_rust_tco_match(frame: TcoFrame, fn_name: String, params: List<Node>, reg
       let arm_strs = if has_irrefutable {
         arm_list |> enumerate |> map(pair =>
           emit_typed_tco_match_arm(arm: pair.second, fn_name: fn_name, params: params, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info, scrut_type: tco_scrut_type, scrutinee_unwrapped: rc_match.needs_deref,
-            present_binding: optional_match_arm_sees_present_value(scrutinee_type: resolved_type(n: s), arm_pattern: arm_pattern(n: pair.second), arm_index: pair.first, absent_arm_index: absent_arm_index)))
+            present_binding: optional_match_arm_sees_present_value(scrutinee_type: resolved_type(n: s), shadowed_arm_pattern: arm_pattern(n: pair.second), arm_index: pair.first, absent_arm_index: absent_arm_index)))
       } else {
         rc_grouped_match_arm_strs(arms: arm_list, scope: frame.scope, shared_types: shared_types, emit_info: emit_info, scrut_type: tco_scrut_type, allow_deeper: false,
           emit_group: (members, rep) => emit_rc_grouped_tco_match_arm(members: members, plan: rep, fn_name: fn_name, params: params, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info),
           emit_single: (index, arm) =>
           emit_typed_tco_match_arm(arm: arm, fn_name: fn_name, params: params, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info, scrut_type: tco_scrut_type, scrutinee_unwrapped: rc_match.needs_deref,
-            present_binding: optional_match_arm_sees_present_value(scrutinee_type: resolved_type(n: s), arm_pattern: arm_pattern(n: arm), arm_index: index, absent_arm_index: absent_arm_index)))
+            present_binding: optional_match_arm_sees_present_value(scrutinee_type: resolved_type(n: s), shadowed_arm_pattern: arm_pattern(n: arm), arm_index: index, absent_arm_index: absent_arm_index)))
       }
       let arms_str = arm_strs |> join(separator: "\n")
       let tco_needs_as_str = all_arms_are_string_lit(arms: arm_list) && arm_list |> count > 0
@@ -18520,9 +18520,9 @@ fn service_struct_case_allowance(name: String) -> String {
 fn emit_service_config_fields(fallback_transport: Node, op_children: List<Node>, service_item: Node, source_indices: Map<String, NewlineIndex>) -> String {
   let fs = compute_service_fields(fallback_transport: fallback_transport, op_children: op_children, source_indices: source_indices)
   let has_svc_auth = match service_config_auth_source(n: service_item, source_indices: source_indices) { Present { value: _ } => true  Absent => false }
-  let fs = if has_svc_auth { ServiceFieldSet { has_rest: fs.has_rest, has_shell: fs.has_shell, has_file: fs.has_file, has_auth: true } }
+  let shadowed_fs = if has_svc_auth { ServiceFieldSet { has_rest: fs.has_rest, has_shell: fs.has_shell, has_file: fs.has_file, has_auth: true } }
   else { fs }
-  let decls = service_field_decls(fs: fs, t: language_spec(target: Rust).service_fields)
+  let decls = service_field_decls(fs: shadowed_fs, t: language_spec(target: Rust).service_fields)
   if decls |> count == 0 { "    // No configuration needed for local binding.\n" }
   else { decls |> join(separator: "") }
 }
@@ -18549,7 +18549,7 @@ fn emit_service_impl(name: String, transport: Node, op_children: List<Node>, reg
 fn emit_service_new_method(name: String, fallback_transport: Node, op_children: List<Node>, service_item: Node, source_indices: Map<String, NewlineIndex>, endpoint_answer: ServiceEndpointSupply) -> String {
   let fs = compute_service_fields(fallback_transport: fallback_transport, op_children: op_children, source_indices: source_indices)
   let has_svc_auth = match service_config_auth_source(n: service_item, source_indices: source_indices) { Present { value: _ } => true  Absent => false }
-  let fs = if has_svc_auth { ServiceFieldSet { has_rest: fs.has_rest, has_shell: fs.has_shell, has_file: fs.has_file, has_auth: true } }
+  let shadowed_fs = if has_svc_auth { ServiceFieldSet { has_rest: fs.has_rest, has_shell: fs.has_shell, has_file: fs.has_file, has_auth: true } }
   else { fs }
   // THE ENDPOINT IS READ ONCE, THROUGH THE ONE AUTHORITY. This site used to re-read the same
   // config value with its own match and accept only a string literal, silently falling through
@@ -18576,7 +18576,7 @@ fn emit_service_new_method(name: String, fallback_transport: Node, op_children: 
     // always compiled to. This is the one place the placeholder survives, and it is the case where
     // the author asked for no host at all; the disclosed gap that a no-endpoint rest service should
     // refuse instead of compiling `http://localhost` belongs to that older question, not this one.
-    EndpointNotDeclared => if fs.has_rest {
+    EndpointNotDeclared => if shadowed_fs.has_rest {
     let fallback_is_rest = is_rest_transport(t: fallback_transport, source_indices: source_indices)
     let from_fallback = if fallback_is_rest {
       match transport_base_url(t: fallback_transport, source_indices: source_indices) {
@@ -18631,16 +18631,16 @@ fn emit_service_new_method(name: String, fallback_transport: Node, op_children: 
   } else {
     t
   }
-  let ctors = service_field_ctors(fs: fs, t: t_eff)
-  let ctors = ctors |> map(c => apply_type_template1(template: c, arg0: base_url_default))
-  let ctors = match service_config_auth_source(n: service_item, source_indices: source_indices) {
-    Present { value: src } => ctors |> map(c =>
+  let ctors = service_field_ctors(fs: shadowed_fs, t: t_eff)
+  let shadowed_ctors = ctors |> map(c => apply_type_template1(template: c, arg0: base_url_default))
+  let shadowed_shadowed_ctors = match service_config_auth_source(n: service_item, source_indices: source_indices) {
+    Present { value: src } => shadowed_ctors |> map(c =>
       if contains(c, "auth_token") { emit_auth_source_ctor(source_expr: src, source_indices: source_indices) }
       else { c }
     )
-    Absent => ctors
+    Absent => shadowed_ctors
   }
-  let inits = ctors |> join(separator: "")
+  let inits = shadowed_shadowed_ctors |> join(separator: "")
   concat(
     "pub fn new(dry_run: crate::dry_run::DryRunMode) -> Self {\n",
     "    ", name, " {\n",
@@ -19210,7 +19210,7 @@ fn emit_from_key_extraction(op_node: Node, source_indices: Map<String, NewlineIn
         "let json_body: serde_json::Value = serde_json::from_str(&__rest_text)?;\n"
       } else {
         let wire_ty = match tn.inferred {
-          Present { value: Resolved { node: rt } } => rt
+          Present { value: Resolved { node: shadowed_rt } } => shadowed_rt
           _ => tn
         }
         concat("let __rest_wire: ", render_rust_type(n: wire_ty, shared_types: shared_types, source_indices: source_indices, emit_info: empty_emit_graph_info()), " = serde_json::from_str(&__rest_text)?;\n")
@@ -20115,7 +20115,7 @@ fn emit_data_def(name: String, type_node: Node, value: Node, registry: Map<Strin
   let fn_name = to_snake(name: name)
   let needs_rc = rust_carrier_is_at_shared_layer(n: type_node, source_indices: scope.type_env.source_indices, shared_types: shared_types)
 
-  let ty_str = if preserves_declared_brand {
+  let shadowed_ty_str = if preserves_declared_brand {
     render_rust_shared_type_with_optional(n: type_node, type_name: ann_name, rendered: ty_str, shared_types: shared_types)
   } else if needs_rc && !rust_type_is_rc_wrapped(type_name: ty_str) {
     wrap_shared_type(target: Rust, inner: ty_str)
@@ -20125,17 +20125,17 @@ fn emit_data_def(name: String, type_node: Node, value: Node, registry: Map<Strin
   if is_simple_type_node(n: type_node, source_indices: scope.type_env.source_indices) {
     let val_str = emit_typed_expr(texpr: value, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
     let kw = rust_items().func_keyword
-    concat(rust_visibility_prefix(), kw, " ", fn_name, "() -> ", ty_str, " { ", val_str, " }")
+    concat(rust_visibility_prefix(), kw, " ", fn_name, "() -> ", shadowed_ty_str, " { ", val_str, " }")
   } else {
     let body = emit_data_def_body(type_node: type_node, value: value, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, needs_rc: needs_rc)
     let kw = rust_items().func_keyword
-    concat(rust_visibility_prefix(), kw, " ", fn_name, "() -> ", ty_str, " {\n",
+    concat(rust_visibility_prefix(), kw, " ", fn_name, "() -> ", shadowed_ty_str, " {\n",
       "    thread_local! {\n",
-      "        static CACHED: ", ty_str, " = {\n",
+      "        static CACHED: ", shadowed_ty_str, " = {\n",
       body, "\n",
       "        };\n",
       "    }\n",
-      "    CACHED.with(|c: &", ty_str, "| c.clone())\n",
+      "    CACHED.with(|c: &", shadowed_ty_str, "| c.clone())\n",
       "}")
   }
 }
@@ -20264,7 +20264,7 @@ fn emit_data_def_body(type_node: Node, value: Node, registry: Map<String, ItemIn
         ExprListLit => true
         ExprVar { binding_kind: bk } =>
           let vname = expr_var_name_at(texpr: value, source_indices: scope.type_env.source_indices)
-          match effective_variant_parent(name: vname, binding_kind: bk, resolved_type: value.inferred, emit_info: emit_info, source_indices: scope.type_env.source_indices) {
+          match effective_variant_parent(name: vname, binding_kind: bk, shadowed_resolved_type: value.inferred, emit_info: emit_info, source_indices: scope.type_env.source_indices) {
             Present { value: enum_name } => variant_ref_self_wraps(name: vname, enum_name: enum_name, shared_types: shared_types)
             Absent => value_inferred_type_is_rc_wrapped(value: value, shared_types: shared_types, scope: scope, emit_info: emit_info)
           }

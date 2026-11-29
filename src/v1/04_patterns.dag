@@ -351,39 +351,39 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: Sou
             variant_not_found_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
         }
       } else {
-      let scrut_node = expand_scrut_type_for_variant_lookup(scrut_node: scrut_node, env: env)
-      let scrut_opt = scrut_node.return_cardinality == CardOptional
-      if scrut_node.connective == NoConnective && scrut_node.children |> count == 0 && scrut_opt == false {
+      let shadowed_scrut_node = expand_scrut_type_for_variant_lookup(scrut_node: scrut_node, env: env)
+      let scrut_opt = shadowed_scrut_node.return_cardinality == CardOptional
+      if shadowed_scrut_node.connective == NoConnective && shadowed_scrut_node.children |> count == 0 && scrut_opt == false {
         node_lookup_failed(diagnostics: [])
       } else {
-        let optional_cardinality_subject = scrut_opt && authored_name_at(source_indices: source_indices, node: scrut_node) != "Optional"
-        let witness_subject = is_witness_type_name(name: authored_name_at(source_indices: source_indices, node: scrut_node)) && scrut_node.children |> count == 1
+        let optional_cardinality_subject = scrut_opt && authored_name_at(source_indices: source_indices, node: shadowed_scrut_node) != "Optional"
+        let witness_subject = is_witness_type_name(name: authored_name_at(source_indices: source_indices, node: shadowed_scrut_node)) && shadowed_scrut_node.children |> count == 1
         if optional_cardinality_subject && variant_name == "Present" {
-          node_lookup_resolved(node: synthesize_optional_present_variant(scrut: scrut_node))
+          node_lookup_resolved(node: synthesize_optional_present_variant(scrut: shadowed_scrut_node))
         } else if optional_cardinality_subject && variant_name == "Absent" {
           node_lookup_resolved(node: none_type)
         } else if witness_subject && variant_name == "Holds" {
-          node_lookup_resolved(node: synthesize_witness_holds_variant(scrut: scrut_node))
+          node_lookup_resolved(node: synthesize_witness_holds_variant(scrut: shadowed_scrut_node))
         } else if witness_subject && variant_name == "Violates" {
-          node_lookup_resolved(node: synthesize_witness_violates_variant(scrut: scrut_node))
+          node_lookup_resolved(node: synthesize_witness_violates_variant(scrut: shadowed_scrut_node))
         } else {
-          let scrut_name = authored_name_at(source_indices: source_indices, node: scrut_node)
+          let scrut_name = authored_name_at(source_indices: source_indices, node: shadowed_scrut_node)
 
           let optional_coproduct_subject = scrut_name == "Optional"
             && (variant_name == "Present" || variant_name == "Absent")
-          let direct_match = find_variant_child_keyed(n: scrut_node, variant_name: variant_name, source_indices: source_indices)
+          let direct_match = find_variant_child_keyed(n: shadowed_scrut_node, variant_name: variant_name, source_indices: source_indices)
 
           let record_destructure = field_binding_count > 0
-            && scrut_node.connective == Conj
+            && shadowed_scrut_node.connective == Conj
             && qualified_last_segment(name: scrut_name) == variant_name
           let fallback = if record_destructure {
-            node_lookup_resolved(node: scrut_node)
+            node_lookup_resolved(node: shadowed_scrut_node)
           } else if optional_coproduct_subject && variant_name == "Present" {
-            node_lookup_resolved(node: synthesize_optional_present_variant(scrut: scrut_node))
+            node_lookup_resolved(node: synthesize_optional_present_variant(scrut: shadowed_scrut_node))
           } else if optional_coproduct_subject && variant_name == "Absent" {
             node_lookup_resolved(node: none_type)
           } else {
-            variant_not_found_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
+            variant_not_found_result(scrut: shadowed_scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
           }
           match direct_match {
             Present { value: v } => node_lookup_resolved(node: v)

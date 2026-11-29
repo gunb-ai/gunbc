@@ -1261,7 +1261,7 @@ fn add_emit_item_summary(state: EmitInfoBuildState, module_name: String, item: N
   } else { state.structural_alias_fn_surface_names }
   let prior_direct_fn_names = state.structural_alias_direct_fn_names
   let structural_alias_direct_fn_names = structural_alias_direct_fn_names_with(names: prior_direct_fn_names, name: decl_name, include: is_structural_alias && alias_rhs.connective == Arrow)
-  let state = if decl_name != "" && emit_graph_records_type_decl(item: item, source_indices: source_indices) {
+  let shadowed_state = if decl_name != "" && emit_graph_records_type_decl(item: item, source_indices: source_indices) {
     EmitInfoBuildState {
       type_summaries: state.type_summaries,
       type_decl_items: type_decl_index_insert(index: state.type_decl_items, owner_module: module_name, decl_name: decl_name, item: item),
@@ -1273,17 +1273,17 @@ fn add_emit_item_summary(state: EmitInfoBuildState, module_name: String, item: N
   } else {
     state
   }
-  let state = if decl_name != "" && emit_graph_records_fn_decl(item: item) {
+  let shadowed_shadowed_state = if decl_name != "" && emit_graph_records_fn_decl(item: item) {
     EmitInfoBuildState {
-      type_summaries: state.type_summaries,
-      type_decl_items: state.type_decl_items,
-      fn_decl_items: map_insert(state.fn_decl_items, decl_name, item),
-      fn_decl_identity_items: map_insert(state.fn_decl_identity_items, type_decl_identity(owner_module: module_name, decl_name: decl_name), item),
-      structural_alias_fn_surface_names: state.structural_alias_fn_surface_names,
-      structural_alias_direct_fn_names: state.structural_alias_direct_fn_names
+      type_summaries: shadowed_state.type_summaries,
+      type_decl_items: shadowed_state.type_decl_items,
+      fn_decl_items: map_insert(shadowed_state.fn_decl_items, decl_name, item),
+      fn_decl_identity_items: map_insert(shadowed_state.fn_decl_identity_items, type_decl_identity(owner_module: module_name, decl_name: decl_name), item),
+      structural_alias_fn_surface_names: shadowed_state.structural_alias_fn_surface_names,
+      structural_alias_direct_fn_names: shadowed_state.structural_alias_direct_fn_names
     }
   } else {
-    state
+    shadowed_state
   }
   match build_type_summary(item: item, source_indices: source_indices) {
     Present { value: built } =>
@@ -1291,7 +1291,7 @@ fn add_emit_item_summary(state: EmitInfoBuildState, module_name: String, item: N
       let summary = type_summary_with_key(summary: built, key: key)
       let with_variants = match summary.repr {
         EnumRepr { unit_only: _ } =>
-          fold(item.children, init: state.type_summaries, f: (acc, variant) =>
+          fold(item.children, init: shadowed_shadowed_state.type_summaries, f: (acc, variant) =>
             if variant.children |> count > 0 {
               let v_has_fn = variant.children |> any(vc =>
                 match vc.inferred {
@@ -1316,18 +1316,18 @@ fn add_emit_item_summary(state: EmitInfoBuildState, module_name: String, item: N
               })
             } else { acc }
           )
-        _ => state.type_summaries
+        _ => shadowed_shadowed_state.type_summaries
       }
       let next_summaries = type_summary_index_insert(index: with_variants, key: key, leaf: summary.name, summary: summary)
       EmitInfoBuildState {
         type_summaries: next_summaries,
-        type_decl_items: state.type_decl_items,
-        fn_decl_items: state.fn_decl_items,
-        fn_decl_identity_items: state.fn_decl_identity_items,
-        structural_alias_fn_surface_names: state.structural_alias_fn_surface_names,
-        structural_alias_direct_fn_names: state.structural_alias_direct_fn_names
+        type_decl_items: shadowed_shadowed_state.type_decl_items,
+        fn_decl_items: shadowed_shadowed_state.fn_decl_items,
+        fn_decl_identity_items: shadowed_shadowed_state.fn_decl_identity_items,
+        structural_alias_fn_surface_names: shadowed_shadowed_state.structural_alias_fn_surface_names,
+        structural_alias_direct_fn_names: shadowed_shadowed_state.structural_alias_direct_fn_names
       }
-    Absent => state
+    Absent => shadowed_shadowed_state
   }
 }
 

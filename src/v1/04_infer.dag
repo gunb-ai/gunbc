@@ -3634,8 +3634,8 @@ fn match_unguarded_absent_arm_index(arm_nodes: List<Node>) -> Int {
 // This is the ONE decision of which arms of a match over an optional see the present value; the
 // interpreter (v1.compiler.interpreter eval_match peels the payload in exactly these arms) and every
 // Rust match rendering (the arm emitted under `Some(..)`) read it rather than deciding it again.
-fn optional_match_arm_sees_present_value(scrutinee_type: Node, arm_pattern: MatchPattern, arm_index: Int, absent_arm_index: Int) -> Bool {
-  let pattern_sees_present = match arm_pattern {
+fn optional_match_arm_sees_present_value(scrutinee_type: Node, shadowed_arm_pattern: MatchPattern, arm_index: Int, absent_arm_index: Int) -> Bool {
+  let pattern_sees_present = match shadowed_arm_pattern {
     Bind { declaration: _ } => absent_arm_index >= 0 && arm_index > absent_arm_index
     LitPattern { value: v } => match v {
       LitNull => false
@@ -11922,7 +11922,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
             emissions: infer_emissions_concat(left: infer_emissions_of_diagnostics(diagnostics: formal_authority_diags), right: arg_emissions)
           }
         } else {
-        let resolved_type = match sig {
+        let shadowed_resolved_type = match sig {
           Present { value: s } => substitute_generics(n: s.inferred, subst: call_subst, source_indices: scope.type_env.source_indices)
           Absent => error_type
         }
@@ -11991,7 +11991,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           typed: make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
             name: func_name, expr_data: ExprCall { call_semantics: Present { value: ResolvedDirectCallSemantics { target: resolved_plain_call_target_for_outcome(outcome: call_target), application_plan: call_application_plan } }, descent_evidence: none },
             children: typed_arg_nodes,
-            inferred: Present { value: Resolved { node: resolved_type } },
+            inferred: Present { value: Resolved { node: shadowed_resolved_type } },
             span: span,
             name_span: node_name_span(n: texpr)
           ),
@@ -12003,7 +12003,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           Present { value: ta } => resolved_type(n: arg_value(n: ta))
           Absent => unit_type
         }
-        let method_receiver = match typed_args |> first {
+        let shadowed_method_receiver = match typed_args |> first {
           Present { value: ta } => arg_value(n: ta)
           Absent => internal_expr_error_node(message: "method bridge missing receiver", span: span)
         }
@@ -12012,7 +12012,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           KnownMethodResolution { semantics: none, result_type: none, diagnostics: [], rest_operation: false }
         } else {
           resolve_known_method_node(
-            receiver: method_receiver,
+            receiver: shadowed_method_receiver,
             receiver_type: resolve_method_receiver_type(receiver_type: first_arg_type, env: scope.type_env),
             method_name: func_name,
             fold_accumulator_type: refined_call_fold_acc_type,
@@ -12023,7 +12023,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
         let callee_is_body_binding = call_target_is_locally_bound(outcome: call_target)
         let is_known_method = !callee_is_body_binding && method_resolution.result_type != none
         if is_known_method && typed_args |> count > 0 {
-          let receiver = method_receiver
+          let receiver = shadowed_method_receiver
           let remaining = typed_args |> skip(1)
           let rest_result = rest_operation_result_type(resolution: method_resolution, site: texpr.span, scope: scope)
           let base_result_type = match rest_result.resolved_result {
@@ -12087,7 +12087,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
               span: span,
               name_span: node_name_span(n: texpr)
             ),
-            emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(concat(relocated_algebra_evidence_diags(diags: concat(method_resolution.diagnostics, template_subst_diags), span: span, module_name: scope.module_name), algebra_method_host_text_crossing_diags(method_name: func_name, semantics: method_resolution.semantics, receiver: method_receiver, args: remaining, result_type: bridge_result_type, scope: scope)), builtin_positional_arity_diags(func_name: func_name, typed_args: typed_args, scope: scope))))
+            emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(concat(relocated_algebra_evidence_diags(diags: concat(method_resolution.diagnostics, template_subst_diags), span: span, module_name: scope.module_name), algebra_method_host_text_crossing_diags(method_name: func_name, semantics: method_resolution.semantics, receiver: shadowed_method_receiver, args: remaining, result_type: bridge_result_type, scope: scope)), builtin_positional_arity_diags(func_name: func_name, typed_args: typed_args, scope: scope))))
           }
         } else if !callee_is_body_binding && is_empty_map_constructor(name: func_name) && match resolved_plain_call_target_for_outcome(outcome: call_target) { RuntimePrimitiveCall { primitive_name: _, projected_from: _ } => true, _ => false } {
           let bare_m = bare_map_node()
@@ -12266,7 +12266,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
             emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(result_declaration_diags, concat(tier2b.kernel_diags, concat(builtin_text_argument_crossing_diags(func_name: func_name, typed_args: typed_args, scope: scope), concat(builtin_argument_inhabitance_diags(func_name: func_name, typed_args: typed_args, scope: scope), builtin_positional_arity_diags(func_name: func_name, typed_args: typed_args, scope: scope)))))))
           }
         } else {
-          let callable_local = match call_target_local_binding(outcome: call_target) {
+          let shadowed_callable_local = match call_target_local_binding(outcome: call_target) {
             Present { value: carried } =>
               if type_node_is_callable(n: carried.resolved) { Present { value: carried.resolved } }
               else { none }
@@ -12278,12 +12278,12 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                 Absent => none
               }
           }
-          if callable_local != none {
-            let callable_type = match callable_local {
+          if shadowed_callable_local != none {
+            let callable_type = match shadowed_callable_local {
               Present { value: ct } => ct
               Absent => error_type
             }
-            let resolved_type = match callable_type.inferred {
+            let shadowed_resolved_type = match callable_type.inferred {
               Present { value: Resolved { node: ret } } => ret
               _ => error_type
             }
@@ -12291,7 +12291,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
               typed: make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
                 name: func_name, expr_data: ExprCall { call_semantics: Present { value: if callee_is_body_binding { FunctionValueCallSemantics } else { PlainCallSemantics { target: resolved_plain_call_target_for_outcome(outcome: call_target) } } }, descent_evidence: none },
                 children: typed_arg_nodes,
-                inferred: Present { value: Resolved { node: resolved_type } },
+                inferred: Present { value: Resolved { node: shadowed_resolved_type } },
                 span: span,
                 name_span: node_name_span(n: texpr)
               ),
@@ -12313,7 +12313,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                   _ => global_bare_callable_node(type_env: scope.type_env, name: func_name)
                 }
               }
-              let resolved_type = match type_match {
+              let shadowed_resolved_type = match type_match {
                 Present { value: tn } => tn
                 Absent => match global_bare_callable {
                   Present { value: gnode } =>
@@ -12348,7 +12348,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                 typed: make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
                   name: func_name, expr_data: ExprCall { call_semantics: Present { value: PlainCallSemantics { target: resolved_plain_call_target_for_outcome(outcome: call_target) } }, descent_evidence: none },
                   children: typed_arg_nodes,
-                  inferred: Present { value: Resolved { node: resolved_type } },
+                  inferred: Present { value: Resolved { node: shadowed_resolved_type } },
                   span: span,
                   name_span: node_name_span(n: texpr)
                 ),
@@ -12490,7 +12490,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
         let arm_g = arm_guard(n: arm_node)
         let arm_b = arm_body(n: arm_node)
         let arm_subject = if optional_match_arm_sees_present_value(
-            scrutinee_type: scrut_rt, arm_pattern: arm_pat, arm_index: arm_pair.first, absent_arm_index: absent_arm_index) {
+            scrutinee_type: scrut_rt, shadowed_arm_pattern: arm_pat, arm_index: arm_pair.first, absent_arm_index: absent_arm_index) {
           pattern_subject_from_node(n: with_required_cardinality(n: scrut_rt))
         } else { scrut_subject }
         let typed_pattern = annotate_pattern_parent_enums(pattern: arm_pat, scrutinee_subject: arm_subject, site: arm_node.span, scope: scope)
@@ -12542,7 +12542,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           )
         Absent => scrut_rt
       }
-      let arm_infer_results = if is_fully_resolved(n: unified_arm_type, source_indices: scope.type_env.source_indices) {
+      let shadowed_arm_infer_results = if is_fully_resolved(n: unified_arm_type, source_indices: scope.type_env.source_indices) {
         arm_nodes |> enumerate |> map(pair =>
           let idx = pair.first
           let arm_node = pair.second
@@ -12585,9 +12585,9 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           } else { original }
         )
       } else { arm_infer_results }
-      let typed_arms = arm_infer_results |> map(ar => ar.typed_arm)
-      let arm_emissions = infer_emissions_concat_all(chunks: map(arm_infer_results, ar => ar.emissions))
-      let arm_join_diags = flat_map(arm_infer_results, ar =>
+      let typed_arms = shadowed_arm_infer_results |> map(ar => ar.typed_arm)
+      let arm_emissions = infer_emissions_concat_all(chunks: map(shadowed_arm_infer_results, ar => ar.emissions))
+      let arm_join_diags = flat_map(shadowed_arm_infer_results, ar =>
         match_arm_join_diagnostics(
           unified_arm_type: unified_arm_type,
           arm: ar,
@@ -12596,7 +12596,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
       )
       let arm_branch_diags = branch_value_callable_diags(branches: typed_arms |> map(a => arm_body(n: a)), scope: scope)
       let result_type = unified_arm_type
-      let empty_arms_diags = if count(arm_infer_results) == 0 {
+      let empty_arms_diags = if count(shadowed_arm_infer_results) == 0 {
         match resolve_pattern_subject(scope: scope, scrutinee_subject: scrut_subject) {
           PatternResolved { node: resolved_scrutinee } =>
             match constructor_roster_for(type_node: resolved_scrutinee, env: scope.type_env) {
@@ -12662,27 +12662,27 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           let else_result = infer_expr(texpr: else_branch, scope: scope, expected: expected)
           let then_rt = resolved_type(n: then_result.typed)
           let else_rt = resolved_type(n: else_result.typed)
-          let then_result = if !is_fully_resolved(n: then_rt, source_indices: scope.type_env.source_indices) && is_fully_resolved(n: else_rt, source_indices: scope.type_env.source_indices) {
+          let shadowed_then_result = if !is_fully_resolved(n: then_rt, source_indices: scope.type_env.source_indices) && is_fully_resolved(n: else_rt, source_indices: scope.type_env.source_indices) {
             infer_expr(texpr: then_expr, scope: scope, expected: Present { value: else_rt })
           } else { then_result }
-          let else_result = if !is_fully_resolved(n: else_rt, source_indices: scope.type_env.source_indices) && is_fully_resolved(n: then_rt, source_indices: scope.type_env.source_indices) {
+          let shadowed_else_result = if !is_fully_resolved(n: else_rt, source_indices: scope.type_env.source_indices) && is_fully_resolved(n: then_rt, source_indices: scope.type_env.source_indices) {
             infer_expr(texpr: else_branch, scope: scope, expected: Present { value: then_rt })
           } else { else_result }
-          let then_typed = then_result.typed
-          let then_emissions = then_result.emissions
-          let else_typed = else_result.typed
-          let else_emissions = else_result.emissions
-          let then_rt = resolved_type(n: then_typed)
-          let else_rt = resolved_type(n: else_typed)
-          let inhabited_branch_types = inhabited_join_types(types: [then_rt, else_rt], scope: scope)
+          let shadowed_then_typed = shadowed_then_result.typed
+          let shadowed_then_emissions = shadowed_then_result.emissions
+          let else_typed = shadowed_else_result.typed
+          let else_emissions = shadowed_else_result.emissions
+          let shadowed_then_rt = resolved_type(n: shadowed_then_typed)
+          let shadowed_else_rt = resolved_type(n: else_typed)
+          let inhabited_branch_types = inhabited_join_types(types: [shadowed_then_rt, shadowed_else_rt], scope: scope)
           let branch_declaration_yields = inhabited_branch_types |> count == 1
           let unified = match inhabited_branch_types |> first {
-            Present { value: only } => if branch_declaration_yields { only } else { prefer_specific_type(left: then_rt, right: else_rt, source_indices: scope.type_env.source_indices) }
-            Absent => prefer_specific_type(left: then_rt, right: else_rt, source_indices: scope.type_env.source_indices)
+            Present { value: only } => if branch_declaration_yields { only } else { prefer_specific_type(left: shadowed_then_rt, right: shadowed_else_rt, source_indices: scope.type_env.source_indices) }
+            Absent => prefer_specific_type(left: shadowed_then_rt, right: shadowed_else_rt, source_indices: scope.type_env.source_indices)
           }
           let branch_diags = if branch_declaration_yields || node_type_compatible(
-            left: then_rt,
-            right: else_rt,
+            left: shadowed_then_rt,
+            right: shadowed_else_rt,
             source_indices: scope.type_env.source_indices,
             text: TextJudgedIn { env: scope.type_env }
           ) {
@@ -12691,19 +12691,19 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
             [inference_error(
               message: concat(
                 "if branches resolve to incompatible types: ",
-                node_type_shape(n: then_rt, source_indices: scope.type_env.source_indices),
+                node_type_shape(n: shadowed_then_rt, source_indices: scope.type_env.source_indices),
                 " vs ",
-                node_type_shape(n: else_rt, source_indices: scope.type_env.source_indices)
+                node_type_shape(n: shadowed_else_rt, source_indices: scope.type_env.source_indices)
               ),
               span: span,
               module_name: scope.module_name
             )]
           }
-          let branch_callable_diags = branch_value_callable_diags(branches: [then_typed, else_typed], scope: scope)
-          let if_texpr = make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprIf, children: [cond_typed, then_typed, else_typed], inferred: Present { value: Resolved { node: unified } }, span: span)
+          let branch_callable_diags = branch_value_callable_diags(branches: [shadowed_then_typed, else_typed], scope: scope)
+          let if_texpr = make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprIf, children: [cond_typed, shadowed_then_typed, else_typed], inferred: Present { value: Resolved { node: unified } }, span: span)
           InferResult {
             typed: if_texpr,
-            emissions: infer_emissions_concat_all(chunks: [cond_emissions, then_emissions, else_emissions, infer_emissions_of_diagnostics(diagnostics: concat(branch_diags, branch_callable_diags))])
+            emissions: infer_emissions_concat_all(chunks: [cond_emissions, shadowed_then_emissions, else_emissions, infer_emissions_of_diagnostics(diagnostics: concat(branch_diags, branch_callable_diags))])
           }
         Absent =>
           let if_texpr2 = make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprIf, children: [cond_typed, then_typed], inferred: Present { value: Resolved { node: unit_type } }, span: span)
@@ -15230,14 +15230,14 @@ fn maybe_insert_output_field_relation(acc: Map<String, SubValueRelation>, idx: I
 fn maybe_insert_match_field_relation(fp_acc: Map<String, SubValueRelation>, pname: String, field_label: String, vname: String, scrut_rel: SubValueRelation?, param_types: Map<String, String>, type_env: TypeEnv) -> Map<String, SubValueRelation> {
   match scrut_rel {
     Present { value: rel } =>
-      let lookup_type = match rel {
+      let shadowed_lookup_type = match rel {
         PreservedValue => match map_get(param_types, pname) { Present { value: t } => t  Absent => "" }
         StrictSubValue { field: f, factor: _ } => f.element_type
         IteratedSubValue { field: f } => f.element_type
         _ => ""
       }
-      if lookup_type != "" {
-        let ind_fields = inductive_fields_for(env: type_env, type_name: lookup_type)
+      if shadowed_lookup_type != "" {
+        let ind_fields = inductive_fields_for(env: type_env, type_name: shadowed_lookup_type)
         let matching = ind_fields |> filter(f => f.field_name == field_label && (f.variant_name == vname || f.variant_name == "")) |> first
         match matching {
           Present { value: ind_field } => map_insert(fp_acc, pname, compose_sub_value(base: rel, field: ind_field))
@@ -17592,27 +17592,27 @@ fn infer_item(item: Node, scope: InferScope, data_values: List<Node>) -> TypedIt
   }
   else if item.body != none && (item.params |> count > 0 || item.inferred != none) {
     let fn_scope = build_params_scope(scope: scope, params: item.params)
-    let fn_scope = fold(item.uses, init: fn_scope, f: (s, u) =>
+    let shadowed_fn_scope = fold(item.uses, init: fn_scope, f: (s, u) =>
       extend_scope(scope: s, name: resource_use_name_at(n: u, source_indices: scope.type_env.source_indices), resolved: resource_use_resource(n: u), provenance: SubValueUnknown)
     )
     let fn_decl_name = authored_name_at(source_indices: scope.type_env.source_indices, node: item)
-    let fn_scope = InferScope {
-      type_env: fn_scope.type_env,
-      func_env: fn_scope.func_env,
-      locals: fn_scope.locals,
-      body_locals: fn_scope.body_locals,
-      match_bound_names: fn_scope.match_bound_names,
-      module_name: fn_scope.module_name,
-      service_registry: fn_scope.service_registry,
-      item_registry: fn_scope.item_registry,
+    let shadowed_shadowed_fn_scope = InferScope {
+      type_env: shadowed_fn_scope.type_env,
+      func_env: shadowed_fn_scope.func_env,
+      locals: shadowed_fn_scope.locals,
+      body_locals: shadowed_fn_scope.body_locals,
+      match_bound_names: shadowed_fn_scope.match_bound_names,
+      module_name: shadowed_fn_scope.module_name,
+      service_registry: shadowed_fn_scope.service_registry,
+      item_registry: shadowed_fn_scope.item_registry,
       caller_decl_name: fn_decl_name,
-      lambda_param_provenance: fn_scope.lambda_param_provenance,
+      lambda_param_provenance: shadowed_fn_scope.lambda_param_provenance,
       in_flight_lambda_param_names: [],
       enclosing_declared_type_param_names: fn_type_param_names(item: item, source_indices: scope.type_env.source_indices),
       lexical_binder_sites: parameter_binder_sites(item: item, scope: scope)
     }
     let fn_return_expected = if item.inferred != none { Present { value: resolved_type(n: item) } } else { none }
-    let body_result = infer_expr(texpr: item.body.value, scope: fn_scope, expected: fn_return_expected)
+    let body_result = infer_expr(texpr: item.body.value, scope: shadowed_shadowed_fn_scope, expected: fn_return_expected)
     let body_typed = body_result.typed
     let body_emissions = body_result.emissions
     let inferred_ret = if item.inferred != none { item.inferred } else { body_typed.inferred }
@@ -17624,7 +17624,7 @@ fn infer_item(item: Node, scope: InferScope, data_values: List<Node>) -> TypedIt
 
     let is_recursive = expr_has_self_call(texpr: body_typed, fn_name: authored_name_at(source_indices: scope.type_env.source_indices, node: item), source_indices: scope.type_env.source_indices)
     let annotated_body = if is_recursive {
-      annotate_descent_evidence(body: body_typed, fn_name: authored_name_at(source_indices: scope.type_env.source_indices, node: item), params: item.params, type_env: scope.type_env, scope_locals: fn_scope.locals, func_env: scope.func_env)
+      annotate_descent_evidence(body: body_typed, fn_name: authored_name_at(source_indices: scope.type_env.source_indices, node: item), params: item.params, type_env: scope.type_env, scope_locals: shadowed_shadowed_fn_scope.locals, func_env: scope.func_env)
     } else { body_typed }
     TypedItemResult {
       item: Node {
@@ -18412,7 +18412,7 @@ fn spelled_names_into(n: Node, source_indices: Map<String, NewlineIndex>, acc: M
   // nothing. The spine is the checker's own authority for that chain (v1.std.core
   // field_access_spine), so the lexeme is harvested the way the checker reads it -- and
   // realization_provider_row_edges then declares the service row its prefix resolves through.
-  let own = match field_access_spine(texpr: n, source_indices: source_indices) {
+  let shadowed_own = match field_access_spine(texpr: n, source_indices: source_indices) {
     Present { value: spine } => if spine.dotted == "" { own } else { realization_spine_names_into(own: own, name: spine.dotted) }
     Absent => own
   }
@@ -18422,9 +18422,9 @@ fn spelled_names_into(n: Node, source_indices: Map<String, NewlineIndex>, acc: M
   // node (`TypeReferenceNamesDeclaration { declaration }`) and looks its item up in the type
   // environment. So a field typed by a declaration this module never imported is still a read of
   // that declaration, and it is declared here rather than discovered as a missing type later.
-  let own = match n.declaration {
-    Present { value: d } => map_insert(own, d.decl_name, true)
-    Absent => own
+  let shadowed_shadowed_own = match n.declaration {
+    Present { value: d } => map_insert(shadowed_own, d.decl_name, true)
+    Absent => shadowed_own
   }
   // WHAT A FIELD OR PARAMETER IS TYPED BY IS READ OUT OF `inferred`, NOT OUT OF THE EXTENT. Resolve
   // records a field's type as a resolved node inside Node.inferred -- a parsed arm field carries its
@@ -18432,19 +18432,19 @@ fn spelled_names_into(n: Node, source_indices: Map<String, NewlineIndex>, acc: M
   // that node to type the field. An arm typed by a declaration this module never spelled is therefore
   // read through `inferred` alone: declared as an edge here, or the cut would answer "unresolved type"
   // for a type the checker is about to read -- the silent miss this design forbids.
-  let own = if !deep { own } else {
+  let shadowed_shadowed_shadowed_own = if !deep { shadowed_shadowed_own } else {
     match n.inferred {
-      Present { value: Resolved { node: rn } } => spelled_names_into(n: rn, source_indices: source_indices, acc: own, deep: false)
-      _ => own
+      Present { value: Resolved { node: rn } } => spelled_names_into(n: rn, source_indices: source_indices, acc: shadowed_shadowed_own, deep: false)
+      _ => shadowed_shadowed_own
     }
   }
-  let own = fold(n.children, init: own, f: (a, c) => spelled_names_into(n: c, source_indices: source_indices, acc: a, deep: true))
-  let own = fold(n.params, init: own, f: (a, c) => spelled_names_into(n: c, source_indices: source_indices, acc: a, deep: true))
-  let own = fold(n.properties, init: own, f: (a, c) => spelled_names_into(n: c, source_indices: source_indices, acc: a, deep: true))
-  let own = fold(n.uses, init: own, f: (a, c) => spelled_names_into(n: c, source_indices: source_indices, acc: a, deep: true))
-  let own = match n.body { Present { value: b } => spelled_names_into(n: b, source_indices: source_indices, acc: own, deep: true)  Absent => own }
-  let own = match n.type_annotation { Present { value: b } => spelled_names_into(n: b, source_indices: source_indices, acc: own, deep: true)  Absent => own }
-  match n.transport { Present { value: b } => spelled_names_into(n: b, source_indices: source_indices, acc: own, deep: true)  Absent => own }
+  let shadowed_shadowed_shadowed_shadowed_own = fold(n.children, init: shadowed_shadowed_shadowed_own, f: (a, c) => spelled_names_into(n: c, source_indices: source_indices, acc: a, deep: true))
+  let shadowed_shadowed_shadowed_shadowed_shadowed_own = fold(n.params, init: shadowed_shadowed_shadowed_shadowed_own, f: (a, c) => spelled_names_into(n: c, source_indices: source_indices, acc: a, deep: true))
+  let shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_own = fold(n.properties, init: shadowed_shadowed_shadowed_shadowed_shadowed_own, f: (a, c) => spelled_names_into(n: c, source_indices: source_indices, acc: a, deep: true))
+  let shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_own = fold(n.uses, init: shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_own, f: (a, c) => spelled_names_into(n: c, source_indices: source_indices, acc: a, deep: true))
+  let shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_own = match n.body { Present { value: b } => spelled_names_into(n: b, source_indices: source_indices, acc: shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_own, deep: true)  Absent => shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_own }
+  let shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_own = match n.type_annotation { Present { value: b } => spelled_names_into(n: b, source_indices: source_indices, acc: shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_own, deep: true)  Absent => shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_own }
+  match n.transport { Present { value: b } => spelled_names_into(n: b, source_indices: source_indices, acc: shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_own, deep: true)  Absent => shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_own }
 }
 
 // The declarations a requested function transitively demands, over the whole closure: a
@@ -19521,8 +19521,8 @@ fn census_module_nodes(modules: List<ResolvedModule>) -> List<Node> {
 }
 
 fn corpus_disj_variant_name_counts_nodes(module_nodes: List<Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Int> {
-  fold(module_nodes, init: empty_map(), f: (counts, module_node) =>
-    fold(module_items(n: module_node), init: counts, f: (c, item) =>
+  fold(module_nodes, init: empty_map(), f: (counts, shadowed_module_node) =>
+    fold(module_items(n: shadowed_module_node), init: counts, f: (c, item) =>
       match item.connective {
         Disj =>
           fold(item.children, init: c, f: (c2, child) =>
@@ -19539,8 +19539,8 @@ fn corpus_disj_variant_name_counts(modules: List<ResolvedModule>, source_indices
 }
 
 fn corpus_item_name_counts_nodes(module_nodes: List<Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Int> {
-  fold(module_nodes, init: empty_map(), f: (counts, module_node) =>
-    fold(module_items(n: module_node), init: counts, f: (c, item) =>
+  fold(module_nodes, init: empty_map(), f: (counts, shadowed_module_node) =>
+    fold(module_items(n: shadowed_module_node), init: counts, f: (c, item) =>
       disj_variant_name_count_inc(counts: c, name: authored_name_at(source_indices: source_indices, node: item))
     )
   )
@@ -19694,9 +19694,9 @@ fn transparent_alias_target_name(item: Node, source_indices: Map<String, Newline
 // A census-AMBIGUOUS name has no unique declarer and is left bare; that residue is the one the
 // last-segment fallback still covers, and it is the gunbc.design_argument::guarantee_ladder ambiguity hole rather than a new one.
 fn corpus_decl_module_paths(module_nodes: List<Node>, source_indices: Map<String, NewlineIndex>, item_counts: Map<String, Int>) -> Map<String, String> {
-  fold(module_nodes, init: empty_map(), f: (acc, module_node) =>
-    let module_path = authored_name_at(source_indices: source_indices, node: module_node)
-    fold(module_items(n: module_node), init: acc, f: (inner, item) =>
+  fold(module_nodes, init: empty_map(), f: (acc, shadowed_module_node) =>
+    let module_path = authored_name_at(source_indices: source_indices, node: shadowed_module_node)
+    fold(module_items(n: shadowed_module_node), init: acc, f: (inner, item) =>
       let self_name = authored_name_at(source_indices: source_indices, node: item)
       let unique = match map_get(item_counts, self_name) {
         Present { value: 1 } => true
@@ -19719,9 +19719,9 @@ fn transparent_alias_qualified_name(decl_modules: Map<String, String>, name: Str
 }
 
 fn transparent_alias_direct_edges(module_nodes: List<Node>, source_indices: Map<String, NewlineIndex>, item_counts: Map<String, Int>, decl_modules: Map<String, String>, plain_only: Bool) -> Map<String, String> {
-  fold(module_nodes, init: empty_map(), f: (edges, module_node) =>
-    let module_path = authored_name_at(source_indices: source_indices, node: module_node)
-    fold(module_items(n: module_node), init: edges, f: (acc, item) =>
+  fold(module_nodes, init: empty_map(), f: (edges, shadowed_module_node) =>
+    let module_path = authored_name_at(source_indices: source_indices, node: shadowed_module_node)
+    fold(module_items(n: shadowed_module_node), init: edges, f: (acc, item) =>
       let raw_target = transparent_alias_target_name(item: item, source_indices: source_indices, plain_only: plain_only)
       if raw_target == "" {
         acc
@@ -19921,8 +19921,8 @@ fn declaration_head_exposure(item: Node, source_indices: Map<String, NewlineInde
 }
 
 fn type_head_exposure_census(module_nodes: List<Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, TypeHeadExposure> {
-  fold(module_nodes, init: empty_map(), f: (acc, module_node) =>
-    fold(module_items(n: module_node), init: acc, f: (by_identity, item) => {
+  fold(module_nodes, init: empty_map(), f: (acc, shadowed_module_node) =>
+    fold(module_items(n: shadowed_module_node), init: acc, f: (by_identity, item) => {
       let identity = node_declaration_identity(n: item, source_indices: source_indices)
       match identity == "::" {
         true => by_identity
@@ -19945,23 +19945,23 @@ fn transparent_alias_representative(index: SymbolIndex, name: String) -> String 
 
 // A MODULE'S NAMED IMPORTS, leaf -> the module it is imported from, read from its import nodes: the
 // import half of v1.compiler.infer_env bare_occurrence_binding.
-fn file_named_imports_of(module_node: Node, source_indices: Map<String, NewlineIndex>) -> Map<String, String> {
-  module_imports(n: module_node) |> filter(imp => !import_is_all(n: imp)) |> fold(init: empty_map(), f: (acc, imp) =>
+fn file_named_imports_of(shadowed_module_node: Node, source_indices: Map<String, NewlineIndex>) -> Map<String, String> {
+  module_imports(n: shadowed_module_node) |> filter(imp => !import_is_all(n: imp)) |> fold(init: empty_map(), f: (acc, imp) =>
     let from_module = import_module_path_at(imp: imp, source_indices: source_indices)
     import_specific_names_at(n: imp, source_indices: source_indices) |> fold(init: acc, f: (inner, name) => map_insert(inner, name, from_module))
   )
 }
 
-fn file_all_imports_of(module_node: Node, source_indices: Map<String, NewlineIndex>) -> List<String> {
-  module_imports(n: module_node) |> filter(imp => import_is_all(n: imp)) |> map(imp => import_module_path_at(imp: imp, source_indices: source_indices))
+fn file_all_imports_of(shadowed_module_node: Node, source_indices: Map<String, NewlineIndex>) -> List<String> {
+  module_imports(n: shadowed_module_node) |> filter(imp => import_is_all(n: imp)) |> map(imp => import_module_path_at(imp: imp, source_indices: source_indices))
 }
 
 fn build_symbol_index_census_raw_nodes(module_nodes: List<Node>, source_indices: Map<String, NewlineIndex>) -> SymbolIndex {
   let corpus_variant_counts = corpus_disj_variant_name_counts_nodes(module_nodes: module_nodes, source_indices: source_indices)
   let corpus_item_counts = corpus_item_name_counts_nodes(module_nodes: module_nodes, source_indices: source_indices)
-  let folded = fold(module_nodes, init: empty_symbol_index(), f: (index, module_node) =>
-    let module_path = authored_name_at(source_indices: source_indices, node: module_node)
-    let items = module_items(n: module_node)
+  let folded = fold(module_nodes, init: empty_symbol_index(), f: (index, shadowed_module_node) =>
+    let module_path = authored_name_at(source_indices: source_indices, node: shadowed_module_node)
+    let items = module_items(n: shadowed_module_node)
     let with_items = fold(items, init: index, f: (acc, item) =>
       symbol_index_insert_item(
         index: acc,
@@ -19987,14 +19987,14 @@ fn build_symbol_index_census_raw_nodes(module_nodes: List<Node>, source_indices:
     transparent_alias_rep: alias_graph.rep,
     alias_cycles: alias_graph.cycles,
     type_head_exposures: type_head_exposure_census(module_nodes: module_nodes, source_indices: source_indices),
-    file_modules: module_nodes |> fold(init: empty_map(), f: (acc, module_node) =>
-      map_insert(acc, module_node.span.file, authored_name_at(source_indices: source_indices, node: module_node))),
-    module_named_imports: module_nodes |> fold(init: empty_map(), f: (acc, module_node) =>
-      map_insert(acc, authored_name_at(source_indices: source_indices, node: module_node), file_named_imports_of(module_node: module_node, source_indices: source_indices))),
-    module_all_imports: module_nodes |> fold(init: empty_map(), f: (acc, module_node) =>
-      map_insert(acc, authored_name_at(source_indices: source_indices, node: module_node), file_all_imports_of(module_node: module_node, source_indices: source_indices))),
-    module_roots: module_nodes |> fold(init: empty_map(), f: (acc, module_node) =>
-      match module_path_segments(path: authored_name_at(source_indices: source_indices, node: module_node)) |> first {
+    file_modules: module_nodes |> fold(init: empty_map(), f: (acc, shadowed_module_node) =>
+      map_insert(acc, shadowed_module_node.span.file, authored_name_at(source_indices: source_indices, node: shadowed_module_node))),
+    module_named_imports: module_nodes |> fold(init: empty_map(), f: (acc, shadowed_module_node) =>
+      map_insert(acc, authored_name_at(source_indices: source_indices, node: shadowed_module_node), file_named_imports_of(shadowed_module_node: shadowed_module_node, source_indices: source_indices))),
+    module_all_imports: module_nodes |> fold(init: empty_map(), f: (acc, shadowed_module_node) =>
+      map_insert(acc, authored_name_at(source_indices: source_indices, node: shadowed_module_node), file_all_imports_of(shadowed_module_node: shadowed_module_node, source_indices: source_indices))),
+    module_roots: module_nodes |> fold(init: empty_map(), f: (acc, shadowed_module_node) =>
+      match module_path_segments(path: authored_name_at(source_indices: source_indices, node: shadowed_module_node)) |> first {
         Present { value: root } => map_insert(acc, root, true)
         Absent => acc
       })
@@ -20396,39 +20396,39 @@ fn kernel_optional_type_node() -> Node {
 // qualified_use_of_a_listed_import_charges_no_unlisted_import_use (RED pre-fix) beside
 // qualified_use_without_any_import_still_charges_unlisted_import_use (the gate still gates).
 fn build_type_env(module: ResolvedModule, items: List<Node>, parent_index: Map<String, TypedModule>, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, symbol_index: SymbolIndex, equality_by_target: Map<String, Bool>) -> BuildTypeEnvResult {
-  let source_indices = fold(map_keys(kernel_type_set), init: source_indices, f: (acc, name) =>
+  let shadowed_source_indices = fold(map_keys(kernel_type_set), init: source_indices, f: (acc, name) =>
     map_insert(acc, concat("<kernel:", name, ">"), build_newline_index(file: concat("<kernel:", name, ">"), source: name))
   )
-  let source_indices = fold(["Optional", "Present", "Absent", "value", "none", "True", "False"], init: source_indices, f: (acc, name) =>
+  let shadowed_shadowed_source_indices = fold(["Optional", "Present", "Absent", "value", "none", "True", "False"], init: shadowed_source_indices, f: (acc, name) =>
     map_insert(acc, concat("<kernel:", name, ">"), build_newline_index(file: concat("<kernel:", name, ">"), source: name))
   )
-  let intern_table = seed_kernel_intern_table(intern_table: intern_table)
+  let shadowed_intern_table = seed_kernel_intern_table(intern_table: intern_table)
   let kernel_bindings_base = fold(
     map_keys(kernel_type_set),
     init: empty_map(),
-    f: (acc, name) => map_insert(acc, intern(table: intern_table, s: name).id, TypeBinding {
+    f: (acc, name) => map_insert(acc, intern(table: shadowed_intern_table, s: name).id, TypeBinding {
       name: name,
       resolved: Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: name, span: kernel_span(name: name), ident_span: Present { value: kernel_span(name: name) }, children: [], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData },
       provenance: SubValueUnknown, alias_rhs: none
     })
   )
   let unit_span = kernel_span(name: "Unit")
-  let kernel_bindings = map_insert(kernel_bindings_base, intern(table: intern_table, s: "Unit").id, TypeBinding {
+  let kernel_bindings = map_insert(kernel_bindings_base, intern(table: shadowed_intern_table, s: "Unit").id, TypeBinding {
     name: "Unit",
     resolved: Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: "Unit", span: unit_span, ident_span: Present { value: unit_span }, children: [], connective: Conj, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData },
     provenance: SubValueUnknown, alias_rhs: none
   })
   let kernel_optional = kernel_optional_type_node()
-  let kernel_bindings = map_insert(kernel_bindings, intern(table: intern_table, s: "Optional").id, TypeBinding { name: "Optional", resolved: kernel_optional, provenance: SubValueUnknown, alias_rhs: none })
-  let kernel_bindings = map_insert(kernel_bindings, intern(table: intern_table, s: "Bool").id, TypeBinding { name: "Bool", resolved: kernel_bool_type_node(), provenance: SubValueUnknown, alias_rhs: none })
+  let shadowed_kernel_bindings = map_insert(kernel_bindings, intern(table: shadowed_intern_table, s: "Optional").id, TypeBinding { name: "Optional", resolved: kernel_optional, provenance: SubValueUnknown, alias_rhs: none })
+  let shadowed_shadowed_kernel_bindings = map_insert(shadowed_kernel_bindings, intern(table: shadowed_intern_table, s: "Bool").id, TypeBinding { name: "Bool", resolved: kernel_bool_type_node(), provenance: SubValueUnknown, alias_rhs: none })
 
   let node_fields = inductive_fields_list_to_map(fields: compiler_inductive_fields)
-  let kernel_recursive_types = map_keys(compiler_recursive_types) |> map(name => intern(table: intern_table, s: name).id)
-  let kernel_recursive_type_set = fold(map_keys(compiler_recursive_types), init: empty_map(), f: (acc, name) => map_insert(acc, intern(table: intern_table, s: name).id, true))
-  let kernel_str_bindings = str_bindings_from_bindings(bindings: kernel_bindings)
-  let kernel = TypeEnv { module_path: "", bindings: kernel_bindings, str_bindings: kernel_str_bindings, ancestry_str_bindings: empty_map(), parents: [], recursive_types: kernel_recursive_types, recursive_type_set: kernel_recursive_type_set, inductive_fields: node_fields, source_indices: source_indices, intern_table: intern_table, source_visible_names: empty_map(), authored_import_names: empty_map(), symbol_index: empty_symbol_index(), unit_variant_index: build_unit_variant_index(str_bindings: kernel_str_bindings, parents: [], source_indices: source_indices), unit_variant_index_observed: true, equality_by_target: empty_map() }
+  let kernel_recursive_types = map_keys(compiler_recursive_types) |> map(name => intern(table: shadowed_intern_table, s: name).id)
+  let kernel_recursive_type_set = fold(map_keys(compiler_recursive_types), init: empty_map(), f: (acc, name) => map_insert(acc, intern(table: shadowed_intern_table, s: name).id, true))
+  let kernel_str_bindings = str_bindings_from_bindings(bindings: shadowed_shadowed_kernel_bindings)
+  let kernel = TypeEnv { module_path: "", bindings: shadowed_shadowed_kernel_bindings, str_bindings: kernel_str_bindings, ancestry_str_bindings: empty_map(), parents: [], recursive_types: kernel_recursive_types, recursive_type_set: kernel_recursive_type_set, inductive_fields: node_fields, source_indices: shadowed_shadowed_source_indices, intern_table: shadowed_intern_table, source_visible_names: empty_map(), authored_import_names: empty_map(), symbol_index: empty_symbol_index(), unit_variant_index: build_unit_variant_index(str_bindings: kernel_str_bindings, parents: [], source_indices: shadowed_shadowed_source_indices), unit_variant_index_observed: true, equality_by_target: empty_map() }
 
-  let module_name_str = authored_name_at(source_indices: source_indices, node: module.module)
+  let module_name_str = authored_name_at(source_indices: shadowed_shadowed_source_indices, node: module.module)
   let import_parents = flat_map(module.resolved_imports, imp =>
     match map_get(parent_index, imp.module_path) {
       Present { value: typed_parent } => [interface_env_for_import(module_path: imp.module_path, parent_env: typed_parent.interface.env)]
@@ -20438,8 +20438,8 @@ fn build_type_env(module: ResolvedModule, items: List<Node>, parent_index: Map<S
   let scope_parents = concat(import_parents, [kernel])
   let import_diags = flat_map(module.resolved_imports, imp => match map_get(parent_index, imp.module_path) { Present { value: _ } => [] Absent => [make_error_node(diagnostic: InternalError { message: concat("missing parent environment for imported module '", imp.module_path, "' while typechecking '", module_name_str, "'"), span: imp.target_module.value.span }, module_name: module_name_str)] })
   let namespace_alias_diags = flat_map(items, item =>
-    if is_namespace_alias_item(item: item, source_indices: source_indices) {
-      match namespace_alias_target_path(item: item, source_indices: source_indices) {
+    if is_namespace_alias_item(item: item, source_indices: shadowed_shadowed_source_indices) {
+      match namespace_alias_target_path(item: item, source_indices: shadowed_shadowed_source_indices) {
         Absent => []
         Present { value: target_path } =>
           match symbol_index_lookup(index: symbol_index, qualified_name: target_path) {
@@ -20452,8 +20452,8 @@ fn build_type_env(module: ResolvedModule, items: List<Node>, parent_index: Map<S
 
   let local_bindings_seed: Map<Int, TypeBinding> = empty_map()
   let local_bindings = fold(items, init: local_bindings_seed, f: (acc, item) =>
-    if is_namespace_alias_item(item: item, source_indices: source_indices) {
-      match namespace_alias_target_path(item: item, source_indices: source_indices) {
+    if is_namespace_alias_item(item: item, source_indices: shadowed_shadowed_source_indices) {
+      match namespace_alias_target_path(item: item, source_indices: shadowed_shadowed_source_indices) {
         Absent => acc
         Present { value: target_path } =>
           match symbol_index_lookup(index: symbol_index, qualified_name: target_path) {
@@ -20462,14 +20462,14 @@ fn build_type_env(module: ResolvedModule, items: List<Node>, parent_index: Map<S
               let binding = namespace_alias_binding_for_target(
                 item: item,
                 target_node: target_node,
-                source_indices: source_indices
+                source_indices: shadowed_shadowed_source_indices
               )
-              map_insert(acc, intern(table: intern_table, s: binding.name).id, binding)
+              map_insert(acc, intern(table: shadowed_intern_table, s: binding.name).id, binding)
           }
       }
     } else {
-      match local_binding_for_item(item: item, module_path: module_name_str, source_indices: source_indices) {
-        Present { value: binding } => map_insert(acc, intern(table: intern_table, s: binding.name).id, binding)
+      match local_binding_for_item(item: item, module_path: module_name_str, source_indices: shadowed_shadowed_source_indices) {
+        Present { value: binding } => map_insert(acc, intern(table: shadowed_intern_table, s: binding.name).id, binding)
         Absent => acc
       }
     }
@@ -20477,10 +20477,10 @@ fn build_type_env(module: ResolvedModule, items: List<Node>, parent_index: Map<S
 
   let param_bindings_seed: Map<Int, TypeBinding> = empty_map()
   let param_bindings = fold(items, init: param_bindings_seed, f: (acc, item) =>
-    let is_type_decl = match map_get(local_bindings, intern(table: intern_table, s: authored_name_at(source_indices: source_indices, node: item)).id) { Present { value: _ } => true  Absent => false }
+    let is_type_decl = match map_get(local_bindings, intern(table: shadowed_intern_table, s: authored_name_at(source_indices: shadowed_shadowed_source_indices, node: item)).id) { Present { value: _ } => true  Absent => false }
     if item.params |> count > 0 && is_type_decl && item.body == none {
       let result = fold(item.params, init: acc, f: (pacc, p) =>
-        map_insert(pacc, intern(table: intern_table, s: authored_name_at(source_indices: source_indices, node: p)).id, nominal_type_binding(name: authored_name_at(source_indices: source_indices, node: p)))
+        map_insert(pacc, intern(table: shadowed_intern_table, s: authored_name_at(source_indices: shadowed_shadowed_source_indices, node: p)).id, nominal_type_binding(name: authored_name_at(source_indices: shadowed_shadowed_source_indices, node: p)))
       )
       result
     } else { acc }
@@ -20490,8 +20490,8 @@ fn build_type_env(module: ResolvedModule, items: List<Node>, parent_index: Map<S
   let all_local_bindings = map_merge(local_bindings, param_bindings)
 
   let kernel_cache = type_env_cache_from_bindings(
-    bindings: kernel_bindings,
-    source_indices: source_indices,
+    bindings: shadowed_shadowed_kernel_bindings,
+    source_indices: shadowed_shadowed_source_indices,
     cycle_set_str: compiler_recursive_name_set()
   )
   let ancestry_precedence = build_ancestry_precedence(resolved_imports: module.resolved_imports, parent_index: parent_index, kernel_cache: kernel_cache)
@@ -20500,7 +20500,7 @@ fn build_type_env(module: ResolvedModule, items: List<Node>, parent_index: Map<S
 
   let deps_seed: Map<String, List<String>> = empty_map()
   let local_deps_map = fold(all_local_bindings |> map_values, init: deps_seed, f: (acc, b) =>
-    map_insert(acc, b.name, deps_excluding_leaf_self(b: b, source_indices: source_indices))
+    map_insert(acc, b.name, deps_excluding_leaf_self(b: b, source_indices: shadowed_shadowed_source_indices))
   )
   let local_str_seed: Map<String, TypeBinding> = empty_map()
   let local_str_bindings = fold(all_local_bindings |> map_values, init: local_str_seed, f: (acc, b) =>
@@ -20512,10 +20512,10 @@ fn build_type_env(module: ResolvedModule, items: List<Node>, parent_index: Map<S
   let cycle_set_seed: Map<String, Bool> = empty_map()
   let new_cycle_set_str = fold(new_cycle_names, init: cycle_set_seed, f: (acc, name) => map_insert(acc, name, true))
   let cycle_set_str = map_merge(map_merge(ancestry_cache.cycle_set_str, new_cycle_set_str), compiler_recursive_name_set())
-  let cycle_set = map(sorted_map_keys(cycle_set_str), name => intern(table: intern_table, s: name).id)
-  let cross_type_set = fold(sorted_map_keys(cycle_set_str), init: empty_map(), f: (acc, name) => map_insert(acc, intern(table: intern_table, s: name).id, true))
+  let cycle_set = map(sorted_map_keys(cycle_set_str), name => intern(table: shadowed_intern_table, s: name).id)
+  let cross_type_set = fold(sorted_map_keys(cycle_set_str), init: empty_map(), f: (acc, name) => map_insert(acc, intern(table: shadowed_intern_table, s: name).id, true))
   let cycle_set_for_inductive = fold(sorted_map_keys(cycle_set_str), init: empty_set(), f: (acc, name) => set_insert(acc, name))
-  let local_inductive_fields = build_item_inductive_fields(items: items, recursive_type_set: cycle_set_for_inductive, source_indices: source_indices)
+  let local_inductive_fields = build_item_inductive_fields(items: items, recursive_type_set: cycle_set_for_inductive, source_indices: shadowed_shadowed_source_indices)
   let parent_inductive_fields = match scope_parents |> first {
     Present { value: head_parent } =>
       fold(scope_parents |> skip(1), init: head_parent.inductive_fields, f: (acc, parent) =>
@@ -20549,8 +20549,8 @@ fn build_type_env(module: ResolvedModule, items: List<Node>, parent_index: Map<S
       fold(imp.specific_names, init: acc, f: (x, n) => map_insert(x, n, true))
     }
   )
-  let module_variant_index = build_unit_variant_index(str_bindings: local_str_bindings, parents: scope_parents, source_indices: source_indices)
-  let unresolved_env = TypeEnv { module_path: module_name_str, bindings: all_local_bindings, str_bindings: local_str_bindings, ancestry_str_bindings: ancestry_str_bindings, parents: scope_parents, recursive_types: cycle_set, recursive_type_set: cross_type_set, inductive_fields: merged_inductive_fields, source_indices: source_indices, intern_table: intern_table, source_visible_names: source_visible_names, authored_import_names: authored_import_names, symbol_index: symbol_index, unit_variant_index: module_variant_index, unit_variant_index_observed: true, equality_by_target: empty_map() }
+  let module_variant_index = build_unit_variant_index(str_bindings: local_str_bindings, parents: scope_parents, source_indices: shadowed_shadowed_source_indices)
+  let unresolved_env = TypeEnv { module_path: module_name_str, bindings: all_local_bindings, str_bindings: local_str_bindings, ancestry_str_bindings: ancestry_str_bindings, parents: scope_parents, recursive_types: cycle_set, recursive_type_set: cross_type_set, inductive_fields: merged_inductive_fields, source_indices: shadowed_shadowed_source_indices, intern_table: shadowed_intern_table, source_visible_names: source_visible_names, authored_import_names: authored_import_names, symbol_index: symbol_index, unit_variant_index: module_variant_index, unit_variant_index_observed: true, equality_by_target: empty_map() }
   let resolved = resolve_env_bindings(env: unresolved_env, module_name: module_name_str, local_names: local_name_set, deps_map: all_deps_map)
   let resolved_env_out = resolved.env
   let resolved_diags = resolved.diagnostics
@@ -20563,7 +20563,7 @@ fn build_type_env(module: ResolvedModule, items: List<Node>, parent_index: Map<S
     recursive_type_set: resolved_env_out.recursive_type_set,
     inductive_fields: resolved_env_out.inductive_fields,
     source_indices: resolved_env_out.source_indices,
-    intern_table: intern_table,
+    intern_table: shadowed_intern_table,
     source_visible_names: source_visible_names, authored_import_names: authored_import_names,
     symbol_index: resolved_env_out.symbol_index,
     unit_variant_index: resolved_env_out.unit_variant_index,
@@ -20587,19 +20587,19 @@ fn build_type_env(module: ResolvedModule, items: List<Node>, parent_index: Map<S
 }
 
 fn build_type_env_unresolved(module: ResolvedModule, parent_index: Map<String, TypedModule>, source_indices: Map<String, NewlineIndex>, intern_table: InternTable) -> BuildTypeEnvResult {
-  let intern_table = fold(map_keys(kernel_type_set), init: intern_table, f: (t, name) => intern(table: t, s: name).table)
-  let intern_table = fold(["Optional"], init: intern_table, f: (t, name) => intern(table: t, s: name).table)
+  let shadowed_intern_table = fold(map_keys(kernel_type_set), init: intern_table, f: (t, name) => intern(table: t, s: name).table)
+  let shadowed_shadowed_intern_table = fold(["Optional"], init: shadowed_intern_table, f: (t, name) => intern(table: t, s: name).table)
   let zero_span = no_span()
   let kernel_bindings = fold(
     map_keys(kernel_type_set),
     init: empty_map(),
-    f: (acc, name) => map_insert(acc, intern(table: intern_table, s: name).id, TypeBinding { name: name, resolved: Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: name, span: kernel_span(name: name), ident_span: Present { value: kernel_span(name: name) }, children: [], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }, provenance: SubValueUnknown, alias_rhs: none })
+    f: (acc, name) => map_insert(acc, intern(table: shadowed_shadowed_intern_table, s: name).id, TypeBinding { name: name, resolved: Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: name, span: kernel_span(name: name), ident_span: Present { value: kernel_span(name: name) }, children: [], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }, provenance: SubValueUnknown, alias_rhs: none })
   )
   let kernel_optional = kernel_optional_type_node()
-  let kernel_bindings = map_insert(kernel_bindings, intern(table: intern_table, s: "Optional").id, TypeBinding { name: "Optional", resolved: kernel_optional, provenance: SubValueUnknown, alias_rhs: none })
-  let kernel_bindings = map_insert(kernel_bindings, intern(table: intern_table, s: "Bool").id, TypeBinding { name: "Bool", resolved: kernel_bool_type_node(), provenance: SubValueUnknown, alias_rhs: none })
-  let kernel_str_bindings = str_bindings_from_bindings(bindings: kernel_bindings)
-  let kernel = TypeEnv { module_path: "", bindings: kernel_bindings, str_bindings: kernel_str_bindings, ancestry_str_bindings: empty_map(), parents: [], recursive_types: [], recursive_type_set: empty_map(), inductive_fields: empty_map(), source_indices: source_indices, intern_table: intern_table, source_visible_names: empty_map(), authored_import_names: empty_map(), symbol_index: empty_symbol_index(), unit_variant_index: build_unit_variant_index(str_bindings: kernel_str_bindings, parents: [], source_indices: source_indices), unit_variant_index_observed: true, equality_by_target: empty_map() }
+  let shadowed_kernel_bindings = map_insert(kernel_bindings, intern(table: shadowed_shadowed_intern_table, s: "Optional").id, TypeBinding { name: "Optional", resolved: kernel_optional, provenance: SubValueUnknown, alias_rhs: none })
+  let shadowed_shadowed_kernel_bindings = map_insert(shadowed_kernel_bindings, intern(table: shadowed_shadowed_intern_table, s: "Bool").id, TypeBinding { name: "Bool", resolved: kernel_bool_type_node(), provenance: SubValueUnknown, alias_rhs: none })
+  let kernel_str_bindings = str_bindings_from_bindings(bindings: shadowed_shadowed_kernel_bindings)
+  let kernel = TypeEnv { module_path: "", bindings: shadowed_shadowed_kernel_bindings, str_bindings: kernel_str_bindings, ancestry_str_bindings: empty_map(), parents: [], recursive_types: [], recursive_type_set: empty_map(), inductive_fields: empty_map(), source_indices: source_indices, intern_table: shadowed_shadowed_intern_table, source_visible_names: empty_map(), authored_import_names: empty_map(), symbol_index: empty_symbol_index(), unit_variant_index: build_unit_variant_index(str_bindings: kernel_str_bindings, parents: [], source_indices: source_indices), unit_variant_index_observed: true, equality_by_target: empty_map() }
 
   let module_name_str = authored_name_at(source_indices: source_indices, node: module.module)
   let import_parents = flat_map(module.resolved_imports, imp =>
@@ -20614,7 +20614,7 @@ fn build_type_env_unresolved(module: ResolvedModule, parent_index: Map<String, T
     if is_namespace_alias_item(item: item, source_indices: source_indices) {
       acc
     } else {
-    let item_ident = intern(table: intern_table, s: authored_name_at(source_indices: source_indices, node: item)).id
+    let item_ident = intern(table: shadowed_shadowed_intern_table, s: authored_name_at(source_indices: source_indices, node: item)).id
     let has_structure = item.connective != NoConnective
     if has_structure {
       let type_node = Node { ident: Absent, occurrence_identity: item.occurrence_identity, name: item.name, span: item.span, ident_span: item.ident_span, children: item.children, connective: item.connective, params: [], inferred: none, return_cardinality: item.return_cardinality, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: NoExprData }
@@ -20636,7 +20636,7 @@ fn build_type_env_unresolved(module: ResolvedModule, parent_index: Map<String, T
     }
   )
   let kernel_cache = type_env_cache_from_bindings(
-    bindings: kernel_bindings,
+    bindings: shadowed_shadowed_kernel_bindings,
     source_indices: source_indices,
     cycle_set_str: compiler_recursive_name_set()
   )
@@ -20656,8 +20656,8 @@ fn build_type_env_unresolved(module: ResolvedModule, parent_index: Map<String, T
   let cycle_set_seed: Map<String, Bool> = empty_map()
   let new_cycle_set_str = fold(new_cycle_names, init: cycle_set_seed, f: (acc, name) => map_insert(acc, name, true))
   let cycle_set_str = map_merge(map_merge(ancestry_cache.cycle_set_str, new_cycle_set_str), compiler_recursive_name_set())
-  let cycle_set = map(sorted_map_keys(cycle_set_str), name => intern(table: intern_table, s: name).id)
-  let cross_type_set = fold(sorted_map_keys(cycle_set_str), init: empty_map(), f: (acc, name) => map_insert(acc, intern(table: intern_table, s: name).id, true))
+  let cycle_set = map(sorted_map_keys(cycle_set_str), name => intern(table: shadowed_shadowed_intern_table, s: name).id)
+  let cross_type_set = fold(sorted_map_keys(cycle_set_str), init: empty_map(), f: (acc, name) => map_insert(acc, intern(table: shadowed_shadowed_intern_table, s: name).id, true))
   let cycle_set_for_inductive = fold(sorted_map_keys(cycle_set_str), init: empty_set(), f: (acc, name) => set_insert(acc, name))
   let local_inductive_fields = build_item_inductive_fields(items: module_items(n: module.module), recursive_type_set: cycle_set_for_inductive, source_indices: source_indices)
   let parent_inductive_fields = match scope_parents |> first {
@@ -20671,7 +20671,7 @@ fn build_type_env_unresolved(module: ResolvedModule, parent_index: Map<String, T
   let ancestry_str_bindings = ancestry_precedence.ancestry_str_bindings
   let visible_str_bindings = map_merge(ancestry_str_bindings, local_str_bindings)
   let module_variant_index = build_unit_variant_index(str_bindings: local_str_bindings, parents: scope_parents, source_indices: source_indices)
-  let unresolved_env = TypeEnv { module_path: module_name_str, bindings: local_bindings, str_bindings: local_str_bindings, ancestry_str_bindings: ancestry_str_bindings, parents: scope_parents, recursive_types: cycle_set, recursive_type_set: cross_type_set, inductive_fields: merged_inductive_fields, source_indices: source_indices, intern_table: intern_table, source_visible_names: empty_map(), authored_import_names: empty_map(), symbol_index: empty_symbol_index(), unit_variant_index: module_variant_index, unit_variant_index_observed: true, equality_by_target: empty_map() }
+  let unresolved_env = TypeEnv { module_path: module_name_str, bindings: local_bindings, str_bindings: local_str_bindings, ancestry_str_bindings: ancestry_str_bindings, parents: scope_parents, recursive_types: cycle_set, recursive_type_set: cross_type_set, inductive_fields: merged_inductive_fields, source_indices: source_indices, intern_table: shadowed_shadowed_intern_table, source_visible_names: empty_map(), authored_import_names: empty_map(), symbol_index: empty_symbol_index(), unit_variant_index: module_variant_index, unit_variant_index_observed: true, equality_by_target: empty_map() }
   let type_env_cache = TypeEnvCache {
     deps_map: all_deps_map,
     str_bindings: visible_str_bindings,
@@ -23208,9 +23208,9 @@ fn build_emit_graph_info(modules: List<TypedModule>, registry: Map<String, ItemI
 }
 
 fn seed_kernel_intern_table(intern_table: InternTable) -> InternTable {
-  let intern_table = fold(map_keys(kernel_type_set), init: intern_table, f: (t, name) => intern(table: t, s: name).table)
-  let intern_table = fold(["Optional", "Present", "Absent", "value", "none", "True", "False"], init: intern_table, f: (t, name) => intern(table: t, s: name).table)
-  fold(map_keys(compiler_recursive_types), init: intern_table, f: (t, name) => intern(table: t, s: name).table)
+  let shadowed_intern_table = fold(map_keys(kernel_type_set), init: intern_table, f: (t, name) => intern(table: t, s: name).table)
+  let shadowed_shadowed_intern_table = fold(["Optional", "Present", "Absent", "value", "none", "True", "False"], init: shadowed_intern_table, f: (t, name) => intern(table: t, s: name).table)
+  fold(map_keys(compiler_recursive_types), init: shadowed_shadowed_intern_table, f: (t, name) => intern(table: t, s: name).table)
 }
 
 type RealizeState {
@@ -23324,7 +23324,7 @@ fn typecheck(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, inte
 type DeclarationScope = EveryDeclaration | ReachableFrom { requested: List<String> }
 
 fn typecheck_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, scope: DeclarationScope) -> TypecheckPass {
-  let intern_table = seed_kernel_intern_table(intern_table: intern_table)
+  let shadowed_intern_table = seed_kernel_intern_table(intern_table: intern_table)
   let resolved_by_name = graph.modules |> fold(init: empty_map(), f: (acc, rm) =>
     map_insert(acc, authored_name_at(source_indices: source_indices, node: rm.module), rm)
   )
@@ -23349,7 +23349,7 @@ fn typecheck_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex
     ReachableFrom { requested: requested } => OnlyDeclarations { names: realization.realized, realization: realization }
   }
   let global_variant_base = build_global_bare_variant_locals(global_bare: symbol_index.global_bare, source_indices: source_indices)
-  let service_census = service_census_registry(env: type_env_over_symbol_index(env: compiler_kernel_type_env(source_indices: source_indices, intern_table: intern_table), symbol_index: symbol_index))
+  let service_census = service_census_registry(env: type_env_over_symbol_index(env: compiler_kernel_type_env(source_indices: source_indices, intern_table: shadowed_intern_table), symbol_index: symbol_index))
   let state0 = graph.modules |> fold(init: RealizeState {
     module_index: empty_map(),
     variant_surfaces: empty_map(),
@@ -23363,7 +23363,7 @@ fn typecheck_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex
       resolved_by_name: resolved_by_name,
       state: st,
       source_indices: source_indices,
-      intern_table: intern_table,
+      intern_table: shadowed_intern_table,
       symbol_index: symbol_index,
       global_variant_base: global_variant_base,
       demand: demand,
@@ -23386,7 +23386,7 @@ fn typecheck_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex
     modules: graph.modules,
     resolved_by_name: resolved_by_name,
     source_indices: source_indices,
-    intern_table: intern_table,
+    intern_table: shadowed_intern_table,
     symbol_index: symbol_index,
     global_variant_base: global_variant_base,
     service_census: service_census
@@ -23715,13 +23715,13 @@ fn compiler_kernel_type_env(source_indices: Map<String, NewlineIndex>, intern_ta
     provenance: SubValueUnknown, alias_rhs: none
   })
   let kernel_optional = kernel_optional_type_node()
-  let kernel_bindings = map_insert(kernel_bindings, intern(table: intern_table, s: "Optional").id, TypeBinding { name: "Optional", resolved: kernel_optional, provenance: SubValueUnknown, alias_rhs: none })
-  let kernel_bindings = map_insert(kernel_bindings, intern(table: intern_table, s: "Bool").id, TypeBinding { name: "Bool", resolved: kernel_bool_type_node(), provenance: SubValueUnknown, alias_rhs: none })
+  let shadowed_kernel_bindings = map_insert(kernel_bindings, intern(table: intern_table, s: "Optional").id, TypeBinding { name: "Optional", resolved: kernel_optional, provenance: SubValueUnknown, alias_rhs: none })
+  let shadowed_shadowed_kernel_bindings = map_insert(shadowed_kernel_bindings, intern(table: intern_table, s: "Bool").id, TypeBinding { name: "Bool", resolved: kernel_bool_type_node(), provenance: SubValueUnknown, alias_rhs: none })
   let node_fields = inductive_fields_list_to_map(fields: compiler_inductive_fields)
   let kernel_recursive_types = map_keys(compiler_recursive_types) |> map(name => intern(table: intern_table, s: name).id)
   let kernel_recursive_type_set = fold(map_keys(compiler_recursive_types), init: empty_map(), f: (acc, name) => map_insert(acc, intern(table: intern_table, s: name).id, true))
-  let kernel_str_bindings = str_bindings_from_bindings(bindings: kernel_bindings)
-  TypeEnv { module_path: "", bindings: kernel_bindings, str_bindings: kernel_str_bindings, ancestry_str_bindings: empty_map(), parents: [], recursive_types: kernel_recursive_types, recursive_type_set: kernel_recursive_type_set, inductive_fields: node_fields, source_indices: source_indices, intern_table: intern_table, source_visible_names: empty_map(), authored_import_names: empty_map(), symbol_index: empty_symbol_index(), unit_variant_index: build_unit_variant_index(str_bindings: kernel_str_bindings, parents: [], source_indices: source_indices), unit_variant_index_observed: true, equality_by_target: empty_map() }
+  let kernel_str_bindings = str_bindings_from_bindings(bindings: shadowed_shadowed_kernel_bindings)
+  TypeEnv { module_path: "", bindings: shadowed_shadowed_kernel_bindings, str_bindings: kernel_str_bindings, ancestry_str_bindings: empty_map(), parents: [], recursive_types: kernel_recursive_types, recursive_type_set: kernel_recursive_type_set, inductive_fields: node_fields, source_indices: source_indices, intern_table: intern_table, source_visible_names: empty_map(), authored_import_names: empty_map(), symbol_index: empty_symbol_index(), unit_variant_index: build_unit_variant_index(str_bindings: kernel_str_bindings, parents: [], source_indices: source_indices), unit_variant_index_observed: true, equality_by_target: empty_map() }
 }
 
 fn rewire_type_env_parent_links(modules: List<TypedModule>, index: Map<String, TypedModule>, source_indices: Map<String, NewlineIndex>) -> List<TypedModule> {
@@ -23816,10 +23816,10 @@ fn reconcile_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex
     map_insert(acc, authored_name_at(source_indices: source_indices, node: m.module), m)
   )
   let modules = rewire_type_env_parent_links(modules: typed.modules, index: index, source_indices: source_indices)
-  let modules = rewire_func_env_parent_links(modules: modules, index: index, source_indices: source_indices)
+  let shadowed_modules = rewire_func_env_parent_links(modules: modules, index: index, source_indices: source_indices)
   ReconciledPass {
     graph: ResolvedGraph {
-      modules: modules,
+      modules: shadowed_modules,
       item_registry: typed.item_registry,
       item_leaf_owner_modules: leaf_owner_modules_from_registry(registry: typed.item_registry),
       diagnostics: typed.diagnostics,
