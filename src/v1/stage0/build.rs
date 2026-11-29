@@ -44,6 +44,59 @@ fn watch_git_path(path: &str) {
     }
 }
 
+const SEED_BUILD_INPUT_FILES: [&str; 4] = [
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain",
+    "rust-toolchain.toml",
+];
+
+const SEED_BUILD_INPUT_DIRS: [&str; 1] = [".cargo"];
+
+const SEED_INPUTS_ABSENT_AT_BUILD_ENV: &str = "GUNBC_SEED_INPUTS_ABSENT_AT_BUILD";
+
+fn watch_seed_build_inputs(manifest_dir: &Path) {
+    let repo_root = manifest_dir
+        .ancestors()
+        .nth(3)
+        .expect("gunbc build: the package directory has no repository root three levels above it");
+    let mut absent: Vec<&str> = Vec::new();
+    for name in SEED_BUILD_INPUT_FILES {
+        let path = repo_root.join(name);
+        if path.is_file() {
+            println!("cargo:rerun-if-changed={}", path.display());
+        } else {
+            match path.symlink_metadata() {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => absent.push(name),
+                Err(e) => panic!(
+                    "gunbc build: cannot stat the seed build input {}: {e}",
+                    path.display()
+                ),
+                Ok(_) => panic!(
+                    "gunbc build: the seed build input {} is not a file; gunbc.seed_build_inputs \
+                     declares a file there",
+                    path.display()
+                ),
+            }
+        }
+    }
+    println!(
+        "cargo:rustc-env={SEED_INPUTS_ABSENT_AT_BUILD_ENV}={}",
+        absent.join(" ")
+    );
+    for name in SEED_BUILD_INPUT_DIRS {
+        let path = repo_root.join(name);
+        assert!(
+            path.is_dir(),
+            "gunbc build: the seed build input directory {} is absent; gunbc.seed_build_inputs \
+             declares it, and only a watched directory makes a file added to it later a difference \
+             to the binary's freshness",
+            path.display()
+        );
+        println!("cargo:rerun-if-changed={}", path.display());
+    }
+}
+
 /// The crates the executable links, read from the projection of the partition authority
 /// (`v2.compiler.self_host.stage0_executable_assembly` closed over
 /// `v2.workflow.rust_crate_partition`, rendered by `gunbc.stage0.stage0_executable_assembly_emit` and held
@@ -57,8 +110,9 @@ const LINKED_PARTITION_CRATES_PROJECTION: &str = "linked_partition_crates.genera
 /// changes -- not only this package's `src`. Measured 2026-09-19 (BuildBuddy, gunbc#11693): with
 /// only this package's inputs watched, an unstaged edit to `../stage0_v1_infer/src/lib.rs` was
 /// relinked into `gunbc` while `--version` kept reporting the clean commit, because nothing the
-/// script watched had moved. Each linked crate's `src`, `Cargo.toml` and `build.rs` are enrolled
-/// so that edit reruns the script, which then observes the dirty tree.
+/// script watched had moved. Each linked crate's directory is enrolled, so that edit -- or a file
+/// added beside its manifest, such as a `build.rs` Cargo discovers -- reruns the script, which then
+/// observes the dirty tree.
 ///
 /// EVERY DISCOVERY FAILURE REFUSES THE BUILD. A projection that cannot be read, a line naming a
 /// directory with no manifest, or a crate with no `src` is not "no dependencies": it is a
@@ -94,12 +148,8 @@ fn watch_linked_partition_crates(manifest_dir: &Path) {
                 projection.display(),
                 path.display()
             );
-            println!("cargo:rerun-if-changed={}", path.display());
         }
-        let script = crate_dir.join("build.rs");
-        if script.exists() {
-            println!("cargo:rerun-if-changed={}", script.display());
-        }
+        println!("cargo:rerun-if-changed={}", crate_dir.display());
         watched += 1;
     }
     assert!(
@@ -324,6 +374,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed={MATERIALIZED_TREE_IDENTITY_ENV}");
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")
         .expect("gunbc build: Cargo did not supply CARGO_MANIFEST_DIR to the build script");
+    watch_seed_build_inputs(Path::new(&manifest_dir));
     watch_linked_partition_crates(Path::new(&manifest_dir));
     let unguarded = unguarded_recursive_value_walkers(&Path::new(&manifest_dir).join("src"));
     assert!(

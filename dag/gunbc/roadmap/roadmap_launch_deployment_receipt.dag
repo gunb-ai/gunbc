@@ -56,7 +56,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   BeltFootprintAdmission, FootprintAdmitted, FootprintRefused,
   BeltProviderPreflight, ProviderPreflightOk, ProviderPreflightRefused,
 }
-import gunbc.roadmap.roadmap_belt { SpawnMode, ManualReady, spawn_mode_label }
+import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, spawn_mode_label }
 import gunbc.roadmap.roadmap_launch_deployment_observe {
   EventBacklogFact, EventBacklogClear, StaleBacklog, EventSpoolStalled, EventBacklogUnobserved, event_backlog_text,
 }
@@ -94,6 +94,11 @@ type RoadmapLaunchDeploymentSubject {
   candidate_tree_oid: String
   host: String
   active_instance: String
+  // THE SPAWN MODE THE ACTIVE INSTANCE DECLARES (HostDashboardInstance.belt_spawn_mode). A tick is judged
+  // against this, not against one mode every instance was once forced to run: the mode is a per-instance
+  // fact (gunbc.design_ruling lab_launches_ready_nodes_automatically_2026_11_28), so a tick that ran under
+  // a DIFFERENT mode than the instance declares is the blocker, whichever mode that is.
+  spawn_mode: SpawnMode
   service_principal: String
   repository: String
   workflow_path: String
@@ -505,11 +510,9 @@ fn tick_blockers(s: RoadmapLaunchDeploymentSubject, f: TickFact) -> List<Roadmap
                 if i != s.active_instance { blocker(member: "tick_standing", detail: join(["tick ran on instance ", i, ", not ", s.active_instance], "")) } else { [] },
                 if rev != s.revision { blocker(member: "tick_standing", detail: join(["tick ran at ", rev, ", not R ", s.revision], "")) } else { [] },
               ),
-              match m {
-                ManualReady => []
-                Paused => blocker(member: "tick_standing", detail: join(["tick ran under ", spawn_mode_label(m: m), ", not manual_ready"], ""))
-                AutomaticReady => blocker(member: "tick_standing", detail: join(["tick ran under ", spawn_mode_label(m: m), ", not manual_ready"], ""))
-              },
+              if spawn_mode_label(m: m) != spawn_mode_label(m: s.spawn_mode) {
+                blocker(member: "tick_standing", detail: join(["tick ran under ", spawn_mode_label(m: m), ", not the instance's declared ", spawn_mode_label(m: s.spawn_mode)], ""))
+              } else { [] },
             )
         }
   }
@@ -792,6 +795,7 @@ fn subject_json(s: RoadmapLaunchDeploymentSubject) -> JsonValue {
     json_kv(key: "candidate_tree_oid", value: json_string(s: s.candidate_tree_oid)),
     json_kv(key: "host", value: json_string(s: s.host)),
     json_kv(key: "active_instance", value: json_string(s: s.active_instance)),
+    json_kv(key: "spawn_mode", value: json_string(s: spawn_mode_label(m: s.spawn_mode))),
     json_kv(key: "service_principal", value: json_string(s: s.service_principal)),
     json_kv(key: "repository", value: json_string(s: s.repository)),
     json_kv(key: "workflow_path", value: json_string(s: s.workflow_path)),
@@ -805,7 +809,7 @@ fn subject_json(s: RoadmapLaunchDeploymentSubject) -> JsonValue {
 fn subject_identity_text(s: RoadmapLaunchDeploymentSubject) -> String {
   join([
     s.rlm1_merge_commit, "|", s.rlm1_contract_digest, "|", s.revision, "|", s.candidate_tree_oid, "|", s.host, "|",
-    s.active_instance, "|", s.service_principal, "|", s.repository, "|", s.workflow_path, "|",
+    s.active_instance, "|", spawn_mode_label(m: s.spawn_mode), "|", s.service_principal, "|", s.repository, "|", s.workflow_path, "|",
     s.plan_run_id, "|", s.apply_run_id, "|", s.dashboard_run_id, "|", s.receipt_run_id,
   ], "")
 }
