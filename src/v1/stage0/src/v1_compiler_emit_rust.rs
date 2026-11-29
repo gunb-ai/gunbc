@@ -10451,6 +10451,7 @@ pub fn reference_derived_candidate_disposition(
 
 pub fn reference_derived_row_diagnostics(
     rows: Rc<Vec<Rc<ReferenceDerivedCandidateRow>>>,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     module_span: Rc<SourceSpan>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     Rc::new({
@@ -10485,7 +10486,19 @@ pub fn reference_derived_row_diagnostics(
                     ReferenceDerivedCandidateDisposition::CandidateRegistryAbsent => {
                         Rc::new(vec![])
                     }
-                    ReferenceDerivedCandidateDisposition::CandidateLeafAmbiguous => Rc::new(vec![]),
+                    ReferenceDerivedCandidateDisposition::CandidateLeafAmbiguous => {
+                        Rc::new(vec![crate::v1_std_core::make_error_node(
+                            Rc::new(CompilerDiagnostic::AmbiguousReference {
+                                name: r.name.clone(),
+                                candidates: canonical_string_set(ambiguous_leaf_owner_candidates(
+                                    r.name.clone(),
+                                    registry.clone(),
+                                )),
+                                span: module_span.clone(),
+                            }),
+                            r.module_name.clone(),
+                        )])
+                    }
                 })
                 .iter()
                 .cloned(),
@@ -11734,6 +11747,7 @@ pub fn emit_module_full(
             ),
             module_refusals: reference_derived_row_diagnostics(
                 reference_plan.rows.clone(),
+                registry.clone(),
                 m.span.clone(),
             ),
         })

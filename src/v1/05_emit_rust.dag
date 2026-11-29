@@ -5720,7 +5720,7 @@ fn reference_derived_candidate_disposition(name: String, this_module_name: Strin
 // row carries (module, name, disposition) and the reference SITES are reduced to bare names by the
 // candidate walk before any disposition is assigned. Carrying the originating span on the row is the
 // named next rung.
-fn reference_derived_row_diagnostics(rows: List<ReferenceDerivedCandidateRow>, module_span: SourceSpan) -> List<ErrorNode> {
+fn reference_derived_row_diagnostics(rows: List<ReferenceDerivedCandidateRow>, registry: Map<String, ItemInfo>, module_span: SourceSpan) -> List<ErrorNode> {
   rows |> flat_map(r =>
     match r.disposition {
       CandidateExportProofFailed { provider_module: p } => [make_error_node(
@@ -5737,7 +5737,14 @@ fn reference_derived_row_diagnostics(rows: List<ReferenceDerivedCandidateRow>, m
       CandidateVariantDelegatedToParent { parent_enum: _ } => []
       CandidateVariantParentUnresolved => []
       CandidateRegistryAbsent => []
-      CandidateLeafAmbiguous => []
+      CandidateLeafAmbiguous => [make_error_node(
+        diagnostic: AmbiguousReference {
+          name: r.name,
+          candidates: canonical_string_set(items: ambiguous_leaf_owner_candidates(leaf: r.name, registry: registry)),
+          span: module_span
+        },
+        module_name: r.module_name
+      )]
     }
   )
 }
@@ -6295,7 +6302,7 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
         final_lines: concat(merged_import_lines, uncovered_svc_imports)
       )
     ),
-    module_refusals: reference_derived_row_diagnostics(rows: reference_plan.rows, module_span: m.span)
+    module_refusals: reference_derived_row_diagnostics(rows: reference_plan.rows, registry: registry, module_span: m.span)
   }
 }
 

@@ -18,6 +18,7 @@ import gunbc.namespace_cut.reference_derived_candidate {
   CandidateExportProofFailed,
   CandidateVariantDelegatedToParent,
   CandidateVariantParentUnresolved,
+  CandidateLeafAmbiguous,
   ReferenceDerivedCandidateRow
 }
 import v1.compiler.infer_items { ItemInfo, FnItem }
@@ -228,14 +229,14 @@ test fn only_export_proof_failed_produces_a_diagnostic() -> Bool {
     ReferenceDerivedCandidateRow { module_name: "m", name: "c", disposition: CandidateRegistryAbsent },
     ReferenceDerivedCandidateRow { module_name: "m", name: "d", disposition: CandidateExportProofFailed { provider_module: "p" } }
   ]
-  reference_derived_row_diagnostics(rows: rows, module_span: no_span()) |> count == 1
+  reference_derived_row_diagnostics(rows: rows, registry: empty_map(), module_span: no_span()) |> count == 1
 }
 
 test fn the_export_unproven_diagnostic_is_advisory() -> Bool {
   let rows = [
     ReferenceDerivedCandidateRow { module_name: "m", name: "d", disposition: CandidateExportProofFailed { provider_module: "p" } }
   ]
-  reference_derived_row_diagnostics(rows: rows, module_span: no_span())
+  reference_derived_row_diagnostics(rows: rows, registry: empty_map(), module_span: no_span())
     |> all(e => !is_error_diagnostic(d: e.diagnostic))
 }
 
@@ -245,13 +246,32 @@ test fn registry_absent_produces_no_diagnostic() -> Bool {
   let rows = [
     ReferenceDerivedCandidateRow { module_name: "m", name: "bool", disposition: CandidateRegistryAbsent }
   ]
-  reference_derived_row_diagnostics(rows: rows, module_span: no_span()) |> count == 0
+  reference_derived_row_diagnostics(rows: rows, registry: empty_map(), module_span: no_span()) |> count == 0
 }
 
 test fn the_export_unproven_message_names_its_own_remedy() -> Bool {
   let rows = [
     ReferenceDerivedCandidateRow { module_name: "m", name: "d", disposition: CandidateExportProofFailed { provider_module: "p" } }
   ]
-  reference_derived_row_diagnostics(rows: rows, module_span: no_span())
+  reference_derived_row_diagnostics(rows: rows, registry: empty_map(), module_span: no_span())
     |> all(e => string_contains(s: diagnostic_to_message(d: e.diagnostic), pattern: "NOT an import"))
+}
+
+fn fixture_homonym_registry() -> Map<String, ItemInfo> {
+  map_insert(
+    map_insert(empty_map(), "std.measure.BitWidth", fixture_item_info(name: "BitWidth", module_name: "std.measure")),
+    "test.fixture.qualified_alias_homonym.BitWidth",
+    fixture_item_info(name: "BitWidth", module_name: "test.fixture.qualified_alias_homonym")
+  )
+}
+
+test fn a_leaf_naming_two_declarations_refuses_naming_both() -> Bool {
+  let rows = [
+    ReferenceDerivedCandidateRow { module_name: "m", name: "BitWidth", disposition: CandidateLeafAmbiguous }
+  ]
+  let diagnostics = reference_derived_row_diagnostics(rows: rows, registry: fixture_homonym_registry(), module_span: no_span())
+  let messages = diagnostics |> map(e => diagnostic_to_message(d: e.diagnostic))
+  (diagnostics |> count) == 1
+    && diagnostics |> all(e => is_error_diagnostic(d: e.diagnostic))
+    && messages |> all(m => string_contains(s: m, pattern: "ambiguous reference 'BitWidth'") && string_contains(s: m, pattern: "std.measure") && string_contains(s: m, pattern: "test.fixture.qualified_alias_homonym"))
 }
