@@ -2,6 +2,7 @@ module test.claim.fleet.flex_aws_pass_witness
 
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.exec.command { argv_words }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, String, NonEmptyStr, List, Int }
 import std.optional { Present, Absent }
@@ -32,6 +33,7 @@ import gunbc.fleet.flex_aws_pass {
   FlexAwsRouterRevision, FlexAwsCardCredentials, FlexAwsParamPresent, FlexAwsParamAbsent, FlexAwsParamUnread, flex_aws_param_of, flex_aws_param_absent,
   flex_aws_probeable, FlexAwsProbeableNow, FlexAwsProbeableNot, flex_aws_deliveries, flex_aws_certificate_placeholder,
   flex_aws_held_of, flex_aws_held_json, FlexAwsLoopStarted, FlexAwsLoopStartRefused,
+  flex_aws_receive_command, flex_aws_notices_routed, flex_aws_held_with, flex_aws_queue_with, FlexAwsRegionMessage, FlexAwsQueueRefused,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -270,6 +272,8 @@ fn running(id: String) -> AwsEc2Instance {
 
 fn warning() -> FlexAwsNotice { FlexAwsInterruptionWarning { instance_id: "i-0warned" as NonEmptyStr, action: AwsEc2ActionTerminate } }
 
+fn rebalance_for(id: String) -> FlexAwsNotice { FlexAwsRebalanceRecommendation { instance_id: id as NonEmptyStr } }
+
 fn ids(ns: List<FlexAwsNotice>) -> List<String> { map(ns, n => flex_aws_notice_instance(n: n) as String) }
 
 fn queued(n: FlexAwsNotice) -> AwsCliQueuedMessage { AwsCliQueuedMessage { receipt_handle: "rh-1" as NonEmptyStr, body: serialize_json(v: flex_aws_notice_event(n: n)) } }
@@ -297,7 +301,7 @@ test fn a_notice_taken_is_kept_before_its_card_is_withdrawn() -> Bool {
   let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_flex_held.XXXXXX").path
   let path = concat(dir, "/flex-aws-notices-held.json")
   let before_path = concat(dir, "/previous-pass.json")
-  let empty = FlexAwsLoopState { held: [], swept_unix: 0 }
+  let empty = FlexAwsLoopState { held: [], swept_unix: 0, regions: [], taken: [] }
   let previous = Filesystem.Write(path: path, content: flex_aws_held_json(held: []))
   let previous_copy = Filesystem.Write(path: before_path, content: flex_aws_held_json(held: []))
   let card = [running(id: "i-0warned")]
@@ -396,7 +400,7 @@ test fn a_withdrawal_survives_a_failed_custody_write_and_a_restart() -> Bool {
   let previous = Filesystem.Write(path: path, content: flex_aws_held_json(held: []))
   let locked = shell.Chmod.RecursiveReadOnly(path: dir)
   let card = [running(id: "i-0warned")]
-  let taken = flex_aws_take_notices_at(path: path, received: [warning()], state: FlexAwsLoopState { held: [], swept_unix: 0 }, owned: card, blind: false, purchase: FlexAwsNoPurchaseCard, apply: true)
+  let taken = flex_aws_take_notices_at(path: path, received: [warning()], state: FlexAwsLoopState { held: [], swept_unix: 0, regions: [], taken: [] }, owned: card, blind: false, purchase: FlexAwsNoPurchaseCard, apply: true)
   let restarted = flex_aws_loop_start_at(path: path)
   let unlocked = shell.Chmod.RecursiveWritable(path: dir)
   let ready = [enrollable(id: "i-0warned")]
@@ -427,4 +431,48 @@ test fn the_notice_is_weighed_against_the_purchase_the_reconcile_left_open() -> 
     && (match flex_aws_purchase_card(intent: intent_pass(outstanding: true, card: "", blocked: "")) { FlexAwsPurchaseUnnamed => true  _ => false })
     && (match flex_aws_purchase_card(intent: intent_pass(outstanding: false, card: "", blocked: "the launch intent is unreadable: x")) { FlexAwsPurchaseUnnamed => true  _ => false })
     && (match flex_aws_purchase_card(intent: intent_pass(outstanding: false, card: "i-0new", blocked: "")) { FlexAwsNoPurchaseCard => true  _ => false })
+}
+
+// THE NOTICE QUEUE IS LONG-POLLED (live interruption test, 2026-11-28). A receive with --wait-time-seconds 0 is a
+// short poll, which samples some of SQS's servers: a real interruption warning sat visible in the queue while
+// about six of the loop's short polls answered empty. Both the pass that acts (visibility 900, longer than a pass) and the pass that only
+// looks (visibility 0) must wait at least a second, which makes SQS query every server. RED for a wait of 0.
+test fn the_notice_queue_is_long_polled_whether_the_pass_acts_or_only_looks() -> Bool {
+  let url = "https://sqs.ap-south-1.amazonaws.com/x/gunbc-flex-notices" as NonEmptyStr
+  let acts = join(argv_words(command: flex_aws_receive_command(region: "ap-south-1" as NonEmptyStr, queue_url: url, apply: true)), " ")
+  let looks = join(argv_words(command: flex_aws_receive_command(region: "ap-south-1" as NonEmptyStr, queue_url: url, apply: false)), " ")
+  acts.contains("sqs receive-message --region ap-south-1") && acts.contains("--wait-time-seconds 1 --visibility-timeout 900")
+    && looks.contains("--wait-time-seconds 1 --visibility-timeout 0")
+    && !acts.contains("--wait-time-seconds 0") && !looks.contains("--wait-time-seconds 0")
+}
+
+// THE NOTICE STEP WITHDRAWS WHAT THE ROUTER ROUTES (live interruption test, 2026-11-28). The step acts on one notice per
+// card whose card the router routes now, from the notices received and those held: a warning for a routed card is
+// acted on; a second notice for that card adds nothing; a notice for a card the router does not route (booting, or
+// already out of service) is left to the pass; a held notice whose card is still routed (a withdrawal that did not
+// land) is acted on again. What it keeps adds the new notices to the held ones without repeating a card.
+test fn the_notice_step_acts_on_the_routed_cards_a_notice_names() -> Bool {
+  let warned = warning()
+  let routed = flex_aws_notices_routed(notices: [warned, warned, rebalance_for(id: "i-0booting")], routed: ["i-0warned", "i-0other"])
+  let held_again = flex_aws_notices_routed(notices: [warned], routed: ["i-0warned"])
+  let none_routed = flex_aws_notices_routed(notices: [warned], routed: ["i-0other"])
+  (map(routed, n => flex_aws_notice_instance(n: n) as String) == ["i-0warned"])
+    && (count(held_again) == 1) && (count(none_routed) == 0)
+    && (map(flex_aws_held_with(held: [warned], more: [warned, rebalance_for(id: "i-0new")]), n => flex_aws_notice_instance(n: n) as String) == ["i-0warned", "i-0new"])
+}
+
+// WHAT THE NOTICE STEP TOOK IS THE PASS'S TO ACKNOWLEDGE (live test 2026-11-29: a step that only looked made every
+// receipt handle the pass held stale, and the warning was never deleted). The step takes what it reads and the pass
+// deletes a terminated card's notices from its region's queue as it read it plus what the step took there -- and from
+// what the step took even where the pass could not read the queue. A message taken in another region stays out.
+test fn the_pass_deletes_what_the_notice_step_took_in_that_region() -> Bool {
+  let url = "https://sqs.us-west-2.amazonaws.com/x/gunbc-flex-notices" as NonEmptyStr
+  let took = [FlexAwsRegionMessage { region: "us-west-2" as NonEmptyStr, queue_url: url, message: queued(n: warning()) },
+    FlexAwsRegionMessage { region: "eu-north-1" as NonEmptyStr, queue_url: "https://sqs.eu-north-1.amazonaws.com/x/gunbc-flex-notices" as NonEmptyStr, message: queued(n: rebalance_for(id: "i-0far")) }]
+  let read = flex_aws_queue_with(q: FlexAwsQueueRead { url: url, messages: [queued(n: rebalance_for(id: "i-0warned"))] }, region: "us-west-2" as NonEmptyStr, taken: took)
+  let unread = flex_aws_queue_with(q: FlexAwsQueueRefused { cause: "the CLI exited 254" }, region: "us-west-2" as NonEmptyStr, taken: took)
+  let nothing = flex_aws_queue_with(q: FlexAwsQueueRefused { cause: "the CLI exited 254" }, region: "ap-south-1" as NonEmptyStr, taken: took)
+  (match read { FlexAwsQueueRead { url: _, messages: ms } => count(ms) == 2  _ => false })
+    && (match unread { FlexAwsQueueRead { url: u, messages: ms } => ((u as String) == (url as String)) && (count(ms) == 1)  _ => false })
+    && (match nothing { FlexAwsQueueRefused { cause: _ } => true  _ => false })
 }

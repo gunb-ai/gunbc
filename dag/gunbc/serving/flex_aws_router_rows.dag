@@ -100,6 +100,15 @@ fn flex_aws_row_instance_ids(current: String) -> List<String> {
   }
 }
 
+// The instance ids of our rows the router routes now -- in service -- in an upstreams file (none when it does not read
+// as an array). The notice step withdraws only these: a row already out of service has nothing left to withdraw.
+fn flex_aws_routed_ids(current: String) -> List<String> {
+  match parse_json_document(s: current) {
+    JsonDocumentParsed { value: JsonArray { elements: rows } } => map(rows |> filter(r => flex_aws_is_ours(row: r) && flex_aws_row_in_service(row: r)), r => flex_aws_row_instance_id(row: r))
+    _ => []
+  }
+}
+
 // A WITHDRAWN CARD'S ROW STAYS, OUT OF SERVICE, FOR AS LONG AS A BINDING TO IT CAN LIVE (review of e50999ce: a
 // conversation the router had placed on a card that AWS then reclaimed came back with its explicit model, found
 // its binding naming a row no longer in the file, and was refused 409 -- the router refuses a binding to a name it

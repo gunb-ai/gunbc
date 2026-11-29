@@ -8,7 +8,7 @@ import gunbc.serving.flex_aws_router_rows {
   FlexAwsEnrollable, FlexAwsRowFacts, FlexAwsRowsConverged, FlexAwsRowsRefused,
   flex_aws_rows_converge, flex_aws_ca_converge, flex_aws_pem_blocks,
   flex_aws_read_router_stats, FlexAwsStatsReadOk, FlexAwsStatsRefused, FlexAwsRouterReading, FlexAwsCardUse, flex_aws_row_instance_ids,
-  FlexAwsRowsConverge,
+  FlexAwsRowsConverge, flex_aws_routed_ids,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -279,5 +279,23 @@ test fn a_row_a_notice_retired_is_not_enrolled_again_by_a_pass_that_forgot_the_n
         FlexAwsRowsRefused { cause: _ } => false
       })
     FlexAwsRowsRefused { cause: _ } => false
+  }
+}
+
+// THE NOTICE STEP'S WITHDRAWAL (gunbc.fleet.flex_aws_pass flex_aws_notice_step, live interruption test 2026-11-28): the
+// step reads which of our cards the router routes from the file, and converges as a pass that saw no card and was told
+// of one notice. Of two routed cards, the named one leaves service stamped noticed_unix and is routed no more; the other
+// is still routed and unstamped; the first-party rows pass through. Read again, only the other card is routed.
+test fn the_notice_step_withdraws_only_the_named_card_and_stamps_its_row() -> Bool {
+  match converge(current: first_party, cards: [card(id: "i-0abc", ip: "3.4.5.6", body: "AAAA"), card(id: "i-0def", ip: "3.4.5.7", body: "BBBB")], now: 1000) {
+    FlexAwsRowsConverged { text: two, added: _, retired: _, expired: _, changed: _, routed: _ } =>
+      (flex_aws_routed_ids(current: two) == ["i-0abc", "i-0def"])
+      && (match flex_aws_rows_converge(current: two, cards: [], facts: facts, seen: [], blind: true, withdrawn: ["i-0def"], now_unix: 1030, binding_ttl_seconds: ttl) {
+        FlexAwsRowsConverged { text: t, added: a, retired: r, expired: e, changed: c, routed: _ } =>
+          c && (a == []) && (r == ["aws-i-0def"]) && (e == []) && (flex_aws_routed_ids(current: t) == ["i-0abc"])
+            && (count(split(s: t, delimiter: "\"noticed_unix\": 1030")) == 2) && t.contains("\"name\": \"srv1-vllm\"") && t.contains("\"name\": \"ken\"")
+        _ => false
+      })
+    _ => false
   }
 }
