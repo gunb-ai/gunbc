@@ -1,32 +1,10 @@
 module gunbc.roadmap.roadmap_validation_oracle
 
 import std.types { String, NonEmptyStr, Bool, Int, List, FilePath }
-import std.content_hash {
-  ContentHash,
-  Fnv1a64Structural,
-  content_hash_atom,
-  content_hash_combine_structural,
-  content_hash_tagged_structural,
-  as_content_hash_structural,
-  fnv1a64_structural_hex_digest,
-  serialize_content_hash,
-}
 import extdeps.filesystem.filesystem_io {
   FilesystemReadOutcome,
   FilesystemReadRefused,
   FilesystemReadSucceeded,
-}
-import extdeps.pin {  Pin,
-  ExactPin,
-  PinAdmission,
-  PinIntegrityAdmitted,
-  PinRefused,
-  PinRefusalCause,
-  ObservedIdentityMismatch,
-  TrackedResolutionUnrecorded,
-  ConstraintIsNotIdentity,
-  PinAbsent,
-  admit_pin_integrity,
 }
 import extdeps.version { VersionIdentity }
 import gunbc.roadmap.roadmap_execution_contract {
@@ -87,19 +65,16 @@ import extdeps.languages.json.emit {
 }
 
 // The single authority for WHAT a verification run is run AGAINST, kept separate from whether that
-// run passed. Verify used to be hardcoded pending, so a finished agent left an uncommitted diff and
-// a human ran the receipts by hand; running them automatically is only worth anything if the thing
-// being run cannot be edited by the agent whose work it judges. That is what this module models:
-// the oracle a declared validation names, its observed identity, and the pin captured before the
-// agent started. Per-oracle identity is std.content_hash.Fnv1a64Structural —
-// content_hash_tagged_structural and content_hash_atom, the same fnv1a64 structural authority v1's
-// surface fingerprints and v2's node hashing already use — and the ordered set fold combines those
-// structurals into one ContentHash for the pin seam; cryptographic families are unwritable on
-// OracleFound.identity (review 45483). Pin expected-versus-observed is extdeps.pin via
-// admit_pin_integrity: this module supplies the SUBJECT and the OBSERVATION and borrows the
-// adjudication.
+// run passed. Running a verification automatically is only worth anything if the thing being run
+// cannot be edited by the agent whose work it judges. That is what this module models: the oracle a
+// declared validation names, and the revision it is run FROM. The pin is the dispatch base commit
+// (operator ruling 2026-11-29: delegate the fingerprint to version control). Verify checks out the
+// candidate head and then takes every pinned oracle entry from the base commit before it runs, so a
+// worker's edit to a pinned file -- a comment, a body, a deletion -- is never what runs; it is
+// recorded beside the verdict as a typed observation, and nothing here compares content digests.
+// Git owns the content identity of a file at a commit, so this module owns no second one.
 
-data validation_oracle_grain_note: String = "WHY THE PINNED IDENTITY IS THE ENTRY FILE AND NOT THE NAMED DECLARATION ALONE, recorded because the narrower grain is the intuitive choice and it is UNSOUND for this purpose. A declared validation names an entry E and a function F, executed as `gunbc test` of that claim's label. Pinning only F's declaration text would leave every helper, data row, and fixture in E editable by the agent whose work F judges — and a witness is overwhelmingly assertions ABOUT values declared beside it, so weakening a fixture weakens the oracle just as effectively as weakening the assertion. The digest is therefore over the whole entry file. Going FURTHER — pinning the entry's whole import closure — is equally wrong in the opposite direction: the subject under test is IN that closure (a frontier witness imports the frontier it tests), so a closure pin would refuse the very diff the node exists to produce. The entry file is the boundary that separates oracle from subject, and it is not an arbitrary one: the corpus already enforces it structurally, because a `test fn` outside a `*_test.dag` file is a naming-hygiene violation at the floor. So the pin's grain rides an existing wall rather than inventing a line. THE RESIDUE THIS GRAIN LEAVES IS NOT DEFERRED — it is made unreachable, and validation_oracle_unpinned_dependency_note owns that decision, its measurement, and its lane. An earlier version of this note ended here with a dissolve-on and shipped the hole; review 45278 was right that a fail-open in the feature's own safety property cannot be a declared scaffold, and the correction is recorded there rather than re-spelled here."
+data validation_oracle_grain_note: String = "WHY THE PINNED UNIT IS THE ENTRY FILE AND NOT THE NAMED DECLARATION ALONE, recorded because the narrower grain is the intuitive choice and it is UNSOUND for this purpose. A declared validation names an entry E and a function F, executed as `gunbc test` of that claim's label. Pinning only F's declaration text would leave every helper, data row, and fixture in E editable by the agent whose work F judges — and a witness is overwhelmingly assertions ABOUT values declared beside it, so weakening a fixture weakens the oracle just as effectively as weakening the assertion. The pinned unit is therefore the whole entry file, run as it was at the dispatch base. Going FURTHER — pinning the entry's whole import closure — is equally wrong in the opposite direction: the subject under test is IN that closure (a frontier witness imports the frontier it tests), so a closure pin would refuse the very diff the node exists to produce. The entry file is the boundary that separates oracle from subject, and it is not an arbitrary one: the corpus already enforces it structurally, because a `test fn` outside a `*_test.dag` file is a naming-hygiene violation at the floor. So the pin's grain rides an existing wall rather than inventing a line. THE RESIDUE THIS GRAIN LEAVES IS NOT DEFERRED — it is made unreachable, and validation_oracle_unpinned_dependency_note owns that decision, its measurement, and its lane. An earlier version of this note ended here with a dissolve-on and shipped the hole; review 45278 was right that a fail-open in the feature's own safety property cannot be a declared scaffold, and the correction is recorded there rather than re-spelled here."
 
 // The declaration count is a LINE-START scan over the entry source, and its limits are stated
 // rather than discovered. A top-level .dag declaration is unindented, so requiring the line to
@@ -125,8 +100,7 @@ type ValidationOracleRef {
   function: NonEmptyStr
 }
 
-// Three arms because three remedies. OracleFound carries the identity that the pin is adjudicated
-// against. OracleMissing means the entry source was obtained and the contract's function is NOT
+// Three arms because three remedies. OracleFound is the oracle the run may use. OracleMissing means the entry source was obtained and the contract's function is NOT
 // declared in it, or the source could not be obtained at all; the host's own reason travels in
 // `detail` rather than being reclassified here. Those two causes share an arm deliberately and the
 // sharing is bounded: neither can green, both stop the line, and the located detail says which one
@@ -168,7 +142,6 @@ type ValidationOracleRef {
 type OracleObservation
   = OracleFound {
       oracle: ValidationOracleRef,
-      identity: Fnv1a64Structural,
     }
   | OracleMissing {
       oracle: ValidationOracleRef,
@@ -208,17 +181,6 @@ fn validation_oracle_unpinned_dependencies(source: String) -> List<String> {
   split(s: source, delimiter: "\n")
     |> map(line => validation_oracle_import_target(line: line))
     |> filter(m => validation_oracle_import_is_oracle_side(module_path: m))
-}
-
-data validation_oracle_identity_tag: NonEmptyStr = "gunbc.validation-oracle/v1"
-
-data validation_oracle_set_tag: NonEmptyStr = "gunbc.validation-oracle-set/v1"
-
-fn validation_oracle_source_identity(source: String) -> Fnv1a64Structural {
-  content_hash_tagged_structural(
-    tag: validation_oracle_identity_tag,
-    payload: content_hash_atom(value: source as NonEmptyStr),
-  )
 }
 
 data validation_oracle_declaration_keywords: List<String> = ["fn ", "test fn "]
@@ -297,7 +259,6 @@ fn validation_oracle_observe_from_source(
         } else {
           OracleFound {
             oracle: oracle,
-            identity: validation_oracle_source_identity(source: source),
           }
         }
       }
@@ -366,10 +327,10 @@ fn validation_oracle_scopes(
   }
 }
 
-// A contract may declare several validations, so the pinned fact is one identity over the ORDERED set of their oracles, folded left with content_hash_combine_structural under a tag. One digest rather than a list keeps the persisted pin a single value with a single home, and ordering is the contract's own declaration order, which is already the order the validations run in — so the fold introduces no ordering decision of its own. Any oracle moving moves the combined identity, which is the property the pin needs; WHICH one moved is recovered from the per-oracle observations carried beside the refusal, not from the digest.
+// A contract may declare several validations; the set is observed whole, and the first oracle that
+// is not found blocks it, carried beside every per-oracle observation.
 type OracleSetObservation
   = OracleSetObserved {
-      identity: ContentHash,
       observations: List<OracleObservation>,
     }
   | OracleSetIncomplete {
@@ -377,22 +338,11 @@ type OracleSetObservation
       observations: List<OracleObservation>,
     }
 
-fn validation_oracle_observation_identity(
-  observation: OracleObservation,
-) -> Fnv1a64Structural? {
-  match observation {
-    OracleFound { oracle: _, identity } => Present { value: identity }
-    OracleMissing { oracle: _, detail: _ } => none
-    OracleAmbiguous { oracle: _, declaration_count: _ } => none
-    OracleDependsOnUnpinnedOracle { oracle: _, imports: _ } => none
-  }
-}
-
 fn validation_oracle_observation_ref(
   observation: OracleObservation,
 ) -> ValidationOracleRef {
   match observation {
-    OracleFound { oracle, identity: _ } => oracle
+    OracleFound { oracle } => oracle
     OracleMissing { oracle, detail: _ } => oracle
     OracleAmbiguous { oracle, declaration_count: _ } => oracle
     OracleDependsOnUnpinnedOracle { oracle, imports: _ } => oracle
@@ -409,9 +359,11 @@ fn validation_oracle_first_incomplete(
   observations: List<OracleObservation>,
 ) -> OracleObservation? {
   observations
-    |> filter(o => match validation_oracle_observation_identity(observation: o) {
-      Present { value: _ } => false
-      Absent => true
+    |> filter(o => match o {
+      OracleFound { oracle: _ } => false
+      OracleMissing { oracle: _, detail: _ } => true
+      OracleAmbiguous { oracle: _, declaration_count: _ } => true
+      OracleDependsOnUnpinnedOracle { oracle: _, imports: _ } => true
     })
     |> first
 }
@@ -427,19 +379,6 @@ fn validation_oracle_set_observe(
       }
     Absent =>
       OracleSetObserved {
-        identity: as_content_hash_structural(
-          structural: fold(
-            observations,
-            init: content_hash_atom(value: validation_oracle_set_tag),
-            f: fn(acc, o) {
-              match validation_oracle_observation_identity(observation: o) {
-                Present { value: structural } =>
-                  content_hash_combine_structural(left: acc, right: structural)
-                Absent => acc
-              }
-            },
-          ),
-        ),
         observations: observations,
       }
   }
@@ -476,15 +415,6 @@ type ValidationRefusalCause
       entry: String,
       imports: List<String>,
     }
-  | ValidationOracleMoved {
-      expected: ContentHash,
-      observed: ContentHash,
-    }
-  | ValidationOracleCrossFamilyIdentityIncomparable {
-      expected: ContentHash,
-      observed: ContentHash,
-    }
-  | ValidationOraclePinUnrecorded { channel: NonEmptyStr }
   | ValidationPinReceiptUnreadable { detail: String }
   | ValidationCommandUnrealized
   | ValidationSubjectUnnameable {
@@ -520,7 +450,7 @@ type ValidationVerdict
   = ValidationNotRun
   | ValidationPassed {
       command: String,
-      oracle_identity: ContentHash,
+      oracle_base: String,
     }
   | ValidationFailed {
       command: String,
@@ -533,7 +463,7 @@ fn validation_oracle_incomplete_cause(
   observation: OracleObservation,
 ) -> ValidationRefusalCause {
   match observation {
-    OracleFound { oracle: _, identity: _ } =>
+    OracleFound { oracle: _ } =>
       ValidationPinReceiptUnreadable {
         detail: "a found oracle is not an incomplete observation; this arm is unreachable by construction of validation_oracle_set_observe",
       }
@@ -557,19 +487,10 @@ fn validation_oracle_incomplete_cause(
   }
 }
 
-// The pin adjudication is extdeps.pin's admit_pin_integrity and nothing else — this module builds the Pin and reads its answer, so expected-versus-observed has one home. Only expected_identity crosses the disk seam between dispatch and verification, because it is the only fact that cannot be re-derived at verification time: the subject comes from the node's own execution contract, the selection is ExactPin by construction (a dispatch pin records an identity OBSERVED from the freshly created worktree, never one resolved from a moving reference), and the version is the revision that worktree was created at, which is captured beside the identity for the same reason. Re-deriving the subject rather than persisting it is deliberate and it fails closed: if the contract changed between dispatch and verification, the re-derived oracle no longer matches the stored identity and the run refuses, which is the correct answer — the pin recorded at dispatch is no longer the pin the contract now names.
-fn validation_oracle_parse_pinned_identity_wire(text: String) -> ContentHash? {
-  if text == "" {
-    none
-  } else {
-    match fnv1a64_structural_hex_digest(hex: text) {
-      Present { value: structural } =>
-        Present { value: as_content_hash_structural(structural: structural) }
-      Absent => none
-    }
-  }
-}
-
+// THE PIN CROSSES THE DISK SEAM AS ONE FACT: the revision the attempt worktree was created at,
+// observed from the freshly created worktree at dispatch (never resolved from a moving reference).
+// Everything else is re-derived at verification: the oracle entries from the node's own contract,
+// and their content from that revision in version control.
 fn validation_oracle_parse_pinned_revision_wire(text: String) -> VersionIdentity? {
   if text == "" {
     none
@@ -578,75 +499,96 @@ fn validation_oracle_parse_pinned_revision_wire(text: String) -> VersionIdentity
   }
 }
 
-fn validation_oracle_pin_recorded(
-  identity: ContentHash?,
-  revision: VersionIdentity?,
-) -> Bool {
-  match identity {
-    Present { value: _ } =>
-      match revision {
-        Present { value: _ } => true
-        Absent => false
-      }
-    Absent => false
+// WHAT THE CANDIDATE HEAD DID TO ONE PINNED ORACLE ENTRY, read from version control (the entry at the
+// base commit against the entry at the head commit) BEFORE the entry is restored from the base. It is
+// recorded on the receipt and never consulted by the gate: the run always uses the base content, so
+// this is a fact about the worker, carried so an edit is named rather than silently overwritten.
+type PinnedOracleAtHead
+  = PinnedOracleUnchangedAtHead
+  | PinnedOracleEditedAtHead
+  | PinnedOracleDeletedAtHead
+
+type PinnedOracleRestore {
+  entry: FilePath
+  at_head: PinnedOracleAtHead
+}
+
+// THE BASE A RECEIPT'S ORACLES RAN FROM, or why none was recorded. Two arms rather than an empty
+// string: a refusal that happened before any base was read says so, and never borrows a sentinel.
+type OracleBaseStanding
+  = OracleBaseRecorded { revision: String }
+  | OracleBaseUnrecorded { detail: String }
+
+type PinnedOracleRestoreOutcome
+  = PinnedOraclesRestored { restores: List<PinnedOracleRestore> }
+  | PinnedOracleRestoreRefused { cause: ValidationRefusalCause }
+
+fn pinned_oracle_at_head_key(at_head: PinnedOracleAtHead) -> String {
+  match at_head {
+    PinnedOracleUnchangedAtHead => "unchanged"
+    PinnedOracleEditedAtHead => "edited"
+    PinnedOracleDeletedAtHead => "deleted"
   }
 }
 
-fn validation_oracle_pin(
-  oracles: List<ValidationOracleRef>,
-  expected_identity: ContentHash,
-  revision: VersionIdentity,
-) -> Pin<List<ValidationOracleRef>> {
-  Pin {
-    subject: oracles,
-    version: revision,
-    expected_identity: expected_identity,
-    selection: ExactPin,
+fn pinned_oracle_at_head_of_key(key: String) -> PinnedOracleAtHead? {
+  if key == "unchanged" {
+    Present { value: PinnedOracleUnchangedAtHead }
+  } else if key == "edited" {
+    Present { value: PinnedOracleEditedAtHead }
+  } else if key == "deleted" {
+    Present { value: PinnedOracleDeletedAtHead }
+  } else {
+    none
   }
 }
 
-fn validation_oracle_pin_refusal_cause(
-  cause: PinRefusalCause,
-) -> ValidationRefusalCause {
-  match cause {
-    ObservedIdentityMismatch { expected, observed } =>
-      ValidationOracleMoved {
-        expected: expected,
-        observed: observed,
-      }
-    TrackedResolutionUnrecorded { channel } =>
-      ValidationOraclePinUnrecorded { channel: channel }
-    ConstraintIsNotIdentity { constraint } =>
-      ValidationPinReceiptUnreadable {
-        detail: join([
-          "pinned oracle identity is a constraint, not an identity: ",
-          constraint as String,
-        ], ""),
-      }
-    PinAbsent =>
-      ValidationPinReceiptUnreadable {
-        detail: "no oracle identity was recorded for this attempt at dispatch",
-      }
-    CrossFamilyIdentityIncomparable { expected, observed } =>
-      ValidationOracleCrossFamilyIdentityIncomparable {
-        expected: expected,
-        observed: observed,
-      }
-    CitedDigestIdentityUnprojectable =>
-      ValidationPinReceiptUnreadable {
-        detail: "the pin subject's cited digest cannot be projected to ContentHash; the hash bridge refused",
-      }
+fn pinned_oracle_restore_json(restore: PinnedOracleRestore) -> JsonValue {
+  json_object(members: [
+    json_kv(key: "entry", value: json_string(s: restore.entry as String)),
+    json_kv(key: "at_head", value: json_string(s: pinned_oracle_at_head_key(at_head: restore.at_head))),
+  ])
+}
+
+// THE ENTRIES A CONTRACT PINS, each once, in declaration order, with the first function that names it
+// (the function a missing-at-base refusal reports). Two validations naming one entry pin it once.
+fn pinned_oracle_entries(contract: WorkItemExecutionContract) -> List<ValidationOracleRef> {
+  fold(validation_oracle_scopes(contract: contract), init: [] as List<ValidationOracleRef>, f: fn(acc, scope) {
+    match scope {
+      OraclePinnable { oracle } =>
+        if any(acc, r => (r.entry as String) == (oracle.entry as String)) { acc } else { acc |> append(oracle) }
+      OracleNotPinnable { validation_label: _, reason: _ } => acc
+    }
+  })
+}
+
+// THE WORKER IS TOLD THE RULE, IN ITS FINAL FORM, NAMING ITS OWN PINNED FILES. A rule that lives only
+// in a code comment is not a rule the worker can follow (the srv1 lab's first pristine attempt edited
+// a pinned witness's header comment, which the retired fingerprint pin refused). Empty when the
+// contract pins nothing.
+fn pinned_oracle_brief_note(contract: WorkItemExecutionContract) -> String {
+  let entries = pinned_oracle_entries(contract: contract)
+  if count(entries) == 0 {
+    ""
+  } else {
+    join([
+      "PINNED ORACLES: verification runs ",
+      join(entries |> map(r => r.entry as String), ", "),
+      " exactly as committed at this attempt's dispatch base, whatever this attempt does to them: an edit to a pinned file -- a comment, a body, a deletion -- is never what runs, and is recorded on the verification receipt. Change the subject those witnesses test, not the witnesses.",
+    ], "")
   }
 }
 
 type ValidationOracleGate
-  = ValidationOracleAdmitted { identity: ContentHash }
+  = ValidationOracleAdmitted { base: VersionIdentity }
   | ValidationOracleGateRefused { cause: ValidationRefusalCause }
 
 // The one place a validation run becomes permitted. It is a GATE rather than a check beside the
 // runner because the run is an effect: the only way to reach the exec is through an Admitted answer
-// carrying the identity that admitted it, so there is no code path that runs the declared command
-// with an unsatisfied pin. That is weaker than making the bad state unwritable in the type system
+// carrying the base revision the pinned oracles were taken from, so there is no code path that runs
+// the declared command without a recorded base. The observations it reads are of the oracle entries
+// AFTER they were restored from that base, so missing, ambiguous and unpinned-dependency are
+// judgments about the oracle that runs, not about the worker's copy. That is weaker than making the bad state unwritable in the type system
 // and it is not claimed to be more — a caller could ignore this fn — but it removes the shape where
 // a run happens first and its pin is consulted afterwards, which is the shape that greens an
 // agent's edits to its own witness.
@@ -654,9 +596,7 @@ type ValidationOracleGate
 fn validation_oracle_gate(
   contract: WorkItemExecutionContract,
   observations: List<OracleObservation>,
-  pin_recorded: Bool,
-  expected_identity: ContentHash,
-  revision: VersionIdentity,
+  base: VersionIdentity?,
   pin_read_detail: String,
 ) -> ValidationOracleGate {
   match contract_closure(contract: contract) {
@@ -697,32 +637,17 @@ fn validation_oracle_gate(
                   observation: blocking,
                 ),
               }
-            OracleSetObserved { identity, observations: _ } =>
-              if !pin_recorded {
-                ValidationOracleGateRefused {
-                  cause: ValidationPinReceiptUnreadable {
-                    detail: pin_read_detail,
-                  },
-                }
-              } else {
-                match admit_pin_integrity(
-                  pin: validation_oracle_pin(
-                    oracles: validation_oracle_refs(
-                      observations: observations,
-                    ),
-                    expected_identity: expected_identity,
-                    revision: revision,
-                  ),
-                  observed_identity: identity,
-                ) {
-                  PinIntegrityAdmitted { pin: _ } =>
-                    ValidationOracleAdmitted { identity: identity }
-                  PinRefused { subject: _, cause } =>
-                    ValidationOracleGateRefused {
-                      cause: validation_oracle_pin_refusal_cause(cause: cause),
-                    }
-                }
-            }
+            OracleSetObserved { observations: _ } =>
+              match base {
+                Absent =>
+                  ValidationOracleGateRefused {
+                    cause: ValidationPinReceiptUnreadable {
+                      detail: pin_read_detail,
+                    },
+                  }
+                Present { value: revision } =>
+                  ValidationOracleAdmitted { base: revision }
+              }
           }
       }
   }
@@ -784,10 +709,6 @@ fn validation_refusal_cause_key(cause: ValidationRefusalCause) -> String {
       "oracle-ambiguous"
     ValidationOracleUnpinnedDependency { entry: _, imports: _ } =>
       "oracle-unpinned-dependency"
-    ValidationOracleMoved { expected: _, observed: _ } => "oracle-moved"
-    ValidationOracleCrossFamilyIdentityIncomparable { expected: _, observed: _ } =>
-      "oracle-cross-family-incomparable"
-    ValidationOraclePinUnrecorded { channel: _ } => "oracle-pin-unrecorded"
     ValidationPinReceiptUnreadable { detail: _ } => "pin-receipt-unreadable"
     ValidationCommandUnrealized => "command-unrealized"
     ValidationSubjectUnnameable { entry: _, function: _, reason: _ } => "subject-unnameable"
@@ -830,28 +751,6 @@ fn validation_refusal_cause_detail(cause: ValidationRefusalCause) -> String {
         " test-side module(s) whose content this pin does not cover (",
         join(imports, ", "),
         "). Verifying would adjudicate a partially pinned oracle, so the run refuses instead",
-      ], "")
-    ValidationOracleMoved { expected, observed } =>
-      join([
-        "the validation oracle changed after dispatch: pinned ",
-        serialize_content_hash(hash: expected) as String,
-        ", observed ",
-        serialize_content_hash(hash: observed) as String,
-        ". A run against an oracle the attempt itself moved proves nothing",
-      ], "")
-    ValidationOracleCrossFamilyIdentityIncomparable { expected, observed } =>
-      join([
-        "pinned oracle identity and observed identity are different hash families and cannot be compared: expected ",
-        serialize_content_hash(hash: expected) as String,
-        ", observed ",
-        serialize_content_hash(hash: observed) as String,
-        ". This is a modeling error upstream of the pin gate, not oracle drift",
-      ], "")
-    ValidationOraclePinUnrecorded { channel } =>
-      join([
-        "the oracle identity was resolved from the moving reference ",
-        channel as String,
-        " and no record of that resolution is carried",
       ], "")
     ValidationPinReceiptUnreadable { detail } => detail
     ValidationCommandUnrealized =>
@@ -937,12 +836,6 @@ fn validation_refusal_cause_decode(
               imports: [],
             },
           }
-        } else if cause_kind == "oracle-pin-unrecorded" {
-          Present {
-            value: ValidationOraclePinUnrecorded {
-              channel: cause_detail as NonEmptyStr as VersionIdentity,
-            },
-          }
         } else {
           none
         }
@@ -953,7 +846,7 @@ fn validation_refusal_cause_decode(
 fn validation_verdict_key(verdict: ValidationVerdict) -> String {
   match verdict {
     ValidationNotRun => "not_run"
-    ValidationPassed { command: _, oracle_identity: _ } => "passed"
+    ValidationPassed { command: _, oracle_base: _ } => "passed"
     ValidationFailed { command: _, exit_code: _, detail: _ } => "failed"
     ValidationRefused { cause: _ } => "refused"
   }
@@ -963,10 +856,10 @@ fn validation_verdict_detail(verdict: ValidationVerdict) -> String {
   match verdict {
     ValidationNotRun =>
       "the declared validation has not run for this attempt; this receipt was written at dispatch so that a later unreadable receipt is a fault rather than an absence"
-    ValidationPassed { command, oracle_identity } =>
+    ValidationPassed { command, oracle_base } =>
       join([
-        "declared validation passed against the pinned oracle ",
-        serialize_content_hash(hash: oracle_identity) as String,
+        "declared validation passed with every pinned oracle run as it was at the dispatch base ",
+        oracle_base,
         ": ",
         command,
       ], "")
@@ -974,7 +867,7 @@ fn validation_verdict_detail(verdict: ValidationVerdict) -> String {
       join([
         "declared validation returned false (exit ",
         to_string(exit_code),
-        ") against the pinned oracle: ",
+        ") with every pinned oracle run from the dispatch base: ",
         command,
         if detail == "" { "" } else { join([" — ", detail], "") },
       ], "")
@@ -1083,19 +976,11 @@ fn validation_oracle_observation_json(
   observation: OracleObservation,
 ) -> JsonValue {
   match observation {
-    OracleFound { oracle, identity } =>
+    OracleFound { oracle } =>
       json_object(members: [
         json_kv(key: "entry", value: json_string(s: oracle.entry as String)),
         json_kv(key: "function", value: json_string(s: oracle.function as String)),
         json_kv(key: "state", value: json_string(s: "found")),
-        json_kv(
-          key: "identity",
-          value: json_string(
-            s: serialize_content_hash(
-              hash: as_content_hash_structural(structural: identity),
-            ),
-          ),
-        ),
       ])
     OracleMissing { oracle, detail } =>
       json_object(members: [

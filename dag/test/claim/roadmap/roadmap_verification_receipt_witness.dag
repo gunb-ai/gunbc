@@ -5,7 +5,6 @@ import std.types { Bool, String, NonEmptyStr, FilePath, CommitSha }
 import std.optional { Present }
 import std.content_hash {
   Fnv1a64Structural,
-  content_hash_of_value,
   content_hash_atom,
 }
 import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity, RoadmapNodeId }
@@ -18,6 +17,10 @@ import gunbc.roadmap.roadmap_validation_oracle {
   ValidationRefused,
   ValidationChangeWindowRefused,
   validation_refusal_cause_key,
+  OracleBaseRecorded,
+  OracleBaseUnrecorded,
+  PinnedOracleRestore,
+  PinnedOracleEditedAtHead,
 }
 import gunbc.roadmap.roadmap_verification_receipt {
   VerificationSubject,
@@ -39,6 +42,10 @@ import gunbc.roadmap.roadmap_verification_receipt {
   VerificationReceiptUndecodable,
   verification_receipt_schema,
   SharedComputationCitation, ComputationAttached, ComputationComputed,
+  VerificationReceiptPresent,
+  VerificationFileDecoded,
+  VerificationEvidenceRetiredOracleFingerprint,
+  verification_file_evidence_for,
 }
 import gunbc.git_diff_change_window {
   git_diff_window_absent_identity,
@@ -68,7 +75,8 @@ fn subject_at(head: CommitSha) -> VerificationSubject {
 fn exact_head_receipt(head: CommitSha) -> VerificationReceipt {
   VerificationReceipt {
     subject: subject_at(head: head),
-    oracle_identity: content_hash_of_value(value: "pinned-oracle"),
+    oracle_base: OracleBaseRecorded { revision: "0123456789abcdef0123456789abcdef01234567" },
+    pinned_oracles: [PinnedOracleRestore { entry: "dag/test/claim/exact_head_test.dag" as FilePath, at_head: PinnedOracleEditedAtHead }],
     executions: [
       ValidationExecution {
         validation: GunbcClaimValidation {
@@ -95,7 +103,7 @@ fn exact_head_receipt(head: CommitSha) -> VerificationReceipt {
     ],
     verdict: ValidationPassed {
       command: "/opt/gunbc/bin/gunbc test",
-      oracle_identity: content_hash_of_value(value: "pinned-oracle"),
+      oracle_base: "0123456789abcdef0123456789abcdef01234567",
     },
   }
 }
@@ -186,7 +194,8 @@ test fn exact_head_receipt_round_trips_through_json_codec() -> Bool {
 test fn change_window_refused_verdict_round_trips_through_json_codec() -> Bool {
   let receipt = VerificationReceipt {
     subject: subject_at(head: head_a),
-    oracle_identity: content_hash_of_value(value: "pinned-oracle"),
+    oracle_base: OracleBaseUnrecorded { detail: "no oracle base revision was recorded for this attempt at dispatch" },
+    pinned_oracles: [],
     executions: [],
     verdict: ValidationRefused {
       cause: ValidationChangeWindowRefused {
@@ -209,15 +218,16 @@ test fn change_window_refused_verdict_round_trips_through_json_codec() -> Bool {
   }
 }
 
-test fn verification_receipt_schema_is_v2() -> Bool {
-  (verification_receipt_schema as String) == "roadmap-verification-receipt/v2"
+test fn verification_receipt_schema_is_v3() -> Bool {
+  (verification_receipt_schema as String) == "roadmap-verification-receipt/v3"
 }
 
 fn cited_receipt(head: CommitSha) -> VerificationReceipt {
   let base = exact_head_receipt(head: head)
   VerificationReceipt {
     subject: base.subject,
-    oracle_identity: base.oracle_identity,
+    oracle_base: base.oracle_base,
+    pinned_oracles: base.pinned_oracles,
     executions: map(base.executions, e => ValidationExecution {
       validation: e.validation, command: e.command, exit_code: e.exit_code, stdout: e.stdout, stderr: e.stderr,
       computation: Present { value: SharedComputationCitation {
@@ -255,4 +265,40 @@ test fn a_compute_citation_round_trips_and_a_broken_one_makes_the_receipt_unread
     VerificationReceiptUndecodable { reason: _ } => false
   }
   round_trips && broken != wire && refuses_broken && uncited
+}
+
+// THE RECEIPT STATES THE BASE ITS ORACLES RAN FROM AND WHAT THE HEAD DID TO EACH PINNED ENTRY, AND THE
+// CODEC KEEPS BOTH. RED against a codec that drops pinned_oracles (an edited pinned oracle would no
+// longer be named on the record) or that reads the recorded base as unrecorded.
+test fn a_receipt_round_trips_its_oracle_base_and_pinned_oracle_observations() -> Bool {
+  match verification_receipt_decode(receipt: verification_receipt_json(receipt: exact_head_receipt(head: head_a))) {
+    VerificationReceiptDecoded { receipt: decoded } =>
+      (match decoded.oracle_base {
+        OracleBaseRecorded { revision } => revision == "0123456789abcdef0123456789abcdef01234567"
+        OracleBaseUnrecorded { detail: _ } => false
+      })
+        && count(decoded.pinned_oracles) == 1
+        && all(decoded.pinned_oracles, r => (r.entry as String) == "dag/test/claim/exact_head_test.dag"
+          && (match r.at_head { PinnedOracleEditedAtHead => true  _ => false }))
+    VerificationReceiptUndecodable { reason: _ } => false
+  }
+}
+
+// A v2 RECEIPT WAS ADJUDICATED UNDER THE RETIRED FINGERPRINT PIN: it is classified as retired, it owes
+// verification, and even a v2 PASS never moves the lamp. RED against a classifier that decodes it as
+// current evidence (a pass under the old rule would publish) or as unreadable (the belt would refuse
+// to re-run it and the attempt would stay stuck, as the srv1 lab's c04fa906 did).
+test fn a_v2_fingerprint_era_receipt_is_retired_and_owes_verification() -> Bool {
+  let v2 = join([
+    "{\"schema\":\"roadmap-verification-receipt/v2\",\"oracle_identity\":\"0011223344556677\",",
+    "\"executions\":[],\"verdict\":{\"key\":\"passed\",\"command\":\"x\",\"oracle_identity\":\"0011223344556677\"}}",
+  ], "")
+  match verification_file_evidence_for(expected: subject_at(head: head_a), source: VerificationReceiptPresent { text: v2 }) {
+    VerificationFileDecoded { evidence } =>
+      (match evidence {
+        VerificationEvidenceRetiredOracleFingerprint { verdict_key } => verdict_key == "passed"
+        _ => false
+      }) && !verification_evidence_moves_lamp(evidence: evidence)
+    _ => false
+  }
 }

@@ -8,17 +8,7 @@ import extdeps.filesystem.filesystem_io { FilesystemReadSucceeded, FilesystemRea
 import gunbc.roadmap.roadmap_review_function { review_report_absent }
 import gunbc.worker_lifecycle { WorkerProcessAbsent }
 import std.types { Bool, String, NonEmptyStr, List, FilePath }
-import std.content_hash {
-  serialize_content_hash,
-  ContentHash,
-  Sha256Digest,
-  Sha256DigestHex,
-  content_hash_atom,
-  as_content_hash_structural,
-  content_hash_of_value,
-  as_content_hash_cryptographic,
-}
-import extdeps.pin { CrossFamilyIdentityIncomparable }
+import std.content_hash { content_hash_atom }
 import gunbc.git_diff_change_window { git_diff_window_absent_identity }
 import gunbc.roadmap.roadmap_workflow_command { WorkflowModeledStateObserved }
 import gunbc.roadmap.roadmap_workflow_progress {
@@ -80,8 +70,6 @@ import gunbc.roadmap.roadmap_validation_oracle {
   ValidationOracleUnpinnable,
   ValidationOracleMissing,
   ValidationOracleAmbiguous,
-  ValidationOracleMoved,
-  ValidationOracleCrossFamilyIdentityIncomparable,
   ValidationOracleUnpinnedDependency,
   OracleDependsOnUnpinnedOracle,
   ValidationPinReceiptUnreadable,
@@ -90,18 +78,13 @@ import gunbc.roadmap.roadmap_validation_oracle {
   ValidationFailed,
   ValidationRefused,
   ValidationNotRun,
-  validation_oracle_source_identity,
   validation_oracle_declaration_count,
   validation_oracle_observe_from_source,
-  validation_oracle_set_observe,
-  OracleSetObservation,
-  OracleSetObserved,
-  OracleSetIncomplete,
   validation_oracle_gate,
   validation_verdict_key,
   validation_verdict_detail,
   validation_refusal_cause_key,
-  validation_oracle_pin_refusal_cause,
+  OracleBaseRecorded,
   validation_receipt_json,
   validation_receipt_decode,
   ValidationReceiptDecoded,
@@ -151,16 +134,6 @@ fn witness_source_at_dispatch() -> String {
   ], "")
 }
 
-fn witness_source_weakened_by_the_agent() -> String {
-  join([
-    "module src.v2.compiler.self_host.frontier_witness_test\n",
-    "\n",
-    "test fn frontier_generator_attribution_holds() -> Bool \{\n",
-    "  true\n",
-    "\}\n",
-  ], "")
-}
-
 fn witness_source_with_duplicate_declaration() -> String {
   join([
     witness_source_at_dispatch(),
@@ -184,28 +157,14 @@ fn observe_witness(source_readable: Bool, source: String) -> List<OracleObservat
   ]
 }
 
-// The fixture derives the pinned identity through validation_oracle_set_observe — the SAME fold the
-// dispatch side records and the verification side recomputes — rather than re-spelling the digest
-// here. An earlier version of this fixture pinned a single source digest while the gate adjudicated
-// the tagged set fold, so the clean case refused: the fixture had quietly become a second
-// definition of the identity, which is the fork these witnesses exist to catch. The unobservable
-// arm returns a deliberately foreign value so that, if it were ever reached, every assertion below
-// fails loudly instead of comparing two fabrications.
+// THE PIN IS THE DISPATCH BASE REVISION. The gate admits on a recorded base and carries it out; the
+// content of each pinned oracle is not adjudicated here at all, because verify restores every pinned
+// entry from that base before the gate observes it (gunbc.roadmap.roadmap_belt_actuate
+// belt_restore_pinned_oracles). The RED for an agent weakening its own witness therefore lives with
+// the restore route (test.claim.roadmap.verify_runs_pinned_oracles_from_base_wet_witness), not here.
 
-fn identity_of_source(source: String) -> ContentHash {
-  match validation_oracle_set_observe(
-    observations: observe_witness(source_readable: true, source: source),
-  ) {
-    OracleSetObserved { identity, observations: _ } => identity
-    OracleSetIncomplete { blocking: _, observations: _ } =>
-      as_content_hash_structural(
-        structural: content_hash_atom(value: "fixture-oracle-was-not-observable" as NonEmptyStr),
-      )
-  }
-}
-
-fn pinned_identity() -> ContentHash {
-  identity_of_source(source: witness_source_at_dispatch())
+fn pinned_base() -> String {
+  oracle_dispatch_revision as String
 }
 
 fn gate_for(source_readable: Bool, source: String) -> ValidationOracleGate {
@@ -215,93 +174,37 @@ fn gate_for(source_readable: Bool, source: String) -> ValidationOracleGate {
       source_readable: source_readable,
       source: source,
     ),
-    pin_recorded: true,
-    expected_identity: pinned_identity(),
-    revision: oracle_dispatch_revision,
+    base: Present { value: oracle_dispatch_revision },
     pin_read_detail: "",
   )
 }
 
 fn gate_refusal_key(gate: ValidationOracleGate) -> String {
   match gate {
-    ValidationOracleAdmitted { identity: _ } => "admitted"
+    ValidationOracleAdmitted { base: _ } => "admitted"
     ValidationOracleGateRefused { cause } =>
       validation_refusal_cause_key(cause: cause)
   }
 }
 
-// The green half of the discriminating pair. The attempt's diff edited the SUBJECT the witness
-// tests, not the witness, so the oracle source at verification time is byte-identical to the source
-// pinned at dispatch and the gate admits. Nothing about the subject enters the identity — that is
-// deliberate and is the whole reason a closure-wide pin would be wrong: the subject is IN the
-// witness's import closure, so pinning the closure would refuse exactly this case, which is the
-// case the node exists to produce.
+// The gate admits a found oracle under a recorded base and carries that base out. The subject is IN
+// the witness's import closure and is never pinned -- pinning the closure would refuse exactly the
+// diff the node exists to produce -- so only the entry file is taken from the base.
 
 test fn diff_touching_only_the_subject_verifies_clean() -> Bool {
   match gate_for(
     source_readable: true,
     source: witness_source_at_dispatch(),
   ) {
-    ValidationOracleAdmitted { identity } => identity == pinned_identity()
+    ValidationOracleAdmitted { base } => (base as String) == pinned_base()
     ValidationOracleGateRefused { cause: _ } => false
   }
 }
 
-// The RED control, and the reason the whole lane exists. The attempt edited its own witness — here
-// by collapsing the assertion body to `true`, the cheapest way for an agent to make its own
-// verification pass — and BOTH receipts still pass when run: the weakened witness returns true, and
-// the declared command exits 0. A verification that only ran the command would report green. The
-// gate refuses because the oracle it would have run against is not the oracle that was pinned
-// before the agent started. Flip the expected identity to be recomputed at verification time
-// instead of read from the dispatch pin and this witness goes green while the one above stays
-// green, which is exactly the version that has proven nothing.
-
-test fn diff_editing_its_own_witness_refuses_with_oracle_moved() -> Bool {
-  match gate_for(
-    source_readable: true,
-    source: witness_source_weakened_by_the_agent(),
-  ) {
-    ValidationOracleAdmitted { identity: _ } => false
-    ValidationOracleGateRefused { cause } =>
-      match cause {
-        ValidationOracleMoved { expected, observed } =>
-          expected == pinned_identity()
-            && observed == identity_of_source(
-              source: witness_source_weakened_by_the_agent(),
-            )
-            && expected != observed
-        _ => false
-      }
-  }
-}
-
-// Non-vacuity for the pair above. If validation_oracle_source_identity collapsed every input to one
-// value — the failure a digest silently degrading to a constant would produce — the clean case
-// would still admit and the self-edit case would ALSO admit, so the pair would agree while proving
-// nothing. This asserts the identity actually separates the two sources, so the discrimination
-// above rests on a measured difference rather than on the arms happening to be written differently.
-
-test fn oracle_identity_separates_the_two_witness_sources() -> Bool {
-  let pinned = validation_oracle_source_identity(
-    source: witness_source_at_dispatch(),
-  )
-  let weakened = validation_oracle_source_identity(
-    source: witness_source_weakened_by_the_agent(),
-  )
-  pinned != weakened
-}
-
-// The second oracle control from the brief, and it is about the DIFFERENCE between two answers
-// rather than about refusing. A deleted witness must answer that the oracle is missing — not that
-// the witness failed. The remedies are opposite: a red witness means fix the subject, a missing
-// oracle means find out who removed the thing that was judging it. Collapsing the first into the
-// second is the state-space conflation that would send a human to debug a subject that was never
-// tested.
-
 test fn deleted_witness_answers_oracle_missing_not_red() -> Bool {
   let gate = gate_for(source_readable: false, source: "")
   let refused_as_missing = match gate {
-    ValidationOracleAdmitted { identity: _ } => false
+    ValidationOracleAdmitted { base: _ } => false
     ValidationOracleGateRefused { cause } =>
       match cause {
         ValidationOracleMissing { entry, function, detail: _ } =>
@@ -336,7 +239,7 @@ test fn duplicated_declaration_answers_oracle_ambiguous() -> Bool {
     function: oracle_function_name,
   ) == 2
     && match gate_for(source_readable: true, source: source) {
-      ValidationOracleAdmitted { identity: _ } => false
+      ValidationOracleAdmitted { base: _ } => false
       ValidationOracleGateRefused { cause } =>
         match cause {
           ValidationOracleAmbiguous {
@@ -405,15 +308,11 @@ test fn oracle_importing_test_helpers_refuses_as_unpinned_dependency() -> Bool {
       source_readable: true,
       source: witness_source_importing_test_helpers(),
     ),
-    pin_recorded: true,
-    expected_identity: identity_of_source(
-      source: witness_source_importing_test_helpers(),
-    ),
-    revision: oracle_dispatch_revision,
+    base: Present { value: oracle_dispatch_revision },
     pin_read_detail: "",
   )
   match gate {
-    ValidationOracleAdmitted { identity: _ } => false
+    ValidationOracleAdmitted { base: _ } => false
     ValidationOracleGateRefused { cause } =>
       match cause {
         ValidationOracleUnpinnedDependency { entry: _, imports } =>
@@ -429,12 +328,10 @@ test fn oracle_importing_only_subject_modules_still_verifies() -> Bool {
   match validation_oracle_gate(
     contract: oracle_contract(),
     observations: observe_witness(source_readable: true, source: source),
-    pin_recorded: true,
-    expected_identity: identity_of_source(source: source),
-    revision: oracle_dispatch_revision,
+    base: Present { value: oracle_dispatch_revision },
     pin_read_detail: "",
   ) {
-    ValidationOracleAdmitted { identity: _ } => true
+    ValidationOracleAdmitted { base: _ } => true
     ValidationOracleGateRefused { cause: _ } => false
   }
 }
@@ -460,12 +357,10 @@ test fn cargo_test_validation_refuses_as_unpinnable() -> Bool {
       source_roots: PublicWorktreeLayout,
     },
     observations: [],
-    pin_recorded: true,
-    expected_identity: pinned_identity(),
-    revision: oracle_dispatch_revision,
+    base: Present { value: oracle_dispatch_revision },
     pin_read_detail: "",
   ) {
-    ValidationOracleAdmitted { identity: _ } => false
+    ValidationOracleAdmitted { base: _ } => false
     ValidationOracleGateRefused { cause } =>
       match cause {
         ValidationOracleUnpinnable { validation_label, reason: _ } =>
@@ -479,12 +374,10 @@ test fn unspecified_contract_refuses_rather_than_verifying() -> Bool {
   match validation_oracle_gate(
     contract: ExecutionContractUnspecified,
     observations: [],
-    pin_recorded: true,
-    expected_identity: pinned_identity(),
-    revision: oracle_dispatch_revision,
+    base: Present { value: oracle_dispatch_revision },
     pin_read_detail: "",
   ) {
-    ValidationOracleAdmitted { identity: _ } => false
+    ValidationOracleAdmitted { base: _ } => false
     ValidationOracleGateRefused { cause } =>
       match cause {
         ValidationContractUnspecified => true
@@ -502,12 +395,10 @@ test fn empty_validation_contract_refuses_as_closes_nothing_not_admitted() -> Bo
       source_roots: PublicWorktreeLayout,
     },
     observations: [],
-    pin_recorded: true,
-    expected_identity: pinned_identity(),
-    revision: oracle_dispatch_revision,
+    base: Present { value: oracle_dispatch_revision },
     pin_read_detail: "",
   ) {
-    ValidationOracleAdmitted { identity: _ } => false
+    ValidationOracleAdmitted { base: _ } => false
     ValidationOracleGateRefused { cause } =>
       match cause {
         ValidationContractClosesNothing => true
@@ -516,7 +407,7 @@ test fn empty_validation_contract_refuses_as_closes_nothing_not_admitted() -> Bo
   }
 }
 
-// An attempt with no recorded oracle identity cannot be verified against one. The arm exists because the alternative — verifying anyway when the pin is absent — is how a pinned mechanism silently degrades into an unpinned one for exactly the attempts whose dispatch did not record a pin, which are the attempts least likely to be trustworthy.
+// An attempt with no recorded oracle base cannot be verified: there is no commit to take the oracle from. The arm exists because the alternative — verifying anyway when the pin is absent — is how a pinned mechanism silently degrades into an unpinned one for exactly the attempts whose dispatch did not record a pin, which are the attempts least likely to be trustworthy.
 test fn attempt_without_a_recorded_pin_refuses() -> Bool {
   match validation_oracle_gate(
     contract: oracle_contract(),
@@ -524,16 +415,14 @@ test fn attempt_without_a_recorded_pin_refuses() -> Bool {
       source_readable: true,
       source: witness_source_at_dispatch(),
     ),
-    pin_recorded: false,
-    expected_identity: pinned_identity(),
-    revision: oracle_dispatch_revision,
-    pin_read_detail: "no oracle identity was recorded for this attempt at dispatch",
+    base: Absent,
+    pin_read_detail: "no oracle base revision was recorded for this attempt at dispatch",
   ) {
-    ValidationOracleAdmitted { identity: _ } => false
+    ValidationOracleAdmitted { base: _ } => false
     ValidationOracleGateRefused { cause } =>
       match cause {
         ValidationPinReceiptUnreadable { detail } =>
-          string_contains(s: detail, pattern: "no oracle identity was recorded")
+          string_contains(s: detail, pattern: "no oracle base revision was recorded")
         _ => false
       }
   }
@@ -584,7 +473,7 @@ test fn refusal_quoting_passed_does_not_decode_as_passed() -> Bool {
   let genuine = validation_receipt_json(
     verdict: ValidationPassed {
       command: "gunbc test",
-      oracle_identity: pinned_identity(),
+      oracle_base: pinned_base(),
     },
     observations: observe_witness(
       source_readable: true,
@@ -611,7 +500,7 @@ test fn refusal_quoting_passed_does_not_decode_as_passed() -> Bool {
 test fn truncated_receipt_with_passed_prefix_is_not_passed() -> Bool {
   let genuine = receipt_for(verdict: ValidationPassed {
     command: "gunbc test",
-    oracle_identity: pinned_identity(),
+    oracle_base: pinned_base(),
   })
   let truncated = substring(
     s: genuine,
@@ -753,7 +642,7 @@ test fn every_verdict_the_emitter_writes_is_one_the_reader_accepts() -> Bool {
   verdict_round_trips(verdict: ValidationNotRun)
     && verdict_round_trips(verdict: ValidationPassed {
       command: "gunbc test",
-      oracle_identity: pinned_identity(),
+      oracle_base: pinned_base(),
     })
     && verdict_round_trips(verdict: ValidationFailed {
       command: "gunbc test",
@@ -774,53 +663,6 @@ test fn foreign_receipt_document_is_undecodable() -> Bool {
   ) {
     ValidationReceiptDecoded { verdict_key: _ } => false
     ValidationReceiptUndecodable { reason: _ } => true
-  }
-}
-
-// The refusal has to be readable by the human who receives it, so the detail names both identities and says why the run was not attempted. A refusal whose text does not distinguish it from a red would push a human toward debugging the subject.
-test fn moved_oracle_detail_locates_both_identities() -> Bool {
-  let detail = validation_verdict_detail(verdict: ValidationRefused {
-    cause: ValidationOracleMoved {
-      expected: pinned_identity(),
-      observed: identity_of_source(
-        source: witness_source_weakened_by_the_agent(),
-      ),
-    },
-  })
-  string_contains(s: detail, pattern: "changed after dispatch")
-    && string_contains(s: detail, pattern: serialize_content_hash(hash: pinned_identity()) as String)
-    && string_contains(s: detail, pattern: "proves nothing")
-}
-
-// Cross-family incomparable is NOT oracle drift. Collapsing it into ValidationOracleMoved would
-// send a human to re-run CI against a moved witness when the real fault is that the pin channel
-// stored one hash family and the observation carried another — a modeling error upstream, not
-// staleness.
-
-test fn cross_family_pin_refusal_is_distinct_from_oracle_moved() -> Bool {
-  let expected = content_hash_of_value(value: "pinned-structural-oracle")
-  let observed = as_content_hash_cryptographic(
-    digest: Sha256Digest {
-      hex: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" as Sha256DigestHex,
-    },
-  )
-  let cause = validation_oracle_pin_refusal_cause(
-    cause: CrossFamilyIdentityIncomparable {
-      expected: expected,
-      observed: observed,
-    },
-  )
-  match cause {
-    ValidationOracleCrossFamilyIdentityIncomparable { expected: e, observed: o } =>
-      (e == expected)
-        && (o == observed)
-        && (validation_refusal_cause_key(cause: cause) == "oracle-cross-family-incomparable")
-        && string_contains(
-          s: validation_verdict_detail(verdict: ValidationRefused { cause: cause }),
-          pattern: "different hash families",
-        )
-    ValidationOracleMoved { expected: _, observed: _ } => false
-    _ => false
   }
 }
 
@@ -913,7 +755,8 @@ fn receipt_for(verdict: ValidationVerdict) -> String {
   verification_receipt_json(
     receipt: VerificationReceipt {
       subject: verify_fixture_subject(),
-      oracle_identity: pinned_identity(),
+      oracle_base: OracleBaseRecorded { revision: pinned_base() },
+      pinned_oracles: [],
       executions: [
         ValidationExecution {
           validation: GunbcClaimValidation {
@@ -967,18 +810,17 @@ test fn verify_lamp_stays_pending_without_a_receipt() -> Bool {
 test fn verify_lamp_completes_only_on_a_passed_receipt() -> Bool {
   verify_lamp_state(receipt: receipt_for(verdict: ValidationPassed {
     command: "gunbc test",
-    oracle_identity: pinned_identity(),
+    oracle_base: pinned_base(),
   })) == "complete"
 }
 
 test fn verify_lamp_shows_a_refusal_as_refused_not_failed() -> Bool {
   let refused = verify_lamp_state(receipt: receipt_for(
     verdict: ValidationRefused {
-      cause: ValidationOracleMoved {
-        expected: pinned_identity(),
-        observed: identity_of_source(
-          source: witness_source_weakened_by_the_agent(),
-        ),
+      cause: ValidationOracleMissing {
+        entry: oracle_entry_path as String,
+        function: oracle_function_name as String,
+        detail: "the pinned validation oracle does not exist at the dispatch base",
       },
     },
   ))
@@ -990,23 +832,6 @@ test fn verify_lamp_shows_a_refusal_as_refused_not_failed() -> Bool {
     },
   ))
   refused == "refused" && failed == "failed" && refused != failed
-}
-
-test fn verify_lamp_shows_cross_family_refusal_as_refused_not_moved() -> Bool {
-  let expected = content_hash_of_value(value: "pinned-structural-oracle")
-  let observed = as_content_hash_cryptographic(
-    digest: Sha256Digest {
-      hex: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" as Sha256DigestHex,
-    },
-  )
-  verify_lamp_state(receipt: receipt_for(
-    verdict: ValidationRefused {
-      cause: ValidationOracleCrossFamilyIdentityIncomparable {
-        expected: expected,
-        observed: observed,
-      },
-    },
-  )) == "refused"
 }
 
 // review 45271. The receipt-presence seam used to ask whether the receipt TEXT was empty, which
@@ -1022,7 +847,7 @@ test fn not_run_receipt_is_distinct_from_every_recorded_verdict() -> Bool {
   let not_run = receipt_for(verdict: ValidationNotRun)
   let passed = receipt_for(verdict: ValidationPassed {
     command: "gunbc test",
-    oracle_identity: pinned_identity(),
+    oracle_base: pinned_base(),
   })
   let decoded_key = exact_head_receipt_verdict_key(receipt: not_run)
   decoded_key == "not_run"

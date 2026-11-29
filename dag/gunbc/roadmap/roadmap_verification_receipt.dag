@@ -59,9 +59,6 @@ import gunbc.roadmap.roadmap_validation_oracle {
   ValidationOracleMissing,
   ValidationOracleAmbiguous,
   ValidationOracleUnpinnedDependency,
-  ValidationOracleMoved,
-  ValidationOracleCrossFamilyIdentityIncomparable,
-  ValidationOraclePinUnrecorded,
   ValidationPinReceiptUnreadable,
   ValidationCommandUnrealized,
   ValidationCommandRefused,
@@ -75,7 +72,12 @@ import gunbc.roadmap.roadmap_validation_oracle {
   validation_receipt_decode_document,
   ValidationReceiptDecoded,
   ValidationReceiptUndecodable,
-  validation_oracle_parse_pinned_identity_wire,
+  OracleBaseStanding,
+  OracleBaseRecorded,
+  OracleBaseUnrecorded,
+  PinnedOracleRestore,
+  pinned_oracle_at_head_of_key,
+  pinned_oracle_restore_json,
 }
 import gunbc.git_diff_change_window { git_diff_window_absent_identity }
 
@@ -141,15 +143,17 @@ type ExactVerificationReceiptSource
   | ExactVerificationReceiptPresent { text: String }
   | ExactVerificationReceiptUnreadable { detail: String }
 
+// A v1 RECEIPT IS ONLY EVER CLASSIFIED, NEVER HONORED, so it keeps the verdict's KEY and nothing that
+// depends on how the current schema encodes a verdict's members.
 type LegacyExactHeadVerificationReceipt {
   subject: VerificationSubject
-  oracle_identity: ContentHash
   executions: List<ValidationExecution>
-  verdict: ValidationVerdict
+  verdict_key: String
 }
 
 type VerificationReceiptText
-  = VerificationReceiptTextV2 { receipt: VerificationReceipt }
+  = VerificationReceiptTextCurrent { receipt: VerificationReceipt }
+  | VerificationReceiptTextRetiredOracleFingerprint { verdict_key: String }
   | VerificationReceiptTextV1ExactHead {
       legacy: LegacyExactHeadVerificationReceipt,
     }
@@ -240,8 +244,6 @@ type LegacyExactHeadDecodeGap
   = LegacyReceiptBytesUnreadable
   | LegacyReceiptSubjectMemberMissing
   | LegacyReceiptSubjectUndecodable
-  | LegacyReceiptOracleIdentityUnreadable
-  | LegacyReceiptOracleIdentityMalformed
   | LegacyReceiptVerdictMemberMissing
   | LegacyReceiptVerdictUndecodable
   | LegacyReceiptExecutionsUndecodable
@@ -255,10 +257,6 @@ fn legacy_exact_head_decode_gap_text(gap: LegacyExactHeadDecodeGap) -> String {
     LegacyReceiptBytesUnreadable => "the v1 exact-head body is not a readable document"
     LegacyReceiptSubjectMemberMissing => "the v1 exact-head body has no subject member"
     LegacyReceiptSubjectUndecodable => "the v1 exact-head subject member is not decodable"
-    LegacyReceiptOracleIdentityUnreadable =>
-      "the v1 exact-head body has no readable oracle_identity member"
-    LegacyReceiptOracleIdentityMalformed =>
-      "the v1 exact-head oracle_identity is not a pinned identity wire"
     LegacyReceiptVerdictMemberMissing => "the v1 exact-head body has no verdict member"
     LegacyReceiptVerdictUndecodable => "the v1 exact-head verdict member is not decodable"
     LegacyReceiptExecutionsUndecodable => "the v1 exact-head executions are not decodable"
@@ -275,22 +273,14 @@ fn verification_receipt_v1_decode(receipt: String) -> LegacyExactHeadReceiptDeco
           match verification_subject_decode_v1(doc: subject_doc) {
             Absent => LegacyExactHeadNotReadable { gap: LegacyReceiptSubjectUndecodable }
             Present { value: subject } =>
-              match verification_receipt_string_member(doc: doc, key: "oracle_identity") {
-                VerificationReceiptMemberUnreadable { reason: _ } =>
-                  LegacyExactHeadNotReadable { gap: LegacyReceiptOracleIdentityUnreadable }
-                VerificationReceiptMemberRead { value: oracle_wire } =>
-                  match validation_oracle_parse_pinned_identity_wire(text: oracle_wire) {
-                    Absent =>
-                      LegacyExactHeadNotReadable { gap: LegacyReceiptOracleIdentityMalformed }
-                    Present { value: oracle_identity } =>
                       match verification_receipt_object_member(doc: doc, key: "verdict") {
                         Absent =>
                           LegacyExactHeadNotReadable { gap: LegacyReceiptVerdictMemberMissing }
                         Present { value: verdict_doc } =>
-                          match verification_verdict_decode(doc: verdict_doc) {
-                            Absent =>
+                          match verification_receipt_string_member(doc: verdict_doc, key: "key") {
+                            VerificationReceiptMemberUnreadable { reason: _ } =>
                               LegacyExactHeadNotReadable { gap: LegacyReceiptVerdictUndecodable }
-                            Present { value: verdict } =>
+                            VerificationReceiptMemberRead { value: verdict_key } =>
                               match verification_executions_decode(doc: doc) {
                                 Absent =>
                                   LegacyExactHeadNotReadable {
@@ -300,16 +290,13 @@ fn verification_receipt_v1_decode(receipt: String) -> LegacyExactHeadReceiptDeco
                                   LegacyExactHeadDecoded {
                                     receipt: LegacyExactHeadVerificationReceipt {
                                       subject: subject,
-                                      oracle_identity: oracle_identity,
                                       executions: executions,
-                                      verdict: verdict,
+                                      verdict_key: verdict_key,
                                     },
                                   }
                               }
                           }
                       }
-                  }
-              }
           }
       }
   }
@@ -427,7 +414,18 @@ fn verification_receipt_text_classify(receipt: String) -> VerificationReceiptTex
                 VerificationReceiptUndecodable { reason } =>
                   VerificationReceiptTextUndecodable { reason: reason }
                 VerificationReceiptDecoded { receipt: r } =>
-                  VerificationReceiptTextV2 { receipt: r }
+                  VerificationReceiptTextCurrent { receipt: r }
+              }
+            } else if schema == (verification_receipt_schema_v2_retired_fingerprint as String) {
+              VerificationReceiptTextRetiredOracleFingerprint {
+                verdict_key: match verification_receipt_object_member(doc: doc, key: "verdict") {
+                  Present { value: verdict_doc } =>
+                    match verification_receipt_string_member(doc: verdict_doc, key: "key") {
+                      VerificationReceiptMemberRead { value: k } => k
+                      VerificationReceiptMemberUnreadable { reason: _ } => "unreadable"
+                    }
+                  Absent => "unreadable"
+                },
               }
             } else if schema == (verification_receipt_schema_v1 as String) {
               match verification_receipt_v1_decode(receipt: receipt) {
@@ -455,6 +453,7 @@ fn verification_receipt_text_classify(receipt: String) -> VerificationReceiptTex
                 reason: join([
                   "verification receipt schema is ", schema,
                   " and is neither ", verification_receipt_schema as String,
+                  ", nor ", verification_receipt_schema_v2_retired_fingerprint as String,
                   ", nor ", verification_receipt_schema_v1 as String,
                   ", nor ", validation_receipt_schema as String,
                 ], ""),
@@ -481,6 +480,7 @@ fn belt_verification_decision(
           BeltVerificationRefuse {
             reason: "a legacy attempt-level receipt at the exact path cannot establish exact-head verification evidence",
           }
+        VerificationReceiptTextRetiredOracleFingerprint { verdict_key: _ } => BeltVerificationRun
         VerificationReceiptTextV1ExactHead { legacy: _ } =>
           BeltVerificationRefuse {
             reason: join([
@@ -490,7 +490,7 @@ fn belt_verification_decision(
               expected.change_window_identity.digest as String,
             ], ""),
           }
-        VerificationReceiptTextV2 { receipt } =>
+        VerificationReceiptTextCurrent { receipt } =>
           match verification_subject_match(
             expected: expected,
             found: receipt.subject,
@@ -528,15 +528,16 @@ fn belt_verification_refused_cause(source: ExactVerificationReceiptSource) -> Va
   match source {
     ExactVerificationReceiptPresent { text } =>
       match verification_receipt_text_classify(receipt: text) {
-        VerificationReceiptTextV2 { receipt } =>
+        VerificationReceiptTextCurrent { receipt } =>
           match receipt.verdict {
             ValidationRefused { cause } => Present { value: cause }
             ValidationNotRun => none
-            ValidationPassed { command: _, oracle_identity: _ } => none
+            ValidationPassed { command: _, oracle_base: _ } => none
             ValidationFailed { command: _, exit_code: _, detail: _ } => none
           }
         VerificationReceiptTextUndecodable { reason: _ } => none
         VerificationReceiptTextLegacyAttempt { verdict_key: _ } => none
+        VerificationReceiptTextRetiredOracleFingerprint { verdict_key: _ } => none
         VerificationReceiptTextV1ExactHead { legacy: _ } => none
       }
     ExactVerificationReceiptAbsent => none
@@ -661,9 +662,9 @@ fn verification_computation_member_decode(doc: JsonValue) -> ComputationMemberDe
 // THE RECEIPT KEEPS THE QUESTION, THE PINNED ORACLE, EVERY EXECUTION, AND THE EXISTING TYPED
 // VERDICT. It does not store a rendered detail string as authority. Commands and process evidence
 // live only in ValidationExecution's fields; presentation may render them but no consumer parses
-// that rendering back. oracle_identity reuses std.content_hash ContentHash because the pin boundary
-// is subject-generic, while the criteria digest stays on its actual structural family rather than
-// widening to the union.
+// that rendering back. oracle_base names the dispatch base commit every pinned oracle ran from (or
+// why none was recorded), and pinned_oracles says, per pinned entry, what the candidate head had done
+// to it before it was restored from that base -- the run never used the head's copy.
 //
 // ValidationVerdict remains owned by gunbc.roadmap.roadmap_validation_oracle. Its current
 // command/detail-bearing arms are the compatibility surface the live attempt-level belt producer
@@ -673,7 +674,8 @@ fn verification_computation_member_decode(doc: JsonValue) -> ComputationMemberDe
 
 type VerificationReceipt {
   subject: VerificationSubject
-  oracle_identity: ContentHash
+  oracle_base: OracleBaseStanding
+  pinned_oracles: List<PinnedOracleRestore>
   executions: List<ValidationExecution>
   verdict: ValidationVerdict
 }
@@ -762,7 +764,7 @@ data legacy_validation_receipt_detail: String = "legacy attempt-level validation
 // P2 HANDOFF TO THE BELT WIRING LANE. gunbc.roadmap.roadmap_belt_actuate belt_verify_attempt_for_instance
 // derives the exact VerificationSubject, publishes verification/<head>.current-selection.json,
 // addresses the immutable receipt at verification/<head>.<window_identity>.json through
-// exact_verification_address_for, and persists roadmap-verification-receipt/v2 documents.
+// exact_verification_address_for, and persists roadmap-verification-receipt/v3 documents.
 // belt_workflow_progress_for_attempt_ref observes the current selection exactly once per poll and
 // passes that same observation to belt_verification_subject_from_selection and
 // belt_verification_receipt_source — never a second read and never substituting SelectionAbsent
@@ -794,6 +796,7 @@ type VerificationEvidence
   | VerificationEvidenceV1LegacyExactHead {
       legacy: LegacyExactHeadVerificationReceipt,
     }
+  | VerificationEvidenceRetiredOracleFingerprint { verdict_key: String }
 
 fn verification_evidence_for(
   expected: VerificationSubject,
@@ -833,6 +836,7 @@ fn verification_evidence_moves_lamp(evidence: VerificationEvidence) -> Bool {
     VerificationEvidenceLegacyAttemptLevel { verdict_key: _ } => false
     VerificationEvidenceUnreadable { reason: _ } => false
     VerificationEvidenceV1LegacyExactHead { legacy: _ } => false
+    VerificationEvidenceRetiredOracleFingerprint { verdict_key: _ } => false
   }
 }
 
@@ -853,7 +857,12 @@ type VerificationReceiptFileSource
   | VerificationReceiptPresent { text: String }
   | VerificationReceiptUnreadable { detail: String }
 
-data verification_receipt_schema: NonEmptyStr = "roadmap-verification-receipt/v2"
+data verification_receipt_schema: NonEmptyStr = "roadmap-verification-receipt/v3"
+// v2 RECEIPTS WERE ADJUDICATED UNDER THE RETIRED ORACLE-FINGERPRINT PIN (a digest of the pinned file's
+// bytes, compared at verify). Their verdicts answered a different question than the base-commit rule
+// asks, so a v2 receipt is classified as RETIRED and verification under the current rule is OWED: it
+// never moves the lamp, the belt re-runs it, and the new v3 receipt replaces it.
+data verification_receipt_schema_v2_retired_fingerprint: NonEmptyStr = "roadmap-verification-receipt/v2"
 data verification_receipt_schema_v1: NonEmptyStr = "roadmap-verification-receipt/v1"
 
 type VerificationReceiptMember
@@ -1038,16 +1047,11 @@ fn verification_verdict_json(verdict: ValidationVerdict) -> JsonValue {
       json_object(members: [
         json_kv(key: "key", value: json_string(s: "not_run")),
       ])
-    ValidationPassed { command, oracle_identity } =>
+    ValidationPassed { command, oracle_base } =>
       json_object(members: [
         json_kv(key: "key", value: json_string(s: "passed")),
         json_kv(key: "command", value: json_string(s: command)),
-        json_kv(
-          key: "oracle_identity",
-          value: json_string(
-            s: serialize_content_hash(hash: oracle_identity) as String,
-          ),
-        ),
+        json_kv(key: "oracle_base", value: json_string(s: oracle_base)),
       ])
     ValidationFailed { command, exit_code, detail } =>
       json_object(members: [
@@ -1075,11 +1079,13 @@ fn verification_receipt_json(receipt: VerificationReceipt) -> String {
   serialize_json(v: json_object(members: [
     json_kv(key: "schema", value: json_string(s: verification_receipt_schema as String)),
     json_kv(key: "subject", value: verification_subject_json(subject: receipt.subject)),
+    match receipt.oracle_base {
+      OracleBaseRecorded { revision } => json_kv(key: "oracle_base", value: json_string(s: revision))
+      OracleBaseUnrecorded { detail } => json_kv(key: "oracle_base_unrecorded", value: json_string(s: detail))
+    },
     json_kv(
-      key: "oracle_identity",
-      value: json_string(
-        s: serialize_content_hash(hash: receipt.oracle_identity) as String,
-      ),
+      key: "pinned_oracles",
+      value: json_array(elements: map(receipt.pinned_oracles, r => pinned_oracle_restore_json(restore: r))),
     ),
     json_kv(
       key: "executions",
@@ -1316,18 +1322,14 @@ fn verification_verdict_decode(doc: JsonValue) -> ValidationVerdict? {
         match verification_receipt_string_member(doc: doc, key: "command") {
           VerificationReceiptMemberUnreadable { reason: _ } => none
           VerificationReceiptMemberRead { value: command } =>
-            match verification_receipt_string_member(doc: doc, key: "oracle_identity") {
+            match verification_receipt_string_member(doc: doc, key: "oracle_base") {
               VerificationReceiptMemberUnreadable { reason: _ } => none
-              VerificationReceiptMemberRead { value: identity_wire } =>
-                match validation_oracle_parse_pinned_identity_wire(text: identity_wire) {
-                  Absent => none
-                  Present { value: oracle_identity } =>
-                    Present {
-                      value: ValidationPassed {
-                        command: command,
-                        oracle_identity: oracle_identity,
-                      },
-                    }
+              VerificationReceiptMemberRead { value: oracle_base } =>
+                Present {
+                  value: ValidationPassed {
+                    command: command,
+                    oracle_base: oracle_base,
+                  },
                 }
             }
         }
@@ -1410,16 +1412,18 @@ fn verification_receipt_decode_document(doc: JsonValue) -> VerificationReceiptDe
                   reason: "verification receipt subject is not readable",
                 }
               Present { value: subject } =>
-                match verification_receipt_string_member(doc: doc, key: "oracle_identity") {
-                  VerificationReceiptMemberUnreadable { reason: r } =>
-                    VerificationReceiptUndecodable { reason: r }
-                  VerificationReceiptMemberRead { value: oracle_wire } =>
-                    match validation_oracle_parse_pinned_identity_wire(text: oracle_wire) {
+                match verification_oracle_base_decode(doc: doc) {
+                  Absent =>
+                    VerificationReceiptUndecodable {
+                      reason: "verification receipt has neither a readable oracle_base nor an oracle_base_unrecorded member",
+                    }
+                  Present { value: oracle_base } =>
+                    match verification_pinned_oracles_decode(doc: doc) {
                       Absent =>
                         VerificationReceiptUndecodable {
-                          reason: "verification receipt oracle_identity is not readable",
+                          reason: "verification receipt pinned_oracles is not a readable list of entry/at_head records",
                         }
-                      Present { value: oracle_identity } =>
+                      Present { value: pinned_oracles } =>
                         match verification_receipt_object_member(doc: doc, key: "verdict") {
                           Absent =>
                             VerificationReceiptUndecodable {
@@ -1448,7 +1452,8 @@ fn verification_receipt_decode_document(doc: JsonValue) -> VerificationReceiptDe
                                           VerificationReceiptDecoded {
                                             receipt: VerificationReceipt {
                                               subject: subject,
-                                              oracle_identity: oracle_identity,
+                                              oracle_base: oracle_base,
+                                              pinned_oracles: pinned_oracles,
                                               executions: map(
                                                 filter(readable, x => match x {
                                                   Present { value: _ } => true
@@ -1524,6 +1529,61 @@ fn verification_receipt_decode_document(doc: JsonValue) -> VerificationReceiptDe
   }
 }
 
+fn verification_oracle_base_decode(doc: JsonValue) -> OracleBaseStanding? {
+  match verification_receipt_string_member(doc: doc, key: "oracle_base") {
+    VerificationReceiptMemberRead { value: revision } => Present { value: OracleBaseRecorded { revision: revision } }
+    VerificationReceiptMemberUnreadable { reason: _ } =>
+      match verification_receipt_string_member(doc: doc, key: "oracle_base_unrecorded") {
+        VerificationReceiptMemberRead { value: detail } => Present { value: OracleBaseUnrecorded { detail: detail } }
+        VerificationReceiptMemberUnreadable { reason: _ } => none
+      }
+  }
+}
+
+fn verification_pinned_oracle_decode(doc: JsonValue) -> PinnedOracleRestore? {
+  match verification_receipt_string_member(doc: doc, key: "entry") {
+    VerificationReceiptMemberUnreadable { reason: _ } => none
+    VerificationReceiptMemberRead { value: entry } =>
+      match verification_receipt_string_member(doc: doc, key: "at_head") {
+        VerificationReceiptMemberUnreadable { reason: _ } => none
+        VerificationReceiptMemberRead { value: key } =>
+          match pinned_oracle_at_head_of_key(key: key) {
+            Absent => none
+            Present { value: at_head } => Present { value: PinnedOracleRestore { entry: entry as FilePath, at_head: at_head } }
+          }
+      }
+  }
+}
+
+// EVERY ELEMENT READS OR THE LIST DOES NOT: a partially readable list would drop an observation of a
+// pinned entry the worker edited, which is exactly the fact the list exists to keep.
+fn verification_pinned_oracles_decode(doc: JsonValue) -> List<PinnedOracleRestore>? {
+  match json_object_unique_member(v: doc, key: "pinned_oracles") {
+    JsonMemberFound { value: v } =>
+      match v {
+        JsonArray { elements } =>
+          fold(elements, init: Present { value: [] as List<PinnedOracleRestore> }, f: fn(acc, e) {
+            match acc {
+              Absent => acc
+              Present { value: done } =>
+                match verification_pinned_oracle_decode(doc: e) {
+                  Absent => none
+                  Present { value: r } => Present { value: done |> append(r) }
+                }
+            }
+          })
+        JsonNull => none
+        JsonBool { value: _ } => none
+        JsonNumber { lexeme: _ } => none
+        JsonString { value: _ } => none
+        JsonObject { members: _ } => none
+      }
+    JsonMemberAbsent => none
+    JsonMemberDuplicated { count: _ } => none
+    JsonMemberNotAnObject => none
+  }
+}
+
 fn verification_receipt_decode(receipt: String) -> VerificationReceiptDecode {
   match parse_json_document(s: receipt) {
     JsonDocumentUnreadable { gap: gap } =>
@@ -1541,7 +1601,7 @@ type VerificationReceiptTextDecode
 
 fn verification_receipt_text_decode(receipt: String) -> VerificationReceiptTextDecode {
   match verification_receipt_text_classify(receipt: receipt) {
-    VerificationReceiptTextV2 { receipt } =>
+    VerificationReceiptTextCurrent { receipt } =>
       VerificationReceiptDecodeExactHead { receipt: receipt }
     VerificationReceiptTextV1ExactHead { legacy: _ } =>
       VerificationReceiptDecodeUndecodable {
@@ -1549,6 +1609,10 @@ fn verification_receipt_text_decode(receipt: String) -> VerificationReceiptTextD
       }
     VerificationReceiptTextLegacyAttempt { verdict_key } =>
       VerificationReceiptDecodeLegacy { verdict_key: verdict_key }
+    VerificationReceiptTextRetiredOracleFingerprint { verdict_key: _ } =>
+      VerificationReceiptDecodeUndecodable {
+        reason: "a v2 receipt was adjudicated under the retired oracle-fingerprint pin; verification under the base-commit rule is owed",
+      }
     VerificationReceiptTextUndecodable { reason } =>
       VerificationReceiptDecodeUndecodable { reason: reason }
   }
@@ -1577,7 +1641,11 @@ fn verification_file_evidence_for(
           VerificationFileDecoded {
             evidence: VerificationEvidenceV1LegacyExactHead { legacy: legacy },
           }
-        VerificationReceiptTextV2 { receipt } =>
+        VerificationReceiptTextRetiredOracleFingerprint { verdict_key } =>
+          VerificationFileDecoded {
+            evidence: VerificationEvidenceRetiredOracleFingerprint { verdict_key: verdict_key },
+          }
+        VerificationReceiptTextCurrent { receipt } =>
           VerificationFileDecoded {
             evidence: verification_evidence_for(
               expected: expected,
@@ -1604,7 +1672,7 @@ fn verification_receipt_source_from_file(
       }
     VerificationReceiptPresent { text } =>
       match verification_receipt_text_classify(receipt: text) {
-        VerificationReceiptTextV2 { receipt } =>
+        VerificationReceiptTextCurrent { receipt } =>
           Present {
             value: ExactHeadVerificationReceipt { receipt: receipt },
           }
@@ -1617,6 +1685,12 @@ fn verification_receipt_source_from_file(
         VerificationReceiptTextLegacyAttempt { verdict_key } =>
           Present {
             value: LegacyAttemptValidationReceipt { verdict_key: verdict_key },
+          }
+        VerificationReceiptTextRetiredOracleFingerprint { verdict_key: _ } =>
+          Present {
+            value: VerificationReceiptSourceUndecodable {
+              reason: "a v2 receipt was adjudicated under the retired oracle-fingerprint pin; verification under the base-commit rule is owed",
+            },
           }
         VerificationReceiptTextUndecodable { reason } =>
           Present {
