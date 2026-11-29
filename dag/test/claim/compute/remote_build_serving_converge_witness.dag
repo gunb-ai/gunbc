@@ -10,7 +10,7 @@ import std.process { ProcessExit, ExitSuccess, ExitFailure }
 // controls live in test.claim.compute.remote_build_serving_setup_witness. Run:
 //   gunbc test //test/claim/compute/remote_build_serving_converge_witness:<test fn>   (one operand per test fn)
 
-import std.optional { Present, Absent }
+import std.optional { Present, Absent, Optional }
 import gunbc.compute.host_capacity { user_work_slice_memory_max_for_host, compute_root }
 import gunbc.compute.work_request { GunbcDriver, gunbc_binary_name, gunbc_cargo_package }
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
@@ -52,7 +52,7 @@ import gunbc.cli_run_workspace_root_scaffold { gunbc_workspace_root_env_name }
 import gunbc.host.user_session_runtime { user_session_runtime_dir }
 import gunbc.cli_invoke { NamedArgumentRequest }
 import gunbc.compute.unit_bounds { user_work_slice_cgroup_admission, SliceCapped, SliceUncapped, SliceUnknown }
-import gunbc.fleet.fleet_known_hosts_anchor { FleetLegKind, ActuationLeg, ProvisioningLeg, fleet_leg_wall_deadline }
+import gunbc.fleet.fleet_known_hosts_anchor { FleetLegKind, ActuationLeg, ProvisioningLeg, fleet_leg_wall_deadline, portable_remote_words, portable_remote_words_strings }
 import extdeps.languages.json.emit { JsonString }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member, JsonMemberFound }
 
@@ -3190,6 +3190,63 @@ fn check_or_name(name: String, held: Bool) -> String {
   return concat(name, "\n")
 }
 
+// THE THREE SERVING DOOR ARGVs RIDE THE TRANSPORT WALL UNCHANGED (srv1 run 46204548964). The write
+// door and the read-back door carry the attempt slot key '<identity>#<ordinal>' verbatim (the census
+// door carries only the host), and that key is exactly why the fleet-ssh wall admits the mid-word
+// hash. This claim builds the argvs the legs ACTUALLY run -- through converge_gunbc_door_argv
+// itself, never a hand-spelled copy -- passes each through the wall, and demands the same word list
+// back, word for word. A wall that refuses any of them strands every stale seat in front of the
+// recovery door, which is precisely the red state this control pins.
+fn w_door_argv_rides_the_wall(argv_opt: Optional<List<String>>) -> Bool {
+  match argv_opt {
+    Absent => false
+    Present { value: argv } => match portable_remote_words(raws: argv) {
+      Absent => false
+      Present { value: words } =>
+        length(portable_remote_words_strings(words: words)) == length(argv)
+          && join(portable_remote_words_strings(words: words), "\n") == join(argv, "\n")
+    }
+  }
+}
+
+test fn the_three_serving_door_argvs_ride_the_transport_wall_unchanged() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let seat_ref = "011dfdd6994daf46de8174964505717cd12cb8a80d4c577aa9b4890f1ceb0448#1"
+      let runtime = user_session_runtime_dir(uid: 999)
+      w_door_argv_rides_the_wall(converge_gunbc_door_argv(
+        d: d,
+        function: "compute_recover_catalog_serving_cli",
+        arguments: [NamedArgumentRequest { name: "host", value: d.host as String }],
+        runtime_dir: runtime,
+      ))
+        && w_door_argv_rides_the_wall(converge_gunbc_door_argv(
+          d: d,
+          function: "compute_recover_serving_cli",
+          arguments: [
+            NamedArgumentRequest { name: "host", value: d.host as String },
+            NamedArgumentRequest { name: "reference", value: seat_ref },
+            NamedArgumentRequest {
+              name: "receipt_path",
+              value: join([d.checkout_dir as String, "/recover-", seat_ref, ".receipt.json"], ""),
+            },
+          ],
+          runtime_dir: runtime,
+        ))
+        && w_door_argv_rides_the_wall(converge_gunbc_door_argv(
+          d: d,
+          function: "compute_recover_readback_serving_cli",
+          arguments: [
+            NamedArgumentRequest { name: "host", value: d.host as String },
+            NamedArgumentRequest { name: "reference", value: seat_ref },
+          ],
+          runtime_dir: runtime,
+        ))
+    }
+  }
+}
+
 fn run_remote_build_serving_converge_witness() -> ProcessExit {
   let red = join([
     check_or_name(name: "the_receipt_body_names_the_host_and_the_drift", held: the_receipt_body_names_the_host_and_the_drift()),
@@ -3258,6 +3315,7 @@ fn run_remote_build_serving_converge_witness() -> ProcessExit {
     check_or_name(name: "a_stale_seat_plans_the_recovery_when_identity_is_met", held: a_stale_seat_plans_the_recovery_when_identity_is_met()),
     check_or_name(name: "a_checkout_not_at_the_pin_defers_the_census_and_plans_no_recovery", held: a_checkout_not_at_the_pin_defers_the_census_and_plans_no_recovery()),
     check_or_name(name: "the_census_gate_asks_the_door_of_an_established_checkout_and_never_a_proven_absent_carrier", held: the_census_gate_asks_the_door_of_an_established_checkout_and_never_a_proven_absent_carrier()),
+    check_or_name(name: "the_three_serving_door_argvs_ride_the_transport_wall_unchanged", held: the_three_serving_door_argvs_ride_the_transport_wall_unchanged()),
     check_or_name(name: "an_unknown_census_behind_the_pin_defers_and_never_strands_the_checkout", held: an_unknown_census_behind_the_pin_defers_and_never_strands_the_checkout()),
     check_or_name(name: "a_legitimately_held_seat_plans_nothing", held: a_legitimately_held_seat_plans_nothing()),
     check_or_name(name: "an_unreadable_seat_census_refuses_the_plan", held: an_unreadable_seat_census_refuses_the_plan()),

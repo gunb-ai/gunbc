@@ -912,7 +912,7 @@ type PortableRemoteWord sole_constructor {
   value: NonEmptyStr
 }
 
-// THE ALPHABET, AND THE ONE CHARACTER ADDED TO IT WITH ITS ARGUMENT WRITTEN DOWN.
+// THE ALPHABET, AND THE TWO CHARACTERS ADDED TO IT WITH THEIR ARGUMENTS WRITTEN DOWN.
 //
 // Letters, digits, and `. _ - / @ : =` were the original set. COMMA (44) is added, and the argument
 // is specific rather than convenient: in POSIX sh a comma is an ORDINARY character. It plays no part
@@ -930,13 +930,53 @@ type PortableRemoteWord sole_constructor {
 // character and routing a real query through a shell -- and the probe had been silently unrunnable
 // for as long as it has existed, refused at the transport with nobody able to see why.
 //
+// HASH (35) is the second argued addition, and its argument carries a SCOPE because -- unlike the
+// comma -- a hash IS a shell metacharacter in one position. THE POSIX RULE, with its scope stated:
+// an unquoted '#' begins a comment only when it appears AT THE START OF A WORD (IEEE 1003.1, Shell
+// Commands and Comments: "the remainder of the word is a comment" from that position); mid-word it
+// is an ordinary character that no expansion touches -- not word splitting (IFS), not pathname
+// expansion, not parameter/arithmetic expansion, not brace expansion (which needs `{` `}`, still out).
+// So the guard below refuses any word whose FIRST character is a hash -- the one position where it
+// bites -- and admits it everywhere else. A bare "#" is such a word and is refused with it.
+//
+// WHAT FORCED IT, same discipline as the comma: the attempt-slot key IS '<identity>#<ordinal>' --
+// gunbc.compute.work_provider_local::compute_recover_cli says so in its own refusal text -- and the
+// recovery doors of the serving converge take that key as a whole word (reference=<sha>#1,
+// receipt_path=.../recover-<sha>#1.receipt.json). Measured on srv1, fleet-converge run 46204548964:
+// all seventeen RecoverStaleSeat door runs were refused BEFORE EXECUTED at this transport while the
+// host's stale seats stayed charged; the census door, whose argv carries no hash, ran fine in the
+// same assessment. The alternatives are worse in exactly the way this wall exists to prevent:
+// splitting the key forks the attempt-slot vocabulary across the door boundary (a second authority
+// over what a seat IS, gunbc.design_argument::single_authority), and percent-encoding invents a
+// codec both ends must agree on while '%' is itself outside this alphabet.
+//
+// THE FAR-SIDE SHELLS, named rather than assumed, because "mid-word hash is inert" is a claim about
+// a shell. The transported string is re-parsed by the ssh login shell of the fleet bootstrap
+// principal (gunbc.fleet.fleet_bootstrap_principal executor_bootstrap_principal, login "ubuntu") and
+// the as-user doors additionally run under sudo to the serving account. Read from srv1's /etc/passwd
+// by fleet-converge observe run 46200867234 (receipt 2026-11-28T23:35:30Z): ubuntu is /bin/bash and
+// gunbc-build is /bin/bash; srv14's ledger likewise shows /bin/bash. In bash -- and identically in
+// dash and POSIX sh, the shells Ubuntu ships these logins with -- a mid-word unquoted hash is a
+// literal character. The guard's position ("first character of the word") is exactly the position
+// the rule marks as comment, so the guard is correct for each of them.
+//
 // WHAT IS NOT WIDENED: every shell metacharacter stays out. `; & | < > ( ) $ \` ' " * ? [ ] { } ~ !`
-// and whitespace are all still refused, and the discriminating witness asserts that a brace-bearing
-// word is still rejected -- so this is one character, argued, not a relaxation of the wall.
+// and whitespace are all still refused, the discriminating witness asserts that a brace-bearing
+// word is still rejected, AND the hash admission comes with its own red controls: a word starting
+// with '#' and a bare '#' both stay refused -- so these are two characters, each argued, not a
+// relaxation of the wall.
 fn portable_remote_word_char_allowed(cp: Int) -> Bool {
   (cp >= 97 && cp <= 122) || (cp >= 65 && cp <= 90) || (cp >= 48 && cp <= 57)
     || cp == 46 || cp == 95 || cp == 45 || cp == 47 || cp == 64 || cp == 58 || cp == 61
-    || cp == 44
+    || cp == 44 || cp == 35
+}
+
+// THE GUARD FOR THE ONE POSITION WHERE HASH IS A METACHARACTER: POSIX begins a comment at a hash
+// that starts a word, so a word whose FIRST character is a hash is refused -- the truncation it
+// would cause is silent, which is the class this whole wall exists to stop. Mid-word hashes fall
+// through to the alphabet above, where 35 is admitted as the ordinary character the rule says it is.
+fn portable_remote_word_leading_hash(text: String) -> Bool {
+  length(text) != 0 && code_point(ch: char_at(text, 0)) == 35
 }
 
 fn portable_remote_word_text_ok(text: String, i: Int, len: Int) -> Bool {
@@ -948,10 +988,29 @@ fn portable_remote_word_text_ok(text: String, i: Int, len: Int) -> Bool {
 }
 
 // Refuses rather than quoting: quoting would make the word survive THIS shell, and the remote shell
-// is not known to be the same one. The allowlist is the same conservative alphabet the existing
-// typed-argv edge already enforces, reused rather than re-spelled.
+// is not known to be the same one.
+//
+// RELATIONSHIP TO THE TYPED-ARGV EDGE, stated because these two alphabets are NOT one decision in
+// two places and a reader is entitled to know which decision each makes. gunbc.typed_argv_exec::
+// typed_argv_portable_argv_char_allowed (dag/gunbc/typed_argv_exec.dag) guards the SshShell seam --
+// typed_argv_exec_over_ssh / typed_argv_probe_over_ssh, reached WITHOUT the anchored context this
+// file's wall requires, and its consumers are fixed verbs and probe argv (hostname sets, receipt
+// collection, roadmap verify, reach probes). This wall guards the ANCHORED fleet seam, whose legs
+// carry MODEL-DATA words -- slot keys, paths, query text -- and whose alphabet has therefore grown
+// under MEASURED demand on this seam and nowhere else: comma for the '?' probe (see the argument
+// above) and hash for the attempt-slot key (see the hash argument above). Each growth demanded its
+// own POSIX rule, its own measured refusal, and its own red controls; none of that demand has ever
+// appeared at the SshShell seam, whose narrower alphabet is what its consumers actually need.
+// A second spelling is only a fork when both places must answer the same question (DESIGN.md
+// gunbc.design_argument::single_authority); these answer different questions -- "safe for a trusted
+// anchored leg carrying model data" versus "safe for an unanchored bare-endpoint leg" -- and
+// collapsing them by proximity would widen the unanchored seam with no consumer, the exact
+// relaxation the wall exists to refuse. THE GENERALIZATION TRIGGER, per
+// gunbc.design_argument::root_generalization: the FIRST time a typed-argv-edge consumer measures a
+// refusal on a word the model needs to carry, that edge consumes this file's predicate rather than
+// re-spelling characters, and the follow-up is named here so the trigger is not left unowned.
 fn portable_remote_word(raw: String) -> PortableRemoteWord? {
-  if raw != "" && portable_remote_word_text_ok(text: raw, i: 0, len: length(raw)) {
+  if raw != "" && !portable_remote_word_leading_hash(text: raw) && portable_remote_word_text_ok(text: raw, i: 0, len: length(raw)) {
     Present { value: PortableRemoteWord { value: raw as NonEmptyStr } }
   } else {
     none

@@ -12,7 +12,7 @@ import gunbc.fleet.fleet_known_hosts_anchor {
   FleetRemoteLeg,
   ProbeLeg,
   SshTarget, SshTargetResolution, SshTargetResolved, SshTargetRefused, SshTargetRefusal, TargetEndpointUnparseable,
-  fleet_ssh_target_at_standard_port, ssh_target_wire, portable_remote_words,
+  fleet_ssh_target_at_standard_port, ssh_target_wire, portable_remote_words, portable_remote_words_strings,
   FleetBareWordLeg, shape_fleet_ssh_exec, shape_fleet_ssh_password_exec_trusting,
   FleetLegKind, ProbeLeg, ActuationLeg, RepositoryConvergenceLeg, ProvisioningLeg,
   fleet_remote_leg_wall_deadline,
@@ -334,4 +334,47 @@ test fn the_ceiling_is_read_off_the_leg_for_every_kind() -> Bool {
           leg: FleetBareWordLeg { target: w_rental(port: 22), words: words, kind: ProvisioningLeg },
         ) == 900
   }
+}
+
+// THE MID-WORD HASH RIDES; A WORD-LEADING HASH REFUSES (srv1 run 46204548964). The attempt slot key
+// '<identity>#<ordinal>' -- the reference=<sha>#1 a recovery write carries and the
+// receipt_path=.../recover-<sha>#1.receipt.json beside it -- crosses the wall as one word: POSIX
+// starts a comment only at the START of a word, so a '#' mid-word cannot comment out anything, and
+// the slot-key vocabulary is the model's own (compute_recover_cli takes '<identity>#<ordinal>').
+// The guard refuses a word whose FIRST character is '#', so '#1' and a bare '#' stay red. The
+// remaining refusals pin that no pre-existing metacharacter widened with it.
+fn w_word_admits(raw: String) -> Bool {
+  match portable_remote_words(raws: [raw]) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+test fn the_attempt_slot_hash_rides_mid_word_and_a_leading_hash_refuses() -> Bool {
+  w_word_admits(raw: "reference=011dfdd6994daf46de8174964505717cd12cb8a80d4c577aa9b4890f1ceb0448#1")
+    && w_word_admits(
+      raw: "receipt_path=/home/gunbc-build/gunbc/recover-011dfdd6994daf46de8174964505717cd12cb8a80d4c577aa9b4890f1ceb0448#1.receipt.json",
+    )
+    && !w_word_admits(raw: "#1")
+    && !w_word_admits(raw: "#")
+    && !w_word_admits(raw: "#reference=011dfdd6#1")
+    && !w_word_admits(raw: "echo;a")
+    && !w_word_admits(raw: "echo&a")
+    && !w_word_admits(raw: "echo|ls")
+    && !w_word_admits(raw: "echo>a")
+    && !w_word_admits(raw: "echo<a")
+    && !w_word_admits(raw: "echo(a)")
+    && !w_word_admits(raw: "echo$a")
+    && !w_word_admits(raw: "echo`a`")
+    && !w_word_admits(raw: "echo'a")
+    && !w_word_admits(raw: "echo\"a")
+    && !w_word_admits(raw: "echo*a")
+    && !w_word_admits(raw: "echo?a")
+    && !w_word_admits(raw: "echo[a]")
+    && !w_word_admits(raw: "echo\{x\}")
+    && !w_word_admits(raw: "echo~a")
+    && !w_word_admits(raw: "echo!a")
+    && !w_word_admits(raw: "echo a")
+    && !w_word_admits(raw: "echo\ta")
+    && !w_word_admits(raw: "echo\na")
 }
