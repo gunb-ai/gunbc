@@ -1341,7 +1341,7 @@ fn seat_charge_scan_cleared() -> Map<String, SeatChargeScan> { empty_map() }
 fn seat_charge_scan_all_step(state: Map<String, SeatChargeScan>, wrapped: ChainEnvelope<PoolEvent>) -> Map<String, SeatChargeScan> {
   let event = wrapped.event
   match event.payload {
-    PoolAcquired { reference: r, amount: _, term_seconds: t } =>
+    PoolAcquired { reference: r, amount: _, term_seconds: t, companions: _ } =>
       map_insert(m: state, key: r as String, value: ScanOpen { acquired_at: event.recorded_at, expires_at: event.recorded_at + t })
     PoolReleased { reference: r, reason: why } =>
       match map_lookup(m: state, key: r as String) {

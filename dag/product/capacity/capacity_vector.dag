@@ -1,0 +1,450 @@
+module product.capacity.capacity_vector
+
+import std.types { String, Bool, Int, NonEmptyStr, List, EpochSecs }
+import std.nat { Nat }
+import std.optional { Present, Absent }
+import std.measure {
+  Measure, measure_count, Memory, Count, DataRate, Frequency, Kibi, Milli, One,
+  Kibibyte, Millicore, ByteSize, Bandwidth, IoOperationRate, TaskCount,
+}
+import std.resource_release_law { ReleaseLaw }
+import product.capacity.pool {
+  Pool, pool_of, NoReplenishment, PoolAdvanced, PoolRefused, pool_acquire,
+  PoolReading, PoolRead, PoolReadingRefused, pool_reading_at,
+}
+import product.capacity.event_chain { PartitionId, EventId, ChainEvent, ChainEnvelope, HeadExpectation, HeadAbsent, HeadAt }
+import product.capacity.pool_events {
+  PoolEvent, PoolAcquired, PoolSettled, PoolReleased, PoolLapsed, PoolUpstreamObserved, PoolResetObserved,
+  PoolFold, PoolFolded, PoolFoldRefused, pool_fold, seat_refusal_wire, pool_full_wire,
+}
+import product.capacity.capacity_dimension {
+  CapacityDimension, MemoryDimension, CpuDimension, ScratchSpaceDimension,
+  IoReadBandwidthDimension, IoWriteBandwidthDimension, IoReadOperationsDimension, IoWriteOperationsDimension, TasksDimension,
+  CompanionCharge, companion_amount_of, capacity_dimension_wire,
+}
+
+// ONE HOLD, EVERY AXIS, ONE COMPARE-AND-SET.
+//
+// A seat reserved memory and nothing else, so a request that fit the memory pool was admitted however
+// much CPU, disk or task headroom it would take (operator direction 2026-11-29: reserve CPU, disk space
+// and disk speed the way memory is reserved). The repair is not N pools acquired in order -- a request
+// that wins CPU and loses memory would hold a partial reservation that only a compensating release can
+// undo, and a crash between the two leaves it held. It is ONE event that charges every dimension, decided
+// against every dimension's pool folded from the SAME chain at the SAME head, so the carrier's one
+// compare-and-set (gunbc.fabric.fabric_event_log) admits all of it or none of it.
+//
+// EACH DIMENSION IS ITS OWN product.capacity.pool Pool<Q, S>, typed in its own unit, and that is the whole
+// reason this is a record rather than a list: a list of magnitudes would need the unit carried beside each
+// one at runtime, which is the unit modeled twice. The pool algebra is not re-spelled for any axis; every
+// dimension is folded by pool_fold over its own projection of the chain and admitted by pool_acquire.
+// Memory is one projection like the rest; the only place it is special is the wire codec
+// (product.capacity.pool_events PoolEvent), and only for byte-identity with partitions written before this.
+
+// THE AMOUNT A HOLD CHARGES, ONE FIELD PER DIMENSION. Memory is always charged -- every unit a seat runs
+// gets a MemoryMax -- and every other dimension is charged only when present. ABSENT MEANS THIS HOLD DOES
+// NOT RESERVE THE AXIS, never "zero" and never "unbounded": a renderer bounds only what was charged, and a
+// reader told an axis is absent knows the ledger made no promise about it.
+//
+// Units: memory KiB; cpu millicores (1000 = one CPU); scratch space bytes; I/O bandwidth as std.measure
+// Bandwidth, which is bits per second (byte rates enter through bandwidth_of_bytes_per_second); I/O
+// operations per second; tasks (kernel processes and threads).
+type CapacityVector {
+  memory: Kibibyte
+  cpu: Millicore?
+  scratch_space: ByteSize?
+  io_read_bandwidth: Bandwidth?
+  io_write_bandwidth: Bandwidth?
+  io_read_operations: IoOperationRate?
+  io_write_operations: IoOperationRate?
+  tasks: TaskCount?
+}
+
+fn memory_only_vector(memory: Kibibyte) -> CapacityVector {
+  CapacityVector {
+    memory: memory, cpu: none, scratch_space: none,
+    io_read_bandwidth: none, io_write_bandwidth: none, io_read_operations: none, io_write_operations: none,
+    tasks: none,
+  }
+}
+
+// WHAT A HOST OFFERS ON ONE AXIS. A ceiling that stands is an appropriation; one that does not carries the
+// reason, so a request charging that axis refuses with the reason rather than being admitted against a
+// number nobody established (gunbc.design_argument::epistemic_humility: undeclared is not unbounded).
+type DimensionCeiling<Q, S>
+  = CeilingStands { ceiling: Measure<Q, S, Nat> }
+  | CeilingAbsent { reason: String }
+
+type CapacityCeilings {
+  memory: Kibibyte
+  cpu: DimensionCeiling<Count, Milli>
+  scratch_space: DimensionCeiling<Memory, One>
+  io_read_bandwidth: DimensionCeiling<DataRate, One>
+  io_write_bandwidth: DimensionCeiling<DataRate, One>
+  io_read_operations: DimensionCeiling<Frequency, One>
+  io_write_operations: DimensionCeiling<Frequency, One>
+  tasks: DimensionCeiling<Count, One>
+}
+
+// ── THE POOL PER DIMENSION ──────────────────────────────────────────────────────────────────────
+
+type DimensionPool<Q, S>
+  = DimensionPooled { pool: Pool<Q, S> }
+  | DimensionUnpooled { reason: String }
+
+type CapacityVectorPool {
+  memory: Pool<Memory, Kibi>
+  cpu: DimensionPool<Count, Milli>
+  scratch_space: DimensionPool<Memory, One>
+  io_read_bandwidth: DimensionPool<DataRate, One>
+  io_write_bandwidth: DimensionPool<DataRate, One>
+  io_read_operations: DimensionPool<Frequency, One>
+  io_write_operations: DimensionPool<Frequency, One>
+  tasks: DimensionPool<Count, One>
+}
+
+fn dimension_root_of<Q, S>(identity: NonEmptyStr, dimension: CapacityDimension, ceiling: DimensionCeiling<Q, S>, release_law: ReleaseLaw) -> DimensionPool<Q, S> {
+  match ceiling {
+    CeilingAbsent { reason: r } => DimensionUnpooled { reason: r }
+    CeilingStands { ceiling: c } =>
+      DimensionPooled { pool: pool_of(identity: dimension_pool_identity(identity: identity, dimension: dimension), ceiling: c, replenishment: NoReplenishment, release_law: release_law) }
+  }
+}
+
+fn dimension_pool_identity(identity: NonEmptyStr, dimension: CapacityDimension) -> NonEmptyStr {
+  match dimension {
+    MemoryDimension => identity
+    _ => join([identity as String, "/", capacity_dimension_wire(d: dimension) as String], "") as NonEmptyStr
+  }
+}
+
+// THE ROOT, FROM THE CEILINGS AND THE PARTITION'S ONE RELEASE LAW. Every dimension carries the same law,
+// so a fenced seat's expiry returns every axis at once and a quiescence-required one returns none of them
+// until it is released -- the law cannot differ between the axes of one hold.
+fn capacity_vector_root(identity: NonEmptyStr, ceilings: CapacityCeilings, release_law: ReleaseLaw) -> CapacityVectorPool {
+  CapacityVectorPool {
+    memory: pool_of(identity: identity, ceiling: ceilings.memory, replenishment: NoReplenishment, release_law: release_law),
+    cpu: dimension_root_of(identity: identity, dimension: CpuDimension, ceiling: ceilings.cpu, release_law: release_law),
+    scratch_space: dimension_root_of(identity: identity, dimension: ScratchSpaceDimension, ceiling: ceilings.scratch_space, release_law: release_law),
+    io_read_bandwidth: dimension_root_of(identity: identity, dimension: IoReadBandwidthDimension, ceiling: ceilings.io_read_bandwidth, release_law: release_law),
+    io_write_bandwidth: dimension_root_of(identity: identity, dimension: IoWriteBandwidthDimension, ceiling: ceilings.io_write_bandwidth, release_law: release_law),
+    io_read_operations: dimension_root_of(identity: identity, dimension: IoReadOperationsDimension, ceiling: ceilings.io_read_operations, release_law: release_law),
+    io_write_operations: dimension_root_of(identity: identity, dimension: IoWriteOperationsDimension, ceiling: ceilings.io_write_operations, release_law: release_law),
+    tasks: dimension_root_of(identity: identity, dimension: TasksDimension, ceiling: ceilings.tasks, release_law: release_law),
+  }
+}
+
+// ── THE PROJECTION: ONE CHAIN, READ ONCE PER DIMENSION ────────────────────────────────────────────
+//
+// An acquire charges a dimension its own amount: the root dimension (memory) reads `amount`, every other
+// reads its companion, and a dimension the hold did not charge reads zero -- which is exactly what the
+// ledger promised in that axis, including for every event written before the vector existed.
+//
+// A RELEASE AND A LAPSE ARE THE SAME EVENT IN EVERY DIMENSION, which is what makes the return atomic: no
+// axis can be freed while another is still held. A SETTLEMENT IS A ROOT-DIMENSION FACT -- consumption is
+// metered in the unit the partition is denominated in -- and the non-root axes are capacity held for a
+// term, not consumed, so a settled hold returns them; it is projected to a release of that axis. An
+// upstream reading and a reset are root-dimension facts with no meaning in the other axes and are not
+// projected onto them.
+fn project_payload(payload: PoolEvent, dimension: CapacityDimension) -> PoolEvent? {
+  match payload {
+    PoolAcquired { reference: r, amount: a, term_seconds: t, companions: cs } =>
+      match dimension {
+        MemoryDimension => Present { value: PoolAcquired { reference: r, amount: a, term_seconds: t, companions: [] } }
+        _ => Present { value: PoolAcquired { reference: r, amount: match companion_amount_of(charges: cs, dimension: dimension) { Present { value: n } => n  Absent => 0 }, term_seconds: t, companions: [] } }
+      }
+    PoolSettled { reference: r, actual: a } =>
+      match dimension {
+        MemoryDimension => Present { value: PoolSettled { reference: r, actual: a } }
+        _ => Present { value: PoolReleased { reference: r, reason: "settled in the root dimension" as NonEmptyStr } }
+      }
+    PoolReleased { reference: r, reason: why } => Present { value: PoolReleased { reference: r, reason: why } }
+    PoolLapsed => Present { value: PoolLapsed }
+    PoolUpstreamObserved { remaining: n, term_seconds: t } =>
+      match dimension {
+        MemoryDimension => Present { value: PoolUpstreamObserved { remaining: n, term_seconds: t } }
+        _ => none
+      }
+    PoolResetObserved { reset_at: r } =>
+      match dimension {
+        MemoryDimension => Present { value: PoolResetObserved { reset_at: r } }
+        _ => none
+      }
+  }
+}
+
+// A HOLD THAT NAMES ITS ROOT DIMENSION AS A COMPANION IS AMBIGUOUS (two magnitudes for one axis) and the
+// chain carrying it does not fold, exactly as a duplicate reference does not.
+fn acquire_names_root_as_companion(payload: PoolEvent) -> Bool {
+  match payload {
+    PoolAcquired { reference: _, amount: _, term_seconds: _, companions: cs } =>
+      match companion_amount_of(charges: cs, dimension: MemoryDimension) { Present { value: _ } => true  Absent => false }
+    PoolSettled { reference: _, actual: _ } => false
+    PoolReleased { reference: _, reason: _ } => false
+    PoolLapsed => false
+    PoolUpstreamObserved { remaining: _, term_seconds: _ } => false
+    PoolResetObserved { reset_at: _ } => false
+  }
+}
+
+fn project_chain(oldest_first: List<ChainEnvelope<PoolEvent>>, dimension: CapacityDimension) -> List<ChainEnvelope<PoolEvent>> {
+  flat_map(oldest_first, env =>
+    match project_payload(payload: env.event.payload, dimension: dimension) {
+      Absent => [] as List<ChainEnvelope<PoolEvent>>
+      Present { value: p } => [ChainEnvelope {
+        id: env.id,
+        event: ChainEvent { partition: env.event.partition, parent: env.event.parent, recorded_at: env.event.recorded_at, actor: env.event.actor, payload: p },
+      }]
+    })
+}
+
+type DimensionFold<Q, S>
+  = DimensionFolded { pool: DimensionPool<Q, S> }
+  | DimensionFoldRefused { at_event: EventId, wire: String }
+
+fn fold_dimension<Q, S>(root: DimensionPool<Q, S>, dimension: CapacityDimension, oldest_first: List<ChainEnvelope<PoolEvent>>) -> DimensionFold<Q, S> {
+  match root {
+    DimensionUnpooled { reason: r } => DimensionFolded { pool: DimensionUnpooled { reason: r } }
+    DimensionPooled { pool: p } =>
+      match pool_fold(root: p, oldest_first: project_chain(oldest_first: oldest_first, dimension: dimension)) {
+        PoolFoldRefused { at_event: e, wire: w } => DimensionFoldRefused { at_event: e, wire: w }
+        PoolFolded { pool: folded, generation: _ } => DimensionFolded { pool: DimensionPooled { pool: folded } }
+      }
+  }
+}
+
+type VectorFold
+  = VectorFolded { pool: CapacityVectorPool, generation: Nat }
+  | VectorFoldRefused { dimension: CapacityDimension, at_event: EventId, wire: String }
+
+// THE FOLD, EVERY DIMENSION FROM THE ONE CHAIN. The generation is the chain's, so a proposal decided here
+// expects the head the whole vector was read at. A dimension whose projection does not fold refuses the
+// whole vector, naming the dimension and the event.
+fn capacity_vector_fold(root: CapacityVectorPool, oldest_first: List<ChainEnvelope<PoolEvent>>) -> VectorFold {
+  match first(filter(oldest_first, env => acquire_names_root_as_companion(payload: env.event.payload))) {
+    Present { value: bad } => VectorFoldRefused { dimension: MemoryDimension, at_event: bad.id, wire: "an acquire names its root dimension as a companion" }
+    Absent =>
+      match pool_fold(root: root.memory, oldest_first: project_chain(oldest_first: oldest_first, dimension: MemoryDimension)) {
+        PoolFoldRefused { at_event: e, wire: w } => VectorFoldRefused { dimension: MemoryDimension, at_event: e, wire: w }
+        PoolFolded { pool: memory, generation: _ } =>
+          match fold_dimension(root: root.cpu, dimension: CpuDimension, oldest_first: oldest_first) {
+            DimensionFoldRefused { at_event: e, wire: w } => VectorFoldRefused { dimension: CpuDimension, at_event: e, wire: w }
+            DimensionFolded { pool: cpu } =>
+          match fold_dimension(root: root.scratch_space, dimension: ScratchSpaceDimension, oldest_first: oldest_first) {
+            DimensionFoldRefused { at_event: e, wire: w } => VectorFoldRefused { dimension: ScratchSpaceDimension, at_event: e, wire: w }
+            DimensionFolded { pool: scratch } =>
+          match fold_dimension(root: root.io_read_bandwidth, dimension: IoReadBandwidthDimension, oldest_first: oldest_first) {
+            DimensionFoldRefused { at_event: e, wire: w } => VectorFoldRefused { dimension: IoReadBandwidthDimension, at_event: e, wire: w }
+            DimensionFolded { pool: rbw } =>
+          match fold_dimension(root: root.io_write_bandwidth, dimension: IoWriteBandwidthDimension, oldest_first: oldest_first) {
+            DimensionFoldRefused { at_event: e, wire: w } => VectorFoldRefused { dimension: IoWriteBandwidthDimension, at_event: e, wire: w }
+            DimensionFolded { pool: wbw } =>
+          match fold_dimension(root: root.io_read_operations, dimension: IoReadOperationsDimension, oldest_first: oldest_first) {
+            DimensionFoldRefused { at_event: e, wire: w } => VectorFoldRefused { dimension: IoReadOperationsDimension, at_event: e, wire: w }
+            DimensionFolded { pool: rops } =>
+          match fold_dimension(root: root.io_write_operations, dimension: IoWriteOperationsDimension, oldest_first: oldest_first) {
+            DimensionFoldRefused { at_event: e, wire: w } => VectorFoldRefused { dimension: IoWriteOperationsDimension, at_event: e, wire: w }
+            DimensionFolded { pool: wops } =>
+          match fold_dimension(root: root.tasks, dimension: TasksDimension, oldest_first: oldest_first) {
+            DimensionFoldRefused { at_event: e, wire: w } => VectorFoldRefused { dimension: TasksDimension, at_event: e, wire: w }
+            DimensionFolded { pool: tasks } =>
+              VectorFolded {
+                pool: CapacityVectorPool {
+                  memory: memory, cpu: cpu, scratch_space: scratch,
+                  io_read_bandwidth: rbw, io_write_bandwidth: wbw, io_read_operations: rops, io_write_operations: wops,
+                  tasks: tasks,
+                },
+                generation: length(oldest_first),
+              }
+          }
+          }
+          }
+          }
+          }
+          }
+          }
+      }
+  }
+}
+
+// ── ADMISSION: EVERY DIMENSION, OR NONE ───────────────────────────────────────────────────────────
+
+// WHY A DIMENSION REFUSED. Full is the pool-full marker (product.capacity.pool_events pool_full_wire) in
+// that dimension's pool; an absent ceiling carries the reason the host offered none; anything else the
+// ledger refused is carried as its wire.
+type DimensionRefusalCause
+  = DimensionFull { wire: String }
+  | DimensionCeilingAbsent { reason: String }
+  | DimensionLedgerRefused { wire: String }
+
+type VectorSeatRefusal {
+  dimension: CapacityDimension
+  cause: DimensionRefusalCause
+}
+
+type DimensionAdmission
+  = DimensionAdmits
+  | DimensionRefuses { refusal: VectorSeatRefusal }
+
+fn dimension_admission<Q, S>(pool: DimensionPool<Q, S>, requested: Measure<Q, S, Nat>?, dimension: CapacityDimension, reference: NonEmptyStr, at: EpochSecs, term_seconds: Nat) -> DimensionAdmission {
+  match requested {
+    Absent => DimensionAdmits
+    Present { value: amount } =>
+      match pool {
+        DimensionUnpooled { reason: r } => DimensionRefuses { refusal: VectorSeatRefusal { dimension: dimension, cause: DimensionCeilingAbsent { reason: r } } }
+        DimensionPooled { pool: p } => pooled_admission(pool: p, amount: amount, dimension: dimension, reference: reference, at: at, term_seconds: term_seconds)
+      }
+  }
+}
+
+fn pooled_admission<Q, S>(pool: Pool<Q, S>, amount: Measure<Q, S, Nat>, dimension: CapacityDimension, reference: NonEmptyStr, at: EpochSecs, term_seconds: Nat) -> DimensionAdmission {
+  match pool_acquire(pool: pool, reference: reference, amount: amount, at: at, term_seconds: term_seconds) {
+    PoolAdvanced { pool: _ } => DimensionAdmits
+    PoolRefused { refusal: r } => {
+      let w = seat_refusal_wire(r: r)
+      DimensionRefuses { refusal: VectorSeatRefusal { dimension: dimension, cause: if w == pool_full_wire { DimensionFull { wire: w } } else { DimensionLedgerRefused { wire: w } } } }
+    }
+  }
+}
+
+fn vector_admission(pool: CapacityVectorPool, amounts: CapacityVector, reference: NonEmptyStr, at: EpochSecs, term_seconds: Nat) -> DimensionAdmission {
+  let verdicts = [
+    pooled_admission(pool: pool.memory, amount: amounts.memory, dimension: MemoryDimension, reference: reference, at: at, term_seconds: term_seconds),
+    dimension_admission(pool: pool.cpu, requested: amounts.cpu, dimension: CpuDimension, reference: reference, at: at, term_seconds: term_seconds),
+    dimension_admission(pool: pool.scratch_space, requested: amounts.scratch_space, dimension: ScratchSpaceDimension, reference: reference, at: at, term_seconds: term_seconds),
+    dimension_admission(pool: pool.io_read_bandwidth, requested: amounts.io_read_bandwidth, dimension: IoReadBandwidthDimension, reference: reference, at: at, term_seconds: term_seconds),
+    dimension_admission(pool: pool.io_write_bandwidth, requested: amounts.io_write_bandwidth, dimension: IoWriteBandwidthDimension, reference: reference, at: at, term_seconds: term_seconds),
+    dimension_admission(pool: pool.io_read_operations, requested: amounts.io_read_operations, dimension: IoReadOperationsDimension, reference: reference, at: at, term_seconds: term_seconds),
+    dimension_admission(pool: pool.io_write_operations, requested: amounts.io_write_operations, dimension: IoWriteOperationsDimension, reference: reference, at: at, term_seconds: term_seconds),
+    dimension_admission(pool: pool.tasks, requested: amounts.tasks, dimension: TasksDimension, reference: reference, at: at, term_seconds: term_seconds),
+  ]
+  match first(filter(verdicts, v => match v { DimensionAdmits => false  DimensionRefuses { refusal: _ } => true })) {
+    Absent => DimensionAdmits
+    Present { value: refused } => refused
+  }
+}
+
+// THE COMPANION CHARGES OF A VECTOR: every present non-root dimension, in the roster's order. Memory is
+// the partition's root and travels in `amount`.
+fn vector_companion_charges(amounts: CapacityVector) -> List<CompanionCharge> {
+  concat(
+    optional_charge(dimension: CpuDimension, amount: amounts.cpu),
+    concat(optional_charge(dimension: ScratchSpaceDimension, amount: amounts.scratch_space),
+    concat(optional_charge(dimension: IoReadBandwidthDimension, amount: amounts.io_read_bandwidth),
+    concat(optional_charge(dimension: IoWriteBandwidthDimension, amount: amounts.io_write_bandwidth),
+    concat(optional_charge(dimension: IoReadOperationsDimension, amount: amounts.io_read_operations),
+    concat(optional_charge(dimension: IoWriteOperationsDimension, amount: amounts.io_write_operations),
+    optional_charge(dimension: TasksDimension, amount: amounts.tasks)))))))
+}
+
+fn optional_charge<Q, S>(dimension: CapacityDimension, amount: Measure<Q, S, Nat>?) -> List<CompanionCharge> {
+  match amount {
+    Absent => []
+    Present { value: m } => [CompanionCharge { dimension: dimension, amount: measure_count(m) }]
+  }
+}
+
+type VectorSeatRequest {
+  reference: NonEmptyStr
+  amounts: CapacityVector
+  at: EpochSecs
+  term_seconds: Nat
+}
+
+type VectorSeatProposal
+  = VectorSeatProposed { event: ChainEvent<PoolEvent>, expected_head: HeadExpectation }
+  | VectorSeatRefused { refusal: VectorSeatRefusal }
+
+// THE SEAT TRANSACTION, PURE, FOR A VECTOR. Decided against the vector folded at `head`; the one event it
+// proposes charges every dimension, so the carrier's compare-and-set admits the whole hold or nothing.
+fn propose_vector_acquire(pool: CapacityVectorPool, head: HeadExpectation, partition: PartitionId, actor: NonEmptyStr, request: VectorSeatRequest) -> VectorSeatProposal {
+  match vector_admission(pool: pool, amounts: request.amounts, reference: request.reference, at: request.at, term_seconds: request.term_seconds) {
+    DimensionRefuses { refusal: r } => VectorSeatRefused { refusal: r }
+    DimensionAdmits => VectorSeatProposed {
+      event: ChainEvent {
+        partition: partition,
+        parent: match head { HeadAbsent => none  HeadAt { id: h } => Present { value: h } },
+        recorded_at: request.at,
+        actor: actor,
+        payload: PoolAcquired {
+          reference: request.reference,
+          amount: measure_count(request.amounts.memory),
+          term_seconds: request.term_seconds,
+          companions: vector_companion_charges(amounts: request.amounts),
+        },
+      },
+      expected_head: head,
+    }
+  }
+}
+
+fn vector_seat_refusal_wire(r: VectorSeatRefusal) -> String {
+  let d = capacity_dimension_wire(d: r.dimension) as String
+  match r.cause {
+    DimensionFull { wire: w } => join([w, " in dimension ", d], "")
+    DimensionCeilingAbsent { reason: why } => join(["dimension ", d, " has no ceiling on this host: ", why], "")
+    DimensionLedgerRefused { wire: w } => join(["the ledger refused dimension ", d, ": ", w], "")
+  }
+}
+
+// ── THE READING: WHAT EVERY DIMENSION HAS COMMITTED AT AN INSTANT ─────────────────────────────────
+//
+// The committed total per dimension, in the vector's own type: absent where the host offers no pool for
+// that axis. This is how a reader sees that an expired fenced hold returned EVERY axis, not only memory.
+type VectorReading
+  = VectorRead { committed: CapacityVector }
+  | VectorReadingRefused { dimension: CapacityDimension, at: EpochSecs, anchor: EpochSecs }
+
+type DimensionCommitted<Q, S>
+  = DimensionCommittedRead { committed: Measure<Q, S, Nat>? }
+  | DimensionCommittedRefused { at: EpochSecs, anchor: EpochSecs }
+
+fn dimension_committed_at<Q, S>(pool: DimensionPool<Q, S>, at: EpochSecs) -> DimensionCommitted<Q, S> {
+  match pool {
+    DimensionUnpooled { reason: _ } => DimensionCommittedRead { committed: none }
+    DimensionPooled { pool: p } =>
+      match pool_reading_at(pool: p, at: at) {
+        PoolReadingRefused { at: t, anchor: a } => DimensionCommittedRefused { at: t, anchor: a }
+        PoolRead { committed: c, ceiling: _, headroom: _, over_committed: _ } => DimensionCommittedRead { committed: Present { value: c } }
+      }
+  }
+}
+
+fn capacity_vector_reading_at(pool: CapacityVectorPool, at: EpochSecs) -> VectorReading {
+  match pool_reading_at(pool: pool.memory, at: at) {
+    PoolReadingRefused { at: t, anchor: a } => VectorReadingRefused { dimension: MemoryDimension, at: t, anchor: a }
+    PoolRead { committed: memory, ceiling: _, headroom: _, over_committed: _ } =>
+      match dimension_committed_at(pool: pool.cpu, at: at) {
+        DimensionCommittedRefused { at: t, anchor: a } => VectorReadingRefused { dimension: CpuDimension, at: t, anchor: a }
+        DimensionCommittedRead { committed: cpu } =>
+      match dimension_committed_at(pool: pool.scratch_space, at: at) {
+        DimensionCommittedRefused { at: t, anchor: a } => VectorReadingRefused { dimension: ScratchSpaceDimension, at: t, anchor: a }
+        DimensionCommittedRead { committed: scratch } =>
+      match dimension_committed_at(pool: pool.io_read_bandwidth, at: at) {
+        DimensionCommittedRefused { at: t, anchor: a } => VectorReadingRefused { dimension: IoReadBandwidthDimension, at: t, anchor: a }
+        DimensionCommittedRead { committed: rbw } =>
+      match dimension_committed_at(pool: pool.io_write_bandwidth, at: at) {
+        DimensionCommittedRefused { at: t, anchor: a } => VectorReadingRefused { dimension: IoWriteBandwidthDimension, at: t, anchor: a }
+        DimensionCommittedRead { committed: wbw } =>
+      match dimension_committed_at(pool: pool.io_read_operations, at: at) {
+        DimensionCommittedRefused { at: t, anchor: a } => VectorReadingRefused { dimension: IoReadOperationsDimension, at: t, anchor: a }
+        DimensionCommittedRead { committed: rops } =>
+      match dimension_committed_at(pool: pool.io_write_operations, at: at) {
+        DimensionCommittedRefused { at: t, anchor: a } => VectorReadingRefused { dimension: IoWriteOperationsDimension, at: t, anchor: a }
+        DimensionCommittedRead { committed: wops } =>
+      match dimension_committed_at(pool: pool.tasks, at: at) {
+        DimensionCommittedRefused { at: t, anchor: a } => VectorReadingRefused { dimension: TasksDimension, at: t, anchor: a }
+        DimensionCommittedRead { committed: tasks } =>
+          VectorRead { committed: CapacityVector {
+            memory: memory, cpu: cpu, scratch_space: scratch,
+            io_read_bandwidth: rbw, io_write_bandwidth: wbw, io_read_operations: rops, io_write_operations: wops,
+            tasks: tasks,
+          } }
+      }
+      }
+      }
+      }
+      }
+      }
+      }
+  }
+}

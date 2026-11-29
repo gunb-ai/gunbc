@@ -1,0 +1,77 @@
+module product.capacity.capacity_dimension
+
+import std.types { String, NonEmptyStr, List, Bool }
+import std.nat { Nat }
+import std.optional { Present, Absent }
+
+// THE AXES ONE SEAT RESERVES, AS ONE CLOSED VOCABULARY.
+//
+// A seat on a host used to reserve memory and nothing else, so a request that fit the memory pool was
+// admitted however much CPU, disk or task headroom it would consume. Every axis a host can run out of is
+// the SAME object -- an appropriation with a ceiling, encumbered by a held lease, returned by release or
+// by expiry (product.capacity.pool) -- so the axes are not N pool vocabularies; they are N projections of
+// one hold, and this coproduct is what names a projection. Each dimension has exactly one unit, fixed by
+// product.capacity.capacity_vector CapacityVector; the wire word below carries a magnitude whose unit that
+// type fixes, which is the same serialization argument product.capacity.pool_events makes for PoolAcquired.
+//
+// A REFUSAL NAMES THE DIMENSION, so an operator told "full" is told WHICH axis is full.
+type CapacityDimension
+  = MemoryDimension
+  | CpuDimension
+  | ScratchSpaceDimension
+  | IoReadBandwidthDimension
+  | IoWriteBandwidthDimension
+  | IoReadOperationsDimension
+  | IoWriteOperationsDimension
+  | TasksDimension
+
+// The unit is part of the word so a persisted event is readable without the type at hand; the type, not
+// the word, is the authority for the unit.
+fn capacity_dimension_wire(d: CapacityDimension) -> NonEmptyStr {
+  match d {
+    MemoryDimension => "memory-kib" as NonEmptyStr
+    CpuDimension => "cpu-millicores" as NonEmptyStr
+    ScratchSpaceDimension => "scratch-bytes" as NonEmptyStr
+    IoReadBandwidthDimension => "io-read-bits-per-second" as NonEmptyStr
+    IoWriteBandwidthDimension => "io-write-bits-per-second" as NonEmptyStr
+    IoReadOperationsDimension => "io-read-operations-per-second" as NonEmptyStr
+    IoWriteOperationsDimension => "io-write-operations-per-second" as NonEmptyStr
+    TasksDimension => "tasks" as NonEmptyStr
+  }
+}
+
+// THE ROSTER IS A PARALLEL REPRESENTATION OF THE COPRODUCT and is only half walled, exactly as
+// gunbc.systemd_property_directive_overlap systemd_unit_property_members states for its own: the wire
+// match above is total, so an unclassified variant fails to compile, but a variant missing from this list
+// compiles and is then undecodable. The decoder below reads THIS list, and the witness
+// test.claim.capacity.capacity_vector_witness round-trips every member, so an omission is red there.
+data capacity_dimension_members: List<CapacityDimension> = [
+  MemoryDimension, CpuDimension, ScratchSpaceDimension,
+  IoReadBandwidthDimension, IoWriteBandwidthDimension,
+  IoReadOperationsDimension, IoWriteOperationsDimension,
+  TasksDimension,
+]
+
+fn capacity_dimension_of_wire(word: String) -> CapacityDimension? {
+  first(filter(capacity_dimension_members, d => (capacity_dimension_wire(d: d) as String) == word))
+}
+
+// ONE DIMENSION'S SHARE OF A HOLD, AS THE WIRE CARRIES IT. The magnitude is bare because the dimension
+// fixes its unit (CapacityVector); a CompanionCharge never stands for a quantity outside a hold.
+type CompanionCharge {
+  dimension: CapacityDimension
+  amount: Nat
+}
+
+fn companion_amount_of(charges: List<CompanionCharge>, dimension: CapacityDimension) -> Nat? {
+  match first(filter(charges, c => c.dimension == dimension)) {
+    Absent => none
+    Present { value: c } => Present { value: c.amount }
+  }
+}
+
+// A HOLD NAMES EACH DIMENSION AT MOST ONCE. Two charges for one dimension would make the projection
+// ambiguous, so the decoder refuses such an event rather than picking one.
+fn companion_charges_distinct(charges: List<CompanionCharge>) -> Bool {
+  all(charges, c => length(filter(charges, o => o.dimension == c.dimension)) == 1)
+}

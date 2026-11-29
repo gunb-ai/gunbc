@@ -78,7 +78,7 @@ fn fabric_event_log_probe_step(store: FabricStorageBinding, partition: Partition
       HeadObservationRefused { cause: _ } => 2
       HeadObserved { head: HeadAt { id: _ } } => 2
       HeadObserved { head: HeadAbsent } =>
-        match event_log_append(store: store, partition: partition, event: probe_event(partition: partition, parent: HeadAbsent, at: 1000, payload: PoolAcquired { reference: "e1" as NonEmptyStr, amount: 1, term_seconds: 300 }), expected: HeadAbsent) {
+        match event_log_append(store: store, partition: partition, event: probe_event(partition: partition, parent: HeadAbsent, at: 1000, payload: PoolAcquired { reference: "e1" as NonEmptyStr, amount: 1, term_seconds: 300, companions: [] }), expected: HeadAbsent) {
           EventAppendRefused { cause: _ } => 3
           EventAppendStale { expected: _, observed: _ } => 3
           EventAppended { id: first_id } =>

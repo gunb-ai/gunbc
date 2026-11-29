@@ -387,7 +387,7 @@ test fn a_settlement_after_rollover_is_refused_before_it_could_poison_the_partit
   match quota_term_to_window_end(limit: minute, at: at) {
     Absent => false
     Present { value: term } => {
-      let acquired = w_env(id: "e1", at: at, payload: PoolAcquired { reference: "charge" as NonEmptyStr, amount: 1, term_seconds: second_count(s: term) })
+      let acquired = w_env(id: "e1", at: at, payload: PoolAcquired { reference: "charge" as NonEmptyStr, amount: 1, term_seconds: second_count(s: term), companions: [] })
       match pool_fold(root: quota_root_pool(limit: minute), oldest_first: [acquired]) {
         PoolFoldRefused { at_event: _, wire: _ } => false
         PoolFolded { pool: p, generation: _ } =>
@@ -479,7 +479,7 @@ fn w_round_admitted(minute: Pool<Count, One>, carried: Nat, at: Int) -> Bool {
 // refuses: no request goes out in a window whose quota the paused send may already have spent. The same
 // round with nothing carried is admitted, so the refusal is the carried send's.
 test fn a_send_paused_across_the_rollover_is_charged_in_the_next_window() -> Bool {
-  match w_inflight(events: [w_env(id: "s1", at: w_day_start + 58, payload: PoolAcquired { reference: "paused" as NonEmptyStr, amount: 1, term_seconds: 2348 })]) {
+  match w_inflight(events: [w_env(id: "s1", at: w_day_start + 58, payload: PoolAcquired { reference: "paused" as NonEmptyStr, amount: 1, term_seconds: 2348, companions: [] })]) {
     Absent => false
     Present { value: inflight } =>
       match quota_window_start(limit: openrouter_free_models_per_minute, at: w_day_start + 61) {
@@ -503,7 +503,7 @@ test fn a_send_paused_across_the_rollover_is_charged_in_the_next_window() -> Boo
 // only once, by its own charge, not by the in-flight count.
 test fn a_send_released_after_a_late_response_carries_nothing_forward() -> Bool {
   match w_inflight(events: [
-    w_env(id: "s1", at: w_day_start + 10, payload: PoolAcquired { reference: "slow-answer" as NonEmptyStr, amount: 1, term_seconds: 2348 }),
+    w_env(id: "s1", at: w_day_start + 10, payload: PoolAcquired { reference: "slow-answer" as NonEmptyStr, amount: 1, term_seconds: 2348, companions: [] }),
     w_env(id: "s2", at: w_day_start + 300, payload: PoolReleased { reference: "slow-answer" as NonEmptyStr, reason: "the transport returned" as NonEmptyStr }),
   ]) {
     Absent => false
@@ -515,7 +515,7 @@ test fn a_send_released_after_a_late_response_carries_nothing_forward() -> Bool 
 
 // A SEAT HELD BY A HOLDER THAT DIED IS NAMED WITH ITS RELEASE, so a starved route says what to free.
 test fn a_held_inflight_seat_is_named_with_its_release_in_the_refusal_hint() -> Bool {
-  let events = [w_env(id: "s1", at: w_day_start + 58, payload: PoolAcquired { reference: "worker-7@1780531258#round3" as NonEmptyStr, amount: 1, term_seconds: 2348 })]
+  let events = [w_env(id: "s1", at: w_day_start + 58, payload: PoolAcquired { reference: "worker-7@1780531258#round3" as NonEmptyStr, amount: 1, term_seconds: 2348, companions: [] })]
   match w_inflight(events: events) {
     Absent => false
     Present { value: inflight } => {

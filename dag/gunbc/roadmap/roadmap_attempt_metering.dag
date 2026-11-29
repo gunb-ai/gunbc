@@ -304,7 +304,7 @@ fn seat_held_from_events(pointer: HarnessSeatPointer, oldest_first: List<ChainEn
   let seat_ref = pointer.reference as String
   let s = fold(oldest_first, init: SeatInstants { acquired: [] as List<EpochSecs>, released: [] as List<EpochSecs>, wrong_amount: false }, f: (acc, env) =>
     match env.event.payload {
-      PoolAcquired { reference: r, amount: a, term_seconds: _ } =>
+      PoolAcquired { reference: r, amount: a, term_seconds: _, companions: _ } =>
         if (r as String) == seat_ref {
           SeatInstants { acquired: concat(acc.acquired, [env.event.recorded_at]), released: acc.released, wrong_amount: acc.wrong_amount || a != 1 }
         } else { acc }
