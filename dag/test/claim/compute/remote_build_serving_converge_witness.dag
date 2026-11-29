@@ -1,5 +1,7 @@
 module test.claim.compute.remote_build_serving_converge_witness
 
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+
 // PR 5(a): the read-only observe arm's receipt COMPOSITION. It lives in the converge module
 // so importing it forces the whole observe entry (the fleet-converge workflow --function) to
 // type-check; the cells prove the receipt carries the host/probe header and the terminal
@@ -11,10 +13,9 @@ module test.claim.compute.remote_build_serving_converge_witness
 import std.optional { Present, Absent }
 import gunbc.compute.host_capacity { user_work_slice_memory_max_for_host, compute_root }
 import gunbc.compute.work_request { GunbcDriver, gunbc_binary_name, gunbc_cargo_package }
-import gunbc.compute.remote_build { remote_build_serving_instance }
+import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
 import gunbc.live_deploy.slice_bounds { user_work_slice_memory_swap_max, user_work_slice_unit_name, user_work_slice_memory_high_of, UserWorkSliceHighDerived, UserWorkSliceHighGapExceedsMax }
 import gunbc.live_deploy.spec { gunbc_user_work_slice_unit_path }
-import std.measure { byte_size_count }
 import std.measure { byte_size_count, byte_size, ByteSize }
 import extdeps.linux.cgroup_v2_memory { CgroupMemoryLimitValue, CgroupMemoryLimited, CgroupMemoryUnlimited }
 import std.algebra { string_contains, non_empty_to_list }
@@ -36,6 +37,7 @@ import gunbc.compute.remote_build_serving_setup {
   ServingPlanInput, ServingLedgerRowObserved, serving_ledger_declared_mode_octal,
   serving_store_dir_mode_octal,
   serving_scratch_root_mode_octal,
+  serving_diagnostic_ledger_text,
   SidecarRead, SidecarAbsent, SidecarMalformed, SidecarRecorded,
 }
 import extdeps.access.posix { file_mode_octal }
@@ -45,7 +47,7 @@ import gunbc.compute.work_provider_local {
   recover_catalog_words, recover_catalog_unknown_leg_reason,
 }
 import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.compute.remote_build_serving_converge { serving_rustup_init_version, serving_receipt_body, converge_plan, ConvergeAction, ConvergeDecision, ConvergePlan, ConvergeSettled, ConvergeUnhandled, ConvergeRefused, converge_kind_rank, converge_action_key, converge_order, converge_dedupe, converge_checkout_step, ConvergeStep, StepDone, StepFailed, converge_execute_with, ConvergeExecuted, ConvergeWriteOutcome, WriteSettled, WriteFailed, ConvergeWriteFailure, converge_apply_receipt_lines, ConvergeApplyTerminal, ApplySettled, ApplyRefused, ApplyUnhandled, ApplyStillNeedsWrites, user_work_slice_install_command_argv, serve_identity_document, serving_slice_cap_of_show, serving_slice_cap_unreachable_manager, serving_slice_cap_account_absent, serving_slice_cap_refused, serving_slice_leg_choice, ServingSliceLegChoice, SliceLegProvenAbsentCap, SliceLegReadSystemd, serving_slice_cap_of_exec, serving_slice_property_value, user_work_slice_show_command_argv, converge_gunbc_door_argv, converge_install_binary, converge_draft, census_door_gate, CensusGateAsk, CensusGateDefer , serving_door_leg_kind }
+import gunbc.compute.remote_build_serving_converge { serving_rustup_init_version, serving_receipt_body, serving_assessment_receipt_text, converge_plan, ConvergeAction, ConvergeDecision, ConvergePlan, EnsureUserManagerLinger, InstallUserWorkSlice, ConvergeSettled, ConvergeUnhandled, ConvergeRefused, converge_kind_rank, converge_action_key, converge_order, converge_dedupe, converge_checkout_step, ConvergeStep, StepDone, StepFailed, converge_execute_with, ConvergeExecuted, ConvergeWriteOutcome, WriteSettled, WriteFailed, ConvergeWriteFailure, converge_apply_receipt_lines, ConvergeApplyTerminal, ApplySettled, ApplyRefused, ApplyUnhandled, ApplyStillNeedsWrites, user_work_slice_install_command_argv, serve_identity_document, serving_slice_cap_of_show, serving_slice_cap_unreachable_manager, serving_slice_cap_account_absent, serving_slice_cap_refused, serving_slice_leg_choice, ServingSliceLegChoice, SliceLegProvenAbsentCap, SliceLegReadSystemd, serving_slice_cap_of_exec, serving_slice_control_read, user_work_slice_show_command_argv, converge_gunbc_door_argv, converge_install_binary, converge_draft, census_door_gate, CensusGateAsk, CensusGateDefer, census_reading_for_checkout, serving_door_leg_kind }
 import gunbc.cli_run_workspace_root_scaffold { gunbc_workspace_root_env_name }
 import gunbc.host.user_session_runtime { user_session_runtime_dir }
 import gunbc.cli_invoke { NamedArgumentRequest }
@@ -125,7 +127,7 @@ fn drifted_observed(dline: String, d: RemoteBuildServingDesired) -> ServingObser
     group: est_s(converged_groups()),
     authorized_keys: est_s(dline),
     store_root: est_absent(), store_staging: est_ok(), store_root_mode: store_mode_absent(), store_staging_mode: store_mode_ok(d: d), serve_binary: est_ok(),
-    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d),
+    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d), compute_attempts: est_ok(),
     checkout: est_ok(), toolchain: est_ok(), rustup: est_ok(),
     serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(pin_rev()) },
     authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
@@ -208,7 +210,7 @@ test fn the_receipt_body_names_the_host_and_the_drift() -> Bool {
     Absent => false
     Present { value: line } => {
       let a = serving_assess(d: d, o: drifted_observed(line, d), pin: pin_ok())
-      let body = serving_receipt_body(host_name: "srv1.example", probed_at: "2026-11-16T00:00:00Z", context_receipt: "fleet ssh receipt\n", assessment: a)
+      let body = serving_receipt_body(host_name: "srv1.example", probed_at: "2026-11-16T00:00:00Z", context_receipt: "fleet ssh receipt\n", assessment: a, d: d, o: drifted_observed(line, d), applied: [])
       string_contains(s: body, pattern: "srv1.example") && string_contains(s: body, pattern: "remote-build-serving-plan: drift")
     }
   }
@@ -227,7 +229,7 @@ test fn the_receipt_body_leaks_no_forced_command_material() -> Bool {
     Absent => false
     Present { value: line } => {
       let a = serving_assess(d: d, o: drifted_observed(line, d), pin: pin_ok())
-      let body = serving_receipt_body(host_name: "srv1.example", probed_at: "T", context_receipt: "", assessment: a)
+      let body = serving_receipt_body(host_name: "srv1.example", probed_at: "T", context_receipt: "", assessment: a, d: d, o: drifted_observed(line, d), applied: [])
       string_contains(s: body, pattern: "store.root") && string_contains(s: body, pattern: line) == false
     }
   }
@@ -244,14 +246,14 @@ test fn a_converged_host_receipt_reports_settled() -> Bool {
   match d.forced_command_line {
     Absent => false
     Present { value: line } => {
-      let a = serving_assess(d: d, o: serving_observed_from_reads(
+      let o = serving_observed_from_reads(
         elevation: est_elevation(),
         account_name: d.account_name,
         passwd: est_s("gunbc-build:x:1005:1005:remote-build:/home/gunbc-build:/bin/bash\n"),
         group: est_s(converged_groups()),
         authorized_keys: est_s(line),
         store_root: est_ok(), store_staging: est_ok(), store_root_mode: store_mode_ok(d: d), store_staging_mode: store_mode_ok(d: d), serve_binary: est_ok(),
-        scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d),
+        scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d), compute_attempts: est_ok(),
         checkout: est_ok(), toolchain: est_ok(), rustup: est_ok(),
         serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(pin_rev()) },
         authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
@@ -263,13 +265,144 @@ test fn a_converged_host_receipt_reports_settled() -> Bool {
         target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
       
         serve_identity: Absent,
-    seat_census: RecoverCatalogLegEstablished { entries: [] },), pin: pin_ok())
-      let body = serving_receipt_body(host_name: "srv1.example", probed_at: "T", context_receipt: "", assessment: a)
+    seat_census: RecoverCatalogLegEstablished { entries: [] },)
+      let a = serving_assess(d: d, o: o, pin: pin_ok())
+      let body = serving_receipt_body(host_name: "srv1.example", probed_at: "T", context_receipt: "", assessment: a, d: d, o: o, applied: [])
       string_contains(s: body, pattern: "remote-build-serving-plan: settled")
     }
   }
     }
   }
+}
+
+// ── THE CONVERGE DIAGNOSTIC LEDGER (butch false-settle, manager directive C) ──────────
+//
+// Butch (srv14, converge run 46134427230) printed "all items met / host adopted unchanged
+// (no-op)" and made ZERO host writes, against a host the standalone observe (run 46133360500)
+// had just read as 11 drift items. The receipt carried the VERDICT but not the leg VALUES it
+// assessed, so we could not tell which link was the earliest unjustified boundary: a read/
+// transport that reported an absent path present, an assessment that saw absence yet minted
+// nothing, or an empty desired set for the host. The ledger makes the run SAY what it saw; a
+// settled that cannot show its legs is itself the fail_closed gap. These witnesses hold the
+// reporting contract: every required item is named with its observed leg value and the per-item
+// decision, and the whole thing rides the receipt the converge writes (stdout + the apply file).
+
+test fn the_diagnostic_ledger_names_every_required_item_over_a_bare_host() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let bare = fresh_absent_observed(forced_line(d), d)
+      let a = serving_assess(d: d, o: bare, pin: pin_ok())
+      let ledger = serving_diagnostic_ledger_text(host_name: "srv14", d: d, o: bare, a: a)
+      let named =
+        string_contains(s: ledger, pattern: "store.root") && string_contains(s: ledger, pattern: "store.staging") &&
+        string_contains(s: ledger, pattern: "scratch.root") && string_contains(s: ledger, pattern: "compute.attempts") &&
+        string_contains(s: ledger, pattern: "seed.serve_binary") && string_contains(s: ledger, pattern: "checkout") &&
+        string_contains(s: ledger, pattern: "toolchain") && string_contains(s: ledger, pattern: "account") &&
+        string_contains(s: ledger, pattern: "group.members") && string_contains(s: ledger, pattern: "authorized_keys.forced_command") &&
+        string_contains(s: ledger, pattern: "host.arch")
+      let shows_absent = string_contains(s: ledger, pattern: concat("Established{", "false", "}")) && string_contains(s: ledger, pattern: "DIVERGED")
+      let no_fabricated_satisfied = !string_contains(s: ledger, pattern: "satisfied")
+      let names_host = string_contains(s: ledger, pattern: "serving-diagnostic host=srv14") && string_contains(s: ledger, pattern: "forced_command=present")
+      named && shows_absent && no_fabricated_satisfied && names_host
+    }
+  }
+}
+
+// The genuine-settle contrast (ken's no-op must read honestly, not just butch's bare host): a host that is
+// truly met renders its presence legs Established{true}, every line reads NO-DEVIATION-FLAGGED, and the
+// DEV/UNREAD dump is EMPTY — the ledger distinguishes a real settle from a false one by the ABSENCE of any
+// flagged deviation, never by a fabricated "satisfied" (no line can say "satisfied"; that would be a
+// plausible fabrication — gunbc.design_argument::fail_closed).
+test fn the_diagnostic_ledger_reports_present_and_satisfied_over_a_settled_host() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => match d.forced_command_line {
+      Absent => false
+      Present { value: line } => {
+        let met = fully_matched_store(d: d, line: line, store_root_mode: store_mode_ok(d: d))
+        let a = serving_assess(d: d, o: met, pin: pin_ok())
+        let ledger = serving_diagnostic_ledger_text(host_name: "srv1", d: d, o: met, a: a)
+        string_contains(s: ledger, pattern: concat("store.root: Established{", "true", "} => NO-DEVIATION-FLAGGED")) &&
+          string_contains(s: ledger, pattern: concat("checkout: Established{", "true", "} => NO-DEVIATION-FLAGGED")) &&
+          string_contains(s: ledger, pattern: concat("authorized_keys.forced_command: Established{", "redacted", "} => NO-DEVIATION-FLAGGED")) &&
+          !string_contains(s: ledger, pattern: "satisfied") &&
+          !string_contains(s: ledger, pattern: "DEV ") &&
+          !string_contains(s: ledger, pattern: "UNREAD ")
+      }
+    }
+  }
+}
+
+// The ledger is not a side channel: it rides the SAME receipt body the converge writes to stdout
+// and to the apply file, so the permanent evidence is always there — a "settled / zero writes"
+// receipt that cannot show its legs is now impossible, which is the gap butch exposed.
+test fn the_serving_receipt_carries_the_diagnostic_ledger() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let bare = fresh_absent_observed(forced_line(d), d)
+      let a = serving_assess(d: d, o: bare, pin: pin_ok())
+      let body = serving_receipt_body(host_name: "srv14", probed_at: "T", context_receipt: "", assessment: a, d: d, o: bare, applied: [])
+      string_contains(s: body, pattern: "serving-diagnostic host=srv14") &&
+        string_contains(s: body, pattern: concat("Established{", "false", "}")) &&
+        string_contains(s: body, pattern: "remote-build-serving-plan:")
+    }
+  }
+}
+
+// ── DEFECT 1: a converged apply that WROTE never reads "adopted unchanged (no-op)" ──────
+//
+// Butch's converge run 46134427230 applied writes then printed "all items met — host adopted unchanged
+// (no-op)" with ZERO writes named (converge_apply_receipt_lines returns "" for ApplySettled, and the head was
+// chosen purely from the post-apply GoalSatisfied). A run that mutated the host must NAME what it applied;
+// only the genuine zero-write settle (converge_wet_settled) may claim the host was adopted unchanged. The
+// applied names are the SAME action keys converge_execute_plan recorded, so the receipt and the fold share one
+// authority (gunbc.design_argument::single_authority). Red control: feed a settled assessment a non-empty
+// applied list and require the writes be named and the no-op wording be GONE.
+test fn an_apply_that_wrote_names_its_writes_never_reads_no_op() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => match d.forced_command_line {
+      Absent => false
+      Present { value: line } => {
+        let met = fully_matched_store(d: d, line: line, store_root_mode: store_mode_ok(d: d))
+        let a = serving_assess(d: d, o: met, pin: pin_ok())
+        let wrote = ["slice:gunbc-user-work.slice", "binary:/usr/local/bin/gunbc"]
+        let applied_receipt = serving_assessment_receipt_text(a: a, applied: wrote)
+        let no_op_receipt = serving_assessment_receipt_text(a: a, applied: [])
+        string_contains(s: applied_receipt, pattern: "all items met")
+          && string_contains(s: applied_receipt, pattern: "host converged by applying 2 write(s)")
+          && string_contains(s: applied_receipt, pattern: "applied: slice:gunbc-user-work.slice")
+          && string_contains(s: applied_receipt, pattern: "applied: binary:/usr/local/bin/gunbc")
+          && !string_contains(s: applied_receipt, pattern: "host adopted unchanged (no-op)")
+          // The genuine no-op (zero writes) keeps the old wording: ken's settle stays green.
+          && string_contains(s: no_op_receipt, pattern: "host adopted unchanged (no-op)")
+      }
+    }
+  }
+}
+
+// ── DEFECT 2 (part 2): the user manager is started BEFORE the slice ─────────────────────
+//
+// The slice cap lives in gunbc-build's --user manager; a manager that is not up cannot answer the slice read.
+// So the converge must enable lingering (rank 7) strictly BEFORE it installs the slice (rank 8): the executor
+// halts at the first failed write, so a manager that never lingers stops the pass before a slice is written
+// behind it -- and the read-back after the install sees a live manager. This pins that ordering at the single
+// rank authority, converge_kind_rank.
+test fn the_plan_ranks_enable_linger_strictly_before_the_slice_install() -> Bool {
+  let linger = EnsureUserManagerLinger { account: "gunbc-build" }
+  let slice = InstallUserWorkSlice {
+    unit_name: user_work_slice_unit_name,
+    unit_path: "/etc/systemd/user/gunbc-user-work.slice",
+    memory_max: user_work_slice_memory_max_for_host(host: operator_host_srv1),
+    memory_high: user_work_slice_memory_swap_max,
+    memory_swap_max: user_work_slice_memory_swap_max,
+    expected_content: "",
+  }
+  converge_kind_rank(a: linger) < converge_kind_rank(a: slice)
+    && converge_action_key(a: linger) == "linger:gunbc-build"
+    && converge_action_key(a: slice) == concat("slice:", user_work_slice_unit_name as String)
 }
 
 fn refused_b() -> ObservationAttempt<Bool, ServingLegFailure> {
@@ -312,7 +445,7 @@ test fn unread_leg_plans_nothing_and_refuses() -> Bool {
         group: est_s(converged_groups()),
         authorized_keys: est_s(line),
         store_root: refused_b(), store_staging: est_ok(), store_root_mode: store_mode_refused(item: "store.root.mode"), store_staging_mode: store_mode_ok(d: d), serve_binary: est_ok(),
-        scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d),
+        scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d), compute_attempts: est_ok(),
         checkout: est_ok(), toolchain: est_ok(), rustup: est_ok(),
         serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(pin_rev()) },
         authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
@@ -351,7 +484,7 @@ test fn host_arch_mismatch_is_unhandled_not_written() -> Bool {
         group: est_s(converged_groups()),
         authorized_keys: est_s(line),
         store_root: est_ok(), store_staging: est_ok(), store_root_mode: store_mode_ok(d: d), store_staging_mode: store_mode_ok(d: d), serve_binary: est_ok(),
-        scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d),
+        scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d), compute_attempts: est_ok(),
         checkout: est_ok(), toolchain: est_ok(), rustup: est_ok(),
         serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(pin_rev()) },
         authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
@@ -425,7 +558,7 @@ fn fresh_absent_observed(dline: String, d: RemoteBuildServingDesired) -> Serving
     group: est_s("root:x:0:\n"),
     authorized_keys: est_s(""),
     store_root: est_absent(), store_staging: est_absent(), store_root_mode: store_mode_absent(), store_staging_mode: store_mode_absent(), serve_binary: est_absent(),
-    scratch_root: est_absent(), scratch_root_mode: store_mode_absent(),
+    scratch_root: est_absent(), scratch_root_mode: store_mode_absent(), compute_attempts: est_absent(),
     checkout: est_absent(), toolchain: est_absent(), rustup: est_absent(),
     serve_binary_sha256: Absent, checkout_revision: Absent,
     authorized_keys_mode: Absent, serve_binary_mode: Absent,
@@ -495,7 +628,7 @@ test fn fresh_host_on_an_unpublished_machine_is_unhandled() -> Bool {
       let o = serving_observed_from_reads(
         elevation: est_elevation(), account_name: d.account_name, passwd: est_s(""), group: est_s("root:x:0:\n"), authorized_keys: est_s(""),
         store_root: est_absent(), store_staging: est_absent(), store_root_mode: store_mode_absent(), store_staging_mode: store_mode_absent(), serve_binary: est_absent(),
-        scratch_root: est_absent(), scratch_root_mode: store_mode_absent(),
+        scratch_root: est_absent(), scratch_root_mode: store_mode_absent(), compute_attempts: est_absent(),
         checkout: est_absent(), toolchain: est_absent(), rustup: est_absent(),
         serve_binary_sha256: Absent, checkout_revision: Absent, authorized_keys_mode: Absent, serve_binary_mode: Absent,
     user_work_slice_max: settled_slice_max(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
@@ -528,7 +661,7 @@ test fn present_rustup_plans_the_toolchain_and_no_bootstrap() -> Bool {
         passwd: est_s("gunbc-build:x:1005:1005:remote-build:/home/gunbc-build:/bin/bash\n"),
         group: est_s(converged_groups()), authorized_keys: est_s(line),
         store_root: est_ok(), store_staging: est_ok(), store_root_mode: store_mode_ok(d: d), store_staging_mode: store_mode_ok(d: d), serve_binary: est_ok(),
-        scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d),
+        scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d), compute_attempts: est_ok(),
         checkout: est_ok(), toolchain: est_absent(), rustup: est_ok(),
         serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(pin_rev()) },
         authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
@@ -599,7 +732,7 @@ test fn uid_mismatch_is_unhandled_not_planned_as_useradd() -> Bool {
         group: est_s(converged_groups()),
         authorized_keys: est_s(line),
         store_root: est_ok(), store_staging: est_ok(), store_root_mode: store_mode_ok(d: d), store_staging_mode: store_mode_ok(d: d), serve_binary: est_ok(),
-        scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d),
+        scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d), compute_attempts: est_ok(),
         checkout: est_ok(), toolchain: est_ok(), rustup: est_ok(),
         serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(pin_rev()) },
         authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
@@ -637,7 +770,7 @@ test fn refused_elevation_plans_nothing_and_refuses() -> Bool {
         group: est_s(converged_groups()),
         authorized_keys: est_s(forced_line(d)),
         store_root: est_absent(), store_staging: est_absent(), store_root_mode: store_mode_absent(), store_staging_mode: store_mode_absent(), serve_binary: est_absent(),
-        scratch_root: est_absent(), scratch_root_mode: store_mode_absent(),
+        scratch_root: est_absent(), scratch_root_mode: store_mode_absent(), compute_attempts: est_absent(),
         checkout: est_absent(), toolchain: est_absent(), rustup: est_absent(),
         serve_binary_sha256: Absent, checkout_revision: Absent,
         authorized_keys_mode: Absent, serve_binary_mode: Absent,
@@ -678,7 +811,7 @@ test fn a_refusal_or_unhandled_divergence_carries_nothing_to_execute() -> Bool {
           group: est_s(converged_groups()),
           authorized_keys: est_s(line),
           store_root: est_ok(), store_staging: est_ok(), store_root_mode: store_mode_ok(d: d), store_staging_mode: store_mode_ok(d: d), serve_binary: est_ok(),
-          scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d),
+          scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d), compute_attempts: est_ok(),
           checkout: est_ok(), toolchain: est_ok(), rustup: est_ok(),
           serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(pin_rev()) },
           authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
@@ -701,7 +834,7 @@ test fn a_refusal_or_unhandled_divergence_carries_nothing_to_execute() -> Bool {
           group: est_s(converged_groups()),
           authorized_keys: est_s(line),
           store_root: est_ok(), store_staging: est_ok(), store_root_mode: store_mode_ok(d: d), store_staging_mode: store_mode_ok(d: d), serve_binary: est_ok(),
-          scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d),
+          scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d), compute_attempts: est_ok(),
           checkout: est_ok(), toolchain: est_ok(), rustup: est_ok(),
           serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(pin_rev()) },
           authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
@@ -724,7 +857,7 @@ test fn a_refusal_or_unhandled_divergence_carries_nothing_to_execute() -> Bool {
           group: est_s(converged_groups()),
           authorized_keys: est_s(line),
           store_root: est_absent(), store_staging: est_ok(), store_root_mode: store_mode_absent(), store_staging_mode: store_mode_ok(d: d), serve_binary: est_ok(),
-          scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d),
+          scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d), compute_attempts: est_ok(),
           checkout: est_ok(), toolchain: est_ok(), rustup: est_ok(),
           serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(pin_rev()) },
           authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
@@ -761,7 +894,7 @@ fn fully_matched_store(d: RemoteBuildServingDesired, line: String, store_root_mo
     group: est_s(converged_groups()),
     authorized_keys: est_s(line),
     store_root: est_ok(), store_staging: est_ok(), store_root_mode: store_root_mode, store_staging_mode: store_mode_ok(d: d), serve_binary: est_ok(),
-    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d),
+    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d), compute_attempts: est_ok(),
     checkout: est_ok(), toolchain: est_ok(), rustup: est_ok(),
     serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(pin_rev()) },
     authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
@@ -784,7 +917,7 @@ fn fully_matched_passwd(d: RemoteBuildServingDesired, line: String, passwd: Stri
     group: est_s(converged_groups()),
     authorized_keys: est_s(line),
     store_root: est_ok(), store_staging: est_ok(), store_root_mode: store_mode_ok(d: d), store_staging_mode: store_mode_ok(d: d), serve_binary: est_ok(),
-    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d),
+    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d), compute_attempts: est_ok(),
     checkout: est_ok(), toolchain: est_ok(), rustup: est_ok(),
     serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(pin_rev()) },
     authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
@@ -813,6 +946,7 @@ fn fully_matched_scratch(d: RemoteBuildServingDesired, line: String, scratch_roo
     serve_binary: est_ok(),
     scratch_root: scratch_root, scratch_root_mode: scratch_root_mode,
     checkout: est_ok(), toolchain: est_ok(), rustup: est_ok(),
+    compute_attempts: est_ok(),
     serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(pin_rev()) },
     authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
     serve_binary_mode: Present { value: est_s(text: file_mode_octal(mode: d.serve_binary_mode)) },
@@ -1351,7 +1485,7 @@ fn matched_with_group(d: RemoteBuildServingDesired, line: String, group_text: St
     group: est_s(group_text),
     authorized_keys: est_s(line),
     store_root: est_ok(), store_staging: est_ok(), store_root_mode: store_mode_ok(d: d), store_staging_mode: store_mode_ok(d: d), serve_binary: est_ok(),
-    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d),
+    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d), compute_attempts: est_ok(),
     checkout: est_ok(), toolchain: est_ok(), rustup: est_ok(),
     serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(pin_rev()) },
     authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
@@ -1398,7 +1532,7 @@ fn slice_uncapped_observed(d: RemoteBuildServingDesired, line: String) -> Servin
     group: est_s(converged_groups()),
     authorized_keys: est_s(line),
     store_root: est_ok(), store_staging: est_ok(), store_root_mode: store_mode_ok(d: d), store_staging_mode: store_mode_ok(d: d), serve_binary: est_ok(),
-    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d),
+    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d), compute_attempts: est_ok(),
     checkout: est_ok(), toolchain: est_ok(), rustup: est_ok(),
     serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(pin_rev()) },
     authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
@@ -1537,7 +1671,7 @@ fn slice_refused_max_observed(d: RemoteBuildServingDesired, line: String) -> Ser
     group: est_s(converged_groups()),
     authorized_keys: est_s(line),
     store_root: est_ok(), store_staging: est_ok(), store_root_mode: store_mode_ok(d: d), store_staging_mode: store_mode_ok(d: d), serve_binary: est_ok(),
-    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d),
+    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d), compute_attempts: est_ok(),
     checkout: est_ok(), toolchain: est_ok(), rustup: est_ok(),
     serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(pin_rev()) },
     authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
@@ -1643,7 +1777,7 @@ fn not_lingering_uncapped_observed(d: RemoteBuildServingDesired, line: String) -
     group: est_s(converged_groups()),
     authorized_keys: est_s(line),
     store_root: est_ok(), store_staging: est_ok(), store_root_mode: store_mode_ok(d: d), store_staging_mode: store_mode_ok(d: d), serve_binary: est_ok(),
-    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d),
+    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d), compute_attempts: est_ok(),
     checkout: est_ok(), toolchain: est_ok(), rustup: est_ok(),
     serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(pin_rev()) },
     authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
@@ -1669,7 +1803,7 @@ fn refused_linger_observed(d: RemoteBuildServingDesired, line: String) -> Servin
     group: est_s(converged_groups()),
     authorized_keys: est_s(line),
     store_root: est_ok(), store_staging: est_ok(), store_root_mode: store_mode_ok(d: d), store_staging_mode: store_mode_ok(d: d), serve_binary: est_ok(),
-    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d),
+    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d), compute_attempts: est_ok(),
     checkout: est_ok(), toolchain: est_ok(), rustup: est_ok(),
     serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(pin_rev()) },
     authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
@@ -1698,6 +1832,33 @@ test fn not_lingering_plans_exactly_one_enable_leg() -> Bool {
           plan_is_refused(plan) == false
             && plan_is_unhandled(plan) == false
             && length(filter(plan_writes(plan), x => is_enable_linger(x))) == 1
+        }
+      }
+    }
+  }
+}
+
+// The same host proves the STALL is closed: a CONFIRMED-PRESENT, NOT-lingering account whose slice the gate
+// now reads as proven-absent (established-uncapped) is NOT indeterminate -- the plan is neither refused nor
+// unhandled and drafts BOTH the enable-linger leg AND the slice install. This is the reviewer's stall case:
+// before the gate fix, a present+not-lingering host read the slice from the downed per-user manager, got a
+// bus refusal, folded GoalIndeterminate, and refused -- so the one write that lifts the manager
+// (enable-linger) could never be drafted and the host stalled forever with no way out. (witness: the gate
+// claim slice_gate_present_account_without_linger_picks_the_proven_absent_cap establishes the routing; this
+// establishes the plan that routing produces actually carries the writes.)
+test fn a_present_not_lingering_host_drafts_enable_linger_and_the_slice_not_a_refusal() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      match d.forced_command_line {
+        Absent => false
+        Present { value: line } => {
+          let asmt = serving_assess(d: d, o: not_lingering_uncapped_observed(d: d, line: line), pin: pin_ok())
+          let plan = converge_plan(d: d, a: asmt, pin: pin_ok(), target_arch: est_s(pin_arch()), rustup: est_ok())
+          plan_is_refused(plan) == false
+            && plan_is_unhandled(plan) == false
+            && length(filter(plan_writes(plan), x => is_enable_linger(x))) == 1
+            && length(filter(plan_writes(plan), x => is_install_slice(x))) == 1
         }
       }
     }
@@ -1818,8 +1979,10 @@ test fn the_identity_key_is_distinct_from_the_binary_key() -> Bool {
 // the srv3 failure. The leg now reads `systemctl --user --machine=UID@ show <slice>` of the unit's OWN
 // MemoryMax / MemoryHigh / MemorySwapMax, which the manager answers from the loaded unit whether or not the
 // cgroup has populated. These witnesses pin that read: the ceiling decodes to capped, an unbounded/absent
-// control to uncapped (which licenses the install), an unreachable manager to uncapped (never an unknown),
-// and the read-back argv is the user-bus `show` of the three properties.
+// control to uncapped (which licenses the install), a manager that is NOT reachable reads UNREAD (SliceUnknown
+// -- never a fabricated cap), and the read-back argv is the user-bus `show` of the three properties. An unread
+// slice makes the host indeterminate; the install is licensed only by a REAL observation -- the
+// proven-absent-account read or the (pre-slice) linger leg -- never by a blank.
 
 // The body a `systemctl show` prints for a slice that carries exactly the ceiling: MemoryMax the ceiling,
 // MemoryHigh its derived value, MemorySwapMax the forbidden-swap value -- the same three values the settled
@@ -1838,13 +2001,6 @@ fn ceiling_high_expected(ceiling: ByteSize) -> ByteSize? {
   match user_work_slice_memory_high_of(memory_max: ceiling) {
     UserWorkSliceHighDerived { bytes: h } => Present { value: h }
     UserWorkSliceHighGapExceedsMax => Absent
-  }
-}
-
-fn slice_value_unbounded(v: CgroupMemoryLimitValue) -> Bool {
-  match v {
-    CgroupMemoryUnlimited => true
-    _ => false
   }
 }
 
@@ -1884,38 +2040,97 @@ test fn an_infinity_ceiling_read_back_is_uncapped_not_unread() -> Bool {
   }
 }
 
-// RED CONTROL: a PRESENT account whose user manager is unreachable has no cap in force, so the read is
-// established-UNCAPPED (installs), never an unknown that would make the host indeterminate. This is the
-// one-way direction the leg guarantees: an unreachable manager installs the slice; it is never silently capped.
-test fn an_unreachable_manager_reads_uncapped_never_unknown() -> Bool {
+// RED CONTROL (fail_closed, the butch false-settle): a PRESENT account whose user manager is unreachable is an
+// UNREAD fact, so the read folds SliceUnknown -- NEVER established-uncapped. The morning observe read butch's
+// cap through a not-lingering manager and folded 'unbounded' (a value it never saw), then settled on it. A
+// manager that did not answer the controls has not told us they are unbounded; presenting it as uncapped is a
+// fabricated cap. Goes RED the moment the unreachable arm is blanket-uncapped again.
+test fn an_unreachable_manager_reads_unread_never_uncapped() -> Bool {
   match remote_build_serving_desired(host: operator_host_srv1) {
     Absent => false
     Present { value: d } => {
       let ceiling = user_work_slice_memory_max_for_host(host: d.host)
       let cap = serving_slice_cap_unreachable_manager()
       match user_work_slice_cgroup_admission(max: cap.max, high: cap.high, swap: cap.swap, ceiling: ceiling, high_expected: ceiling_high_expected(ceiling: ceiling)) {
-        SliceUncapped { reason: _ } => true
+        SliceUnknown { control: _, cause: _ } => true
         SliceCapped => false
-        SliceUnknown { control: _, cause: _ } => false
+        SliceUncapped { reason: _ } => false
       }
     }
   }
 }
 
-// The systemctl value for an unbounded control ('infinity', 'max', empty, or an absent key) is the slice's
-// OWN unlimited value -- systemctl's spellings map onto the same unbounded the cgroup file spells 'max'.
-test fn the_property_value_maps_every_unbounded_spelling() -> Bool {
-  slice_value_unbounded(serving_slice_property_value(value: Absent))
-    && slice_value_unbounded(serving_slice_property_value(value: Present { value: "infinity" }))
-    && slice_value_unbounded(serving_slice_property_value(value: Present { value: "max" }))
-    && slice_value_unbounded(serving_slice_property_value(value: Present { value: "   " }))
+// RED CONTROL (fail_closed): a `systemctl show` body that OMITS or BLANKS a control -- the manager answered
+// nothing for it -- reads that control UNREAD (SliceUnknown), never a fabricated unbounded cap. This is the
+// whole-body-blank shape (a manager up but echoing no keys) distinct from the unreachable-exit shape above;
+// both must be unread. Goes RED the moment a blank control is mapped to unbounded again.
+test fn a_blank_or_absent_control_is_unread_not_uncapped() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let ceiling = user_work_slice_memory_max_for_host(host: d.host)
+      let high_expected = ceiling_high_expected(ceiling: ceiling)
+      let blank = serving_slice_cap_of_exec(exit_code: 0, stdout: "", stderr: "")
+      let blank_unknown = match user_work_slice_cgroup_admission(max: blank.max, high: blank.high, swap: blank.swap, ceiling: ceiling, high_expected: high_expected) {
+        SliceUnknown { control: _, cause: _ } => true
+        SliceCapped => false
+        SliceUncapped { reason: _ } => false
+      }
+      // A body that answers MemorySwapMax but leaves MemoryMax (the control that decides the cap) unanswered
+      // is still unread -- an answered control cannot rescue an unanswered one into a cap.
+      let partial = serving_slice_cap_of_exec(exit_code: 0, stdout: "MemorySwapMax=0", stderr: "")
+      let partial_unknown = match user_work_slice_cgroup_admission(max: partial.max, high: partial.high, swap: partial.swap, ceiling: ceiling, high_expected: high_expected) {
+        SliceUnknown { control: _, cause: _ } => true
+        SliceCapped => false
+        SliceUncapped { reason: _ } => false
+      }
+      blank_unknown && partial_unknown
+    }
+  }
 }
 
-// RED CONTROL (fail_closed, review 96983): a NON-ZERO `systemctl show` is classified by WHAT the command
-// said, not by the exit code alone. The same exit 1 -- a proven user-bus-down spelling -- reads established
-// UNCAPPED (an unreachable manager has no cap in force, so it installs + enables linger); a sudo denial or a
-// malformed invocation is REFUSED, so on a host that is ALREADY capped a failure nobody read cannot mint an
-// install + linger write. Goes RED the moment the non-zero arm is blanket-uncapped again.
+// The systemctl value for one control: systemctl's OWN unbounded spelling ('infinity') is an ESTABLISHED
+// unbounded cap (a read fact), a byte count is an established finite cap, but an absent key or a blank is
+// REFUSED (unread) -- never silently unbounded. (systemctl `show` prints 'infinity', not the cgroup-file
+// 'max'; only these spellings are a read fact -- extdeps.systemd::parse_systemd_memory_limit_show is the
+// single authority.) This is the place the 'blank != uncapped' contract is pinned at the per-control level;
+// the admission and the leg both consume it.
+test fn only_systemds_own_unbounded_spelling_is_a_read_cap_blank_is_unread() -> Bool {
+  slice_control_established_unbounded(serving_slice_control_read(key: "MemoryMax", value: Present { value: "infinity" }))
+    && slice_control_established_limited(serving_slice_control_read(key: "MemoryMax", value: Present { value: "1073741824" }))
+    && slice_control_refused(serving_slice_control_read(key: "MemoryMax", value: Absent))
+    && slice_control_refused(serving_slice_control_read(key: "MemoryMax", value: Present { value: "   " }))
+    // A value the decoder cannot turn into a byte count and that is not 'infinity' is unread, not uncapped:
+    // the cgroup-file spelling 'max' is NOT a systemctl-show fact and must never read as a cap.
+    && slice_control_refused(serving_slice_control_read(key: "MemoryMax", value: Present { value: "max" }))
+}
+
+fn slice_control_established_unbounded(r: ObservationAttempt<CgroupMemoryLimitValue, ServingLegFailure>) -> Bool {
+  match r {
+    ObservationEstablished { observed: CgroupMemoryUnlimited } => true
+    _ => false
+  }
+}
+
+fn slice_control_established_limited(r: ObservationAttempt<CgroupMemoryLimitValue, ServingLegFailure>) -> Bool {
+  match r {
+    ObservationEstablished { observed: CgroupMemoryLimited { bytes: _ } } => true
+    _ => false
+  }
+}
+
+fn slice_control_refused(r: ObservationAttempt<CgroupMemoryLimitValue, ServingLegFailure>) -> Bool {
+  match r {
+    ObservationRefused { cause: _ } => true
+    _ => false
+  }
+}
+
+// RED CONTROL (fail_closed, review 96983 + the butch fix): a NON-ZERO `systemctl show` is classified by WHAT
+// the command said, not by the exit code alone. A proven user-bus-down spelling (an unreachable manager) is
+// UNREAD (SliceUnknown) -- a manager that never answered is not a read of 'uncapped'; and a sudo denial or a
+// malformed invocation is likewise REFUSED. So on a host that is ALREADY capped, a failure nobody read cannot
+// mint an install + linger write. Goes RED the moment the non-zero arm is blanket-uncapped again.
 test fn a_non_zero_read_is_classified_by_stderr_not_the_exit_code() -> Bool {
   match remote_build_serving_desired(host: operator_host_srv1) {
     Absent => false
@@ -1923,10 +2138,10 @@ test fn a_non_zero_read_is_classified_by_stderr_not_the_exit_code() -> Bool {
       let ceiling = user_work_slice_memory_max_for_host(host: d.host)
       let high_expected = ceiling_high_expected(ceiling: ceiling)
       let down = serving_slice_cap_of_exec(exit_code: 1, stdout: "", stderr: "Failed to connect to bus: Host is down")
-      let down_uncapped = match user_work_slice_cgroup_admission(max: down.max, high: down.high, swap: down.swap, ceiling: ceiling, high_expected: high_expected) {
-        SliceUncapped { reason: _ } => true
+      let down_unknown = match user_work_slice_cgroup_admission(max: down.max, high: down.high, swap: down.swap, ceiling: ceiling, high_expected: high_expected) {
+        SliceUnknown { control: _, cause: _ } => true
         SliceCapped => false
-        SliceUnknown { control: _, cause: _ } => false
+        SliceUncapped { reason: _ } => false
       }
       let denied = serving_slice_cap_of_exec(exit_code: 1, stdout: "", stderr: "sudo: a password is required")
       let denied_unknown = match user_work_slice_cgroup_admission(max: denied.max, high: denied.high, swap: denied.swap, ceiling: ceiling, high_expected: high_expected) {
@@ -1940,7 +2155,7 @@ test fn a_non_zero_read_is_classified_by_stderr_not_the_exit_code() -> Bool {
         SliceCapped => false
         SliceUncapped { reason: _ } => false
       }
-      down_uncapped && denied_unknown && malformed_unknown
+      down_unknown && denied_unknown && malformed_unknown
     }
   }
 }
@@ -1998,7 +2213,7 @@ fn fully_matched_identity(d: RemoteBuildServingDesired, line: String, sidecar: O
     passwd: est_s("gunbc-build:x:1005:1005:remote-build:/home/gunbc-build:/bin/bash\n"),
     group: est_s(converged_groups()), authorized_keys: est_s(line),
     store_root: est_ok(), store_staging: est_ok(), store_root_mode: store_mode_ok(d: d), store_staging_mode: store_mode_ok(d: d), serve_binary: est_ok(),
-    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d),
+    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d), compute_attempts: est_ok(),
     checkout: est_ok(), toolchain: est_ok(), rustup: est_ok(),
     serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(pin_rev()) },
     authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
@@ -2130,7 +2345,7 @@ fn fully_matched_native_identity(d: RemoteBuildServingDesired, line: String, sid
     passwd: est_s("gunbc-build:x:1005:1005:remote-build:/home/gunbc-build:/bin/bash\n"),
     group: est_s(native_converged_groups()), authorized_keys: est_s(line),
     store_root: est_ok(), store_staging: est_ok(), store_root_mode: store_mode_ok(d: d), store_staging_mode: store_mode_ok(d: d), serve_binary: est_ok(),
-    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d),
+    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d), compute_attempts: est_ok(),
     checkout: est_ok(), toolchain: est_ok(), rustup: est_ok(),
     serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(pin_rev()) },
     authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
@@ -2230,7 +2445,7 @@ fn fully_matched_census(d: RemoteBuildServingDesired, line: String, sidecar: Obs
     passwd: est_s("gunbc-build:x:1005:1005:remote-build:/home/gunbc-build:/bin/bash\n"),
     group: est_s(converged_groups()), authorized_keys: est_s(line),
     store_root: est_ok(), store_staging: est_ok(), store_root_mode: store_mode_ok(d: d), store_staging_mode: store_mode_ok(d: d), serve_binary: est_ok(),
-    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d),
+    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d), compute_attempts: est_ok(),
     checkout: est_ok(), toolchain: est_ok(), rustup: est_ok(),
     serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(checkout_rev) },
     authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
@@ -2290,45 +2505,114 @@ test fn a_checkout_not_at_the_pin_defers_the_census_and_plans_no_recovery() -> B
   }
 }
 
-// THE GATE ITSELF, over supplied reads: ASK only when the checkout is established AT the dispatched
-// revision; DEFER otherwise, naming what made it unaskable — the stale revision it stands at, the
-// refusal of the revision read, or the revision never being established. The door the checkout does not
-// yet carry is never asked, and its absence is never dressed as an unknown (an unknown would dominate
-// the assessment and strand the checkout write that carries the door).
-test fn the_census_gate_asks_only_at_the_dispatched_revision() -> Bool {
+// THE GATE ITSELF, over supplied reads: ASK when the checkout's revision is ESTABLISHED and no
+// carrier is PROVEN absent — whatever revision it stands at (review 99668: the gate does not decide
+// whether the door exists at that revision; the door's own run does, and census_reading_for_checkout
+// decides what its answer means). DEFER otherwise, naming what made the door unaskable: the refusal
+// or non-establishment of the revision read (an unknown checkout cannot name itself as the census
+// source), the serve binary proven absent (the door runs through it — ken converge 45968626078), or
+// the compute attempts directory proven absent (the door's listing IS that directory — ken #17238).
+// The gate asks the CHECKOUT's identity, never equality with the moving dispatched tip: equality-only
+// gated the census off forever on every host whose checkout trails main — the defect the manager's
+// 2026-11-28 ruling on srv1's stranded recovery removes, pinned GREEN by asked_behind_pin (RED under
+// the old gate). A MERELY UNREAD carrier presence still ASKS: a real read beats a skip nobody proved,
+// and fail_closed reserves unknown for the door's own refused answer.
+test fn the_census_gate_asks_the_door_of_an_established_checkout_and_never_a_proven_absent_carrier() -> Bool {
   let pin_sha = "0000000000000000000000000000000000000000"
   let stale = "1111111111111111111111111111111111111111"
   let present = ObservationEstablished { observed: true }
-  let asked = match census_door_gate(checkout_revision: Present { value: ObservationEstablished { observed: pin_sha } }, serve_binary: present, dispatched_revision: pin_sha) {
+  let asked = match census_door_gate(checkout_revision: Present { value: ObservationEstablished { observed: pin_sha } }, serve_binary: present, compute_attempts: present, dispatched_revision: pin_sha) {
     CensusGateAsk => true
     CensusGateDefer { reason: _ } => false
   }
-  let deferred_stale = match census_door_gate(checkout_revision: Present { value: ObservationEstablished { observed: stale } }, serve_binary: present, dispatched_revision: pin_sha) {
-    CensusGateAsk => false
-    CensusGateDefer { reason: r } => string_contains(s: r, pattern: stale) && string_contains(s: r, pattern: pin_sha)
+  // GREEN FOR THE DEFECT: a checkout BEHIND the dispatched tip is ASKED — the door of that tree
+  // answers, or its failed run becomes an unknown that the downgrade below turns into a deferral
+  // while the checkout write is planned. Under the old equality gate this exact reading deferred —
+  // and an apply could never open the census, because the checkout write was itself gated behind
+  // revision equality with the moving tip.
+  let asked_behind_pin = match census_door_gate(checkout_revision: Present { value: ObservationEstablished { observed: stale } }, serve_binary: present, compute_attempts: present, dispatched_revision: pin_sha) {
+    CensusGateAsk => true
+    CensusGateDefer { reason: _ } => false
   }
-  let deferred_refused = match census_door_gate(checkout_revision: Present { value: ObservationRefused { cause: ServingLegFailure { item: "checkout.revision", cause: "the revision read was refused" } } }, serve_binary: present, dispatched_revision: pin_sha) {
+  let deferred_refused = match census_door_gate(checkout_revision: Present { value: ObservationRefused { cause: ServingLegFailure { item: "checkout.revision", cause: "the revision read was refused" } } }, serve_binary: present, compute_attempts: present, dispatched_revision: pin_sha) {
     CensusGateAsk => false
     CensusGateDefer { reason: r } => string_contains(s: r, pattern: "refused")
   }
-  let deferred_unrun = match census_door_gate(checkout_revision: Absent, serve_binary: present, dispatched_revision: pin_sha) {
+  let deferred_unrun = match census_door_gate(checkout_revision: Absent, serve_binary: present, compute_attempts: present, dispatched_revision: pin_sha) {
     CensusGateAsk => false
     CensusGateDefer { reason: r } => string_contains(s: r, pattern: "not established")
   }
-  // THE SERVE-BINARY CARRIER (ken converge 45968626078): at the dispatched checkout revision, a PROVEN
-  // ABSENT serve binary DEFERS the census — the door is carried by the installed binary, and asking an
-  // absent one exits 127 and would indeterminate the whole assessment, stranding the binary write that
+  // THE SERVE-BINARY CARRIER (ken converge 45968626078): at an established revision, a PROVEN ABSENT
+  // serve binary DEFERS the census — the door is carried by the installed binary, and asking an absent
+  // one exits 127 and would indeterminate the whole assessment, stranding the binary write that
   // carries the door. RED if the gate asks an absent-binary host.
-  let deferred_no_binary = match census_door_gate(checkout_revision: Present { value: ObservationEstablished { observed: pin_sha } }, serve_binary: ObservationEstablished { observed: false }, dispatched_revision: pin_sha) {
+  let deferred_no_binary = match census_door_gate(checkout_revision: Present { value: ObservationEstablished { observed: pin_sha } }, serve_binary: ObservationEstablished { observed: false }, compute_attempts: present, dispatched_revision: pin_sha) {
     CensusGateAsk => false
     CensusGateDefer { reason: r } => string_contains(s: r, pattern: "serve binary is not installed")
   }
   // A MERELY UNREAD presence still ASKS (a real read beats a skip nobody proved): only proven absence defers.
-  let asked_unread_binary = match census_door_gate(checkout_revision: Present { value: ObservationEstablished { observed: pin_sha } }, serve_binary: ObservationRefused { cause: ServingLegFailure { item: "seed.serve_binary", cause: "the presence read was refused" } }, dispatched_revision: pin_sha) {
+  let asked_unread_binary = match census_door_gate(checkout_revision: Present { value: ObservationEstablished { observed: pin_sha } }, serve_binary: ObservationRefused { cause: ServingLegFailure { item: "seed.serve_binary", cause: "the presence read was refused" } }, compute_attempts: present, dispatched_revision: pin_sha) {
     CensusGateAsk => true
     CensusGateDefer { reason: _ } => false
   }
-  asked && deferred_stale && deferred_refused && deferred_unrun && deferred_no_binary && asked_unread_binary
+  // THE ATTEMPTS-DIRECTORY CARRIER (ken, #17238): the door's census IS a Filesystem.List of the
+  // account's compute attempts directory, which compute_attempt_slots_root refuses as unread when the
+  // directory is absent. A PROVEN ABSENT attempts dir DEFERS — the EnsureDirectory write the same
+  // assessment carries is what makes the door askable; a MERELY UNREAD presence still ASKS (the door's
+  // own listing refusal becomes an unknown census). RED if the gate asks a host with no attempts directory.
+  let deferred_no_attempts = match census_door_gate(checkout_revision: Present { value: ObservationEstablished { observed: pin_sha } }, serve_binary: present, compute_attempts: ObservationEstablished { observed: false }, dispatched_revision: pin_sha) {
+    CensusGateAsk => false
+    CensusGateDefer { reason: r } => string_contains(s: r, pattern: "attempts directory is not established")
+  }
+  let asked_unread_attempts = match census_door_gate(checkout_revision: Present { value: ObservationEstablished { observed: pin_sha } }, serve_binary: present, compute_attempts: ObservationRefused { cause: ServingLegFailure { item: "compute.attempts", cause: "the presence read was refused" } }, dispatched_revision: pin_sha) {
+    CensusGateAsk => true
+    CensusGateDefer { reason: _ } => false
+  }
+  asked && asked_behind_pin && deferred_refused && deferred_unrun && deferred_no_binary && asked_unread_binary && deferred_no_attempts && asked_unread_attempts
+}
+
+// AN UNKNOWN CENSUS ON A TRAILING CHECKOUT DOWNGRADES TO A DEFERRAL (review 99586), naming the
+// detachment that reopens it — so the checkout write that replaces that very tree is never stranded
+// by an answer the trailing tree could not give. GREEN FOR THE STALL CLASS. RED CONTROLS: the same
+// Unknown at an ALIGNED checkout stays Unknown (a genuinely unreadable seat on a host that IS at the
+// pin must still dominate and refuse recovery — fail_closed, never plan a write toward an unreadable
+// seat); an Unread revision cannot prove "behind", so it stays Unknown; an ESTABLISHED census reads
+// live seat facts and keeps its meaning whatever revision carried the door code.
+test fn an_unknown_census_behind_the_pin_defers_and_never_strands_the_checkout() -> Bool {
+  let pin_sha = "0000000000000000000000000000000000000000"
+  let stale = "1111111111111111111111111111111111111111"
+  let unknown = RecoverCatalogLegUnknown { detail: "the census door declined at exit 1, which its contract does not speak" }
+  let behind = census_reading_for_checkout(leg: unknown, checkout_revision: Present { value: ObservationEstablished { observed: stale } }, dispatched_revision: pin_sha)
+  let downgraded = match behind {
+    RecoverCatalogLegDeferred { reason: r } => string_contains(s: r, pattern: "trailing checkout") && string_contains(s: r, pattern: pin_sha) && string_contains(s: r, pattern: "detaches")
+    _ => false
+  }
+  let aligned = census_reading_for_checkout(leg: unknown, checkout_revision: Present { value: ObservationEstablished { observed: pin_sha } }, dispatched_revision: pin_sha)
+  let aligned_stays_unknown = match aligned {
+    RecoverCatalogLegUnknown { detail: d } => string_contains(s: d, pattern: "exit 1")
+    _ => false
+  }
+  // THE PROBE-FREE CARRIER ANSWER (review 99668): a checkout that does not carry the door at all
+  // answers through the door's OWN failed run — "function is not in the loaded entry" — and at a
+  // trailing checkout that unknown downgrades to the same deferral, so the checkout write that brings
+  // the door is never stranded by the missing door it exists to deliver. RED if a missing door's
+  // answer is left to dominate the assessment.
+  let door_absent = census_reading_for_checkout(leg: RecoverCatalogLegUnknown { detail: "the census run was refused before it executed: compute_recover_catalog_serving_cli is not in the loaded entry" }, checkout_revision: Present { value: ObservationEstablished { observed: stale } }, dispatched_revision: pin_sha)
+  let door_absent_defers = match door_absent {
+    RecoverCatalogLegDeferred { reason: r } => string_contains(s: r, pattern: "trailing checkout") && string_contains(s: r, pattern: "detaches")
+    _ => false
+  }
+  let unread_revision = census_reading_for_checkout(leg: unknown, checkout_revision: Absent, dispatched_revision: pin_sha)
+  let unread_stays_unknown = match unread_revision {
+    RecoverCatalogLegUnknown { detail: _ } => true
+    _ => false
+  }
+  let stale_established = census_reading_for_checkout(leg: RecoverCatalogLegEstablished { entries: [] }, checkout_revision: Present { value: ObservationEstablished { observed: stale } }, dispatched_revision: pin_sha)
+  let established_stays = match stale_established {
+    RecoverCatalogLegEstablished { entries: es } => length(es) == 0
+    _ => false
+  }
+  downgraded && door_absent_defers && aligned_stays_unknown && unread_stays_unknown && established_stays
 }
 
 // RED CONTROL (live holder): an established 'hold' entry — a live or too-early holder, which the model
@@ -2524,7 +2808,7 @@ fn fresh_host_proven_absent_slice_observed(d: RemoteBuildServingDesired) -> Serv
     group: est_s("root:x:0:\n"),
     authorized_keys: est_s(""),
     store_root: est_absent(), store_staging: est_absent(), store_root_mode: store_mode_absent(), store_staging_mode: store_mode_absent(), serve_binary: est_absent(),
-    scratch_root: est_absent(), scratch_root_mode: store_mode_absent(),
+    scratch_root: est_absent(), scratch_root_mode: store_mode_absent(), compute_attempts: est_absent(),
     checkout: est_absent(), toolchain: est_absent(), rustup: est_absent(),
     serve_binary_sha256: Absent, checkout_revision: Absent,
     authorized_keys_mode: Absent, serve_binary_mode: Absent,
@@ -2599,7 +2883,7 @@ fn all_slice_refused_account_present_observed(d: RemoteBuildServingDesired, line
     group: est_s(converged_groups()),
     authorized_keys: est_s(line),
     store_root: est_ok(), store_staging: est_ok(), store_root_mode: store_mode_ok(d: d), store_staging_mode: store_mode_ok(d: d), serve_binary: est_ok(),
-    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d),
+    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d), compute_attempts: est_ok(),
     checkout: est_ok(), toolchain: est_ok(), rustup: est_ok(),
     serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(pin_rev()) },
     authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
@@ -2642,7 +2926,7 @@ fn refused_passwd_settled_slice_observed(d: RemoteBuildServingDesired, line: Str
     group: est_s(converged_groups()),
     authorized_keys: est_s(line),
     store_root: est_ok(), store_staging: est_ok(), store_root_mode: store_mode_ok(d: d), store_staging_mode: store_mode_ok(d: d), serve_binary: est_ok(),
-    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d),
+    scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d), compute_attempts: est_ok(),
     checkout: est_ok(), toolchain: est_ok(), rustup: est_ok(),
     serve_binary_sha256: Present { value: est_s(pin_sha()) }, checkout_revision: Present { value: est_s(pin_rev()) },
     authorized_keys_mode: Present { value: est_s(text: file_mode_octal(mode: d.authorized_keys_mode)) },
@@ -2690,15 +2974,33 @@ fn is_read_systemd_choice(c: ServingSliceLegChoice) -> Bool {
 }
 
 test fn slice_gate_established_false_picks_the_proven_absent_cap() -> Bool {
-  is_proven_absent_choice(serving_slice_leg_choice(account_gate: ObservationEstablished { observed: false }))
+  is_proven_absent_choice(serving_slice_leg_choice(account_gate: ObservationEstablished { observed: false }, user_manager_linger: ObservationEstablished { observed: true }))
 }
 
 test fn slice_gate_established_true_picks_the_systemd_read() -> Bool {
-  is_read_systemd_choice(serving_slice_leg_choice(account_gate: ObservationEstablished { observed: true }))
+  is_read_systemd_choice(serving_slice_leg_choice(account_gate: ObservationEstablished { observed: true }, user_manager_linger: ObservationEstablished { observed: true }))
 }
 
 test fn slice_gate_refused_passwd_picks_the_systemd_read() -> Bool {
-  is_read_systemd_choice(serving_slice_leg_choice(account_gate: ObservationRefused { cause: ServingLegFailure { item: "account.uid", cause: "passwd refused" } }))
+  is_read_systemd_choice(serving_slice_leg_choice(account_gate: ObservationRefused { cause: ServingLegFailure { item: "account.uid", cause: "passwd refused" } }, user_manager_linger: ObservationEstablished { observed: true }))
+}
+
+// The LINGER half of the gate (defect 2, the not-lingering stall). A CONFIRMED-PRESENT account that loginctl
+// PROVES is not lingering has no running per-user manager, so its slice provably has no cap yet: the gate
+// must take the install-target read, NOT the systemctl read (a downed manager answers only a bus refusal,
+// which would read SliceUnknown, refuse the converge, and strand the enable-linger write forever -- the
+// deadlock). A lingering account keeps the live read; a REFUSED linger read keeps the live read too, because
+// an unread linger must not silently become a deviation (it stays an unknown the converge refuses toward).
+test fn slice_gate_present_account_without_linger_picks_the_proven_absent_cap() -> Bool {
+  is_proven_absent_choice(serving_slice_leg_choice(account_gate: ObservationEstablished { observed: true }, user_manager_linger: ObservationEstablished { observed: false }))
+}
+
+test fn slice_gate_present_account_with_linger_picks_the_systemd_read() -> Bool {
+  is_read_systemd_choice(serving_slice_leg_choice(account_gate: ObservationEstablished { observed: true }, user_manager_linger: ObservationEstablished { observed: true }))
+}
+
+test fn slice_gate_present_account_with_refused_linger_picks_the_systemd_read() -> Bool {
+  is_read_systemd_choice(serving_slice_leg_choice(account_gate: ObservationEstablished { observed: true }, user_manager_linger: ObservationRefused { cause: ServingLegFailure { item: "user_manager.linger", cause: "loginctl refused" } }))
 }
 
 // Chain claims: the gate is not driven from a hand-built gate value but from the SAME reads the observe
@@ -2710,7 +3012,7 @@ test fn fresh_host_passwd_read_drives_the_gate_to_the_proven_absent_cap() -> Boo
     Present { value: d } => {
       // passwd established with the account row simply not present
       let gate = serving_account_presence_gate(account_name: d.account_name, passwd: est_s("root:x:0:0:root:/root:/bin/bash\n"))
-      is_proven_absent_choice(serving_slice_leg_choice(account_gate: gate))
+      is_proven_absent_choice(serving_slice_leg_choice(account_gate: gate, user_manager_linger: ObservationEstablished { observed: true }))
     }
   }
 }
@@ -2721,7 +3023,7 @@ test fn present_account_passwd_read_drives_the_gate_to_the_systemd_read() -> Boo
     Present { value: d } => {
       let row = join([d.account_name, ":x:1005:1005:", d.account_name, ":/home/", d.account_name, ":/bin/bash\n"], "")
       let gate = serving_account_presence_gate(account_name: d.account_name, passwd: est_s(row))
-      is_read_systemd_choice(serving_slice_leg_choice(account_gate: gate))
+      is_read_systemd_choice(serving_slice_leg_choice(account_gate: gate, user_manager_linger: ObservationEstablished { observed: true }))
     }
   }
 }
@@ -2731,7 +3033,7 @@ test fn refused_passwd_read_drives_the_gate_to_the_systemd_read() -> Bool {
     Absent => false
     Present { value: d } => {
       let gate = serving_account_presence_gate(account_name: d.account_name, passwd: ObservationRefused { cause: ServingLegFailure { item: "account.uid", cause: "/etc/passwd read refused" } })
-      is_read_systemd_choice(serving_slice_leg_choice(account_gate: gate))
+      is_read_systemd_choice(serving_slice_leg_choice(account_gate: gate, user_manager_linger: ObservationEstablished { observed: true }))
     }
   }
 }
@@ -2755,7 +3057,7 @@ fn fresh_absent_observed_refused_toolchain(dline: String, d: RemoteBuildServingD
     group: est_s("root:x:0:\n"),
     authorized_keys: est_s(""),
     store_root: est_absent(), store_staging: est_absent(), store_root_mode: store_mode_absent(), store_staging_mode: store_mode_absent(), serve_binary: est_absent(),
-    scratch_root: est_absent(), scratch_root_mode: store_mode_absent(),
+    scratch_root: est_absent(), scratch_root_mode: store_mode_absent(), compute_attempts: est_absent(),
     checkout: est_absent(), toolchain: refused_b(), rustup: est_absent(),
     serve_binary_sha256: Absent, checkout_revision: Absent,
     authorized_keys_mode: Absent, serve_binary_mode: Absent,
@@ -2840,7 +3142,7 @@ fn fresh_absent_observed_at_arch(line: String, d: RemoteBuildServingDesired, arc
     group: est_s("root:x:0:\n"),
     authorized_keys: est_s(""),
     store_root: est_absent(), store_staging: est_absent(), store_root_mode: store_mode_absent(), store_staging_mode: store_mode_absent(), serve_binary: est_absent(),
-    scratch_root: est_absent(), scratch_root_mode: store_mode_absent(),
+    scratch_root: est_absent(), scratch_root_mode: store_mode_absent(), compute_attempts: est_absent(),
     checkout: est_absent(), toolchain: est_absent(), rustup: est_absent(),
     serve_binary_sha256: Absent, checkout_revision: Absent,
     authorized_keys_mode: Absent, serve_binary_mode: Absent,
@@ -2921,6 +3223,89 @@ test fn every_converge_write_principal_is_grounded_on_every_candidate_host() -> 
   hosts.any(h => candidate_plan_principals_all_grounded(host: h) == false) == false
 }
 
+// THE CLASS SWEEP -- every directory the SERVING or CENSUS doors LIST/READ at run time must be created
+// by a converge write, so a fresh host cannot strand a door on a directory nothing made. This is the
+// maintained inventory behind the claim: when a door gains a new read target, it is named HERE, and if
+// the converge does not create it the sweep goes RED on a fresh host (where nothing else makes it)
+// BEFORE any host is contacted. compute_attempts_dir was the gap that reached a LIVE converge (ken
+// 46051801988): the census door (work_provider_local::compute_recover_catalog_serving_cli) Filesystem.List's
+// <instance>/compute/attempts, which gunbc.compute.compute_attempt_slots_root refuses as unread when
+// absent -- so a fresh host's census could never settle. RED CONTROL for the whole class: drop the
+// "compute.attempts" router arm (or the EnsureDirectory write) from converge_step and the attempts dir
+// vanishes from every candidate host's fresh plan, so this claim goes red -- and so would any future
+// door read added here without a matching write.
+fn serving_door_read_directories(d: RemoteBuildServingDesired) -> List<String> {
+  [d.store_root, d.store_staging, d.scratch_root_dir, d.compute_attempts_dir]
+}
+
+// An EnsureDirectory write for EXACTLY this path exists in the plan.
+fn plan_creates_directory(ws: List<ConvergeAction>, path: String) -> Bool {
+  ws.any(w => match w {
+    EnsureDirectory { path: p, owner_user: _, owner_group: _, mode: _ } => p == path
+    _ => false
+  })
+}
+
+// For one candidate host, render the FULL converge plan from an all-absent observation and require every
+// door-read directory to be created by a write. Requires a NON-EMPTY plan so an unhandled/refused/empty
+// plan (which would vacuously pass the "all created" test) fails the claim.
+fn candidate_door_read_directories_all_created(host: HostIdentity) -> Bool {
+  match remote_build_serving_desired(host: host) {
+    Absent => true
+    Present { value: d } => match d.forced_command_line {
+      Absent => true
+      Present { value: line } => {
+        let arch = host_uname_spelling(host: host)
+        let o = fresh_absent_observed_at_arch(line, d, arch)
+        let a = serving_assess(d: d, o: o, pin: pin_ok())
+        let ws = plan_writes(converge_plan(d: d, a: a, pin: pin_ok(), target_arch: est_s(arch), rustup: est_absent()))
+        ws.any(w => true) && serving_door_read_directories(d).all(p => plan_creates_directory(ws: ws, path: p))
+      }
+    }
+  }
+}
+
+test fn every_door_read_directory_is_created_by_a_converge_write_on_every_candidate_host() -> Bool {
+  let hosts = remote_build_serving_candidate_hosts()
+  hosts.any(h => candidate_door_read_directories_all_created(host: h) == false) == false
+}
+
+// THE FRESH HOST PLANS THE ATTEMPTS DIR AT THE SCRATCH OWNER/MODE. The positive, and the per-host red
+// control: with the router arm/write present the fresh plan carries EnsureDirectory <compute_attempts_dir>
+// owned by the serving account at the scratch mode; drop them and this goes red. It lives at the scratch
+// root's authority (account + scratch_root_mode), not a new principal or mode.
+test fn the_fresh_host_plans_the_compute_attempts_directory() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let line = forced_line(d)
+      let o = fresh_absent_observed_at_arch(line, d, host_uname_spelling(host: operator_host_srv1))
+      let a = serving_assess(d: d, o: o, pin: pin_ok())
+      let ws = plan_writes(converge_plan(d: d, a: a, pin: pin_ok(), target_arch: est_s(host_uname_spelling(host: operator_host_srv1)), rustup: est_absent()))
+      has_account_owned_directory(ws: ws, path: d.compute_attempts_dir, owner_user: d.account_name, owner_group: d.account_group_name, mode: serving_scratch_root_mode_octal(d: d))
+    }
+  }
+}
+
+// THE ATTEMPTS WRITE IS PRESENCE-DRIVEN, NOT UNCONDITIONAL. A host whose attempts directory is present
+// (the otherwise-fully-matched scratch fixture, whose compute_attempts rides its scratch_root = present)
+// is settled and plans NO attempts write. This is the guard that the new observation is a real drift leg,
+// not an always-write: if the field had been defaulted to absent, a host that SHOULD settle would
+// spuriously plan the attempts dir and plan_is_settled would fail here.
+test fn a_host_with_the_attempts_dir_present_plans_no_attempts_write() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let o = fully_matched_scratch(d: d, line: forced_line(d), scratch_root: est_ok(), scratch_root_mode: scratch_mode_ok(d: d))
+      let plan = converge_plan(d: d, a: serving_assess(d: d, o: o, pin: pin_ok()), pin: pin_ok(), target_arch: est_s(pin_arch()), rustup: est_ok())
+      plan_is_settled(plan) && plan_writes(plan).all(w => match w {
+        EnsureDirectory { path: p, owner_user: _, owner_group: _, mode: _ } => p != d.compute_attempts_dir
+        _ => true
+      })
+    }
+  }
+}
+
 // THE CENSUS UNKNOWN REASON NAMES THE CENSUS, NOT THE TRANSPORT (plan node
 // remote-build-census-unknown-reason-names-the-census-not-the-transport). The leg's exit-2 arm takes
 // its reason from the census's own declared stdout words; stderr -- where the user-work-scope
@@ -2948,4 +3333,118 @@ test fn the_census_unknown_reason_names_the_census_not_the_transport() -> Bool {
     && read.success
     && string_contains(s: read.content, pattern: "recover_catalog_unknown_leg_reason(stdout: r.stdout)")
     && !string_contains(s: read.content, pattern: "the census door answered unknown: ")
+}
+
+// ProcessExit door over EVERY test fn in this module (roster GENERATED from the module's own
+// `test fn` declarations when written). Hermetic discovery remains the completeness authority;
+// this door exists to post a receipt.
+fn check_or_name(name: String, held: Bool) -> String {
+  if held { return "" }
+  return concat(name, "\n")
+}
+
+fn run_remote_build_serving_converge_witness() -> ProcessExit {
+  let red = join([
+    check_or_name(name: "the_receipt_body_names_the_host_and_the_drift", held: the_receipt_body_names_the_host_and_the_drift()),
+    check_or_name(name: "the_receipt_body_leaks_no_forced_command_material", held: the_receipt_body_leaks_no_forced_command_material()),
+    check_or_name(name: "a_converged_host_receipt_reports_settled", held: a_converged_host_receipt_reports_settled()),
+    check_or_name(name: "an_apply_that_wrote_names_its_writes_never_reads_no_op", held: an_apply_that_wrote_names_its_writes_never_reads_no_op()),
+    check_or_name(name: "the_plan_ranks_enable_linger_strictly_before_the_slice_install", held: the_plan_ranks_enable_linger_strictly_before_the_slice_install()),
+    check_or_name(name: "diverged_store_plans_a_matching_write", held: diverged_store_plans_a_matching_write()),
+    check_or_name(name: "unread_leg_plans_nothing_and_refuses", held: unread_leg_plans_nothing_and_refuses()),
+    check_or_name(name: "host_arch_mismatch_is_unhandled_not_written", held: host_arch_mismatch_is_unhandled_not_written()),
+    check_or_name(name: "fresh_host_plans_the_verified_rustup_bootstrap", held: fresh_host_plans_the_verified_rustup_bootstrap()),
+    check_or_name(name: "fresh_host_on_an_unpublished_machine_is_unhandled", held: fresh_host_on_an_unpublished_machine_is_unhandled()),
+    check_or_name(name: "present_rustup_plans_the_toolchain_and_no_bootstrap", held: present_rustup_plans_the_toolchain_and_no_bootstrap()),
+    check_or_name(name: "fresh_host_writes_are_ordered_by_action_kind_and_deduped", held: fresh_host_writes_are_ordered_by_action_kind_and_deduped()),
+    check_or_name(name: "uid_mismatch_is_unhandled_not_planned_as_useradd", held: uid_mismatch_is_unhandled_not_planned_as_useradd()),
+    check_or_name(name: "refused_elevation_plans_nothing_and_refuses", held: refused_elevation_plans_nothing_and_refuses()),
+    check_or_name(name: "a_refusal_or_unhandled_divergence_carries_nothing_to_execute", held: a_refusal_or_unhandled_divergence_carries_nothing_to_execute()),
+    check_or_name(name: "store_mode_drift_plans_ensure_directory_at_declared_mode", held: store_mode_drift_plans_ensure_directory_at_declared_mode()),
+    check_or_name(name: "store_mode_matched_plans_no_store_directory", held: store_mode_matched_plans_no_store_directory()),
+    check_or_name(name: "the_scratch_root_is_the_provider_s_own_compute_root", held: the_scratch_root_is_the_provider_s_own_compute_root()),
+    check_or_name(name: "a_missing_scratch_root_plans_one_account_owned_write", held: a_missing_scratch_root_plans_one_account_owned_write()),
+    check_or_name(name: "scratch_root_present_at_declared_mode_plans_nothing", held: scratch_root_present_at_declared_mode_plans_nothing()),
+    check_or_name(name: "scratch_root_mode_drift_plans_the_same_write_at_the_declared_mode", held: scratch_root_mode_drift_plans_the_same_write_at_the_declared_mode()),
+    check_or_name(name: "an_unread_scratch_root_leg_writes_nothing_and_refuses", held: an_unread_scratch_root_leg_writes_nothing_and_refuses()),
+    check_or_name(name: "wrong_shell_on_existing_account_is_unhandled", held: wrong_shell_on_existing_account_is_unhandled()),
+    check_or_name(name: "declared_shell_on_existing_account_is_settled", held: declared_shell_on_existing_account_is_settled()),
+    check_or_name(name: "planned_useradd_carries_the_model_shell", held: planned_useradd_carries_the_model_shell()),
+    check_or_name(name: "planned_useradd_shell_is_the_model_value_not_empty", held: planned_useradd_shell_is_the_model_value_not_empty()),
+    check_or_name(name: "checkout_cause_names_the_fetch_only_when_it_blocked_the_detach", held: checkout_cause_names_the_fetch_only_when_it_blocked_the_detach()),
+    check_or_name(name: "fresh_host_plans_the_pinned_toolchain_after_checkout_before_binary", held: fresh_host_plans_the_pinned_toolchain_after_checkout_before_binary()),
+    check_or_name(name: "fresh_host_plans_the_parents_before_the_installs_they_parent", held: fresh_host_plans_the_parents_before_the_installs_they_parent()),
+    check_or_name(name: "execution_stops_at_first_failure_and_skips_the_dependents", held: execution_stops_at_first_failure_and_skips_the_dependents()),
+    check_or_name(name: "execution_with_no_failure_attempts_everything", held: execution_with_no_failure_attempts_everything()),
+    check_or_name(name: "the_apply_receipt_names_the_failed_write_and_its_cause", held: the_apply_receipt_names_the_failed_write_and_its_cause()),
+    check_or_name(name: "the_apply_receipt_names_applied_arms_then_the_refusal", held: the_apply_receipt_names_applied_arms_then_the_refusal()),
+    check_or_name(name: "a_refusal_with_no_applied_arm_is_a_different_receipt", held: a_refusal_with_no_applied_arm_is_a_different_receipt()),
+    check_or_name(name: "ledger_group_extra_member_is_unhandled_not_planned", held: ledger_group_extra_member_is_unhandled_not_planned()),
+    check_or_name(name: "uncapped_slice_plans_exactly_one_install_leg", held: uncapped_slice_plans_exactly_one_install_leg()),
+    check_or_name(name: "install_slice_names_the_readers_unit", held: install_slice_names_the_readers_unit()),
+    check_or_name(name: "install_slice_carries_ceiling_swap_floor_and_unit", held: install_slice_carries_ceiling_swap_floor_and_unit()),
+    check_or_name(name: "install_slice_sorts_before_serve_binary", held: install_slice_sorts_before_serve_binary()),
+    check_or_name(name: "refused_slice_max_plans_no_install_leg", held: refused_slice_max_plans_no_install_leg()),
+    check_or_name(name: "install_slice_reloads_then_starts_the_reader_unit", held: install_slice_reloads_then_starts_the_reader_unit()),
+    check_or_name(name: "not_lingering_plans_exactly_one_enable_leg", held: not_lingering_plans_exactly_one_enable_leg()),
+    check_or_name(name: "install_linger_sorts_before_slice", held: install_linger_sorts_before_slice()),
+    check_or_name(name: "refused_linger_writes_no_enable_leg", held: refused_linger_writes_no_enable_leg()),
+    check_or_name(name: "fresh_host_with_absent_account_plans_enable_not_refused", held: fresh_host_with_absent_account_plans_enable_not_refused()),
+    check_or_name(name: "the_recorded_identity_is_the_documented_two_member_object", held: the_recorded_identity_is_the_documented_two_member_object()),
+    check_or_name(name: "the_identity_is_ranked_after_the_binary_install", held: the_identity_is_ranked_after_the_binary_install()),
+    check_or_name(name: "the_identity_key_is_distinct_from_the_binary_key", held: the_identity_key_is_distinct_from_the_binary_key()),
+    check_or_name(name: "the_declared_ceiling_read_back_settles_the_slice", held: the_declared_ceiling_read_back_settles_the_slice()),
+    check_or_name(name: "an_infinity_ceiling_read_back_is_uncapped_not_unread", held: an_infinity_ceiling_read_back_is_uncapped_not_unread()),
+    check_or_name(name: "an_unreachable_manager_reads_unread_never_uncapped", held: an_unreachable_manager_reads_unread_never_uncapped()),
+    check_or_name(name: "a_blank_or_absent_control_is_unread_not_uncapped", held: a_blank_or_absent_control_is_unread_not_uncapped()),
+    check_or_name(name: "only_systemds_own_unbounded_spelling_is_a_read_cap_blank_is_unread", held: only_systemds_own_unbounded_spelling_is_a_read_cap_blank_is_unread()),
+    check_or_name(name: "a_non_zero_read_is_classified_by_stderr_not_the_exit_code", held: a_non_zero_read_is_classified_by_stderr_not_the_exit_code()),
+    check_or_name(name: "the_slice_readback_shows_the_units_declared_properties", held: the_slice_readback_shows_the_units_declared_properties()),
+    check_or_name(name: "the_slice_leg_orders_install_reload_start_then_readback", held: the_slice_leg_orders_install_reload_start_then_readback()),
+    check_or_name(name: "a_missing_sidecar_records_the_identity_alone", held: a_missing_sidecar_records_the_identity_alone()),
+    check_or_name(name: "a_stale_sha_sidecar_re_records_the_identity", held: a_stale_sha_sidecar_re_records_the_identity()),
+    check_or_name(name: "a_matching_sha_sidecar_is_a_no_op_regardless_of_revision", held: a_matching_sha_sidecar_is_a_no_op_regardless_of_revision()),
+    check_or_name(name: "a_malformed_sidecar_re_records_the_identity", held: a_malformed_sidecar_re_records_the_identity()),
+    check_or_name(name: "a_refused_sidecar_read_writes_nothing", held: a_refused_sidecar_read_writes_nothing()),
+    check_or_name(name: "an_unspoken_sidecar_on_a_settled_binary_stays_a_no_op", held: an_unspoken_sidecar_on_a_settled_binary_stays_a_no_op()),
+    check_or_name(name: "a_stale_native_revision_rebuilds_rather_than_rerecords", held: a_stale_native_revision_rebuilds_rather_than_rerecords()),
+    check_or_name(name: "a_native_revision_matching_the_pin_settles", held: a_native_revision_matching_the_pin_settles()),
+    check_or_name(name: "a_missing_native_sidecar_rebuilds_not_rerecords", held: a_missing_native_sidecar_rebuilds_not_rerecords()),
+    check_or_name(name: "the_native_build_carries_the_single_cargo_package_authority", held: the_native_build_carries_the_single_cargo_package_authority()),
+    check_or_name(name: "a_stale_seat_plans_the_recovery_when_identity_is_met", held: a_stale_seat_plans_the_recovery_when_identity_is_met()),
+    check_or_name(name: "a_checkout_not_at_the_pin_defers_the_census_and_plans_no_recovery", held: a_checkout_not_at_the_pin_defers_the_census_and_plans_no_recovery()),
+    check_or_name(name: "the_census_gate_asks_the_door_of_an_established_checkout_and_never_a_proven_absent_carrier", held: the_census_gate_asks_the_door_of_an_established_checkout_and_never_a_proven_absent_carrier()),
+    check_or_name(name: "an_unknown_census_behind_the_pin_defers_and_never_strands_the_checkout", held: an_unknown_census_behind_the_pin_defers_and_never_strands_the_checkout()),
+    check_or_name(name: "a_legitimately_held_seat_plans_nothing", held: a_legitimately_held_seat_plans_nothing()),
+    check_or_name(name: "an_unreadable_seat_census_refuses_the_plan", held: an_unreadable_seat_census_refuses_the_plan()),
+    check_or_name(name: "a_stale_seat_with_an_unmet_identity_defers_the_recovery", held: a_stale_seat_with_an_unmet_identity_defers_the_recovery()),
+    check_or_name(name: "the_recovery_door_argv_binds_the_accounts_own_user_session", held: the_recovery_door_argv_binds_the_accounts_own_user_session()),
+    check_or_name(name: "the_recovery_door_legs_ride_the_door_ceiling", held: the_recovery_door_legs_ride_the_door_ceiling()),
+    check_or_name(name: "converge_order_preserves_every_action_kind", held: converge_order_preserves_every_action_kind()),
+    check_or_name(name: "native_build_and_upload_collapse_on_one_path", held: native_build_and_upload_collapse_on_one_path()),
+    check_or_name(name: "native_build_ranks_after_its_checkout_and_toolchain", held: native_build_ranks_after_its_checkout_and_toolchain()),
+    check_or_name(name: "unread_host_architecture_refuses_never_uploads", held: unread_host_architecture_refuses_never_uploads()),
+    check_or_name(name: "fresh_host_proven_absent_slice_plans_useradd_before_slice_install", held: fresh_host_proven_absent_slice_plans_useradd_before_slice_install()),
+    check_or_name(name: "the_proven_absent_slice_read_is_established_and_the_refused_read_is_refused", held: the_proven_absent_slice_read_is_established_and_the_refused_read_is_refused()),
+    check_or_name(name: "all_slice_controls_refused_with_account_present_is_indeterminate", held: all_slice_controls_refused_with_account_present_is_indeterminate()),
+    check_or_name(name: "refused_passwd_read_is_indeterminate_not_a_fabricated_install", held: refused_passwd_read_is_indeterminate_not_a_fabricated_install()),
+    check_or_name(name: "slice_gate_established_false_picks_the_proven_absent_cap", held: slice_gate_established_false_picks_the_proven_absent_cap()),
+    check_or_name(name: "slice_gate_established_true_picks_the_systemd_read", held: slice_gate_established_true_picks_the_systemd_read()),
+    check_or_name(name: "slice_gate_refused_passwd_picks_the_systemd_read", held: slice_gate_refused_passwd_picks_the_systemd_read()),
+    check_or_name(name: "slice_gate_present_account_without_linger_picks_the_proven_absent_cap", held: slice_gate_present_account_without_linger_picks_the_proven_absent_cap()),
+    check_or_name(name: "slice_gate_present_account_with_linger_picks_the_systemd_read", held: slice_gate_present_account_with_linger_picks_the_systemd_read()),
+    check_or_name(name: "slice_gate_present_account_with_refused_linger_picks_the_systemd_read", held: slice_gate_present_account_with_refused_linger_picks_the_systemd_read()),
+    check_or_name(name: "a_present_not_lingering_host_drafts_enable_linger_and_the_slice_not_a_refusal", held: a_present_not_lingering_host_drafts_enable_linger_and_the_slice_not_a_refusal()),
+    check_or_name(name: "fresh_host_passwd_read_drives_the_gate_to_the_proven_absent_cap", held: fresh_host_passwd_read_drives_the_gate_to_the_proven_absent_cap()),
+    check_or_name(name: "present_account_passwd_read_drives_the_gate_to_the_systemd_read", held: present_account_passwd_read_drives_the_gate_to_the_systemd_read()),
+    check_or_name(name: "refused_passwd_read_drives_the_gate_to_the_systemd_read", held: refused_passwd_read_drives_the_gate_to_the_systemd_read()),
+    check_or_name(name: "a_fresh_account_with_a_refused_toolchain_listing_still_plans_the_bootstrap", held: a_fresh_account_with_a_refused_toolchain_listing_still_plans_the_bootstrap()),
+    check_or_name(name: "every_converge_write_principal_is_grounded_on_every_candidate_host", held: every_converge_write_principal_is_grounded_on_every_candidate_host()),
+    check_or_name(name: "the_census_unknown_reason_names_the_census_not_the_transport", held: the_census_unknown_reason_names_the_census_not_the_transport()),
+  ], "")
+  if red == "" {
+    ExitSuccess {}
+  } else {
+    ExitFailure { code: 1, reason: concat("remote_build_serving_converge_witness claims red: ", red) }
+  }
 }

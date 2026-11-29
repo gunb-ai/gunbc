@@ -14,7 +14,7 @@ module gunbc.compute.remote_build_serving_setup
 //
 // EVERY FIELD IS READ FROM AN EXISTING AUTHORITY, never restated as a literal:
 //   account  -> gunbc.fleet.fleet_posix_accounts (uid/gid/shell/home/supplementary)
-//   paths    -> gunbc.compute.remote_build::remote_build_serving_instance
+//   paths    -> gunbc.compute.remote_build_serving_identity::remote_build_serving_instance
 //   ledger   -> gunbc.compute.host_capacity::host_capacity_home_directories_admitted (PR 4's module;
 //              the ADMITTED spelling — see remote_build_serving_desired and finding A2 of the
 //              side-chat review of 2026-11-16: a candidate host's serving posture is the POST-admission one)
@@ -43,12 +43,18 @@ import gunbc.fleet.fleet_posix_accounts {
   fleet_posix_compute_ledger_group_gid,
   fleet_posix_remote_build_supplementary_groups,
 }
-import gunbc.compute.remote_build { remote_build_serving_instance, RemoteBuildCandidate }
+import gunbc.compute.remote_build_serving_identity {
+  remote_build_serving_instance,
+}
+import gunbc.compute.remote_build {
+  RemoteBuildCandidate,
+}
 // The candidate row moved to the module that owns host membership for the serving route, so the live
 // dispatch gate and the provisioned-candidate row are read side by side and host_capacity can answer the
 // ledger posture from the same row (it cannot import THIS module: the setup reaches host_capacity).
 import gunbc.compute.remote_build_hosts { remote_build_host_is_serving_candidate }
 import gunbc.compute.host_capacity { host_capacity_home_directories_admitted, user_work_slice_memory_max_for_host, compute_root }
+import gunbc.compute.compute_attempt_slots_root { compute_attempts_path }
 // The user-work slice ceiling authority (the reservation row, never a seat count) and the reader's own
 // cgroup-cap judgment (unit_bounds::user_work_slice_cgroup_admission → observed_cgroup_bound) that
 // serving_user_work_slice_deviations settles on, plus the slice's canonical unit name.
@@ -630,6 +636,19 @@ type RemoteBuildServingDesired {
   scratch_root_dir: String
   scratch_root_mode: FileMode
 
+  // The compute ATTEMPTS directory: the census recovery door
+  // (gunbc.compute.work_provider_local::compute_recover_catalog_serving_cli) LISTS the compute attempt
+  // seats to establish the seat census, and that listing is derived from
+  // gunbc.compute.compute_attempt_slots_root::compute_attempts_path (the module owning the single `attempts`
+  // member declaration). This field is THAT accessor's value -- not a compute_root ++ "attempts"
+  // re-derivation -- so the door's listing target and this write's target share one source
+  // (single_authority / minimize_redundancy). The door's listing is what needs the directory to EXIST:
+  // gunbc.compute.compute_attempt_slots_root deliberately refuses an absent attempts directory as
+  // ComputeSeatsUnreadable (absent is NOT "no seats"), so on a fresh host the census can never settle
+  // until this write exists. Its owner/mode ride the scratch root's authority (the serving account,
+  // scratch_root_mode): it lives inside the account's private compute tree, so no second mode is minted.
+  compute_attempts_dir: String
+
   // component 9: the account's authorized_keys (mode 0600), and the single
   // forced-command line the host must carry. none when the host's line is
   // unrenderable — exactly the serve-time refusal, surfaced at plan time so a host
@@ -903,6 +922,13 @@ fn remote_build_serving_desired(host: HostIdentity) -> RemoteBuildServingDesired
     // instance, the same NonEmptyStr the serve route's provider reads. One authority, one path.
     scratch_root_dir: compute_root(instance: instance) as String,
     scratch_root_mode: scratch_root_mode,
+    // The attempts dir is the OWNER's path, not a re-derivation: the census recovery door lists the
+    // compute attempt seats through gunbc.compute.work_provider_local -> compute_seat_store, which derives
+    // the flat seat from gunbc.compute.compute_attempt_slots_root::compute_attempts_path (the module that
+    // owns the single `attempts` member declaration). Reading that accessor here -- instead of joining
+    // compute_root with a second "/attempts" literal -- is what keeps this write's target and the door's
+    // listing target from drifting apart (single_authority / minimize_redundancy).
+    compute_attempts_dir: compute_attempts_path(instance: instance) as String,
     forced_command_line: serving_forced_command_line(host: host),
             } } } } }
           }
@@ -951,6 +977,13 @@ type ServingObserved {
   // read is an unknown that mints no write.
   scratch_root: ObservationAttempt<Bool, ServingLegFailure>
   scratch_root_mode: ObservationAttempt<String, ServingLegFailure>
+  // Whether the compute attempts directory exists. Presence-only: the census door's Filesystem.List is
+  // the only consumer of this directory, and its correctness input is that the directory EXISTS and is
+  // listable -- the mode is not a census input, and the dir lives inside the account's private 0700
+  // compute root (a separate mode-drift leg would add a refused-read path that could itself strand the
+  // settle without buying census correctness). Absence is a proved PresentAbsent (the apply creates it at
+  // the scratch root's owner/mode); a refused read is an unknown that mints no write.
+  compute_attempts: ObservationAttempt<Bool, ServingLegFailure>
   serve_binary: ObservationAttempt<Bool, ServingLegFailure>
   checkout: ObservationAttempt<Bool, ServingLegFailure>
   // ESTABLISHED TRUE means the PINNED channel (ServingPlanInput.toolchain_channel) is installed —
@@ -1390,6 +1423,7 @@ fn serving_assess_inner(d: RemoteBuildServingDesired, o: ServingObserved, pin: S
             match o.store_root { ObservationEstablished { observed: _ } => []  ObservationRefused { cause: c } => [ServingUnknown { item: "store.root", cause: c.cause }] },
             match o.store_staging { ObservationEstablished { observed: _ } => []  ObservationRefused { cause: c } => [ServingUnknown { item: "store.staging", cause: c.cause }] },
             match o.scratch_root { ObservationEstablished { observed: _ } => []  ObservationRefused { cause: c } => [ServingUnknown { item: "scratch.root", cause: c.cause }] },
+            match o.compute_attempts { ObservationEstablished { observed: _ } => []  ObservationRefused { cause: c } => [ServingUnknown { item: "compute.attempts", cause: c.cause }] },
           ),
         ),
       )
@@ -1418,6 +1452,7 @@ fn serving_assess_inner(d: RemoteBuildServingDesired, o: ServingObserved, pin: S
               serving_present_deviations(item: "store.root", present: o.store_root),
               serving_present_deviations(item: "store.staging", present: o.store_staging),
               serving_present_deviations(item: "scratch.root", present: o.scratch_root),
+              serving_present_deviations(item: "compute.attempts", present: o.compute_attempts),
             ),
             concat(
               serving_present_deviations(item: "seed.serve_binary", present: o.serve_binary),
@@ -1645,10 +1680,20 @@ fn serving_assessment_runnable(a: ServingAssessment) -> Bool {
 // The receipt: the terminal state, each drift item by NAME, and the cause of every unread
 // leg — but NEVER the value of a secret item (the forced-command line / key material). The
 // structured assessment carries values for the apply; the receipt stays leak-free.
-fn serving_assessment_receipt_text(a: ServingAssessment) -> String {
+fn serving_assessment_receipt_text(a: ServingAssessment, applied: List<String>) -> String {
   let head = concat("remote-build-serving-plan: ", serving_assessment_terminal(a: a), "\n")
   match a {
-    GoalSatisfied { evidence: _ } => concat(head, "all items met — host adopted unchanged (no-op)\n")
+    GoalSatisfied { evidence: _ } => if length(applied) == 0 {
+      // The GENUINE no-op: a converged entry that drafted and ran ZERO writes because the host was already
+      // met (ken's settle). Only THIS arm may claim the host was adopted unchanged.
+      concat(head, "all items met — host adopted unchanged (no-op)\n")
+    } else {
+      // An apply that MUTATED the host and then re-observed settled: it is NOT a no-op. The receipt names every
+      // write it applied, so a run that wrote can never read as 'adopted unchanged' (the butch false-settle:
+      // 7 writes applied, yet the head said 'host adopted unchanged (no-op)'). The applied names are the same
+      // action keys converge_execute_plan recorded, so the receipt and the fold share one authority.
+      concat(concat(concat(head, "all items met — host converged by applying ", to_string(length(applied)), " write(s), now settled:\n"), join(map(applied, w => concat("  - applied: ", w, "\n")), "")))
+    }
     GoalDiverged { deviations: ds } =>
       concat(head, "drift (the apply's work):\n", join(map(non_empty_to_list(ds), x => concat("  - ", serving_deviation_text(x), "\n")), ""))
     GoalIndeterminate { known_deviations: ks, unknowns: us } =>
@@ -1659,6 +1704,165 @@ fn serving_assessment_receipt_text(a: ServingAssessment) -> String {
         join(map(non_empty_to_list(us), u => concat("  (unread) ", u.item, ": ", u.cause, "\n")), ""),
       )
     GoalAssessmentRefused { cause: c } => concat(head, "assessment refused: ", c.reason, "\n")
+  }
+}
+
+// ---------------------------------------------------------------------------
+// THE CONVERGE'S DIAGNOSTIC LEDGER (permanent evidence; butch false-settle)
+// ---------------------------------------------------------------------------
+//
+// A serving converge that reports "settled / all items met" while making ZERO host
+// writes has told us a VERDICT without telling us what it SAW. Butch (srv14, converge
+// run 46134427230) did exactly that — "all items met", zero host writes — against a host
+// the standalone observe (run 46133360500) had just read as 11 drift items (no capacity
+// home, no stores, no compute root, no authorized_keys). From that receipt alone we cannot
+// tell WHICH link is the earliest unjustified boundary: did the observation read the
+// required paths PRESENT (a read/transport that lies about a failed exec), read them ABSENT
+// yet mint no deviation (an assessment hole), or never demand them at all (an EMPTY desired
+// set for the host — the roster-vs-candidate rendering suspect)? A settled that cannot show
+// what it saw is itself the fail_closed gap, so the receipt must carry the evidence.
+//
+// This ledger prints, for every required serving item, the EXACT observed leg value the
+// assessment was handed (Established true/false/value, or Refused/Unread with its cause)
+// beside the PER-ITEM DECISION the assessment actually reached, plus the host and the shape
+// of the desired state it rendered for. It is EVIDENCE ONLY: it re-derives no verdict — the
+// decision still comes solely from serving_assess — so it is the reporting surface the design
+// asks for ("make missing or uncertain dependencies explicit"), NOT a second representation
+// of a governing constraint. When a line shows Established{false} on a path whose verdict
+// reads satisfied, that visible contradiction NAMES the boundary.
+
+fn serving_leg_bool_text(a: ObservationAttempt<Bool, ServingLegFailure>) -> String {
+  match a {
+    ObservationEstablished { observed: b } => if b { concat("Established{", "true", "}") } else { concat("Established{", "false", "}") }
+    ObservationRefused { cause: c } => concat("Refused{", c.cause, "}")
+  }
+}
+
+fn serving_leg_str_text(a: ObservationAttempt<String, ServingLegFailure>) -> String {
+  match a {
+    ObservationEstablished { observed: v } => concat("Established{\"", v, "\"}")
+    ObservationRefused { cause: c } => concat("Refused{", c.cause, "}")
+  }
+}
+
+// The authorized_keys content is SECRET (it carries the key material and the forced-command line);
+// the ledger names only its PRESENCE shape, never its value — the same leak guarantee the plan
+// receipt keeps (serving_assessment_receipt_text never prints a secret value). The per-item DECISION
+// (present/absent/unread, satisfied/diverged) is what the boundary hunt needs, not the key bytes.
+fn serving_leg_redacted_str_text(a: ObservationAttempt<String, ServingLegFailure>) -> String {
+  match a {
+    ObservationEstablished { observed: v } => if v == "" { concat("Established{", "empty", "}") } else { concat("Established{", "redacted", "}") }
+    ObservationRefused { cause: c } => concat("Refused{", c.cause, "}")
+  }
+}
+
+fn serving_subject_value_text(v: ServingSubjectValue) -> String {
+  match v {
+    SubjectValueSkipped => "Skipped(no subject)"
+    SubjectValueRead { read: r } => serving_leg_str_text(a: r)
+    SubjectValueUnread { cause: c } => concat("Unread{", c, "}")
+  }
+}
+
+fn serving_opt_present_text(o: String?) -> String {
+  match o { Present { value: _ } => "present"  Absent => "ABSENT" }
+}
+
+// The item NAMES the assessment itself reached in each arm. Taken from serving_assess's own
+// output, never recomputed here — so a contradiction with the legs is the assessment's to own.
+fn serving_assessment_deviation_items(a: ServingAssessment) -> List<String> {
+  match a {
+    GoalDiverged { deviations: ds } => map(non_empty_to_list(ds), x => serving_deviation_item(dev: x))
+    GoalIndeterminate { known_deviations: ks, unknowns: _ } => map(non_empty_to_list(ks), x => serving_deviation_item(dev: x))
+    _ => []
+  }
+}
+
+fn serving_assessment_unknown_items(a: ServingAssessment) -> List<String> {
+  match a {
+    GoalIndeterminate { known_deviations: _, unknowns: us } => map(non_empty_to_list(us), u => u.item)
+    _ => []
+  }
+}
+
+// The per-line flag, derived from the assessment's OWN deviation/unknown item names — never an
+// independently-decided "satisfied". A line whose exact item is reported as a deviation is DIVERGED;
+// as an unknown, UNREAD; otherwise NO-DEVIATION-FLAGGED, which states only that the assessment flagged
+// no deviation under THIS exact item name — it is NOT a claim of satisfaction. The authoritative record
+// of what diverges is the DEV/UNREAD dump below (serving_assessment_deviation_list / _unknown_list), which
+// carries every deviation under the item name its own check minted (account.uid, store.root.mode,
+// group.gid_taken ...). A presence line like `account` legitimately shows NO-DEVIATION-FLAGGED while the
+// DEV dump names `account.uid`: the coarse line is observational, the dump is the verdict. This keeps ONE
+// authority over "what diverged" (gunbc.design_argument::single_authority) and never fabricates a positive
+// (gunbc.design_argument::fail_closed): nothing here can print "satisfied".
+fn serving_item_decision(item: String, dev_items: List<String>, unk_items: List<String>) -> String {
+  if any(dev_items, x => x == item) { "DIVERGED" }
+  else if any(unk_items, x => x == item) { "UNREAD" }
+  else { "NO-DEVIATION-FLAGGED" }
+}
+
+// The per-item evidence, one line each: the observed leg value the assessment had, then the honest flag
+// derived from the assessment's own deviations (never "satisfied"). On a bare host the presence legs print
+// Established{false} => DIVERGED — the smoking gun the butch investigation needs — and every divergent
+// item is named in full in the DEV/UNREAD dump.
+fn serving_diagnostic_ledger_text(host_name: String, d: RemoteBuildServingDesired, o: ServingObserved, a: ServingAssessment) -> String {
+  let dev_items = serving_assessment_deviation_items(a: a)
+  let unk_items = serving_assessment_unknown_items(a: a)
+  let line = (item, leg) => concat("  ", item, ": ", leg, " => ", serving_item_decision(item: item, dev_items: dev_items, unk_items: unk_items), "\n")
+  let header = concat(
+    "serving-diagnostic host=", host_name,
+    " forced_command=", serving_opt_present_text(o: d.forced_command_line),
+    " desired[store_root=", d.store_root,
+    ", store_staging=", d.store_staging,
+    ", checkout=", d.checkout_dir,
+    ", serve_binary=", d.serve_binary,
+    ", scratch=", d.scratch_root_dir,
+    ", compute_attempts=", d.compute_attempts_dir,
+    ", ledger_dirs=", to_string(count(d.ledger_dirs)),
+    ", group_members=", to_string(count(d.group_members)), "]\n",
+  )
+  let items = concat(
+    concat(
+      concat(
+        concat(
+          concat(
+            concat(
+              concat(
+                concat(
+                  concat(
+                    concat(
+                      line("store.root", serving_leg_bool_text(a: o.store_root)),
+                      line("store.staging", serving_leg_bool_text(a: o.store_staging))),
+                    line("scratch.root", serving_leg_bool_text(a: o.scratch_root))),
+                  line("compute.attempts", serving_leg_bool_text(a: o.compute_attempts))),
+                line("seed.serve_binary", serving_leg_bool_text(a: o.serve_binary))),
+              line("checkout", serving_leg_bool_text(a: o.checkout))),
+            line("toolchain", serving_leg_bool_text(a: o.toolchain))),
+          line("account", serving_leg_str_text(a: o.passwd))),
+        line("group.members", serving_leg_str_text(a: o.group))),
+      line("authorized_keys.forced_command", serving_leg_redacted_str_text(a: o.authorized_keys))),
+    line("host.arch", serving_leg_str_text(a: o.target_arch)),
+  )
+  let dev_lines = map(serving_assessment_deviation_list(a: a), x => concat("  DEV ", serving_deviation_text(dev: x), "\n"))
+  let unk_lines = map(serving_assessment_unknown_list(a: a), u => concat("  UNREAD ", u.item, ": ", u.cause, "\n"))
+  concat(header, concat(items, concat(join(dev_lines, ""), join(unk_lines, ""))))
+}
+
+// The deviation / unknown LISTs (not just their names) for the ledger's verbatim dump, so every
+// item the assessment judged — the modes, ledger rows, slice, linger, identity, seats, revisions
+// — is named in full, never hidden behind the presence-only lines above.
+fn serving_assessment_deviation_list(a: ServingAssessment) -> List<ServingDeviation> {
+  match a {
+    GoalDiverged { deviations: ds } => non_empty_to_list(ds)
+    GoalIndeterminate { known_deviations: ks, unknowns: _ } => non_empty_to_list(ks)
+    _ => []
+  }
+}
+
+fn serving_assessment_unknown_list(a: ServingAssessment) -> List<ServingUnknown> {
+  match a {
+    GoalIndeterminate { known_deviations: _, unknowns: us } => non_empty_to_list(us)
+    _ => []
   }
 }
 
@@ -1778,6 +1982,7 @@ fn serving_observed_from_reads(
   store_staging_mode: ObservationAttempt<String, ServingLegFailure>,
   scratch_root: ObservationAttempt<Bool, ServingLegFailure>,
   scratch_root_mode: ObservationAttempt<String, ServingLegFailure>,
+  compute_attempts: ObservationAttempt<Bool, ServingLegFailure>,
   serve_binary: ObservationAttempt<Bool, ServingLegFailure>,
   checkout: ObservationAttempt<Bool, ServingLegFailure>,
   toolchain: ObservationAttempt<Bool, ServingLegFailure>,
@@ -1833,6 +2038,7 @@ fn serving_observed_from_reads(
     store_staging_mode: serving_elevation_gate_str(elevation, "store.staging.mode", store_staging_mode),
     scratch_root: serving_elevation_gate_bool(elevation, "scratch.root", scratch_root),
     scratch_root_mode: serving_elevation_gate_str(elevation, "scratch.root.mode", scratch_root_mode),
+    compute_attempts: serving_elevation_gate_bool(elevation, "compute.attempts", compute_attempts),
     serve_binary: serve_binary_g,
     checkout: checkout_g,
     toolchain: serving_elevation_gate_bool(elevation, "toolchain", toolchain),
