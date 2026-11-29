@@ -52,13 +52,16 @@ use crate::v1_std_core::ExprData::*;
 use crate::v1_std_core::InferredNode::{CompilerError, Resolved, TypeVariable};
 pub use crate::v1_std_core::ParsedModuleItemKind;
 use crate::v1_std_core::ParsedModuleItemKind::*;
+use crate::v1_std_core::ShadowedVisibleName::{
+    ShadowsImportedMember, ShadowsModuleDeclaration, ShadowsModuleRoot,
+};
 pub use crate::v1_std_core::{
     authored_name_at, declaration_provenance_of, empty_intern_table, find_child_named, intern,
     intern_find, intern_str, kernel_span, merge_intern_tables, module_path_segments,
     param_node_name_at, param_node_type_expr, preserve_outer_optional_cardinality,
     qualified_last_segment, resolved_node_is_kernel_identity_for_name, source_text_at, Cardinality,
     CompilerDiagnostic, Connective, DeclarationMarker, ExprData, InferredNode, InternTable,
-    NewlineIndex, Node,
+    NewlineIndex, Node, ShadowedVisibleName,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -363,6 +366,8 @@ pub struct SymbolIndex {
     pub type_head_exposures: Rc<HashMap<String, Rc<TypeHeadExposure>>>,
     pub file_modules: Rc<HashMap<String, String>>,
     pub module_named_imports: Rc<HashMap<String, Rc<HashMap<String, String>>>>,
+    pub module_all_imports: Rc<HashMap<String, Rc<Vec<String>>>>,
+    pub module_roots: Rc<HashMap<String, bool>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -380,6 +385,8 @@ pub fn empty_symbol_index() -> Rc<SymbolIndex> {
         type_head_exposures: v1_rt::rc_empty_map::<String, Rc<TypeHeadExposure>>(),
         file_modules: v1_rt::rc_empty_map::<String, String>(),
         module_named_imports: v1_rt::rc_empty_map::<String, Rc<HashMap<String, String>>>(),
+        module_all_imports: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
+        module_roots: v1_rt::rc_empty_map::<String, bool>(),
     })
 }
 
@@ -507,6 +514,68 @@ pub fn declared_module_owner(index: Rc<SymbolIndex>, name: String) -> Option<Str
             Some(_) => Some(owner.clone()),
             std::option::Option::None => std::option::Option::None,
         }
+    }
+}
+
+pub fn module_level_name_shadowed(
+    index: Rc<SymbolIndex>,
+    module_path: String,
+    binder: String,
+) -> Option<Rc<ShadowedVisibleName>> {
+    match symbol_index_lookup(
+        index.clone(),
+        v1_rt::concat(
+            v1_rt::concat(module_path.clone(), ".".to_string()),
+            binder.clone(),
+        ),
+    ) {
+        Some(declared) => Some(Rc::new(ShadowedVisibleName::ShadowsModuleDeclaration {
+            module_path: module_path.clone(),
+            span: declared.span.clone(),
+        })),
+        std::option::Option::None => match symbol_index_named_import_source(
+            index.clone(),
+            module_path.clone(),
+            binder.clone(),
+        ) {
+            Some(source) => Some(Rc::new(ShadowedVisibleName::ShadowsImportedMember {
+                module_path: source.clone(),
+            })),
+            std::option::Option::None => {
+                let all_import_sources =
+                    match v1_rt::map_get(&index.module_all_imports.clone(), module_path.clone()) {
+                        Some(sources) => Rc::new({
+                            let mut __result = Vec::new();
+                            for source in sources.iter().cloned() {
+                                if (symbol_index_lookup(
+                                    index.clone(),
+                                    v1_rt::concat(
+                                        v1_rt::concat(source.clone(), ".".to_string()),
+                                        binder.clone(),
+                                    ),
+                                ) != std::option::Option::None)
+                                {
+                                    __result.push(source);
+                                }
+                            }
+                            __result
+                        }),
+                        std::option::Option::None => Rc::new(vec![]),
+                    };
+                match all_import_sources.clone().first().cloned() {
+                    Some(source) => Some(Rc::new(ShadowedVisibleName::ShadowsImportedMember {
+                        module_path: source.clone(),
+                    })),
+                    std::option::Option::None => {
+                        if v1_rt::map_has(&index.module_roots.clone(), binder.clone()) {
+                            Some(Rc::new(ShadowedVisibleName::ShadowsModuleRoot))
+                        } else {
+                            std::option::Option::None
+                        }
+                    }
+                }
+            }
+        },
     }
 }
 
@@ -734,6 +803,8 @@ pub fn symbol_index_insert(
         let __rb_5_0 = index.type_head_exposures.clone();
         let __rb_6_0 = index.file_modules.clone();
         let __rb_7_0 = index.module_named_imports.clone();
+        let __rb_8_0 = index.module_all_imports.clone();
+        let __rb_9_0 = index.module_roots.clone();
         let mut __rb_h = index;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
@@ -745,6 +816,8 @@ pub fn symbol_index_insert(
                 __rb_r.type_head_exposures = __rb_5_0;
                 __rb_r.file_modules = __rb_6_0;
                 __rb_r.module_named_imports = __rb_7_0;
+                __rb_r.module_all_imports = __rb_8_0;
+                __rb_r.module_roots = __rb_9_0;
             }
             None => {
                 __rb_h = Rc::new(SymbolIndex {
@@ -756,6 +829,8 @@ pub fn symbol_index_insert(
                     type_head_exposures: __rb_5_0,
                     file_modules: __rb_6_0,
                     module_named_imports: __rb_7_0,
+                    module_all_imports: __rb_8_0,
+                    module_roots: __rb_9_0,
                 });
             }
         }
@@ -788,6 +863,8 @@ pub fn symbol_index_insert_decl(
         let __rb_5_0 = index.type_head_exposures.clone();
         let __rb_6_0 = index.file_modules.clone();
         let __rb_7_0 = index.module_named_imports.clone();
+        let __rb_8_0 = index.module_all_imports.clone();
+        let __rb_9_0 = index.module_roots.clone();
         let mut __rb_h = index;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
@@ -799,6 +876,8 @@ pub fn symbol_index_insert_decl(
                 __rb_r.type_head_exposures = __rb_5_0;
                 __rb_r.file_modules = __rb_6_0;
                 __rb_r.module_named_imports = __rb_7_0;
+                __rb_r.module_all_imports = __rb_8_0;
+                __rb_r.module_roots = __rb_9_0;
             }
             None => {
                 __rb_h = Rc::new(SymbolIndex {
@@ -810,6 +889,8 @@ pub fn symbol_index_insert_decl(
                     type_head_exposures: __rb_5_0,
                     file_modules: __rb_6_0,
                     module_named_imports: __rb_7_0,
+                    module_all_imports: __rb_8_0,
+                    module_roots: __rb_9_0,
                 });
             }
         }
@@ -839,6 +920,8 @@ pub fn symbol_index_insert_service(
         let __rb_5_0 = index.type_head_exposures.clone();
         let __rb_6_0 = index.file_modules.clone();
         let __rb_7_0 = index.module_named_imports.clone();
+        let __rb_8_0 = index.module_all_imports.clone();
+        let __rb_9_0 = index.module_roots.clone();
         let mut __rb_h = index;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
@@ -850,6 +933,8 @@ pub fn symbol_index_insert_service(
                 __rb_r.type_head_exposures = __rb_5_0;
                 __rb_r.file_modules = __rb_6_0;
                 __rb_r.module_named_imports = __rb_7_0;
+                __rb_r.module_all_imports = __rb_8_0;
+                __rb_r.module_roots = __rb_9_0;
             }
             None => {
                 __rb_h = Rc::new(SymbolIndex {
@@ -861,6 +946,8 @@ pub fn symbol_index_insert_service(
                     type_head_exposures: __rb_5_0,
                     file_modules: __rb_6_0,
                     module_named_imports: __rb_7_0,
+                    module_all_imports: __rb_8_0,
+                    module_roots: __rb_9_0,
                 });
             }
         }

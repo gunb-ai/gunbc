@@ -12,8 +12,8 @@ use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::v1_std_core::CompilerDiagnostic::{
     CircularDependency, DuplicateDeclaration, DuplicateModule, ImportCollidesWithKernelName,
-    ImportShadowedByLocalDefinition, KernelMintDeclarationAmbiguousAtImport, MissingExport,
-    UnresolvedImport,
+    ImportMemberNotDeclaredByModule, ImportShadowedByLocalDefinition,
+    KernelMintDeclarationAmbiguousAtImport, MissingExport, UnresolvedImport,
 };
 use crate::v1_std_core::Connective::{Conj, Disj, NoConnective};
 use crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration;
@@ -630,6 +630,47 @@ pub fn resolve_import(
                         __result
                     })
                 };
+                let carried_set = carried_member_names(target_mod.clone(), source_indices.clone());
+                let false_member_diags = if crate::v1_std_core::import_is_all(import.clone()) {
+                    Rc::new(vec![])
+                } else {
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for child in Rc::new({
+                            let mut __result = Vec::new();
+                            for child in import.children.clone().iter().cloned() {
+                                if {
+                                    let member = crate::v1_std_core::authored_name_at(
+                                        source_indices.clone(),
+                                        child.clone(),
+                                    );
+                                    (map_has(kernel_type_set(), member.clone())
+                                        && (map_has(carried_set.clone(), member.clone()) == false))
+                                } {
+                                    __result.push(child);
+                                }
+                            }
+                            __result
+                        })
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(crate::v1_std_core::make_error_node(
+                                Rc::new(CompilerDiagnostic::ImportMemberNotDeclaredByModule {
+                                    name: crate::v1_std_core::authored_name_at(
+                                        source_indices.clone(),
+                                        child.clone(),
+                                    ),
+                                    module_path: import_path.clone(),
+                                    importing_module: importing_module.clone(),
+                                    span: child.span.clone(),
+                                }),
+                                importing_module.clone(),
+                            ));
+                        }
+                        __result
+                    })
+                };
                 let type_decl_names =
                     module_type_declaration_names(target_mod.clone(), source_indices.clone());
                 let kernel_collision_diags = if crate::v1_std_core::import_is_all(import.clone()) {
@@ -685,12 +726,80 @@ pub fn resolve_import(
                         target_module: Some(target_mod.clone()),
                     }),
                     diagnostics: v1_rt::concat(
-                        v1_rt::concat(name_diags.clone(), shadow_diags.clone()),
-                        kernel_collision_diags.clone(),
+                        v1_rt::concat(
+                            v1_rt::concat(name_diags.clone(), shadow_diags.clone()),
+                            kernel_collision_diags.clone(),
+                        ),
+                        false_member_diags.clone(),
                     ),
                 })
             }
         }
+    }
+}
+
+pub fn carried_member_names(
+    module: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<HashMap<String, bool>> {
+    {
+        let item_names = Rc::new({
+            let mut __result = Vec::new();
+            for item in crate::v1_std_core::module_items(module.clone())
+                .iter()
+                .cloned()
+            {
+                __result.push(get_item_name(item.clone(), source_indices.clone()));
+            }
+            __result
+        });
+        let variant_names = Rc::new({
+            let mut __result = Vec::new();
+            for item in crate::v1_std_core::module_items(module.clone())
+                .iter()
+                .cloned()
+            {
+                __result.extend(
+                    (*get_variant_names(item.clone(), source_indices.clone()))
+                        .iter()
+                        .cloned(),
+                );
+            }
+            __result
+        });
+        let imported_names = Rc::new({
+            let mut __result = Vec::new();
+            for imp in crate::v1_std_core::module_imports(module.clone())
+                .iter()
+                .cloned()
+            {
+                __result.extend(
+                    (*if crate::v1_std_core::import_is_all(imp.clone()) {
+                        Rc::new(vec![])
+                    } else {
+                        crate::v1_std_core::import_specific_names_at(
+                            imp.clone(),
+                            source_indices.clone(),
+                        )
+                    })
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        v1_rt::concat(
+            v1_rt::concat(item_names.clone(), variant_names.clone()),
+            imported_names.clone(),
+        )
+        .iter()
+        .cloned()
+        .fold(
+            v1_rt::rc_empty_map::<String, bool>(),
+            |acc: Rc<HashMap<String, bool>>, member: String| {
+                v1_rt::rc_map_insert(acc, member.clone(), true)
+            },
+        )
     }
 }
 

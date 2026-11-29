@@ -24,6 +24,10 @@ use self::NodeFieldRole::*;
 use self::OperationModifier::*;
 use self::ParsedModuleItemKind::*;
 use self::ServiceConfigField::*;
+use self::ShadowedVisibleName::*;
+use self::ShadowingBinderKind::*;
+use self::ShadowingOccurrenceKind::*;
+use self::ShadowingOccurrenceOwner::*;
 use self::SpanLocation::*;
 use self::StringPart::*;
 use self::TokenShape::*;
@@ -555,6 +559,95 @@ pub struct TextFile {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
+pub enum ShadowingBinderKind {
+    LetBinder,
+    ParameterBinder {
+        module_path: String,
+        declaration: String,
+    },
+    LambdaParameterBinder,
+    PatternBinder,
+    PatternFieldShorthandBinder,
+    ForEachBinder,
+    TypeParameterBinder,
+}
+impl ShadowingBinderKind {
+    pub fn module_path(&self) -> String {
+        match self {
+            ShadowingBinderKind::LetBinder => panic!("no module_path on unit variant"),
+            ShadowingBinderKind::ParameterBinder {
+                module_path: __val, ..
+            } => __val.clone(),
+            ShadowingBinderKind::LambdaParameterBinder => panic!("no module_path on unit variant"),
+            ShadowingBinderKind::PatternBinder => panic!("no module_path on unit variant"),
+            ShadowingBinderKind::PatternFieldShorthandBinder => {
+                panic!("no module_path on unit variant")
+            }
+            ShadowingBinderKind::ForEachBinder => panic!("no module_path on unit variant"),
+            ShadowingBinderKind::TypeParameterBinder => panic!("no module_path on unit variant"),
+        }
+    }
+    pub fn declaration(&self) -> String {
+        match self {
+            ShadowingBinderKind::LetBinder => panic!("no declaration on unit variant"),
+            ShadowingBinderKind::ParameterBinder {
+                declaration: __val, ..
+            } => __val.clone(),
+            ShadowingBinderKind::LambdaParameterBinder => panic!("no declaration on unit variant"),
+            ShadowingBinderKind::PatternBinder => panic!("no declaration on unit variant"),
+            ShadowingBinderKind::PatternFieldShorthandBinder => {
+                panic!("no declaration on unit variant")
+            }
+            ShadowingBinderKind::ForEachBinder => panic!("no declaration on unit variant"),
+            ShadowingBinderKind::TypeParameterBinder => panic!("no declaration on unit variant"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum ShadowedVisibleName {
+    ShadowsEnclosingBinder {
+        span: Rc<SourceSpan>,
+    },
+    ShadowsModuleDeclaration {
+        module_path: String,
+        span: Rc<SourceSpan>,
+    },
+    ShadowsImportedMember {
+        module_path: String,
+    },
+    ShadowsSeedBuiltin,
+    ShadowsVisibleType {
+        module_path: String,
+    },
+    ShadowsModuleRoot,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum ShadowingOccurrenceOwner {
+    OwnedByBinderAt {
+        span: Rc<SourceSpan>,
+    },
+    OwnedByParameterOf {
+        module_path: String,
+        declaration: String,
+    },
+}
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(tag = "_variant")]
+pub enum ShadowingOccurrenceKind {
+    ShadowingBinderUse,
+    ShadowingRecordFieldShorthandUse,
+    ShadowingParameterLabel,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
 pub enum CompilerDiagnostic {
     UnresolvedImport {
         module_path: String,
@@ -979,6 +1072,41 @@ pub enum CompilerDiagnostic {
         name: String,
         span: Rc<SourceSpan>,
     },
+    BinderShadowsVisibleName {
+        binder: String,
+        binder_kind: Rc<ShadowingBinderKind>,
+        shadowed: Rc<ShadowedVisibleName>,
+        enclosing_declaration: String,
+        span: Rc<SourceSpan>,
+    },
+    ShadowingBinderOccurrence {
+        binder: String,
+        owner: Rc<ShadowingOccurrenceOwner>,
+        occurrence: ShadowingOccurrenceKind,
+        span: Rc<SourceSpan>,
+    },
+    ShadowingBinderTally {
+        binder: String,
+        uses: i64,
+        span: Rc<SourceSpan>,
+    },
+    PatternConstructorForeignToScrutinee {
+        constructor: String,
+        scrutinee_type: String,
+        span: Rc<SourceSpan>,
+    },
+    VariantSpellingElectedByExpectedType {
+        name: String,
+        chosen_path: String,
+        unexpected_reading: String,
+        span: Rc<SourceSpan>,
+    },
+    ImportMemberNotDeclaredByModule {
+        name: String,
+        module_path: String,
+        importing_module: String,
+        span: Rc<SourceSpan>,
+    },
     DeclarationRealizationProfile {
         grain: String,
         modules: i64,
@@ -1170,6 +1298,12 @@ pub fn diagnostic_to_span(d: Rc<CompilerDiagnostic>) -> Rc<SourceSpan> {
         CompilerDiagnostic::TypeNameCarriesNoRecordConstructor { span: s, .. } => s.clone(),
         CompilerDiagnostic::DeclarationRealizationGap { span: s, .. } => s.clone(),
         CompilerDiagnostic::DeclarationRealizationProfile { span: s, .. } => s.clone(),
+        CompilerDiagnostic::BinderShadowsVisibleName { span: s, .. } => s.clone(),
+        CompilerDiagnostic::ShadowingBinderOccurrence { span: s, .. } => s.clone(),
+        CompilerDiagnostic::ShadowingBinderTally { span: s, .. } => s.clone(),
+        CompilerDiagnostic::PatternConstructorForeignToScrutinee { span: s, .. } => s.clone(),
+        CompilerDiagnostic::ImportMemberNotDeclaredByModule { span: s, .. } => s.clone(),
+        CompilerDiagnostic::VariantSpellingElectedByExpectedType { span: s, .. } => s.clone(),
     }
 }
 
@@ -1259,7 +1393,172 @@ pub fn diagnostic_to_message(d: Rc<CompilerDiagnostic>) -> String {
     CompilerDiagnostic::TypeNameCarriesNoRecordConstructor { type_name: t, declared_variants: vs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("record literal names '".to_string(), t.clone()), "' which declares no record constructor: '".to_string()), t.clone()), "' is a union with variants [".to_string()), vs.clone().join(&", ".to_string())), "]; construct one of its variants instead (gunbc.design_argument::guarantee_ladder: a value inhabits its declared type)".to_string()),
     CompilerDiagnostic::DeclarationRealizationGap { reader: r, target_module: m, name: n, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("read outside the realized set: reading check '".to_string(), r.clone()), "' asked for the row of declaration '".to_string()), n.clone()), "' in module '".to_string()), m.clone()), "', which no demanded declaration names; realization refused instead of reporting it absent (declare the edge from '".to_string()), r.clone()), "' to '".to_string()), n.clone()), "' in v1.compiler.infer realization_edges, or the read is a silent miss)".to_string()),
     CompilerDiagnostic::DeclarationRealizationProfile { grain: g, summary: s, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat("declaration-grain realization [".to_string(), g.clone()), "]: ".to_string()), s.clone()),
+    CompilerDiagnostic::BinderShadowsVisibleName { binder: b, binder_kind: k, shadowed: v, enclosing_declaration: e, span: sp, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("binder '".to_string(), b.clone()), "' (".to_string()), shadowing_binder_kind_label(k.clone())), ") shadows ".to_string()), shadowed_visible_name_label(v.clone(), b.clone())), ": a binder may not hide a name already visible where it is introduced, because the bare name then means two things in one scope; rename the binder [shadowing class=".to_string()), shadowed_visible_name_class(v.clone())), " binder=".to_string()), b.clone()), " kind=".to_string()), shadowing_binder_kind_key(k.clone())), " site=".to_string()), shadowing_span_key(sp.clone())), " owner=".to_string()), shadowing_binder_kind_owner(k.clone())), " in=".to_string()), e.clone()), " shadows=".to_string()), shadowed_binder_site_key(v.clone())), "]".to_string()),
+    CompilerDiagnostic::ShadowingBinderTally { binder: b, uses: n, span: sp, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("the refused shadowing binder '".to_string(), b.clone()), "' owns ".to_string()), (n.clone()).to_string()), " occurrence(s) in its declaration [shadowing-tally binder=".to_string()), b.clone()), " uses=".to_string()), (n.clone()).to_string()), " site=".to_string()), shadowing_span_key(sp.clone())), "]".to_string()),
+    CompilerDiagnostic::VariantSpellingElectedByExpectedType { name: n, chosen_path: p, unexpected_reading: r, span: sp, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("'".to_string(), n.clone()), "' has more than one meaning here: the expected type elects '".to_string()), p.clone()), "', while the spelling alone reads ".to_string()), r.clone()), "; write '".to_string()), p.clone()), "' [elected-variant name=".to_string()), n.clone()), " path=".to_string()), p.clone()), " site=".to_string()), shadowing_span_key(sp.clone())), "]".to_string()),
+    CompilerDiagnostic::ImportMemberNotDeclaredByModule { name: n, module_path: m, importing_module: i, span: sp, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("import of '".to_string(), n.clone()), "' from module '".to_string()), m.clone()), "' (imported by '".to_string()), i.clone()), "') names a member that module neither declares nor imports: the bare '".to_string()), n.clone()), "' is the kernel name whatever the import says, so the import is a second spelling of a fact it does not carry; delete the member [false-import-member name=".to_string()), n.clone()), " module=".to_string()), m.clone()), " site=".to_string()), shadowing_span_key(sp.clone())), "]".to_string()),
+    CompilerDiagnostic::PatternConstructorForeignToScrutinee { constructor: c, scrutinee_type: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("pattern constructor '".to_string(), c.clone()), "' does not belong to the scrutinee's type '".to_string()), t.clone()), "': a pattern names a constructor of the value it matches, and this one could only fail at run time".to_string()),
+    CompilerDiagnostic::ShadowingBinderOccurrence { binder: b, owner: o, occurrence: k, span: sp, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("occurrence of the refused shadowing binder '".to_string(), b.clone()), "' [shadowing-occurrence binder=".to_string()), b.clone()), " kind=".to_string()), shadowing_occurrence_kind_key(k.clone())), " owner=".to_string()), shadowing_occurrence_owner_key(o.clone())), " site=".to_string()), shadowing_span_key(sp.clone())), "]".to_string()),
 }
+}
+
+pub fn shadowing_span_key(span: Rc<SourceSpan>) -> String {
+    v1_rt::concat(
+        v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(span.file.clone(), "@".to_string()),
+                (span.start.clone()).to_string(),
+            ),
+            "-".to_string(),
+        ),
+        (span.end.clone()).to_string(),
+    )
+}
+
+pub fn shadowing_binder_kind_label(kind: Rc<ShadowingBinderKind>) -> String {
+    match (*kind.clone()).clone() {
+        ShadowingBinderKind::LetBinder => "let binder".to_string(),
+        ShadowingBinderKind::ParameterBinder { declaration: d, .. } => v1_rt::concat(
+            v1_rt::concat("parameter of '".to_string(), d.clone()),
+            "'".to_string(),
+        ),
+        ShadowingBinderKind::LambdaParameterBinder => "lambda parameter".to_string(),
+        ShadowingBinderKind::PatternBinder => "match-pattern binder".to_string(),
+        ShadowingBinderKind::PatternFieldShorthandBinder => {
+            "match-pattern field shorthand binder".to_string()
+        }
+        ShadowingBinderKind::ForEachBinder => "for-each binder".to_string(),
+        ShadowingBinderKind::TypeParameterBinder => "type parameter".to_string(),
+    }
+}
+
+pub fn shadowing_binder_kind_key(kind: Rc<ShadowingBinderKind>) -> String {
+    match (*kind.clone()).clone() {
+        ShadowingBinderKind::LetBinder => "let".to_string(),
+        ShadowingBinderKind::ParameterBinder { .. } => "parameter".to_string(),
+        ShadowingBinderKind::LambdaParameterBinder => "lambda".to_string(),
+        ShadowingBinderKind::PatternBinder => "pattern".to_string(),
+        ShadowingBinderKind::PatternFieldShorthandBinder => "pattern-shorthand".to_string(),
+        ShadowingBinderKind::ForEachBinder => "for-each".to_string(),
+        ShadowingBinderKind::TypeParameterBinder => "type-parameter".to_string(),
+    }
+}
+
+pub fn shadowing_binder_kind_owner(kind: Rc<ShadowingBinderKind>) -> String {
+    match (*kind.clone()).clone() {
+        ShadowingBinderKind::ParameterBinder {
+            module_path: m,
+            declaration: d,
+            ..
+        } => v1_rt::concat(v1_rt::concat(m.clone(), ".".to_string()), d.clone()),
+        _ => "-".to_string(),
+    }
+}
+
+pub fn shadowed_visible_name_class(shadowed: Rc<ShadowedVisibleName>) -> String {
+    match (*shadowed.clone()).clone() {
+        ShadowedVisibleName::ShadowsEnclosingBinder { span: _, .. } => "a".to_string(),
+        ShadowedVisibleName::ShadowsModuleDeclaration { .. } => "b".to_string(),
+        ShadowedVisibleName::ShadowsImportedMember { module_path: _, .. } => "c".to_string(),
+        ShadowedVisibleName::ShadowsSeedBuiltin => "d".to_string(),
+        ShadowedVisibleName::ShadowsVisibleType { module_path: _, .. } => "e".to_string(),
+        ShadowedVisibleName::ShadowsModuleRoot => "f".to_string(),
+    }
+}
+
+pub fn shadowed_visible_name_label(shadowed: Rc<ShadowedVisibleName>, name: String) -> String {
+    match (*shadowed.clone()).clone() {
+        ShadowedVisibleName::ShadowsEnclosingBinder { span: sp, .. } => v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat("the enclosing binder '".to_string(), name.clone()),
+                "' at ".to_string(),
+            ),
+            shadowing_span_key(sp.clone()),
+        ),
+        ShadowedVisibleName::ShadowsModuleDeclaration {
+            module_path: m,
+            span: sp,
+            ..
+        } => v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat("the module-level declaration '".to_string(), m.clone()),
+                        ".".to_string(),
+                    ),
+                    name.clone(),
+                ),
+                "' at ".to_string(),
+            ),
+            shadowing_span_key(sp.clone()),
+        ),
+        ShadowedVisibleName::ShadowsImportedMember { module_path: m, .. } => v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat("the imported member '".to_string(), m.clone()),
+                    ".".to_string(),
+                ),
+                name.clone(),
+            ),
+            "'".to_string(),
+        ),
+        ShadowedVisibleName::ShadowsSeedBuiltin => v1_rt::concat(
+            v1_rt::concat("the seed builtin '".to_string(), name.clone()),
+            "', which has no declaration".to_string(),
+        ),
+        ShadowedVisibleName::ShadowsVisibleType { module_path: m, .. } => v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat("the visible type '".to_string(), m.clone()),
+                    ".".to_string(),
+                ),
+                name.clone(),
+            ),
+            "'".to_string(),
+        ),
+        ShadowedVisibleName::ShadowsModuleRoot => v1_rt::concat(
+            v1_rt::concat("the module root segment '".to_string(), name.clone()),
+            "'".to_string(),
+        ),
+    }
+}
+
+pub fn shadowed_binder_site_key(shadowed: Rc<ShadowedVisibleName>) -> String {
+    match (*shadowed.clone()).clone() {
+        ShadowedVisibleName::ShadowsEnclosingBinder { span: sp, .. } => {
+            shadowing_span_key(sp.clone())
+        }
+        _ => "-".to_string(),
+    }
+}
+
+pub fn shadowing_occurrence_kind_key(kind: ShadowingOccurrenceKind) -> String {
+    match kind.clone() {
+        ShadowingOccurrenceKind::ShadowingBinderUse => "use".to_string(),
+        ShadowingOccurrenceKind::ShadowingRecordFieldShorthandUse => {
+            "field-shorthand-use".to_string()
+        }
+        ShadowingOccurrenceKind::ShadowingParameterLabel => "label".to_string(),
+    }
+}
+
+pub fn shadowing_occurrence_owner_key(owner: Rc<ShadowingOccurrenceOwner>) -> String {
+    match (*owner.clone()).clone() {
+        ShadowingOccurrenceOwner::OwnedByBinderAt { span: sp, .. } => {
+            shadowing_span_key(sp.clone())
+        }
+        ShadowingOccurrenceOwner::OwnedByParameterOf {
+            module_path: m,
+            declaration: d,
+            ..
+        } => v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat("parameter-of:".to_string(), m.clone()),
+                ".".to_string(),
+            ),
+            d.clone(),
+        ),
+    }
 }
 
 pub fn is_where_refinement_unenforced_advisory_reason(reason: String) -> bool {
@@ -1645,6 +1944,34 @@ pub fn diagnostic_disposition(d: Rc<CompilerDiagnostic>) -> Rc<DiagnosticDisposi
     CompilerDiagnostic::DeclarationRealizationProfile { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityNonError,
     gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
+}),
+    CompilerDiagnostic::BinderShadowsVisibleName { .. } => Rc::new(DiagnosticDisposition {
+    severity: DiagnosticSeverity::SeverityError,
+    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
+}),
+    CompilerDiagnostic::ShadowingBinderTally { .. } => Rc::new(DiagnosticDisposition {
+    severity: DiagnosticSeverity::SeverityNonError,
+    gate: Rc::new(DiagnosticGateDisposition::GateRenderedUncounted {
+    reason: "the occurrence count a rename of a refused shadowing binder must match, so a channel that lost rows refuses the rename".to_string(),
+}),
+}),
+    CompilerDiagnostic::PatternConstructorForeignToScrutinee { .. } => Rc::new(DiagnosticDisposition {
+    severity: DiagnosticSeverity::SeverityError,
+    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
+}),
+    CompilerDiagnostic::ImportMemberNotDeclaredByModule { .. } => Rc::new(DiagnosticDisposition {
+    severity: DiagnosticSeverity::SeverityError,
+    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
+}),
+    CompilerDiagnostic::VariantSpellingElectedByExpectedType { .. } => Rc::new(DiagnosticDisposition {
+    severity: DiagnosticSeverity::SeverityError,
+    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
+}),
+    CompilerDiagnostic::ShadowingBinderOccurrence { .. } => Rc::new(DiagnosticDisposition {
+    severity: DiagnosticSeverity::SeverityNonError,
+    gate: Rc::new(DiagnosticGateDisposition::GateRenderedUncounted {
+    reason: "the rename plan of a refused shadowing binder: each occurrence its binder owns, read off the resolution that bound it".to_string(),
+}),
 }),
 }
 }
@@ -5854,6 +6181,12 @@ pub struct ShellTransport;
 pub struct FileTransport;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UndeclaredTransport;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ShadowingBinderUse;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ShadowingRecordFieldShorthandUse;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ShadowingParameterLabel;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SeverityError;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

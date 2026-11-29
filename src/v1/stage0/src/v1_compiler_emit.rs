@@ -74,6 +74,7 @@ pub use crate::v1_compiler_emit_core_support::{
     to_screaming_snake, to_snake, to_string, to_string_helper, unique_strings, EmitResult,
     TestProjection,
 };
+pub use crate::v1_compiler_infer::LexicalBinderSite;
 pub use crate::v1_compiler_infer::{
     build_params_scope, call_param_caller_labels, extend_scope, is_where_refinement_type,
     resolved_type_name, InferScope,
@@ -561,6 +562,7 @@ pub fn empty_emit_scope() -> Rc<InferScope> {
         caller_decl_name: "".to_string(),
         in_flight_lambda_param_names: Rc::new(vec![]),
         enclosing_declared_type_param_names: Rc::new(vec![]),
+        lexical_binder_sites: v1_rt::rc_empty_map::<String, Rc<LexicalBinderSite>>(),
     })
 }
 
@@ -581,6 +583,7 @@ pub fn module_emit_scope(typed_module: Rc<TypedModule>) -> Rc<InferScope> {
         caller_decl_name: "".to_string(),
         in_flight_lambda_param_names: Rc::new(vec![]),
         enclosing_declared_type_param_names: Rc::new(vec![]),
+        lexical_binder_sites: v1_rt::rc_empty_map::<String, Rc<LexicalBinderSite>>(),
     })
 }
 

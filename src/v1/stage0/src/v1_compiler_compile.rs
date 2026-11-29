@@ -79,7 +79,8 @@ use crate::v1_std_core::CallTargetIdentity::{
 };
 use crate::v1_std_core::Cardinality::*;
 use crate::v1_std_core::CompilerDiagnostic::{
-    InternalError, OccurrenceTransportViolation, TestCodeReferenced,
+    InternalError, OccurrenceTransportViolation, ShadowingBinderOccurrence, ShadowingBinderTally,
+    TestCodeReferenced,
 };
 use crate::v1_std_core::Connective::{Arrow, NoConnective};
 use crate::v1_std_core::DeclarationMarker::{TestMarked, Unmarked};
@@ -3479,6 +3480,54 @@ pub fn interpreter_blocking_diagnostic_messages_with_source_indices(
     })
 }
 
+pub fn is_rename_plan_diagnostic(d: Rc<CompilerDiagnostic>) -> bool {
+    match (*d.clone()).clone() {
+        CompilerDiagnostic::ShadowingBinderOccurrence { .. } => true,
+        CompilerDiagnostic::ShadowingBinderTally { .. } => true,
+        _ => false,
+    }
+}
+
+pub fn rename_plan_messages(
+    diagnostics: Rc<Vec<Rc<ErrorNode>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> String {
+    Rc::new({
+        let mut __result = Vec::new();
+        for d in Rc::new({
+            let mut __result = Vec::new();
+            for d in diagnostics.iter().cloned() {
+                if is_rename_plan_diagnostic(d.diagnostic.clone()) {
+                    __result.push(d);
+                }
+            }
+            __result
+        })
+        .iter()
+        .cloned()
+        {
+            __result.push(v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            "\n".to_string(),
+                            crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone()),
+                        ),
+                        " (".to_string(),
+                    ),
+                    crate::v1_std_core::render_span_location(
+                        crate::v1_std_core::diagnostic_to_span(d.diagnostic.clone()),
+                        source_indices.clone(),
+                    ),
+                ),
+                ")".to_string(),
+            ));
+        }
+        __result
+    })
+    .join(&"".to_string())
+}
+
 pub fn stage0_self_compile_refusal_message(
     subject: String,
     result: Rc<PipelineResult>,
@@ -3497,12 +3546,23 @@ pub fn stage0_self_compile_refusal_message(
             Some(v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
-                        v1_rt::concat(subject.clone(), " produced ".to_string()),
-                        (hard_messages.clone().len() as i64).to_string(),
+                        v1_rt::concat(
+                            v1_rt::concat(subject.clone(), " produced ".to_string()),
+                            (hard_messages.clone().len() as i64).to_string(),
+                        ),
+                        " hard diagnostic(s):\n".to_string(),
                     ),
-                    " hard diagnostic(s):\n".to_string(),
+                    hard_messages.clone().join(&"\n".to_string()),
                 ),
-                hard_messages.clone().join(&"\n".to_string()),
+                rename_plan_messages(
+                    result.diagnostics.clone(),
+                    result.newline_indices.clone().iter().cloned().fold(
+                        v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
+                        |acc: Rc<HashMap<String, Rc<NewlineIndex>>>, si: Rc<NewlineIndex>| {
+                            v1_rt::rc_map_insert(acc, si.file.clone(), si.clone())
+                        },
+                    ),
+                ),
             ))
         } else {
             if ((result.files.clone().len() as i64) == 0) {

@@ -458,9 +458,6 @@ pub fn compile_clean_diagnostic_histogram_key(d: &Rc<ErrorNode>) -> (String, Str
         CompilerDiagnostic::BinderShadowsVisibleName { .. } => "BinderShadowsVisibleName",
         CompilerDiagnostic::ShadowingBinderOccurrence { .. } => "ShadowingBinderOccurrence",
         CompilerDiagnostic::ShadowingBinderTally { .. } => "ShadowingBinderTally",
-        CompilerDiagnostic::BareOptionalConstructorAtDeclaredOptional { .. } => {
-            "BareOptionalConstructorAtDeclaredOptional"
-        }
         CompilerDiagnostic::PatternConstructorForeignToScrutinee { .. } => {
             "PatternConstructorForeignToScrutinee"
         }
@@ -642,9 +639,6 @@ pub fn compile_clean_diagnostic_histogram_key(d: &Rc<ErrorNode>) -> (String, Str
         CompilerDiagnostic::BinderShadowsVisibleName { binder, .. } => binder.clone(),
         CompilerDiagnostic::ShadowingBinderOccurrence { binder, .. } => binder.clone(),
         CompilerDiagnostic::ShadowingBinderTally { binder, .. } => binder.clone(),
-        CompilerDiagnostic::BareOptionalConstructorAtDeclaredOptional { constructor, .. } => {
-            constructor.clone()
-        }
         CompilerDiagnostic::PatternConstructorForeignToScrutinee { constructor, .. } => {
             constructor.clone()
         }
@@ -753,7 +747,6 @@ pub fn compile_clean_diagnostic_rendered_pair(d: &Rc<ErrorNode>) -> Option<(Stri
         CompilerDiagnostic::BinderShadowsVisibleName { .. } => None,
         CompilerDiagnostic::ShadowingBinderOccurrence { .. } => None,
         CompilerDiagnostic::ShadowingBinderTally { .. } => None,
-        CompilerDiagnostic::BareOptionalConstructorAtDeclaredOptional { .. } => None,
         CompilerDiagnostic::PatternConstructorForeignToScrutinee { .. } => None,
         CompilerDiagnostic::ImportMemberNotDeclaredByModule { .. } => None,
         CompilerDiagnostic::VariantSpellingElectedByExpectedType { .. } => None,

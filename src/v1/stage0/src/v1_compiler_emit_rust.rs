@@ -36567,13 +36567,15 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                         );
                     }
                 }
-                let optional_variant = (is_optional_variant_name(variant_surface_name.clone())
+                let variant_leaf =
+                    crate::v1_std_core::qualified_last_segment(variant_surface_name.clone());
+                let optional_variant = (is_optional_variant_name(variant_leaf.clone())
                     && ((is_optional_parent(bare_parent_enum.clone())
                         || is_optional_parent(effective_parent.clone()))
                         || (resolved_type.return_cardinality.clone()
                             == Cardinality::CardOptional)));
                 let rust_tn = if optional_variant.clone() {
-                    rust_optional_variant_spelling(variant_surface_name.clone())
+                    rust_optional_variant_spelling(variant_leaf.clone())
                 } else {
                     tn.clone()
                 };
@@ -36599,8 +36601,7 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                         return rust_witness_ctor_refusal_expr(r.clone())
                     }
                 };
-                if ((optional_variant.clone()
-                    && is_some_like_variant_name(variant_surface_name.clone()))
+                if ((optional_variant.clone() && is_some_like_variant_name(variant_leaf.clone()))
                     && ((fields.clone().len() as i64) == 1))
                 {
                     match fields.clone().first().cloned() {
@@ -43842,6 +43843,7 @@ pub fn shell_argv_emit_scope(
             caller_decl_name: empty.caller_decl_name.clone(),
             in_flight_lambda_param_names: empty.in_flight_lambda_param_names.clone(),
             enclosing_declared_type_param_names: empty.enclosing_declared_type_param_names.clone(),
+            lexical_binder_sites: empty.lexical_binder_sites.clone(),
         })
     }
 }

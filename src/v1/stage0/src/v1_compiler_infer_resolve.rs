@@ -25,10 +25,10 @@ pub use crate::v1_compiler_infer_env::{
     authored_name, bare_name_miss_diagnostic, declaration_ref_of_declaration_node,
     env_with_type_variable_bindings, is_recursive_type, is_recursive_type_by_name,
     is_recursive_type_for, lookup_binding_by_name, lookup_type, lookup_type_by_name,
-    lookup_type_for, lookup_unit_variant_phantom_type, substitute_type_slots,
-    substitute_type_slots_scoped, symbol_index_lookup, type_ref_measure_binding_authority,
-    width_resolution_declaration, TypeBinding, TypeEnv, TypeRefMeasureBinding,
-    UnitVariantContribution, UnitVariantPhantomLookup,
+    lookup_type_for, lookup_unit_variant_phantom_type, module_level_name_shadowed,
+    substitute_type_slots, substitute_type_slots_scoped, symbol_index_lookup,
+    type_ref_measure_binding_authority, width_resolution_declaration, TypeBinding, TypeEnv,
+    TypeRefMeasureBinding, UnitVariantContribution, UnitVariantPhantomLookup,
 };
 pub use crate::v1_compiler_infer_types::{
     child_type_node, is_declared_container_alias_spelling, is_type_expr_annotation,
@@ -38,8 +38,8 @@ use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::v1_std_core::Cardinality::{CardOptional, Required};
 use crate::v1_std_core::CompilerDiagnostic::{
-    ArityMismatch, InternalError, TypeAliasCycle, TypeArgumentKindMismatch,
-    TypeRefMeasureBindingDisagreement, UnlistedImportUse, UnresolvedType,
+    ArityMismatch, BinderShadowsVisibleName, InternalError, TypeAliasCycle,
+    TypeArgumentKindMismatch, TypeRefMeasureBindingDisagreement, UnlistedImportUse, UnresolvedType,
 };
 use crate::v1_std_core::Connective::{Arrow, Conj, Disj, NoConnective};
 use crate::v1_std_core::DeclarationMarker::Unmarked;
@@ -53,6 +53,10 @@ use crate::v1_std_core::ExprErrorKind::SemanticExprError;
 use crate::v1_std_core::InferredNode::{CompilerError, Resolved, TypeVariable};
 use crate::v1_std_core::MatchPattern::Wildcard;
 use crate::v1_std_core::ParsedModuleItemKind::{ModuleItemFunction, ModuleItemTypeDeclaration};
+use crate::v1_std_core::ShadowedVisibleName::{
+    ShadowsImportedMember, ShadowsModuleDeclaration, ShadowsVisibleType,
+};
+use crate::v1_std_core::ShadowingBinderKind::TypeParameterBinder;
 use crate::v1_std_core::StringPart::{Interpolation, Text};
 pub use crate::v1_std_core::{
     arg_name_at, arg_value, arm_body, arm_guard, arm_pattern, authored_name_at, default_ident_span,
@@ -71,7 +75,8 @@ pub use crate::v1_std_core::{
     string_type, transport_request_body, type_param_kind_property_name, undeclared_transport_node,
     unit_type, with_optional_cardinality, with_required_cardinality, Cardinality,
     CompilerDiagnostic, Connective, DeclarationMarker, ErrorNode, ExprData, ExprErrorKind,
-    InferredNode, MatchPattern, NewlineIndex, Node, ParsedModuleItemKind, StringPart,
+    InferredNode, MatchPattern, NewlineIndex, Node, ParsedModuleItemKind, ShadowedVisibleName,
+    ShadowingBinderKind, StringPart,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -3647,6 +3652,114 @@ pub fn fn_type_param_names(
     })
 }
 
+pub fn type_parameter_shadowed_type(
+    tp_name: String,
+    env: Rc<TypeEnv>,
+    module_name: String,
+) -> Option<Rc<ShadowedVisibleName>> {
+    if (crate::std_types::is_kernel_type(tp_name.clone())
+        || crate::std_types::is_container_type(tp_name.clone()))
+    {
+        Some(Rc::new(ShadowedVisibleName::ShadowsVisibleType {
+            module_path: "kernel".to_string(),
+        }))
+    } else {
+        match crate::v1_compiler_infer_env::module_level_name_shadowed(
+            env.symbol_index.clone(),
+            module_name,
+            tp_name.clone(),
+        )
+        .as_deref()
+        .cloned()
+        {
+            Some(ShadowedVisibleName::ShadowsModuleDeclaration { module_path: m, .. }) => {
+                Some(Rc::new(ShadowedVisibleName::ShadowsVisibleType {
+                    module_path: m.clone(),
+                }))
+            }
+            Some(ShadowedVisibleName::ShadowsImportedMember { module_path: m, .. }) => {
+                Some(Rc::new(ShadowedVisibleName::ShadowsVisibleType {
+                    module_path: m.clone(),
+                }))
+            }
+            _ => std::option::Option::None,
+        }
+    }
+}
+
+pub fn type_parameter_shadowing_diags(
+    item: Rc<Node>,
+    tp_names: Rc<Vec<String>>,
+    env: Rc<TypeEnv>,
+    module_name: String,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    {
+        let declaration =
+            crate::v1_std_core::authored_name_at(env.source_indices.clone(), item.clone());
+        Rc::new({
+            let mut __result = Vec::new();
+            for p in Rc::new({
+                let mut __result = Vec::new();
+                for p in item.params.clone().iter().cloned() {
+                    if {
+                        let mut __found = false;
+                        for t in tp_names.iter().cloned() {
+                            if (t.clone()
+                                == crate::v1_std_core::param_node_name_at(
+                                    p.clone(),
+                                    env.source_indices.clone(),
+                                ))
+                            {
+                                __found = true;
+                                break;
+                            }
+                        }
+                        __found
+                    } {
+                        __result.push(p);
+                    }
+                }
+                __result
+            })
+            .iter()
+            .cloned()
+            {
+                __result.extend(
+                    (*{
+                        let tp_name = crate::v1_std_core::param_node_name_at(
+                            p.clone(),
+                            env.source_indices.clone(),
+                        );
+                        match type_parameter_shadowed_type(
+                            tp_name.clone(),
+                            env.clone(),
+                            module_name.clone(),
+                        ) {
+                            Some(shadowed) => Rc::new(vec![crate::v1_std_core::make_error_node(
+                                Rc::new(CompilerDiagnostic::BinderShadowsVisibleName {
+                                    binder: tp_name.clone(),
+                                    binder_kind: Rc::new(ShadowingBinderKind::TypeParameterBinder),
+                                    shadowed: shadowed.clone(),
+                                    enclosing_declaration: v1_rt::concat(
+                                        v1_rt::concat(module_name.clone(), ".".to_string()),
+                                        declaration.clone(),
+                                    ),
+                                    span: crate::v1_std_core::node_name_span(p.clone()),
+                                }),
+                                module_name.clone(),
+                            )]),
+                            std::option::Option::None => Rc::new(vec![]),
+                        }
+                    })
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        })
+    }
+}
+
 pub fn first_duplicate_type_param_name(names: Rc<Vec<String>>) -> Option<String> {
     Rc::new({
         let mut __result = Vec::new();
@@ -4188,6 +4301,12 @@ pub fn resolve_item_types(
 }), module_name.clone())]),
     std::option::Option::None => Rc::new(vec![]),
 };
+        let type_param_shadow_diags = type_parameter_shadowing_diags(
+            item.clone(),
+            tp_names.clone(),
+            env.clone(),
+            module_name.clone(),
+        );
         let alias_cycle_diags = match v1_rt::map_get(
             &env.symbol_index.alias_cycles.clone(),
             v1_rt::concat(
@@ -4663,7 +4782,10 @@ pub fn resolve_item_types(
                                     v1_rt::concat(
                                         v1_rt::concat(
                                             v1_rt::concat(
-                                                collision_diags.clone(),
+                                                v1_rt::concat(
+                                                    collision_diags.clone(),
+                                                    type_param_shadow_diags.clone(),
+                                                ),
                                                 alias_cycle_diags.clone(),
                                             ),
                                             param_diags.clone(),

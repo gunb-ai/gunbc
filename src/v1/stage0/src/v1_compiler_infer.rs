@@ -242,13 +242,14 @@ pub use crate::v1_compiler_infer_env::{
     kernel_settled_name, listed_import_required_bare_call_blocked, lookup_binding_by_name,
     lookup_binding_on_chain, lookup_type, lookup_type_by_name, lookup_type_for,
     lookup_unit_variant_phantom_type, merge_inductive_fields, merge_type_env_cache,
-    merge_type_env_cache_guarded, node_is_kernel_mint_named, node_with_children,
-    node_with_inferred, overlay_skips_kernel_name, parameterized_alias_rhs, put_inductive_field,
-    put_inductive_field_cross, qualified_all_but_last, qualify_borrowed_inferred,
-    qualify_borrowed_type_names, qualify_decl_reference_positions, settled_head_of_declaration,
-    settled_type, settled_type_of_declaration, str_bindings_from_bindings, symbol_index_insert,
-    symbol_index_insert_decl, symbol_index_insert_service, symbol_index_lookup,
-    text_crossing_by_identity, text_representation_by_identity, text_representation_is_text_arm,
+    merge_type_env_cache_guarded, module_level_name_shadowed, node_is_kernel_mint_named,
+    node_with_children, node_with_inferred, overlay_skips_kernel_name, parameterized_alias_rhs,
+    put_inductive_field, put_inductive_field_cross, qualified_all_but_last,
+    qualify_borrowed_inferred, qualify_borrowed_type_names, qualify_decl_reference_positions,
+    settled_head_of_declaration, settled_type, settled_type_of_declaration,
+    str_bindings_from_bindings, symbol_index_insert, symbol_index_insert_decl,
+    symbol_index_insert_service, symbol_index_lookup, text_crossing_by_identity,
+    text_representation_by_identity, text_representation_is_text_arm,
     text_representation_is_unidentified, text_representations_cross, transparent_alias_rhs,
     type_env_with_equality_by_target, type_reference_declaration,
     type_reference_declaration_reading, type_reference_declaration_ref,
@@ -397,18 +398,19 @@ use crate::v1_std_core::Cardinality::{CardOptional, Required};
 use crate::v1_std_core::CompilerDiagnostic::{
     AlgebraApplicationEvidenceUnavailable, AmbiguousReference, ArithmeticAmbiguousCarrier,
     ArithmeticUndecidedCarrier, ArithmeticWithoutCarrier, BareNoneNotAdmittedByFieldType,
-    CallArgumentDuplicate, CallArgumentNameUnknown, CallNamedArgOnFunctionValue,
-    CallPositionalDeficit, CallPositionalSurplus, CollectionKeyReachesEqualityRoute,
-    ConstructorCallAdmissionRefused, EqualityInstantiationBlindGenericSite,
-    EqualityMemberUnjudgeable, EqualityOnFunctionMember, EqualityOnInadmissibleType,
-    EqualityOptionalityMismatch, FieldNotFound, FrontierOccurrenceBudgetExceeded, InternalError,
-    KernelMintShapeMismatch, MethodExistenceFrontierAdmitted, MethodExistenceUndecided,
-    MethodNotFound, MissingField, OptionalCastNotEliminated, ReceiverTypeUnestablished,
-    RefinementCastRefused, ServiceConfigReferenceJudgmentDeferred,
+    BinderShadowsVisibleName, CallArgumentDuplicate, CallArgumentNameUnknown,
+    CallNamedArgOnFunctionValue, CallPositionalDeficit, CallPositionalSurplus,
+    CollectionKeyReachesEqualityRoute, ConstructorCallAdmissionRefused,
+    EqualityInstantiationBlindGenericSite, EqualityMemberUnjudgeable, EqualityOnFunctionMember,
+    EqualityOnInadmissibleType, EqualityOptionalityMismatch, FieldNotFound,
+    FrontierOccurrenceBudgetExceeded, InternalError, KernelMintShapeMismatch,
+    MethodExistenceFrontierAdmitted, MethodExistenceUndecided, MethodNotFound, MissingField,
+    OptionalCastNotEliminated, ReceiverTypeUnestablished, RefinementCastRefused,
+    ServiceConfigReferenceJudgmentDeferred, ShadowingBinderOccurrence, ShadowingBinderTally,
     SiblingOperandEffectOrderUndetermined, SoleConstructorViolation,
     TextCrossingHasNoImplicitRoute, TextRepresentationUnidentifiedAtBoundary,
     TypeArgumentArityMismatch, TypeMismatch, TypeParameterInValuePosition, UnlistedVariantValueUse,
-    UnresolvedType, VariantCollision,
+    UnresolvedType, VariantCollision, VariantSpellingElectedByExpectedType,
 };
 use crate::v1_std_core::Connective::{Arrow, Conj, Disj, NoConnective};
 use crate::v1_std_core::DeclarationMarker::Unmarked;
@@ -436,6 +438,18 @@ use crate::v1_std_core::ParsedModuleItemKind::{
 use crate::v1_std_core::ServiceConfigField::{
     SvcAuth, SvcAuthInput, SvcAuthSource, SvcEndpoint, SvcRateLimit,
 };
+use crate::v1_std_core::ShadowedVisibleName::{
+    ShadowsEnclosingBinder, ShadowsImportedMember, ShadowsModuleDeclaration, ShadowsModuleRoot,
+    ShadowsSeedBuiltin,
+};
+use crate::v1_std_core::ShadowingBinderKind::{
+    ForEachBinder, LambdaParameterBinder, LetBinder, ParameterBinder, PatternBinder,
+    PatternFieldShorthandBinder, TypeParameterBinder,
+};
+use crate::v1_std_core::ShadowingOccurrenceKind::{
+    ShadowingBinderUse, ShadowingParameterLabel, ShadowingRecordFieldShorthandUse,
+};
+use crate::v1_std_core::ShadowingOccurrenceOwner::{OwnedByBinderAt, OwnedByParameterOf};
 use crate::v1_std_core::StringPart::{Interpolation, Text};
 use crate::v1_std_core::UnaryOpKind::{Neg, Not};
 use crate::v1_std_core::VarBindingKind::{
@@ -460,25 +474,26 @@ pub use crate::v1_std_core::{
     is_property_contraction, is_shell_transport, is_tree_size_reducing, lambda_body,
     lambda_param_names_at, leaf_node_with_span, let_binding_name_at, let_body, let_value,
     make_arg_node, make_arm_node, make_error_node, make_expr_error_node, make_expr_node,
-    make_field_binding_node, make_field_init_node, make_interp_part_node, make_named_expr_node,
-    make_param_node, make_pattern_binder_declaration_node, make_text_part_node,
-    make_transport_node, map_children, match_arm_nodes, match_scrutinee, method_arg_nodes,
-    method_receiver, module_imports, module_items, module_node, module_path_segments, no_span,
-    node_name_span, none_type, param_node_default_value, param_node_name_at, param_node_type_expr,
-    preserve_outer_optional_cardinality, qualified_last_segment, record_lit_expr_optional,
-    record_lit_named_field_value_optional, record_lit_type_name_at,
-    resolved_node_is_kernel_identity_for_name, resource_use_name_at, resource_use_resource,
-    return_value, service_config_field_for_property_name, service_config_field_property_name,
-    slice_base, slice_end, slice_start, string_type, symbol_type, type_name_compatible,
-    type_reference_provenance, type_variable_binder_name, unaryop_operand,
-    undeclared_transport_node, unit_type, variant_node_fields, with_optional_cardinality,
-    with_required_cardinality, AdmitCallersEntry, CallSemantics, CallTargetIdentity, Cardinality,
-    CompilerDiagnostic, Connective, DeclRefCoords, DeclarationMarker, DeclaredCallableIdentity,
-    DeclaredFuncEnv, DeclaredFuncSig, ErrorNode, ExprData, ExprErrorKind, FieldAccessSpine,
-    FieldAccessStyle, FieldSummary, FieldValueShape, FrontierOccurrenceKey, InferredNode,
-    InternTable, MatchPattern, MethodSemantics, NewlineIndex, Node, ParsedModuleItemKind,
-    ResolvedCallFormal, ResolvedFormal, ServiceConfigField, StringPart, UnaryOpKind,
-    VarBindingKind,
+    make_field_binding_node, make_field_init_node, make_file_span, make_interp_part_node,
+    make_named_expr_node, make_param_node, make_pattern_binder_declaration_node,
+    make_text_part_node, make_transport_node, map_children, match_arm_nodes, match_scrutinee,
+    method_arg_nodes, method_receiver, module_imports, module_items, module_node,
+    module_path_segments, no_span, node_name_span, none_type, param_node_default_value,
+    param_node_name_at, param_node_type_expr, preserve_outer_optional_cardinality,
+    qualified_last_segment, record_lit_expr_optional, record_lit_named_field_value_optional,
+    record_lit_type_name_at, resolved_node_is_kernel_identity_for_name, resource_use_name_at,
+    resource_use_resource, return_value, service_config_field_for_property_name,
+    service_config_field_property_name, shadowing_span_key, slice_base, slice_end, slice_start,
+    string_type, symbol_type, type_name_compatible, type_reference_provenance,
+    type_variable_binder_name, unaryop_operand, undeclared_transport_node, unit_type,
+    variant_node_fields, with_optional_cardinality, with_required_cardinality, AdmitCallersEntry,
+    CallSemantics, CallTargetIdentity, Cardinality, CompilerDiagnostic, Connective, DeclRefCoords,
+    DeclarationMarker, DeclaredCallableIdentity, DeclaredFuncEnv, DeclaredFuncSig, ErrorNode,
+    ExprData, ExprErrorKind, FieldAccessSpine, FieldAccessStyle, FieldSummary, FieldValueShape,
+    FrontierOccurrenceKey, InferredNode, InternTable, MatchPattern, MethodSemantics, NewlineIndex,
+    Node, ParsedModuleItemKind, ResolvedCallFormal, ResolvedFormal, ServiceConfigField,
+    ShadowedVisibleName, ShadowingBinderKind, ShadowingOccurrenceKind, ShadowingOccurrenceOwner,
+    StringPart, UnaryOpKind, VarBindingKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -536,6 +551,13 @@ pub struct InferScope {
     pub caller_decl_name: String,
     pub in_flight_lambda_param_names: Rc<Vec<String>>,
     pub enclosing_declared_type_param_names: Rc<Vec<String>>,
+    pub lexical_binder_sites: Rc<HashMap<String, Rc<LexicalBinderSite>>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct LexicalBinderSite {
+    pub span: Rc<SourceSpan>,
+    pub refused: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1474,6 +1496,117 @@ pub fn variant_parent_identity_of(
 },
 },
 }
+}
+
+pub fn variant_election_rows(
+    texpr: Rc<Node>,
+    name: String,
+    decided: Rc<Node>,
+    scope: Rc<InferScope>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    if (((name.clone() == "Present".to_string()) || (name.clone() == "Absent".to_string()))
+        || v1_rt::contains(name.clone(), ".".to_string()))
+    {
+        Rc::new(vec![])
+    } else {
+        {
+            let decided_name = crate::v1_std_core::authored_name_at(
+                scope.type_env.source_indices.clone(),
+                decided.clone(),
+            );
+            let spelled_reading = lookup_variant_parent_enum(scope.clone(), name.clone());
+            let agrees = match spelled_reading.clone() {
+                Some(owner_name) => (owner_name.clone() == decided_name.clone()),
+                std::option::Option::None => false,
+            };
+            if agrees.clone() {
+                Rc::new(vec![])
+            } else {
+                {
+                    let chosen_path =
+                        match (*variant_parent_identity_of(Some(decided.clone()), scope.clone()))
+                            .clone()
+                        {
+                            VariantParentIdentity::VariantParentIdentified {
+                                key: ref __rc_key,
+                                ..
+                            } if matches!(
+                                __rc_key.as_ref(),
+                                VariantParentKey::VariantParentDeclaration { declaration: _, .. }
+                            ) =>
+                            {
+                                let VariantParentKey::VariantParentDeclaration {
+                                    declaration: d,
+                                    ..
+                                } = __rc_key.as_ref()
+                                else {
+                                    unreachable!()
+                                };
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            v1_rt::concat(d.module_path.clone(), ".".to_string()),
+                                            d.decl_name.clone(),
+                                        ),
+                                        ".".to_string(),
+                                    ),
+                                    name.clone(),
+                                )
+                            }
+                            _ => v1_rt::concat(
+                                v1_rt::concat(decided_name.clone(), ".".to_string()),
+                                name.clone(),
+                            ),
+                        };
+                    let reading = match spelled_reading.clone() {
+                        Some(owner_name) => v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat("'".to_string(), owner_name.clone()),
+                                    ".".to_string(),
+                                ),
+                                name.clone(),
+                            ),
+                            "'".to_string(),
+                        ),
+                        std::option::Option::None => "no single owner".to_string(),
+                    };
+                    Rc::new(vec![crate::v1_std_core::make_error_node(
+                        Rc::new(CompilerDiagnostic::VariantSpellingElectedByExpectedType {
+                            name: name.clone(),
+                            chosen_path: chosen_path.clone(),
+                            unexpected_reading: reading.clone(),
+                            span: crate::v1_std_core::node_name_span(texpr),
+                        }),
+                        scope.module_name.clone(),
+                    )])
+                }
+            }
+        }
+    }
+}
+
+pub fn with_variant_election_rows(
+    result: Rc<InferResult>,
+    texpr: Rc<Node>,
+    name: String,
+    decided: Rc<Node>,
+    scope: Rc<InferScope>,
+) -> Rc<InferResult> {
+    {
+        let rows = variant_election_rows(texpr, name, decided, scope);
+        if ((rows.clone().len() as i64) == 0) {
+            result.clone()
+        } else {
+            Rc::new(InferResult {
+                typed: result.typed.clone(),
+                emissions: infer_emissions_concat(
+                    result.emissions.clone(),
+                    infer_emissions_of_diagnostics(rows.clone()),
+                ),
+            })
+        }
+    }
 }
 
 pub fn expected_decided_variant_value(
@@ -4827,15 +4960,460 @@ pub fn match_arm_join_diagnostics(
     }
 }
 
+pub fn module_visible_name_shadowed(
+    index: Rc<SymbolIndex>,
+    module_path: String,
+    binder: String,
+) -> Option<Rc<ShadowedVisibleName>> {
+    match crate::v1_compiler_infer_env::module_level_name_shadowed(
+        index,
+        module_path,
+        binder.clone(),
+    ) {
+        Some(shadowed) => Some(shadowed.clone()),
+        std::option::Option::None => {
+            match crate::v1_compiler_infer_method::bare_call_non_declaration_binding(binder.clone())
+            {
+                NonDeclarationBinding::DeclarationOnly => std::option::Option::None,
+                NonDeclarationBinding::EmptyCollectionConstructor => {
+                    Some(Rc::new(ShadowedVisibleName::ShadowsSeedBuiltin))
+                }
+                NonDeclarationBinding::BuiltinFunction => {
+                    Some(Rc::new(ShadowedVisibleName::ShadowsSeedBuiltin))
+                }
+                NonDeclarationBinding::KernelMethodOnly => {
+                    Some(Rc::new(ShadowedVisibleName::ShadowsSeedBuiltin))
+                }
+            }
+        }
+    }
+}
+
+pub fn binder_shadowed_name(
+    scope: Rc<InferScope>,
+    binder: String,
+) -> Option<Rc<ShadowedVisibleName>> {
+    if (binder.clone() == "_".to_string()) {
+        std::option::Option::None
+    } else {
+        match v1_rt::map_get(&scope.lexical_binder_sites.clone(), binder.clone()) {
+            Some(site) => Some(Rc::new(ShadowedVisibleName::ShadowsEnclosingBinder {
+                span: site.span.clone(),
+            })),
+            std::option::Option::None => {
+                if v1_rt::map_has(&scope.body_locals.clone(), binder.clone()) {
+                    Some(Rc::new(ShadowedVisibleName::ShadowsEnclosingBinder {
+                        span: crate::v1_std_core::no_span(),
+                    }))
+                } else {
+                    module_visible_name_shadowed(
+                        scope.type_env.symbol_index.clone(),
+                        scope.module_name.clone(),
+                        binder.clone(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+pub fn binder_shadowing_diags(
+    scope: Rc<InferScope>,
+    binder: String,
+    kind: Rc<ShadowingBinderKind>,
+    span: Rc<SourceSpan>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    match binder_shadowed_name(scope.clone(), binder.clone()) {
+        Some(shadowed) => {
+            let enclosing = match (*kind.clone()).clone() {
+                ShadowingBinderKind::ParameterBinder {
+                    module_path: m,
+                    declaration: d,
+                    ..
+                } => v1_rt::concat(v1_rt::concat(m.clone(), ".".to_string()), d.clone()),
+                _ => v1_rt::concat(
+                    v1_rt::concat(scope.module_name.clone(), ".".to_string()),
+                    scope.caller_decl_name.clone(),
+                ),
+            };
+            Rc::new(vec![crate::v1_std_core::make_error_node(
+                Rc::new(CompilerDiagnostic::BinderShadowsVisibleName {
+                    binder: binder.clone(),
+                    binder_kind: kind.clone(),
+                    shadowed: shadowed.clone(),
+                    enclosing_declaration: enclosing.clone(),
+                    span: span.clone(),
+                }),
+                scope.module_name.clone(),
+            )])
+        }
+        std::option::Option::None => Rc::new(vec![]),
+    }
+}
+
+pub fn lexical_binder_sites_with(
+    sites: Rc<HashMap<String, Rc<LexicalBinderSite>>>,
+    judged_in: Rc<InferScope>,
+    binder: String,
+    span: Rc<SourceSpan>,
+) -> Rc<HashMap<String, Rc<LexicalBinderSite>>> {
+    if (binder.clone() == "_".to_string()) {
+        sites.clone()
+    } else {
+        v1_rt::rc_map_insert(
+            sites.clone(),
+            binder.clone(),
+            Rc::new(LexicalBinderSite {
+                span: span.clone(),
+                refused: (binder_shadowed_name(judged_in, binder.clone())
+                    != std::option::Option::None),
+            }),
+        )
+    }
+}
+
+pub fn with_lexical_binder_site(
+    scope: Rc<InferScope>,
+    judged_in: Rc<InferScope>,
+    binder: String,
+    span: Rc<SourceSpan>,
+) -> Rc<InferScope> {
+    Rc::new(InferScope {
+        lexical_binder_sites: lexical_binder_sites_with(
+            scope.lexical_binder_sites.clone(),
+            judged_in,
+            binder,
+            span,
+        ),
+        ..(*scope.clone()).clone()
+    })
+}
+
+pub fn indexed_param_span(
+    param_nodes: Rc<Vec<Rc<Node>>>,
+    index: i64,
+    fallback: Rc<SourceSpan>,
+) -> Rc<SourceSpan> {
+    match param_nodes.clone().get((index.clone()) as usize).cloned() {
+        Some(pn) => crate::v1_std_core::node_name_span(pn.clone()),
+        std::option::Option::None => fallback,
+    }
+}
+
+pub fn lambda_param_shadowing_diags(
+    scope: Rc<InferScope>,
+    param_nodes: Rc<Vec<Rc<Node>>>,
+    binders: Rc<Vec<String>>,
+    fallback: Rc<SourceSpan>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for pair in Rc::new(
+            binders
+                .clone()
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, v)| (i as i64, v))
+                .collect::<Vec<_>>(),
+        )
+        .iter()
+        .cloned()
+        {
+            __result.extend(
+                (*binder_shadowing_diags(
+                    scope.clone(),
+                    pair.1.clone(),
+                    Rc::new(ShadowingBinderKind::LambdaParameterBinder),
+                    indexed_param_span(param_nodes.clone(), pair.0.clone(), fallback.clone()),
+                ))
+                .iter()
+                .cloned(),
+            );
+        }
+        __result
+    })
+}
+
+pub fn lambda_param_binder_sites(
+    sites: Rc<HashMap<String, Rc<LexicalBinderSite>>>,
+    judged_in: Rc<InferScope>,
+    param_nodes: Rc<Vec<Rc<Node>>>,
+    binders: Rc<Vec<String>>,
+    fallback: Rc<SourceSpan>,
+) -> Rc<HashMap<String, Rc<LexicalBinderSite>>> {
+    Rc::new(
+        binders
+            .clone()
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, v)| (i as i64, v))
+            .collect::<Vec<_>>(),
+    )
+    .iter()
+    .cloned()
+    .fold(
+        sites.clone(),
+        |acc: Rc<HashMap<String, Rc<LexicalBinderSite>>>, pair: (i64, String)| {
+            lexical_binder_sites_with(
+                acc,
+                judged_in.clone(),
+                pair.1.clone(),
+                indexed_param_span(param_nodes.clone(), pair.0.clone(), fallback.clone()),
+            )
+        },
+    )
+}
+
+pub fn parameter_shadowing_diags(item: Rc<Node>, scope: Rc<InferScope>) -> Rc<Vec<Rc<ErrorNode>>> {
+    {
+        let declaration = crate::v1_std_core::authored_name_at(
+            scope.type_env.source_indices.clone(),
+            item.clone(),
+        );
+        Rc::new({
+            let mut __result = Vec::new();
+            for p in item.params.clone().iter().cloned() {
+                __result.extend(
+                    (*binder_shadowing_diags(
+                        scope.clone(),
+                        crate::v1_std_core::param_node_name_at(
+                            p.clone(),
+                            scope.type_env.source_indices.clone(),
+                        ),
+                        Rc::new(ShadowingBinderKind::ParameterBinder {
+                            module_path: scope.module_name.clone(),
+                            declaration: declaration.clone(),
+                        }),
+                        crate::v1_std_core::node_name_span(p.clone()),
+                    ))
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        })
+    }
+}
+
+pub fn parameter_binder_sites(
+    item: Rc<Node>,
+    scope: Rc<InferScope>,
+) -> Rc<HashMap<String, Rc<LexicalBinderSite>>> {
+    {
+        let with_params = item.params.clone().iter().cloned().fold(
+            scope.lexical_binder_sites.clone(),
+            |acc: Rc<HashMap<String, Rc<LexicalBinderSite>>>, p: Rc<Node>| {
+                lexical_binder_sites_with(
+                    acc,
+                    scope.clone(),
+                    crate::v1_std_core::param_node_name_at(
+                        p.clone(),
+                        scope.type_env.source_indices.clone(),
+                    ),
+                    crate::v1_std_core::node_name_span(p.clone()),
+                )
+            },
+        );
+        item.uses.clone().iter().cloned().fold(
+            with_params.clone(),
+            |acc: Rc<HashMap<String, Rc<LexicalBinderSite>>>, u: Rc<Node>| {
+                v1_rt::rc_map_insert(
+                    acc,
+                    crate::v1_std_core::resource_use_name_at(
+                        u.clone(),
+                        scope.type_env.source_indices.clone(),
+                    ),
+                    Rc::new(LexicalBinderSite {
+                        span: crate::v1_std_core::node_name_span(u.clone()),
+                        refused: false,
+                    }),
+                )
+            },
+        )
+    }
+}
+
+pub fn lexical_occurrence_rows(
+    binder: String,
+    span: Rc<SourceSpan>,
+    kind: ShadowingOccurrenceKind,
+    scope: Rc<InferScope>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    match v1_rt::map_get(&scope.lexical_binder_sites.clone(), binder.clone()) {
+        Some(site) => {
+            if (site.refused.clone() && v1_rt::map_has(&scope.body_locals.clone(), binder.clone()))
+            {
+                Rc::new(vec![crate::v1_std_core::make_error_node(
+                    Rc::new(CompilerDiagnostic::ShadowingBinderOccurrence {
+                        binder: binder.clone(),
+                        owner: Rc::new(ShadowingOccurrenceOwner::OwnedByBinderAt {
+                            span: site.span.clone(),
+                        }),
+                        occurrence: kind.clone(),
+                        span: span.clone(),
+                    }),
+                    scope.module_name.clone(),
+                )])
+            } else {
+                Rc::new(vec![])
+            }
+        }
+        std::option::Option::None => Rc::new(vec![]),
+    }
+}
+
+pub fn call_target_declaration_owner(
+    target: Rc<CallTargetIdentity>,
+) -> Option<Rc<DeclaredCallableIdentity>> {
+    match (*target.clone()).clone() {
+        CallTargetIdentity::SourceDeclarationCall {
+            owner_module_path: m,
+            decl_name: d,
+            ..
+        } => Some(Rc::new(DeclaredCallableIdentity {
+            owner_module_path: m.clone(),
+            decl_name: d.clone(),
+        })),
+        CallTargetIdentity::RuntimePrimitiveCall {
+            projected_from: projected,
+            ..
+        } => projected.clone(),
+        CallTargetIdentity::LocallyBoundCall { name: _, .. } => std::option::Option::None,
+        CallTargetIdentity::CallableTargetUndetermined => std::option::Option::None,
+    }
+}
+
+pub fn parameter_label_occurrence_rows(
+    texpr: Rc<Node>,
+    typed: Rc<Node>,
+    scope: Rc<InferScope>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    match (*typed.expr_data.clone()).clone() {
+        ExprData::ExprCall {
+            call_semantics: cs, ..
+        } => {
+            match call_target_declaration_owner(crate::v1_std_core::call_semantics_target(
+                cs.clone(),
+            )) {
+                Some(callee) => Rc::new({
+                    let mut __result = Vec::new();
+                    for a in texpr.children.clone().iter().cloned() {
+                        __result.extend((*match crate::v1_std_core::arg_name_at(a.clone(), scope.type_env.source_indices.clone()) {
+    Some(label) => if (module_visible_name_shadowed(scope.type_env.symbol_index.clone(), callee.owner_module_path.clone(), label.clone()) != std::option::Option::None) {
+        Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::ShadowingBinderOccurrence {
+    binder: label.clone(),
+    owner: Rc::new(ShadowingOccurrenceOwner::OwnedByParameterOf {
+    module_path: callee.owner_module_path.clone(),
+    declaration: callee.decl_name.clone(),
+}),
+    occurrence: ShadowingOccurrenceKind::ShadowingParameterLabel,
+    span: crate::v1_std_core::node_name_span(a.clone()),
+}), scope.module_name.clone())])
+    } else {
+        Rc::new(vec![])
+    },
+    std::option::Option::None => Rc::new(vec![]),
+}).iter().cloned());
+                    }
+                    __result
+                }),
+                std::option::Option::None => Rc::new(vec![]),
+            }
+        }
+        _ => Rc::new(vec![]),
+    }
+}
+
+pub fn shadowing_occurrence_rows(
+    texpr: Rc<Node>,
+    typed: Rc<Node>,
+    scope: Rc<InferScope>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    match (*texpr.expr_data.clone()).clone() {
+        ExprData::ExprVar {
+            binding_kind: _, ..
+        } => lexical_occurrence_rows(
+            crate::v1_std_core::expr_var_name_at(
+                texpr.clone(),
+                scope.type_env.source_indices.clone(),
+            ),
+            crate::v1_std_core::node_name_span(texpr.clone()),
+            ShadowingOccurrenceKind::ShadowingBinderUse,
+            scope.clone(),
+        ),
+        ExprData::ExprCall { .. } => v1_rt::concat(
+            lexical_occurrence_rows(
+                crate::v1_std_core::expr_call_func_at(
+                    texpr.clone(),
+                    scope.type_env.source_indices.clone(),
+                ),
+                crate::v1_std_core::node_name_span(texpr.clone()),
+                ShadowingOccurrenceKind::ShadowingBinderUse,
+                scope.clone(),
+            ),
+            parameter_label_occurrence_rows(texpr.clone(), typed, scope.clone()),
+        ),
+        ExprData::ExprRecordLit { parent_enum: _, .. } => {
+            Rc::new({
+                let mut __result = Vec::new();
+                for fi in texpr.children.clone().iter().cloned() {
+                    __result.extend((*{
+        let value = crate::v1_std_core::field_init_node_value(fi.clone());
+match (*value.expr_data.clone()).clone() {
+    ExprData::ExprVar { binding_kind: _, .. } => if (crate::v1_std_core::node_name_span(value.clone()) == crate::v1_std_core::node_name_span(fi.clone())) {
+            lexical_occurrence_rows(crate::v1_std_core::expr_var_name_at(value.clone(), scope.type_env.source_indices.clone()), crate::v1_std_core::node_name_span(value.clone()), ShadowingOccurrenceKind::ShadowingRecordFieldShorthandUse, scope.clone())
+        } else {
+            Rc::new(vec![])
+        },
+    _ => Rc::new(vec![]),
+}
+}).iter().cloned());
+                }
+                __result
+            })
+        }
+        _ => Rc::new(vec![]),
+    }
+}
+
+pub fn with_reference_rows(
+    result: Rc<InferResult>,
+    texpr: Rc<Node>,
+    scope: Rc<InferScope>,
+    expected: Option<Rc<Node>>,
+) -> Rc<InferResult> {
+    {
+        let rows = shadowing_occurrence_rows(texpr, result.typed.clone(), scope);
+        if ((rows.clone().len() as i64) == 0) {
+            result.clone()
+        } else {
+            Rc::new(InferResult {
+                typed: result.typed.clone(),
+                emissions: infer_emissions_concat(
+                    result.emissions.clone(),
+                    infer_emissions_of_diagnostics(rows.clone()),
+                ),
+            })
+        }
+    }
+}
+
 pub fn infer_expr(
     texpr: Rc<Node>,
     scope: Rc<InferScope>,
     expected: Option<Rc<Node>>,
 ) -> Rc<InferResult> {
-    with_expected_where_refinement_diags(
-        infer_expr_body(texpr, scope.clone(), expected.clone()),
-        expected.clone(),
+    with_reference_rows(
+        with_expected_where_refinement_diags(
+            infer_expr_body(texpr.clone(), scope.clone(), expected.clone()),
+            expected.clone(),
+            scope.clone(),
+        ),
+        texpr.clone(),
         scope.clone(),
+        expected.clone(),
     )
 }
 
@@ -6383,6 +6961,7 @@ pub fn equality_scope_with_params(scope: Rc<InferScope>, rt: Rc<Node>) -> Rc<Inf
                     scope.enclosing_declared_type_param_names.clone(),
                     names.clone(),
                 ),
+                lexical_binder_sites: scope.lexical_binder_sites.clone(),
             })
         }
     }
@@ -15297,6 +15876,7 @@ pub fn build_params_scope(scope: Rc<InferScope>, params: Rc<Vec<Rc<Node>>>) -> R
             lambda_param_provenance: v1_rt::rc_empty_map::<String, Rc<SubValueRelation>>(),
             in_flight_lambda_param_names: scope.in_flight_lambda_param_names.clone(),
             enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names.clone(),
+            lexical_binder_sites: scope.lexical_binder_sites.clone(),
         })
     }
 }
@@ -15465,6 +16045,7 @@ pub fn extend_scope(
         let __rb_9_0 = scope.lambda_param_provenance.clone();
         let __rb_10_0 = scope.in_flight_lambda_param_names.clone();
         let __rb_11_0 = scope.enclosing_declared_type_param_names.clone();
+        let __rb_12_0 = scope.lexical_binder_sites.clone();
         let mut __rb_h = scope;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
@@ -15480,6 +16061,7 @@ pub fn extend_scope(
                 __rb_r.lambda_param_provenance = __rb_9_0;
                 __rb_r.in_flight_lambda_param_names = __rb_10_0;
                 __rb_r.enclosing_declared_type_param_names = __rb_11_0;
+                __rb_r.lexical_binder_sites = __rb_12_0;
             }
             None => {
                 __rb_h = Rc::new(InferScope {
@@ -15495,6 +16077,7 @@ pub fn extend_scope(
                     lambda_param_provenance: __rb_9_0,
                     in_flight_lambda_param_names: __rb_10_0,
                     enclosing_declared_type_param_names: __rb_11_0,
+                    lexical_binder_sites: __rb_12_0,
                 });
             }
         }
@@ -15530,6 +16113,7 @@ pub fn extend_scope_match_bound(
         let __rb_9_0 = scope.lambda_param_provenance.clone();
         let __rb_10_0 = scope.in_flight_lambda_param_names.clone();
         let __rb_11_0 = scope.enclosing_declared_type_param_names.clone();
+        let __rb_12_0 = scope.lexical_binder_sites.clone();
         let mut __rb_h = scope;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
@@ -15545,6 +16129,7 @@ pub fn extend_scope_match_bound(
                 __rb_r.lambda_param_provenance = __rb_9_0;
                 __rb_r.in_flight_lambda_param_names = __rb_10_0;
                 __rb_r.enclosing_declared_type_param_names = __rb_11_0;
+                __rb_r.lexical_binder_sites = __rb_12_0;
             }
             None => {
                 __rb_h = Rc::new(InferScope {
@@ -15560,6 +16145,7 @@ pub fn extend_scope_match_bound(
                     lambda_param_provenance: __rb_9_0,
                     in_flight_lambda_param_names: __rb_10_0,
                     enclosing_declared_type_param_names: __rb_11_0,
+                    lexical_binder_sites: __rb_12_0,
                 });
             }
         }
@@ -15601,6 +16187,7 @@ pub fn extend_scope_with_params(scope: Rc<InferScope>, params: Rc<Vec<String>>) 
             let __rb_9_0 = scope.lambda_param_provenance.clone();
             let __rb_10_0 = scope.in_flight_lambda_param_names.clone();
             let __rb_11_0 = scope.enclosing_declared_type_param_names.clone();
+            let __rb_12_0 = scope.lexical_binder_sites.clone();
             let mut __rb_h = scope;
             match Rc::get_mut(&mut __rb_h) {
                 Some(__rb_r) => {
@@ -15616,6 +16203,7 @@ pub fn extend_scope_with_params(scope: Rc<InferScope>, params: Rc<Vec<String>>) 
                     __rb_r.lambda_param_provenance = __rb_9_0;
                     __rb_r.in_flight_lambda_param_names = __rb_10_0;
                     __rb_r.enclosing_declared_type_param_names = __rb_11_0;
+                    __rb_r.lexical_binder_sites = __rb_12_0;
                 }
                 None => {
                     __rb_h = Rc::new(InferScope {
@@ -15631,6 +16219,7 @@ pub fn extend_scope_with_params(scope: Rc<InferScope>, params: Rc<Vec<String>>) 
                         lambda_param_provenance: __rb_9_0,
                         in_flight_lambda_param_names: __rb_10_0,
                         enclosing_declared_type_param_names: __rb_11_0,
+                        lexical_binder_sites: __rb_12_0,
                     });
                 }
             }
@@ -15652,14 +16241,20 @@ pub fn scope_after_stmt_node(
                         Some(v) => v.clone(),
                         std::option::Option::None => stmt.clone(),
                     };
-                    extend_scope(
-                        scope.clone(),
-                        crate::v1_std_core::let_binding_name_at(
-                            stmt.clone(),
-                            scope.type_env.source_indices.clone(),
+                    let let_name = crate::v1_std_core::let_binding_name_at(
+                        stmt.clone(),
+                        scope.type_env.source_indices.clone(),
+                    );
+                    with_lexical_binder_site(
+                        extend_scope(
+                            scope.clone(),
+                            let_name.clone(),
+                            stmt_type,
+                            classify_binding_provenance(val, scope.clone()),
                         ),
-                        stmt_type,
-                        classify_binding_provenance(val, scope.clone()),
+                        scope.clone(),
+                        let_name.clone(),
+                        crate::v1_std_core::node_name_span(stmt.clone()),
                     )
                 }
             } else {
@@ -15723,6 +16318,88 @@ pub fn derive_field_provenance(
     }
 }
 
+pub fn leading_blank_count(
+    mut __tco_loop_text: String,
+    mut __tco_loop_at: i64,
+    mut __tco_loop_fuel: i64,
+) -> i64 {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut text = __tco_loop_text;
+            #[allow(unused_mut)]
+            let mut at = __tco_loop_at;
+            #[allow(unused_mut)]
+            let mut fuel = __tco_loop_fuel;
+            if ((fuel.clone() <= 0) || (at.clone() >= v1_rt::string_length(&text))) {
+                break at.clone();
+            } else {
+                let here = v1_rt::substring(&text, at.clone(), v1_rt::int_add(at.clone(), 1));
+                if ((((here.clone() == " ".to_string()) || (here.clone() == "\t".to_string()))
+                    || (here.clone() == "\n".to_string()))
+                    || (here.clone() == "\x0d".to_string()))
+                {
+                    {
+                        let __tco_0 = text;
+                        let __tco_1 = v1_rt::int_add(at, 1);
+                        let __tco_2 = v1_rt::int_sub(fuel, 1);
+                        __tco_loop_text = __tco_0;
+                        __tco_loop_at = __tco_1;
+                        __tco_loop_fuel = __tco_2;
+                        continue;
+                    }
+                } else {
+                    break at.clone();
+                }
+            }
+        }
+    }
+}
+
+pub fn nested_pattern_site(fb: Rc<Node>, scope: Rc<InferScope>) -> Rc<SourceSpan> {
+    {
+        let label = crate::v1_std_core::node_name_span(fb.clone());
+        match v1_rt::map_get(&scope.type_env.source_indices.clone(), label.file.clone()) {
+            Some(index) => {
+                let source_end = (index.char_codes.clone().len() as i64);
+                let window_end = if (v1_rt::int_add(label.end.clone(), 400) < source_end.clone()) {
+                    v1_rt::int_add(label.end.clone(), 400)
+                } else {
+                    source_end.clone()
+                };
+                let following = v1_rt::chars_to_string(
+                    &index.char_codes.clone(),
+                    label.end.clone(),
+                    window_end,
+                );
+                let colon_at = leading_blank_count(following.clone(), 0, 400);
+                if (v1_rt::substring(
+                    &following,
+                    colon_at.clone(),
+                    v1_rt::int_add(colon_at.clone(), 1),
+                ) == ":".to_string())
+                {
+                    {
+                        let pattern_at = leading_blank_count(
+                            following.clone(),
+                            v1_rt::int_add(colon_at.clone(), 1),
+                            400,
+                        );
+                        crate::v1_std_core::make_file_span(
+                            label.file.clone(),
+                            v1_rt::int_add(label.end.clone(), pattern_at.clone()),
+                            v1_rt::int_add(label.end.clone(), pattern_at.clone()),
+                        )
+                    }
+                } else {
+                    fb.span.clone()
+                }
+            }
+            std::option::Option::None => fb.span.clone(),
+        }
+    }
+}
+
 pub fn extend_scope_with_pattern_node(
     scope: Rc<InferScope>,
     pattern: Rc<MatchPattern>,
@@ -15736,15 +16413,25 @@ pub fn extend_scope_with_pattern_node(
                 declaration: declaration,
                 ..
             } => Rc::new(PatternScopeResult {
-                scope: extend_scope_match_bound(
+                scope: with_lexical_binder_site(
+                    extend_scope_match_bound(
+                        scope.clone(),
+                        declaration.name.clone(),
+                        crate::v1_compiler_infer_patterns::pattern_binding_type(
+                            scrutinee_subject.clone(),
+                        ),
+                        scrutinee_provenance.clone(),
+                    ),
                     scope.clone(),
                     declaration.name.clone(),
-                    crate::v1_compiler_infer_patterns::pattern_binding_type(
-                        scrutinee_subject.clone(),
-                    ),
-                    scrutinee_provenance.clone(),
+                    declaration.span.clone(),
                 ),
-                emissions: infer_emissions_empty(),
+                emissions: infer_emissions_of_diagnostics(binder_shadowing_diags(
+                    scope.clone(),
+                    declaration.name.clone(),
+                    Rc::new(ShadowingBinderKind::PatternBinder),
+                    declaration.span.clone(),
+                )),
             }),
             MatchPattern::Wildcard => Rc::new(PatternScopeResult {
                 scope: scope.clone(),
@@ -15773,78 +16460,34 @@ pub fn extend_scope_with_pattern_node(
                     variant_lookup.clone(),
                 );
                 let variant_diags = variant_lookup.diagnostics.clone();
-                bindings.iter().cloned().fold(
-                    Rc::new(PatternScopeResult {
-                        scope: scope.clone(),
-                        emissions: infer_emissions_of_diagnostics(variant_diags),
-                    }),
-                    |acc: Rc<PatternScopeResult>, fb: Rc<Node>| {
-                        let field_name = crate::v1_std_core::field_binding_name_at(
-                            fb.clone(),
-                            scope.type_env.source_indices.clone(),
-                        );
-                        let field_lookup =
-                            crate::v1_compiler_infer_patterns::lookup_field_in_variant(
-                                variant_subject.clone(),
-                                field_name.clone(),
-                                scope.module_name.clone(),
-                                scope.type_env.source_indices.clone(),
-                            );
-                        let field_subject =
-                            crate::v1_compiler_infer_patterns::lookup_result_subject(
-                                field_lookup.clone(),
-                            );
-                        let field_type = crate::v1_compiler_infer_patterns::pattern_binding_type(
-                            field_subject.clone(),
-                        );
-                        let field_provenance = derive_field_provenance(
-                            scope.clone(),
-                            scrutinee_provenance.clone(),
-                            scrutinee_subject.clone(),
-                            vname.clone(),
-                            field_name.clone(),
-                        );
-                        let fb_pattern = crate::v1_std_core::field_binding_pattern(fb.clone());
-                        match (*fb_pattern.clone()).clone() {
-                            MatchPattern::Bind {
-                                declaration: declaration,
-                                ..
-                            } => Rc::new(PatternScopeResult {
-                                scope: extend_scope_match_bound(
-                                    acc.scope.clone(),
-                                    declaration.name.clone(),
-                                    field_type.clone(),
-                                    field_provenance.clone(),
-                                ),
-                                emissions: infer_emissions_concat(
-                                    acc.emissions.clone(),
-                                    infer_emissions_of_diagnostics(
-                                        field_lookup.diagnostics.clone(),
-                                    ),
-                                ),
-                            }),
-                            _ => {
-                                let nested = extend_scope_with_pattern_node(
-                                    acc.scope.clone(),
-                                    fb_pattern.clone(),
-                                    field_subject.clone(),
-                                    fb.span.clone(),
-                                    field_provenance.clone(),
-                                );
-                                Rc::new(PatternScopeResult {
-                                    scope: nested.scope.clone(),
-                                    emissions: infer_emissions_concat_all(Rc::new(vec![
-                                        acc.emissions.clone(),
-                                        infer_emissions_of_diagnostics(
-                                            field_lookup.diagnostics.clone(),
-                                        ),
-                                        nested.emissions.clone(),
-                                    ])),
-                                })
-                            }
-                        }
-                    },
-                )
+                bindings.iter().cloned().fold(Rc::new(PatternScopeResult {
+    scope: scope.clone(),
+    emissions: infer_emissions_of_diagnostics(variant_diags),
+}), |acc: Rc<PatternScopeResult>, fb: Rc<Node>| {
+                let field_name = crate::v1_std_core::field_binding_name_at(fb.clone(), scope.type_env.source_indices.clone());
+let field_lookup = crate::v1_compiler_infer_patterns::lookup_field_in_variant(variant_subject.clone(), field_name.clone(), scope.module_name.clone(), scope.type_env.source_indices.clone());
+let field_subject = crate::v1_compiler_infer_patterns::lookup_result_subject(field_lookup.clone());
+let field_type = crate::v1_compiler_infer_patterns::pattern_binding_type(field_subject.clone());
+let field_provenance = derive_field_provenance(scope.clone(), scrutinee_provenance.clone(), scrutinee_subject.clone(), vname.clone(), field_name.clone());
+let fb_pattern = crate::v1_std_core::field_binding_pattern(fb.clone());
+match (*fb_pattern.clone()).clone() {
+    MatchPattern::Bind { declaration: declaration, .. } => Rc::new(PatternScopeResult {
+    scope: with_lexical_binder_site(extend_scope_match_bound(acc.scope.clone(), declaration.name.clone(), field_type.clone(), field_provenance.clone()), acc.scope.clone(), declaration.name.clone(), declaration.span.clone()),
+    emissions: infer_emissions_concat(acc.emissions.clone(), infer_emissions_of_diagnostics(v1_rt::concat(field_lookup.diagnostics.clone(), binder_shadowing_diags(acc.scope.clone(), declaration.name.clone(), if (declaration.span.clone() == crate::v1_std_core::node_name_span(fb.clone())) {
+                    Rc::new(ShadowingBinderKind::PatternFieldShorthandBinder)
+                } else {
+                    Rc::new(ShadowingBinderKind::PatternBinder)
+                }, declaration.span.clone())))),
+}),
+    _ => {
+                    let nested = extend_scope_with_pattern_node(acc.scope.clone(), fb_pattern.clone(), field_subject.clone(), nested_pattern_site(fb.clone(), acc.scope.clone()), field_provenance.clone());
+Rc::new(PatternScopeResult {
+    scope: nested.scope.clone(),
+    emissions: infer_emissions_concat_all(Rc::new(vec![acc.emissions.clone(), infer_emissions_of_diagnostics(field_lookup.diagnostics.clone()), nested.emissions.clone()])),
+})
+},
+}
+})
             }
         }
     })
@@ -16112,6 +16755,7 @@ let fold_scope = Rc::new(InferScope {
     lambda_param_provenance: prov_map.clone(),
     in_flight_lambda_param_names: scope.in_flight_lambda_param_names.clone(),
     enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names.clone(),
+    lexical_binder_sites: scope.lexical_binder_sites.clone(),
 });
 let ar = infer_expr(lam_value.clone(), fold_scope.clone(), Some(fold_callable.clone()));
 Rc::new(ArgInferResult {
@@ -16142,6 +16786,7 @@ let nf_scope = if is_lambda_expr(nf_lam_value.clone()) {
     lambda_param_provenance: nf_prov_map.clone(),
     in_flight_lambda_param_names: scope.in_flight_lambda_param_names.clone(),
     enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names.clone(),
+    lexical_binder_sites: scope.lexical_binder_sites.clone(),
 })
                         } else {
                             scope.clone()
@@ -17788,11 +18433,17 @@ pub fn infer_expr_body(
                     name.clone(),
                     scope.clone(),
                 ) {
-                    Some(decided) => expected_decided_variant_value(
+                    Some(decided) => with_variant_election_rows(
+                        expected_decided_variant_value(
+                            texpr.clone(),
+                            name.clone(),
+                            decided.clone(),
+                            expected.clone(),
+                            scope.clone(),
+                        ),
                         texpr.clone(),
                         name.clone(),
                         decided.clone(),
-                        expected.clone(),
                         scope.clone(),
                     ),
                     std::option::Option::None => {
@@ -20101,7 +20752,15 @@ crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), 
             };
             let val_emissions = infer_emissions_concat(
                 val_result.emissions.clone(),
-                infer_emissions_of_diagnostics(val_annotation_diags),
+                infer_emissions_of_diagnostics(v1_rt::concat(
+                    val_annotation_diags.clone(),
+                    binder_shadowing_diags(
+                        scope.clone(),
+                        let_name.clone(),
+                        Rc::new(ShadowingBinderKind::LetBinder),
+                        crate::v1_std_core::node_name_span(texpr.clone()),
+                    ),
+                )),
             );
             let bound_type = annotated_let_bound_type(declared_let_type.clone(), val_type);
             if (body_expr.clone() == std::option::Option::None) {
@@ -20124,11 +20783,16 @@ crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), 
                 }
             } else {
                 {
-                    let extended = extend_scope(
+                    let extended = with_lexical_binder_site(
+                        extend_scope(
+                            scope.clone(),
+                            let_name.clone(),
+                            bound_type.clone(),
+                            classify_binding_provenance(val_typed.clone(), scope.clone()),
+                        ),
                         scope.clone(),
                         let_name.clone(),
-                        bound_type.clone(),
-                        classify_binding_provenance(val_typed.clone(), scope.clone()),
+                        crate::v1_std_core::node_name_span(texpr.clone()),
                     );
                     let body_result =
                         infer_expr(body_expr.clone().unwrap(), extended, expected.clone());
@@ -20695,6 +21359,13 @@ if type_node_is_established(cpt.clone(), scope.type_env.source_indices.clone()) 
                 enclosing_declared_type_param_names: lam_scope
                     .enclosing_declared_type_param_names
                     .clone(),
+                lexical_binder_sites: lambda_param_binder_sites(
+                    scope.lexical_binder_sites.clone(),
+                    scope.clone(),
+                    lam_param_nodes.clone(),
+                    lam_params.clone(),
+                    span.clone(),
+                ),
             });
             let body_result = infer_expr(lam_body, body_scope.clone(), body_expected);
             let body_typed = body_result.typed.clone();
@@ -20766,7 +21437,15 @@ if type_node_is_established(cpt.clone(), scope.type_env.source_indices.clone()) 
             );
             Rc::new(InferResult {
                 typed: lam_texpr.clone(),
-                emissions: body_emissions.clone(),
+                emissions: infer_emissions_concat(
+                    infer_emissions_of_diagnostics(lambda_param_shadowing_diags(
+                        scope.clone(),
+                        lam_param_nodes.clone(),
+                        lam_params.clone(),
+                        span.clone(),
+                    )),
+                    body_emissions.clone(),
+                ),
             })
         }
         ExprData::ExprStringInterp => {
@@ -21025,11 +21704,16 @@ if type_node_is_established(cpt.clone(), scope.type_env.source_indices.clone()) 
                 elem_type_node.clone(),
                 scope.clone(),
             );
-            let body_scope = extend_scope(
+            let body_scope = with_lexical_binder_site(
+                extend_scope(
+                    scope.clone(),
+                    variable.clone(),
+                    elem_type_node.clone(),
+                    elem_provenance,
+                ),
                 scope.clone(),
                 variable.clone(),
-                elem_type_node.clone(),
-                elem_provenance,
+                crate::v1_std_core::node_name_span(texpr.clone()),
             );
             let body_result = infer_expr(
                 body_expr.clone(),
@@ -21049,7 +21733,16 @@ if type_node_is_established(cpt.clone(), scope.type_env.source_indices.clone()) 
             );
             Rc::new(InferResult {
                 typed: fe_texpr.clone(),
-                emissions: infer_emissions_concat(coll_emissions, body_emissions.clone()),
+                emissions: infer_emissions_concat_all(Rc::new(vec![
+                    coll_emissions.clone(),
+                    infer_emissions_of_diagnostics(binder_shadowing_diags(
+                        scope.clone(),
+                        variable.clone(),
+                        Rc::new(ShadowingBinderKind::ForEachBinder),
+                        crate::v1_std_core::node_name_span(texpr.clone()),
+                    )),
+                    body_emissions.clone(),
+                ])),
             })
         }
         ExprData::ExprIndex => {
@@ -29395,6 +30088,133 @@ pub fn parameter_default_emissions(item: Rc<Node>, scope: Rc<InferScope>) -> Rc<
     }))
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ShadowingOwnedSite {
+    pub owner: String,
+    pub site: String,
+}
+
+pub fn shadowing_owned_site(d: Rc<CompilerDiagnostic>) -> Option<Rc<ShadowingOwnedSite>> {
+    match (*d.clone()).clone() {
+        CompilerDiagnostic::ShadowingBinderOccurrence {
+            owner: ref __rc_owner,
+            occurrence: ShadowingOccurrenceKind::ShadowingBinderUse,
+            span: s,
+            ..
+        } if matches!(
+            __rc_owner.as_ref(),
+            ShadowingOccurrenceOwner::OwnedByBinderAt { span: _, .. }
+        ) =>
+        {
+            let ShadowingOccurrenceOwner::OwnedByBinderAt {
+                span: owner_span, ..
+            } = __rc_owner.as_ref()
+            else {
+                unreachable!()
+            };
+            Some(Rc::new(ShadowingOwnedSite {
+                owner: crate::v1_std_core::shadowing_span_key(owner_span.clone()),
+                site: crate::v1_std_core::shadowing_span_key(s.clone()),
+            }))
+        }
+        CompilerDiagnostic::ShadowingBinderOccurrence {
+            owner: ref __rc_owner,
+            occurrence: ShadowingOccurrenceKind::ShadowingRecordFieldShorthandUse,
+            span: s,
+            ..
+        } if matches!(
+            __rc_owner.as_ref(),
+            ShadowingOccurrenceOwner::OwnedByBinderAt { span: _, .. }
+        ) =>
+        {
+            let ShadowingOccurrenceOwner::OwnedByBinderAt {
+                span: owner_span, ..
+            } = __rc_owner.as_ref()
+            else {
+                unreachable!()
+            };
+            Some(Rc::new(ShadowingOwnedSite {
+                owner: crate::v1_std_core::shadowing_span_key(owner_span.clone()),
+                site: crate::v1_std_core::shadowing_span_key(s.clone()),
+            }))
+        }
+        _ => std::option::Option::None,
+    }
+}
+
+pub fn shadowing_owned_sites_by_binder(
+    diagnostics: Rc<Vec<Rc<ErrorNode>>>,
+) -> Rc<HashMap<String, Rc<HashMap<String, bool>>>> {
+    diagnostics.iter().cloned().fold(
+        v1_rt::rc_empty_map::<String, Rc<HashMap<String, bool>>>(),
+        |acc: Rc<HashMap<String, Rc<HashMap<String, bool>>>>, e: Rc<ErrorNode>| {
+            match shadowing_owned_site(e.diagnostic.clone()) {
+                Some(o) => match v1_rt::map_get(&acc, o.owner.clone()) {
+                    Some(sites) => v1_rt::rc_map_insert(
+                        acc.clone(),
+                        o.owner.clone(),
+                        v1_rt::rc_map_insert(sites.clone(), o.site.clone(), true),
+                    ),
+                    std::option::Option::None => v1_rt::rc_map_insert(
+                        acc.clone(),
+                        o.owner.clone(),
+                        v1_rt::rc_map_insert(
+                            v1_rt::rc_empty_map::<String, bool>(),
+                            o.site.clone(),
+                            true,
+                        ),
+                    ),
+                },
+                std::option::Option::None => acc.clone(),
+            }
+        },
+    )
+}
+
+pub fn shadowing_tally_rows(diagnostics: Rc<Vec<Rc<ErrorNode>>>) -> Rc<Vec<Rc<ErrorNode>>> {
+    {
+        let owned = shadowing_owned_sites_by_binder(diagnostics.clone());
+        Rc::new({
+            let mut __result = Vec::new();
+            for e in diagnostics.iter().cloned() {
+                __result.extend(
+                    (*match (*e.diagnostic.clone()).clone() {
+                        CompilerDiagnostic::BinderShadowsVisibleName {
+                            binder: b,
+                            binder_kind: k,
+                            span: binder_span,
+                            ..
+                        } => match (*k.clone()).clone() {
+                            ShadowingBinderKind::TypeParameterBinder => Rc::new(vec![]),
+                            _ => {
+                                let uses = match v1_rt::map_get(
+                                    &owned,
+                                    crate::v1_std_core::shadowing_span_key(binder_span.clone()),
+                                ) {
+                                    Some(sites) => (Rc::new(v1_rt::map_keys(&sites)).len() as i64),
+                                    std::option::Option::None => 0,
+                                };
+                                Rc::new(vec![crate::v1_std_core::make_error_node(
+                                    Rc::new(CompilerDiagnostic::ShadowingBinderTally {
+                                        binder: b.clone(),
+                                        uses: uses.clone(),
+                                        span: binder_span.clone(),
+                                    }),
+                                    e.module_name.clone(),
+                                )])
+                            }
+                        },
+                        _ => Rc::new(vec![]),
+                    })
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        })
+    }
+}
+
 pub fn infer_item(
     item: Rc<Node>,
     scope: Rc<InferScope>,
@@ -29503,6 +30323,7 @@ pub fn infer_item(
                                 item.clone(),
                                 scope.type_env.source_indices.clone(),
                             ),
+                        lexical_binder_sites: parameter_binder_sites(item.clone(), scope.clone()),
                     });
                     let fn_return_expected = if (item.inferred.clone() != std::option::Option::None)
                     {
@@ -29611,6 +30432,10 @@ pub fn infer_item(
                         emissions: infer_emissions_concat_all(Rc::new(vec![
                             transport_emissions.clone(),
                             props_emissions.clone(),
+                            infer_emissions_of_diagnostics(parameter_shadowing_diags(
+                                item.clone(),
+                                scope.clone(),
+                            )),
                             body_emissions.clone(),
                             infer_emissions_of_diagnostics(return_conformance_diags),
                             parameter_default_emissions(item.clone(), scope.clone()),
@@ -29741,6 +30566,10 @@ pub fn infer_item(
                             emissions: infer_emissions_concat_all(Rc::new(vec![
                                 transport_emissions.clone(),
                                 props_emissions.clone(),
+                                infer_emissions_of_diagnostics(parameter_shadowing_diags(
+                                    item.clone(),
+                                    scope.clone(),
+                                )),
                                 parameter_default_emissions(item.clone(), scope.clone()),
                             ])),
                         })
@@ -34304,6 +35133,33 @@ pub fn file_named_imports_of(
     )
 }
 
+pub fn file_all_imports_of(
+    module_node: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<String>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for imp in Rc::new({
+            let mut __result = Vec::new();
+            for imp in crate::v1_std_core::module_imports(module_node)
+                .iter()
+                .cloned()
+            {
+                if crate::v1_std_core::import_is_all(imp.clone()) {
+                    __result.push(imp);
+                }
+            }
+            __result
+        })
+        .iter()
+        .cloned()
+        {
+            __result.push(import_module_path_at(imp.clone(), source_indices.clone()));
+        }
+        __result
+    })
+}
+
 pub fn build_symbol_index_census_raw_nodes(
     module_nodes: Rc<Vec<Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -34382,6 +35238,36 @@ pub fn build_symbol_index_census_raw_nodes(
                         ),
                         file_named_imports_of(module_node.clone(), source_indices.clone()),
                     )
+                },
+            ),
+            module_all_imports: module_nodes.iter().cloned().fold(
+                v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
+                |acc: Rc<HashMap<String, Rc<Vec<String>>>>, module_node: Rc<Node>| {
+                    v1_rt::rc_map_insert(
+                        acc,
+                        crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            module_node.clone(),
+                        ),
+                        file_all_imports_of(module_node.clone(), source_indices.clone()),
+                    )
+                },
+            ),
+            module_roots: module_nodes.iter().cloned().fold(
+                v1_rt::rc_empty_map::<String, bool>(),
+                |acc: Rc<HashMap<String, bool>>, module_node: Rc<Node>| {
+                    match crate::v1_std_core::module_path_segments(
+                        crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            module_node.clone(),
+                        ),
+                    )
+                    .first()
+                    .cloned()
+                    {
+                        Some(root) => v1_rt::rc_map_insert(acc.clone(), root.clone(), true),
+                        std::option::Option::None => acc.clone(),
+                    }
                 },
             ),
         })
@@ -35002,6 +35888,8 @@ pub fn census_bare_fill_with_resolved_fn_sigs(
             type_head_exposures: index.type_head_exposures.clone(),
             file_modules: index.file_modules.clone(),
             module_named_imports: index.module_named_imports.clone(),
+            module_all_imports: index.module_all_imports.clone(),
+            module_roots: index.module_roots.clone(),
         })
     }
 }
@@ -35049,6 +35937,8 @@ pub fn census_with_resolved_fn_sigs(
             type_head_exposures: fill.type_head_exposures.clone(),
             file_modules: fill.file_modules.clone(),
             module_named_imports: fill.module_named_imports.clone(),
+            module_all_imports: fill.module_all_imports.clone(),
+            module_roots: fill.module_roots.clone(),
         })
     }
 }
@@ -35100,6 +35990,12 @@ pub fn symbol_index_with_bare_fill(
                 tree.module_named_imports.clone(),
                 closure.module_named_imports.clone(),
             );
+            let __rb_8_0 = v1_rt::rc_map_merge(
+                tree.module_all_imports.clone(),
+                closure.module_all_imports.clone(),
+            );
+            let __rb_9_0 =
+                v1_rt::rc_map_merge(tree.module_roots.clone(), closure.module_roots.clone());
             let mut __rb_h = tree;
             match Rc::get_mut(&mut __rb_h) {
                 Some(__rb_r) => {
@@ -35111,6 +36007,8 @@ pub fn symbol_index_with_bare_fill(
                     __rb_r.type_head_exposures = __rb_5_0;
                     __rb_r.file_modules = __rb_6_0;
                     __rb_r.module_named_imports = __rb_7_0;
+                    __rb_r.module_all_imports = __rb_8_0;
+                    __rb_r.module_roots = __rb_9_0;
                 }
                 None => {
                     __rb_h = Rc::new(SymbolIndex {
@@ -35122,6 +36020,8 @@ pub fn symbol_index_with_bare_fill(
                         type_head_exposures: __rb_5_0,
                         file_modules: __rb_6_0,
                         module_named_imports: __rb_7_0,
+                        module_all_imports: __rb_8_0,
+                        module_roots: __rb_9_0,
                     });
                 }
             }
@@ -40282,6 +41182,7 @@ pub fn equality_synthesis_scope(env: Rc<TypeEnv>, module_name: String) -> Rc<Inf
         caller_decl_name: "".to_string(),
         in_flight_lambda_param_names: Rc::new(vec![]),
         enclosing_declared_type_param_names: Rc::new(vec![]),
+        lexical_binder_sites: v1_rt::rc_empty_map::<String, Rc<LexicalBinderSite>>(),
     })
 }
 
@@ -41071,6 +41972,7 @@ pub fn typecheck_module_demanded(
             lambda_param_provenance: v1_rt::rc_empty_map::<String, Rc<SubValueRelation>>(),
             in_flight_lambda_param_names: Rc::new(vec![]),
             enclosing_declared_type_param_names: Rc::new(vec![]),
+            lexical_binder_sites: v1_rt::rc_empty_map::<String, Rc<LexicalBinderSite>>(),
         });
         let typed_item_results =
             infer_items_demanded(ctx.resolved_items.clone(), infer_scope, demand.clone());
@@ -41214,8 +42116,11 @@ pub fn typecheck_module_demanded(
                         v1_rt::concat(
                             v1_rt::concat(
                                 v1_rt::concat(
-                                    v1_rt::concat(env_diags.clone(), ctx.diagnostics.clone()),
-                                    infer_emissions.diagnostics.clone(),
+                                    v1_rt::concat(
+                                        v1_rt::concat(env_diags.clone(), ctx.diagnostics.clone()),
+                                        infer_emissions.diagnostics.clone(),
+                                    ),
+                                    shadowing_tally_rows(infer_emissions.diagnostics.clone()),
                                 ),
                                 grounded.diagnostics.clone(),
                             ),
