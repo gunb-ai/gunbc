@@ -2,7 +2,7 @@ module gunbc.compute.remote_build_hosts
 
 import std.types { Bool, List }
 import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7, operator_host_srv14 }
 
 // THE HOSTS THAT SERVE REMOTE BUILDS, AS THE ONE ROW BOTH SIDES OF THE SHARE READ. A serving host runs
 // the remote-build account (gunbc.fleet.fleet_posix_accounts fleet_posix_remote_build_user) beside the
@@ -42,8 +42,8 @@ import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2,
 // actuation -- no in-flight reservation carries across the switch, so it should happen when srv2 has no
 // builds in flight.
 //
-// FOLLOW-UP, NOT INVENTED HERE. butch (srv14) and bobo (srv15) have the operator's interest but not yet a
-// place on this list, and the new Supermicro is being modeled in another lane (still-fox-404):
+// FOLLOW-UP, NOT INVENTED HERE. bobo (srv15) has the operator's interest but not yet a place on this list (butch
+// (srv14), once beside it here, is now admitted), and the new Supermicro is being modeled in another lane (still-fox-404):
 //   - bobo (srv15): the next step is its OS, not its key.
 //     #gunbc.fleet.fleet_intent_network::host_lan_address answers nothing for srv15 and it has no row in
 //     #gunbc.fleet.fleet_enrollment::fleet_enrollments, so it is outside
@@ -57,7 +57,8 @@ import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2,
 //    gunbc.serving.serving_reservation). Its pool figure asks for no authoring, because
 //    #gunbc.runner.runner_slot_allocation::gunbc_runner_committed_width derives it from butch's own read host
 //    facts; the candidate row (#gunbc.compute.remote_build_hosts::remote_build_serving_candidate_hosts), observe,
-//    converge, and this row -- the order srv3 and srv4 took -- are the remaining steps in the butch lane.
+//    converge, and this row -- the order srv3 and srv4 took -- were taken in that order, and the roster row
+//    is now landed (BUTCH ADMITTED, below).
 //   - the Supermicro joins when it has both an identity with an anchored row and a declared pool.
 // Each joins by adding a row here the day it has an on-disk ledger home, an anchored row and a real pool
 // figure -- never before.
@@ -96,11 +97,25 @@ import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2,
 // keeps two concurrent requests inside the slice -- ken was never rostered onto the pre-#17181 2-slot / 44 GiB
 // pricing, which OOMs at two, and the ruled pool is why the roster waited for #17181. The tailnet SSH gap on
 // tag:serving (gunbc.serving.serving_host_key_login) is the build lane's concern, not a roster gate.
+// BUTCH (srv14) ADMITTED, on the same three reads, each its own: (1) its serving home exists -- settle
+// converge run 46222110898 (fleet-converge remote_build_serving_converge, executor srv1, subject srv14, at
+// b5c1a735c2a, after #17269 stopped an unread slice folding into a cap) applied its last four writes (the bin
+// dir, the checkout, the serve binary and its identity) and re-read every required item met, and observe run
+// 46231015835 at c436b77cfbf read it again settled, host adopted unchanged; (2) its execution-class row is
+// ExecutionClassObserved Aarch64 on that run's host.arch read (gunbc.fabric.fabric_executor_class); (3) its
+// build pool is RULED, not carved: the operator's 192 GiB release (gunbc.runner.runner_slot_desired
+// ruled_build_pool_reservations, srv14_serving_memory_charge_retirement_operator_approved_2026_11_24) named
+// the pool and no count, so admission converts it by the capacity ruling's standing rule into six
+// footprint-sized seats (gunbc.compute.host_capacity ruled_pool_seat_count_from_footprint), and the slice
+// follows the pool. Its CI width stays the ruled zero (#17005). Reachability from the node that issues a
+// pinned client compile to butch:22 is that compile's own precondition (remote-build-butch-serves), not a
+// roster gate, exactly as ken's tailnet SSH gap is not.
 fn remote_build_serving_hosts() -> List<HostIdentity> {
   [
     "srv3" as HostIdentity,
     "srv4" as HostIdentity,
     operator_host_e2d4b7,
+    operator_host_srv14,
   ]
 }
 // THE CANDIDATE ROW: WHICH HOSTS THE SERVING SETUP IS PROVISIONED ON. Deliberately NOT the live dispatch gate
@@ -132,11 +147,11 @@ fn remote_build_serving_candidate_hosts() -> List<HostIdentity> {
   // test.claim.fleet.ken_build_host_gate_witness proves two seats fit over the live 56 GiB serving charge -- so
   // the srv14 "no quiescent read" bar does not apply here.
   //
-  // butch (operator_host_srv14) joins the CANDIDATE set only, on the same footing as ken: admitted for the
-  // OBSERVE/CONVERGE arms so a peer executor (srv1) can create its /opt/gunbc/compute/capacity serving home.
-  // This does NOT put butch on remote_build_serving_hosts nor into client dispatch -- that roster stays the
-  // ONE live gate (its join is step 6, separately gated on the capacity ledger having a traversable home).
-  // unlike ken (x86, no converge path, a plan awaiting an executor), butch IS arm64 with a real converge path
+  // butch (operator_host_srv14) joined the CANDIDATE set first, on the same footing as ken: admitted for the
+  // OBSERVE/CONVERGE arms so a peer executor (srv1) could create its /opt/gunbc/compute/capacity serving home.
+  // Candidacy did not put butch on remote_build_serving_hosts; his roster join (step 6) is the separate row
+  // above, earned on settle receipt 46222110898 and observe 46231015835.
+  // Unlike ken (x86, building its own serve binary), butch IS arm64 with a real converge path
   // run by the peer, and its Strata serving engines were retired BY THE OPERATOR'S HAND -- recorded as
   // ServingUnitBootState UnitDisabled in gunbc.serving.serving_reservation::srv14_serving_unit_boot_states --
   // so its reserved serving charge is released and its build pool is what that released charge frees
