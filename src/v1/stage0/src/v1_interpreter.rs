@@ -6448,6 +6448,111 @@ pub fn eval_call_memo_frame_exit(ctx: &InterpContext) {
     let mut m = ctx.eval_call_memo.borrow_mut();
     m.map.clear();
     m.keepalive_fns.clear();
+    drop(m);
+    demand_share_frame_exit(ctx);
+}
+
+// THE DEMAND SHARE: Share in `std.realization`, keyed by the demand key the compiler derives
+// (`v1.compiler.infer_demand_key`, gunbc.plans.demand_engine_program section 2.3.1). Two calls whose
+// keys are equal are the same computation, so the first actual demand evaluates it and every later
+// demand in the same evaluation receives that value. It is NOT a memo: nothing here is keyed on an
+// argument value. The key is a fact about the call SITE, fixed before anything runs, and a call with
+// no key (any open form) is never served from here.
+//
+// ADMISSION IS THE ONE EFFECT AUTHORITY. A row is keyed only when
+// `v1.compiler.infer_items` `item_is_effectful_callee` answers false for every source declaration the
+// key depends on, after the transitive expansion of `v1.compiler.infer_service`. A callee the registry
+// does not carry is not admitted. Runtime primitives have no effects, so they carry no check.
+//
+// SCOPE IS ONE EVALUATION. Values drain at the same frame exit as the eval-frame memo; a repeated key
+// across independent roots is the materialization ladder's decision, not this table's.
+pub(crate) struct DemandShareKeys {
+    by_call: HashMap<usize, Rc<str>>,
+    // The rows own their call nodes, so a pointer in `by_call` cannot be reused by another node
+    // while this table lives.
+    _rows: Vec<Rc<crate::v1_compiler_infer_demand_key::DemandKeyRow>>,
+    admitted: u64,
+    withheld: u64,
+}
+
+#[derive(Default)]
+pub(crate) struct DemandShare {
+    keys: Option<Rc<DemandShareKeys>>,
+    values: HashMap<Rc<str>, Value>,
+    hits: u64,
+    misses: u64,
+    // Admitted keys whose evaluation dispatched an effect anyway: a miss in the effect analysis.
+    effect_dispatched: u64,
+}
+
+fn demand_share_keys(ctx: &InterpContext) -> Rc<DemandShareKeys> {
+    if let Some(keys) = ctx.demand_share.borrow().keys.clone() {
+        return keys;
+    }
+    let mut by_call = HashMap::new();
+    let mut rows = Vec::new();
+    let (mut admitted, mut withheld) = (0u64, 0u64);
+    for module in ctx.modules.iter() {
+        for row in
+            crate::v1_compiler_infer_demand_key::demand_key_rows_of_module(module.clone()).iter()
+        {
+            let pure = row.callees.iter().all(|callee| {
+                ctx.item_registry
+                    .get(callee)
+                    .map(|info| {
+                        !crate::v1_compiler_infer_items::item_is_effectful_callee(info.clone())
+                    })
+                    .unwrap_or(false)
+            });
+            if pure {
+                by_call.insert(
+                    Rc::as_ptr(&row.call) as usize,
+                    Rc::<str>::from(row.key.as_str()),
+                );
+                admitted += 1;
+            } else {
+                withheld += 1;
+            }
+            rows.push(row.clone());
+        }
+    }
+    let keys = Rc::new(DemandShareKeys {
+        by_call,
+        _rows: rows,
+        admitted,
+        withheld,
+    });
+    ctx.demand_share.borrow_mut().keys = Some(keys.clone());
+    keys
+}
+
+fn demand_share_frame_exit(ctx: &InterpContext) {
+    let mut share = ctx.demand_share.borrow_mut();
+    if std::env::var_os("GUNBC_DEMAND_SHARE_TRACE").is_some() {
+        let (admitted, withheld) = share
+            .keys
+            .as_ref()
+            .map(|k| (k.admitted, k.withheld))
+            .unwrap_or((0, 0));
+        eprintln!(
+            "demand-share: keyed_sites_admitted={admitted} keyed_sites_withheld={withheld} \
+             distinct_values={} hits={} first_demands={} admitted_but_dispatched_effect={}",
+            share.values.len(),
+            share.hits,
+            share.misses,
+            share.effect_dispatched
+        );
+    }
+    share.values.clear();
+    share.hits = 0;
+    share.misses = 0;
+    share.effect_dispatched = 0;
+}
+
+/// Per-ctx demand-share counters (hits, first demands) for the current evaluation.
+pub fn demand_share_counters(ctx: &InterpContext) -> (u64, u64) {
+    let share = ctx.demand_share.borrow();
+    (share.hits, share.misses)
 }
 
 #[derive(Default, Clone)]
@@ -7203,6 +7308,7 @@ pub struct InterpContext {
     allocation_keyed_memo: std::cell::RefCell<AllocationKeyedMemo>,
     eval_recompute_trace: std::cell::RefCell<EvalRecomputeTrace>,
     eval_call_memo: std::cell::RefCell<EvalCallMemo>,
+    demand_share: std::cell::RefCell<DemandShare>,
     // Effect-dispatch odometer, incremented per service-operation dispatch. The eval-call memo
     // compares it across a named call and refuses to memoize any call during which it advanced
     // — a WorldRead/effect is never served stale (the uses-empty purity gate is vacuous
@@ -7644,6 +7750,7 @@ impl InterpContext {
             allocation_keyed_memo: std::cell::RefCell::new(AllocationKeyedMemo::default()),
             eval_recompute_trace: std::cell::RefCell::new(EvalRecomputeTrace::default()),
             eval_call_memo: std::cell::RefCell::new(EvalCallMemo::default()),
+            demand_share: std::cell::RefCell::new(DemandShare::default()),
             effect_dispatch_count: std::cell::Cell::new(0),
             eval_recompute_hash_memo: std::cell::RefCell::new(EvalRecomputeHashMemo::default()),
             mutation_counters: std::cell::RefCell::new(MutationCounters::default()),
@@ -12187,6 +12294,33 @@ fn try_resolved_declaration_realization(
 }
 
 fn eval_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
+    let key = demand_share_keys(ctx)
+        .by_call
+        .get(&(Rc::as_ptr(node) as usize))
+        .cloned();
+    let Some(key) = key else {
+        return eval_call_unshared(node, env, ctx);
+    };
+    if let Some(value) = ctx.demand_share.borrow().values.get(&key).cloned() {
+        ctx.demand_share.borrow_mut().hits += 1;
+        return Ok(value);
+    }
+    let effects_before = ctx.effect_dispatch_count.get();
+    let result = eval_call_unshared(node, env, ctx)?;
+    // The admission above already excludes every effectful callee; a dispatch here means that
+    // analysis missed one, and a value that reached the world is not stored to be served again.
+    let mut share = ctx.demand_share.borrow_mut();
+    if ctx.effect_dispatch_count.get() == effects_before {
+        share.misses += 1;
+        share.values.insert(key, result.clone());
+    } else {
+        share.effect_dispatched += 1;
+    }
+    drop(share);
+    Ok(result)
+}
+
+fn eval_call_unshared(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
     let func_name = {
         let key = Rc::as_ptr(node) as usize;
         let existing = ctx.call_func_name_cache.borrow().get(&key).cloned();
