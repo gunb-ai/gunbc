@@ -156,10 +156,11 @@ pub struct CallableCandidate {
 pub fn callable_identity_label(identity: Rc<CallableIdentity>) -> String {
     match (*identity.clone()).clone() {
         CallableIdentity::DeclaredCallable {
-            identity: identity, ..
+            identity: shadowed_identity,
+            ..
         } => v1_rt::concat(
-            v1_rt::concat(identity.owner_module_path.clone(), ".".to_string()),
-            identity.decl_name.clone(),
+            v1_rt::concat(shadowed_identity.owner_module_path.clone(), ".".to_string()),
+            shadowed_identity.decl_name.clone(),
         ),
         CallableIdentity::BuiltinCallable {
             primitive_name: prim,

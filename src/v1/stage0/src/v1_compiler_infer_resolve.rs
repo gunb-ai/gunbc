@@ -4323,14 +4323,18 @@ pub fn resolve_item_types(
             )]),
             std::option::Option::None => Rc::new(vec![]),
         };
-        let env = crate::v1_compiler_infer_env::env_with_type_variable_bindings(
+        let shadowed_env = crate::v1_compiler_infer_env::env_with_type_variable_bindings(
             env.clone(),
             tp_names.clone(),
         );
         let param_results = Rc::new({
             let mut __result = Vec::new();
             for p in item.params.clone().iter().cloned() {
-                __result.push(resolve_param(p.clone(), env.clone(), module_name.clone()));
+                __result.push(resolve_param(
+                    p.clone(),
+                    shadowed_env.clone(),
+                    module_name.clone(),
+                ));
             }
             __result
         });
@@ -4354,13 +4358,21 @@ pub fn resolve_item_types(
                     node: authored_rhs, ..
                 }) => resolve_nominal_alias_rhs(
                     authored_rhs.clone(),
-                    env.clone(),
+                    shadowed_env.clone(),
                     module_name.clone(),
                 ),
-                _ => resolve_optional_node(item.inferred.clone(), env.clone(), module_name.clone()),
+                _ => resolve_optional_node(
+                    item.inferred.clone(),
+                    shadowed_env.clone(),
+                    module_name.clone(),
+                ),
             }
         } else {
-            resolve_optional_node(item.inferred.clone(), env.clone(), module_name.clone())
+            resolve_optional_node(
+                item.inferred.clone(),
+                shadowed_env.clone(),
+                module_name.clone(),
+            )
         };
         let ret_resolved = ret_result.resolved.clone();
         let ret_diags = ret_result.diagnostics.clone();
@@ -4376,7 +4388,7 @@ pub fn resolve_item_types(
             for u in item.uses.clone().iter().cloned() {
                 __result.push(resolve_resource_use(
                     u.clone(),
-                    env.clone(),
+                    shadowed_env.clone(),
                     module_name.clone(),
                 ));
             }
@@ -4404,7 +4416,7 @@ pub fn resolve_item_types(
         } else {
             resolve_expr_types(
                 item.body.clone().clone().unwrap(),
-                env.clone(),
+                shadowed_env.clone(),
                 module_name.clone(),
             )
         };
@@ -4426,7 +4438,7 @@ pub fn resolve_item_types(
         } else {
             resolve_node(
                 item.type_annotation.clone().clone().unwrap(),
-                env.clone(),
+                shadowed_env.clone(),
                 module_name.clone(),
             )
         };
@@ -4447,7 +4459,7 @@ pub fn resolve_item_types(
         } else {
             resolve_transport_binding(
                 item.transport.clone().clone().unwrap(),
-                env.clone(),
+                shadowed_env.clone(),
                 module_name.clone(),
             )
         };
@@ -4462,7 +4474,7 @@ pub fn resolve_item_types(
             for p in item.properties.clone().iter().cloned() {
                 __result.push(resolve_field_init(
                     p.clone(),
-                    env.clone(),
+                    shadowed_env.clone(),
                     module_name.clone(),
                 ));
             }
@@ -4490,13 +4502,16 @@ pub fn resolve_item_types(
                 for child in item.children.clone().iter().cloned() {
                     __result.push({
                         let authored_type = crate::v1_std_core::field_node_type_expr(child.clone());
-                        let tr =
-                            resolve_node(authored_type.clone(), env.clone(), module_name.clone());
+                        let tr = resolve_node(
+                            authored_type.clone(),
+                            shadowed_env.clone(),
+                            module_name.clone(),
+                        );
                         let type_diags = v1_rt::concat(
                             tr.diagnostics.clone(),
                             missing_generic_args_diagnostics(
                                 authored_type.clone(),
-                                env.clone(),
+                                shadowed_env.clone(),
                                 module_name.clone(),
                             ),
                         );
@@ -4509,14 +4524,14 @@ pub fn resolve_item_types(
                                 ident_span: child.ident_span.clone(),
                                 children: field_children_with_stamped_type(
                                     child.clone(),
-                                    env.source_indices.clone(),
+                                    shadowed_env.source_indices.clone(),
                                 ),
                                 connective: child.connective.clone(),
                                 params: child.params.clone(),
                                 inferred: field_inferred_with_declaration(
                                     child.clone(),
                                     tp_names.clone(),
-                                    env.clone(),
+                                    shadowed_env.clone(),
                                 ),
                                 return_cardinality: child.return_cardinality.clone(),
                                 uses: child.uses.clone(),
@@ -4557,14 +4572,14 @@ pub fn resolve_item_types(
                                             crate::v1_std_core::field_node_type_expr(field.clone());
                                         let tr = resolve_node(
                                             authored_type.clone(),
-                                            env.clone(),
+                                            shadowed_env.clone(),
                                             module_name.clone(),
                                         );
                                         let type_diags = v1_rt::concat(
                                             tr.diagnostics.clone(),
                                             missing_generic_args_diagnostics(
                                                 authored_type.clone(),
-                                                env.clone(),
+                                                shadowed_env.clone(),
                                                 module_name.clone(),
                                             ),
                                         );
@@ -4579,14 +4594,14 @@ pub fn resolve_item_types(
                                                 ident_span: field.ident_span.clone(),
                                                 children: field_children_with_stamped_type(
                                                     field.clone(),
-                                                    env.source_indices.clone(),
+                                                    shadowed_env.source_indices.clone(),
                                                 ),
                                                 connective: field.connective.clone(),
                                                 params: field.params.clone(),
                                                 inferred: field_inferred_with_declaration(
                                                     field.clone(),
                                                     tp_names.clone(),
-                                                    env.clone(),
+                                                    shadowed_env.clone(),
                                                 ),
                                                 return_cardinality: field
                                                     .return_cardinality
@@ -4666,7 +4681,7 @@ pub fn resolve_item_types(
                     for child in item.children.clone().iter().cloned() {
                         __result.push(resolve_item_types(
                             child.clone(),
-                            env.clone(),
+                            shadowed_env.clone(),
                             module_name.clone(),
                         ));
                     }
@@ -4683,7 +4698,7 @@ pub fn resolve_item_types(
         });
         let owner = crate::std_decl_ref::decl_ref(
             module_name.clone(),
-            crate::v1_compiler_infer_env::authored_name(env.clone(), item.clone()),
+            crate::v1_compiler_infer_env::authored_name(shadowed_env.clone(), item.clone()),
         );
         let resolved_children = if (((item.connective.clone() == Connective::Conj)
             || (item.connective.clone() == Connective::Disj))
@@ -4696,7 +4711,7 @@ pub fn resolve_item_types(
                         cr.item.clone(),
                         owner.clone(),
                         tp_names.clone(),
-                        env.clone(),
+                        shadowed_env.clone(),
                     ));
                 }
                 __result
@@ -4721,7 +4736,7 @@ pub fn resolve_item_types(
                     __result.push(reference_param_with_declaration(
                         p.clone(),
                         tp_names.clone(),
-                        env.clone(),
+                        shadowed_env.clone(),
                     ));
                 }
                 __result
@@ -4730,7 +4745,11 @@ pub fn resolve_item_types(
             resolved_params.clone()
         };
         let stamped_ret = if is_function_item.clone() {
-            reference_inferred_with_declaration(resolved_ret.clone(), tp_names.clone(), env.clone())
+            reference_inferred_with_declaration(
+                resolved_ret.clone(),
+                tp_names.clone(),
+                shadowed_env.clone(),
+            )
         } else {
             resolved_ret.clone()
         };
@@ -4741,13 +4760,17 @@ pub fn resolve_item_types(
                     p.clone(),
                     owner.clone(),
                     tp_names.clone(),
-                    env.clone(),
+                    shadowed_env.clone(),
                 ));
             }
             __result
         });
-        let marked_ret =
-            binder_marked_inferred(stamped_ret, owner.clone(), tp_names.clone(), env.clone());
+        let marked_ret = binder_marked_inferred(
+            stamped_ret,
+            owner.clone(),
+            tp_names.clone(),
+            shadowed_env.clone(),
+        );
         Rc::new(ItemResolveResult {
             item: Rc::new(Node {
                 ident: std::option::Option::None,

@@ -353,12 +353,14 @@ pub fn callable_lookup_over_candidates(
             match (*crate::v1_compiler_infer_sigs::decide_callable_candidates(admissible.clone()))
                 .clone()
             {
-                FuncSigLookup::FuncSigResolved { sig, declared, .. } => {
-                    Rc::new(FuncSigLookup::FuncSigResolved {
-                        sig: sig.clone(),
-                        declared: declared.clone(),
-                    })
-                }
+                FuncSigLookup::FuncSigResolved {
+                    sig,
+                    declared: shadowed_declared,
+                    ..
+                } => Rc::new(FuncSigLookup::FuncSigResolved {
+                    sig: sig.clone(),
+                    declared: shadowed_declared.clone(),
+                }),
                 FuncSigLookup::FuncSigAmbiguous {
                     candidates: cands, ..
                 } => Rc::new(FuncSigLookup::FuncSigAmbiguous {

@@ -1171,7 +1171,7 @@ pub fn emit_py_func_def(
         let body_scope =
             crate::v1_compiler_infer::build_params_scope(scope.clone(), params.clone());
         let si = scope.type_env.source_indices.clone();
-        let body_scope =
+        let shadowed_body_scope =
             uses.iter()
                 .cloned()
                 .fold(body_scope.clone(), |s: Rc<InferScope>, u: Rc<Node>| {
@@ -1186,7 +1186,7 @@ pub fn emit_py_func_def(
             body,
             RenderTarget::Python,
             registry.clone(),
-            body_scope.clone(),
+            shadowed_body_scope,
             v1_rt::int_add(depth.clone(), 1),
         );
         let items = crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Python)

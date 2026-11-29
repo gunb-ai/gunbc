@@ -1236,7 +1236,7 @@ pub fn emit_go_func_def(
         let body_scope =
             crate::v1_compiler_infer::build_params_scope(scope.clone(), params.clone());
         let si = scope.type_env.source_indices.clone();
-        let body_scope =
+        let shadowed_body_scope =
             uses.iter()
                 .cloned()
                 .fold(body_scope.clone(), |s: Rc<InferScope>, u: Rc<Node>| {
@@ -1251,7 +1251,7 @@ pub fn emit_go_func_def(
             body,
             RenderTarget::Go,
             registry.clone(),
-            body_scope.clone(),
+            shadowed_body_scope,
             1,
         );
         v1_rt::concat(

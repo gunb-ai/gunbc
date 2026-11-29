@@ -2469,54 +2469,66 @@ pub fn compute_service_fields(
 pub fn service_field_decls(fs: ServiceFieldSet, t: Rc<ServiceFieldTemplates>) -> Rc<Vec<String>> {
     {
         let result = Rc::new(vec![]);
-        let result = if fs.has_rest.clone() {
+        let shadowed_result = if fs.has_rest.clone() {
             v1_rt::concat(result.clone(), Rc::new(vec![t.rest_decl.clone()]))
         } else {
             result.clone()
         };
-        let result = if fs.has_auth.clone() {
-            v1_rt::concat(result.clone(), Rc::new(vec![t.auth_decl.clone()]))
+        let shadowed_shadowed_result = if fs.has_auth.clone() {
+            v1_rt::concat(shadowed_result.clone(), Rc::new(vec![t.auth_decl.clone()]))
         } else {
-            result.clone()
+            shadowed_result.clone()
         };
-        let result = if fs.has_shell.clone() {
-            v1_rt::concat(result.clone(), Rc::new(vec![t.shell_decl.clone()]))
+        let shadowed_shadowed_shadowed_result = if fs.has_shell.clone() {
+            v1_rt::concat(
+                shadowed_shadowed_result.clone(),
+                Rc::new(vec![t.shell_decl.clone()]),
+            )
         } else {
-            result.clone()
+            shadowed_shadowed_result.clone()
         };
-        let result = if fs.has_file.clone() {
-            v1_rt::concat(result.clone(), Rc::new(vec![t.file_decl.clone()]))
+        let shadowed_shadowed_shadowed_shadowed_result = if fs.has_file.clone() {
+            v1_rt::concat(
+                shadowed_shadowed_shadowed_result.clone(),
+                Rc::new(vec![t.file_decl.clone()]),
+            )
         } else {
-            result.clone()
+            shadowed_shadowed_shadowed_result.clone()
         };
-        result.clone()
+        shadowed_shadowed_shadowed_shadowed_result
     }
 }
 
 pub fn service_field_ctors(fs: ServiceFieldSet, t: Rc<ServiceFieldTemplates>) -> Rc<Vec<String>> {
     {
         let result = Rc::new(vec![]);
-        let result = if fs.has_rest.clone() {
+        let shadowed_result = if fs.has_rest.clone() {
             v1_rt::concat(result.clone(), Rc::new(vec![t.rest_ctor.clone()]))
         } else {
             result.clone()
         };
-        let result = if fs.has_auth.clone() {
-            v1_rt::concat(result.clone(), Rc::new(vec![t.auth_ctor.clone()]))
+        let shadowed_shadowed_result = if fs.has_auth.clone() {
+            v1_rt::concat(shadowed_result.clone(), Rc::new(vec![t.auth_ctor.clone()]))
         } else {
-            result.clone()
+            shadowed_result.clone()
         };
-        let result = if fs.has_shell.clone() {
-            v1_rt::concat(result.clone(), Rc::new(vec![t.shell_ctor.clone()]))
+        let shadowed_shadowed_shadowed_result = if fs.has_shell.clone() {
+            v1_rt::concat(
+                shadowed_shadowed_result.clone(),
+                Rc::new(vec![t.shell_ctor.clone()]),
+            )
         } else {
-            result.clone()
+            shadowed_shadowed_result.clone()
         };
-        let result = if fs.has_file.clone() {
-            v1_rt::concat(result.clone(), Rc::new(vec![t.file_ctor.clone()]))
+        let shadowed_shadowed_shadowed_shadowed_result = if fs.has_file.clone() {
+            v1_rt::concat(
+                shadowed_shadowed_shadowed_result.clone(),
+                Rc::new(vec![t.file_ctor.clone()]),
+            )
         } else {
-            result.clone()
+            shadowed_shadowed_shadowed_result.clone()
         };
-        result.clone()
+        shadowed_shadowed_shadowed_shadowed_result
     }
 }
 
@@ -4464,7 +4476,7 @@ pub fn emit_unified_tco_expr(
     {
         let spec = crate::v1_compiler_emit_core_support::language_spec(target.clone());
         emit_shared_tco_expr(
-            frame.clone(),
+            frame,
             fn_name.clone(),
             |input| {
                 emit_typed_tco_reassign_shared(
@@ -4475,9 +4487,9 @@ pub fn emit_unified_tco_expr(
                     input.scope.type_env.source_indices.clone(),
                 )
             },
-            |frame| {
+            |shadowed_frame| {
                 shared_tco_non_self_call(
-                    frame,
+                    shadowed_frame,
                     target.clone(),
                     spec.clone(),
                     |f, args, scope, depth| {
@@ -4493,9 +4505,9 @@ pub fn emit_unified_tco_expr(
                     },
                 )
             },
-            |frame| {
+            |shadowed_frame| {
                 shared_tco_if(
-                    frame,
+                    shadowed_frame,
                     fn_name.clone(),
                     params.clone(),
                     target.clone(),
@@ -4518,9 +4530,9 @@ pub fn emit_unified_tco_expr(
                 )
             },
             render_match.clone(),
-            |frame| {
+            |shadowed_frame| {
                 shared_tco_let(
-                    frame,
+                    shadowed_frame,
                     fn_name.clone(),
                     params.clone(),
                     target.clone(),
@@ -4541,9 +4553,9 @@ pub fn emit_unified_tco_expr(
                     },
                 )
             },
-            |frame| {
+            |shadowed_frame| {
                 shared_tco_block(
-                    frame,
+                    shadowed_frame,
                     fn_name.clone(),
                     params.clone(),
                     target.clone(),
@@ -4565,7 +4577,9 @@ pub fn emit_unified_tco_expr(
                     },
                 )
             },
-            |frame| shared_tco_default_return(frame, spec.clone(), recurse_expr.clone()),
+            |shadowed_frame| {
+                shared_tco_default_return(shadowed_frame, spec.clone(), recurse_expr.clone())
+            },
         )
     }
 }
@@ -4876,13 +4890,13 @@ pub fn emit_unified_tco_match_arm(
                 params.clone(),
                 target.clone(),
                 registry.clone(),
-                |expr, scope, depth| {
+                |expr, shadowed_scope, shadowed_depth| {
                     emit_unified_typed_expr(
                         expr,
                         target.clone(),
                         registry.clone(),
-                        scope,
-                        depth,
+                        shadowed_scope,
+                        shadowed_depth,
                         1024,
                         render_pattern.clone(),
                     )
@@ -4929,15 +4943,15 @@ pub fn emit_tco_unified(
         params.clone(),
         target.clone(),
         registry.clone(),
-        scope.clone(),
-        depth.clone(),
-        |expr, scope, depth| {
+        scope,
+        depth,
+        |expr, shadowed_scope, shadowed_depth| {
             emit_unified_typed_expr(
                 expr,
                 target.clone(),
                 registry.clone(),
-                scope,
-                depth,
+                shadowed_scope,
+                shadowed_depth,
                 1024,
                 render_pattern.clone(),
             )
@@ -4950,12 +4964,12 @@ pub fn emit_tco_unified(
                 target.clone(),
                 registry.clone(),
                 render_pattern.clone(),
-                |stmts, scope, depth| {
+                |stmts, shadowed_scope, shadowed_depth| {
                     emit_unified_init_block_stmts(
                         stmts,
                         Rc::new(vec![]),
-                        scope,
-                        depth,
+                        shadowed_scope,
+                        shadowed_depth,
                         target.clone(),
                         registry.clone(),
                         render_pattern.clone(),
@@ -4963,12 +4977,12 @@ pub fn emit_tco_unified(
                 },
             )
         },
-        |stmts, scope, depth| {
+        |stmts, shadowed_scope, shadowed_depth| {
             emit_unified_init_block_stmts(
                 stmts,
                 Rc::new(vec![]),
-                scope,
-                depth,
+                shadowed_scope,
+                shadowed_depth,
                 target.clone(),
                 registry.clone(),
                 render_pattern.clone(),

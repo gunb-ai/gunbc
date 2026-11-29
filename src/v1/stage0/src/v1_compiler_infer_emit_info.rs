@@ -2395,7 +2395,7 @@ pub fn add_emit_item_summary(
             decl_name.clone(),
             (is_structural_alias.clone() && (alias_rhs.connective.clone() == Connective::Arrow)),
         );
-        let state = if ((decl_name.clone() != "".to_string())
+        let shadowed_state = if ((decl_name.clone() != "".to_string())
             && emit_graph_records_type_decl(item.clone(), source_indices.clone()))
         {
             Rc::new(EmitInfoBuildState {
@@ -2414,27 +2414,31 @@ pub fn add_emit_item_summary(
         } else {
             state.clone()
         };
-        let state = if ((decl_name.clone() != "".to_string())
+        let shadowed_shadowed_state = if ((decl_name.clone() != "".to_string())
             && emit_graph_records_fn_decl(item.clone()))
         {
             Rc::new(EmitInfoBuildState {
-                type_summaries: state.type_summaries.clone(),
-                type_decl_items: state.type_decl_items.clone(),
+                type_summaries: shadowed_state.type_summaries.clone(),
+                type_decl_items: shadowed_state.type_decl_items.clone(),
                 fn_decl_items: v1_rt::rc_map_insert(
-                    state.fn_decl_items.clone(),
+                    shadowed_state.fn_decl_items.clone(),
                     decl_name.clone(),
                     item.clone(),
                 ),
                 fn_decl_identity_items: v1_rt::rc_map_insert(
-                    state.fn_decl_identity_items.clone(),
+                    shadowed_state.fn_decl_identity_items.clone(),
                     type_decl_identity(module_name.clone(), decl_name.clone()),
                     item.clone(),
                 ),
-                structural_alias_fn_surface_names: state.structural_alias_fn_surface_names.clone(),
-                structural_alias_direct_fn_names: state.structural_alias_direct_fn_names.clone(),
+                structural_alias_fn_surface_names: shadowed_state
+                    .structural_alias_fn_surface_names
+                    .clone(),
+                structural_alias_direct_fn_names: shadowed_state
+                    .structural_alias_direct_fn_names
+                    .clone(),
             })
         } else {
-            state.clone()
+            shadowed_state.clone()
         };
         match build_type_summary(item.clone(), source_indices.clone()) {
             Some(built) => {
@@ -2444,7 +2448,7 @@ pub fn add_emit_item_summary(
                     match (*summary.repr.clone()).clone() {
                         TypeRepr::EnumRepr { unit_only: _, .. } => {
                             item.children.clone().iter().cloned().fold(
-                                state.type_summaries.clone(),
+                                shadowed_shadowed_state.type_summaries.clone(),
                                 |acc: Rc<TypeSummaryIndex>, variant: Rc<Node>| {
                                     if ((variant.children.clone().len() as i64) > 0) {
                                         {
@@ -2516,7 +2520,7 @@ pub fn add_emit_item_summary(
                                 },
                             )
                         }
-                        _ => state.type_summaries.clone(),
+                        _ => shadowed_shadowed_state.type_summaries.clone(),
                     };
                 let next_summaries = type_summary_index_insert(
                     with_variants,
@@ -2526,18 +2530,18 @@ pub fn add_emit_item_summary(
                 );
                 Rc::new(EmitInfoBuildState {
                     type_summaries: next_summaries.clone(),
-                    type_decl_items: state.type_decl_items.clone(),
-                    fn_decl_items: state.fn_decl_items.clone(),
-                    fn_decl_identity_items: state.fn_decl_identity_items.clone(),
-                    structural_alias_fn_surface_names: state
+                    type_decl_items: shadowed_shadowed_state.type_decl_items.clone(),
+                    fn_decl_items: shadowed_shadowed_state.fn_decl_items.clone(),
+                    fn_decl_identity_items: shadowed_shadowed_state.fn_decl_identity_items.clone(),
+                    structural_alias_fn_surface_names: shadowed_shadowed_state
                         .structural_alias_fn_surface_names
                         .clone(),
-                    structural_alias_direct_fn_names: state
+                    structural_alias_direct_fn_names: shadowed_shadowed_state
                         .structural_alias_direct_fn_names
                         .clone(),
                 })
             }
-            std::option::Option::None => state.clone(),
+            std::option::Option::None => shadowed_shadowed_state.clone(),
         }
     }
 }

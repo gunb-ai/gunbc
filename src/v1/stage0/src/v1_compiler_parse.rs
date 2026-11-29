@@ -3211,8 +3211,8 @@ pub fn literal_width_nat_type_node(
 
 pub fn parse_type_angle_arg(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<TypeResult> {
     {
-        let tokens = skip_newlines(tokens.clone());
-        let tok = token_stream_first(tokens.clone());
+        let shadowed_tokens = skip_newlines(tokens);
+        let tok = token_stream_first(shadowed_tokens.clone());
         let sh = match tok.clone() {
             Some(t) => Some(t.shape.clone()),
             std::option::Option::None => std::option::Option::None,
@@ -3220,7 +3220,7 @@ pub fn parse_type_angle_arg(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> R
         let span = token_span(tok.clone());
         match sh.clone() {
             Some(TokenShape::ShLitInt) => {
-                let r = parse_int_literal_value(tokens.clone());
+                let r = parse_int_literal_value(shadowed_tokens.clone());
                 if has_err(r.err.clone()) {
                     Rc::new(TypeResult {
                         type_expr: leaf_type_node(
@@ -3237,7 +3237,7 @@ pub fn parse_type_angle_arg(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> R
                         let minted = mint_parsed_node_identity(
                             ctx.clone(),
                             Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: tokens.clone(),
+                                from: shadowed_tokens.clone(),
                                 to: r.tokens.clone(),
                             }),
                         );
@@ -3254,7 +3254,7 @@ pub fn parse_type_angle_arg(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> R
                     }
                 }
             }
-            _ => parse_type_expr(tokens.clone(), ctx.clone()),
+            _ => parse_type_expr(shadowed_tokens.clone(), ctx.clone()),
         }
     }
 }
@@ -3517,19 +3517,39 @@ pub fn occurrence_allocator_after_node(
 ) -> OccurrenceIdAllocator {
     {
         let current = occurrence_allocator_after_identity(alloc, node.occurrence_identity.clone());
-        let current = occurrence_allocator_after_node_list(current.clone(), node.children.clone());
-        let current = occurrence_allocator_after_node_list(current.clone(), node.params.clone());
-        let current = occurrence_allocator_after_node_list(current.clone(), node.uses.clone());
-        let current =
-            occurrence_allocator_after_node_list(current.clone(), node.properties.clone());
-        let current = occurrence_allocator_after_optional_node(current.clone(), node.body.clone());
-        let current =
-            occurrence_allocator_after_optional_node(current.clone(), node.transport.clone());
-        let current =
-            occurrence_allocator_after_optional_node(current.clone(), node.type_annotation.clone());
-        let current =
-            occurrence_allocator_after_inferred_node(current.clone(), node.inferred.clone());
-        occurrence_allocator_after_match_pattern(current.clone(), node.match_pattern.clone())
+        let shadowed_current = occurrence_allocator_after_node_list(current, node.children.clone());
+        let shadowed_shadowed_current =
+            occurrence_allocator_after_node_list(shadowed_current, node.params.clone());
+        let shadowed_shadowed_shadowed_current =
+            occurrence_allocator_after_node_list(shadowed_shadowed_current, node.uses.clone());
+        let shadowed_shadowed_shadowed_shadowed_current = occurrence_allocator_after_node_list(
+            shadowed_shadowed_shadowed_current,
+            node.properties.clone(),
+        );
+        let shadowed_shadowed_shadowed_shadowed_shadowed_current =
+            occurrence_allocator_after_optional_node(
+                shadowed_shadowed_shadowed_shadowed_current,
+                node.body.clone(),
+            );
+        let shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_current =
+            occurrence_allocator_after_optional_node(
+                shadowed_shadowed_shadowed_shadowed_shadowed_current,
+                node.transport.clone(),
+            );
+        let shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_current =
+            occurrence_allocator_after_optional_node(
+                shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_current,
+                node.type_annotation.clone(),
+            );
+        let shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_current =
+            occurrence_allocator_after_inferred_node(
+                shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_current,
+                node.inferred.clone(),
+            );
+        occurrence_allocator_after_match_pattern(
+            shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_current,
+            node.match_pattern.clone(),
+        )
     }
 }
 
@@ -4235,7 +4255,7 @@ pub fn parse_with_table_at(
         if has_err(r.err.clone()) {
             {
                 let occurrence_transport = occurrence_transport_from_parse_context(r.ctx.clone());
-                let occurrence_allocator = occurrence_allocator_after_index(
+                let shadowed_occurrence_allocator = occurrence_allocator_after_index(
                     r.ctx.occurrence_allocator.clone(),
                     occurrence_transport.index.entries.clone(),
                 );
@@ -4247,10 +4267,10 @@ pub fn parse_with_table_at(
                     intern_table: crate::v1_std_core::intern_table_with_authored_token_ordinals(
                         r.ctx.intern_table.clone(),
                         crate::std_occurrence_identity::authored_token_ordinal_space_from_allocator(
-                            occurrence_allocator.clone(),
+                            shadowed_occurrence_allocator.clone(),
                         ),
                     ),
-                    occurrence_allocator: occurrence_allocator.clone(),
+                    occurrence_allocator: shadowed_occurrence_allocator.clone(),
                     occurrence_transport: occurrence_transport.clone(),
                     source_extents: Rc::new(ParsedSourceExtents {
                         extents: Rc::new(vec![]),
@@ -4270,7 +4290,7 @@ pub fn parse_with_table_at(
                 );
                 let occurrence_transport =
                     occurrence_transport_from_parse_context(stamped.ctx.clone());
-                let occurrence_allocator = occurrence_allocator_after_index(
+                let shadowed_occurrence_allocator = occurrence_allocator_after_index(
                     stamped.ctx.occurrence_allocator.clone(),
                     occurrence_transport.index.entries.clone(),
                 );
@@ -4286,10 +4306,10 @@ pub fn parse_with_table_at(
                     intern_table: crate::v1_std_core::intern_table_with_authored_token_ordinals(
                         stamped.ctx.intern_table.clone(),
                         crate::std_occurrence_identity::authored_token_ordinal_space_from_allocator(
-                            occurrence_allocator.clone(),
+                            shadowed_occurrence_allocator.clone(),
                         ),
                     ),
-                    occurrence_allocator: occurrence_allocator.clone(),
+                    occurrence_allocator: shadowed_occurrence_allocator.clone(),
                     occurrence_transport: occurrence_transport.clone(),
                     source_extents: parsed_source_extents_published(
                         stamped.ctx.source_extents.clone(),
@@ -4353,7 +4373,7 @@ pub fn parse_with_table_ready_module_path(parsed: Rc<ParseWithTableResult>) -> O
     match parsed.result.error.clone() {
         Some(_) => std::option::Option::None,
         std::option::Option::None => match parsed.result.module.clone() {
-            Some(module_node) => Some(module_node.name.clone()),
+            Some(shadowed_module_node) => Some(shadowed_module_node.name.clone()),
             std::option::Option::None => std::option::Option::None,
         },
     }
@@ -4374,10 +4394,10 @@ pub fn parse(
 
 pub fn parse_module(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ModuleResult> {
     {
-        let tokens = skip_newlines(tokens.clone());
-        let start_span = token_span(token_stream_first(tokens.clone()));
+        let shadowed_tokens = skip_newlines(tokens);
+        let start_span = token_span(token_stream_first(shadowed_tokens.clone()));
         let r = expect(
-            tokens.clone(),
+            shadowed_tokens.clone(),
             Rc::new(ExpectedToken::ExpectKeyword {
                 text: "module".to_string(),
             }),
@@ -4396,9 +4416,9 @@ pub fn parse_module(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Module
                 err: r.err.clone(),
             });
         }
-        let tokens = r.tokens.clone();
-        let r = parse_dotted_ident(tokens.clone(), ctx.env.clone());
-        if has_err(r.err.clone()) {
+        let shadowed_shadowed_tokens = r.tokens.clone();
+        let shadowed_r = parse_dotted_ident(shadowed_shadowed_tokens, ctx.env.clone());
+        if has_err(shadowed_r.err.clone()) {
             return Rc::new(ModuleResult {
                 module: crate::v1_std_core::module_node(
                     Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
@@ -4407,16 +4427,16 @@ pub fn parse_module(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Module
                     Rc::new(vec![]),
                     start_span.clone(),
                 ),
-                tokens: r.tokens.clone(),
+                tokens: shadowed_r.tokens.clone(),
                 ctx: ctx.clone(),
-                err: r.err.clone(),
+                err: shadowed_r.err.clone(),
             });
         }
-        let mod_name = r.name.clone();
-        let mod_name_span = r.span.clone();
-        let tokens = skip_newlines(r.tokens.clone());
-        let r = parse_imports(tokens.clone(), ctx.clone());
-        if has_err(r.err.clone()) {
+        let mod_name = shadowed_r.name.clone();
+        let mod_name_span = shadowed_r.span.clone();
+        let shadowed_shadowed_shadowed_tokens = skip_newlines(shadowed_r.tokens.clone());
+        let shadowed_shadowed_r = parse_imports(shadowed_shadowed_shadowed_tokens, ctx.clone());
+        if has_err(shadowed_shadowed_r.err.clone()) {
             return Rc::new(ModuleResult {
                 module: crate::v1_std_core::module_node(
                     Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
@@ -4425,16 +4445,17 @@ pub fn parse_module(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Module
                     Rc::new(vec![]),
                     start_span.clone(),
                 ),
-                tokens: r.tokens.clone(),
-                ctx: r.ctx.clone(),
-                err: r.err.clone(),
+                tokens: shadowed_shadowed_r.tokens.clone(),
+                ctx: shadowed_shadowed_r.ctx.clone(),
+                err: shadowed_shadowed_r.err.clone(),
             });
         }
-        let imports = r.imports.clone();
-        let tokens = r.tokens.clone();
-        let ctx = r.ctx.clone();
-        let r = parse_items(tokens.clone(), ctx.clone());
-        if has_err(r.err.clone()) {
+        let imports = shadowed_shadowed_r.imports.clone();
+        let shadowed_shadowed_shadowed_shadowed_tokens = shadowed_shadowed_r.tokens.clone();
+        let shadowed_ctx = shadowed_shadowed_r.ctx.clone();
+        let shadowed_shadowed_shadowed_r =
+            parse_items(shadowed_shadowed_shadowed_shadowed_tokens, shadowed_ctx);
+        if has_err(shadowed_shadowed_shadowed_r.err.clone()) {
             return Rc::new(ModuleResult {
                 module: crate::v1_std_core::module_node(
                     Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
@@ -4443,21 +4464,26 @@ pub fn parse_module(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Module
                     Rc::new(vec![]),
                     start_span.clone(),
                 ),
-                tokens: r.tokens.clone(),
-                ctx: r.ctx.clone(),
-                err: r.err.clone(),
+                tokens: shadowed_shadowed_shadowed_r.tokens.clone(),
+                ctx: shadowed_shadowed_shadowed_r.ctx.clone(),
+                err: shadowed_shadowed_shadowed_r.err.clone(),
             });
         }
-        let items = r.items.clone();
-        let tokens = r.tokens.clone();
-        let ctx = r.ctx.clone();
-        let mod_ir = crate::v1_std_core::intern(ctx.intern_table.clone(), mod_name.clone());
-        let ctx = parse_context_with_intern_table(ctx.clone(), mod_ir.table.clone());
+        let items = shadowed_shadowed_shadowed_r.items.clone();
+        let shadowed_shadowed_shadowed_shadowed_shadowed_tokens =
+            shadowed_shadowed_shadowed_r.tokens.clone();
+        let shadowed_shadowed_ctx = shadowed_shadowed_shadowed_r.ctx.clone();
+        let mod_ir = crate::v1_std_core::intern(
+            shadowed_shadowed_ctx.intern_table.clone(),
+            mod_name.clone(),
+        );
+        let shadowed_shadowed_shadowed_ctx =
+            parse_context_with_intern_table(shadowed_shadowed_ctx.clone(), mod_ir.table.clone());
         let minted = mint_parsed_node_identity(
-            ctx.clone(),
+            shadowed_shadowed_shadowed_ctx,
             Rc::new(ParsedExtentAt::FromToken {
                 start: start_span.clone(),
-                to: tokens.clone(),
+                to: shadowed_shadowed_shadowed_shadowed_shadowed_tokens.clone(),
             }),
         );
         let base_mod = Rc::new(Node {
@@ -4487,7 +4513,7 @@ pub fn parse_module(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Module
         let mod_ = parsed_node_with_ident(base_mod, mod_ir.id.clone());
         Rc::new(ModuleResult {
             module: mod_.clone(),
-            tokens: tokens.clone(),
+            tokens: shadowed_shadowed_shadowed_shadowed_shadowed_tokens.clone(),
             ctx: minted.ctx.clone(),
             err: std::option::Option::None,
         })
@@ -4511,9 +4537,12 @@ pub fn parse_imports_acc(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
-            tokens = skip_newlines(tokens.clone());
-            if tok_is_keyword(token_stream_first(tokens.clone()), "import".to_string()) {
-                let r = parse_import(tokens.clone(), ctx.clone());
+            let shadowed_tokens = skip_newlines(tokens);
+            if tok_is_keyword(
+                token_stream_first(shadowed_tokens.clone()),
+                "import".to_string(),
+            ) {
+                let r = parse_import(shadowed_tokens.clone(), ctx.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(ImportsResult {
                         imports: Rc::new(vec![]),
@@ -4534,7 +4563,7 @@ pub fn parse_imports_acc(
             } else {
                 break Rc::new(ImportsResult {
                     imports: acc.clone(),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: ctx.clone(),
                     err: std::option::Option::None,
                 });
@@ -4556,9 +4585,12 @@ pub fn parse_import_statement_extents_acc(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
-            tokens = skip_newlines(tokens.clone());
-            if tok_is_keyword(token_stream_first(tokens.clone()), "import".to_string()) {
-                let r = parse_import(tokens.clone(), ctx);
+            let shadowed_tokens = skip_newlines(tokens);
+            if tok_is_keyword(
+                token_stream_first(shadowed_tokens.clone()),
+                "import".to_string(),
+            ) {
+                let r = parse_import(shadowed_tokens.clone(), ctx);
                 if has_err(r.err.clone()) {
                     return Rc::new(ParsedImportStatements::ImportStatementParseRefused {
                         cause: Rc::new(ImportStatementParseCause::ImportStatementMalformed),
@@ -4623,13 +4655,17 @@ pub fn parse_import_statement_extents(
                 cause: Rc::new(ImportStatementParseCause::SourceHasNoModuleDeclaration),
             });
         }
-        let r = parse_dotted_ident(r.tokens.clone(), dag_parse_environment());
-        if has_err(r.err.clone()) {
+        let shadowed_r = parse_dotted_ident(r.tokens.clone(), dag_parse_environment());
+        if has_err(shadowed_r.err.clone()) {
             return Rc::new(ParsedImportStatements::ImportStatementParseRefused {
                 cause: Rc::new(ImportStatementParseCause::ModuleDeclarationPathMalformed),
             });
         }
-        parse_import_statement_extents_acc(skip_newlines(r.tokens.clone()), ctx, Rc::new(vec![]))
+        parse_import_statement_extents_acc(
+            skip_newlines(shadowed_r.tokens.clone()),
+            ctx,
+            Rc::new(vec![]),
+        )
     }
 }
 
@@ -4650,16 +4686,16 @@ pub fn parse_items_acc(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
-            tokens = skip_newlines(tokens.clone());
-            if tok_is_eof(token_stream_first(tokens.clone())) {
+            let shadowed_tokens = skip_newlines(tokens);
+            if tok_is_eof(token_stream_first(shadowed_tokens.clone())) {
                 break Rc::new(ItemsResult {
                     items: acc.clone(),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: ctx.clone(),
                     err: std::option::Option::None,
                 });
             } else {
-                let r = parse_item(tokens.clone(), ctx.clone());
+                let r = parse_item(shadowed_tokens.clone(), ctx.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(ItemsResult {
                         items: acc.clone(),
@@ -4707,56 +4743,65 @@ pub fn parse_import(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Import
                 err: r.err.clone(),
             });
         }
-        let tokens = r.tokens.clone();
-        let r = parse_dotted_ident(tokens.clone(), ctx.env.clone());
-        if has_err(r.err.clone()) {
+        let shadowed_tokens = r.tokens.clone();
+        let shadowed_r = parse_dotted_ident(shadowed_tokens, ctx.env.clone());
+        if has_err(shadowed_r.err.clone()) {
             return Rc::new(ImportResult {
                 import: err_import.clone(),
-                tokens: r.tokens.clone(),
+                tokens: shadowed_r.tokens.clone(),
                 ctx: ctx.clone(),
-                err: r.err.clone(),
+                err: shadowed_r.err.clone(),
             });
         }
-        let mod_path = r.name.clone();
-        let mod_path_span = r.span.clone();
-        let tokens = r.tokens.clone();
-        match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectLBrace))).clone() {
+        let mod_path = shadowed_r.name.clone();
+        let mod_path_span = shadowed_r.span.clone();
+        let shadowed_shadowed_tokens = shadowed_r.tokens.clone();
+        match (*eat(
+            shadowed_shadowed_tokens.clone(),
+            Rc::new(ExpectedToken::ExpectLBrace),
+        ))
+        .clone()
+        {
             EatResult::EatConsumed { tokens: __ec, .. } => {
-                let r = parse_import_names(__ec.clone(), ctx.clone());
-                if has_err(r.err.clone()) {
+                let shadowed_shadowed_r = parse_import_names(__ec.clone(), ctx.clone());
+                if has_err(shadowed_shadowed_r.err.clone()) {
                     return Rc::new(ImportResult {
                         import: err_import.clone(),
-                        tokens: r.tokens.clone(),
-                        ctx: r.ctx.clone(),
-                        err: r.err.clone(),
+                        tokens: shadowed_shadowed_r.tokens.clone(),
+                        ctx: shadowed_shadowed_r.ctx.clone(),
+                        err: shadowed_shadowed_r.err.clone(),
                     });
                 }
-                let names = r.names.clone();
-                let tokens = r.tokens.clone();
-                let ctx = r.ctx.clone();
+                let names = shadowed_shadowed_r.names.clone();
+                let shadowed_shadowed_shadowed_tokens = shadowed_shadowed_r.tokens.clone();
+                let shadowed_ctx = shadowed_shadowed_r.ctx.clone();
                 if ((names.clone().len() as i64) == 0) {
                     return Rc::new(ImportResult {
     import: err_import.clone(),
-    tokens: tokens.clone(),
-    ctx: ctx.clone(),
+    tokens: shadowed_shadowed_shadowed_tokens.clone(),
+    ctx: shadowed_ctx.clone(),
     err: Some(parse_error(v1_rt::concat("import of `".to_string(), v1_rt::concat(mod_path.clone(), "` binds no names: a member list of arity zero names a module and imports none of it, which is a declaration with no content. Write the members, or delete the import.".to_string())), mod_path_span.clone())),
 });
                 }
-                let r = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectRBrace));
-                if has_err(r.err.clone()) {
+                let shadowed_shadowed_shadowed_r = expect(
+                    shadowed_shadowed_shadowed_tokens.clone(),
+                    Rc::new(ExpectedToken::ExpectRBrace),
+                );
+                if has_err(shadowed_shadowed_shadowed_r.err.clone()) {
                     return Rc::new(ImportResult {
                         import: err_import.clone(),
-                        tokens: r.tokens.clone(),
-                        ctx: ctx.clone(),
-                        err: r.err.clone(),
+                        tokens: shadowed_shadowed_shadowed_r.tokens.clone(),
+                        ctx: shadowed_ctx.clone(),
+                        err: shadowed_shadowed_shadowed_r.err.clone(),
                     });
                 }
-                let tokens = skip_newlines(r.tokens.clone());
+                let shadowed_shadowed_shadowed_shadowed_tokens =
+                    skip_newlines(shadowed_shadowed_shadowed_r.tokens.clone());
                 let minted = mint_parsed_node_identity(
-                    ctx.clone(),
+                    shadowed_ctx.clone(),
                     Rc::new(ParsedExtentAt::FromToken {
                         start: start_span.clone(),
-                        to: tokens.clone(),
+                        to: shadowed_shadowed_shadowed_shadowed_tokens.clone(),
                     }),
                 );
                 let base_imp = crate::v1_std_core::import_node(
@@ -4767,23 +4812,26 @@ pub fn parse_import(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Import
                     start_span.clone(),
                     mod_path_span.clone(),
                 );
-                let imp_ir = crate::v1_std_core::intern(ctx.intern_table.clone(), mod_path.clone());
-                let ctx = parse_context_with_intern_table(minted.ctx.clone(), imp_ir.table.clone());
+                let imp_ir =
+                    crate::v1_std_core::intern(shadowed_ctx.intern_table.clone(), mod_path.clone());
+                let shadowed_shadowed_ctx =
+                    parse_context_with_intern_table(minted.ctx.clone(), imp_ir.table.clone());
                 let imp = parsed_node_with_ident(base_imp.clone(), imp_ir.id.clone());
                 Rc::new(ImportResult {
                     import: imp.clone(),
-                    tokens: tokens.clone(),
-                    ctx: ctx.clone(),
+                    tokens: shadowed_shadowed_shadowed_shadowed_tokens.clone(),
+                    ctx: shadowed_shadowed_ctx.clone(),
                     err: std::option::Option::None,
                 })
             }
             EatResult::EatUnchanged { tokens: __eu, .. } => {
-                let tokens = skip_newlines(tokens.clone());
+                let shadowed_shadowed_shadowed_tokens =
+                    skip_newlines(shadowed_shadowed_tokens.clone());
                 let minted = mint_parsed_node_identity(
                     ctx.clone(),
                     Rc::new(ParsedExtentAt::FromToken {
                         start: start_span.clone(),
-                        to: tokens.clone(),
+                        to: shadowed_shadowed_shadowed_tokens.clone(),
                     }),
                 );
                 let base_imp = crate::v1_std_core::import_node(
@@ -4795,12 +4843,13 @@ pub fn parse_import(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Import
                     mod_path_span.clone(),
                 );
                 let imp_ir = crate::v1_std_core::intern(ctx.intern_table.clone(), mod_path.clone());
-                let ctx = parse_context_with_intern_table(minted.ctx.clone(), imp_ir.table.clone());
+                let shadowed_ctx =
+                    parse_context_with_intern_table(minted.ctx.clone(), imp_ir.table.clone());
                 let imp = parsed_node_with_ident(base_imp.clone(), imp_ir.id.clone());
                 Rc::new(ImportResult {
                     import: imp.clone(),
-                    tokens: tokens.clone(),
-                    ctx: ctx.clone(),
+                    tokens: shadowed_shadowed_shadowed_tokens.clone(),
+                    ctx: shadowed_ctx.clone(),
                     err: std::option::Option::None,
                 })
             }
@@ -4833,16 +4882,16 @@ pub fn parse_import_names_acc(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
-            tokens = skip_newlines(tokens.clone());
-            if tok_is_rbrace(token_stream_first(tokens.clone())) {
+            let shadowed_tokens = skip_newlines(tokens);
+            if tok_is_rbrace(token_stream_first(shadowed_tokens.clone())) {
                 break Rc::new(NamesResult {
                     names: acc.clone(),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: ctx.clone(),
                     err: std::option::Option::None,
                 });
             } else {
-                let r = parse_dotted_ident(tokens.clone(), ctx.env.clone());
+                let r = parse_dotted_ident(shadowed_tokens.clone(), ctx.env.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(NamesResult {
                         names: Rc::new(vec![]),
@@ -4854,20 +4903,23 @@ pub fn parse_import_names_acc(
                 let minted = mint_parsed_node_identity(
                     ctx.clone(),
                     Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: tokens.clone(),
+                        from: shadowed_tokens.clone(),
                         to: r.tokens.clone(),
                     }),
                 );
                 let name_node =
                     parsed_name_leaf(minted.identity.clone(), r.name.clone(), r.span.clone());
-                tokens = skip_newlines(r.tokens.clone());
-                let e = eat(tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
-                tokens = skip_newlines(match (*e.clone()).clone() {
+                let shadowed_shadowed_tokens = skip_newlines(r.tokens.clone());
+                let e = eat(
+                    shadowed_shadowed_tokens.clone(),
+                    Rc::new(ExpectedToken::ExpectComma),
+                );
+                let shadowed_shadowed_shadowed_tokens = skip_newlines(match (*e.clone()).clone() {
                     EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-                    EatResult::EatUnchanged { tokens: _, .. } => tokens.clone(),
+                    EatResult::EatUnchanged { tokens: _, .. } => shadowed_shadowed_tokens.clone(),
                 });
                 {
-                    let __tco_0 = tokens;
+                    let __tco_0 = shadowed_shadowed_shadowed_tokens;
                     let __tco_1 = minted.ctx.clone();
                     let __tco_2 = v1_rt::rc_list_push(acc, name_node.clone());
                     __tco_loop_tokens = __tco_0;
@@ -4900,11 +4952,14 @@ pub fn find_item_form(forms: Rc<Vec<Rc<ItemForm>>>, keyword: String) -> Option<R
 
 pub fn parse_item(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ItemResult> {
     {
-        let tokens = skip_newlines(tokens.clone());
-        if leads_with_test_marker(tokens.clone()) {
-            return test_marked_item_result(token_stream_advance(tokens.clone(), 1), ctx.clone());
+        let shadowed_tokens = skip_newlines(tokens);
+        if leads_with_test_marker(shadowed_tokens.clone()) {
+            return test_marked_item_result(
+                token_stream_advance(shadowed_tokens.clone(), 1),
+                ctx.clone(),
+            );
         }
-        parse_unmarked_item(tokens.clone(), ctx.clone())
+        parse_unmarked_item(shadowed_tokens.clone(), ctx.clone())
     }
 }
 
@@ -4955,7 +5010,7 @@ pub fn parse_item_prefix(
     form: Rc<ItemForm>,
 ) -> Rc<ItemPrefixResult> {
     {
-        let r = expect_ident(tokens.clone());
+        let r = expect_ident(tokens);
         if has_err(r.err.clone()) {
             return Rc::new(ItemPrefixResult {
                 name: "".to_string(),
@@ -4971,25 +5026,25 @@ pub fn parse_item_prefix(
         }
         let name = r.name.clone();
         let name_span = r.span.clone();
-        let tokens = r.tokens.clone();
+        let shadowed_tokens = r.tokens.clone();
         let tp_result = if form.has_type_params.clone() {
-            parse_optional_type_params(tokens.clone(), ctx.clone())
+            parse_optional_type_params(shadowed_tokens.clone(), ctx.clone())
         } else {
             Rc::new(TypeParamsResult {
                 params: Rc::new(vec![]),
-                tokens: tokens.clone(),
+                tokens: shadowed_tokens.clone(),
                 ctx: ctx.clone(),
             })
         };
-        let tokens = tp_result.tokens.clone();
-        let ctx = tp_result.ctx.clone();
+        let shadowed_shadowed_tokens = tp_result.tokens.clone();
+        let shadowed_ctx = tp_result.ctx.clone();
         let params_result = if form.has_params.clone() {
-            parse_params(tokens.clone(), ctx.clone())
+            parse_params(shadowed_shadowed_tokens.clone(), shadowed_ctx.clone())
         } else {
             Rc::new(ParamsResult {
                 params: Rc::new(vec![]),
-                tokens: tokens.clone(),
-                ctx: ctx.clone(),
+                tokens: shadowed_shadowed_tokens.clone(),
+                ctx: shadowed_ctx.clone(),
                 err: std::option::Option::None,
             })
         };
@@ -5006,15 +5061,18 @@ pub fn parse_item_prefix(
                 err: params_result.err.clone(),
             });
         }
-        let tokens = params_result.tokens.clone();
-        let ctx = params_result.ctx.clone();
+        let shadowed_shadowed_shadowed_tokens = params_result.tokens.clone();
+        let shadowed_shadowed_ctx = params_result.ctx.clone();
         let ret_result = if form.has_return_type.clone() {
-            parse_optional_inferred(tokens.clone(), ctx.clone())
+            parse_optional_inferred(
+                shadowed_shadowed_shadowed_tokens.clone(),
+                shadowed_shadowed_ctx.clone(),
+            )
         } else {
             Rc::new(OptRetResult {
                 inferred: std::option::Option::None,
-                tokens: tokens.clone(),
-                ctx: ctx.clone(),
+                tokens: shadowed_shadowed_shadowed_tokens.clone(),
+                ctx: shadowed_shadowed_ctx.clone(),
                 err: std::option::Option::None,
             })
         };
@@ -5031,8 +5089,8 @@ pub fn parse_item_prefix(
                 err: ret_result.err.clone(),
             });
         }
-        let tokens = ret_result.tokens.clone();
-        let ctx = ret_result.ctx.clone();
+        let shadowed_shadowed_shadowed_shadowed_tokens = ret_result.tokens.clone();
+        let shadowed_shadowed_shadowed_ctx = ret_result.ctx.clone();
         let missing_required_ret = (form.return_required.clone()
             && match ret_result.inferred.clone() {
                 Some(_) => false,
@@ -5046,8 +5104,8 @@ pub fn parse_item_prefix(
                 params: params_result.params.clone(),
                 inferred: std::option::Option::None,
                 uses: Rc::new(vec![]),
-                tokens: tokens.clone(),
-                ctx: ctx.clone(),
+                tokens: shadowed_shadowed_shadowed_shadowed_tokens.clone(),
+                ctx: shadowed_shadowed_shadowed_ctx.clone(),
                 err: Some(parse_error(
                     v1_rt::concat(
                         "expected return type annotation (-> Type) for '".to_string(),
@@ -5056,17 +5114,22 @@ pub fn parse_item_prefix(
                             v1_rt::concat(" ".to_string(), name.clone()),
                         ),
                     ),
-                    token_span(token_stream_first(tokens.clone())),
+                    token_span(token_stream_first(
+                        shadowed_shadowed_shadowed_shadowed_tokens.clone(),
+                    )),
                 )),
             });
         }
         let uses_result = if form.has_uses.clone() {
-            parse_uses_clause(skip_newlines(tokens.clone()), ctx.clone())
+            parse_uses_clause(
+                skip_newlines(shadowed_shadowed_shadowed_shadowed_tokens.clone()),
+                shadowed_shadowed_shadowed_ctx.clone(),
+            )
         } else {
             Rc::new(UsesResult {
                 uses: Rc::new(vec![]),
-                tokens: tokens.clone(),
-                ctx: ctx.clone(),
+                tokens: shadowed_shadowed_shadowed_shadowed_tokens.clone(),
+                ctx: shadowed_shadowed_shadowed_ctx.clone(),
                 err: std::option::Option::None,
             })
         };
@@ -5142,10 +5205,10 @@ pub fn parse_item_by_form(
                 err: r.err.clone(),
             });
         }
-        let tokens = r.tokens.clone();
+        let shadowed_tokens = r.tokens.clone();
         match form.body_kind.clone() {
             BodyKind::TypeBody => {
-                let prefix = parse_item_prefix(tokens.clone(), ctx.clone(), form.clone());
+                let prefix = parse_item_prefix(shadowed_tokens.clone(), ctx.clone(), form.clone());
                 if has_err(prefix.err.clone()) {
                     return Rc::new(ItemResult {
                         item: dummy.clone(),
@@ -5157,7 +5220,7 @@ pub fn parse_item_by_form(
                 parse_type_body_from_prefix(prefix.clone(), start_span.clone())
             }
             BodyKind::ExprBody => {
-                let prefix = parse_item_prefix(tokens.clone(), ctx.clone(), form.clone());
+                let prefix = parse_item_prefix(shadowed_tokens.clone(), ctx.clone(), form.clone());
                 if has_err(prefix.err.clone()) {
                     return Rc::new(ItemResult {
                         item: dummy.clone(),
@@ -5169,7 +5232,7 @@ pub fn parse_item_by_form(
                 parse_fn_body_from_prefix(prefix.clone(), start_span.clone())
             }
             BodyKind::BlockBody => {
-                let prefix = parse_item_prefix(tokens.clone(), ctx.clone(), form.clone());
+                let prefix = parse_item_prefix(shadowed_tokens.clone(), ctx.clone(), form.clone());
                 if has_err(prefix.err.clone()) {
                     return Rc::new(ItemResult {
                         item: dummy.clone(),
@@ -5181,19 +5244,19 @@ pub fn parse_item_by_form(
                 parse_block_body_from_prefix(prefix.clone(), start_span.clone())
             }
             BodyKind::ServiceBody => {
-                parse_service_after_kw(tokens.clone(), ctx.clone(), start_span.clone())
+                parse_service_after_kw(shadowed_tokens.clone(), ctx.clone(), start_span.clone())
             }
             BodyKind::ResourceBody => {
-                parse_resource_after_kw(tokens.clone(), ctx.clone(), start_span.clone())
+                parse_resource_after_kw(shadowed_tokens.clone(), ctx.clone(), start_span.clone())
             }
             BodyKind::ValueBody => {
-                parse_data_after_kw(tokens.clone(), ctx.clone(), start_span.clone())
+                parse_data_after_kw(shadowed_tokens.clone(), ctx.clone(), start_span.clone())
             }
             BodyKind::AliasBody => {
-                parse_alias_after_kw(tokens.clone(), ctx.clone(), start_span.clone())
+                parse_alias_after_kw(shadowed_tokens.clone(), ctx.clone(), start_span.clone())
             }
             BodyKind::NoBody => {
-                let prefix = parse_item_prefix(tokens.clone(), ctx.clone(), form.clone());
+                let prefix = parse_item_prefix(shadowed_tokens.clone(), ctx.clone(), form.clone());
                 if has_err(prefix.err.clone()) {
                     return Rc::new(ItemResult {
                         item: dummy.clone(),
@@ -5470,7 +5533,7 @@ pub fn parse_type_after_kw(
             declaration: std::option::Option::None,
             expr_data: Rc::new(ExprData::NoExprData),
         });
-        let r = expect_ident(tokens.clone());
+        let r = expect_ident(tokens);
         if has_err(r.err.clone()) {
             return Rc::new(ItemResult {
                 item: dummy.clone(),
@@ -5481,22 +5544,29 @@ pub fn parse_type_after_kw(
         }
         let name = r.name.clone();
         let name_span = r.span.clone();
-        let tokens = r.tokens.clone();
-        let type_params_result = parse_optional_type_params(tokens.clone(), ctx.clone());
+        let shadowed_tokens = r.tokens.clone();
+        let type_params_result = parse_optional_type_params(shadowed_tokens, ctx.clone());
         let type_params = type_params_result.params.clone();
-        let tokens = skip_newlines(type_params_result.tokens.clone());
-        let ctx = type_params_result.ctx.clone();
+        let shadowed_shadowed_tokens = skip_newlines(type_params_result.tokens.clone());
+        let shadowed_ctx = type_params_result.ctx.clone();
         let is_sole_constructor = tok_is_ident_text(
-            token_stream_first(tokens.clone()),
+            token_stream_first(shadowed_shadowed_tokens.clone()),
             "sole_constructor".to_string(),
         );
         let sole_at = Rc::new(ParsedExtentAt::AtToken {
-            span: token_span(token_stream_first(tokens.clone())),
+            span: token_span(token_stream_first(shadowed_shadowed_tokens.clone())),
         });
-        let tokens = type_body_tokens_after_modifiers(tokens.clone());
-        match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectLBrace))).clone() {
+        let shadowed_shadowed_shadowed_tokens =
+            type_body_tokens_after_modifiers(shadowed_shadowed_tokens.clone());
+        match (*eat(
+            shadowed_shadowed_shadowed_tokens.clone(),
+            Rc::new(ExpectedToken::ExpectLBrace),
+        ))
+        .clone()
+        {
             EatResult::EatConsumed { tokens: __ec, .. } => {
-                let r = parse_field_list(skip_newlines(__ec.clone()), ctx.clone());
+                let shadowed_r =
+                    parse_field_list(skip_newlines(__ec.clone()), shadowed_ctx.clone());
                 let named_dummy = Rc::new(Node {
                     ident: std::option::Option::None,
                     occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
@@ -5521,34 +5591,41 @@ pub fn parse_type_after_kw(
                     declaration: std::option::Option::None,
                     expr_data: Rc::new(ExprData::NoExprData),
                 });
-                if has_err(r.err.clone()) {
+                if has_err(shadowed_r.err.clone()) {
                     return Rc::new(ItemResult {
                         item: named_dummy.clone(),
-                        tokens: r.tokens.clone(),
-                        ctx: r.ctx.clone(),
-                        err: r.err.clone(),
+                        tokens: shadowed_r.tokens.clone(),
+                        ctx: shadowed_r.ctx.clone(),
+                        err: shadowed_r.err.clone(),
                     });
                 }
-                let tokens = skip_newlines(r.tokens.clone());
-                let ctx = r.ctx.clone();
-                let r2 = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectRBrace));
+                let shadowed_shadowed_shadowed_shadowed_tokens =
+                    skip_newlines(shadowed_r.tokens.clone());
+                let shadowed_shadowed_ctx = shadowed_r.ctx.clone();
+                let r2 = expect(
+                    shadowed_shadowed_shadowed_shadowed_tokens.clone(),
+                    Rc::new(ExpectedToken::ExpectRBrace),
+                );
                 if has_err(r2.err.clone()) {
                     return Rc::new(ItemResult {
                         item: named_dummy.clone(),
                         tokens: r2.tokens.clone(),
-                        ctx: ctx.clone(),
+                        ctx: shadowed_shadowed_ctx.clone(),
                         err: r2.err.clone(),
                     });
                 }
                 let type_children = Rc::new({
                     let mut __result = Vec::new();
-                    for f in r.fields.clone().iter().cloned() {
-                        __result.push(field_to_child_node(f.clone(), ctx.source_indices.clone()));
+                    for f in shadowed_r.fields.clone().iter().cloned() {
+                        __result.push(field_to_child_node(
+                            f.clone(),
+                            shadowed_shadowed_ctx.source_indices.clone(),
+                        ));
                     }
                     __result
                 });
                 let sole = parsed_sole_constructor_properties(
-                    ctx.clone(),
+                    shadowed_shadowed_ctx.clone(),
                     is_sole_constructor.clone(),
                     start_span.clone(),
                     sole_at.clone(),
@@ -5591,74 +5668,80 @@ pub fn parse_type_after_kw(
                     err: std::option::Option::None,
                 })
             }
-            EatResult::EatUnchanged { tokens: __eu, .. } => {
-                match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectEq))).clone() {
-                    EatResult::EatConsumed { tokens: __ec, .. } => {
-                        let tokens = skip_newlines(__ec.clone());
-                        parse_type_body_after_eq(
-                            tokens.clone(),
-                            ctx.clone(),
-                            name.clone(),
-                            name_span.clone(),
-                            start_span.clone(),
-                            type_params.clone(),
-                            is_sole_constructor.clone(),
-                            sole_at.clone(),
-                        )
-                    }
-                    EatResult::EatUnchanged { tokens: __eu, .. } => {
-                        let type_mint = mint_parsed_node_identity(
-                            ctx.clone(),
-                            Rc::new(ParsedExtentAt::AtToken {
-                                span: name_span.clone(),
-                            }),
-                        );
-                        let item_mint = mint_parsed_node_identity(
-                            type_mint.ctx.clone(),
-                            Rc::new(ParsedExtentAt::FromToken {
-                                start: start_span.clone(),
-                                to: __eu.clone(),
-                            }),
-                        );
-                        let item = Rc::new(Node {
-                            ident: std::option::Option::None,
-                            occurrence_identity: item_mint.identity.clone(),
-                            name: name.clone(),
-                            span: start_span.clone(),
-                            ident_span: Some(name_span.clone()),
-                            children: Rc::new(vec![]),
-                            connective: Connective::NoConnective,
-                            params: type_params.clone(),
-                            inferred: Some(Rc::new(InferredNode::Resolved {
-                                node: leaf_type_node(
-                                    type_mint.identity.clone(),
-                                    name.clone(),
-                                    name_span.clone(),
-                                ),
-                            })),
-                            return_cardinality: Cardinality::Required,
-                            uses: Rc::new(vec![]),
-                            body: std::option::Option::None,
-                            transport: std::option::Option::None,
-                            properties: Rc::new(vec![]),
-                            type_annotation: std::option::Option::None,
-                            is_self_recursive: false,
-                            has_non_tail_self_call: false,
-                            match_pattern: std::option::Option::None,
-                            module_item_kind: ParsedModuleItemKind::ModuleItemTypeDeclaration,
-                            declaration_marker: DeclarationMarker::Unmarked,
-                            declaration: std::option::Option::None,
-                            expr_data: Rc::new(ExprData::NoExprData),
-                        });
-                        Rc::new(ItemResult {
-                            item: item.clone(),
-                            tokens: __eu.clone(),
-                            ctx: item_mint.ctx.clone(),
-                            err: std::option::Option::None,
-                        })
-                    }
+            EatResult::EatUnchanged { tokens: __eu, .. } => match (*eat(
+                shadowed_shadowed_shadowed_tokens.clone(),
+                Rc::new(ExpectedToken::ExpectEq),
+            ))
+            .clone()
+            {
+                EatResult::EatConsumed { tokens: __ec, .. } => {
+                    let shadowed_shadowed_shadowed_shadowed_tokens = skip_newlines(__ec.clone());
+                    parse_type_body_after_eq(
+                        shadowed_shadowed_shadowed_shadowed_tokens.clone(),
+                        shadowed_ctx.clone(),
+                        name.clone(),
+                        name_span.clone(),
+                        start_span.clone(),
+                        type_params.clone(),
+                        is_sole_constructor.clone(),
+                        sole_at.clone(),
+                    )
                 }
-            }
+                EatResult::EatUnchanged {
+                    tokens: __shadowed_eu,
+                    ..
+                } => {
+                    let type_mint = mint_parsed_node_identity(
+                        shadowed_ctx.clone(),
+                        Rc::new(ParsedExtentAt::AtToken {
+                            span: name_span.clone(),
+                        }),
+                    );
+                    let item_mint = mint_parsed_node_identity(
+                        type_mint.ctx.clone(),
+                        Rc::new(ParsedExtentAt::FromToken {
+                            start: start_span.clone(),
+                            to: __shadowed_eu.clone(),
+                        }),
+                    );
+                    let item = Rc::new(Node {
+                        ident: std::option::Option::None,
+                        occurrence_identity: item_mint.identity.clone(),
+                        name: name.clone(),
+                        span: start_span.clone(),
+                        ident_span: Some(name_span.clone()),
+                        children: Rc::new(vec![]),
+                        connective: Connective::NoConnective,
+                        params: type_params.clone(),
+                        inferred: Some(Rc::new(InferredNode::Resolved {
+                            node: leaf_type_node(
+                                type_mint.identity.clone(),
+                                name.clone(),
+                                name_span.clone(),
+                            ),
+                        })),
+                        return_cardinality: Cardinality::Required,
+                        uses: Rc::new(vec![]),
+                        body: std::option::Option::None,
+                        transport: std::option::Option::None,
+                        properties: Rc::new(vec![]),
+                        type_annotation: std::option::Option::None,
+                        is_self_recursive: false,
+                        has_non_tail_self_call: false,
+                        match_pattern: std::option::Option::None,
+                        module_item_kind: ParsedModuleItemKind::ModuleItemTypeDeclaration,
+                        declaration_marker: DeclarationMarker::Unmarked,
+                        declaration: std::option::Option::None,
+                        expr_data: Rc::new(ExprData::NoExprData),
+                    });
+                    Rc::new(ItemResult {
+                        item: item.clone(),
+                        tokens: __shadowed_eu.clone(),
+                        ctx: item_mint.ctx.clone(),
+                        err: std::option::Option::None,
+                    })
+                }
+            },
         }
     }
 }
@@ -5716,26 +5799,32 @@ pub fn parse_type_body_from_prefix(
                         err: r.err.clone(),
                     });
                 }
-                let tokens = skip_newlines(r.tokens.clone());
-                let ctx = r.ctx.clone();
-                let r2 = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectRBrace));
+                let shadowed_tokens = skip_newlines(r.tokens.clone());
+                let shadowed_ctx = r.ctx.clone();
+                let r2 = expect(
+                    shadowed_tokens.clone(),
+                    Rc::new(ExpectedToken::ExpectRBrace),
+                );
                 if has_err(r2.err.clone()) {
                     return Rc::new(ItemResult {
                         item: named_dummy.clone(),
                         tokens: r2.tokens.clone(),
-                        ctx: ctx.clone(),
+                        ctx: shadowed_ctx.clone(),
                         err: r2.err.clone(),
                     });
                 }
                 let type_children = Rc::new({
                     let mut __result = Vec::new();
                     for f in r.fields.clone().iter().cloned() {
-                        __result.push(field_to_child_node(f.clone(), ctx.source_indices.clone()));
+                        __result.push(field_to_child_node(
+                            f.clone(),
+                            shadowed_ctx.source_indices.clone(),
+                        ));
                     }
                     __result
                 });
                 let sole = parsed_sole_constructor_properties(
-                    ctx.clone(),
+                    shadowed_ctx.clone(),
                     is_sole_constructor.clone(),
                     start_span.clone(),
                     sole_at.clone(),
@@ -5781,9 +5870,9 @@ pub fn parse_type_body_from_prefix(
             EatResult::EatUnchanged { tokens: __eu, .. } => {
                 match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectEq))).clone() {
                     EatResult::EatConsumed { tokens: __ec, .. } => {
-                        let tokens = skip_newlines(__ec.clone());
+                        let shadowed_tokens = skip_newlines(__ec.clone());
                         parse_type_body_after_eq(
-                            tokens.clone(),
+                            shadowed_tokens.clone(),
                             ctx.clone(),
                             name.clone(),
                             name_span.clone(),
@@ -5793,7 +5882,10 @@ pub fn parse_type_body_from_prefix(
                             sole_at.clone(),
                         )
                     }
-                    EatResult::EatUnchanged { tokens: __eu, .. } => {
+                    EatResult::EatUnchanged {
+                        tokens: __shadowed_eu,
+                        ..
+                    } => {
                         let type_mint = mint_parsed_node_identity(
                             ctx.clone(),
                             Rc::new(ParsedExtentAt::AtToken {
@@ -5804,7 +5896,7 @@ pub fn parse_type_body_from_prefix(
                             type_mint.ctx.clone(),
                             Rc::new(ParsedExtentAt::FromToken {
                                 start: start_span.clone(),
-                                to: __eu.clone(),
+                                to: __shadowed_eu.clone(),
                             }),
                         );
                         let item = Rc::new(Node {
@@ -5839,7 +5931,7 @@ pub fn parse_type_body_from_prefix(
                         });
                         Rc::new(ItemResult {
                             item: item.clone(),
-                            tokens: __eu.clone(),
+                            tokens: __shadowed_eu.clone(),
                             ctx: item_mint.ctx.clone(),
                             err: std::option::Option::None,
                         })
@@ -5956,8 +6048,8 @@ pub fn parse_type_body_after_eq(
         });
         match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectPipe))).clone() {
             EatResult::EatConsumed { tokens: __lead, .. } => {
-                let tokens = skip_newlines(__lead.clone());
-                let rid = expect_ident(tokens.clone());
+                let shadowed_tokens = skip_newlines(__lead.clone());
+                let rid = expect_ident(shadowed_tokens.clone());
                 if has_err(rid.err.clone()) {
                     return Rc::new(ItemResult {
                         item: dummy.clone(),
@@ -5968,9 +6060,9 @@ pub fn parse_type_body_after_eq(
                 }
                 let first_name = rid.name.clone();
                 let first_name_span = rid.span.clone();
-                let tokens = skip_newlines(rid.tokens.clone());
+                let shadowed_shadowed_tokens = skip_newlines(rid.tokens.clone());
                 let rv = parse_variant_fields(
-                    tokens.clone(),
+                    shadowed_shadowed_tokens,
                     ctx.clone(),
                     first_name.clone(),
                     first_name_span.clone(),
@@ -6061,30 +6153,30 @@ pub fn parse_type_body_after_eq(
                         }
                         let first_name = r.name.clone();
                         let first_name_span = r.span.clone();
-                        let tokens = skip_newlines(r.tokens.clone());
-                        if ((tok_is_lbrace(token_stream_first(tokens.clone()))
-                            || tok_is_lparen(token_stream_first(tokens.clone())))
-                            || tok_is_pipe(token_stream_first(tokens.clone())))
+                        let shadowed_tokens = skip_newlines(r.tokens.clone());
+                        if ((tok_is_lbrace(token_stream_first(shadowed_tokens.clone()))
+                            || tok_is_lparen(token_stream_first(shadowed_tokens.clone())))
+                            || tok_is_pipe(token_stream_first(shadowed_tokens.clone())))
                         {
                             {
-                                let r = parse_variant_fields(
-                                    tokens.clone(),
+                                let shadowed_r = parse_variant_fields(
+                                    shadowed_tokens.clone(),
                                     ctx.clone(),
                                     first_name.clone(),
                                     first_name_span.clone(),
                                 );
-                                if has_err(r.err.clone()) {
+                                if has_err(shadowed_r.err.clone()) {
                                     return Rc::new(ItemResult {
                                         item: dummy.clone(),
-                                        tokens: r.tokens.clone(),
-                                        ctx: r.ctx.clone(),
-                                        err: r.err.clone(),
+                                        tokens: shadowed_r.tokens.clone(),
+                                        ctx: shadowed_r.ctx.clone(),
+                                        err: shadowed_r.err.clone(),
                                     });
                                 }
-                                let first_variant = r.variant.clone();
+                                let first_variant = shadowed_r.variant.clone();
                                 let rest = parse_more_variants_acc(
-                                    r.tokens.clone(),
-                                    r.ctx.clone(),
+                                    shadowed_r.tokens.clone(),
+                                    shadowed_r.ctx.clone(),
                                     Rc::new(vec![first_variant.clone()]),
                                 );
                                 if has_err(rest.err.clone()) {
@@ -6153,24 +6245,24 @@ pub fn parse_type_body_after_eq(
                             }
                         } else {
                             {
-                                let r = finish_type_expr_from_name(
-                                    tokens.clone(),
+                                let shadowed_r = finish_type_expr_from_name(
+                                    shadowed_tokens.clone(),
                                     ctx.clone(),
                                     first_name.clone(),
                                     first_name_span.clone(),
                                 );
-                                if has_err(r.err.clone()) {
+                                if has_err(shadowed_r.err.clone()) {
                                     return Rc::new(ItemResult {
                                         item: dummy.clone(),
-                                        tokens: r.tokens.clone(),
-                                        ctx: r.ctx.clone(),
-                                        err: r.err.clone(),
+                                        tokens: shadowed_r.tokens.clone(),
+                                        ctx: shadowed_r.ctx.clone(),
+                                        err: shadowed_r.err.clone(),
                                     });
                                 }
                                 let wr = try_where_clause(
-                                    r.tokens.clone(),
-                                    r.ctx.clone(),
-                                    r.type_expr.clone(),
+                                    shadowed_r.tokens.clone(),
+                                    shadowed_r.ctx.clone(),
+                                    shadowed_r.type_expr.clone(),
                                     rhs_from.clone(),
                                     start_span.clone(),
                                 );
@@ -6396,7 +6488,7 @@ pub fn parse_predicates_acc(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
-            let r = parse_single_predicate(tokens, ctx.clone());
+            let r = parse_single_predicate(tokens, ctx);
             if has_err(r.err.clone()) {
                 return Rc::new(PredsResult {
                     predicates: Rc::new(vec![]),
@@ -6405,13 +6497,13 @@ pub fn parse_predicates_acc(
                     err: r.err.clone(),
                 });
             }
-            acc = v1_rt::rc_list_push(acc.clone(), r.predicate.clone());
-            ctx = parse_context_after_node(r.ctx.clone(), r.predicate.clone());
+            let shadowed_acc = v1_rt::rc_list_push(acc.clone(), r.predicate.clone());
+            let shadowed_ctx = parse_context_after_node(r.ctx.clone(), r.predicate.clone());
             match (*eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectComma))).clone() {
                 EatResult::EatConsumed { tokens: __ec, .. } => {
                     let __tco_0 = skip_newlines(__ec.clone());
-                    let __tco_1 = ctx;
-                    let __tco_2 = acc;
+                    let __tco_1 = shadowed_ctx.clone();
+                    let __tco_2 = shadowed_acc.clone();
                     __tco_loop_tokens = __tco_0;
                     __tco_loop_ctx = __tco_1;
                     __tco_loop_acc = __tco_2;
@@ -6419,9 +6511,9 @@ pub fn parse_predicates_acc(
                 }
                 EatResult::EatUnchanged { tokens: __eu, .. } => {
                     break Rc::new(PredsResult {
-                        predicates: acc.clone(),
+                        predicates: shadowed_acc.clone(),
                         tokens: r.tokens.clone(),
-                        ctx: ctx.clone(),
+                        ctx: shadowed_ctx.clone(),
                         err: std::option::Option::None,
                     });
                 }
@@ -6459,13 +6551,18 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
             });
         }
         let pred_name = r.name.clone();
-        let tokens = r.tokens.clone();
-        match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectLParen))).clone() {
+        let shadowed_tokens = r.tokens.clone();
+        match (*eat(
+            shadowed_tokens.clone(),
+            Rc::new(ExpectedToken::ExpectLParen),
+        ))
+        .clone()
+        {
             EatResult::EatConsumed { tokens: __ec, .. } => {
-                let tokens = __ec.clone();
+                let shadowed_shadowed_tokens = __ec.clone();
                 match pred_name.clone().as_str() {
                     "pattern" => {
-                        let r2 = parse_string_literal_value(tokens.clone());
+                        let r2 = parse_string_literal_value(shadowed_shadowed_tokens.clone());
                         if has_err(r2.err.clone()) {
                             return Rc::new(PredResult {
                                 predicate: dummy_pred.clone(),
@@ -6485,7 +6582,7 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                         }
                         parsed_predicate_result(
                             Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: tokens.clone(),
+                                from: shadowed_shadowed_tokens.clone(),
                                 to: r2.tokens.clone(),
                             }),
                             Rc::new(ParsedExtentAt::ConsumedWindow {
@@ -6516,7 +6613,7 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                         )
                     }
                     "format" => {
-                        let r2 = expect_ident(tokens.clone());
+                        let r2 = expect_ident(shadowed_shadowed_tokens.clone());
                         if has_err(r2.err.clone()) {
                             return Rc::new(PredResult {
                                 predicate: dummy_pred.clone(),
@@ -6536,7 +6633,7 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                         }
                         parsed_predicate_result(
                             Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: tokens.clone(),
+                                from: shadowed_shadowed_tokens.clone(),
                                 to: r2.tokens.clone(),
                             }),
                             Rc::new(ParsedExtentAt::ConsumedWindow {
@@ -6567,7 +6664,7 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                         )
                     }
                     "brand" => {
-                        let r2 = parse_string_literal_value(tokens.clone());
+                        let r2 = parse_string_literal_value(shadowed_shadowed_tokens.clone());
                         if has_err(r2.err.clone()) {
                             return Rc::new(PredResult {
                                 predicate: dummy_pred.clone(),
@@ -6587,7 +6684,7 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                         }
                         parsed_predicate_result(
                             Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: tokens.clone(),
+                                from: shadowed_shadowed_tokens.clone(),
                                 to: r2.tokens.clone(),
                             }),
                             Rc::new(ParsedExtentAt::ConsumedWindow {
@@ -6618,7 +6715,7 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                         )
                     }
                     "content" => {
-                        let r2 = expect_ident(tokens.clone());
+                        let r2 = expect_ident(shadowed_shadowed_tokens.clone());
                         if has_err(r2.err.clone()) {
                             return Rc::new(PredResult {
                                 predicate: dummy_pred.clone(),
@@ -6638,7 +6735,7 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                         }
                         parsed_predicate_result(
                             Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: tokens.clone(),
+                                from: shadowed_shadowed_tokens.clone(),
                                 to: r2.tokens.clone(),
                             }),
                             Rc::new(ParsedExtentAt::ConsumedWindow {
@@ -6669,7 +6766,7 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                         )
                     }
                     "domain" => {
-                        let r2 = expect_ident(tokens.clone());
+                        let r2 = expect_ident(shadowed_shadowed_tokens.clone());
                         if has_err(r2.err.clone()) {
                             return Rc::new(PredResult {
                                 predicate: dummy_pred.clone(),
@@ -6689,7 +6786,7 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                         }
                         parsed_predicate_result(
                             Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: tokens.clone(),
+                                from: shadowed_shadowed_tokens.clone(),
                                 to: r2.tokens.clone(),
                             }),
                             Rc::new(ParsedExtentAt::ConsumedWindow {
@@ -6720,7 +6817,8 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                         )
                     }
                     "range" => {
-                        let r2 = parse_named_int_args(tokens.clone(), ctx.clone());
+                        let r2 =
+                            parse_named_int_args(shadowed_shadowed_tokens.clone(), ctx.clone());
                         if has_err(r2.err.clone()) {
                             return Rc::new(PredResult {
                                 predicate: dummy_pred.clone(),
@@ -6752,7 +6850,7 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                         );
                         parsed_predicate_result(
                             Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: tokens.clone(),
+                                from: shadowed_shadowed_tokens.clone(),
                                 to: r2.tokens.clone(),
                             }),
                             Rc::new(ParsedExtentAt::ConsumedWindow {
@@ -6785,7 +6883,7 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                     }
                     _ => Rc::new(PredResult {
                         predicate: dummy_pred.clone(),
-                        tokens: tokens.clone(),
+                        tokens: shadowed_shadowed_tokens.clone(),
                         ctx: ctx.clone(),
                         err: Some(parse_error(
                             v1_rt::concat(
@@ -6795,7 +6893,7 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                                 ),
                                 "`".to_string(),
                             ),
-                            token_span(token_stream_first(tokens.clone())),
+                            token_span(token_stream_first(shadowed_shadowed_tokens.clone())),
                         )),
                     }),
                 }
@@ -6804,13 +6902,13 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                 "string_non_empty" => parsed_predicate_result(
                     Rc::new(ParsedExtentAt::ConsumedWindow {
                         from: entry.clone(),
-                        to: tokens.clone(),
+                        to: shadowed_tokens.clone(),
                     }),
                     Rc::new(ParsedExtentAt::ConsumedWindow {
                         from: entry.clone(),
-                        to: tokens.clone(),
+                        to: shadowed_tokens.clone(),
                     }),
-                    tokens.clone(),
+                    shadowed_tokens.clone(),
                     ctx.clone(),
                     |value_identity, predicate_identity| {
                         crate::v1_std_core::make_field_init_node(
@@ -6833,13 +6931,13 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                 _ => parsed_predicate_result(
                     Rc::new(ParsedExtentAt::ConsumedWindow {
                         from: entry.clone(),
-                        to: tokens.clone(),
+                        to: shadowed_tokens.clone(),
                     }),
                     Rc::new(ParsedExtentAt::ConsumedWindow {
                         from: entry.clone(),
-                        to: tokens.clone(),
+                        to: shadowed_tokens.clone(),
                     }),
-                    tokens.clone(),
+                    shadowed_tokens.clone(),
                     ctx.clone(),
                     |value_identity, predicate_identity| {
                         crate::v1_std_core::make_field_init_node(
@@ -7003,8 +7101,8 @@ pub fn parse_positional_variant_type_fields(
     ctx: Rc<ParseContext>,
 ) -> Rc<FieldsResult> {
     {
-        let tokens = skip_newlines(tokens.clone());
-        let r = parse_type_expr(tokens.clone(), ctx);
+        let shadowed_tokens = skip_newlines(tokens);
+        let r = parse_type_expr(shadowed_tokens.clone(), ctx);
         if has_err(r.err.clone()) {
             return Rc::new(FieldsResult {
                 fields: Rc::new(vec![]),
@@ -7022,7 +7120,7 @@ pub fn parse_positional_variant_type_fields(
 }),
     EatResult::EatUnchanged { tokens: __eu, .. } => {
             let minted = mint_parsed_node_identity(r.ctx.clone(), Rc::new(ParsedExtentAt::ConsumedWindow {
-    from: tokens.clone(),
+    from: shadowed_tokens.clone(),
     to: r.tokens.clone(),
 }));
 let field = crate::v1_std_core::make_field_node(minted.identity.clone(), "0".to_string(), r.type_expr.clone(), Cardinality::Required, std::option::Option::None, Rc::new(vec![]), r.type_expr.span.clone(), crate::v1_std_core::kernel_span("0".to_string()));
@@ -7062,8 +7160,8 @@ pub fn parse_variant_fields(
                         err: r.err.clone(),
                     });
                 }
-                let tokens = skip_newlines(r.tokens.clone());
-                let r2 = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectRBrace));
+                let shadowed_tokens = skip_newlines(r.tokens.clone());
+                let r2 = expect(shadowed_tokens, Rc::new(ExpectedToken::ExpectRBrace));
                 if has_err(r2.err.clone()) {
                     return Rc::new(VariantResult {
                         variant: crate::v1_std_core::make_variant_node(
@@ -7193,11 +7291,11 @@ pub fn parse_more_variants_acc(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
-            tokens = skip_newlines(tokens.clone());
-            match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectPipe))).clone() {
+            let shadowed_tokens = skip_newlines(tokens);
+            match (*eat(shadowed_tokens.clone(), Rc::new(ExpectedToken::ExpectPipe))).clone() {
                 EatResult::EatConsumed { tokens: __ec, .. } => {
-                    tokens = skip_newlines(__ec.clone());
-                    let r = expect_ident(tokens.clone());
+                    let shadowed_shadowed_tokens = skip_newlines(__ec.clone());
+                    let r = expect_ident(shadowed_shadowed_tokens);
                     if has_err(r.err.clone()) {
                         return Rc::new(VariantsResult {
                             variants: Rc::new(vec![]),
@@ -7233,7 +7331,7 @@ pub fn parse_more_variants_acc(
                 EatResult::EatUnchanged { tokens: __eu, .. } => {
                     break Rc::new(VariantsResult {
                         variants: acc.clone(),
-                        tokens: tokens.clone(),
+                        tokens: shadowed_tokens.clone(),
                         ctx: ctx.clone(),
                         err: std::option::Option::None,
                     });
@@ -7245,8 +7343,8 @@ pub fn parse_more_variants_acc(
 
 pub fn parse_type_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<TypeResult> {
     {
-        let tokens = skip_newlines(tokens.clone());
-        let tok = token_stream_first(tokens.clone());
+        let shadowed_tokens = skip_newlines(tokens);
+        let tok = token_stream_first(shadowed_tokens.clone());
         let sh = match tok.clone() {
             Some(t) => Some(t.shape.clone()),
             std::option::Option::None => std::option::Option::None,
@@ -7255,7 +7353,7 @@ pub fn parse_type_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Typ
         match sh.clone() {
             Some(TokenShape::ShLBrace) => {
                 let r = parse_field_list(
-                    skip_newlines(token_stream_advance(tokens.clone(), 1)),
+                    skip_newlines(token_stream_advance(shadowed_tokens.clone(), 1)),
                     ctx.clone(),
                 );
                 if has_err(r.err.clone()) {
@@ -7270,8 +7368,11 @@ pub fn parse_type_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Typ
                         err: r.err.clone(),
                     });
                 }
-                let tokens = skip_newlines(r.tokens.clone());
-                let r2 = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectRBrace));
+                let shadowed_shadowed_tokens = skip_newlines(r.tokens.clone());
+                let r2 = expect(
+                    shadowed_shadowed_tokens,
+                    Rc::new(ExpectedToken::ExpectRBrace),
+                );
                 if has_err(r2.err.clone()) {
                     return Rc::new(TypeResult {
                         type_expr: leaf_type_node(
@@ -7332,7 +7433,7 @@ pub fn parse_type_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Typ
             Some(TokenShape::ShKeyword) => {
                 if (tok.clone().unwrap().text.clone() == "fn".to_string()) {
                     parse_callable_type_expr(
-                        token_stream_advance(tokens.clone(), 1),
+                        token_stream_advance(shadowed_tokens.clone(), 1),
                         ctx.clone(),
                         span.clone(),
                     )
@@ -7343,7 +7444,7 @@ pub fn parse_type_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Typ
                             "".to_string(),
                             span.clone(),
                         ),
-                        tokens: tokens.clone(),
+                        tokens: shadowed_tokens.clone(),
                         ctx: ctx.clone(),
                         err: Some(parse_error(
                             "expected type expression".to_string(),
@@ -7353,7 +7454,7 @@ pub fn parse_type_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Typ
                 }
             }
             Some(TokenShape::ShIdent) => {
-                let r = parse_dotted_ident(tokens.clone(), ctx.env.clone());
+                let r = parse_dotted_ident(shadowed_tokens.clone(), ctx.env.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(TypeResult {
                         type_expr: leaf_type_node(
@@ -7379,7 +7480,7 @@ pub fn parse_type_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Typ
                     "".to_string(),
                     span.clone(),
                 ),
-                tokens: tokens.clone(),
+                tokens: shadowed_tokens.clone(),
                 ctx: ctx.clone(),
                 err: Some(parse_error(
                     "expected type expression".to_string(),
@@ -7401,7 +7502,7 @@ pub fn parse_callable_type_expr(
             "".to_string(),
             start_span.clone(),
         );
-        let r = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectLParen));
+        let r = expect(tokens, Rc::new(ExpectedToken::ExpectLParen));
         if has_err(r.err.clone()) {
             return Rc::new(TypeResult {
                 type_expr: dummy_te.clone(),
@@ -7410,16 +7511,16 @@ pub fn parse_callable_type_expr(
                 err: r.err.clone(),
             });
         }
-        let tokens = skip_newlines(r.tokens.clone());
-        let params_result = if tok_is_rparen(token_stream_first(tokens.clone())) {
+        let shadowed_tokens = skip_newlines(r.tokens.clone());
+        let params_result = if tok_is_rparen(token_stream_first(shadowed_tokens.clone())) {
             Rc::new(ParamsResult {
                 params: Rc::new(vec![]),
-                tokens: tokens.clone(),
+                tokens: shadowed_tokens.clone(),
                 ctx: ctx.clone(),
                 err: std::option::Option::None,
             })
         } else {
-            parse_callable_param_types(tokens.clone(), ctx.clone(), Rc::new(vec![]))
+            parse_callable_param_types(shadowed_tokens.clone(), ctx.clone(), Rc::new(vec![]))
         };
         if has_err(params_result.err.clone()) {
             return Rc::new(TypeResult {
@@ -7429,8 +7530,11 @@ pub fn parse_callable_type_expr(
                 err: params_result.err.clone(),
             });
         }
-        let tokens = skip_newlines(params_result.tokens.clone());
-        let r2 = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectRParen));
+        let shadowed_shadowed_tokens = skip_newlines(params_result.tokens.clone());
+        let r2 = expect(
+            shadowed_shadowed_tokens,
+            Rc::new(ExpectedToken::ExpectRParen),
+        );
         if has_err(r2.err.clone()) {
             return Rc::new(TypeResult {
                 type_expr: dummy_te.clone(),
@@ -7531,22 +7635,22 @@ pub fn parse_callable_param_types(
                 r.type_expr.span.clone(),
                 r.type_expr.span.clone(),
             );
-            acc = v1_rt::rc_list_push(acc.clone(), param.clone());
+            let shadowed_acc = v1_rt::rc_list_push(acc.clone(), param.clone());
             match (*eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectComma))).clone() {
                 EatResult::EatConsumed { tokens: __ec, .. } => {
-                    tokens = skip_newlines(__ec.clone());
-                    if tok_is_rparen(token_stream_first(tokens.clone())) {
+                    let shadowed_tokens = skip_newlines(__ec.clone());
+                    if tok_is_rparen(token_stream_first(shadowed_tokens.clone())) {
                         break Rc::new(ParamsResult {
-                            params: acc.clone(),
-                            tokens: tokens.clone(),
+                            params: shadowed_acc.clone(),
+                            tokens: shadowed_tokens.clone(),
                             ctx: minted.ctx.clone(),
                             err: std::option::Option::None,
                         });
                     } else {
                         {
-                            let __tco_0 = tokens;
+                            let __tco_0 = shadowed_tokens.clone();
                             let __tco_1 = minted.ctx.clone();
-                            let __tco_2 = acc;
+                            let __tco_2 = shadowed_acc.clone();
                             __tco_loop_tokens = __tco_0;
                             __tco_loop_ctx = __tco_1;
                             __tco_loop_acc = __tco_2;
@@ -7556,7 +7660,7 @@ pub fn parse_callable_param_types(
                 }
                 EatResult::EatUnchanged { tokens: __eu, .. } => {
                     break Rc::new(ParamsResult {
-                        params: acc.clone(),
+                        params: shadowed_acc.clone(),
                         tokens: r.tokens.clone(),
                         ctx: minted.ctx.clone(),
                         err: std::option::Option::None,
@@ -7910,7 +8014,7 @@ pub fn maybe_optional(
 ) -> Rc<TypeResult> {
     match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectQuestion))).clone() {
         EatResult::EatConsumed { tokens: __ec, .. } => {
-            let ctx = parse_context_record_node_from(
+            let shadowed_ctx = parse_context_record_node_from(
                 ctx.clone(),
                 te.clone(),
                 start_span.clone(),
@@ -7943,7 +8047,7 @@ pub fn maybe_optional(
             Rc::new(TypeResult {
                 type_expr: ote.clone(),
                 tokens: __ec.clone(),
-                ctx: ctx.clone(),
+                ctx: shadowed_ctx.clone(),
                 err: std::option::Option::None,
             })
         }
@@ -7978,21 +8082,21 @@ pub fn parse_field_list_acc(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
-            tokens = skip_newlines(tokens.clone());
-            let tok = token_stream_first(tokens.clone());
+            let shadowed_tokens = skip_newlines(tokens);
+            let tok = token_stream_first(shadowed_tokens.clone());
             if ((tok_is_rbrace(tok.clone()) || tok_is_rparen(tok.clone()))
                 || tok_is_eof(tok.clone()))
             {
                 break Rc::new(FieldsResult {
                     fields: acc.clone(),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: ctx.clone(),
                     err: std::option::Option::None,
                 });
             } else {
                 if (tok_is_ident(tok.clone()) || tok_is_keyword_name(tok.clone(), ctx.env.clone()))
                 {
-                    let r = parse_field(tokens.clone(), ctx.clone());
+                    let r = parse_field(shadowed_tokens.clone(), ctx.clone());
                     if has_err(r.err.clone()) {
                         return Rc::new(FieldsResult {
                             fields: Rc::new(vec![]),
@@ -8001,14 +8105,20 @@ pub fn parse_field_list_acc(
                             err: r.err.clone(),
                         });
                     }
-                    tokens = r.tokens.clone();
-                    let e = eat(tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
-                    tokens = skip_newlines(match (*e.clone()).clone() {
-                        EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-                        EatResult::EatUnchanged { tokens: _, .. } => tokens.clone(),
-                    });
+                    let shadowed_shadowed_tokens = r.tokens.clone();
+                    let e = eat(
+                        shadowed_shadowed_tokens.clone(),
+                        Rc::new(ExpectedToken::ExpectComma),
+                    );
+                    let shadowed_shadowed_shadowed_tokens =
+                        skip_newlines(match (*e.clone()).clone() {
+                            EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
+                            EatResult::EatUnchanged { tokens: _, .. } => {
+                                shadowed_shadowed_tokens.clone()
+                            }
+                        });
                     {
-                        let __tco_0 = tokens;
+                        let __tco_0 = shadowed_shadowed_shadowed_tokens;
                         let __tco_1 = parse_context_after_node(r.ctx.clone(), r.field.clone());
                         let __tco_2 = v1_rt::rc_list_push(acc, r.field.clone());
                         __tco_loop_tokens = __tco_0;
@@ -8019,7 +8129,7 @@ pub fn parse_field_list_acc(
                 } else {
                     break Rc::new(FieldsResult {
                         fields: acc.clone(),
-                        tokens: tokens.clone(),
+                        tokens: shadowed_tokens.clone(),
                         ctx: ctx.clone(),
                         err: std::option::Option::None,
                     });
@@ -8058,8 +8168,8 @@ pub fn parse_field(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<FieldRe
         }
         let name = r.name.clone();
         let name_span = r.span.clone();
-        let tokens = r.tokens.clone();
-        let r2 = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectColon));
+        let shadowed_tokens = r.tokens.clone();
+        let r2 = expect(shadowed_tokens, Rc::new(ExpectedToken::ExpectColon));
         if has_err(r2.err.clone()) {
             return Rc::new(FieldResult {
                 field: dummy_field.clone(),
@@ -8093,15 +8203,20 @@ pub fn parse_field(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<FieldRe
             });
         }
         let te = wr.type_expr.clone();
-        let tokens = wr.tokens.clone();
-        let ctx = wr.ctx.clone();
-        let from_r = parse_optional_from_key(tokens.clone(), ctx.clone());
+        let shadowed_shadowed_tokens = wr.tokens.clone();
+        let shadowed_ctx = wr.ctx.clone();
+        let from_r = parse_optional_from_key(shadowed_shadowed_tokens, shadowed_ctx);
         let from_key_properties = from_r.properties.clone();
-        let tokens = from_r.tokens.clone();
-        let ctx = from_r.ctx.clone();
-        match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectEq))).clone() {
+        let shadowed_shadowed_shadowed_tokens = from_r.tokens.clone();
+        let shadowed_shadowed_ctx = from_r.ctx.clone();
+        match (*eat(
+            shadowed_shadowed_shadowed_tokens.clone(),
+            Rc::new(ExpectedToken::ExpectEq),
+        ))
+        .clone()
+        {
             EatResult::EatConsumed { tokens: __ec, .. } => {
-                let r4 = parse_expr(__ec.clone(), ctx.clone());
+                let r4 = parse_expr(__ec.clone(), shadowed_shadowed_ctx.clone());
                 if has_err(r4.err.clone()) {
                     return Rc::new(FieldResult {
                         field: dummy_field.clone(),
@@ -8136,10 +8251,10 @@ pub fn parse_field(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<FieldRe
             }
             EatResult::EatUnchanged { tokens: __eu, .. } => {
                 let minted = mint_parsed_node_identity(
-                    ctx.clone(),
+                    shadowed_shadowed_ctx.clone(),
                     Rc::new(ParsedExtentAt::ConsumedWindow {
                         from: entry.clone(),
-                        to: tokens.clone(),
+                        to: shadowed_shadowed_shadowed_tokens.clone(),
                     }),
                 );
                 let f = crate::v1_std_core::make_field_node(
@@ -8154,7 +8269,7 @@ pub fn parse_field(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<FieldRe
                 );
                 Rc::new(FieldResult {
                     field: f.clone(),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_shadowed_shadowed_tokens.clone(),
                     ctx: minted.ctx.clone(),
                     err: std::option::Option::None,
                 })
@@ -8262,13 +8377,13 @@ pub fn parse_optional_admit_callers(
     ctx: Rc<ParseContext>,
 ) -> Rc<AdmitCallersResult> {
     {
-        let tokens = skip_newlines(tokens.clone());
+        let shadowed_tokens = skip_newlines(tokens);
         if tok_is_ident_text(
-            token_stream_first(tokens.clone()),
+            token_stream_first(shadowed_tokens.clone()),
             "admit_callers".to_string(),
         ) {
             {
-                let r = parse_field_init(tokens.clone(), ctx.clone());
+                let r = parse_field_init(shadowed_tokens.clone(), ctx.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(AdmitCallersResult {
                         props: Rc::new(vec![]),
@@ -8304,7 +8419,7 @@ pub fn parse_optional_admit_callers(
         } else {
             Rc::new(AdmitCallersResult {
                 props: Rc::new(vec![]),
-                tokens: tokens.clone(),
+                tokens: shadowed_tokens.clone(),
                 ctx: ctx.clone(),
                 err: std::option::Option::None,
             })
@@ -8363,7 +8478,7 @@ pub fn parse_fn_body_from_prefix(
 });
         }
         let tokens = skip_newlines(prefix.tokens.clone());
-        let admit_r = parse_optional_admit_callers(tokens.clone(), ctx.clone());
+        let admit_r = parse_optional_admit_callers(tokens, ctx);
         if has_err(admit_r.err.clone()) {
             return Rc::new(ItemResult {
                 item: named_dummy.clone(),
@@ -8373,31 +8488,31 @@ pub fn parse_fn_body_from_prefix(
             });
         }
         let admit_props = admit_r.props.clone();
-        let tokens = admit_r.tokens.clone();
-        let ctx = admit_r.ctx.clone();
-        let body_result = if tok_is_eq(token_stream_first(tokens.clone())) {
+        let shadowed_tokens = admit_r.tokens.clone();
+        let shadowed_ctx = admit_r.ctx.clone();
+        let body_result = if tok_is_eq(token_stream_first(shadowed_tokens.clone())) {
             {
-                let r = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectEq));
+                let r = expect(shadowed_tokens.clone(), Rc::new(ExpectedToken::ExpectEq));
                 if has_err(r.err.clone()) {
                     return Rc::new(ItemResult {
                         item: named_dummy.clone(),
                         tokens: r.tokens.clone(),
-                        ctx: ctx.clone(),
+                        ctx: shadowed_ctx.clone(),
                         err: r.err.clone(),
                     });
                 }
-                parse_required_expression_after_separator(r.tokens.clone(), ctx.clone())
+                parse_required_expression_after_separator(r.tokens.clone(), shadowed_ctx.clone())
             }
         } else {
-            if tok_is_lbrace(token_stream_first(tokens.clone())) {
-                parse_item_block_body(tokens.clone(), ctx.clone())
+            if tok_is_lbrace(token_stream_first(shadowed_tokens.clone())) {
+                parse_item_block_body(shadowed_tokens.clone(), shadowed_ctx.clone())
             } else {
                 {
-                    let span = token_span(token_stream_first(tokens.clone()));
+                    let span = token_span(token_stream_first(shadowed_tokens.clone()));
                     Rc::new(ExprResult {
                         expr: parse_recovery_placeholder(),
-                        tokens: tokens.clone(),
-                        ctx: ctx.clone(),
+                        tokens: shadowed_tokens.clone(),
+                        ctx: shadowed_ctx.clone(),
                         err: Some(parse_error(
                             "expected '=' or '{' after fn return type".to_string(),
                             span,
@@ -8591,15 +8706,18 @@ pub fn parse_no_body_from_prefix(
 
 pub fn parse_uses_clause(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<UsesResult> {
     {
-        let tokens = skip_newlines(tokens.clone());
-        let tok = token_stream_first(tokens.clone());
+        let shadowed_tokens = skip_newlines(tokens);
+        let tok = token_stream_first(shadowed_tokens.clone());
         let is_uses = match tok.clone() {
             Some(t) => (is_ident_shape(t.shape.clone()) && (t.text.clone() == "uses".to_string())),
             std::option::Option::None => false,
         };
         if is_uses.clone() {
             {
-                let r = parse_uses_list(token_stream_advance(tokens.clone(), 1), ctx.clone());
+                let r = parse_uses_list(
+                    token_stream_advance(shadowed_tokens.clone(), 1),
+                    ctx.clone(),
+                );
                 if has_err(r.err.clone()) {
                     return r;
                 }
@@ -8613,7 +8731,7 @@ pub fn parse_uses_clause(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<U
         } else {
             Rc::new(UsesResult {
                 uses: Rc::new(vec![]),
-                tokens: tokens.clone(),
+                tokens: shadowed_tokens.clone(),
                 ctx: ctx.clone(),
                 err: std::option::Option::None,
             })
@@ -8638,7 +8756,7 @@ pub fn parse_uses_list_acc(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
-            let r = parse_uses_entry(tokens, ctx.clone());
+            let r = parse_uses_entry(tokens, ctx);
             if has_err(r.err.clone()) {
                 return Rc::new(UsesResult {
                     uses: Rc::new(vec![]),
@@ -8647,13 +8765,13 @@ pub fn parse_uses_list_acc(
                     err: r.err.clone(),
                 });
             }
-            acc = v1_rt::rc_list_push(acc.clone(), r.resource_use.clone());
-            ctx = parse_context_after_node(r.ctx.clone(), r.resource_use.clone());
+            let shadowed_acc = v1_rt::rc_list_push(acc.clone(), r.resource_use.clone());
+            let shadowed_ctx = parse_context_after_node(r.ctx.clone(), r.resource_use.clone());
             match (*eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectComma))).clone() {
                 EatResult::EatConsumed { tokens: __ec, .. } => {
                     let __tco_0 = __ec.clone();
-                    let __tco_1 = ctx;
-                    let __tco_2 = acc;
+                    let __tco_1 = shadowed_ctx.clone();
+                    let __tco_2 = shadowed_acc.clone();
                     __tco_loop_tokens = __tco_0;
                     __tco_loop_ctx = __tco_1;
                     __tco_loop_acc = __tco_2;
@@ -8661,9 +8779,9 @@ pub fn parse_uses_list_acc(
                 }
                 EatResult::EatUnchanged { tokens: __eu, .. } => {
                     break Rc::new(UsesResult {
-                        uses: acc.clone(),
+                        uses: shadowed_acc.clone(),
                         tokens: r.tokens.clone(),
-                        ctx: ctx.clone(),
+                        ctx: shadowed_ctx.clone(),
                         err: std::option::Option::None,
                     });
                 }
@@ -8697,8 +8815,8 @@ pub fn parse_uses_entry(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Re
             });
         }
         let name = r.name.clone();
-        let tokens = r.tokens.clone();
-        let r2 = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectColon));
+        let shadowed_tokens = r.tokens.clone();
+        let r2 = expect(shadowed_tokens, Rc::new(ExpectedToken::ExpectColon));
         if has_err(r2.err.clone()) {
             return Rc::new(ResUseResult {
                 resource_use: dummy.clone(),
@@ -8893,12 +9011,12 @@ pub fn parse_resource_config_acc(
                 zero_span,
                 r.span.clone(),
             );
-            acc = v1_rt::rc_list_push(acc.clone(), fi.clone());
+            let shadowed_acc = v1_rt::rc_list_push(acc.clone(), fi.clone());
             match (*eat(r3.tokens.clone(), Rc::new(ExpectedToken::ExpectComma))).clone() {
                 EatResult::EatConsumed { tokens: __ec, .. } => {
                     let __tco_0 = skip_newlines(__ec.clone());
                     let __tco_1 = minted.ctx.clone();
-                    let __tco_2 = acc;
+                    let __tco_2 = shadowed_acc.clone();
                     __tco_loop_tokens = __tco_0;
                     __tco_loop_ctx = __tco_1;
                     __tco_loop_acc = __tco_2;
@@ -8906,7 +9024,7 @@ pub fn parse_resource_config_acc(
                 }
                 EatResult::EatUnchanged { tokens: __eu, .. } => {
                     break Rc::new(ResConfigResult {
-                        fields: acc.clone(),
+                        fields: shadowed_acc.clone(),
                         tokens: r3.tokens.clone(),
                         ctx: minted.ctx.clone(),
                         err: std::option::Option::None,
@@ -9022,7 +9140,7 @@ pub fn parse_service_after_kw(
             declaration: std::option::Option::None,
             expr_data: Rc::new(ExprData::NoExprData),
         });
-        let r_ns = expect_name(tokens.clone(), ctx.env.clone());
+        let r_ns = expect_name(tokens, ctx.env.clone());
         if has_err(r_ns.err.clone()) {
             return Rc::new(ItemResult {
                 item: dummy.clone(),
@@ -9064,37 +9182,40 @@ pub fn parse_service_after_kw(
             declaration: std::option::Option::None,
             expr_data: Rc::new(ExprData::NoExprData),
         });
-        let r = expect(r.tokens.clone(), Rc::new(ExpectedToken::ExpectLBrace));
-        if has_err(r.err.clone()) {
+        let shadowed_r = expect(r.tokens.clone(), Rc::new(ExpectedToken::ExpectLBrace));
+        if has_err(shadowed_r.err.clone()) {
             return Rc::new(ItemResult {
                 item: named_dummy.clone(),
-                tokens: r.tokens.clone(),
+                tokens: shadowed_r.tokens.clone(),
                 ctx: ctx.clone(),
-                err: r.err.clone(),
+                err: shadowed_r.err.clone(),
             });
         }
-        let tokens = skip_newlines(r.tokens.clone());
-        let r = parse_service_body(tokens.clone(), ctx.clone());
-        if has_err(r.err.clone()) {
+        let shadowed_tokens = skip_newlines(shadowed_r.tokens.clone());
+        let shadowed_shadowed_r = parse_service_body(shadowed_tokens, ctx.clone());
+        if has_err(shadowed_shadowed_r.err.clone()) {
             return Rc::new(ItemResult {
                 item: named_dummy.clone(),
-                tokens: r.tokens.clone(),
-                ctx: r.ctx.clone(),
-                err: r.err.clone(),
+                tokens: shadowed_shadowed_r.tokens.clone(),
+                ctx: shadowed_shadowed_r.ctx.clone(),
+                err: shadowed_shadowed_r.err.clone(),
             });
         }
-        let tokens = skip_newlines(r.tokens.clone());
-        let r2 = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectRBrace));
+        let shadowed_shadowed_tokens = skip_newlines(shadowed_shadowed_r.tokens.clone());
+        let r2 = expect(
+            shadowed_shadowed_tokens,
+            Rc::new(ExpectedToken::ExpectRBrace),
+        );
         if has_err(r2.err.clone()) {
             return Rc::new(ItemResult {
                 item: named_dummy.clone(),
                 tokens: r2.tokens.clone(),
-                ctx: r.ctx.clone(),
+                ctx: shadowed_shadowed_r.ctx.clone(),
                 err: r2.err.clone(),
             });
         }
         let ns_value_mint = mint_parsed_node_identity(
-            r.ctx.clone(),
+            shadowed_shadowed_r.ctx.clone(),
             Rc::new(ParsedExtentAt::AtToken {
                 span: r_ns.span.clone(),
             }),
@@ -9129,7 +9250,7 @@ pub fn parse_service_after_kw(
             start_span.clone(),
             crate::v1_std_core::no_span(),
         );
-        let svc_props = match r.config.clone() {
+        let svc_props = match shadowed_shadowed_r.config.clone() {
             Some(cfg) => crate::v1_std_core::service_config_properties(
                 cfg.endpoint.clone(),
                 cfg.auth.clone(),
@@ -9145,14 +9266,14 @@ pub fn parse_service_after_kw(
             name: name.clone(),
             span: start_span.clone(),
             ident_span: Some(svc_name_span.clone()),
-            children: r.operations.clone(),
+            children: shadowed_shadowed_r.operations.clone(),
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
             return_cardinality: Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
-            transport: Some(r.transport.clone()),
+            transport: Some(shadowed_shadowed_r.transport.clone()),
             properties: v1_rt::concat(Rc::new(vec![ns_prop.clone()]), svc_props.clone()),
             type_annotation: std::option::Option::None,
             is_self_recursive: false,
@@ -9204,14 +9325,14 @@ pub fn parse_service_entries(
             let mut transport = __tco_loop_transport;
             #[allow(unused_mut)]
             let mut operations = __tco_loop_operations;
-            tokens = skip_newlines(tokens.clone());
-            let tok = token_stream_first(tokens.clone());
+            let shadowed_tokens = skip_newlines(tokens);
+            let tok = token_stream_first(shadowed_tokens.clone());
             if (tok_is_rbrace(tok.clone()) || tok_is_eof(tok.clone())) {
                 break Rc::new(ServiceBodyResult {
                     config: config.clone(),
                     transport: transport.clone(),
                     operations: operations.clone(),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: ctx.clone(),
                     err: std::option::Option::None,
                 });
@@ -9226,7 +9347,7 @@ pub fn parse_service_entries(
                         let id = tok.clone().unwrap().text.clone();
                         if (id.clone() == "config".to_string()) {
                             let r = expect(
-                                token_stream_advance(tokens.clone(), 1),
+                                token_stream_advance(shadowed_tokens.clone(), 1),
                                 Rc::new(ExpectedToken::ExpectLBrace),
                             );
                             if has_err(r.err.clone()) {
@@ -9253,8 +9374,11 @@ pub fn parse_service_entries(
                                     err: r2.err.clone(),
                                 });
                             }
-                            tokens = skip_newlines(r2.tokens.clone());
-                            let r3 = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectRBrace));
+                            let shadowed_shadowed_tokens = skip_newlines(r2.tokens.clone());
+                            let r3 = expect(
+                                shadowed_shadowed_tokens,
+                                Rc::new(ExpectedToken::ExpectRBrace),
+                            );
                             if has_err(r3.err.clone()) {
                                 return Rc::new(ServiceBodyResult {
                                     config: config.clone(),
@@ -9281,7 +9405,7 @@ pub fn parse_service_entries(
                         } else {
                             if (id.clone() == "transport".to_string()) {
                                 let r = parse_transport_binding(
-                                    token_stream_advance(tokens.clone(), 1),
+                                    token_stream_advance(shadowed_tokens.clone(), 1),
                                     ctx.clone(),
                                 );
                                 if has_err(r.err.clone()) {
@@ -9312,7 +9436,7 @@ pub fn parse_service_entries(
                                     config: config.clone(),
                                     transport: transport.clone(),
                                     operations: operations.clone(),
-                                    tokens: tokens.clone(),
+                                    tokens: shadowed_tokens.clone(),
                                     ctx: ctx.clone(),
                                     err: Some(parse_error(
                                         "expected config, transport, or operation in service block"
@@ -9326,7 +9450,7 @@ pub fn parse_service_entries(
                     Some(TokenShape::ShKeyword) => {
                         let kw_text = tok.clone().unwrap().text.clone();
                         if (kw_text.clone() == "operation".to_string()) {
-                            let r = parse_operation_def(tokens.clone(), ctx.clone());
+                            let r = parse_operation_def(shadowed_tokens.clone(), ctx.clone());
                             if has_err(r.err.clone()) {
                                 return Rc::new(ServiceBodyResult {
                                     config: config.clone(),
@@ -9356,7 +9480,7 @@ pub fn parse_service_entries(
                                 config: config.clone(),
                                 transport: transport.clone(),
                                 operations: operations.clone(),
-                                tokens: tokens.clone(),
+                                tokens: shadowed_tokens.clone(),
                                 ctx: ctx.clone(),
                                 err: Some(parse_error(
                                     "expected config, transport, or operation in service block"
@@ -9371,7 +9495,7 @@ pub fn parse_service_entries(
                             config: config.clone(),
                             transport: transport.clone(),
                             operations: operations.clone(),
-                            tokens: tokens.clone(),
+                            tokens: shadowed_tokens.clone(),
                             ctx: ctx.clone(),
                             err: Some(parse_error(
                                 "expected config, transport, or operation in service block"
@@ -9426,9 +9550,9 @@ pub fn parse_config_fields(
             let mut auth_source = __tco_loop_auth_source;
             #[allow(unused_mut)]
             let mut rate_limit = __tco_loop_rate_limit;
-            tokens = skip_newlines(tokens.clone());
-            if (tok_is_rbrace(token_stream_first(tokens.clone()))
-                || tok_is_eof(token_stream_first(tokens.clone())))
+            let shadowed_tokens = skip_newlines(tokens);
+            if (tok_is_rbrace(token_stream_first(shadowed_tokens.clone()))
+                || tok_is_eof(token_stream_first(shadowed_tokens.clone())))
             {
                 let cfg = Rc::new(ServiceConfig {
                     endpoint: match endpoint.clone() {
@@ -9461,7 +9585,7 @@ pub fn parse_config_fields(
                     Some(src) => {
                         break Rc::new(ConfigResult {
     config: cfg.clone(),
-    tokens: tokens.clone(),
+    tokens: shadowed_tokens.clone(),
     ctx: ctx.clone(),
     err: Some(parse_error("service config declares both `auth_input` and `auth_source`; a service has one auth authority -- the caller's input, or a declared source -- and a caller that means the environment's credential reads it explicitly".to_string(), src.span.clone())),
 });
@@ -9469,7 +9593,7 @@ pub fn parse_config_fields(
                     std::option::Option::None => {
                         break Rc::new(ConfigResult {
                             config: cfg.clone(),
-                            tokens: tokens.clone(),
+                            tokens: shadowed_tokens.clone(),
                             ctx: ctx.clone(),
                             err: std::option::Option::None,
                         });
@@ -9493,7 +9617,7 @@ pub fn parse_config_fields(
                     auth_source: std::option::Option::None,
                     rate_limit: std::option::Option::None,
                 });
-                let r = expect_ident(tokens.clone());
+                let r = expect_ident(shadowed_tokens.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(ConfigResult {
                         config: dummy_cfg.clone(),
@@ -9521,17 +9645,20 @@ pub fn parse_config_fields(
                         err: r3.err.clone(),
                     });
                 }
-                tokens = r3.tokens.clone();
-                ctx = r3.ctx.clone();
-                let e = eat(tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
-                tokens = match (*e.clone()).clone() {
+                let shadowed_shadowed_tokens = r3.tokens.clone();
+                let shadowed_ctx = r3.ctx.clone();
+                let e = eat(
+                    shadowed_shadowed_tokens.clone(),
+                    Rc::new(ExpectedToken::ExpectComma),
+                );
+                let shadowed_shadowed_shadowed_tokens = match (*e.clone()).clone() {
                     EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-                    EatResult::EatUnchanged { tokens: _, .. } => tokens.clone(),
+                    EatResult::EatUnchanged { tokens: _, .. } => shadowed_shadowed_tokens.clone(),
                 };
                 match fname.clone().as_str() {
                     "endpoint" => {
-                        let __tco_0 = tokens;
-                        let __tco_1 = ctx;
+                        let __tco_0 = shadowed_shadowed_shadowed_tokens.clone();
+                        let __tco_1 = shadowed_ctx.clone();
                         let __tco_2 = Some(r3.expr.clone());
                         let __tco_3 = auth;
                         let __tco_4 = auth_input;
@@ -9547,8 +9674,8 @@ pub fn parse_config_fields(
                         continue;
                     }
                     "auth" => {
-                        let __tco_0 = tokens;
-                        let __tco_1 = ctx;
+                        let __tco_0 = shadowed_shadowed_shadowed_tokens.clone();
+                        let __tco_1 = shadowed_ctx.clone();
                         let __tco_2 = endpoint;
                         let __tco_3 = Some(r3.expr.clone());
                         let __tco_4 = auth_input;
@@ -9564,8 +9691,8 @@ pub fn parse_config_fields(
                         continue;
                     }
                     "auth_input" => {
-                        let __tco_0 = tokens;
-                        let __tco_1 = ctx;
+                        let __tco_0 = shadowed_shadowed_shadowed_tokens.clone();
+                        let __tco_1 = shadowed_ctx.clone();
                         let __tco_2 = endpoint;
                         let __tco_3 = auth;
                         let __tco_4 = Some(r3.expr.clone());
@@ -9581,8 +9708,8 @@ pub fn parse_config_fields(
                         continue;
                     }
                     "auth_source" => {
-                        let __tco_0 = tokens;
-                        let __tco_1 = ctx;
+                        let __tco_0 = shadowed_shadowed_shadowed_tokens.clone();
+                        let __tco_1 = shadowed_ctx.clone();
                         let __tco_2 = endpoint;
                         let __tco_3 = auth;
                         let __tco_4 = auth_input;
@@ -9598,8 +9725,8 @@ pub fn parse_config_fields(
                         continue;
                     }
                     "rate_limit" => {
-                        let __tco_0 = tokens;
-                        let __tco_1 = ctx;
+                        let __tco_0 = shadowed_shadowed_shadowed_tokens.clone();
+                        let __tco_1 = shadowed_ctx.clone();
                         let __tco_2 = endpoint;
                         let __tco_3 = auth;
                         let __tco_4 = auth_input;
@@ -9617,8 +9744,8 @@ pub fn parse_config_fields(
                     _ => {
                         break Rc::new(ConfigResult {
     config: dummy_cfg.clone(),
-    tokens: tokens.clone(),
-    ctx: ctx.clone(),
+    tokens: shadowed_shadowed_shadowed_tokens.clone(),
+    ctx: shadowed_ctx.clone(),
     err: Some(parse_error(v1_rt::concat(v1_rt::concat("service config has no field `".to_string(), fname.clone()), "`; the declared fields are `endpoint`, `auth`, `auth_input`, `auth_source` and `rate_limit`".to_string()), r.span.clone())),
 });
                     }
@@ -9868,14 +9995,14 @@ pub fn parse_rest_fields(
             let mut response_format = __tco_loop_response_format;
             #[allow(unused_mut)]
             let mut headers = __tco_loop_headers;
-            tokens = skip_newlines(tokens.clone());
-            let span = token_span(token_stream_first(tokens.clone()));
+            let shadowed_tokens = skip_newlines(tokens);
+            let span = token_span(token_stream_first(shadowed_tokens.clone()));
             let dummy = crate::v1_std_core::undeclared_transport_node(
                 Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
                 span.clone(),
             );
-            if (tok_is_rbrace(token_stream_first(tokens.clone()))
-                || tok_is_eof(token_stream_first(tokens.clone())))
+            if (tok_is_rbrace(token_stream_first(shadowed_tokens.clone()))
+                || tok_is_eof(token_stream_first(shadowed_tokens.clone())))
             {
                 let bu = match base_url.clone() {
                     Some(e) => e.clone(),
@@ -9906,13 +10033,13 @@ pub fn parse_rest_fields(
                         response_format.clone(),
                         span.clone(),
                     ),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: minted.ctx.clone(),
                     err: std::option::Option::None,
                 });
             } else {
-                let field_from = tokens.clone();
-                let r = expect_ident(tokens.clone());
+                let field_from = shadowed_tokens.clone();
+                let r = expect_ident(shadowed_tokens.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(TransportResult {
                         transport: dummy.clone(),
@@ -9941,15 +10068,15 @@ pub fn parse_rest_fields(
                     });
                 }
                 let e = eat(r3.tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
-                tokens = match (*e.clone()).clone() {
+                let shadowed_shadowed_tokens = match (*e.clone()).clone() {
                     EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
                     EatResult::EatUnchanged { tokens: _, .. } => r3.tokens.clone(),
                 };
-                ctx = r3.ctx.clone();
+                let shadowed_ctx = r3.ctx.clone();
                 if (fname.clone() == transport_url_key()) {
                     {
-                        let __tco_0 = tokens;
-                        let __tco_1 = ctx;
+                        let __tco_0 = shadowed_shadowed_tokens.clone();
+                        let __tco_1 = shadowed_ctx.clone();
                         let __tco_2 = Some(r3.expr.clone());
                         let __tco_3 = method;
                         let __tco_4 = path_template;
@@ -9971,8 +10098,8 @@ pub fn parse_rest_fields(
                 } else {
                     if (fname.clone() == transport_method_key()) {
                         {
-                            let __tco_0 = tokens;
-                            let __tco_1 = ctx;
+                            let __tco_0 = shadowed_shadowed_tokens.clone();
+                            let __tco_1 = shadowed_ctx.clone();
                             let __tco_2 = base_url;
                             let __tco_3 = Some(r3.expr.clone());
                             let __tco_4 = path_template;
@@ -9994,8 +10121,8 @@ pub fn parse_rest_fields(
                     } else {
                         if (fname.clone() == transport_path_template_key()) {
                             {
-                                let __tco_0 = tokens;
-                                let __tco_1 = ctx;
+                                let __tco_0 = shadowed_shadowed_tokens.clone();
+                                let __tco_1 = shadowed_ctx.clone();
                                 let __tco_2 = base_url;
                                 let __tco_3 = method;
                                 let __tco_4 = Some(r3.expr.clone());
@@ -10017,8 +10144,8 @@ pub fn parse_rest_fields(
                         } else {
                             if (fname.clone() == transport_query_key()) {
                                 {
-                                    let __tco_0 = tokens;
-                                    let __tco_1 = ctx;
+                                    let __tco_0 = shadowed_shadowed_tokens.clone();
+                                    let __tco_1 = shadowed_ctx.clone();
                                     let __tco_2 = base_url;
                                     let __tco_3 = method;
                                     let __tco_4 = path_template;
@@ -10040,8 +10167,8 @@ pub fn parse_rest_fields(
                             } else {
                                 if (fname.clone() == transport_body_key()) {
                                     {
-                                        let __tco_0 = tokens;
-                                        let __tco_1 = ctx;
+                                        let __tco_0 = shadowed_shadowed_tokens.clone();
+                                        let __tco_1 = shadowed_ctx.clone();
                                         let __tco_2 = base_url;
                                         let __tco_3 = method;
                                         let __tco_4 = path_template;
@@ -10063,8 +10190,8 @@ pub fn parse_rest_fields(
                                 } else {
                                     if (fname.clone() == transport_response_format_key()) {
                                         {
-                                            let __tco_0 = tokens;
-                                            let __tco_1 = ctx;
+                                            let __tco_0 = shadowed_shadowed_tokens.clone();
+                                            let __tco_1 = shadowed_ctx.clone();
                                             let __tco_2 = base_url;
                                             let __tco_3 = method;
                                             let __tco_4 = path_template;
@@ -10089,17 +10216,17 @@ pub fn parse_rest_fields(
     ExprData::ExprRecordLit { .. } => r3.expr.children.clone(),
     _ => return Rc::new(TransportResult {
     transport: dummy.clone(),
-    tokens: tokens.clone(),
-    ctx: ctx.clone(),
+    tokens: shadowed_shadowed_tokens.clone(),
+    ctx: shadowed_ctx.clone(),
     err: Some(crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::InternalError {
     message: "transport headers must be a record literal { \"Name\": value, ... }".to_string(),
-    span: token_span(token_stream_first(tokens.clone())),
+    span: token_span(token_stream_first(shadowed_shadowed_tokens.clone())),
 }), "".to_string())),
 }),
 };
                                             {
-                                                let __tco_0 = tokens;
-                                                let __tco_1 = ctx;
+                                                let __tco_0 = shadowed_shadowed_tokens.clone();
+                                                let __tco_1 = shadowed_ctx.clone();
                                                 let __tco_2 = base_url;
                                                 let __tco_3 = method;
                                                 let __tco_4 = path_template;
@@ -10123,7 +10250,7 @@ pub fn parse_rest_fields(
                                                 || (fname.clone() == transport_tls_key()))
                                             {
                                                 let minted = mint_parsed_node_identity(
-                                                    ctx.clone(),
+                                                    shadowed_ctx.clone(),
                                                     Rc::new(ParsedExtentAt::ConsumedWindow {
                                                         from: field_from.clone(),
                                                         to: r3.tokens.clone(),
@@ -10138,7 +10265,7 @@ pub fn parse_rest_fields(
                                                         crate::v1_std_core::no_span(),
                                                     );
                                                 {
-                                                    let __tco_0 = tokens;
+                                                    let __tco_0 = shadowed_shadowed_tokens.clone();
                                                     let __tco_1 = minted.ctx.clone();
                                                     let __tco_2 = base_url;
                                                     let __tco_3 = method;
@@ -10164,8 +10291,8 @@ pub fn parse_rest_fields(
                                             } else {
                                                 break Rc::new(TransportResult {
     transport: dummy.clone(),
-    tokens: tokens.clone(),
-    ctx: ctx.clone(),
+    tokens: shadowed_shadowed_tokens.clone(),
+    ctx: shadowed_ctx.clone(),
     err: Some(parse_error(v1_rt::concat(v1_rt::concat("transport rest has no field `".to_string(), fname.clone()), "`; the declared fields are `base_url`, `method`, `path`, `query`, `body`, `response_format`, `headers`, `auth_basic` and `tls`".to_string()), r.span.clone())),
 });
                                             }
@@ -10213,14 +10340,14 @@ pub fn parse_shell_fields(
             let mut stdin = __tco_loop_stdin;
             #[allow(unused_mut)]
             let mut wall_deadline = __tco_loop_wall_deadline;
-            tokens = skip_newlines(tokens.clone());
-            let span = token_span(token_stream_first(tokens.clone()));
+            let shadowed_tokens = skip_newlines(tokens);
+            let span = token_span(token_stream_first(shadowed_tokens.clone()));
             let dummy = crate::v1_std_core::undeclared_transport_node(
                 Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
                 span.clone(),
             );
-            if (tok_is_rbrace(token_stream_first(tokens.clone()))
-                || tok_is_eof(token_stream_first(tokens.clone())))
+            if (tok_is_rbrace(token_stream_first(shadowed_tokens.clone()))
+                || tok_is_eof(token_stream_first(shadowed_tokens.clone())))
             {
                 let minted =
                     mint_parsed_node_identity(ctx.clone(), Rc::new(ParsedExtentAt::CompletedLater));
@@ -10233,12 +10360,12 @@ pub fn parse_shell_fields(
                         wall_deadline.clone(),
                         span.clone(),
                     ),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: minted.ctx.clone(),
                     err: std::option::Option::None,
                 });
             } else {
-                let r = expect_ident(tokens.clone());
+                let r = expect_ident(shadowed_tokens.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(TransportResult {
                         transport: dummy.clone(),
@@ -10290,12 +10417,12 @@ pub fn parse_shell_fields(
                         });
                     }
                     let e = eat(r5.tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
-                    tokens = match (*e.clone()).clone() {
+                    let shadowed_shadowed_tokens = match (*e.clone()).clone() {
                         EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
                         EatResult::EatUnchanged { tokens: _, .. } => r5.tokens.clone(),
                     };
                     {
-                        let __tco_0 = tokens;
+                        let __tco_0 = shadowed_shadowed_tokens.clone();
                         let __tco_1 = r4.ctx.clone();
                         let __tco_2 = r4.exprs.clone();
                         let __tco_3 = stdin;
@@ -10319,12 +10446,12 @@ pub fn parse_shell_fields(
                             });
                         }
                         let e = eat(r3.tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
-                        tokens = match (*e.clone()).clone() {
+                        let shadowed_shadowed_tokens = match (*e.clone()).clone() {
                             EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
                             EatResult::EatUnchanged { tokens: _, .. } => r3.tokens.clone(),
                         };
                         {
-                            let __tco_0 = tokens;
+                            let __tco_0 = shadowed_shadowed_tokens.clone();
                             let __tco_1 = r3.ctx.clone();
                             let __tco_2 = argv;
                             let __tco_3 = Some(r3.expr.clone());
@@ -10366,12 +10493,12 @@ pub fn parse_shell_fields(
                                 });
                             }
                             let e = eat(r3.tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
-                            tokens = match (*e.clone()).clone() {
+                            let shadowed_shadowed_tokens = match (*e.clone()).clone() {
                                 EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
                                 EatResult::EatUnchanged { tokens: _, .. } => r3.tokens.clone(),
                             };
                             {
-                                let __tco_0 = tokens;
+                                let __tco_0 = shadowed_shadowed_tokens.clone();
                                 let __tco_1 = r3.ctx.clone();
                                 let __tco_2 = argv;
                                 let __tco_3 = stdin;
@@ -10426,14 +10553,14 @@ pub fn parse_file_fields(
             let mut base_path = __tco_loop_base_path;
             #[allow(unused_mut)]
             let mut verb = __tco_loop_verb;
-            tokens = skip_newlines(tokens.clone());
-            let span = token_span(token_stream_first(tokens.clone()));
+            let shadowed_tokens = skip_newlines(tokens);
+            let span = token_span(token_stream_first(shadowed_tokens.clone()));
             let dummy = crate::v1_std_core::undeclared_transport_node(
                 Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
                 span.clone(),
             );
-            if (tok_is_rbrace(token_stream_first(tokens.clone()))
-                || tok_is_eof(token_stream_first(tokens.clone())))
+            if (tok_is_rbrace(token_stream_first(shadowed_tokens.clone()))
+                || tok_is_eof(token_stream_first(shadowed_tokens.clone())))
             {
                 match base_path.clone() {
                     Some(bp) => {
@@ -10448,7 +10575,7 @@ pub fn parse_file_fields(
                                 verb.clone(),
                                 span.clone(),
                             ),
-                            tokens: tokens.clone(),
+                            tokens: shadowed_tokens.clone(),
                             ctx: minted.ctx.clone(),
                             err: std::option::Option::None,
                         });
@@ -10456,14 +10583,14 @@ pub fn parse_file_fields(
                     std::option::Option::None => {
                         break Rc::new(TransportResult {
     transport: dummy.clone(),
-    tokens: tokens.clone(),
+    tokens: shadowed_tokens.clone(),
     ctx: ctx.clone(),
     err: Some(parse_error("transport file declares no `path:` field; a file transport must name the path it reads or writes".to_string(), span.clone())),
 });
                     }
                 }
             } else {
-                let r = expect_ident(tokens.clone());
+                let r = expect_ident(shadowed_tokens.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(TransportResult {
                         transport: dummy.clone(),
@@ -10492,7 +10619,7 @@ pub fn parse_file_fields(
                     });
                 }
                 let e = eat(r3.tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
-                tokens = match (*e.clone()).clone() {
+                let shadowed_shadowed_tokens = match (*e.clone()).clone() {
                     EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
                     EatResult::EatUnchanged { tokens: _, .. } => r3.tokens.clone(),
                 };
@@ -10500,7 +10627,7 @@ pub fn parse_file_fields(
                     || (fname.clone() == transport_path_key()))
                 {
                     {
-                        let __tco_0 = tokens;
+                        let __tco_0 = shadowed_shadowed_tokens.clone();
                         let __tco_1 = r3.ctx.clone();
                         let __tco_2 = Some(r3.expr.clone());
                         let __tco_3 = verb;
@@ -10513,7 +10640,7 @@ pub fn parse_file_fields(
                 } else {
                     if (fname.clone() == "verb".to_string()) {
                         {
-                            let __tco_0 = tokens;
+                            let __tco_0 = shadowed_shadowed_tokens.clone();
                             let __tco_1 = r3.ctx.clone();
                             let __tco_2 = base_path;
                             let __tco_3 = Some(r3.expr.clone());
@@ -10526,7 +10653,7 @@ pub fn parse_file_fields(
                     } else {
                         break Rc::new(TransportResult {
                             transport: dummy.clone(),
-                            tokens: tokens.clone(),
+                            tokens: shadowed_shadowed_tokens.clone(),
                             ctx: r3.ctx.clone(),
                             err: Some(parse_error(
                                 v1_rt::concat(
@@ -10577,21 +10704,21 @@ pub fn parse_operation_def(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc
                 err: r.err.clone(),
             });
         }
-        let r = expect_ident(r.tokens.clone());
-        if has_err(r.err.clone()) {
+        let shadowed_r = expect_ident(r.tokens.clone());
+        if has_err(shadowed_r.err.clone()) {
             return Rc::new(OpResult {
                 operation: dummy_op.clone(),
-                tokens: r.tokens.clone(),
+                tokens: shadowed_r.tokens.clone(),
                 ctx: ctx.clone(),
-                err: r.err.clone(),
+                err: shadowed_r.err.clone(),
             });
         }
-        let name = r.name.clone();
-        let name_span = r.span.clone();
-        let tokens = skip_newlines(r.tokens.clone());
-        if tok_is_lbrace(token_stream_first(tokens.clone())) {
+        let name = shadowed_r.name.clone();
+        let name_span = shadowed_r.span.clone();
+        let shadowed_tokens = skip_newlines(shadowed_r.tokens.clone());
+        if tok_is_lbrace(token_stream_first(shadowed_tokens.clone())) {
             parse_operation_v1_body(
-                tokens.clone(),
+                shadowed_tokens.clone(),
                 ctx.clone(),
                 name.clone(),
                 name_span.clone(),
@@ -10599,7 +10726,7 @@ pub fn parse_operation_def(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc
             )
         } else {
             parse_operation_v2_inline(
-                tokens.clone(),
+                shadowed_tokens.clone(),
                 ctx.clone(),
                 name.clone(),
                 name_span.clone(),
@@ -10631,44 +10758,44 @@ pub fn parse_operation_v2_inline(
             start_span.clone(),
             ctx.source_indices.clone(),
         );
-        let mods_r = parse_operation_modifiers(tokens.clone(), ctx.clone());
+        let mods_r = parse_operation_modifiers(tokens, ctx.clone());
         let mod_props = mods_r.properties.clone();
-        let tokens = mods_r.tokens.clone();
-        let ctx = mods_r.ctx.clone();
-        let r = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectLParen));
+        let shadowed_tokens = mods_r.tokens.clone();
+        let shadowed_ctx = mods_r.ctx.clone();
+        let r = expect(shadowed_tokens, Rc::new(ExpectedToken::ExpectLParen));
         if has_err(r.err.clone()) {
             return Rc::new(OpResult {
                 operation: dummy_op.clone(),
                 tokens: r.tokens.clone(),
-                ctx: ctx.clone(),
+                ctx: shadowed_ctx.clone(),
                 err: r.err.clone(),
             });
         }
-        let r = parse_field_list(skip_newlines(r.tokens.clone()), ctx.clone());
-        if has_err(r.err.clone()) {
+        let shadowed_r = parse_field_list(skip_newlines(r.tokens.clone()), shadowed_ctx.clone());
+        if has_err(shadowed_r.err.clone()) {
             return Rc::new(OpResult {
                 operation: dummy_op.clone(),
-                tokens: r.tokens.clone(),
-                ctx: r.ctx.clone(),
-                err: r.err.clone(),
+                tokens: shadowed_r.tokens.clone(),
+                ctx: shadowed_r.ctx.clone(),
+                err: shadowed_r.err.clone(),
             });
         }
-        let inputs = r.fields.clone();
-        let ctx = r.ctx.clone();
-        let r = expect(
-            skip_newlines(r.tokens.clone()),
+        let inputs = shadowed_r.fields.clone();
+        let shadowed_shadowed_ctx = shadowed_r.ctx.clone();
+        let shadowed_shadowed_r = expect(
+            skip_newlines(shadowed_r.tokens.clone()),
             Rc::new(ExpectedToken::ExpectRParen),
         );
-        if has_err(r.err.clone()) {
+        if has_err(shadowed_shadowed_r.err.clone()) {
             return Rc::new(OpResult {
                 operation: dummy_op.clone(),
-                tokens: r.tokens.clone(),
-                ctx: ctx.clone(),
-                err: r.err.clone(),
+                tokens: shadowed_shadowed_r.tokens.clone(),
+                ctx: shadowed_shadowed_ctx.clone(),
+                err: shadowed_shadowed_r.err.clone(),
             });
         }
-        let tokens = r.tokens.clone();
-        let ret = parse_optional_inferred(tokens.clone(), ctx.clone());
+        let shadowed_shadowed_tokens = shadowed_shadowed_r.tokens.clone();
+        let ret = parse_optional_inferred(shadowed_shadowed_tokens, shadowed_shadowed_ctx.clone());
         if has_err(ret.err.clone()) {
             return Rc::new(OpResult {
                 operation: dummy_op.clone(),
@@ -10677,16 +10804,21 @@ pub fn parse_operation_v2_inline(
                 err: ret.err.clone(),
             });
         }
-        let tokens = ret.tokens.clone();
-        let ctx = ret.ctx.clone();
+        let shadowed_shadowed_shadowed_tokens = ret.tokens.clone();
+        let shadowed_shadowed_shadowed_ctx = ret.ctx.clone();
         let outputs = match ret.inferred.clone().as_deref().cloned() {
-            Some(InferredNode::Resolved { node: rt, .. }) => {
-                node_inferred_to_outputs(rt.clone(), ctx.source_indices.clone())
-            }
+            Some(InferredNode::Resolved { node: rt, .. }) => node_inferred_to_outputs(
+                rt.clone(),
+                shadowed_shadowed_shadowed_ctx.source_indices.clone(),
+            ),
             _ => Rc::new(vec![]),
         };
-        let tokens = skip_newlines(tokens.clone());
-        let resp_r = parse_optional_response_block(tokens.clone(), ctx.clone());
+        let shadowed_shadowed_shadowed_shadowed_tokens =
+            skip_newlines(shadowed_shadowed_shadowed_tokens);
+        let resp_r = parse_optional_response_block(
+            shadowed_shadowed_shadowed_shadowed_tokens,
+            shadowed_shadowed_shadowed_ctx.clone(),
+        );
         if has_err(resp_r.err.clone()) {
             return Rc::new(OpResult {
                 operation: dummy_op.clone(),
@@ -10695,9 +10827,13 @@ pub fn parse_operation_v2_inline(
                 err: resp_r.err.clone(),
             });
         }
-        let tokens = skip_newlines(resp_r.tokens.clone());
-        let ctx = resp_r.ctx.clone();
-        let mock_r = parse_optional_mock_response_block(tokens.clone(), ctx.clone());
+        let shadowed_shadowed_shadowed_shadowed_shadowed_tokens =
+            skip_newlines(resp_r.tokens.clone());
+        let shadowed_shadowed_shadowed_shadowed_ctx = resp_r.ctx.clone();
+        let mock_r = parse_optional_mock_response_block(
+            shadowed_shadowed_shadowed_shadowed_shadowed_tokens,
+            shadowed_shadowed_shadowed_shadowed_ctx,
+        );
         if has_err(mock_r.err.clone()) {
             return Rc::new(OpResult {
                 operation: dummy_op.clone(),
@@ -10706,13 +10842,14 @@ pub fn parse_operation_v2_inline(
                 err: mock_r.err.clone(),
             });
         }
-        let tokens = skip_newlines(mock_r.tokens.clone());
-        let ctx = mock_r.ctx.clone();
+        let shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_tokens =
+            skip_newlines(mock_r.tokens.clone());
+        let shadowed_shadowed_shadowed_shadowed_shadowed_ctx = mock_r.ctx.clone();
         let minted = mint_parsed_node_identity(
-            ctx.clone(),
+            shadowed_shadowed_shadowed_shadowed_shadowed_ctx.clone(),
             Rc::new(ParsedExtentAt::FromToken {
                 start: start_span.clone(),
-                to: tokens.clone(),
+                to: shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_tokens.clone(),
             }),
         );
         let op = make_operation_node(
@@ -10727,11 +10864,13 @@ pub fn parse_operation_v2_inline(
             mod_props,
             std::option::Option::None,
             start_span.clone(),
-            ctx.source_indices.clone(),
+            shadowed_shadowed_shadowed_shadowed_shadowed_ctx
+                .source_indices
+                .clone(),
         );
         Rc::new(OpResult {
             operation: op.clone(),
-            tokens: tokens.clone(),
+            tokens: shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_tokens.clone(),
             ctx: minted.ctx.clone(),
             err: std::option::Option::None,
         })
@@ -10760,7 +10899,7 @@ pub fn parse_operation_v1_body(
             start_span.clone(),
             ctx.source_indices.clone(),
         );
-        let r = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectLBrace));
+        let r = expect(tokens, Rc::new(ExpectedToken::ExpectLBrace));
         if has_err(r.err.clone()) {
             return Rc::new(OpResult {
                 operation: dummy_op.clone(),
@@ -10769,9 +10908,9 @@ pub fn parse_operation_v1_body(
                 err: r.err.clone(),
             });
         }
-        let tokens = skip_newlines(r.tokens.clone());
+        let shadowed_tokens = skip_newlines(r.tokens.clone());
         let r2 = parse_op_body_entries(
-            tokens.clone(),
+            shadowed_tokens,
             ctx.clone(),
             Rc::new(vec![]),
             Rc::new(vec![]),
@@ -10862,8 +11001,8 @@ pub fn parse_op_body_entries(
             let mut response_props = __tco_loop_response_props;
             #[allow(unused_mut)]
             let mut mock_props = __tco_loop_mock_props;
-            tokens = skip_newlines(tokens.clone());
-            let tok = token_stream_first(tokens.clone());
+            let shadowed_tokens = skip_newlines(tokens);
+            let tok = token_stream_first(shadowed_tokens.clone());
             let span = token_span(tok.clone());
             let mk_result = Rc::new(OpBodyResult {
                 inputs: inputs.clone(),
@@ -10873,7 +11012,7 @@ pub fn parse_op_body_entries(
                 exit_props: exit_props.clone(),
                 response_props: response_props.clone(),
                 mock_props: mock_props.clone(),
-                tokens: tokens.clone(),
+                tokens: shadowed_tokens.clone(),
                 ctx: ctx.clone(),
                 err: std::option::Option::None,
             });
@@ -10889,7 +11028,7 @@ pub fn parse_op_body_entries(
                         let kw_text = tok.clone().unwrap().text.clone();
                         if (kw_text.clone() == "input".to_string()) {
                             let r = expect(
-                                token_stream_advance(tokens.clone(), 1),
+                                token_stream_advance(shadowed_tokens.clone(), 1),
                                 Rc::new(ExpectedToken::ExpectLBrace),
                             );
                             if has_err(r.err.clone()) {
@@ -10963,7 +11102,7 @@ pub fn parse_op_body_entries(
                         } else {
                             if (kw_text.clone() == "output".to_string()) {
                                 let r = expect(
-                                    token_stream_advance(tokens.clone(), 1),
+                                    token_stream_advance(shadowed_tokens.clone(), 1),
                                     Rc::new(ExpectedToken::ExpectLBrace),
                                 );
                                 if has_err(r.err.clone()) {
@@ -11042,12 +11181,13 @@ pub fn parse_op_body_entries(
                                         "idempotent".to_string(),
                                         span.clone(),
                                         Rc::new(ParsedExtentAt::ConsumedWindow {
-                                            from: tokens.clone(),
-                                            to: token_stream_advance(tokens.clone(), 1),
+                                            from: shadowed_tokens.clone(),
+                                            to: token_stream_advance(shadowed_tokens.clone(), 1),
                                         }),
                                     );
                                     {
-                                        let __tco_0 = token_stream_advance(tokens, 1);
+                                        let __tco_0 =
+                                            token_stream_advance(shadowed_tokens.clone(), 1);
                                         let __tco_1 = minted.ctx.clone();
                                         let __tco_2 = inputs;
                                         let __tco_3 = outputs;
@@ -11077,12 +11217,16 @@ pub fn parse_op_body_entries(
                                             "readonly".to_string(),
                                             span.clone(),
                                             Rc::new(ParsedExtentAt::ConsumedWindow {
-                                                from: tokens.clone(),
-                                                to: token_stream_advance(tokens.clone(), 1),
+                                                from: shadowed_tokens.clone(),
+                                                to: token_stream_advance(
+                                                    shadowed_tokens.clone(),
+                                                    1,
+                                                ),
                                             }),
                                         );
                                         {
-                                            let __tco_0 = token_stream_advance(tokens, 1);
+                                            let __tco_0 =
+                                                token_stream_advance(shadowed_tokens.clone(), 1);
                                             let __tco_1 = minted.ctx.clone();
                                             let __tco_2 = inputs;
                                             let __tco_3 = outputs;
@@ -11112,12 +11256,18 @@ pub fn parse_op_body_entries(
                                                 "hermetic".to_string(),
                                                 span.clone(),
                                                 Rc::new(ParsedExtentAt::ConsumedWindow {
-                                                    from: tokens.clone(),
-                                                    to: token_stream_advance(tokens.clone(), 1),
+                                                    from: shadowed_tokens.clone(),
+                                                    to: token_stream_advance(
+                                                        shadowed_tokens.clone(),
+                                                        1,
+                                                    ),
                                                 }),
                                             );
                                             {
-                                                let __tco_0 = token_stream_advance(tokens, 1);
+                                                let __tco_0 = token_stream_advance(
+                                                    shadowed_tokens.clone(),
+                                                    1,
+                                                );
                                                 let __tco_1 = minted.ctx.clone();
                                                 let __tco_2 = inputs;
                                                 let __tco_3 = outputs;
@@ -11152,7 +11302,7 @@ pub fn parse_op_body_entries(
                         let id = tok.clone().unwrap().text.clone();
                         if (id.clone() == "transport".to_string()) {
                             let r = parse_transport_binding(
-                                token_stream_advance(tokens.clone(), 1),
+                                token_stream_advance(shadowed_tokens.clone(), 1),
                                 ctx.clone(),
                             );
                             if has_err(r.err.clone()) {
@@ -11193,7 +11343,7 @@ pub fn parse_op_body_entries(
                         } else {
                             if (id.clone() == "exit".to_string()) {
                                 let r = expect(
-                                    token_stream_advance(tokens.clone(), 1),
+                                    token_stream_advance(shadowed_tokens.clone(), 1),
                                     Rc::new(ExpectedToken::ExpectLBrace),
                                 );
                                 if has_err(r.err.clone()) {
@@ -11269,8 +11419,10 @@ pub fn parse_op_body_entries(
                                 }
                             } else {
                                 if (id.clone() == "response".to_string()) {
-                                    let r =
-                                        parse_optional_response_block(tokens.clone(), ctx.clone());
+                                    let r = parse_optional_response_block(
+                                        shadowed_tokens.clone(),
+                                        ctx.clone(),
+                                    );
                                     if has_err(r.err.clone()) {
                                         return Rc::new(OpBodyResult {
                                             inputs: inputs.clone(),
@@ -11328,13 +11480,13 @@ pub fn parse_op_body_entries(
     exit_props: exit_props.clone(),
     response_props: response_props.clone(),
     mock_props: mock_props.clone(),
-    tokens: tokens.clone(),
+    tokens: shadowed_tokens.clone(),
     ctx: ctx.clone(),
     err: Some(parse_error("an operation declares `requires` once: a second clause would let one declaration say both none and a resource".to_string(), span.clone())),
 });
                                         }
                                         let r = parse_op_requires_clause(
-                                            token_stream_advance(tokens.clone(), 1),
+                                            token_stream_advance(shadowed_tokens.clone(), 1),
                                             ctx.clone(),
                                             span.clone(),
                                         );
@@ -11377,7 +11529,7 @@ pub fn parse_op_body_entries(
                                     } else {
                                         if (id.clone() == "mock_response".to_string()) {
                                             let r = parse_optional_mock_response_block(
-                                                tokens.clone(),
+                                                shadowed_tokens.clone(),
                                                 ctx.clone(),
                                             );
                                             if has_err(r.err.clone()) {
@@ -11416,8 +11568,8 @@ pub fn parse_op_body_entries(
                                                 continue;
                                             }
                                         } else {
-                                            if peek_is_colon_after_ident(tokens.clone()) {
-                                                let r = expect_ident(tokens.clone());
+                                            if peek_is_colon_after_ident(shadowed_tokens.clone()) {
+                                                let r = expect_ident(shadowed_tokens.clone());
                                                 if has_err(r.err.clone()) {
                                                     return Rc::new(OpBodyResult {
                                                         inputs: inputs.clone(),
@@ -11495,7 +11647,7 @@ pub fn parse_op_body_entries(
                                                     exit_props: exit_props.clone(),
                                                     response_props: response_props.clone(),
                                                     mock_props: mock_props.clone(),
-                                                    tokens: tokens.clone(),
+                                                    tokens: shadowed_tokens.clone(),
                                                     ctx: ctx.clone(),
                                                     err: Some(parse_error(
                                                         format!(
@@ -11521,7 +11673,7 @@ pub fn parse_op_body_entries(
                             exit_props: exit_props.clone(),
                             response_props: response_props.clone(),
                             mock_props: mock_props.clone(),
-                            tokens: tokens.clone(),
+                            tokens: shadowed_tokens.clone(),
                             ctx: ctx.clone(),
                             err: Some(parse_error(
                                 "unexpected token in operation body".to_string(),
@@ -11724,18 +11876,18 @@ pub fn parse_exit_entries_acc(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
-            tokens = skip_newlines(tokens.clone());
-            if (tok_is_rbrace(token_stream_first(tokens.clone()))
-                || tok_is_eof(token_stream_first(tokens.clone())))
+            let shadowed_tokens = skip_newlines(tokens);
+            if (tok_is_rbrace(token_stream_first(shadowed_tokens.clone()))
+                || tok_is_eof(token_stream_first(shadowed_tokens.clone())))
             {
                 break Rc::new(ExitEntriesResult {
                     entries: acc.clone(),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: ctx.clone(),
                     err: std::option::Option::None,
                 });
             } else {
-                let r = parse_status_pattern(tokens.clone(), ctx.clone());
+                let r = parse_status_pattern(shadowed_tokens.clone(), ctx.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(ExitEntriesResult {
                         entries: Rc::new(vec![]),
@@ -11777,7 +11929,7 @@ pub fn parse_exit_entries_acc(
                 let minted = mint_parsed_node_identity(
                     r3.ctx.clone(),
                     Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: tokens.clone(),
+                        from: shadowed_tokens.clone(),
                         to: desc_tokens.clone(),
                     }),
                 );
@@ -11789,12 +11941,12 @@ pub fn parse_exit_entries_acc(
                     crate::v1_std_core::no_span(),
                 );
                 let e = eat(desc_tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
-                tokens = skip_newlines(match (*e.clone()).clone() {
+                let shadowed_shadowed_tokens = skip_newlines(match (*e.clone()).clone() {
                     EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
                     EatResult::EatUnchanged { tokens: _, .. } => desc_tokens.clone(),
                 });
                 {
-                    let __tco_0 = tokens;
+                    let __tco_0 = shadowed_shadowed_tokens;
                     let __tco_1 = minted.ctx.clone();
                     let __tco_2 = v1_rt::rc_list_push(acc, entry.clone());
                     __tco_loop_tokens = __tco_0;
@@ -12364,18 +12516,18 @@ pub fn parse_response_entries_acc(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
-            tokens = skip_newlines(tokens.clone());
-            if (tok_is_rbrace(token_stream_first(tokens.clone()))
-                || tok_is_eof(token_stream_first(tokens.clone())))
+            let shadowed_tokens = skip_newlines(tokens);
+            if (tok_is_rbrace(token_stream_first(shadowed_tokens.clone()))
+                || tok_is_eof(token_stream_first(shadowed_tokens.clone())))
             {
                 break Rc::new(RespEntriesResult {
                     entries: acc.clone(),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: ctx.clone(),
                     err: std::option::Option::None,
                 });
             } else {
-                let r = parse_status_pattern(tokens.clone(), ctx.clone());
+                let r = parse_status_pattern(shadowed_tokens.clone(), ctx.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(RespEntriesResult {
                         entries: Rc::new(vec![]),
@@ -12409,7 +12561,7 @@ pub fn parse_response_entries_acc(
                 let minted = mint_parsed_node_identity(
                     r3.ctx.clone(),
                     Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: tokens.clone(),
+                        from: shadowed_tokens.clone(),
                         to: r3.tokens.clone(),
                     }),
                 );
@@ -12431,12 +12583,12 @@ pub fn parse_response_entries_acc(
                     crate::v1_std_core::no_span(),
                 );
                 let e = eat(r3.tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
-                tokens = skip_newlines(match (*e.clone()).clone() {
+                let shadowed_shadowed_tokens = skip_newlines(match (*e.clone()).clone() {
                     EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
                     EatResult::EatUnchanged { tokens: _, .. } => r3.tokens.clone(),
                 });
                 {
-                    let __tco_0 = tokens;
+                    let __tco_0 = shadowed_shadowed_tokens;
                     let __tco_1 = minted.ctx.clone();
                     let __tco_2 = v1_rt::rc_list_push(acc, entry.clone());
                     __tco_loop_tokens = __tco_0;
@@ -12564,18 +12716,18 @@ pub fn parse_mock_response_entries_acc(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
-            tokens = skip_newlines(tokens.clone());
-            if (tok_is_rbrace(token_stream_first(tokens.clone()))
-                || tok_is_eof(token_stream_first(tokens.clone())))
+            let shadowed_tokens = skip_newlines(tokens);
+            if (tok_is_rbrace(token_stream_first(shadowed_tokens.clone()))
+                || tok_is_eof(token_stream_first(shadowed_tokens.clone())))
             {
                 break Rc::new(MockEntriesResult {
                     entries: acc.clone(),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: ctx.clone(),
                     err: std::option::Option::None,
                 });
             } else {
-                let r = parse_mock_entry_discriminator(tokens.clone(), ctx.clone());
+                let r = parse_mock_entry_discriminator(shadowed_tokens.clone(), ctx.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(MockEntriesResult {
                         entries: Rc::new(vec![]),
@@ -12618,7 +12770,7 @@ pub fn parse_mock_response_entries_acc(
                 let minted = mint_parsed_node_identity(
                     r3.ctx.clone(),
                     Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: tokens.clone(),
+                        from: shadowed_tokens.clone(),
                         to: desc_tokens.clone(),
                     }),
                 );
@@ -12630,12 +12782,12 @@ pub fn parse_mock_response_entries_acc(
                     crate::v1_std_core::no_span(),
                 );
                 let e = eat(desc_tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
-                tokens = skip_newlines(match (*e.clone()).clone() {
+                let shadowed_shadowed_tokens = skip_newlines(match (*e.clone()).clone() {
                     EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
                     EatResult::EatUnchanged { tokens: _, .. } => desc_tokens.clone(),
                 });
                 {
-                    let __tco_0 = tokens;
+                    let __tco_0 = shadowed_shadowed_tokens;
                     let __tco_1 = minted.ctx.clone();
                     let __tco_2 = v1_rt::rc_list_push(acc, entry.clone());
                     __tco_loop_tokens = __tco_0;
@@ -12758,43 +12910,43 @@ pub fn parse_resource_after_kw(
             declaration: std::option::Option::None,
             expr_data: Rc::new(ExprData::NoExprData),
         });
-        let r = expect(r.tokens.clone(), Rc::new(ExpectedToken::ExpectLBrace));
-        if has_err(r.err.clone()) {
+        let shadowed_r = expect(r.tokens.clone(), Rc::new(ExpectedToken::ExpectLBrace));
+        if has_err(shadowed_r.err.clone()) {
             return Rc::new(ItemResult {
                 item: named_dummy.clone(),
-                tokens: r.tokens.clone(),
+                tokens: shadowed_r.tokens.clone(),
                 ctx: ctx.clone(),
-                err: r.err.clone(),
+                err: shadowed_r.err.clone(),
             });
         }
-        let r = parse_resource_entries(
-            skip_newlines(r.tokens.clone()),
+        let shadowed_shadowed_r = parse_resource_entries(
+            skip_newlines(shadowed_r.tokens.clone()),
             ctx.clone(),
             Rc::new(vec![]),
             Rc::new(vec![]),
         );
-        if has_err(r.err.clone()) {
+        if has_err(shadowed_shadowed_r.err.clone()) {
             return Rc::new(ItemResult {
                 item: named_dummy.clone(),
-                tokens: r.tokens.clone(),
-                ctx: r.ctx.clone(),
-                err: r.err.clone(),
+                tokens: shadowed_shadowed_r.tokens.clone(),
+                ctx: shadowed_shadowed_r.ctx.clone(),
+                err: shadowed_shadowed_r.err.clone(),
             });
         }
         let r2 = expect(
-            skip_newlines(r.tokens.clone()),
+            skip_newlines(shadowed_shadowed_r.tokens.clone()),
             Rc::new(ExpectedToken::ExpectRBrace),
         );
         if has_err(r2.err.clone()) {
             return Rc::new(ItemResult {
                 item: named_dummy.clone(),
                 tokens: r2.tokens.clone(),
-                ctx: r.ctx.clone(),
+                ctx: shadowed_shadowed_r.ctx.clone(),
                 err: r2.err.clone(),
             });
         }
         let minted = mint_parsed_node_identity(
-            r.ctx.clone(),
+            shadowed_shadowed_r.ctx.clone(),
             Rc::new(ParsedExtentAt::FromToken {
                 start: start_span.clone(),
                 to: r2.tokens.clone(),
@@ -12806,7 +12958,7 @@ pub fn parse_resource_after_kw(
             name: name.clone(),
             span: start_span.clone(),
             ident_span: Some(name_span.clone()),
-            children: r.capabilities.clone(),
+            children: shadowed_shadowed_r.capabilities.clone(),
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
             return_cardinality: Cardinality::Required,
@@ -12814,7 +12966,7 @@ pub fn parse_resource_after_kw(
             body: std::option::Option::None,
             connective: Connective::NoConnective,
             transport: std::option::Option::None,
-            properties: r.properties.clone(),
+            properties: shadowed_shadowed_r.properties.clone(),
             type_annotation: std::option::Option::None,
             is_self_recursive: false,
             has_non_tail_self_call: false,
@@ -12849,14 +13001,14 @@ pub fn parse_resource_entries(
             let mut properties = __tco_loop_properties;
             #[allow(unused_mut)]
             let mut capabilities = __tco_loop_capabilities;
-            tokens = skip_newlines(tokens.clone());
-            let tok = token_stream_first(tokens.clone());
+            let shadowed_tokens = skip_newlines(tokens);
+            let tok = token_stream_first(shadowed_tokens.clone());
             let span = token_span(tok.clone());
             if (tok_is_rbrace(tok.clone()) || tok_is_eof(tok.clone())) {
                 break Rc::new(ResPropResult {
                     properties: properties.clone(),
                     capabilities: capabilities.clone(),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: ctx.clone(),
                     err: std::option::Option::None,
                 });
@@ -12869,7 +13021,7 @@ pub fn parse_resource_entries(
                     Some(TokenShape::ShKeyword) => {
                         let kw_text = tok_keyword_text(tok.clone());
                         if (kw_text.clone() == "capability".to_string()) {
-                            let r = parse_capability(tokens.clone(), ctx.clone());
+                            let r = parse_capability(shadowed_tokens.clone(), ctx.clone());
                             if has_err(r.err.clone()) {
                                 return Rc::new(ResPropResult {
                                     properties: properties.clone(),
@@ -12895,7 +13047,7 @@ pub fn parse_resource_entries(
                         } else {
                             if (kw_text.clone() == "acquire".to_string()) {
                                 let r = expect(
-                                    token_stream_advance(tokens.clone(), 1),
+                                    token_stream_advance(shadowed_tokens.clone(), 1),
                                     Rc::new(ExpectedToken::ExpectLBrace),
                                 );
                                 if has_err(r.err.clone()) {
@@ -12933,7 +13085,7 @@ pub fn parse_resource_entries(
                             } else {
                                 if (kw_text.clone() == "release".to_string()) {
                                     let r = expect(
-                                        token_stream_advance(tokens.clone(), 1),
+                                        token_stream_advance(shadowed_tokens.clone(), 1),
                                         Rc::new(ExpectedToken::ExpectLBrace),
                                     );
                                     if has_err(r.err.clone()) {
@@ -12974,7 +13126,7 @@ pub fn parse_resource_entries(
                                     break Rc::new(ResPropResult {
                                         properties: properties.clone(),
                                         capabilities: capabilities.clone(),
-                                        tokens: tokens.clone(),
+                                        tokens: shadowed_tokens.clone(),
                                         ctx: ctx.clone(),
                                         err: Some(parse_error(
                                             "unexpected keyword in resource block".to_string(),
@@ -12986,8 +13138,8 @@ pub fn parse_resource_entries(
                         }
                     }
                     Some(TokenShape::ShIdent) => {
-                        if peek_is_colon_after_ident(tokens.clone()) {
-                            let r = expect_ident(tokens.clone());
+                        if peek_is_colon_after_ident(shadowed_tokens.clone()) {
+                            let r = expect_ident(shadowed_tokens.clone());
                             if has_err(r.err.clone()) {
                                 return Rc::new(ResPropResult {
                                     properties: properties.clone(),
@@ -13021,7 +13173,7 @@ pub fn parse_resource_entries(
                             let minted = mint_parsed_node_identity(
                                 r3.ctx.clone(),
                                 Rc::new(ParsedExtentAt::ConsumedWindow {
-                                    from: tokens.clone(),
+                                    from: shadowed_tokens.clone(),
                                     to: r3.tokens.clone(),
                                 }),
                             );
@@ -13047,7 +13199,7 @@ pub fn parse_resource_entries(
                             break Rc::new(ResPropResult {
                                 properties: properties.clone(),
                                 capabilities: capabilities.clone(),
-                                tokens: tokens.clone(),
+                                tokens: shadowed_tokens.clone(),
                                 ctx: ctx.clone(),
                                 err: Some(parse_error(
                                     "unexpected token in resource block".to_string(),
@@ -13060,7 +13212,7 @@ pub fn parse_resource_entries(
                         break Rc::new(ResPropResult {
     properties: properties.clone(),
     capabilities: capabilities.clone(),
-    tokens: tokens.clone(),
+    tokens: shadowed_tokens.clone(),
     ctx: ctx.clone(),
     err: Some(parse_error("expected capability, acquire, release, or property in resource block".to_string(), span.clone())),
 });
@@ -13073,11 +13225,11 @@ pub fn parse_resource_entries(
 
 pub fn skip_until_rbrace(tokens: Rc<TokenStream>) -> Rc<UnitResult> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let tokens = skip_newlines(tokens.clone());
-        let tok = token_stream_first(tokens.clone());
+        let shadowed_tokens = skip_newlines(tokens);
+        let tok = token_stream_first(shadowed_tokens.clone());
         if (tok_is_rbrace(tok.clone()) || tok_is_eof(tok.clone())) {
             Rc::new(UnitResult {
-                tokens: tokens.clone(),
+                tokens: shadowed_tokens.clone(),
                 err: std::option::Option::None,
             })
         } else {
@@ -13088,7 +13240,8 @@ pub fn skip_until_rbrace(tokens: Rc<TokenStream>) -> Rc<UnitResult> {
                 };
                 match sh.clone() {
                     Some(TokenShape::ShLBrace) => {
-                        let inner = skip_until_rbrace(token_stream_advance(tokens.clone(), 1));
+                        let inner =
+                            skip_until_rbrace(token_stream_advance(shadowed_tokens.clone(), 1));
                         let r = expect(inner.tokens.clone(), Rc::new(ExpectedToken::ExpectRBrace));
                         if has_err(r.err.clone()) {
                             return Rc::new(UnitResult {
@@ -13098,7 +13251,7 @@ pub fn skip_until_rbrace(tokens: Rc<TokenStream>) -> Rc<UnitResult> {
                         }
                         skip_until_rbrace(r.tokens.clone())
                     }
-                    _ => skip_until_rbrace(token_stream_advance(tokens.clone(), 1)),
+                    _ => skip_until_rbrace(token_stream_advance(shadowed_tokens.clone(), 1)),
                 }
             }
         }
@@ -13131,21 +13284,24 @@ pub fn parse_capability(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ca
                 err: r.err.clone(),
             });
         }
-        let r = expect_ident(r.tokens.clone());
-        if has_err(r.err.clone()) {
+        let shadowed_r = expect_ident(r.tokens.clone());
+        if has_err(shadowed_r.err.clone()) {
             return Rc::new(CapResult {
                 capability: dummy_cap.clone(),
-                tokens: r.tokens.clone(),
+                tokens: shadowed_r.tokens.clone(),
                 ctx: ctx.clone(),
-                err: r.err.clone(),
+                err: shadowed_r.err.clone(),
             });
         }
-        let name = r.name.clone();
-        let name_span = r.span.clone();
-        let tokens = r.tokens.clone();
-        if tok_is_lbrace(token_stream_first(tokens.clone())) {
+        let name = shadowed_r.name.clone();
+        let name_span = shadowed_r.span.clone();
+        let shadowed_tokens = shadowed_r.tokens.clone();
+        if tok_is_lbrace(token_stream_first(shadowed_tokens.clone())) {
             {
-                let r2 = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectLBrace));
+                let r2 = expect(
+                    shadowed_tokens.clone(),
+                    Rc::new(ExpectedToken::ExpectLBrace),
+                );
                 if has_err(r2.err.clone()) {
                     return Rc::new(CapResult {
                         capability: dummy_cap.clone(),
@@ -13199,9 +13355,12 @@ pub fn parse_capability(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ca
                 })
             }
         } else {
-            if tok_is_lparen(token_stream_first(tokens.clone())) {
+            if tok_is_lparen(token_stream_first(shadowed_tokens.clone())) {
                 {
-                    let r2 = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectLParen));
+                    let r2 = expect(
+                        shadowed_tokens.clone(),
+                        Rc::new(ExpectedToken::ExpectLParen),
+                    );
                     if has_err(r2.err.clone()) {
                         return Rc::new(CapResult {
                             capability: dummy_cap.clone(),
@@ -13276,7 +13435,7 @@ pub fn parse_capability(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ca
                         ctx.clone(),
                         Rc::new(ParsedExtentAt::FromToken {
                             start: start_span.clone(),
-                            to: tokens.clone(),
+                            to: shadowed_tokens.clone(),
                         }),
                     );
                     let cap = make_capability_node(
@@ -13290,7 +13449,7 @@ pub fn parse_capability(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ca
                     );
                     Rc::new(CapResult {
                         capability: cap.clone(),
-                        tokens: skip_newlines(tokens.clone()),
+                        tokens: skip_newlines(shadowed_tokens.clone()),
                         ctx: minted.ctx.clone(),
                         err: std::option::Option::None,
                     })
@@ -13320,22 +13479,22 @@ pub fn parse_io_blocks_acc(
             let mut inputs = __tco_loop_inputs;
             #[allow(unused_mut)]
             let mut outputs = __tco_loop_outputs;
-            tokens = skip_newlines(tokens.clone());
-            if (tok_is_rbrace(token_stream_first(tokens.clone()))
-                || tok_is_eof(token_stream_first(tokens.clone())))
+            let shadowed_tokens = skip_newlines(tokens);
+            if (tok_is_rbrace(token_stream_first(shadowed_tokens.clone()))
+                || tok_is_eof(token_stream_first(shadowed_tokens.clone())))
             {
                 break Rc::new(IOResult {
                     inputs: inputs.clone(),
                     outputs: outputs.clone(),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: ctx.clone(),
                     err: std::option::Option::None,
                 });
             } else {
-                let kw = tok_keyword_text(token_stream_first(tokens.clone()));
+                let kw = tok_keyword_text(token_stream_first(shadowed_tokens.clone()));
                 if (kw.clone() == "input".to_string()) {
                     let r = expect(
-                        token_stream_advance(tokens.clone(), 1),
+                        token_stream_advance(shadowed_tokens.clone(), 1),
                         Rc::new(ExpectedToken::ExpectLBrace),
                     );
                     if has_err(r.err.clone()) {
@@ -13384,7 +13543,7 @@ pub fn parse_io_blocks_acc(
                 } else {
                     if (kw.clone() == "output".to_string()) {
                         let r = expect(
-                            token_stream_advance(tokens.clone(), 1),
+                            token_stream_advance(shadowed_tokens.clone(), 1),
                             Rc::new(ExpectedToken::ExpectLBrace),
                         );
                         if has_err(r.err.clone()) {
@@ -13434,7 +13593,7 @@ pub fn parse_io_blocks_acc(
                         break Rc::new(IOResult {
                             inputs: inputs.clone(),
                             outputs: outputs.clone(),
-                            tokens: tokens.clone(),
+                            tokens: shadowed_tokens.clone(),
                             ctx: ctx.clone(),
                             err: std::option::Option::None,
                         });
@@ -13510,45 +13669,45 @@ pub fn parse_alias_after_kw(
             declaration: std::option::Option::None,
             expr_data: Rc::new(ExprData::NoExprData),
         });
-        let r = expect(r.tokens.clone(), Rc::new(ExpectedToken::ExpectEq));
-        if has_err(r.err.clone()) {
+        let shadowed_r = expect(r.tokens.clone(), Rc::new(ExpectedToken::ExpectEq));
+        if has_err(shadowed_r.err.clone()) {
             return Rc::new(ItemResult {
                 item: named_dummy.clone(),
-                tokens: r.tokens.clone(),
+                tokens: shadowed_r.tokens.clone(),
                 ctx: ctx.clone(),
-                err: r.err.clone(),
+                err: shadowed_r.err.clone(),
             });
         }
-        let target_from = r.tokens.clone();
-        let r = parse_dotted_ident(r.tokens.clone(), ctx.env.clone());
-        if has_err(r.err.clone()) {
+        let target_from = shadowed_r.tokens.clone();
+        let shadowed_shadowed_r = parse_dotted_ident(shadowed_r.tokens.clone(), ctx.env.clone());
+        if has_err(shadowed_shadowed_r.err.clone()) {
             return Rc::new(ItemResult {
                 item: named_dummy.clone(),
-                tokens: r.tokens.clone(),
+                tokens: shadowed_shadowed_r.tokens.clone(),
                 ctx: ctx.clone(),
-                err: r.err.clone(),
+                err: shadowed_shadowed_r.err.clone(),
             });
         }
-        let target_path = r.name.clone();
+        let target_path = shadowed_shadowed_r.name.clone();
         let value_mint = mint_parsed_node_identity(
             ctx.clone(),
             Rc::new(ParsedExtentAt::ConsumedWindow {
                 from: target_from.clone(),
-                to: r.tokens.clone(),
+                to: shadowed_shadowed_r.tokens.clone(),
             }),
         );
         let property_mint = mint_parsed_node_identity(
             value_mint.ctx.clone(),
             Rc::new(ParsedExtentAt::ConsumedWindow {
                 from: target_from.clone(),
-                to: r.tokens.clone(),
+                to: shadowed_shadowed_r.tokens.clone(),
             }),
         );
         let item_mint = mint_parsed_node_identity(
             property_mint.ctx.clone(),
             Rc::new(ParsedExtentAt::FromToken {
                 start: start_span.clone(),
-                to: r.tokens.clone(),
+                to: shadowed_shadowed_r.tokens.clone(),
             }),
         );
         let target_prop = crate::v1_std_core::make_field_init_node(
@@ -13563,7 +13722,7 @@ pub fn parse_alias_after_kw(
                 }),
                 Rc::new(vec![]),
                 std::option::Option::None,
-                r.span.clone(),
+                shadowed_shadowed_r.span.clone(),
             ),
             start_span.clone(),
             crate::v1_std_core::no_span(),
@@ -13594,7 +13753,7 @@ pub fn parse_alias_after_kw(
         });
         Rc::new(ItemResult {
             item: item.clone(),
-            tokens: skip_newlines(r.tokens.clone()),
+            tokens: skip_newlines(shadowed_shadowed_r.tokens.clone()),
             ctx: item_mint.ctx.clone(),
             err: std::option::Option::None,
         })
@@ -13666,53 +13825,62 @@ pub fn parse_data_after_kw(
             declaration: std::option::Option::None,
             expr_data: Rc::new(ExprData::NoExprData),
         });
-        let r = expect(r.tokens.clone(), Rc::new(ExpectedToken::ExpectColon));
-        if has_err(r.err.clone()) {
+        let shadowed_r = expect(r.tokens.clone(), Rc::new(ExpectedToken::ExpectColon));
+        if has_err(shadowed_r.err.clone()) {
             return Rc::new(ItemResult {
                 item: named_dummy.clone(),
-                tokens: r.tokens.clone(),
+                tokens: shadowed_r.tokens.clone(),
                 ctx: ctx.clone(),
-                err: r.err.clone(),
+                err: shadowed_r.err.clone(),
             });
         }
-        let r = parse_type_expr(r.tokens.clone(), ctx.clone());
-        if has_err(r.err.clone()) {
+        let shadowed_shadowed_r = parse_type_expr(shadowed_r.tokens.clone(), ctx.clone());
+        if has_err(shadowed_shadowed_r.err.clone()) {
             return Rc::new(ItemResult {
                 item: named_dummy.clone(),
-                tokens: r.tokens.clone(),
-                ctx: r.ctx.clone(),
-                err: r.err.clone(),
+                tokens: shadowed_shadowed_r.tokens.clone(),
+                ctx: shadowed_shadowed_r.ctx.clone(),
+                err: shadowed_shadowed_r.err.clone(),
             });
         }
-        let te = r.type_expr.clone();
-        let ctx = r.ctx.clone();
-        let r = expect(r.tokens.clone(), Rc::new(ExpectedToken::ExpectEq));
-        if has_err(r.err.clone()) {
+        let te = shadowed_shadowed_r.type_expr.clone();
+        let shadowed_ctx = shadowed_shadowed_r.ctx.clone();
+        let shadowed_shadowed_shadowed_r = expect(
+            shadowed_shadowed_r.tokens.clone(),
+            Rc::new(ExpectedToken::ExpectEq),
+        );
+        if has_err(shadowed_shadowed_shadowed_r.err.clone()) {
             return Rc::new(ItemResult {
                 item: named_dummy.clone(),
-                tokens: r.tokens.clone(),
-                ctx: ctx.clone(),
-                err: r.err.clone(),
+                tokens: shadowed_shadowed_shadowed_r.tokens.clone(),
+                ctx: shadowed_ctx.clone(),
+                err: shadowed_shadowed_shadowed_r.err.clone(),
             });
         }
-        let r = if ctx.heads_only.clone() {
-            parse_data_value_heads_only(skip_newlines(r.tokens.clone()), ctx.clone())
+        let shadowed_shadowed_shadowed_shadowed_r = if shadowed_ctx.heads_only.clone() {
+            parse_data_value_heads_only(
+                skip_newlines(shadowed_shadowed_shadowed_r.tokens.clone()),
+                shadowed_ctx.clone(),
+            )
         } else {
-            parse_expr(skip_newlines(r.tokens.clone()), ctx.clone())
+            parse_expr(
+                skip_newlines(shadowed_shadowed_shadowed_r.tokens.clone()),
+                shadowed_ctx.clone(),
+            )
         };
-        if has_err(r.err.clone()) {
+        if has_err(shadowed_shadowed_shadowed_shadowed_r.err.clone()) {
             return Rc::new(ItemResult {
                 item: named_dummy.clone(),
-                tokens: r.tokens.clone(),
-                ctx: r.ctx.clone(),
-                err: r.err.clone(),
+                tokens: shadowed_shadowed_shadowed_shadowed_r.tokens.clone(),
+                ctx: shadowed_shadowed_shadowed_shadowed_r.ctx.clone(),
+                err: shadowed_shadowed_shadowed_shadowed_r.err.clone(),
             });
         }
         let minted = mint_parsed_node_identity(
-            r.ctx.clone(),
+            shadowed_shadowed_shadowed_shadowed_r.ctx.clone(),
             Rc::new(ParsedExtentAt::FromToken {
                 start: start_span.clone(),
-                to: r.tokens.clone(),
+                to: shadowed_shadowed_shadowed_shadowed_r.tokens.clone(),
             }),
         );
         let item = Rc::new(Node {
@@ -13726,7 +13894,7 @@ pub fn parse_data_after_kw(
             inferred: std::option::Option::None,
             return_cardinality: Cardinality::Required,
             uses: Rc::new(vec![]),
-            body: Some(r.expr.clone()),
+            body: Some(shadowed_shadowed_shadowed_shadowed_r.expr.clone()),
             connective: Connective::NoConnective,
             transport: std::option::Option::None,
             properties: Rc::new(vec![]),
@@ -13741,7 +13909,7 @@ pub fn parse_data_after_kw(
         });
         Rc::new(ItemResult {
             item: item.clone(),
-            tokens: skip_newlines(r.tokens.clone()),
+            tokens: skip_newlines(shadowed_shadowed_shadowed_shadowed_r.tokens.clone()),
             ctx: minted.ctx.clone(),
             err: std::option::Option::None,
         })
@@ -13750,7 +13918,7 @@ pub fn parse_data_after_kw(
 
 pub fn parse_params(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ParamsResult> {
     {
-        let r = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectLParen));
+        let r = expect(tokens, Rc::new(ExpectedToken::ExpectLParen));
         if has_err(r.err.clone()) {
             return Rc::new(ParamsResult {
                 params: Rc::new(vec![]),
@@ -13759,34 +13927,37 @@ pub fn parse_params(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Params
                 err: r.err.clone(),
             });
         }
-        let tokens = skip_newlines(r.tokens.clone());
-        if tok_is_rparen(token_stream_first(tokens.clone())) {
+        let shadowed_tokens = skip_newlines(r.tokens.clone());
+        if tok_is_rparen(token_stream_first(shadowed_tokens.clone())) {
             Rc::new(ParamsResult {
                 params: Rc::new(vec![]),
-                tokens: token_stream_advance(tokens.clone(), 1),
+                tokens: token_stream_advance(shadowed_tokens.clone(), 1),
                 ctx: ctx.clone(),
                 err: std::option::Option::None,
             })
         } else {
             {
-                let r = parse_param_list(tokens.clone(), ctx.clone());
-                if has_err(r.err.clone()) {
-                    return r;
+                let shadowed_r = parse_param_list(shadowed_tokens.clone(), ctx.clone());
+                if has_err(shadowed_r.err.clone()) {
+                    return shadowed_r;
                 }
-                let tokens = skip_newlines(r.tokens.clone());
-                let r2 = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectRParen));
+                let shadowed_shadowed_tokens = skip_newlines(shadowed_r.tokens.clone());
+                let r2 = expect(
+                    shadowed_shadowed_tokens,
+                    Rc::new(ExpectedToken::ExpectRParen),
+                );
                 if has_err(r2.err.clone()) {
                     return Rc::new(ParamsResult {
                         params: Rc::new(vec![]),
                         tokens: r2.tokens.clone(),
-                        ctx: r.ctx.clone(),
+                        ctx: shadowed_r.ctx.clone(),
                         err: r2.err.clone(),
                     });
                 }
                 Rc::new(ParamsResult {
-                    params: r.params.clone(),
+                    params: shadowed_r.params.clone(),
                     tokens: r2.tokens.clone(),
-                    ctx: r.ctx.clone(),
+                    ctx: shadowed_r.ctx.clone(),
                     err: std::option::Option::None,
                 })
             }
@@ -13811,7 +13982,7 @@ pub fn parse_param_list_acc(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
-            let r = parse_param(tokens.clone(), ctx.clone());
+            let r = parse_param(tokens, ctx);
             if has_err(r.err.clone()) {
                 return Rc::new(ParamsResult {
                     params: Rc::new(vec![]),
@@ -13820,23 +13991,23 @@ pub fn parse_param_list_acc(
                     err: r.err.clone(),
                 });
             }
-            acc = v1_rt::rc_list_push(acc.clone(), r.param.clone());
-            ctx = r.ctx.clone();
+            let shadowed_acc = v1_rt::rc_list_push(acc.clone(), r.param.clone());
+            let shadowed_ctx = r.ctx.clone();
             match (*eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectComma))).clone() {
                 EatResult::EatConsumed { tokens: __ec, .. } => {
-                    tokens = skip_newlines(__ec.clone());
-                    if tok_is_rparen(token_stream_first(tokens.clone())) {
+                    let shadowed_tokens = skip_newlines(__ec.clone());
+                    if tok_is_rparen(token_stream_first(shadowed_tokens.clone())) {
                         break Rc::new(ParamsResult {
-                            params: acc.clone(),
-                            tokens: tokens.clone(),
-                            ctx: ctx.clone(),
+                            params: shadowed_acc.clone(),
+                            tokens: shadowed_tokens.clone(),
+                            ctx: shadowed_ctx.clone(),
                             err: std::option::Option::None,
                         });
                     } else {
                         {
-                            let __tco_0 = tokens;
-                            let __tco_1 = ctx;
-                            let __tco_2 = acc;
+                            let __tco_0 = shadowed_tokens.clone();
+                            let __tco_1 = shadowed_ctx.clone();
+                            let __tco_2 = shadowed_acc.clone();
                             __tco_loop_tokens = __tco_0;
                             __tco_loop_ctx = __tco_1;
                             __tco_loop_acc = __tco_2;
@@ -13846,9 +14017,9 @@ pub fn parse_param_list_acc(
                 }
                 EatResult::EatUnchanged { tokens: __eu, .. } => {
                     break Rc::new(ParamsResult {
-                        params: acc.clone(),
+                        params: shadowed_acc.clone(),
                         tokens: r.tokens.clone(),
-                        ctx: ctx.clone(),
+                        ctx: shadowed_ctx.clone(),
                         err: std::option::Option::None,
                     });
                 }
@@ -13918,11 +14089,11 @@ pub fn parse_param(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ParamRe
             });
         }
         let type_expr = wr.type_expr.clone();
-        let tokens = wr.tokens.clone();
-        let ctx = wr.ctx.clone();
-        match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectEq))).clone() {
+        let shadowed_tokens = wr.tokens.clone();
+        let shadowed_ctx = wr.ctx.clone();
+        match (*eat(shadowed_tokens.clone(), Rc::new(ExpectedToken::ExpectEq))).clone() {
             EatResult::EatConsumed { tokens: __ec, .. } => {
-                let r4 = parse_expr(__ec.clone(), ctx.clone());
+                let r4 = parse_expr(__ec.clone(), shadowed_ctx.clone());
                 if has_err(r4.err.clone()) {
                     return Rc::new(ParamResult {
                         param: dummy_param.clone(),
@@ -13955,10 +14126,10 @@ pub fn parse_param(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ParamRe
             }
             EatResult::EatUnchanged { tokens: __eu, .. } => {
                 let minted = mint_parsed_node_identity(
-                    ctx.clone(),
+                    shadowed_ctx.clone(),
                     Rc::new(ParsedExtentAt::ConsumedWindow {
                         from: entry.clone(),
-                        to: tokens.clone(),
+                        to: shadowed_tokens.clone(),
                     }),
                 );
                 let p = crate::v1_std_core::make_param_node(
@@ -13971,7 +14142,7 @@ pub fn parse_param(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ParamRe
                 );
                 Rc::new(ParamResult {
                     param: p.clone(),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: minted.ctx.clone(),
                     err: std::option::Option::None,
                 })
@@ -14311,26 +14482,29 @@ pub fn parse_block(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprRes
                 err: r.err.clone(),
             });
         }
-        let tokens = skip_newlines(r.tokens.clone());
-        let r = parse_stmts(tokens.clone(), ctx.clone());
-        if has_err(r.err.clone()) {
+        let shadowed_tokens = skip_newlines(r.tokens.clone());
+        let shadowed_r = parse_stmts(shadowed_tokens, ctx.clone());
+        if has_err(shadowed_r.err.clone()) {
             return Rc::new(ExprResult {
                 expr: dummy_expr.clone(),
-                tokens: r.tokens.clone(),
-                ctx: r.ctx.clone(),
-                err: r.err.clone(),
+                tokens: shadowed_r.tokens.clone(),
+                ctx: shadowed_r.ctx.clone(),
+                err: shadowed_r.err.clone(),
             });
         }
-        let stmts = r.stmts.clone();
-        let ctx = r.ctx.clone();
-        let tokens = skip_newlines(r.tokens.clone());
-        let r = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectRBrace));
-        if has_err(r.err.clone()) {
+        let stmts = shadowed_r.stmts.clone();
+        let shadowed_ctx = shadowed_r.ctx.clone();
+        let shadowed_shadowed_tokens = skip_newlines(shadowed_r.tokens.clone());
+        let shadowed_shadowed_r = expect(
+            shadowed_shadowed_tokens,
+            Rc::new(ExpectedToken::ExpectRBrace),
+        );
+        if has_err(shadowed_shadowed_r.err.clone()) {
             return Rc::new(ExprResult {
                 expr: dummy_expr.clone(),
-                tokens: r.tokens.clone(),
-                ctx: ctx.clone(),
-                err: r.err.clone(),
+                tokens: shadowed_shadowed_r.tokens.clone(),
+                ctx: shadowed_ctx.clone(),
+                err: shadowed_shadowed_r.err.clone(),
             });
         }
         if ((stmts.clone().len() as i64) == 1) {
@@ -14338,27 +14512,32 @@ pub fn parse_block(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprRes
                 let sole = stmts.clone().first().cloned().clone().unwrap();
                 Rc::new(ExprResult {
                     expr: sole.clone(),
-                    tokens: r.tokens.clone(),
+                    tokens: shadowed_shadowed_r.tokens.clone(),
                     ctx: parse_context_record_erased_scope(
-                        ctx.clone(),
+                        shadowed_ctx.clone(),
                         ErasedSourceScopeKind::ErasedSingletonBlockScope,
                         sole.clone(),
                         entry.clone(),
-                        r.tokens.clone(),
+                        shadowed_shadowed_r.tokens.clone(),
                     ),
                     err: std::option::Option::None,
                 })
             }
         } else {
-            parsed_expr_result(entry.clone(), r.tokens.clone(), ctx.clone(), |identity| {
-                crate::v1_std_core::make_expr_node(
-                    identity,
-                    Rc::new(ExprData::ExprBlock),
-                    stmts.clone(),
-                    std::option::Option::None,
-                    block_span.clone(),
-                )
-            })
+            parsed_expr_result(
+                entry.clone(),
+                shadowed_shadowed_r.tokens.clone(),
+                shadowed_ctx.clone(),
+                |identity| {
+                    crate::v1_std_core::make_expr_node(
+                        identity,
+                        Rc::new(ExprData::ExprBlock),
+                        stmts.clone(),
+                        std::option::Option::None,
+                        block_span.clone(),
+                    )
+                },
+            )
         }
     }
 }
@@ -14380,18 +14559,18 @@ pub fn parse_stmts_acc(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
-            tokens = skip_newlines(tokens.clone());
-            if (tok_is_rbrace(token_stream_first(tokens.clone()))
-                || tok_is_eof(token_stream_first(tokens.clone())))
+            let shadowed_tokens = skip_newlines(tokens);
+            if (tok_is_rbrace(token_stream_first(shadowed_tokens.clone()))
+                || tok_is_eof(token_stream_first(shadowed_tokens.clone())))
             {
                 break Rc::new(StmtsResult {
                     stmts: acc.clone(),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: ctx.clone(),
                     err: std::option::Option::None,
                 });
             } else {
-                let r = parse_stmt(tokens.clone(), ctx.clone());
+                let r = parse_stmt(shadowed_tokens.clone(), ctx.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(StmtsResult {
                         stmts: acc.clone(),
@@ -14578,8 +14757,8 @@ pub fn parse_node_decl(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Exp
         let entry = tokens.clone();
         let span = token_span(token_stream_first(tokens.clone()));
         let dummy_expr = parse_recovery_placeholder();
-        let tokens = token_stream_advance(tokens.clone(), 1);
-        let r = expect_name(tokens.clone(), ctx.env.clone());
+        let shadowed_tokens = token_stream_advance(tokens.clone(), 1);
+        let r = expect_name(shadowed_tokens, ctx.env.clone());
         if has_err(r.err.clone()) {
             return Rc::new(ExprResult {
                 expr: dummy_expr.clone(),
@@ -14600,7 +14779,7 @@ pub fn parse_node_decl(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Exp
             });
         }
         let e_colon = eat(cr.tokens.clone(), Rc::new(ExpectedToken::ExpectColon));
-        let tokens = match (*e_colon.clone()).clone() {
+        let shadowed_shadowed_tokens = match (*e_colon.clone()).clone() {
             EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
             EatResult::EatUnchanged { tokens: _, .. } => {
                 let r2 = expect(cr.tokens.clone(), Rc::new(ExpectedToken::ExpectEq));
@@ -14615,7 +14794,7 @@ pub fn parse_node_decl(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Exp
                 r2.tokens.clone()
             }
         };
-        let r3 = parse_expr(tokens.clone(), cr.ctx.clone());
+        let r3 = parse_expr(shadowed_shadowed_tokens, cr.ctx.clone());
         if has_err(r3.err.clone()) {
             return r3.clone();
         }
@@ -14788,9 +14967,9 @@ pub fn parse_expr_loop(
 });
                     }
                 }
-                tokens = skip_continuation_newlines(tokens.clone(), ctx.env.clone());
+                let shadowed_tokens = skip_continuation_newlines(tokens.clone(), ctx.env.clone());
                 let post = try_postfix(
-                    tokens.clone(),
+                    shadowed_tokens.clone(),
                     ctx.clone(),
                     lhs.clone(),
                     lhs_from.clone(),
@@ -14819,18 +14998,18 @@ pub fn parse_expr_loop(
                             continue;
                         }
                     } else {
-                        let bp = infix_bp(tokens.clone(), ctx.env.clone());
+                        let bp = infix_bp(shadowed_tokens.clone(), ctx.env.clone());
                         match bp.clone() {
                             Some(bps) => {
                                 if (bps.left.clone() < min_bp.clone()) {
                                     break Rc::new(ExprResult {
                                         expr: lhs.clone(),
-                                        tokens: tokens.clone(),
+                                        tokens: shadowed_tokens.clone(),
                                         ctx: ctx.clone(),
                                         err: std::option::Option::None,
                                     });
                                 } else {
-                                    match (*advance(tokens.clone())).clone() {
+                                    match (*advance(shadowed_tokens.clone())).clone() {
                                         AdvanceResult::AdvanceOk {
                                             token: op_tok,
                                             tokens: rest,
@@ -14886,7 +15065,7 @@ pub fn parse_expr_loop(
                                                         ctx.clone(),
                                                         lhs.clone(),
                                                         lhs_from.clone(),
-                                                        tokens.clone(),
+                                                        shadowed_tokens.clone(),
                                                         loop_span.clone(),
                                                     );
                                                     if has_err(r.err.clone()) {
@@ -14911,9 +15090,10 @@ pub fn parse_expr_loop(
                                                         continue;
                                                     }
                                                 } else {
-                                                    tokens = skip_newlines(rest.clone());
+                                                    let shadowed_shadowed_tokens =
+                                                        skip_newlines(rest.clone());
                                                     let r = parse_expr_bp(
-                                                        tokens.clone(),
+                                                        shadowed_shadowed_tokens,
                                                         ctx.clone(),
                                                         bps.right.clone(),
                                                     );
@@ -14977,7 +15157,7 @@ pub fn parse_expr_loop(
                                         AdvanceResult::AdvanceEof => {
                                             break Rc::new(ExprResult {
                                                 expr: lhs.clone(),
-                                                tokens: tokens.clone(),
+                                                tokens: shadowed_tokens.clone(),
                                                 ctx: ctx.clone(),
                                                 err: std::option::Option::None,
                                             });
@@ -14988,7 +15168,7 @@ pub fn parse_expr_loop(
                             std::option::Option::None => {
                                 break Rc::new(ExprResult {
                                     expr: lhs.clone(),
-                                    tokens: tokens.clone(),
+                                    tokens: shadowed_tokens.clone(),
                                     ctx: ctx.clone(),
                                     err: std::option::Option::None,
                                 });
@@ -15119,7 +15299,7 @@ pub fn parse_pipe_rhs(
 ) -> Rc<ExprResult> {
     {
         let dummy_expr = parse_recovery_placeholder();
-        let r = expect_name(tokens.clone(), ctx.env.clone());
+        let r = expect_name(tokens, ctx.env.clone());
         if has_err(r.err.clone()) {
             return Rc::new(ExprResult {
                 expr: dummy_expr.clone(),
@@ -15185,10 +15365,10 @@ pub fn parse_pipe_rhs(
                 })
             }
         };
-        let tokens = skip_newlines(callee.tokens.clone());
-        if tok_is_lparen(token_stream_first(tokens.clone())) {
+        let shadowed_tokens = skip_newlines(callee.tokens.clone());
+        if tok_is_lparen(token_stream_first(shadowed_tokens.clone())) {
             {
-                let r2 = parse_call_args(tokens.clone(), leading_result.ctx.clone());
+                let r2 = parse_call_args(shadowed_tokens.clone(), leading_result.ctx.clone());
                 if has_err(r2.err.clone()) {
                     return Rc::new(ExprResult {
                         expr: dummy_expr.clone(),
@@ -15237,7 +15417,7 @@ pub fn parse_pipe_rhs(
         } else {
             parsed_expr_result(
                 receiver_from.clone(),
-                tokens.clone(),
+                shadowed_tokens.clone(),
                 leading_result.ctx.clone(),
                 |identity| {
                     crate::v1_std_core::make_named_expr_node(
@@ -15388,8 +15568,8 @@ pub fn parse_caret_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                         err: r.err.clone(),
                     });
                 }
-                let tokens = skip_newlines(r.tokens.clone());
-                let r2 = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectRParen));
+                let shadowed_tokens = skip_newlines(r.tokens.clone());
+                let r2 = expect(shadowed_tokens, Rc::new(ExpectedToken::ExpectRParen));
                 if has_err(r2.err.clone()) {
                     return Rc::new(ExprResult {
                         expr: dummy_expr.clone(),
@@ -15655,13 +15835,13 @@ pub fn parse_primary(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprR
 pub fn parse_lambda_body(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprResult> {
     {
         let entry = tokens.clone();
-        let tokens = skip_newlines(tokens.clone());
-        let tok = token_stream_first(tokens.clone());
+        let shadowed_tokens = skip_newlines(tokens.clone());
+        let tok = token_stream_first(shadowed_tokens.clone());
         let is_block = (tok_is_keyword(tok.clone(), "let".to_string())
             || tok_is_keyword(tok.clone(), "return".to_string()));
         if is_block.clone() {
             {
-                let r = parse_lambda_stmts(tokens.clone(), ctx.clone(), Rc::new(vec![]));
+                let r = parse_lambda_stmts(shadowed_tokens.clone(), ctx.clone(), Rc::new(vec![]));
                 if has_err(r.err.clone()) {
                     return Rc::new(ExprResult {
                         expr: parse_recovery_placeholder(),
@@ -15670,7 +15850,7 @@ pub fn parse_lambda_body(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<E
                         err: r.err.clone(),
                     });
                 }
-                let span = token_span(token_stream_first(tokens.clone()));
+                let span = token_span(token_stream_first(shadowed_tokens.clone()));
                 if ((r.stmts.clone().len() as i64) == 1) {
                     Rc::new(ExprResult {
                         expr: r.stmts.clone().first().cloned().clone().unwrap(),
@@ -15691,7 +15871,7 @@ pub fn parse_lambda_body(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<E
                 }
             }
         } else {
-            parse_expr(tokens.clone(), ctx.clone())
+            parse_expr(shadowed_tokens.clone(), ctx.clone())
         }
     }
 }
@@ -15709,19 +15889,19 @@ pub fn parse_lambda_stmts(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
-            tokens = skip_newlines(tokens.clone());
-            let tok = token_stream_first(tokens.clone());
+            let shadowed_tokens = skip_newlines(tokens);
+            let tok = token_stream_first(shadowed_tokens.clone());
             if ((tok_is_rparen(tok.clone()) || tok_is_rbrace(tok.clone()))
                 || tok_is_eof(tok.clone()))
             {
                 break Rc::new(StmtsResult {
                     stmts: acc.clone(),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: ctx.clone(),
                     err: std::option::Option::None,
                 });
             } else {
-                let r = parse_stmt(tokens.clone(), ctx.clone());
+                let r = parse_stmt(shadowed_tokens.clone(), ctx.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(StmtsResult {
                         stmts: acc.clone(),
@@ -15752,10 +15932,13 @@ pub fn parse_ident_expr(
     {
         let entry = tokens.clone();
         let span = token_span(token_stream_first(tokens.clone()));
-        let tokens = token_stream_advance(tokens.clone(), 1);
-        if tok_is_fat_arrow(token_stream_first(tokens.clone())) {
+        let shadowed_tokens = token_stream_advance(tokens.clone(), 1);
+        if tok_is_fat_arrow(token_stream_first(shadowed_tokens.clone())) {
             {
-                let r = parse_lambda_body(token_stream_advance(tokens.clone(), 1), ctx.clone());
+                let r = parse_lambda_body(
+                    token_stream_advance(shadowed_tokens.clone(), 1),
+                    ctx.clone(),
+                );
                 if has_err(r.err.clone()) {
                     return r.clone();
                 }
@@ -15787,29 +15970,34 @@ pub fn parse_ident_expr(
             }
         } else {
             if (is_uppercase_start(name.clone())
-                && tok_is_lbrace(token_stream_first(tokens.clone())))
+                && tok_is_lbrace(token_stream_first(shadowed_tokens.clone())))
             {
                 parse_record_literal(
-                    tokens.clone(),
+                    shadowed_tokens.clone(),
                     ctx.clone(),
                     name.clone(),
                     span.clone(),
                     entry.clone(),
                 )
             } else {
-                parsed_expr_result(entry.clone(), tokens.clone(), ctx.clone(), |identity| {
-                    crate::v1_std_core::make_named_expr_node(
-                        identity,
-                        name.clone(),
-                        Rc::new(ExprData::ExprVar {
-                            binding_kind: std::option::Option::None,
-                        }),
-                        Rc::new(vec![]),
-                        std::option::Option::None,
-                        span.clone(),
-                        span.clone(),
-                    )
-                })
+                parsed_expr_result(
+                    entry.clone(),
+                    shadowed_tokens.clone(),
+                    ctx.clone(),
+                    |identity| {
+                        crate::v1_std_core::make_named_expr_node(
+                            identity,
+                            name.clone(),
+                            Rc::new(ExprData::ExprVar {
+                                binding_kind: std::option::Option::None,
+                            }),
+                            Rc::new(vec![]),
+                            std::option::Option::None,
+                            span.clone(),
+                            span.clone(),
+                        )
+                    },
+                )
             }
         }
     }
@@ -16354,8 +16542,8 @@ pub fn parse_constraint_list(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
-            tokens = skip_newlines(tokens.clone());
-            let tok = token_stream_first(tokens.clone());
+            let shadowed_tokens = skip_newlines(tokens);
+            let tok = token_stream_first(shadowed_tokens.clone());
             let is_constraint_kw = match tok.clone() {
                 Some(t) => {
                     (is_ident_shape(t.shape.clone())
@@ -16367,13 +16555,16 @@ pub fn parse_constraint_list(
             if !is_constraint_kw.clone() {
                 return Rc::new(ConstraintsResult {
                     constraints: acc.clone(),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: ctx.clone(),
                     err: std::option::Option::None,
                 });
             }
             let kw_name = tok.clone().unwrap().text.clone();
-            let r = parse_expr(token_stream_advance(tokens.clone(), 1), ctx.clone());
+            let r = parse_expr(
+                token_stream_advance(shadowed_tokens.clone(), 1),
+                ctx.clone(),
+            );
             if has_err(r.err.clone()) {
                 return Rc::new(ConstraintsResult {
                     constraints: Rc::new(vec![]),
@@ -16385,7 +16576,7 @@ pub fn parse_constraint_list(
             let minted = mint_parsed_node_identity(
                 r.ctx.clone(),
                 Rc::new(ParsedExtentAt::ConsumedWindow {
-                    from: tokens.clone(),
+                    from: shadowed_tokens.clone(),
                     to: r.tokens.clone(),
                 }),
             );
@@ -16396,12 +16587,12 @@ pub fn parse_constraint_list(
                 crate::v1_std_core::no_span(),
                 crate::v1_std_core::no_span(),
             );
-            acc = v1_rt::rc_list_push(acc.clone(), fi.clone());
+            let shadowed_acc = v1_rt::rc_list_push(acc.clone(), fi.clone());
             match (*eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectComma))).clone() {
                 EatResult::EatConsumed { tokens: __ec, .. } => {
                     let __tco_0 = __ec.clone();
                     let __tco_1 = minted.ctx.clone();
-                    let __tco_2 = acc;
+                    let __tco_2 = shadowed_acc.clone();
                     __tco_loop_tokens = __tco_0;
                     __tco_loop_ctx = __tco_1;
                     __tco_loop_acc = __tco_2;
@@ -16409,7 +16600,7 @@ pub fn parse_constraint_list(
                 }
                 EatResult::EatUnchanged { tokens: __eu, .. } => {
                     break Rc::new(ConstraintsResult {
-                        constraints: acc.clone(),
+                        constraints: shadowed_acc.clone(),
                         tokens: r.tokens.clone(),
                         ctx: minted.ctx.clone(),
                         err: std::option::Option::None,
@@ -16496,7 +16687,7 @@ pub fn parse_index_or_slice(
 ) -> Rc<ExprResult> {
     {
         let dummy_expr = parse_recovery_placeholder();
-        let r = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectLBracket));
+        let r = expect(tokens, Rc::new(ExpectedToken::ExpectLBracket));
         if has_err(r.err.clone()) {
             return Rc::new(ExprResult {
                 expr: dummy_expr.clone(),
@@ -16505,44 +16696,51 @@ pub fn parse_index_or_slice(
                 err: r.err.clone(),
             });
         }
-        let r = parse_expr(r.tokens.clone(), ctx.clone());
-        if has_err(r.err.clone()) {
+        let shadowed_r = parse_expr(r.tokens.clone(), ctx.clone());
+        if has_err(shadowed_r.err.clone()) {
             return Rc::new(ExprResult {
-                expr: r.expr.clone(),
-                tokens: r.tokens.clone(),
-                ctx: r.ctx.clone(),
-                err: r.err.clone(),
+                expr: shadowed_r.expr.clone(),
+                tokens: shadowed_r.tokens.clone(),
+                ctx: shadowed_r.ctx.clone(),
+                err: shadowed_r.err.clone(),
             });
         }
-        let first_expr = r.expr.clone();
-        let tokens = r.tokens.clone();
-        let ctx = parse_context_after_node(r.ctx.clone(), first_expr.clone());
-        if tok_is_dot_dot(token_stream_first(tokens.clone())) {
+        let first_expr = shadowed_r.expr.clone();
+        let shadowed_tokens = shadowed_r.tokens.clone();
+        let shadowed_ctx = parse_context_after_node(shadowed_r.ctx.clone(), first_expr.clone());
+        if tok_is_dot_dot(token_stream_first(shadowed_tokens.clone())) {
             {
-                let r = parse_expr(token_stream_advance(tokens.clone(), 1), ctx.clone());
-                if has_err(r.err.clone()) {
+                let shadowed_shadowed_r = parse_expr(
+                    token_stream_advance(shadowed_tokens.clone(), 1),
+                    shadowed_ctx.clone(),
+                );
+                if has_err(shadowed_shadowed_r.err.clone()) {
                     return Rc::new(ExprResult {
-                        expr: r.expr.clone(),
-                        tokens: r.tokens.clone(),
-                        ctx: r.ctx.clone(),
-                        err: r.err.clone(),
+                        expr: shadowed_shadowed_r.expr.clone(),
+                        tokens: shadowed_shadowed_r.tokens.clone(),
+                        ctx: shadowed_shadowed_r.ctx.clone(),
+                        err: shadowed_shadowed_r.err.clone(),
                     });
                 }
-                let end_expr = r.expr.clone();
-                let ctx = parse_context_after_node(r.ctx.clone(), end_expr.clone());
-                let r = expect(r.tokens.clone(), Rc::new(ExpectedToken::ExpectRBracket));
-                if has_err(r.err.clone()) {
+                let end_expr = shadowed_shadowed_r.expr.clone();
+                let shadowed_shadowed_ctx =
+                    parse_context_after_node(shadowed_shadowed_r.ctx.clone(), end_expr.clone());
+                let shadowed_shadowed_shadowed_r = expect(
+                    shadowed_shadowed_r.tokens.clone(),
+                    Rc::new(ExpectedToken::ExpectRBracket),
+                );
+                if has_err(shadowed_shadowed_shadowed_r.err.clone()) {
                     return Rc::new(ExprResult {
                         expr: dummy_expr.clone(),
-                        tokens: r.tokens.clone(),
-                        ctx: ctx.clone(),
-                        err: r.err.clone(),
+                        tokens: shadowed_shadowed_shadowed_r.tokens.clone(),
+                        ctx: shadowed_shadowed_ctx.clone(),
+                        err: shadowed_shadowed_shadowed_r.err.clone(),
                     });
                 }
                 parsed_expr_result(
                     base_from.clone(),
-                    r.tokens.clone(),
-                    ctx.clone(),
+                    shadowed_shadowed_shadowed_r.tokens.clone(),
+                    shadowed_shadowed_ctx.clone(),
                     |identity| {
                         crate::v1_std_core::make_expr_node(
                             identity,
@@ -16556,19 +16754,22 @@ pub fn parse_index_or_slice(
             }
         } else {
             {
-                let r = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectRBracket));
-                if has_err(r.err.clone()) {
+                let shadowed_shadowed_r = expect(
+                    shadowed_tokens.clone(),
+                    Rc::new(ExpectedToken::ExpectRBracket),
+                );
+                if has_err(shadowed_shadowed_r.err.clone()) {
                     return Rc::new(ExprResult {
                         expr: dummy_expr.clone(),
-                        tokens: r.tokens.clone(),
-                        ctx: ctx.clone(),
-                        err: r.err.clone(),
+                        tokens: shadowed_shadowed_r.tokens.clone(),
+                        ctx: shadowed_ctx.clone(),
+                        err: shadowed_shadowed_r.err.clone(),
                     });
                 }
                 parsed_expr_result(
                     base_from.clone(),
-                    r.tokens.clone(),
-                    ctx.clone(),
+                    shadowed_shadowed_r.tokens.clone(),
+                    shadowed_ctx.clone(),
                     |identity| {
                         crate::v1_std_core::make_expr_node(
                             identity,
@@ -16586,7 +16787,7 @@ pub fn parse_index_or_slice(
 
 pub fn parse_call_args(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ArgsResult> {
     {
-        let r = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectLParen));
+        let r = expect(tokens, Rc::new(ExpectedToken::ExpectLParen));
         if has_err(r.err.clone()) {
             return Rc::new(ArgsResult {
                 args: Rc::new(vec![]),
@@ -16595,34 +16796,37 @@ pub fn parse_call_args(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Arg
                 err: r.err.clone(),
             });
         }
-        let tokens = skip_newlines(r.tokens.clone());
-        if tok_is_rparen(token_stream_first(tokens.clone())) {
+        let shadowed_tokens = skip_newlines(r.tokens.clone());
+        if tok_is_rparen(token_stream_first(shadowed_tokens.clone())) {
             Rc::new(ArgsResult {
                 args: Rc::new(vec![]),
-                tokens: token_stream_advance(tokens.clone(), 1),
+                tokens: token_stream_advance(shadowed_tokens.clone(), 1),
                 ctx: ctx.clone(),
                 err: std::option::Option::None,
             })
         } else {
             {
-                let r = parse_arg_list(tokens.clone(), ctx.clone());
-                if has_err(r.err.clone()) {
-                    return r;
+                let shadowed_r = parse_arg_list(shadowed_tokens.clone(), ctx.clone());
+                if has_err(shadowed_r.err.clone()) {
+                    return shadowed_r;
                 }
-                let tokens = skip_newlines(r.tokens.clone());
-                let r2 = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectRParen));
+                let shadowed_shadowed_tokens = skip_newlines(shadowed_r.tokens.clone());
+                let r2 = expect(
+                    shadowed_shadowed_tokens,
+                    Rc::new(ExpectedToken::ExpectRParen),
+                );
                 if has_err(r2.err.clone()) {
                     return Rc::new(ArgsResult {
                         args: Rc::new(vec![]),
                         tokens: r2.tokens.clone(),
-                        ctx: r.ctx.clone(),
+                        ctx: shadowed_r.ctx.clone(),
                         err: r2.err.clone(),
                     });
                 }
                 Rc::new(ArgsResult {
-                    args: r.args.clone(),
+                    args: shadowed_r.args.clone(),
                     tokens: r2.tokens.clone(),
-                    ctx: r.ctx.clone(),
+                    ctx: shadowed_r.ctx.clone(),
                     err: std::option::Option::None,
                 })
             }
@@ -16647,8 +16851,8 @@ pub fn parse_arg_list_acc(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
-            tokens = skip_newlines(tokens.clone());
-            let r = parse_single_arg(tokens.clone(), ctx.clone());
+            let shadowed_tokens = skip_newlines(tokens);
+            let r = parse_single_arg(shadowed_tokens, ctx);
             if has_err(r.err.clone()) {
                 return Rc::new(ArgsResult {
                     args: Rc::new(vec![]),
@@ -16657,23 +16861,23 @@ pub fn parse_arg_list_acc(
                     err: r.err.clone(),
                 });
             }
-            acc = v1_rt::rc_list_push(acc.clone(), r.arg.clone());
-            ctx = r.ctx.clone();
+            let shadowed_acc = v1_rt::rc_list_push(acc.clone(), r.arg.clone());
+            let shadowed_ctx = r.ctx.clone();
             match (*eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectComma))).clone() {
                 EatResult::EatConsumed { tokens: __ec, .. } => {
-                    tokens = skip_newlines(__ec.clone());
-                    if tok_is_rparen(token_stream_first(tokens.clone())) {
+                    let shadowed_shadowed_tokens = skip_newlines(__ec.clone());
+                    if tok_is_rparen(token_stream_first(shadowed_shadowed_tokens.clone())) {
                         break Rc::new(ArgsResult {
-                            args: acc.clone(),
-                            tokens: tokens.clone(),
-                            ctx: ctx.clone(),
+                            args: shadowed_acc.clone(),
+                            tokens: shadowed_shadowed_tokens.clone(),
+                            ctx: shadowed_ctx.clone(),
                             err: std::option::Option::None,
                         });
                     } else {
                         {
-                            let __tco_0 = tokens;
-                            let __tco_1 = ctx;
-                            let __tco_2 = acc;
+                            let __tco_0 = shadowed_shadowed_tokens.clone();
+                            let __tco_1 = shadowed_ctx.clone();
+                            let __tco_2 = shadowed_acc.clone();
                             __tco_loop_tokens = __tco_0;
                             __tco_loop_ctx = __tco_1;
                             __tco_loop_acc = __tco_2;
@@ -16683,9 +16887,9 @@ pub fn parse_arg_list_acc(
                 }
                 EatResult::EatUnchanged { tokens: __eu, .. } => {
                     break Rc::new(ArgsResult {
-                        args: acc.clone(),
+                        args: shadowed_acc.clone(),
                         tokens: r.tokens.clone(),
-                        ctx: ctx.clone(),
+                        ctx: shadowed_ctx.clone(),
                         err: std::option::Option::None,
                     });
                 }
@@ -16868,56 +17072,65 @@ pub fn parse_match(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprRes
                 err: r.err.clone(),
             });
         }
-        let r = parse_expr_no_brace(r.tokens.clone(), ctx.clone());
-        if has_err(r.err.clone()) {
-            return r;
+        let shadowed_r = parse_expr_no_brace(r.tokens.clone(), ctx.clone());
+        if has_err(shadowed_r.err.clone()) {
+            return shadowed_r;
         }
-        let scrutinee = r.expr.clone();
-        let ctx = parse_context_after_node(r.ctx.clone(), scrutinee.clone());
-        let r = expect(
-            skip_newlines(r.tokens.clone()),
+        let scrutinee = shadowed_r.expr.clone();
+        let shadowed_ctx = parse_context_after_node(shadowed_r.ctx.clone(), scrutinee.clone());
+        let shadowed_shadowed_r = expect(
+            skip_newlines(shadowed_r.tokens.clone()),
             Rc::new(ExpectedToken::ExpectLBrace),
         );
-        if has_err(r.err.clone()) {
+        if has_err(shadowed_shadowed_r.err.clone()) {
             return Rc::new(ExprResult {
                 expr: dummy_expr.clone(),
-                tokens: r.tokens.clone(),
-                ctx: ctx.clone(),
-                err: r.err.clone(),
+                tokens: shadowed_shadowed_r.tokens.clone(),
+                ctx: shadowed_ctx.clone(),
+                err: shadowed_shadowed_r.err.clone(),
             });
         }
-        let r = parse_match_arms(skip_newlines(r.tokens.clone()), ctx.clone());
-        if has_err(r.err.clone()) {
+        let shadowed_shadowed_shadowed_r = parse_match_arms(
+            skip_newlines(shadowed_shadowed_r.tokens.clone()),
+            shadowed_ctx.clone(),
+        );
+        if has_err(shadowed_shadowed_shadowed_r.err.clone()) {
             return Rc::new(ExprResult {
                 expr: dummy_expr.clone(),
-                tokens: r.tokens.clone(),
-                ctx: r.ctx.clone(),
-                err: r.err.clone(),
+                tokens: shadowed_shadowed_shadowed_r.tokens.clone(),
+                ctx: shadowed_shadowed_shadowed_r.ctx.clone(),
+                err: shadowed_shadowed_shadowed_r.err.clone(),
             });
         }
-        let arms = r.arms.clone();
-        let ctx = parse_context_after_node_list(r.ctx.clone(), arms.clone());
-        let r = expect(
-            skip_newlines(r.tokens.clone()),
+        let arms = shadowed_shadowed_shadowed_r.arms.clone();
+        let shadowed_shadowed_ctx =
+            parse_context_after_node_list(shadowed_shadowed_shadowed_r.ctx.clone(), arms.clone());
+        let shadowed_shadowed_shadowed_shadowed_r = expect(
+            skip_newlines(shadowed_shadowed_shadowed_r.tokens.clone()),
             Rc::new(ExpectedToken::ExpectRBrace),
         );
-        if has_err(r.err.clone()) {
+        if has_err(shadowed_shadowed_shadowed_shadowed_r.err.clone()) {
             return Rc::new(ExprResult {
                 expr: dummy_expr.clone(),
-                tokens: r.tokens.clone(),
-                ctx: ctx.clone(),
-                err: r.err.clone(),
+                tokens: shadowed_shadowed_shadowed_shadowed_r.tokens.clone(),
+                ctx: shadowed_shadowed_ctx.clone(),
+                err: shadowed_shadowed_shadowed_shadowed_r.err.clone(),
             });
         }
-        parsed_expr_result(entry, r.tokens.clone(), ctx.clone(), |identity| {
-            crate::v1_std_core::make_expr_node(
-                identity,
-                Rc::new(ExprData::ExprMatch),
-                v1_rt::concat(Rc::new(vec![scrutinee.clone()]), arms.clone()),
-                std::option::Option::None,
-                span.clone(),
-            )
-        })
+        parsed_expr_result(
+            entry,
+            shadowed_shadowed_shadowed_shadowed_r.tokens.clone(),
+            shadowed_shadowed_ctx.clone(),
+            |identity| {
+                crate::v1_std_core::make_expr_node(
+                    identity,
+                    Rc::new(ExprData::ExprMatch),
+                    v1_rt::concat(Rc::new(vec![scrutinee.clone()]), arms.clone()),
+                    std::option::Option::None,
+                    span.clone(),
+                )
+            },
+        )
     }
 }
 
@@ -17054,15 +17267,15 @@ pub fn parse_expr_loop_no_brace(
 });
                     }
                 }
-                tokens = skip_continuation_newlines(tokens.clone(), ctx.env.clone());
-                if (tok_is_lparen(token_stream_first(tokens.clone()))
+                let shadowed_tokens = skip_continuation_newlines(tokens.clone(), ctx.env.clone());
+                if (tok_is_lparen(token_stream_first(shadowed_tokens.clone()))
                     && declared_postfix_gate_admits(
                         ctx.env.syntax_spec.postfix_operators.clone(),
                         "(".to_string(),
                         min_bp.clone(),
                     ))
                 {
-                    let r = parse_call_args(tokens.clone(), ctx.clone());
+                    let r = parse_call_args(shadowed_tokens.clone(), ctx.clone());
                     if has_err(r.err.clone()) {
                         return Rc::new(ExprResult {
                             expr: lhs.clone(),
@@ -17071,7 +17284,7 @@ pub fn parse_expr_loop_no_brace(
                             err: r.err.clone(),
                         });
                     }
-                    let span = token_span(token_stream_first(tokens.clone()));
+                    let span = token_span(token_stream_first(shadowed_tokens.clone()));
                     let minted = mint_parsed_node_identity(
                         r.ctx.clone(),
                         Rc::new(ParsedExtentAt::ConsumedWindow {
@@ -17104,16 +17317,16 @@ pub fn parse_expr_loop_no_brace(
                         continue;
                     }
                 } else {
-                    if (tok_is_lbracket(token_stream_first(tokens.clone()))
+                    if (tok_is_lbracket(token_stream_first(shadowed_tokens.clone()))
                         && declared_postfix_gate_admits(
                             ctx.env.syntax_spec.postfix_operators.clone(),
                             "[".to_string(),
                             min_bp.clone(),
                         ))
                     {
-                        let span = token_span(token_stream_first(tokens.clone()));
+                        let span = token_span(token_stream_first(shadowed_tokens.clone()));
                         let r = parse_index_or_slice(
-                            tokens.clone(),
+                            shadowed_tokens.clone(),
                             ctx.clone(),
                             lhs.clone(),
                             lhs_from.clone(),
@@ -17141,18 +17354,18 @@ pub fn parse_expr_loop_no_brace(
                             continue;
                         }
                     } else {
-                        let bp = infix_bp(tokens.clone(), ctx.env.clone());
+                        let bp = infix_bp(shadowed_tokens.clone(), ctx.env.clone());
                         match bp.clone() {
                             Some(bps) => {
                                 if (bps.left.clone() < min_bp.clone()) {
                                     break Rc::new(ExprResult {
                                         expr: lhs.clone(),
-                                        tokens: tokens.clone(),
+                                        tokens: shadowed_tokens.clone(),
                                         ctx: ctx.clone(),
                                         err: std::option::Option::None,
                                     });
                                 } else {
-                                    match (*advance(tokens.clone())).clone() {
+                                    match (*advance(shadowed_tokens.clone())).clone() {
                                         AdvanceResult::AdvanceOk {
                                             token: op_tok,
                                             tokens: rest,
@@ -17208,7 +17421,7 @@ pub fn parse_expr_loop_no_brace(
                                                         ctx.clone(),
                                                         lhs.clone(),
                                                         lhs_from.clone(),
-                                                        tokens.clone(),
+                                                        shadowed_tokens.clone(),
                                                         loop_span.clone(),
                                                     );
                                                     if has_err(r.err.clone()) {
@@ -17233,9 +17446,10 @@ pub fn parse_expr_loop_no_brace(
                                                         continue;
                                                     }
                                                 } else {
-                                                    tokens = skip_newlines(rest.clone());
+                                                    let shadowed_shadowed_tokens =
+                                                        skip_newlines(rest.clone());
                                                     let r = parse_expr_bp_no_brace(
-                                                        tokens.clone(),
+                                                        shadowed_shadowed_tokens,
                                                         ctx.clone(),
                                                         bps.right.clone(),
                                                     );
@@ -17299,7 +17513,7 @@ pub fn parse_expr_loop_no_brace(
                                         AdvanceResult::AdvanceEof => {
                                             break Rc::new(ExprResult {
                                                 expr: lhs.clone(),
-                                                tokens: tokens.clone(),
+                                                tokens: shadowed_tokens.clone(),
                                                 ctx: ctx.clone(),
                                                 err: std::option::Option::None,
                                             });
@@ -17310,7 +17524,7 @@ pub fn parse_expr_loop_no_brace(
                             std::option::Option::None => {
                                 break Rc::new(ExprResult {
                                     expr: lhs.clone(),
-                                    tokens: tokens.clone(),
+                                    tokens: shadowed_tokens.clone(),
                                     ctx: ctx.clone(),
                                     err: std::option::Option::None,
                                 });
@@ -17340,18 +17554,18 @@ pub fn parse_match_arms_acc(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
-            tokens = skip_newlines(tokens.clone());
-            if (tok_is_rbrace(token_stream_first(tokens.clone()))
-                || tok_is_eof(token_stream_first(tokens.clone())))
+            let shadowed_tokens = skip_newlines(tokens);
+            if (tok_is_rbrace(token_stream_first(shadowed_tokens.clone()))
+                || tok_is_eof(token_stream_first(shadowed_tokens.clone())))
             {
                 break Rc::new(ArmsResult {
                     arms: acc.clone(),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: ctx.clone(),
                     err: std::option::Option::None,
                 });
             } else {
-                let r = parse_match_arm(tokens.clone(), ctx.clone());
+                let r = parse_match_arm(shadowed_tokens.clone(), ctx.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(ArmsResult {
                         arms: acc.clone(),
@@ -17361,12 +17575,12 @@ pub fn parse_match_arms_acc(
                     });
                 }
                 let e = eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
-                tokens = skip_newlines(match (*e.clone()).clone() {
+                let shadowed_shadowed_tokens = skip_newlines(match (*e.clone()).clone() {
                     EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
                     EatResult::EatUnchanged { tokens: _, .. } => r.tokens.clone(),
                 });
                 {
-                    let __tco_0 = tokens;
+                    let __tco_0 = shadowed_shadowed_tokens;
                     let __tco_1 = parse_context_after_node(r.ctx.clone(), r.arm.clone());
                     let __tco_2 = v1_rt::rc_list_push(acc, r.arm.clone());
                     __tco_loop_tokens = __tco_0;
@@ -17390,7 +17604,7 @@ pub fn parse_match_arm(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Arm
             parse_recovery_placeholder(),
             crate::v1_std_core::no_span(),
         );
-        let r = parse_pattern(tokens.clone(), ctx.clone());
+        let r = parse_pattern(tokens.clone(), ctx);
         if has_err(r.err.clone()) {
             return Rc::new(ArmResult {
                 arm: dummy_arm.clone(),
@@ -17400,9 +17614,9 @@ pub fn parse_match_arm(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Arm
             });
         }
         let pat = r.pattern.clone();
-        let tokens = r.tokens.clone();
-        let ctx = r.ctx.clone();
-        let guard_r = parse_optional_guard(tokens.clone(), ctx.clone());
+        let shadowed_tokens = r.tokens.clone();
+        let shadowed_ctx = r.ctx.clone();
+        let guard_r = parse_optional_guard(shadowed_tokens, shadowed_ctx);
         if has_err(guard_r.err.clone()) {
             return Rc::new(ArmResult {
                 arm: dummy_arm.clone(),
@@ -17412,48 +17626,59 @@ pub fn parse_match_arm(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Arm
             });
         }
         let guard = guard_r.guard.clone();
-        let tokens = guard_r.tokens.clone();
-        let ctx = guard_r.ctx.clone();
-        let r = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectFatArrow));
-        if has_err(r.err.clone()) {
+        let shadowed_shadowed_tokens = guard_r.tokens.clone();
+        let shadowed_shadowed_ctx = guard_r.ctx.clone();
+        let shadowed_r = expect(
+            shadowed_shadowed_tokens,
+            Rc::new(ExpectedToken::ExpectFatArrow),
+        );
+        if has_err(shadowed_r.err.clone()) {
             return Rc::new(ArmResult {
                 arm: dummy_arm.clone(),
-                tokens: r.tokens.clone(),
-                ctx: ctx.clone(),
-                err: r.err.clone(),
+                tokens: shadowed_r.tokens.clone(),
+                ctx: shadowed_shadowed_ctx.clone(),
+                err: shadowed_r.err.clone(),
             });
         }
-        let tokens = skip_newlines(r.tokens.clone());
-        let r = if tok_is_lbrace(token_stream_first(tokens.clone())) {
-            parse_block(tokens.clone(), ctx.clone())
+        let shadowed_shadowed_shadowed_tokens = skip_newlines(shadowed_r.tokens.clone());
+        let shadowed_shadowed_r = if tok_is_lbrace(token_stream_first(
+            shadowed_shadowed_shadowed_tokens.clone(),
+        )) {
+            parse_block(
+                shadowed_shadowed_shadowed_tokens.clone(),
+                shadowed_shadowed_ctx.clone(),
+            )
         } else {
-            parse_match_arm_body(tokens.clone(), ctx.clone())
+            parse_match_arm_body(
+                shadowed_shadowed_shadowed_tokens.clone(),
+                shadowed_shadowed_ctx.clone(),
+            )
         };
-        if has_err(r.err.clone()) {
+        if has_err(shadowed_shadowed_r.err.clone()) {
             return Rc::new(ArmResult {
                 arm: dummy_arm.clone(),
-                tokens: r.tokens.clone(),
-                ctx: r.ctx.clone(),
-                err: r.err.clone(),
+                tokens: shadowed_shadowed_r.tokens.clone(),
+                ctx: shadowed_shadowed_r.ctx.clone(),
+                err: shadowed_shadowed_r.err.clone(),
             });
         }
         let minted = mint_parsed_node_identity(
-            r.ctx.clone(),
+            shadowed_shadowed_r.ctx.clone(),
             Rc::new(ParsedExtentAt::ConsumedWindow {
                 from: entry.clone(),
-                to: r.tokens.clone(),
+                to: shadowed_shadowed_r.tokens.clone(),
             }),
         );
         let arm = crate::v1_std_core::make_arm_node(
             minted.identity.clone(),
             pat,
             guard,
-            r.expr.clone(),
+            shadowed_shadowed_r.expr.clone(),
             arm_span,
         );
         Rc::new(ArmResult {
             arm: arm.clone(),
-            tokens: r.tokens.clone(),
+            tokens: shadowed_shadowed_r.tokens.clone(),
             ctx: minted.ctx.clone(),
             err: std::option::Option::None,
         })
@@ -17516,26 +17741,26 @@ pub fn parse_match_arm_stmts(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
-            tokens = skip_newlines(tokens.clone());
-            if (tok_is_rbrace(token_stream_first(tokens.clone()))
-                || tok_is_eof(token_stream_first(tokens.clone())))
+            let shadowed_tokens = skip_newlines(tokens);
+            if (tok_is_rbrace(token_stream_first(shadowed_tokens.clone()))
+                || tok_is_eof(token_stream_first(shadowed_tokens.clone())))
             {
                 break Rc::new(StmtsResult {
                     stmts: acc.clone(),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: ctx.clone(),
                     err: std::option::Option::None,
                 });
             } else {
-                if looks_like_arm_start(tokens.clone(), ctx.clone()) {
+                if looks_like_arm_start(shadowed_tokens.clone(), ctx.clone()) {
                     break Rc::new(StmtsResult {
                         stmts: acc.clone(),
-                        tokens: tokens.clone(),
+                        tokens: shadowed_tokens.clone(),
                         ctx: ctx.clone(),
                         err: std::option::Option::None,
                     });
                 } else {
-                    let r = parse_stmt(tokens.clone(), ctx.clone());
+                    let r = parse_stmt(shadowed_tokens.clone(), ctx.clone());
                     if has_err(r.err.clone()) {
                         return Rc::new(StmtsResult {
                             stmts: acc.clone(),
@@ -17915,20 +18140,20 @@ pub fn parse_variant_bindings_brace_acc(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
-            tokens = skip_newlines(tokens.clone());
-            if (tok_is_rbrace(token_stream_first(tokens.clone()))
-                || tok_is_eof(token_stream_first(tokens.clone())))
+            let shadowed_tokens = skip_newlines(tokens);
+            if (tok_is_rbrace(token_stream_first(shadowed_tokens.clone()))
+                || tok_is_eof(token_stream_first(shadowed_tokens.clone())))
             {
                 break Rc::new(BindingsResult {
                     field_bindings: acc.clone(),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: ctx.clone(),
                     err: std::option::Option::None,
                 });
             } else {
-                let binding_from = tokens.clone();
-                let bind_span = token_span(token_stream_first(tokens.clone()));
-                let first_tok = token_stream_first(tokens.clone());
+                let binding_from = shadowed_tokens.clone();
+                let bind_span = token_span(token_stream_first(shadowed_tokens.clone()));
+                let first_tok = token_stream_first(shadowed_tokens.clone());
                 match first_tok.clone() {
                     Some(t) => {
                         if is_keyword_shape(t.shape.clone()) {
@@ -17944,7 +18169,7 @@ pub fn parse_variant_bindings_brace_acc(
                                     Some(_) => {
                                         return Rc::new(BindingsResult {
                                             field_bindings: Rc::new(vec![]),
-                                            tokens: tokens.clone(),
+                                            tokens: shadowed_tokens.clone(),
                                             ctx: ctx.clone(),
                                             err: Some(reserved_keyword_pattern_binder_error(
                                                 t.text.clone(),
@@ -17959,7 +18184,7 @@ pub fn parse_variant_bindings_brace_acc(
                     }
                     std::option::Option::None => {}
                 }
-                let r = expect_name(tokens.clone(), ctx.env.clone());
+                let r = expect_name(shadowed_tokens.clone(), ctx.env.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(BindingsResult {
                         field_bindings: Rc::new(vec![]),
@@ -17970,8 +18195,13 @@ pub fn parse_variant_bindings_brace_acc(
                 }
                 let field_name = r.name.clone();
                 let field_name_span = r.span.clone();
-                tokens = r.tokens.clone();
-                match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectColon))).clone() {
+                let shadowed_shadowed_tokens = r.tokens.clone();
+                match (*eat(
+                    shadowed_shadowed_tokens.clone(),
+                    Rc::new(ExpectedToken::ExpectColon),
+                ))
+                .clone()
+                {
                     EatResult::EatConsumed { tokens: __ec, .. } => {
                         let r2 = parse_pattern(__ec.clone(), ctx.clone());
                         if has_err(r2.err.clone()) {
@@ -17983,10 +18213,14 @@ pub fn parse_variant_bindings_brace_acc(
                             });
                         }
                         let e2 = eat(r2.tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
-                        tokens = skip_newlines(match (*e2.clone()).clone() {
-                            EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-                            EatResult::EatUnchanged { tokens: _, .. } => r2.tokens.clone(),
-                        });
+                        let shadowed_shadowed_shadowed_tokens =
+                            skip_newlines(match (*e2.clone()).clone() {
+                                EatResult::EatConsumed {
+                                    tokens: __shadowed_ec,
+                                    ..
+                                } => __shadowed_ec.clone(),
+                                EatResult::EatUnchanged { tokens: _, .. } => r2.tokens.clone(),
+                            });
                         let minted = mint_parsed_node_identity(
                             r2.ctx.clone(),
                             Rc::new(ParsedExtentAt::ConsumedWindow {
@@ -18002,7 +18236,7 @@ pub fn parse_variant_bindings_brace_acc(
                             field_name_span.clone(),
                         );
                         {
-                            let __tco_0 = tokens;
+                            let __tco_0 = shadowed_shadowed_shadowed_tokens.clone();
                             let __tco_1 = minted.ctx.clone();
                             let __tco_2 = v1_rt::rc_list_push(acc, fb.clone());
                             __tco_loop_tokens = __tco_0;
@@ -18015,7 +18249,7 @@ pub fn parse_variant_bindings_brace_acc(
                         if !keyword_may_bind_as_pattern_name(field_name.clone(), ctx.env.clone()) {
                             return Rc::new(BindingsResult {
                                 field_bindings: Rc::new(vec![]),
-                                tokens: tokens.clone(),
+                                tokens: shadowed_shadowed_tokens.clone(),
                                 ctx: ctx.clone(),
                                 err: Some(reserved_keyword_pattern_binder_error(
                                     field_name.clone(),
@@ -18023,11 +18257,17 @@ pub fn parse_variant_bindings_brace_acc(
                                 )),
                             });
                         }
-                        let e2 = eat(tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
-                        tokens = skip_newlines(match (*e2.clone()).clone() {
-                            EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-                            EatResult::EatUnchanged { tokens: _, .. } => tokens.clone(),
-                        });
+                        let e2 = eat(
+                            shadowed_shadowed_tokens.clone(),
+                            Rc::new(ExpectedToken::ExpectComma),
+                        );
+                        let shadowed_shadowed_shadowed_tokens =
+                            skip_newlines(match (*e2.clone()).clone() {
+                                EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
+                                EatResult::EatUnchanged { tokens: _, .. } => {
+                                    shadowed_shadowed_tokens.clone()
+                                }
+                            });
                         let declaration_mint = mint_parsed_node_identity(
                             ctx.clone(),
                             Rc::new(ParsedExtentAt::AtToken {
@@ -18055,7 +18295,7 @@ pub fn parse_variant_bindings_brace_acc(
                             field_name_span.clone(),
                         );
                         {
-                            let __tco_0 = tokens;
+                            let __tco_0 = shadowed_shadowed_shadowed_tokens.clone();
                             let __tco_1 = field_mint.ctx.clone();
                             let __tco_2 = v1_rt::rc_list_push(acc, fb.clone());
                             __tco_loop_tokens = __tco_0;
@@ -18089,36 +18329,36 @@ pub fn parse_if(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprResult
                 err: r.err.clone(),
             });
         }
-        let r = parse_expr_no_brace(r.tokens.clone(), ctx.clone());
-        if has_err(r.err.clone()) {
+        let shadowed_r = parse_expr_no_brace(r.tokens.clone(), ctx.clone());
+        if has_err(shadowed_r.err.clone()) {
             return Rc::new(ExprResult {
                 expr: dummy_expr.clone(),
-                tokens: r.tokens.clone(),
-                ctx: r.ctx.clone(),
-                err: r.err.clone(),
+                tokens: shadowed_r.tokens.clone(),
+                ctx: shadowed_r.ctx.clone(),
+                err: shadowed_r.err.clone(),
             });
         }
-        let condition = r.expr.clone();
-        let r = parse_block(
-            skip_newlines(r.tokens.clone()),
-            parse_context_after_node(r.ctx.clone(), condition.clone()),
+        let condition = shadowed_r.expr.clone();
+        let shadowed_shadowed_r = parse_block(
+            skip_newlines(shadowed_r.tokens.clone()),
+            parse_context_after_node(shadowed_r.ctx.clone(), condition.clone()),
         );
-        if has_err(r.err.clone()) {
+        if has_err(shadowed_shadowed_r.err.clone()) {
             return Rc::new(ExprResult {
                 expr: dummy_expr.clone(),
-                tokens: r.tokens.clone(),
-                ctx: r.ctx.clone(),
-                err: r.err.clone(),
+                tokens: shadowed_shadowed_r.tokens.clone(),
+                ctx: shadowed_shadowed_r.ctx.clone(),
+                err: shadowed_shadowed_r.err.clone(),
             });
         }
-        let then_branch = r.expr.clone();
-        let tokens = skip_newlines(r.tokens.clone());
-        let ctx = parse_context_after_node_list(
-            r.ctx.clone(),
+        let then_branch = shadowed_shadowed_r.expr.clone();
+        let shadowed_tokens = skip_newlines(shadowed_shadowed_r.tokens.clone());
+        let shadowed_ctx = parse_context_after_node_list(
+            shadowed_shadowed_r.ctx.clone(),
             Rc::new(vec![condition.clone(), then_branch.clone()]),
         );
         match (*eat(
-            tokens.clone(),
+            shadowed_tokens.clone(),
             Rc::new(ExpectedToken::ExpectKeyword {
                 text: "else".to_string(),
             }),
@@ -18126,10 +18366,13 @@ pub fn parse_if(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprResult
         .clone()
         {
             EatResult::EatConsumed { tokens: __ec, .. } => {
-                let tokens = skip_newlines(__ec.clone());
-                if tok_is_keyword(token_stream_first(tokens.clone()), "if".to_string()) {
+                let shadowed_shadowed_tokens = skip_newlines(__ec.clone());
+                if tok_is_keyword(
+                    token_stream_first(shadowed_shadowed_tokens.clone()),
+                    "if".to_string(),
+                ) {
                     {
-                        let r2 = parse_if(tokens.clone(), ctx.clone());
+                        let r2 = parse_if(shadowed_shadowed_tokens.clone(), shadowed_ctx.clone());
                         if has_err(r2.err.clone()) {
                             return Rc::new(ExprResult {
                                 expr: r2.expr.clone(),
@@ -18159,7 +18402,8 @@ pub fn parse_if(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprResult
                     }
                 } else {
                     {
-                        let r2 = parse_block(tokens.clone(), ctx.clone());
+                        let r2 =
+                            parse_block(shadowed_shadowed_tokens.clone(), shadowed_ctx.clone());
                         if has_err(r2.err.clone()) {
                             return Rc::new(ExprResult {
                                 expr: r2.expr.clone(),
@@ -18189,8 +18433,11 @@ pub fn parse_if(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprResult
                     }
                 }
             }
-            EatResult::EatUnchanged { tokens: __eu, .. } => {
-                parsed_expr_result(entry.clone(), tokens.clone(), ctx.clone(), |identity| {
+            EatResult::EatUnchanged { tokens: __eu, .. } => parsed_expr_result(
+                entry.clone(),
+                shadowed_tokens.clone(),
+                shadowed_ctx.clone(),
+                |identity| {
                     crate::v1_std_core::make_expr_node(
                         identity,
                         Rc::new(ExprData::ExprIf),
@@ -18198,8 +18445,8 @@ pub fn parse_if(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprResult
                         std::option::Option::None,
                         span.clone(),
                     )
-                })
-            }
+                },
+            ),
         }
     })
 }
@@ -18236,18 +18483,23 @@ pub fn parse_let(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprResul
                 err: r.err.clone(),
             });
         }
-        let r = expect_name(r.tokens.clone(), ctx.env.clone());
-        if has_err(r.err.clone()) {
+        let shadowed_r = expect_name(r.tokens.clone(), ctx.env.clone());
+        if has_err(shadowed_r.err.clone()) {
             return Rc::new(ExprResult {
                 expr: dummy_expr.clone(),
-                tokens: r.tokens.clone(),
+                tokens: shadowed_r.tokens.clone(),
                 ctx: ctx.clone(),
-                err: r.err.clone(),
+                err: shadowed_r.err.clone(),
             });
         }
-        let name = r.name.clone();
-        let name_span = r.span.clone();
-        match (*eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectColon))).clone() {
+        let name = shadowed_r.name.clone();
+        let name_span = shadowed_r.span.clone();
+        match (*eat(
+            shadowed_r.tokens.clone(),
+            Rc::new(ExpectedToken::ExpectColon),
+        ))
+        .clone()
+        {
             EatResult::EatConsumed { tokens: __ec, .. } => {
                 let tr = parse_type_expr(__ec.clone(), ctx.clone());
                 if has_err(tr.err.clone()) {
@@ -18364,19 +18616,24 @@ pub fn parse_return(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprRe
                 err: r.err.clone(),
             });
         }
-        let r = parse_required_expression_after_separator(r.tokens.clone(), ctx.clone());
-        if has_err(r.err.clone()) {
-            return r.clone();
+        let shadowed_r = parse_required_expression_after_separator(r.tokens.clone(), ctx.clone());
+        if has_err(shadowed_r.err.clone()) {
+            return shadowed_r.clone();
         }
-        parsed_expr_result(entry, r.tokens.clone(), r.ctx.clone(), |identity| {
-            crate::v1_std_core::make_expr_node(
-                identity,
-                Rc::new(ExprData::ExprReturn),
-                Rc::new(vec![r.expr.clone()]),
-                std::option::Option::None,
-                span.clone(),
-            )
-        })
+        parsed_expr_result(
+            entry,
+            shadowed_r.tokens.clone(),
+            shadowed_r.ctx.clone(),
+            |identity| {
+                crate::v1_std_core::make_expr_node(
+                    identity,
+                    Rc::new(ExprData::ExprReturn),
+                    Rc::new(vec![shadowed_r.expr.clone()]),
+                    std::option::Option::None,
+                    span.clone(),
+                )
+            },
+        )
     }
 }
 
@@ -18398,56 +18655,62 @@ pub fn parse_for(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprResul
                 err: r.err.clone(),
             });
         }
-        let r = expect_name(r.tokens.clone(), ctx.env.clone());
-        if has_err(r.err.clone()) {
+        let shadowed_r = expect_name(r.tokens.clone(), ctx.env.clone());
+        if has_err(shadowed_r.err.clone()) {
             return Rc::new(ExprResult {
                 expr: dummy_expr.clone(),
-                tokens: r.tokens.clone(),
+                tokens: shadowed_r.tokens.clone(),
                 ctx: ctx.clone(),
-                err: r.err.clone(),
+                err: shadowed_r.err.clone(),
             });
         }
-        let var_name = r.name.clone();
-        let var_name_span = r.span.clone();
-        let r = expect(
-            r.tokens.clone(),
+        let var_name = shadowed_r.name.clone();
+        let var_name_span = shadowed_r.span.clone();
+        let shadowed_shadowed_r = expect(
+            shadowed_r.tokens.clone(),
             Rc::new(ExpectedToken::ExpectKeyword {
                 text: "in".to_string(),
             }),
         );
-        if has_err(r.err.clone()) {
+        if has_err(shadowed_shadowed_r.err.clone()) {
             return Rc::new(ExprResult {
                 expr: dummy_expr.clone(),
-                tokens: r.tokens.clone(),
+                tokens: shadowed_shadowed_r.tokens.clone(),
                 ctx: ctx.clone(),
-                err: r.err.clone(),
+                err: shadowed_shadowed_r.err.clone(),
             });
         }
-        let r = parse_required_expression_no_brace_after_separator(r.tokens.clone(), ctx.clone());
-        if has_err(r.err.clone()) {
+        let shadowed_shadowed_shadowed_r = parse_required_expression_no_brace_after_separator(
+            shadowed_shadowed_r.tokens.clone(),
+            ctx.clone(),
+        );
+        if has_err(shadowed_shadowed_shadowed_r.err.clone()) {
             return Rc::new(ExprResult {
-                expr: r.expr.clone(),
-                tokens: r.tokens.clone(),
-                ctx: r.ctx.clone(),
-                err: r.err.clone(),
+                expr: shadowed_shadowed_shadowed_r.expr.clone(),
+                tokens: shadowed_shadowed_shadowed_r.tokens.clone(),
+                ctx: shadowed_shadowed_shadowed_r.ctx.clone(),
+                err: shadowed_shadowed_shadowed_r.err.clone(),
             });
         }
-        let collection = r.expr.clone();
-        let r = parse_block(skip_newlines(r.tokens.clone()), r.ctx.clone());
-        if has_err(r.err.clone()) {
+        let collection = shadowed_shadowed_shadowed_r.expr.clone();
+        let shadowed_shadowed_shadowed_shadowed_r = parse_block(
+            skip_newlines(shadowed_shadowed_shadowed_r.tokens.clone()),
+            shadowed_shadowed_shadowed_r.ctx.clone(),
+        );
+        if has_err(shadowed_shadowed_shadowed_shadowed_r.err.clone()) {
             return Rc::new(ExprResult {
-                expr: r.expr.clone(),
-                tokens: r.tokens.clone(),
-                ctx: r.ctx.clone(),
-                err: r.err.clone(),
+                expr: shadowed_shadowed_shadowed_shadowed_r.expr.clone(),
+                tokens: shadowed_shadowed_shadowed_shadowed_r.tokens.clone(),
+                ctx: shadowed_shadowed_shadowed_shadowed_r.ctx.clone(),
+                err: shadowed_shadowed_shadowed_shadowed_r.err.clone(),
             });
         }
-        let body = r.expr.clone();
+        let body = shadowed_shadowed_shadowed_shadowed_r.expr.clone();
         let minted = mint_parsed_node_identity(
-            r.ctx.clone(),
+            shadowed_shadowed_shadowed_shadowed_r.ctx.clone(),
             Rc::new(ParsedExtentAt::ConsumedWindow {
                 from: tokens.clone(),
-                to: r.tokens.clone(),
+                to: shadowed_shadowed_shadowed_shadowed_r.tokens.clone(),
             }),
         );
         let for_expr = crate::v1_std_core::make_named_expr_node(
@@ -18461,7 +18724,7 @@ pub fn parse_for(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprResul
         );
         Rc::new(ExprResult {
             expr: for_expr.clone(),
-            tokens: r.tokens.clone(),
+            tokens: shadowed_shadowed_shadowed_shadowed_r.tokens.clone(),
             ctx: minted.ctx.clone(),
             err: std::option::Option::None,
         })
@@ -18509,7 +18772,7 @@ pub fn parse_record_literal_named(
 ) -> Rc<ExprResult> {
     {
         let dummy_expr = parse_recovery_placeholder();
-        let r = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectLBrace));
+        let r = expect(tokens, Rc::new(ExpectedToken::ExpectLBrace));
         if has_err(r.err.clone()) {
             return Rc::new(ExprResult {
                 expr: dummy_expr.clone(),
@@ -18518,39 +18781,47 @@ pub fn parse_record_literal_named(
                 err: r.err.clone(),
             });
         }
-        let tokens = skip_newlines(r.tokens.clone());
-        let r = parse_field_init_list(tokens.clone(), ctx.clone());
-        if has_err(r.err.clone()) {
+        let shadowed_tokens = skip_newlines(r.tokens.clone());
+        let shadowed_r = parse_field_init_list(shadowed_tokens, ctx.clone());
+        if has_err(shadowed_r.err.clone()) {
             return Rc::new(ExprResult {
                 expr: dummy_expr.clone(),
-                tokens: r.tokens.clone(),
-                ctx: r.ctx.clone(),
-                err: r.err.clone(),
+                tokens: shadowed_r.tokens.clone(),
+                ctx: shadowed_r.ctx.clone(),
+                err: shadowed_r.err.clone(),
             });
         }
-        let tokens = skip_newlines(r.tokens.clone());
-        let r2 = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectRBrace));
+        let shadowed_shadowed_tokens = skip_newlines(shadowed_r.tokens.clone());
+        let r2 = expect(
+            shadowed_shadowed_tokens,
+            Rc::new(ExpectedToken::ExpectRBrace),
+        );
         if has_err(r2.err.clone()) {
             return Rc::new(ExprResult {
                 expr: dummy_expr.clone(),
                 tokens: r2.tokens.clone(),
-                ctx: r.ctx.clone(),
+                ctx: shadowed_r.ctx.clone(),
                 err: r2.err.clone(),
             });
         }
-        parsed_expr_result(from, r2.tokens.clone(), r.ctx.clone(), |identity| {
-            crate::v1_std_core::make_named_expr_node(
-                identity,
-                name.clone(),
-                Rc::new(ExprData::ExprRecordLit {
-                    parent_enum: std::option::Option::None,
-                }),
-                r.fields.clone(),
-                std::option::Option::None,
-                span.clone(),
-                name_span.clone(),
-            )
-        })
+        parsed_expr_result(
+            from,
+            r2.tokens.clone(),
+            shadowed_r.ctx.clone(),
+            |identity| {
+                crate::v1_std_core::make_named_expr_node(
+                    identity,
+                    name.clone(),
+                    Rc::new(ExprData::ExprRecordLit {
+                        parent_enum: std::option::Option::None,
+                    }),
+                    shadowed_r.fields.clone(),
+                    std::option::Option::None,
+                    span.clone(),
+                    name_span.clone(),
+                )
+            },
+        )
     }
 }
 
@@ -18582,18 +18853,18 @@ pub fn parse_field_init_list_acc(
             let mut acc = __tco_loop_acc;
             #[allow(unused_mut)]
             let mut seen = __tco_loop_seen;
-            tokens = skip_newlines(tokens.clone());
-            if (tok_is_rbrace(token_stream_first(tokens.clone()))
-                || tok_is_eof(token_stream_first(tokens.clone())))
+            let shadowed_tokens = skip_newlines(tokens);
+            if (tok_is_rbrace(token_stream_first(shadowed_tokens.clone()))
+                || tok_is_eof(token_stream_first(shadowed_tokens.clone())))
             {
                 break Rc::new(FieldInitsResult {
                     fields: acc.clone(),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: ctx.clone(),
                     err: std::option::Option::None,
                 });
             } else {
-                let r = parse_field_init(tokens.clone(), ctx.clone());
+                let r = parse_field_init(shadowed_tokens.clone(), ctx.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(FieldInitsResult {
                         fields: Rc::new(vec![]),
@@ -18630,12 +18901,12 @@ pub fn parse_field_init_list_acc(
                     });
                 }
                 let e = eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
-                tokens = skip_newlines(match (*e.clone()).clone() {
+                let shadowed_shadowed_tokens = skip_newlines(match (*e.clone()).clone() {
                     EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
                     EatResult::EatUnchanged { tokens: _, .. } => r.tokens.clone(),
                 });
                 {
-                    let __tco_0 = tokens;
+                    let __tco_0 = shadowed_shadowed_tokens;
                     let __tco_1 = parse_context_after_node(r.ctx.clone(), r.field.clone());
                     let __tco_2 = v1_rt::rc_list_push(acc, r.field.clone());
                     let __tco_3 = v1_rt::rc_map_insert(seen, key.clone(), r.field.span.clone());
@@ -18871,40 +19142,45 @@ pub fn parse_list_literal(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<
                 err: r.err.clone(),
             });
         }
-        let r = parse_expr_list_until(
+        let shadowed_r = parse_expr_list_until(
             skip_newlines(r.tokens.clone()),
             ctx.clone(),
             Rc::new(ExpectedToken::ExpectRBracket),
         );
-        if has_err(r.err.clone()) {
+        if has_err(shadowed_r.err.clone()) {
             return Rc::new(ExprResult {
                 expr: dummy_expr.clone(),
-                tokens: r.tokens.clone(),
-                ctx: r.ctx.clone(),
-                err: r.err.clone(),
+                tokens: shadowed_r.tokens.clone(),
+                ctx: shadowed_r.ctx.clone(),
+                err: shadowed_r.err.clone(),
             });
         }
         let r2 = expect(
-            skip_newlines(r.tokens.clone()),
+            skip_newlines(shadowed_r.tokens.clone()),
             Rc::new(ExpectedToken::ExpectRBracket),
         );
         if has_err(r2.err.clone()) {
             return Rc::new(ExprResult {
                 expr: dummy_expr.clone(),
                 tokens: r2.tokens.clone(),
-                ctx: r.ctx.clone(),
+                ctx: shadowed_r.ctx.clone(),
                 err: r2.err.clone(),
             });
         }
-        parsed_expr_result(entry, r2.tokens.clone(), r.ctx.clone(), |identity| {
-            crate::v1_std_core::make_expr_node(
-                identity,
-                Rc::new(ExprData::ExprListLit),
-                r.exprs.clone(),
-                std::option::Option::None,
-                span.clone(),
-            )
-        })
+        parsed_expr_result(
+            entry,
+            r2.tokens.clone(),
+            shadowed_r.ctx.clone(),
+            |identity| {
+                crate::v1_std_core::make_expr_node(
+                    identity,
+                    Rc::new(ExprData::ExprListLit),
+                    shadowed_r.exprs.clone(),
+                    std::option::Option::None,
+                    span.clone(),
+                )
+            },
+        )
     }
 }
 
@@ -18932,20 +19208,20 @@ pub fn parse_expr_list_until_acc(
             let mut end_expected = __tco_loop_end_expected;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
-            tokens = skip_newlines(tokens.clone());
-            let at_end_tag = match token_stream_first(tokens.clone()) {
+            let shadowed_tokens = skip_newlines(tokens);
+            let at_end_tag = match token_stream_first(shadowed_tokens.clone()) {
                 Some(t) => token_matches_expected(t.clone(), end_expected.clone()),
                 std::option::Option::None => false,
             };
-            if (at_end_tag.clone() || tok_is_eof(token_stream_first(tokens.clone()))) {
+            if (at_end_tag.clone() || tok_is_eof(token_stream_first(shadowed_tokens.clone()))) {
                 break Rc::new(ExprsResult {
                     exprs: acc.clone(),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: ctx.clone(),
                     err: std::option::Option::None,
                 });
             } else {
-                let r = parse_expr(tokens.clone(), ctx.clone());
+                let r = parse_expr(shadowed_tokens.clone(), ctx.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(ExprsResult {
                         exprs: Rc::new(vec![]),
@@ -18955,12 +19231,12 @@ pub fn parse_expr_list_until_acc(
                     });
                 }
                 let e = eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
-                tokens = skip_newlines(match (*e.clone()).clone() {
+                let shadowed_shadowed_tokens = skip_newlines(match (*e.clone()).clone() {
                     EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
                     EatResult::EatUnchanged { tokens: _, .. } => r.tokens.clone(),
                 });
                 {
-                    let __tco_0 = tokens;
+                    let __tco_0 = shadowed_shadowed_tokens;
                     let __tco_1 = parse_context_after_node(r.ctx.clone(), r.expr.clone());
                     let __tco_2 = end_expected;
                     let __tco_3 = v1_rt::rc_list_push(acc, r.expr.clone());
@@ -18989,11 +19265,11 @@ pub fn parse_paren_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                 err: r.err.clone(),
             });
         }
-        let tokens = skip_newlines(r.tokens.clone());
-        if tok_is_rparen(token_stream_first(tokens.clone())) {
+        let shadowed_tokens = skip_newlines(r.tokens.clone());
+        if tok_is_rparen(token_stream_first(shadowed_tokens.clone())) {
             parsed_expr_result(
                 entry.clone(),
-                token_stream_advance(tokens.clone(), 1),
+                token_stream_advance(shadowed_tokens.clone(), 1),
                 ctx.clone(),
                 |identity| {
                     crate::v1_std_core::make_expr_node(
@@ -19009,28 +19285,29 @@ pub fn parse_paren_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
             )
         } else {
             {
-                let lambda_r = try_lambda_params(tokens.clone(), ctx.clone());
+                let lambda_r = try_lambda_params(shadowed_tokens.clone(), ctx.clone());
                 if lambda_r.is_lambda.clone() {
                     {
-                        let r = parse_lambda_body(lambda_r.tokens.clone(), lambda_r.ctx.clone());
-                        if has_err(r.err.clone()) {
+                        let shadowed_r =
+                            parse_lambda_body(lambda_r.tokens.clone(), lambda_r.ctx.clone());
+                        if has_err(shadowed_r.err.clone()) {
                             return Rc::new(ExprResult {
-                                expr: r.expr.clone(),
-                                tokens: r.tokens.clone(),
-                                ctx: r.ctx.clone(),
-                                err: r.err.clone(),
+                                expr: shadowed_r.expr.clone(),
+                                tokens: shadowed_r.tokens.clone(),
+                                ctx: shadowed_r.ctx.clone(),
+                                err: shadowed_r.err.clone(),
                             });
                         }
                         parsed_expr_result(
                             entry.clone(),
-                            r.tokens.clone(),
-                            r.ctx.clone(),
+                            shadowed_r.tokens.clone(),
+                            shadowed_r.ctx.clone(),
                             |identity| {
                                 crate::v1_std_core::make_expr_node(
                                     identity,
                                     Rc::new(ExprData::ExprLambda),
                                     v1_rt::concat(
-                                        Rc::new(vec![r.expr.clone()]),
+                                        Rc::new(vec![shadowed_r.expr.clone()]),
                                         Rc::new({
                                             let mut __result = Vec::new();
                                             for p in lambda_r.params.clone().iter().cloned() {
@@ -19051,32 +19328,35 @@ pub fn parse_paren_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                     }
                 } else {
                     {
-                        let r = parse_expr(lambda_r.tokens.clone(), lambda_r.ctx.clone());
-                        if has_err(r.err.clone()) {
+                        let shadowed_r = parse_expr(lambda_r.tokens.clone(), lambda_r.ctx.clone());
+                        if has_err(shadowed_r.err.clone()) {
                             return Rc::new(ExprResult {
-                                expr: r.expr.clone(),
-                                tokens: r.tokens.clone(),
-                                ctx: r.ctx.clone(),
-                                err: r.err.clone(),
+                                expr: shadowed_r.expr.clone(),
+                                tokens: shadowed_r.tokens.clone(),
+                                ctx: shadowed_r.ctx.clone(),
+                                err: shadowed_r.err.clone(),
                             });
                         }
-                        let tokens = skip_newlines(r.tokens.clone());
-                        let r2 = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectRParen));
+                        let shadowed_shadowed_tokens = skip_newlines(shadowed_r.tokens.clone());
+                        let r2 = expect(
+                            shadowed_shadowed_tokens,
+                            Rc::new(ExpectedToken::ExpectRParen),
+                        );
                         if has_err(r2.err.clone()) {
                             return Rc::new(ExprResult {
                                 expr: dummy_expr.clone(),
                                 tokens: r2.tokens.clone(),
-                                ctx: r.ctx.clone(),
+                                ctx: shadowed_r.ctx.clone(),
                                 err: r2.err.clone(),
                             });
                         }
                         Rc::new(ExprResult {
-                            expr: r.expr.clone(),
+                            expr: shadowed_r.expr.clone(),
                             tokens: r2.tokens.clone(),
                             ctx: parse_context_record_erased_scope(
-                                r.ctx.clone(),
+                                shadowed_r.ctx.clone(),
                                 ErasedSourceScopeKind::ErasedParenScope,
-                                r.expr.clone(),
+                                shadowed_r.expr.clone(),
                                 entry.clone(),
                                 r2.tokens.clone(),
                             ),
@@ -19130,8 +19410,8 @@ pub fn parse_fn_lambda(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Exp
                 err: r3.err.clone(),
             });
         }
-        let tokens = skip_newlines(r3.tokens.clone());
-        let body_r = parse_brace_expr(tokens.clone(), params_r.ctx.clone());
+        let shadowed_tokens = skip_newlines(r3.tokens.clone());
+        let body_r = parse_brace_expr(shadowed_tokens, params_r.ctx.clone());
         if has_err(body_r.err.clone()) {
             return body_r.clone();
         }
@@ -19178,17 +19458,17 @@ pub fn collect_fn_lambda_params(
             let mut ctx = __tco_loop_ctx;
             #[allow(unused_mut)]
             let mut acc = __tco_loop_acc;
-            tokens = skip_newlines(tokens.clone());
-            if tok_is_rparen(token_stream_first(tokens.clone())) {
+            let shadowed_tokens = skip_newlines(tokens);
+            if tok_is_rparen(token_stream_first(shadowed_tokens.clone())) {
                 break Rc::new(IdentCollectResult {
                     success: true,
                     params: acc.clone(),
-                    tokens: tokens.clone(),
+                    tokens: shadowed_tokens.clone(),
                     ctx: ctx.clone(),
                     err: std::option::Option::None,
                 });
             } else {
-                let name_r = expect_ident(tokens.clone());
+                let name_r = expect_ident(shadowed_tokens.clone());
                 if has_err(name_r.err.clone()) {
                     break Rc::new(IdentCollectResult {
                         success: false,
@@ -19198,8 +19478,8 @@ pub fn collect_fn_lambda_params(
                         err: name_r.err.clone(),
                     });
                 } else {
-                    tokens = skip_newlines(name_r.tokens.clone());
-                    if tok_is_comma(token_stream_first(tokens.clone())) {
+                    let shadowed_shadowed_tokens = skip_newlines(name_r.tokens.clone());
+                    if tok_is_comma(token_stream_first(shadowed_shadowed_tokens.clone())) {
                         let minted = mint_parsed_node_identity(
                             ctx.clone(),
                             Rc::new(ParsedExtentAt::AtToken {
@@ -19207,7 +19487,7 @@ pub fn collect_fn_lambda_params(
                             }),
                         );
                         {
-                            let __tco_0 = token_stream_advance(tokens, 1);
+                            let __tco_0 = token_stream_advance(shadowed_shadowed_tokens.clone(), 1);
                             let __tco_1 = minted.ctx.clone();
                             let __tco_2 = v1_rt::rc_list_push(
                                 acc,
@@ -19239,7 +19519,7 @@ pub fn collect_fn_lambda_params(
                                     span: name_r.span.clone(),
                                 }),
                             ),
-                            tokens: tokens.clone(),
+                            tokens: shadowed_shadowed_tokens.clone(),
                             ctx: minted.ctx.clone(),
                             err: std::option::Option::None,
                         });
@@ -19440,7 +19720,7 @@ pub fn parse_interp_parts(
             let mut parts = __tco_loop_parts;
             #[allow(unused_mut)]
             let mut span = __tco_loop_span;
-            let r = parse_expr(tokens.clone(), ctx.clone());
+            let r = parse_expr(tokens.clone(), ctx);
             if has_err(r.err.clone()) {
                 return Rc::new(ExprResult {
                     expr: r.expr.clone(),
@@ -19464,9 +19744,9 @@ pub fn parse_interp_parts(
                     }),
                 }),
             );
-            tokens = r.tokens.clone();
-            ctx = r.ctx.clone();
-            let interp_tok = token_stream_first(tokens.clone());
+            let shadowed_tokens = r.tokens.clone();
+            let shadowed_ctx = r.ctx.clone();
+            let interp_tok = token_stream_first(shadowed_tokens.clone());
             let interp_sh = match interp_tok.clone() {
                 Some(t) => Some(t.shape.clone()),
                 std::option::Option::None => std::option::Option::None,
@@ -19489,8 +19769,8 @@ pub fn parse_interp_parts(
                     };
                     {
                         let __tco_0 = from;
-                        let __tco_1 = token_stream_advance(tokens, 1);
-                        let __tco_2 = ctx;
+                        let __tco_1 = token_stream_advance(shadowed_tokens.clone(), 1);
+                        let __tco_2 = shadowed_ctx.clone();
                         let __tco_3 = mid_parts;
                         let __tco_4 = span;
                         __tco_loop_from = __tco_0;
@@ -19520,13 +19800,13 @@ pub fn parse_interp_parts(
                     };
                     let children = mint_parsed_string_part_nodes(
                         final_parts,
-                        ctx.clone(),
+                        shadowed_ctx.clone(),
                         span.clone(),
                         Rc::new(vec![]),
                     );
                     break parsed_expr_result(
                         from.clone(),
-                        token_stream_advance(tokens.clone(), 1),
+                        token_stream_advance(shadowed_tokens.clone(), 1),
                         children.ctx.clone(),
                         |identity| {
                             crate::v1_std_core::make_expr_node(
@@ -19573,8 +19853,8 @@ pub fn parse_interp_parts(
                             std::option::Option::None,
                             span.clone(),
                         ),
-                        tokens: tokens.clone(),
-                        ctx: ctx.clone(),
+                        tokens: shadowed_tokens.clone(),
+                        ctx: shadowed_ctx.clone(),
                         err: Some(parse_error(
                             interp_body_error_message(std::option::Option::None),
                             span.clone(),
@@ -19591,12 +19871,12 @@ pub fn parse_brace_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
         let entry = tokens.clone();
         let span = token_span(token_stream_first(tokens.clone()));
         let dummy_expr = parse_recovery_placeholder();
-        let tokens = skip_newlines(token_stream_advance(tokens.clone(), 1));
-        let tok = token_stream_first(tokens.clone());
+        let shadowed_tokens = skip_newlines(token_stream_advance(tokens.clone(), 1));
+        let tok = token_stream_first(shadowed_tokens.clone());
         if tok_is_rbrace(tok.clone()) {
             parsed_expr_result(
                 entry.clone(),
-                token_stream_advance(tokens.clone(), 1),
+                token_stream_advance(shadowed_tokens.clone(), 1),
                 ctx.clone(),
                 |identity| {
                     crate::v1_std_core::make_expr_node(
@@ -19623,7 +19903,7 @@ pub fn parse_brace_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                             || (brace_kw.clone() == "return".to_string()))
                         {
                             {
-                                let r = parse_stmts(tokens.clone(), ctx.clone());
+                                let r = parse_stmts(shadowed_tokens.clone(), ctx.clone());
                                 if has_err(r.err.clone()) {
                                     return Rc::new(ExprResult {
                                         expr: dummy_expr.clone(),
@@ -19632,9 +19912,11 @@ pub fn parse_brace_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                                         err: r.err.clone(),
                                     });
                                 }
-                                let tokens = skip_newlines(r.tokens.clone());
-                                let r2 =
-                                    expect(tokens.clone(), Rc::new(ExpectedToken::ExpectRBrace));
+                                let shadowed_shadowed_tokens = skip_newlines(r.tokens.clone());
+                                let r2 = expect(
+                                    shadowed_shadowed_tokens.clone(),
+                                    Rc::new(ExpectedToken::ExpectRBrace),
+                                );
                                 if has_err(r2.err.clone()) {
                                     return Rc::new(ExprResult {
                                         expr: dummy_expr.clone(),
@@ -19675,10 +19957,11 @@ pub fn parse_brace_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                             }
                         } else {
                             if (tok_is_keyword_name(tok.clone(), ctx.env.clone())
-                                && peek_is_colon_after_ident(tokens.clone()))
+                                && peek_is_colon_after_ident(shadowed_tokens.clone()))
                             {
                                 {
-                                    let r = parse_field_init_list(tokens.clone(), ctx.clone());
+                                    let r =
+                                        parse_field_init_list(shadowed_tokens.clone(), ctx.clone());
                                     if has_err(r.err.clone()) {
                                         return Rc::new(ExprResult {
                                             expr: dummy_expr.clone(),
@@ -19687,9 +19970,9 @@ pub fn parse_brace_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                                             err: r.err.clone(),
                                         });
                                     }
-                                    let tokens = skip_newlines(r.tokens.clone());
+                                    let shadowed_shadowed_tokens = skip_newlines(r.tokens.clone());
                                     let r2 = expect(
-                                        tokens.clone(),
+                                        shadowed_shadowed_tokens.clone(),
                                         Rc::new(ExpectedToken::ExpectRBrace),
                                     );
                                     if has_err(r2.err.clone()) {
@@ -19719,7 +20002,7 @@ pub fn parse_brace_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                                 }
                             } else {
                                 {
-                                    let r = parse_expr(tokens.clone(), ctx.clone());
+                                    let r = parse_expr(shadowed_tokens.clone(), ctx.clone());
                                     if has_err(r.err.clone()) {
                                         return Rc::new(ExprResult {
                                             expr: dummy_expr.clone(),
@@ -19728,9 +20011,9 @@ pub fn parse_brace_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                                             err: r.err.clone(),
                                         });
                                     }
-                                    let tokens = skip_newlines(r.tokens.clone());
+                                    let shadowed_shadowed_tokens = skip_newlines(r.tokens.clone());
                                     let r2 = expect(
-                                        tokens.clone(),
+                                        shadowed_shadowed_tokens.clone(),
                                         Rc::new(ExpectedToken::ExpectRBrace),
                                     );
                                     if has_err(r2.err.clone()) {
@@ -19760,9 +20043,11 @@ pub fn parse_brace_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                     _ => {
                         let ident_or_keyword = (tok_is_ident(tok.clone())
                             || tok_is_keyword_name(tok.clone(), ctx.env.clone()));
-                        if (ident_or_keyword.clone() && peek_is_colon_after_ident(tokens.clone())) {
+                        if (ident_or_keyword.clone()
+                            && peek_is_colon_after_ident(shadowed_tokens.clone()))
+                        {
                             {
-                                let r = parse_field_init_list(tokens.clone(), ctx.clone());
+                                let r = parse_field_init_list(shadowed_tokens.clone(), ctx.clone());
                                 if has_err(r.err.clone()) {
                                     return Rc::new(ExprResult {
                                         expr: dummy_expr.clone(),
@@ -19771,9 +20056,11 @@ pub fn parse_brace_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                                         err: r.err.clone(),
                                     });
                                 }
-                                let tokens = skip_newlines(r.tokens.clone());
-                                let r2 =
-                                    expect(tokens.clone(), Rc::new(ExpectedToken::ExpectRBrace));
+                                let shadowed_shadowed_tokens = skip_newlines(r.tokens.clone());
+                                let r2 = expect(
+                                    shadowed_shadowed_tokens.clone(),
+                                    Rc::new(ExpectedToken::ExpectRBrace),
+                                );
                                 if has_err(r2.err.clone()) {
                                     return Rc::new(ExprResult {
                                         expr: dummy_expr.clone(),
@@ -19801,10 +20088,11 @@ pub fn parse_brace_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                             }
                         } else {
                             if (tok_is_lit_str(tok.clone())
-                                && peek_is_colon_after_ident(tokens.clone()))
+                                && peek_is_colon_after_ident(shadowed_tokens.clone()))
                             {
                                 {
-                                    let r = parse_field_init_list(tokens.clone(), ctx.clone());
+                                    let r =
+                                        parse_field_init_list(shadowed_tokens.clone(), ctx.clone());
                                     if has_err(r.err.clone()) {
                                         return Rc::new(ExprResult {
                                             expr: dummy_expr.clone(),
@@ -19813,9 +20101,9 @@ pub fn parse_brace_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                                             err: r.err.clone(),
                                         });
                                     }
-                                    let tokens = skip_newlines(r.tokens.clone());
+                                    let shadowed_shadowed_tokens = skip_newlines(r.tokens.clone());
                                     let r2 = expect(
-                                        tokens.clone(),
+                                        shadowed_shadowed_tokens.clone(),
                                         Rc::new(ExpectedToken::ExpectRBrace),
                                     );
                                     if has_err(r2.err.clone()) {
@@ -19845,7 +20133,7 @@ pub fn parse_brace_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                                 }
                             } else {
                                 {
-                                    let r = parse_stmts(tokens.clone(), ctx.clone());
+                                    let r = parse_stmts(shadowed_tokens.clone(), ctx.clone());
                                     if has_err(r.err.clone()) {
                                         return Rc::new(ExprResult {
                                             expr: dummy_expr.clone(),
@@ -19854,9 +20142,9 @@ pub fn parse_brace_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                                             err: r.err.clone(),
                                         });
                                     }
-                                    let tokens = skip_newlines(r.tokens.clone());
+                                    let shadowed_shadowed_tokens = skip_newlines(r.tokens.clone());
                                     let r2 = expect(
-                                        tokens.clone(),
+                                        shadowed_shadowed_tokens.clone(),
                                         Rc::new(ExpectedToken::ExpectRBrace),
                                     );
                                     if has_err(r2.err.clone()) {

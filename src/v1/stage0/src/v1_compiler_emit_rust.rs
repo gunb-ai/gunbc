@@ -1701,7 +1701,7 @@ pub fn rust_witness_type_arg_from_expected_type(
 
 pub fn rust_witness_type_arg_for_variant(
     variant_name: String,
-    resolved_type: Rc<Node>,
+    shadowed_resolved_type: Rc<Node>,
     fields: Rc<Vec<Rc<Node>>>,
     shared_types: Rc<BTreeSet<String>>,
     emit_info: Rc<EmitGraphInfo>,
@@ -1730,7 +1730,7 @@ pub fn rust_witness_type_arg_for_variant(
             ) {
                 Some(arg) => Some(arg.clone()),
                 std::option::Option::None => rust_witness_carrier_from_witness_headed_type_node(
-                    resolved_type.clone(),
+                    shadowed_resolved_type.clone(),
                     shared_types.clone(),
                     emit_info.clone(),
                     source_indices.clone(),
@@ -1738,7 +1738,7 @@ pub fn rust_witness_type_arg_for_variant(
             }
         } else {
             rust_witness_carrier_from_type_node(
-                resolved_type.clone(),
+                shadowed_resolved_type.clone(),
                 shared_types.clone(),
                 emit_info.clone(),
                 source_indices.clone(),
@@ -1758,7 +1758,7 @@ pub fn rust_witness_variant_ctor_path(
     variant_name: String,
     ctor_name: String,
     effective_parent: Option<String>,
-    resolved_type: Rc<Node>,
+    shadowed_resolved_type: Rc<Node>,
     fields: Rc<Vec<Rc<Node>>>,
     shared_types: Rc<BTreeSet<String>>,
     emit_info: Rc<EmitGraphInfo>,
@@ -1773,7 +1773,7 @@ pub fn rust_witness_variant_ctor_path(
             } else {
                 match rust_witness_type_arg_for_variant(
                     variant_name.clone(),
-                    resolved_type,
+                    shadowed_resolved_type,
                     fields,
                     shared_types,
                     emit_info,
@@ -5076,12 +5076,12 @@ pub fn data_item_type_is_coproduct_wire_contract(
 }
 
 pub fn module_defines_local_coproduct_wire_contract_type(
-    module_items: Rc<Vec<Rc<Node>>>,
+    shadowed_module_items: Rc<Vec<Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     {
         let mut __found = false;
-        for item in module_items.iter().cloned() {
+        for item in shadowed_module_items.iter().cloned() {
             if (((crate::v1_compiler_emit_core_support::is_type_def_item(item.clone())
                 || crate::v1_compiler_emit_core_support::is_type_alias_item(
                     item.clone(),
@@ -5104,14 +5104,17 @@ pub fn module_defines_local_coproduct_wire_contract_type(
 
 pub fn is_coproduct_wire_contract_row(
     item: Rc<Node>,
-    module_items: Rc<Vec<Rc<Node>>>,
+    shadowed_module_items: Rc<Vec<Rc<Node>>>,
     imports: Rc<Vec<Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     if (item.module_item_kind.clone() != ParsedModuleItemKind::ModuleItemDataValue) {
         false
     } else {
-        if module_defines_local_coproduct_wire_contract_type(module_items, source_indices.clone()) {
+        if module_defines_local_coproduct_wire_contract_type(
+            shadowed_module_items,
+            source_indices.clone(),
+        ) {
             false
         } else {
             if !data_item_type_is_coproduct_wire_contract(
@@ -5180,7 +5183,7 @@ pub fn emit_coproduct_wire_contract_target_validation(
 }
 
 pub fn emit_coproduct_wire_contract_validations(
-    module_items: Rc<Vec<Rc<Node>>>,
+    shadowed_module_items: Rc<Vec<Rc<Node>>>,
     imports: Rc<Vec<Rc<Node>>>,
     local_coproduct_names: Rc<Vec<String>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -5194,10 +5197,10 @@ pub fn emit_coproduct_wire_contract_validations(
                 let mut __result = Vec::new();
                 for item in Rc::new({
                     let mut __result = Vec::new();
-                    for item in module_items.clone().iter().cloned() {
+                    for item in shadowed_module_items.clone().iter().cloned() {
                         if is_coproduct_wire_contract_row(
                             item.clone(),
-                            module_items.clone(),
+                            shadowed_module_items.clone(),
                             imports.clone(),
                             source_indices.clone(),
                         ) {
@@ -5233,17 +5236,17 @@ pub fn emit_coproduct_wire_contract_validations(
 pub fn resolve_local_coproduct_wire_policy(
     coproduct_name: String,
     all_unit_variants: bool,
-    module_items: Rc<Vec<Rc<Node>>>,
+    shadowed_module_items: Rc<Vec<Rc<Node>>>,
     imports: Rc<Vec<Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<RustEnumWireSerde>> {
     {
         let contracts = Rc::new({
             let mut __result = Vec::new();
-            for item in module_items.clone().iter().cloned() {
+            for item in shadowed_module_items.clone().iter().cloned() {
                 if (is_coproduct_wire_contract_row(
                     item.clone(),
-                    module_items.clone(),
+                    shadowed_module_items.clone(),
                     imports.clone(),
                     source_indices.clone(),
                 ) && coproduct_wire_contract_targets(
@@ -11177,7 +11180,7 @@ pub fn emit_module_full(
     {
         let m = typed_module.module.clone();
         let scope = crate::v1_compiler_emit::module_emit_scope(typed_module.clone());
-        let emit_info = Rc::new(EmitGraphInfo {
+        let shadowed_emit_info = Rc::new(EmitGraphInfo {
             item_leaf_owner_modules: emit_info.item_leaf_owner_modules.clone(),
             bare_import_owner_index: emit_info.bare_import_owner_index.clone(),
             type_summaries: emit_info.type_summaries.clone(),
@@ -11274,7 +11277,7 @@ pub fn emit_module_full(
             phantom_zst_marker_owed_names(collect_phantom_zst_markers(
                 typed_module.items.clone(),
                 scope.type_env.clone(),
-                emit_info.clone(),
+                shadowed_emit_info.clone(),
             )),
         );
         let module_import_items = crate::v1_std_core::module_imports(m.clone());
@@ -11358,7 +11361,7 @@ pub fn emit_module_full(
                     registry.clone(),
                     scope.clone(),
                     shared_types.clone(),
-                    emit_info.clone(),
+                    shadowed_emit_info.clone(),
                     wire_contract_item.clone(),
                     scoped_data_items.clone(),
                     wire_context_items.clone(),
@@ -11374,7 +11377,7 @@ pub fn emit_module_full(
         let prelude = emit_prelude(this_module_name.clone());
         let rendered_imports = emit_imports(
             crate::v1_std_core::module_imports(m.clone()),
-            emit_info.clone(),
+            shadowed_emit_info.clone(),
             registry.clone(),
             local_type_names.clone(),
             export_sets.clone(),
@@ -11424,7 +11427,7 @@ pub fn emit_module_full(
             typed_module.items.clone(),
             unlisted_type_names,
             crate::v1_compiler_infer_env::authored_name(scope.type_env.clone(), m.clone()),
-            emit_info.clone(),
+            shadowed_emit_info.clone(),
             registry.clone(),
             local_type_names.clone(),
             already_imported_names,
@@ -11636,7 +11639,7 @@ pub fn emit_module_full(
         let phantom_zst_markers = emit_module_phantom_zst_markers(
             typed_module.items.clone(),
             scope.type_env.clone(),
-            emit_info.clone(),
+            shadowed_emit_info.clone(),
         );
         let phantom_section = if (phantom_zst_markers.clone() == "".to_string()) {
             "".to_string()
@@ -16601,7 +16604,7 @@ pub fn emit_typed_item(
     emit_info: Rc<EmitGraphInfo>,
     wire_contract_item: Option<Rc<Node>>,
     data_items: Rc<HashMap<String, Rc<Vec<Rc<Node>>>>>,
-    module_items: Rc<Vec<Rc<Node>>>,
+    shadowed_module_items: Rc<Vec<Rc<Node>>>,
     imports: Rc<Vec<Rc<Node>>>,
     export_sets: Rc<HashMap<String, Rc<HashMap<String, bool>>>>,
     typed_modules: Rc<Vec<Rc<TypedModule>>>,
@@ -16668,7 +16671,7 @@ pub fn emit_typed_item(
                                 emit_info.clone(),
                                 wire_contract_item,
                                 data_items,
-                                module_items.clone(),
+                                shadowed_module_items.clone(),
                                 imports.clone(),
                             ),
                         }
@@ -17056,7 +17059,9 @@ pub fn emit_typed_item(
                         shared_types.clone(),
                         env.clone(),
                         emit_info.clone(),
-                        crate::v1_compiler_infer_service::service_data_values(module_items.clone()),
+                        crate::v1_compiler_infer_service::service_data_values(
+                            shadowed_module_items.clone(),
+                        ),
                         service_imported_data_values(
                             module_name.clone(),
                             module_index.clone(),
@@ -17402,7 +17407,7 @@ pub fn emit_type_def_from_connective(
     emit_info: Rc<EmitGraphInfo>,
     wire_contract_item: Option<Rc<Node>>,
     data_items: Rc<HashMap<String, Rc<Vec<Rc<Node>>>>>,
-    module_items: Rc<Vec<Rc<Node>>>,
+    shadowed_module_items: Rc<Vec<Rc<Node>>>,
     imports: Rc<Vec<Rc<Node>>>,
 ) -> String {
     {
@@ -17603,7 +17608,7 @@ pub fn emit_type_def_from_connective(
                             let serde_policy = resolve_emission_coproduct_wire_policy(
                                 item_text.clone(),
                                 item.clone(),
-                                module_items,
+                                shadowed_module_items,
                                 imports,
                                 wire_contract_item,
                                 data_items,
@@ -17670,23 +17675,24 @@ pub fn emit_type_def_from_connective(
                                 serde_policy.clone(),
                                 emit_info.clone(),
                             );
-                            let validations = if (clone_bound_refusal.clone() == "".to_string()) {
-                                validations.clone()
-                            } else {
-                                if (validations.clone() == "".to_string()) {
-                                    clone_bound_refusal.clone()
+                            let shadowed_validations =
+                                if (clone_bound_refusal.clone() == "".to_string()) {
+                                    validations.clone()
                                 } else {
-                                    v1_rt::concat(
-                                        v1_rt::concat(validations.clone(), "\n".to_string()),
-                                        clone_bound_refusal.clone(),
-                                    )
-                                }
-                            };
-                            if (validations.clone() == "".to_string()) {
+                                    if (validations.clone() == "".to_string()) {
+                                        clone_bound_refusal.clone()
+                                    } else {
+                                        v1_rt::concat(
+                                            v1_rt::concat(validations.clone(), "\n".to_string()),
+                                            clone_bound_refusal.clone(),
+                                        )
+                                    }
+                                };
+                            if (shadowed_validations.clone() == "".to_string()) {
                                 enum_text.clone()
                             } else {
                                 v1_rt::concat(
-                                    v1_rt::concat(validations.clone(), "\n".to_string()),
+                                    v1_rt::concat(shadowed_validations.clone(), "\n".to_string()),
                                     enum_text.clone(),
                                 )
                             }
@@ -17743,13 +17749,13 @@ impl RecordLiteralPhantom {
 }
 
 pub fn record_literal_phantom_field(
-    resolved_type: Rc<Node>,
+    shadowed_resolved_type: Rc<Node>,
     emit_info: Rc<EmitGraphInfo>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<RecordLiteralPhantom> {
     match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(
         emit_info.type_decl_items.clone(),
-        resolved_type,
+        shadowed_resolved_type,
         source_indices.clone(),
     ))
     .clone()
@@ -21815,7 +21821,7 @@ pub fn emit_func_def(
             params.clone(),
         );
         let si = scope.type_env.source_indices.clone();
-        let body_scope =
+        let shadowed_body_scope =
             uses.iter()
                 .cloned()
                 .fold(body_scope.clone(), |s: Rc<InferScope>, u: Rc<Node>| {
@@ -21873,7 +21879,7 @@ pub fn emit_func_def(
                     name.clone(),
                     params.clone(),
                     registry.clone(),
-                    body_scope.clone(),
+                    shadowed_body_scope.clone(),
                     v1_rt::int_add(depth.clone(), 1),
                     shared_types.clone(),
                     emit_info.clone(),
@@ -21920,7 +21926,7 @@ pub fn emit_func_def(
         let body_str = emit_func_body(
             body.clone(),
             registry.clone(),
-            body_scope.clone(),
+            shadowed_body_scope.clone(),
             v1_rt::int_add(depth.clone(), 1),
             shared_types.clone(),
             emit_info.clone(),
@@ -22698,10 +22704,10 @@ pub fn needs_reference_node(
         true
     } else {
         {
-            let is_copy = (is_rust_value_type(n.clone(), source_indices)
+            let shadowed_is_copy = (is_rust_value_type(n.clone(), source_indices)
                 || (crate::v1_compiler_infer_types::is_product_type(n.clone())
                     && ((n.children.clone().len() as i64) == 0)));
-            (is_copy.clone() == false)
+            (shadowed_is_copy.clone() == false)
         }
     }
 }
@@ -25392,7 +25398,7 @@ pub fn effective_variant_parent_from_resolved(
 pub fn effective_variant_parent(
     name: String,
     binding_kind: Option<Rc<VarBindingKind>>,
-    resolved_type: Option<Rc<InferredNode>>,
+    shadowed_resolved_type: Option<Rc<InferredNode>>,
     emit_info: Rc<EmitGraphInfo>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
@@ -25414,18 +25420,20 @@ pub fn effective_variant_parent(
             };
             match cached.clone() {
                 Some(parent) => Some(parent.clone()),
-                std::option::Option::None => match resolved_type.clone().as_deref().cloned() {
-                    Some(InferredNode::Resolved { node: rt, .. }) => {
-                        effective_variant_parent_from_resolved(
-                            leaf_name.clone(),
-                            rt.clone(),
-                            binding_kind.clone(),
-                            emit_info.clone(),
-                            source_indices,
-                        )
+                std::option::Option::None => {
+                    match shadowed_resolved_type.clone().as_deref().cloned() {
+                        Some(InferredNode::Resolved { node: rt, .. }) => {
+                            effective_variant_parent_from_resolved(
+                                leaf_name.clone(),
+                                rt.clone(),
+                                binding_kind.clone(),
+                                emit_info.clone(),
+                                source_indices,
+                            )
+                        }
+                        _ => variant_parent_from_binding_kind(binding_kind.clone()),
                     }
-                    _ => variant_parent_from_binding_kind(binding_kind.clone()),
-                },
+                }
             }
         }
     }
@@ -25487,8 +25495,10 @@ pub fn emit_value_ref_ident(
     }
 }
 
-pub fn emit_none_keyword_for_resolved_type(resolved_type: Option<Rc<InferredNode>>) -> String {
-    match resolved_type.clone().as_deref().cloned() {
+pub fn emit_none_keyword_for_resolved_type(
+    shadowed_resolved_type: Option<Rc<InferredNode>>,
+) -> String {
+    match shadowed_resolved_type.clone().as_deref().cloned() {
         Some(InferredNode::Resolved { node: rt, .. }) => match rt.return_cardinality.clone() {
             Cardinality::CardOptional => {
                 crate::v1_compiler_emit::emit_keyword("null".to_string(), RenderTarget::Rust)
@@ -25509,7 +25519,7 @@ pub fn emit_none_keyword_for_resolved_type(resolved_type: Option<Rc<InferredNode
 pub fn emit_var_ref(
     name: String,
     binding_kind: Option<Rc<VarBindingKind>>,
-    resolved_type: Option<Rc<InferredNode>>,
+    shadowed_resolved_type: Option<Rc<InferredNode>>,
     shared_types: Rc<BTreeSet<String>>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     emit_info: Rc<EmitGraphInfo>,
@@ -25522,7 +25532,7 @@ pub fn emit_var_ref(
         let variant_parent = effective_variant_parent(
             resolved_name.clone(),
             binding_kind.clone(),
-            resolved_type.clone(),
+            shadowed_resolved_type.clone(),
             emit_info.clone(),
             source_indices,
         );
@@ -25530,7 +25540,7 @@ pub fn emit_var_ref(
             || (leaf_name.clone() == "None".to_string()))
             && (variant_parent.clone() == std::option::Option::None))
         {
-            emit_none_keyword_for_resolved_type(resolved_type.clone())
+            emit_none_keyword_for_resolved_type(shadowed_resolved_type.clone())
         } else {
             if ((leaf_name.clone() == "true".to_string())
                 || (leaf_name.clone() == "false".to_string()))
@@ -25629,7 +25639,7 @@ pub fn emit_var_ref(
                                                 if moves_by_value.clone() {
                                                     ident.clone()
                                                 } else {
-                                                    match resolved_type.clone() {
+                                                    match shadowed_resolved_type.clone() {
     Some(_) => crate::v1_compiler_emit_core_support::apply_type_template1(sharing.clone_value.clone(), ident.clone()),
     _ => ident.clone(),
 }
@@ -25649,7 +25659,7 @@ pub fn emit_var_ref(
                                     let ident_str = if moves_by_value.clone() {
                                         ident.clone()
                                     } else {
-                                        match resolved_type.clone() {
+                                        match shadowed_resolved_type.clone() {
     Some(_) => crate::v1_compiler_emit_core_support::apply_type_template1(sharing.clone_value.clone(), ident.clone()),
     _ => ident.clone(),
 }
@@ -28006,13 +28016,14 @@ pub fn is_enum_type_name(
 
 pub fn contextual_variant_parent_from_type_name(
     variant_name: String,
-    resolved_type: Rc<Node>,
+    shadowed_resolved_type: Rc<Node>,
     emit_info: Rc<EmitGraphInfo>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
     {
-        let rt_name = crate::v1_std_core::authored_name_at(source_indices, resolved_type.clone());
-        if (((resolved_type.ident_span.clone() != std::option::Option::None)
+        let rt_name =
+            crate::v1_std_core::authored_name_at(source_indices, shadowed_resolved_type.clone());
+        if (((shadowed_resolved_type.ident_span.clone() != std::option::Option::None)
             && (rt_name.clone() != variant_name.clone()))
             && match (*crate::v1_compiler_infer_emit_info::variant_belongs_to_enum(
                 emit_info.type_summaries.clone(),
@@ -28034,18 +28045,18 @@ pub fn contextual_variant_parent_from_type_name(
 
 pub fn contextual_variant_parent_absent(
     variant_name: String,
-    resolved_type: Rc<Node>,
+    shadowed_resolved_type: Rc<Node>,
     emit_info: Rc<EmitGraphInfo>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
-    match resolved_type.return_cardinality.clone() {
+    match shadowed_resolved_type.return_cardinality.clone() {
         Cardinality::CardOptional => {
             if is_optional_variant_name(variant_name.clone()) {
                 Some("Optional".to_string())
             } else {
                 contextual_variant_parent_from_type_name(
                     variant_name.clone(),
-                    resolved_type.clone(),
+                    shadowed_resolved_type.clone(),
                     emit_info.clone(),
                     source_indices.clone(),
                 )
@@ -28053,7 +28064,7 @@ pub fn contextual_variant_parent_absent(
         }
         _ => contextual_variant_parent_from_type_name(
             variant_name.clone(),
-            resolved_type.clone(),
+            shadowed_resolved_type.clone(),
             emit_info.clone(),
             source_indices.clone(),
         ),
@@ -28063,7 +28074,7 @@ pub fn contextual_variant_parent_absent(
 pub fn contextual_variant_parent(
     variant_name: String,
     parent_enum: Option<String>,
-    resolved_type: Rc<Node>,
+    shadowed_resolved_type: Rc<Node>,
     emit_info: Rc<EmitGraphInfo>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
@@ -28086,7 +28097,7 @@ pub fn contextual_variant_parent(
         }
         std::option::Option::None => contextual_variant_parent_absent(
             variant_name.clone(),
-            resolved_type,
+            shadowed_resolved_type,
             emit_info.clone(),
             source_indices,
         ),
@@ -30225,9 +30236,9 @@ pub fn lambda_scope_from_children(
         let param_type = match param_nodes.clone().get((idx.clone()) as usize).cloned() {
             Some(pn) => match pn.inferred.clone().as_deref().cloned() {
                 Some(InferredNode::Resolved {
-                    node: resolved_type,
+                    node: shadowed_resolved_type,
                     ..
-                }) => resolved_type.clone(),
+                }) => shadowed_resolved_type.clone(),
                 _ => type_variable_node("lambda_param".to_string()),
             },
             std::option::Option::None => type_variable_node("lambda_param".to_string()),
@@ -36113,28 +36124,29 @@ pub fn find_unique_struct_name_by_fields(
 pub fn record_lit_variant_parent(
     variant_surface_name: String,
     bare_parent_enum: Option<String>,
-    resolved_type: Rc<Node>,
+    shadowed_resolved_type: Rc<Node>,
     emit_info: Rc<EmitGraphInfo>,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
     match contextual_variant_parent(
         variant_surface_name.clone(),
         bare_parent_enum.clone(),
-        resolved_type.clone(),
+        shadowed_resolved_type.clone(),
         emit_info.clone(),
         si.clone(),
     ) {
         Some(context_parent) => Some(context_parent.clone()),
         std::option::Option::None => {
-            let rt_is_type_var = if (resolved_type.inferred.clone() != std::option::Option::None) {
-                is_type_variable(resolved_type.inferred.clone().clone().unwrap())
-            } else {
-                false
-            };
+            let rt_is_type_var =
+                if (shadowed_resolved_type.inferred.clone() != std::option::Option::None) {
+                    is_type_variable(shadowed_resolved_type.inferred.clone().clone().unwrap())
+                } else {
+                    false
+                };
             let rt_name = crate::v1_std_core::qualified_last_segment(
-                crate::v1_std_core::authored_name_at(si.clone(), resolved_type.clone()),
+                crate::v1_std_core::authored_name_at(si.clone(), shadowed_resolved_type.clone()),
             );
-            if (((((resolved_type.ident_span.clone() != std::option::Option::None)
+            if (((((shadowed_resolved_type.ident_span.clone() != std::option::Option::None)
                 && (rt_name.clone() != variant_surface_name.clone()))
                 && !rt_is_type_var.clone())
                 && (rt_name.clone() != "Error".to_string()))
@@ -36165,7 +36177,7 @@ pub fn emit_typed_record_lit(
     type_name: Option<String>,
     fields: Rc<Vec<Rc<Node>>>,
     parent_enum: Option<String>,
-    resolved_type: Rc<Node>,
+    shadowed_resolved_type: Rc<Node>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     scope: Rc<InferScope>,
     depth: i64,
@@ -36175,7 +36187,7 @@ pub fn emit_typed_record_lit(
     {
         let struct_name = explicit_record_struct_name(
             type_name.clone(),
-            resolved_type.clone(),
+            shadowed_resolved_type.clone(),
             shared_types.clone(),
             scope.type_env.source_indices.clone(),
         );
@@ -36184,9 +36196,9 @@ pub fn emit_typed_record_lit(
             std::option::Option::None => {
                 let rt_name = crate::v1_std_core::authored_name_at(
                     scope.type_env.source_indices.clone(),
-                    resolved_type.clone(),
+                    shadowed_resolved_type.clone(),
                 );
-                if ((resolved_type.ident_span.clone() != std::option::Option::None)
+                if ((shadowed_resolved_type.ident_span.clone() != std::option::Option::None)
                     && (crate::v1_compiler_infer_emit_info::type_summary_decided(
                         emit_info.type_summaries.clone(),
                         rt_name.clone(),
@@ -36216,9 +36228,9 @@ pub fn emit_typed_record_lit(
         match bare_qualified_name.clone() {
             std::option::Option::None => {
                 let is_product =
-                    crate::v1_compiler_infer_types::is_product_type(resolved_type.clone());
+                    crate::v1_compiler_infer_types::is_product_type(shadowed_resolved_type.clone());
                 if (is_product.clone()
-                    && (resolved_type.ident_span.clone() == std::option::Option::None))
+                    && (shadowed_resolved_type.ident_span.clone() == std::option::Option::None))
                 {
                     if ((fields.clone().len() as i64) == 1) {
                         match fields.clone().first().cloned() {
@@ -36445,7 +36457,7 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                 } else {
                     {
                         let resolved_struct = crate::v1_compiler_infer_resolve::resolve_node(
-                            resolved_type.clone(),
+                            shadowed_resolved_type.clone(),
                             scope.type_env.clone(),
                             scope.module_name.clone(),
                         )
@@ -36486,7 +36498,7 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                 let effective_parent = record_lit_variant_parent(
                     variant_surface_name.clone(),
                     bare_parent_enum.clone(),
-                    resolved_type.clone(),
+                    shadowed_resolved_type.clone(),
                     emit_info.clone(),
                     si.clone(),
                 );
@@ -36572,7 +36584,7 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                 let optional_variant = (is_optional_variant_name(variant_leaf.clone())
                     && ((is_optional_parent(bare_parent_enum.clone())
                         || is_optional_parent(effective_parent.clone()))
-                        || (resolved_type.return_cardinality.clone()
+                        || (shadowed_resolved_type.return_cardinality.clone()
                             == Cardinality::CardOptional)));
                 let rust_tn = if optional_variant.clone() {
                     rust_optional_variant_spelling(variant_leaf.clone())
@@ -36588,7 +36600,7 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                         rust_tn.clone(),
                         ctor_name.clone(),
                         effective_parent.clone(),
-                        resolved_type.clone(),
+                        shadowed_resolved_type.clone(),
                         fields.clone(),
                         shared_types.clone(),
                         emit_info.clone(),
@@ -36629,7 +36641,7 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                         {
                             let host_freemonoid_carrier = crate::v1_std_core::authored_name_at(
                                 si.clone(),
-                                resolved_type.clone(),
+                                shadowed_resolved_type.clone(),
                             );
                             match rust_seed_host_freemonoid_empty(host_freemonoid_carrier) {
                                 Some(grounded) => grounded.clone(),
@@ -36666,7 +36678,7 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                                             crate::v1_std_core::field_init_node_value(f.clone());
                                         let val_str = emit_field_value_with_context(
                                             f_value.clone(),
-                                            resolved_type.clone(),
+                                            shadowed_resolved_type.clone(),
                                             bare_qualified_name.clone(),
                                             "0".to_string(),
                                             registry.clone(),
@@ -36717,7 +36729,7 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                                                     );
                                                 let stored_val = emit_stored_record_field(
                                                     f.clone(),
-                                                    resolved_type.clone(),
+                                                    shadowed_resolved_type.clone(),
                                                     bare_qualified_name.clone(),
                                                     variant_summary_name.clone(),
                                                     ctor_name.clone(),
@@ -36843,7 +36855,7 @@ Rc::new(vec![v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_s
                                         }
                                         std::option::Option::None => Rc::new(vec![]),
                                     };
-                                    let phantom_strs = match (*record_literal_phantom_field(resolved_type.clone(), emit_info.clone(), si.clone())).clone() {
+                                    let phantom_strs = match (*record_literal_phantom_field(shadowed_resolved_type.clone(), emit_info.clone(), si.clone())).clone() {
     RecordLiteralPhantom::RecordLiteralPhantomField => Rc::new(vec![v1_rt::concat(v1_rt::concat("    ".to_string(), rust_phantom_field_name()), ": std::marker::PhantomData,".to_string())]),
     RecordLiteralPhantom::RecordLiteralNoPhantomField => Rc::new(vec![]),
     RecordLiteralPhantom::RecordLiteralDeclarationUnresolved { cause: cause, .. } => return emit_rust_compile_error_expr(v1_rt::concat("record literal's type names no single declaration, so whether it carries a phantom field is undecided: ".to_string(), cause.clone())),
@@ -36923,7 +36935,7 @@ pub fn record_field_storage(
 
 pub fn emit_stored_record_field(
     f: Rc<Node>,
-    resolved_type: Rc<Node>,
+    shadowed_resolved_type: Rc<Node>,
     outer_type_name: Option<String>,
     summary_name: String,
     ctor_name: String,
@@ -36941,7 +36953,7 @@ pub fn emit_stored_record_field(
         let f_value = crate::v1_std_core::field_init_node_value(f.clone());
         let val_str = emit_field_value_with_context(
             f_value.clone(),
-            resolved_type,
+            shadowed_resolved_type,
             outer_type_name,
             f_name.clone(),
             registry,
@@ -41423,7 +41435,7 @@ pub fn emit_service_config_fields(
             Some(_) => true,
             std::option::Option::None => false,
         };
-        let fs = if has_svc_auth.clone() {
+        let shadowed_fs = if has_svc_auth.clone() {
             ServiceFieldSet {
                 has_rest: fs.has_rest.clone(),
                 has_shell: fs.has_shell.clone(),
@@ -41434,7 +41446,7 @@ pub fn emit_service_config_fields(
             fs.clone()
         };
         let decls = crate::v1_compiler_emit::service_field_decls(
-            fs.clone(),
+            shadowed_fs,
             crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Rust)
                 .service_fields
                 .clone(),
@@ -41536,7 +41548,7 @@ pub fn emit_service_new_method(
             Some(_) => true,
             std::option::Option::None => false,
         };
-        let fs = if has_svc_auth.clone() {
+        let shadowed_fs = if has_svc_auth.clone() {
             ServiceFieldSet {
                 has_rest: fs.has_rest.clone(),
                 has_shell: fs.has_shell.clone(),
@@ -41551,7 +41563,7 @@ pub fn emit_service_new_method(
             ServiceEndpointSupply::EndpointOperationParameter { .. } => "".to_string(),
             ServiceEndpointSupply::EndpointModuleDataLiteral { value, .. } => value.clone(),
             ServiceEndpointSupply::EndpointNotDeclared => {
-                if fs.has_rest.clone() {
+                if shadowed_fs.has_rest.clone() {
                     {
                         let fallback_is_rest = crate::v1_std_core::is_rest_transport(
                             fallback_transport.clone(),
@@ -41619,8 +41631,8 @@ pub fn emit_service_new_method(
         } else {
             t.clone()
         };
-        let ctors = crate::v1_compiler_emit::service_field_ctors(fs.clone(), t_eff);
-        let ctors = Rc::new({
+        let ctors = crate::v1_compiler_emit::service_field_ctors(shadowed_fs.clone(), t_eff);
+        let shadowed_ctors = Rc::new({
             let mut __result = Vec::new();
             for c in ctors.iter().cloned() {
                 __result.push(crate::v1_compiler_emit_core_support::apply_type_template1(
@@ -41630,13 +41642,13 @@ pub fn emit_service_new_method(
             }
             __result
         });
-        let ctors = match crate::v1_std_core::service_config_auth_source(
+        let shadowed_shadowed_ctors = match crate::v1_std_core::service_config_auth_source(
             service_item.clone(),
             source_indices.clone(),
         ) {
             Some(src) => Rc::new({
                 let mut __result = Vec::new();
-                for c in ctors.iter().cloned() {
+                for c in shadowed_ctors.iter().cloned() {
                     __result.push(if v1_rt::contains(c.clone(), "auth_token".to_string()) {
                         emit_auth_source_ctor(src.clone(), source_indices.clone())
                     } else {
@@ -41645,9 +41657,9 @@ pub fn emit_service_new_method(
                 }
                 __result
             }),
-            std::option::Option::None => ctors.clone(),
+            std::option::Option::None => shadowed_ctors.clone(),
         };
-        let inits = ctors.clone().join(&"".to_string());
+        let inits = shadowed_shadowed_ctors.clone().join(&"".to_string());
         v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
@@ -43156,7 +43168,9 @@ pub fn emit_from_key_extraction(
                         } else {
                             {
                                 let wire_ty = match tn.inferred.clone().as_deref().cloned() {
-                                    Some(InferredNode::Resolved { node: rt, .. }) => rt.clone(),
+                                    Some(InferredNode::Resolved {
+                                        node: shadowed_rt, ..
+                                    }) => shadowed_rt.clone(),
                                     _ => tn.clone(),
                                 };
                                 v1_rt::concat(v1_rt::concat("let __rest_wire: ".to_string(), render_rust_type(wire_ty, shared_types, source_indices.clone(), crate::v1_compiler_infer_emit_info::empty_emit_graph_info())), " = serde_json::from_str(&__rest_text)?;\n".to_string())
@@ -45064,7 +45078,7 @@ pub fn emit_data_def(
             scope.type_env.source_indices.clone(),
             shared_types.clone(),
         );
-        let ty_str = if preserves_declared_brand.clone() {
+        let shadowed_ty_str = if preserves_declared_brand.clone() {
             render_rust_shared_type_with_optional(
                 type_node.clone(),
                 ann_name.clone(),
@@ -45104,7 +45118,7 @@ pub fn emit_data_def(
                                     ),
                                     "() -> ".to_string(),
                                 ),
-                                ty_str.clone(),
+                                shadowed_ty_str.clone(),
                             ),
                             " { ".to_string(),
                         ),
@@ -45126,7 +45140,7 @@ pub fn emit_data_def(
                     needs_rc.clone(),
                 );
                 let kw = rust_items().func_keyword.clone();
-                v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(rust_visibility_prefix(), kw.clone()), " ".to_string()), fn_name.clone()), "() -> ".to_string()), ty_str.clone()), " {\n".to_string()), "    thread_local! {\n".to_string()), "        static CACHED: ".to_string()), ty_str.clone()), " = {\n".to_string()), body.clone()), "\n".to_string()), "        };\n".to_string()), "    }\n".to_string()), "    CACHED.with(|c: &".to_string()), ty_str.clone()), "| c.clone())\n".to_string()), "}".to_string())
+                v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(rust_visibility_prefix(), kw.clone()), " ".to_string()), fn_name.clone()), "() -> ".to_string()), shadowed_ty_str.clone()), " {\n".to_string()), "    thread_local! {\n".to_string()), "        static CACHED: ".to_string()), shadowed_ty_str.clone()), " = {\n".to_string()), body.clone()), "\n".to_string()), "        };\n".to_string()), "    }\n".to_string()), "    CACHED.with(|c: &".to_string()), shadowed_ty_str.clone()), "| c.clone())\n".to_string()), "}".to_string())
             }
         }
     }

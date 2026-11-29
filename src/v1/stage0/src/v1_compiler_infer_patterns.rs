@@ -791,12 +791,12 @@ pub fn lookup_variant_in_type(
                 }
             } else {
                 {
-                    let scrut_node =
+                    let shadowed_scrut_node =
                         expand_scrut_type_for_variant_lookup(scrut_node.clone(), env.clone());
-                    let scrut_opt =
-                        (scrut_node.return_cardinality.clone() == Cardinality::CardOptional);
-                    if (((scrut_node.connective.clone() == Connective::NoConnective)
-                        && ((scrut_node.children.clone().len() as i64) == 0))
+                    let scrut_opt = (shadowed_scrut_node.return_cardinality.clone()
+                        == Cardinality::CardOptional);
+                    if (((shadowed_scrut_node.connective.clone() == Connective::NoConnective)
+                        && ((shadowed_scrut_node.children.clone().len() as i64) == 0))
                         && (scrut_opt.clone() == false))
                     {
                         node_lookup_failed(Rc::new(vec![]))
@@ -805,18 +805,18 @@ pub fn lookup_variant_in_type(
                             let optional_cardinality_subject = (scrut_opt.clone()
                                 && (crate::v1_std_core::authored_name_at(
                                     source_indices.clone(),
-                                    scrut_node.clone(),
+                                    shadowed_scrut_node.clone(),
                                 ) != "Optional".to_string()));
                             let witness_subject =
                                 (is_witness_type_name(crate::v1_std_core::authored_name_at(
                                     source_indices.clone(),
-                                    scrut_node.clone(),
-                                )) && ((scrut_node.children.clone().len() as i64) == 1));
+                                    shadowed_scrut_node.clone(),
+                                )) && ((shadowed_scrut_node.children.clone().len() as i64) == 1));
                             if (optional_cardinality_subject.clone()
                                 && (variant_name.clone() == "Present".to_string()))
                             {
                                 node_lookup_resolved(synthesize_optional_present_variant(
-                                    scrut_node.clone(),
+                                    shadowed_scrut_node.clone(),
                                 ))
                             } else {
                                 if (optional_cardinality_subject.clone()
@@ -828,7 +828,7 @@ pub fn lookup_variant_in_type(
                                         && (variant_name.clone() == "Holds".to_string()))
                                     {
                                         node_lookup_resolved(synthesize_witness_holds_variant(
-                                            scrut_node.clone(),
+                                            shadowed_scrut_node.clone(),
                                         ))
                                     } else {
                                         if (witness_subject.clone()
@@ -836,7 +836,7 @@ pub fn lookup_variant_in_type(
                                         {
                                             node_lookup_resolved(
                                                 synthesize_witness_violates_variant(
-                                                    scrut_node.clone(),
+                                                    shadowed_scrut_node.clone(),
                                                 ),
                                             )
                                         } else {
@@ -844,7 +844,7 @@ pub fn lookup_variant_in_type(
                                                 let scrut_name =
                                                     crate::v1_std_core::authored_name_at(
                                                         source_indices.clone(),
-                                                        scrut_node.clone(),
+                                                        shadowed_scrut_node.clone(),
                                                     );
                                                 let optional_coproduct_subject = ((scrut_name
                                                     .clone()
@@ -854,21 +854,23 @@ pub fn lookup_variant_in_type(
                                                         || (variant_name.clone()
                                                             == "Absent".to_string())));
                                                 let direct_match = find_variant_child_keyed(
-                                                    scrut_node.clone(),
+                                                    shadowed_scrut_node.clone(),
                                                     variant_name.clone(),
                                                     source_indices.clone(),
                                                 );
                                                 let record_destructure = (((field_binding_count
                                                     .clone()
                                                     > 0)
-                                                    && (scrut_node.connective.clone()
+                                                    && (shadowed_scrut_node.connective.clone()
                                                         == Connective::Conj))
                                                     && (crate::v1_std_core::qualified_last_segment(
                                                         scrut_name.clone(),
                                                     )
                                                         == variant_name.clone()));
                                                 let fallback = if record_destructure.clone() {
-                                                    node_lookup_resolved(scrut_node.clone())
+                                                    node_lookup_resolved(
+                                                        shadowed_scrut_node.clone(),
+                                                    )
                                                 } else {
                                                     if (optional_coproduct_subject.clone()
                                                         && (variant_name.clone()
@@ -876,7 +878,7 @@ pub fn lookup_variant_in_type(
                                                     {
                                                         node_lookup_resolved(
                                                             synthesize_optional_present_variant(
-                                                                scrut_node.clone(),
+                                                                shadowed_scrut_node.clone(),
                                                             ),
                                                         )
                                                     } else {
@@ -887,7 +889,7 @@ pub fn lookup_variant_in_type(
                                                             node_lookup_resolved(none_type())
                                                         } else {
                                                             variant_not_found_result(
-                                                                scrut_node.clone(),
+                                                                shadowed_scrut_node.clone(),
                                                                 variant_name.clone(),
                                                                 site.clone(),
                                                                 module_name.clone(),

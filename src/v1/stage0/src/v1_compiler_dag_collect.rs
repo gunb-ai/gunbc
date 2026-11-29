@@ -195,19 +195,19 @@ pub fn dag_collect_call_formals(
                     slots.clone(),
                     |acc: Rc<HashMap<String, Rc<DagCollectSlot>>>,
                      application: Rc<ResolvedCallFormal>| {
-                        let acc = dag_collect_insert_slots(
+                        let shadowed_acc = dag_collect_insert_slots(
                             application.formal.declared_type.clone(),
-                            acc.clone(),
+                            acc,
                             collision_errors.clone(),
                         );
-                        let acc = dag_collect_insert_slots(
+                        let shadowed_shadowed_acc = dag_collect_insert_slots(
                             application.formal.declaration_bound_conformance.clone(),
-                            acc.clone(),
+                            shadowed_acc.clone(),
                             collision_errors.clone(),
                         );
                         dag_collect_insert_slots(
                             application.formal.substitution_basis.clone(),
-                            acc.clone(),
+                            shadowed_shadowed_acc.clone(),
                             collision_errors.clone(),
                         )
                     },
@@ -226,48 +226,58 @@ pub fn dag_collect_node_tree(
     collision_errors: Rc<Vec<Rc<ErrorNode>>>,
 ) -> Rc<HashMap<String, Rc<DagCollectSlot>>> {
     {
-        let slots = dag_collect_nodes_list(
-            node.children.clone(),
-            slots.clone(),
-            collision_errors.clone(),
-        );
-        let slots = if is_module_shell_node(node.clone()) {
-            slots.clone()
+        let shadowed_slots =
+            dag_collect_nodes_list(node.children.clone(), slots, collision_errors.clone());
+        let shadowed_shadowed_slots = if is_module_shell_node(node.clone()) {
+            shadowed_slots.clone()
         } else {
-            dag_collect_nodes_list(node.params.clone(), slots.clone(), collision_errors.clone())
+            dag_collect_nodes_list(
+                node.params.clone(),
+                shadowed_slots.clone(),
+                collision_errors.clone(),
+            )
         };
-        let slots =
-            dag_collect_nodes_list(node.uses.clone(), slots.clone(), collision_errors.clone());
-        let slots =
-            dag_collect_optional_node(node.body.clone(), slots.clone(), collision_errors.clone());
-        let slots = dag_collect_optional_node(
+        let shadowed_shadowed_shadowed_slots = dag_collect_nodes_list(
+            node.uses.clone(),
+            shadowed_shadowed_slots,
+            collision_errors.clone(),
+        );
+        let shadowed_shadowed_shadowed_shadowed_slots = dag_collect_optional_node(
+            node.body.clone(),
+            shadowed_shadowed_shadowed_slots,
+            collision_errors.clone(),
+        );
+        let shadowed_shadowed_shadowed_shadowed_shadowed_slots = dag_collect_optional_node(
             node.transport.clone(),
-            slots.clone(),
+            shadowed_shadowed_shadowed_shadowed_slots,
             collision_errors.clone(),
         );
-        let slots = dag_collect_nodes_list(
+        let shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_slots = dag_collect_nodes_list(
             node.properties.clone(),
-            slots.clone(),
+            shadowed_shadowed_shadowed_shadowed_shadowed_slots,
             collision_errors.clone(),
         );
-        let slots = dag_collect_optional_node(
-            node.type_annotation.clone(),
-            slots.clone(),
-            collision_errors.clone(),
-        );
-        let slots = dag_collect_match_pattern(
-            node.match_pattern.clone(),
-            slots.clone(),
-            collision_errors.clone(),
-        );
-        let slots = dag_collect_call_formals(
-            node.expr_data.clone(),
-            slots.clone(),
-            collision_errors.clone(),
-        );
+        let shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_slots =
+            dag_collect_optional_node(
+                node.type_annotation.clone(),
+                shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_slots,
+                collision_errors.clone(),
+            );
+        let shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_slots =
+            dag_collect_match_pattern(
+                node.match_pattern.clone(),
+                shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_slots,
+                collision_errors.clone(),
+            );
+        let shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_slots =
+            dag_collect_call_formals(
+                node.expr_data.clone(),
+                shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_slots,
+                collision_errors.clone(),
+            );
         dag_collect_inferred(
             node.inferred.clone(),
-            slots.clone(),
+            shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_shadowed_slots,
             collision_errors.clone(),
         )
     }
@@ -316,13 +326,10 @@ pub fn dag_collect_from_module(
     collision_errors: Rc<Vec<Rc<ErrorNode>>>,
 ) -> Rc<HashMap<String, Rc<DagCollectSlot>>> {
     {
-        let slots = dag_collect_insert_slots(
-            module.module.clone(),
-            slots.clone(),
-            collision_errors.clone(),
-        );
+        let shadowed_slots =
+            dag_collect_insert_slots(module.module.clone(), slots, collision_errors.clone());
         module.items.clone().iter().cloned().fold(
-            slots.clone(),
+            shadowed_slots.clone(),
             |s: Rc<HashMap<String, Rc<DagCollectSlot>>>, item: Rc<Node>| {
                 dag_collect_insert_slots(item.clone(), s, collision_errors.clone())
             },
