@@ -35,7 +35,7 @@ import gunbc.fleet.fleet_known_hosts_anchor {
   materialize_fleet_ssh_multiplex_directory,
   materialize_fleet_ssh_multiplex_directory_under,
   fleet_ssh_multiplex_receipt,
-  materialize_known_hosts_anchor,
+  materialize_known_hosts_anchor, materialize_known_hosts_anchor_under,
   known_hosts_materialization_receipt,
   fleet_ssh_credential_locus_label, known_hosts_file_rows, }
 import gunbc.fleet.fleet_ssh_access { fleet_automation_ssh_key, fleet_automation_ssh_key_fingerprint }
@@ -212,7 +212,10 @@ fn ssh_context_from_verified_binding_under(
   job_root: String?,
 ) -> FleetSshContextPreparation
 {
-  let materialization = materialize_known_hosts_anchor(attempt: attempt, rows: rows)
+  let materialization = match job_root {
+    Absent => materialize_known_hosts_anchor(attempt: attempt, rows: rows)
+    Present { value: root } => materialize_known_hosts_anchor_under(root: root, attempt: attempt, rows: rows)
+  }
   let multiplex = match job_root {
     Absent => materialize_fleet_ssh_multiplex_directory()
     Present { value: root } => materialize_fleet_ssh_multiplex_directory_under(runner_temp: root)

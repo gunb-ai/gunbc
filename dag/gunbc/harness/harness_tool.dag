@@ -17,6 +17,8 @@ import gunbc.compute.test_run {
   test_pattern_cli, compile_entry_cli, test_process_receipt_path, compile_process_receipt_path,
 }
 import gunbc.compute.remote_build_client { remote_test_cli, remote_compile_cli }
+import gunbc.compute.remote_build { remote_build_entry_admitted }
+import extdeps.ssh.keys { SshPublicKey }
 import gunbc.harness.harness_wire { HarnessWireBlock, WireToolUseBlock }
 import gunbc.harness.harness_tool_kind {
   HarnessTool, RunCommandTool, ReadFileTool, WriteFileTool, EditFileTool, ValidateWorktreeTool,
@@ -197,11 +199,14 @@ type HarnessToolEnvironment {
 // (srv1 lab, 2026-11-28: "detected dubious ownership" on the instance repository, the first of those writes). Its
 // validation goes to gunbc.compute.remote_build_client's remote twins of the same two entries, authenticating with
 // the dispatch-worker key handed to its unit (gunbc.compute.remote_build_client_key); identity_file is that key's
-// path in the unit's credentials directory. Ruling: gunbc.design_ruling dispatch_workers_validate_through_the_remote_build.
+// path in the unit's credentials directory; expected_key is the dispatch-worker key itself, the ONLY key the client
+// may verify that file against (another admitted key at the custody path refuses); job_root is the worker's own
+// writable directory for the client's ssh anchor and sockets, because the harness stands in the controller checkout,
+// which the worker may not write. Ruling: gunbc.design_ruling dispatch_workers_validate_through_the_remote_build.
 type HarnessValidationRoute
   = ValidationNotOffered
   | ValidationRoutedTo { repo_root: String }
-  | ValidationRoutedRemote { identity_file: String }
+  | ValidationRoutedRemote { identity_file: String, job_root: String, expected_key: SshPublicKey }
 
 
 fn harness_tool_environment(
@@ -793,7 +798,7 @@ fn harness_execute_tool_use(
                     },
                   )
                 ValidationRoutedTo { repo_root: _ } => harness_validate_worktree_step(environment: environment, block: block)
-                ValidationRoutedRemote { identity_file: _ } => harness_validate_worktree_step(environment: environment, block: block)
+                ValidationRoutedRemote { identity_file: _, job_root: _, expected_key: _ } => harness_validate_worktree_step(environment: environment, block: block)
               }
           }
       }
@@ -858,7 +863,12 @@ fn harness_validate_worktree_step(environment: HarnessToolEnvironment, block: Ha
   }
 }
 
-// WHERE THE SUBMISSION GOES IS THE ROUTE'S, AND BOTH ROUTES WRITE THE SAME RECEIPT NAMES. The remote twins
+// WHERE THE SUBMISSION GOES IS THE ROUTE'S, AND BOTH ROUTES ANSWER THE SAME INPUTS THE SAME WAY. A compile entry the
+// remote route cannot carry (gunbc.compute.remote_build remote_build_entry_admitted: a .dag under dag/, the rule the
+// serving side decodes by) is refused here, before either route, so a target is never accepted on one route and
+// refused on the other; and a test selection that plans no claim fails on both (gunbc.compute.test_run
+// test_run_succeeded requires a module that ran, as the remote client already refuses an empty selection).
+// BOTH ROUTES WRITE THE SAME RECEIPT NAMES. The remote twins
 // (gunbc.compute.remote_build_client remote_test_cli / remote_compile_cli) take the same worktree, pattern or entry
 // and receipt path as the local entries and return the same ProcessExit, so the outcome below reads one shape. They
 // are called with this process's working directory as their job root's parent, which is why a dedicated worker
@@ -870,19 +880,25 @@ fn harness_validate_worktree(environment: HarnessToolEnvironment, kind: String, 
       exit: match environment.validation {
         ValidationRoutedTo { repo_root } =>
           test_pattern_cli(repo_root: repo_root, worktree: worktree, pattern: target, receipt_path: test_process_receipt_path(worktree: worktree))
-        ValidationRoutedRemote { identity_file } =>
-          remote_test_cli(worktree: worktree, pattern: target, receipt_path: test_process_receipt_path(worktree: worktree), identity_file: Present { value: identity_file })
+        ValidationRoutedRemote { identity_file, job_root, expected_key } =>
+          remote_test_cli(worktree: worktree, pattern: target, receipt_path: test_process_receipt_path(worktree: worktree), identity_file: Present { value: identity_file }, job_root: Present { value: job_root }, expected_key: Present { value: expected_key })
         ValidationNotOffered => ExitFailure { code: 2, reason: harness_validation_not_offered_detail }
       },
       receipt_path: test_process_receipt_path(worktree: worktree),
     )
+  } else if kind == "compile" && !remote_build_entry_admitted(entry: target) {
+    ToolRefused {
+      disposition: ToolEffectRefused {
+        detail: join(["validate_worktree compile target must be an entry .dag file under dag/, relative to the worktree (its import closure may reach src/v2); got: ", target], ""),
+      },
+    }
   } else if kind == "compile" {
     harness_validation_outcome(
       exit: match environment.validation {
         ValidationRoutedTo { repo_root } =>
           compile_entry_cli(repo_root: repo_root, worktree: worktree, entry: target, receipt_path: compile_process_receipt_path(worktree: worktree))
-        ValidationRoutedRemote { identity_file } =>
-          remote_compile_cli(worktree: worktree, entry: target, receipt_path: compile_process_receipt_path(worktree: worktree), identity_file: Present { value: identity_file })
+        ValidationRoutedRemote { identity_file, job_root, expected_key } =>
+          remote_compile_cli(worktree: worktree, entry: target, receipt_path: compile_process_receipt_path(worktree: worktree), identity_file: Present { value: identity_file }, job_root: Present { value: job_root }, expected_key: Present { value: expected_key })
         ValidationNotOffered => ExitFailure { code: 2, reason: harness_validation_not_offered_detail }
       },
       receipt_path: compile_process_receipt_path(worktree: worktree),

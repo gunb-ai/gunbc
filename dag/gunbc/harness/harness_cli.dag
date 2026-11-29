@@ -37,7 +37,7 @@ import gunbc.serving.turn_admission {
 }
 import gunbc.harness.harness_seat_pointer { harness_seat_pointer_path, harness_seat_pointer_json }
 import gunbc.harness.harness_operator_route { OperatorCredentialCustody, OperatorCredentialHandedByManager, OperatorCredentialInHome, OperatorCredentialUnlocated, operator_credential_custody }
-import gunbc.compute.remote_build_client_key { remote_build_dispatch_worker_identity_file, remote_build_dispatch_worker_key_admitted }
+import gunbc.compute.remote_build_client_key { RemoteBuildClientKey, remote_build_client_key_dispatch_worker, remote_build_dispatch_worker_identity_file }
 import gunbc.serving.caller_retry_contract { caller_backlog_wire, serving_route_caller_backlog }
 import gunbc.harness.harness_seat { harness_turn_request, harness_seat_pointer_of,
   HarnessSeatBinding, HarnessSeatBound, HarnessSeatPending, HarnessSeatRefused, HarnessHostedBound, HarnessOperatorBound, harness_bind_seat, harness_bind_hosted,
@@ -936,21 +936,30 @@ fn harness_durable_worker_cli(
 // hands it under exactly this condition). A service user's worker reads its own home and owns the instance
 // repository, so the local route serves it. An unlocated custody is no worker the launcher started; it keeps the
 // local route, whose own refusal names what is missing.
-fn harness_worker_validation_route_of(repo_root: String, remote_build_key_admitted: Bool, custody: OperatorCredentialCustody) -> HarnessValidationRoute {
-  if !remote_build_key_admitted {
-    ValidationRoutedTo { repo_root: repo_root }
-  } else {
-    match custody {
-      OperatorCredentialHandedByManager { directory } =>
-        ValidationRoutedRemote { identity_file: join([directory as String, "/", remote_build_dispatch_worker_identity_file.identifier as String], "") }
-      OperatorCredentialInHome { home: _ } => ValidationRoutedTo { repo_root: repo_root }
-      OperatorCredentialUnlocated => ValidationRoutedTo { repo_root: repo_root }
-    }
+fn harness_worker_validation_route_of(repo_root: String, dispatch_worker_key: RemoteBuildClientKey?, custody: OperatorCredentialCustody, worker_state_directory: String) -> HarnessValidationRoute {
+  match dispatch_worker_key {
+    Absent => ValidationRoutedTo { repo_root: repo_root }
+    Present { value: key } =>
+      match custody {
+        OperatorCredentialHandedByManager { directory } =>
+          ValidationRoutedRemote {
+            identity_file: join([directory as String, "/", remote_build_dispatch_worker_identity_file.identifier as String], ""),
+            job_root: join([worker_state_directory, "/", harness_worker_remote_build_job_root_child], ""),
+            expected_key: key.public_key,
+          }
+        OperatorCredentialInHome { home: _ } => ValidationRoutedTo { repo_root: repo_root }
+        OperatorCredentialUnlocated => ValidationRoutedTo { repo_root: repo_root }
+      }
   }
 }
 
-fn harness_worker_validation_route(repo_root: String) -> HarnessValidationRoute {
-  harness_worker_validation_route_of(repo_root: repo_root, remote_build_key_admitted: remote_build_dispatch_worker_key_admitted(), custody: operator_credential_custody())
+// THE REMOTE CLIENT'S OWN DIRECTORY, under the worker's private attempt state (the directory its request scratch and
+// job output already live in, which the dedicated worker owns): the ssh known-hosts anchor and control sockets the
+// client materializes go here, never into the controller checkout the harness stands in.
+data harness_worker_remote_build_job_root_child: String = "remote-build"
+
+fn harness_worker_validation_route(repo_root: String, worker_state_directory: String) -> HarnessValidationRoute {
+  harness_worker_validation_route_of(repo_root: repo_root, dispatch_worker_key: remote_build_client_key_dispatch_worker, custody: operator_credential_custody(), worker_state_directory: worker_state_directory)
 }
 
 // WHICH TURN A WORKER ENTRY RUNS: the first one from the brief, or the resume of a session its own
@@ -988,7 +997,7 @@ fn harness_worker_turn_cli(
         Present { value: pointer_detail } => harness_seat_pointer_refused_exit(binding: binding, detail: pointer_detail)
         Absent => {
           let config = harness_worker_config(
-              validation: harness_worker_validation_route(repo_root: repo_root),
+              validation: harness_worker_validation_route(repo_root: repo_root, worker_state_directory: path_parent_directory(path: request_scratch_path)),
               worktree: worktree as FilePath,
               timeout_program: timeout_program as FilePath,
               request_scratch_path: request_scratch_path as FilePath,

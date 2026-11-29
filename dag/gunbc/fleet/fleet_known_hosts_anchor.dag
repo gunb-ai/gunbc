@@ -453,8 +453,19 @@ fn fleet_known_hosts_registry_identity() -> ContentHash {
 // rented inventory's host keys are another, and a path that named only the fleet's would let two
 // registries share a file.
 fn known_hosts_anchor_path(attempt: FleetSshAttemptIdentity, registry_identity: ContentHash) -> NonEmptyStr {
+  known_hosts_anchor_path_under(root: known_hosts_anchor_default_root, attempt: attempt, registry_identity: registry_identity)
+}
+
+// THE SAME FILE UNDER A CALLER-NAMED ROOT. The default root is the relative target/ of the directory a
+// run stands in (CI and a checkout-run client); a caller that stands in a directory it may not write --
+// a dedicated dispatch worker, whose harness runs in the controller checkout it does not own
+// (gunbc.roadmap.dispatch_worker_unit_confinement dispatch_pane_working_directory) -- names its own
+// writable root instead. One spelling of the name either way.
+data known_hosts_anchor_default_root: String = "target"
+
+fn known_hosts_anchor_path_under(root: String, attempt: FleetSshAttemptIdentity, registry_identity: ContentHash) -> NonEmptyStr {
   join([
-    "target/fleet-ssh-attempt-", attempt as String,
+    root, "/fleet-ssh-attempt-", attempt as String,
     "-known-hosts-", serialize_content_hash(hash: registry_identity) as String,
   ], "") as NonEmptyStr
 }
@@ -480,6 +491,11 @@ fn fleet_known_hosts_anchor_path(attempt: FleetSshAttemptIdentity) -> NonEmptySt
 // successful write to the wrong place is exactly the failure mode this replaces.
 fn materialize_known_hosts_anchor(attempt: FleetSshAttemptIdentity, rows: List<KnownHostKeyRow>) -> KnownHostsMaterializationOutcome
 {
+  materialize_known_hosts_anchor_under(root: known_hosts_anchor_default_root, attempt: attempt, rows: rows)
+}
+
+fn materialize_known_hosts_anchor_under(root: String, attempt: FleetSshAttemptIdentity, rows: List<KnownHostKeyRow>) -> KnownHostsMaterializationOutcome
+{
   if length(rows) == 0 {
     KnownHostsRefused {
       first: "known-hosts materialization refused: the enrollment registry is empty, so there is no host key to anchor to and every fleet SSH leg would be unverified",
@@ -493,7 +509,7 @@ fn materialize_known_hosts_anchor(attempt: FleetSshAttemptIdentity, rows: List<K
     Absent => {
     let fragment = canonical_known_hosts_fragment(rows: rows)
     let registry_identity = canonical_known_hosts_identity(rows: rows)
-    let path = known_hosts_anchor_path(attempt: attempt, registry_identity: registry_identity)
+    let path = known_hosts_anchor_path_under(root: root, attempt: attempt, registry_identity: registry_identity)
     let existing = Filesystem.Read(path: path as String)
     let already = existing.success && existing.content == fragment
     let written = if already { true } else {

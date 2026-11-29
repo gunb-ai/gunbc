@@ -22,7 +22,8 @@ import extdeps.systemd {
 import extdeps.systemd.unit_file { systemd_system_credstore_directory }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_home_directory }
 import gunbc.harness.harness_operator_credential { OperatorCredentialFile, operator_route_credential_file, operator_route_certificate_file }
-import gunbc.compute.remote_build_client_key { remote_build_dispatch_worker_identity_file, remote_build_dispatch_worker_key_admitted }
+import gunbc.compute.remote_build_client_key { RemoteBuildClientKey, remote_build_client_key_dispatch_worker, remote_build_dispatch_worker_identity_file }
+import extdeps.ssh.keys { SshPublicKey }
 import extdeps.systemd.systemd_run { EmptyCapabilityBoundingSet, NamedUnitSetting, SystemdRunProperty }
 import gunbc.compute.unit_bounds { UnitProcessBounds, compute_grant_unit_properties }
 import gunbc.roadmap.roadmap_attempt_occurrence { UnitLaunchManagerRoute, UnitRunOnSystemManager, UnitRunOnUserManager }
@@ -207,25 +208,13 @@ fn dispatch_worker_git_trust_environment(instance: HostDashboardInstance, attemp
   }
 }
 
-// THE HARNESS WORKER RUNS WHERE IT MAY WRITE. It loads its modules by absolute --source-root and --entry
-// (gunbc.roadmap.roadmap_dispatch_actuator gunbc_harness_spawn_argv), so its working directory names no module. A
-// service-user worker owns the instance repository and keeps it. A dedicated worker account cannot write the
-// instance repository (it is the service user's), so any working-directory-relative write it makes there is refused
-// -- and the remote-build client it validates through (gunbc.compute.remote_build_client) keeps its ssh job root,
-// known-hosts anchor and control sockets under a RELATIVE target/ of the directory it runs in, relative because an
-// absolute socket path under an attempt worktree overflows sun_path. Its working directory is therefore its own
-// worktree, as every other provider's already is.
 fn dispatch_pane_working_directory(
   provider: DispatchCliProvider,
   instance: HostDashboardInstance,
   worktree_path: String,
 ) -> String {
   match provider {
-    GunbcHarnessProvider =>
-      match instance.worker {
-        WorkerIsServiceUser => instance.repo_root as String
-        WorkerDedicatedAccount => worktree_path
-      }
+    GunbcHarnessProvider => instance.repo_root as String
     ReplayDispatchProvider => instance.repo_root as String
     ClaudeCodeProvider => worktree_path
     CodexDispatchProvider => worktree_path
@@ -392,10 +381,7 @@ fn dispatch_worker_handed_set(
           p => HandedEntry { role: HandedReadOnly { missing_ok: false }, path: p },
         ),
       ),
-      map(
-        dispatch_worker_credentials(instance: instance),
-        c => HandedEntry { role: HandedCredentialSource { identifier: c.identifier }, path: c.credstore_path as String },
-      ),
+      dispatch_worker_credential_entries(credentials: dispatch_worker_credentials(instance: instance)),
     ),
   )
 }
@@ -418,6 +404,11 @@ type DispatchWorkerCredential {
   identifier: NonEmptyStr
   custody_source: NonEmptyStr
   credstore_path: NonEmptyStr
+  // THE PUBLIC HALF THE STAGED FILE MUST DERIVE TO, when the credential is a key with one declared row: the deploy
+  // derives the staged copy's public half and refuses to install it unless it is exactly this key
+  // (gunbc.host.host_effect_realize credstore_copy_bracket), so another key placed at the custody path -- even one the
+  // remote-build door also admits -- is never handed to the worker as this one. Absent for a file that is not a key.
+  expected_public_key: SshPublicKey?
 }
 
 // THE CREDSTORE COPY'S PATH, ONE SPELLING: <credstore>/<identifier>-<instance id>. The deploy installs the copy here
@@ -431,11 +422,28 @@ fn dispatch_worker_credential(instance: HostDashboardInstance, file: OperatorCre
     identifier: file.identifier,
     custody_source: join([fleet_posix_home_directory(login: instance.directory_owner.user) as String, "/", file.relative_path as String], "") as NonEmptyStr,
     credstore_path: dispatch_worker_credstore_path(instance: instance, file: file),
+    expected_public_key: none,
   }
 }
 
+fn dispatch_worker_key_credential(instance: HostDashboardInstance, file: OperatorCredentialFile, key: SshPublicKey) -> DispatchWorkerCredential {
+  let base = dispatch_worker_credential(instance: instance, file: file)
+  DispatchWorkerCredential {
+    identifier: base.identifier,
+    custody_source: base.custody_source,
+    credstore_path: base.credstore_path,
+    expected_public_key: Present { value: key },
+  }
+}
+
+// THE HANDED-SET ENTRIES FOR A CREDENTIAL LIST: one credential source per credential, loaded under its identifier from
+// its credstore copy. Apart from the instance so a claim can render LoadCredential= for either state of the key row.
+fn dispatch_worker_credential_entries(credentials: List<DispatchWorkerCredential>) -> List<HandedEntry> {
+  map(credentials, c => HandedEntry { role: HandedCredentialSource { identifier: c.identifier }, path: c.credstore_path as String })
+}
+
 fn dispatch_worker_credentials(instance: HostDashboardInstance) -> List<DispatchWorkerCredential> {
-  dispatch_worker_credentials_with(instance: instance, remote_build_key_admitted: remote_build_dispatch_worker_key_admitted())
+  dispatch_worker_credentials_with(instance: instance, dispatch_worker_key: remote_build_client_key_dispatch_worker)
 }
 
 // THE REMOTE-BUILD IDENTITY IS HANDED EXACTLY WHEN THE DOOR ADMITS IT. A dedicated worker validates through the
@@ -444,15 +452,19 @@ fn dispatch_worker_credentials(instance: HostDashboardInstance) -> List<Dispatch
 // the one switch: while it is none the worker is handed nothing new and its validation stays where it was; once it is
 // Present the deploy copies the custody file into the credstore (this list feeds credstore_copy_legs) and every
 // worker unit loads it. Handing a credential before its public half is admitted would make every launch depend on a
-// custody file the operator has not placed yet, so the two cannot move apart. Supplied as a Bool so a claim can read
-// both arms.
-fn dispatch_worker_credentials_with(instance: HostDashboardInstance, remote_build_key_admitted: Bool) -> List<DispatchWorkerCredential> {
+// custody file the operator has not placed yet, so the two cannot move apart. The key row is supplied so a claim can
+// read both arms; the handed credential carries the row's public half, which the deploy verifies the staged file
+// against before installing it.
+fn dispatch_worker_credentials_with(instance: HostDashboardInstance, dispatch_worker_key: RemoteBuildClientKey?) -> List<DispatchWorkerCredential> {
   match instance.worker {
     WorkerIsServiceUser => []
     WorkerDedicatedAccount =>
       concat(
         [dispatch_worker_credential(instance: instance, file: operator_route_credential_file), dispatch_worker_credential(instance: instance, file: operator_route_certificate_file)],
-        if remote_build_key_admitted { [dispatch_worker_credential(instance: instance, file: remote_build_dispatch_worker_identity_file)] } else { [] },
+        match dispatch_worker_key {
+          Present { value: k } => [dispatch_worker_key_credential(instance: instance, file: remote_build_dispatch_worker_identity_file, key: k.public_key)]
+          Absent => [] as List<DispatchWorkerCredential>
+        },
       )
   }
 }

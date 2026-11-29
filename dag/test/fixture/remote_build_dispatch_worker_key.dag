@@ -1,0 +1,20 @@
+module test.fixture.remote_build_dispatch_worker_key
+
+import std.types { NonEmptyStr }
+import extdeps.ssh.keys { SshPublicKey, Ed25519 }
+import gunbc.compute.remote_build_client_key { RemoteBuildClientKey }
+
+// A STAND-IN FOR THE DISPATCH-WORKER KEY, FOR CLAIMS ONLY. It is NOT a key: its material is the ed25519 wire prefix
+// followed by base64 of the text "fixture-dispatch-worker-not-a-key", so it is distinct from every admitted key
+// (operator, session, CI) and no private half exists for it. Claims supply it where the real row would be, to read
+// the filled state of gunbc.compute.remote_build_client_key remote_build_client_key_dispatch_worker without minting
+// anything; the comparison the claims exercise is over the public line, which is all a fixture needs.
+data dispatch_worker_fixture_key: RemoteBuildClientKey = RemoteBuildClientKey {
+  label: "dispatch-worker",
+  public_key: SshPublicKey {
+    algorithm: Ed25519,
+    material: "AAAAC3NzaC1lZDI1NTE5AAAAIGZpeHR1cmUtZGlzcGF0Y2gtd29ya2VyLW5vdC1hLWtleQ",
+    comment: "gunbc-remote-build-dispatch-worker-fixture",
+  },
+  fingerprint: "SHA256:fixture-not-a-key",
+}

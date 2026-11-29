@@ -33,6 +33,16 @@ type RemoteBuildClientKey {
 // it is Present the three consumers move together, because each reads this one row: the door admits it at the next
 // serving converge, the launcher hands its private half, and the harness routes validation through the remote twin.
 // There is no second switch to forget.
+//
+// AND NOT BEFORE THE SNAPSHOT HAS A PUBLISHER THE WORKER MAY ASK. The serving key is one of the client's two
+// authentications. Before it asks a serving host for work, the client publishes the worker's snapshot to a hidden ref
+// on the repository the serving side fetches, and deletes it afterwards (gunbc.compute.remote_build_client
+// remote_build_client_push_argv / remote_build_client_delete_argv, git over HTTPS) -- an authority the dedicated worker
+// does not hold and must not be given. That publication belongs to the principal that already holds it, the
+// publication helper (gunbc.roadmap.roadmap_publication_helper, consuming durable requests through its spool), so the
+// worker's route needs a scoped publish-and-delete request kind there before this row is filled; until then a worker
+// routed remotely would be refused at the push with git's own typed failure. Filling this row is therefore gated on
+// that request kind landing, not only on minting the key.
 data remote_build_client_key_dispatch_worker: RemoteBuildClientKey? = none
 
 fn remote_build_dispatch_worker_key_admitted_of(key: RemoteBuildClientKey?) -> Bool {

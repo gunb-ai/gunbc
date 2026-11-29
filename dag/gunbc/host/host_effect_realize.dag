@@ -194,6 +194,12 @@ import gunbc.retained_shell_script {
   retained_shell_script_to_transport,
 }
 import extdeps.ssh.session { ssh_session_exec_script }
+import extdeps.ssh.keys { SshPublicKey }
+import extdeps.ssh.openssh_client_commands { ssh_keygen_public_key_command }
+import gunbc.fleet.fleet_ssh_credential_verify {
+  classify_derived_public_key_line_any,
+  FleetSshCredentialVerified, FleetSshCredentialIdentityMismatch, FleetSshCredentialDerivationRefused, FleetSshCredentialAdmissionEmpty,
+}
 import gunbc.typed_argv_exec {
   typed_argv_exec_over_ssh,
   typed_argv_exec_over_ssh_with_stdin,
@@ -6304,7 +6310,35 @@ fn credstore_copy_stage_path(outcome: RunArgvTransportOutcome) -> NonEmptyStr? {
   }
 }
 
-fn credstore_copy_bracket(source: NonEmptyStr, dest: NonEmptyStr, file_name: NonEmptyStr, run: fn(ArgvCommand) -> RunArgvTransportOutcome) -> CredstoreCopyBracket {
+// A KEY WITH A DECLARED ROW IS INSTALLED ONLY IF IT IS THAT KEY. When the leg names the public half its file must
+// derive to (gunbc.roadmap.dispatch_worker_unit_confinement DispatchWorkerCredential expected_public_key -- the
+// dispatch-worker remote-build key), the staged copy's public half is derived as the apply's own principal, BEFORE the
+// root install, and compared with exactly that key by the fleet's one classifier
+// (gunbc.fleet.fleet_ssh_credential_verify classify_derived_public_key_line_any, over a one-key list). Anything else --
+// a different key, even one the door also admits; a file that is not a key; a derivation that fails -- removes the
+// stage and installs nothing, so a worker is never handed some other key under this one's name.
+fn credstore_copy_staged_key_holds(staged: String, expected_public_key: SshPublicKey?, run: fn(ArgvCommand) -> RunArgvTransportOutcome) -> Bool {
+  match expected_public_key {
+    Absent => true
+    Present { value: key } =>
+      match run(ssh_keygen_public_key_command(identity_file: staged)) {
+        RunArgvTransportRefused { reason: _ } => false
+        RunArgvTransportObserved { observed: o } =>
+          credstore_copy_derived_line_holds(staged: staged, key: key, succeeded: o.exit_code == 0, stdout: o.stdout, stderr: o.stderr)
+      }
+  }
+}
+
+fn credstore_copy_derived_line_holds(staged: String, key: SshPublicKey, succeeded: Bool, stdout: String, stderr: String) -> Bool {
+  match classify_derived_public_key_line_any(identity_file: staged as NonEmptyStr, admitted_keys: [key], derivation_succeeded: succeeded, derivation_stdout: stdout, derivation_stderr: stderr) {
+    FleetSshCredentialVerified { binding: _ } => true
+    FleetSshCredentialIdentityMismatch { expected_line: _, observed_line: _ } => false
+    FleetSshCredentialDerivationRefused { cause: _ } => false
+    FleetSshCredentialAdmissionEmpty { observed_line: _ } => false
+  }
+}
+
+fn credstore_copy_bracket(source: NonEmptyStr, dest: NonEmptyStr, file_name: NonEmptyStr, expected_public_key: SshPublicKey?, run: fn(ArgvCommand) -> RunArgvTransportOutcome) -> CredstoreCopyBracket {
   let staged = run(credstore_copy_stage_command())
   match credstore_copy_stage_path(outcome: staged) {
     Absent =>
@@ -6315,7 +6349,15 @@ fn credstore_copy_bracket(source: NonEmptyStr, dest: NonEmptyStr, file_name: Non
       }
     Present { value: stage } => {
       let cmds = credstore_copy_commands(stage: stage, source: source, dest: dest, file_name: file_name)
-      if credstore_copy_succeeded(outcome: run(cmds.user_copy)) {
+      let copied = credstore_copy_succeeded(outcome: run(cmds.user_copy))
+      if copied && !credstore_copy_staged_key_holds(staged: join([stage as String, "/", file_name as String], ""), expected_public_key: expected_public_key, run: run) {
+        let removed = credstore_copy_succeeded(outcome: run(cmds.remove_file)) && credstore_copy_succeeded(outcome: run(cmds.remove_dir))
+        if removed {
+          CredstoreCopyNotEntered { cause: "the staged custody file is not the key this credential names (its public half does not derive to the declared row), so nothing was installed and the stage was removed" as NonEmptyStr }
+        } else {
+          CredstoreCopyNotEnteredResidueRemains { cause: "the staged custody file is not the key this credential names AND the stage could not be removed, so material may remain and requires cleanup" as NonEmptyStr }
+        }
+      } else if copied {
         let installed = credstore_copy_succeeded(outcome: run(cmds.root_install))
         let removed = credstore_copy_succeeded(outcome: run(cmds.remove_file)) && credstore_copy_succeeded(outcome: run(cmds.remove_dir))
         if removed { CredstoreCopyCompleted { installed: installed } } else { CredstoreCopyCompletedResidueRemains { installed: installed } }
@@ -6446,7 +6488,7 @@ fn deploy_apply_run_leg(leg: DeployApplyLeg, ports: DeployApplyPorts) -> Optiona
     ApplyLegRetract { step: _, leg: l } => deploy_apply_retract_leg_failure(leg: l, ports: ports.retract)
     ApplyLegDependency { dep: d } => ports.dependency(d)
     ApplyLegDigestEnvFile { step: _, binary: b, env_name: n, dest: d, owner: o } => deploy_apply_digest_env_failure(binary: b, env_name: n, dest: d, owner: o, ports: ports)
-    ApplyLegCredstoreCopy { step: _, source: s, dest: d, file_name: f } => credstore_copy_failure(bracket: credstore_copy_bracket(source: s, dest: d, file_name: f, run: command))
+    ApplyLegCredstoreCopy { step: _, source: s, dest: d, file_name: f, expected_public_key: k } => credstore_copy_failure(bracket: credstore_copy_bracket(source: s, dest: d, file_name: f, expected_public_key: k, run: command))
     ApplyLegObjectSource => {
       let observe = ports.object_source
       match observe() {
@@ -6475,7 +6517,7 @@ fn deploy_apply_leg_report(leg: DeployApplyLeg) -> List<String> {
     ApplyLegRetract { step: _, leg: _ } => []
     ApplyLegDependency { dep: _ } => []
     ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => []
-    ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => []
+    ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _, expected_public_key: _ } => []
     ApplyLegObjectSource => []
     ApplyLegDigestVerify { step: _, path: _, digest: _ } => []
     ApplyLegDiagnosedCommand { step: _, command: _, diagnosis: _ } => []

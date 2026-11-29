@@ -12,6 +12,8 @@ import gunbc.harness.harness_turn { harness_tool_contract_wire }
 import gunbc.harness.harness_cli { harness_worker_system_prompt_at, harness_worker_validation_route_of }
 import gunbc.harness.harness_operator_route { OperatorCredentialHandedByManager, OperatorCredentialInHome, OperatorCredentialUnlocated }
 import gunbc.compute.remote_build_client_key { remote_build_dispatch_worker_identity_file }
+import test.fixture.remote_build_dispatch_worker_key { dispatch_worker_fixture_key }
+import gunbc.compute.test_run { test_run_succeeded, TestRunCompleted, ModuleRan, ModuleAllDeclined }
 
 // THE WITNESSES OF validate_worktree: a worker's build/test is a SUBMISSION made by the harness
 // process, not a second compiler process booted in the worker's cgroup. The dispatch below never
@@ -104,7 +106,7 @@ test fn the_worker_prompt_names_the_tool_and_no_longer_a_gunbc_run_command() -> 
 // its own snapshot step -- before any key is read or host contacted -- and its verb names it. RED if the remote
 // route dispatched to gunbc.compute.test_run: that refusal names the instance lookup instead (the control above).
 test fn a_remote_routed_test_call_reaches_the_remote_twin_and_not_the_local_provider() -> Bool {
-  match harness_execute_tool_use(environment: env_with(validation: ValidationRoutedRemote { identity_file: "/nonexistent/credentials/key" }), block: call(kind: "test", target: "//dag/test/claim/x/...")).outcome {
+  match harness_execute_tool_use(environment: env_with(validation: ValidationRoutedRemote { identity_file: "/nonexistent/credentials/key", job_root: "/nonexistent/state/remote-build", expected_key: dispatch_worker_fixture_key.public_key }), block: call(kind: "test", target: "//dag/test/claim/x/...")).outcome {
     ToolCompleted { text, exit_code, standing: _ } =>
       exit_code != 0 && text.contains("gunbc remote test") && !text.contains("no dashboard instance is rooted at")
     ToolJob { id: _, text: _ } => false
@@ -114,7 +116,7 @@ test fn a_remote_routed_test_call_reaches_the_remote_twin_and_not_the_local_prov
 }
 
 test fn a_remote_routed_compile_call_reaches_the_remote_twin_and_not_the_local_provider() -> Bool {
-  match harness_execute_tool_use(environment: env_with(validation: ValidationRoutedRemote { identity_file: "/nonexistent/credentials/key" }), block: call(kind: "compile", target: "dag/gunbc/roadmap/roadmap_serve.dag")).outcome {
+  match harness_execute_tool_use(environment: env_with(validation: ValidationRoutedRemote { identity_file: "/nonexistent/credentials/key", job_root: "/nonexistent/state/remote-build", expected_key: dispatch_worker_fixture_key.public_key }), block: call(kind: "compile", target: "dag/gunbc/roadmap/roadmap_serve.dag")).outcome {
     ToolCompleted { text, exit_code, standing: _ } =>
       exit_code != 0 && text.contains("gunbc remote compile") && !text.contains("no dashboard instance is rooted at")
     ToolJob { id: _, text: _ } => false
@@ -124,38 +126,71 @@ test fn a_remote_routed_compile_call_reaches_the_remote_twin_and_not_the_local_p
 }
 
 test fn the_contract_offers_validate_worktree_on_the_remote_route() -> Bool {
-  let remote = ValidationRoutedRemote { identity_file: "/c/k" }
+  let remote = ValidationRoutedRemote { identity_file: "/c/k", job_root: "/s/remote-build", expected_key: dispatch_worker_fixture_key.public_key }
   harness_tool_contract_wire(shape: AnthropicMessagesShape, validation: remote).contains("validate_worktree")
     && harness_tool_contract_wire(shape: OpenAiChatCompletionsShape, validation: remote).contains("validate_worktree")
 }
 
 // WHICH ROUTE A WORKER GETS. A dedicated worker (the manager handed it a credentials directory) is routed remotely
-// exactly when the dispatch-worker key is admitted, with the key at the identifier the launcher hands; a service
-// user's worker (home custody) and an unlocated custody keep the local route; and while the key is not admitted
-// every worker keeps it. RED on a route that goes remote before the key is admitted (the launcher would not have
-// handed the file), or that sends a service user's worker remote.
+// exactly when the dispatch-worker key row is present, with the key at the identifier the launcher hands, the client's
+// job root under its own state directory (never the controller checkout it stands in), and the row's key as the only
+// key its identity may verify against; a service user's worker (home custody) and an unlocated custody keep the local
+// route; and while the row is empty every worker keeps it. RED on a route that goes remote before the row is present,
+// sends a service user's worker remote, or names a job root outside the worker's state.
 test fn a_dedicated_worker_goes_remote_only_once_the_key_is_admitted() -> Bool {
   let handed = OperatorCredentialHandedByManager { directory: "/run/credentials/u" }
   let expected_key = join(["/run/credentials/u/", remote_build_dispatch_worker_identity_file.identifier as String], "")
-  let remote_when_admitted = match harness_worker_validation_route_of(repo_root: "/r", remote_build_key_admitted: true, custody: handed) {
-    ValidationRoutedRemote { identity_file } => identity_file == expected_key
+  let remote_when_admitted = match harness_worker_validation_route_of(repo_root: "/r", dispatch_worker_key: Present { value: dispatch_worker_fixture_key }, custody: handed, worker_state_directory: "/state/w") {
+    ValidationRoutedRemote { identity_file, job_root, expected_key: k } =>
+      identity_file == expected_key && job_root == "/state/w/remote-build"
+        && (k.material as String) == (dispatch_worker_fixture_key.public_key.material as String)
     ValidationRoutedTo { repo_root: _ } => false
     ValidationNotOffered => false
   }
-  let local_before_admission = match harness_worker_validation_route_of(repo_root: "/r", remote_build_key_admitted: false, custody: handed) {
+  let local_before_admission = match harness_worker_validation_route_of(repo_root: "/r", dispatch_worker_key: Absent, custody: handed, worker_state_directory: "/state/w") {
     ValidationRoutedTo { repo_root } => repo_root == "/r"
-    ValidationRoutedRemote { identity_file: _ } => false
+    ValidationRoutedRemote { identity_file: _, job_root: _, expected_key: _ } => false
     ValidationNotOffered => false
   }
-  let home_stays_local = match harness_worker_validation_route_of(repo_root: "/r", remote_build_key_admitted: true, custody: OperatorCredentialInHome { home: "/home/svc" }) {
+  let home_stays_local = match harness_worker_validation_route_of(repo_root: "/r", dispatch_worker_key: Present { value: dispatch_worker_fixture_key }, custody: OperatorCredentialInHome { home: "/home/svc" }, worker_state_directory: "/state/w") {
     ValidationRoutedTo { repo_root } => repo_root == "/r"
-    ValidationRoutedRemote { identity_file: _ } => false
+    ValidationRoutedRemote { identity_file: _, job_root: _, expected_key: _ } => false
     ValidationNotOffered => false
   }
-  let unlocated_stays_local = match harness_worker_validation_route_of(repo_root: "/r", remote_build_key_admitted: true, custody: OperatorCredentialUnlocated) {
+  let unlocated_stays_local = match harness_worker_validation_route_of(repo_root: "/r", dispatch_worker_key: Present { value: dispatch_worker_fixture_key }, custody: OperatorCredentialUnlocated, worker_state_directory: "/state/w") {
     ValidationRoutedTo { repo_root } => repo_root == "/r"
-    ValidationRoutedRemote { identity_file: _ } => false
+    ValidationRoutedRemote { identity_file: _, job_root: _, expected_key: _ } => false
     ValidationNotOffered => false
   }
   remote_when_admitted && local_before_admission && home_stays_local && unlocated_stays_local
+}
+
+// THE TWO ROUTES ANSWER THE SAME INPUT THE SAME WAY. A compile entry outside dag/ -- which the local entry would have
+// compiled and the remote twin refuses -- is refused by the tool itself, with one detail, on BOTH routes, before
+// either is reached. RED on a route that compiles it (the local route, before this rule) or a refusal that differs.
+fn compile_outside_dag_refusal(validation: HarnessValidationRoute) -> String {
+  match harness_execute_tool_use(environment: env_with(validation: validation), block: call(kind: "compile", target: "src/v2/compiler/compile.dag")).outcome {
+    ToolRefused { disposition: ToolEffectRefused { detail } } => detail
+    ToolRefused { disposition: _ } => ""
+    ToolCompleted { text: _, exit_code: _, standing: _ } => ""
+    ToolJob { id: _, text: _ } => ""
+    ToolReport { text: _, standing: _ } => ""
+  }
+}
+
+test fn a_compile_entry_outside_dag_is_refused_the_same_on_both_routes() -> Bool {
+  let local = compile_outside_dag_refusal(validation: ValidationRoutedTo { repo_root: "/nonexistent/repo" })
+  let remote = compile_outside_dag_refusal(validation: ValidationRoutedRemote { identity_file: "/c/k", job_root: "/s/remote-build", expected_key: dispatch_worker_fixture_key.public_key })
+  local != "" && local == remote && local.contains("under dag/")
+}
+
+// A SELECTION THAT RAN NO CLAIM IS NOT A PASS, on the local route as on the remote one (which refuses it before
+// sending: "the pattern selected no module with a planned claim"). A report whose every module was all-declined
+// fails; one module that actually ran and succeeded passes. RED on the local rule before this change, which passed
+// the all-declined report.
+test fn a_selection_that_ran_no_claim_fails_locally_as_it_does_remotely() -> Bool {
+  let declined = ModuleAllDeclined { label: "//dag/test/claim:x", module_path: "test.claim.x", declined: [] }
+  let ran = ModuleRan { label: "//dag/test/claim:y", module_path: "test.claim.y", planned: ["f"], declined: [], ending: "succeeded", identity: "i", document: "", host_record: "" }
+  !test_run_succeeded(r: TestRunCompleted { pattern: "//dag/test/claim/...", commit: "c", modules: [declined] })
+    && test_run_succeeded(r: TestRunCompleted { pattern: "//dag/test/claim/...", commit: "c", modules: [declined, ran] })
 }
