@@ -47,12 +47,19 @@ import gunbc.compute.work_provider_local {
   recover_catalog_words, recover_catalog_unknown_leg_reason,
 }
 import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.compute.remote_build_serving_converge { serving_rustup_init_version, serving_receipt_body, serving_assessment_receipt_text, converge_plan, ConvergeAction, ConvergeDecision, ConvergePlan, EnsureUserManagerLinger, InstallUserWorkSlice, ConvergeSettled, ConvergeUnhandled, ConvergeRefused, converge_kind_rank, converge_action_key, converge_order, converge_dedupe, converge_checkout_step, ConvergeStep, StepDone, StepFailed, converge_execute_with, ConvergeExecuted, ConvergeWriteOutcome, WriteSettled, WriteFailed, ConvergeWriteFailure, converge_apply_receipt_lines, ConvergeApplyTerminal, ApplySettled, ApplyRefused, ApplyUnhandled, ApplyStillNeedsWrites, user_work_slice_install_command_argv, serve_identity_document, serving_slice_cap_of_show, serving_slice_cap_unreachable_manager, serving_slice_cap_account_absent, serving_slice_cap_refused, serving_slice_leg_choice, ServingSliceLegChoice, SliceLegProvenAbsentCap, SliceLegReadSystemd, serving_slice_cap_of_exec, serving_slice_control_read, user_work_slice_show_command_argv, converge_gunbc_door_argv, converge_install_binary, converge_draft, census_door_gate, CensusGateAsk, CensusGateDefer, census_reading_for_checkout, serving_door_leg_kind }
+import gunbc.compute.remote_build_serving_converge { serving_rustup_init_version, serving_receipt_body, serving_assessment_receipt_text, converge_plan, ConvergeAction, ConvergeDecision, ConvergePlan, EnsureUserManagerLinger, InstallUserWorkSlice, ConvergeSettled, ConvergeUnhandled, ConvergeRefused, converge_kind_rank, converge_action_key, converge_order, converge_dedupe, converge_checkout_step, ConvergeStep, StepDone, StepFailed, converge_execute_with, ConvergeExecuted, ConvergeWriteOutcome, WriteSettled, WriteFailed, ConvergeWriteFailure, converge_apply_receipt_lines, ConvergeApplyTerminal, ApplySettled, ApplyRefused, ApplyUnhandled, ApplyStillNeedsWrites, user_work_slice_install_command_argv, serve_identity_document, serving_slice_cap_of_show, serving_slice_cap_unreachable_manager, serving_slice_cap_account_absent, serving_slice_cap_refused, serving_slice_leg_choice, ServingSliceLegChoice, SliceLegProvenAbsentCap, SliceLegReadSystemd, serving_slice_cap_of_exec, serving_slice_control_read, user_work_slice_show_command_argv, converge_gunbc_door_argv, converge_recover_door_arguments, converge_as_user_argv, converge_install_binary, converge_draft, census_door_gate, CensusGateAsk, CensusGateDefer, census_reading_for_checkout, serving_door_leg_kind }
 import gunbc.cli_run_workspace_root_scaffold { gunbc_workspace_root_env_name }
 import gunbc.host.user_session_runtime { user_session_runtime_dir }
 import gunbc.cli_invoke { NamedArgumentRequest }
 import gunbc.compute.unit_bounds { user_work_slice_cgroup_admission, SliceCapped, SliceUncapped, SliceUnknown }
-import gunbc.fleet.fleet_known_hosts_anchor { FleetLegKind, ActuationLeg, ProvisioningLeg, fleet_leg_wall_deadline }
+import gunbc.fleet.fleet_known_hosts_anchor {
+  FleetLegKind, ActuationLeg, ProvisioningLeg, fleet_leg_wall_deadline,
+  SshTarget, SshTargetResolved, SshTargetRefused, fleet_ssh_target_at_standard_port,
+  LoginShellStanding, LoginShellPosix, LoginShellNotPosix, LoginShellUnreadable, login_shell_standing,
+  PosixLoginShellProof, PosixRemoteRoute, PosixRemoteRouteCovered, PosixRemoteRouteUnmeasured, PosixRemoteRouteUncovered, posix_remote_route_standing,
+  portable_remote_words, fleet_posix_quoted_leg, fleet_remote_leg_strings,
+}
+import extdeps.posix.shell_command_language { posix_single_quote }
 import extdeps.languages.json.emit { JsonString }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member, JsonMemberFound }
 
@@ -2735,6 +2742,118 @@ test fn the_recovery_door_legs_ride_the_door_ceiling() -> Bool {
   match serving_door_leg_kind() {
     ProvisioningLeg => fleet_leg_wall_deadline(kind: serving_door_leg_kind()) != fleet_leg_wall_deadline(kind: ActuationLeg)
     _ => false
+  }
+}
+
+// ── THE RECOVERY DOOR RIDES THE QUOTED ROUTE (observe run 46231010593, 2026-11-29) ─────────────────
+// An attempt-slot reference is `<identity>#<ordinal>`, and the recovery door carries it twice -- as its
+// `reference` argument and inside its receipt path. Observe 46231010593 read every recovery door refused
+// before it ran ("remote words are not portable under the far-side shell re-parse"): the as-account door
+// run rode the bare-word route, whose alphabet refuses `#`, so no host could release a stale seat (srv1
+// held 17). converge_as_user_outcome now rides typed_argv_exec_over_fleet_ssh_posix. These claims hold
+// the EXACT argv that leg sends -- converge_recover_door_arguments through converge_gunbc_door_argv and
+// converge_as_user_argv, the functions converge_recover_stale_seat calls -- at the two route boundaries.
+// The route's login-shell proof and release standing are SUPPLIED readings (witness_one_interface); the
+// real producers of both are run by test.claim.fleet.posix_quoted_remote_word_real_execution_witness.
+data recovery_seat_reference: String = "0123456789abcdef0123456789abcdef01234567#1"
+data recovery_route_client_version: String = "OpenSSH_10.0p2 Debian-7+deb13u4, OpenSSL 3.5.7 9 Jun 2026\n"
+data recovery_route_server_version: String = "OpenSSH_9.6p1 Ubuntu-3ubuntu13.5, OpenSSL 3.0.13 30 Jan 2024\n"
+
+fn recovery_target() -> SshTarget? {
+  match fleet_ssh_target_at_standard_port(endpoint: "192.0.2.10", principal: "ubuntu" as NonEmptyStr) {
+    SshTargetResolved { target: t } => Present { value: t }
+    SshTargetRefused { endpoint: _, refusal: _ } => Absent
+  }
+}
+
+// The words the recovery door's leg sends for one seat, or Absent when the door's arguments refuse.
+fn recovery_door_leg_argv(d: RemoteBuildServingDesired, reference: String) -> List<String>? {
+  match converge_gunbc_door_argv(d: d, function: "compute_recover_serving_cli", arguments: converge_recover_door_arguments(d: d, reference: reference as NonEmptyStr), runtime_dir: user_session_runtime_dir(uid: 999)) {
+    Absent => Absent
+    Present { value: argv } => Present { value: converge_as_user_argv(account: d.account_name, argv: argv) }
+  }
+}
+
+fn recovery_route_of(standing: LoginShellStanding, claim: fn(PosixRemoteRoute) -> Bool) -> Bool {
+  match standing {
+    LoginShellPosix { proof: p } => match posix_remote_route_standing(proof: p, client_success: true, client_output: recovery_route_client_version, server_success: true, server_output: recovery_route_server_version) {
+      PosixRemoteRouteCovered { route: r } => claim(r)
+      PosixRemoteRouteUnmeasured { side: _, reason: _ } => false
+      PosixRemoteRouteUncovered { side: _, release_name: _ } => false
+    }
+    LoginShellNotPosix { principal: _, shell: _ } => false
+    LoginShellUnreadable { principal: _, reason: _ } => false
+  }
+}
+
+// (a) GREEN: under a POSIX login-shell proof the quoted leg ADMITS the recovery door's argv, and its one
+// command string carries the reference argument and the receipt path each as ONE single-quoted word,
+// `#` intact -- so the door on the far side receives `<identity>#1`, not a word the shell re-parsed.
+test fn the_recovery_door_carries_a_hash_reference_single_quoted() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => match recovery_door_leg_argv(d: d, reference: recovery_seat_reference) {
+      Absent => false
+      Present { value: argv } => match recovery_target() {
+        Absent => false
+        Present { value: t } => recovery_route_of(
+          standing: login_shell_standing(target: t, success: true, output: "ubuntu:x:1000:1000:Ubuntu:/home/ubuntu:/bin/bash\n"),
+          claim: route => match fleet_posix_quoted_leg(route: route, argv: argv, kind: serving_door_leg_kind()) {
+            Absent => false
+            Present { value: leg } => {
+              let rendered = join(fleet_remote_leg_strings(leg: leg), " ")
+              rendered == join(map(argv, w => posix_single_quote(spelling: w)), " ")
+                && string_contains(s: rendered, pattern: posix_single_quote(spelling: concat("reference=", recovery_seat_reference)))
+                && string_contains(s: rendered, pattern: posix_single_quote(spelling: join(["receipt_path=", d.checkout_dir as String, "/recover-", recovery_seat_reference, ".receipt.json"], "")))
+            }
+          }
+        )
+      }
+    }
+  }
+}
+
+// (b) THE DISCRIMINATING RED, PINNED: the SAME argv on the bare-word route -- the route the door rode
+// when observe 46231010593 refused it -- is refused at the portable-word wall. If this ever admits,
+// the alphabet was widened (the superseded #17271's move) rather than the door moved.
+test fn the_bare_route_refuses_the_recovery_door_argv() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => match recovery_door_leg_argv(d: d, reference: recovery_seat_reference) {
+      Absent => false
+      Present { value: argv } => match portable_remote_words(raws: argv) {
+        Absent => true
+        Present { value: _ } => false
+      }
+    }
+  }
+}
+
+// (c) THE QUOTED ROUTE STILL REFUSES WITHOUT A POSIX LOGIN SHELL: a zsh passwd entry mints no proof,
+// so no route standing and no quoted leg exist for the recovery door's argv (the leg's
+// LoginShellNotPosix arm refuses before any word is quoted); the bash entry beside it mints one.
+test fn the_recovery_door_is_not_quoted_for_a_non_posix_login_shell() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => match recovery_door_leg_argv(d: d, reference: recovery_seat_reference) {
+      Absent => false
+      Present { value: argv } => match recovery_target() {
+        Absent => false
+        Present { value: t } => {
+          let zsh = login_shell_standing(target: t, success: true, output: "ubuntu:x:1000:1000::/home/ubuntu:/usr/bin/zsh\n")
+          let refused = match zsh {
+            LoginShellNotPosix { principal: _, shell: s } => s == "/usr/bin/zsh"
+            LoginShellPosix { proof: _ } => false
+            LoginShellUnreadable { principal: _, reason: _ } => false
+          }
+          let quoted_under_zsh = recovery_route_of(standing: zsh, claim: route => match fleet_posix_quoted_leg(route: route, argv: argv, kind: serving_door_leg_kind()) {
+            Present { value: _ } => true
+            Absent => false
+          })
+          refused && (!quoted_under_zsh)
+        }
+      }
+    }
   }
 }
 
