@@ -570,6 +570,11 @@ type CompilerDiagnostic
       occurrence: ShadowingOccurrenceKind,
       span: SourceSpan
     }
+  | ShadowingBinderTally {
+      binder: String,
+      uses: Int,
+      span: SourceSpan
+    }
   | BareOptionalConstructorAtDeclaredOptional {
       constructor: String,
       path: String,
@@ -842,6 +847,7 @@ fn diagnostic_to_span(d: CompilerDiagnostic) -> SourceSpan {
     BinderShadowsVisibleName { binder: _, binder_kind: _, shadowed: _, enclosing_declaration: _, span: s } => s
     ShadowingBinderOccurrence { binder: _, owner: _, occurrence: _, span: s } => s
     BareOptionalConstructorAtDeclaredOptional { constructor: _, path: _, span: s } => s
+    ShadowingBinderTally { binder: _, uses: _, span: s } => s
     PatternConstructorForeignToScrutinee { constructor: _, scrutinee_type: _, span: s } => s
     ImportMemberNotDeclaredByModule { name: _, module_path: _, importing_module: _, span: s } => s
     VariantSpellingElectedByExpectedType { name: _, chosen_path: _, unexpected_reading: _, span: s } => s
@@ -991,7 +997,9 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
     DeclarationRealizationProfile { grain: g, modules: _, modules_realized: _, declarations: _, declarations_realized: _, gaps: _, summary: s, span: _ } =>
       concat("declaration-grain realization [", g, "]: ", s)
     BinderShadowsVisibleName { binder: b, binder_kind: k, shadowed: v, enclosing_declaration: e, span: sp } =>
-      concat("binder , b,  (", shadowing_binder_kind_label(kind: k), ") shadows ", shadowed_visible_name_label(shadowed: v, name: b), ": a binder may not hide a name already visible where it is introduced, because the bare name then means two things in one scope; rename the binder [shadowing class=", shadowed_visible_name_class(shadowed: v), " binder=", b, " kind=", shadowing_binder_kind_key(kind: k), " site=", shadowing_span_key(span: sp), " owner=", shadowing_binder_kind_owner(kind: k), " in=", e, "]")
+      concat("binder , b,  (", shadowing_binder_kind_label(kind: k), ") shadows ", shadowed_visible_name_label(shadowed: v, name: b), ": a binder may not hide a name already visible where it is introduced, because the bare name then means two things in one scope; rename the binder [shadowing class=", shadowed_visible_name_class(shadowed: v), " binder=", b, " kind=", shadowing_binder_kind_key(kind: k), " site=", shadowing_span_key(span: sp), " owner=", shadowing_binder_kind_owner(kind: k), " in=", e, " shadows=", shadowed_binder_site_key(shadowed: v), "]")
+    ShadowingBinderTally { binder: b, uses: n, span: sp } =>
+      concat("the refused shadowing binder '", b, "' owns ", to_string(value: n), " occurrence(s) in its declaration [shadowing-tally binder=", b, " uses=", to_string(value: n), " site=", shadowing_span_key(span: sp), "]")
     BareOptionalConstructorAtDeclaredOptional { constructor: c, path: p, span: sp } =>
       concat("bare '", c, "' names only the T? cardinality sugar's constructor, and this position is the declared std.optional.Optional; write '", p, "' [bare-optional name=", c, " path=", p, " site=", shadowing_span_key(span: sp), "]")
     VariantSpellingElectedByExpectedType { name: n, chosen_path: p, unexpected_reading: r, span: sp } =>
@@ -1059,6 +1067,13 @@ fn shadowed_visible_name_label(shadowed: ShadowedVisibleName, name: String) -> S
     ShadowsSeedBuiltin => concat("the seed builtin , name, , which has no declaration")
     ShadowsVisibleType { module_path: m } => concat("the visible type , m, ., name, ")
     ShadowsModuleRoot => concat("the module root segment , name, ")
+  }
+}
+
+fn shadowed_binder_site_key(shadowed: ShadowedVisibleName) -> String {
+  match shadowed {
+    ShadowsEnclosingBinder { span: sp } => shadowing_span_key(span: sp)
+    _ => "-"
   }
 }
 
@@ -1222,6 +1237,7 @@ fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
     DeclarationRealizationProfile { grain: _, modules: _, modules_realized: _, declarations: _, declarations_realized: _, gaps: _, summary: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
     BinderShadowsVisibleName { binder: _, binder_kind: _, shadowed: _, enclosing_declaration: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     BareOptionalConstructorAtDeclaredOptional { constructor: _, path: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+    ShadowingBinderTally { binder: _, uses: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateRenderedUncounted { reason: "the occurrence count a rename of a refused shadowing binder must match, so a channel that lost rows refuses the rename" } }
     PatternConstructorForeignToScrutinee { constructor: _, scrutinee_type: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     ImportMemberNotDeclaredByModule { name: _, module_path: _, importing_module: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     VariantSpellingElectedByExpectedType { name: _, chosen_path: _, unexpected_reading: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }

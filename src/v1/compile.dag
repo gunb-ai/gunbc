@@ -6,6 +6,7 @@ import std.syntax { LiteralValue, BinOp, ParseEnvironment }
 import std.compiler_entry { CompilerEntryDriver, RetainedHostCliKernel }
 import std.generated_provider { GeneratedProviderDemand }
 
+import v1.std.core { ShadowingBinderOccurrence, ShadowingBinderTally }
 import v1.std.core {
   CompileResult, TextFile, SourceSpan, authored_name_at, ErrorNode, CompilerDiagnostic,
   render_span_location,
@@ -1611,6 +1612,20 @@ fn interpreter_blocking_diagnostic_messages_with_source_indices(
 // "v2 self-compile" while the generic compile path reached them, so a user compiling
 // their own fixture was told a compile they never ran had failed -- a false subject
 // costs the next reader's search, the stale-citation harm class.
+fn is_rename_plan_diagnostic(d: CompilerDiagnostic) -> Bool {
+  match d {
+    ShadowingBinderOccurrence { binder: _, owner: _, occurrence: _, span: _ } => true
+    ShadowingBinderTally { binder: _, uses: _, span: _ } => true
+    _ => false
+  }
+}
+
+fn rename_plan_messages(diagnostics: List<ErrorNode>, source_indices: Map<String, NewlineIndex>) -> String {
+  diagnostics |> filter(d => is_rename_plan_diagnostic(d: d.diagnostic)) |> map(d =>
+    concat("\n", diagnostic_to_message(d: d.diagnostic), " (", render_span_location(span: diagnostic_to_span(d: d.diagnostic), source_indices: source_indices), ")")
+  ) |> join(separator: "")
+}
+
 fn stage0_self_compile_refusal_message(subject: String, result: PipelineResult) -> String? {
   let hard_messages = interpreter_blocking_diagnostic_messages_with_source_indices(
     diagnostics: result.diagnostics,
@@ -1623,7 +1638,8 @@ fn stage0_self_compile_refusal_message(subject: String, result: PipelineResult) 
         " produced ",
         to_string(value: hard_messages |> count),
         " hard diagnostic(s):\n",
-        hard_messages |> join(separator: "\n")
+        hard_messages |> join(separator: "\n"),
+        rename_plan_messages(diagnostics: result.diagnostics, source_indices: fold(result.newline_indices, init: empty_map(), f: (acc, si) => map_insert(acc, si.file, si)))
       )
     }
   } else if result.files |> count == 0 {
