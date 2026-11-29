@@ -224,11 +224,15 @@ import gunbc.roadmap.roadmap_attempt_occurrence {
   occurrence_population,
 }
 import gunbc.roadmap.roadmap_launch_admission { occurrence_census_row }
+import gunbc.roadmap.roadmap_belt_obligation { belt_attempt_obligation_outstanding }
 
 import gunbc.roadmap.roadmap_belt_actuate {
   BeltSpawnRoute, SpawnRouteWorker, SpawnRouteResume, SpawnRouteNextAttempt, SpawnRouteRestore, SpawnRouteNone, belt_spawn_route_for_decision,
   current_attempt_ref_among, CurrentAttemptRefOf, CurrentAttemptRefAbsent, CurrentAttemptRefRefused,
   BeltCurrentAttemptKeyRead, BeltCurrentAttemptKeyUnreadable,
+  dispatch_attempt_current_selection, belt_attempt_progress_of_observation, BeltAttemptProgressFound, BeltAttemptNotCurrent,
+  BeltWorkflowAttempts, WorkflowAttemptsObserved,
+  occurrence_population_over, launch_sessions_of_population, AttemptOccurrenceRecordDecoded, AttemptOccurrenceRecordRefused,
   belt_branch_head_of, BeltBranchHead, BranchHeadPresent, BranchHeadAbsent, BranchHeadUndeterminable,
   VerifyOneReceiptObservation, VerifyOneReceiptAbsent, VerifyOneReceiptRecorded, VerifyOneReceiptUnreadable,
   VerifyOneGate, VerifyOneRun, VerifyOneNoOp, VerifyOneRefuse,
@@ -3692,6 +3696,90 @@ test fn start_fresh_refuses_beside_a_live_worker_and_on_an_unobservable_census()
   })
     && (match staged_start_fresh_over_canary(standing: launch_fixture_standing_sessions_unobserved(mode: ManualReady)) {
       SpawnNotAdmitted { node_id: _, refusal: LaunchSessionsUnobservable { reason: _ } } => true
+      _ => false
+    })
+}
+
+// ONE ANSWER TO "WHICH ATTEMPT IS CURRENT?" (review of #17273). Both lineages' refs are preserved and the FRESH
+// key sorts LAST (git lists refs in refname order). The one selection the page, the wire, the obligation run and
+// the CONTINUE decision all read names the fresh attempt because the attempt-current pointer does, so the
+// obligation run finds it current and its capture obligation is outstanding -- it advances, it is not skipped.
+// The progress row is SUPPLIED for the selected ref (the effectful progress fold is not this claim's subject).
+// RED CONTROL: with the pointer naming the predecessor, the same fresh attempt reads BeltAttemptNotCurrent -- the
+// skip the first-ref selection produced whenever the predecessor's key sorted first.
+fn two_lineages() -> List<DispatchAttemptRef> {
+  [
+    DispatchAttemptRef { node_id: "n1" as NonEmptyStr, branch: "dispatch/n1-a0000000000000001" as NonEmptyStr, attempt_key: "0000000000000001" },
+    DispatchAttemptRef { node_id: "n1" as NonEmptyStr, branch: "dispatch/n1-afeedfacefeedface" as NonEmptyStr, attempt_key: "feedfacefeedface" },
+  ]
+}
+
+fn one_node_observation_under(pointer_key: String) -> BeltWorkflowAttempts {
+  let selection = dispatch_attempt_current_selection(attempts: two_lineages(), pointer: node => BeltCurrentAttemptKeyRead { key: pointer_key })
+  WorkflowAttemptsObserved {
+    attempts: selection.current |> filter(a => a.attempt_key == "feedfacefeedface") |> map(a => completed_attempt_progress(node_id: a.node_id as String)),
+    undecided: selection.undecided,
+  }
+}
+
+test fn the_fresh_attempt_sorting_last_is_current_and_its_capture_advances() -> Bool {
+  let undecided = dispatch_attempt_current_selection(attempts: two_lineages(), pointer: node => BeltCurrentAttemptKeyUnreadable { reason: "pointer missing" })
+  (match belt_attempt_progress_of_observation(observed: one_node_observation_under(pointer_key: "feedfacefeedface"), node_id: "n1", attempt_key: "feedfacefeedface") {
+    BeltAttemptProgressFound { progress } =>
+      progress.attempt_key == "feedfacefeedface"
+        && belt_attempt_obligation_outstanding(kind: CaptureObligation, provider: progress.provider, segments: progress.segments)
+    _ => false
+  })
+    && (match belt_attempt_progress_of_observation(observed: one_node_observation_under(pointer_key: "0000000000000001"), node_id: "n1", attempt_key: "feedfacefeedface") {
+      BeltAttemptNotCurrent { reason: _ } => true
+      _ => false
+    })
+    // A pointer that cannot be read leaves the node UNDECIDED, never answered by refname order.
+    && count(undecided.current) == 0 && count(undecided.undecided) == 1
+}
+
+// ONLY LIVENESS IS CONSULTED (review of #17273). An ended attempt of node-a has no container and a MALFORMED launch
+// record; node-b's attempt is held by a running unit whose record reads. The census reads only the record a
+// present container demands, so node-a's malformed record is never read: the census is observed, node-a admits
+// (START FRESH or CONTINUE may launch it) and node-b refuses AlreadyLive. RED CONTROL: when the record of the
+// LIVE container is the unreadable one, the census refuses and the gate answers LaunchSessionsUnobservable --
+// an unreadable live census still refuses.
+fn live_b_and_ended_a() -> List<ObservedContainerRow> {
+  [ObservedContainerRow {
+    container: AttemptContainerSystemdUnit { unit: "gunbc-attempt-node-b-cd172fe81b806160.service" },
+    process: WorkerProcessRunning { command: "gunbc" as NonEmptyStr },
+  }]
+}
+
+fn census_refs() -> List<DispatchAttemptRef> {
+  [
+    DispatchAttemptRef { node_id: "node-a" as NonEmptyStr, branch: "dispatch/node-a-aaaaaaaaaaaaaaaaa" as NonEmptyStr, attempt_key: "aaaaaaaaaaaaaaaa" },
+    DispatchAttemptRef { node_id: "node-b" as NonEmptyStr, branch: "dispatch/node-b-acd172fe81b806160" as NonEmptyStr, attempt_key: "cd172fe81b806160" },
+  ]
+}
+
+test fn an_ended_attempts_malformed_record_cannot_refuse_the_live_census() -> Bool {
+  let observed = launch_sessions_of_population(population: occurrence_population_over(
+    containers: live_b_and_ended_a(),
+    attempts: census_refs(),
+    record_of: a => if (a.node_id as String) == "node-a" {
+      AttemptOccurrenceRecordRefused { reason: "attempt aaaaaaaaaaaaaaaa: launch-identity.json is malformed" as NonEmptyStr }
+    } else {
+      AttemptOccurrenceRecordDecoded { record: DurableAttemptRecord { node: "node-b", attempt: "cd172fe81b806160", spawn_identity: "cause=operator mode=manual instance=srv1 revision=abc" } }
+    },
+  ))
+  let unreadable_live = launch_sessions_of_population(population: occurrence_population_over(
+    containers: live_b_and_ended_a(),
+    attempts: census_refs(),
+    record_of: a => AttemptOccurrenceRecordRefused { reason: join(["attempt ", a.attempt_key, ": launch-identity.json is unreadable"], "") as NonEmptyStr },
+  ))
+  (match launch_gate_live(sessions: observed, node_id: "node-a") { GatePassed => true _ => false })
+    && (match launch_gate_live(sessions: observed, node_id: "node-b") {
+      GateRefused { refusal } => match refusal { LaunchAlreadyLive { session_name } => session_name == "gunbc-attempt-node-b-cd172fe81b806160.service" _ => false }
+      _ => false
+    })
+    && (match launch_gate_live(sessions: unreadable_live, node_id: "node-a") {
+      GateRefused { refusal } => match refusal { LaunchSessionsUnobservable { reason } => reason.contains("cd172fe81b806160") _ => false }
       _ => false
     })
 }

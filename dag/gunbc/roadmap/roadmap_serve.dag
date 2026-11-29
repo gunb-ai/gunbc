@@ -944,11 +944,11 @@ fn serve_issue_detail_response_over(
         let launch = belt_launch_host_standing_for_page_over(instance: instance, plan: plan)
         let observed = belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: node_id })
         let attempts = match observed {
-          WorkflowAttemptsObserved { attempts: a } => a
+          WorkflowAttemptsObserved { attempts: a, undecided: _ } => a
           WorkflowAttemptsRefused { reason: _ } => []
         }
         let attempts_refused = match observed {
-          WorkflowAttemptsObserved { attempts: _ } => none
+          WorkflowAttemptsObserved { attempts: _, undecided: _ } => none
           WorkflowAttemptsRefused { reason: r } => Present { value: r }
         }
         let page = issue_detail_page_for(proj: plan, node_id: node_id, attempts: attempts,
