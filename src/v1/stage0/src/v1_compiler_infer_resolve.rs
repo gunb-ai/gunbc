@@ -26,9 +26,9 @@ pub use crate::v1_compiler_infer_env::{
     env_with_type_variable_bindings, is_recursive_type, is_recursive_type_by_name,
     is_recursive_type_for, lookup_binding_by_name, lookup_type, lookup_type_by_name,
     lookup_type_for, lookup_unit_variant_phantom_type, substitute_type_slots,
-    substitute_type_slots_scoped, symbol_index_lookup,
-    type_ref_measure_binding_authority, width_resolution_declaration, TypeBinding, TypeEnv,
-    TypeRefMeasureBinding, UnitVariantContribution, UnitVariantPhantomLookup,
+    substitute_type_slots_scoped, symbol_index_lookup, type_ref_measure_binding_authority,
+    width_resolution_declaration, TypeBinding, TypeEnv, TypeRefMeasureBinding,
+    UnitVariantContribution, UnitVariantPhantomLookup,
 };
 pub use crate::v1_compiler_infer_types::{
     child_type_node, is_declared_container_alias_spelling, is_type_expr_annotation,

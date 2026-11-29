@@ -3005,6 +3005,38 @@ pub(crate) fn probe_toolchain_identity_for_key() -> Result<String, String> {
 mod tests {
     use super::*;
 
+    #[test]
+    #[ignore = "spawns cargo over an emitted closure (minutes); RED at gunbc#17268: v1.compiler.emit_rust qualified_type_reference_rows keeps one use line per leaf, so std.measure.BitWidth is never imported and bits: BitWidth binds the homonym alias (rustc E0107)"]
+    fn the_qualified_alias_homonym_fixture_closure_compiles() {
+        let source = "module qualified_alias_identity\n\nfn admits(bits: std.measure.BitWidth, other: test.fixture.qualified_alias_homonym.BitWidth<Int>) -> Bool { true }\n";
+        let probe_root = local_emit_compile_probe_root().expect("probe root");
+        let outcome = fixture_closure_rustc_verdict(source, &probe_root);
+        if let FixtureClosureOutcome::Measured { crate_dir, .. } = &outcome {
+            let mut pending = vec![std::path::PathBuf::from(crate_dir)];
+            while let Some(dir) = pending.pop() {
+                for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                    let path = entry.path();
+                    if path.is_dir() && !path.ends_with("target") {
+                        pending.push(path);
+                    } else if path.file_name().and_then(|n| n.to_str())
+                        == Some("qualified_alias_identity.rs")
+                    {
+                        eprintln!(
+                            "{}:\n{}",
+                            path.display(),
+                            std::fs::read_to_string(&path).unwrap_or_default()
+                        );
+                    }
+                }
+            }
+        }
+        assert!(
+            fixture_closure_compiled(&outcome),
+            "{}",
+            fixture_closure_summary(&outcome)
+        );
+    }
+
     /// A NON-ZERO COMPLETED VERDICT MUST NAME WHAT RUSTC SAID. The native lane's refusal
     /// interpolates only this summary; a status-only render is how a cargo failure reached CI
     /// as `Completed status=101` with the diagnostic sitting unread in the same verdict.
