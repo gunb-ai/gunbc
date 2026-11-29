@@ -51,8 +51,26 @@ data demand_engine_intention: String = "gunbc.plans.demand_engine_program"
 data gunb_ai_served_from_gunbc_intention: String = "gunbc.plans.gunb_ai_served_from_gunbc"
 data findings_reach_a_replan_intention: String = "gunbc.plans.findings_reach_a_replan"
 data remote_build_bandwidth_intention: String = "gunbc.plans.remote_build_bandwidth"
+data demand_graph_minimization_intention: String = "gunbc.plans.demand_graph_minimization"
 
 data roadmap_intention_bindings: List<IntentionBinding> = [
+  // #gunbc.plans.demand_graph_minimization::demand_graph_minimization_plan. Layer 0 is independent; layer 1 waits on
+  // layer 0 or on demand-m1b; layer 2 is what the claim route's move makes askable.
+  serves(node: "claim-route-resolves-on-the-demand-path", module_path: demand_graph_minimization_intention, plan: "demand_graph_minimization_plan", layer: 1),
+  serves(node: "demand-closure-acquires-the-ancestor-chain", module_path: demand_graph_minimization_intention, plan: "demand_graph_minimization_plan", layer: 0),
+  serves(node: "bare-loader-pulls-only-bindable-providers", module_path: demand_graph_minimization_intention, plan: "demand_graph_minimization_plan", layer: 0),
+  serves(node: "bare-variant-alias-is-chain-or-import-scoped", module_path: demand_graph_minimization_intention, plan: "demand_graph_minimization_plan", layer: 0),
+  serves(node: "module-location-has-one-authority", module_path: demand_graph_minimization_intention, plan: "demand_graph_minimization_plan", layer: 0),
+  serves(node: "claim-verdict-is-one-table-across-routes", module_path: demand_graph_minimization_intention, plan: "demand_graph_minimization_plan", layer: 0),
+  serves(node: "native-route-reads-a-processexit-claim", module_path: demand_graph_minimization_intention, plan: "demand_graph_minimization_plan", layer: 0),
+  serves(node: "claim-population-has-one-exclusion-roster", module_path: demand_graph_minimization_intention, plan: "demand_graph_minimization_plan", layer: 0),
+  serves(node: "claim-execution-mode-has-one-admission", module_path: demand_graph_minimization_intention, plan: "demand_graph_minimization_plan", layer: 0),
+  serves(node: "result-keys-derive-from-the-recorded-read-set", module_path: demand_graph_minimization_intention, plan: "demand_graph_minimization_plan", layer: 0),
+  serves(node: "fork-detector-groups-producers-by-demand-identity", module_path: demand_graph_minimization_intention, plan: "demand_graph_minimization_plan", layer: 1),
+  serves(node: "claim-modules-rotted-off-ci-are-repaired", module_path: demand_graph_minimization_intention, plan: "demand_graph_minimization_plan", layer: 0),
+  serves(node: "dead-verdict-and-closure-code-deleted", module_path: demand_graph_minimization_intention, plan: "demand_graph_minimization_plan", layer: 0),
+  serves(node: "equality-synthesis-walk-is-memoized", module_path: demand_graph_minimization_intention, plan: "demand_graph_minimization_plan", layer: 0),
+  serves(node: "whole-tree-walk-answers-only-tree-wide-questions", module_path: demand_graph_minimization_intention, plan: "demand_graph_minimization_plan", layer: 2),
   // #gunbc.plans.remote_build_bandwidth::remote_build_bandwidth_plan; its work items are the
   // remote-build/serving rows below. Layer is the plan's dependency reading: layer 0 is the general
   // fixes every host needs, layer 1 is per host, layer 2 is what one host's service makes possible.
