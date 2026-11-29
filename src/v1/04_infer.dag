@@ -3602,10 +3602,17 @@ fn is_declared_optional_type(t: Node, scope: InferScope) -> Bool {
   t.return_cardinality == Required && t.connective == Disj && authored_name_at(source_indices: scope.type_env.source_indices, node: t) == "Optional"
 }
 
+fn expected_is_declared_optional(expected: Node?, scope: InferScope) -> Bool {
+  match expected {
+    Present { value: e } => e.return_cardinality == Required && authored_name_at(source_indices: scope.type_env.source_indices, node: e) == "Optional"
+    Absent => false
+  }
+}
+
 fn bare_optional_constructor_rows(texpr: Node, typed: Node, scope: InferScope, expected: Node?) -> List<ErrorNode> {
   match bare_optional_constructor_name(texpr: texpr, scope: scope) {
     Present { value: constructor } =>
-      if is_declared_optional_type(t: resolved_type(n: typed), scope: scope) {
+      if is_declared_optional_type(t: resolved_type(n: typed), scope: scope) || expected_is_declared_optional(expected: expected, scope: scope) {
         [make_error_node(diagnostic: BareOptionalConstructorAtDeclaredOptional { constructor: constructor, path: concat("std.optional.Optional.", constructor), span: node_name_span(n: texpr) }, module_name: scope.module_name)]
       } else { [] }
     Absent =>
@@ -3613,7 +3620,7 @@ fn bare_optional_constructor_rows(texpr: Node, typed: Node, scope: InferScope, e
         ExprLiteral { value: LitNull } =>
           match expected {
             Present { value: e } =>
-              if is_declared_optional_type(t: e, scope: scope) {
+              if is_declared_optional_type(t: e, scope: scope) || expected_is_declared_optional(expected: expected, scope: scope) {
                 [make_error_node(diagnostic: BareOptionalConstructorAtDeclaredOptional { constructor: "none", path: "std.optional.Optional.Absent", span: texpr.span }, module_name: scope.module_name)]
               } else { [] }
             Absent => []
