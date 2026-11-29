@@ -88,7 +88,10 @@ import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2,
 // home-for-host resolves it by host); (2) its execution-class row is ExecutionClassObserved with arch X86_64
 // (gunbc.fabric.fabric_executor_class), so an x86 request places on it and the arch row is provenance, not
 // assertion; (3) its serving setup has CONVERGED -- settle receipt 46129726881 read every required item met
-// from an earlier apply, so the account, group, authorized_keys, stores and capacity home are on disk. Its
+// from an earlier apply, so the account, group, authorized_keys, stores and capacity home are on disk. That
+// receipt predates #17269 (an unread slice no longer folds into a cap), so it is re-read after it: observe run
+// 46231017471 at c436b77cfbf read every item -- serve binary, toolchain, checkout, forced command, host.arch
+// x86_64 -- NO-DEVIATION, and its one drift is the user_work.slice memory.max ceiling, an apply item. Its
 // build pool is the ruled 1-seat pool (ruled_seats_driven_pool, ~29 GiB at the footprint rows), which is what
 // keeps two concurrent requests inside the slice -- ken was never rostered onto the pre-#17181 2-slot / 44 GiB
 // pricing, which OOMs at two, and the ruled pool is why the roster waited for #17181. The tailnet SSH gap on
