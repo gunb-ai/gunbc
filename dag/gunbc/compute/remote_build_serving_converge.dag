@@ -560,22 +560,34 @@ fn serving_slice_cap_account_absent() -> ServingSliceCap {
   }
 }
 
-// WHICH cap the observe's slice leg reads, decided PURELY over the account gate so a claim exercises the
-// real decision without a host (witness_one_interface: the witness supplies the reads at the boundary;
-// census_door_gate below is the precedent for pulling a host-bearing decision into a pure function). A
-// CONFIRMED-ABSENT account (passwd Established, row absent) has no per-user slice to ask systemctl about,
-// so the leg reads serving_slice_cap_account_absent -- a proven absence, contributing an install-target
-// DEVIATION the converge satisfies with EnsureAccount (rank 1) then InstallUserWorkSlice (rank 8). The other
-// two arms keep the reserved behaviour: an account PRESENT, or a passwd read that was itself REFUSED (nobody
-// read the account), falls through to the live systemctl read (serving_leg_slice_cap), where a refused or
-// unresolvable control is an unknown -- never a fabricated install. Reverting this gate so every arm reads
-// systemd again makes a fresh host indeterminate; the gate claims in the converge witness go red exactly then.
+// WHICH cap the observe's slice leg reads, decided PURELY over the account gate AND the linger leg so a
+// claim exercises the real decision without a host (witness_one_interface: the witness supplies the reads
+// at the boundary; census_door_gate below is the precedent for pulling a host-bearing decision into a pure
+// function). The account gate: a CONFIRMED-ABSENT account (passwd Established, row absent) has no per-user
+// slice to ask systemctl about, so the leg reads serving_slice_cap_account_absent -- a proven absence,
+// contributing an install-target DEVIATION the converge satisfies with EnsureAccount (rank 1) then
+// InstallUserWorkSlice (rank 8). The linger gate on a PRESENT account: a CONFIRMED-PRESENT account that
+// loginctl PROVES is not lingering has no running per-user manager (loginctl is read unelevated against the
+// system manager, so this is a real observation even with the user manager down), and a per-user slice in a
+// manager that is not up yet has provably never been capped -- asking `systemctl --user show` of a downed
+// manager answers only a bus refusal, which would poison the whole assessment as an unknown, refuse the
+// converge, and strand the one write that lifts the manager (enable-linger, rank 7) forever. Such a host
+// therefore ALSO takes the install-target read, and the converge drafts EnsureUserManagerLinger (rank 7)
+// then InstallUserWorkSlice (rank 8) off known deviations. Every other leg keeps the reserved behaviour: a
+// lingering account, or a linger read that was itself REFUSED (an unread state must not silently become a
+// deviation -- it stays an unknown), or a passwd read that was REFUSED, falls through to the live systemctl
+// read (serving_leg_slice_cap), where a refused or unresolvable control is an unknown -- never a fabricated
+// install. Reverting this gate so every arm reads systemd again makes a fresh host AND a not-lingering host
+// indeterminate; the gate claims in the converge witness go red exactly then.
 type ServingSliceLegChoice = SliceLegProvenAbsentCap | SliceLegReadSystemd
 
-fn serving_slice_leg_choice(account_gate: ObservationAttempt<Bool, ServingLegFailure>) -> ServingSliceLegChoice {
+fn serving_slice_leg_choice(account_gate: ObservationAttempt<Bool, ServingLegFailure>, user_manager_linger: ObservationAttempt<Bool, ServingLegFailure>) -> ServingSliceLegChoice {
   match account_gate {
     ObservationEstablished { observed: false } => SliceLegProvenAbsentCap
-    ObservationEstablished { observed: true } => SliceLegReadSystemd
+    ObservationEstablished { observed: true } => match user_manager_linger {
+      ObservationEstablished { observed: false } => SliceLegProvenAbsentCap
+      _ => SliceLegReadSystemd
+    }
     ObservationRefused { cause: _ } => SliceLegReadSystemd
   }
 }
@@ -730,7 +742,17 @@ fn observe_host_reads(target: SshTarget, context: FleetSshExecutionContext, d: R
     ObservationRefused { cause: _ } => Absent
   }
   let serving_uid = serving_passwd_uid(text: passwd_opt, name: d.account_name)
-  let slice_cap = match serving_slice_leg_choice(account_gate: account_gate) {
+  // The user manager's linger leg, read unelevated (against the SYSTEM manager, so it works even when the
+  // per-user manager is down) BEFORE the slice decision, because the slice decision consumes it. Gated on
+  // the account being present, as the rustup/toolchain legs are: a confirmed-absent account has no user
+  // manager to ask loginctl about (a failed lookup is not a lingering answer), so it reads not-lingering,
+  // which lets the enable leg plan and run right after useradd. A present account runs the live read; a
+  // refused read there stays an unknown -- it must NOT silently become a deviation.
+  let linger = match account_gate {
+    ObservationEstablished { observed: false } => ObservationEstablished { observed: false }
+    _ => serving_leg_linger(item: "user_manager.linger", target: target, context: context, account: d.account_name as NonEmptyStr)
+  }
+  let slice_cap = match serving_slice_leg_choice(account_gate: account_gate, user_manager_linger: linger) {
     SliceLegProvenAbsentCap => serving_slice_cap_account_absent()
     SliceLegReadSystemd => serving_leg_slice_cap(target: target, context: context, uid: serving_uid)
   }
@@ -754,18 +776,7 @@ fn observe_host_reads(target: SshTarget, context: FleetSshExecutionContext, d: R
     CensusGateAsk => census_reading_for_checkout(leg: serving_leg_seat_census(elevation: elevation, target: target, context: context, d: d, uid: serving_uid), checkout_revision: checkout_revision_value, dispatched_revision: pin.dispatched_revision)
     CensusGateDefer { reason: r } => RecoverCatalogLegDeferred { reason: r }
   }
-  // The user manager's linger state, read unelevated alongside the cap: it is the precondition for that
-  // cgroup to persist, so it is observed in the same pass. It is GATED on the account being present, exactly
-  // as the rustup/toolchain legs are: a confirmed-absent account (a fresh host) has no user manager to ask
-  // loginctl about -- `loginctl show-user <nobody>` fails to look up the user, which is NOT a lingering
-  // answer and would otherwise poison the whole assessment as an unknown and stop the account leg ever
-  // planning. A proven-absent account therefore reads not-lingering (established-false), so the enable leg
-  // is planned and, ranked just above the account, runs right after useradd. Only a present (or unread) gate
-  // runs the live read; a refused read there stays an unknown.
-  let linger = match account_gate {
-    ObservationEstablished { observed: false } => ObservationEstablished { observed: false }
-    _ => serving_leg_linger(item: "user_manager.linger", target: target, context: context, account: d.account_name as NonEmptyStr)
-  }
+  // (The user manager's linger leg is read ABOVE, ahead of the slice decision that consumes it.)
   let o = serving_observed_from_reads(
     elevation: elevation,
     account_name: d.account_name,

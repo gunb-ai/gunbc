@@ -1838,6 +1838,33 @@ test fn not_lingering_plans_exactly_one_enable_leg() -> Bool {
   }
 }
 
+// The same host proves the STALL is closed: a CONFIRMED-PRESENT, NOT-lingering account whose slice the gate
+// now reads as proven-absent (established-uncapped) is NOT indeterminate -- the plan is neither refused nor
+// unhandled and drafts BOTH the enable-linger leg AND the slice install. This is the reviewer's stall case:
+// before the gate fix, a present+not-lingering host read the slice from the downed per-user manager, got a
+// bus refusal, folded GoalIndeterminate, and refused -- so the one write that lifts the manager
+// (enable-linger) could never be drafted and the host stalled forever with no way out. (witness: the gate
+// claim slice_gate_present_account_without_linger_picks_the_proven_absent_cap establishes the routing; this
+// establishes the plan that routing produces actually carries the writes.)
+test fn a_present_not_lingering_host_drafts_enable_linger_and_the_slice_not_a_refusal() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      match d.forced_command_line {
+        Absent => false
+        Present { value: line } => {
+          let asmt = serving_assess(d: d, o: not_lingering_uncapped_observed(d: d, line: line), pin: pin_ok())
+          let plan = converge_plan(d: d, a: asmt, pin: pin_ok(), target_arch: est_s(pin_arch()), rustup: est_ok())
+          plan_is_refused(plan) == false
+            && plan_is_unhandled(plan) == false
+            && length(filter(plan_writes(plan), x => is_enable_linger(x))) == 1
+            && length(filter(plan_writes(plan), x => is_install_slice(x))) == 1
+        }
+      }
+    }
+  }
+}
+
 // The enable leg sorts ahead of the slice write: converge_order places its rank (7) before the slice's (8),
 // so the executor keeps the manager live first and a slice that never settles is stopped behind a manager
 // that never lingered, never ahead of one.
@@ -2947,15 +2974,33 @@ fn is_read_systemd_choice(c: ServingSliceLegChoice) -> Bool {
 }
 
 test fn slice_gate_established_false_picks_the_proven_absent_cap() -> Bool {
-  is_proven_absent_choice(serving_slice_leg_choice(account_gate: ObservationEstablished { observed: false }))
+  is_proven_absent_choice(serving_slice_leg_choice(account_gate: ObservationEstablished { observed: false }, user_manager_linger: ObservationEstablished { observed: true }))
 }
 
 test fn slice_gate_established_true_picks_the_systemd_read() -> Bool {
-  is_read_systemd_choice(serving_slice_leg_choice(account_gate: ObservationEstablished { observed: true }))
+  is_read_systemd_choice(serving_slice_leg_choice(account_gate: ObservationEstablished { observed: true }, user_manager_linger: ObservationEstablished { observed: true }))
 }
 
 test fn slice_gate_refused_passwd_picks_the_systemd_read() -> Bool {
-  is_read_systemd_choice(serving_slice_leg_choice(account_gate: ObservationRefused { cause: ServingLegFailure { item: "account.uid", cause: "passwd refused" } }))
+  is_read_systemd_choice(serving_slice_leg_choice(account_gate: ObservationRefused { cause: ServingLegFailure { item: "account.uid", cause: "passwd refused" } }, user_manager_linger: ObservationEstablished { observed: true }))
+}
+
+// The LINGER half of the gate (defect 2, the not-lingering stall). A CONFIRMED-PRESENT account that loginctl
+// PROVES is not lingering has no running per-user manager, so its slice provably has no cap yet: the gate
+// must take the install-target read, NOT the systemctl read (a downed manager answers only a bus refusal,
+// which would read SliceUnknown, refuse the converge, and strand the enable-linger write forever -- the
+// deadlock). A lingering account keeps the live read; a REFUSED linger read keeps the live read too, because
+// an unread linger must not silently become a deviation (it stays an unknown the converge refuses toward).
+test fn slice_gate_present_account_without_linger_picks_the_proven_absent_cap() -> Bool {
+  is_proven_absent_choice(serving_slice_leg_choice(account_gate: ObservationEstablished { observed: true }, user_manager_linger: ObservationEstablished { observed: false }))
+}
+
+test fn slice_gate_present_account_with_linger_picks_the_systemd_read() -> Bool {
+  is_read_systemd_choice(serving_slice_leg_choice(account_gate: ObservationEstablished { observed: true }, user_manager_linger: ObservationEstablished { observed: true }))
+}
+
+test fn slice_gate_present_account_with_refused_linger_picks_the_systemd_read() -> Bool {
+  is_read_systemd_choice(serving_slice_leg_choice(account_gate: ObservationEstablished { observed: true }, user_manager_linger: ObservationRefused { cause: ServingLegFailure { item: "user_manager.linger", cause: "loginctl refused" } }))
 }
 
 // Chain claims: the gate is not driven from a hand-built gate value but from the SAME reads the observe
@@ -2967,7 +3012,7 @@ test fn fresh_host_passwd_read_drives_the_gate_to_the_proven_absent_cap() -> Boo
     Present { value: d } => {
       // passwd established with the account row simply not present
       let gate = serving_account_presence_gate(account_name: d.account_name, passwd: est_s("root:x:0:0:root:/root:/bin/bash\n"))
-      is_proven_absent_choice(serving_slice_leg_choice(account_gate: gate))
+      is_proven_absent_choice(serving_slice_leg_choice(account_gate: gate, user_manager_linger: ObservationEstablished { observed: true }))
     }
   }
 }
@@ -2978,7 +3023,7 @@ test fn present_account_passwd_read_drives_the_gate_to_the_systemd_read() -> Boo
     Present { value: d } => {
       let row = join([d.account_name, ":x:1005:1005:", d.account_name, ":/home/", d.account_name, ":/bin/bash\n"], "")
       let gate = serving_account_presence_gate(account_name: d.account_name, passwd: est_s(row))
-      is_read_systemd_choice(serving_slice_leg_choice(account_gate: gate))
+      is_read_systemd_choice(serving_slice_leg_choice(account_gate: gate, user_manager_linger: ObservationEstablished { observed: true }))
     }
   }
 }
@@ -2988,7 +3033,7 @@ test fn refused_passwd_read_drives_the_gate_to_the_systemd_read() -> Bool {
     Absent => false
     Present { value: d } => {
       let gate = serving_account_presence_gate(account_name: d.account_name, passwd: ObservationRefused { cause: ServingLegFailure { item: "account.uid", cause: "/etc/passwd read refused" } })
-      is_read_systemd_choice(serving_slice_leg_choice(account_gate: gate))
+      is_read_systemd_choice(serving_slice_leg_choice(account_gate: gate, user_manager_linger: ObservationEstablished { observed: true }))
     }
   }
 }
@@ -3386,6 +3431,10 @@ fn run_remote_build_serving_converge_witness() -> ProcessExit {
     check_or_name(name: "slice_gate_established_false_picks_the_proven_absent_cap", held: slice_gate_established_false_picks_the_proven_absent_cap()),
     check_or_name(name: "slice_gate_established_true_picks_the_systemd_read", held: slice_gate_established_true_picks_the_systemd_read()),
     check_or_name(name: "slice_gate_refused_passwd_picks_the_systemd_read", held: slice_gate_refused_passwd_picks_the_systemd_read()),
+    check_or_name(name: "slice_gate_present_account_without_linger_picks_the_proven_absent_cap", held: slice_gate_present_account_without_linger_picks_the_proven_absent_cap()),
+    check_or_name(name: "slice_gate_present_account_with_linger_picks_the_systemd_read", held: slice_gate_present_account_with_linger_picks_the_systemd_read()),
+    check_or_name(name: "slice_gate_present_account_with_refused_linger_picks_the_systemd_read", held: slice_gate_present_account_with_refused_linger_picks_the_systemd_read()),
+    check_or_name(name: "a_present_not_lingering_host_drafts_enable_linger_and_the_slice_not_a_refusal", held: a_present_not_lingering_host_drafts_enable_linger_and_the_slice_not_a_refusal()),
     check_or_name(name: "fresh_host_passwd_read_drives_the_gate_to_the_proven_absent_cap", held: fresh_host_passwd_read_drives_the_gate_to_the_proven_absent_cap()),
     check_or_name(name: "present_account_passwd_read_drives_the_gate_to_the_systemd_read", held: present_account_passwd_read_drives_the_gate_to_the_systemd_read()),
     check_or_name(name: "refused_passwd_read_drives_the_gate_to_the_systemd_read", held: refused_passwd_read_drives_the_gate_to_the_systemd_read()),
