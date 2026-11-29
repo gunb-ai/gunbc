@@ -4,7 +4,7 @@ import v1.compiler.infer_sigs { call_target_declared_sig, call_target_is_locally
 import v1.compiler.infer_types { declaration_carried_through_resolution, declaration_is_std_optional, std_optional_declaration_ref, type_node_is_callable, node_declaration_identity, node_declaration_file }
 import v1.compiler.infer_env { module_level_name_shadowed }
 import std.syntax { LitNull }
-import v1.std.core { BareOptionalConstructorAtDeclaredOptional, VariantSpellingElectedByExpectedType }
+import v1.std.core { BareOptionalConstructorAtDeclaredOptional, VariantSpellingElectedByExpectedType, make_file_span }
 import v1.std.core {
   BinderShadowsVisibleName, ShadowingBinderOccurrence,
   ShadowingBinderKind, LetBinder, ParameterBinder, LambdaParameterBinder, PatternBinder, PatternFieldShorthandBinder, ForEachBinder,
@@ -10317,6 +10317,30 @@ fn derive_field_provenance(scope: InferScope, scrutinee_provenance: SubValueRela
   }
 }
 
+fn leading_blank_count(text: String, at: Int, fuel: Int) -> Int {
+  if fuel <= 0 || at >= string_length(text) { at }
+  else {
+    let here = substring(text, at, at + 1)
+    if here == " " || here == "\t" || here == "\n" || here == "\r" { leading_blank_count(text: text, at: at + 1, fuel: fuel - 1) } else { at }
+  }
+}
+
+fn nested_pattern_site(fb: Node, scope: InferScope) -> SourceSpan {
+  let label = node_name_span(n: fb)
+  match map_get(scope.type_env.source_indices, label.file) {
+    Present { value: index } =>
+      let source_end = index.char_codes |> count
+      let window_end = if label.end + 400 < source_end { label.end + 400 } else { source_end }
+      let following = chars_to_string(chars: index.char_codes, start: label.end, end: window_end)
+      let colon_at = leading_blank_count(text: following, at: 0, fuel: 400)
+      if substring(following, colon_at, colon_at + 1) == ":" {
+        let pattern_at = leading_blank_count(text: following, at: colon_at + 1, fuel: 400)
+        make_file_span(file: label.file, start: label.end + pattern_at, end: label.end + pattern_at)
+      } else { fb.span }
+    Absent => fb.span
+  }
+}
+
 fn extend_scope_with_pattern_node(scope: InferScope, pattern: MatchPattern, scrutinee_subject: PatternSubject, site: SourceSpan, scrutinee_provenance: SubValueRelation) -> PatternScopeResult {
   match pattern {
     Bind { declaration: declaration } => PatternScopeResult {
@@ -10343,7 +10367,7 @@ fn extend_scope_with_pattern_node(scope: InferScope, pattern: MatchPattern, scru
             emissions: infer_emissions_concat(left: acc.emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(field_lookup.diagnostics, binder_shadowing_diags(scope: acc.scope, binder: declaration.name, kind: if declaration.span == node_name_span(n: fb) { PatternFieldShorthandBinder } else { PatternBinder }, span: declaration.span))))
           }
           _ =>
-            let nested = extend_scope_with_pattern_node(scope: acc.scope, pattern: fb_pattern, scrutinee_subject: field_subject, site: fb.span, scrutinee_provenance: field_provenance)
+            let nested = extend_scope_with_pattern_node(scope: acc.scope, pattern: fb_pattern, scrutinee_subject: field_subject, site: nested_pattern_site(fb: fb, scope: acc.scope), scrutinee_provenance: field_provenance)
             PatternScopeResult {
               scope: nested.scope,
               emissions: infer_emissions_concat_all(chunks: [acc.emissions, infer_emissions_of_diagnostics(diagnostics: field_lookup.diagnostics), nested.emissions])
