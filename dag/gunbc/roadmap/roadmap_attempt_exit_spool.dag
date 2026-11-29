@@ -318,9 +318,19 @@ fn attempt_exit_hook(instance_root: String, node_id: String, attempt_key: String
 // there is no role part, and no attempt coordinate to forge. The done-directory path derives from the
 // PartitionedSpoolKind declaration through partitioned_spool_done_dir -- the caller passes the sealed
 // partitioned store, never a path.
-fn compute_attempt_exit_entry_parts(done_dir: String, identity: String) -> List<ExecWordPart> {
+//
+// THE RECORD NAMES THE ATTEMPT, NOT ONLY THE WORK (srv4, 2026-11-29). The unit is named by the work's
+// execution identity (gunbc.systemd_unit_names compute_unit_name), and a memoized identity is produced
+// again by every new request after a stored failure (gunbc.compute.work_provider_local compute_provide_leaf),
+// each time under its own attempt slot and reference. So one identity's unit is started once PER ATTEMPT,
+// and a record keyed by the identity alone answers for every attempt of it at once: the census found two
+// ended records for 900ed7cf...#1 and could not say which was that attempt's. The attempt's reference is
+// therefore its own part, beside the identity the unit is derived from -- the two fields the attempt slot
+// itself records (gunbc.compute.attempt_lifecycle AttemptRecord identity, reference), so the reader joins a
+// record to an attempt field for field and never parses one out of the other.
+fn compute_attempt_exit_entry_parts(done_dir: String, identity: String, reference: String) -> List<ExecWordPart> {
   [
-    ExecLiteral { text: join([done_dir, "/", identity, attempt_exit_entry_separator], "") },
+    ExecLiteral { text: join([done_dir, "/", identity, attempt_exit_entry_separator, reference, attempt_exit_entry_separator], "") },
     ExecVariable { variable: InvocationIdVariable },
     ExecLiteral { text: attempt_exit_entry_separator },
     ExecVariable { variable: ServiceResultVariable },
@@ -344,12 +354,18 @@ fn compute_attempt_exit_entry_parts(done_dir: String, identity: String) -> List<
 // refusal arms are GONE (review 93215 finding 1 / gunbc.design_argument::fail_closed: making the wrong state
 // unwritable, not catching it at every call). The done-directory path derives through the one shared
 // partitioned_spool_done_dir -- the caller passes the sealed store, never a path.
-fn compute_attempt_exit_hook(store: PartitionedSpoolStore, identity: String, record_owner: PosixOwnerNames) -> AttemptExitHook {
+// A PART THAT CARRIES THE SEPARATOR IS REFUSED, not escaped: the name is split on "+" and a part holding
+// one would move every later part, so the reader would take a reference for an invocation.
+fn compute_attempt_exit_hook(store: PartitionedSpoolStore, identity: String, reference: String, record_owner: PosixOwnerNames) -> AttemptExitHook {
   if !path_segment_is_safe(raw: identity) {
     AttemptExitHookRefused { reason: "identity is not a safe path segment" as NonEmptyStr }
+  } else if !path_segment_is_safe(raw: reference) {
+    AttemptExitHookRefused { reason: "the attempt reference is not a safe path segment" as NonEmptyStr }
+  } else if string_contains(s: identity, pattern: attempt_exit_entry_separator) || string_contains(s: reference, pattern: attempt_exit_entry_separator) {
+    AttemptExitHookRefused { reason: join(["the identity or the attempt reference carries the record separator '", attempt_exit_entry_separator, "', so the record could not be split back into its parts"], "") as NonEmptyStr }
   } else {
     let done_dir = attempt_exit_spool_done_dir(store: store)
-    match exec_word_render(parts: compute_attempt_exit_entry_parts(done_dir: done_dir, identity: identity)) {
+    match exec_word_render(parts: compute_attempt_exit_entry_parts(done_dir: done_dir, identity: identity, reference: reference)) {
       ExecWordRefused { reason } => AttemptExitHookRefused { reason: reason }
       // THE RECORD IS CREATED OWNED BY THE PROVIDER THAT READS IT BACK -- the same owner the deploy route
       // gave the spool root -- and the reader only ever reads its own uid's directory, so ownership and
@@ -399,7 +415,17 @@ type AttemptProcessEnd
 // entry names BEFORE it has been decoded -- that is where an undecodable token stays reportable.
 type AttemptExitSubject
   = RoadmapAttemptExit { node_id: String, attempt_key: String, role: AttemptUnitRole }
-  | ComputeAttemptExit { identity: String }
+  | ComputeAttemptExit { identity: String, attempt: ComputeExitAttempt }
+
+// WHICH ATTEMPT OF THE IDENTITY A COMPUTE RECORD ENDS. Named: the hook spelled the attempt's reference, so
+// the record is that one attempt's end. Unnamed: a record the hook wrote before it named its attempt (five
+// parts) -- it says that SOME launch of this identity's unit ended, and it cannot say which attempt's. The
+// two are kept apart because they establish different facts, and only the reader that knows which attempt
+// it asks about may decide what an unnamed record is worth (gunbc.compute.work_provider_local
+// compute_seat_stop_record_from_listing).
+type ComputeExitAttempt
+  = ComputeExitAttemptNamed { reference: String }
+  | ComputeExitAttemptUnnamed
 
 // WHAT AN ENTRY NAMES BEFORE IT CAN BE DECODED. A malformed entry yields no record, so deciding whether
 // a broken artifact is about THIS subject runs on the raw parts; the decoder, not this type, decides
@@ -407,7 +433,7 @@ type AttemptExitSubject
 // that answers both the decoded and the broken case.
 type AttemptExitEntrySubject
   = RoadmapEntrySubject { node_id: String, attempt_key: String, role: String, invocation_id: String }
-  | ComputeEntrySubject { identity: String, invocation_id: String }
+  | ComputeEntrySubject { identity: String, attempt: ComputeExitAttempt, invocation_id: String }
   | OtherEntrySubject { parts: List<String> }
 
 fn attempt_exit_entry_subject(name: String) -> AttemptExitEntrySubject {
@@ -419,9 +445,16 @@ fn attempt_exit_entry_subject(name: String) -> AttemptExitEntrySubject {
       role: attempt_exit_entry_part(parts: parts, index: 2),
       invocation_id: attempt_exit_entry_part(parts: parts, index: 3),
     }
+  } else if count(parts) == 6 {
+    ComputeEntrySubject {
+      identity: attempt_exit_entry_part(parts: parts, index: 0),
+      attempt: ComputeExitAttemptNamed { reference: attempt_exit_entry_part(parts: parts, index: 1) },
+      invocation_id: attempt_exit_entry_part(parts: parts, index: 2),
+    }
   } else if count(parts) == 5 {
     ComputeEntrySubject {
       identity: attempt_exit_entry_part(parts: parts, index: 0),
+      attempt: ComputeExitAttemptUnnamed,
       invocation_id: attempt_exit_entry_part(parts: parts, index: 1),
     }
   } else {
@@ -433,14 +466,14 @@ fn attempt_exit_subject_of_record(record: AttemptExitRecord) -> AttemptExitEntry
   match record.subject {
     RoadmapAttemptExit { node_id, attempt_key, role } =>
       RoadmapEntrySubject { node_id: node_id, attempt_key: attempt_key, role: attempt_unit_role_token(role: role), invocation_id: record.invocation_id }
-    ComputeAttemptExit { identity } => ComputeEntrySubject { identity: identity, invocation_id: record.invocation_id }
+    ComputeAttemptExit { identity, attempt } => ComputeEntrySubject { identity: identity, attempt: attempt, invocation_id: record.invocation_id }
   }
 }
 
 fn attempt_exit_record_names_attempt(record: AttemptExitRecord, node_id: String, attempt_key: String) -> Bool {
   match record.subject {
     RoadmapAttemptExit { node_id: n, attempt_key: a, role: _ } => n == node_id && a == attempt_key
-    ComputeAttemptExit { identity: _ } => false
+    ComputeAttemptExit { identity: _, attempt: _ } => false
   }
 }
 
@@ -492,15 +525,22 @@ fn attempt_process_end_of(code: ServiceExitCode, status: String) -> AttemptProce
 // A COMPUTE SEAT'S RECORD. The identity is the provider's own execution identity, so the unit is
 // derived by calling the SAME builder the launcher used (gunbc.systemd_unit_names compute_unit_name);
 // an identity that cannot name a unit refuses typed with the identity named, because a name no launcher
-// can produce is not evidence about any holder. There is no role part: a seat runs one unit.
+// can produce is not evidence about any holder. There is no role part: an attempt runs one unit. The
+// attempt is the second part of a six-part record; a five-part record predates it and is Unnamed.
 fn attempt_exit_compute_entry_decode(entry_name: String, parts: List<String>) -> AttemptExitEntryDecode {
+  let offset = if count(parts) == 6 { 1 } else { 0 }
   let identity = attempt_exit_entry_part(parts: parts, index: 0)
-  let invocation_id = attempt_exit_entry_part(parts: parts, index: 1)
-  let result_word = attempt_exit_entry_part(parts: parts, index: 2)
-  let code = service_exit_code_of_wire(word: attempt_exit_entry_part(parts: parts, index: 3))
-  let status = attempt_exit_entry_part(parts: parts, index: 4)
-  if string_length(s: identity) == 0 || string_length(s: invocation_id) == 0 {
-    AttemptExitEntryMalformed { entry_name: entry_name, reason: "a compute seat's exit record names its execution identity and its invocation; one of them is empty" }
+  let attempt = if offset == 1 { ComputeExitAttemptNamed { reference: attempt_exit_entry_part(parts: parts, index: 1) } } else { ComputeExitAttemptUnnamed }
+  let reference_empty = match attempt {
+    ComputeExitAttemptNamed { reference } => string_length(s: reference) == 0
+    ComputeExitAttemptUnnamed => false
+  }
+  let invocation_id = attempt_exit_entry_part(parts: parts, index: 1 + offset)
+  let result_word = attempt_exit_entry_part(parts: parts, index: 2 + offset)
+  let code = service_exit_code_of_wire(word: attempt_exit_entry_part(parts: parts, index: 3 + offset))
+  let status = attempt_exit_entry_part(parts: parts, index: 4 + offset)
+  if string_length(s: identity) == 0 || reference_empty || string_length(s: invocation_id) == 0 {
+    AttemptExitEntryMalformed { entry_name: entry_name, reason: "a compute seat's exit record names its execution identity, its attempt and its invocation; one of them is empty" }
   } else {
     match compute_unit_name_admission(identity_hex: identity) {
       SystemdUnitNameAdmitted { name: _ } =>
@@ -508,7 +548,7 @@ fn attempt_exit_compute_entry_decode(entry_name: String, parts: List<String>) ->
           AttemptProcessEndRefused { reason } => AttemptExitEntryMalformed { entry_name: entry_name, reason: reason }
           AttemptProcessEndOf { end } => AttemptExitEntryDecoded {
             record: AttemptExitRecord {
-              subject: ComputeAttemptExit { identity: identity },
+              subject: ComputeAttemptExit { identity: identity, attempt: attempt },
               unit: compute_unit_name(identity_hex: identity),
               invocation_id: invocation_id,
               result: service_result_of_wire(word: result_word),
@@ -536,19 +576,20 @@ fn attempt_exit_entry_part(parts: List<String>, index: Int) -> String {
 
 // THE ONE DECODER. An entry's part count says which route wrote it: a roadmap attempt's record names
 // node, attempt, role, invocation, result, code, status (seven); a compute seat's names identity,
-// invocation, result, code, status (five). Anything else is neither, and is refused with the count it
-// carried -- it is never guessed into a route. Both arms then share the stop-variable and end rules
+// attempt reference, invocation, result, code, status (six), or -- written before the hook named its
+// attempt -- identity, invocation, result, code, status (five). Anything else is neither, and is refused
+// with the count it carried -- it is never guessed into a route. Both arms then share the stop-variable and end rules
 // below, because those are facts about the stop hook, not about the subject.
 fn attempt_exit_entry_decode(entry_name: String) -> AttemptExitEntryDecode {
   let parts = entry_name.split(delimiter: attempt_exit_entry_separator)
   if count(parts) == 7 {
     attempt_exit_roadmap_entry_decode(entry_name: entry_name, parts: parts)
-  } else if count(parts) == 5 {
+  } else if count(parts) == 6 || count(parts) == 5 {
     attempt_exit_compute_entry_decode(entry_name: entry_name, parts: parts)
   } else {
     AttemptExitEntryMalformed {
       entry_name: entry_name,
-      reason: join(["an exit record is a roadmap attempt's seven '+'-separated parts (node, attempt, role, invocation, result, code, status) or a compute seat's five (identity, invocation, result, code, status); this name has ", to_string(value: count(parts))], ""),
+      reason: join(["an exit record is a roadmap attempt's seven '+'-separated parts (node, attempt, role, invocation, result, code, status) or a compute seat's six (identity, attempt reference, invocation, result, code, status) or, written before the hook named its attempt, five (identity, invocation, result, code, status); this name has ", to_string(value: count(parts))], ""),
     }
   }
 }
@@ -641,7 +682,7 @@ fn attempt_exit_record_from_listings(
   attempt_exit_record_matching(
     matches: s => match s {
       RoadmapEntrySubject { node_id: n, attempt_key: a, role: r, invocation_id: _ } => n == node_id && a == attempt_key && r == attempt_unit_role_token(role: role)
-      ComputeEntrySubject { identity: _, invocation_id: _ } => false
+      ComputeEntrySubject { identity: _, attempt: _, invocation_id: _ } => false
       OtherEntrySubject { parts: _ } => false
     },
     listings: listings,
@@ -663,6 +704,23 @@ fn attempt_exit_entry_names_subject(matches: fn(AttemptExitEntrySubject) -> Bool
 fn attempt_exit_record_matching(
   matches: fn(AttemptExitEntrySubject) -> Bool,
   listings: List<SpoolListing>,
+) -> AttemptExitRecordObservation {
+  attempt_exit_record_matching_worded(
+    matches: matches,
+    listings: listings,
+    repeated: names => join(["the attempt-exit spool holds ", to_string(value: count(names)), " exit records for one attempt, and its unit runs once: ", join(names, ", ")], ""),
+  )
+}
+
+// THE SAME DECISION, WITH THE CALLER NAMING WHAT A REPEAT MEANS. Two records for one subject are refused
+// in every route -- they are never chosen between -- but WHY a subject cannot have two is the subject's own
+// fact: a roadmap (node, attempt, role) is one launch, while a compute reader asking about a record that
+// does not name its attempt knows the identity was launched once per attempt. The refusal names that cause
+// rather than a generic one.
+fn attempt_exit_record_matching_worded(
+  matches: fn(AttemptExitEntrySubject) -> Bool,
+  listings: List<SpoolListing>,
+  repeated: fn(List<String>) -> String,
 ) -> AttemptExitRecordObservation {
   let unreadable = listings |> flat_map(l => match l {
     SpoolListingUnreadable { reason } => [reason]
@@ -700,7 +758,7 @@ fn attempt_exit_record_matching(
       // nothing decodable, a name that spells the stop variables unexpanded is its own answer about
       // its WRITER, and only a malformed name that says nothing that specific is a plain "unobserved".
       if count(records) > 1 {
-        AttemptExitRecordUnreadable { reason: join(["the attempt-exit spool holds ", to_string(value: count(records)), " exit records for one attempt, and its unit runs once: ", join(records |> map(r => r.entry_name), ", ")], "") }
+        AttemptExitRecordUnreadable { reason: repeated(records |> map(r => r.entry_name)) }
       } else if count(records) == 1 {
         match records.first() {
           Present { value: r } => AttemptExitRecordFound { record: r }
@@ -746,7 +804,7 @@ fn attempt_exit_worker_record_matching(
             } else {
               [] as List<Int>
             }
-          ComputeAttemptExit { identity: _ } => [] as List<Int>
+          ComputeAttemptExit { identity: _, attempt: _ } => [] as List<Int>
         }
       AttemptExitEntryMalformed { entry_name: _, reason: _ } => [] as List<Int>
     })
@@ -756,7 +814,7 @@ fn attempt_exit_worker_record_matching(
   attempt_exit_record_matching(
     matches: s => match s {
       RoadmapEntrySubject { node_id: n, attempt_key: a, role: r, invocation_id: _ } => subject(n, a) && r == latest_token
-      ComputeEntrySubject { identity: _, invocation_id: _ } => false
+      ComputeEntrySubject { identity: _, attempt: _, invocation_id: _ } => false
       OtherEntrySubject { parts: _ } => false
     },
     listings: listings,

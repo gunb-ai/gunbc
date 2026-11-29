@@ -213,7 +213,7 @@ fn seat_settle_lease(seated: SeatEnsureOutcome, holder: String, leases: ComputeP
 }
 
 fn seat_drop_lease(seated: SeatEnsureOutcome, holder: String, reference: String, leases: ComputeProducerLeases, rec: AttemptRecord, source: UnitLifecycleSource) -> SeatEnsureOutcome {
-  if !unit_lifecycle_ended(u: unit_lifecycle_from_source(source: source, unit: rec.unit as NonEmptyStr)) {
+  if !unit_lifecycle_ended(u: unit_lifecycle_from_source(source: source, record: rec)) {
     seated
   } else {
     match compute_producer_lease_standing(leases: leases, identity: rec.identity) {
@@ -277,7 +277,7 @@ fn seat_apply_plan(instance: HostDashboardInstance, store: ComputeSeatStore, lea
 fn compute_seat_ensure_in(instance: HostDashboardInstance, store: ComputeSeatStore, leases: ComputeProducerLeases, subject: ComputeCapacitySubject, appropriation: Kibibyte, reference: NonEmptyStr, source: UnitLifecycleSource, owner: SeatOwnerStanding) -> SeatEnsureOutcome {
   let reading = attempt_slot_read(store: store.slots, reference: reference)
   let lifecycle = match reading {
-    AttemptSlotHeld { record: rec, generation: _ } => unit_lifecycle_from_source(source: source, unit: rec.unit as NonEmptyStr)
+    AttemptSlotHeld { record: rec, generation: _ } => unit_lifecycle_from_source(source: source, record: rec)
     _ => UnitLifecycleUnknown { detail: "no attempt record to observe a unit for" }
   }
   let c = compute_seat_classify(reading: reading, lifecycle: lifecycle, now: now_epoch_seconds(), owner: owner)
@@ -456,7 +456,7 @@ fn seat_worker_exit_owners(listings: List<SpoolListing>) -> List<SeatOwnerKey> {
             Present { value: _ } => [SeatOwnerKey { node_id: node_id, attempt_key: attempt_key }]
             Absent => [] as List<SeatOwnerKey>
           }
-        ComputeAttemptExit { identity: _ } => [] as List<SeatOwnerKey>
+        ComputeAttemptExit { identity: _, attempt: _ } => [] as List<SeatOwnerKey>
       }
       AttemptExitEntryMalformed { entry_name: _, reason: _ } => [] as List<SeatOwnerKey>
     }),
