@@ -10,7 +10,11 @@ import gunbc.compute.work_request { work_ending_wire, WorkEndedRefusedByInfrastr
 import gunbc.roadmap.roadmap_validation_oracle { validation_verdict_detail, validation_refusal_cause_detail }
 import gunbc.roadmap.roadmap_verification_receipt { belt_verification_refused_cause }
 import gunbc.roadmap.roadmap_session_placement { SessionPlacementAbsent }
-import gunbc.roadmap.roadmap_submission { CaptureAbsent }
+import gunbc.roadmap.roadmap_submission {
+  CaptureAbsent, CaptureForHead, SubmissionCapture, SubmissionCaptureObservation, SubmissionCaptureRootBound,
+  WorkerSubmission, SubmissionReady, submission_digest,
+}
+import gunbc.roadmap.roadmap_belt_obligation { belt_attempt_outstanding, belt_attempt_obligation_kind_key }
 import gunbc.roadmap.roadmap_fanin { IntegrationReceiptAbsent }
 
 import gunbc.roadmap.roadmap_review_function { review_report_absent }
@@ -50,6 +54,7 @@ import gunbc.roadmap.roadmap_provider_events { ProviderCompleted }
 import gunbc.roadmap.roadmap_workflow_command { WorkflowModeledStateObserved }
 import gunbc.roadmap.roadmap_workflow_progress {
   WorkflowAttemptEvidence,
+  WorkflowAttemptProgress,
   AttemptWorktreePresent,
   workflow_attempt_progress,
 }
@@ -82,6 +87,7 @@ import gunbc.roadmap.roadmap_verification_receipt {
   VerificationReceiptFileSource,
   VerificationSubject,
   VerificationSubjectObserved,
+  VerificationSubjectAwaitingSelection,
   VerificationSubjectUnobserved,
   VerificationReceipt,
   VerificationReceiptFileSource,
@@ -361,6 +367,15 @@ fn fixture_evidence(
   subject: VerificationSubjectObservation,
   source: VerificationReceiptFileSource,
 ) -> WorkflowAttemptEvidence {
+  fixture_evidence_with_capture(selection: selection, subject: subject, source: source, capture: CaptureAbsent)
+}
+
+fn fixture_evidence_with_capture(
+  selection: CurrentVerificationSelectionObservation,
+  subject: VerificationSubjectObservation,
+  source: VerificationReceiptFileSource,
+  capture: SubmissionCaptureObservation,
+) -> WorkflowAttemptEvidence {
   WorkflowAttemptEvidence {
     node_id: "recut-a",
     attempt_key: "feedfacefeedface",
@@ -397,10 +412,92 @@ fn fixture_evidence(
     },
     publication_source: ReceiptSourceAbsent,
     review: review_report_absent(reason: "fixture"),
-    submission_capture: CaptureAbsent,
+    submission_capture: capture,
     integration: IntegrationReceiptAbsent,
     goal_audit: [],
     session_placement: SessionPlacementAbsent { unit: "" },
+  }
+}
+
+fn fixture_ready_capture() -> SubmissionCaptureObservation {
+  let submission = WorkerSubmission {
+    readiness: SubmissionReady,
+    explanation: "implemented the slice and ran its acceptance route",
+    limitations: "fixture",
+  }
+  CaptureForHead {
+    capture: SubmissionCapture {
+      head_sha: fixture_head as String,
+      scm_repository: "/instance/attempt-state/projects/recut-a.gunbc-repository.json",
+      scm_commit_ordinal: 1,
+      scm_root_locator: SubmissionCaptureRootBound { locator: "0123456789abcdef" },
+      digest: submission_digest(submission: submission),
+      submission: submission,
+    },
+  }
+}
+
+// A CAPTURED HEAD THROUGH THE PRODUCTION SUBJECT ROUTE: the subject is what
+// belt_verification_subject_from_selection derives from the selection, never a hand-picked arm, so the
+// claim exercises the route the belt's progress read takes.
+fn captured_progress(selection: CurrentVerificationSelectionObservation) -> WorkflowAttemptProgress {
+  workflow_attempt_progress(
+    evidence: fixture_evidence_with_capture(
+      selection: selection,
+      subject: belt_verification_subject_from_selection(
+        node: fixture_roadmap_node(),
+        attempt_key: "feedfacefeedface",
+        branch: "dispatch/recut-a-afeedfacefeedface",
+        head: fixture_head,
+        selection: selection,
+      ),
+      source: VerificationReceiptAbsent,
+      capture: fixture_ready_capture(),
+    ),
+  )
+}
+
+fn segment_state_of(progress: WorkflowAttemptProgress, kind_key: String) -> String {
+  fold(progress.segments, init: "", f: fn(acc, segment) {
+    if workflow_segment_kind_key(kind: segment.kind) == kind_key { workflow_segment_state_key(state: segment.state) } else { acc }
+  })
+}
+
+fn verify_is_outstanding(progress: WorkflowAttemptProgress) -> Bool {
+  count(belt_attempt_outstanding(provider: progress.provider, segments: progress.segments)
+    |> filter(k => belt_attempt_obligation_kind_key(kind: k) == "verify")) > 0
+}
+
+// THE PRISTINE PATH AFTER CAPTURE (srv1 lab, 2026-11-29). A freshly captured head has no selection,
+// because only the verify step selects one; that absence must leave the submission COMPLETE and the
+// verify obligation OUTSTANDING. Before the fix the absence read as a refusal, the submission segment
+// was refused, verify was never owed, and the attempt sat at "submission refused" forever.
+test fn captured_head_without_a_selection_owes_verify() -> Bool {
+  let progress = captured_progress(selection: SelectionAbsent)
+  segment_state_of(progress: progress, kind_key: "submission") == "complete"
+    && segment_state_of(progress: progress, kind_key: "verify") == "pending"
+    && verify_is_outstanding(progress: progress)
+}
+
+// The absence is not a licence for faults: an unreadable selection still refuses the submission and
+// owes no verify, so the fix narrows to SelectionAbsent only.
+test fn captured_head_with_an_unreadable_selection_stays_refused() -> Bool {
+  let progress = captured_progress(selection: SelectionUnreadable { cause: "fixture: selection bytes unreadable" })
+  segment_state_of(progress: progress, kind_key: "submission") == "refused"
+    && !verify_is_outstanding(progress: progress)
+}
+
+test fn absent_selection_derives_the_awaiting_selection_subject() -> Bool {
+  match belt_verification_subject_from_selection(
+    node: fixture_roadmap_node(),
+    attempt_key: "feedfacefeedface",
+    branch: "dispatch/recut-a-afeedfacefeedface",
+    head: fixture_head,
+    selection: SelectionAbsent,
+  ) {
+    VerificationSubjectAwaitingSelection => true
+    VerificationSubjectUnobserved { reason: _ } => false
+    VerificationSubjectObserved { subject: _ } => false
   }
 }
 
