@@ -2321,7 +2321,7 @@ fn eval_statement_effect(
 ) -> Outcome<Optional<RuntimeValue>> {
   match node.kind {
     ComputationNode { behavior: Branch } =>
-      match branch_slot_target(n: node, slot: BranchElseSlot) {
+      match branch_slot_target(n: node, slot: v2.std.node.BranchSlot.BranchElseSlot) {
         Absent =>
           eval_branch_effect_eval(
             node: node,
@@ -3692,15 +3692,15 @@ fn outcome_runtime_value_equality(a: Outcome<RuntimeValue>, b: Outcome<RuntimeVa
     Accepted { value: av, diagnostics: ad } => match b {
       Accepted { value: bv, diagnostics: bd } =>
         match runtime_value_equality(a: av, b: bv) {
-          RuntimeValuesEqual => if diagnostics_eq(a: ad, b: bd) { RuntimeValuesEqual } else { RuntimeValuesDiffer }
-          RuntimeValuesDiffer => RuntimeValuesDiffer
+          RuntimeValuesEqual => if diagnostics_eq(a: ad, b: bd) { v2.std.runtime.RuntimeValueEquality.RuntimeValuesEqual } else { v2.std.runtime.RuntimeValueEquality.RuntimeValuesDiffer }
+          RuntimeValuesDiffer => v2.std.runtime.RuntimeValueEquality.RuntimeValuesDiffer
           RuntimeValueEqualityUnavailable { reason: r } => RuntimeValueEqualityUnavailable { reason: r }
         }
-      Rejected { diagnostics: _ } => RuntimeValuesDiffer
+      Rejected { diagnostics: _ } => v2.std.runtime.RuntimeValueEquality.RuntimeValuesDiffer
     }
     Rejected { diagnostics: ar } => match b {
-      Accepted { value: _, diagnostics: _ } => RuntimeValuesDiffer
-      Rejected { diagnostics: br } => if non_empty_diagnostics_eq(a: ar, b: br) { RuntimeValuesEqual } else { RuntimeValuesDiffer }
+      Accepted { value: _, diagnostics: _ } => v2.std.runtime.RuntimeValueEquality.RuntimeValuesDiffer
+      Rejected { diagnostics: br } => if non_empty_diagnostics_eq(a: ar, b: br) { v2.std.runtime.RuntimeValueEquality.RuntimeValuesEqual } else { v2.std.runtime.RuntimeValueEquality.RuntimeValuesDiffer }
     }
   }
 }
@@ -3708,7 +3708,7 @@ fn outcome_runtime_value_equality(a: Outcome<RuntimeValue>, b: Outcome<RuntimeVa
 fn accepted_runtime_value_outcome_equality(a: Outcome<RuntimeValue>, b: Outcome<RuntimeValue>) -> RuntimeValueEquality {
   match b {
     Accepted { value: _, diagnostics: _ } => outcome_runtime_value_equality(a: a, b: b)
-    Rejected { diagnostics: _ } => RuntimeValuesDiffer
+    Rejected { diagnostics: _ } => v2.std.runtime.RuntimeValueEquality.RuntimeValuesDiffer
   }
 }
 
