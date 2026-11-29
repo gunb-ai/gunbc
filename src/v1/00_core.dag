@@ -570,6 +570,16 @@ type CompilerDiagnostic
       occurrence: ShadowingOccurrenceKind,
       span: SourceSpan
     }
+  | BareOptionalConstructorAtDeclaredOptional {
+      constructor: String,
+      path: String,
+      span: SourceSpan
+    }
+  | PatternConstructorForeignToScrutinee {
+      constructor: String,
+      scrutinee_type: String,
+      span: SourceSpan
+    }
   | DeclarationRealizationProfile {
       grain: String,
       modules: Int,
@@ -819,6 +829,8 @@ fn diagnostic_to_span(d: CompilerDiagnostic) -> SourceSpan {
     DeclarationRealizationProfile { grain: _, modules: _, modules_realized: _, declarations: _, declarations_realized: _, gaps: _, summary: _, span: s } => s
     BinderShadowsVisibleName { binder: _, binder_kind: _, shadowed: _, enclosing_declaration: _, span: s } => s
     ShadowingBinderOccurrence { binder: _, owner: _, occurrence: _, span: s } => s
+    BareOptionalConstructorAtDeclaredOptional { constructor: _, path: _, span: s } => s
+    PatternConstructorForeignToScrutinee { constructor: _, scrutinee_type: _, span: s } => s
   }
 }
 
@@ -966,6 +978,10 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
       concat("declaration-grain realization [", g, "]: ", s)
     BinderShadowsVisibleName { binder: b, binder_kind: k, shadowed: v, enclosing_declaration: e, span: sp } =>
       concat("binder , b,  (", shadowing_binder_kind_label(kind: k), ") shadows ", shadowed_visible_name_label(shadowed: v, name: b), ": a binder may not hide a name already visible where it is introduced, because the bare name then means two things in one scope; rename the binder [shadowing class=", shadowed_visible_name_class(shadowed: v), " binder=", b, " kind=", shadowing_binder_kind_key(kind: k), " site=", shadowing_span_key(span: sp), " owner=", shadowing_binder_kind_owner(kind: k), " in=", e, "]")
+    BareOptionalConstructorAtDeclaredOptional { constructor: c, path: p, span: sp } =>
+      concat("bare '", c, "' names only the T? cardinality sugar's constructor, and this position is the declared std.optional.Optional; write '", p, "' [bare-optional name=", c, " path=", p, " site=", shadowing_span_key(span: sp), "]")
+    PatternConstructorForeignToScrutinee { constructor: c, scrutinee_type: t, span: _ } =>
+      concat("pattern constructor '", c, "' does not belong to the scrutinee's type '", t, "': a pattern names a constructor of the value it matches, and this one could only fail at run time")
     ShadowingBinderOccurrence { binder: b, owner: o, occurrence: k, span: sp } =>
       concat("occurrence of the refused shadowing binder , b,  [shadowing-occurrence binder=", b, " kind=", shadowing_occurrence_kind_key(kind: k), " owner=", shadowing_occurrence_owner_key(owner: o), " site=", shadowing_span_key(span: sp), "]")
   }
@@ -1187,6 +1203,8 @@ fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
     // The measurement row for the same change: rendered, counted, never blocking.
     DeclarationRealizationProfile { grain: _, modules: _, modules_realized: _, declarations: _, declarations_realized: _, gaps: _, summary: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
     BinderShadowsVisibleName { binder: _, binder_kind: _, shadowed: _, enclosing_declaration: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+    BareOptionalConstructorAtDeclaredOptional { constructor: _, path: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+    PatternConstructorForeignToScrutinee { constructor: _, scrutinee_type: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     ShadowingBinderOccurrence { binder: _, owner: _, occurrence: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateRenderedUncounted { reason: "the rename plan of a refused shadowing binder: each occurrence its binder owns, read off the resolution that bound it" } }
   }
 }

@@ -1,6 +1,7 @@
 module v1.compiler.infer_patterns
 
 import v1.compiler.infer_env { node_with_children }
+import v1.std.core { BareOptionalConstructorAtDeclaredOptional, PatternConstructorForeignToScrutinee, make_file_span }
 import std.occurrence_identity { OccurrenceSynthetic }
 
 import std.types { SourceSpan }
@@ -288,6 +289,13 @@ fn pattern_binding_type(subject: PatternSubject) -> Node {
   }
 }
 
+fn foreign_pattern_constructor_result(constructor: String, scrut: Node, site: SourceSpan, module_name: String, source_indices: Map<String, NewlineIndex>) -> NodeLookupResult {
+  let scrut_label = if scrut.return_cardinality == CardOptional && authored_name_at(source_indices: source_indices, node: scrut) != "Optional" {
+    concat(authored_name_at(source_indices: source_indices, node: scrut), "? (the cardinality sugar, whose constructors are the bare Present and Absent)")
+  } else { authored_name_at(source_indices: source_indices, node: scrut) }
+  node_lookup_failed(diagnostics: [make_error_node(diagnostic: PatternConstructorForeignToScrutinee { constructor: constructor, scrutinee_type: scrut_label, span: site }, module_name: module_name)])
+}
+
 fn variant_not_found_result(scrut: Node, variant_name: String, site: SourceSpan, module_name: String, source_indices: Map<String, NewlineIndex>) -> NodeLookupResult {
   node_lookup_failed(
     diagnostics: [make_error_node(diagnostic: VariantNotFound { variant: variant_name, type_name: authored_name_at(source_indices: source_indices, node: scrut), span: site }, module_name: module_name)]
@@ -322,9 +330,13 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: Sou
             if (resolved.connective == Disj) {
               match find_variant_child_keyed(n: resolved, variant_name: variant_name, source_indices: source_indices) {
                 Present { value: variant_child } =>
-                  match find_variant_child_keyed(n: expand_scrut_type_for_variant_lookup(scrut_node: scrut_node, env: env), variant_name: variant_name, source_indices: source_indices) {
-                    Present { value: scrut_child } => node_lookup_resolved(node: scrut_child)
-                    Absent => node_lookup_resolved(node: variant_child)
+                  let expanded_scrut = expand_scrut_type_for_variant_lookup(scrut_node: scrut_node, env: env)
+                  match find_variant_child_keyed(n: expanded_scrut, variant_name: variant_name, source_indices: source_indices) {
+                    Present { value: scrut_child } =>
+                      if expanded_scrut.return_cardinality == CardOptional && authored_name_at(source_indices: source_indices, node: expanded_scrut) != "Optional" {
+                        foreign_pattern_constructor_result(constructor: variant_name, scrut: expanded_scrut, site: site, module_name: module_name, source_indices: source_indices)
+                      } else { node_lookup_resolved(node: scrut_child) }
+                    Absent => foreign_pattern_constructor_result(constructor: variant_name, scrut: expanded_scrut, site: site, module_name: module_name, source_indices: source_indices)
                   }
                 Absent =>
                   variant_not_found_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
@@ -342,8 +354,11 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: Sou
         node_lookup_failed(diagnostics: [])
       } else {
         let optional_cardinality_subject = scrut_opt && authored_name_at(source_indices: source_indices, node: scrut_node) != "Optional"
+        let declared_optional_subject = !optional_cardinality_subject && authored_name_at(source_indices: source_indices, node: scrut_node) == "Optional" && (variant_name == "Present" || variant_name == "Absent")
         let witness_subject = is_witness_type_name(name: authored_name_at(source_indices: source_indices, node: scrut_node)) && scrut_node.children |> count == 1
-        if optional_cardinality_subject && variant_name == "Present" {
+        if declared_optional_subject {
+          node_lookup_failed(diagnostics: [make_error_node(diagnostic: BareOptionalConstructorAtDeclaredOptional { constructor: variant_name, path: concat("std.optional.Optional.", variant_name), span: make_file_span(file: site.file, start: site.start, end: site.start + string_length(variant_name)) }, module_name: module_name)])
+        } else if optional_cardinality_subject && variant_name == "Present" {
           node_lookup_resolved(node: synthesize_optional_present_variant(scrut: scrut_node))
         } else if optional_cardinality_subject && variant_name == "Absent" {
           node_lookup_resolved(node: none_type)

@@ -2,6 +2,7 @@ module v1.compiler.infer_env
 
 import std.occurrence_identity { OccurrenceSynthetic }
 
+import v1.std.core { ShadowedVisibleName, ShadowsModuleDeclaration, ShadowsImportedMember, ShadowsModuleRoot }
 import v1.std.core { preserve_outer_optional_cardinality, resolved_node_is_kernel_identity_for_name, Unmarked, TypeVariable, CompilerError, Node, NewlineIndex, InternTable, Resolved, qualified_last_segment, empty_intern_table, merge_intern_tables, intern, intern_find, intern_str, source_text_at, authored_name_at, find_child_named, Cardinality, Connective, NoConnective, ExprData, InferredNode, kernel_span, declaration_provenance_of, module_path_segments, param_node_name_at, param_node_type_expr, CompilerDiagnostic, AmbiguousReference, UnresolvedType }
 import v1.compiler.type_head_exposure { TypeHeadExposure }
 
@@ -346,6 +347,25 @@ fn declared_module_owner(index: SymbolIndex, name: String) -> String? {
   match map_get(index.module_named_imports, owner) {
     Present { value: _ } => Present { value: owner }
     Absent => none
+  }
+}
+
+fn module_level_name_shadowed(index: SymbolIndex, module_path: String, binder: String) -> ShadowedVisibleName? {
+  match symbol_index_lookup(index: index, qualified_name: concat(module_path, ".", binder)) {
+    Present { value: declared } => Present { value: ShadowsModuleDeclaration { module_path: module_path, span: declared.span } }
+    Absent =>
+      match symbol_index_named_import_source(index: index, module_path: module_path, name: binder) {
+        Present { value: source } => Present { value: ShadowsImportedMember { module_path: source } }
+        Absent =>
+          let all_import_sources = match map_get(index.module_all_imports, module_path) {
+            Present { value: sources } => sources |> filter(source => symbol_index_lookup(index: index, qualified_name: concat(source, ".", binder)) != none)
+            Absent => []
+          }
+          match all_import_sources |> first {
+            Present { value: source } => Present { value: ShadowsImportedMember { module_path: source } }
+            Absent => if map_has(index.module_roots, binder) { Present { value: ShadowsModuleRoot } } else { none }
+          }
+      }
   }
 }
 
