@@ -3784,6 +3784,13 @@ fn walk_entries_controls(binary: &Path, workspace: &Path) -> Result<(), String> 
     // accepting it would let the verb mean two scopes at once. Exit 2, not 1: the invocation was unusable,
     // which is the code the step's deferral reads as "no such verb", so the pairing of argv and code here is
     // what keeps the two distinguishable.
+    //
+    // THE REFUSAL IS READ WHERE THE DOOR WRITES IT. A usage refusal leaves stdout empty and prints
+    // `REFUSED: unknown option --source-root -- usage: <binary> check-entries --files-from <path> ...` on
+    // stderr, the same framing the population family's usage arms assert — so the assertion reads stderr, and
+    // requires the usage line to name THIS verb: an unknown-option refusal whose usage named another verb
+    // would say the door had lost track of which verb it was answering. stdout staying empty is part of the
+    // arm, because a usage error that also printed a counts line would hand the step two verdicts at once.
     let roots_refused = run_cli_door(
         binary,
         &entries_argv(&[
@@ -3792,7 +3799,10 @@ fn walk_entries_controls(binary: &Path, workspace: &Path) -> Result<(), String> 
         ]),
     )?;
     if roots_refused.status != Some(CLI_DOOR_USAGE_REFUSAL_EXIT)
-        || !roots_refused.stdout.contains("declared-entry call shape:")
+        || !roots_refused.stdout.is_empty()
+        || !roots_refused.stderr.contains(CLI_REFUSAL_PREFIX)
+        || !roots_refused.stderr.contains(ENTRIES_OPTION_SOURCE_ROOT)
+        || !roots_refused.stderr.contains("check-entries")
     {
         return Err(fail(
             "NativeEntriesSourceRootNotRefusedAsUsage",
