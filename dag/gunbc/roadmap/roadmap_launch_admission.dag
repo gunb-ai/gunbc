@@ -8,7 +8,7 @@ import gunbc.roadmap.roadmap_document { RoadmapDocument }
 import gunbc.roadmap.roadmap_spawner { doc_all_nodes, doc_all_edges, ReadinessGraph, readiness_graph, node_readiness_in_graph }
 import gunbc.roadmap.roadmap_lineage { lineage_lookup }
 import gunbc.roadmap.roadmap_readiness {
-  ReadinessGap, GapCentering, NodeReadiness, ReadyToDispatch, NotReady,
+  ReadinessGap, GapDispatch, NodeReadiness, ReadyToDispatch, NotReady,
   node_readiness, readiness_text, readiness_reason_text,
 }
 import gunbc.roadmap.roadmap_authority {
@@ -351,7 +351,7 @@ fn launch_refusal_exemplars() -> List<LaunchRefusal> {
     LaunchRevisionNotLanded { local: "l", admitted: "a" },
     LaunchAuthorityUnobserved { detail: "d" },
     LaunchNodeUnknown,
-    LaunchNotReady { missing: [GapCentering] },
+    LaunchNotReady { missing: [GapDispatch] },
     LaunchSessionsUnobservable { reason: "r" },
     LaunchAlreadyLive { session_name: "s" },
     LaunchStaleSession { session_name: "s", detail: "d" },
@@ -822,7 +822,7 @@ fn launch_lookup_node(graph: LaunchGraphStanding, node_id: String) -> LaunchNode
 
 // READINESS IS ONE GATE, and it is the page's predicate (gunbc.roadmap.roadmap_readiness
 // node_readiness): state (superseded, accepted, in review), lineage (a parent that reaches the
-// admitted root), centering, size, contract and dependencies are read in one value and refused
+// admitted root), dispatch binding, size, contract and dependencies are read in one value and refused
 // together as LaunchNotReady { missing }, so the dispatcher names every missing fact the page names
 // and neither can admit a node the other calls not ready. The lineage is walked over the graph the
 // admission was handed; the dependencies are its unmet parents over the same graph.

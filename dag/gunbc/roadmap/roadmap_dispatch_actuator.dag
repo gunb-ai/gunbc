@@ -31,7 +31,7 @@ import gunbc.roadmap.roadmap_model {
 import gunbc.roadmap.roadmap_spawner { dispatch_brief_template }
 import gunbc.roadmap.roadmap_attempt_occurrence { UnitLaunchManagerRoute, UnitRunOnSystemManager, UnitRunOnUserManager, occurrence_unit_launch_manager_route }
 import gunbc.roadmap.roadmap_status { node_title, line_ticket }
-import gunbc.roadmap.roadmap_centering { dispatch_centering_preamble, node_centering_plan_text }
+import gunbc.roadmap.roadmap_dispatch_orientation { dispatch_orientation_preamble }
 import gunbc.roadmap.roadmap_alignment {
   AlignmentResolution, AlignmentReady, AlignmentUnresolved, alignment_refusal_reason,
   alignment_chain_fingerprint, alignment_chain_render,
@@ -1737,25 +1737,22 @@ fn fill_dispatch_brief(template: String, fields: DispatchBriefFields) -> String 
 }
 
 fn filled_dispatch_brief_for_node(instance: HostDashboardInstance, node: RoadmapNode) -> String {
-  dispatch_brief_with_centering(
-    node: node,
+  dispatch_brief_with_orientation(
     fields: dispatch_brief_fields_for_environment(node: node, environment: instance.execution_environment),
   )
 }
 
-// EVERY DISPATCHED BRIEF CARRIES THE SHARED PREAMBLE EXACTLY ONCE AND THE NODE'S CENTERING PLAN
-// (operator ruling 2026-09-19: centering is a dispatch prerequisite, supplied up front, never
-// re-derived per attempt). The preamble and the plan are read from their single authority
-// (gunbc.roadmap.roadmap_centering) at the one join site per brief assembly -- this function -- so
-// "exactly once" is construction, and the centering
-// witness counts occurrences rather than trusting it. A node with no declared plan renders the
-// roster's loud marker here, but such a brief never dispatches: the launch admission's centering
-// gate refuses it first.
-fn dispatch_brief_with_centering(node: RoadmapNode, fields: DispatchBriefFields) -> String {
+// EVERY DISPATCHED BRIEF CARRIES THE SHARED ORIENTATION PREAMBLE EXACTLY ONCE, then the node's own
+// ticket fields. The node-specific approach is the row's first_slice (the template's first-slice
+// slot), the same text the alignment check reads as current_approach, so the brief and the periodic
+// on-track check answer to one carrier. There is no separate per-node plan section: the centering
+// plan was a planning input and is deleted (operator ruling 2026-11-29, gunbc.design_ruling
+// centering_is_a_periodic_check_not_a_planning_input). The preamble is read from its single authority
+// (gunbc.roadmap.roadmap_dispatch_orientation) at the one join site per brief assembly -- this
+// function -- so "exactly once" is construction, and the orientation witness counts occurrences.
+fn dispatch_brief_with_orientation(fields: DispatchBriefFields) -> String {
   join([
-    dispatch_centering_preamble,
-    "\n\nCentering plan for this node:\n",
-    node_centering_plan_text(node: node),
+    dispatch_orientation_preamble,
     "\n\n",
     fill_dispatch_brief(template: dispatch_brief_template, fields: fields),
   ], "")
@@ -3166,7 +3163,7 @@ fn dispatch_spawn_commands_for_admitted_run(
     node: node,
     environment: instance.execution_environment,
   )
-  let brief = dispatch_brief_with_centering(node: node, fields: fields)
+  let brief = dispatch_brief_with_orientation(fields: fields)
   let session_name = dispatch_tmux_session_name(node_id: node.node)
   let worktree_path = dispatch_worktree_path_for_instance(
     instance: instance,

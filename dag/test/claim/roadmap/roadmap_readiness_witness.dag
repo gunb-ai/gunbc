@@ -5,7 +5,7 @@ import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, RoadmapEdge, No
 import gunbc.roadmap.roadmap_status { TicketFields }
 import gunbc.roadmap.roadmap_belt { ManualReady }
 import gunbc.roadmap.roadmap_authority {
-  roadmap_node, ticket, dispatchable, bound, in_project, admitted_root, plan, fields, carrier,
+  roadmap_node, ticket, dispatchable, bound, in_project, admitted_root, fields, carrier,
   closing_contract_candidates, closing_contract_task_for,
 }
 import gunbc.roadmap.roadmap_launch_canary { roadmap_launch_canary_execution_contract }
@@ -30,11 +30,12 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // discriminates on a constructed input rather than the live authority:
 // (1) all facts present => Dispatchable, and the launch admission ADMITS and the page reads Ready;
 // (2) an absent fact => NotReady naming exactly that fact, at the admission AND on the page, for
-//     each of centering, parent and root (an undeclared project);
+//     each of parent and root (an undeclared project); there is no per-row plan fact, so (1) is
+//     also the red for any plan gate brought back (gunbc.design_ruling
+//     centering_is_a_periodic_check_not_a_planning_input): its node carries no plan text;
 // (3) the closing-contract minting mints the "write the closing check" task for the one node whose
 //     ONLY missing fact is its contract, and for nothing else -- not the root, not the stubbed
-//     project, not a node missing its centering -- and the minted task's lineage resolves through
-//     its target (Closes) to the root, carrying its target's plan.
+//     project -- and the minted task's lineage resolves through its target (Closes) to the root.
 // The positive control (1) comes first, so an inert predicate that refuses everything cannot pass.
 
 fn rw_fields(headline: String) -> TicketFields {
@@ -60,18 +61,18 @@ fn rw_project() -> RoadmapNode {
     parent: in_project(project: "rw-root", contribution: "the planted project serves the planted root"))
 }
 
-fn rw_task(id: String, parent: NodeParent?, centering: NonEmptyStr?, with_contract: Bool) -> RoadmapNode {
+fn rw_task(id: String, parent: NodeParent?, with_contract: Bool) -> RoadmapNode {
   if with_contract {
     roadmap_node(identity: concat("rnfx_", id), id: id, owner: "fixture", carriers: [],
       line: ticket(t: rw_fields(headline: id)),
       dispatch: dispatchable(),
       execution: bound(contract: roadmap_launch_canary_execution_contract()),
-      parent: parent, centering: centering)
+      parent: parent)
   } else {
     roadmap_node(identity: concat("rnfx_", id), id: id, owner: "fixture", carriers: [],
       line: ticket(t: rw_fields(headline: id)),
       dispatch: dispatchable(),
-      parent: parent, centering: centering)
+      parent: parent)
   }
 }
 
@@ -79,16 +80,15 @@ fn member() -> NodeParent? {
   in_project(project: "rw-project", contribution: "the planted task serves the planted project")
 }
 
-fn rw_ready() -> RoadmapNode { rw_task(id: "rw-ready", parent: member(), centering: plan(text: "do the planted thing"), with_contract: true) }
-fn rw_no_centering() -> RoadmapNode { rw_task(id: "rw-no-centering", parent: member(), centering: none, with_contract: true) }
-fn rw_only_contract() -> RoadmapNode { rw_task(id: "rw-only-contract", parent: member(), centering: plan(text: "write the planted closing check"), with_contract: false) }
-fn rw_orphan() -> RoadmapNode { rw_task(id: "rw-orphan", parent: none, centering: plan(text: "planted"), with_contract: true) }
+fn rw_ready() -> RoadmapNode { rw_task(id: "rw-ready", parent: member(), with_contract: true) }
+fn rw_only_contract() -> RoadmapNode { rw_task(id: "rw-only-contract", parent: member(), with_contract: false) }
+fn rw_orphan() -> RoadmapNode { rw_task(id: "rw-orphan", parent: none, with_contract: true) }
 fn rw_unrooted() -> RoadmapNode {
-  rw_task(id: "rw-unrooted", parent: in_project(project: "rw-undeclared", contribution: "names a project nobody declared"), centering: plan(text: "planted"), with_contract: true)
+  rw_task(id: "rw-unrooted", parent: in_project(project: "rw-undeclared", contribution: "names a project nobody declared"), with_contract: true)
 }
 
 fn rw_nodes() -> List<RoadmapNode> {
-  [rw_root(), rw_project(), rw_ready(), rw_no_centering(), rw_only_contract(), rw_orphan(), rw_unrooted()]
+  [rw_root(), rw_project(), rw_ready(), rw_only_contract(), rw_orphan(), rw_unrooted()]
 }
 
 fn rw_node(id: String) -> RoadmapNode {
@@ -149,11 +149,6 @@ test fn a_node_with_every_fact_is_dispatchable_at_admission_and_on_the_page() ->
 }
 
 // (2) Each absent fact is named, by the same value, at both surfaces.
-test fn a_missing_centering_is_named_at_admission_and_on_the_page() -> Bool {
-  admission_missing_exactly(id: "rw-no-centering", gap: "centering")
-    && page_missing_exactly(id: "rw-no-centering", gap: "centering")
-}
-
 test fn a_missing_parent_is_named_at_admission_and_on_the_page() -> Bool {
   admission_missing_exactly(id: "rw-orphan", gap: "parent")
     && page_missing_exactly(id: "rw-orphan", gap: "parent")
@@ -169,11 +164,11 @@ test fn a_missing_contract_is_named_at_admission_and_on_the_page() -> Bool {
     && page_missing_exactly(id: "rw-only-contract", gap: "contract")
 }
 
-// A stubbed container supplies no centering, no contract and no size: it is never ready, and the
-// page names all three rather than calling it ready or merely blocked.
-test fn a_stubbed_project_is_not_ready_on_three_facts() -> Bool {
+// A stubbed container supplies no dispatch binding and no contract: it is never ready, and the
+// page names both rather than calling it ready or merely blocked.
+test fn a_stubbed_project_is_not_ready_on_its_missing_facts() -> Bool {
   match page(id: "rw-project") {
-    SchedulingNotReady { missing } => labels(missing: missing) == ["centering", "dispatch binding", "contract"]
+    SchedulingNotReady { missing } => labels(missing: missing) == ["dispatch binding", "contract"]
     SchedulingReady => false
   }
 }
@@ -183,19 +178,18 @@ test fn only_a_node_missing_just_its_contract_mints_a_closing_check_task() -> Bo
   let minted = closing_contract_candidates(nodes: rw_nodes(), edges: [], accepted: [], withheld: [])
   count(minted) == 1
     && all(minted, n => (n.node as String) == "rw-only-contract")
-    && !any(minted, n => (n.node as String) == "rw-root" || (n.node as String) == "rw-project" || (n.node as String) == "rw-no-centering")
+    && !any(minted, n => (n.node as String) == "rw-root" || (n.node as String) == "rw-project")
 }
 
-// The minted task is rooted through its target and carries its target's plan, so it is itself
-// ready to dispatch: its lineage is [task, the target's projects..., root].
-test fn the_minted_task_resolves_through_its_target_and_carries_its_plan() -> Bool {
+// The minted task is rooted through its target, so it is itself ready to dispatch: its lineage is
+// [task, the target's projects..., root].
+test fn the_minted_task_resolves_through_its_target() -> Bool {
   let task = closing_contract_task_for(n: rw_only_contract())
   let universe = concat(rw_nodes(), [task])
   (match task.parent {
     Present { value: p } => match p { Closes { target } => target == "rw-only-contract"  _ => false }
     Absent => false
   })
-    && task.centering == rw_only_contract().centering
     && (match lineage_walk(node_id: task.node as String, nodes: universe) {
       LineageRooted { ids } => ids == ["rw-only-contract-closing-contract", "rw-project", "rw-root"]
       LineageNoParent { walked: _, at: _ } => false
