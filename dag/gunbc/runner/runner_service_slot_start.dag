@@ -170,9 +170,16 @@ fn service_slot_start_failure_reason(run: ServiceSlotStartRun) -> String {
         // dispatched; this must not say "never dispatched". Keep the not-started cause and say the start was
         // not confirmed (a start whose systemd-run exited non-zero never reached active, without asserting a
         // definite non-active the readback never established).
+        // Only NotStarted units survive the filter above, so the Active/NotActive/StateUnread Present arms
+        // are unreachable; they are spelled out so the closed coproduct eliminates exhaustively
+        // (gunbc.design_argument::guarantee_ladder), and each conservatively falls back to the same
+        // "no slot reached active" as the Absent case rather than asserting anything unestablished.
         match filter(us, u => match u { ServiceSlotUnitNotStarted { unit: _, cause: _ } => true _ => false }).take(n: 1).last() {
           Present { value: ServiceSlotUnitNotStarted { unit: u, cause: c } } =>
             join(["start was not confirmed: ", u as String, " ", c], "")
+          Present { value: ServiceSlotUnitActive { unit: _ } } => "no slot reached active"
+          Present { value: ServiceSlotUnitNotActive { unit: _, state: _ } } => "no slot reached active"
+          Present { value: ServiceSlotUnitStateUnread { unit: _, start_cause: _, readback_cause: _ } } => "no slot reached active"
           Absent => "no slot reached active"
         }
       }
