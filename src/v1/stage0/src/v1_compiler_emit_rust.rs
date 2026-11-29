@@ -1852,32 +1852,6 @@ pub fn closed_alias_verdict_do_not_peel() -> ClosedAliasPeelVerdict {
     ClosedAliasPeelVerdict::ClosedAliasHasParams
 }
 
-pub fn closed_alias_declared_binding(
-    env: Rc<TypeEnv>,
-    n: Rc<Node>,
-    name: String,
-) -> Option<Rc<Node>> {
-    match n.declaration.clone() {
-        Some(d) => match &*d.field {
-            crate::std_decl_ref::DeclField::WholeDeclaration => {
-                if (d.decl_name.clone() == name.clone()) {
-                    crate::v1_compiler_infer_env::symbol_index_lookup(
-                        env.symbol_index.clone(),
-                        v1_rt::concat(
-                            v1_rt::concat(d.module_path.clone(), ".".to_string()),
-                            d.decl_name.clone(),
-                        ),
-                    )
-                } else {
-                    std::option::Option::None
-                }
-            }
-            _ => std::option::Option::None,
-        },
-        std::option::Option::None => std::option::Option::None,
-    }
-}
-
 pub fn closed_alias_peel_verdict(env: Rc<TypeEnv>, n: Rc<Node>) -> ClosedAliasPeelVerdict {
     {
         let name = crate::v1_std_core::authored_name_at(env.source_indices.clone(), n.clone());
@@ -1913,6 +1887,32 @@ pub fn closed_alias_peel_verdict(env: Rc<TypeEnv>, n: Rc<Node>) -> ClosedAliasPe
         } else {
             closed_alias_verdict_do_not_peel()
         }
+    }
+}
+
+pub fn closed_alias_declared_binding(
+    env: Rc<TypeEnv>,
+    n: Rc<Node>,
+    name: String,
+) -> Option<Rc<Node>> {
+    match n.declaration.clone() {
+        Some(d) => match (*d.field.clone()).clone() {
+            DeclField::WholeDeclaration => {
+                if (d.decl_name.clone() == name.clone()) {
+                    crate::v1_compiler_infer_env::symbol_index_lookup(
+                        env.symbol_index.clone(),
+                        v1_rt::concat(
+                            v1_rt::concat(d.module_path.clone(), ".".to_string()),
+                            d.decl_name.clone(),
+                        ),
+                    )
+                } else {
+                    std::option::Option::None
+                }
+            }
+            _ => std::option::Option::None,
+        },
+        std::option::Option::None => std::option::Option::None,
     }
 }
 

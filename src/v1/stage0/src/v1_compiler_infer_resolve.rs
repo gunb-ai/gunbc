@@ -25,10 +25,10 @@ pub use crate::v1_compiler_infer_env::{
     authored_name, bare_name_miss_diagnostic, declaration_ref_of_declaration_node,
     env_with_type_variable_bindings, is_recursive_type, is_recursive_type_by_name,
     is_recursive_type_for, lookup_binding_by_name, lookup_type, lookup_type_by_name,
-    lookup_type_for, lookup_unit_variant_phantom_type, substitute_type_slots,
-    substitute_type_slots_scoped, symbol_index_lookup, type_ref_measure_binding_authority,
-    width_resolution_declaration, TypeBinding, TypeEnv, TypeRefMeasureBinding,
-    UnitVariantContribution, UnitVariantPhantomLookup,
+    lookup_type_for, lookup_unit_variant_phantom_type, qualified_all_but_last,
+    substitute_type_slots, substitute_type_slots_scoped, symbol_index_lookup,
+    type_ref_measure_binding_authority, width_resolution_declaration, TypeBinding, TypeEnv,
+    TypeRefMeasureBinding, UnitVariantContribution, UnitVariantPhantomLookup,
 };
 pub use crate::v1_compiler_infer_types::{
     child_type_node, is_declared_container_alias_spelling, is_type_expr_annotation,
@@ -2104,11 +2104,16 @@ Rc::new(NodeResolveResult {
                                                     let is_optional =
                                                         (n.return_cardinality.clone()
                                                             == Cardinality::CardOptional);
-                                                    let final_resolved = qualified_reference_with_declaration(if is_optional.clone() {
-                                                        crate::v1_std_core::with_optional_cardinality(structurally_resolved.clone())
-                                                    } else {
-                                                        structurally_resolved.clone()
-                                                    }, type_name.clone(), env.clone());
+                                                    let final_resolved =
+                                                        qualified_reference_with_declaration(
+                                                            if is_optional.clone() {
+                                                                crate::v1_std_core::with_optional_cardinality(structurally_resolved.clone())
+                                                            } else {
+                                                                structurally_resolved.clone()
+                                                            },
+                                                            type_name.clone(),
+                                                            env.clone(),
+                                                        );
                                                     let measure_refusal = if (((masked.clone() && v1_rt::type_ref_hit_ne_bind_measure_active()) && (crate::std_types::is_kernel_type(type_name.clone()) == false)) && (crate::std_types::is_kernel_type(crate::v1_std_core::qualified_last_segment(type_name.clone())) == false)) {
                                                         match crate::v1_compiler_infer_env::type_ref_measure_binding_authority(env.clone(), type_name.clone()) {
     TypeRefMeasureBinding::TypeRefMeasureBound => Rc::new(vec![]),
@@ -3945,13 +3950,20 @@ pub fn reference_with_declaration(n: Rc<Node>, env: Rc<TypeEnv>) -> Rc<Node> {
     }
 }
 
-pub fn qualified_reference_with_declaration(n: Rc<Node>, type_name: String, env: Rc<TypeEnv>) -> Rc<Node> {
+pub fn qualified_reference_with_declaration(
+    n: Rc<Node>,
+    type_name: String,
+    env: Rc<TypeEnv>,
+) -> Rc<Node> {
     if ((n.declaration.clone() != std::option::Option::None)
         || (crate::v1_std_core::qualified_last_segment(type_name.clone()) == type_name.clone()))
     {
         n.clone()
     } else {
-        match crate::v1_compiler_infer_env::symbol_index_lookup(env.symbol_index.clone(), type_name.clone()) {
+        match crate::v1_compiler_infer_env::symbol_index_lookup(
+            env.symbol_index.clone(),
+            type_name.clone(),
+        ) {
             Some(_) => node_with_declaration(
                 n.clone(),
                 crate::std_decl_ref::decl_ref(

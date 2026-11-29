@@ -16912,15 +16912,35 @@ pub fn typed_var_is_unbound(typed: Rc<Node>) -> bool {
     }
 }
 
-pub fn qualified_path_has_declared_prefix(index: Rc<SymbolIndex>, path: String) -> bool {
+pub fn qualified_path_has_declared_prefix(
+    mut __tco_loop_index: Rc<SymbolIndex>,
+    mut __tco_loop_path: String,
+) -> bool {
     {
-        let prefix = crate::v1_compiler_infer_env::qualified_all_but_last(path.clone());
-        if ((crate::v1_std_core::module_path_segments(prefix.clone()).len() as i64) < 2) {
-            false
-        } else {
-            match crate::v1_compiler_infer_env::symbol_index_lookup(index.clone(), prefix.clone()) {
-                Some(_) => true,
-                std::option::Option::None => qualified_path_has_declared_prefix(index.clone(), prefix.clone()),
+        loop {
+            #[allow(unused_mut)]
+            let mut index = __tco_loop_index;
+            #[allow(unused_mut)]
+            let mut path = __tco_loop_path;
+            let prefix = crate::v1_compiler_infer_env::qualified_all_but_last(path);
+            if ((crate::v1_std_core::module_path_segments(prefix.clone()).len() as i64) < 2) {
+                break false;
+            } else {
+                match crate::v1_compiler_infer_env::symbol_index_lookup(
+                    index.clone(),
+                    prefix.clone(),
+                ) {
+                    Some(_) => {
+                        break true;
+                    }
+                    std::option::Option::None => {
+                        let __tco_0 = index;
+                        let __tco_1 = prefix.clone();
+                        __tco_loop_index = __tco_0;
+                        __tco_loop_path = __tco_1;
+                        continue;
+                    }
+                }
             }
         }
     }
