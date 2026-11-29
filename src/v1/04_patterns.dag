@@ -336,7 +336,10 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: Sou
                       if expanded_scrut.return_cardinality == CardOptional && authored_name_at(source_indices: source_indices, node: expanded_scrut) != "Optional" {
                         foreign_pattern_constructor_result(constructor: variant_name, scrut: expanded_scrut, site: site, module_name: module_name, source_indices: source_indices)
                       } else { node_lookup_resolved(node: scrut_child) }
-                    Absent => foreign_pattern_constructor_result(constructor: variant_name, scrut: expanded_scrut, site: site, module_name: module_name, source_indices: source_indices)
+                    Absent =>
+                      if expanded_scrut.connective == Disj || (expanded_scrut.return_cardinality == CardOptional && authored_name_at(source_indices: source_indices, node: expanded_scrut) != "Optional") {
+                        foreign_pattern_constructor_result(constructor: variant_name, scrut: expanded_scrut, site: site, module_name: module_name, source_indices: source_indices)
+                      } else { node_lookup_resolved(node: variant_child) }
                   }
                 Absent =>
                   variant_not_found_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
