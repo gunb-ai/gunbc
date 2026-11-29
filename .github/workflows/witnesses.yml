@@ -752,6 +752,50 @@ jobs:
         env:
           GUNBC_MEMORY_ENVELOPE_REQUIRED: slot
         if: steps.fast_lane.outputs.skip == 'true'
+      - name: Declared entry call shape
+        id: declared-entry-call-shape
+        run: |
+          # dissolve-on: declared_entry_call_shape_scope_statements -- the node-authored carrier of the git facts this step needs (event base resolution and fetch, the changed .dag diff, and the `git grep -l -F` narrowing for the reverse-import pass), rendered by v2.workflow.bash_emit bash_emit_stmts, so the shell syntax itself is already the model's; the residual is the NARROWING, which is a whole-tree content search the model can only answer by reading every tracked .dag (measured 5 m 18 s, against this step's 105 s at a real scope). DISSOLVES WHEN a modelled whole-tree content search exists that fits the required-job budget -- at which point the reverse-import pass moves into gunbc.instruments.declared_entry_call_shape, these statements shrink to the diff and the invocation, and the scope policy joins the instrument that already owns every judgement made about a candidate file.
+          'set' '-euo' 'pipefail'
+          if '[' '-z' "$GUNBC_DECLARED_ENTRY_BASE_SHA" ']'; then 'echo' '::error title=declared entry call shape::''event '"$GUNBC_DECLARED_ENTRY_EVENT_NAME"' reached this step without a base commit to diff against; the check cannot judge anything and refuses rather than passing an unjudged run'; exit 1; fi
+          dir=$('mktemp' '-d')
+          changed="$dir"'changed.txt'
+          candidates="$dir"'candidates.txt'
+          stems="$dir"'stems.txt'
+          shallow=$('git' 'rev-parse' '--is-shallow-repository')
+          if '[' "$shallow" '=' 'true' ']'; then 'git' 'fetch' '--no-tags' '--unshallow' 'origin' >/dev/null 2>&1 || ':'; shallow=$('git' 'rev-parse' '--is-shallow-repository'); if '[' "$shallow" '=' 'true' ']'; then 'echo' '::error title=declared entry call shape::''this checkout is shallow and completing it did not make its history whole, so no merge base can be computed across a shallow graft: refusing to judge a scope the fetch cannot show'; exit 1; fi; fi
+          if ! 'git' 'cat-file' '-e' "$GUNBC_DECLARED_ENTRY_BASE_SHA"'^''{''commit}' 2>/dev/null; then if ! 'git' 'fetch' '--no-tags' 'origin' "$GUNBC_DECLARED_ENTRY_BASE_SHA" >/dev/null 2>&1; then 'echo' '::error title=declared entry call shape::''the event base commit carried by GUNBC_DECLARED_ENTRY_BASE_SHA is not in this checkout and could not be fetched: refusing to guess a scope'; exit 1; fi; fi
+          head="$GUNBC_DECLARED_ENTRY_HEAD_SHA"
+          if '[' '-z' "$head" ']'; then head=$('git' 'rev-parse' 'HEAD'); fi
+          if ! 'git' 'cat-file' '-e' "$head"'^''{''commit}' 2>/dev/null; then if ! 'git' 'fetch' '--no-tags' 'origin' "$head" >/dev/null 2>&1; then 'echo' '::error title=declared entry call shape::''the commit this run is supposed to judge is not in this checkout and could not be fetched: refusing to guess a scope'; exit 1; fi; fi
+          if ! 'git' 'merge-base' "$GUNBC_DECLARED_ENTRY_BASE_SHA" "$head" >/dev/null 2>&1; then 'echo' '::error title=declared entry call shape::''the event base commit and the commit this run judges share no merge base, so the diff has no honest starting point: refusing rather than judging a scope invented from a shallow or unrelated history'; exit 1; fi
+          merge_base=$('git' 'merge-base' "$GUNBC_DECLARED_ENTRY_BASE_SHA" "$head")
+          'git' 'diff' '--name-only' '--diff-filter=d' "$merge_base" "$head" '--' '*.dag' > "$changed"
+          if '[' '!' '-s' "$changed" ']'; then 'echo' '::notice title=declared entry call shape::''skipped: no .dag change in this diff, scope empty'; exit 0; fi
+          unjudged=$('wc' '-l' < "$changed" | 'tr' '-d' ' ')
+          defer_rc='0'
+          unjudged_lines=$('xargs' '-r' '-a'"$changed" 'cat' | 'wc' '-l' | 'tr' '-d' ' ') || defer_rc="$?"
+          if '[' "$defer_rc" '-gt' '0' ']'; then 'echo' '::error title=declared entry call shape::''the deferred scope could not be counted: a changed .dag file could not be read. Refusing rather than deferring a population whose size is unknown'; exit 1; fi
+          probe_rc='0'
+          '${{ steps.fast_lane.outputs.skip == '\''true'\'' && '\''./gunbc-fast-lane-native-cli'\'' || format('\''{0}/v2-native-cli-gen-one'\'', runner.temp) }}' 'check-entries' 2> '/dev/null' || probe_rc="$?"
+          if '[' "$probe_rc" '-eq' '2' ']'; then 'echo' '::notice title=declared entry call shape::''deferred: the native CLI this job holds (''the restored ./gunbc-fast-lane-native-cli, or v2-native-cli-gen-one under the runner temp'') has no `''check-entries''` verb -- it answered the probe with the usage refusal, exit ''2'' -- so nothing here can judge a .dag change, and no other event enrolls this step. The '"$unjudged"' changed .dag files named above are NOT judged on this run (the widened'' reverse-importer set is not enumerable without the verb either). The check becoming a verb of'' the fast-lane unit'\''s CLI closes this (roadmap: declared-entry-check-as-a-native-verb)'; 'echo' 'judged=0 reason=native_cli_lacks_check_entries deferred='"$unjudged"' .dag files, '"$unjudged_lines"' lines (changed; reverse importers not enumerable without the verb)'; exit 0; fi
+          if '[' "$probe_rc" '-gt' '2' ']'; then 'echo' '::error title=declared entry call shape::''the native CLI (''the restored ./gunbc-fast-lane-native-cli, or v2-native-cli-gen-one under the runner temp'') answered the scopeless `''check-entries''` probe with exit '"$probe_rc"': that is neither the check'\''s own empty-scope refusal (1) nor the missing'' verb'\''s usage refusal (2), so this run'\''s carrier is broken rather than reused'; exit 1; fi
+          '${{ steps.fast_lane.outputs.skip == '\''true'\'' && '\''./gunbc-fast-lane-native-cli'\'' || format('\''{0}/v2-native-cli-gen-one'\'', runner.temp) }}' 'check-entries' '--files-from' "$changed" '--stems' "$stems"
+          ':' > "$candidates"
+          if '[' '-s' "$stems" ']'; then if 'git' 'grep' '-l' '-F' '-f' "$stems" '--' '*.dag' > "$candidates"'.grep'; then ':'; else rc="$?"; if '[' "$rc" '-gt' '1' ']'; then 'echo' '::error title=declared entry call shape::''git grep refused the reverse-import search: this is a repository error, not an empty answer'; exit 1; fi; fi; 'cat' "$candidates"'.grep' >> "$candidates"; fi
+          'sort' '-u' "$changed" "$candidates" '-o' "$candidates"
+          scope=$('wc' '-l' < "$candidates" | 'tr' '-d' ' ')
+          rc='0'
+          lines=$('xargs' '-r' '-a'"$candidates" 'cat' | 'wc' '-l' | 'tr' '-d' ' ') || rc="$?"
+          if '[' "$rc" '-gt' '0' ']'; then 'echo' '::error title=declared entry call shape::''the line count of the scope could not be computed: a candidate file could not be read. Refusing rather than budgeting against a scope that was not read'; exit 1; fi
+          if '[' "$lines" '-gt' '250000' ']'; then 'echo' '::error title=declared entry call shape::''scope of '"$scope"' .dag files / '"$lines"' lines is above the budget of ''250000'' lines: this is not this run'\''s diff, and the step refuses to judge it. A tree-wide migration runs this instrument out of band and cites the run in the PR body'; exit 1; fi
+          'echo' 'scope: '"$scope"' .dag files, '"$lines"' lines (changed plus reverse importers, diffed from the merge base '"$merge_base"' of the event base '"$GUNBC_DECLARED_ENTRY_BASE_SHA"', budget ''250000'')'
+          '${{ steps.fast_lane.outputs.skip == '\''true'\'' && '\''./gunbc-fast-lane-native-cli'\'' || format('\''{0}/v2-native-cli-gen-one'\'', runner.temp) }}' 'check-entries' '--files-from' "$changed" '--candidates-from' "$candidates"
+        env:
+          GUNBC_DECLARED_ENTRY_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          GUNBC_DECLARED_ENTRY_EVENT_NAME: ${{ github.event_name }}
+          GUNBC_DECLARED_ENTRY_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
       - name: Restore parse-verdict unit for base ancestor 0
         id: parse_receipts_0
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25

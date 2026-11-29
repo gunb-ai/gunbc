@@ -26,11 +26,14 @@ import v2.compiler.module_acquisition {
 import v2.cli.population_verbs { PopulationReport, check_layout, parse_population, parse_verdict_reuse_off, parse_verdict_reuse_requested }
 import v2.cli.parse_verdict_reuse { parse_verdict_base_read }
 import extdeps.filesystem.filesystem_io { Filesystem }
-import v2.cli.population_verb_names { cli_verb_check_layout, cli_verb_check_references, cli_verb_parse_population }
+import v2.cli.population_verb_names {
+  cli_verb_check_entries, cli_verb_check_layout, cli_verb_check_references, cli_verb_parse_population
+}
 import v2.cli.reference_check { check_references }
+import v2.cli.entries_check { entries_check }
 import v2.cli.parse_verdict_invocation {
-  cli_option_compiler, cli_option_reuse_from, cli_option_write_identity, cli_option_receipts,
-  cli_option_source_root
+  cli_option_candidates_from, cli_option_compiler, cli_option_expect_refusal, cli_option_files_from, cli_option_stems,
+  cli_option_reuse_from, cli_option_write_identity, cli_option_receipts, cli_option_source_root
 }
 import v2.cli.repository_layout { repository_storage_layout }
 import v2.cli.source_root_bindings {
@@ -184,6 +187,19 @@ type CliVerb
   | CliIfArmReaderDifferential { source_roots: FreeMonoid<String> }
   | CliCheckLayout { source_roots: FreeMonoid<String> }
   | CliCheckReferences { source_roots: FreeMonoid<String> }
+  // THE DECLARED-ENTRY CALL-SHAPE CHECK (v2.cli.entries_check). NOT a roots verb: it walks no tree, so it
+  // carries no source roots at all -- an empty FreeMonoid here would be a root list that means "none", a
+  // second representation of "the caller named nothing" that the instrument already decides once. It carries
+  // the four scope FILES argv named -- the changed list, the candidate index, the instrument's control-naming
+  // list, and where to write the candidate keys -- each Optional because argv may not have named it, and the
+  // leaf maps absence to emptiness once. The judgement is not here: this arm is the argv and the status, which is what
+  // the closed-set header above this type says a verb arm owes.
+  | CliCheckEntries {
+      changed_paths_file: Optional<String>,
+      candidate_importers_file: Optional<String>,
+      expected_refusal_paths_file: Optional<String>,
+      stems_file: Optional<String>
+    }
   | CliParsePopulation {
       source_roots: FreeMonoid<String>,
       compiler: Optional<String>,
@@ -223,6 +239,21 @@ fn cli_roots_verb_usage(kind: CliRootsVerb) -> String {
     CliRootsCheckReferences =>
       concat("usage: <binary> ", cli_roots_verb_spelling(kind: kind), " --source-root <dir> [--source-root <dir>]...")
   }
+}
+
+// THE check-entries USAGE, spelled from the option declarations it accepts and nothing else. It is not in
+// the roots-verb usage match because this verb is not a roots verb: it takes no --source-root, and its own
+// option list is what a caller of THIS verb is being told.
+fn cli_check_entries_usage() -> String {
+  // Built in the order the options are accepted, one bracket pair per step: a usage line that spells an
+  // option the parser does not accept is a lie to the caller, and this one is spelled only from the
+  // declarations the parse states read.
+  let head = concat(concat("usage: <binary> ", cli_verb_check_entries), " ")
+  let stems_part = concat(cli_option_stems, " <path>]")
+  let refusals_part = concat(cli_option_expect_refusal, concat(" <path>] [", stems_part))
+  let candidates_part = concat(cli_option_candidates_from, concat(" <path>] [", refusals_part))
+  let options_part = concat(cli_option_files_from, concat(" <path> [", candidates_part))
+  concat(head, options_part)
 }
 
 // WHICH ROOTS VERBS TAKE parse-population's OPTIONS. Every option past --source-root belongs to that one
@@ -341,6 +372,40 @@ type CliParseState
       write_identity: Optional<String>,
       receipts: Optional<String>
     }
+  // THE `check-entries` STATES, one pair per option like parse-population's, because the verb takes options
+  // no roots verb takes and none of the roots verb's. They are NOT folded into CliParseSeekRootsOption: that
+  // state's fields are source roots and parse-population's identity options, and threading a fourth kind of
+  // field through every roots verb would make the roots verbs carry argv they cannot produce.
+  | CliParseSeekEntriesOption {
+      changed: Optional<String>,
+      candidates: Optional<String>,
+      refusals: Optional<String>,
+      stems: Optional<String>
+    }
+  | CliParseSeekEntriesChangedValue {
+      changed: Optional<String>,
+      candidates: Optional<String>,
+      refusals: Optional<String>,
+      stems: Optional<String>
+    }
+  | CliParseSeekEntriesCandidatesValue {
+      changed: Optional<String>,
+      candidates: Optional<String>,
+      refusals: Optional<String>,
+      stems: Optional<String>
+    }
+  | CliParseSeekEntriesRefusalsValue {
+      changed: Optional<String>,
+      candidates: Optional<String>,
+      refusals: Optional<String>,
+      stems: Optional<String>
+    }
+  | CliParseSeekEntriesStemsValue {
+      changed: Optional<String>,
+      candidates: Optional<String>,
+      refusals: Optional<String>,
+      stems: Optional<String>
+    }
   | CliParseFailed { reason: Symbol, detail: String }
 
 // THE OPTION SPELLINGS MOVED to v2.cli.parse_verdict_invocation, joining the verb spellings that already
@@ -376,6 +441,13 @@ fn cli_parse_step(state: CliParseState, arg: String) -> CliParseState {
     CliParseSeekVerb =>
       if arg == cli_verb_emit {
         CliParseSeekOption { entry: "", roots: Empty, target: cli_default_emit_target }
+      } else if arg == cli_verb_check_entries {
+        CliParseSeekEntriesOption {
+          changed: optional_absent(),
+          candidates: optional_absent(),
+          refusals: optional_absent(),
+          stems: optional_absent()
+        }
       } else {
         match cli_roots_verb_of_spelling(spelling: arg) {
           Present { value: kind } =>
@@ -464,6 +536,81 @@ fn cli_parse_step(state: CliParseState, arg: String) -> CliParseState {
               }
             }
           }
+        }
+      }
+    CliParseSeekEntriesOption { changed: changed, candidates: candidates, refusals: refusals, stems: stems } =>
+      if arg == cli_option_files_from {
+        CliParseSeekEntriesChangedValue { changed: changed, candidates: candidates, refusals: refusals, stems: stems }
+      } else if arg == cli_option_candidates_from {
+        CliParseSeekEntriesCandidatesValue { changed: changed, candidates: candidates, refusals: refusals, stems: stems }
+      } else if arg == cli_option_expect_refusal {
+        CliParseSeekEntriesRefusalsValue { changed: changed, candidates: candidates, refusals: refusals, stems: stems }
+      } else if arg == cli_option_stems {
+        CliParseSeekEntriesStemsValue { changed: changed, candidates: candidates, refusals: refusals, stems: stems }
+      } else {
+        // THE SAME REFUSAL THE ROOTS VERBS MAKE, with this verb's usage: an option this door does not carry
+        // is not silently dropped, and --source-root in particular is refused HERE although every other verb
+        // accepts it, because a scan of named files has no tree to walk and accepting a root it would never
+        // read is how a verb comes to mean two scopes at once.
+        CliParseFailed {
+          reason: ^cli_unknown_option,
+          detail: concat(concat("unknown option ", arg), concat(" -- ", cli_check_entries_usage()))
+        }
+      }
+    CliParseSeekEntriesChangedValue { changed: _, candidates: candidates, refusals: refusals, stems: stems } =>
+      if cli_arg_is_option(arg: arg) {
+        CliParseFailed {
+          reason: ^cli_files_from_missing_value,
+          detail: concat(cli_option_files_from, " takes a path to the changed-file list, and an option followed it")
+        }
+      } else {
+        CliParseSeekEntriesOption {
+          changed: optional_present(value: arg),
+          candidates: candidates,
+          refusals: refusals,
+          stems: stems
+        }
+      }
+    CliParseSeekEntriesCandidatesValue { changed: changed, candidates: _, refusals: refusals, stems: stems } =>
+      if cli_arg_is_option(arg: arg) {
+        CliParseFailed {
+          reason: ^cli_candidates_from_missing_value,
+          detail: concat(cli_option_candidates_from, " takes a path to the candidate-index list, and an option followed it")
+        }
+      } else {
+        CliParseSeekEntriesOption {
+          changed: changed,
+          candidates: optional_present(value: arg),
+          refusals: refusals,
+          stems: stems
+        }
+      }
+    CliParseSeekEntriesRefusalsValue { changed: changed, candidates: candidates, refusals: _, stems: stems } =>
+      if cli_arg_is_option(arg: arg) {
+        CliParseFailed {
+          reason: ^cli_expect_refusal_missing_value,
+          detail: concat(cli_option_expect_refusal, " takes a path to the expected-refusal list, and an option followed it")
+        }
+      } else {
+        CliParseSeekEntriesOption {
+          changed: changed,
+          candidates: candidates,
+          refusals: optional_present(value: arg),
+          stems: stems
+        }
+      }
+    CliParseSeekEntriesStemsValue { changed: changed, candidates: candidates, refusals: refusals, stems: _ } =>
+      if cli_arg_is_option(arg: arg) {
+        CliParseFailed {
+          reason: ^cli_stems_missing_value,
+          detail: concat(cli_option_stems, " takes a path to write the candidate-index keys to, and an option followed it")
+        }
+      } else {
+        CliParseSeekEntriesOption {
+          changed: changed,
+          candidates: candidates,
+          refusals: refusals,
+          stems: optional_present(value: arg)
         }
       }
     CliParseSeekReuseFromValue { kind: kind, roots: roots, compiler: compiler, write_identity: write_identity, receipts: receipts } =>
@@ -654,6 +801,41 @@ fn cli_parse_finish(state: CliParseState) -> CliPlan {
         reason: ^cli_receipts_missing_value,
         detail: concat(cli_option_receipts, " takes a path, and none followed it")
       }
+    CliParseSeekEntriesChangedValue { changed: _, candidates: _, refusals: _, stems: _ } =>
+      CliPlanRefused {
+        reason: ^cli_files_from_missing_value,
+        detail: concat(cli_option_files_from, " takes a path to the changed-file list, and nothing followed it")
+      }
+    CliParseSeekEntriesCandidatesValue { changed: _, candidates: _, refusals: _, stems: _ } =>
+      CliPlanRefused {
+        reason: ^cli_candidates_from_missing_value,
+        detail: concat(cli_option_candidates_from, " takes a path to the candidate-index list, and nothing followed it")
+      }
+    CliParseSeekEntriesRefusalsValue { changed: _, candidates: _, refusals: _, stems: _ } =>
+      CliPlanRefused {
+        reason: ^cli_expect_refusal_missing_value,
+        detail: concat(cli_option_expect_refusal, " takes a path to the expected-refusal list, and nothing followed it")
+      }
+    CliParseSeekEntriesStemsValue { changed: _, candidates: _, refusals: _, stems: _ } =>
+      CliPlanRefused {
+        reason: ^cli_stems_missing_value,
+        detail: concat(cli_option_stems, " takes a path to write the candidate-index keys to, and nothing followed it")
+      }
+    // NO SOURCE-ROOT RULE APPLIES HERE, and no --files-from RULE EITHER: an argv that named no changed-file
+    // list is not a usage error at this door, because the instrument owns what an empty scope means and
+    // refuses it with the located reason the step's contract already carries ("the step passed no changed
+    // .dag paths"). Two authorities for one emptiness -- a usage refusal here and the instrument's refusal
+    // there -- is what makes a CI arm depend on which one answers first. The status this maps to is the
+    // verdict code, never the misuse code, and the step's deferral reads exactly that difference.
+    CliParseSeekEntriesOption { changed: changed, candidates: candidates, refusals: refusals, stems: stems } =>
+      CliPlanParsed {
+        verb: CliCheckEntries {
+          changed_paths_file: changed,
+          candidate_importers_file: candidates,
+          expected_refusal_paths_file: refusals,
+          stems_file: stems
+        }
+      }
     CliParseSeekRootsValue { kind: _, roots: _, compiler: _, write_identity: _, receipts: _, reuse_from: _ } =>
       CliPlanRefused {
         reason: ^cli_source_root_missing_value,
@@ -718,6 +900,10 @@ fn v2_cli_plan_source_roots(plan: CliPlan) -> FreeMonoid<String> {
         CliCheckLayout { source_roots: roots } => roots
         CliCheckReferences { source_roots: roots } => roots
         CliParsePopulation { source_roots: roots, compiler: _, write_identity: _, receipts: _, reuse_from: _ } => roots
+        // THE HOST WALKS NOTHING for this verb, and says so from the plan rather than by omitting an arm:
+        // an omitted arm would be a compile error today, and a future reader must not have to infer it.
+        CliCheckEntries { changed_paths_file: _, candidate_importers_file: _, expected_refusal_paths_file: _,
+                          stems_file: _ } => Empty
       }
   }
 }
@@ -779,6 +965,12 @@ fn v2_cli_run(plan: CliPlan, ingest: SourceRootIngest) -> CliRunOutcome {
         CliCheckReferences { source_roots: _ } => cli_verb_takes_no_ingest(verb: cli_verb_check_references)
         CliParsePopulation { source_roots: _, compiler: _, write_identity: _, receipts: _, reuse_from: _ } =>
           cli_verb_takes_no_ingest(verb: cli_verb_parse_population)
+        // The same refusal as the other scoped verbs, for the same reason and with the same words: this verb
+        // reads the files argv named, through the instrument's own reader, and an acquired closure is a
+        // different observation it does not make.
+        CliCheckEntries { changed_paths_file: _, candidate_importers_file: _, expected_refusal_paths_file: _,
+                          stems_file: _ } =>
+          cli_verb_takes_no_ingest(verb: cli_verb_check_entries)
         CliEmitClosure { entry: entry, source_roots: _, target: target } =>
           if length(xs: ingest) == 0 {
             CliRunRefused {
@@ -1051,6 +1243,16 @@ fn cli_run_bound(plan: CliPlan, verb: CliVerb, bindings: List<SourceRootBinding>
     CliIfArmReaderDifferential { source_roots: _ } => cli_run_differential(plan: plan, bindings: bindings)
     CliCheckLayout { source_roots: _ } => cli_population_reported(report: check_layout(bindings: bindings))
     CliCheckReferences { source_roots: _ } => cli_population_reported(report: check_references(bindings: bindings))
+    // THE JUDGEMENT IS NOT HERE. `bindings` is Empty for this verb (its plan carries no roots), and it is
+    // passed and ignored because cli_run_bound's shape is one shape for every verb; the scan itself is
+    // v2.cli.entries_check over the instrument, and the status is that module's PopulationReport answered
+    // through cli_population_reported -- the same exit rule check-layout and check-references use, so the
+    // door does not own a second rule for when a scoped verb's run failed.
+    CliCheckEntries { changed_paths_file: changed, candidate_importers_file: candidates,
+                      expected_refusal_paths_file: refusals, stems_file: stems } =>
+      cli_population_reported(
+        report: entries_check(changed_paths_file: changed, candidate_importers_file: candidates,
+                              expected_refusal_paths_file: refusals, stems_file: stems))
     CliParsePopulation { source_roots: _, compiler: compiler, write_identity: write_identity, receipts: receipts, reuse_from: reuse_from } =>
       cli_population_reported(
         report: parse_population_written(

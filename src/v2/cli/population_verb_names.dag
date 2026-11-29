@@ -2,10 +2,23 @@ module v2.cli.population_verb_names
 
 import std.types { String }
 
-// THE SPELLING OF THE TWO WHOLE-POPULATION CLI VERBS, one place. v2.cli.compile_cli parses them.
-// Putting the strings in compile_cli forced every consumer either to import that closure or to mint
-// a second copy (gunbc.design_argument::single_authority). The contract epoch does not hash these spellings: it hashes the
+// THE SPELLING OF THE CLI VERBS WHOSE ANSWER IS A REPORT OVER THE CORPUS, one place. v2.cli.compile_cli
+// parses them. Putting the strings in compile_cli forced every consumer either to import that closure or to
+// mint a second copy (gunbc.design_argument::single_authority). The contract epoch does not hash these spellings: it hashes the
 // values check_layout / parse_population consume (layout policy, declared refusal classes).
+//
+// THIS LIST DESCRIBES HOW THESE VERBS BEHAVE; IT DOES NOT DEFINE WHOSE VERBS THEY ARE. Whether a verb is
+// "a population verb" is decided nowhere -- the door's closed set (v2.cli.compile_cli `CliVerb`) is the
+// membership, and it already admits a scoped non-census verb on the same mechanics:
+// v2.cli.if_arm_reader_differential measures one grammar's arms over bound roots and reports, and nothing
+// calls it a census. `check-entries` joins this list because it, too, answers with a PopulationReport over
+// what it read, not because a category admits it: its scope is a named file list rather than a tree walk,
+// and it takes no --source-root for that reason.
 data cli_verb_check_layout: String = "check-layout"
 data cli_verb_parse_population: String = "parse-population"
 data cli_verb_check_references: String = "check-references"
+
+// THE DECLARED-ENTRY CALL-SHAPE SCAN (gunbc.instruments.declared_entry_call_shape, reached through
+// v2.cli.entries_check). Named for what it measures -- declared-entry call shape over named files -- so it
+// does not read as a census of the corpus, which is what check-layout and parse-population are.
+data cli_verb_check_entries: String = "check-entries"
