@@ -1161,11 +1161,46 @@ mod tests {
 
     static FIXTURE: AtomicUsize = AtomicUsize::new(0);
 
-    struct GovernedPackage(PathBuf);
+    struct GovernedPackage {
+        dir: PathBuf,
+        module: String,
+    }
+
+    impl GovernedPackage {
+        fn create_unique(stem: &str) -> Self {
+            let parent = repo_root().join("dag/test/claim");
+            for _ in 0..64 {
+                let name = format!(
+                    "{stem}_{}_{}",
+                    std::process::id(),
+                    FIXTURE.fetch_add(1, Ordering::Relaxed)
+                );
+                let dir = parent.join(&name);
+                match fs::create_dir(&dir) {
+                    Ok(()) => {
+                        return GovernedPackage {
+                            dir,
+                            module: format!("test.claim.{name}"),
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => panic!("fixture package {}: {e}", dir.display()),
+                }
+            }
+            panic!(
+                "no unclaimed fixture package name under {}",
+                parent.display()
+            )
+        }
+
+        fn rel(&self) -> String {
+            format!("dag/{}", self.module.replace('.', "/"))
+        }
+    }
 
     impl Drop for GovernedPackage {
         fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
+            let _ = fs::remove_dir_all(&self.dir);
         }
     }
 
@@ -1184,34 +1219,30 @@ mod tests {
     #[test]
     fn a_file_declaring_a_derived_roster_name_off_its_layout_path_refuses() {
         let roots = governed_roots();
-        let package = GovernedPackage(repo_root().join("dag/test/claim/zz_stray_roster"));
-        let _ = fs::remove_dir_all(&package.0);
-        fs::create_dir_all(&package.0).expect("fixture package");
+        let package = GovernedPackage::create_unique("zz_stray_roster");
         fs::write(
-            package.0.join("stray.dag"),
+            package.dir.join("stray.dag"),
             "module gunbc.layout_namespace_row.roster\n",
         )
         .expect("stray source");
-        let refused =
-            match claim_route_acquisition(&roots, &[beneath("test.claim.zz_stray_roster")], &|_| {
-                true
-            }) {
-                Ok((_, selected)) => panic!(
-                    "a stray roster declaration must refuse, not be acquired: {:?}",
-                    selected
-                        .iter()
-                        .map(|(m, s)| (m, &s.path))
-                        .collect::<Vec<_>>()
-                ),
-                Err(refused) => refused,
-            };
+        let refused = match claim_route_acquisition(&roots, &[beneath(&package.module)], &|_| true)
+        {
+            Ok((_, selected)) => panic!(
+                "a stray roster declaration must refuse, not be acquired: {:?}",
+                selected
+                    .iter()
+                    .map(|(m, s)| (m, &s.path))
+                    .collect::<Vec<_>>()
+            ),
+            Err(refused) => refused,
+        };
         assert!(refused.contains("cause=ModuleOffLayoutPath"), "{refused}");
         assert!(
             refused.contains("module=gunbc.layout_namespace_row.roster"),
             "{refused}"
         );
         assert!(
-            refused.contains("path=dag/test/claim/zz_stray_roster/stray.dag"),
+            refused.contains(&format!("path={}/stray.dag", package.rel())),
             "{refused}"
         );
     }

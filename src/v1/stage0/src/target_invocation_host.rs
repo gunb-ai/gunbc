@@ -2768,6 +2768,7 @@ pub fn dep_info_inputs(dep_info: &str) -> Result<Vec<String>, String> {
 /// an older commit as its identity; its bytes are still those that commit built.
 pub fn classify_binary_inputs(
     inputs: &[String],
+    absent_at_build: &[&str],
     workspace: &std::path::Path,
     built_at: std::time::SystemTime,
 ) -> Result<Vec<BinaryInput>, String> {
@@ -2809,7 +2810,23 @@ pub fn classify_binary_inputs(
         };
         out.push(classified);
     }
+    for relative in absent_at_build {
+        let here = workspace.join(relative);
+        let shown = here.display().to_string();
+        out.push(match std::fs::symlink_metadata(&here) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => BinaryInput::NotNewer(shown),
+            Err(e) => return Err(format!("cannot stat {shown}: {e}")),
+            Ok(_) if built_elsewhere => BinaryInput::DiffersFromThisCheckout(shown),
+            Ok(_) => BinaryInput::Newer(shown),
+        });
+    }
     Ok(out)
+}
+
+pub fn seed_inputs_absent_at_build() -> Vec<&'static str> {
+    env!("GUNBC_SEED_INPUTS_ABSENT_AT_BUILD")
+        .split_whitespace()
+        .collect()
 }
 
 fn changed_since(
@@ -3013,6 +3030,7 @@ pub fn build_start_anchor(exe: &std::path::Path) -> Result<std::time::SystemTime
 /// not be asked.
 pub fn observe_binary_inputs_of(
     exe: &std::path::Path,
+    absent_at_build: &[&str],
     workspace: &std::path::Path,
 ) -> BinaryInputObservation {
     let binary = exe.display().to_string();
@@ -3022,7 +3040,7 @@ pub fn observe_binary_inputs_of(
         let text = std::fs::read_to_string(&dep_info_path)
             .map_err(|e| format!("cannot read dep-info {}: {e}", dep_info_path.display()))?;
         let inputs = dep_info_inputs(&text)?;
-        classify_binary_inputs(&inputs, workspace, build_start)
+        classify_binary_inputs(&inputs, absent_at_build, workspace, build_start)
     })();
     match observed {
         Ok(inputs) => BinaryInputObservation::Observed { binary, inputs },
@@ -3032,7 +3050,11 @@ pub fn observe_binary_inputs_of(
 
 fn observe_binary_inputs() -> BinaryInputObservation {
     match std::env::current_exe() {
-        Ok(exe) => observe_binary_inputs_of(&exe, &cli_run::process_workspace_root()),
+        Ok(exe) => observe_binary_inputs_of(
+            &exe,
+            &seed_inputs_absent_at_build(),
+            &cli_run::process_workspace_root(),
+        ),
         Err(e) => BinaryInputObservation::DepInfoUnreadable {
             binary: "<current_exe unreadable>".to_string(),
             reason: e.to_string(),
@@ -5444,7 +5466,7 @@ mod binary_freshness_tests {
         );
         let inputs = dep_info_inputs(&text).unwrap();
         assert_eq!(inputs.len(), 5);
-        let classified = classify_binary_inputs(&inputs, &ws, built_at).unwrap();
+        let classified = classify_binary_inputs(&inputs, &[], &ws, built_at).unwrap();
         assert_eq!(
             classified.len(),
             4,
@@ -5455,7 +5477,7 @@ mod binary_freshness_tests {
         assert!(classified.contains(&BinaryInput::Missing(
             ws.join("gone.rs").display().to_string()
         )));
-        let elsewhere = classify_binary_inputs(&inputs, &dir.join("other"), built_at).unwrap();
+        let elsewhere = classify_binary_inputs(&inputs, &[], &dir.join("other"), built_at).unwrap();
         assert!(elsewhere.contains(&BinaryInput::DiffersFromThisCheckout(
             dir.join("other/old file.rs").display().to_string()
         )));
@@ -5466,7 +5488,7 @@ mod binary_freshness_tests {
             old.display().to_string().replace(' ', "\\ ")
         ))
         .unwrap();
-        assert!(classify_binary_inputs(&no_manifest, &dir.join("other"), built_at).is_err());
+        assert!(classify_binary_inputs(&no_manifest, &[], &dir.join("other"), built_at).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -5498,7 +5520,7 @@ mod binary_freshness_tests {
         let verdict = |workspace: &std::path::Path| {
             assess_binary_freshness(&BinaryInputObservation::Observed {
                 binary: "bin".into(),
-                inputs: classify_binary_inputs(&inputs, workspace, built_at).unwrap(),
+                inputs: classify_binary_inputs(&inputs, &[], workspace, built_at).unwrap(),
             })
         };
         assert!(matches!(
@@ -5589,7 +5611,7 @@ mod binary_freshness_tests {
         let verdict = |workspace: &std::path::Path| {
             assess_binary_freshness(&BinaryInputObservation::Observed {
                 binary: "bin".into(),
-                inputs: classify_binary_inputs(&inputs, workspace, built_at).unwrap(),
+                inputs: classify_binary_inputs(&inputs, &[], workspace, built_at).unwrap(),
             })
         };
         assert!(matches!(
@@ -5645,6 +5667,62 @@ mod binary_freshness_tests {
     }
 
     #[test]
+    fn a_seed_input_absent_at_build_is_a_difference_where_it_is_present() {
+        let dir = std::env::temp_dir().join(format!("freshness-absent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let checkout = |name: &str| {
+            let root = dir.join(name);
+            std::fs::create_dir_all(root.join("src/v1/stage0/src")).unwrap();
+            std::fs::write(root.join("src/v1/stage0/Cargo.toml"), "[package]").unwrap();
+            std::fs::write(
+                root.join("rust-toolchain.toml"),
+                "[toolchain]\nchannel = \"1.93.0\"\n",
+            )
+            .unwrap();
+            root
+        };
+        let built = checkout("built");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let built_at = std::time::SystemTime::now();
+        let inputs: Vec<String> = ["src/v1/stage0/Cargo.toml", "rust-toolchain.toml"]
+            .iter()
+            .map(|relative| built.join(relative).display().to_string())
+            .collect();
+        let verdict = |workspace: &std::path::Path| {
+            assess_binary_freshness(&BinaryInputObservation::Observed {
+                binary: "bin".into(),
+                inputs: classify_binary_inputs(&inputs, &["rust-toolchain"], workspace, built_at)
+                    .unwrap(),
+            })
+        };
+        let here = checkout("here");
+        assert!(matches!(
+            verdict(&here),
+            BinaryFreshness::Fresh { inputs: 3, .. }
+        ));
+        std::fs::write(here.join("rust-toolchain"), "1.92.0\n").unwrap();
+        match verdict(&here) {
+            BinaryFreshness::Stale { input, why, .. } => {
+                assert_eq!(input, here.join("rust-toolchain").display().to_string());
+                assert!(why.contains("another checkout"), "{why}");
+            }
+            other => panic!("a pin file added only here must be stale: {other:?}"),
+        }
+        std::fs::remove_file(here.join("rust-toolchain")).unwrap();
+        assert!(matches!(verdict(&here), BinaryFreshness::Fresh { .. }));
+        assert!(matches!(verdict(&built), BinaryFreshness::Fresh { .. }));
+        std::fs::write(built.join("rust-toolchain"), "1.92.0\n").unwrap();
+        match verdict(&built) {
+            BinaryFreshness::Stale { input, why, .. } => {
+                assert_eq!(input, built.join("rust-toolchain").display().to_string());
+                assert!(why.contains("changed after"), "{why}");
+            }
+            other => panic!("a pin file added after the build must be stale: {other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_change_below_a_watched_directory_is_stale_at_any_depth() {
         let dir = std::env::temp_dir().join(format!("freshness-nested-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -5666,7 +5744,7 @@ mod binary_freshness_tests {
         let verdict = |workspace: &std::path::Path| {
             assess_binary_freshness(&BinaryInputObservation::Observed {
                 binary: "bin".into(),
-                inputs: classify_binary_inputs(&inputs, workspace, built_at).unwrap(),
+                inputs: classify_binary_inputs(&inputs, &[], workspace, built_at).unwrap(),
             })
         };
         assert!(matches!(
@@ -5756,7 +5834,7 @@ mod binary_freshness_tests {
         )
         .unwrap();
         assert_eq!(build_start_anchor(&exe).unwrap(), t0);
-        match assess_binary_freshness(&observe_binary_inputs_of(&exe, &ws)) {
+        match assess_binary_freshness(&observe_binary_inputs_of(&exe, &[], &ws)) {
             BinaryFreshness::Stale { input, .. } => assert_eq!(input, edited.display().to_string()),
             other => panic!("a mid-build edit must be stale: {other:?}"),
         }
@@ -5767,7 +5845,7 @@ mod binary_freshness_tests {
         assert!(matches!(
             assess_binary_freshness(&BinaryInputObservation::Observed {
                 binary: "b".into(),
-                inputs: classify_binary_inputs(&inputs, &ws, at_link).unwrap()
+                inputs: classify_binary_inputs(&inputs, &[], &ws, at_link).unwrap()
             }),
             BinaryFreshness::Fresh { .. }
         ));
