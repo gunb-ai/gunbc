@@ -44,16 +44,16 @@ fn watch_git_path(path: &str) {
     }
 }
 
-const SEED_BUILD_INPUT_FILES: [&str; 6] = [
+const SEED_BUILD_INPUT_FILES: [&str; 4] = [
     "Cargo.toml",
     "Cargo.lock",
     "rust-toolchain",
     "rust-toolchain.toml",
-    ".cargo/config",
-    ".cargo/config.toml",
 ];
 
-fn watch_seed_build_input_files(manifest_dir: &Path) {
+const SEED_BUILD_INPUT_DIRS: [&str; 1] = [".cargo"];
+
+fn watch_seed_build_inputs(manifest_dir: &Path) {
     let repo_root = manifest_dir
         .ancestors()
         .nth(3)
@@ -63,6 +63,17 @@ fn watch_seed_build_input_files(manifest_dir: &Path) {
         if path.is_file() {
             println!("cargo:rerun-if-changed={}", path.display());
         }
+    }
+    for name in SEED_BUILD_INPUT_DIRS {
+        let path = repo_root.join(name);
+        assert!(
+            path.is_dir(),
+            "gunbc build: the seed build input directory {} is absent; gunbc.seed_build_inputs \
+             declares it, and only a watched directory makes a file added to it later a difference \
+             to the binary's freshness",
+            path.display()
+        );
+        println!("cargo:rerun-if-changed={}", path.display());
     }
 }
 
@@ -346,7 +357,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed={MATERIALIZED_TREE_IDENTITY_ENV}");
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")
         .expect("gunbc build: Cargo did not supply CARGO_MANIFEST_DIR to the build script");
-    watch_seed_build_input_files(Path::new(&manifest_dir));
+    watch_seed_build_inputs(Path::new(&manifest_dir));
     watch_linked_partition_crates(Path::new(&manifest_dir));
     let unguarded = unguarded_recursive_value_walkers(&Path::new(&manifest_dir).join("src"));
     assert!(

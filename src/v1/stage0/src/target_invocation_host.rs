@@ -5581,7 +5581,7 @@ mod binary_freshness_tests {
             "src/v1/stage0/src",
             "Cargo.toml",
             "Cargo.lock",
-            ".cargo/config.toml",
+            ".cargo",
         ]
         .iter()
         .map(|relative| built.join(relative).display().to_string())
@@ -5611,6 +5611,22 @@ mod binary_freshness_tests {
                 configured.join(".cargo/config.toml").display().to_string()
             ),
             other => panic!("{other:?}"),
+        }
+        let overriding = checkout("overriding", "true", "2");
+        std::fs::write(
+            overriding.join(".cargo/config"),
+            "[profile.release]\noverflow-checks = false\n",
+        )
+        .unwrap();
+        match verdict(&overriding) {
+            BinaryFreshness::Stale { input, why, .. } => {
+                assert_eq!(
+                    input,
+                    overriding.join(".cargo/config").display().to_string()
+                );
+                assert!(why.contains("another checkout"), "{why}");
+            }
+            other => panic!("a config file added only here must be stale: {other:?}"),
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::write(

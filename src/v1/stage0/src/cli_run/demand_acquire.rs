@@ -486,7 +486,11 @@ pub(crate) fn claim_route_acquisition(
 > {
     let layout = Rc::new(ClaimRouteLayoutReads {
         source_roots: source_roots.to_vec(),
-        custom: custom_root_module_census_under(source_roots, CustomRootDuplicate::Refuse)?,
+        custom: custom_root_census_walk(
+            source_roots,
+            CustomRootDuplicate::Refuse,
+            CustomRootPopulation::ClaimSources,
+        )?,
         reads: std::cell::RefCell::new(std::collections::HashMap::new()),
     });
     let mut candidates: std::collections::BTreeMap<String, Rc<v1_compiler_compile::SourceFile>> =
@@ -525,16 +529,24 @@ pub(crate) fn claim_route_acquisition(
     ))
 }
 
+fn claim_source_collision(first: &str, second: &str) -> String {
+    super::claim_source_refusal_rendered(
+        second,
+        &super::ClaimSourceRefusalCause::ModuleCollision {
+            other: first.to_string(),
+        },
+    )
+}
+
 fn admit_claim_candidate(
     candidates: &mut std::collections::BTreeMap<String, Rc<v1_compiler_compile::SourceFile>>,
     module: String,
     source: Rc<v1_compiler_compile::SourceFile>,
 ) -> Result<(), String> {
     match candidates.get(&module) {
-        Some(first) if first.path != source.path => Err(format!(
-            "module {module} is declared in both {} and {}",
-            first.path, source.path
-        )),
+        Some(first) if first.path != source.path => {
+            Err(claim_source_collision(&first.path, &source.path))
+        }
         Some(_) => Ok(()),
         None => {
             candidates.insert(module, source);
@@ -693,7 +705,7 @@ fn layout_modules_beneath(
                      package declares no module"
                 ));
             };
-            if read_derived_roster_module(&declared)?.is_some() {
+            if acquired.is_derived() {
                 found.push((
                     declared,
                     Rc::new(v1_compiler_compile::SourceFile { path: rel, content }),
@@ -790,6 +802,20 @@ fn custom_root_module_census_under(
     source_roots: &[String],
     duplicates: CustomRootDuplicate,
 ) -> Result<std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>, String> {
+    custom_root_census_walk(source_roots, duplicates, CustomRootPopulation::Modules)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CustomRootPopulation {
+    Modules,
+    ClaimSources,
+}
+
+fn custom_root_census_walk(
+    source_roots: &[String],
+    duplicates: CustomRootDuplicate,
+    population: CustomRootPopulation,
+) -> Result<std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>, String> {
     let mut by_module: std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>> =
         std::collections::HashMap::new();
     for root in source_roots {
@@ -810,6 +836,14 @@ fn custom_root_module_census_under(
                 .read()
                 .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
             let Some(name) = extract_module_path(&content) else {
+                if population == CustomRootPopulation::ClaimSources
+                    && path.starts_with(super::claim_root_of(&anchored))
+                {
+                    return Err(super::claim_source_refusal_rendered(
+                        &super::claim_source_location(path),
+                        &super::ClaimSourceRefusalCause::ModuleHeaderAbsent,
+                    ));
+                }
                 continue;
             };
             let src = Rc::new(v1_compiler_compile::SourceFile {
@@ -819,6 +853,11 @@ fn custom_root_module_census_under(
             if let Some(existing) = by_module.get(&name) {
                 if existing.path != src.path {
                     match duplicates {
+                        CustomRootDuplicate::Refuse
+                            if population == CustomRootPopulation::ClaimSources =>
+                        {
+                            return Err(claim_source_collision(&existing.path, &src.path))
+                        }
                         CustomRootDuplicate::Refuse => {
                             return Err(format!(
                                 "module {name} is declared in both {} and {}",
@@ -1110,8 +1149,9 @@ mod tests {
     }
 
     use super::{
-        build_demand_acquired_index, custom_root_module_census_under,
-        demand_acquired_entry_resolved, resolve_entry_graph_demand_acquired, CustomRootDuplicate,
+        build_demand_acquired_index, claim_route_acquisition, custom_root_module_census_under,
+        demand_acquired_entry_resolved, read_derived_roster_module,
+        resolve_entry_graph_demand_acquired, CustomRootDuplicate,
     };
     use crate::v1_compiler_compile;
     use std::fs;
@@ -1120,6 +1160,86 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static FIXTURE: AtomicUsize = AtomicUsize::new(0);
+
+    struct GovernedPackage(PathBuf);
+
+    impl Drop for GovernedPackage {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn beneath(module: &str) -> crate::cli_run::ClaimSelectionScope {
+        crate::cli_run::ClaimSelectionScope {
+            module_segments: module.split('.').map(str::to_string).collect(),
+            beneath: true,
+        }
+    }
+
+    fn governed_roots() -> Vec<String> {
+        std::env::set_current_dir(repo_root()).expect("enter workspace");
+        vec!["dag".to_string(), "src/v2".to_string()]
+    }
+
+    #[test]
+    fn a_file_declaring_a_derived_roster_name_off_its_layout_path_refuses() {
+        let roots = governed_roots();
+        let package = GovernedPackage(repo_root().join("dag/test/claim/zz_stray_roster"));
+        let _ = fs::remove_dir_all(&package.0);
+        fs::create_dir_all(&package.0).expect("fixture package");
+        fs::write(
+            package.0.join("stray.dag"),
+            "module gunbc.layout_namespace_row.roster\n",
+        )
+        .expect("stray source");
+        let refused =
+            match claim_route_acquisition(&roots, &[beneath("test.claim.zz_stray_roster")], &|_| {
+                true
+            }) {
+                Ok((_, selected)) => panic!(
+                    "a stray roster declaration must refuse, not be acquired: {:?}",
+                    selected
+                        .iter()
+                        .map(|(m, s)| (m, &s.path))
+                        .collect::<Vec<_>>()
+                ),
+                Err(refused) => refused,
+            };
+        assert!(refused.contains("cause=ModuleOffLayoutPath"), "{refused}");
+        assert!(
+            refused.contains("module=gunbc.layout_namespace_row.roster"),
+            "{refused}"
+        );
+        assert!(
+            refused.contains("path=dag/test/claim/zz_stray_roster/stray.dag"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn the_derived_roster_is_acquired_beneath_its_row_directory() {
+        let roots = governed_roots();
+        let roster = crate::cli_run::derived_row_roster::LAYOUT_NAMESPACE_ROW.roster_module;
+        let (_, selected) = claim_route_acquisition(
+            &roots,
+            &[beneath(
+                crate::cli_run::derived_row_roster::LAYOUT_NAMESPACE_ROW.row_module,
+            )],
+            &|_| true,
+        )
+        .expect("the row directory's walk admits the derived roster");
+        let walked = selected
+            .iter()
+            .find(|(module, _)| module == roster)
+            .map(|(_, source)| source.clone())
+            .expect("the derived roster is acquired");
+        let exact = read_derived_roster_module(roster)
+            .expect("exact read")
+            .expect("the roster exists");
+        assert_eq!(walked.path, exact.path);
+        assert_eq!(walked.content, exact.content);
+        assert!(selected.len() > 1, "the row files are acquired beside it");
+    }
 
     fn repo_root() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
