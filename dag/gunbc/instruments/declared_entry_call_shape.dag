@@ -436,7 +436,7 @@ fn cs_is_head_char(c: String) -> Bool {
 fn cs_head_matches(head: String, name: String, qualified: Bool) -> Bool {
   head == name
     || (qualified && string_length(s: head) > string_length(s: name)
-                      && ends_with(s: head, suffix: join([".", name], "")))
+                      && head.ends_with(suffix: join([".", name], "")))
 }
 
 
@@ -644,7 +644,7 @@ fn cs_entry_literals(file: String) -> List<String> {
 // or `--entry` followed by a shell substitution are not routes, and a check that refuses on them is a check
 // whose refusals stop meaning "the front door of this route is missing its file".
 fn cs_looks_like_dag_path(path: String) -> Bool {
-  string_contains(s: path, pattern: "/") && ends_with(s: path, suffix: ".dag")
+  string_contains(s: path, pattern: "/") && path.ends_with(suffix: ".dag")
 }
 
 // A ROUTE IS READ WITH ITS STRING LITERALS KEPT, unlike the label view. A route is emitted as part of a
@@ -682,7 +682,7 @@ fn cs_missing_entry_lines(file: String) -> List<String> {
 
 fn cs_changed(paths: String) -> List<String> {
   filter(map(split(s: paths, delimiter: "\n"), p => trim(s: p)),
-         p => p != "" && ends_with(s: p, suffix: ".dag"))
+         p => p != "" && p.ends_with(suffix: ".dag"))
 }
 
 // THE POPULATION AND THE SCOPE. A declaration and its callers are different files, so scanning only the
