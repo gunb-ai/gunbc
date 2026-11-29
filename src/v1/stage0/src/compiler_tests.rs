@@ -628,7 +628,7 @@ mod compiler_tests {
             ));
             assert!(
                 shadowing.diagnostics.iter().any(|e| matches!(
-                    &e.diagnostic,
+                    &*e.diagnostic,
                     crate::v1_std_core::CompilerDiagnostic::BinderShadowsVisibleName { binder, .. } if binder == "acc"
                 )),
                 "a let that hides the parameter it rebinds refuses, got {:?}",
