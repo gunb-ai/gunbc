@@ -26,8 +26,7 @@ import v2.std.diagnostic {
   Rejected,
   Some,
   bind_outcome,
-  outcome_accepted,
-  outcome_rejected
+  outcome_accepted
 }
 import std.disposition { Disposition, Scaffold, SingleAuthority }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
@@ -100,9 +99,9 @@ fn ci_workflow_run_emit_pipeline(p: Pipeline) -> Outcome<String> {
     Accepted { value: source, diagnostics: d } =>
       match d {
         None => outcome_accepted(value: source.carried)
-        Some { diagnostics: ds } => outcome_rejected(d: ds.head)
+        Some { diagnostics: ds } => Rejected { diagnostics: ds }
       }
-    Rejected { diagnostics: ds } => outcome_rejected(d: ds.head)
+    Rejected { diagnostics: ds } => Rejected { diagnostics: ds }
   }
 }
 
