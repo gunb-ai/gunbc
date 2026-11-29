@@ -25,11 +25,15 @@ module v2.test.claim.cli.entries_check_witness
 // interface), and the two executed CI arms of the row exercise the seam itself.
 
 import std.types { Bool, List, String }
+// String is named twice because the corpus names it from two homes: std.types for the type
+// position, and v2.std.text for the text operation this module composes with -- the same pair
+// v2.cli.parse_verdict_invocation and v2.test.claim.cli.population_verbs carry.
+import v2.std.text { String }
 import std.algebra { Cons, Empty, is_empty, string_contains }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.optional { optional_absent, optional_present }
 import std.process { ExitFailure, ExitSuccess }
-import extdeps.process.posix_exit { exit_code_general_error, exit_code_success }
+import extdeps.process.posix_exit { exit_code_general_error }
 import extdeps.process.gnu_bash_exit { exit_code_misuse }
 import v2.std.node { Symbol }
 import v2.cli.entries_check {
@@ -37,8 +41,8 @@ import v2.cli.entries_check {
   entries_status_refused, entries_verdict_sentence
 }
 import v2.cli.compile_cli {
-  CliCheckEntries, CliPlanParsed, CliPlanRefused, CliVerb, v2_cli_exit, v2_cli_main, v2_cli_parse,
-  v2_cli_plan_source_roots
+  CliCheckEntries, CliPlanParsed, CliPlanRefused, CliVerb, cli_population_reported, v2_cli_exit,
+  v2_cli_parse, v2_cli_plan_source_roots
 }
 import v2.cli.population_verb_names { cli_verb_check_entries }
 import v2.cli.parse_verdict_invocation {
@@ -229,18 +233,30 @@ test fn a_verb_with_no_options_at_all_answers_the_same_refusal_as_an_empty_scope
 // tells "no such verb yet, defer" from "the check refuses", and it is why an absent `--files-from` is a
 // refused verdict at the door rather than a usage error. Break the mapping and the step defers forever on a
 // binary that would have refused -- which is the fail-open this row exists to close.
-test fn a_scopeless_invocation_of_the_verb_exits_the_verdict_code_and_never_the_misuse_code() -> Bool {
-  match v2_cli_exit(outcome: v2_cli_main(argv: [cli_verb_check_entries])) {
+// ASSERTED AT THE SEAM, NOT THROUGH `v2_cli_main`. The arm's status IS cli_population_reported over the
+// leaf's report -- compile_cli's own words at that arm: "the status is that module's PopulationReport answered
+// through cli_population_reported -- the same exit rule check-layout and check-references use". Driving main
+// from a claim drags every other verb's arm, cli_run_acquired and the emitter behind it, into the interpreted
+// closure: measured on the seed route at this head, a claim that called v2_cli_main with this verb's spelling
+// had not returned at 300 s, where these two finish inside the batch they sit in. The whole main is executed
+// where executing it is cheap -- the arms of v2.test.native_cli.walk_cli_door and the step's two executed arms.
+test fn the_refusing_report_of_the_verb_exits_the_verdict_code_and_never_the_misuse_code() -> Bool {
+  let report = entries_check(changed_paths_file: optional_absent(),
+                             candidate_importers_file: optional_absent(),
+                             expected_refusal_paths_file: optional_absent(),
+                             stems_file: optional_absent())
+  match v2_cli_exit(outcome: cli_population_reported(report: report)) {
     ExitFailure { code: code, reason: _ } => code == exit_code_general_error && code != exit_code_misuse
     ExitSuccess => false
   }
 }
 
-test fn a_clean_invocation_of_the_verb_exits_success() -> Bool {
-  match v2_cli_exit(
-    outcome: v2_cli_main(argv: [cli_verb_check_entries, cli_option_files_from, e_list(name: "scope_ok")])) {
+test fn the_holding_report_of_the_verb_exits_success() -> Bool {
+  let report = entries_check_report(changed_paths_file: e_list(name: "scope_ok"),
+                                    candidate_importers_file: e_list(name: "scope_ok"))
+  match v2_cli_exit(outcome: cli_population_reported(report: report)) {
     ExitSuccess => true
-    ExitFailure { code: code, reason: _ } => code == exit_code_success
+    ExitFailure { code: _, reason: _ } => false
   }
 }
 
@@ -290,16 +306,28 @@ test fn the_stems_are_the_instruments_module_rule_and_not_a_path_mechanically_st
     && !string_contains(s: e_join(fields: stems, separator: "|"), pattern: ".dag")
 }
 
-// A SCOPE WHOSE PATHS NAME NO MODULE GETS NO KEYS AND NO PASS -- the file under no governed root, which is
-// what `cs_module_of_file` answers "" for. The keys are what the reverse-import grep is
-// searched for; handing the caller an empty key file and calling the empty result a pass is how the reverse
-// break walks back into CI. The refusal is the instrument's, and the verb carries it as a refused verdict.
-test fn a_scope_naming_no_module_refuses_instead_of_handing_over_empty_keys() -> Bool {
-  let report = entries_check(changed_paths_file: e_present(path: e_list(name: "scope_no_modules")),
-                             candidate_importers_file: optional_absent(),
-                             expected_refusal_paths_file: optional_absent(),
-                             stems_file: optional_absent())
-  !report.held && string_contains(s: report.text, pattern: "name no module")
+// THE SAME NO-MODULE SCOPE, TWO CALLERS, ONE HONEST ANSWER EACH. A scope whose every path sits under no
+// governed root is `cs_module_of_file`'s "" case, and it is a LEGITIMATE one: 188 tracked .dag files live
+// outside the module namespace (fixtures/** and docs/measurements/**), so a diff touching only those names no
+// module, the verdict holds, and its counts line shows the empty index instead of hiding it. A gate that
+// refused that would be a defect the pipeline puts on every author of a fixture change. What does not hold is
+// a caller that ASKED this scope for its candidate-index keys: those keys are what the reverse-import grep is
+// searched for, and handing back an empty index and calling the empty result a pass is how the reverse break
+// walks back into CI -- and it is exactly the shape a scope file written against the wrong working directory
+// arrives as. The refusal is the instrument's own (cs_no_keys_refusal); the verb carries it as a refused verdict.
+test fn a_scope_naming_no_module_holds_a_scope_and_refuses_a_request_for_its_keys() -> Bool {
+  let scope = e_present(path: e_list(name: "scope_no_modules"))
+  let unasked = entries_check(changed_paths_file: scope,
+                              candidate_importers_file: optional_absent(),
+                              expected_refusal_paths_file: optional_absent(),
+                              stems_file: optional_absent())
+  let asked = entries_check(changed_paths_file: scope,
+                            candidate_importers_file: optional_absent(),
+                            expected_refusal_paths_file: optional_absent(),
+                            stems_file: e_present(path: "/tmp/entries_check_no_module_stems.txt"))
+  unasked.held
+    && string_contains(s: unasked.text, pattern: "0 reverse-imported files")
+    && !asked.held && string_contains(s: asked.text, pattern: "name no module")
 }
 
 // ---- the door's own half, at the argv boundary ------------------------------------------------------------

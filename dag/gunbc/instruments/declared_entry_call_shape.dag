@@ -1029,13 +1029,23 @@ fn declared_entry_call_shape_stems(changed_paths: String) -> List<String> {
   cs_changed_modules(changed: cs_changed(paths: changed_paths))
 }
 
+// THE REFUSAL WHEN A CALLER ASKS FOR CANDIDATE-INDEX KEYS AND THE SCOPE HAS NONE. It belongs to the caller
+// who asked, not to the verdict: 188 tracked .dag files sit outside the module namespace (fixtures/** and
+// docs/measurements/**), so a diff that touches only those legitimately names no module, and a gate that
+// refused it would be a defect the pipeline puts on every author of a fixture change. What IS refused is a
+// harness that asked this scope for its keys and would otherwise build an index from nothing -- the shape a
+// scope file written against the wrong working directory arrives as.
+fn cs_no_keys_refusal(changed: List<String>) -> String {
+  join([
+    "declared-entry call shape: ", count(changed),
+    " changed .dag paths name no module, so the reverse-import search would run with no keys and find nothing; refusing to call that a pass"
+  ], "")
+}
+
 fn cs_stems_write(changed: List<String>, stems_file: String) -> String {
   let stems = cs_changed_modules(changed: changed)
   if count(stems) == 0 {
-    join([
-      "declared-entry call shape: ", count(changed),
-      " changed .dag paths name no module, so the reverse-import search would run with no keys and find nothing; refusing to call that a pass"
-    ], "")
+    cs_no_keys_refusal(changed: changed)
   } else {
     let w = Filesystem.Write(path: stems_file, content: concat(join(stems, "\n"), "\n"))
     if w.success {
