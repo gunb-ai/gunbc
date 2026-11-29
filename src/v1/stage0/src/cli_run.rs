@@ -3702,18 +3702,42 @@ fn scratch_index_for_fixture_closure_extension() -> Result<MultiEntryIndex, Stri
     Ok(scratch)
 }
 
-/// Authored-import seeds of an in-memory fixture: the corpus modules its `import` lines name,
-/// read through `module_index`. The both-closure fixpoint is applied by the caller on a chosen
-/// index, so GREEN (scratch) and RED (process-shared) differ only by that index.
+fn fixture_demanded_module_paths(
+    content: &str,
+    module_index: &HashMap<String, String>,
+    known: &HashSet<String>,
+) -> Vec<String> {
+    let mut names: BTreeSet<String> = extract_import_paths(content).into_iter().collect();
+    let self_module = extract_module_path(content).unwrap_or_default();
+    if let Ok(refs) = entry_resolve::parsed_file_references(
+        FIXTURE_DEMAND_SOURCE_PATH,
+        content,
+        &self_module,
+        known,
+    ) {
+        names.extend(refs.imports.iter().cloned());
+        names.extend(qualified_reference_module_paths(&refs, |name| {
+            module_index.contains_key(name)
+        }));
+    }
+    names.into_iter().collect()
+}
+
+const FIXTURE_DEMAND_SOURCE_PATH: &str = "fixture_demand.dag";
+
+/// Authored seeds of an in-memory fixture: the corpus modules its `import` lines and qualified
+/// references demand, read through `module_index`. The both-closure fixpoint is applied by the
+/// caller on a chosen index, so GREEN (scratch) and RED (process-shared) differ only by that index.
 fn fixture_imported_corpus_sources(
     entry_content: &str,
     module_index: &HashMap<String, String>,
 ) -> Vec<Rc<v1_compiler_compile::SourceFile>> {
     let ws = process_workspace_root();
+    let known: HashSet<String> = module_index.keys().cloned().collect();
     let mut seen: HashMap<String, Rc<v1_compiler_compile::SourceFile>> = HashMap::new();
     let mut queue: Vec<String> = vec![entry_content.to_string()];
     while let Some(content) = queue.pop() {
-        for module_path in extract_import_paths(&content) {
+        for module_path in fixture_demanded_module_paths(&content, module_index, &known) {
             if seen.contains_key(&module_path) {
                 continue;
             }
@@ -5093,12 +5117,6 @@ fn module_paths_of_references(
     out.into_iter().collect()
 }
 
-/// THE ONE READING OF WHICH MODULES A SOURCE'S QUALIFIED REFERENCES DEMAND, whatever position each
-/// reference stands in -- a type, a constructor, a pattern, a record literal, a value or a call: for
-/// every dotted name, and every free chain whose head is not one of the module's own declarations,
-/// the longest leading prefix of at least two segments that `holds` answers is a module. The pool closure asks it of the pool's module names and the demand
-/// loader (`demand_acquire::demanded_module_names`) of the source layout, so the two closures read
-/// one rule.
 pub(crate) fn qualified_reference_module_paths(
     refs: &entry_resolve::ParsedFileReferences,
     holds: impl Fn(&str) -> bool,
@@ -5115,7 +5133,7 @@ pub(crate) fn qualified_reference_module_paths(
     refs.positions
         .free_chains
         .iter()
-        .filter(|chain| !refs.self_declared.contains(&chain[0]))
+        .filter(|chain| !refs.module_declared.contains(&chain[0]))
         .cloned()
         .chain(dotted_names)
         .filter_map(|chain| longest_module_prefix(&chain, &holds))
@@ -24271,9 +24289,6 @@ pub(crate) struct BarePositions {
     /// Receiver chain plus method (`cron.Tab.List` in `cron.Tab.List()`), which `chains` does not
     /// carry because it records field-access chains only.
     pub(crate) method_chains: Vec<Vec<String>>,
-    /// The maximal field chains and the method chains whose head no enclosing binder holds. A
-    /// chain off a parameter, a `let` or a pattern binder is a projection and names no module
-    /// (v2.compiler.module_acquisition acquisition_head_is_candidate_module).
     pub(crate) free_chains: Vec<Vec<String>>,
 }
 

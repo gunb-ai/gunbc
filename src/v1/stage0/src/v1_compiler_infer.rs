@@ -16912,6 +16912,20 @@ pub fn typed_var_is_unbound(typed: Rc<Node>) -> bool {
     }
 }
 
+pub fn qualified_path_has_declared_prefix(index: Rc<SymbolIndex>, path: String) -> bool {
+    {
+        let prefix = crate::v1_compiler_infer_env::qualified_all_but_last(path.clone());
+        if ((crate::v1_std_core::module_path_segments(prefix.clone()).len() as i64) < 2) {
+            false
+        } else {
+            match crate::v1_compiler_infer_env::symbol_index_lookup(index.clone(), prefix.clone()) {
+                Some(_) => true,
+                std::option::Option::None => qualified_path_has_declared_prefix(index.clone(), prefix.clone()),
+            }
+        }
+    }
+}
+
 pub fn unresolved_qualified_reference_optional(
     receiver: Rc<Node>,
     root: String,
@@ -16919,8 +16933,9 @@ pub fn unresolved_qualified_reference_optional(
     span: Rc<SourceSpan>,
     scope: Rc<InferScope>,
 ) -> Option<Rc<InferResult>> {
-    if (spine_root_is_shadowed(scope.clone(), root.clone())
+    if ((spine_root_is_shadowed(scope.clone(), root.clone())
         || name_is_enclosing_declared_type_parameter(root.clone(), scope.clone()))
+        || qualified_path_has_declared_prefix(scope.type_env.symbol_index.clone(), path.clone()))
     {
         std::option::Option::None
     } else {

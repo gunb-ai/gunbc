@@ -1299,7 +1299,7 @@ mod tests {
         assert!(acquired.len() > unseeded.len());
     }
 
-    const QUALIFIED_PROVIDER: &str = "module qp.lib\n\ntype Color\n  = Red\n  | Green\n\ntype Pair = Pair { left: Int, right: Int }\n\ndata base: Int = 3\n\nfn twice(x: Int) -> Int { x + x }\n";
+    const QUALIFIED_PROVIDER: &str = "module qp.lib\n\ntype Color\n  = Red\n  | Green\n\ntype Pair = Pair { left: Int, right: Int }\n\ntype Config = Config { enabled: Bool }\n\ndata base: Int = 3\n\ndata config: Config = Config { enabled: true }\n\nfn twice(x: Int) -> Int { x + x }\n";
 
     fn qualified_fixture(entry_module: &str, entry_body: &str) -> (PathBuf, String, String) {
         let dir = fixture_dir();
@@ -1369,6 +1369,7 @@ mod tests {
                 "record",
                 "fn main() -> Bool {\n  let p = qp.lib.Pair { left: 1, right: 2 }\n  p.left + p.right == 3\n}\n",
             ),
+            ("field_of_value", "fn main() -> Bool { qp.lib.config.enabled }\n"),
         ];
         for (module, body) in rows {
             let (dir, root, entry) = qualified_fixture(module, body);
@@ -1400,6 +1401,22 @@ mod tests {
     }
 
     #[test]
+    fn a_type_parameter_of_a_sibling_declaration_does_not_hide_a_qualified_root() {
+        let (dir, root, entry) = qualified_fixture(
+            "sibling_type_parameter",
+            "type Box<qp> = Box { item: qp }\n\nfn main() -> Bool { qp.lib.twice(x: 3) == 6 }\n",
+        );
+        let (names, diags, value) = qualified_outcome(&[root], &entry);
+        let _ = fs::remove_dir_all(&dir);
+        assert!(
+            names.iter().any(|n| n == "qp.lib"),
+            "a type parameter named qp in a sibling declaration hid qp.lib: {names:?} {diags:?}"
+        );
+        assert!(diags.is_empty(), "{diags:?}");
+        assert_eq!(value, "Bool(true)");
+    }
+
+    #[test]
     fn a_qualified_path_naming_no_declaration_refuses_naming_the_path() {
         let rows = [
             (
@@ -1422,6 +1439,11 @@ mod tests {
                 "fn main() -> Bool { qp.lib.nosuch(x: 3) == 6 }\n",
                 "function 'qp.lib.nosuch' not found in scope",
             ),
+            (
+                "absent_field_of_value",
+                "fn main() -> Bool { qp.lib.config.missing }\n",
+                "no field 'missing' on type 'Config'",
+            ),
         ];
         for (module, body, expected) in rows {
             let (dir, root, entry) = qualified_fixture(module, body);
@@ -1432,8 +1454,10 @@ mod tests {
                 "{module}: expected a refusal naming the path ({expected}): {diags:?}"
             );
             assert!(
-                !diags.iter().any(|d| d.contains("undefined variable 'qp'")),
-                "{module}: the refusal named the root, not the path: {diags:?}"
+                !diags.iter().any(|d| d.contains("undefined variable 'qp'")
+                    || (module == "absent_field_of_value"
+                        && d.contains("unresolved qualified reference"))),
+                "{module}: the refusal named the root or the whole path, not what is missing: {diags:?}"
             );
         }
     }
@@ -1444,8 +1468,15 @@ mod tests {
             "bare",
             "fn anchor(c: qp.lib.Color) -> Int { 0 }\n\nfn main() -> Bool { twice(x: 3) == 6 }\n",
         );
-        let (_, diags, value) = qualified_outcome(&[root], &entry);
+        let roots = [root];
+        let acquired = super::acquire_layout_closure(&roots, &entry).expect("layout closure");
+        let (_, diags, value) = qualified_outcome(&roots, &entry);
         let _ = fs::remove_dir_all(&dir);
+        assert!(
+            acquired.contains_key("qp.lib"),
+            "the red must hold with the provider loaded: {:?}",
+            acquired.keys().collect::<Vec<_>>()
+        );
         assert!(
             diags
                 .iter()

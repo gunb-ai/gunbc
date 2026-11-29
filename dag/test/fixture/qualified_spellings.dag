@@ -1,0 +1,23 @@
+module test.fixture.qualified_spellings
+
+type Probe = Probe { signedness: std.integer.Signedness, value: std.integer.Int }
+
+fn admits(probe: test.fixture.qualified_spellings.Probe) -> std.types.Bool {
+  match probe.signedness {
+    std.integer.Signedness.Unsigned => std.machine_width_range.machine_width_admits(signedness: probe.signedness, bits: std.measure.bit_width(count: 8), value: probe.value)
+    std.integer.Signedness.Signed => false
+  }
+}
+
+fn first_or_absent(xs: std.algebra.FreeMonoid<std.integer.Int>) -> std.optional.Optional<std.integer.Int> {
+  match std.algebra.list_head(xs: xs) {
+    std.optional.Optional.Present { value: v } => std.optional.Optional.Present { value: v }
+    std.optional.Optional.Absent => std.optional.Optional.Absent
+  }
+}
+
+fn main() -> std.process.ProcessExit {
+  let probe = test.fixture.qualified_spellings.Probe { signedness: std.integer.Signedness.Unsigned, value: 255 }
+  let values = [probe.value, 256]
+  if test.fixture.qualified_spellings.admits(probe: probe) && std.algebra.length(xs: values) == 2 { std.process.ProcessExit.ExitSuccess } else { std.process.exit_failure(reason: "wrong") }
+}

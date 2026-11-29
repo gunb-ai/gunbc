@@ -10684,8 +10684,20 @@ fn typed_var_is_unbound(typed: Node) -> Bool {
   }
 }
 
+fn qualified_path_has_declared_prefix(index: SymbolIndex, path: String) -> Bool {
+  let prefix = qualified_all_but_last(name: path)
+  if (module_path_segments(path: prefix) |> count) < 2 {
+    false
+  } else {
+    match symbol_index_lookup(index: index, qualified_name: prefix) {
+      Present { value: _ } => true
+      Absent => qualified_path_has_declared_prefix(index: index, path: prefix)
+    }
+  }
+}
+
 fn unresolved_qualified_reference_optional(receiver: Node, root: String, path: String, span: SourceSpan, scope: InferScope) -> InferResult? {
-  if spine_root_is_shadowed(scope: scope, root: root) || name_is_enclosing_declared_type_parameter(name: root, scope: scope) {
+  if spine_root_is_shadowed(scope: scope, root: root) || name_is_enclosing_declared_type_parameter(name: root, scope: scope) || qualified_path_has_declared_prefix(index: scope.type_env.symbol_index, path: path) {
     none
   } else if typed_var_is_unbound(typed: infer_expr(texpr: field_access_spine_root_node(texpr: receiver), scope: scope, expected: none).typed) {
     Present { value: InferResult {

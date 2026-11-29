@@ -53,7 +53,7 @@ import v1.compiler.infer_env {
   TypeEnv, TypeBinding, substitute_type_slots, substitute_type_slots_scoped, declaration_ref_of_declaration_node, lookup_type, lookup_type_by_name, lookup_type_for, lookup_binding_by_name, is_recursive_type, is_recursive_type_by_name, is_recursive_type_for, authored_name,
   env_with_type_variable_bindings, bare_name_miss_diagnostic,
   type_ref_measure_binding_authority, TypeRefMeasureBinding, TypeRefMeasureBound, TypeRefMeasureDisagreesWithProduction, TypeRefMeasureUnbound,
-  width_resolution_declaration, symbol_index_lookup, lookup_unit_variant_phantom_type, UnitVariantPhantomLookup, UnitVariantPhantomPresent, UnitVariantPhantomAbsent, UnitVariantPhantomEvidenceUnavailable,
+  width_resolution_declaration, symbol_index_lookup, qualified_all_but_last, lookup_unit_variant_phantom_type, UnitVariantPhantomLookup, UnitVariantPhantomPresent, UnitVariantPhantomAbsent, UnitVariantPhantomEvidenceUnavailable,
   UnitVariantContribution
 }
 
@@ -844,7 +844,7 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
           } else { resolved }
           let type_name = authored_name(env: env, node: n)
           let is_optional = n.return_cardinality == CardOptional
-          let final_resolved = if is_optional { with_optional_cardinality(n: structurally_resolved) } else { structurally_resolved }
+          let final_resolved = qualified_reference_with_declaration(n: if is_optional { with_optional_cardinality(n: structurally_resolved) } else { structurally_resolved }, type_name: type_name, env: env)
           let measure_refusal = if masked
             && type_ref_hit_ne_bind_measure_active()
             && is_kernel_type(name: type_name) == false
@@ -1376,6 +1376,17 @@ fn reference_with_declaration(n: Node, env: TypeEnv) -> Node {
           Present { value: d } => node_with_declaration(n: n, declaration: d)
           Absent => n
         }
+      Absent => n
+    }
+  }
+}
+
+fn qualified_reference_with_declaration(n: Node, type_name: String, env: TypeEnv) -> Node {
+  if n.declaration != none || qualified_last_segment(name: type_name) == type_name {
+    n
+  } else {
+    match symbol_index_lookup(index: env.symbol_index, qualified_name: type_name) {
+      Present { value: _ } => node_with_declaration(n: n, declaration: decl_ref(module_path: qualified_all_but_last(name: type_name), decl_name: qualified_last_segment(name: type_name)))
       Absent => n
     }
   }
