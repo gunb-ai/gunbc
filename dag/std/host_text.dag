@@ -1,9 +1,10 @@
 module std.host_text
 
 import std.types { Char, List }
-import std.algebra { Cons, Empty, fold_list, list_head, list_reverse, skip }
+import std.algebra { Cons, Empty, FreeMonoid, fold_list, list_head, list_reverse, skip }
 import std.nat { Nat, Zero, Succ }
 import std.optional { Absent, Optional, Present }
+import std.error_primitives { absurd, pure_dag_seam_unreachable, pure_dag_seam_unreachable_string }
 
 // THE HOST-TEXT CARRIER AND THE OPERATIONS WHOSE SEMANTICS NEED IT (operator ruling H2, 2026-10-17,
 // v2-namespace-cutover). HostText is the opaque, native representation of text a host hands the
@@ -16,8 +17,10 @@ import std.optional { Absent, Optional, Present }
 // one opaque, would keep the fork the ruling closes behind a qualifier. v2.std.node's kernel String
 // is the migration-time projection of this declaration (v2.extdeps.languages.dag lists both as the
 // String kernel value type) until the String-to-HostText wave respells it; that projection is not a
-// second home. Only an operation that needs the host carrier lives here: equality, split, join,
-// replacement and folds over text are structural and stay with structural text.
+// second home. The kernel String is host text (H2), so the operations the seed realizes on it --
+// trim, containment, prefix and suffix tests, replacement, separator joins, decimal parsing and
+// code-point reads -- are declared here; their structural twins over FreeMonoid<Char> stay with
+// structural text.
 //
 // SIGNATURES USE DAG-LAYER TYPES (List<Char>, from std.types). That was once forced by a tree direction
 // that no longer exists (v2.std.cross_tree.import_model cross_tree_import_admitted admits a crossing between
@@ -183,3 +186,41 @@ fn char_at(text: HostText, pos: Nat) -> Optional<HostText> {
   }
 }
 
+fn trim(s: String) -> String {
+  if s == s { pure_dag_seam_unreachable_string() } else { pure_dag_seam_unreachable_string() }
+}
+
+fn string_contains(s: String, pattern: String) -> Bool {
+  absurd(n: pure_dag_seam_unreachable())
+}
+
+fn starts_with(s: String, prefix: String) -> Bool {
+  absurd(n: pure_dag_seam_unreachable())
+}
+
+fn ends_with(s: String, suffix: String) -> Bool {
+  absurd(n: pure_dag_seam_unreachable())
+}
+
+fn replace(s: String, from: String, to: String) -> String {
+  absurd(n: pure_dag_seam_unreachable())
+}
+
+fn code_point(c: String) -> Int {
+  absurd(n: pure_dag_seam_unreachable())
+}
+
+fn parse_int(s: String) -> Int? {
+  absurd(n: pure_dag_seam_unreachable())
+}
+
+fn chars_to_string(chars: List<Int>, start: Int, end: Int) -> String {
+  absurd(n: pure_dag_seam_unreachable())
+}
+
+fn concat_separated(fields: FreeMonoid<String>, separator: String) -> String {
+  match fields {
+    Empty => ""
+    Cons { head: first, tail: rest } => fold_list(xs: rest, empty: first, cons: fn(acc, field) { concat(concat(acc, separator), field) })
+  }
+}

@@ -28,7 +28,8 @@ import v2.std.diagnostic {
 }
 import std.nat { Nat }
 import std.optional { Absent, Present }
-import std.algebra { length, string_contains, string_concat_join }
+import std.algebra { length }
+import std.host_text { string_contains, concat_separated }
 import std.measure { ByteSize, basis_point, basis_point_count, permille_count, second, second_count, gibibyte, gibibyte_count, gibibyte_ceiling, gibibyte_to_byte_size, seconds_per_day, byte_size, byte_size_count, token_count }
 import gunbc.serving.serving_replica_profile { concurrent_turns_shared }
 import std.decimal { fixed_point_trimmed_wire }
@@ -230,10 +231,10 @@ render_answered(render_answer_24) && render_answered(render_answer_23) && (
   length(logger0) == 1 && length(logger1) == 1
     && length(tls0) == 1 && length(tls1) == 1
     && length(start0) == 1 && length(start1) == 1
-    && string_concat_join(start0, "") == golden_start_line_gpu0
-    && string_concat_join(start1, "") == golden_start_line_gpu1
-    && !string_contains(s: string_concat_join(start0, ""), pattern: "TLS)\";")
-    && !string_contains(s: string_concat_join(start1, ""), pattern: "TLS)\";")
+    && concat_separated(start0, "") == golden_start_line_gpu0
+    && concat_separated(start1, "") == golden_start_line_gpu1
+    && !string_contains(s: concat_separated(start0, ""), pattern: "TLS)\";")
+    && !string_contains(s: concat_separated(start1, ""), pattern: "TLS)\";")
   )}
 
 // THE ARGS-FILE REFUSAL IS ITS OWN LINE, spelled exactly. It exists so a replica whose rendered argv file did
@@ -261,9 +262,9 @@ render_answered(render_answer_22) && render_answered(render_answer_21) && (
 // captured command did contain `--api-key "$(cat /root/.pool_key)"`, and its absence here is the point.
 test fn the_bearer_key_left_argv_and_the_render_carries_only_a_reference() -> Bool {
   let render_answer_20 = srv1_replica_container_command_lines(replica: srv1_replica_0, config: srv1_admitted_launch_config)
-  let cmd0 = string_concat_join(render_lines(render_answer_20), "\n")
+  let cmd0 = concat_separated(render_lines(render_answer_20), "\n")
   let render_answer_19 = srv1_replica_docker_argv(replica: srv1_replica_0, config: srv1_admitted_launch_config)
-  let docker0 = string_concat_join(render_lines(render_answer_19), " ")
+  let docker0 = concat_separated(render_lines(render_answer_19), " ")
   let render_answer_18 = srv1_render_replica_launcher()
   let launcher = render_text(render_answer_18)
   let no_key_flag = !string_contains(s: cmd0, pattern: "--api-key")
@@ -287,9 +288,9 @@ render_answered(render_answer_20) && render_answered(render_answer_19) && render
 // the two additions the switch makes, and they are pinned here too rather than waved through as "additive".
 test fn the_docker_command_is_the_observed_container_shape() -> Bool {
   let render_answer_17 = srv1_replica_docker_argv(replica: srv1_replica_0, config: srv1_admitted_launch_config)
-  let argv0 = string_concat_join(render_lines(render_answer_17), " ")
+  let argv0 = concat_separated(render_lines(render_answer_17), " ")
   let render_answer_16 = srv1_replica_docker_argv(replica: srv1_replica_1, config: srv1_admitted_launch_config)
-  let argv1 = string_concat_join(render_lines(render_answer_16), " ")
+  let argv1 = concat_separated(render_lines(render_answer_16), " ")
   let per_replica = string_contains(s: argv0, pattern: "--name lil-flash-next ")
     && string_contains(s: argv1, pattern: "--name lil-flash-next-1 ")
     && string_contains(s: argv0, pattern: "--device nvidia.com/gpu=GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3")
@@ -516,7 +517,7 @@ test fn changing_any_single_container_shape_field_changes_the_docker_command() -
   let s = srv1_replica_container_run_shape
   let a = srv1_admitted_launch_config
   let render_answer_12 = srv1_replica_docker_argv(replica: srv1_replica_0, config: a)
-  let base = string_concat_join(render_lines(render_answer_12), " ")
+  let base = concat_separated(render_lines(render_answer_12), " ")
   let over_cgroup = string_contains(s: base, pattern: "--cgroup-parent=srv1-inference.slice")
     && s.cgroup_parent as String == "srv1-inference.slice"
   let over_shm = string_contains(s: base, pattern: "--shm-size 56g")
@@ -529,7 +530,7 @@ test fn changing_any_single_container_shape_field_changes_the_docker_command() -
   // The TLS mint parameters are in the container command, not in the shape's docker flags: a certificate the
   // router's pinned CA would reject is a boot-path failure, so these three are pinned where they appear.
   let render_answer_11 = srv1_replica_container_command_lines(replica: srv1_replica_0, config: a)
-  let cmd = string_concat_join(render_lines(render_answer_11), "\n")
+  let cmd = concat_separated(render_lines(render_answer_11), "\n")
   let over_tls = string_contains(s: cmd, pattern: "ec_paramgen_curve:prime256v1")
     && string_contains(s: cmd, pattern: "-days 3650")
     && string_contains(s: cmd, pattern: "-subj /CN=pool-card")
@@ -876,9 +877,9 @@ test fn the_container_command_is_quoted_as_one_argument_and_cannot_break_its_own
   let render_answer_5 = srv1_render_replica_launcher()
   let l = render_text(render_answer_5)
   let render_answer_4 = srv1_replica_container_command_lines(replica: srv1_replica_0, config: srv1_admitted_launch_config)
-  let cmd0 = string_concat_join(render_lines(render_answer_4), "\n")
+  let cmd0 = concat_separated(render_lines(render_answer_4), "\n")
   let render_answer_3 = srv1_replica_container_command_lines(replica: srv1_replica_1, config: srv1_admitted_launch_config)
-  let cmd1 = string_concat_join(render_lines(render_answer_3), "\n")
+  let cmd1 = concat_separated(render_lines(render_answer_3), "\n")
 render_answered_text(render_answer_5) && render_answered(render_answer_4) && render_answered(render_answer_3) && (
   string_contains(s: l, pattern: "-lc 'D=/root/serve")
     && string_contains(s: l, pattern: ">> $D/serve.log 2>&1'")
