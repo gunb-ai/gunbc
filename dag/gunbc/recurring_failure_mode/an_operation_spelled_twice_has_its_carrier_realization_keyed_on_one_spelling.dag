@@ -1,0 +1,23 @@
+module gunbc.recurring_failure_mode.an_operation_spelled_twice_has_its_carrier_realization_keyed_on_one_spelling
+
+import std.types { NonEmptyStr }
+import std.decl_ref { decl_ref }
+import gunbc.recurring_failure_mode { NoRungStated, RecurringFailureMode, RungUnread }
+
+data an_operation_spelled_twice_has_its_carrier_realization_keyed_on_one_spelling: RecurringFailureMode = RecurringFailureMode {
+  identity: "an_operation_spelled_twice_has_its_carrier_realization_keyed_on_one_spelling" as NonEmptyStr,
+  rung: RungUnread { cause: NoRungStated },
+
+  receipts: [
+    "INVALID STATE: one operation carries two template spellings (std.algebra free_monoid_scalar_templates declares `length` and `count` as the same element-count operation, recorded by std.algebra algebra_count_length_name_fork_note), the interpreter dispatches both to one arm, and the Rust emitter made the carrier decision for only one of them. v1.compiler.emit_rust emit_typed_method_call remapped `length` on a host-text receiver to v1_rt::string_length and let `count` fall through to extdeps.languages.rust.emit rust_simple_method_specs `count`, whose template `.len() as i64` is the element count of a collection carrier and the UTF-8 BYTE length of a host String.",
+    "HARM: silent wrongness across realizations. One accepted program answers the scalar count when interpreted and the byte count when emitted, with no diagnostic on either route: `count(s)`, `s.count()` and `s |> count()` give 5 interpreted and 6 emitted on a five-scalar string with one two-byte scalar, 2 and 8 on two four-byte scalars, and 3 and 11 on a ZWJ sequence; `length` and `string_length` agree on both routes. The contract test.claim.string_length_char_count_witness multibyte_string_count_matches_length states the scalar answer and executed only on the interpreter route, so the emitted route had no discriminator.",
+    "DISTINGUISHING FACTS: the fault is not the collection realization row (List, Map and Set count is `.len()`) and not the meaning of the operation (both spellings are declared one operation); it is a carrier dispatch keyed on one authored spelling of an operation that has two. The same shape recurs wherever a realization branches on one spelling of an operation the template roster spells twice.",
+    "RECEIPT (2026-11-30): found by the method-ambiguity survey of the seed (emitter re-dispatch by spelling) and confirmed by one fixture run through `gunbc run` and through `gunbc compile --target rust` plus a built harness. The repair routes both spellings through the one host-text discriminator in emit_typed_method_call. Next rung: the spelling fork dissolves on the trigger std.algebra algebra_count_length_name_fork_note names (feature:collection-size-single-spelling), after which no realization can key on a second spelling.",
+  ],
+
+  evidence: [
+    decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_typed_method_call"),
+    decl_ref(module_path: "std.algebra", decl_name: "algebra_count_length_name_fork_note"),
+    decl_ref(module_path: "test.claim.string_length_char_count_witness", decl_name: "multibyte_string_count_matches_length"),
+  ],
+}

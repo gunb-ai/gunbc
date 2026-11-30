@@ -32299,7 +32299,9 @@ pub fn emit_typed_method_call(
                     scope.type_env.source_indices.clone(),
                     method_def.clone(),
                 );
-                let method_name = if (method_name_raw.clone() == "length".to_string()) {
+                let method_name = if ((method_name_raw.clone() == "length".to_string())
+                    || (method_name_raw.clone() == "count".to_string()))
+                {
                     if is_host_text_typed_expr(
                         receiver.clone(),
                         scope.type_env.source_indices.clone(),
