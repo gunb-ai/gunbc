@@ -2243,16 +2243,25 @@ fn test_operand_set_form_refusal_rendered(operand: &str) -> String {
     )
 }
 
-/// WHY A PACKAGE-WIDE `:all` / `:*` IS REFUSED *INSIDE* THE CLAIM UNIVERSE (distinct from
-/// `test_operand_set_form_refusal_rendered`, which is for a set form outside every universe). Here the
-/// population is real -- it is the claims of one package -- but `:all` is not a claim selection: the route
-/// runs claims named exactly by label, or a whole package/subtree by their own forms. The typed cause names
-/// the contract (the operand's doc, the generated help, and
-/// `gunbc.design_ruling::claim_execution_has_one_v1_entrypoint`) so the refusal says why, not just that.
-fn claim_route_all_refusal_rendered(operand: &str) -> String {
-    format!(
-        "gunbc test: {operand} names a package-wide target set (`:all`/`:*`), which is not a claim selection on the claim route; cause: ClaimRouteAllNotAClaimSelection -- name each claim by its exact label, or take a whole package or subtree by its own form; `:all` is refused here so one entrypoint keeps one selection rule"
-    )
+fn claim_route_empty_selection_note(patterns: &[TargetPattern]) -> String {
+    let subtrees: Vec<String> = patterns
+        .iter()
+        .filter_map(|pattern| match pattern {
+            TargetPattern::SingleTarget(label) => {
+                Some(format!("`//{}:all`", label.package_segments.join("/")))
+            }
+            TargetPattern::PackageTargets(_) | TargetPattern::SubtreeTargets(_) => None,
+        })
+        .collect();
+    if subtrees.is_empty() {
+        " — the pattern selected no discovered claim".to_string()
+    } else {
+        format!(
+            " — the pattern selected no discovered claim; an exact label names one claim, and every \
+             claim of its module is {}",
+            subtrees.join(", ")
+        )
+    }
 }
 
 /// `gunbc.discovery_census` `claim_route_universe`, mirrored: `//test/claim/...`, the subtree
@@ -2486,16 +2495,37 @@ fn quote_detail(text: &str) -> String {
 }
 
 /// THE CLAIM ROUTE: select the discovered claims the batch's patterns contain, evaluate each, print one
-/// line per claim, fold the verdicts. THE BATCH IS ONE PROCESS AND ONE SELECTION: the corpus is walked
-/// once (`cli_run::run_claim_route`'s single module-index pass), the claims are enumerated from that
-/// walk, and each is matched against EVERY pattern -- so selection is driven by the discovered corpus
-/// rather than by the operand list, and a claim two operands both denote is enrolled once, not twice.
-/// No operand widens another: a pattern selects only what it contains.
+/// line per claim, fold the verdicts. THE BATCH IS ONE PROCESS AND ONE SELECTION: the selected modules
+/// are read once (`cli_run::run_claim_route`'s selection), the claims are enumerated from them, and
+/// each is matched against EVERY pattern -- so selection is driven by the discovered corpus rather
+/// than by the operand list, and a claim two operands both denote is enrolled once, not twice. No
+/// operand widens another: a pattern selects only what it contains, and no selected module changes
+/// what another module's entry resolves against.
 ///
 /// The subject is narrowed to the modules the patterns can reach BEFORE discovery, so a batch of exact
 /// labels reads those modules rather than the corpus; the corpus roots arrive from the caller's
 /// `admitted_source_roots` (the witness-layer roots when no option was given) and are the floor's own
 /// authority for them.
+fn claim_selection_scopes(patterns: &[TargetPattern]) -> Vec<cli_run::ClaimSelectionScope> {
+    patterns
+        .iter()
+        .map(|pattern| match pattern {
+            TargetPattern::SingleTarget(label) => cli_run::ClaimSelectionScope {
+                module_segments: label.package_segments.clone(),
+                beneath: false,
+            },
+            TargetPattern::PackageTargets(package) => cli_run::ClaimSelectionScope {
+                module_segments: package.clone(),
+                beneath: false,
+            },
+            TargetPattern::SubtreeTargets(package) => cli_run::ClaimSelectionScope {
+                module_segments: package.clone(),
+                beneath: true,
+            },
+        })
+        .collect()
+}
+
 fn run_claim_selection(
     patterns: &[TargetPattern],
     roots: &[String],
@@ -2525,8 +2555,10 @@ fn run_claim_selection(
             target_pattern_within(&TargetPattern::SingleTarget(label.clone()), pattern)
         })
     };
+    let scopes = claim_selection_scopes(patterns);
     let members = match cli_run::run_claim_route(
         roots,
+        &scopes,
         &module_selected,
         &claim_selected,
         execution_mode,
@@ -2571,9 +2603,9 @@ fn run_claim_selection(
         };
     }
     let note = if fold.verdicts.is_empty() {
-        " — the pattern selected no discovered claim"
+        claim_route_empty_selection_note(patterns)
     } else {
-        ""
+        String::new()
     };
     InvocationOutcome {
         termination: fold.termination(),
@@ -3521,24 +3553,7 @@ fn classify_test_operands(
         if target_pattern_within(&pattern, native_universe) {
             native.push(pattern);
         } else if target_pattern_within(&pattern, claim_universe) {
-            match pattern {
-                // A package-wide set form (`:all`, `:*`) is NOT a claim selection on the claim route.
-                // The operand's own doc (gunbc_cli_dispatch_surface `CliClaimNameOperand`), the generated
-                // help (gunbc_cli_dispatch_generated), and
-                // gunbc.design_ruling::claim_execution_has_one_v1_entrypoint all refuse it here; a route
-                // that silently expanded `:all` into the package's claims was the defect. A claim is named
-                // exactly by label, or a whole package/subtree is taken by its own form -- never `:all`.
-                // `PackageTargets` is exactly the `:all`/`:*` spelling (parse_target_pattern strips those
-                // suffixes into it), so this refuses `:all` while leaving a bare package (SingleTarget) and
-                // a subtree (`/...`, SubtreeTargets) admitted, as the operand doc permits.
-                TargetPattern::PackageTargets(_) => {
-                    return Err(InvocationOutcome {
-                        termination: Termination::Refused,
-                        message: claim_route_all_refusal_rendered(operand),
-                    })
-                }
-                admitted => claim.push(admitted),
-            }
+            claim.push(pattern);
         } else {
             match pattern {
                 // An exact label outside both universes is the registry's to answer (an instrument
@@ -4708,12 +4723,246 @@ mod claim_route_result_contract_tests {
         // asks, which `execution_mode_for` answers Hermetic, and passes no fixture store.
         cli_run::run_claim_route(
             &roots,
+            &[],
             module_selected,
             &|_, _| true,
             crate::v1_interpreter::ExecutionMode::Hermetic,
             None,
         )
         .expect("the scratch corpus must resolve to a collection, not a route refusal")
+    }
+
+    fn route_over(
+        roots: &[String],
+        scopes: &[cli_run::ClaimSelectionScope],
+        module_selected: &dyn Fn(&str) -> bool,
+    ) -> Result<Vec<ClaimRouteMember>, String> {
+        std::env::set_current_dir(cli_run::workspace_root()).expect("enter workspace");
+        cli_run::run_claim_route(
+            roots,
+            scopes,
+            module_selected,
+            &|_, _| true,
+            crate::v1_interpreter::ExecutionMode::Hermetic,
+            None,
+        )
+    }
+
+    fn module_scope(module: &str, beneath: bool) -> cli_run::ClaimSelectionScope {
+        cli_run::ClaimSelectionScope {
+            module_segments: module.split('.').map(str::to_string).collect(),
+            beneath,
+        }
+    }
+
+    fn outcomes_of(members: &[ClaimRouteMember], module: &str) -> Vec<(String, M)> {
+        let mut out: Vec<(String, M)> = members
+            .iter()
+            .filter(|m| m.module_path == module)
+            .map(|m| (m.function.clone(), m.outcome.clone()))
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+
+    fn labels_of(members: &[ClaimRouteMember]) -> Vec<String> {
+        let mut labels: Vec<String> = members
+            .iter()
+            .map(|m| format!("{}:{}", m.module_path, m.function))
+            .collect();
+        labels.sort();
+        labels
+    }
+
+    struct GovernedClaimPackage(std::path::PathBuf);
+
+    impl GovernedClaimPackage {
+        fn new(package: &str, files: &[(&str, &str)]) -> Self {
+            let dir = cli_run::workspace_root()
+                .join("dag/test/claim")
+                .join(package);
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("governed fixture package");
+            for (file, body) in files {
+                std::fs::write(dir.join(file), body).expect("governed fixture source");
+            }
+            GovernedClaimPackage(dir)
+        }
+    }
+
+    impl Drop for GovernedClaimPackage {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    #[ignore = "drives the real claim route over the live corpus; run with --release --ignored"]
+    fn a_generated_provider_is_acquired_whatever_else_the_batch_selects() {
+        let importer = "test.claim.zz_coercion_importer";
+        let scratch = scratch_root(
+            "provider_batch",
+            &[(
+                "zz_coercion_importer.dag",
+                "module test.claim.zz_coercion_importer\n\nimport std.coercion { dag_can_cast }\n\ntest fn zz_imports_the_route() -> Bool {\n  dag_can_cast(source_type: \"Int\", target_type: \"Int\") || true\n}\n",
+            )],
+        );
+        let mut roots = vec![scratch];
+        roots.extend(cli_run::witness_layer_roots());
+        let crossing = "test.claim.host_text_crossing_entry_witness";
+        let isolated = route_over(&roots, &[module_scope(crossing, false)], &|m| m == crossing)
+            .expect("the isolated crossing witness is a collection, not a route refusal");
+        let batched = route_over(
+            &roots,
+            &[module_scope(crossing, false), module_scope(importer, false)],
+            &|m| m == crossing || m == importer,
+        )
+        .expect("the batched crossing witness is a collection, not a route refusal");
+        let held = vec![
+            (
+                "a_nonempty_host_text_crosses_to_a_nonempty_sequence".to_string(),
+                M::Evaluated(O::Pass),
+            ),
+            (
+                "an_empty_host_text_crosses_to_an_empty_sequence".to_string(),
+                M::Evaluated(O::Pass),
+            ),
+        ];
+        assert_eq!(outcomes_of(&isolated, crossing), held, "isolated");
+        assert_eq!(outcomes_of(&batched, crossing), held, "batched");
+    }
+
+    #[test]
+    #[ignore = "drives the real claim route over the live corpus; run with --release --ignored"]
+    fn a_bare_name_binds_alike_whatever_else_the_batch_selects() {
+        let parent = "test.claim.zz_bare_parent";
+        let child = "test.claim.zz_bare_parent.child";
+        let scratch = scratch_root(
+            "bare_batch",
+            &[
+                (
+                    "zz_bare_parent.dag",
+                    "module test.claim.zz_bare_parent\n\nfn zz_bare_unique_helper() -> Bool {\n  true\n}\n\ntest fn zz_parent_calls_its_helper() -> Bool {\n  zz_bare_unique_helper()\n}\n",
+                ),
+                (
+                    "zz_bare_child.dag",
+                    "module test.claim.zz_bare_parent.child\n\ntest fn zz_child_calls_the_parent_helper() -> Bool {\n  zz_bare_unique_helper()\n}\n",
+                ),
+            ],
+        );
+        let mut roots = vec![scratch];
+        roots.extend(cli_run::witness_layer_roots());
+        let isolated = route_over(&roots, &[module_scope(child, false)], &|m| m == child)
+            .expect("the isolated child is a collection, not a route refusal");
+        let batched = route_over(
+            &roots,
+            &[module_scope(child, false), module_scope(parent, false)],
+            &|m| m == child || m == parent,
+        )
+        .expect("the batched child is a collection, not a route refusal");
+        assert_eq!(outcomes_of(&isolated, child).len(), 1);
+        assert_eq!(
+            outcomes_of(&isolated, child),
+            outcomes_of(&batched, child),
+            "the child's bare name must bind alike whether or not its parent is selected"
+        );
+        assert_eq!(
+            outcomes_of(&batched, parent),
+            vec![(
+                "zz_parent_calls_its_helper".to_string(),
+                M::Evaluated(O::Pass)
+            )],
+            "the helper binds for the module that declares it"
+        );
+    }
+
+    #[test]
+    #[ignore = "drives the real claim route over the live corpus; run with --release --ignored"]
+    fn every_spelling_of_a_governed_root_selects_the_same_subtree() {
+        let package = format!("zz_claim_route_spelling_{}", std::process::id());
+        let _fixture = GovernedClaimPackage::new(
+            &package,
+            &[
+                (
+                    "a.dag",
+                    &format!(
+                        "module test.claim.{package}.a\n\ntest fn zz_a() -> Bool {{\n  true\n}}\n"
+                    ),
+                ),
+                (
+                    "b.dag",
+                    &format!(
+                        "module test.claim.{package}.b\n\ntest fn zz_b() -> Bool {{\n  true\n}}\n"
+                    ),
+                ),
+            ],
+        );
+        let subtree = format!("test.claim.{package}");
+        let prefix = format!("{subtree}.");
+        let absolute = cli_run::workspace_root()
+            .join("dag")
+            .to_string_lossy()
+            .into_owned();
+        let labels_under = |dag: &str| {
+            let roots = vec![dag.to_string(), "src/v2".to_string()];
+            labels_of(
+                &route_over(&roots, &[module_scope(&subtree, true)], &|m| {
+                    m.starts_with(&prefix)
+                })
+                .unwrap_or_else(|cause| panic!("--source-root {dag}: {cause}")),
+            )
+        };
+        let expected = vec![format!("{subtree}.a:zz_a"), format!("{subtree}.b:zz_b")];
+        assert_eq!(labels_under("dag"), expected, "dag");
+        assert_eq!(labels_under("./dag"), expected, "./dag");
+        assert_eq!(labels_under(&absolute), expected, "{absolute}");
+    }
+
+    #[test]
+    #[ignore = "drives the real claim route over the live corpus; run with --release --ignored"]
+    fn a_module_two_roots_declare_refuses_under_every_selector_and_one_file_is_one_member() {
+        let package = format!("zz_claim_route_dup_{}", std::process::id());
+        let child = format!("test.claim.{package}.child");
+        let body = format!("module {child}\n\ntest fn zz_child() -> Bool {{\n  true\n}}\n");
+        let _fixture = GovernedClaimPackage::new(&package, &[("child.dag", &body)]);
+        let governed_path = format!("dag/test/claim/{package}/child.dag");
+        let custom = scratch_root(
+            &format!("dup_{}", std::process::id()),
+            &[("child.dag", &body)],
+        );
+        let custom_path = format!(
+            "target/gunbc_claim_route_contract_dup_{}/test/claim/child.dag",
+            std::process::id()
+        );
+        let subtree = format!("test.claim.{package}");
+        let prefix = format!("{subtree}.");
+        let selected = |m: &str| m.starts_with(&prefix);
+        let both_roots = vec!["dag".to_string(), "src/v2".to_string(), custom.clone()];
+        for (spelling, scope) in [
+            ("subtree", module_scope(&subtree, true)),
+            (":all", module_scope(&child, false)),
+        ] {
+            let refused = route_over(&both_roots, &[scope], &selected);
+            let cause = refused
+                .as_ref()
+                .err()
+                .unwrap_or_else(|| panic!("{spelling} must refuse the collision: {refused:?}"));
+            assert!(
+                cause.contains(&format!("module {child} is declared in both"))
+                    && cause.contains(&governed_path)
+                    && cause.contains(&custom_path),
+                "{spelling} must name both files: {cause}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&custom);
+        let governed_only = vec!["dag".to_string(), "src/v2".to_string()];
+        let members = route_over(
+            &governed_only,
+            &[module_scope(&subtree, true), module_scope(&child, false)],
+            &selected,
+        )
+        .expect("overlapping selectors over one file are a collection, not a refusal");
+        assert_eq!(labels_of(&members), vec![format!("{child}:zz_child")]);
     }
 }
 
@@ -4875,11 +5124,17 @@ mod binary_freshness_tests {
         std::fs::write(path, body).unwrap();
     }
 
-    /// A workspace shaped like this one: the root build files, the executable's package with its
-    /// projection, one linked partition crate, and non-members beside them.
+    /// A workspace shaped like this one: the seed build inputs (`rust-toolchain` absent, as here),
+    /// the executable's package with its projection, one linked partition crate, and non-members
+    /// beside them.
     fn fixture(root: &Path) {
         let _ = std::fs::remove_dir_all(root);
-        for f in ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"] {
+        for f in [
+            "Cargo.toml",
+            "Cargo.lock",
+            "rust-toolchain.toml",
+            ".cargo/config.toml",
+        ] {
             write(root, f, f);
         }
         write(root, "src/v1/stage0/Cargo.toml", "pkg");
@@ -4933,6 +5188,7 @@ mod binary_freshness_tests {
             "src/v1/stage0/src/cli_run/deep.rs",
             "src/v1/part/src/lib.rs",
             "src/v1/stage0/build.rs",
+            ".cargo/config.toml",
         ] {
             fixture(&b);
             write(&b, member, "edited");
@@ -4950,9 +5206,28 @@ mod binary_freshness_tests {
         )
         .unwrap();
         assert_ne!(build_slice_identity(&b).unwrap(), base);
-        // AN ABSENT MEMBER OR A PROJECTED CRATE WITH NO src REFUSES, never a smaller slice.
+        // A FILE ADDED where nothing was hashed moves it: a seed-input file absent at build, a file
+        // added beside a linked crate's manifest (a build.rs Cargo discovers), one in `.cargo`.
+        for added in [
+            "rust-toolchain",
+            "src/v1/part/build.rs",
+            ".cargo/extra.toml",
+        ] {
+            fixture(&b);
+            write(&b, added, "added");
+            assert_ne!(build_slice_identity(&b).unwrap(), base, "{added} added");
+        }
+        // AN ABSENT SEED-INPUT FILE is a different slice, not a refusal: its path left the preimage.
         fixture(&b);
         std::fs::remove_file(b.join("rust-toolchain.toml")).unwrap();
+        assert_ne!(build_slice_identity(&b).unwrap(), base);
+        // A REQUIRED MEMBER ABSENT, A NON-FILE AT A FILE INPUT, OR A PROJECTED CRATE WITH NO src
+        // REFUSES, never a smaller slice.
+        fixture(&b);
+        std::fs::remove_dir_all(b.join(".cargo")).unwrap();
+        assert!(build_slice_identity(&b).is_err());
+        fixture(&b);
+        std::fs::create_dir_all(b.join("rust-toolchain")).unwrap();
         assert!(build_slice_identity(&b).is_err());
         fixture(&b);
         std::fs::remove_dir_all(b.join("src/v1/part/src")).unwrap();
@@ -5818,30 +6093,34 @@ mod test_batch_admission_controls {
         assert_eq!(classes.claim.len(), 2);
     }
 
-    /// A PACKAGE-WIDE `:all` (`:*` likewise) IS NOT A CLAIM SELECTION ON THE CLAIM ROUTE. It names a real
-    /// population (a package's claims), so it is not the "outside every universe" refusal; it is refused
-    /// because one entrypoint keeps one selection rule, per the operand doc, the generated help, and
-    /// gunbc.design_ruling::claim_execution_has_one_v1_entrypoint. The typed cause is named so the refusal
-    /// says why. A bare package and a subtree (`/...`) remain admissible; only `:all`/`:*` refuses.
     #[test]
-    fn a_package_wide_all_refuses_on_the_claim_route() {
-        let all = refused(&["//test/claim/x:all"]);
-        assert_eq!(all.termination, Termination::Refused);
-        assert!(
-            all.message.contains("ClaimRouteAllNotAClaimSelection"),
-            "{}",
-            all.message
-        );
-        assert!(
-            all.message.contains("not a claim selection"),
-            "{}",
-            all.message
-        );
-        let colon_star = refused(&["//test/claim/x:*"]);
-        assert_eq!(colon_star.termination, Termination::Refused);
-        // A subtree over the same package stays admitted (the operand doc permits it).
+    fn a_package_wide_all_selects_the_package_on_the_claim_route() {
+        for operand in ["//test/claim/x:all", "//test/claim/x:*"] {
+            let all = admitted(&[operand]);
+            assert_eq!(all.claim.len(), 1, "{operand}");
+            assert_eq!(
+                all.claim[0],
+                TargetPattern::PackageTargets(vec![
+                    "test".to_string(),
+                    "claim".to_string(),
+                    "x".to_string()
+                ]),
+                "{operand}"
+            );
+        }
         let subtree = admitted(&["//test/claim/x/..."]);
         assert_eq!(subtree.claim.len(), 1);
+    }
+
+    #[test]
+    fn an_empty_single_label_selection_names_the_module_form() {
+        let bare = parse_target_pattern("//test/claim/a/b").expect("a bare label parses");
+        let note = claim_route_empty_selection_note(&[bare]);
+        assert!(note.contains("selected no discovered claim"), "{note}");
+        assert!(note.contains("`//test/claim/a/b:all`"), "{note}");
+        let subtree = parse_target_pattern("//test/claim/a/b/...").expect("a subtree parses");
+        let plain = claim_route_empty_selection_note(&[subtree]);
+        assert_eq!(plain, " — the pattern selected no discovered claim");
     }
 
     /// A SET FORM OUTSIDE EVERY UNIVERSE REFUSES RATHER THAN WIDENING: `//not/a/universe/...` names no
@@ -5939,6 +6218,7 @@ mod test_batch_admission_controls {
         };
         let members = match cli_run::run_claim_route(
             &roots,
+            &claim_selection_scopes(&patterns),
             &module_selected,
             &claim_selected,
             crate::v1_interpreter::ExecutionMode::Hermetic,

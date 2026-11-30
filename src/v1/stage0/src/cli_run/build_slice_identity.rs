@@ -8,13 +8,22 @@
 // dep-info, fingerprint unit or mtime is read, so a binary copied out of its target directory
 // (a store blob, a scratch copy, a guest's staged seed) is judged exactly as an in-place one.
 //
-// MEMBERSHIP is a sub-slice of `gunbc.compute.work_request` `work_declared_source`: its
-// `file_paths` at the workspace root, plus, under its `src` root, the crates the executable links.
-// That linked set is read from the projection `linked_partition_crates.generated.txt`
-// (`v2.compiler.self_host.stage0_executable_assembly`), which already serves this script and is
-// not restated here. The `dag` root is not a member, because no non-test source of the executable
-// reads it, so a dag-only edit cannot move the identity. That is calm-boar-904's objection to HEAD
-// keying on #13007.
+// MEMBERSHIP is `gunbc.seed_build_inputs` `seed_build_input_members`, the declared inputs that
+// build the seed, with ONE narrowing. The workspace manifest, lockfile, both toolchain-pin
+// spellings and the `.cargo` configuration are members as declared there. Its `src/v1` directory
+// member is narrowed to the crates the executable links: the stage0 package's `Cargo.toml`,
+// `build.rs`, projection and `src`, and each linked partition crate's whole directory, read from
+// the projection `linked_partition_crates.generated.txt`
+// (`v2.compiler.self_host.stage0_executable_assembly`). The narrowing is forced, not chosen: the
+// identity must be a set the build script can watch, and `src/v1` holds the v1 compiler's `.dag`
+// sources, tests and testdata, which no compile of this executable reads. Watching them would
+// rebuild the crate on every such edit; hashing them unwatched would refuse a binary that a
+// rebuild cannot restamp. The `dag` root is not a member either, so a dag-only edit cannot move
+// the identity. That is calm-boar-904's objection to HEAD keying on #13007.
+//
+// A seed-input FILE absent at build is simply not a member, and the path is in the preimage, so the
+// file appearing later moves the checkout's identity and the binary refuses as stale. A
+// seed-input DIRECTORY must exist, as `gunbc.seed_build_inputs` declares it.
 //
 // WHY THIS IS A RUST SPELLING AND NOT THE .dag FOLD. A build script cannot evaluate .dag, and the
 // guest or store unit that runs `gunbc test` may have no toolchain to observe. The work subject's
@@ -25,14 +34,24 @@
 // the path. The length prefix follows `std.judgment_contract` `length_prefixed_encode`, counted in
 // bytes because the content is bytes.
 //
-// THE TOOLCHAIN AXIS is the declared requirement, `rust-toolchain.toml`, which is a member. A
+// THE TOOLCHAIN AXIS is the declared requirement, the toolchain pin, which is a member. A
 // checkout determines its toolchain only by declaration, and the host that runs `gunbc test` may
 // have none to observe.
 
 use std::path::{Path, PathBuf};
 
-/// `gunbc.compute.work_request` `work_declared_source` `file_paths`, the workspace-root members.
-pub const WORKSPACE_BUILD_FILES: &[&str] = &["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"];
+/// `gunbc.seed_build_inputs` `seed_build_input_members`, the file members. Each is a member when
+/// present; anything at the path that is not a file refuses.
+pub const SEED_BUILD_INPUT_FILES: &[&str] = &[
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain",
+    "rust-toolchain.toml",
+];
+
+/// `gunbc.seed_build_inputs` `seed_build_input_members`, the directory members other than
+/// `src/v1`, which the linked crates narrow. Each must exist.
+pub const SEED_BUILD_INPUT_DIRS: &[&str] = &[".cargo"];
 
 /// The package that builds the executable, relative to the workspace root.
 pub const EXECUTABLE_PACKAGE_DIR: &str = "src/v1/stage0";
@@ -99,26 +118,41 @@ pub fn linked_partition_crates(workspace: &Path) -> Result<Vec<String>, String> 
 
 /// THE MEMBER ROOTS. The build script watches exactly these (`rerun-if-changed`) and hashes
 /// exactly these, and `gunbc test` hashes exactly these over its checkout. A watched set narrower
-/// than the hashed set would let cargo recompile without restamping. A crate's optional
-/// `build.rs` is a member only when present: Cargo treats a watched path that does not exist as
-/// perpetually stale.
+/// than the hashed set would let cargo recompile without restamping. An absent seed-input file is
+/// not a root: Cargo treats a watched path that does not exist as perpetually stale.
 pub fn build_slice_roots(workspace: &Path) -> Result<Vec<SliceRoot>, String> {
-    let mut roots: Vec<SliceRoot> = WORKSPACE_BUILD_FILES
-        .iter()
-        .map(|f| SliceRoot::File(f.to_string()))
-        .collect();
-    let package = EXECUTABLE_PACKAGE_DIR.to_string();
+    let mut roots: Vec<SliceRoot> = Vec::new();
+    for name in SEED_BUILD_INPUT_FILES {
+        let path = workspace.join(name);
+        match path.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(format!(
+                    "cannot stat the seed build input {}: {e}",
+                    path.display()
+                ))
+            }
+            Ok(_) if path.is_file() => roots.push(SliceRoot::File(name.to_string())),
+            Ok(_) => {
+                return Err(format!(
+                    "the seed build input {} is not a file; gunbc.seed_build_inputs declares a file there",
+                    path.display()
+                ))
+            }
+        }
+    }
+    for name in SEED_BUILD_INPUT_DIRS {
+        roots.push(SliceRoot::Dir(name.to_string()));
+    }
+    let package = EXECUTABLE_PACKAGE_DIR;
+    roots.push(SliceRoot::File(format!("{package}/Cargo.toml")));
+    roots.push(SliceRoot::File(format!("{package}/build.rs")));
     roots.push(SliceRoot::File(format!(
         "{package}/{LINKED_PARTITION_CRATES_PROJECTION}"
     )));
-    let crates = linked_partition_crates(workspace)?;
-    for crate_dir in std::iter::once(package).chain(crates) {
-        roots.push(SliceRoot::File(format!("{crate_dir}/Cargo.toml")));
-        roots.push(SliceRoot::Dir(format!("{crate_dir}/src")));
-        let script = format!("{crate_dir}/build.rs");
-        if workspace.join(&script).is_file() {
-            roots.push(SliceRoot::File(script));
-        }
+    roots.push(SliceRoot::Dir(format!("{package}/src")));
+    for crate_dir in linked_partition_crates(workspace)? {
+        roots.push(SliceRoot::Dir(crate_dir));
     }
     for root in &roots {
         let path = workspace.join(root.relative());

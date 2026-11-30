@@ -20,12 +20,29 @@ fn scratch_claim_root(name: &str, file: &str, body: &str) -> String {
         .join(format!("gunbc_claim_route_{name}"));
     let _ = std::fs::remove_dir_all(&dir);
     let claim_dir: PathBuf = dir.join("test").join("claim");
-    std::fs::create_dir_all(&claim_dir).expect("scratch claim dir");
-    std::fs::write(claim_dir.join(file), body).expect("scratch claim source");
+    let source = claim_dir.join(file);
+    std::fs::create_dir_all(source.parent().expect("scratch source dir"))
+        .expect("scratch claim dir");
+    std::fs::write(source, body).expect("scratch claim source");
     dir.to_string_lossy().into_owned()
 }
 
 fn route(scratch: String) -> Result<usize, String> {
+    route_selecting(
+        scratch,
+        v1_compiler::cli_run::ClaimSelectionScope {
+            module_segments: vec!["test".into(), "claim".into(), "zz_scratch".into()],
+            beneath: false,
+        },
+        &|module| module == "test.claim.zz_scratch",
+    )
+}
+
+fn route_selecting(
+    scratch: String,
+    scope: v1_compiler::cli_run::ClaimSelectionScope,
+    module_selected: &dyn Fn(&str) -> bool,
+) -> Result<usize, String> {
     // Entry resolution reads workspace-relative paths against the process cwd, which the `gunbc`
     // binary stands at the workspace root and a cargo test stands at the crate. Every test here
     // sets the same directory, so the shared process-global is written with one value.
@@ -34,7 +51,8 @@ fn route(scratch: String) -> Result<usize, String> {
     roots.extend(v1_compiler::cli_run::witness_layer_roots());
     v1_compiler::cli_run::run_claim_route(
         &roots,
-        &|module| module == "test.claim.zz_scratch",
+        &[scope],
+        module_selected,
         &|_, _| true,
         // What an unspelled `gunbc test` asks for: `execution_mode_for`'s Hermetic claim default, and no
         // fixture store. This control is about an unreadable source, not about a mode.
@@ -54,6 +72,56 @@ fn route(scratch: String) -> Result<usize, String> {
             })
             .count()
     })
+}
+
+fn mixed_package_route(with_headerless: bool) -> Result<usize, String> {
+    let root = scratch_claim_root(
+        if with_headerless {
+            "mixed"
+        } else {
+            "mixed_healthy"
+        },
+        "zz_mixed/ok.dag",
+        "module test.claim.zz_mixed.ok\n\ntest fn zz_claim() -> Bool {\n  true\n}\n",
+    );
+    if with_headerless {
+        std::fs::write(
+            std::path::Path::new(&root).join("test/claim/zz_mixed/broken.dag"),
+            "test fn zz_broken() -> Bool {\n  true\n}\n",
+        )
+        .expect("header-less sibling");
+    }
+    route_selecting(
+        root,
+        v1_compiler::cli_run::ClaimSelectionScope {
+            module_segments: vec!["test".into(), "claim".into(), "zz_mixed".into()],
+            beneath: true,
+        },
+        &|module| module.starts_with("test.claim.zz_mixed"),
+    )
+}
+
+#[test]
+fn a_recursive_selection_beside_a_headerless_source_refuses_naming_it() {
+    let err = mixed_package_route(true).expect_err(
+        "a header-less sibling must refuse, not leave the healthy claim reported alone",
+    );
+    assert!(
+        err.contains("zz_mixed/broken.dag"),
+        "must name the file: {err}"
+    );
+    assert!(
+        err.contains("declares no module"),
+        "must name the cause: {err}"
+    );
+}
+
+#[test]
+fn a_recursive_selection_of_a_healthy_package_holds() {
+    assert_eq!(
+        mixed_package_route(false).expect("a healthy package must not refuse"),
+        1
+    );
 }
 
 #[test]

@@ -57,7 +57,8 @@ mod build_slice_identity;
 /// only this package's inputs watched, an unstaged edit to `../stage0_v1_infer/src/lib.rs` was
 /// relinked into `gunbc` while `--version` kept reporting the clean commit. The watched roots ARE
 /// the hashed roots (`build_slice_roots`), so cargo cannot recompile a member without rerunning
-/// this script and restamping.
+/// this script and restamping. Each linked partition crate is enrolled as its whole directory, so
+/// a file added beside its manifest, such as a `build.rs` Cargo discovers, reruns the script too.
 ///
 /// EVERY DISCOVERY FAILURE REFUSES THE BUILD. An unreadable projection, a line naming a directory
 /// with no manifest, or an absent member is not "no dependencies". It is a population nobody could
