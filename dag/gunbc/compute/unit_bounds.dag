@@ -145,6 +145,32 @@ fn worker_root_equivalent_socket_denial_properties() -> List<SystemdRunProperty>
 // with the cgroup by that plus another stop_timeout. The ledger term therefore extends W by
 // 2 start_timeout + 2 stop_timeout (compute_unit_lease_margin), and that is what compute_seat_term adds.
 //
+// THE MANAGER'S WAIT IS NOT GUARANTEED ON THE DEPLOYED systemd, AND THE BOUND DOES NOT REST ON IT. systemd 255 kills a
+// cgroup with SIGKILL in two passes, cgroup.procs then cgroup.threads, and opens a pidfd for every ID it reads
+// (src/basic/cgroup-util.c cg_kill, cg_kill_items, cg_read_pidref). Before Linux 6.9 pidfd_open() refuses a
+// non-leader thread ID with EINVAL, the threads pass returns that error, unit_kill_context reports nothing to wait
+// for, and the service is declared failed with its cgroup still populated: "Failed to kill control group ...,
+// ignoring: Invalid argument", then "Failed with result 'timeout'" with no SIGKILL wait. It fires whenever a SIGKILL
+// pass meets a non-leader thread; a cargo build stopped at RuntimeMaxSec= meets one every time its rustc children are
+// in exit teardown when cargo itself exits, and the stop then goes stop-sigterm -> failed in under a millisecond.
+// Fixed upstream by systemd 8783355fd984 ("cgroup-util: Don't try to open pidfd for pids from cgroup.threads", v256,
+// backported to v255.8); Ubuntu noble's 255.4-1ubuntu8.19 does not carry it. Found 2026-11-30 on srv4
+// (gunbc-compute-833adac2..., and gunbc-compute-00d19a43... earlier that day), reproduced on srv2, both
+// 255.4-1ubuntu8.18 on Linux 6.8.
+// NO UNIT SETTING ROUTES AROUND IT: every stop and final kill goes through unit_kill_context, which passes
+// CGROUP_IGNORE_SELF and a pid set, so the atomic cgroup.kill write is never used, and KillMode=mixed, KillSignal=
+// and FinalKillSignal= all reach the same threads pass.
+// WHAT SURVIVES IT IS THE EVICTION. The threads pass runs only after the procs pass has signalled every process it
+// listed (re-reading until no new PID appears), and cgroup.procs omits a process only once every thread of it is
+// exiting. So when the manager stops waiting, every task left in the cgroup has been sent SIGKILL or is already in
+// exit, and none runs user code again; the residue is kernel exit teardown, which must end within the
+// 2 stop_timeout the margin still leaves after the stop began -- the same population as the uninterruptible-sleep
+// residue below, not a new one. The manager's "failed" is therefore NOT evidence the cgroup is empty, which is why
+// the provider reads the cgroup (gunbc.compute.work_provider_local observe_unit_termination), and
+// test.claim.compute.compute_seat_lease_unit_wet_witness
+// a_rustc_shaped_tree_the_manager_stops_waiting_on_is_gone_by_the_ledger_expiry checks the fence on that path, at the
+// expiry, on the cgroup itself.
+//
 // WHAT THIS DOES NOT BOUND, said rather than implied. A process that survives SIGKILL -- uninterruptible sleep
 // in the kernel -- outlives the manager's last wait, and nothing in systemd bounds it. Two things still hold
 // for such residue: its cgroup's MemoryMax= stays enforced while it lives, so it cannot grow; and the next

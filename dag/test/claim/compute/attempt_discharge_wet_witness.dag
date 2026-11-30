@@ -31,7 +31,10 @@ import gunbc.compute.work_provider_local {
   ComputeLayout, ComputeLayoutAcquire, ComputeLayoutHeld, ComputeLayoutOccupied, ComputeLayoutLeaseRefused, compute_layout_acquire,
   compute_drop_producer_lease, LeaseDrop, LeaseDropped, LeaseNeverTaken, LeaseSuperseded, LeaseNotDropped,
   compute_settle_owned_target, compute_execution_identity, ComputeRecomputed,
+  compute_release_producer, ComputeSettlement, ProvideFresh, HostRecordWritten, LeaseKeptForUnterminatedUnit,
+  UnitTermination, UnitPopulated, UnitAttemptCompleted,
 }
+import gunbc.compute.work_request { WorkSucceeded }
 import gunbc.compute.compute_work_records { compute_work_records, compute_work_dir }
 import gunbc.compute.compute_producer_lease { ComputeProducerLeases, ComputeProducerLeaseAcquired, ComputeProducerLeaseOccupied, ComputeProducerLeaseRefused, ComputeProducerLeaseHeldBy, ComputeProducerLeaseNotHeld, ComputeProducerLeaseUnreadable, ComputeProducerLeasesReading, ComputeProducerLeasesReady, ComputeProducerLeasesUnready, compute_lease_slots, compute_producer_leases, compute_producer_lease_acquire, compute_producer_lease_standing , ComputeProducerHold, compute_producer_lease_release_held, ComputeProducerHeldLeaseReleased, ComputeProducerHeldLeaseSuperseded, ComputeProducerHeldLeaseKept, ComputeProducerLeaseReclaimed, ComputeProducerLeaseAcquire, compute_producer_lease_owner }
 
@@ -384,6 +387,48 @@ fn held_by(root: String, owner: String) -> Bool {
     ComputeProducerLeaseNotHeld => false
     ComputeProducerLeaseUnreadable { detail: _ } => false
   } })
+}
+
+// THE PRODUCER LEASE ENDS ON THE READING THAT ENDS THE SEAT. A producer holds the lease, its settlement runs through
+// the provider's own compute_release_producer, and the termination reading is supplied: the srv4 reading of
+// 2026-11-30 (gunbc-compute-833adac2..., STILL POPULATED 180 ms after systemd declared the unit failed) keeps the lease
+// held by the same owner, typed as kept rather than as a failed drop; the paired control settles the same hold on a
+// completed reading and the slot reads free. RED (mutation, run against this head): compute_release_producer calling
+// compute_drop_producer_lease with no termination gate -- the drop that ran on srv4 -- frees the slot on the populated
+// reading and the first claim is false.
+fn settle_held_on(root: String, owner: String, termination: UnitTermination) -> LeaseDrop? {
+  match layout_held(root: root, owner: owner, now: witness_now) {
+    Absent => none
+    Present { value: held } => Present { value: compute_release_producer(
+      layout: held,
+      settlement: ComputeSettlement {
+        result: ProvideFresh { outcome: WorkSucceeded { identity: "feedfacefeedface", outputs: [], log_path: "" }, document: "", host_record: HostRecordWritten },
+        target_removal_owed: false,
+      },
+      termination: termination,
+    ).dropped }
+  }
+}
+
+test fn a_still_populated_unit_keeps_its_producer_lease_held() -> Bool {
+  let root = fresh_root()
+  let owner = termed_owner(holder: "first", term: witness_now + 7290)
+  let ok = match settle_held_on(root: root, owner: owner, termination: UnitPopulated { detail: "cgroup.events populated 1" }) {
+    Absent => false
+    Present { value: dropped } => (match dropped { LeaseKeptForUnterminatedUnit { termination: _ } => true  _ => false }) && held_by(root: root, owner: owner)
+  }
+  let removed = shell.Remove.RecursiveForce(path: root)
+  ok && removed.success
+}
+
+test fn a_terminated_unit_releases_its_producer_lease_through_the_same_settlement() -> Bool {
+  let root = fresh_root()
+  let ok = match settle_held_on(root: root, owner: termed_owner(holder: "first", term: witness_now + 7290), termination: UnitAttemptCompleted { detail: "systemd-run --wait returned success" }) {
+    Absent => false
+    Present { value: dropped } => (match dropped { LeaseDropped => true  _ => false }) && not_held(root: root)
+  }
+  let removed = shell.Remove.RecursiveForce(path: root)
+  ok && removed.success
 }
 
 // A DEAD PRODUCER'S EXCLUSION STOPS BLOCKING AT ITS TERM. The first producer takes the lease for a term that ends

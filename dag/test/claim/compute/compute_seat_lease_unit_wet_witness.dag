@@ -4,6 +4,8 @@ import extdeps.shell
 import std.types { Bool, Int, NonEmptyStr, String, FilePath, EpochSecs, List }
 import std.measure { Kibibyte, kibibyte, kibibyte_count, second, second_count }
 import std.algebra { trim }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.linux.cgroup_v2 { cgroup_v2_mount_point, cgroup_v2_events_path, CgroupEventsDecoded, CgroupEventsUnparseable, decode_cgroup_events_populated }
 import std.optional { Present, Absent }
 import gunbc.deployment_risk { deployment_id }
 import gunbc.host.host_layout { srv1_host_layout }
@@ -246,6 +248,108 @@ test fn a_unit_that_ignores_sigterm_is_gone_by_the_ledger_expiry_its_timeouts_gi
               })
                 && after >= now + second_count(s: b.runtime) + second_count(s: stop_timeout)
                 && after <= ledger_expiry
+          }
+        }
+      }
+    }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root)
+  ok && removed.success
+}
+
+// (4) A RUSTC-SHAPED TREE THE MANAGER STOPS WAITING ON IS STILL GONE BY THE LEDGER EXPIRY. The fence the build pool's
+// FencedResource law rests on (gunbc.compute.host_capacity compute_build_release_law) is checked here, at the instant
+// the ledger frees the charge, by reading the unit's own cgroup -- not the manager's account of it. The unit's main
+// process (cargo-shaped) forks two children shaped like rustc: each child's thread-group leader has exited and a
+// worker thread holds a touched heap, so when the stop's SIGTERM lands, the last task of each group is a NON-LEADER
+// thread in exit teardown. On systemd 255.4 (Ubuntu noble, srv2 and srv4 at 2026-11-30) that is the state in which
+// the manager's SIGKILL pass reads cgroup.threads, pidfd_open() refuses the non-leader TID with EINVAL, and the
+// manager logs "Failed to kill control group ..., ignoring: Invalid argument" and declares the unit failed while the
+// cgroup is still populated (gunbc.compute.unit_bounds, the stop-sequence annotation). The claim holds the tree's
+// shape (both children reached their worker) and the stop's reason (expired while running), then sleeps to the
+// ledger expiry the unit's timeouts give and requires the cgroup the tree recorded to be empty or removed.
+// RED (mutation, run against this head): gunbc.compute.unit_bounds compute_kill_mode_value answering
+// KillModeProcess -- the stop signals the main process alone, the children are never signalled, and the cgroup is
+// still populated at the expiry. A red run kills what it left through cgroup.kill.
+data rustc_shaped_tree_program: String = join([
+  "import ctypes, os, sys, threading, time, subprocess",
+  "root = sys.argv[1]",
+  "if len(sys.argv) > 2:",
+  "    def work():",
+  "        blob = bytes(range(256)) * 196608",
+  "        open(os.path.join(root, 'ready-' + sys.argv[2]), 'w').close()",
+  "        while True: time.sleep(1)",
+  "    threading.Thread(target=work).start()",
+  "    time.sleep(0.3)",
+  "    ctypes.CDLL(None).pthread_exit(None)",
+  "open(os.path.join(root, 'cgroup.txt'), 'w').write(open('/proc/self/cgroup').read())",
+  "for i in range(2): subprocess.Popen([sys.executable, '-I', sys.argv[0], root, str(i)])",
+  "while True: time.sleep(1)",
+  "",
+], "\n")
+
+// The cgroup the tree recorded, as its path under the v2 mount: `0::<path>` is the unified-hierarchy line of
+// /proc/self/cgroup. Anything else is no recording.
+fn recorded_cgroup_dir(root: String) -> String? {
+  let read = Filesystem.Read(path: join([root, "/cgroup.txt"], ""))
+  let line = trim(s: read.content)
+  if read.success && starts_with(s: line, prefix: "0::/") {
+    Present { value: join([cgroup_v2_mount_point as String, substring(s: line, start: length("0::"), end: length(line))], "") }
+  } else { none }
+}
+
+// Empty means the kernel answers populated 0, or the directory is gone (the manager removes it only once empty).
+fn cgroup_dir_empty(dir: String) -> Bool {
+  let events = linux.CgroupV2.ReadEvents(events_path: cgroup_v2_events_path(cgroup_path: dir as NonEmptyStr))
+  if events.success {
+    match decode_cgroup_events_populated(body: events.value) {
+      CgroupEventsDecoded { populated: p } => !p
+      CgroupEventsUnparseable { cause: _ } => false
+    }
+  } else { !Filesystem.List(path: dir).success }
+}
+
+fn sleep_until(root: String, instant: EpochSecs) -> Bool {
+  match now_epoch_seconds() {
+    Absent => false
+    Present { value: now } => if now >= instant { true } else {
+      match compute_exec(program: "/bin/sleep", workdir: root, args: [to_string(value: instant - now)]) {
+        ComputeExecOk { stdout: _, stderr: _ } => true
+        ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+      }
+    }
+  }
+}
+
+test fn a_rustc_shaped_tree_the_manager_stops_waiting_on_is_gone_by_the_ledger_expiry() -> Bool {
+  let root = fresh_root()
+  let program = join([root, "/tree.py"], "")
+  let written = Filesystem.Write(path: program, content: rustc_shaped_tree_program).success
+  let ok = written && match now_epoch_seconds() {
+    Absent => false
+    Present { value: now } => {
+      let start_timeout = second(count: 5)
+      let stop_timeout = second(count: 2)
+      let w = now + 3
+      let ledger_expiry = w + compute_unit_lease_margin_of(start_timeout: start_timeout, stop_timeout: stop_timeout)
+      match compute_unit_lease_bound_with(work_deadline: w, now: now, start_timeout: start_timeout, stop_timeout: stop_timeout) {
+        Absent => false
+        Present { value: b } => {
+          let ended = submit_with_bound(root: root, identity: unit_identity(stem: "leasewetabandon", now: now), bound: b, argv: ["/usr/bin/python3", "-I", program, root])
+          let expired_while_running = match ended {
+            LeasedRunEnded { outcome: Present { value: o }, ran_ok: false } =>
+              match o { WorkLeaseExpired { identity: _, stage, detail: _ } => match stage { ExpiredWhileRunning => true  _ => false }  _ => false }
+            _ => false
+          }
+          let shaped = marker_exists(root: root, name: "ready-0") && marker_exists(root: root, name: "ready-1")
+          match recorded_cgroup_dir(root: root) {
+            Absent => false
+            Present { value: dir } => {
+              let slept = sleep_until(root: root, instant: ledger_expiry + 1)
+              let empty = cgroup_dir_empty(dir: dir)
+              let swept = if empty { true } else { Filesystem.Write(path: join([dir, "/cgroup.kill"], ""), content: "1").success }
+              expired_while_running && shaped && slept && empty && swept
+            }
           }
         }
       }
