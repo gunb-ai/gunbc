@@ -14765,7 +14765,7 @@ fn reconcile_with_typed_cache(
         String,
         (
             Rc<SymbolIndex>,
-            Rc<HashMap<String, Rc<crate::v1_compiler_infer_env::TypeBinding>>>,
+            Rc<HashMap<String, Rc<crate::v1_compiler_infer_env::GlobalBareLookupState>>>,
         ),
     > = std::collections::HashMap::new();
     // Interface hashes of processed modules, for dependents' content keys — filled in
