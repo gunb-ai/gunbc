@@ -186,7 +186,7 @@ pub(crate) use test_migration::*;
 // and a second acquisition of the corpus to answer a second question is the cost-shape defect
 // gunbc.design_argument::how_to_work names.
 mod demand_acquire;
-pub(crate) use demand_acquire::DemandAcquisition;
+use demand_acquire::DemandAcquisition;
 pub(crate) mod keyed_module_lookup;
 #[path = "namespace_baseline.rs"]
 pub mod namespace_baseline;
@@ -20871,7 +20871,8 @@ pub fn run_claim_route(
     execution_mode: v1_interpreter::ExecutionMode,
     fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
 ) -> Result<Vec<ClaimRouteMember>, String> {
-    DemandAcquisition::for_claims(source_roots)?.run_claims(
+    run_claims(
+        DemandAcquisition::for_claims(source_roots)?,
         scopes,
         module_selected,
         claim_selected,
@@ -20880,122 +20881,116 @@ pub fn run_claim_route(
     )
 }
 
-impl DemandAcquisition {
-    pub(crate) fn run_claims(
-        &self,
-        scopes: &[ClaimSelectionScope],
-        module_selected: &dyn Fn(&str) -> bool,
-        claim_selected: &dyn Fn(&str, &str) -> bool,
-        execution_mode: v1_interpreter::ExecutionMode,
-        fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
-    ) -> Result<Vec<ClaimRouteMember>, String> {
-        let selected = self.select(scopes, module_selected)?;
-        if selected.is_empty() {
-            return Ok(Vec::new());
-        }
-        let selected_by_path: std::collections::HashMap<_, _> = selected
-            .iter()
-            .map(|(module, source)| (source.path.replace('\\', "/"), (module, source)))
-            .collect();
-        let rows = {
-            let discovery =
-                resolve_workspace_entry(self, FLOOR_DISCOVERY_PRODUCER_ENTRY).map_err(|e| {
-                    format!(
-                        "floor discovery authority resolve: {}: {}",
-                        e.kind(),
-                        e.message()
-                    )
-                })?;
-            let frame = make_eval_context(
-                &discovery.graph,
-                discovery.source_indices,
-                v1_interpreter::ExecutionMode::Wet,
-            );
-            floor_discovery_rows_over_sources(&frame, selected.iter().map(|(_, sf)| sf.as_ref()))
-                .map_err(|refusal| refusal.rendered())?
-        };
-        let mut groups: Vec<(&String, &Rc<v1_compiler_compile::SourceFile>, Vec<String>)> =
-            Vec::new();
-        // THE ONE FOLD IS THE SINGLE AUTHORITY OVER IDENTITY UNIQUENESS -- the producer does NOT dedup.
-        // Every selected discovery row is enrolled as-is; if discovery names one claim under two entries,
-        // BOTH reach `claim_route_fold`, which drops the duplicate and fails the run closed as
-        // `SubjectUnreached` (fail_closed: a silent drop here would be an uncounted degradation, and a
-        // second outcome for A can never stand in for a missing B). The route owes exactly one outcome per
-        // identity BY THE FOLD'S REFUSAL, not by a producer-side `continue` that hides the discovery
-        // defect. In the normal case each identity is enrolled once, so this changes nothing.
-        for row in rows {
-            let Some(&(module, source)) = selected_by_path.get(row.entry.as_str()) else {
-                return Err(format!(
-                    "cause=FloorDiscoveryEntryOutsideSubject entry={} — the discovery authority \
-                 enrolled an entry the selected subject does not hold",
-                    row.entry
-                ));
-            };
-            if !claim_selected(module, &row.function) {
-                continue;
-            }
-            match groups.last_mut() {
-                Some((previous, _, functions)) if *previous == module => {
-                    functions.push(row.function)
-                }
-                _ => groups.push((module, source, vec![row.function])),
-            }
-        }
-        let mut members = Vec::new();
-        for (module_path, entry_source, functions) in groups {
-            // Resolve this entry's reference closure ONCE, with the refusal kept TYPED. A resolve
-            // failure for ONE entry is a LOCATED outcome, not a fatal error: the claims discovery
-            // enrolled under it are known identities (from discovery's own rows, never invented here),
-            // so each gets exactly one outcome carrying the refusal and the OTHER entries still run.
-            // The fold then reads the refusal by the rule the resolve authority and the plan (section 2)
-            // set: EVERY refusal kind -- closure diagnostic, missing entry, or infrastructure refusal -- is
-            // the ABSENCE of an observation (unobserved; exit 2 on its own, its kind on the line as
-            // `outcome=`). A resolve finding is not a claim that evaluated and did not hold. Only a source
-            // that cannot be enumerated AT ALL still refuses the whole route (above) -- never an unobserved
-            // row for a claim we cannot name.
-            match self.resolve(module_path, entry_source, &functions) {
-                Err(refusal) => {
-                    for function in functions {
-                        members.push(ClaimRouteMember {
-                            module_path: module_path.clone(),
-                            function,
-                            outcome: ClaimMemberOutcome::Unresolved(refusal.clone()),
-                            eval_steps: 0,
-                            cpu_ms: 0,
-                        });
-                    }
-                }
-                Ok(resolved) => {
-                    let closure_subject = subject_digest_for_closure(&resolved.sources);
-                    // THE ONE EXECUTION MODE THE BATCH ASKED FOR. The hard-coded Hermetic here was the
-                    // route's whole story: it could not run a wet or recorded claim, which is why
-                    // `claim_batch` had to exist for those. The mode now arrives from the invocation
-                    // through `cli_run::execution_mode_for` (whose default for a claim is still Hermetic,
-                    // so an unspelled batch behaves exactly as before); a mode this route could not honour
-                    // is refused at admission and never reaches here.
-                    let ctx = make_eval_context_with_fixture_store(
-                        &resolved.graph,
-                        resolved.source_indices,
-                        execution_mode,
-                        fixture_store.clone(),
-                    );
-                    for function in functions {
-                        let (outcome, receipt) =
-                            run_claim_measured(&ctx, &closure_subject, &function);
-                        v1_interpreter::eval_call_memo_frame_exit(&ctx);
-                        members.push(ClaimRouteMember {
-                            module_path: module_path.clone(),
-                            function,
-                            outcome: ClaimMemberOutcome::Evaluated(outcome),
-                            eval_steps: receipt.eval_steps,
-                            cpu_ms: receipt.cpu_nanos / 1_000_000,
-                        });
-                    }
-                }
-            }
-        }
-        Ok(members)
+fn run_claims(
+    acquisition: DemandAcquisition,
+    scopes: &[ClaimSelectionScope],
+    module_selected: &dyn Fn(&str) -> bool,
+    claim_selected: &dyn Fn(&str, &str) -> bool,
+    execution_mode: v1_interpreter::ExecutionMode,
+    fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
+) -> Result<Vec<ClaimRouteMember>, String> {
+    let selected = acquisition.select(scopes, module_selected)?;
+    if selected.is_empty() {
+        return Ok(Vec::new());
     }
+    let selected_by_path: std::collections::HashMap<_, _> = selected
+        .iter()
+        .map(|(module, source)| (source.path.replace('\\', "/"), (module, source)))
+        .collect();
+    let rows = {
+        let discovery = resolve_workspace_entry(&acquisition, FLOOR_DISCOVERY_PRODUCER_ENTRY)
+            .map_err(|e| {
+                format!(
+                    "floor discovery authority resolve: {}: {}",
+                    e.kind(),
+                    e.message()
+                )
+            })?;
+        let frame = make_eval_context(
+            &discovery.graph,
+            discovery.source_indices,
+            v1_interpreter::ExecutionMode::Wet,
+        );
+        floor_discovery_rows_over_sources(&frame, selected.iter().map(|(_, sf)| sf.as_ref()))
+            .map_err(|refusal| refusal.rendered())?
+    };
+    let mut groups: Vec<(&String, &Rc<v1_compiler_compile::SourceFile>, Vec<String>)> = Vec::new();
+    // THE ONE FOLD IS THE SINGLE AUTHORITY OVER IDENTITY UNIQUENESS -- the producer does NOT dedup.
+    // Every selected discovery row is enrolled as-is; if discovery names one claim under two entries,
+    // BOTH reach `claim_route_fold`, which drops the duplicate and fails the run closed as
+    // `SubjectUnreached` (fail_closed: a silent drop here would be an uncounted degradation, and a
+    // second outcome for A can never stand in for a missing B). The route owes exactly one outcome per
+    // identity BY THE FOLD'S REFUSAL, not by a producer-side `continue` that hides the discovery
+    // defect. In the normal case each identity is enrolled once, so this changes nothing.
+    for row in rows {
+        let Some(&(module, source)) = selected_by_path.get(row.entry.as_str()) else {
+            return Err(format!(
+                "cause=FloorDiscoveryEntryOutsideSubject entry={} — the discovery authority \
+             enrolled an entry the selected subject does not hold",
+                row.entry
+            ));
+        };
+        if !claim_selected(module, &row.function) {
+            continue;
+        }
+        match groups.last_mut() {
+            Some((previous, _, functions)) if *previous == module => functions.push(row.function),
+            _ => groups.push((module, source, vec![row.function])),
+        }
+    }
+    let mut members = Vec::new();
+    for (module_path, entry_source, functions) in groups {
+        // Resolve this entry's reference closure ONCE, with the refusal kept TYPED. A resolve
+        // failure for ONE entry is a LOCATED outcome, not a fatal error: the claims discovery
+        // enrolled under it are known identities (from discovery's own rows, never invented here),
+        // so each gets exactly one outcome carrying the refusal and the OTHER entries still run.
+        // The fold then reads the refusal by the rule the resolve authority and the plan (section 2)
+        // set: EVERY refusal kind -- closure diagnostic, missing entry, or infrastructure refusal -- is
+        // the ABSENCE of an observation (unobserved; exit 2 on its own, its kind on the line as
+        // `outcome=`). A resolve finding is not a claim that evaluated and did not hold. Only a source
+        // that cannot be enumerated AT ALL still refuses the whole route (above) -- never an unobserved
+        // row for a claim we cannot name.
+        match acquisition.resolve(module_path, entry_source, &functions) {
+            Err(refusal) => {
+                for function in functions {
+                    members.push(ClaimRouteMember {
+                        module_path: module_path.clone(),
+                        function,
+                        outcome: ClaimMemberOutcome::Unresolved(refusal.clone()),
+                        eval_steps: 0,
+                        cpu_ms: 0,
+                    });
+                }
+            }
+            Ok(resolved) => {
+                let closure_subject = subject_digest_for_closure(&resolved.sources);
+                // THE ONE EXECUTION MODE THE BATCH ASKED FOR. The hard-coded Hermetic here was the
+                // route's whole story: it could not run a wet or recorded claim, which is why
+                // `claim_batch` had to exist for those. The mode now arrives from the invocation
+                // through `cli_run::execution_mode_for` (whose default for a claim is still Hermetic,
+                // so an unspelled batch behaves exactly as before); a mode this route could not honour
+                // is refused at admission and never reaches here.
+                let ctx = make_eval_context_with_fixture_store(
+                    &resolved.graph,
+                    resolved.source_indices,
+                    execution_mode,
+                    fixture_store.clone(),
+                );
+                for function in functions {
+                    let (outcome, receipt) = run_claim_measured(&ctx, &closure_subject, &function);
+                    v1_interpreter::eval_call_memo_frame_exit(&ctx);
+                    members.push(ClaimRouteMember {
+                        module_path: module_path.clone(),
+                        function,
+                        outcome: ClaimMemberOutcome::Evaluated(outcome),
+                        eval_steps: receipt.eval_steps,
+                        cpu_ms: receipt.cpu_nanos / 1_000_000,
+                    });
+                }
+            }
+        }
+    }
+    Ok(members)
 }
 
 // ITEM 2 (reference grounding): the construction->authority graph witness.

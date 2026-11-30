@@ -2550,7 +2550,8 @@ fn run_claim_selection(
     };
     let scopes = claim_selection_scopes(patterns);
     let members = match acquisition.and_then(|acquisition| {
-        acquisition.run_claims(
+        cli_run::run_claims(
+            acquisition,
             &scopes,
             &module_selected,
             &claim_selected,
@@ -5734,8 +5735,7 @@ mod test_batch_admission_controls {
         );
     }
 
-    /// Review 98733: a corpus that does not index leaves "is this label a claim?" unanswered, so the
-    /// run is the subject unreached carrying the index's cause -- never `TargetIsUnknown`.
+    /// A lookup failure leaves the exact label undecided and carries the located source error.
     #[test]
     fn a_failed_module_lookup_leaves_the_subject_unreached() {
         let root = scratch_claim_root(
