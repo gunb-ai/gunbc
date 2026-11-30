@@ -51,7 +51,7 @@ import gunbc.compute.test_selection {
 }
 import gunbc.compute.remote_build_wire { remote_build_probe_text }
 import gunbc.compute.remote_build {
-  RemoteBuildOperation, RemoteCompileEntry, RemoteRunClaims, RemoteGateSubject, RemoteBuildRequest, RemoteBuildWork, RemoteBuildSourceRef,
+  RemoteBuildOperation, RemoteCompileEntry, RemoteRunClaims, RemoteGateSubject, RemoteRunWindowedClaims, RemoteBuildRequest, RemoteBuildWork, RemoteBuildSourceRef,
   remote_build_source_ref, remote_build_source_ref_name, remote_build_request_work, remote_build_request_words, remote_build_entry_admitted,
   RemoteBuildCandidate, remote_build_candidates, remote_build_admitted_public_keys,
   RemoteBuildHostPin, PinRostered, PinOffRoster, remote_build_host_pin, remote_build_pinned_candidates, remote_build_pin_refusal,
@@ -555,6 +555,12 @@ fn remote_build_operation_json(op: RemoteBuildOperation) -> JsonValue {
       json_object(members: [json_kv(key: "claims", value: json_string(s: entry as String)), json_kv(key: "functions", value: json_array(elements: map(functions, f => json_string(s: f as String))))])
   
     RemoteGateSubject { label } => json_object(members: [json_kv(key: "gate", value: json_string(s: render_label(l: label)))])
+    RemoteRunWindowedClaims { entry, functions, window } =>
+      json_object(members: [
+        json_kv(key: "claims", value: json_string(s: entry as String)),
+        json_kv(key: "functions", value: json_array(elements: map(functions, f => json_string(s: f as String)))),
+        json_kv(key: "window", value: json_string(s: window.identity_hex as String)),
+      ])
   }
 }
 

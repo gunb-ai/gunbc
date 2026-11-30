@@ -9,9 +9,9 @@ import std.checked_arithmetic { checked_int_to_nat }
 import extdeps.clock { clock_unix_millis_read, epoch_secs_of_millis, ClockUnixMillisObserved, ClockUnixMillisRefused }
 import extdeps.tools.sleep
 import extdeps.git { git_non_bare_git_dir, git_dir_fetch_source_grant, git_local_fetch_upload_pack_command, git_safe_directory_override_args }
-import extdeps.git.object_store { GitObjectId, git_object_id_wire_hex }
+import extdeps.git.object_store { GitObjectId, git_object_id_wire_hex, git_object_id_from_untagged_hex }
 import gunbc.fleet.fleet_known_hosts_anchor { fleet_leg_wall_deadline, HostBuildLeg }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, WorkerIsServiceUser, WorkerDedicatedAccount }
 import gunbc.spool_queue {
   SpoolStore, SpoolComputeRequest, SpoolEntryKey, SpoolKeyMint, SpoolKeyMinted, SpoolKeyRefused, spool_open, spool_entry_key,
   spool_entry_key_parts, SpoolEnqueueOutcome, SpoolEnqueued, SpoolEnqueueNotDone, SpoolEnqueueRefused, spool_queue_enqueue_file,
@@ -286,6 +286,29 @@ fn compute_request_file_and_await(requester: HostDashboardInstance, commit: GitO
         }
       }
     }
+  }
+}
+
+// WHERE THE PROVIDER RUNS FOR THIS INSTANCE'S WORKER CODE. A worker that IS the service user runs the provider in its own process,
+// as before. A worker that runs as a DEDICATED account may not: its git is confined to its own worktree and its
+// reach must not become the service user's, so it files a sha-keyed request the host's serving account answers
+// (below). Every caller that runs worker-written code -- the worker's own test and compile (gunbc.compute.test_run) and
+// belt verify's claim run (gunbc.roadmap.roadmap_belt_actuate belt_run_claim_through_compute) -- reads this one arm. The arm is read off the instance's worker identity, never chosen here.
+type ComputeRoute
+  = ComputeProvidedInThisProcess
+  | ComputeRequestedOfServingAccount
+
+fn compute_route_for(instance: HostDashboardInstance) -> ComputeRoute {
+  match instance.worker {
+    WorkerIsServiceUser => ComputeProvidedInThisProcess
+    WorkerDedicatedAccount => ComputeRequestedOfServingAccount
+  }
+}
+
+fn compute_request_for_commit(instance: HostDashboardInstance, commit: String, operation: RemoteBuildOperation) -> ComputeRequestOutcome {
+  match git_object_id_from_untagged_hex(hex: commit) {
+    Absent => ComputeRequestNotFiled { step: "commit", detail: concat("the snapshot commit is not an object id: ", commit) }
+    Present { value: oid } => compute_request_file_and_await(requester: instance, commit: oid, operation: operation)
   }
 }
 

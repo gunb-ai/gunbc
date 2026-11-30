@@ -1,0 +1,137 @@
+module test.claim.compute.verify_claims_request_witness
+
+import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, GitRef }
+import std.optional { Present, Absent }
+import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_null_sha1_object_id }
+import gunbc.git_diff_change_window { git_exact_diff_window_for_verification, git_diff_window_identity_hex }
+import gunbc.compute.work_request { WorkOperation, RunClaims, CompileEntry, BuildGunbcBinaries, TestGateSubject }
+import gunbc.compute.remote_build {
+  RemoteBuildWork, RemoteBuildOperation, RemoteRunWindowedClaims, RemoteBuildClaimWindow, remote_build_source_ref,
+  remote_build_request_text, remote_build_decode_request, RemoteBuildWorkDecoded, RemoteBuildRequestRefused,
+  RemoteBuildRequestRefusal, RequestWindowIdentityDisagrees, RequestWindowObjectIdInvalid, RequestWindowedClaimsTooShort,
+  remote_build_work_operation, remote_build_dependency_rule, RemoteBuildBuildsTheSeedFirst,
+}
+import gunbc.compute.compute_request_spool { compute_route_for, ComputeRequestedOfServingAccount, ComputeProvidedInThisProcess }
+import gunbc.roadmap.roadmap_dashboard_instance { srv1_lab_dashboard_instance, srv1_live_dashboard_instance }
+
+// BELT VERIFY'S CLAIM RUN AS A REQUEST: the pure half. The request names the subject commit and the window's other
+// three coordinates by identity, and the serving side derives the window from them with the requester's own
+// function, so the identity verify keys its receipt by is the identity the unit runs under -- or the request
+// refuses. The wet half (the serving step in a real repository) is
+// test.claim.compute.verify_claims_request_wet_witness.
+
+data v_commit_hex: String = "0123456789abcdef0123456789abcdef01234567"
+data v_other_commit_hex: String = "89abcdef0123456789abcdef0123456789abcdef"
+data v_generation_hex: String = "fedcba9876543210fedcba9876543210fedcba98"
+data v_base_hex: String = "1111111111111111111111111111111111111111"
+data v_target: String = "refs/gunbc/srv1-lab-admitted"
+
+fn v_oid(hex: String) -> GitObjectId {
+  match git_object_id_from_untagged_hex(hex: hex) {
+    Present { value: o } => o
+    Absent => git_null_sha1_object_id
+  }
+}
+
+// The window as verify prepares it for HEAD, spelled as the request carries it.
+fn v_window_for(head: GitObjectId) -> RemoteBuildClaimWindow {
+  let exact = git_exact_diff_window_for_verification(target: v_target as GitRef, target_generation: v_oid(hex: v_generation_hex), base: v_oid(hex: v_base_hex), head: head)
+  RemoteBuildClaimWindow {
+    target: v_target as GitRef,
+    target_generation: v_oid(hex: v_generation_hex),
+    base: v_oid(hex: v_base_hex),
+    identity_hex: git_diff_window_identity_hex(identity: exact.window_identity) as NonEmptyStr,
+  }
+}
+
+fn v_work(window: RemoteBuildClaimWindow) -> RemoteBuildWork? {
+  match remote_build_source_ref(id: "1796000000101") {
+    Present { value: r } => Present { value: RemoteBuildWork {
+      commit: v_oid(hex: v_commit_hex),
+      source: r,
+      operation: RemoteRunWindowedClaims { entry: "dag/test/claim/compute/verify_claims_request_witness.dag", functions: ["first_claim", "second_claim"], window: window },
+    } }
+    Absent => none
+  }
+}
+
+fn v_refusal_of(text: String) -> RemoteBuildRequestRefusal? {
+  match remote_build_decode_request(text: text) {
+    RemoteBuildRequestRefused { cause } => Present { value: cause }
+    RemoteBuildWorkDecoded { work: _ } => none
+  }
+}
+
+// THE WORDS CARRY THE WINDOW AND THE PROVIDER RUNS UNDER IT: a windowed request survives its own wire spelling, and
+// the decoded work reaches the provider as a WET claim run whose window identity is the one derived from the
+// commit and the three coordinates -- the identity verify keys its receipt by -- at a file named by that identity
+// under the serving instance's window directory. It builds the seed first, as every claim run does.
+test fn a_windowed_claims_request_round_trips_and_reaches_the_provider_wet_under_its_window() -> Bool {
+  let window = v_window_for(head: v_oid(hex: v_commit_hex))
+  match v_work(window: window) {
+    Absent => false
+    Present { value: work } =>
+      match remote_build_decode_request(text: remote_build_request_text(r: work)) {
+        RemoteBuildRequestRefused { cause: _ } => false
+        RemoteBuildWorkDecoded { work: decoded } =>
+          remote_build_request_text(r: decoded) == remote_build_request_text(r: work)
+            && match remote_build_dependency_rule(op: decoded.operation) { RemoteBuildBuildsTheSeedFirst => true  _ => false }
+            && match remote_build_work_operation(work: decoded, windows: "/srv/windows") {
+              RunClaims { entry, functions, hermetic, window: run_window } =>
+                entry as String == "dag/test/claim/compute/verify_claims_request_witness.dag"
+                  && functions as String == "first_claim,second_claim"
+                  && !hermetic
+                  && match run_window {
+                    Present { value: w } =>
+                      git_diff_window_identity_hex(identity: w.identity) == (window.identity_hex as String)
+                        && w.path as String == join(["/srv/windows/", window.identity_hex as String, ".json"], "")
+                    Absent => false
+                  }
+              CompileEntry { entry: _ } => false
+              BuildGunbcBinaries { profile: _, bins: _ } => false
+              TestGateSubject { label: _ } => false
+            }
+      }
+  }
+}
+
+// A WINDOW DECLARED FOR ANOTHER HEAD IS A DIFFERENT QUESTION: the request names this commit but declares the
+// identity of the window over another, so the derivation here disagrees and the request refuses, naming both.
+test fn a_window_declared_for_another_head_refuses_with_both_identities() -> Bool {
+  let foreign = v_window_for(head: v_oid(hex: v_other_commit_hex))
+  let own = v_window_for(head: v_oid(hex: v_commit_hex))
+  match v_work(window: foreign) {
+    Absent => false
+    Present { value: work } =>
+      match v_refusal_of(text: remote_build_request_text(r: work)) {
+        Present { value: RequestWindowIdentityDisagrees { declared, derived } } =>
+          declared == (foreign.identity_hex as String) && derived == (own.identity_hex as String) && declared != derived
+        _ => false
+      }
+  }
+}
+
+// EACH COORDINATE REFUSES ON ITS OWN: a base word that is no object id names the base, and a windowed request with
+// no function is too short rather than an empty run.
+test fn a_malformed_base_and_a_functionless_windowed_request_refuse_separately() -> Bool {
+  let head = join(["remote-build-v1 ", v_commit_hex, " clever-raven-401.1 claims-windowed dag/a.dag ", v_target, " ", v_generation_hex], "")
+  let bad_base = match v_refusal_of(text: join([head, " not-an-object-id abc first_claim"], "")) {
+    Present { value: RequestWindowObjectIdInvalid { member, text } } => member == "base" && text == "not-an-object-id"
+    _ => false
+  }
+  let no_function = match v_refusal_of(text: join([head, " ", v_base_hex, " abc"], "")) {
+    Present { value: RequestWindowedClaimsTooShort { word_count } } => word_count == 6
+    _ => false
+  }
+  bad_base && no_function
+}
+
+// THE ROUTE VERIFY READS IS THE INSTANCE'S: the srv1 lab, whose worker is a dedicated account, files its claim runs
+// as requests its serving account answers; production, whose worker is the service user, provides in process. This
+// is the one fact both the worker's test run and belt verify branch on (gunbc.compute.compute_request_spool
+// compute_route_for), so the lab cannot route the worker's tests away from its own account while verify still runs
+// the same worker's claims as the service user.
+test fn the_lab_routes_worker_claim_runs_to_its_serving_account_and_production_runs_them_in_process() -> Bool {
+  (match compute_route_for(instance: srv1_lab_dashboard_instance()) { ComputeRequestedOfServingAccount => true  ComputeProvidedInThisProcess => false })
+    && (match compute_route_for(instance: srv1_live_dashboard_instance()) { ComputeProvidedInThisProcess => true  ComputeRequestedOfServingAccount => false })
+}
