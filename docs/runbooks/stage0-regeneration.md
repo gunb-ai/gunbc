@@ -34,6 +34,8 @@ A CI-shaped local wet run on the cutover detected the same two stale mirrors as 
 
 The emission-scope child and the partition-move child each load dependency information. Their decisions use different inputs. The scope can include the generator delta at the PR base, while the partition-move proof reads the floor diff. A cross-process cache could reuse a content-identified dependency index. Reusing one child's verdict as the other's would require proving that both observed the same inputs.
 
+A second wet run reached the next-generation memory guard after rebuilding the seed. The parent had grown by 3.47 GiB from its generation-zero baseline, above the 3 GiB bound. The candidate partition reader only consumes three model declarations. Asking the resolver for those declarations and what they reach reduced its typechecked items from 14,405 to 107. On the same checkout, the standalone partition comparison matched all 14 files in both runs. Its elapsed time fell from 6m45s to 1m23s and peak RSS from 2.65 GiB to 1.54 GiB.
+
 ## Where the process lives
 
 - [CLI schema](../../dag/gunbc/cli_dispatch_surface.dag) declares the commands and flags.
