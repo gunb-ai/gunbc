@@ -310,7 +310,7 @@ pub fn build_unit_variant_index(
 pub fn global_bare_fallback_invariant() -> String {
     thread_local! {
         static CACHED: String = {
-            "Corpus-wide bare-name census, resolved by ONE uniform containment walk (operator ruling 2026-07-18: global uniqueness is NOT a special tier — it is the shallowest level of the same walk; filepaths are irrelevant, the declared module path is the containment tree). SymbolIndex.global_bare is keyed on the bare declared name and built once by build_symbol_index_census over graph.modules before any module typechecks (order-independent). Tracking is decl-only via symbol_index_insert_decl / local_binding_for_item (type/fn/data names) plus corpus-globally-unique Disj variant aliases (unique across the WHOLE bare-name space: a variant whose name any type/fn/data decl claims stays qualified-only, never a global_bare candidate — else a type-vs-variant tie, e.g. actions.Job vs ExpressionContext.Job, refuses every far use of the TYPE); every homonym keeps its FULL candidate list (module_path + binding), never a candidate-free Ambiguous tombstone. Resolution (global_bare_lookup): a single candidate resolves from anywhere (the one-candidate degenerate case of the walk); multiple candidates resolve by nearest-ancestor containment under ImportScoped, while NamespaceOnlyY filters to the referencing module's containment chain and routes 0/1/many through module_path_owner_binding_decide. The production flip that removes the corpus fallback is downstream of reference-derived closure. lookup_binding_by_name consults global_bare only after str_bindings/ancestry_str_bindings/intern+bindings all miss. Variant arms additionally merge into per-module variant_locals via merge_global_bare_variant_locals (constructor_binding_authority — owner is the coproduct node).".to_string()
+            "The census records declarations and module-unique Disj aliases by name with their declaring module. Kernel spellings and a declaration in the same module retain priority. Production lookup applies containment or explicit imports at the use site. Local and imported constructor owners precede the census. A declaration outside the visible scope cannot remove an arm from the index. This seed shortcut retires at names-bind-to-the-unique-declaration under gunbc.design_ruling::declaration_references_are_fully_qualified.".to_string()
         };
     }
     CACHED.with(|c: &String| c.clone())
@@ -1946,7 +1946,11 @@ pub fn global_bare_lookup(env: Rc<TypeEnv>, name: String) -> Option<Rc<TypeBindi
     if crate::std_types::is_kernel_type(name.clone()) {
         std::option::Option::None
     } else {
-        global_bare_lookup_candidates(env, name.clone())
+        global_bare_lookup_candidates(
+            env.clone(),
+            name.clone(),
+            v1_rt::map_get(&env.symbol_index.global_bare.clone(), name.clone()),
+        )
     }
 }
 
@@ -1995,11 +1999,12 @@ pub fn named_import_chain_declares(env: Rc<TypeEnv>, name: String, declarer: Str
     }
 }
 
-pub fn global_bare_lookup_candidates(env: Rc<TypeEnv>, name: String) -> Option<Rc<TypeBinding>> {
-    match v1_rt::map_get(&env.symbol_index.global_bare.clone(), name.clone())
-        .as_deref()
-        .cloned()
-    {
+pub fn global_bare_lookup_candidates(
+    env: Rc<TypeEnv>,
+    name: String,
+    candidates: Option<Rc<GlobalBareLookupState>>,
+) -> Option<Rc<TypeBinding>> {
+    match candidates.clone().as_deref().cloned() {
         Some(GlobalBareLookupState::GlobalBareUniqueBinding {
             module_path: declarer,
             binding,
