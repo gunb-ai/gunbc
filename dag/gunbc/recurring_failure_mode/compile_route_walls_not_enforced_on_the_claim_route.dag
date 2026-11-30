@@ -1,0 +1,35 @@
+module gunbc.recurring_failure_mode.compile_route_walls_not_enforced_on_the_claim_route
+
+import std.types { NonEmptyStr }
+import std.decl_ref { DeclarationRef, decl_ref }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data compile_route_walls_not_enforced_on_the_claim_route: RecurringFailureMode = RecurringFailureMode {
+  identity: "compile_route_walls_not_enforced_on_the_claim_route" as NonEmptyStr,
+
+  rung: RungRead { found_at: FoundBelowTheLadder, standing: BelowCeiling { current: FoundBelowTheLadder, ceiling: StructurallyGuaranteed, blocker: ClimbableButUnbuilt, trigger_capability: "every wall is checked by the shared resolution step that every route (compile, run, test, claim) passes through" } },
+
+  receipts: [
+    "**compile-route walls not enforced on the claim route** (a structural wall over modeled facts -- that a sealed constructor is called only by its admitted callers, that no declaration references `test` code -- is a hard refusal at `gunbc compile`, which stops at emit. But `gunbc run` and the claim routes load the same module and execute it with no refusal. A change whose evidence is claim runs therefore lands holding the violation, and the first compile of any closure that loads the module refuses).",
+
+    "INVALID STATE: a module that a claim run loads and executes while it holds a violation of a wall the compile route refuses. Both walls below are decidable, and the compile route decides them, at module grain. The defect is that the claim route does not ask, so the route a change's evidence comes by is the one route that cannot see the defect.",
+
+    "HARM: silent on the route the evidence came by, and loud on every other route at once. The violation merges on green claim verdicts, and main then refuses every compile whose closure loads the module, a population nobody touched.",
+
+    "SPECIMEN 1, CONSTRUCTOR ADMISSION (2026-11-30, #17298 a2b4e38b680). It added extdeps.tools.tar tar_extract_member_command and extdeps.systemd.loginctl loginctl_show_user_sessions_command, both calling extdeps.exec.command argv_command, and entered neither in argv_command's admitted list. That list last changed in ace00edf060, an ancestor of #17298's head 4fce5b6d8f1: no merge race, and the head's local verdicts were claim runs. On main c691812aad5, `gunbc compile` refused, rc=1, with 'constructor call admission refused: ... argv_command refuses call from extdeps.tools.tar.tar_extract_member_command', at module grain, for: gunbc.busybox_bmc_build and gunbc.host.verified_binary_install (each uses only tar_extract_command); a 47-source probe that only imports the new name; and gunbc.compute.remote_build_serving_converge (both refusals). extdeps.tools.tar has 20 direct importers and an 896-module reverse import closure. Repaired by #17313 (tar) and #17312 (loginctl).",
+
+    "SPECIMEN 2, TEST-CODE REFERENCE (#17225 61fd694b51b, 2026-11-28). It added test.claim.compute.remote_build_witness run_remote_build_witness, a ProcessExit door whose body calls every `test fn` of its module. The v1 wall (since #11505) refuses any reference to test code. `gunbc compile` of the module refuses, rc=1, with \"'test.claim.compute.remote_build_witness.run_remote_build_witness' references test code 'test.claim.compute.remote_build_witness.a_claims_request_reads_back_as_itself'\". test.claim.compute.remote_build_serve_witness run_remote_build_serve_witness is the same shape.",
+
+    "DISCRIMINATORS, one per wall, each measured on one seed: the first at main c691812aad5, the second at main plus #17313's line, so tar's refusal does not mask it. The door is deleted by its own change, so this row names it in prose and cites no declaration of it. (1) A probe module importing a name from a module that holds an unadmitted call: `gunbc compile --entry <probe>` refuses rc=1 with the admission diagnostic, while `gunbc run --entry <probe> --function <fn returning true>` executes and returns the value with no admission refusal (rc=2 only because the value is not a ProcessExit). (2) test.claim.compute.remote_build_witness: `gunbc compile` refuses rc=1 with the test-code reference diagnostic, while `gunbc run --function run_remote_build_witness` executes every claim through the door and exits 0. Both reds are authorable in source handed to the compiler, so their controls belong on every route the trigger names, not on compile alone.",
+
+    "RUNG: found BELOW the ladder -- the claim route admits both states silently. CEILING 3, structurally guaranteed: each wall is a decidable property of the loaded modules, and the compile route already derives its refusal from modeled structure. Adding a wall's check to one more route would leave every other wall, and every other route, open, so the trigger names the capability: every wall checked in the shared resolution step that every route passes through. Its control is each discriminator above refused identically by compile, run, test and the claim route, with a conforming module still accepted by all of them.",
+  ],
+
+  evidence: [
+    decl_ref(module_path: "extdeps.exec.command", decl_name: "argv_command"),
+    decl_ref(module_path: "extdeps.tools.tar", decl_name: "tar_extract_member_command"),
+    decl_ref(module_path: "extdeps.systemd.loginctl", decl_name: "loginctl_show_user_sessions_command"),
+  ],
+}
