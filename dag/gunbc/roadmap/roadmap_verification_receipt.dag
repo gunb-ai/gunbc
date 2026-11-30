@@ -836,8 +836,16 @@ fn verification_evidence_moves_lamp(evidence: VerificationEvidence) -> Bool {
   }
 }
 
+// THE SUBJECT IS READ THREE WAYS, NOT TWO. AwaitingSelection is an ABSENCE -- the belt has not yet
+// selected a verification window for this head, which is the ordinary state of every freshly
+// captured head, because only the verify step selects one -- so verification is OUTSTANDING, not
+// refused. Unobserved carries the faults (an unaddressable, unreadable or malformed selection, a
+// selection naming another head, a node with no criteria digest). Collapsing the absence into the
+// faults made the handoff read Refused, so the verify obligation was never outstanding and no
+// captured head could ever reach verification (srv1 lab, 2026-11-29).
 type VerificationSubjectObservation
   = VerificationSubjectObserved { subject: VerificationSubject }
+  | VerificationSubjectAwaitingSelection
   | VerificationSubjectUnobserved { reason: String }
 
 type VerificationReceiptFileSource

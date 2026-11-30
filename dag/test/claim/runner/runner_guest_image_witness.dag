@@ -1,5 +1,6 @@
 module test.claim.runner.runner_guest_image_witness
 
+import gunbc.compute.vm { drive_newline_sector }
 import std.types { String, Bool, List, NonEmptyStr }
 import std.algebra { list_map }
 import extdeps.crypto.hash { sha256_digest }
@@ -11,9 +12,7 @@ import extdeps.network.ipv4 { render_ipv4_address }
 import extdeps.tools.e2fsprogs { Ext4, mke2fs_populate_command }
 import extdeps.systemd.unit_file { serialize_systemd_unit_file, serialize_systemd_drop_in }
 import gunbc.runner.runner_microvm {
-  RunnerGuestImage, gunbc_runner_guest_image, jit_drive_content, jit_drive_newline_sector,
-  jit_drive_guest_device, JitDriveDevice, JitDriveNotAttached, runner_microvm_vm_config, attach_workspace_drive, jit_transport_drive_id,
-  gunbc_runner_jit_transport, gunbc_runner_microvm_declared_size, GuestNetworkAbsent,
+  RunnerGuestImage, gunbc_runner_guest_image, jit_drive_content, jit_drive_guest_device, JitDriveDevice, JitDriveNotAttached, runner_microvm_vm_config, attach_workspace_drive, jit_transport_drive_id, gunbc_runner_jit_transport, gunbc_runner_microvm_declared_size, GuestNetworkAbsent,
 }
 import extdeps.virtualization.firecracker {
   firecracker_block_sector_size, firecracker_drive_guest_device, FirecrackerDrive,
@@ -206,7 +205,7 @@ test fn the_credential_drive_is_whole_sectors_of_one_assignment() -> Bool {
   let sector = byte_size_count(b: firecracker_block_sector_size)
   string_length(s: c) % sector == 0
     && string_length(s: c) == sector
-    && string_length(s: jit_drive_newline_sector()) == sector
+    && string_length(s: drive_newline_sector()) == sector
     && starts_with(s: c, prefix: "ACTIONS_RUNNER_INPUT_jitconfig=eyJhIjoiYiJ9\n\n")
     && !string_contains(s: c, pattern: " ")
 }

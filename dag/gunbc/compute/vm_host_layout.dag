@@ -1,0 +1,44 @@
+module gunbc.compute.vm_host_layout
+
+import std.types { String, FilePath }
+import extdeps.crypto.hash { Digest, HashAlgorithm, Sha256, Sha512 }
+import extdeps.virtualization.firecracker { FirecrackerRelease }
+
+// WHERE A HOST KEEPS WHAT A MICROVM NEEDS. A remote build host that runs VMs needs a pinned Firecracker
+// binary and the guest kernel and rootfs it boots, and two parties need the same paths: the host-setup
+// converge rows that write them and the VM primitive that reads them. Both take the paths from here, so
+// neither can spell its own. DECLARED FRONTIER (gunbc.design_argument::consumption): both consumers land
+// in the next two changes, the host-setup ensures and the VM primitive; this change is their shared base.
+//
+// THE TREE IS ROOT-OWNED AND READ-ONLY TO THE ACCOUNT THAT RUNS A VM. A build the serving account runs must
+// not be able to replace the binary or image a later VM boots, so the root and everything below it belong
+// to root, directories 0755 and files 0644 (the binary 0755). So the primitive never hands Firecracker a
+// file under this tree as a writable drive: the rootfs is attached read-only, and every writable drive is
+// a file staged in the VM's own directory.
+//
+// THIS LAYOUT IS FOR THE HOST, NOT FOR ANY CI RUNNER. The CI microVM controller's release tree under
+// /opt/gunbc/microvm-controller (gunbc.host.host_effect_realize) is a separate path with its own lifetime;
+// nothing here reads it.
+data vm_host_root: FilePath = "/opt/gunbc/vm"
+
+// The binary name keeps the version and the arch, so two pinned releases can sit side by side while a
+// host moves from one to the next. The name is the same one the release tarball uses
+// (extdeps.virtualization.firecracker firecracker_release_binary_path_in_tarball).
+fn vm_firecracker_binary_path(rel: FirecrackerRelease) -> FilePath {
+  join([vm_host_root as String, "/firecracker-", rel.version as String, "-", rel.arch as String], "") as FilePath
+}
+
+fn vm_guest_image_algorithm_segment(a: HashAlgorithm) -> String {
+  match a {
+    Sha256 => "sha256"
+    Sha512 => "sha512"
+  }
+}
+
+// A GUEST IMAGE IS STORED UNDER ITS DIGEST. The kernel and the rootfs are both images in this sense, and
+// the pins that name them live in gunbc.compute.vm_guest_artifacts. A path that is a digest cannot hold
+// two different contents, so whatever sits at it either is the pinned bytes or is a defect the reader
+// detects by hashing it.
+fn vm_guest_image_path(digest: Digest) -> FilePath {
+  join([vm_host_root as String, "/images/", vm_guest_image_algorithm_segment(a: digest.algorithm), "/", digest.hex as String], "") as FilePath
+}

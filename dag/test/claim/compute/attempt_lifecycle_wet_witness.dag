@@ -17,7 +17,7 @@ import std.algebra { trim }
 import std.measure { kibibyte, kibibyte_count }
 import std.durable_compare_and_set { CasGeneration, cas_generation_count, cas_generation_first }
 import gunbc.compute.work_provider_local {
-  ComputeLayout, ComputeStore, ComputeMaterialization, ComputeRecomputed, compute_open_attempt, compute_refused_after_open, NoComputeDependency, ComputeMemoized,
+  compute_shared_os_isolation, ComputeLayout, ComputeStore, ComputeMaterialization, ComputeRecomputed, compute_open_attempt, compute_refused_after_open, NoComputeDependency, ComputeMemoized,
   compute_store_commit, ComputeCommitted, ComputeCommitNotOwed, ComputeCommitRefused,
   compute_store_read, ComputeStoreServed, ComputeStoreAbsent, ComputeStoreRefused, ComputeStoreNotConsulted,
   compute_dependency_read, ComputeDependencyResolved, ComputeDependencyRefused, VerifiedBuildBinaries,
@@ -27,6 +27,7 @@ import gunbc.compute.work_provider_local {
   host_record_was_written,
   ProvideResult, ProvideFresh, ProvideAttached, compute_ceiling_retry_reference,
   compute_provide_leaf, compute_layout_in, compute_work_identity, HostRecordWritten, compute_settled_record,
+  compute_release_producer, ComputeSettlement,
 }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import gunbc.compute.host_capacity { ComputeReservationRefused }
@@ -45,6 +46,7 @@ import product.fabric.work { SourceManifestRef }
 import gunbc.compute.work_request {
   ComputeCapacityLedgerUnavailable,
   WorkSubject, GitTreeProvenance, WorkToolchainRequirement, AdmittedToolchain, work_toolchain_admitted, CompileEntry, work_default_build, WorkToolchainIdentity, work_toolchain_observed, WorkOutput, WorkSucceeded, work_outcome_wire,
+  WorkOutcome, WorkRefusedByInfrastructure, StoreUnavailable,
   WorkEnding, WorkEndedSucceeded, WorkEndedFailed, WorkEndedRefusedByInfrastructure, WorkEndedCancelled, WorkEndedOutputMismatch,
 }
 import gunbc.compute.attempt_lifecycle {
@@ -509,7 +511,7 @@ fn an_over_long_pre_launch_declaration_refuses_at_open_and_is_not_clamped_cell(r
 fn layout_at(root: String) -> ComputeLayout {
   ComputeLayout {
     root: root, work_dir: root, checkout: root, out_dir: root,
-    leases: compute_producer_leases(instance: instance_at(root: root)), identity_hex: "fixture", staging_dir: root, target_dir: root,
+    leases: compute_producer_leases(instance: instance_at(root: root)), producer_hold: none, identity_hex: "fixture", staging_dir: root, target_dir: root,
     records: fixture_records(root: root),
   }
 }
@@ -616,7 +618,7 @@ fn a_refused_reservation_closes_the_slot_it_was_taken_under_cell(root: String) -
   Present { value: slots } => {
   let layout = ComputeLayout {
     root: root, work_dir: root, checkout: root, out_dir: root,
-    leases: compute_producer_leases(instance: instance_at(root: root)), identity_hex: "fixture", staging_dir: root, target_dir: root,
+    leases: compute_producer_leases(instance: instance_at(root: root)), producer_hold: none, identity_hex: "fixture", staging_dir: root, target_dir: root,
     records: fixture_records(root: root),
   }
   let reference = "attempt-refused" as NonEmptyStr
@@ -654,13 +656,13 @@ test fn a_build_record_round_trips_and_a_dependent_resolves_verified_binaries() 
   let root = ComputeStore { root: WitnessScratchRoot { root: root_path }, budgets: [LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: compute_work_artifact_kind, budget: byte_size(count: 1048576) }] }
   let layout = ComputeLayout {
     root: root_path, work_dir: join([root_path, "/w"], ""), checkout: root_path, out_dir: root_path,
-    leases: compute_producer_leases(instance: instance_at(root: root_path)), identity_hex: "fixture", staging_dir: root_path, target_dir: root_path,
+    leases: compute_producer_leases(instance: instance_at(root: root_path)), producer_hold: none, identity_hex: "fixture", staging_dir: root_path, target_dir: root_path,
     records: fixture_records(root: root_path),
   }
   let log = Filesystem.Write(path: compute_work_log_path(records: layout.records), content: "built\n")
   let g = Filesystem.WriteCreateNew(path: join([root_path, "/w.gunbc"], ""), content: "gunbc-bytes")
   let tree = match git_object_id_from_untagged_hex(hex: "1111111111111111111111111111111111111111") { Present { value: oid } => oid  Absent => "1111111111111111111111111111111111111111" }
-  let request = ComputeWorkRequest { subject: fixture_subject(tree: tree), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture") }
+  let request = ComputeWorkRequest { subject: fixture_subject(tree: tree), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: compute_shared_os_isolation }
   let outcome = WorkSucceeded { identity: "fixture-identity", outputs: [
     WorkOutput { declared: "release/gunbc", blob: "b1" },
   ], log_path: compute_work_log_path(records: layout.records) }
@@ -671,9 +673,9 @@ test fn a_build_record_round_trips_and_a_dependent_resolves_verified_binaries() 
   let served = compute_store_read(store: root, req: request)
   let resolved = compute_dependency_read(store: root, build: request)
   let other_tree = match git_object_id_from_untagged_hex(hex: "3333333333333333333333333333333333333333") { Present { value: oid } => oid  Absent => "3333333333333333333333333333333333333333" }
-  let other_toolchain = compute_store_read(store: root, req: ComputeWorkRequest { subject: fixture_subject(tree: tree), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixturf") })
-  let other_subject = compute_store_read(store: root, req: ComputeWorkRequest { subject: fixture_subject(tree: other_tree), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture") })
-  let other_operation = compute_store_read(store: root, req: ComputeWorkRequest { subject: fixture_subject(tree: tree), operation: CompileEntry { entry: "dag/t.dag" as FilePath }, toolchain: fixture_toolchain(rustc: "rustc fixture") })
+  let other_toolchain = compute_store_read(store: root, req: ComputeWorkRequest { subject: fixture_subject(tree: tree), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixturf"), isolation: compute_shared_os_isolation })
+  let other_subject = compute_store_read(store: root, req: ComputeWorkRequest { subject: fixture_subject(tree: other_tree), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: compute_shared_os_isolation })
+  let other_operation = compute_store_read(store: root, req: ComputeWorkRequest { subject: fixture_subject(tree: tree), operation: CompileEntry { entry: "dag/t.dag" as FilePath }, toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: compute_shared_os_isolation })
   let stage_left = Filesystem.Read(path: join([root_path, "/w.gunbc"], "")).success
   let removed = shell.Remove.RecursiveForce(path: root_path)
   log.success && g.success
@@ -693,14 +695,14 @@ test fn a_build_record_round_trips_and_a_dependent_resolves_verified_binaries() 
 }
 
 // THE OWNED TARGET'S LIFETIME ENDS AT SETTLEMENT, AND ONLY AT A SETTLEMENT THAT LANDED. Both cells run
-// the production compute_settled_record against a real scratch store and a real target tree. Landed:
+// the production compute_settled_record, then compute_release_producer, against a real scratch store and a real target tree. Landed:
 // the record commits and the target is gone. Forced failure: the run log is never written, so the
 // store refuses the record, the outcome is a refusal naming the kept path, and the target is still
 // there. RED against a settlement that leaves the target, or one that removes it before the commit.
 fn target_lifetime_settle(root_path: String, write_log: Bool) -> ProvideResult {
   let layout = ComputeLayout {
     root: root_path, work_dir: join([root_path, "/w"], ""), checkout: root_path, out_dir: root_path,
-    leases: compute_producer_leases(instance: instance_at(root: root_path)), identity_hex: "fixture", staging_dir: root_path, target_dir: owned_cargo_target_dir(base_root: root_path, owner: "owned"),
+    leases: compute_producer_leases(instance: instance_at(root: root_path)), producer_hold: none, identity_hex: "fixture", staging_dir: root_path, target_dir: owned_cargo_target_dir(base_root: root_path, owner: "owned"),
     records: fixture_records(root: root_path),
   }
   let made = shell.Mkdir.Parents(path: layout.target_dir as FilePath)
@@ -710,9 +712,9 @@ fn target_lifetime_settle(root_path: String, write_log: Bool) -> ProvideResult {
   let outcome = WorkSucceeded { identity: "fixture-identity", outputs: [
     WorkOutput { declared: "release/gunbc", blob: "b1" },
   ], log_path: compute_work_log_path(records: layout.records) }
-  compute_settled_record(
-    materialization: ComputeMaterialization { store: reuse_store(root_path: root_path), request: ComputeWorkRequest { subject: fixture_subject(tree: reuse_tree()), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture") }, plan: ComputeMemoized },
-    layout: layout, identity: "fixture-identity", subject: fixture_subject(tree: reuse_tree()), op: work_default_build(), outcome: outcome)
+  compute_release_producer(layout: layout, settlement: compute_settled_record(
+    materialization: ComputeMaterialization { store: reuse_store(root_path: root_path), request: ComputeWorkRequest { subject: fixture_subject(tree: reuse_tree()), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: compute_shared_os_isolation }, plan: ComputeMemoized },
+    layout: layout, identity: "fixture-identity", subject: fixture_subject(tree: reuse_tree()), op: work_default_build(), outcome: outcome)).settled
 }
 
 test fn a_settlement_that_landed_removes_the_owned_target() -> Bool {
@@ -731,6 +733,82 @@ test fn a_settlement_that_failed_keeps_the_owned_target_and_refuses_located() ->
   let removed = shell.Remove.RecursiveForce(path: root_path)
   removed.success && kept
     && (match r { ProvideFresh { outcome: _, document: doc, host_record: _ } => string_contains(s: doc, pattern: "is KEPT") && string_contains(s: doc, pattern: owned_cargo_target_dir(base_root: root_path, owner: "owned"))  ProvideAttached { identity: _, ending: _, document: _, host_record: _ } => false })
+}
+
+// THE COMMIT IS ITS OWN FENCE: A SUPERSEDED PRODUCER'S LATE COMMIT IS REFUSED, AND THE SUCCESSOR'S RECORD STANDS. Two
+// producers of ONE memoized request settle through the production compute_settled_record and compute_release_producer
+// against one real scratch store, each with its own work directory, run log, staged binary and owned target. The
+// successor settles first and its record lands. The superseded producer -- whose term passed while it built, so its
+// successor reclaimed the identity and finished -- then settles a DIFFERENT complete result of the same request (another
+// output blob, another log). Settlement does not read the lease before committing (gunbc.compute.work_provider_local
+// ComputeSettlement), so what refuses the late producer is the store's own create-once commit under the request key:
+// the outcome is WorkRefusedByInfrastructure naming a different result already committed, the settlement owes no
+// target removal (its target is still there), and a fresh open of the store still serves the successor's document,
+// byte for byte. RED (mutation, run against this head): extdeps.realization.materialization_store_local
+// local_store_create_new writing with Filesystem.Write instead of WriteCreateNew -- a commit that overwrites -- makes
+// the late settlement land and the served record the late producer's, and this is false.
+fn fence_layout(root_path: String, who: String) -> ComputeLayout {
+  ComputeLayout {
+    root: root_path, work_dir: join([root_path, "/", who], ""), checkout: root_path, out_dir: root_path,
+    leases: compute_producer_leases(instance: instance_at(root: root_path)), producer_hold: none, identity_hex: "fixture", staging_dir: root_path, target_dir: owned_cargo_target_dir(base_root: root_path, owner: who),
+    records: fixture_records(root: join([root_path, "/", who, "-records"], "")),
+  }
+}
+
+fn fence_outcome(layout: ComputeLayout, blob: String) -> WorkSucceeded {
+  WorkSucceeded { identity: "fixture-identity", outputs: [WorkOutput { declared: "release/gunbc", blob: blob }], log_path: compute_work_log_path(records: layout.records) }
+}
+
+fn fence_settle(root_path: String, who: String, blob: String) -> ProvideResult {
+  let layout = fence_layout(root_path: root_path, who: who)
+  let made = shell.Mkdir.Parents(path: layout.target_dir as FilePath)
+  let built = Filesystem.Write(path: join([layout.target_dir, "/artifact"], ""), content: who)
+  let log = Filesystem.Write(path: compute_work_log_path(records: layout.records), content: join(["built by ", who, "\n"], ""))
+  let staged = Filesystem.WriteCreateNew(path: join([root_path, "/", who, ".gunbc"], ""), content: join(["gunbc-bytes-", who], ""))
+  compute_release_producer(layout: layout, settlement: compute_settled_record(
+    materialization: ComputeMaterialization { store: reuse_store(root_path: root_path), request: fence_request(), plan: ComputeMemoized },
+    layout: layout, identity: "fixture-identity", subject: fixture_subject(tree: reuse_tree()), op: work_default_build(), outcome: fence_outcome(layout: layout, blob: blob))).settled
+}
+
+fn fence_request() -> ComputeWorkRequest {
+  ComputeWorkRequest { subject: fixture_subject(tree: reuse_tree()), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: compute_shared_os_isolation }
+}
+
+fn fence_served_document(root_path: String) -> String? {
+  match compute_store_read(store: reuse_store(root_path: root_path), req: fence_request()) {
+    ComputeStoreServed { ending: _, identity: _, document } => Present { value: document }
+    _ => none
+  }
+}
+
+fn fence_document_is(served: String?, expected: String) -> Bool {
+  match served { Present { value: d } => d == expected  Absent => false }
+}
+
+test fn a_superseded_producers_late_commit_is_refused_and_the_successors_record_stands() -> Bool {
+  let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_commit_fence.XXXXXX").path
+  let successor = fence_settle(root_path: root_path, who: "successor", blob: "b-successor")
+  let successor_document = work_outcome_wire(o: fence_outcome(layout: fence_layout(root_path: root_path, who: "successor"), blob: "b-successor"), subject: fixture_subject(tree: reuse_tree()), op: work_default_build())
+  let after_successor = fence_served_document(root_path: root_path)
+  let late = fence_settle(root_path: root_path, who: "late", blob: "b-late")
+  let after_late = fence_served_document(root_path: root_path)
+  let late_target_kept = Filesystem.Read(path: join([owned_cargo_target_dir(base_root: root_path, owner: "late"), "/artifact"], "")).success
+  let removed = shell.Remove.RecursiveForce(path: root_path)
+  removed.success
+    && (match successor { ProvideFresh { outcome, document: _, host_record } => (match outcome { WorkSucceeded { identity: _, outputs: _, log_path: _ } => true  _ => false }) && host_record_was_written(h: host_record)  _ => false })
+    && fence_document_is(served: after_successor, expected: successor_document)
+    && (match late {
+      ProvideFresh { outcome, document: _, host_record: _ } => match outcome {
+        WorkRefusedByInfrastructure { identity: _, cause } => match cause {
+          StoreUnavailable { detail } => string_contains(s: detail, pattern: "a different result is already committed under this identity")
+          _ => false
+        }
+        _ => false
+      }
+      ProvideAttached { identity: _, ending: _, document: _, host_record: _ } => false
+    })
+    && fence_document_is(served: after_late, expected: successor_document)
+    && late_target_kept
 }
 
 // ── THE PRODUCTION SERVE-OR-PRODUCE DECISION, EXECUTED (side-chat review at 41a107ce81) ──────────
@@ -773,12 +851,12 @@ fn reuse_commit(root_path: String) -> Bool {
 fn reuse_commit_detail(root_path: String) -> String {
   let layout = ComputeLayout {
     root: root_path, work_dir: join([root_path, "/w"], ""), checkout: root_path, out_dir: root_path,
-    leases: compute_producer_leases(instance: instance_at(root: root_path)), identity_hex: "fixture", staging_dir: root_path, target_dir: root_path,
+    leases: compute_producer_leases(instance: instance_at(root: root_path)), producer_hold: none, identity_hex: "fixture", staging_dir: root_path, target_dir: root_path,
     records: fixture_records(root: root_path),
   }
   let log = Filesystem.Write(path: compute_work_log_path(records: layout.records), content: "built\n")
   let g = Filesystem.WriteCreateNew(path: join([root_path, "/w.gunbc"], ""), content: "gunbc-bytes")
-  let request = ComputeWorkRequest { subject: fixture_subject(tree: reuse_tree()), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture") }
+  let request = ComputeWorkRequest { subject: fixture_subject(tree: reuse_tree()), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: compute_shared_os_isolation }
   let outcome = WorkSucceeded { identity: "fixture-identity", outputs: [
     WorkOutput { declared: "release/gunbc", blob: "b1" },
   ], log_path: compute_work_log_path(records: layout.records) }
@@ -786,7 +864,7 @@ fn reuse_commit_detail(root_path: String) -> String {
     materialization: ComputeMaterialization { store: reuse_store(root_path: root_path), request: request, plan: ComputeMemoized },
     layout: layout, op: work_default_build(), outcome: outcome,
     document: work_outcome_wire(o: outcome, subject: fixture_subject(tree: reuse_tree()), op: work_default_build()))
-  if !(log.success && g.success && c.success) { "the staged build files could not be written" } else {
+  if !(log.success && g.success) { "the staged build files could not be written" } else {
     match committed {
       ComputeCommitted => ""
       ComputeCommitNotOwed => "the commit was not owed"
@@ -828,9 +906,9 @@ fn reuse_served_without_production(root_path: String) -> Bool {
   let instance = srv1_live_dashboard_instance()
   let subject = fixture_subject(tree: reuse_tree())
   let toolchain = fixture_toolchain(rustc: "rustc fixture")
-  let work_dir = compute_layout_in(instance: instance, store_root: DurableHostVolume, identity_hex: compute_work_identity(subject: subject, op: work_default_build(), toolchain: toolchain)).work_dir
+  let work_dir = compute_layout_in(instance: instance, store_root: DurableHostVolume, identity_hex: compute_work_identity(subject: subject, op: work_default_build(), toolchain: toolchain, isolation: compute_shared_os_isolation)).work_dir
   let before = reuse_path_absent(path: work_dir)
-  let provided = compute_provide_leaf(store: reuse_store(root_path: root_path), instance: instance, owner: DirectInvocation { why: "wet witness" }, commit: "fixture-commit", subject: subject, op: work_default_build(), toolchain: toolchain, dependency: NoComputeDependency)
+  let provided = compute_provide_leaf(store: reuse_store(root_path: root_path), instance: instance, owner: DirectInvocation { why: "wet witness" }, commit: "fixture-commit", subject: subject, op: work_default_build(), toolchain: toolchain, dependency: NoComputeDependency, isolation: compute_shared_os_isolation)
   let after = reuse_path_absent(path: work_dir)
   before && after
     && (match provided {
@@ -869,7 +947,7 @@ fn reuse_warm_cli(root: String) -> ProcessExit {
 // silently rebuild over a store that is lying; a Served would hand a dependent bytes nobody checked.
 // The damaged path is the one the verified reading itself names, so no path is spelled here.
 fn reuse_request() -> ComputeWorkRequest {
-  ComputeWorkRequest { subject: fixture_subject(tree: reuse_tree()), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture") }
+  ComputeWorkRequest { subject: fixture_subject(tree: reuse_tree()), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: compute_shared_os_isolation }
 }
 
 fn reuse_served_and_resolved(root_path: String) -> Bool {
@@ -917,7 +995,7 @@ test fn a_build_whose_declared_output_is_missing_commits_no_record() -> Bool {
   let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX").path
   let layout = ComputeLayout {
     root: root_path, work_dir: join([root_path, "/w"], ""), checkout: root_path, out_dir: root_path,
-    leases: compute_producer_leases(instance: instance_at(root: root_path)), identity_hex: "fixture", staging_dir: root_path, target_dir: root_path,
+    leases: compute_producer_leases(instance: instance_at(root: root_path)), producer_hold: none, identity_hex: "fixture", staging_dir: root_path, target_dir: root_path,
     records: fixture_records(root: root_path),
   }
   let log = Filesystem.Write(path: compute_work_log_path(records: layout.records), content: "built\n")

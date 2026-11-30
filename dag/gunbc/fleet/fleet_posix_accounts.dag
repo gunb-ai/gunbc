@@ -9,6 +9,7 @@ import extdeps.netfilter.nfct { nfct_installed_path }
 import extdeps.tools.conntrack { conntrack_installed_path }
 import extdeps.sudo.visudo { visudo_binary_path }
 import extdeps.shadow.account_creation { useradd_binary_path, usermod_binary_path }
+import extdeps.virtualization.firecracker { kvm_device_group }
 import extdeps.netfilter.iptables_legacy { iptables_legacy_save_installed_path }
 import extdeps.nftables.ruleset { nft_installed_path }
 import std.content_hash { Fnv1a64Structural }
@@ -251,12 +252,11 @@ data fleet_posix_worker_supplementary_groups: List<NonEmptyStr> = [fleet_posix_w
 // remote_build_serving_instance); the one directory it shares with the operator is the host's compute
 // capacity ledger, through the group below.
 //
-// CONVERGER: none in the model yet, as for the worker account. The account and group are created by hand
-// on each serving host to match these rows exactly, and the serving entry reads its own principal back on
-// every request (remote_build_serve_principal) and refuses to serve as any other uid or from a
-// root-equivalent group. The fleet account converge reading back its own result is the capability that
-// retires the hand step (gunbc.recurring_failure_mode
-// a_foreign_uid_is_handed_a_path_it_cannot_reach_or_a_manager_creates_one_its_consumer_cannot_use).
+// CONVERGER: the remote-build serving converge (gunbc.compute.remote_build_serving_converge). It creates the
+// account and its primary group, converges each of its memberships in
+// fleet_posix_remote_build_supplementary_groups as its own row, and reads the user manager's credential
+// back. The serving entry still reads its own principal on every request (remote_build_serve_principal)
+// and refuses to serve as any other uid or from a root-equivalent group.
 //
 // IDS: 1005 and 1006 are free on srv1 by the 2026-10-17 reading (fleet_srv1_observed_numeric_ids, plus
 // 1003 and 1004 declared above). A serving host whose ids are taken refuses at the principal check rather
@@ -284,8 +284,37 @@ data fleet_posix_compute_ledger_group_name: NonEmptyStr = "gunbc-compute"
 
 data fleet_posix_compute_ledger_group_gid: Int = 1006
 
-// The remote-build account's supplementary groups, closed: the ledger group alone.
-data fleet_posix_remote_build_supplementary_groups: List<NonEmptyStr> = [fleet_posix_compute_ledger_group_name]
+// WHO OWNS A GROUP IS A FACT ABOUT THE GROUP, NOT ABOUT THE WRITE THAT ADDS A MEMBER TO IT. A group
+// this fleet declares is created at its declared gid, and its declared members are its closed member
+// set. A group the OPERATING SYSTEM creates (kvm: systemd-sysusers and udev make it, and its gid varies
+// by distribution) is observed by NAME only: never created and never renumbered, and its other members
+// are not ours. A converger reads this arm to decide whether an absent group is a write (FleetOwnedGroup)
+// or a refusal (HostOwnedGroup), and whether a member it did not declare is drift (owned) or none of its
+// business (host-owned).
+type FleetPosixGroupOwnership
+  = FleetOwnedGroup { gid: Int }
+  | HostOwnedGroup
+
+type FleetPosixGroup { name: NonEmptyStr, ownership: FleetPosixGroupOwnership }
+
+data fleet_posix_compute_ledger_group: FleetPosixGroup = FleetPosixGroup {
+  name: fleet_posix_compute_ledger_group_name,
+  ownership: FleetOwnedGroup { gid: fleet_posix_compute_ledger_group_gid },
+}
+
+// /dev/kvm's group, named by its owning authority (extdeps.virtualization.firecracker kvm_device_group,
+// which cites the udev rule) and owned by the host.
+data fleet_posix_kvm_group: FleetPosixGroup = FleetPosixGroup {
+  name: kvm_device_group,
+  ownership: HostOwnedGroup,
+}
+
+// The remote-build account's supplementary groups, closed: the ledger group, and kvm so the account
+// can open /dev/kvm and run the build microVM (gunbc.compute.vm_host_layout). This list is the ONE
+// membership authority for the account. The serving converge observes and ensures each row on every
+// run (gunbc.compute.remote_build_serving_setup serving_memberships), and the serving entry reads every
+// row back from its own process (gunbc.compute.remote_build_serve_principal).
+data fleet_posix_remote_build_supplementary_groups: List<FleetPosixGroup> = [fleet_posix_compute_ledger_group, fleet_posix_kvm_group]
 
 
 data fleet_posix_srv3_host_administrator_user: PosixUser = PosixUser {

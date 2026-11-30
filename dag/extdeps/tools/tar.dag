@@ -192,6 +192,15 @@ fn tar_link_name_and_target(text: String) -> Optional<TarLinkNameAndTarget> {
   }
 }
 
+// EXTRACT ONE NAMED MEMBER INTO A DIRECTORY: -C first, then `--` so a member name cannot read as an
+// option. A name the archive does not hold makes tar exit nonzero ("Not found in archive").
+fn tar_extract_member_command(archive: String, into_directory: String, member: String) -> ArgvCommand {
+  argv_command(
+    program: tar_program(),
+    arguments: ["-xf", archive, "-C", into_directory, "--", member],
+  )
+}
+
 // EXTRACT EXACTLY THE LISTED MEMBERS INTO A DIRECTORY: -C first, so every member lands beneath it
 // under its archived name; -T names the members; --no-recursion and --verbatim-files-from as on
 // create. A listed name the archive does not hold makes tar exit nonzero.

@@ -363,6 +363,24 @@ type WorkOutcome
   | WorkRefusedByInfrastructure { identity: String, cause: WorkInfrastructureRefusal }
   | WorkCancelled { identity: String, detail: String }
   | WorkOutputMismatch { identity: String, detail: String }
+  // THE SEAT'S LEASE RAN OUT, which is not the command failing. A compute seat is a termed lease (gunbc.design_ruling
+  // compute_seat_is_a_termed_lease_evicted_at_expiry_2026_11_29), and the term ends the work wherever it has got to:
+  // before the unit was submitted, at the unit's own start check, or by the manager stopping a running unit at its
+  // RuntimeMaxSec=. Each is its own stage, because a caller retrying the request needs to know whether any work ran.
+  | WorkLeaseExpired { identity: String, stage: WorkLeaseExpiryStage, detail: String }
+
+type WorkLeaseExpiryStage
+  = ExpiredBeforeLaunch
+  | ExpiredBeforeStart
+  | ExpiredWhileRunning
+
+fn work_lease_expiry_stage_wire(s: WorkLeaseExpiryStage) -> String {
+  match s {
+    ExpiredBeforeLaunch => "before_launch"
+    ExpiredBeforeStart => "before_start"
+    ExpiredWhileRunning => "while_running"
+  }
+}
 
 // Infrastructure refusals are typed and counted, never a widen: a producer already holds the lease
 // (the caller attaches later, it does not start a second build), the host cannot back the memory
@@ -416,6 +434,21 @@ type WorkInfrastructureRefusal
   // can ever show -- so the refusal is reported as itself, not folded into a systemd-run argument refusal
   // that did not happen.
   | SeatStopObservationUnrenderable { detail: String }
+  // The seat's lease bound -- its start check, start and stop timeouts and runtime -- could not be rendered as unit
+  // settings, and a leased seat started without them is one the ledger may hand to another while it still runs.
+  | SeatLeaseUnrenderable { detail: String }
+  // THE REQUEST NAMES ISOLATION NO REALIZATION OF THIS PROVIDER GIVES FOR ITS OPERATION. Refused before any lease or
+  // seat, and never produced under a weaker profile: `missing` is the guarantees the nearest realization lacks, and
+  // `reason` says why the realization that would give them does not serve this operation.
+  | IsolationUnrealized { missing: String, reason: String }
+  // THE REQUEST'S ISOLATION PROFILE LISTS ONE GUARANTEE TWICE. A profile is a set carried as a list, so the repeat is an
+  // authoring defect rather than a second requirement; it is refused before any key is derived, never collapsed onto
+  // the profile that lists it once (product.fabric.isolation isolation_profile_canonicity).
+  | IsolationRequirementDuplicated { guarantee: String }
+  // THE DEDICATED KERNEL WAS SELECTED AND DID NOT RUN THE WORK: its inputs could not be staged, the VMM could not open
+  // the kvm device or failed, or the guest wrote no result. It is the realization's failure, never the work's, so it
+  // is not WorkFailed; `readback` is the VM's own word (gunbc.compute.vm vm_readback_word, or `not-staged`).
+  | DedicatedKernelRefused { readback: String, detail: String }
 
 fn work_outcome_identity(o: WorkOutcome) -> String {
   match o {
@@ -424,6 +457,7 @@ fn work_outcome_identity(o: WorkOutcome) -> String {
     WorkRefusedByInfrastructure { identity, cause: _ } => identity
     WorkCancelled { identity, detail: _ } => identity
     WorkOutputMismatch { identity, detail: _ } => identity
+    WorkLeaseExpired { identity, stage: _, detail: _ } => identity
   }
 }
 
@@ -437,6 +471,7 @@ type WorkEnding
   | WorkEndedRefusedByInfrastructure
   | WorkEndedCancelled
   | WorkEndedOutputMismatch
+  | WorkEndedLeaseExpired
 
 fn work_outcome_ending_of(o: WorkOutcome) -> WorkEnding {
   match o {
@@ -445,6 +480,7 @@ fn work_outcome_ending_of(o: WorkOutcome) -> WorkEnding {
     WorkRefusedByInfrastructure { identity: _, cause: _ } => WorkEndedRefusedByInfrastructure
     WorkCancelled { identity: _, detail: _ } => WorkEndedCancelled
     WorkOutputMismatch { identity: _, detail: _ } => WorkEndedOutputMismatch
+    WorkLeaseExpired { identity: _, stage: _, detail: _ } => WorkEndedLeaseExpired
   }
 }
 
@@ -455,6 +491,7 @@ fn work_ending_wire(e: WorkEnding) -> String {
     WorkEndedRefusedByInfrastructure => "refused_by_infrastructure"
     WorkEndedCancelled => "cancelled"
     WorkEndedOutputMismatch => "output_mismatch"
+    WorkEndedLeaseExpired => "lease_expired"
   }
 }
 
@@ -464,6 +501,7 @@ fn work_ending_decode(word: String) -> WorkEnding? {
   else if word == work_ending_wire(e: WorkEndedRefusedByInfrastructure) { Present { value: WorkEndedRefusedByInfrastructure } }
   else if word == work_ending_wire(e: WorkEndedCancelled) { Present { value: WorkEndedCancelled } }
   else if word == work_ending_wire(e: WorkEndedOutputMismatch) { Present { value: WorkEndedOutputMismatch } }
+  else if word == work_ending_wire(e: WorkEndedLeaseExpired) { Present { value: WorkEndedLeaseExpired } }
   else { none }
 }
 
@@ -494,6 +532,14 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
       join(["the unit was never launched: the systemd-run builder refused the invocation, so there is no exit to report: ", systemd_run_option_words_refused_cause_detail(cause: cause)], "")
     SeatStopObservationUnrenderable { detail } =>
       join(["the unit was never launched: its stop hook could not be rendered, and a seat that starts without an observable end is the defect this route exists to close, not a seat to start anyway: ", detail], "")
+    SeatLeaseUnrenderable { detail } =>
+      join(["the unit was never launched: its lease bound could not be rendered, and a leased seat that starts without its start check and runtime bound could outlive the term the ledger frees it at: ", detail], "")
+    IsolationUnrealized { missing, reason } =>
+      join(["the request requires isolation this provider does not realize for its operation (", missing, "): ", reason, "; it is refused rather than produced under a weaker profile"], "")
+    IsolationRequirementDuplicated { guarantee } =>
+      join(["the request's isolation profile lists ", guarantee, " more than once; a profile is a set of guarantees, so it is refused rather than read as the profile that lists it once"], "")
+    DedicatedKernelRefused { readback, detail } =>
+      join(["the dedicated kernel did not run the work (", readback, "): ", detail], "")
     UnitMemoryGrantExceeded { class, granted, peak_upper, grant_was_ceiling } =>
       join(["the unit was OOM-killed at its memory grant: class ", class, " was granted ", to_string(value: kibibyte_count(k: granted)),
         " KiB and its manager reported a peak of ", match peak_upper { Present { value: k } => join(["at most ", to_string(value: kibibyte_count(k: k)), " KiB"], "")  Absent => "NOTHING (no Memory peak line was reported)" },
@@ -545,6 +591,10 @@ fn work_outcome_json_with(o: WorkOutcome, subject_members: List<JsonKeyValue>, o
       json_kv(key: "detail", value: json_string(s: detail)),
     ]
     WorkOutputMismatch { identity: _, detail } => [
+      json_kv(key: "detail", value: json_string(s: detail)),
+    ]
+    WorkLeaseExpired { identity: _, stage, detail } => [
+      json_kv(key: "stage", value: json_string(s: work_lease_expiry_stage_wire(s: stage))),
       json_kv(key: "detail", value: json_string(s: detail)),
     ]
   }))

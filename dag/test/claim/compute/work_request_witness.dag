@@ -4,7 +4,8 @@ import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_null_sha1_object_id, git_object_id_wire_hex }
 import product.fabric.work { SourceManifestRef }
 import std.materialization_store_grant { DurableHostVolume }
-import gunbc.compute.compute_producer_lease { compute_producer_leases_reading_label }
+import gunbc.compute.compute_producer_lease { compute_producer_leases_reading_label, ComputeProducerHold }
+import std.durable_compare_and_set { cas_generation_first }
 import gunbc.compute.work_provider_local {
   NoPathVirtualization, UnitTermination, UnitAttemptCompleted, UnitAbsentAuthoritatively, UnitPopulated, UnitTerminationUnavailable,
   UnitPropertyReading, UnitObservations, unit_termination_decide,
@@ -15,7 +16,7 @@ import gunbc.compute.work_provider_local {
   ProvideResult, ProvideFresh, ProvideAttached, HostRecordStatus, HostRecordWritten, HostRecordLost,
   provide_result_host_record, provide_result_ending, provide_result_document, host_record_was_written, host_record_wire,
   compute_with_lost_host_record, provide_result_with_host_record, host_record_join,
-  ComputeLayout, compute_layout_in, compute_unit_properties,
+  ComputeLayout, compute_layout_in, compute_layout_holding, compute_unit_properties,
   LeaseDrop, LeaseDropped, LeaseNotDropped, compute_lease_drop_record, compute_stale_lease_note,
   compute_stuck_reservation_remedy,
   UnitLifecycleObservations, unit_lifecycle_decide, unit_population,
@@ -23,7 +24,7 @@ import gunbc.compute.work_provider_local {
   UnitPropertyReading, unit_property_from_shell,
 }
 import gunbc.compute.seat_cgroup_absence { SeatCgroupUnobservable }
-import gunbc.compute.unit_bounds { compute_kill_mode_property, compute_kill_mode_value }
+import gunbc.compute.unit_bounds { compute_kill_mode_property, compute_kill_mode_value, compute_unit_lease_bound_at }
 import extdeps.systemd.unit_file { KillModeControlGroup, systemd_kill_mode_wire }
 import extdeps.transports.shell { ShellExited, ShellSpawnRefused }
 import gunbc.compute.attempt_lifecycle {
@@ -46,12 +47,22 @@ import std.materialization_provider {
 }
 import std.measure { byte_size }
 import gunbc.compute.work_provider_local {
-  compute_work_identity, compute_execution_identity, compute_toolchain_decide, ToolchainObserved, ToolchainObservationRefused,
+  compute_work_identity, compute_shared_os_isolation, compute_isolation_admission, compute_execution_identity, compute_toolchain_decide, ToolchainObserved, ToolchainObservationRefused,
   ComputeExecOk, ComputeExecFailed, compute_materialization_plan, ComputeMaterializationPlanned, ComputeMaterializationRefused,
   ComputeMemoized, ComputeRecomputed, compute_store_read_decide, ComputeStoreServed, ComputeStoreAbsent, ComputeStoreRefused,
   ComputeStoreNotConsulted, compute_operation_env, compute_command_argv, is_compute_command_refused,
   compute_command_argv_words_of, NoComputeDependency,
   compute_dependency_decide, ComputeDependencyResolved, ComputeDependencyRefused,
+  compute_dedicated_kernel_isolation, compute_select_realization, ComputeRealizationSelection, ComputeRealizationSelected, ComputeIsolationUnrealized,
+  ComputeOnSharedOs, ComputeInDedicatedKernel, compute_vm_guest_words, VmGuestWords, VmGuestUnrealizable, compute_dependency_program,
+  compute_vm_verdict, ComputeVmVerdict, ComputeVmCommandSucceeded, ComputeVmEnded, ComputeUnitRun, ComputeExec,
+}
+import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel, DefaultDenyEgress, isolation_guarantee_label }
+import product.fabric.work { isolation_material }
+import gunbc.compute.vm { VmReadback, VmKvmAbsent, VmVmmFailed, VmGuestNoResult, VmCommandFailed, VmCommandSucceeded }
+import extdeps.systemd.systemd_run {
+  SystemdRunWaitSummary, ServiceResultRead, SystemdServiceResult, ServiceResultExitCode, ServiceResultSuccess, ServiceResultOomKill, ServiceResultTimeout,
+  MemoryPeakNotReported, SummaryNoInvocation,
 }
 import std.materialization_object {
   StoreLookupMiss, StoreLookupRefused, StoreLookupObjectMalformed,
@@ -59,11 +70,11 @@ import std.materialization_object {
 }
 import extdeps.realization.materialization_store_local { LocalStorePartsLookup }
 import std.content_hash { content_hash_tagged_structural }
-import gunbc.compute.work_request {
+import gunbc.compute.work_request { WorkLeaseExpired, ExpiredWhileRunning,
   ClaimDiffWindow, GunbcDriver, WorkSubject, GitTreeProvenance, WorkToolchainRequirement, AdmittedToolchain, work_toolchain_admitted, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, CargoRelease, CargoDebug,
   WorkToolchainIdentity, work_toolchain_observed, work_default_build, work_declared_outputs,
   DeclaredOutput, WorkOutputRoot, CheckoutRoot, TargetRoot,
-  WorkOutput, WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, HostComputeCapacityFull,
+  WorkOutput, WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, HostComputeCapacityFull, DedicatedKernelRefused, IsolationRequirementDuplicated, UnitMemoryGrantExceeded,
   work_outcome_wire, stored_outcome_decode, StoredOutcomeFound, StoredOutcomeUnreadable, stored_outcome_is_success,
 }
 
@@ -114,7 +125,7 @@ fn tc_default(rustc: String) -> AdmittedToolchain {
 }
 
 fn key_with(subject: WorkSubject, op: WorkOperation, toolchain: AdmittedToolchain) -> String {
-  serialize_content_hash(hash: request_key(req: ComputeWorkRequest { subject: subject, operation: op, toolchain: toolchain })) as String
+  serialize_content_hash(hash: request_key(req: ComputeWorkRequest { subject: subject, operation: op, toolchain: toolchain, isolation: compute_shared_os_isolation })) as String
 }
 
 data tree_a: String = "1111111111111111111111111111111111111111"
@@ -208,7 +219,7 @@ test fn the_execution_identity_reads_the_host_triple_and_refuses_without_one() -
 }
 
 fn req(subject: WorkSubject, op: WorkOperation, rustc: String) -> ArtifactRequest {
-  ComputeWorkRequest { subject: subject, operation: op, toolchain: tc_default(rustc: rustc) }
+  ComputeWorkRequest { subject: subject, operation: op, toolchain: tc_default(rustc: rustc), isolation: compute_shared_os_isolation }
 }
 
 fn key(subject: WorkSubject, op: WorkOperation, rustc: String) -> String {
@@ -228,7 +239,7 @@ test fn the_provider_identity_is_the_admitted_store_address_digest() -> Bool {
     Admitted { address } =>
       content_hash_equal(
         left: evaluation_store_address_digest(address: address),
-        right: match sha256_hex_digest(hex: compute_work_identity(subject: subject, op: work_default_build(), toolchain: tc_default(rustc: "rustc 1.90.0"))) {
+        right: match sha256_hex_digest(hex: compute_work_identity(subject: subject, op: work_default_build(), toolchain: tc_default(rustc: "rustc 1.90.0"), isolation: compute_shared_os_isolation)) {
           Present { value: digest } => as_content_hash_cryptographic(digest: digest)
           Absent => request_key(req: request)
         }
@@ -487,6 +498,7 @@ test fn the_attempt_completion_fact_is_not_the_works_ending() -> Bool {
     && compute_attempt_completed(outcome: WorkOutputMismatch { identity: "a", detail: "d" })
     && !compute_attempt_completed(outcome: WorkFailed { identity: "a", exit_code: 1, log_path: "/l" })
     && !compute_attempt_completed(outcome: WorkCancelled { identity: "a", detail: "d" })
+    && !compute_attempt_completed(outcome: WorkLeaseExpired { identity: "a", stage: ExpiredWhileRunning, detail: "d" })
     && !compute_attempt_completed(outcome: WorkRefusedByInfrastructure { identity: "a", cause: HostComputeCapacityFull { wire: "pool-full" } })
 }
 
@@ -698,11 +710,16 @@ test fn the_lifecycle_verdict_has_four_states_and_unknown_carries_why() -> Bool 
 // unconditionally goes red, while the word itself is free to stay.
 //
 // AND THE REMEDY IS ASSERTED TO NAME A ROUTE THAT EXISTS. A refusal whose remedy names a
-// capability nobody built decays into advice; this one names compute_recover_cli, and the
-// assertion is here so that deleting the door makes this cell red rather than leaving the text
-// pointing at nothing.
+// capability nobody built decays into advice; this one names the lease term
+// (gunbc.compute.compute_seat_term compute_seat_term), and the assertion is here so that
+// deleting or renaming it makes this cell red rather than leaving the text pointing at nothing.
 test fn an_undropped_lease_is_recorded_and_never_becomes_the_works_verdict() -> Bool {
-  let layout = compute_layout_in(instance: srv1_live_dashboard_instance(), store_root: DurableHostVolume, identity_hex: "abc")
+  // A lease that could not be dropped is one this layout HOLDS (an unheld layout answers LeaseNeverTaken), and the
+  // note names the identity the hold was taken under -- the request key, here distinct from the layout's execution
+  // identity, so a note re-derived from layout.identity_hex is false.
+  let layout = compute_layout_holding(
+    layout: compute_layout_in(instance: srv1_live_dashboard_instance(), store_root: DurableHostVolume, identity_hex: "abc.occurrence.1"),
+    hold: ComputeProducerHold { identity: "abc", owner: "witness\n", generation: cas_generation_first() })
   let succeeded = WorkSucceeded { identity: "abc", outputs: [], log_path: "/l" }
   let document = work_outcome_wire(o: succeeded, subject: tree(hex: tree_a), op: work_default_build())
   let settled = ProvideFresh { outcome: succeeded, document: document, host_record: HostRecordWritten }
@@ -714,7 +731,8 @@ test fn an_undropped_lease_is_recorded_and_never_becomes_the_works_verdict() -> 
   host_record_was_written(h: clean)
     && !host_record_was_written(h: stuck)
     && string_contains(s: host_record_wire(h: stuck), pattern: "STALE PRODUCER LEASE")
-    && string_contains(s: host_record_wire(h: stuck), pattern: compute_producer_leases_reading_label(reading: layout.leases, identity: layout.identity_hex))
+    && string_contains(s: host_record_wire(h: stuck), pattern: compute_producer_leases_reading_label(reading: layout.leases, identity: "abc"))
+    && !string_contains(s: host_record_wire(h: stuck), pattern: "abc.occurrence.1")
     && string_contains(s: host_record_wire(h: stuck), pattern: "EBUSY")
 
     && provide_result_ending(r: carried) == "succeeded"
@@ -723,7 +741,7 @@ test fn an_undropped_lease_is_recorded_and_never_becomes_the_works_verdict() -> 
 
     && string_contains(s: compute_stale_lease_note(layout: layout, error: "EBUSY"), pattern: "the attach is decided before this name is consulted")
     && string_contains(s: compute_stale_lease_note(layout: layout, error: "EBUSY"), pattern: "matters only to a request that must PRODUCE again")
-    && string_contains(s: compute_stuck_reservation_remedy, pattern: "compute_recover_cli")
+    && string_contains(s: compute_stuck_reservation_remedy, pattern: "compute_seat_term")
 }
 
 // THE DISCRIMINATING HALF, AND IT RUNS EVERYWHERE (review 69970). The claim below used to be
@@ -928,4 +946,196 @@ test fn a_dependency_read_refuses_an_absent_or_refused_build() -> Bool {
       ComputeDependencyRefused { detail } => string_contains(s: detail, pattern: "tampered")
       ComputeDependencyResolved { dependency: _ } => false
     })
+}
+
+// ── the realization ──────────────────────────────────────────────────────────────────────────────────
+
+fn req_isolated(subject: WorkSubject, op: WorkOperation, isolation: IsolationProfile) -> ArtifactRequest {
+  ComputeWorkRequest { subject: subject, operation: op, toolchain: tc_default(rustc: "rustc 1.90.0"), isolation: isolation }
+}
+
+// THE REQUIRED ISOLATION IS A DECLARED INPUT, SO TWO PROFILES ARE TWO KEYS. RED against a judgment contract that drops
+// the isolation input: the shared-OS and dedicated-kernel requests of one tree and operation would key alike, and a
+// record a shared-OS seat produced would be served to a request that named a dedicated kernel.
+test fn the_required_isolation_keys_a_compute_request_apart() -> Bool {
+  let subject = tree(hex: tree_a)
+  let op = CompileEntry { entry: "dag/x.dag" as FilePath }
+  let shared = serialize_content_hash(hash: request_key(req: req_isolated(subject: subject, op: op, isolation: compute_shared_os_isolation))) as String
+  let dedicated = serialize_content_hash(hash: request_key(req: req_isolated(subject: subject, op: op, isolation: compute_dedicated_kernel_isolation))) as String
+  shared != dedicated
+    && serialize_content_hash(hash: request_key(req: req_isolated(subject: subject, op: op, isolation: compute_shared_os_isolation))) as String == shared
+    && request_judgment_contract(req: req_isolated(subject: subject, op: op, isolation: compute_dedicated_kernel_isolation)).demand_identity.declared_inputs
+      |> any(i => (i.ref as String) == "compute_work.requirement.isolation")
+}
+
+// A PROFILE IS A SET, SO ITS ORDER IS NOT PART OF THE KEY AND A REPEAT IS REFUSED. RED against the list-order
+// encoding (isolation_material mapping profile.guarantees as listed): the two orderings below key apart, so one
+// requirement would hold two store records and a dedicated-kernel request written in the other order would miss the
+// one its twin produced. The second half is RED against an admission that reads the profile without the canonicity
+// scan: the repeated guarantee would reach the key instead of refusing.
+test fn one_isolation_requirement_in_two_orders_keys_alike_and_a_repeated_guarantee_refuses() -> Bool {
+  let subject = tree(hex: tree_a)
+  let op = CompileEntry { entry: "dag/x.dag" as FilePath }
+  let forward = IsolationProfile { guarantees: [FreshWritableRoot, DedicatedKernel, DefaultDenyEgress] }
+  let reversed = IsolationProfile { guarantees: [DefaultDenyEgress, DedicatedKernel, FreshWritableRoot] }
+  let repeated = IsolationProfile { guarantees: [DedicatedKernel, FreshWritableRoot, DedicatedKernel] }
+  let forward_key = serialize_content_hash(hash: request_key(req: req_isolated(subject: subject, op: op, isolation: forward))) as String
+  forward_key == serialize_content_hash(hash: request_key(req: req_isolated(subject: subject, op: op, isolation: reversed))) as String
+    && (isolation_material(profile: reversed) as String) == "isolation:fresh-writable-root,default-deny-egress,dedicated-kernel"
+    && forward_key != serialize_content_hash(hash: request_key(req: req_isolated(subject: subject, op: op, isolation: compute_dedicated_kernel_isolation))) as String
+    && duplicated_as(r: compute_isolation_admission(isolation: repeated), label: "dedicated-kernel")
+    && admitted_isolation(r: compute_isolation_admission(isolation: reversed))
+}
+
+fn duplicated_as(r: WorkInfrastructureRefusal?, label: String) -> Bool {
+  match r {
+    Present { value: cause } => match cause {
+      IsolationRequirementDuplicated { guarantee } => guarantee == label
+      _ => false
+    }
+    Absent => false
+  }
+}
+
+fn admitted_isolation(r: WorkInfrastructureRefusal?) -> Bool {
+  match r {
+    Present { value: _ } => false
+    Absent => true
+  }
+}
+
+fn selected_shared(s: ComputeRealizationSelection) -> Bool {
+  match s {
+    ComputeRealizationSelected { realization } => match realization { ComputeOnSharedOs => true  ComputeInDedicatedKernel => false }
+    ComputeIsolationUnrealized { missing: _, reason: _ } => false
+  }
+}
+
+fn selected_dedicated(s: ComputeRealizationSelection) -> Bool {
+  match s {
+    ComputeRealizationSelected { realization } => match realization { ComputeOnSharedOs => false  ComputeInDedicatedKernel => true }
+    ComputeIsolationUnrealized { missing: _, reason: _ } => false
+  }
+}
+
+fn unrealized_missing(s: ComputeRealizationSelection, label: String) -> Bool {
+  match s {
+    ComputeRealizationSelected { realization: _ } => false
+    ComputeIsolationUnrealized { missing, reason: _ } => count(missing) == 1 && missing |> all(g => isolation_guarantee_label(g: g) == label)
+  }
+}
+
+data realization_ops: List<WorkOperation> = [
+  BuildGunbcBinaries { profile: CargoRelease, bins: [GunbcDriver] },
+  CompileEntry { entry: "dag/x.dag" as FilePath },
+  RunClaims { entry: "dag/x.dag" as FilePath, functions: "f" as NonEmptyStr, hermetic: true, window: none },
+]
+
+// THE WEAKEST REALIZATION THAT GIVES EVERY REQUIRED GUARANTEE, AND A REFUSAL NAMING WHAT IS MISSING OTHERWISE. A shared-OS
+// profile runs on the shared OS for every operation; a dedicated-kernel profile runs in the VM only for the operation
+// that has a guest command (a compile) and refuses the others naming dedicated-kernel; a guarantee neither realization
+// gives refuses naming it. RED against a selection that admits a dedicated-kernel build (it would be produced on the
+// shared OS under a key that says dedicated-kernel) or one that sends a shared-OS request to the VM.
+test fn the_weakest_realization_that_gives_every_required_guarantee_is_selected() -> Bool {
+  let compile = CompileEntry { entry: "dag/x.dag" as FilePath }
+  realization_ops |> all(op => selected_shared(s: compute_select_realization(op: op, required: compute_shared_os_isolation)))
+    && selected_dedicated(s: compute_select_realization(op: compile, required: compute_dedicated_kernel_isolation))
+    && unrealized_missing(s: compute_select_realization(op: work_default_build(), required: compute_dedicated_kernel_isolation), label: "dedicated-kernel")
+    && unrealized_missing(s: compute_select_realization(op: RunClaims { entry: "dag/x.dag" as FilePath, functions: "f" as NonEmptyStr, hermetic: true, window: none }, required: compute_dedicated_kernel_isolation), label: "dedicated-kernel")
+    && unrealized_missing(s: compute_select_realization(op: compile, required: IsolationProfile { guarantees: [FreshWritableRoot, DedicatedKernel, DefaultDenyEgress] }), label: "default-deny-egress")
+}
+
+// A COMPILE IN THE DEDICATED KERNEL IS THE SHARED-OS COMPILE'S OWN WORDS, RUN FROM THE SOURCE DRIVE'S MOUNT WITH EVERY
+// ROOT RELATIVE TO IT: the drive is the commit's tree with no repository, so the root is the working directory, named
+// by relative roots of ordinary components (the seed's declared-base rule). The output is in the guest's scratch. RED
+// against a VM arm that spells the roots under the mount's absolute path or re-spells the compile (a second spelling
+// drifts). A claim run is refused, naming what the guest lacks: its `gunbc test` resolves a workspace root that neither
+// a repository nor a spawn-supplied root gives it.
+test fn a_compile_in_the_dedicated_kernel_reads_its_tree_from_the_source_drive() -> Bool {
+  (match compute_vm_guest_words(op: CompileEntry { entry: "dag/x.dag" as FilePath }, dependency: NoComputeDependency) {
+    VmGuestUnrealizable { reason: _ } => false
+    VmGuestWords { workdir, words } =>
+      workdir == "/run/gunbc/input/src"
+        && words == [compute_dependency_program(dependency: NoComputeDependency, bin: GunbcDriver), "compile", "--source-root", "dag", "--source-root", "src/v2",
+          "--entry", "dag/x.dag", "--output-dir", "/run/gunbc/scratch/out", "--target", "dag"]
+  }) && (match compute_vm_guest_words(op: RunClaims { entry: "dag/x.dag" as FilePath, functions: "f" as NonEmptyStr, hermetic: true, window: none }, dependency: NoComputeDependency) {
+    VmGuestUnrealizable { reason } => reason.contains("no declared workspace root")
+    VmGuestWords { workdir: _, words: _ } => false
+  })
+}
+
+fn vm_unit(exec: ComputeExec, result: SystemdServiceResult) -> ComputeUnitRun {
+  ComputeUnitRun {
+    exec: exec,
+    summary: SystemdRunWaitSummary { result: ServiceResultRead { result: result }, memory_peak: MemoryPeakNotReported { absence: SummaryNoInvocation } },
+    lease: none,
+    ended_at: none,
+  }
+}
+
+// A UNIT THE MANAGER STOPPED AT ITS SEAT'S RUNTIME BOUND: result timeout, the wait returning at the work deadline.
+fn vm_unit_stopped_at_its_term(exit_code: Int) -> ComputeUnitRun {
+  ComputeUnitRun {
+    exec: ComputeExecFailed { exit_code: exit_code, stdout: "c", stderr: "" },
+    summary: SystemdRunWaitSummary { result: ServiceResultRead { result: ServiceResultTimeout }, memory_peak: MemoryPeakNotReported { absence: SummaryNoInvocation } },
+    lease: compute_unit_lease_bound_at(work_deadline: 1000, now: 900),
+    ended_at: Present { value: 1000 },
+  }
+}
+
+fn vm_verdict(unit: ComputeUnitRun, guest: VmReadback) -> ComputeVmVerdict {
+  compute_vm_verdict(identity: "id", op: CompileEntry { entry: "dag/x.dag" as FilePath }, granted: kibibyte(count: 8388608), grant_was_ceiling: true, unit: unit, guest: guest, log_path: "log")
+}
+
+fn ended_refused_as(v: ComputeVmVerdict, readback: String) -> Bool {
+  match v {
+    ComputeVmCommandSucceeded => false
+    ComputeVmEnded { outcome } => match outcome {
+      WorkRefusedByInfrastructure { identity: _, cause } => match cause {
+        DedicatedKernelRefused { readback: r, detail: _ } => r == readback
+        _ => false
+      }
+      _ => false
+    }
+  }
+}
+
+// THE VM'S EXIT IS NEVER THE WORK'S. A unit that exited non-zero is the kvm probe or the VMM, so it refuses as the
+// realization's failure with the VM's own readback word; the guest's command exit, read from the result drive, is the
+// work's WorkFailed; a guest that wrote no result refuses; only a clean exit with a succeeded frame succeeds. RED
+// against a mapping that reads the unit's exit as the work's (a kvm-absent host would report the compile as failed
+// with exit 78) or that reads a no-result guest as a failure of the compile. A unit stopped at its seat's term is the
+// lease's end whatever the readback says (vm_verdict_is_expiry_while_running).
+test fn a_vm_seats_exit_is_the_realizations_and_the_guests_frame_is_the_works() -> Bool {
+  let console = "c"
+  ended_refused_as(v: vm_verdict(unit: vm_unit(exec: ComputeExecFailed { exit_code: 78, stdout: console, stderr: "" }, result: ServiceResultExitCode), guest: VmKvmAbsent { device: "/dev/kvm" as FilePath }), readback: "kvm-absent")
+    && ended_refused_as(v: vm_verdict(unit: vm_unit(exec: ComputeExecFailed { exit_code: 1, stdout: console, stderr: "" }, result: ServiceResultExitCode), guest: VmVmmFailed { exit: 1, console: console }), readback: "vmm-failed")
+    && ended_refused_as(v: vm_verdict(unit: vm_unit(exec: ComputeExecOk { stdout: console, stderr: "" }, result: ServiceResultSuccess), guest: VmGuestNoResult { detail: "the guest wrote no result", console: console }), readback: "no-result")
+    && match vm_verdict(unit: vm_unit(exec: ComputeExecOk { stdout: console, stderr: "" }, result: ServiceResultSuccess), guest: VmCommandFailed { attempt: "a" as NonEmptyStr, exit: 3, console: console }) {
+      ComputeVmEnded { outcome } => match outcome { WorkFailed { identity: _, exit_code: e, log_path: _ } => e == 3  _ => false }
+      ComputeVmCommandSucceeded => false
+    }
+    && match vm_verdict(unit: vm_unit(exec: ComputeExecOk { stdout: console, stderr: "" }, result: ServiceResultSuccess), guest: VmCommandSucceeded { attempt: "a" as NonEmptyStr, console: console }) {
+      ComputeVmCommandSucceeded => true
+      ComputeVmEnded { outcome: _ } => false
+    }
+    && match vm_verdict(unit: vm_unit(exec: ComputeExecFailed { exit_code: 137, stdout: console, stderr: "" }, result: ServiceResultOomKill), guest: VmVmmFailed { exit: 137, console: console }) {
+      ComputeVmEnded { outcome } => match outcome { WorkRefusedByInfrastructure { identity: _, cause } => match cause { UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling: _ } => true  _ => false }  _ => false }
+      ComputeVmCommandSucceeded => false
+    }
+    && vm_verdict_is_expiry_while_running(v: vm_verdict(unit: vm_unit_stopped_at_its_term(exit_code: 143), guest: VmVmmFailed { exit: 143, console: console }))
+}
+
+// A DEADLINE KILL IS THE LEASE'S END, NEVER A VMM FAILURE. The readback of a unit the manager stopped at its term is
+// VmVmmFailed (gunbc.compute.vm vm_readback does not see how the unit ended), and the caller-facing outcome must still
+// be WorkLeaseExpired while running: the seat's fold is read first and the readback does not override it. RED against
+// a compute_vm_verdict that lets the readback's word win over the seat's lease expiry.
+fn vm_verdict_is_expiry_while_running(v: ComputeVmVerdict) -> Bool {
+  match v {
+    ComputeVmEnded { outcome } => match outcome {
+      WorkLeaseExpired { identity: _, stage, detail: _ } => match stage { ExpiredWhileRunning => true  _ => false }
+      _ => false
+    }
+    ComputeVmCommandSucceeded => false
+  }
 }

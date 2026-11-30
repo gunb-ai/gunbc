@@ -204,6 +204,10 @@ mod required_regen_host;
 // `gunbc.target_invocation_seed_growth`.
 pub mod cgroup_memory;
 pub mod user_work_scope;
+// The build slice the executable is compiled from and its identity, ONE spelling: build.rs includes
+// this same file to stamp the identity, and `gunbc test` re-derives it over its checkout. Enrolled in
+// `gunbc.target_invocation_seed_growth`.
+pub mod build_slice_identity;
 
 #[path = "target_invocation_host.rs"]
 pub mod target_invocation_host;
@@ -11817,6 +11821,35 @@ pub struct MultiEntryIndex {
             ),
         >,
     >,
+    provider_layout: RefCell<Option<ProviderLayout>>,
+}
+
+pub(crate) type ProviderLayout = Rc<dyn Fn(&str) -> provider_acquire::PoolAnswer>;
+
+pub(crate) struct ParseWork {
+    intern_table: Rc<InternTable>,
+    parse_cache: std::collections::HashMap<String, ParseCacheEntry>,
+    normalize_diag_cache: std::collections::HashMap<String, Rc<im::Vector<Rc<ErrorNode>>>>,
+}
+
+impl MultiEntryIndex {
+    pub(crate) fn take_parse_work(&self) -> ParseWork {
+        ParseWork {
+            intern_table: self.intern_table.borrow().clone(),
+            parse_cache: std::mem::take(&mut *self.parse_cache.borrow_mut()),
+            normalize_diag_cache: std::mem::take(&mut *self.normalize_diag_cache.borrow_mut()),
+        }
+    }
+
+    pub(crate) fn adopt_parse_work(&self, work: ParseWork) {
+        *self.intern_table.borrow_mut() = work.intern_table;
+        *self.parse_cache.borrow_mut() = work.parse_cache;
+        *self.normalize_diag_cache.borrow_mut() = work.normalize_diag_cache;
+    }
+
+    pub(crate) fn answer_providers_from(&self, layout: ProviderLayout) {
+        *self.provider_layout.borrow_mut() = Some(layout);
+    }
 }
 
 #[track_caller]
@@ -20549,7 +20582,7 @@ pub(crate) fn collect_dag_files_tolerant(
 ///
 /// So locate the entry rather than assume a cwd: `process_workspace_root` is git-toplevel
 /// derived, hence identical in both worlds. Every workspace-root-relative entry goes through
-/// this typed boundary so `resolve_entry_graph_shared` sees one anchored spelling per entry —
+/// this typed boundary so the resolve sees one anchored spelling per entry —
 /// alternate spellings would resolve the same closure twice.
 ///
 /// Part of the `cli_run_runtime_workspace_root_plumbing` scaffold (see
@@ -20572,7 +20605,7 @@ fn resolve_workspace_entry(
     String,
 > {
     let anchored = process_workspace_root().join(entry.0);
-    resolve_entry_graph_shared(source_roots, &anchored.to_string_lossy())
+    demand_acquire::resolve_entry_graph_demand_acquired(source_roots, &anchored.to_string_lossy())
 }
 
 fn parse_reads_live_tree_disposition(
@@ -20855,16 +20888,65 @@ pub fn claim_route_module_paths(
 /// not applied: that is the `//:required` aggregate's question, and this route answers what a
 /// named claim OBSERVED, the distinction `gunbc.target_invocation` keeps for every direct
 /// invocation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaimSelectionScope {
+    pub module_segments: Vec<String>,
+    pub beneath: bool,
+}
+
+fn claim_route_admitted_roots(source_roots: &[String]) -> Result<Vec<String>, String> {
+    let workspace = std::env::current_dir()
+        .map_err(|e| format!("cause=ClaimRouteWorkspaceUnresolved detail=\"{e}\""))?;
+    let base = workspace
+        .canonicalize()
+        .unwrap_or_else(|_| workspace.clone());
+    let checkout = workspace_root();
+    let checkout = checkout.canonicalize().unwrap_or(checkout);
+    let mut admitted: Vec<String> = Vec::new();
+    for root in source_roots {
+        let spelled = std::path::Path::new(root.as_str());
+        let candidate = if spelled.is_absolute() {
+            spelled.to_path_buf()
+        } else {
+            base.join(spelled)
+        };
+        let canonical = match candidate.canonicalize() {
+            Ok(real) if real.is_dir() && real.starts_with(&base) => {
+                real.strip_prefix(&checkout).ok().map(|rel| {
+                    if rel.as_os_str().is_empty() {
+                        ".".to_string()
+                    } else {
+                        rel.to_string_lossy().replace('\\', "/")
+                    }
+                })
+            }
+            _ => None,
+        };
+        let Some(canonical) = canonical else {
+            return Err(format!(
+                "cause=ClaimRouteSourceRootOutsideWorkspace root={root} \
+                 workspace={} — --source-root names the claim corpus relative to the \
+                 checkout; a root that is not a directory under it (absolute outside, \
+                 escaping, or absent) is a refusal at the option's admission, not a \
+                 fallback to the default corpus and not a panic.",
+                base.display()
+            ));
+        };
+        if !admitted.contains(&canonical) {
+            admitted.push(canonical);
+        }
+    }
+    Ok(admitted)
+}
+
 pub fn run_claim_route(
     source_roots: &[String],
+    scopes: &[ClaimSelectionScope],
     module_selected: &dyn Fn(&str) -> bool,
     claim_selected: &dyn Fn(&str, &str) -> bool,
     execution_mode: v1_interpreter::ExecutionMode,
     fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
 ) -> Result<Vec<ClaimRouteMember>, String> {
-    // The ONE module-index walk, taken fallibly: an unreadable source is no observation, not a
-    // wrong label and not a failed claim. The walk fills the shared path-index cache on success,
-    // so the resolves below read it instead of walking again.
     // THE OPTION'S OWN ADMISSION, TAKEN BEFORE ANY WORK. `--source-root` is an option this change
     // adds, so its admission is this change's to own: a corpus root the route cannot read -- an
     // absolute path outside the checkout, a traversal out of it, or a path that is not a directory
@@ -20873,56 +20955,14 @@ pub fn run_claim_route(
     // `repo_relative_path_normalized: ... is not under ...` with rc=101), and never a quiet
     // fallback to the default corpus: a route that cannot honour the corpus it was asked to read
     // refuses rather than reading another one and reporting the standing anyway.
-    {
-        let workspace = std::env::current_dir()
-            .map_err(|e| format!("cause=ClaimRouteWorkspaceUnresolved detail=\"{e}\""))?;
-        let base = workspace
-            .canonicalize()
-            .unwrap_or_else(|_| workspace.clone());
-        for root in source_roots {
-            let spelled = std::path::Path::new(root.as_str());
-            let candidate = if spelled.is_absolute() {
-                spelled.to_path_buf()
-            } else {
-                base.join(spelled)
-            };
-            let under = match candidate.canonicalize() {
-                Ok(real) => real.is_dir() && real.starts_with(&base),
-                Err(_) => false,
-            };
-            if !under {
-                return Err(format!(
-                    "cause=ClaimRouteSourceRootOutsideWorkspace root={root} \
-                     workspace={} — --source-root names the claim corpus relative to the \
-                     checkout; a root that is not a directory under it (absolute outside, \
-                     escaping, or absent) is a refusal at the option's admission, not a \
-                     fallback to the default corpus and not a panic.",
-                    base.display()
-                ));
-            }
-        }
-    }
-    if let Err(refusals) = entry_resolve::try_with_module_path_index(source_roots) {
-        return Err(format!(
-            "{} unreadable claim source(s) — no observation:\n  {}",
-            refusals.len(),
-            refusals
-                .iter()
-                .map(ModuleIndexRefusal::rendered)
-                .collect::<Vec<_>>()
-                .join("\n  ")
-        ));
-    }
-    let index = entry_resolve::try_process_shared_index(source_roots)?;
-    let mut selected: Vec<(&String, &Rc<v1_compiler_compile::SourceFile>)> = index
-        .source_files
-        .iter()
-        .filter(|(module_path, _)| module_selected(module_path))
-        .collect();
+    let source_roots = &claim_route_admitted_roots(source_roots)?;
+    let (acquisition, selected_sources) =
+        demand_acquire::claim_route_acquisition(source_roots, scopes, module_selected)?;
+    let selected: Vec<(&String, &Rc<v1_compiler_compile::SourceFile>)> =
+        selected_sources.iter().map(|(m, sf)| (m, sf)).collect();
     if selected.is_empty() {
         return Ok(Vec::new());
     }
-    selected.sort_by(|a, b| a.0.cmp(b.0));
     let module_for_path: std::collections::HashMap<String, String> = selected
         .iter()
         .map(|(m, sf)| (sf.path.replace('\\', "/"), (*m).clone()))
@@ -20969,17 +21009,18 @@ pub fn run_claim_route(
         // `outcome=`). A resolve finding is not a claim that evaluated and did not hold. Only a source
         // that cannot be enumerated AT ALL still refuses the whole route (above) -- never an unobserved
         // row for a claim we cannot name.
-        let resolved = match resolve_entry_with_index_typed(&index, &entry) {
-            Err(refusal) => Err(refusal),
-            Ok((graph, source_indices)) => match closure_subject_for_entry(&index, &entry) {
-                // The entry resolved; only the reference-closure subject read then failed. That is
-                // not the corpus's own name/type diagnostic, so it falls toward no observation.
-                Err(e) => Err(entry_resolve::EntryResolveRefusal::ResolveInfrastructure {
-                    message: format!("closure subject {entry}: {e}"),
-                }),
-                Ok(closure_subject) => Ok(((graph, source_indices), closure_subject)),
-            },
-        };
+        let entry_source = selected
+            .iter()
+            .find(|(m, _)| **m == module_path)
+            .map(|(_, sf)| (*sf).clone())
+            .ok_or_else(|| {
+                format!(
+                    "cause=FloorDiscoveryEntryOutsideSubject entry={entry} module={module_path}"
+                )
+            })?;
+        let resolved = acquisition
+            .resolve_entry(&module_path, &entry_source)
+            .map(|r| ((r.graph, r.source_indices), r.closure_subject));
         match resolved {
             Err(refusal) => {
                 for function in functions {

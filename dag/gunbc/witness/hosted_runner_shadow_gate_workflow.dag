@@ -38,7 +38,6 @@ import gunbc.compute.remote_build_client { remote_gate_exit_code, GateNoHostAdmi
 import gunbc.source_layout { layout_tree_directory, LayoutTreeDag, LayoutTreeV2 }
 import std.integer { int_to_decimal_string }
 import gunbc.generated_artifact { HostedRunnerShadowGateYamlArtifact }
-import gunbc.generated_workflow_provenance { generated_workflow_provenance_header, GeneratedWorkflowProvenanceHeaderProduced, GeneratedWorkflowProvenanceHeaderNotApplicable }
 import gunbc.emitted_subject_build_gate { EmittedSubjectBuildRow, emitted_subject_build_rows, emitted_subject_build_label_text }
 import gunbc.tailscale_ci_oauth_client {
   ci_oauth_client_id, ci_oauth_client_tags, tailscale_oauth_client_secret_ref,
@@ -54,6 +53,9 @@ import gunbc.secret_provision { secret_ref_pin_version }
 import gunbc.auth.bearer_header_file { gunbc_ci_auth_header_file_write_command_to }
 import gunbc.fleet.fleet_workflow_steps { ci_wif_auth_step_for }
 import extdeps.cloud.gcp.secret_ref { secret_ref_access_url }
+import gunbc.ci.ci_yaml_validate { ci_yml_parses }
+import gunbc.generated_artifact { artifact_path }
+import gunbc.generated_artifact_production { ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, GeneratedWorkflowProvenance, ArtifactGenerated, generated_workflow_provenance_header, GeneratedWorkflowProvenanceHeaderProduced, GeneratedWorkflowProvenanceHeaderNotApplicable }
 
 // THE HOSTED-RUNNER SHADOW GATE: a NON-required GitHub Actions job on a standard GitHub-hosted
 // runner that joins the tailnet and drives the gunbc remote build for every required-gate row.
@@ -498,9 +500,9 @@ fn shadow_gate_remote_build_step() -> Step {
     run: shadow_gate_plumbing_proof_run(),
     shell: Present { value: Bash },
     working_directory: none,
-    env: Present { value: concat(shadow_gate_push_credential_env(), [
+    env: Present { value: [
       kv(key: shadow_gate_pattern_env, value: yaml_string(s: shadow_gate_pattern_input_expression)),
-    ]) },
+    ] },
     if_condition: none,
     continue_on_error: none,
     timeout_minutes: none
@@ -579,7 +581,7 @@ fn shadow_gate_remote_gate_step(row: EmittedSubjectBuildRow) -> Step {
     },
     shell: Present { value: Bash },
     working_directory: none,
-    env: Present { value: shadow_gate_push_credential_env() },
+    env: none,
     if_condition: none,
     continue_on_error: none,
     timeout_minutes: none
@@ -596,27 +598,14 @@ fn shadow_gate_remote_build_steps() -> List<Step> {
   )
 }
 
-// ── THE PUSH CREDENTIAL (narrowly scoped; the granting decision is the ruling cited below) ───────
-// #gunbc.design_ruling::hosted_shadow_gate_push_credential_scoped_write_2026_11_22
+// ── NO PUSH CREDENTIAL ───────────────────────────────────────────────────────────────────────────
 //
-// The protocol's hidden-ref push (remote_build_client_source_ref / remote_build_client_push_argv:
-// ONLY refs/remote-build/<commit>.<millis>, a one-level hidden ref the client deletes after the
-// request) authenticates with the job's own GITHUB_TOKEN, so this dispatch@main-only job holds
-// contents: write. Scope holds it honest: checkout keeps persist-credentials: false (nothing enters
-// .git/config), the token rides ONLY the three remote-build client steps' env (not job env, not any
-// other step), the helper is injected through git's own GIT_CONFIG_* environment mechanism so no
-// file is written at all, and branch protection still guards main. A public repository means the
-// push can exfiltrate nothing that read access could not already reach.
-fn shadow_gate_push_credential_env() -> List<YamlKeyValue> {
-  [
-    kv(key: "GIT_CONFIG_COUNT", value: yaml_string(s: "2")),
-    kv(key: "GIT_CONFIG_KEY_0", value: yaml_string(s: "credential.https://github.com/.helper")),
-    kv(key: "GIT_CONFIG_VALUE_0", value: yaml_string(s: "")),
-    kv(key: "GIT_CONFIG_KEY_1", value: yaml_string(s: "credential.https://github.com/.helper")),
-    kv(key: "GIT_CONFIG_VALUE_1", value: yaml_string(s: "!f(){ echo username=x-access-token; echo password=$GITHUB_TOKEN; };f")),
-    kv(key: "GITHUB_TOKEN", value: yaml_string(s: "${{ secrets.GITHUB_TOKEN }}")),
-  ]
-}
+// The remote-build client's default source delivery is a git bundle on the ssh leg it already opens
+// (gunbc.compute.remote_build, how the source reaches the serving host), so its steps push nothing to
+// GitHub and this job holds no write on the repository and no token in any step's env. The hidden-ref
+// push that gunbc.design_ruling::hosted_shadow_gate_push_credential_scoped_write_2026_11_22 admitted a
+// credential for is now reached only by a caller that names --arg source_delivery=github, and no step
+// here names it; a step that did would fail at its push, loudly, rather than be handed a credential.
 
 // ── THE BUILD STEPS (hosted prelude: checkout, build gunbc) ──────────────────────────────────────
 //
@@ -663,13 +652,11 @@ fn shadow_gate_job() -> Job {
     if_condition: Present { value: shadow_gate_main_job_if },
     needs: shadow_gate_main_job_needs,
     outputs: none,
-    // contents: write exists for ONE effect: the remote-build client's hidden-ref push
-    // (refs/remote-build/<commit>.<millis> only -- see shadow_gate_push_credential_env); branch
-    // protection still guards main and the job is dispatch@main-only. id-token: write belongs to
-    // exactly one step -- the WIF auth step -- and the pin (hosted_ci_secrets_attribute_condition)
-    // bounds who can answer it.
+    // contents: read is checkout's; nothing in this job writes to the repository (no push
+    // credential, above). id-token: write belongs to exactly one step -- the WIF auth step -- and the
+    // pin (hosted_ci_secrets_attribute_condition) bounds who can answer it.
     permissions: Present { value: WorkflowPermissions {
-      contents: Present { value: PermWrite },
+      contents: Present { value: PermRead },
       pull_requests: none,
       issues: none,
       actions: none,
@@ -743,17 +730,10 @@ fn shadow_gate_generated_header() -> String {
       "# HAND-SHELL GATE: run: steps are scaffold strings; dissolution trigger is v2.workflow.bash_emit / bash_emit_stmts (#5828).\n",
       "# DISSOLUTION (fail-closed): this carrier DISSOLVES WHEN "
     ),
-    concat(
-      concat(dissolution_description(condition: shadow_gate_dissolution), ".\n"),
-      shadow_gate_push_credential_header_note
-    )
+    concat(dissolution_description(condition: shadow_gate_dissolution), ".\n")
   )
 }
 
-// The push-credential fact, carried at the bytes boundary where it is reviewed: WHAT may be pushed
-// (protocol-bounded hidden refs), HOW far the permission reaches (client steps' env only), and that
-// main stays guarded. The operator scoped it; the record belongs on the artifact.
-data shadow_gate_push_credential_header_note: String = "# PUSH CREDENTIAL (gunbc.design_ruling::hosted_shadow_gate_push_credential_scoped_write_2026_11_22, decided 2026-11-22): the remote-build client pushes ONLY hidden refs refs/remote-build/<commit>.<millis> (gunbc.compute.remote_build_client remote_build_client_source_ref), deleted after the request; contents: write is held by this dispatch@main-only job and the token rides ONLY the client steps' env (GIT_CONFIG_* helper, never .git/config); checkout persists no credential; branch protection still guards main.\n"
 
 fn expected_hosted_runner_shadow_gate_yml_with(workflow: Workflow) -> ShadowGateWorkflowGenerationOutcome {
   match admit_workflow_action_uses(workflow: workflow) {
@@ -785,7 +765,7 @@ fn expected_hosted_runner_shadow_gate_yml_with(workflow: Workflow) -> ShadowGate
 //     --function shadow_gate_emit_cli
 
 fn shadow_gate_emit_cli() -> ProcessExit {
-  match generated_workflow_provenance_header(a: HostedRunnerShadowGateYamlArtifact) {
+  match generated_workflow_provenance_header(provenance: hosted_runner_shadow_gate_yaml_artifact_production.provenance) {
     GeneratedWorkflowProvenanceHeaderProduced { content: header } =>
       match expected_hosted_runner_shadow_gate_yml() {
         ShadowGateWorkflowGenerated { content } => {
@@ -795,6 +775,27 @@ fn shadow_gate_emit_cli() -> ProcessExit {
         ShadowGateWorkflowGenerationRefused { reason } => ExitFailure { code: 1, reason: reason }
       }
     GeneratedWorkflowProvenanceHeaderNotApplicable =>
-      ExitFailure { code: 1, reason: "gunbc.generated_workflow_provenance has no provenance row for HostedRunnerShadowGateYamlArtifact: the commit-policy admission requires one (fail-closed)" }
+      ExitFailure { code: 1, reason: "hosted_runner_shadow_gate_yaml_artifact_production carries no provenance for HostedRunnerShadowGateYamlArtifact: the commit-policy admission requires one (fail-closed)" }
   }
+}
+
+fn hosted_runner_shadow_gate_yaml_artifact_generated() -> ArtifactGenerationOutcome {
+  match expected_hosted_runner_shadow_gate_yml() {
+      ShadowGateWorkflowGenerated { content } => ArtifactGenerated { content: content }
+      ShadowGateWorkflowGenerationRefused { reason } => ArtifactGenerationRefused { reason: reason }
+    }
+}
+
+fn hosted_runner_shadow_gate_yaml_artifact_extra_valid(_generated: ArtifactGenerationOutcome) -> Bool {
+  ci_yml_parses(path: artifact_path(a: HostedRunnerShadowGateYamlArtifact))
+}
+
+data hosted_runner_shadow_gate_yaml_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
+  artifact: HostedRunnerShadowGateYamlArtifact,
+  generate: hosted_runner_shadow_gate_yaml_artifact_generated,
+  extra_valid: hosted_runner_shadow_gate_yaml_artifact_extra_valid,
+  provenance: Present { value: GeneratedWorkflowProvenance {
+    generator: "gunbc.witness.hosted_runner_shadow_gate_workflow expected_hosted_runner_shadow_gate_yml",
+    authority: "gunbc.witness.hosted_runner_shadow_gate_workflow shadow_gate_workflow",
+  } },
 }

@@ -83,7 +83,7 @@ import gunbc.dispatch_attempt_launch {
   prepared_attempt_executor_origin,
   DispatchExecutorOrigin,
 }
-import gunbc.roadmap.roadmap_dispatch_actuator { DispatchExecutorRequest, ExecutorDefault, dispatch_actuator_selection_for_request, DispatchWorkerRun, DispatchWorkerFirst, DispatchWorkerResumed, DispatchWorkerContinuedFrom, DispatchAttemptSelection, DispatchAttemptPrepared, DispatchAttemptSelectionRefused, dispatch_harness_attempt_selection, prepared_attempt_provider, RecordedAttemptFingerprint, dispatch_tmux_session_scope_for_recorded, filter_dispatch_tmux_sessions, dispatch_node_id_from_session_name, dispatch_review_unit_name, dispatch_review_unit_command, dispatch_audit_unit_name, dispatch_audit_unit_command, dispatch_unit_exec_argv }
+import gunbc.roadmap.roadmap_dispatch_actuator { DispatchExecutorRequest, ExecutorDefault, dispatch_actuator_selection_for_request, DispatchWorkerRun, DispatchWorkerFirst, DispatchWorkerResumed, DispatchWorkerContinuedFrom, DispatchAttemptSelection, DispatchAttemptPrepared, DispatchAttemptSelectionRefused, prepared_attempt_provider, RecordedAttemptFingerprint, dispatch_tmux_session_scope_for_recorded, filter_dispatch_tmux_sessions, dispatch_node_id_from_session_name, dispatch_review_unit_name, dispatch_review_unit_command, dispatch_audit_unit_name, dispatch_audit_unit_command, dispatch_unit_exec_argv }
 import extdeps.systemd.systemd_run {
   systemd_run_option_words_refused_cause_detail, systemd_run_property_assignments,
   SystemdRunPropertyAssignmentsReady, SystemdRunPropertyAssignmentsRefused,
@@ -95,15 +95,17 @@ import gunbc.roadmap.roadmap_authority {
   authored_merged_prs,
 }
 import gunbc.roadmap.roadmap_belt {
-  SpawnMode, Paused, ManualReady, AutomaticReady, spawn_mode_label, spawn_mode_of_label,
   BeltCapacity,
   BeltReconcile,
   belt_reconcile,
   belt_reconcile_refusal_count,
-  roadmap_belt_production_spawn_mode,
-  DispatchMember, DesiredMember, ObservedMember, dispatch_member_key,
+  DispatchMember,
+  DesiredMember,
+  ObservedMember,
+  dispatch_member_key,
   belt_reconcile_upsert_count,
 }
+import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, AutomaticReady, spawn_mode_label, spawn_mode_of_label }
 import gunbc.roadmap.roadmap_launch_admission {
   LaunchCause, Operator, Timer,
   LaunchRefusal,
@@ -342,18 +344,13 @@ import gunbc.roadmap.roadmap_publish_observe {
   WorktreeBoundToRepository, WorktreeBoundElsewhere, WorktreeRemoteUnreadable,
   observe_worktree_repository_binding,
 }
-import gunbc.compute.work_request { TargetIsExecutingHost, WorkOperation, WorkRefusedByInfrastructure, HostComputeCapacityFull, RunClaims, ClaimDiffWindow, stored_outcome_subject_tree, work_ending_decode, WorkEndedSucceeded, WorkEndedFailed, WorkEndedRefusedByInfrastructure, WorkEndedCancelled, WorkEndedOutputMismatch }
+import gunbc.compute.work_request { TargetIsExecutingHost, WorkOperation, WorkRefusedByInfrastructure, HostComputeCapacityFull, RunClaims, ClaimDiffWindow, stored_outcome_subject_tree, work_ending_decode, WorkEndedSucceeded, WorkEndedFailed, WorkEndedRefusedByInfrastructure, WorkEndedCancelled, WorkEndedOutputMismatch, WorkEndedLeaseExpired }
 import gunbc.compute.attempt_lifecycle { AttemptOwner, DispatchOwned, attempt_record_json, AttemptTransition, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused, unit_lifecycle_ended }
 import gunbc.compute.host_capacity { compute_capacity_subject, ComputeSubjectResolved, ComputeSubjectHostUnresolved }
-import gunbc.compute.compute_seat_ensure {
-  SeatDischargePass, SeatDischargeSkipped, SeatDischargeRefused, SeatDischargeRan, SeatEnsureReleased, compute_seat_discharge_all,
-  SeatDischargeStanding, SeatDischargeClean, SeatDischargePassRefused, SeatDischargeHasRefusals, SeatDischargeHasReds, seat_discharge_pass_standing,
-  compute_seat_discharge_pass_in, seat_discharge_pass_released_a_seat, compute_provide_pool_full,
-}
 import gunbc.compute.work_provider_local {
-  compute_provide, ProvideResult, ProvideAttached, ProvideFresh, provide_result_document, provide_result_identity, provide_result_ending,
+  compute_provide, compute_shared_os_isolation, ProvideResult, ProvideAttached, ProvideFresh, provide_result_document, provide_result_identity, provide_result_ending,
   provide_result_host_record, host_record_was_written, host_record_wire,
-  ObserveUnitLifecycle, compute_claim_operands, ComputeClaimOperandsBuilt, ComputeClaimOperandsRefused,
+  compute_claim_operands, ComputeClaimOperandsBuilt, ComputeClaimOperandsRefused,
 }
 import gunbc.gunbc_cli_command { WetBatch, gunbc_test_batch_invocation_words }
 import gunbc.compute.compute_producer_lease { compute_producer_leases, ComputeProducerLeasesReady, ComputeProducerLeasesUnready }
@@ -371,6 +368,7 @@ import gunbc.roadmap.roadmap_verification_receipt { belt_verification_refused_ca
   VerificationSubject,
   VerificationSubjectObservation,
   VerificationSubjectObserved,
+  VerificationSubjectAwaitingSelection,
   VerificationSubjectUnobserved,
   ValidationExecution,
   VerificationReceipt,
@@ -1881,13 +1879,6 @@ fn belt_worktree_claim_ensure(instance: HostDashboardInstance, stores: SessionPl
   }
 }
 
-// A COMPUTE SEAT OPENED FOR A DISPATCH ATTEMPT THAT HAS ENDED IS DISCHARGED, EVERY TICK. The belt is only the
-// executor: the ownership authority is the location the seat was recorded at (the dispatch attempt's own directory), the trigger is the
-// attempt's exit record, and the release is gunbc.compute.work_provider_local compute_recover_attempt_in,
-// which re-proves unit termination itself. The pass itself -- capacity subject, producer leases, the
-// selection of ended and live dispatch seats -- is declared once at the layer that owns seats
-// (gunbc.compute.compute_seat_ensure compute_seat_discharge_pass_in), because the remote-build serve meets
-// the same full pool and must reach the same door without going through the belt.
 // A GRANT TAKEN FOR A SPAWN THAT DID NOT HAPPEN IS RETURNED AT ONCE, whatever step failed: the slot is
 // closed, the seat released and the release recorded (session_placement_abandon), and that sentence
 // is carried into the failure detail. A SpawnNotAdmitted cannot carry it (LaunchRefusal has no slot
@@ -2556,6 +2547,46 @@ fn belt_spawn_minted_key(instance: HostDashboardInstance, node: RoadmapNode, pro
   }
 }
 
+// THE ATTEMPT A SPAWN PREPARES IS THE DECISION'S. One function turns the continuation decision into the
+// sealed prepared launch: the key comes from the decision (belt_spawn_attempt_key -- a Resume, Restore or
+// ReviewRetry addresses the decided attempt's own key; only a fresh start mints), and the selection is
+// made for exactly that attempt. It is the only producer of the prepared launch on the belt's spawn
+// route, so "which attempt is this launch" has one answer, derived rather than allocated and compared.
+type BeltSpawnPreparation
+  = BeltSpawnPrepared { prepared: PreparedAttemptLaunch }
+  | BeltSpawnPreparationRefused { step: String, detail: String, provider: String }
+
+fn belt_spawn_prepared_for_decision(
+  instance: HostDashboardInstance,
+  node: RoadmapNode,
+  probed_at: String,
+  decision: ContinuationPlan,
+  executor: DispatchExecutorRequest,
+) -> BeltSpawnPreparation {
+  match belt_spawn_attempt_key(instance: instance, node: node, probed_at: probed_at, decision: decision) {
+    BeltSpawnKeyRefused { detail } =>
+      BeltSpawnPreparationRefused {
+        step: "attempt-identity",
+        detail: detail,
+        provider: belt_dispatch_spawn_unselected_provider_wire_label(),
+      }
+    BeltSpawnKeyOf { attempt_key } =>
+      match dispatch_actuator_selection_for_request(
+        attempt: DispatchAttempt { instance: instance, node: node, attempt_key: attempt_key },
+        request: executor,
+        sizing_expectation: sizing_profile_expectation(d: node_sizing_derivation(rn: node)),
+      ) {
+        DispatchAttemptSelectionRefused { reason } =>
+          BeltSpawnPreparationRefused {
+            step: "dispatch-selection",
+            detail: reason as String,
+            provider: belt_dispatch_spawn_selection_refused_provider_wire_label(reason: reason),
+          }
+        DispatchAttemptPrepared { prepared } => BeltSpawnPrepared { prepared: prepared }
+      }
+  }
+}
+
 fn belt_actuate_spawn_for_instance(
   instance: HostDashboardInstance,
   node: RoadmapNode,
@@ -2594,35 +2625,16 @@ fn belt_actuate_spawn_for_instance(
         launch: launch,
       }
     EnvironmentAdmitted { receipts, validation_summary } => {
-      match belt_spawn_attempt_key(instance: instance, node: node, probed_at: probed_at, decision: decision) {
-        BeltSpawnKeyRefused { detail } =>
+      match belt_spawn_prepared_for_decision(instance: instance, node: node, probed_at: probed_at, decision: decision, executor: executor) {
+        BeltSpawnPreparationRefused { step, detail, provider } =>
           SpawnFailed {
             node_id: node.node as String,
-            step: "attempt-identity",
+            step: step,
             detail: detail,
-            provider: belt_dispatch_spawn_unselected_provider_wire_label(),
+            provider: provider,
             launch: launch,
           }
-        BeltSpawnKeyOf { attempt_key: minted_key } => {
-      let attempt = DispatchAttempt {
-        instance: instance,
-        node: node,
-        attempt_key: minted_key,
-      }
-      match dispatch_actuator_selection_for_request(
-        attempt: attempt,
-        request: executor,
-        sizing_expectation: sizing_profile_expectation(d: node_sizing_derivation(rn: node)),
-      ) {
-        DispatchAttemptSelectionRefused { reason } =>
-          SpawnFailed {
-            node_id: node.node as String,
-            step: "dispatch-selection",
-            detail: reason as String,
-            provider: belt_dispatch_spawn_selection_refused_provider_wire_label(reason: reason),
-            launch: launch,
-          }
-        DispatchAttemptPrepared { prepared } => {
+        BeltSpawnPrepared { prepared } => {
           let provider = prepared_attempt_provider(prepared: prepared)
           let post_selection = match belt_provider_preflight_for_instance(
             instance: instance,
@@ -2659,8 +2671,6 @@ fn belt_actuate_spawn_for_instance(
             outcome: post_selection,
           )
         }
-      }
-            }
       }
     }
   }
@@ -3476,122 +3486,6 @@ fn belt_spawn_stage(
   }
 }
 
-// ONE ROSTER READ PER SPAWN, BOUND HERE AND CARRIED. This site preflighted and labelled a provider
-// from one live selection, and belt_resolved_spawn_plan then read the roster AGAIN beneath it -- and
-// it was that second answer whose model reached the process. If the roster moved between the two, a
-// replica dropping out being exactly the event this fleet sees, the preflighted provider and the
-// spawned one could disagree with nothing recording it. That is the same class the observe fold
-// closed, sitting on the one route where the model actually reaches a process, and this module's own
-// rule is that the fix is the carrier rather than the call.
-fn belt_actuate_spawn(
-  instance: HostDashboardInstance,
-  node: RoadmapNode,
-  probed_at: String,
-  workdir: String,
-  launch: LaunchIdentity,
-) -> BeltSpawnOutcome {
-  match dispatch_environment_admit(
-    contract: node.execution,
-    environment: instance.execution_environment,
-  ) {
-    EnvironmentRefused { receipts, validation_summary, reason } =>
-      SpawnFailed {
-        node_id: node.node as String,
-        step: "environment-admission",
-        detail: dispatch_environment_admission_json(
-          admission: EnvironmentRefused {
-            receipts: receipts,
-            validation_summary: validation_summary,
-            reason: reason,
-          },
-        ),
-        provider: belt_dispatch_spawn_unselected_provider_wire_label(),
-        launch: launch,
-      }
-    EnvironmentAdmitted { receipts, validation_summary } => {
-      match belt_dispatch_attempt_identity_mint(instance: instance, node_id: node.node, minted_at: probed_at) {
-        DispatchAttemptIdentityRefused { detail } =>
-          SpawnFailed {
-            node_id: node.node as String,
-            step: "attempt-identity",
-            detail: detail,
-            provider: belt_dispatch_spawn_unselected_provider_wire_label(),
-            launch: launch,
-          }
-        DispatchAttemptMinted { attempt_key: minted_key, ordinal: _ } => {
-      match dispatch_harness_attempt_selection(
-        attempt: DispatchAttempt {
-          instance: instance,
-          node: node,
-          attempt_key: minted_key,
-        },
-        sizing_expectation: sizing_profile_expectation(d: node_sizing_derivation(rn: node)),
-      ) {
-        DispatchAttemptSelectionRefused { reason } =>
-          SpawnFailed {
-            node_id: node.node as String,
-            step: "dispatch-selection",
-            detail: reason as String,
-            provider: belt_dispatch_spawn_selection_refused_provider_wire_label(reason: reason),
-            launch: launch,
-          }
-        DispatchAttemptPrepared { prepared } => {
-          let provider = prepared_attempt_provider(prepared: prepared)
-          match belt_provider_preflight_for_instance(instance: instance, provider: provider) {
-            ProviderPreflightRefused { step: st, detail: d } =>
-              SpawnFailed {
-                node_id: node.node as String,
-                step: st,
-                detail: d,
-                provider: belt_dispatch_spawn_provider_wire_label(provider: provider),
-                launch: launch,
-              }
-            ProviderPreflightOk =>
-              belt_actuate_spawn_exec(
-                probed_at: probed_at,
-                workdir: workdir,
-                admission_receipt: dispatch_environment_admission_json(
-                  admission: EnvironmentAdmitted {
-                    receipts: receipts,
-                    validation_summary: validation_summary,
-                  },
-                ),
-                provider_wire_label: belt_dispatch_spawn_provider_wire_label(provider: provider),
-                launch: launch,
-                prepared: prepared,
-              )
-          }
-        }
-      }
-            }
-      }
-    }
-  }
-}
-
-fn belt_actuate_spawn_exec(
-  probed_at: String,
-  workdir: String,
-  admission_receipt: String,
-  provider_wire_label: String,
-  launch: LaunchIdentity,
-  prepared: PreparedAttemptLaunch,
-) -> BeltSpawnOutcome {
-  belt_actuate_spawn_exec_modeled(
-    probed_at: probed_at,
-    workdir: workdir,
-    admission_receipt: admission_receipt,
-    provider_wire_label: provider_wire_label,
-    launch: launch,
-    prepared: prepared,
-    request: LaunchAutonomous,
-    decision: belt_continuation_decision_for_instance(
-      instance: prepared_attempt(prepared: prepared).instance,
-      node_id: prepared_attempt(prepared: prepared).node.node,
-    ),
-  )
-}
-
 type BeltTeardownOutcome
   = ReapedSession { session_name: String }
   | TeardownFailed { session_name: String, detail: String }
@@ -3802,12 +3696,29 @@ fn belt_spawn_session_uuid(node_id: String, attempt_key: String) -> String {
   belt_uuid_dash(v: belt_uuid_rfc4122(hex: belt_uuid_hex32(node_id: node_id, attempt_key: attempt_key)))
 }
 
+// THE TIMER ROUTE SPAWNS THROUGH THE ONE SPAWN PREPARATION. The tick's desired member reaches the same
+// belt_actuate_spawn_for_instance the operator and claim routes use, as an autonomous launch with the
+// default executor, so the continuation decision is read ONCE and the attempt the prepared launch addresses
+// is derived from it (belt_spawn_attempt_key): a Resume addresses the decided attempt's own key, and only
+// a fresh start mints one. This route used to carry its own copy of the preparation that minted a key
+// unconditionally and read the decision again after preparing, so every Resume it reached was refused at
+// resume-attempt as "the prepared launch addresses attempt <minted>" -- the srv1 lab's 2026-11-30 05:37Z
+// tick, four 429-stranded attempts. The spawn's working directory is the prepared attempt's
+// instance.repo_root (belt_actuate_spawn_exec_for_instance); the tick's workdir resolved that same
+// instance (belt_run_once_json_in), so this parameter no longer selects anything.
 fn belt_actuate_spawn_member(instance: HostDashboardInstance, m: DispatchMember, workdir: String, launch: LaunchIdentity) -> BeltSpawnOutcome {
   match m {
     DesiredMember { node_id: nid, node: node } =>
       match clock_now_probed_at() {
         Present { value: probed_at } =>
-          belt_actuate_spawn(instance: instance, node: node, probed_at: probed_at as String, workdir: workdir, launch: launch)
+          belt_actuate_spawn_for_instance(
+            instance: instance,
+            node: node,
+            probed_at: probed_at as String,
+            launch: launch,
+            request: LaunchAutonomous,
+            executor: ExecutorDefault,
+          )
         Absent =>
           SpawnFailed {
             node_id: nid,
@@ -3942,7 +3853,6 @@ type BeltTickReceipt {
   launches: List<LaunchIdentity>,
   spawn_pass: BeltPassOutcome,
   teardown_pass: BeltPassOutcome,
-  seat_discharge_pass: BeltPassOutcome,
   discovery_pass: BeltPassOutcome,
   slots_cutover_pass: BeltPassOutcome,
 }
@@ -3973,7 +3883,10 @@ type BeltTickReceiptRead
 // did is that attempt's own receipt (belt_attempt_obligation_receipt_path).
 // v9 adds slots_cutover_pass. A receipt written under v8 has no such member, so it decodes as unreadable
 // rather than as a receipt whose cutover standing is unknown.
-data belt_tick_receipt_schema: String = "roadmap-belt-tick-receipt/v9"
+// v10 drops seat_discharge_pass: the tick no longer discharges compute seats, because a seat is a termed lease
+// the ledger frees at its expiry (gunbc.compute.host_capacity compute_build_release_law). A v9 receipt's identity
+// covers that member, so it no longer recomputes and decodes as unreadable rather than as a v10 receipt.
+data belt_tick_receipt_schema: String = "roadmap-belt-tick-receipt/v10"
 
 // THE RECEIPT HAD NO WRITABLE HOME AND HAS NEVER BEEN WRITTEN ON ANY INSTANCE. The path was
 // <instance_root>/belt-last-tick.json; every instance_root on srv1 is root:root 0755 while the belt
@@ -4121,9 +4034,6 @@ fn belt_tick_receipt_decode_passes(doc: JsonValue, observed_at: String) -> BeltT
       match belt_pass_outcome_from_member(doc: doc, key: "teardown_pass") {
         BeltPassOutcomeUnreadable { reason: r } => BeltTickReceiptUnreadable { reason: r }
         BeltPassOutcomeDecoded { outcome: teardown_pass } =>
-         match belt_pass_outcome_from_member(doc: doc, key: "seat_discharge_pass") {
-          BeltPassOutcomeUnreadable { reason: r } => BeltTickReceiptUnreadable { reason: r }
-          BeltPassOutcomeDecoded { outcome: seat_discharge_pass } =>
           match belt_pass_outcome_from_member(doc: doc, key: "discovery_pass") {
             BeltPassOutcomeUnreadable { reason: r } => BeltTickReceiptUnreadable { reason: r }
             BeltPassOutcomeDecoded { outcome: discovery_pass } =>
@@ -4139,14 +4049,12 @@ fn belt_tick_receipt_decode_passes(doc: JsonValue, observed_at: String) -> BeltT
                         launches: launches,
                         spawn_pass: spawn_pass,
                         teardown_pass: teardown_pass,
-                        seat_discharge_pass: seat_discharge_pass,
                         discovery_pass: discovery_pass,
                         slots_cutover_pass: slots_cutover_pass,
                       })
                   }
               }
           }
-         }
       }
     }
   }
@@ -4277,7 +4185,6 @@ fn belt_tick_receipt_identity_text(receipt: BeltTickReceipt) -> String {
     join(receipt.launches |> map(l => serialize_json(v: launch_identity_json(id: l))), ","), "|",
     belt_pass_outcome_key(o: receipt.spawn_pass), "|",
     belt_pass_outcome_key(o: receipt.teardown_pass), "|",
-    belt_pass_outcome_key(o: receipt.seat_discharge_pass), "|",
     belt_pass_outcome_key(o: receipt.discovery_pass), "|",
     belt_pass_outcome_key(o: receipt.slots_cutover_pass),
   ], "")
@@ -4360,7 +4267,6 @@ fn belt_tick_receipt_json_value(receipt: BeltTickReceipt) -> JsonValue {
     json_kv(key: "launches", value: json_array(elements: receipt.launches |> map(l => launch_identity_json(id: l)))),
     json_kv(key: "spawn_pass", value: belt_pass_outcome_json(o: receipt.spawn_pass)),
     json_kv(key: "teardown_pass", value: belt_pass_outcome_json(o: receipt.teardown_pass)),
-    json_kv(key: "seat_discharge_pass", value: belt_pass_outcome_json(o: receipt.seat_discharge_pass)),
     json_kv(key: "discovery_pass", value: belt_pass_outcome_json(o: receipt.discovery_pass)),
     json_kv(key: "slots_cutover_pass", value: belt_pass_outcome_json(o: receipt.slots_cutover_pass)),
   ])
@@ -4435,17 +4341,6 @@ fn belt_teardown_pass_outcome_from(
   }
 }
 
-// A SEAT-DISCHARGE PASS REACHES THE DURABLE RECEIPT TYPED AND COUNTED: a red is Failed, a kept charge with a
-// named cause is Refused, a clean pass is Recorded. Nothing is dropped between the driver and the receipt.
-fn belt_seat_discharge_pass_outcome_from(pass: SeatDischargePass) -> BeltPassOutcome {
-  match seat_discharge_pass_standing(p: pass) {
-    SeatDischargeHasReds { reds: n, first: why } => BeltPassFailed { reason: join([to_string(value: n), " seat discharge red(s); first: ", why], "") }
-    SeatDischargeHasRefusals { refused: n, first: why } => BeltPassRefused { reason: join([to_string(value: n), " seat discharge refusal(s), charge kept; first: ", why], "") }
-    SeatDischargePassRefused { reason: why } => BeltPassRefused { reason: join(["the seat discharge pass could not run, every charge kept: ", why], "") }
-    SeatDischargeClean => BeltPassRecorded
-  }
-}
-
 fn belt_tick_observed_at() -> String {
   match clock_now_probed_at() {
     Present { value: probed_at } => probed_at as String
@@ -4502,7 +4397,6 @@ type BeltTickResult {
   spawn_outcomes: List<BeltSpawnOutcome>,
   teardown_outcomes: List<BeltTeardownOutcome>,
   discovery: BeltDiscovery,
-  seat_discharge: SeatDischargePass,
   slots_cutover: AttemptSlotsCutoverPassOutcome,
 }
 
@@ -4811,7 +4705,6 @@ fn belt_tick_for_instance(
         reconcile: pass.reconcile,
         spawn_outcomes: spawn_outcomes,
         teardown_outcomes: teardown_outcomes,
-        seat_discharge: compute_seat_discharge_pass_in(instance: instance),
         discovery: BeltDiscoveryRefused { reason: launch_refusal_reason(r: refusal) },
         slots_cutover: slots_cutover,
       }
@@ -4822,7 +4715,6 @@ fn belt_tick_for_instance(
         reconcile: pass.reconcile,
         spawn_outcomes: spawn_outcomes,
         teardown_outcomes: teardown_outcomes,
-        seat_discharge: compute_seat_discharge_pass_in(instance: instance),
         discovery: belt_discover_for_instance(instance: instance),
         slots_cutover: slots_cutover,
       }
@@ -5018,14 +4910,14 @@ fn belt_tick_teardown_ok_count(t: BeltTickResult) -> Int {
 }
 
 // One belt tick against the LIVE roadmap reads the roadmap authority + merged PRs, builds the ready
-// frontier, and reconciles it in the production spawn mode (ManualReady) at the default capacity.
+// frontier, and reconciles it in the instance's declared spawn mode (instance.belt_spawn_mode) at its capacity.
 // gunbc.roadmap.roadmap_belt_tick_cli belt_run_once_cli is the executable entrypoint (`gunbc run --function belt_run_once_cli`, wet):
 // it requires the deployment's GUNBC_BELT_SPAWN_WORKDIR, resolves that root to its dashboard
 // instance, ticks against it, and persists the BeltTickReceipt and the served observation.
 // belt_run_once_in and belt_run_once_json_in are non-executable projections over a supplied
 // instance (typed BeltTickResult; its serialization) — `gunbc run` rejects both return types. No
 // form of the tick names an instance itself: every entry resolves one from its own input and every
-// step below receives it, down to the spawn (belt_actuate_spawn). The tick observes live
+// step below receives it, down to the spawn (belt_actuate_spawn_for_instance). The tick observes live
 // sessions before actuating planned spawns and teardowns through the provider
 // dispatch_actuator_selection resolves (a refused selection is a typed SpawnFailed at step
 // dispatch-selection, never a defaulted provider), then DISCOVERS which attempts owe an obligation and
@@ -5041,10 +4933,9 @@ fn belt_run_once_in(
       BeltTickResult {
         host_refusal: Present { value: LaunchAuthorityUnobserved { detail: detail } },
         wholesale: TickPassesRun,
-        reconcile: belt_tick_empty_reconcile(state: roadmap_belt_production_spawn_mode),
+        reconcile: belt_tick_empty_reconcile(state: instance.belt_spawn_mode),
         spawn_outcomes: [],
         teardown_outcomes: [],
-        seat_discharge: compute_seat_discharge_pass_in(instance: instance),
         discovery: belt_discover_for_instance(instance: instance),
         slots_cutover: AttemptSlotsCutoverNotRun { reason: "the roadmap authority projection refused, so this tick runs no actuation pass" },
       }
@@ -5053,7 +4944,7 @@ fn belt_run_once_in(
     RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld } =>
       belt_tick_for_instance(
         instance: instance,
-        state: roadmap_belt_production_spawn_mode,
+        state: instance.belt_spawn_mode,
         frontier: spawn_frontier(
           doc: doc, merged: authored_merged_prs(), accepted: accepted, withheld: withheld,
         ),
@@ -6059,10 +5950,7 @@ fn belt_verification_subject_from_selection(
   match selection {
     SelectionUnaddressable { cause } =>
       VerificationSubjectUnobserved { reason: cause }
-    SelectionAbsent =>
-      VerificationSubjectUnobserved {
-        reason: "the belt has not selected a verification window for this head yet",
-      }
+    SelectionAbsent => VerificationSubjectAwaitingSelection
     SelectionUnreadable { cause } =>
       VerificationSubjectUnobserved { reason: cause }
     SelectionMalformed { cause } =>
@@ -9494,29 +9382,6 @@ fn belt_run_bounded_validation_units(
 // tree the work ran on, and whether it attached or computed. A run whose citation cannot be built
 // REFUSES -- it is never recorded as a compute execution without one, and never passes. A host-record loss is not a verdict
 // about the work, but it is not a clean verification either, so it refuses rather than passing.
-// CONVERGE BEFORE REFUSING (gunbc.design_argument::fail_closed: a deficit stops the line only after the precise answer was tried). A claim run
-// refused because the pool is full is retried ONCE after a seat-discharge pass, and only when that pass actually
-// returned a seat (SeatEnsureReleased). The pass releases only seats whose unit termination it re-proves
-// (compute_seat_discharge_all): no age, no doubt, no expiry frees anything. A pass that returned nothing, was
-// refused, or any other refusal leaves the first result standing, so the refusal stays typed and located.
-// The two decisions -- "is this first result a full pool" and "did the pass actually return a seat" -- are
-// declared once at the seat's own layer (gunbc.compute.compute_seat_ensure compute_provide_pool_full,
-// seat_discharge_pass_released_a_seat), because the remote-build serve asks the same two questions; the
-// converge step below is one of its callers, not its owner.
-
-fn belt_provide_converging(instance: HostDashboardInstance, owner: AttemptOwner, commit: String, op: WorkOperation) -> ProvideResult {
-  let first = compute_provide(instance: instance, owner: owner, commit: commit, op: op, target: TargetIsExecutingHost)
-  if compute_provide_pool_full(result: first) {
-    if seat_discharge_pass_released_a_seat(pass: compute_seat_discharge_pass_in(instance: instance)) {
-      compute_provide(instance: instance, owner: owner, commit: commit, op: op, target: TargetIsExecutingHost)
-    } else {
-      first
-    }
-  } else {
-    first
-  }
-}
-
 fn belt_run_claim_through_compute(
   instance: HostDashboardInstance,
   subject: VerificationSubject,
@@ -9564,7 +9429,7 @@ fn belt_run_claim_through_compute(
       ),
     }
     let wire = modeled_validation_command_wire(command: command)
-    let result = belt_provide_converging(instance: instance, owner: DispatchOwned { node_id: subject.node_identity as String, attempt_key: subject.attempt_key }, commit: subject.head_sha as String, op: op)
+    let result = compute_provide(target: TargetIsExecutingHost, instance: instance, owner: DispatchOwned { node_id: subject.node_identity as String, attempt_key: subject.attempt_key }, commit: subject.head_sha as String, op: op, isolation: compute_shared_os_isolation)
     let document = provide_result_document(r: result)
     let citation = match stored_outcome_subject_tree(document: document) {
       Present { value: tree } =>
@@ -9585,7 +9450,7 @@ fn belt_run_claim_through_compute(
     }
     let ending = provide_result_ending(r: result)
     let record = provide_result_host_record(r: result)
-    let run_exit = match work_ending_decode(word: ending) { Present { value: e } => match e { WorkEndedSucceeded => 0  WorkEndedFailed => 1  WorkEndedRefusedByInfrastructure => 1  WorkEndedCancelled => 1  WorkEndedOutputMismatch => 1 }  Absent => 1 }
+    let run_exit = match work_ending_decode(word: ending) { Present { value: e } => match e { WorkEndedSucceeded => 0  WorkEndedFailed => 1  WorkEndedRefusedByInfrastructure => 1  WorkEndedCancelled => 1  WorkEndedOutputMismatch => 1  WorkEndedLeaseExpired => 1 }  Absent => 1 }
     let executions = map(covered, validation => ValidationExecution {
       validation: validation,
       command: command,
@@ -9655,6 +9520,11 @@ fn belt_run_claim_through_compute(
                 verdict: ValidationRefused { cause: compute_refusal_cause(ending: e, document: document) },
               }
             WorkEndedOutputMismatch =>
+              BeltValidationRun {
+                executions: concat(acc.executions, executions),
+                verdict: ValidationRefused { cause: compute_refusal_cause(ending: e, document: document) },
+              }
+            WorkEndedLeaseExpired =>
               BeltValidationRun {
                 executions: concat(acc.executions, executions),
                 verdict: ValidationRefused { cause: compute_refusal_cause(ending: e, document: document) },
@@ -10728,6 +10598,7 @@ fn belt_verify_one_gated(instance: HostDashboardInstance, node_id: String, attem
             head: revision as CommitSha,
             selection: selection,
           ) {
+            VerificationSubjectAwaitingSelection => belt_verify_one_run(instance: instance, node_id: node_id, attempt_key: attempt_key, mode: mode)
             VerificationSubjectUnobserved { reason: _ } => belt_verify_one_run(instance: instance, node_id: node_id, attempt_key: attempt_key, mode: mode)
             VerificationSubjectObserved { subject } =>
               {
@@ -11336,7 +11207,7 @@ fn belt_run_once_json_in(spawn_workdir: String) -> String {
 // lifecycle for a present session -> DispatchSessionLivenessUnobserved (no blind spawn under
 // unknown liveness); spawn failure -> DispatchSpawnFailed (never a fabricated success). Reuses
 // belt_lookup_node (pure roadmap read), belt_sessions_observe_for_instance (the process-aware
-// observation the sessions route already used) and belt_actuate_spawn — no forked spawn path, no
+// observation the sessions route already used) and belt_actuate_spawn_for_instance — no forked spawn path, no
 // second observer.
 type BeltNodeLookup
   = NodeFound { node: RoadmapNode }
@@ -11646,7 +11517,7 @@ fn belt_launch_host_standing_for_instance(instance: HostDashboardInstance, mode:
 }
 
 fn belt_launch_host_standing(instance: HostDashboardInstance) -> LaunchHostStanding {
-  belt_launch_host_standing_for_instance(instance: instance, mode: roadmap_belt_production_spawn_mode)
+  belt_launch_host_standing_for_instance(instance: instance, mode: instance.belt_spawn_mode)
 }
 
 // POST /dispatch/<node_id> IS A PROJECTION OF THE SHARED ADMISSION (RLM-1). The route observes the
@@ -12306,6 +12177,8 @@ fn belt_publish_admission_for(
         head: subject.expected_head,
         selection: selection,
       ) {
+        VerificationSubjectAwaitingSelection =>
+          PublishWithheld { reason: "the belt has not selected a verification window for this head yet, so no verified candidate exists to publish" as NonEmptyStr }
         VerificationSubjectUnobserved { reason } =>
           PublishWithheld { reason: join(["the verification subject is unobserved: ", reason], "") as NonEmptyStr }
         VerificationSubjectObserved { subject: expected } =>
@@ -13424,6 +13297,12 @@ fn belt_candidate_subject_reading(
         head: head,
         selection: selection,
       ) {
+        VerificationSubjectAwaitingSelection =>
+          CandidateSubjectSettled {
+            verdict: VerificationNotPassed {
+              reason: "the belt has not selected a verification window for this head yet, so no verified candidate exists to integrate",
+            },
+          }
         VerificationSubjectUnobserved { reason } =>
           CandidateSubjectSettled { verdict: VerificationUnreadable { reason: reason } }
         VerificationSubjectObserved { subject } =>
@@ -15568,7 +15447,6 @@ fn belt_tick_receipt_from_result(
       TickPassesWithheld { refusal } => BeltPassRefused { reason: launch_refusal_reason(r: refusal) }
       TickPassesRun => belt_teardown_pass_outcome_from(host_refusal: result.host_refusal, teardown_outcomes: result.teardown_outcomes)
     }),
-    seat_discharge_pass: belt_seat_discharge_pass_outcome_from(pass: result.seat_discharge),
     discovery_pass: (match result.wholesale {
       TickPassesWithheld { refusal } => BeltPassRefused { reason: launch_refusal_reason(r: refusal) }
       TickPassesRun => belt_discovery_pass_outcome(discovery: result.discovery)

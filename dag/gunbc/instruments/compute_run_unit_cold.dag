@@ -35,9 +35,9 @@ import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 import extdeps.rust.rustup { rustup_home_env_name }
 import gunbc.compute.compute_work_records { ComputeWorkRecords, compute_work_log_path, compute_work_consumption_path }
 import gunbc.compute.work_provider_local {
-  ComputeLayout, compute_layout, compute_exec, ComputeExecOk, ComputeExecFailed,
+  compute_shared_os_isolation, ComputeLayout, compute_layout, compute_exec, ComputeExecOk, ComputeExecFailed,
   compute_build_command_argv, compute_operation_env, compute_run_unit, ComputeUnitRunExecuted, ComputeUnitRunRefused,
-  ComputeUnitStopObservationRefused,
+  ComputeUnitStopObservationRefused, ComputeUnitLeaseRefused, ComputeUnitLeaseSpentAtLaunch,
   ComputeUnitStopObservation, NoStopObservation, SccacheStatsAtStop, NoPathVirtualization, CheckoutAndTargetAtStablePaths,
   NoComputeDependency, compute_program, compute_summary_result_wire, compute_summary_peak_wire,
   compute_return_outputs, OutputsReturned, OutputsMismatch, compute_observe_toolchain, ToolchainObserved, ToolchainObservationRefused,
@@ -247,7 +247,7 @@ fn cold_commit_and_attach(instance: HostDashboardInstance, layout: ComputeLayout
             ToolchainMismatch { field: _, declared: wanted, observed: seen } => join(["toolchain mismatch: declared ", wanted, ", observed ", seen], "")
             ToolchainAdmitted { admitted: toolchain } => {
               let op = work_default_build()
-              let identity = compute_work_identity(subject: subject, op: op, toolchain: toolchain)
+              let identity = compute_work_identity(subject: subject, op: op, toolchain: toolchain, isolation: compute_shared_os_isolation)
               // The hermetic frame root holds no store yet (a durable host volume is provisioned ahead of the first request).
               let staged = mkdir_ok(instance: instance, path: materialization_store_root_path(root: store.root)) && mkdir_ok(instance: instance, path: layout.staging_dir) && match compute_producer_leases_reading_path(reading: layout.leases, identity: "") {
                 Absent => false
@@ -260,14 +260,14 @@ fn cold_commit_and_attach(instance: HostDashboardInstance, layout: ComputeLayout
                   OutputsReturned { outputs } => {
                     let outcome = WorkSucceeded { identity: identity, outputs: outputs, log_path: compute_work_log_path(records: layout.records) }
                     match compute_store_commit(
-                      materialization: ComputeMaterialization { store: store, request: ComputeWorkRequest { subject: subject, operation: op, toolchain: toolchain }, plan: ComputeMemoized },
+                      materialization: ComputeMaterialization { store: store, request: ComputeWorkRequest { subject: subject, operation: op, toolchain: toolchain, isolation: compute_shared_os_isolation }, plan: ComputeMemoized },
                       layout: layout, op: op, outcome: outcome,
                       document: work_outcome_wire(o: outcome, subject: subject, op: op),
                     ) {
                       ComputeCommitNotOwed => "the commit was not owed"
                       ComputeCommitRefused { detail } => join(["the commit was refused: ", detail], "")
                       ComputeCommitted =>
-                        match compute_provide_leaf(store: store, instance: instance, owner: DirectInvocation { why: "compute-run-unit-cold" }, commit: head, subject: subject, op: op, toolchain: toolchain, dependency: NoComputeDependency) {
+                        match compute_provide_leaf(store: store, instance: instance, owner: DirectInvocation { why: "compute-run-unit-cold" }, commit: head, subject: subject, op: op, toolchain: toolchain, dependency: NoComputeDependency, isolation: compute_shared_os_isolation) {
                           ProvideFresh { outcome: _, document: _, host_record: _ } => "the production leaf did not attach to the committed record"
                           ProvideAttached { identity: attached, ending: _, document: _, host_record: _ } =>
                             if attached == identity { "" } else { "the leaf attached to a different identity" }
@@ -414,6 +414,8 @@ fn observe_unit_printenv(runtime_dir: FilePath, toolchain_homes: IsolatedJobTool
       ) {
         ComputeUnitRunRefused { cause: _ } => UnitPrintenvRefused { reason: "unit launch refused", text: "" }
         ComputeUnitStopObservationRefused { cause: _ } => UnitPrintenvRefused { reason: "unit launch refused", text: "" }
+        ComputeUnitLeaseRefused { cause: _ } => UnitPrintenvRefused { reason: "unit launch refused", text: "" }
+        ComputeUnitLeaseSpentAtLaunch { expires_at: _, now: _ } => UnitPrintenvRefused { reason: "unit launch refused", text: "" }
         ComputeUnitRunExecuted { run: unit_run } =>
           match unit_run.exec {
             ComputeExecOk { stdout, stderr: _ } => UnitPrintenvObserved {
@@ -477,6 +479,7 @@ fn layout_with_checkout(layout: ComputeLayout, checkout: String) -> ComputeLayou
     checkout: checkout,
     out_dir: layout.out_dir,
     leases: layout.leases,
+    producer_hold: layout.producer_hold,
     identity_hex: layout.identity_hex,
     staging_dir: layout.staging_dir,
     target_dir: layout.target_dir,
@@ -493,6 +496,7 @@ fn layout_with_target(layout: ComputeLayout, target: String) -> ComputeLayout {
     checkout: layout.checkout,
     out_dir: layout.out_dir,
     leases: layout.leases,
+    producer_hold: layout.producer_hold,
     identity_hex: layout.identity_hex,
     staging_dir: layout.staging_dir,
     target_dir: target,
@@ -645,6 +649,18 @@ fn cold_unit_run_at(runtime_dir: FilePath, toolchain_homes: IsolatedJobToolchain
                       CliWirePrintable {
                         bytes: join(["compute-run-unit-cold: stop observation refused: ", cause], ""),
                         exit: ExitFailure { code: 1, reason: "stop observation refused" },
+                      }
+                    // This instrument launches no leased unit, so neither lease arm is reachable from it; each is
+                    // still answered as itself rather than folded into another refusal.
+                    ComputeUnitLeaseRefused { cause: cause } =>
+                      CliWirePrintable {
+                        bytes: join(["compute-run-unit-cold: lease refused: ", cause], ""),
+                        exit: ExitFailure { code: 1, reason: "lease refused" },
+                      }
+                    ComputeUnitLeaseSpentAtLaunch { expires_at: e, now: n } =>
+                      CliWirePrintable {
+                        bytes: join(["compute-run-unit-cold: lease spent at launch (expires ", to_string(value: e), ", now ", to_string(value: n), ")"], ""),
+                        exit: ExitFailure { code: 1, reason: "lease spent at launch" },
                       }
                     ComputeUnitRunExecuted { run: unit_run } => {
                       let invoked = unit_was_invoked(summary: unit_run.summary)

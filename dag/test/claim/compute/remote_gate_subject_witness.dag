@@ -8,7 +8,7 @@ import std.optional { Present, Absent }
 import extdeps.bazel.label { render_label, label_structural_eq }
 import gunbc.instrument_targets { v2_native_cli_label }
 import gunbc.compute.work_request { TestGateSubject, BuildGunbcBinaries, CargoRelease, GunbcDriver }
-import gunbc.compute.host_capacity {
+import gunbc.compute.host_capacity { TermSeconds,
   compute_capacity_subject, ComputeSubjectResolved, ComputeSubjectHostUnresolved,
   compute_reserve_against, ComputeHostBelowFloor,
 }
@@ -30,7 +30,7 @@ import gunbc.compute.remote_build {
   RequestGateLabelNotAGateRow, RequestGateLabelUnparsable, RequestGateTakesOneLabel,
   RequestGateLabelAmbiguousRows, remote_build_gate_row_refusal,
   remote_build_work_operation, remote_build_operation_words, remote_build_dependency_rule,
-  RemoteBuildBuildsTheSeedFirst, RemoteBuildCarriesItsOwnSeedBuild,
+  RemoteBuildBuildsTheSeedFirst, RemoteBuildCarriesItsOwnSeedBuild, SourceOverSshBundle,
 }
 import gunbc.compute.work_provider_local { work_class_memory_ceiling, compute_memory_ceiling, compute_operation_env }
 import gunbc.compute.remote_build_client {
@@ -60,7 +60,7 @@ data g_commit_hex: String = "0123456789abcdef0123456789abcdef01234567"
 // A gate request as the WIRE SPELLS IT, built from a row's own rendered label rather than typed here: a
 // claim that pasted the label by hand would keep passing if the row's spelling changed.
 fn g_request_text(label_text: String) -> String {
-  join(["remote-build-v1 ", g_commit_hex, " clever-raven-401.1 gate ", label_text], "")
+  join(["remote-build-v2 ", g_commit_hex, " clever-raven-401.1 bundle shared-os gate ", label_text], "")
 }
 
 fn g_decode(text: String) -> RemoteBuildOperation? {
@@ -206,7 +206,7 @@ test fn a_gate_verb_with_two_operands_refuses() -> Bool {
 // THE ENTRY RULE STILL GUARDS THE VERBS THAT TAKE AN ENTRY: re-ordering the decode to admit a label must
 // not have moved the corpus wall for compile and claims.
 test fn the_corpus_entry_wall_still_guards_compile() -> Bool {
-  match g_refusal(text: join(["remote-build-v1 ", g_commit_hex, " clever-raven-401.1 compile dag/../etc/x.dag"], "")) {
+  match g_refusal(text: join(["remote-build-v2 ", g_commit_hex, " clever-raven-401.1 bundle shared-os compile dag/../etc/x.dag"], "")) {
     Present { value: _ } => true
     Absent => false
   }
@@ -263,7 +263,7 @@ test fn a_gate_reservation_larger_than_live_availability_refuses_typed() -> Bool
         appropriation: appropriation,
         request: bound,
         reference: "gate-witness@1" as NonEmptyStr,
-        term_seconds: 3600,
+        term: TermSeconds { seconds: 3600 },
         total: kibibyte(count: kibibyte_count(k: bound) * 4),
         available: kibibyte(count: kibibyte_count(k: bound) - 1),
       ) {
@@ -315,11 +315,11 @@ test fn the_gate_operation_hands_the_envelope_to_the_seed_that_reads_it() -> Boo
 // ── THE EXIT CODE SAYS WHICH KIND OF THING HAPPENED ─────────────────────────────────────────────────
 
 fn g_ran(results: List<RemoteBuildRequestResult>, cleanup: RemoteBuildRefCleanup) -> RemoteBuildRun {
-  RemoteBuildRan { commit: g_commit_hex, source_ref: "clever-raven-401.1", results: results, cleanup: cleanup }
+  RemoteBuildRan { commit: g_commit_hex, snapshot: g_commit_hex, handler: SourceOverSshBundle, source_ref: "clever-raven-401.1", results: results, cleanup: cleanup }
 }
 
 fn g_step(answer: RemoteBuildHostAnswer) -> RemoteBuildRequestResult {
-  RemoteBuildRequestResult { operation: RemoteGateSubject { label: v2_native_cli_label() }, step: RemoteBuildAnswered { host: "srv1", answer: answer } }
+  RemoteBuildRequestResult { operation: RemoteGateSubject { label: v2_native_cli_label() }, step: RemoteBuildAnswered { host: "srv1", answer: answer }, deliveries: [] }
 }
 
 // A FULL POOL IS NOT A FAILED TEST. This is the whole reason the gate CLI has its own exit table: a
@@ -342,8 +342,8 @@ test fn a_work_failure_is_the_only_code_verdict_and_outranks_a_leftover_ref() ->
 // read, is the same class as a full pool.
 test fn no_host_available_is_the_same_class_as_a_full_pool() -> Bool {
   let outcome = remote_gate_run_outcome(run: RemoteBuildRan {
-    commit: g_commit_hex, source_ref: "clever-raven-401.1",
-    results: [RemoteBuildRequestResult { operation: RemoteGateSubject { label: v2_native_cli_label() }, step: RemoteBuildNoHostAvailable { attempts: [] } }],
+    commit: g_commit_hex, snapshot: g_commit_hex, handler: SourceOverSshBundle, source_ref: "clever-raven-401.1",
+    results: [RemoteBuildRequestResult { operation: RemoteGateSubject { label: v2_native_cli_label() }, step: RemoteBuildNoHostAvailable { attempts: [] }, deliveries: [] }],
     cleanup: RemoteBuildRefDeleted,
   })
   outcome == (GateNoHostAdmitted as RemoteGateOutcome) && remote_gate_exit_code(o: outcome) == 3

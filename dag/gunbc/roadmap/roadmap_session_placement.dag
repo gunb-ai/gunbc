@@ -21,10 +21,10 @@ import gunbc.compute.attempt_lifecycle {
   RecoveryTrigger, RecoveryMayTerminate, RecoveryTooEarly, RecoveryUnitNotEnded, RecoveryTerminalRecordMayRelease,
   recovery_trigger, recovery_trigger_wire,
 }
-import gunbc.compute.host_capacity {
+import gunbc.compute.host_capacity { TermSeconds,
   HostCapacityPool, AgentSessionPool, host_capacity_reserve, host_capacity_subject,
   ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused, compute_reservation_wire,
-  ComputeRelease, ComputeReleased, ComputeNothingToRelease, ComputeReleaseRefused, compute_release_on,
+  ComputeRelease, ComputeReleased, ComputeNothingToRelease, ComputeReleaseRefused, compute_release_on, agent_session_release_law,
   ComputeSubjectResolution, ComputeSubjectResolved, ComputeSubjectHostUnresolved, compute_capacity_store,
   ComputeCapacityStoreStanding, ComputeCapacityStoreReady, ComputeCapacityStoreUnready,
   host_capacity_session_seat_ceiling,
@@ -501,7 +501,7 @@ fn session_placement_acquire(instance: HostDashboardInstance, stores: SessionPla
             AttemptTransitionRefused { detail: d } =>
               SessionPlacementRefused { detail: join(["the session slot could not be opened, so nothing was reserved: ", d], "") }
             AttemptAdvanced { state: _, generation: g } =>
-              match host_capacity_reserve(instance: instance, pool: pool, reference: record.unit as NonEmptyStr, term_seconds: session_placement_term_seconds, request: record.granted) {
+              match host_capacity_reserve(instance: instance, pool: pool, reference: record.unit as NonEmptyStr, term: TermSeconds { seconds: session_placement_term_seconds }, request: record.granted) {
                 ComputeReserved { grant: lease, partition: p, amount: a, store: _ } =>
                   SessionPlacementGranted { grant: SessionPlacementGrant {
                     node_id: node_id, attempt_key: attempt_key, ordinal: ordinal, unit: record.unit as NonEmptyStr,
@@ -576,7 +576,7 @@ fn session_abandon_release(stores: SessionPlacementStores, grant: SessionPlaceme
   // route opened (and the settlement path releases through it); the grant used to carry a SECOND handle to the
   // same store, which every holder could point somewhere else -- including a witness handing it a directory it
   // picked. The grant is data about what was granted; the capability to move capacity stays in one place.
-  let freed = compute_release_on(store: stores.store, partition: grant.partition, appropriation: session_ledger_fold_ceiling, reference: grant.lease.reference, reason: reason)
+  let freed = compute_release_on(store: stores.store, partition: grant.partition, appropriation: session_ledger_fold_ceiling, release_law: agent_session_release_law, reference: grant.lease.reference, reason: reason)
   let write = session_placement_release_write(
     records_dir: stores.records_dir, node_id: grant.node_id, attempt_key: grant.attempt_key, ordinal: grant.ordinal,
     grant_binding: Present { value: SessionGrantBinding { grant_identity: grant.lease.fence.grant as String, fence_generation: grant.lease.fence.generation } },
@@ -1482,7 +1482,7 @@ fn session_holder_evidence_from_manager(stores: SessionPlacementStores, unit: No
     Present { value: UnitRunOnUserManager } =>
       SessionHolderEvidenceRefused { detail: join(["this reader takes and stamps the SYSTEM manager's standing, and ", unit as String, " is claimed by a user-manager launcher: the system manager's silence about a unit that lives on a user manager is not that unit's death"], "") }
     Present { value: UnitRunOnSystemManager } =>
-      match compute_seat_acquisition_at(store: stores.store, partition: stores.partition, ceiling: session_ledger_fold_ceiling, reference: unit) {
+      match compute_seat_acquisition_at(store: stores.store, partition: stores.partition, ceiling: session_ledger_fold_ceiling, release_law: agent_session_release_law, reference: unit) {
         SeatAcquisitionNotHeld { reference: r } =>
           SessionHolderEvidenceRefused { detail: join(["the ledger holds no acquisition for ", r as String, ": its acquisition instant cannot be read, and a missing instant is not an old one"], "") }
         SeatAcquisitionRefused { detail: d } => SessionHolderEvidenceRefused { detail: d }
@@ -2184,7 +2184,7 @@ fn session_settle_release(stores: SessionPlacementStores, host: String, unit: No
     SessionPlacementUnnameable { detail: _ } => none
   }
   let why = join(["settled: ", reason], "") as NonEmptyStr
-  let freed = compute_release_on(store: stores.store, partition: stores.partition, appropriation: session_ledger_fold_ceiling, reference: unit, reason: why)
+  let freed = compute_release_on(store: stores.store, partition: stores.partition, appropriation: session_ledger_fold_ceiling, release_law: agent_session_release_law, reference: unit, reason: why)
   let write = session_placement_release_write(records_dir: stores.records_dir, node_id: attempt.node_id, attempt_key: attempt.attempt_key, ordinal: ordinal, grant_binding: binding, reason: why, freed: freed)
   SessionSettlementReleaseAttempted { unit: unit as String, freed: freed, detail: join([reason, session_write_note(w: write)], "") }
     }

@@ -1,7 +1,8 @@
 module test.claim.compute.work_class_grant_witness
 
 import std.types { String, Bool, Int, List, NonEmptyStr, EpochSecs }
-import std.measure { Kibibyte, kibibyte, kibibyte_count, byte_size_count }
+import std.measure { Kibibyte, kibibyte, kibibyte_count, byte_size_count, second }
+import gunbc.compute.unit_bounds { ComputeUnitLeaseBound }
 import extdeps.exec.command { argv_words }
 import extdeps.systemd.systemd_run {
   SystemdRunWaitSummary, systemd_run_wait_summary,
@@ -17,7 +18,7 @@ import extdeps.systemd.systemd_run {
   SystemdFormattedBytes, FormattedBytesExact, FormattedBytesBounded, systemd_formatted_bytes_upper,
   SystemdSummaryPrintingWait,
 }
-import gunbc.compute.work_request { GunbcDriver, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, CargoRelease, CargoDebug, WorkSucceeded, WorkFailed, WorkOutcome, WorkRefusedByInfrastructure, UnitMemoryGrantExceeded, UnitEndingUnclassifiable }
+import gunbc.compute.work_request { WorkLeaseExpired, ExpiredWhileRunning, ExpiredBeforeStart, work_outcome_ending, work_ending_decode, WorkEndedLeaseExpired, GunbcDriver, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, CargoRelease, CargoDebug, WorkSucceeded, WorkFailed, WorkOutcome, WorkRefusedByInfrastructure, UnitMemoryGrantExceeded, UnitEndingUnclassifiable }
 import gunbc.compute.work_class_grant {
   WorkClass, WorkClassBuild, WorkClassCompile, WorkClassClaims, work_class_of, work_class_wire,
   WorkClassPeakSample, WorkClassGrantRow, work_class_grant_rows,
@@ -438,6 +439,52 @@ test fn a_recognized_non_oom_result_becomes_a_plain_work_failure() -> Bool {
     WorkFailed { identity: _, exit_code, log_path: _ } => exit_code == 1
     _ => false
   }
+}
+
+// AN EXPIRED LEASE IS NOT A FAILING VERDICT, AND A TIMER IS NOT AN EXPIRED LEASE BY ITSELF (review of 3b341e8b6ec,
+// point 4). "timeout" is the lease only when the wait returned at or after the seat's work deadline: before it, the
+// manager's timer was a start window that did not complete or a stop outliving TimeoutStopSec=, which is not the term
+// running out, and an unleased unit has no term. "exec-condition" is the lease only at or after the start deadline the
+// check compares against. At 3b341e8b6ec timeout routed through EndingNotOomKill to WorkFailed, and exec-condition was
+// not a result the parser recognized. One arm per cause.
+data fixture_lease: ComputeUnitLeaseBound = ComputeUnitLeaseBound {
+  work_deadline: 1000, runtime: second(count: 100), start_by: 930, start_timeout: second(count: 30), stop_timeout: second(count: 90),
+}
+
+fn outcome_leased(stderr: String, ended_at: EpochSecs) -> WorkOutcome {
+  compute_failed_unit_outcome(
+    summary: fixture_summary(standing: grounded_standing, stderr: stderr),
+    identity: "abc", exit_code: 1, op: ending_op, granted: kibibyte(count: 1024), grant_was_ceiling: false, log_path: "/l",
+    lease: Present { value: fixture_lease }, ended_at: Present { value: ended_at },
+  )
+}
+
+test fn a_lease_timeout_is_an_expired_lease_while_running_not_a_failure() -> Bool {
+  let o = outcome_leased(stderr: "Finished with result: timeout\nMemory peak: 3.1G\n", ended_at: 1000)
+  (match o { WorkLeaseExpired { identity: i, stage, detail: _ } => i == "abc" && (match stage { ExpiredWhileRunning => true  _ => false })  _ => false })
+    && work_outcome_ending(o: o) == "lease_expired"
+}
+
+test fn a_timeout_before_the_work_deadline_or_without_a_lease_is_not_an_expired_lease() -> Bool {
+  outcome_is_unclassifiable(o: outcome_leased(stderr: "Finished with result: timeout\n", ended_at: 999))
+    && outcome_is_unclassifiable(o: outcome_for(stderr: "Finished with result: timeout\n", standing: grounded_standing))
+}
+
+test fn a_skipped_start_is_an_expired_lease_before_start_not_a_failure() -> Bool {
+  let o = outcome_leased(stderr: "Finished with result: exec-condition\n", ended_at: 930)
+  (match o { WorkLeaseExpired { identity: _, stage, detail: _ } => match stage { ExpiredBeforeStart => true  _ => false }  _ => false })
+    && work_outcome_ending(o: o) == "lease_expired"
+}
+
+test fn a_start_check_failing_before_its_deadline_is_not_an_expired_lease() -> Bool {
+  outcome_is_unclassifiable(o: outcome_leased(stderr: "Finished with result: exec-condition\n", ended_at: 929))
+}
+
+test fn a_failing_command_is_still_a_failure_and_its_ending_differs_from_an_expired_lease() -> Bool {
+  let failed = outcome_leased(stderr: "Finished with result: exit-code\nMemory peak: 3.1G\n", ended_at: 1000)
+  let expired = outcome_leased(stderr: "Finished with result: timeout\n", ended_at: 1000)
+  work_outcome_ending(o: failed) == "failed" && work_outcome_ending(o: failed) != work_outcome_ending(o: expired)
+    && (match work_ending_decode(word: work_outcome_ending(o: expired)) { Present { value: e } => match e { WorkEndedLeaseExpired => true  _ => false }  Absent => false })
 }
 
 test fn an_unrecognized_result_refuses_rather_than_reporting_a_failure() -> Bool {

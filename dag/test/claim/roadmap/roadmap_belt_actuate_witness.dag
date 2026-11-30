@@ -19,12 +19,11 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_spawn_outcome_with_release, belt_commit_git_argv,
   belt_commit_gitfile_points_at, belt_commit_commondir_points_at,
   attempt_process_for_node, BeltAttemptPanesObserved, BeltAttemptPanesRefused, belt_prior_worker_unit_ended_by_seat_ledger,
-    belt_seat_discharge_pass_outcome_from, belt_tick_receipt_json_value, belt_tick_receipt_identity_text,
+    belt_tick_receipt_json_value, belt_tick_receipt_identity_text,
     belt_validation_units, belt_claims_of_entry, belt_claim_passed, belt_claim_stdout,
     belt_covered_claims_all_passed,
 }
 import gunbc.roadmap.roadmap_execution_contract { GunbcClaimValidation, CargoFmtValidation }
-import gunbc.compute.compute_seat_ensure { SeatDischargeRan, SeatDischargeRefused, SeatDischargeSkipped, SeatEnsureNoop, SeatEnsureRefused, SeatEnsureRed }
 
 import gunbc.roadmap.roadmap_submission { CaptureAbsent }
 import gunbc.roadmap.roadmap_fanin { IntegrationReceiptAbsent }
@@ -197,7 +196,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_dispatch_node_staged_over,
 }
 import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
-import gunbc.roadmap.roadmap_belt { ManualReady }
+import gunbc.roadmap.roadmap_spawn_mode { ManualReady }
 import gunbc.roadmap.roadmap_refused_retry { RefusedRetryOperatorOnly }
 import gunbc.roadmap.roadmap_attempt_continuation {
   PriorExecutionObservation,
@@ -292,7 +291,6 @@ import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_spawn_commands_for_lau
 import gunbc.roadmap.roadmap_dashboard_instance { srv2_lab_dashboard_instance }
 import gunbc.dispatch_attempt { DispatchAttempt }
 import gunbc.dispatch_attempt_launch { SnapshotFreeLaunch, CodexWithoutSnapshot }
-import gunbc.compute.compute_seat_ensure { SeatDischargeSkipped }
 import extdeps.llm.cli { ReasoningMedium, ProviderAccountDefaultModel }
 import test.claim.roadmap.roadmap_dispatch_actuator_witness { fx_prepared_launch, sized_derivable, fixture_ready_resolution }
 
@@ -1472,7 +1470,6 @@ test fn observe_refused_spawn_does_not_zero_the_discovery_pass() -> Bool {
     reconcile: belt_tick_empty_reconcile(state: ManualReady),
     spawn_outcomes: [],
     teardown_outcomes: [],
-    seat_discharge: SeatDischargeSkipped { why: "witness" },
     discovery: BeltDiscovered { owed: 1, enqueues: [BeltObligationStarted { unit: "gunbc-obligation-attempt-n-k.service" as NonEmptyStr }] },
     slots_cutover: AttemptSlotsCutoverNotRun { reason: "witness tick: the cutover pass is not what this row is about" },
   }
@@ -1493,7 +1490,6 @@ test fn an_unreadable_ledger_refuses_discovery_and_a_refused_handoff_fails_it() 
       reconcile: belt_tick_empty_reconcile(state: ManualReady),
       spawn_outcomes: [],
       teardown_outcomes: [],
-      seat_discharge: SeatDischargeSkipped { why: "witness" },
       discovery: BeltDiscoveryRefused { reason: "the attempts ledger is unobservable" },
       slots_cutover: AttemptSlotsCutoverNotRun { reason: "witness tick: the cutover pass is not what this row is about" },
     },
@@ -1507,7 +1503,6 @@ test fn an_unreadable_ledger_refuses_discovery_and_a_refused_handoff_fails_it() 
       reconcile: belt_tick_empty_reconcile(state: ManualReady),
       spawn_outcomes: [],
       teardown_outcomes: [],
-      seat_discharge: SeatDischargeSkipped { why: "witness" },
       discovery: BeltDiscovered { owed: 2, enqueues: [
         BeltObligationHeld { unit: "gunbc-obligation-attempt-a-1.service" as NonEmptyStr },
         BeltObligationEnqueueRefused { unit: "gunbc-obligation-attempt-b-2.service" as NonEmptyStr, reason: "systemd-run exited 1" },
@@ -1559,7 +1554,6 @@ test fn verification_presentation_reads_the_attempts_own_verify_step() -> Bool {
     launches: [],
     spawn_pass: BeltPassRecorded,
     teardown_pass: BeltPassRecorded,
-    seat_discharge_pass: BeltPassRecorded,
     discovery_pass: BeltPassRefused { reason: "the attempts ledger is unobservable" },
     slots_cutover_pass: BeltPassDeferred { reason: "witness tick: the cutover pass did not run" },
   }
@@ -1653,7 +1647,6 @@ test fn malformed_pass_reason_makes_receipt_unreadable() -> Bool {
     "\"observed_at\":\"2026-08-02T02:00:00Z\",",
     "\"spawn_pass\":{\"outcome\":\"recorded\"},",
     "\"teardown_pass\":{\"outcome\":\"recorded\"},",
-    "\"seat_discharge_pass\":{\"outcome\":\"recorded\"},",
     "\"slots_cutover_pass\":{\"outcome\":\"recorded\"},",
     "\"discovery_pass\":{\"outcome\":\"refused\"}}",
   ], "")
@@ -2521,7 +2514,6 @@ test fn transition_halted_tick_refuses_every_pass() -> Bool {
       reconcile: belt_tick_empty_reconcile(state: ManualReady),
       spawn_outcomes: [],
       teardown_outcomes: [],
-      seat_discharge: SeatDischargeSkipped { why: "witness" },
       discovery: BeltDiscoveryRefused { reason: launch_refusal_reason(r: refusal) },
       slots_cutover: AttemptSlotsCutoverNotRun { reason: "the tick's passes are withheld: deployment transition in force on this host" },
     },
@@ -2539,7 +2531,6 @@ test fn revision_refusal_keeps_discovery_independently_recorded() -> Bool {
       reconcile: belt_tick_empty_reconcile(state: ManualReady),
       spawn_outcomes: [],
       teardown_outcomes: [],
-      seat_discharge: SeatDischargeSkipped { why: "witness" },
       discovery: BeltDiscovered { owed: 0, enqueues: [] },
       slots_cutover: AttemptSlotsCutoverNotRun { reason: "witness tick: the cutover pass is not what this row is about" },
     },
@@ -3373,19 +3364,6 @@ test fn an_overlong_node_id_is_an_unreadable_worker_process_observation() -> Boo
   }
 }
 
-// A SEAT DISCHARGE REACHES THE DURABLE TICK RECEIPT TYPED AND COUNTED: a red is Failed (and outranks a refusal),
-// a kept charge is Refused with its cause, a clean pass is Recorded, a refused pass is Refused. None is dropped.
-test fn the_seat_discharge_pass_reaches_the_tick_receipt_typed_and_counted() -> Bool {
-  let noop = SeatEnsureNoop { reference: "r1", why: "live" }
-  let refused = SeatEnsureRefused { reference: "r2", reason: "unit lifecycle unknown" }
-  let red = SeatEnsureRed { reference: "r3", reason: "settled but still charged" }
-  (match belt_seat_discharge_pass_outcome_from(pass: SeatDischargeRan { outcomes: [noop] }) { BeltPassRecorded => true  _ => false })
-    && (match belt_seat_discharge_pass_outcome_from(pass: SeatDischargeSkipped { why: "none" }) { BeltPassRecorded => true  _ => false })
-    && (match belt_seat_discharge_pass_outcome_from(pass: SeatDischargeRan { outcomes: [noop, refused] }) { BeltPassRefused { reason: r } => string_contains(s: r, pattern: "r2") && string_contains(s: r, pattern: "charge kept")  _ => false })
-    && (match belt_seat_discharge_pass_outcome_from(pass: SeatDischargeRan { outcomes: [refused, red, noop] }) { BeltPassFailed { reason: r } => string_contains(s: r, pattern: "r3")  _ => false })
-    && (match belt_seat_discharge_pass_outcome_from(pass: SeatDischargeRefused { reason: "stage unreadable" }) { BeltPassRefused { reason: r } => string_contains(s: r, pattern: "stage unreadable")  _ => false })
-}
-
 // A TICK RECEIPT THAT DOES NOT NAME THE ATTEMPT-SLOT CUTOVER PASS IS UNREADABLE, NOT A RECEIPT WHERE THE
 // PASS DID NOT HAPPEN. The member is read first and a missing one is a refusal, so a writer cannot omit the
 // pass it did not run: the v9 schema and this decode are one authority over "this tick ran the cutover pass
@@ -3396,7 +3374,6 @@ test fn a_belt_tick_receipt_without_the_cutover_member_is_unreadable() -> Bool {
     "\"observed_at\":\"2026-08-02T02:00:00Z\",",
     "\"spawn_pass\":{\"outcome\":\"recorded\"},",
     "\"teardown_pass\":{\"outcome\":\"recorded\"},",
-    "\"seat_discharge_pass\":{\"outcome\":\"recorded\"},",
     "\"discovery_pass\":{\"outcome\":\"recorded\"}}",
   ], "")
   match belt_tick_receipt_decode(raw: raw) {
@@ -3425,7 +3402,6 @@ test fn the_cutover_pass_member_distinguishes_recorded_from_stores_unresolved() 
       reconcile: belt_tick_empty_reconcile(state: ManualReady),
       spawn_outcomes: [],
       teardown_outcomes: [],
-      seat_discharge: SeatDischargeSkipped { why: "witness" },
       discovery: BeltDiscovered { owed: 0, enqueues: [] },
       slots_cutover: AttemptSlotsCutoverRecorded {
         path: "/var/lib/gunbc/instances/srv1-live/records/attempt-slots-cutover-srv1-live.json",
@@ -3442,7 +3418,6 @@ test fn the_cutover_pass_member_distinguishes_recorded_from_stores_unresolved() 
       reconcile: belt_tick_empty_reconcile(state: ManualReady),
       spawn_outcomes: [],
       teardown_outcomes: [],
-      seat_discharge: SeatDischargeSkipped { why: "witness" },
       discovery: BeltDiscovered { owed: 0, enqueues: [] },
       slots_cutover: AttemptSlotsCutoverStoresUnresolved { detail: "the instance has no declared capacity binding" },
     },

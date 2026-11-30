@@ -330,7 +330,13 @@ pub(crate) fn layout_provider_answer(
     module: &str,
     duplicates: CustomRootDuplicate,
 ) -> super::entry_resolve::ProviderLayoutAnswer {
-    match read_layout_module(source_roots, custom, module, duplicates) {
+    provider_layout_answer_of(read_layout_module(source_roots, custom, module, duplicates))
+}
+
+fn provider_layout_answer_of(
+    read: Result<Option<Rc<v1_compiler_compile::SourceFile>>, String>,
+) -> super::entry_resolve::ProviderLayoutAnswer {
+    match read {
         Ok(Some(source)) => super::entry_resolve::ProviderLayoutAnswer::Holds(source),
         Ok(None) => super::entry_resolve::ProviderLayoutAnswer::Lacks,
         Err(_) => super::entry_resolve::ProviderLayoutAnswer::Unreadable,
@@ -395,18 +401,31 @@ pub(crate) fn acquire_layout_closure_seeded(
         index.insert(seed.clone(), snapshot.clone());
         queue.push_back(seed.clone());
     }
+    close_over_layout(custom, index, queue, &|name: &str| {
+        read_layout_module(source_roots, custom, name, duplicates)
+    })
+}
+
+type LayoutRead<'a> =
+    &'a dyn Fn(&str) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String>;
+
+fn close_over_layout(
+    custom: &std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>,
+    mut index: ModuleSourceIndex,
+    mut queue: VecDeque<String>,
+    read: LayoutRead,
+) -> Result<ModuleSourceIndex, String> {
     let mut known: HashSet<String> = index.keys().cloned().collect();
     while let Some(module) = queue.pop_front() {
         let Some(source) = index.get(&module).cloned() else {
             continue;
         };
-        let demanded = demanded_module_names(&source.path, &source.content, &known, &custom);
+        let demanded = demanded_module_names(&source.path, &source.content, &known, custom);
         for name in demanded {
             if index.contains_key(&name) {
                 continue;
             }
-            let Some(acquired) = read_layout_module(source_roots, &custom, &name, duplicates)?
-            else {
+            let Some(acquired) = read(&name)? else {
                 continue;
             };
             known.insert(name.clone());
@@ -415,6 +434,299 @@ pub(crate) fn acquire_layout_closure_seeded(
         }
     }
     Ok(index)
+}
+
+struct ClaimRouteLayoutReads {
+    source_roots: Vec<String>,
+    custom: std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>,
+    reads: std::cell::RefCell<std::collections::HashMap<String, LayoutReadAnswer>>,
+}
+
+type LayoutReadAnswer = Result<Option<Rc<v1_compiler_compile::SourceFile>>, String>;
+
+impl ClaimRouteLayoutReads {
+    fn read(&self, name: &str) -> LayoutReadAnswer {
+        if let Some(answer) = self.reads.borrow().get(name) {
+            return answer.clone();
+        }
+        let answer = read_layout_module(
+            &self.source_roots,
+            &self.custom,
+            name,
+            CustomRootDuplicate::Refuse,
+        );
+        self.reads
+            .borrow_mut()
+            .insert(name.to_string(), answer.clone());
+        answer
+    }
+}
+
+pub(crate) struct ClaimRouteAcquisition {
+    layout: Rc<ClaimRouteLayoutReads>,
+    parse_work: std::cell::RefCell<Option<super::ParseWork>>,
+}
+
+pub(crate) struct ClaimEntryResolved {
+    pub(crate) graph: Rc<v1_compiler_compile::ResolvedGraph>,
+    pub(crate) source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    pub(crate) closure_subject: String,
+}
+
+pub(crate) fn claim_route_acquisition(
+    source_roots: &[String],
+    scopes: &[super::ClaimSelectionScope],
+    module_selected: &dyn Fn(&str) -> bool,
+) -> Result<
+    (
+        ClaimRouteAcquisition,
+        Vec<(String, Rc<v1_compiler_compile::SourceFile>)>,
+    ),
+    String,
+> {
+    let layout = Rc::new(ClaimRouteLayoutReads {
+        source_roots: source_roots.to_vec(),
+        custom: custom_root_census_walk(
+            source_roots,
+            CustomRootDuplicate::Refuse,
+            CustomRootPopulation::ClaimSources,
+        )?,
+        reads: std::cell::RefCell::new(std::collections::HashMap::new()),
+    });
+    let mut candidates: std::collections::BTreeMap<String, Rc<v1_compiler_compile::SourceFile>> =
+        std::collections::BTreeMap::new();
+    let mut walked: Vec<(String, Rc<v1_compiler_compile::SourceFile>)> = Vec::new();
+    for scope in scopes {
+        let name = scope.module_segments.join(".");
+        if !name.is_empty() {
+            if let Some(source) = layout.read(&name)? {
+                admit_claim_candidate(&mut candidates, name.clone(), source)?;
+            }
+        }
+        if scope.beneath {
+            for (module, source) in layout_modules_beneath(source_roots, &name)? {
+                admit_claim_candidate(&mut candidates, module.clone(), source.clone())?;
+                walked.push((module, source));
+            }
+        }
+    }
+    for (module, source) in &layout.custom {
+        admit_claim_candidate(&mut candidates, module.clone(), source.clone())?;
+    }
+    for (module, source) in walked {
+        layout.reads.borrow_mut().insert(module, Ok(Some(source)));
+    }
+    let selected = candidates
+        .into_iter()
+        .filter(|(module, _)| module_selected(module))
+        .collect();
+    Ok((
+        ClaimRouteAcquisition {
+            layout,
+            parse_work: std::cell::RefCell::new(None),
+        },
+        selected,
+    ))
+}
+
+fn claim_source_collision(first: &str, second: &str) -> String {
+    super::claim_source_refusal_rendered(
+        second,
+        &super::ClaimSourceRefusalCause::ModuleCollision {
+            other: first.to_string(),
+        },
+    )
+}
+
+fn admit_claim_candidate(
+    candidates: &mut std::collections::BTreeMap<String, Rc<v1_compiler_compile::SourceFile>>,
+    module: String,
+    source: Rc<v1_compiler_compile::SourceFile>,
+) -> Result<(), String> {
+    match candidates.get(&module) {
+        Some(first) if first.path != source.path => {
+            Err(claim_source_collision(&first.path, &source.path))
+        }
+        Some(_) => Ok(()),
+        None => {
+            candidates.insert(module, source);
+            Ok(())
+        }
+    }
+}
+
+impl ClaimRouteAcquisition {
+    pub(crate) fn resolve_entry(
+        &self,
+        entry_module: &str,
+        entry_source: &Rc<v1_compiler_compile::SourceFile>,
+    ) -> Result<ClaimEntryResolved, super::entry_resolve::EntryResolveRefusal> {
+        use super::entry_resolve::{EntryResolveRefusal, ResolveFailure};
+        let mut seeds: Vec<String> = Vec::new();
+        loop {
+            let index = self
+                .entry_index(entry_module, entry_source, &seeds)
+                .map_err(|message| EntryResolveRefusal::ResolveInfrastructure { message })?;
+            let resolved = super::entry_resolve::resolve_entry_with_parse_cache_typed(
+                &index,
+                &entry_source.path,
+            );
+            let step = match resolved {
+                Ok((graph, source_indices)) => {
+                    Ok(super::closure_subject_for_entry(&index, &entry_source.path)
+                        .map(|closure_subject| ClaimEntryResolved {
+                            graph,
+                            source_indices,
+                            closure_subject,
+                        })
+                        .map_err(|e| EntryResolveRefusal::ResolveInfrastructure {
+                            message: format!("closure subject {}: {e}", entry_source.path),
+                        }))
+                }
+                Err(ResolveFailure::ProvidersOutsideIndex(outside)) => Err(outside),
+                Err(failure) => Ok(Err(EntryResolveRefusal::from(failure))),
+            };
+            *self.parse_work.borrow_mut() = Some(index.take_parse_work());
+            let fresh: Vec<String> = match step {
+                Ok(outcome) => return outcome,
+                Err(outside) => outside.into_iter().filter(|m| !seeds.contains(m)).collect(),
+            };
+            if fresh.is_empty() {
+                return Err(EntryResolveRefusal::ResolveInfrastructure {
+                    message: "generated provider acquisition made no progress on the claim route: \
+                              every provider it asked for is already seeded"
+                        .to_string(),
+                });
+            }
+            seeds.extend(fresh);
+        }
+    }
+
+    fn entry_index(
+        &self,
+        entry_module: &str,
+        entry_source: &Rc<v1_compiler_compile::SourceFile>,
+        seeds: &[String],
+    ) -> Result<Rc<MultiEntryIndex>, String> {
+        let layout = &self.layout;
+        super::pre_entry_phase::mark_demand_acquired_path();
+        let source_files = super::pre_entry_phase::timed(
+            "demand_layout_acquire",
+            super::pre_entry_phase::PhaseScale::Closure,
+            || {
+                let mut index: ModuleSourceIndex = HashMap::new();
+                let mut queue: VecDeque<String> = VecDeque::new();
+                index.insert(entry_module.to_string(), entry_source.clone());
+                queue.push_back(entry_module.to_string());
+                for seed in seeds {
+                    if index.contains_key(seed) {
+                        continue;
+                    }
+                    let Some(source) = layout.read(seed)? else {
+                        return Err(format!(
+                            "generated provider {seed} was answered Holds and its read now holds \
+                             no module"
+                        ));
+                    };
+                    index.insert(seed.clone(), source);
+                    queue.push_back(seed.clone());
+                }
+                close_over_layout(&layout.custom, index, queue, &|name: &str| {
+                    layout.read(name)
+                })
+            },
+        )?;
+        super::pre_entry_phase::record_demand_acquired_modules(source_files.len());
+        let facts = module_graph_facts_from_acquired(&source_files, &layout.source_roots);
+        let index = Rc::new(new_multi_entry_index_acquired(
+            source_files,
+            &layout.source_roots,
+            facts,
+        ));
+        if let Some(work) = self.parse_work.borrow_mut().take() {
+            index.adopt_parse_work(work);
+        }
+        let answers = layout.clone();
+        index.answer_providers_from(Rc::new(
+            move |module: &str| match provider_layout_answer_of(answers.read(module)) {
+                super::entry_resolve::ProviderLayoutAnswer::Holds(_) => {
+                    super::provider_acquire::PoolAnswer::Holds
+                }
+                super::entry_resolve::ProviderLayoutAnswer::Lacks => {
+                    super::provider_acquire::PoolAnswer::Lacks
+                }
+                super::entry_resolve::ProviderLayoutAnswer::Unreadable => {
+                    super::provider_acquire::PoolAnswer::Unreadable
+                }
+            },
+        ));
+        Ok(index)
+    }
+}
+
+fn layout_modules_beneath(
+    source_roots: &[String],
+    module: &str,
+) -> Result<Vec<(String, Rc<v1_compiler_compile::SourceFile>)>, String> {
+    let mut found = Vec::new();
+    for root in source_roots {
+        if !source_root_is_governed_layout(root) {
+            continue;
+        }
+        let root_rel = root.trim_end_matches('/').to_string();
+        let dir_rel = if module.is_empty() {
+            root_rel.clone()
+        } else {
+            let Ok(file_rel) = module_storage_relative(module) else {
+                continue;
+            };
+            file_rel.trim_end_matches(".dag").to_string()
+        };
+        if !dir_rel.starts_with(&format!("{root_rel}/")) && dir_rel != root_rel {
+            continue;
+        }
+        let dir = workspace_root().join(&dir_rel);
+        if !dir.is_dir() {
+            read_set_record("probe", &dir_rel);
+            continue;
+        }
+        read_set_record("dir", &dir_rel);
+        let mut files = Vec::new();
+        super::collect_dag_files_result(&dir, &mut files)?;
+        for acquired in files {
+            let path = acquired.path();
+            let content = acquired
+                .read()
+                .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+            let rel = super::module_index_path_key(path);
+            let Some(declared) = extract_module_path(&content) else {
+                return Err(format!(
+                    "cause=ClaimSourceWithoutModule path={rel} -- a source under a selected \
+                     package declares no module"
+                ));
+            };
+            if acquired.is_derived() {
+                found.push((
+                    declared,
+                    Rc::new(v1_compiler_compile::SourceFile { path: rel, content }),
+                ));
+                continue;
+            }
+            let expected = module_storage_relative(&declared)?;
+            if expected != rel {
+                return Err(format!(
+                    "cause=ModuleOffLayoutPath module={declared} path={rel} expected={expected} \
+                     -- a module is found by its layout path, so one stored elsewhere refuses"
+                ));
+            }
+            read_set_record("file", &rel);
+            found.push((
+                declared,
+                Rc::new(v1_compiler_compile::SourceFile { path: rel, content }),
+            ));
+        }
+    }
+    Ok(found)
 }
 
 fn demanded_module_names(
@@ -490,6 +802,20 @@ fn custom_root_module_census_under(
     source_roots: &[String],
     duplicates: CustomRootDuplicate,
 ) -> Result<std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>, String> {
+    custom_root_census_walk(source_roots, duplicates, CustomRootPopulation::Modules)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CustomRootPopulation {
+    Modules,
+    ClaimSources,
+}
+
+fn custom_root_census_walk(
+    source_roots: &[String],
+    duplicates: CustomRootDuplicate,
+    population: CustomRootPopulation,
+) -> Result<std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>, String> {
     let mut by_module: std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>> =
         std::collections::HashMap::new();
     for root in source_roots {
@@ -510,6 +836,14 @@ fn custom_root_module_census_under(
                 .read()
                 .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
             let Some(name) = extract_module_path(&content) else {
+                if population == CustomRootPopulation::ClaimSources
+                    && path.starts_with(super::claim_root_of(&anchored))
+                {
+                    return Err(super::claim_source_refusal_rendered(
+                        &super::claim_source_location(path),
+                        &super::ClaimSourceRefusalCause::ModuleHeaderAbsent,
+                    ));
+                }
                 continue;
             };
             let src = Rc::new(v1_compiler_compile::SourceFile {
@@ -519,6 +853,11 @@ fn custom_root_module_census_under(
             if let Some(existing) = by_module.get(&name) {
                 if existing.path != src.path {
                     match duplicates {
+                        CustomRootDuplicate::Refuse
+                            if population == CustomRootPopulation::ClaimSources =>
+                        {
+                            return Err(claim_source_collision(&existing.path, &src.path))
+                        }
                         CustomRootDuplicate::Refuse => {
                             return Err(format!(
                                 "module {name} is declared in both {} and {}",
@@ -810,8 +1149,9 @@ mod tests {
     }
 
     use super::{
-        build_demand_acquired_index, custom_root_module_census_under,
-        demand_acquired_entry_resolved, resolve_entry_graph_demand_acquired, CustomRootDuplicate,
+        build_demand_acquired_index, claim_route_acquisition, custom_root_module_census_under,
+        demand_acquired_entry_resolved, read_derived_roster_module,
+        resolve_entry_graph_demand_acquired, CustomRootDuplicate,
     };
     use crate::v1_compiler_compile;
     use std::fs;
@@ -820,6 +1160,117 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static FIXTURE: AtomicUsize = AtomicUsize::new(0);
+
+    struct GovernedPackage {
+        dir: PathBuf,
+        module: String,
+    }
+
+    impl GovernedPackage {
+        fn create_unique(stem: &str) -> Self {
+            let parent = repo_root().join("dag/test/claim");
+            for _ in 0..64 {
+                let name = format!(
+                    "{stem}_{}_{}",
+                    std::process::id(),
+                    FIXTURE.fetch_add(1, Ordering::Relaxed)
+                );
+                let dir = parent.join(&name);
+                match fs::create_dir(&dir) {
+                    Ok(()) => {
+                        return GovernedPackage {
+                            dir,
+                            module: format!("test.claim.{name}"),
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => panic!("fixture package {}: {e}", dir.display()),
+                }
+            }
+            panic!(
+                "no unclaimed fixture package name under {}",
+                parent.display()
+            )
+        }
+
+        fn rel(&self) -> String {
+            format!("dag/{}", self.module.replace('.', "/"))
+        }
+    }
+
+    impl Drop for GovernedPackage {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn beneath(module: &str) -> crate::cli_run::ClaimSelectionScope {
+        crate::cli_run::ClaimSelectionScope {
+            module_segments: module.split('.').map(str::to_string).collect(),
+            beneath: true,
+        }
+    }
+
+    fn governed_roots() -> Vec<String> {
+        std::env::set_current_dir(repo_root()).expect("enter workspace");
+        vec!["dag".to_string(), "src/v2".to_string()]
+    }
+
+    #[test]
+    fn a_file_declaring_a_derived_roster_name_off_its_layout_path_refuses() {
+        let roots = governed_roots();
+        let package = GovernedPackage::create_unique("zz_stray_roster");
+        fs::write(
+            package.dir.join("stray.dag"),
+            "module gunbc.layout_namespace_row.roster\n",
+        )
+        .expect("stray source");
+        let refused = match claim_route_acquisition(&roots, &[beneath(&package.module)], &|_| true)
+        {
+            Ok((_, selected)) => panic!(
+                "a stray roster declaration must refuse, not be acquired: {:?}",
+                selected
+                    .iter()
+                    .map(|(m, s)| (m, &s.path))
+                    .collect::<Vec<_>>()
+            ),
+            Err(refused) => refused,
+        };
+        assert!(refused.contains("cause=ModuleOffLayoutPath"), "{refused}");
+        assert!(
+            refused.contains("module=gunbc.layout_namespace_row.roster"),
+            "{refused}"
+        );
+        assert!(
+            refused.contains(&format!("path={}/stray.dag", package.rel())),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn the_derived_roster_is_acquired_beneath_its_row_directory() {
+        let roots = governed_roots();
+        let roster = crate::cli_run::derived_row_roster::LAYOUT_NAMESPACE_ROW.roster_module;
+        let (_, selected) = claim_route_acquisition(
+            &roots,
+            &[beneath(
+                crate::cli_run::derived_row_roster::LAYOUT_NAMESPACE_ROW.row_module,
+            )],
+            &|_| true,
+        )
+        .expect("the row directory's walk admits the derived roster");
+        let walked = selected
+            .iter()
+            .find(|(module, _)| module == roster)
+            .map(|(_, source)| source.clone())
+            .expect("the derived roster is acquired");
+        let exact = read_derived_roster_module(roster)
+            .expect("exact read")
+            .expect("the roster exists");
+        assert_eq!(walked.path, exact.path);
+        assert_eq!(walked.content, exact.content);
+        assert!(selected.len() > 1, "the row files are acquired beside it");
+    }
 
     fn repo_root() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))

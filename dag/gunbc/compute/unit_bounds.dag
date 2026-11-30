@@ -1,6 +1,6 @@
 module gunbc.compute.unit_bounds
 
-import std.types { String, List, NonEmptyStr, Bool, Int }
+import std.types { String, List, NonEmptyStr, Bool, Int, EpochSecs }
 import gunbc.roadmap.roadmap_attempt_occurrence { UnitLaunchManagerRoute, UnitRunOnUserManager }
 import extdeps.linux.cgroup_v2_memory {
   CgroupMemoryLevel, CgroupMemoryLevelRead, CgroupMemoryLimitValue, CgroupMemoryLimited, CgroupMemoryUnlimited, CgroupMemoryLimitUnparseable,
@@ -9,9 +9,18 @@ import extdeps.linux.cgroup_v2_memory {
 import std.algebra { trim, string_contains }
 import std.optional { Present, Absent }
 import std.nat { Nat, nat_min }
-import std.measure { ByteSize, Kibibyte, kibibyte_to_byte_size, byte_size, byte_size_count, Millicore, millicore_count, Second, second_count }
+import std.checked_arithmetic { checked_int_to_nat }
+import std.measure { ByteSize, Kibibyte, kibibyte_to_byte_size, byte_size, byte_size_count, Millicore, millicore_count, Second, second, second_count }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.workflow.bash_emit { bash_emit_stmt }
+import v2.std.node { Node }
+import v2.extdeps.languages.bash_build { bash_build_word_lit, bash_build_word_cmdsubst, bash_build_command_with_words }
+import extdeps.posix.sh_invocation { posix_sh_quoted, posix_sh_positional, posix_sh_program_name }
+import extdeps.posix.test_utility { test_program }
+import extdeps.tools.gnu_coreutils { date_utc_epoch_seconds_command }
+import extdeps.systemd.service_exec { ExecCommandLineRendered, ExecCommandLineRefused, exec_words_line_with_environment }
 import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused }
-import extdeps.systemd { SystemdUnitProperty, InaccessiblePathsProperty, MemoryMax, MemoryHigh, MemorySwapMax, SliceProperty, WorkingDirectoryProperty, KillModeProperty, CPUQuota, TasksMax, RuntimeMaxSecProperty }
+import extdeps.systemd { SystemdUnitProperty, InaccessiblePathsProperty, MemoryMax, MemoryHigh, MemorySwapMax, SliceProperty, WorkingDirectoryProperty, KillModeProperty, CPUQuota, TasksMax, RuntimeMaxSecProperty, TimeoutStopSecProperty, TimeoutStartSecProperty, ExecConditionProperty }
 import extdeps.exec.command { argv_words }
 import extdeps.systemd.systemd_run {
   SystemdRunProperty, NamedUnitSetting, SystemdRunCommandReading, SystemdRunCommandReady, SystemdRunCommandRefused,
@@ -107,16 +116,141 @@ fn worker_root_equivalent_socket_denial_properties() -> List<SystemdRunProperty>
   [NamedUnitSetting { property: InaccessiblePathsProperty, value: join(worker_root_equivalent_socket_paths, separator: " ") as NonEmptyStr }]
 }
 
-// THE WALL-CLOCK BOUND IS OPTIONAL AND IS THE ONE PLACE IT IS DECIDED. runtime_max is the remaining
-// wall budget of the leg that owns this unit, carried as the Second the ceiling authority minted it in
-// (gunbc.fleet.fleet_known_hosts_anchor fleet_leg_wall_deadline) and projected to a count only here, in
-// the property value. It is none for every unit that is not a bounded remote-build request -- the
-// agent-session unit, the CI unit -- so a grant never silently acquires a wall bound it was not given.
-// When present it becomes RuntimeMaxSec=, the TOTAL-runtime bound (systemd.exec(5)): systemd stops the
-// unit's whole cgroup at that instant. It lands on the granted unit that carries the work, never on the
-// process that prints the answer, so a unit that dies at its bound is still answered with a header by
-// its parent (see gunbc.compute.remote_build remote_build_ending_of_provide).
-fn compute_grant_unit_properties(granted: Kibibyte, working_directory: String, process_bounds: UnitProcessBounds?, runtime_max: Second? = none) -> List<SystemdRunProperty> {
+// THE UNIT'S TERM IS ONE ABSOLUTE INSTANT, AND EVERY DURATION IS DERIVED FROM IT WHERE IT IS USED.
+//
+// A compute seat is a lease (gunbc.design_ruling compute_seat_is_a_termed_lease_evicted_at_expiry_2026_11_29) whose
+// ledger expiry is one epoch instant, fixed when the seat is taken (gunbc.compute.work_provider_local
+// compute_seat_term). The unit that does the work must be gone by that instant, because the ledger counts the
+// charge free from it with no read of the holder (gunbc.compute.host_capacity compute_build_release_law). So the
+// unit is not handed a duration measured from somewhere earlier: at the moment its properties are rendered, the
+// remaining runtime is computed from the instant, and the unit carries its own absolute start deadline.
+//
+// WHAT systemd DOES WITH EACH SETTING, and the bound it gives (systemd.service(5), systemd.kill(5)):
+//   ExecCondition=   runs first, inside the unit; it re-reads the host clock and skips the start (result
+//                    "exec-condition", no main process) once the start deadline has passed. A launcher paused
+//                    between rendering and submission therefore cannot start work late: the check is the
+//                    unit's own, at activation, not the launcher's.
+//   TimeoutStartSec= bounds the start phase -- the condition and the fork of the main process -- so the instant
+//                    RuntimeMaxSec= starts counting is at most start_timeout after the condition passed.
+//   RuntimeMaxSec=   counts from the unit entering active; at its end the manager stops the unit: SIGTERM to every
+//                    process of the cgroup (KillMode=control-group, compute_kill_mode_value).
+//   TimeoutStopSec=  after that wait the manager sends SIGKILL to whatever is left in the cgroup, and then waits up
+//                    to one more TimeoutStopSec= for the cgroup to empty before it abandons the rest (systemd's
+//                    service state machine, src/core/service.c SERVICE_STOP_SIGKILL, which logs "Processes still
+//                    around after SIGKILL. Ignoring." -- read from the source, not the manual).
+//
+// So, with render instant r, work deadline W, start deadline S = min(W, r + start_timeout), runtime R = W - r:
+// the condition passes at some c < S; active follows at a <= c + start_timeout; the stop begins at a + R
+// < S + start_timeout + R <= W + 2 start_timeout; SIGKILL is sent by that plus stop_timeout; the manager is done
+// with the cgroup by that plus another stop_timeout. The ledger term therefore extends W by
+// 2 start_timeout + 2 stop_timeout (compute_unit_lease_margin), and that is what compute_seat_term adds.
+//
+// WHAT THIS DOES NOT BOUND, said rather than implied. A process that survives SIGKILL -- uninterruptible sleep
+// in the kernel -- outlives the manager's last wait, and nothing in systemd bounds it. Two things still hold
+// for such residue: its cgroup's MemoryMax= stays enforced while it lives, so it cannot grow; and the next
+// admission reads the host's live MemAvailable (gunbc.compute.host_capacity compute_reserve_against,
+// measure_fits), so a replacement is refused ComputeHostBelowFloor while the residue still holds the memory.
+// And the clock is read in whole epoch seconds on both sides, so each instant carries up to one second of
+// truncation, inside the start_timeout margin.
+data compute_unit_stop_timeout: Second = second(count: 90)
+data compute_unit_start_timeout: Second = second(count: 30)
+
+type ComputeUnitLeaseBound {
+  work_deadline: EpochSecs
+  runtime: Second
+  start_by: EpochSecs
+  start_timeout: Second
+  stop_timeout: Second
+}
+
+// THE MARGIN BETWEEN THE WORK DEADLINE AND THE LEDGER EXPIRY, from the two timeouts a unit is given.
+fn compute_unit_lease_margin_of(start_timeout: Second, stop_timeout: Second) -> Nat {
+  2 * second_count(s: start_timeout) + 2 * second_count(s: stop_timeout)
+}
+
+fn compute_unit_lease_margin() -> Nat {
+  compute_unit_lease_margin_of(start_timeout: compute_unit_start_timeout, stop_timeout: compute_unit_stop_timeout)
+}
+
+// THE BOUND AT ITS RENDER INSTANT. Nothing left before the work deadline is no bound and no launch.
+fn compute_unit_lease_bound_with(work_deadline: EpochSecs, now: EpochSecs, start_timeout: Second, stop_timeout: Second) -> ComputeUnitLeaseBound? {
+  match checked_int_to_nat(n: work_deadline - now) {
+    Absent => none
+    Present { value: remaining } =>
+      if remaining == 0 {
+        none
+      } else {
+        let window_end = now + second_count(s: start_timeout)
+        Present { value: ComputeUnitLeaseBound {
+          work_deadline: work_deadline,
+          runtime: second(count: remaining),
+          start_by: if window_end < work_deadline { window_end } else { work_deadline },
+          start_timeout: start_timeout,
+          stop_timeout: stop_timeout,
+        } }
+      }
+  }
+}
+
+fn compute_unit_lease_bound_at(work_deadline: EpochSecs, now: EpochSecs) -> ComputeUnitLeaseBound? {
+  compute_unit_lease_bound_with(work_deadline: work_deadline, now: now, start_timeout: compute_unit_start_timeout, stop_timeout: compute_unit_stop_timeout)
+}
+
+// THE START GUARD'S PROGRAM, one POSIX sh test built from the grammar rows rather than spelled: it succeeds only
+// while the host clock is before the deadline it is handed as $0. The program reaches the unit through its
+// environment (compute_unit_start_guard_variable) and the condition names it as ${NAME}, which systemd substitutes
+// as exactly one word (systemd.service(5), "Command lines"); a command line cannot carry the program's spaces and
+// "$" itself (extdeps.systemd.service_exec exec_literal_admissible). A clock that cannot be read makes the test
+// fail too, so the start is skipped rather than allowed.
+data compute_unit_start_guard_variable: NonEmptyStr = "GUNBC_SEAT_START_GUARD" as NonEmptyStr
+
+// ONE STATEMENT, ONE LINE (v2.workflow.bash_emit bash_emit_stmt): the program travels as a --setenv value, which
+// systemd-run refuses to carry across a newline (extdeps.systemd.systemd_run SetenvValueMultiline), and the
+// program-joining entry ends its program with one.
+fn compute_unit_start_guard_statement() -> Node {
+  bash_build_command_with_words(words: [
+    bash_build_word_lit(text: test_program().invocation as String),
+    posix_sh_quoted(parts: [bash_build_word_cmdsubst(body: bash_build_command_with_words(words: map(argv_words(command: date_utc_epoch_seconds_command()), w => bash_build_word_lit(text: w))))]),
+    bash_build_word_lit(text: "-lt"),
+    posix_sh_positional(index: "0"),
+  ])
+}
+
+fn compute_unit_start_guard_program() -> String? {
+  match bash_emit_stmt(stmt: compute_unit_start_guard_statement()) {
+    Accepted { value: program, diagnostics: _ } => Present { value: program }
+    Rejected { diagnostics: _ } => none
+  }
+}
+
+type ComputeUnitLeaseProperties
+  = ComputeUnitLeasePropertiesRendered { properties: List<SystemdRunProperty>, setenv: List<SystemdSetenvBinding> }
+  | ComputeUnitLeasePropertiesRefused { cause: String }
+
+// THE LEASE AS UNIT SETTINGS: the start guard, the start and stop timeouts and the runtime, each from the bound.
+fn compute_unit_lease_properties(bound: ComputeUnitLeaseBound) -> ComputeUnitLeaseProperties {
+  match compute_unit_start_guard_program() {
+    Absent => ComputeUnitLeasePropertiesRefused { cause: "the seat's start guard program did not emit, so the unit would have no check of its own start deadline" }
+    Present { value: program } =>
+      match exec_words_line_with_environment(
+        words: [posix_sh_program_name as String, "-c", join(["${", compute_unit_start_guard_variable as String, "}"], ""), to_string(value: bound.start_by)],
+        environment: [compute_unit_start_guard_variable],
+      ) {
+        ExecCommandLineRefused { reason } => ComputeUnitLeasePropertiesRefused { cause: join(["the seat's start guard could not be spelled as an ExecCondition= line: ", reason as String], "") }
+        ExecCommandLineRendered { line } => ComputeUnitLeasePropertiesRendered {
+          properties: [
+            NamedUnitSetting { property: ExecConditionProperty, value: line },
+            NamedUnitSetting { property: TimeoutStartSecProperty, value: to_string(value: second_count(s: bound.start_timeout)) as NonEmptyStr },
+            NamedUnitSetting { property: RuntimeMaxSecProperty, value: to_string(value: second_count(s: bound.runtime)) as NonEmptyStr },
+            NamedUnitSetting { property: TimeoutStopSecProperty, value: to_string(value: second_count(s: bound.stop_timeout)) as NonEmptyStr },
+          ],
+          setenv: [SystemdSetenvBinding { name: compute_unit_start_guard_variable, value: program as NonEmptyStr }],
+        }
+      }
+  }
+}
+
+fn compute_grant_unit_properties(granted: Kibibyte, working_directory: String, process_bounds: UnitProcessBounds?) -> List<SystemdRunProperty> {
   concat(
     worker_root_equivalent_socket_denial_properties(),
     concat(
@@ -125,7 +259,6 @@ fn compute_grant_unit_properties(granted: Kibibyte, working_directory: String, p
       NamedUnitSetting { property: compute_kill_mode_property, value: compute_kill_mode_value() },
       NamedUnitSetting { property: WorkingDirectoryProperty, value: working_directory as NonEmptyStr },
     ],
-    concat(
     match process_bounds {
       Absent => []
       Present { value: b } => [
@@ -133,11 +266,6 @@ fn compute_grant_unit_properties(granted: Kibibyte, working_directory: String, p
         NamedUnitSetting { property: TasksMax, value: to_string(value: b.tasks_max) as NonEmptyStr },
       ]
     },
-    match runtime_max {
-      Absent => []
-      Present { value: s } => [NamedUnitSetting { property: RuntimeMaxSecProperty, value: to_string(value: second_count(s: s)) as NonEmptyStr }]
-    },
-    ),
     ),
   )
 }
