@@ -1293,7 +1293,7 @@ fn compile_stage0_admitted(
 /// were wrong the same way one step apart. The rows COMPILED INTO THIS BINARY are the
 /// predecessor's, and so is the committed `data` of
 /// `gunbc.stage0.stage0_crate_partition_generated`: that carrier is a SNAPSHOT, refreshed by
-/// `claim_executor --emit-partition-crates --write` in the install step of the very run whose
+/// `gunbc stage0 emit-partition-crates --wet` in the install step of the very run whose
 /// admission has already refused. #12185 moved this reader off the compiled copy and left it on the
 /// snapshot, which is right exactly when the change needs no new row -- and is the whole of DEFECT 4
 /// of gunbc.recurring_failure_mode.adding_a_seed_module_refuses_convergence_on_an_unowned_lib_rs
@@ -1397,7 +1397,7 @@ fn emitted_tree_packages(
     // This call site used to decode `generated_partition_crate_rows` -- the committed `data` of
     // `gunbc.stage0.stage0_crate_partition_generated`. #12185 had already moved it off the rows
     // compiled into this binary, which broke #12171's deadlock for changes that needed no new row,
-    // but the carrier is a SNAPSHOT that `claim_executor --emit-partition-crates --write` refreshes
+    // but the carrier is a SNAPSHOT that `gunbc stage0 emit-partition-crates --wet` refreshes
     // in the install step of the same run. So the one change class that needs a new row was still
     // adjudicated against its predecessor: `ppy-16358` refused a generation-0 seed rebuild with
     // `Stage0EmittedEdgesNotCovered` naming `v1_compiler_rest_cause_text` on five endpoints while
@@ -3847,7 +3847,7 @@ mod tests {
     /// `gunbc.stage0.stage0_crate_partition_generated`, and the partition crate plan and boundary
     /// emit used to read THAT when deciding which crates exist and which modules each `lib.rs`
     /// names. In a change that authors a partition row the rendering is the predecessor's -- it is
-    /// refreshed by `claim_executor --emit-partition-crates --write`, in the install step of the run
+    /// refreshed by `gunbc stage0 emit-partition-crates --wet`, in the install step of the run
     /// that has already refused -- so the crate a change declared was never written, and the emitter
     /// that calls into it died at E0432/E0433. That is DEFECT 4 of
     /// gunbc.recurring_failure_mode.adding_a_seed_module_refuses_convergence_on_an_unowned_lib_rs,
@@ -4105,7 +4105,7 @@ mod tests {
 }
 
 // ---------------------------------------------------------------------------------------------
-// ONE REGEN ROUND, PRICED — `claim_executor --regen-round-cost`.
+// ONE REGEN ROUND, PRICED — `gunbc heal --wet`.
 //
 // The round is the convergence recipe `gunbc.generated_artifact_merge_driver`
 // `generated_artifact_merge_driver_repair_steps` prints: build the seed, emit from it, install
@@ -4196,7 +4196,7 @@ const REGEN_ROUND_COST_BASE_MIRROR_ENV: &str = "HEAL_BASE_MIRROR_COMMIT";
 /// tip) does not erase the commit the seed was COMPUTED against. Carried for the log; the receipt's
 /// `base_mirror_commit` is always the fork point the round actually seeded.
 const REGEN_ROUND_COST_BASE_MIRROR_RESOLVED_FROM_ENV: &str = "HEAL_BASE_MIRROR_RESOLVED_FROM";
-const REGEN_ROUND_COST_PRODUCER: &str = "claim_executor --regen-round-cost";
+const REGEN_ROUND_COST_PRODUCER: &str = "gunbc heal --wet";
 const REGEN_ROUND_COST_ENTRY_UNDER_ROOT: &str = "gunbc/regen_round_cost.dag";
 
 /// THE ENVIRONMENT THE SEED RE-EXEC CHILD MUST HOLD so that its receipt names the seed it ACTUALLY
@@ -6386,23 +6386,10 @@ fn compose_seed_build_cost(
     Ok((this_image_crates + c.compiled_crates, marks))
 }
 
-// During the bootstrap transition, CI may still enter through the predecessor
-// executable. Children and Cargo must use the protocol of the image driving the round.
-fn seed_cli_name() -> Result<&'static str, String> {
-    let path = current_exe_on_disk()?;
-    match path.file_name().and_then(|name| name.to_str()) {
-        Some("gunbc") => Ok("gunbc"),
-        Some("claim_executor") => Ok("claim_executor"),
-        _ => Err(format!("unrecognized seed executable: {}", path.display())),
-    }
-}
+use crate::gunbc_stage0_stage0_partition_package_graph::stage0_next_pass_executable_bin_name;
 
-fn stage0_argv(operation: &str, predecessor_flag: &str) -> Result<Vec<String>, String> {
-    Ok(if seed_cli_name()? == "gunbc" {
-        vec!["stage0".to_string(), operation.to_string()]
-    } else {
-        vec![predecessor_flag.to_string()]
-    })
+fn stage0_argv(operation: &str) -> Vec<String> {
+    vec!["stage0".to_string(), operation.to_string()]
 }
 
 // Cargo may use a custom target directory, and the invoking gunbc may be installed elsewhere.
@@ -6417,7 +6404,7 @@ fn built_seed_path() -> Result<&'static Path, String> {
 
 fn seed_cargo_build(workspace: &Path, label: &str) -> Result<CargoBuildObservation, String> {
     v1_rt::trace_mark(format!("{label}.begin"));
-    let target = seed_cli_name()?;
+    let target = stage0_next_pass_executable_bin_name();
     let output = Command::new("cargo")
         // `--color never`: the compiled-crate count below parses cargo's `Compiling` lines, and an
         // inherited CARGO_TERM_COLOR=always (every workflow sets it) prefixes them with escape
@@ -6429,7 +6416,7 @@ fn seed_cargo_build(workspace: &Path, label: &str) -> Result<CargoBuildObservati
             "never",
             "--message-format=json-render-diagnostics",
             "--bin",
-            target,
+            target.as_str(),
         ])
         // Ask cargo WHY it rebuilt each unit. The guard below reads `Compiling` lines and can name
         // the packages a scoped rebuild touched, but a refusal that names only them leaves the
@@ -6490,23 +6477,11 @@ fn seed_cargo_build(workspace: &Path, label: &str) -> Result<CargoBuildObservati
         ));
     }
     Ok(CargoBuildObservation {
-        target: target.to_string(),
+        target,
         compiled_crates,
         compiled_packages,
         fingerprint_reasons,
     })
-}
-
-/// The seed binary ON DISK at the path this process started from. After a cargo build replaces
-/// that file, Linux reports the running image as `<path> (deleted)`; digesting the path itself
-/// compares "installed there now" against "installed there before the build" -- the refusal's
-/// question.
-fn current_exe_on_disk() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
-    let shown = exe.to_string_lossy().into_owned();
-    Ok(PathBuf::from(
-        shown.strip_suffix(" (deleted)").unwrap_or(&shown),
-    ))
 }
 
 /// Open the path ONCE and digest the bytes read through that descriptor. The returned file is
@@ -7162,10 +7137,7 @@ fn partition_move_explanation_child(
     source_roots: &[String],
     liveness: &SupervisedSubjectModel,
 ) -> Result<PartitionMoveExplanationReceipt, String> {
-    let mut mode = stage0_argv(
-        "regen-partition-move-explanation",
-        "--regen-partition-move-explanation",
-    )?;
+    let mut mode = stage0_argv("regen-partition-move-explanation");
     for root in source_roots {
         mode.push("--source-root".to_string());
         mode.push(root.clone());
@@ -7269,7 +7241,7 @@ fn emission_scope_in_child(
     source_roots: &[String],
     liveness: &SupervisedSubjectModel,
 ) -> Result<RegenEmissionScope, String> {
-    let mut mode = stage0_argv("regen-emission-scope", "--regen-emission-scope")?;
+    let mut mode = stage0_argv("regen-emission-scope");
     for root in source_roots {
         mode.push("--source-root".to_string());
         mode.push(root.clone());
@@ -7463,7 +7435,7 @@ fn checkpoint_subject_child(
 ) -> Result<RegenConvergenceCheckpointSubject, String> {
     match answer_in_child::<CheckpointSubjectReceipt>(
         workspace,
-        &stage0_argv("regen-checkpoint-subject", "--regen-checkpoint-subject")?,
+        &stage0_argv("regen-checkpoint-subject"),
         CHECKPOINT_SUBJECT_RECEIPT_REL,
         liveness,
     )? {
@@ -7585,10 +7557,7 @@ fn partition_move_rebuild(
 fn built_seed_boundary_drift(workspace: &Path) -> Result<Vec<String>, String> {
     let on_disk = built_seed_path()?;
     let output = Command::new(&on_disk)
-        .args(stage0_argv(
-            "emit-partition-crates",
-            "--emit-partition-crates",
-        )?)
+        .args(stage0_argv("emit-partition-crates"))
         .current_dir(workspace)
         .output()
         .map_err(|e| {
@@ -7647,15 +7616,8 @@ fn install_built_seed_boundary(
     journal_paths_for_subject(workspace, &entries, subject)?;
     let on_disk = built_seed_path()?;
     let status = Command::new(&on_disk)
-        .args(stage0_argv(
-            "emit-partition-crates",
-            "--emit-partition-crates",
-        )?)
-        .arg(if seed_cli_name()? == "gunbc" {
-            "--wet"
-        } else {
-            "--write"
-        })
+        .args(stage0_argv("emit-partition-crates"))
+        .arg("--wet")
         .current_dir(workspace)
         .output()
         .map_err(|e| {
@@ -7814,7 +7776,7 @@ fn run_built_seed_regen(
             on_disk.display()
         ));
     }
-    let mut argv: Vec<String> = stage0_argv("check-generation", "--required-regen")?;
+    let mut argv: Vec<String> = stage0_argv("check-generation");
     if affected_scope {
         argv.push("--regen-emission-scope-carried".to_string());
     }
@@ -9070,11 +9032,14 @@ fn convergence_plan_from_model(
         (Some("changed".to_string()), changed_value),
         (
             Some("build_target".to_string()),
-            str_value(seed_cli_name()?),
+            str_value(stage0_next_pass_executable_bin_name()),
         ),
         (
             Some("build_invocation".to_string()),
-            str_value(format!("cargo build --release --bin {}", seed_cli_name()?)),
+            str_value(format!(
+                "cargo build --release --bin {}",
+                stage0_next_pass_executable_bin_name()
+            )),
         ),
     ];
     let outcome = v1_interpreter::with_active_context(&ctx, || {
@@ -9927,7 +9892,7 @@ pub fn run_regen_round_cost(
     // reads the scope this image decided (`carried_emission_scope`), which a base older than P2a cannot
     // do. A pull-request run's base is main and carries it, but a manual dispatch names any base, so
     // the owning image refuses here, before recovery, bootstrap or re-exec.
-    if base_mirror && handoff_in.is_none() && seed_cli_name()? == "gunbc" {
+    if base_mirror && handoff_in.is_none() {
         let base = std::env::var(REGEN_ROUND_COST_BASE_MIRROR_ENV)
             .map_err(|_| format!("--base-mirror requires {REGEN_ROUND_COST_BASE_MIRROR_ENV}"))?;
         let fork = fork_point_of_base(&workspace, base.trim())?;
@@ -10017,7 +9982,7 @@ pub fn run_regen_round_cost(
                 None
             };
             let rendered = format!(
-                "regen-round-cost: producer=claim_executor --regen-round-cost host={host}\n\
+                "regen-round-cost: producer=gunbc heal --wet host={host}\n\
                  regen-round-cost: scope={} selected=0 of committed={}\n\
                  regen-round-cost: NoAffectedMirrors -- the change reaches no committed mirror; \
                  nothing was emitted, installed or rebuilt, and the tree is untouched\n{}",
@@ -12822,7 +12787,7 @@ mod regen_convergence_host_instrument_tests {
 // answer on every run (`lockstep` below): a disagreement is a refusal, never a preferred side.
 // ===========================================================================================
 
-const REGEN_AFFECTED_SET_PRODUCER: &str = "claim_executor --regen-affected-set";
+const REGEN_AFFECTED_SET_PRODUCER: &str = "gunbc stage0 regen-affected-set";
 const REGEN_AFFECTED_SET_ENTRY_UNDER_ROOT: &str = "gunbc/regen_affected_set.dag";
 /// The bound over a whole change (`gunbc.regen_affected_change`). A separate entry from the module
 /// bound above because its closure carries the seed-build artifact roster, which the orchestrator's
@@ -13902,7 +13867,7 @@ pub fn regen_emission_scope_for_diff(
     Ok(scope)
 }
 
-/// `claim_executor --regen-affected-set`: the edited population is the floor's own diff range
+/// `gunbc stage0 regen-affected-set`: the edited population is the floor's own diff range
 /// (the same "what changed" the required floor selects witnesses from), so the selection and the
 /// gate read one edit.
 pub fn run_regen_affected_set(source_roots: &[String]) -> Result<RegenAffectedSetOutcome, String> {
