@@ -12,7 +12,10 @@ import gunbc.spool_queue {
   SpoolStore, SpoolEntryKey, RolePending, RoleClaimed, SpoolKeyMinted, SpoolKeyRefused, spool_entry_key_of_wire_name,
   SpoolListing, SpoolListed, SpoolListingUnreadable, spool_queue_list,
   SpoolClaimOutcome, SpoolClaimWon, SpoolClaimWonUnrecorded, SpoolClaimLost, SpoolClaimAbsentEntry, SpoolClaimNotDone, SpoolClaimUnmovable, spool_queue_claim,
-  SpoolBodyPresent, SpoolBodyAbsent, SpoolBodyUnreadable, spool_queue_read_body,
+  SpoolBodyPresent, SpoolBodyAbsent, SpoolBodyUnreadable, spool_answer_read,
+  SpoolUntrustedRead, SpoolUntrustedReadOk, SpoolUntrustedAbsent, SpoolUntrustedRefused, spool_untrusted_read,
+  spool_entry_path, SpoolEntryPathReady, SpoolEntryRoleUndeclared, SpoolEntryKindRefused,
+  SpoolPayloadClaim, SpoolPayloadClaimed, SpoolPayloadClaimAbsent, SpoolPayloadClaimRefused, spool_payload_claim, spool_claimed_payload_path, spool_payload_wire_suffix,
   SpoolAnswerWritten, SpoolAnswerRefused, spool_answer_write,
   SpoolOutcomeDone, SpoolOutcomeRefused, SpoolCompleted, SpoolCompleteNotDone, SpoolCompleteUnmovable, spool_queue_complete,
   SpoolForeignRefused, SpoolForeignIsAnEntry, SpoolForeignUnmovable, spool_queue_refuse_foreign,
@@ -20,7 +23,7 @@ import gunbc.spool_queue {
 import gunbc.compute.remote_build_hosts { remote_build_serving_candidate_hosts }
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
 import gunbc.compute.remote_build_serve_principal { RemoteBuildServePrincipalAdmitted, RemoteBuildServePrincipalRefused, remote_build_serve_principal }
-import gunbc.compute.remote_build_wire { remote_build_serve_answer, remote_build_serve_header, ServeRequestRefused, ServeHostCannotServe, remote_build_held_snapshot_lines }
+import gunbc.compute.remote_build_wire { RemoteBuildServeEnding, remote_build_serve_answer, remote_build_serve_header, ServeRequestRefused, ServeHostCannotServe, ServeWorkInFlight, remote_build_held_snapshot_lines, remote_build_request_payload_byte_limit }
 import gunbc.compute.remote_build_serve {
   RemoteBuildWall, remote_build_serve_request, remote_build_serve_ledger_owner,
   ServeLedgerOwnerDeclared, ServeLedgerOwnerUndeclared, remote_build_launch_clock, LaunchClockAt, LaunchClockUnreadable,
@@ -29,7 +32,7 @@ import gunbc.compute.remote_build { RemoteBuildWork, DeliverSourceBundle, Delive
 import gunbc.compute.remote_build_serve_front_door { remote_build_serve_front_door_held, DoorHeldListed, DoorHeldUnreadable }
 import gunbc.compute.compute_request_spool {
   ComputeRequestEnvelope, ComputeRequestEnvelopeDecoded, ComputeRequestEnvelopeRefused, compute_request_envelope_decode, compute_request_key_names_work,
-  compute_request_ceiling, compute_request_host_store, compute_request_held_listing_name,
+  compute_request_ceiling, compute_request_host_store, compute_request_held_listing_name, compute_request_held_listing_text,
 }
 import gunbc.spool_queue { SpoolFacePathReady, spool_payload_path, spool_face_path_refusal, spool_publish }
 import gunbc.filesystem_file_observe { filesystem_entry_presence_of_path }
@@ -110,62 +113,82 @@ fn compute_request_answer_bytes(r: CliWireResponse) -> String {
 
 // THE ANSWER, ONCE A CLAIMED ENTRY'S BODY IS IN HAND. Every refusal is the remote-build contract's own ending, so
 // the requester reads one vocabulary whichever step refused.
+// THE CEILINGS ON WHAT A REQUESTER WROTE. A body is one envelope line and one word line; a payload is the remote-build
+// payload, under the same ceiling the ssh front door enforces (gunbc.compute.remote_build_wire
+// remote_build_request_payload_byte_limit). One byte past either refuses before anything parses it.
+data compute_request_body_ceiling_bytes: Int = 65536
+
 fn compute_request_answer_for(serving: HostDashboardInstance, store: SpoolStore, key: SpoolEntryKey, body: String) -> CliWireResponse {
   match compute_request_envelope_decode(text: body) {
     ComputeRequestEnvelopeRefused { detail } => remote_build_serve_answer(ending: ServeRequestRefused, text: concat("compute-request: ", detail))
     ComputeRequestEnvelopeDecoded { envelope } =>
       if !compute_request_key_names_work(key: key, work: envelope.work) {
-        remote_build_serve_answer(ending: ServeRequestRefused, text: concat("compute-request: the entry key names a different commit or request id than its words: ", key.name as String))
+        remote_build_serve_answer(ending: ServeRequestRefused, text: concat("compute-request: the entry key names a different commit, request id or words than its body: ", key.name as String))
       } else {
-        match spool_payload_path(store: store, key: key) {
-          SpoolFacePathReady { path: payload } =>
-            if compute_request_payload_missing(work: envelope.work, payload: payload) {
-              // A BUNDLE DELIVERY WHOSE PAYLOAD FILE IS NOT THERE is the request's fault, as an empty stdin is on the
-              // ssh route ("a bundle delivery carried no payload"): the requester writes the payload before it
-              // enqueues, so a claimed entry without one names an input that does not exist.
-              remote_build_serve_answer(ending: ServeRequestRefused, text: concat("compute-request: the request carries no payload at ", payload))
-            } else {
-              match remote_build_launch_clock() {
-                LaunchClockUnreadable { detail } => remote_build_serve_answer(ending: ServeHostCannotServe, text: concat("compute-request: the drain cannot read its clock to bound the request: ", detail))
-                LaunchClockAt { at: now } =>
-                  remote_build_serve_request(instance: serving, work: envelope.work, wall: compute_request_wall(filed_at: envelope.filed_at, now: now), payload_path: payload)
-              }
+        match compute_request_payload_staged(store: store, key: key, work: envelope.work) {
+          PayloadStagingRefused { ending, detail } => remote_build_serve_answer(ending: ending, text: concat("compute-request: ", detail))
+          PayloadStaged { path } =>
+            match remote_build_launch_clock() {
+              LaunchClockUnreadable { detail } => remote_build_serve_answer(ending: ServeHostCannotServe, text: concat("compute-request: the drain cannot read its clock to bound the request: ", detail))
+              LaunchClockAt { at: now } =>
+                remote_build_serve_request(instance: serving, work: envelope.work, wall: compute_request_wall(filed_at: envelope.filed_at, now: now), payload_path: path)
             }
-          other => remote_build_serve_answer(ending: ServeHostCannotServe, text: concat("compute-request: ", spool_face_path_refusal(p: other)))
         }
       }
   }
 }
 
-fn compute_request_payload_missing(work: RemoteBuildWork, payload: String) -> Bool {
+// THE PAYLOAD, TAKEN OUT OF THE REQUESTER'S REACH BEFORE IT IS READ. A bundle delivery's payload is renamed out of
+// the payloads face (which the requester can write) into the claimed role (which only the drain writes), read there
+// as a regular file under its ceiling (gunbc.spool_queue spool_untrusted_read), and its bytes written to a copy only
+// the drain created -- the file the serve reads. So no name the requester controls is followed, no fifo or device is
+// opened, and the bytes the serve verifies and fetches are the bytes read once, whatever the requester does to its
+// own inode afterwards. `held` carries no payload and stages nothing.
+type ComputeRequestPayloadStaging
+  = PayloadStaged { path: String }
+  | PayloadStagingRefused { ending: RemoteBuildServeEnding, detail: String }
+
+fn compute_request_payload_staged(store: SpoolStore, key: SpoolEntryKey, work: RemoteBuildWork) -> ComputeRequestPayloadStaging {
   match work.delivery {
-    DeliverSourceBundle => match filesystem_entry_presence_of_path(path: payload) {
-      FilesystemEntryListed { directory: _, name: _ } => false
-      FilesystemEntryAbsent(_) => true
-      FilesystemEntryPresenceIndeterminate { cause: _ } => false
-      FilesystemEntrySubjectRefused { directory: _, name: _, cause: _ } => false
-    }
-    DeliverHeldSnapshot => false
-    DeliverGithubRef => false
+    DeliverHeldSnapshot => PayloadStaged { path: "" }
+    DeliverGithubRef => PayloadStagingRefused { ending: ServeRequestRefused, detail: "this route carries its source in the request; a github delivery is not admitted" }
+    DeliverSourceBundle =>
+      match spool_payload_claim(store: store, key: key) {
+        SpoolPayloadClaimAbsent { path } => PayloadStagingRefused { ending: ServeRequestRefused, detail: concat("the request carries no payload at ", path) }
+        SpoolPayloadClaimRefused { detail } => PayloadStagingRefused { ending: ServeHostCannotServe, detail: concat("the payload could not be taken into the claimed role: ", detail) }
+        SpoolPayloadClaimed { path } =>
+          match spool_untrusted_read(path: path, ceiling_bytes: remote_build_request_payload_byte_limit) {
+            SpoolUntrustedAbsent { path: p } => PayloadStagingRefused { ending: ServeHostCannotServe, detail: concat("the claimed payload vanished at ", p) }
+            SpoolUntrustedRefused { detail } => PayloadStagingRefused { ending: ServeRequestRefused, detail: concat("the payload is refused: ", detail) }
+            SpoolUntrustedReadOk { content } => {
+              let copy = concat(path, compute_request_payload_copy_suffix)
+              let written = Filesystem.Write(path: copy, content: content)
+              if written.success { PayloadStaged { path: copy } } else { PayloadStagingRefused { ending: ServeHostCannotServe, detail: join(["the payload copy ", copy, " could not be written: ", written.error], "") } }
+            }
+          }
+      }
   }
 }
 
-// THE CONSUMED PAYLOAD IS REMOVED once the entry is answered, so the payload face holds only requests in flight. A
-// removal that fails is reported on the line, never fatal: the answer already stands.
+data compute_request_payload_copy_suffix: String = ".read"
+
+// WHAT A FINISHED ENTRY LEAVES: nothing of its payload. The moved payload and the drain's copy are removed once the
+// entry is answered; a removal that fails is reported on the line, never fatal -- the answer already stands.
 fn compute_request_payload_removed(store: SpoolStore, key: SpoolEntryKey) -> String {
-  match spool_payload_path(store: store, key: key) {
-    SpoolFacePathReady { path } =>
-      match filesystem_entry_presence_of_path(path: path) {
-        FilesystemEntryAbsent(_) => ""
-        FilesystemEntryListed { directory: _, name: _ } => {
-          let removed = Filesystem.Delete(path: path)
-          if removed.success { "" } else { join([" (payload ", path, " not removed: ", removed.error, ")"], "") }
-        }
-        FilesystemEntryPresenceIndeterminate { cause } => join([" (payload ", path, " not removed: ", cause, ")"], "")
-        FilesystemEntrySubjectRefused { directory: _, name: _, cause } => join([" (payload ", path, " not removed: ", cause, ")"], "")
-      }
-    other => concat(" (payload: ", concat(spool_face_path_refusal(p: other), ")"))
-  }
+  let paths = concat(
+    match spool_payload_path(store: store, key: key) { SpoolFacePathReady { path } => [path]  _ => [] as List<String> },
+    match spool_claimed_payload_path(store: store, key: key) { SpoolFacePathReady { path } => [path, concat(path, compute_request_payload_copy_suffix)]  _ => [] as List<String> },
+  )
+  let left = paths |> flat_map(p => match filesystem_entry_presence_of_path(path: p) {
+    FilesystemEntryAbsent(_) => [] as List<String>
+    FilesystemEntryListed { directory: _, name: _ } => {
+      let removed = Filesystem.Delete(path: p)
+      if removed.success { [] as List<String> } else { [join([p, " (", removed.error, ")"], "")] }
+    }
+    FilesystemEntryPresenceIndeterminate { cause } => [join([p, " (", cause, ")"], "")]
+    FilesystemEntrySubjectRefused { directory: _, name: _, cause } => [join([p, " (", cause, ")"], "")]
+  })
+  if count(left) == 0 { "" } else { join([" (payload not removed: ", join(left, ", "), ")"], "") }
 }
 
 fn compute_request_finish(store: SpoolStore, key: SpoolEntryKey, name: String, answer: CliWireResponse) -> ComputeRequestDrainLine {
@@ -182,18 +205,37 @@ fn compute_request_finish_entry(store: SpoolStore, key: SpoolEntryKey, name: Str
   let bytes = compute_request_answer_bytes(r: answer)
   let header = match split(s: bytes, delimiter: "\n") |> first { Present { value: l } => l  Absent => "" }
   match spool_answer_write(store: store, key: key, body: bytes) {
-    SpoolAnswerWritten { path: _ } =>
-      match spool_queue_complete(store: store, key: key, outcome: SpoolOutcomeDone) {
-        SpoolCompleted { into: _ } => DrainAnswered { key: key.name as String, ending_line: header }
-        SpoolCompleteNotDone { assessment: _ } => DrainStalled { name: name, why: "answered, but the entry could not be completed (it is no longer the claimed entry)" }
-        SpoolCompleteUnmovable { from: _, into: _, cause } => DrainStalled { name: name, why: concat("answered, but the completion rename failed: ", cause) }
-      }
+    SpoolAnswerWritten { path: _ } => compute_request_complete_answered(store: store, key: key, name: name, header: header)
     SpoolAnswerRefused { detail } =>
       match spool_queue_complete(store: store, key: key, outcome: SpoolOutcomeRefused { cause: detail }) {
         SpoolCompleted { into: _ } => DrainStalled { name: name, why: concat("the answer could not be written, so the entry is refused: ", detail) }
         SpoolCompleteNotDone { assessment: _ } => DrainStalled { name: name, why: concat("the answer could not be written and the entry could not be refused: ", detail) }
         SpoolCompleteUnmovable { from: _, into: _, cause } => DrainStalled { name: name, why: join(["the answer could not be written (", detail, ") and the refusal rename failed: ", cause], "") }
       }
+  }
+}
+
+fn compute_request_complete_answered(store: SpoolStore, key: SpoolEntryKey, name: String, header: String) -> ComputeRequestDrainLine {
+  match spool_queue_complete(store: store, key: key, outcome: SpoolOutcomeDone) {
+    SpoolCompleted { into: _ } => DrainAnswered { key: key.name as String, ending_line: header }
+    SpoolCompleteNotDone { assessment: _ } => DrainStalled { name: name, why: "answered, but the entry could not be completed (it is no longer the claimed entry)" }
+    SpoolCompleteUnmovable { from: _, into: _, cause } => DrainStalled { name: name, why: concat("answered, but the completion rename failed: ", cause) }
+  }
+}
+
+fn compute_request_read_claimed(store: SpoolStore, key: SpoolEntryKey) -> SpoolUntrustedRead {
+  match spool_entry_path(store: store, role: RoleClaimed, key: key) {
+    SpoolEntryPathReady { path } => spool_untrusted_read(path: path, ceiling_bytes: compute_request_body_ceiling_bytes)
+    SpoolEntryRoleUndeclared { role: _ } => SpoolUntrustedRefused { detail: "the spool declares no claimed role" }
+    SpoolEntryKindRefused { detail } => SpoolUntrustedRefused { detail: detail }
+  }
+}
+
+fn compute_request_serve_claimed(serving: HostDashboardInstance, store: SpoolStore, key: SpoolEntryKey, name: String) -> ComputeRequestDrainLine {
+  match compute_request_read_claimed(store: store, key: key) {
+    SpoolUntrustedReadOk { content } => compute_request_finish(store: store, key: key, name: name, answer: compute_request_answer_for(serving: serving, store: store, key: key, body: content))
+    SpoolUntrustedAbsent { path } => compute_request_finish(store: store, key: key, name: name, answer: remote_build_serve_answer(ending: ServeRequestRefused, text: concat("compute-request: the claimed entry has no body at ", path)))
+    SpoolUntrustedRefused { detail } => compute_request_finish(store: store, key: key, name: name, answer: remote_build_serve_answer(ending: ServeRequestRefused, text: concat("compute-request: the claimed entry is refused: ", detail)))
   }
 }
 
@@ -209,16 +251,45 @@ fn compute_request_drain_one(serving: HostDashboardInstance, store: SpoolStore, 
       match spool_queue_claim(store: store, key: key) {
         SpoolClaimLost => DrainSkipped { name: name, why: "another drain claimed it" }
         SpoolClaimAbsentEntry => DrainSkipped { name: name, why: "it left the spool before it could be claimed" }
-        SpoolClaimNotDone { assessment: _ } => DrainSkipped { name: name, why: "it is not claimable from where it stands" }
+        SpoolClaimNotDone { assessment: _ } => DrainStalled { name: name, why: "it is not claimable from where it stands" }
         SpoolClaimUnmovable { from: _, into: _, cause } => DrainStalled { name: name, why: concat("the claim rename failed: ", cause) }
         SpoolClaimWonUnrecorded { from: _, into: _, cause } => DrainStalled { name: name, why: concat("claimed without a claim record: ", cause) }
-        SpoolClaimWon { from: _, into: _ } =>
-          match spool_queue_read_body(store: store, role: RoleClaimed, key: key) {
-            SpoolBodyPresent { body } => compute_request_finish(store: store, key: key, name: name, answer: compute_request_answer_for(serving: serving, store: store, key: key, body: body))
-            SpoolBodyAbsent { path } => compute_request_finish(store: store, key: key, name: name, answer: remote_build_serve_answer(ending: ServeRequestRefused, text: concat("compute-request: the claimed entry has no body at ", path)))
-            SpoolBodyUnreadable { detail } => compute_request_finish(store: store, key: key, name: name, answer: remote_build_serve_answer(ending: ServeHostCannotServe, text: concat("compute-request: the claimed entry could not be read: ", detail)))
-          }
+        SpoolClaimWon { from: _, into: _ } => compute_request_serve_claimed(serving: serving, store: store, key: key, name: name)
       }
+  }
+}
+
+// ── A RESTART SETTLES EVERY CLAIM TO EXACTLY ONE ANSWER ─────────────────────────────────────────────────
+//
+// One drain runs per host at a time (its unit is a oneshot that its path unit and timer only START), so an entry
+// still in the claimed role when a drain starts was left by a drain that stopped. Two cases, each settled to one
+// durable answer before any pending entry is served:
+//   * its answer already stands (the drain stopped between publishing the answer and completing the entry): the
+//     entry is completed, and the answer is left exactly as it was;
+//   * no answer stands: whether its work ran cannot be established from here (a seat may have run it, or not), so
+//     the answer SAYS SO -- ServeWorkInFlight, the remote-build contract's own "the work's outcome is not known"
+//     (read by the requester as HostWorkInFlight) -- never silence and never a guess that it failed or passed.
+// The companion payload names (the moved payload and the drain's copy) are the drain's own and are not entries.
+fn compute_request_reconcile(store: SpoolStore) -> List<ComputeRequestDrainLine> {
+  match spool_queue_list(store: store, role: RoleClaimed) {
+    SpoolListingUnreadable { reason } => [DrainStalled { name: "claimed", why: concat("the claimed role could not be listed: ", reason) }]
+    SpoolListed { names } =>
+      names |> filter(n => !string_contains(s: n, pattern: spool_payload_wire_suffix)) |> map(n =>
+        match spool_entry_key_of_wire_name(kind: store.kind, wire_name: n) {
+          SpoolKeyRefused { detail } => DrainStalled { name: n, why: concat("a claimed name that is not an entry: ", detail) }
+          SpoolKeyMinted { key } =>
+            match spool_answer_read(store: store, key: key) {
+              SpoolBodyPresent { body } => {
+                let header = match split(s: body, delimiter: "\n") |> first { Present { value: l } => l  Absent => "" }
+                let line = compute_request_complete_answered(store: store, key: key, name: n, header: concat(header, " (completed after restart)"))
+                let residue = compute_request_payload_removed(store: store, key: key)
+                match line { DrainAnswered { key: k, ending_line } => DrainAnswered { key: k, ending_line: concat(ending_line, residue) }  other => other }
+              }
+              SpoolBodyUnreadable { detail } => DrainStalled { name: n, why: concat("its answer could not be read to settle it: ", detail) }
+              SpoolBodyAbsent { path: _ } =>
+                compute_request_finish(store: store, key: key, name: n, answer: remote_build_serve_answer(ending: ServeWorkInFlight, text: "compute-request: the drain stopped after claiming this request and before answering it; whether its work ran is not established"))
+            }
+        })
   }
 }
 
@@ -227,12 +298,16 @@ fn compute_request_drain_one(serving: HostDashboardInstance, store: SpoolStore, 
 // disagree about what is held. A listing that cannot be read or published STALLS the run (exit 1): requesters
 // would otherwise keep reading a stale listing, or none, and refuse to file -- loud here is the honest arm.
 fn compute_request_publish_held(host: String, serving: HostDashboardInstance, store: SpoolStore) -> ComputeRequestDrainLine {
-  match remote_build_serve_front_door_held(host: host, repo_root: serving.repo_root as String) {
-    DoorHeldUnreadable { detail } => DrainStalled { name: compute_request_held_listing_name as String, why: concat("the retained snapshots could not be listed: ", detail) }
-    DoorHeldListed { listing } =>
-      match spool_publish(store: store, name: compute_request_held_listing_name, body: join(remote_build_held_snapshot_lines(listing: listing), "\n")) {
-        Absent => DrainAnswered { key: compute_request_held_listing_name as String, ending_line: "published" }
-        Present { value: detail } => DrainStalled { name: compute_request_held_listing_name as String, why: detail }
+  match remote_build_launch_clock() {
+    LaunchClockUnreadable { detail } => DrainStalled { name: compute_request_held_listing_name as String, why: concat("the drain cannot read its clock to stamp the listing: ", detail) }
+    LaunchClockAt { at: now } =>
+      match remote_build_serve_front_door_held(host: host, repo_root: serving.repo_root as String) {
+        DoorHeldUnreadable { detail } => DrainStalled { name: compute_request_held_listing_name as String, why: concat("the retained snapshots could not be listed: ", detail) }
+        DoorHeldListed { listing } =>
+          match spool_publish(store: store, name: compute_request_held_listing_name, body: compute_request_held_listing_text(published_at: now, snapshot_lines: remote_build_held_snapshot_lines(listing: listing))) {
+            Absent => DrainAnswered { key: compute_request_held_listing_name as String, ending_line: "published" }
+            Present { value: detail } => DrainStalled { name: compute_request_held_listing_name as String, why: detail }
+          }
       }
   }
 }
@@ -267,11 +342,12 @@ fn compute_request_drain_cli(host: String) -> CliWireResponse {
             RemoteBuildServePrincipalRefused { reason } => compute_request_drain_refusal(text: concat("not draining as this principal: ", reason))
             RemoteBuildServePrincipalAdmitted => {
               let store = compute_request_host_store()
+              let settled = compute_request_reconcile(store: store)
               match spool_queue_list(store: store, role: RolePending) {
                 SpoolListingUnreadable { reason } => compute_request_drain_refusal(text: reason)
                 SpoolListed { names } => {
                   let lines = names |> map(n => compute_request_drain_one(serving: serving, store: store, name: n))
-                  compute_request_drain_report(lines: concat(lines, [compute_request_publish_held(host: host, serving: serving, store: store)]))
+                  compute_request_drain_report(lines: concat(concat(settled, lines), [compute_request_publish_held(host: host, serving: serving, store: store)]))
                 }
               }
             }

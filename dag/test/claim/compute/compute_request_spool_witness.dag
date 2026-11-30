@@ -23,7 +23,7 @@ import gunbc.compute.remote_build_wire { remote_build_serve_answer, ServeServed,
 import gunbc.cli_wire { CliWirePrintable, CliWireUnprintable }
 import gunbc.compute.compute_request_spool {
   ComputeRequestEnvelope, ComputeRequestEnvelopeDecoded, ComputeRequestEnvelopeRefused,
-  compute_request_envelope_text, compute_request_envelope_decode, compute_request_key, compute_request_key_names_work,
+  compute_request_envelope_text, compute_request_envelope_decode, compute_request_key, compute_request_key_names_work, compute_request_words_digest,
   compute_request_answer_of_body,
   ComputeRequestAnswered, ComputeRequestNoAnswerWithinBudget, compute_request_outcome_ending, compute_request_outcome_document, compute_request_ceiling,
   compute_request_backoff, compute_request_poll_interval,
@@ -97,7 +97,7 @@ test fn an_envelope_without_its_filing_line_or_with_unreadable_words_refuses() -
 
 // THE KEY AND THE WORDS NAME ONE REQUEST: a key minted for another commit, or another request id, is refused by
 // the drain's check before anything is fetched.
-test fn a_key_naming_another_commit_or_request_id_does_not_name_the_work() -> Bool {
+test fn a_key_naming_another_commit_request_id_or_words_does_not_name_the_work() -> Bool {
   match w_work(hex: w_commit_hex, id: "1796000000123", op: w_claims()) {
     Absent => false
     Present { value: work } =>
@@ -107,13 +107,18 @@ test fn a_key_naming_another_commit_or_request_id_does_not_name_the_work() -> Bo
           match w_work(hex: w_commit_hex, id: "1796000000999", op: w_claims()) {
             Absent => false
             Present { value: other_id } =>
-              match compute_request_key(work: work, request_id: "1796000000123") {
-                SpoolKeyRefused { detail: _ } => false
-                SpoolKeyMinted { key } =>
-                  compute_request_key_names_work(key: key, work: work)
-                    && !compute_request_key_names_work(key: key, work: other_commit)
-                    && !compute_request_key_names_work(key: key, work: other_id)
-                    && spool_entry_wire_name(key: key) == join([w_commit_hex, "+1796000000123.request"], "")
+              match w_work(hex: w_commit_hex, id: "1796000000123", op: RemoteCompileEntry { entry: "dag/a.dag" as FilePath }) {
+                Absent => false
+                Present { value: other_words } =>
+                  match compute_request_key(work: work, request_id: "1796000000123") {
+                    SpoolKeyRefused { detail: _ } => false
+                    SpoolKeyMinted { key } =>
+                      compute_request_key_names_work(key: key, work: work)
+                        && !compute_request_key_names_work(key: key, work: other_commit)
+                        && !compute_request_key_names_work(key: key, work: other_id)
+                        && !compute_request_key_names_work(key: key, work: other_words)
+                        && spool_entry_wire_name(key: key) == join([w_commit_hex, "+1796000000123+", compute_request_words_digest(work: work), ".request"], "")
+                  }
               }
           }
       }
@@ -155,7 +160,7 @@ test fn an_answer_reads_back_through_the_remote_build_header_and_nothing_else() 
       && string_contains(s: compute_request_outcome_document(o: ComputeRequestAnswered { key: "k", answer: a, polls: 0, refiled: 2 }), pattern: "re-filed 2 times")
     Absent => false
   }) && headless == Absent
-    && compute_request_outcome_ending(o: ComputeRequestNoAnswerWithinBudget { key: "k", budget: compute_request_ceiling(), polls: 9 }) == "no-answer-within-budget"
+    && compute_request_outcome_ending(o: ComputeRequestNoAnswerWithinBudget { key: "k", budget: compute_request_ceiling(), polls: 9, withdrawn: "" }) == "no-answer-within-budget"
 }
 
 // BACKPRESSURE IS A DELAY, NEVER A GUESS: a capacity answer naming a delay is re-filed after that delay; one naming

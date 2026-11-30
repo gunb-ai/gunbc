@@ -28,6 +28,9 @@ import gunbc.compute.work_provider_local {
   ProvideResult, ProvideFresh, ProvideAttached, compute_provide, compute_shared_os_isolation, provide_result_succeeded, provide_result_ending, provide_result_identity, provide_result_document,
   HostRecordStatus, HostRecordWritten, HostRecordLost, provide_result_host_record, host_record_wire, host_record_was_written, compute_write_host_record_note,
 }
+import gunbc.compute.test_snapshot {
+  SnapshotResolution, SnapshotResolved, SnapshotRefused, snapshot_worktree, TreeListing, TreeListed, TreeListingRefused, list_tree, show_file, test_exec,
+}
 import gunbc.compute.test_selection {
   SelectedFile, select_witness_files, classify_witness_module, planned_functions_joined,
   WitnessModuleSelection, WitnessModuleSelected, WitnessModuleNotAWitness, WitnessStanding, WitnessPlanned, WitnessDeclined,
@@ -40,10 +43,6 @@ import gunbc.compute.test_selection {
 // head lands on the same identity when the trees agree. Every selected module runs as one RunClaims
 // request through the exact work contract, so the build is shared and the run is deduplicated.
 
-type SnapshotResolution
-  = SnapshotResolved { commit: String }
-  | SnapshotRefused { step: String, detail: String }
-
 // The snapshot, the tree listing and the file read need only a git program, not an instance, so they
 // take the program: the local route passes its instance's git (test_git_program), and the remote-build
 // client (gunbc.compute.remote_build_client), which runs where no instance is declared, passes its own.
@@ -51,64 +50,6 @@ fn test_git_program(instance: HostDashboardInstance) -> String {
   dispatch_capability_program(environment: instance.execution_environment, cap: GitWorkspaceCapability)
 }
 
-fn test_exec(git: String, workdir: String, args: List<String>) -> gunbc.compute.work_provider_local.ComputeExec {
-  gunbc.compute.work_provider_local.compute_exec(program: git, workdir: workdir, args: args)
-}
-
-// Stage everything, write the tree, wrap it in a dangling commit parented on HEAD. `git add -A` is
-// the same staging the belt performs when it commits the attempt, so the snapshot IS the tree the
-// belt would commit; the commit object is reachable only by its id and is garbage the moment nothing
-// names it, which is what "moves no ref" means.
-// THE SNAPSHOT COMMIT'S IDENTITY IS MODELED, NEVER AMBIENT. `git commit-tree` needs an author and a
-// committer; a box with no git user.name/user.email -- a GitHub-hosted runner, a fresh machine -- kills the
-// snapshot outright ('empty ident name ... not allowed', run 45003889136). The snapshot moves no ref and is
-// garbage when the run ends, so WHO signs it is a modeled constant, not a fact about the machine: passed as
-// `-c` config on the invocation itself, the snapshot is identical on every box and cannot be steered by a
-// hostile ambient config. (The same class bit ctrl's isolated dashboard tests; ctrl commit 79cacb5f.)
-data compute_snapshot_author_name: String = "gunbc compute snapshot"
-data compute_snapshot_author_email: String = "snapshot@compute.gunbc.invalid"
-
-// THE ONE commit-tree argv shape for attempt snapshots. Pure and checkable (the witness pins it);
-// snapshot_worktree is the only caller.
-fn snapshot_commit_tree_args(tree: String, message: String) -> List<String> {
-  ["-c", join(["user.name=", compute_snapshot_author_name], ""), "-c", join(["user.email=", compute_snapshot_author_email], ""), "commit-tree", tree, "-p", "HEAD", "-m", message]
-}
-
-fn snapshot_worktree(git: String, worktree: String) -> SnapshotResolution {
-  match test_exec(git: git, workdir: worktree, args: ["add", "-A"]) {
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotRefused { step: "git add -A", detail: join([to_string(value: exit_code), ": ", stderr], "") }
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } =>
-      match test_exec(git: git, workdir: worktree, args: ["write-tree"]) {
-        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotRefused { step: "git write-tree", detail: join([to_string(value: exit_code), ": ", stderr], "") }
-        gunbc.compute.work_provider_local.ComputeExecOk { stdout: tree, stderr: _ } =>
-          match test_exec(git: git, workdir: worktree, args: snapshot_commit_tree_args(tree: trim(s: tree), message: "gunbc compute snapshot of the attempt worktree")) {
-            gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotRefused { step: "git commit-tree", detail: join([to_string(value: exit_code), ": ", stderr], "") }
-            gunbc.compute.work_provider_local.ComputeExecOk { stdout: commit, stderr: _ } =>
-              if trim(s: commit) == "" { SnapshotRefused { step: "git commit-tree", detail: "printed no commit id" } } else { SnapshotResolved { commit: trim(s: commit) } }
-          }
-      }
-  }
-}
-
-// The subject tree's file list, from git rather than a directory walk, so the selection is over the
-// exact snapshot and not over whatever the filesystem holds a moment later.
-type TreeListing
-  = TreeListed { paths: List<String> }
-  | TreeListingRefused { detail: String }
-
-fn list_tree(git: String, worktree: String, commit: String) -> TreeListing {
-  match test_exec(git: git, workdir: worktree, args: ["ls-tree", "-r", "--name-only", commit]) {
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => TreeListingRefused { detail: join(["git ls-tree exited ", to_string(value: exit_code), ": ", stderr], "") }
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => TreeListed { paths: filter(stdout.split(sep: "\n"), p => trim(s: p) != "") }
-  }
-}
-
-fn show_file(git: String, worktree: String, commit: String, path: String) -> String? {
-  match test_exec(git: git, workdir: worktree, args: ["show", join([commit, ":", path], "")]) {
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => Present { value: stdout }
-  }
-}
 
 // A DEDICATED-ACCOUNT WORKER'S RUN IS A REQUEST (gunbc.compute.compute_request_spool compute_route_for): the
 // snapshot commit is named by id, and the serving account answers it in its own checkout.

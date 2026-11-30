@@ -52,7 +52,7 @@ import gunbc.fleet.fleet_ssh_credential_verify {
   verify_fleet_ssh_credential_admitted_any, fleet_ssh_credential_verification_refusal_reason,
 }
 import gunbc.compute.work_provider_local { ComputeExec, ComputeExecOk, ComputeExecFailed }
-import gunbc.compute.test_run {
+import gunbc.compute.test_snapshot {
   SnapshotResolved, SnapshotRefused, snapshot_worktree, TreeListed, TreeListingRefused, list_tree, show_file, test_exec,
   compute_snapshot_author_name, compute_snapshot_author_email,
 }
@@ -91,7 +91,7 @@ import gunbc.compute.remote_build {
 // a GitHub credential, the remote-build key -- and declares no instance and reserves nothing: the
 // serving host's provider reserves out of that host's ledger.
 //
-//   1. snapshot the worktree to a commit S that moves no ref (gunbc.compute.test_run snapshot_worktree);
+//   1. snapshot the worktree to a commit S that moves no ref (gunbc.compute.test_snapshot snapshot_worktree);
 //   2. prepare the SSH context: the remote-build key observed in its file, the fleet's known-hosts
 //      anchor, and the control-socket directory under this worktree's target directory;
 //   3. mint the parentless snapshot commit P from S's tree (gunbc.compute.remote_build, how the source
@@ -436,7 +436,7 @@ fn remote_build_client_has_commit(worktree: String, commit: GitObjectId) -> Bool
 }
 
 // THE COMMIT-TREE ARGV FOR A SNAPSHOT OR EDGE COMMIT, signed by the same modeled identity as the worktree
-// snapshot (gunbc.compute.test_run compute_snapshot_author_name), so no ambient git config is read.
+// snapshot (gunbc.compute.test_snapshot compute_snapshot_author_name), so no ambient git config is read.
 fn remote_build_snapshot_commit_args(tree: String, parents: List<String>, message: String) -> List<String> {
   concat(
     concat(
