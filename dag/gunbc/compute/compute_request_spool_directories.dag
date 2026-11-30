@@ -1,0 +1,157 @@
+module gunbc.compute.compute_request_spool_directories
+
+import std.types { String, NonEmptyStr, List, Bool, FilePath }
+import std.optional { Optional, Present, Absent }
+import extdeps.access.posix { PosixUser }
+import std.effect_grant { Verb, Read, Write, Execute, verb_eq }
+import gunbc.ownership { Ensured }
+import gunbc.managed_directory { ManagedDirectory, DirectoryDependent, EntriesUnmanaged }
+import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryManaged }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_user, fleet_posix_remote_build_user }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, WorkerIsServiceUser, WorkerDedicatedAccount, host_capacity_home_root }
+import gunbc.compute.compute_request_store { compute_request_host_store }
+import gunbc.spool_queue {
+  SpoolStore, SpoolRole, SpoolPrincipal, PrincipalRequester, PrincipalDrainer, PrincipalExternalHook, SpoolComputeRequest,
+  spool_open, spool_root_dir, spool_role_path, spool_declared_roles, spool_role_writers, spool_role_label,
+  spool_staging_dir, spool_payloads_dir, spool_answers_dir,
+}
+
+// ── THE COMPUTE-REQUEST SPOOL'S DIRECTORIES, DERIVED FROM WHO DOES WHAT IN EACH ─────────────────────────
+//
+// NO MODE IS WRITTEN HERE. Each directory is a gunbc.managed_directory ManagedDirectory whose owner, group and
+// mode are derived from its dependents, and each dependent's verbs are derived from the spool's own declaration
+// (gunbc.spool_queue spool_declaration's writers column) and from the operations the spool performs, stated
+// below with the reason each verb is needed. So adding a role, a face or a principal to the spool moves the
+// modes by derivation; nobody edits an octal.
+//
+// THE TWO PRINCIPALS ARE BOUND ONCE (compute_request_spool_principal): the requester is the dedicated worker
+// account and the drainer is the host's remote-build serving account (gunbc.fleet.fleet_posix_accounts). The
+// directories are OWNED BY THE DRAINER and GROUPED TO THE REQUESTER'S OWN PRIMARY GROUP, which makes the three
+// permission classes exact: the owner class is the drainer alone, the group class is the requester alone (the
+// worker's primary group holds no other member on the roster or on srv1, observed 2026-11-30), and the other
+// class is nobody. No shared group is minted and no ACL is needed, because the spool sits where both principals
+// can already traverse (the host capacity home, gunbc.compute.compute_request_spool compute_request_host_store) and
+// the request carries its own objects, so neither principal needs any reach into the other's tree.
+//
+// THE VERBS, AND WHY EACH IS NEEDED:
+//   root       every principal traverses it to reach its stages: Execute.
+//   staging    the requester creates a body by name and renames it out (spool_queue_enqueue_file): Write, Execute.
+//   payloads   the requester's git creates the bundle through its lock-and-rename: Write, Execute. The drainer
+//              establishes the payload's presence by LISTING (gunbc.filesystem_file_observe
+//              filesystem_entry_presence_of_path), reads it, and removes it once answered: Read, Write, Execute.
+//   answers    the drainer creates one answer by name: Write, Execute. The requester reads it by name: Execute.
+//   a role     a principal in the role's writers column (spool_role_writers) writes into it: Write. Every principal
+//              observes every role, because presence is established by listing the role's directory
+//              (spool_role_presence) -- the requester on enqueue, the drainer on claim and completion: Read,
+//              Execute.
+//
+// ENTRIES. The requester's bodies and bundles are created by the worker account and read by the drainer, which is in
+// neither the entry's owner nor its group, so it reads them through other-read; that is admitted because no
+// directory here grants other-execute, so the other-read reaches only principals already inside the directory --
+// the condition gunbc.managed_directory managed_directory_entry_mode refuses on. The worker unit's umask (0002)
+// creates them other-readable; the drainer's answers are created in a setgid directory, so they carry the
+// requester's group and are read through group-read.
+
+
+// THE DRAIN'S ENTRY, named once: the drain units run it with the serving account's own binary and checkout
+// (gunbc.compute.remote_build_wire remote_build_run_words), so the entry and its function are spelled here only.
+data compute_request_drain_entry_file: NonEmptyStr = "dag/gunbc/compute/compute_request_drain.dag"
+
+data compute_request_drain_function: NonEmptyStr = "compute_request_drain_cli"
+
+fn compute_request_spool_principal(p: SpoolPrincipal) -> Optional<PosixUser> {
+  match p {
+    PrincipalRequester => Present { value: fleet_posix_worker_user }
+    PrincipalDrainer => Present { value: fleet_posix_remote_build_user }
+    PrincipalExternalHook => Absent
+  }
+}
+
+data compute_request_spool_principals: List<SpoolPrincipal> = [PrincipalRequester, PrincipalDrainer]
+
+fn spool_principal_is(a: SpoolPrincipal, b: SpoolPrincipal) -> Bool {
+  match a {
+    PrincipalRequester => match b { PrincipalRequester => true  PrincipalDrainer => false  PrincipalExternalHook => false }
+    PrincipalDrainer => match b { PrincipalDrainer => true  PrincipalRequester => false  PrincipalExternalHook => false }
+    PrincipalExternalHook => match b { PrincipalExternalHook => true  PrincipalRequester => false  PrincipalDrainer => false }
+  }
+}
+
+// One directory's dependents from a needs function over the two principals; a principal that needs nothing in a
+// directory is not a dependent of it.
+fn compute_request_dependents(needs: fn(SpoolPrincipal) -> List<Verb>) -> List<DirectoryDependent> {
+  flat_map(compute_request_spool_principals, p =>
+    match compute_request_spool_principal(p: p) {
+      Absent => [] as List<DirectoryDependent>
+      Present { value: who } => if is_empty(xs: needs(p)) { [] as List<DirectoryDependent> } else { [DirectoryDependent { who: who, needs: needs(p) }] }
+    })
+}
+
+fn compute_request_spool_directory(member: String, path: String, dependents: List<DirectoryDependent>) -> ManagedDirectory {
+  ManagedDirectory {
+    member: join(["compute-request-spool-", member], "") as NonEmptyStr,
+    path: path as FilePath,
+    owner: fleet_posix_remote_build_user,
+    group_principal: fleet_posix_worker_user,
+    dependents: dependents,
+    ownership: Ensured,
+    entries: EntriesUnmanaged,
+  }
+}
+
+fn compute_request_role_needs(role: SpoolRole, p: SpoolPrincipal) -> List<Verb> {
+  if any(spool_role_writers(kind: SpoolComputeRequest, role: role), w => spool_principal_is(a: w, b: p)) {
+    [Read, Write, Execute]
+  } else {
+    [Read, Execute]
+  }
+}
+
+fn compute_request_face_directory(member: String, dir: Optional<NonEmptyStr>, needs: fn(SpoolPrincipal) -> List<Verb>) -> List<ManagedDirectory> {
+  match dir {
+    Absent => [] as List<ManagedDirectory>
+    Present { value: d } => [compute_request_spool_directory(member: member, path: d as String, dependents: compute_request_dependents(needs: needs))]
+  }
+}
+
+// THE DIRECTORIES OF ONE STORE: root, the declared role directories, then the three faces.
+fn compute_request_spool_directories_of(store: SpoolStore) -> List<ManagedDirectory> {
+  concat(
+    concat(
+      [compute_request_spool_directory(member: "root", path: spool_root_dir(store: store), dependents: compute_request_dependents(needs: _p => [Execute]))],
+      flat_map(spool_declared_roles(kind: SpoolComputeRequest), role =>
+        match spool_role_path(store: store, role: role) {
+          Absent => [] as List<ManagedDirectory>
+          Present { value: d } => [compute_request_spool_directory(member: spool_role_label(kind: SpoolComputeRequest, role: role), path: d as String, dependents: compute_request_dependents(needs: p => compute_request_role_needs(role: role, p: p)))]
+        }),
+    ),
+    concat(
+      concat(
+        compute_request_face_directory(member: "staging", dir: spool_staging_dir(store: store), needs: p => match p { PrincipalRequester => [Write, Execute]  PrincipalDrainer => [] as List<Verb>  PrincipalExternalHook => [] as List<Verb> }),
+        compute_request_face_directory(member: "payloads", dir: spool_payloads_dir(store: store), needs: p => match p { PrincipalRequester => [Write, Execute]  PrincipalDrainer => [Read, Write, Execute]  PrincipalExternalHook => [] as List<Verb> }),
+      ),
+      compute_request_face_directory(member: "answers", dir: spool_answers_dir(store: store), needs: p => match p { PrincipalRequester => [Execute]  PrincipalDrainer => [Write, Execute]  PrincipalExternalHook => [] as List<Verb> }),
+    ),
+  )
+}
+
+// THE DEMAND AN INSTANCE CONTRIBUTES: only an instance whose worker is the dedicated account files compute
+// requests, so only it demands the spool. The spool is the host's, so two such instances on one host demand the
+// same rows; the owned-directory ensure is idempotent over a repeated identical row.
+fn compute_request_spool_directories(instance: HostDashboardInstance) -> List<OwnedDirectoryTarget> {
+  match instance.worker {
+    WorkerIsServiceUser => [] as List<OwnedDirectoryTarget>
+    WorkerDedicatedAccount => map(compute_request_spool_directories_of(store: compute_request_host_store()), d => OwnedDirectoryManaged { directory: d })
+  }
+}
+
+// THE PATHS THE WORKER UNIT MUST BE HANDED WRITABLE: every spool directory in which the requester's derived needs
+// include Write. Read off the same derivation, so the sandbox and the modes are one fact.
+fn compute_request_spool_requester_writable_paths(instance: HostDashboardInstance) -> List<String> {
+  match instance.worker {
+    WorkerIsServiceUser => [] as List<String>
+    WorkerDedicatedAccount =>
+      flat_map(compute_request_spool_directories_of(store: compute_request_host_store()), d =>
+        if any(d.dependents, dep => dep.who.uid == fleet_posix_worker_user.uid && any(dep.needs, v => verb_eq(a: v, b: Write))) { [d.path as String] } else { [] as List<String> })
+  }
+}

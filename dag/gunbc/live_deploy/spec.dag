@@ -67,6 +67,8 @@ import extdeps.posix.identity { PosixOwnerNames }
 import gunbc.roadmap.dashboard_instance_directories { dashboard_instance_directory_demands }
 import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance,
+  WorkerIsServiceUser,
+  WorkerDedicatedAccount,
   srv1_live_dashboard_instance,
   ProdRoleRealization,
   ProdRoleHolder,
@@ -153,6 +155,7 @@ type UpsertArtifactKind =
   | DeployedTreeRemoteUnit
   | PublicationHelperPathUnit
   | AttemptUnitDrainPathUnit
+  | ComputeRequestDrainPathUnit
   | ApprovalBrokerFrontDoor
 
 type OwnedArtifactKind
@@ -269,6 +272,7 @@ fn owned_artifact_teardown_disposition(kind: OwnedArtifactKind) -> TeardownDispo
       DeployedTreeRemoteUnit => TeardownActs
       PublicationHelperPathUnit => TeardownActs
       AttemptUnitDrainPathUnit => TeardownActs
+      ComputeRequestDrainPathUnit => TeardownActs
       ApprovalBrokerFrontDoor => TeardownActs
     }
   }
@@ -980,6 +984,22 @@ fn deployment_attempt_unit_drain_path_unit_name(names: DeploymentNames) -> NonEm
   join([deployment_belt_unit_stem(names: names), "-attempt-unit-drain.path"], "") as NonEmptyStr
 }
 
+fn deployment_compute_request_drain_service_unit_name(names: DeploymentNames) -> NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-compute-request-drain.service"], "") as NonEmptyStr
+}
+
+fn deployment_compute_request_drain_path_unit_name(names: DeploymentNames) -> NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-compute-request-drain.path"], "") as NonEmptyStr
+}
+
+fn deployment_compute_request_drain_service_unit_path(names: DeploymentNames) -> NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_compute_request_drain_service_unit_name(names: names) as String], "") as NonEmptyStr
+}
+
+fn deployment_compute_request_drain_path_unit_path(names: DeploymentNames) -> NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_compute_request_drain_path_unit_name(names: names) as String], "") as NonEmptyStr
+}
+
 fn deployment_attempt_unit_drain_service_unit_path(names: DeploymentNames) -> NonEmptyStr {
   join(["/etc/systemd/system/", deployment_attempt_unit_drain_service_unit_name(names: names) as String], "") as NonEmptyStr
 }
@@ -1389,7 +1409,7 @@ fn deployment_owned_steps(
       kind: UpsertOwned { kind: PublicationHelperPathUnit },
       path: deployment_publication_path_unit_path(names: names),
     },
-  ], concat(deployment_attempt_unit_drain_steps(names: names, lab_plan: lab_plan), concat([
+  ], concat(deployment_attempt_unit_drain_steps(names: names, lab_plan: lab_plan), concat(deployment_compute_request_drain_steps(instance: instance, names: names), concat([
     DeploymentArtifactStep { kind: UpsertOwned { kind: BeltEventPathUnit }, path: deployment_belt_exit_path_unit_path(names: names) },
   ], concat(deployment_tailnet_door_steps(names: names), concat(deployment_agent_door_steps(instance: instance, names: names), concat([
     DeploymentArtifactStep {
@@ -1399,7 +1419,22 @@ fn deployment_owned_steps(
   ], concat(
     deployment_fabric_storage_steps(holding: holding, names: names),
     deployment_approval_broker_front_door_steps(holding: holding),
-  )))))))))
+  ))))))))))
+}
+
+// THE COMPUTE-REQUEST DRAIN BELONGS TO THE INSTANCE THAT FILES COMPUTE REQUESTS: one whose worker is the dedicated
+// account (gunbc.compute.compute_request_spool_directories, the same arm that demands the spool). A service-user
+// worker runs its provider in process and files nothing, so a drain unit there would be consumed by nothing.
+fn deployment_compute_request_drain_steps(instance: HostDashboardInstance, names: DeploymentNames) -> List<DeploymentArtifactStep> {
+  match instance.worker {
+    WorkerIsServiceUser => []
+    WorkerDedicatedAccount => [
+      DeploymentArtifactStep {
+        kind: UpsertOwned { kind: ComputeRequestDrainPathUnit },
+        path: deployment_compute_request_drain_path_unit_path(names: names),
+      },
+    ]
+  }
 }
 
 // THE DRAIN BELONGS TO THE SELECTED WORKER-SANDBOX REALIZATION, NOT TO EVERY DEPLOYMENT. The path

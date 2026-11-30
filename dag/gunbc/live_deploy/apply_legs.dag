@@ -12,10 +12,10 @@ import extdeps.exec.command { ArgvCommand }
 import extdeps.tools.findutils { find_owned_regular_files_exec_command }
 import extdeps.tools.chmod { chmod_binary_path }
 import extdeps.tailscale.serve { ScopedRemovalSupported, ScopedRemovalUnsupported, ScopedRemovalUnobserved }
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, OwnedDirectoryManaged, owned_directory_install_plan_of }
+import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, OwnedDirectoryManaged, owned_directory_install_plan_of, owned_directory_path }
 import gunbc.ensure { EnsurePlanAvailable, EnsurePlanUnavailable }
 import gunbc.managed_directory {
-  managed_directory_admit, ManagedDirectoryAdmitted, ManagedDirectoryRefused,
+  managed_directory_admit, managed_directory_admission_refusal, ManagedDirectoryAdmitted,
   EntriesUnmanaged, EntriesReadableByDependents,
   managed_directory_entry_mode, ManagedEntryModeDerived, ManagedEntryModeRefused, entry_mode_add_read_symbolic,
 }
@@ -78,6 +78,7 @@ import gunbc.live_deploy.spec {
   tree_sync_unit_path, gunbc_service_uid,
 }
 import gunbc.host.host_layout { instance_receipts_dir }
+import gunbc.live_deploy.compute_request_drain_units { compute_request_drain_service_unit_file, compute_request_drain_path_unit_file }
 import gunbc.spool_queue { SpoolKind, SpoolRole, SpoolAttemptExit, SpoolAttemptUnit, SpoolPublication, RolePending, RoleClaimed, RoleDeferred, RoleRefused, SpoolDirectoryOwnerOnly, SpoolDirectoryGroupBlindWrite, spool_role_directory_shape, spool_role_dirs, spool_declared_roles, spool_role_label }
 import gunbc.live_deploy.repository_convergence_placement { convergence_unit_doc, convergence_receipt_path, convergence_placement_entry_path }
 import product.host_identity { HostIdentity }
@@ -128,6 +129,7 @@ import gunbc.roadmap.attempt_system_unit_launch {
 import gunbc.live_deploy.spec {
   deployment_systemd_unit_path, gunbc_attempt_worker_slice_unit_path,
   deployment_attempt_unit_drain_service_unit_path, deployment_attempt_unit_drain_path_unit_path, deployment_attempt_unit_drain_path_unit_name,
+  deployment_compute_request_drain_service_unit_path, deployment_compute_request_drain_path_unit_path, deployment_compute_request_drain_path_unit_name, deployment_compute_request_drain_service_unit_name,
   gunbc_approval_broker_slice_unit_path, gunbc_approval_broker_unit_path, gunbc_approval_broker_unit_name,
 }
 import extdeps.systemd.systemctl { systemctl_enable_argv }
@@ -148,7 +150,7 @@ import gunbc.auth.tracker_web_oauth_client {
 }
 import gunbc.live_deploy.spec {
   DeploymentStep, ArtifactStep, Dependency, ComposeOwned, UpsertOwned,
-  ServeBinary, GunbcSourceTree, SystemdUnit, BeltEventPathUnit, AttemptUnitDrainPathUnit, FleetConvergeTimerUnit, TailscaleServeMapping,
+  ServeBinary, GunbcSourceTree, SystemdUnit, BeltEventPathUnit, AttemptUnitDrainPathUnit, ComputeRequestDrainPathUnit, FleetConvergeTimerUnit, TailscaleServeMapping,
   DeployedTreeRemoteUnit, PublicationHelperPathUnit, FabricStorageServeUnit, FabricStorageServeMapping,
   ApprovalBrokerFrontDoor, TailnetDoorServeUnit, AgentDoorServeUnit, OidcConfigArtifact,
 }
@@ -305,7 +307,9 @@ fn deploy_apply_leg_step(leg: DeployApplyLeg) -> String {
 // compares the declared reads against what the realization actually installs, not a second spelling.
 fn leg_installed_paths(leg: DeployApplyLeg, broker_base_root: String) -> List<OwnedArtifact> {
   match leg {
-    ApplyLegEnsureDirectory { target: _ } => []
+    // An ensured owned directory is created (or read back as already present) by its leg, at the target's own
+    // path -- the same fold the ensure realizes -- so a unit that reads it is covered by the leg that ensures it.
+    ApplyLegEnsureDirectory { target: t } => [OwnedArtifact { path: owned_directory_path(t: t) as String, kind: DirectoryExists }]
     ApplyLegRepairDirectoryEntries { command: _ } => []
     ApplyLegCommand { step: _, command: _ } => []
     ApplyLegInstallFile { step: _, command: _, dest: dest, source: _ } => [OwnedArtifact { path: dest, kind: FileContent }]
@@ -357,11 +361,6 @@ fn deploy_apply_directory_target_plan(t: OwnedDirectoryTarget) -> DeployApplyPla
           ApplyPlanReady { legs: [ApplyLegEnsureDirectory { target: t }] }
         OwnedDirectoryManaged { directory } =>
           match managed_directory_admit(d: directory) {
-            ManagedDirectoryRefused { member: m, path: p, writer: w } =>
-              ApplyPlanRefused {
-                step: "owned-directory",
-                reason: join([m as String, " writer uncovered path=", p as String, " writer=", w as String], ""),
-              }
             ManagedDirectoryAdmitted { dir } =>
               match dir.entries {
                 EntriesUnmanaged => ApplyPlanReady { legs: [ApplyLegEnsureDirectory { target: t }] }
@@ -387,6 +386,8 @@ fn deploy_apply_directory_target_plan(t: OwnedDirectoryTarget) -> DeployApplyPla
                       }
                   }
               }
+            refused =>
+              ApplyPlanRefused { step: "owned-directory", reason: managed_directory_admission_refusal(a: refused) }
           }
       }
   }
@@ -1011,6 +1012,22 @@ fn deploy_apply_attempt_drain_plan(spec: DeploymentSpec, revision: ReleaseRevisi
   }
 }
 
+// THE COMPUTE-REQUEST DRAIN: its service and .path unit files, a reload, then the path unit enabled and restarted.
+// The service is never enabled itself; the path unit starts it when a request lands. Refused without a roster row,
+// because the unit's account, checkout and host are read off the instance (gunbc.live_deploy.compute_request_drain_units).
+fn deploy_apply_compute_request_drain_plan(spec: DeploymentSpec) -> DeployApplyPlan {
+  match dashboard_instance_for_id(instance_id: spec.instance_id as String) {
+    DashboardInstanceIdUnknown { instance_id: _ } =>
+      ApplyPlanRefused { step: "compute-request-drain", reason: join(["live-deploy apply refused: the compute-request drain has no HostDashboardInstance for instance ", spec.instance_id as String], "") }
+    DashboardInstanceForId { instance } =>
+      ApplyPlanReady { legs: concat([
+        apply_staged_leg(step: "compute-request-drain-service-unit", dest: deployment_compute_request_drain_service_unit_path(names: spec.names) as String, payload: apply_unit_text(file_text: serialize_systemd_unit_file(file: compute_request_drain_service_unit_file(instance: instance)))),
+        apply_staged_leg(step: "compute-request-drain-path-unit", dest: deployment_compute_request_drain_path_unit_path(names: spec.names) as String, payload: apply_unit_text(file_text: serialize_systemd_unit_file(file: compute_request_drain_path_unit_file(service_unit_name: deployment_compute_request_drain_service_unit_name(names: spec.names))))),
+        apply_root_leg(step: "compute-request-drain-reload", argv: systemctl_daemon_reload_argv()),
+      ], apply_enable_restart_legs(step: "compute-request-drain", unit: deployment_compute_request_drain_path_unit_name(names: spec.names))) }
+  }
+}
+
 // THE INSTALLED SLICE FILE MUST BE THE EFFECTIVE VALUE. A `systemctl set-property` leaves
 // 50-MemoryMax.conf / 50-MemoryHigh.conf under system.control, and those directories outrank
 // /etc/systemd/system, so srv1's attempt-worker slice read 66 GiB (written 2026-11-04 17:01, modeled
@@ -1500,6 +1517,7 @@ fn deploy_apply_upsert_plan(kind: UpsertArtifactKind, path: NonEmptyStr, spec: D
     PublicationHelperPathUnit => ApplyPlanReady { legs: deploy_apply_publication_legs(spec: spec, path: path) }
     BeltEventPathUnit => ApplyPlanReady { legs: deploy_apply_belt_legs(spec: spec, path: path) }
     AttemptUnitDrainPathUnit => deploy_apply_attempt_drain_plan(spec: spec, revision: RevisionBoundAtEmission { revision: plan.target.revision })
+    ComputeRequestDrainPathUnit => deploy_apply_compute_request_drain_plan(spec: spec)
     DeployedTreeRemoteUnit => ApplyPlanReady { legs: deploy_apply_tree_remote_legs(spec: spec, path: path) }
     TailscaleServeMapping =>
       match deployment_tailnet_door_socket(names: spec.names) {
@@ -1657,6 +1675,7 @@ fn deploy_apply_step_plan(step: DeploymentStep, effects: List<MemberEffect<Deplo
             GunbcSourceTree => deploy_apply_chain(first: deploy_apply_tree_plan(spec: spec, plan: plan, source_root: source_root), rest: deploy_apply_git_worker_subtree_plan(spec: spec, plan: plan))
             ServeBinary => deploy_apply_executable_plan(spec: spec, plan: plan, source_root: source_root)
             AttemptUnitDrainPathUnit => deploy_apply_step_effects_plan(step: step, effects: effects, spec: spec, plan: plan, source_root: source_root)
+            ComputeRequestDrainPathUnit => deploy_apply_step_effects_plan(step: step, effects: effects, spec: spec, plan: plan, source_root: source_root)
             BeltEventPathUnit => deploy_apply_step_effects_plan(step: step, effects: effects, spec: spec, plan: plan, source_root: source_root)
             TailscaleServeMapping => deploy_apply_step_effects_plan(step: step, effects: effects, spec: spec, plan: plan, source_root: source_root)
             DeployedTreeRemoteUnit => deploy_apply_step_effects_plan(step: step, effects: effects, spec: spec, plan: plan, source_root: source_root)

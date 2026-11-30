@@ -1,0 +1,136 @@
+module gunbc.roadmap.dispatch_worker_handed_access
+
+import std.types { String, NonEmptyStr, Bool, List }
+import std.optional { Optional, Present, Absent }
+import std.effect_grant { Verb, Read, Write, Execute, verb_eq }
+import extdeps.access.posix { FileMode, PermissionBits, file_mode_class_bits, file_mode_octal }
+import extdeps.posix.identity { PosixOwnerNames }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_user, fleet_posix_worker_supplementary_groups }
+import gunbc.owned_directory {
+  OwnedDirectoryTarget, owned_directory_path, owned_directory_owner, owned_directory_mode,
+  OwnedDirectoryModeResolved, OwnedDirectoryModeRefused,
+}
+import gunbc.roadmap.roadmap_dashboard_instance {
+  HostDashboardInstance, WorkerIsServiceUser, WorkerDedicatedAccount, dashboard_instance_worker_user,
+  dashboard_instance_own_directory_demands,
+}
+import gunbc.compute.compute_request_spool_directories { compute_request_spool_directories }
+import gunbc.roadmap.dispatch_worker_handed_set {
+  HandedEntry, HandedToTheWorker, HandedToTheManager, handed_entry_principal, handed_entry_needs,
+}
+
+// ── A HANDED DIRECTORY MUST GRANT ITS ACCESSOR WHAT ITS ROLE NEEDS, DECIDED WHEN THE SPAWN IS PLANNED ───────
+//
+// THE CLASS THIS CLOSES (gunbc.recurring_failure_mode a_dedicated_worker_meets_owner_assumptions_made_for_a_service_user_worker):
+// a directory the worker unit is handed was made, located or owned on the assumption that the worker is the service
+// user, and the unit runs as the dedicated account. Each instance of it was found by the next real attempt failing
+// one step further, because the handed set named the path but not who uses it. The set now derives its accessor
+// (gunbc.roadmap.dispatch_worker_handed_set handed_entry_principal) and what it does there (handed_entry_needs),
+// and the instance declares the directory's owner, group and mode as an owned-directory demand. Both facts were
+// already in the model; this is the JOIN, pure, before any host is looked at.
+//
+// WHAT IS JUDGED: every entry the WORKER enters whose path IS a directory the instance demands (its own demands
+// and the compute-request spool's, which are every directory demand a worker is handed). The accessor's class is
+// derived the kernel's way from the demand's owner and group NAMES: the owner when the account is the demanded
+// user, the group when the demanded group is the account's primary group (named like the account on srv1, the
+// coincidence gunbc.owned_directory owned_directory_owner records) or one of its declared supplementary groups,
+// otherwise other. A demand whose mode itself refuses is carried as its own arm, never read as a grant.
+//
+// WHAT IS NOT JUDGED, AND STAYS WITH ITS OWN CHECK: a handed path no demand declares (the per-attempt worktree, the
+// scratch directory, the module roots), whose ancestors and leaf are observed by the traversal step
+// (gunbc.roadmap.dispatch_worker_traversal); and a file leaf. The host's real ownership is observed there too:
+// this judge proves the DECLARATION gives the worker its access, the traversal step that the host agrees.
+type DispatchWorkerHandedAccess
+  = HandedAccessDerived
+  | HandedAccessNotDerived { worker: String, handed_path: String, needs: List<Verb>, owner: PosixOwnerNames, mode: FileMode }
+  | HandedAccessDemandRefused { worker: String, handed_path: String, reason: String }
+
+fn dispatch_worker_account_groups(instance: HostDashboardInstance) -> List<String> {
+  match instance.worker {
+    WorkerIsServiceUser => [instance.directory_owner.group as String]
+    WorkerDedicatedAccount => concat([fleet_posix_worker_user.name as String], map(fleet_posix_worker_supplementary_groups, g => g as String))
+  }
+}
+
+fn bits_grant(bits: PermissionBits, v: Verb) -> Bool {
+  match v {
+    Read => bits.read
+    Write => bits.write
+    Execute => bits.execute
+  }
+}
+
+fn handed_demand_at(demands: List<OwnedDirectoryTarget>, path: String) -> Optional<OwnedDirectoryTarget> {
+  first(filter(xs: demands, predicate: t => (owned_directory_path(t: t) as String) == path))
+}
+
+fn handed_entry_access(worker: String, groups: List<String>, demands: List<OwnedDirectoryTarget>, entry: HandedEntry) -> DispatchWorkerHandedAccess {
+  match handed_entry_principal(entry: entry) {
+    HandedToTheManager => HandedAccessDerived
+    HandedToTheWorker =>
+      if count(handed_entry_needs(entry: entry)) == 0 {
+        HandedAccessDerived
+      } else {
+        match handed_demand_at(demands: demands, path: entry.path) {
+          Absent => HandedAccessDerived
+          Present { value: t } =>
+            match owned_directory_mode(t: t) {
+              OwnedDirectoryModeRefused { reason } => HandedAccessDemandRefused { worker: worker, handed_path: entry.path, reason: reason as String }
+              OwnedDirectoryModeResolved { mode } => {
+                let owner = owned_directory_owner(t: t)
+                let bits = file_mode_class_bits(mode: mode, caller_is_owner: (owner.user as String) == worker, caller_in_group: any(groups, g => g == (owner.group as String)))
+                if all(handed_entry_needs(entry: entry), v => bits_grant(bits: bits, v: v)) {
+                  HandedAccessDerived
+                } else {
+                  HandedAccessNotDerived { worker: worker, handed_path: entry.path, needs: handed_entry_needs(entry: entry), owner: owner, mode: mode }
+                }
+              }
+            }
+        }
+      }
+  }
+}
+
+// THE JUDGE, PURE over the set, the demands and the account's groups: the first entry refused, else derived.
+fn dispatch_worker_handed_access_admit(worker: String, groups: List<String>, demands: List<OwnedDirectoryTarget>, set: List<HandedEntry>) -> DispatchWorkerHandedAccess {
+  fold(set, init: HandedAccessDerived, f: (acc, e) =>
+    match acc {
+      HandedAccessDerived => handed_entry_access(worker: worker, groups: groups, demands: demands, entry: e)
+      _ => acc
+    })
+}
+
+fn dispatch_worker_handed_demands(instance: HostDashboardInstance) -> List<OwnedDirectoryTarget> {
+  concat(dashboard_instance_own_directory_demands(instance: instance), compute_request_spool_directories(instance: instance))
+}
+
+fn dispatch_worker_handed_access_for(instance: HostDashboardInstance, set: List<HandedEntry>) -> DispatchWorkerHandedAccess {
+  dispatch_worker_handed_access_admit(
+    worker: dashboard_instance_worker_user(instance: instance) as String,
+    groups: dispatch_worker_account_groups(instance: instance),
+    demands: dispatch_worker_handed_demands(instance: instance),
+    set: set,
+  )
+}
+
+fn verb_word(v: Verb) -> String {
+  match v {
+    Read => "read"
+    Write => "write"
+    Execute => "execute"
+  }
+}
+
+fn dispatch_worker_handed_access_wire(a: DispatchWorkerHandedAccess) -> String {
+  match a {
+    HandedAccessDerived => "every declared directory the worker is handed grants it what its role needs"
+    HandedAccessNotDerived { worker, handed_path, needs, owner, mode } =>
+      join([
+        "the unit runs as ", worker, " and is handed ", handed_path, " needing ", join(map(needs, v => verb_word(v: v)), "+"),
+        ", but the instance declares that directory ", owner.user as String, ":", owner.group as String, " ", file_mode_octal(mode: mode),
+        ", which derives no such access for that account, so the spawn is refused before the worker could touch it",
+      ], "")
+    HandedAccessDemandRefused { worker, handed_path, reason } =>
+      join(["the unit runs as ", worker, " and is handed ", handed_path, ", whose declared directory has no mode: ", reason], "")
+  }
+}

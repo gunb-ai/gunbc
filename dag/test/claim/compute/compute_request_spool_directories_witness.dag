@@ -1,0 +1,172 @@
+module test.claim.compute.compute_request_spool_directories_witness
+
+import std.types { String, Bool, List, NonEmptyStr, FilePath, Int }
+import std.optional { Present, Absent }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import extdeps.access.posix { PosixUser, LoginShellUnobserved }
+import extdeps.posix.identity { PosixOwnerNames }
+import extdeps.systemd.unit_file { serialize_systemd_unit_file }
+import std.effect_grant { Read, Write, Execute }
+import gunbc.ownership { Ensured, Owned }
+import gunbc.managed_directory {
+  ManagedDirectory, DirectoryDependent, EntriesUnmanaged, managed_directory_admit, managed_directory_mode_octal,
+  managed_directory_admission_refusal, ManagedDirectoryAdmitted, ManagedDirectoryRefused, ManagedDirectoryClassDiverges,
+  attempt_state_directory_at, DirectoryOwnerOnly,
+}
+import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, ForeignOwnershipRefuses }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_user, fleet_posix_remote_build_user, fleet_posix_operator_user }
+import gunbc.roadmap.roadmap_dashboard_instance { srv1_lab_dashboard_instance, srv1_live_dashboard_instance }
+import gunbc.compute.compute_request_store { compute_request_host_store }
+import gunbc.compute.compute_request_spool_directories {
+  compute_request_spool_directories_of, compute_request_spool_directories,
+  compute_request_spool_requester_writable_paths,
+}
+import gunbc.roadmap.dispatch_worker_handed_set { HandedEntry, HandedReadWrite, HandedExitRoot }
+import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worker_handed_set, dispatch_worker_writable_path_list }
+import gunbc.roadmap.dispatch_worker_handed_access {
+  dispatch_worker_handed_access_admit, dispatch_worker_handed_access_for,
+  HandedAccessDerived, HandedAccessNotDerived, HandedAccessDemandRefused,
+}
+import gunbc.live_deploy.compute_request_drain_units { compute_request_drain_service_unit_file, compute_request_drain_path_unit_file }
+
+// THE COMPUTE-REQUEST SPOOL'S PERMISSIONS ARE DERIVED FROM DECLARED REACH, AND A HANDED PATH WITH NO DERIVED ACCESS
+// REFUSES AT PLANNING. Inputs are the real declarations (the spool's own rows, the lab instance's own demands and
+// handed set); the one supplied fixture is the refusal case, which no production row is allowed to be.
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+fn octal_of(member: String) -> String {
+  match compute_request_spool_directories_of(store: compute_request_host_store())
+    |> filter(d => (d.member as String) == concat("compute-request-spool-", member)) |> first {
+    Present { value: d } => managed_directory_mode_octal(d: d)
+    Absent => "absent"
+  }
+}
+
+// THE DERIVED MODES, one per directory, from who does what there (gunbc.compute.compute_request_spool_directories):
+// the drain owns every directory and the worker's primary group is its group, so each class holds exactly one
+// principal, and setgid follows from the group being someone else's. RED: a drainer-only directory that a worker
+// observes by listing (claimed/, done/, refused/) derived without group read -- the enqueue's presence listing would
+// then refuse every request.
+test fn the_host_spool_modes_are_derived_from_each_principals_reach() -> Bool {
+  octal_of(member: "root") == "2110"
+    && octal_of(member: "requests") == "2770"
+    && octal_of(member: "claimed") == "2750"
+    && octal_of(member: "done") == "2750"
+    && octal_of(member: "refused") == "2750"
+    && octal_of(member: "staging") == "2030"
+    && octal_of(member: "payloads") == "2730"
+    && octal_of(member: "answers") == "2310"
+}
+
+test fn every_spool_row_is_owned_by_the_drainer_grouped_to_the_requester_and_admitted() -> Bool {
+  let rows = compute_request_spool_directories_of(store: compute_request_host_store())
+  count(rows) == 8
+    && rows |> all(d => d.owner == fleet_posix_remote_build_user && d.group_principal == fleet_posix_worker_user && d.ownership == Ensured)
+    && rows |> all(d => match managed_directory_admit(d: d) { ManagedDirectoryAdmitted { dir: _ } => true  _ => false })
+    && rows |> all(d => starts_with(s: d.path as String, prefix: "/opt/gunbc/compute-request-spool"))
+}
+
+// ONLY THE REQUESTER DEMANDS THE SPOOL: the lab instance (a dedicated worker) demands its eight rows; production
+// (the service user is the worker) demands none.
+test fn only_a_dedicated_worker_instance_demands_the_spool() -> Bool {
+  count(compute_request_spool_directories(instance: srv1_lab_dashboard_instance())) == 8
+    && count(compute_request_spool_directories(instance: srv1_live_dashboard_instance())) == 0
+}
+
+fn fixture_peer() -> PosixUser {
+  PosixUser { name: "peer", uid: 4101, gid: fleet_posix_worker_user.gid, shell: LoginShellUnobserved }
+}
+
+fn fixture_outsider() -> PosixUser {
+  PosixUser { name: "outsider", uid: 4102, gid: 4102, shell: LoginShellUnobserved }
+}
+
+fn fixture_directory(dependents: List<DirectoryDependent>) -> ManagedDirectory {
+  ManagedDirectory {
+    member: "fixture" as NonEmptyStr, path: "/tmp/fixture" as FilePath,
+    owner: fleet_posix_remote_build_user, group_principal: fleet_posix_worker_user,
+    dependents: dependents, ownership: Owned, entries: EntriesUnmanaged,
+  }
+}
+
+// AN UNREALIZABLE DEPENDENT SET REFUSES, NEVER WIDENS: two principals in the group class needing different verbs
+// (the union would hand the reader write), and a writer in neither the owner nor the group class (the union would
+// be world-write). Both are refusals naming the principals, and neither derives a mode.
+test fn an_unrealizable_dependent_set_refuses_naming_its_principals() -> Bool {
+  let diverging = fixture_directory(dependents: [
+    DirectoryDependent { who: fleet_posix_remote_build_user, needs: [Read, Write, Execute] },
+    DirectoryDependent { who: fleet_posix_worker_user, needs: [Write, Execute] },
+    DirectoryDependent { who: fixture_peer(), needs: [Read, Execute] },
+  ])
+  let uncovered = fixture_directory(dependents: [
+    DirectoryDependent { who: fleet_posix_remote_build_user, needs: [Read, Write, Execute] },
+    DirectoryDependent { who: fixture_outsider(), needs: [Write, Execute] },
+  ])
+  (match managed_directory_admit(d: diverging) {
+    ManagedDirectoryClassDiverges { member: _, path: _, principal, peer } =>
+      ((principal as String) == "gunbc-worker" && (peer as String) == "peer") || ((principal as String) == "peer" && (peer as String) == "gunbc-worker")
+    _ => false
+  })
+    && (match managed_directory_admit(d: uncovered) {
+      ManagedDirectoryRefused { member: _, path: _, writer } => (writer as String) == "outsider"
+      _ => false
+    })
+    && string_contains(s: managed_directory_admission_refusal(a: managed_directory_admit(d: diverging)), pattern: "class diverges")
+}
+
+// THE ATTEMPT-STATE ROOT'S DERIVATION IS UNCHANGED: one dependent, the service user, all three verbs, 0700.
+test fn the_attempt_state_root_still_derives_0700() -> Bool {
+  let d = attempt_state_directory_at(path: "/opt/gunbc/attempt-state" as FilePath)
+  managed_directory_mode_octal(d: d) == "0700"
+    && (match managed_directory_admit(d: d) { ManagedDirectoryAdmitted { dir: _ } => true  _ => false })
+}
+
+// A HANDED DIRECTORY WHOSE DECLARATION GIVES THE WORKER NO ACCESS REFUSES BEFORE THE HOST IS LOOKED AT: a writable
+// carve-out the instance declares service-user-only (0700, the shape every pre-dedicated-worker directory had) is
+// refused for the worker account; the same entry handed to the manager (the exit root) is not the worker's to
+// judge; and a path no demand declares is left to the traversal step.
+test fn a_handed_directory_with_no_derived_access_refuses_at_planning() -> Bool {
+  let demand = OwnedDirectoryDeclared {
+    member: "fixture-owner-only" as NonEmptyStr, path: "/opt/x/owner-only" as FilePath,
+    owner: PosixOwnerNames { user: "briansrls" as NonEmptyStr, group: "briansrls" as NonEmptyStr },
+    mode: DirectoryOwnerOnly, group_adoption: ForeignOwnershipRefuses,
+  }
+  let groups = ["gunbc-worker", "gunbc-attempt"]
+  let refused = dispatch_worker_handed_access_admit(worker: "gunbc-worker", groups: groups, demands: [demand], set: [HandedEntry { role: HandedReadWrite, path: "/opt/x/owner-only" }])
+  let manager = dispatch_worker_handed_access_admit(worker: "gunbc-worker", groups: groups, demands: [demand], set: [HandedEntry { role: HandedExitRoot, path: "/opt/x/owner-only" }])
+  let undeclared = dispatch_worker_handed_access_admit(worker: "gunbc-worker", groups: groups, demands: [demand], set: [HandedEntry { role: HandedReadWrite, path: "/opt/x/elsewhere" }])
+  (match refused { HandedAccessNotDerived { worker: w, handed_path: p, needs: _, owner: _, mode: _ } => w == "gunbc-worker" && p == "/opt/x/owner-only"  _ => false })
+    && (match manager { HandedAccessDerived => true  _ => false })
+    && (match undeclared { HandedAccessDerived => true  _ => false })
+}
+
+// THE LAB'S REAL HANDED SET DERIVES ITS ACCESS FROM THE LAB'S REAL DEMANDS: the worktree root, attempt state, git
+// subtrees and the spool's writable faces all grant the dedicated worker what its role needs, and the spool's
+// writable faces are in the unit's ReadWritePaths -- the sandbox and the modes are one derivation.
+test fn the_lab_worker_is_handed_the_spool_writable_and_every_declared_directory_derives_its_access() -> Bool {
+  let lab = srv1_lab_dashboard_instance()
+  let worktree = "/opt/gunbc-lab/codex-provider-feedback-v0/attempts/n-a1"
+  let set = dispatch_worker_handed_set(instance: lab, working_directory: worktree, attempt_worktree: worktree,
+    stdout_path: "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/n-a1/worker/out.log",
+    stderr_path: "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/n-a1/worker/err.log")
+  let writable = compute_request_spool_requester_writable_paths(instance: lab)
+  let rw = dispatch_worker_writable_path_list(instance: lab, attempt_worktree: worktree, scratch_directory: "/opt/gunbc-lab/codex-provider-feedback-v0/attempt-state/n-a1/worker")
+  join(writable, " ") == "/opt/gunbc/compute-request-spool/requests /opt/gunbc/compute-request-spool/staging /opt/gunbc/compute-request-spool/payloads"
+    && writable |> all(p => rw |> any(q => q == p))
+    && (match dispatch_worker_handed_access_for(instance: lab, set: set) { HandedAccessDerived => true  _ => false })
+    && count(compute_request_spool_requester_writable_paths(instance: srv1_live_dashboard_instance())) == 0
+}
+
+// THE DRAIN RUNS AS THE SERVING ACCOUNT, FROM ITS OWN CHECKOUT, WHEN THE HOST SPOOL'S PENDING DIRECTORY FILLS.
+test fn the_drain_unit_runs_as_the_serving_account_and_watches_the_host_spool() -> Bool {
+  let service = serialize_systemd_unit_file(file: compute_request_drain_service_unit_file(instance: srv1_lab_dashboard_instance()))
+  let path = serialize_systemd_unit_file(file: compute_request_drain_path_unit_file(service_unit_name: "x-compute-request-drain.service" as NonEmptyStr))
+  string_contains(s: service, pattern: "User=gunbc-build")
+    && string_contains(s: service, pattern: "WorkingDirectory=/home/gunbc-build/gunbc")
+    && string_contains(s: service, pattern: "--function compute_request_drain_cli")
+    && string_contains(s: service, pattern: "--arg host=srv1")
+    && string_contains(s: service, pattern: "XDG_RUNTIME_DIR=/run/user/1005")
+    && !string_contains(s: service, pattern: "/opt/gunbc-lab")
+    && string_contains(s: path, pattern: "DirectoryNotEmpty=/opt/gunbc/compute-request-spool/requests")
+}

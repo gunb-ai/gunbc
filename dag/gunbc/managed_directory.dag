@@ -398,9 +398,39 @@ fn entry_mode_add_read_symbolic(mode: FileMode) -> String {
 // with its name rather than widening the mode. The remedy the refusal points at is the model:
 // make that writer the owner, or the directory's group principal, or (for a third writer with its
 // own gid) a shared group, which this module does not model yet and so refuses rather than fakes.
+//
+// A CLASS IS ONE SET OF BITS, SO TWO DEPENDENTS IN ONE CLASS MUST NEED THE SAME VERBS. The derivation
+// grants a class the UNION of what its members declared (class_bits), so a reader landing in the class of
+// a writer would silently receive write -- a wider mode than that dependent asked for, which is the widen
+// this module exists to refuse. Such a set has no exact realization in owner/group/other bits: the remedy
+// is the model (give the two principals distinct classes -- one the owner, the other the group -- or a
+// group of their own), never the wider mode. It refuses naming both principals.
 type ManagedDirectoryAdmission
   = ManagedDirectoryAdmitted { dir: ManagedDirectory }
   | ManagedDirectoryRefused { member: NonEmptyStr, path: FilePath, writer: NonEmptyStr }
+  | ManagedDirectoryClassDiverges { member: NonEmptyStr, path: FilePath, principal: NonEmptyStr, peer: NonEmptyStr }
+
+fn verbs_equal(a: List<Verb>, b: List<Verb>) -> Bool {
+  all([Read, Write, Execute], v => needs_verb(needs: a, v: v) == needs_verb(needs: b, v: v))
+}
+
+type ClassDivergence = ClassAgrees | ClassDivergesAt { principal: NonEmptyStr, peer: NonEmptyStr }
+
+fn managed_directory_class_divergence(d: ManagedDirectory) -> ClassDivergence {
+  let g = d.group_principal.gid
+  fold(d.dependents, init: ClassAgrees, f: (acc, a) =>
+    match acc {
+      ClassDivergesAt { principal: _, peer: _ } => acc
+      ClassAgrees =>
+        match first(filter(xs: d.dependents, predicate: b =>
+          b.who.uid != a.who.uid
+            && dependent_class_eq(a: dependent_class_of(owner: d.owner, group_gid: g, who: a.who), b: dependent_class_of(owner: d.owner, group_gid: g, who: b.who))
+            && !verbs_equal(a: a.needs, b: b.needs))) {
+          Absent => ClassAgrees
+          Present { value: b } => ClassDivergesAt { principal: a.who.name, peer: b.who.name }
+        }
+    })
+}
 
 fn managed_directory_admit(d: ManagedDirectory) -> ManagedDirectoryAdmission {
   let g = d.group_principal.gid
@@ -412,8 +442,12 @@ fn managed_directory_admit(d: ManagedDirectory) -> ManagedDirectoryAdmission {
     ),
   )
   match first(stray) {
-    Absent => ManagedDirectoryAdmitted { dir: d }
     Present { value: dep } => ManagedDirectoryRefused { member: d.member, path: d.path, writer: dep.who.name }
+    Absent =>
+      match managed_directory_class_divergence(d: d) {
+        ClassAgrees => ManagedDirectoryAdmitted { dir: d }
+        ClassDivergesAt { principal, peer } => ManagedDirectoryClassDiverges { member: d.member, path: d.path, principal: principal, peer: peer }
+      }
   }
 }
 
@@ -421,6 +455,21 @@ fn managed_directory_admission_path(a: ManagedDirectoryAdmission) -> FilePath {
   match a {
     ManagedDirectoryAdmitted { dir } => dir.path
     ManagedDirectoryRefused { member: _, path, writer: _ } => path
+    ManagedDirectoryClassDiverges { member: _, path, principal: _, peer: _ } => path
+  }
+}
+
+// THE ONE RENDERING OF A REFUSED ADMISSION, read by every consumer that reports one (the owned-directory
+// mode, the deploy apply plan, the host realizer), so the refusal vocabulary is spelled once. Empty for an
+// admitted directory.
+fn managed_directory_admission_refusal(a: ManagedDirectoryAdmission) -> String {
+  match a {
+    ManagedDirectoryAdmitted { dir: _ } => ""
+    ManagedDirectoryRefused { member, path, writer } =>
+      join([member as String, " writer uncovered path=", path as String, " writer=", writer as String], "")
+    ManagedDirectoryClassDiverges { member, path, principal, peer } =>
+      join([member as String, " class diverges path=", path as String, " principal=", principal as String, " peer=", peer as String,
+        ": two dependents in one permission class declare different verbs, so no exact mode exists"], "")
   }
 }
 

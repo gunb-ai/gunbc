@@ -1,0 +1,119 @@
+module gunbc.live_deploy.compute_request_drain_units
+
+import std.types { String, NonEmptyStr, List, Int }
+import std.optional { Optional, Present, Absent }
+import extdeps.systemd.unit_file {
+  SystemdUnitFile, ServiceUnitFile, PathUnitFile, PathUnit, DirectoryNotEmpty,
+  TriggerLimitIntervalSec, TriggerLimitBurst, NotInstallable, Installable,
+  Description, After, Wants, StartLimitIntervalSec, StartLimitBurst,
+  ServiceType, OneshotMode, ExecStart, Environment, WorkingDirectory, ServiceUser, ServiceGroup, TimeoutStartSec,
+  WantedBy, SystemdServiceDirective,
+}
+import extdeps.systemd { systemd_time_span_of_seconds }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_remote_build_user }
+import gunbc.fleet.fleet_known_hosts_anchor { fleet_leg_wall_deadline, HostBuildLeg }
+import gunbc.roadmap.roadmap_dashboard_instance {
+  HostDashboardInstance, WorkerIsServiceUser, WorkerDedicatedAccount,
+}
+import gunbc.compute.remote_build_wire { remote_build_run_words }
+import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
+import gunbc.compute.compute_request_store { compute_request_host_store }
+import gunbc.compute.compute_request_spool_directories {
+  compute_request_drain_entry_file, compute_request_drain_function,
+}
+import gunbc.spool_queue { RolePending, spool_role_path }
+import gunbc.live_deploy.belt_cadence { belt_tick_cadence }
+import product.host_identity { HostIdentity }
+
+// ── THE COMPUTE-REQUEST DRAIN'S UNITS ──────────────────────────────────────────────────────────────────
+//
+// A .path unit on the host spool's pending directory starts a system oneshot that runs the drain AS THE HOST'S
+// REMOTE-BUILD SERVING ACCOUNT, from that account's own checkout and binary (gunbc.compute.remote_build_serving_identity
+// remote_build_serving_instance) -- never the instance's service user, never root, and never the instance's tree,
+// so worker-written code runs only under the account that already runs remote requests. The drain re-checks its
+// own principal before it reads any request (gunbc.compute.compute_request_drain compute_request_drain_cli), so a
+// unit edited to another User= answers nothing.
+//
+// WHO GETS THEM: an instance whose worker is the dedicated account, the only requester (the same arm
+// gunbc.compute.compute_request_spool_directories demands the spool for). A service-user instance files no
+// requests, so a drain there would be a member nothing consumes.
+//
+// THE USER MANAGER. The drain's provider launches transient --user units under the serving account's own manager
+// and wraps itself into that account's capped gunbc-user-work.slice; a system service carries neither binding, so
+// the unit names the account's runtime directory and bus, exactly as the remote-build converge's doors are run
+// (gunbc.compute.remote_build_serving_converge, user_session_launcher_env). They grant no privilege.
+//
+// THE BOUND: one activation runs at a time (systemd), and its start watchdog is the host-build leg ceiling plus a
+// margin for the answer -- the same budget every request is bounded by (gunbc.compute.compute_request_spool
+// compute_request_ceiling), so an activation never outlives the requests it serves.
+
+fn compute_request_drain_applies(instance: HostDashboardInstance) -> Bool {
+  match instance.worker {
+    WorkerIsServiceUser => false
+    WorkerDedicatedAccount => true
+  }
+}
+
+fn compute_request_drain_pending_dirs() -> List<String> {
+  match spool_role_path(store: compute_request_host_store(), role: RolePending) {
+    Present { value: d } => [d as String]
+    Absent => [] as List<String>
+  }
+}
+
+fn compute_request_drain_user_environment(uid: Int) -> List<SystemdServiceDirective> {
+  [
+    Environment { assignment: join(["XDG_RUNTIME_DIR=/run/user/", to_string(uid)], "") as NonEmptyStr },
+    Environment { assignment: join(["DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/", to_string(uid), "/bus"], "") as NonEmptyStr },
+  ]
+}
+
+fn compute_request_drain_service_unit_file(instance: HostDashboardInstance) -> SystemdUnitFile {
+  let serving = remote_build_serving_instance(host: instance.host_identity as HostIdentity)
+  let account = fleet_posix_remote_build_user
+  ServiceUnitFile {
+    unit: [
+      Description { text: "gunbc compute-request drain (answers worker compute requests as the host's remote-build serving account)" as NonEmptyStr },
+      After { target: "network-online.target" as NonEmptyStr },
+      Wants { target: "network-online.target" as NonEmptyStr },
+    ],
+    service: concat(
+      [
+        ServiceType { mode: OneshotMode },
+        ServiceUser { name: account.name },
+        ServiceGroup { name: account.name },
+        WorkingDirectory { path: serving.repo_root },
+        TimeoutStartSec { duration: systemd_time_span_of_seconds(d: fleet_leg_wall_deadline(kind: HostBuildLeg)) },
+      ],
+      concat(
+        compute_request_drain_user_environment(uid: account.uid),
+        [ExecStart { command: join(map(remote_build_run_words(
+          serve_binary: serving.serve_binary as String as NonEmptyStr,
+          repo_root: serving.repo_root as String as NonEmptyStr,
+          entry_file: compute_request_drain_entry_file,
+          function: compute_request_drain_function,
+          host: instance.host_identity as String,
+        ), w => w as String), " ") as NonEmptyStr }],
+      ),
+    ),
+    install: NotInstallable,
+  }
+}
+
+fn compute_request_drain_path_unit_file(service_unit_name: NonEmptyStr) -> SystemdUnitFile {
+  PathUnitFile {
+    unit: [
+      Description { text: "gunbc compute-request drain: a worker filed a compute request" as NonEmptyStr },
+      StartLimitIntervalSec { duration: systemd_time_span_of_seconds(d: belt_tick_cadence) },
+      StartLimitBurst { count: "4" as NonEmptyStr },
+    ],
+    path: concat(
+      concat([PathUnit { target: service_unit_name }], map(compute_request_drain_pending_dirs(), d => DirectoryNotEmpty { path: d as NonEmptyStr })),
+      [
+        TriggerLimitIntervalSec { duration: systemd_time_span_of_seconds(d: belt_tick_cadence) },
+        TriggerLimitBurst { count: "4" as NonEmptyStr },
+      ],
+    ),
+    install: Installable { directives: [WantedBy { target: "paths.target" as NonEmptyStr }] },
+  }
+}

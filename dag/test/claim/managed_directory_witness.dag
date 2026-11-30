@@ -227,14 +227,14 @@ test fn witness_second_writer_group_derives_setgid_2770() -> Bool {
 test fn witness_second_writer_group_is_admitted() -> Bool {
   match managed_directory_admit(d: writers_dir(group: stranger_user())) {
     ManagedDirectoryAdmitted { dir: _ } => true
-    ManagedDirectoryRefused { member: _, path: _, writer: _ } => false
+    _ => false
   }
 }
 
 test fn witness_uncovered_writer_refuses_naming_it() -> Bool {
   match managed_directory_admit(d: writers_dir(group: owner_user())) {
-    ManagedDirectoryAdmitted { dir: _ } => false
     ManagedDirectoryRefused { member: _, path: _, writer } => (writer as String) == "outsider"
+    _ => false
   }
 }
 
