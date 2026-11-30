@@ -2,7 +2,7 @@ module gunbc.integration_concern.provider_materializes_source_twice
 
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
-import std.optional { Absent }
+import std.optional { Present }
 import std.types { CommitSha }
 import gunbc.guarantee_stall { climbs_when }
 import gunbc.integration_concern { CitesDeclaration, CitesHistorical, ConcernSighting, ExistingHome, HistoricalDeclaration, IntegrationConcern, PreservedObligation, RequirementEstablished, SuspectedCapabilityGap, Triaged }
@@ -14,8 +14,8 @@ data provider_materializes_source_twice: IntegrationConcern = IntegrationConcern
     requirement: "Derive a clean commit's source identity from the executor's one materialization instead of a throwaway checkout beside the run checkout.",
     standing: RequirementEstablished { by: CitesHistorical { declaration: HistoricalDeclaration { at: "6765aefcf11e8a384d425f6fd7f6ad6b30aed3f3" as CommitSha, module_path: "gunbc.plans.durable_work_handoff", decl_name: "durable_work_handoff_plan" } } },
   },
-  affected: FreeSemigroup { head: decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_resolve_subject"), tail: [decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_run_leased")] },
-  question: "The clean-tree adapter hashes a throwaway detached worktree of the commit, then the lease flow checks the commit out again for the run; the layout is keyed by the identity, so the identity cannot come from the run checkout. Collapse to one materialization.",
+  affected: FreeSemigroup { head: decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_prepare_subject"), tail: [decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_run_leased")] },
+  question: "Can a cold producer execute from the detached worktree used to derive its identity while a contender releases its own staging directory and a retry detects changed declared source?",
   sightings: FreeSemigroup {
     head: ConcernSighting {
       revision: "c2ae07a9d9e3d8f8f0003ce93777043547b7eaf8",
@@ -26,7 +26,23 @@ data provider_materializes_source_twice: IntegrationConcern = IntegrationConcern
   },
   disposition: Triaged {
     home: ExistingHome { model: decl_ref(module_path: "gunbc.fabric.fabric_source_snapshot", decl_name: "snapshot_manifest_identity") },
-    preserve: [PreservedObligation { holder: decl_ref(module_path: "gunbc.fabric.fabric_source_snapshot", decl_name: "snapshot_manifest_identity"), control: Absent, statement: "Clean and dirty adapters keep producing one identity for equal bytes." }],
-    next: climbs_when(capability: "PR 5 executor extraction computes identity from the executor's own single materialization; the throwaway checkout in compute_resolve_subject is deleted."),
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_move_prepared_checkout"),
+        control: Present { value: decl_ref(module_path: "test.claim.compute.execution_checkout_wet_witness", decl_name: "a_contending_request_cleans_its_private_source_while_the_producer_uses_the_original_checkout") },
+        statement: "The cold producer moves its original registered worktree into its leased directory. A contender cannot move into that occupied checkout and can release its private source.",
+      },
+      PreservedObligation {
+        holder: decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_run_leased"),
+        control: Present { value: decl_ref(module_path: "test.claim.compute.execution_checkout_wet_witness", decl_name: "retry_refuses_an_execution_checkout_changed_after_admission") },
+        statement: "The clean control reaches the attempt gate. Changing Cargo.toml in the execution checkout causes CheckoutUnavailable before the next launch.",
+      },
+      PreservedObligation {
+        holder: decl_ref(module_path: "gunbc.fabric.fabric_source_snapshot", decl_name: "snapshot_manifest_identity"),
+        control: Present { value: decl_ref(module_path: "test.claim.compute.work_source_identity_witness", decl_name: "clean_and_dirty_representations_of_equal_bytes_share_one_identity") },
+        statement: "Clean and dirty adapters keep producing one identity for equal declared bytes.",
+      },
+    ],
+    next: climbs_when(capability: "Record the main revision carrying the provider handoff and its three controls. All three held in gunbc test --wet at 29827ecfb4dda84153a5374cc526d0f09988b2d6. The checkout controls reach the shared-OS launch gate. VM archive contents and fleet execution are outside their scope. A dependent build retains its own writable checkout, and the identity-only probe releases its private checkout."),
   },
 }
