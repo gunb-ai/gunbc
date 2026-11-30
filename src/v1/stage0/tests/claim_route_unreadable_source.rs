@@ -322,3 +322,64 @@ fn unrelated_source_cannot_change_an_exact_claims_dependencies() {
     assert!(with_ancestor.contains(&format!("file {relative}.dag")));
     assert!(!with_ancestor.contains(&format!("probe {relative}.dag")));
 }
+
+#[cfg(unix)]
+#[test]
+fn an_exact_linked_module_records_its_referent_and_locates_a_dangling_link() {
+    use std::{fs, os::unix::fs::symlink, process::Command};
+    struct Fixture(PathBuf);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let workspace = v1_compiler::cli_run::workspace_root();
+    let name = format!("zz_claim_link_{}", std::process::id());
+    let dir = format!("dag/test/manual/{name}");
+    fs::create_dir(workspace.join(&dir)).expect("governed fixture directory");
+    let fixture = Fixture(workspace.join(&dir));
+    symlink("alias", fixture.0.join("chosen.dag")).expect("module link");
+    symlink("bytes", fixture.0.join("alias")).expect("dangling link");
+    let invoke = |receipt: &str| {
+        Command::new(env!("CARGO_BIN_EXE_gunbc"))
+            .current_dir(&workspace)
+            .args(["test", &format!("//test/manual/{name}/chosen:chosen")])
+            .env("GUNBC_READ_SET_OUT", fixture.0.join(receipt))
+            .output()
+            .expect("run exact label")
+    };
+
+    let missing = invoke("missing.reads");
+    let rendered = format!(
+        "{}{}",
+        String::from_utf8_lossy(&missing.stdout),
+        String::from_utf8_lossy(&missing.stderr)
+    );
+    assert_eq!(missing.status.code(), Some(2), "{rendered}");
+    assert!(
+        rendered.contains("failed to read layout module")
+            && rendered.contains(&format!("{dir}/chosen.dag")),
+        "{rendered}"
+    );
+
+    fs::write(
+        fixture.0.join("bytes"),
+        format!("module test.manual.{name}.chosen\n\ntest fn chosen() -> Bool {{ true }}\n"),
+    )
+    .expect("source bytes");
+    let held = invoke("held.reads");
+    assert!(
+        held.status.success(),
+        "{}",
+        String::from_utf8_lossy(&held.stderr)
+    );
+    let reads = fs::read_to_string(fixture.0.join("held.reads")).expect("recorded reads");
+    for member in ["chosen.dag", "alias", "bytes"] {
+        assert!(
+            reads
+                .lines()
+                .any(|row| row == format!("file {dir}/{member}")),
+            "missing {member} in {reads}"
+        );
+    }
+}

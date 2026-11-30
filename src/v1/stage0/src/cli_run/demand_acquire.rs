@@ -44,7 +44,65 @@ thread_local! {
 }
 
 pub(crate) fn read_set_record(kind: &str, path: &str) {
-    read_set_record_to(std::env::var("GUNBC_READ_SET_OUT").ok(), kind, path);
+    let Ok(out) = std::env::var("GUNBC_READ_SET_OUT") else {
+        return;
+    };
+    if out.is_empty() {
+        return;
+    }
+    read_set_record_to(Some(out.clone()), kind, path);
+    let root = workspace_root();
+    let original = root.join(path);
+    if original
+        .canonicalize()
+        .is_ok_and(|actual| actual == original)
+    {
+        return;
+    }
+
+    // A change to a followed link or to its referent can invalidate the original spelling.
+    // Keep negative probes under linked directories as well. On a cycle the file operation
+    // refuses; the links already observed still account for that refusal.
+    let mut current = root;
+    let mut remaining = std::path::PathBuf::from(path);
+    let mut links = HashSet::new();
+    loop {
+        let mut parts = remaining.components();
+        let Some(part) = parts.next() else {
+            break;
+        };
+        let tail = parts.as_path().to_owned();
+        match part {
+            std::path::Component::ParentDir => {
+                current.pop();
+            }
+            _ => current.push(part.as_os_str()),
+        }
+        if let Ok(target) = current.read_link() {
+            read_set_record_to(
+                Some(out.clone()),
+                "file",
+                &super::module_index_path_key(&current),
+            );
+            if !links.insert(current.clone())
+                && original.canonicalize().is_err_and(|e| {
+                    !matches!(
+                        e.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                    )
+                })
+            {
+                return;
+            }
+            current.pop();
+            remaining = target.join(tail);
+        } else {
+            remaining = tail;
+        }
+    }
+    if !links.is_empty() {
+        read_set_record_to(Some(out), kind, &super::module_index_path_key(&current));
+    }
 }
 
 /// The recorder with its destination passed in, so a test never touches the process-wide variable.
@@ -220,18 +278,49 @@ pub(crate) fn demand_acquired_entry_resolved(
     acquisition.settle(&module, &source, options)
 }
 
+/// A missing path can acquire a binding later. A located, unreadable source refuses.
+fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Option<String>> {
+    use std::io::{Error, ErrorKind};
+    let link = match path.symlink_metadata() {
+        Ok(metadata) => metadata,
+        Err(error) => {
+            read_set_record("probe", rel);
+            return if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) {
+                Ok(None)
+            } else {
+                Err(error)
+            };
+        }
+    };
+    let metadata = if link.is_symlink() {
+        path.metadata()
+    } else {
+        Ok(link)
+    };
+    let regular = metadata.and_then(|m| {
+        if m.is_file() {
+            Ok(())
+        } else {
+            Err(Error::new(
+                ErrorKind::InvalidData,
+                "expected a regular source file",
+            ))
+        }
+    });
+    read_set_record(if regular.is_ok() { "file" } else { "probe" }, rel);
+    regular?;
+    std::fs::read_to_string(path).map(Some)
+}
+
 fn read_entry(path: &str) -> Result<(String, Rc<SourceFile>), EntryResolveRefusal> {
     let rel = super::workspace_relative_entry_path(path);
-    if !Path::new(path).is_file() {
-        read_set_record("probe", &rel);
-        return Err(EntryResolveRefusal::EntryMissing {
+    let content = read_source_snapshot(Path::new(path), &rel)
+        .map_err(|e| EntryResolveRefusal::ResolveInfrastructure {
+            message: format!("failed to read entry {path}: {e}"),
+        })?
+        .ok_or_else(|| EntryResolveRefusal::EntryMissing {
             message: format!("entry file does not exist or is not a file: {path}"),
-        });
-    }
-    read_set_record("file", &rel);
-    let content = std::fs::read_to_string(path).map_err(|e| EntryResolveRefusal::EntryMissing {
-        message: format!("failed to read entry {path}: {e}"),
-    })?;
+        })?;
     let module =
         extract_module_path(&content).ok_or_else(|| EntryResolveRefusal::ClosureDiagnostics {
             message: format!(
@@ -775,9 +864,6 @@ fn read_layout_module(
     name: &str,
     duplicates: CustomRootDuplicate,
 ) -> Result<Option<std::rc::Rc<crate::v1_compiler_compile::SourceFile>>, String> {
-    if let Some(derived) = read_derived_roster_module(name)? {
-        return Ok(Some(derived));
-    }
     let mut owner: Option<Rc<v1_compiler_compile::SourceFile>> = None;
     for root in source_roots {
         let held = if source_root_is_governed_layout(root) {
@@ -817,10 +903,13 @@ fn read_layout_module(
 }
 
 /// The layout-path read of a governed module, admitted only when its file lies under one of `roots`.
-fn read_governed_layout_module(
+pub(super) fn read_governed_layout_module(
     source_roots: &[String],
     name: &str,
 ) -> Result<Option<std::rc::Rc<crate::v1_compiler_compile::SourceFile>>, String> {
+    if let Some(derived) = read_derived_roster_module(source_roots, name)? {
+        return Ok(Some(derived));
+    }
     let Some((_, rel, content)) =
         read_layout_file(name, |abs| under_source_roots(source_roots, abs))?
     else {
@@ -838,7 +927,7 @@ fn read_governed_layout_module(
 /// `read_layout_module` (closure acquisition) and the keyed module/declaration reads
 /// (`keyed_module_lookup`): the name-to-path mapping is applied in one place. Returns the absolute
 /// path, the workspace-relative layout path, and the content.
-pub(super) fn read_layout_file(
+fn read_layout_file(
     name: &str,
     admit: impl Fn(&Path) -> bool,
 ) -> Result<Option<(std::path::PathBuf, String, String)>, String> {
@@ -849,17 +938,15 @@ pub(super) fn read_layout_file(
     if !admit(&abs) {
         return Ok(None);
     }
-    if !abs.is_file() {
-        read_set_record("probe", &rel);
-        return Ok(None);
-    }
-    read_set_record("file", &rel);
-    let content = std::fs::read_to_string(&abs).map_err(|e| {
+    let Some(content) = read_source_snapshot(&abs, &rel).map_err(|e| {
         format!(
             "failed to read layout module {name} at {}: {e}",
             abs.display()
         )
-    })?;
+    })?
+    else {
+        return Ok(None);
+    };
     let declared = extract_module_path(&content);
     if declared.as_deref() != Some(name) {
         return Err(format!(
@@ -874,7 +961,8 @@ pub(super) fn read_layout_file(
 /// The `DERIVED_ROW_ROSTERS` modules (`gunbc.rung_drop.roster`, `gunbc.recurring_failure_mode.roster`,
 /// `gunbc.guarantee_stall.roster`) have no file;
 /// the tree walk mints them in memory (`derived_row_roster::acquire_dir_files`).
-pub(super) fn read_derived_roster_module(
+fn read_derived_roster_module(
+    roots: &[String],
     name: &str,
 ) -> Result<Option<std::rc::Rc<crate::v1_compiler_compile::SourceFile>>, String> {
     let Some(roster) = super::derived_row_roster::DERIVED_ROW_ROSTERS
@@ -885,6 +973,9 @@ pub(super) fn read_derived_roster_module(
         return Ok(None);
     };
     let dir = workspace_root().join("dag").join(roster.row_dir_rel);
+    if !under_source_roots(roots, &dir) {
+        return Ok(None);
+    }
     read_set_record("dir", &format!("dag/{}", roster.row_dir_rel));
     if !dir.is_dir() {
         return Ok(None);
@@ -1120,7 +1211,15 @@ mod tests {
             .find(|(module, _)| module == roster)
             .map(|(_, source)| source.clone())
             .expect("the derived roster is acquired");
-        let exact = read_derived_roster_module(roster)
+        let v2_only = &["src/v2".to_string()];
+        assert!(
+            DemandAcquisition::for_entry(v2_only, CustomRootDuplicate::Refuse)
+                .unwrap()
+                .read(roster)
+                .unwrap()
+                .is_none()
+        );
+        let exact = read_derived_roster_module(&roots, roster)
             .expect("exact read")
             .expect("the roster exists");
         assert_eq!(walked.path, exact.path);
