@@ -1,0 +1,47 @@
+module gunbc.shadowed_binder_debt_identity
+
+import std.types { List }
+import std.process { ProcessExit, ExitSuccess, exit_failure }
+import gunbc.shadowed_binder_debt { ShadowedBinderDebt, shadowed_binder_debt_rows }
+
+fn shadowed_binder_debt_identity(row: ShadowedBinderDebt) -> String {
+  concat(row.module_path, ".", row.declaration, " ", row.old_name, "#", to_string(value: row.ordinal))
+}
+
+fn shadowed_binder_debt_identity_base(row: ShadowedBinderDebt) -> String {
+  concat(row.module_path, ".", row.declaration, " ", row.old_name)
+}
+
+fn shadowed_binder_debt_duplicate_identities(rows: List<ShadowedBinderDebt>) -> List<String> {
+  let tallies = fold(rows, init: empty_map(), f: (acc, row) =>
+    let key = shadowed_binder_debt_identity(row: row)
+    match map_get(acc, key) {
+      Present { value: seen } => map_insert(acc, key, seen + 1)
+      Absent => map_insert(acc, key, 1)
+    })
+  sorted_map_keys(tallies) |> filter(key => match map_get(tallies, key) { Present { value: seen } => seen > 1  Absent => false })
+}
+
+fn shadowed_binder_debt_next_ordinals(rows: List<ShadowedBinderDebt>) -> Map<String, Int> {
+  fold(rows, init: empty_map(), f: (acc, row) =>
+    let base = shadowed_binder_debt_identity_base(row: row)
+    match map_get(acc, base) {
+      Present { value: next } => if row.ordinal >= next { map_insert(acc, base, row.ordinal + 1) } else { acc }
+      Absent => map_insert(acc, base, row.ordinal + 1)
+    })
+}
+
+fn shadowed_binder_debt_identity_verdict(rows: List<ShadowedBinderDebt>) -> ProcessExit {
+  let duplicates = shadowed_binder_debt_duplicate_identities(rows: rows)
+  match duplicates |> first {
+    Absent => ExitSuccess
+    Present { value: _ } => exit_failure(reason: concat(
+      "gunbc.shadowed_binder_debt carries ", to_string(value: duplicates |> count),
+      " identity shared by more than one row, so no removal of one of them can be dispositioned on its own: ",
+      join(duplicates |> take(5), ", ")))
+  }
+}
+
+fn shadowed_binder_debt_roster_identity_gate() -> ProcessExit {
+  shadowed_binder_debt_identity_verdict(rows: shadowed_binder_debt_rows)
+}

@@ -1,0 +1,30 @@
+module test.claim.shadowed_binder_debt_identity_witness
+
+import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
+import gunbc.shadowed_binder_debt { ShadowedBinderDebt }
+import gunbc.shadowed_binder_debt_identity { shadowed_binder_debt_identity_verdict, shadowed_binder_debt_roster_identity_gate }
+
+fn holds_when(verdict: ProcessExit, refused: Bool) -> ProcessExit {
+  match verdict {
+    ExitSuccess => if refused { exit_failure(reason: "the identity check admitted a roster it must refuse") } else { ExitSuccess }
+    ExitFailure { code: _, reason: reason } => if refused { ExitSuccess } else { exit_failure(reason: reason) }
+  }
+}
+
+test fn w_two_rows_for_two_same_named_binders_of_one_declaration_without_an_ordinal_refuse() -> ProcessExit {
+  holds_when(verdict: shadowed_binder_debt_identity_verdict(rows: [
+    ShadowedBinderDebt { module_path: "fx.debt_pair", declaration: "walk", old_name: "tokens", ordinal: 1, new_name: "shadowed_tokens" },
+    ShadowedBinderDebt { module_path: "fx.debt_pair", declaration: "walk", old_name: "tokens", ordinal: 1, new_name: "shadowed_tokens" },
+  ]), refused: true)
+}
+
+test fn w_two_same_named_binders_of_one_declaration_carry_distinct_ordinals() -> ProcessExit {
+  holds_when(verdict: shadowed_binder_debt_identity_verdict(rows: [
+    ShadowedBinderDebt { module_path: "fx.debt_pair", declaration: "walk", old_name: "tokens", ordinal: 1, new_name: "shadowed_tokens" },
+    ShadowedBinderDebt { module_path: "fx.debt_pair", declaration: "walk", old_name: "tokens", ordinal: 2, new_name: "shadowed_tokens" },
+  ]), refused: false)
+}
+
+test fn w_the_live_roster_has_one_row_per_identity() -> ProcessExit {
+  shadowed_binder_debt_roster_identity_gate()
+}

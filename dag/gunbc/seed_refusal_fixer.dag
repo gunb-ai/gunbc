@@ -1,8 +1,10 @@
 module gunbc.seed_refusal_fixer
 
-import std.types { Bool, List }
+import std.types { List }
 import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
 import extdeps.filesystem.filesystem_io { Filesystem, filesystem_read_outcome, FilesystemReadSucceeded, FilesystemReadRefused }
+import gunbc.shadowed_binder_debt { ShadowedBinderDebt, shadowed_binder_debt_rows }
+import gunbc.shadowed_binder_debt_identity { shadowed_binder_debt_identity_base, shadowed_binder_debt_next_ordinals, shadowed_binder_debt_duplicate_identities }
 
 type SourceSite {
   file: String
@@ -25,13 +27,6 @@ type SiteEdit {
   expected: List<String>
   action: EditAction
   group: String
-}
-
-type ShadowedBinderDebtRow {
-  module_path: String
-  declaration: String
-  old_name: String
-  new_name: String
 }
 
 type SourceFile {
@@ -314,34 +309,38 @@ fn diagnostic_lines_of(diagnostics: String) -> List<String>? {
   }
 }
 
-fn debt_row_for(row: RefusalRow, new_name: String) -> ShadowedBinderDebtRow {
+fn debt_row_for(row: RefusalRow, new_name: String, ordinal: Int) -> ShadowedBinderDebt {
   let segments = row_field(fields: row.fields, key: "in") |> split(delimiter: ".")
   let segment_total = segments |> count
   let binder_name = row_field(fields: row.fields, key: "binder")
-  ShadowedBinderDebtRow {
+  ShadowedBinderDebt {
     module_path: join(segments |> take(segment_total - 1), "."),
     declaration: match segments |> skip(segment_total - 1) |> first { Present { value: d } => d  Absent => "" },
     old_name: binder_name,
+    ordinal: ordinal,
     new_name: new_name
   }
 }
 
-fn debt_row_text(row: ShadowedBinderDebtRow) -> String {
-  concat("  ShadowedBinderDebt { module_path: \"", row.module_path, "\", declaration: \"", row.declaration, "\", old_name: \"", row.old_name, "\", new_name: \"", row.new_name, "\" },\n")
+type DebtRowsState {
+  rows: List<ShadowedBinderDebt>
+  next_by_base: Map<String, Int>
 }
 
-data debt_roster_head: String = "module gunbc.shadowed_binder_debt\n\nimport std.types { List }\n\ntype ShadowedBinderDebt {\n  module_path: String\n  declaration: String\n  old_name: String\n  new_name: String\n}\n\ndata shadowed_binder_debt_rows: List<ShadowedBinderDebt> = [\n"
-
-fn existing_debt_rows(path: String) -> String {
-  let source = read_source(path: path)
-  if !source.readable { "" }
-  else {
-    match source.content |> split(delimiter: "= [\n") |> skip(1) |> first {
-      Present { value: rest } => match rest |> split(delimiter: "]\n") |> first { Present { value: rows_text } => rows_text  Absent => "" }
-      Absent => ""
-    }
-  }
+fn debt_rows_for(renamed_binders: List<RefusalRow>, new_names: Map<String, String>, existing: List<ShadowedBinderDebt>) -> List<ShadowedBinderDebt> {
+  fold(renamed_binders |> sort_by(b => b.site.start), init: DebtRowsState { rows: [], next_by_base: shadowed_binder_debt_next_ordinals(rows: existing) }, f: (state, b) =>
+    let new_name = match map_get(new_names, b.site_key) { Present { value: n } => n  Absent => "" }
+    let base = shadowed_binder_debt_identity_base(row: debt_row_for(row: b, new_name: new_name, ordinal: 0))
+    let ordinal = match map_get(state.next_by_base, base) { Present { value: n } => n  Absent => 1 }
+    DebtRowsState { rows: list_push(state.rows, debt_row_for(row: b, new_name: new_name, ordinal: ordinal)), next_by_base: map_insert(state.next_by_base, base, ordinal + 1) }
+  ).rows
 }
+
+fn debt_row_text(row: ShadowedBinderDebt) -> String {
+  concat("  ShadowedBinderDebt { module_path: \"", row.module_path, "\", declaration: \"", row.declaration, "\", old_name: \"", row.old_name, "\", ordinal: ", to_string(value: row.ordinal), ", new_name: \"", row.new_name, "\" },\n")
+}
+
+data debt_roster_head: String = "module gunbc.shadowed_binder_debt\n\nimport std.types { List }\n\ntype ShadowedBinderDebt {\n  module_path: String\n  declaration: String\n  old_name: String\n  ordinal: Int\n  new_name: String\n}\n\ndata shadowed_binder_debt_rows: List<ShadowedBinderDebt> = [\n"
 
 type RenamedLabelRow {
   file: String
@@ -467,7 +466,12 @@ fn fix_refusals(diagnostics: String, kinds: String) -> ProcessExit {
             Present { value: so_far } => map_insert(acc, e.site.file, list_push(so_far, e))
             Absent => map_insert(acc, e.site.file, [e])
           })
-        let written = sorted_map_keys(kept_files) |> map(file_path =>
+        let renamed_binders = complete_binders |> filter(b => !map_has(refused_groups, b.site_key))
+        let roster_rows = concat(shadowed_binder_debt_rows, debt_rows_for(renamed_binders: renamed_binders, new_names: new_names, existing: shadowed_binder_debt_rows))
+        let roster_duplicates = shadowed_binder_debt_duplicate_identities(rows: roster_rows)
+        let written = if (roster_duplicates |> count) > 0 {
+          [exit_failure(reason: concat("nothing written: the roster these renames would leave carries ", to_string(value: roster_duplicates |> count), " identity shared by more than one row, first ", join(roster_duplicates |> take(3), ", ")))]
+        } else { sorted_map_keys(kept_files) |> map(file_path =>
           match map_get(kept_files, file_path) {
             Present { value: file_edits } =>
               match map_get(sources, file_path) {
@@ -475,10 +479,9 @@ fn fix_refusals(diagnostics: String, kinds: String) -> ProcessExit {
                 Absent => exit_failure(reason: concat("no source read for ", file_path))
               }
             Absent => ExitSuccess
-          })
-        let renamed_binders = complete_binders |> filter(b => !map_has(refused_groups, b.site_key))
-        let roster_writes = if (renamed_binders |> count) == 0 { [] } else {
-          [write_outcome(path: shadowed_binder_debt_path, content: concat(debt_roster_head, existing_debt_rows(path: shadowed_binder_debt_path), join(renamed_binders |> map(b => debt_row_text(row: debt_row_for(row: b, new_name: match map_get(new_names, b.site_key) { Present { value: n } => n  Absent => "" }))), ""), "]\n"))]
+          }) }
+        let roster_writes = if (renamed_binders |> count) == 0 || (roster_duplicates |> count) > 0 { [] } else {
+          [write_outcome(path: shadowed_binder_debt_path, content: concat(debt_roster_head, join(roster_rows |> map(r => debt_row_text(row: r)), ""), "]\n"))]
         }
         let failures = concat(written, roster_writes) |> filter(x => match x { ExitSuccess => false  ExitFailure { code: _, reason: _ } => true })
         let summary = concat(to_string(value: kept |> count), " edit(s) applied in ", to_string(value: kept_files |> map_keys |> count), " file(s); ", to_string(value: refused_sites |> map_keys |> count), " site(s) and ", to_string(value: refused_groups |> map_keys |> count), " binder group(s) left refused because their text did not read as the refusal named: ", join(refused |> take(5) |> map(e => refused_edit_text(e: e, sources: sources)), "; "))
