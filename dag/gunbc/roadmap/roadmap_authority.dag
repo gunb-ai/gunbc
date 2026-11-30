@@ -9719,7 +9719,7 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
         displaced_cost: "A request that names DedicatedKernel to keep a tree's code off the host still runs that tree's build scripts on the host, so the guarantee holds for the operation and not for the closure; the receipt says so, and the guarantee a tenant would buy is not yet sold.",
         first_slice: "A toolchain guest -- a guest image that carries the rust toolchain and the vendored dependency set the build needs with no network -- and compute_vm_guest_words admitting BuildGunbcBinaries over it, with the build's outputs read back from a writable output drive rather than the guest scratch. Then compute_dependency_build_isolation becomes a function of the operation's isolation, and the drop's standing flips to Retired citing that change. Target: gunbc.compute.work_provider_local compute_vm_guest_words and compute_dependency_build_isolation; gunbc.compute.vm VmSpec inputs.",
         red_control: "A dedicated-kernel compile whose served receipt names its dependency build as realized by shared-os, which is green on the head that lands the VM route and must be red here; and a shared-os request whose dependency build is keyed and served exactly as before.",
-        out_of_scope: "the jailer (its trigger is a guest whose input is not the operator's own tree); guest network; RunClaims in the guest, which waits on the seed admitting a binary on store provenance.",
+        out_of_scope: "the jailer (its trigger is a guest whose input is not the operator's own tree); guest network; RunClaims in the guest, which waits on a workspace root supplied at spawn (guest-workspace-root-supplied-at-spawn).",
         handback: "The merged change; a dedicated-kernel compile served by srv4 whose receipt's dependency_build reads realized_by dedicated-kernel with an isolation that carries dedicated-kernel; and gunbc.rung_drop.dedicated_kernel_dependency_build_on_the_shared_os standing Retired by its trigger.",
       )),
       dispatch: dispatchable(),
@@ -9743,6 +9743,25 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       )),
       dispatch: dispatchable(),
       parent: in_project(project: "vm-service", contribution: "What a request requires of its executor has one spelling per requirement, so one requirement is one key on every route."),
+    ),
+    // RESIDUE OF THE PR-2 RUNCLAIMS RULING (lead, 2026-11-30): the guest admits the build's binary but has no workspace
+    // root, so a claim run stays refused in the dedicated kernel until the root is a declared fact supplied at spawn.
+    roadmap_node(
+      identity: "rn_YH53ZHT1R9CJS4N0131TVHZYAG",
+      id: "guest-workspace-root-supplied-at-spawn",
+      owner: "fleet",
+      carriers: carrier(path: "dag/gunbc/compute/work_provider_local.dag"),
+      line: ticket(t: fields(
+        headline: "A claim run in the dedicated kernel reads a workspace root supplied at spawn, evidenced by the source image's digest",
+        boundary: "Since the VM route landed, gunbc.compute.work_provider_local compute_vm_guest_words refuses RunClaims in the guest. The binary is no longer the reason: since gunbc#17300 the seed admits the staged build binary on its stamped build-slice identity, and in the guest it prints its freshness line against the source drive. What stops the run is the next step of `gunbc test`, which resolves the process workspace root (v1_compiler.cli_run workspace_root_resolve). The source drive is the commit's archived tree (compute_vm_stage_inputs), with no repository on it, and the guest receives no root at spawn. The seed's one spawn-root contract (gunbc.cli_run_workspace_root_scaffold gunbc_workspace_root_env_name) is a RELEASE LOCUS root: it requires the release tree receipt (release_locus_tree_receipt_name), whose installed_digest names an installed release. Writing one onto a source drive would make that receipt name two things, so the guest needs a fact of its own. Measured on a local guest run: with a root supplied (an experiment that reused the locus contract, not landed), the claim ran to its own verdict.",
+        displaced_cost: "A request that needs a claim run kept off the shared OS cannot get one: dedicated-kernel admits a compile only, so the claims a tenant would most want isolated -- wet ones over a requested tree -- run on the host kernel or not at all.",
+        first_slice: "A declared 'workspace root supplied at spawn' fact with its own carrier: the root's path, plus the evidence that the tree there is the one requested -- the source image's digest, computed by the provider when it stages the drive and checked by the seed against the tree it reads. The seed admits that carrier as the workspace root without a walk, and refuses it on a digest mismatch, typed. compute_vm_guest_words then admits RunClaims over compute_claim_argv with the guest's relative roots, and the wet witness runs one claim that holds and one that does not through the provider's VM seat. Target: gunbc.compute.work_provider_local compute_vm_guest_words and compute_vm_stage_inputs; the seed's workspace_root_resolve.",
+        red_control: "A RunClaims request under dedicated-kernel that is refused here on the head that lands the VM route, and runs to the claim's own verdict on this row's head: a false claim read back WorkFailed with exit 1, never success. Plus a spawn-supplied root whose digest does not match the tree it names, refused by the seed and not walked around.",
+        out_of_scope: "claim runs that read an affected-set window, which need the window on a drive of their own; reusing the release-locus receipt for the guest, which this row exists to avoid.",
+        handback: "The merged change; a claim that holds and a claim that does not, each run in a local guest through compute_spawn_in_vm_on, with their freshness lines and verdicts in the log; and the RunClaims refusal arm gone from compute_vm_guest_words.",
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "vm-service", contribution: "A dedicated kernel can run the claims a request asks for, not only its compile."),
     ),
     // Layer 1: per host, each after the layer-0 rows its boundary names.
     roadmap_node(
