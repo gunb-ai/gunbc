@@ -10,7 +10,7 @@ import std.measure { Kibibyte, kibibyte, second, second_count }
 import std.nat { nat_to_decimal_string }
 import std.retry_law { RetryHintDelay }
 import extdeps.git.object_store { git_object_id_from_untagged_hex, git_null_sha1_object_id }
-import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadSucceeded, FilesystemReadRefused }
 import gunbc.cli_wire { CliWirePrintable, CliWireUnprintable }
 import gunbc.compute.remote_build_client { remote_build_answer_word }
 import gunbc.compute.work_request {
@@ -27,10 +27,12 @@ import gunbc.compute.remote_build_wire {
   remote_build_serve_header, remote_build_serve_answer,
 }
 import gunbc.compute.remote_build {
-  RemoteBuildWork, RemoteCompileEntry, remote_build_source_ref, remote_build_dependency_rule, RemoteBuildBuildsTheSeedFirst, RemoteBuildCarriesItsOwnSeedBuild, RemoteRunClaims, RemoteGateSubject, RemoteBuildWorkDecoded, RemoteBuildRequestRefused, RequestWordNotPortable, remote_build_decode_request, remote_build_answer_from_exit, remote_build_ending_of_outcome, remote_build_answer_moves_on, RemoteBuildHostAnswer, HostServed, HostWorkFailed, HostWorkInFlight, HostCapacityFull, HostCannotServe, HostUnreachable, HostUnknown, HostRefusedRequest, HostOutcomeUnknown, RemoteBuildProbe, ProbeReady, ProbeUnreachable, ProbeCannotServe, ProbeUnrecognized, remote_build_probe_from_exit, remote_build_probe_answer, RemoteBuildAttempt, RemoteBuildStep, RemoteBuildTryHost, RemoteBuildAnswered, RemoteBuildNoHostAvailable, remote_build_next_step, RemoteBuildCandidate, remote_build_candidates, remote_build_ssh_key, remote_build_ssh_key_fingerprint, RemoteBuildClientKey, remote_build_admitted_client_keys, remote_build_admitted_public_keys, remote_build_client_key_session, remote_build_client_key_ci,
+  RemoteBuildWork, RemoteCompileEntry, remote_build_source_ref, DeliverGithubRef, DeliverSourceBundle, remote_build_shared_os_isolation, remote_build_dependency_rule, RemoteBuildBuildsTheSeedFirst, RemoteBuildCarriesItsOwnSeedBuild, RemoteRunClaims, RemoteGateSubject, RemoteBuildWorkDecoded, RemoteBuildRequestRefused, RequestWordNotPortable, remote_build_decode_request, remote_build_answer_from_exit, remote_build_ending_of_outcome, remote_build_answer_moves_on, RemoteBuildHostAnswer, HostServed, HostWorkFailed, HostWorkInFlight, HostCapacityFull, HostCannotServe, HostUnreachable, HostUnknown, HostRefusedRequest, HostOutcomeUnknown, RemoteBuildProbe, ProbeReady, ProbeUnreachable, ProbeCannotServe, ProbeUnrecognized, remote_build_probe_from_exit, remote_build_probe_answer, RemoteBuildAttempt, RemoteBuildStep, RemoteBuildTryHost, RemoteBuildAnswered, RemoteBuildNoHostAvailable, remote_build_next_step, RemoteBuildCandidate, remote_build_candidates, remote_build_ssh_key, remote_build_ssh_key_fingerprint, RemoteBuildClientKey, remote_build_admitted_client_keys, remote_build_admitted_public_keys, remote_build_client_key_session, remote_build_client_key_ci,
 }
 import gunbc.compute.remote_build_serve {
   remote_build_fetch_argv, remote_build_authorized_entry, remote_build_ending_of_provide,
+  RemoteBuildServingGit, RemoteBuildSourceDeliveryAdmission, SourceDelivered, SourceDeliveryRefused,
+  remote_build_bundle_import_head, remote_build_bundle_admission, remote_build_held_admission, remote_build_isolation_admission,
   remote_build_authorized_keys_lines, remote_build_render_entry, RemoteBuildEntryUnrenderable, remote_build_unrenderable_line, remote_build_installable_line,
   ServeBinaryIdentity, ServeIdentityAbsent, ServeIdentityObserved, ServeIdentityRefused,
   parse_serve_binary_identity, read_serve_binary_identity, serve_receipt_with_identity, ServeReceiptAugment, ReceiptAugmented, ReceiptRefused,
@@ -56,7 +58,7 @@ data w_commit_hex: String = "0123456789abcdef0123456789abcdef01234567"
 // A doubled space splits into an empty word; the portable-token rule refuses the empty word, so the
 // request refuses rather than shifting every later word by one (review 95499 asked; this pins it).
 test fn a_doubled_space_refuses_as_an_empty_word() -> Bool {
-  match remote_build_decode_request(text: concat("remote-build-v1  ", w_commit_hex, " id compile dag/x.dag")) {
+  match remote_build_decode_request(text: concat("remote-build-v2  ", w_commit_hex, " id bundle shared-os compile dag/x.dag")) {
     RemoteBuildRequestRefused { cause: RequestWordNotPortable { word } } => word == ""
     _ => false
   }
@@ -214,20 +216,119 @@ test fn the_builds_own_outcome_decides_and_a_later_dependency_refusal_is_the_hos
 
 // ── what the serving host runs and prints ──────────────────────────────────────────────────────────
 
+// THE GITHUB HANDLER'S FETCH, which only a request naming `github` reaches (remote_build_serve_request).
 test fn the_fetch_names_the_public_origin_and_the_one_ref() -> Bool {
   match remote_build_source_ref(id: "probe.1") {
     Absent => false
     Present { value: source } => {
       let commit = match git_object_id_from_untagged_hex(hex: w_commit_hex) { Present { value: c } => c  Absent => git_null_sha1_object_id }
-      remote_build_fetch_argv(work: RemoteBuildWork { commit: commit, source: source, operation: RemoteCompileEntry { entry: "dag/x.dag" } })
+      remote_build_fetch_argv(work: RemoteBuildWork { commit: commit, source: source, delivery: DeliverGithubRef, isolation: remote_build_shared_os_isolation, operation: RemoteCompileEntry { entry: "dag/x.dag" } })
         == ["fetch", "--no-tags", "--no-write-fetch-head", "https://github.com/gunb-ai/gunbc.git", "+refs/remote-build/probe.1:refs/remote-build/probe.1"]
     }
   }
 }
 
+// ── the delivered source, refused before any seat ────────────────────────────────────────────────────
+//
+// Each arm below is decided before this host runs anything of its own, so the git supplied is one that
+// cannot run: reaching it would answer a different refusal than the one the claim names. The arms that
+// need git -- a damaged bundle, a missing prerequisite, a damaged pack, the retention cut -- are the wet
+// control's.
+data w_no_git: RemoteBuildServingGit = RemoteBuildServingGit { program: "/nonexistent/git", repo: "/nonexistent/repo" }
+data w_other_hex: String = "89abcdef0123456789abcdef0123456789abcdef"
+
+fn w_bundle_work() -> RemoteBuildWork? {
+  match remote_build_source_ref(id: "probe.1") {
+    Absent => none
+    Present { value: source } =>
+      match git_object_id_from_untagged_hex(hex: w_commit_hex) {
+        Absent => none
+        Present { value: commit } => Present { value: RemoteBuildWork { commit: commit, source: source, delivery: DeliverSourceBundle, isolation: remote_build_shared_os_isolation, operation: RemoteCompileEntry { entry: "dag/x.dag" } } }
+      }
+  }
+}
+
+fn w_refused_as(a: RemoteBuildSourceDeliveryAdmission, ending: RemoteBuildServeEnding, fragment: String) -> Bool {
+  match a {
+    SourceDeliveryRefused { ending: e, detail } => e == ending && detail.contains(fragment)
+    SourceDelivered => false
+  }
+}
+
+// A BUNDLE WHOSE SOURCE REF NAMES ANOTHER COMMIT IS REFUSED, as the request's fault, before anything is
+// fetched into this repository: the bundle is the request's bytes, so every host would read it the same.
+test fn a_bundle_recording_another_commit_is_refused_before_it_is_fetched() -> Bool {
+  match w_bundle_work() {
+    Absent => false
+    Present { value: work } =>
+      w_refused_as(
+        a: remote_build_bundle_import_head(git: w_no_git, work: work, bundle_path: "/nonexistent/b", heads: concat(w_other_hex, " refs/remote-build/probe.1\n")),
+        ending: ServeRequestRefused,
+        fragment: join(["the bundle's snapshot is ", w_other_hex, ", not the requested ", w_commit_hex], ""),
+      )
+  }
+}
+
+test fn a_bundle_that_does_not_record_the_source_ref_is_refused() -> Bool {
+  match w_bundle_work() {
+    Absent => false
+    Present { value: work } =>
+      w_refused_as(
+        a: remote_build_bundle_import_head(git: w_no_git, work: work, bundle_path: "/nonexistent/b", heads: concat(w_commit_hex, " refs/remote-build/another.1\n")),
+        ending: ServeRequestRefused,
+        fragment: "the bundle records refs/remote-build/probe.1 0 times, not once",
+      )
+        && w_refused_as(
+          a: remote_build_bundle_import_head(git: w_no_git, work: work, bundle_path: "/nonexistent/b", heads: "not a head line at all\n"),
+          ending: ServeRequestRefused,
+          fragment: "is not '<object> <ref>'",
+        )
+  }
+}
+
+// AN UNREADABLE STDIN IS THIS HOST'S FAULT; AN EMPTY PAYLOAD IS THE REQUEST'S. Neither runs git.
+test fn a_missing_payload_refuses_by_whose_fault_it_is() -> Bool {
+  match w_bundle_work() {
+    Absent => false
+    Present { value: work } =>
+      w_refused_as(a: remote_build_bundle_admission(git: w_no_git, work: work, payload: FilesystemReadRefused { error: "EIO" }), ending: ServeHostCannotServe, fragment: "could not be read: EIO")
+        && w_refused_as(a: remote_build_bundle_admission(git: w_no_git, work: work, payload: FilesystemReadSucceeded { content: "  \n" }), ending: ServeRequestRefused, fragment: "carried no payload")
+  }
+}
+
+// A HELD SNAPSHOT THIS HOST CANNOT RESOLVE IS REFUSED AS THIS HOST'S, and nothing is fetched from anywhere:
+// the only effect is the rev-parse, which here cannot even run.
+test fn a_held_snapshot_that_does_not_resolve_is_refused_and_not_fetched() -> Bool {
+  match w_bundle_work() {
+    Absent => false
+    Present { value: work } =>
+      w_refused_as(a: remote_build_held_admission(git: w_no_git, work: work), ending: ServeHostCannotServe, fragment: join(["the request names the held snapshot ", w_commit_hex, ", and refs/remote-build/snapshots/", w_commit_hex, " does not resolve here"], ""))
+  }
+}
+
+// DEDICATED-KERNEL DECODES AND IS REFUSED ON THIS HEAD. No serving host realizes a dedicated kernel yet
+// (gunbc.compute.remote_build remote_build_realized_isolation), so the serve entry refuses the request as
+// a realization unavailable on this host -- before any source is admitted, and never by running it on the
+// shared OS. shared-os is admitted. When the VM realization lands, the dedicated arm flips to admitted and
+// this claim is the red that says the realization moved.
+test fn a_dedicated_kernel_request_is_refused_and_never_run_on_the_shared_os() -> Bool {
+  match remote_build_decode_request(text: concat("remote-build-v2 ", w_commit_hex, " id bundle dedicated-kernel compile dag/x.dag")) {
+    RemoteBuildRequestRefused { cause: _ } => false
+    RemoteBuildWorkDecoded { work } =>
+      match remote_build_isolation_admission(work: work) {
+        Present { value: refused } => refused.contains("dedicated-kernel") && refused.contains("rather than run on the shared OS")
+        Absent => false
+      }
+  }
+    && match remote_build_decode_request(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os compile dag/x.dag")) {
+      RemoteBuildRequestRefused { cause: _ } => false
+      RemoteBuildWorkDecoded { work } => match remote_build_isolation_admission(work: work) { Absent => true  Present { value: _ } => false }
+    }
+}
+
 test fn the_answer_carries_the_document_and_the_endings_code() -> Bool {
   match remote_build_serve_answer(ending: ServeHostFull, text: "{}") {
-    CliWirePrintable { bytes, exit: ExitFailure { code, reason: _ } } => bytes == "remote-build-v1 ending=host-full\n{}\n" && code == 3
+    CliWirePrintable { bytes, exit: ExitFailure { code, reason: _ } } => bytes == "remote-build-v2 ending=host-full\n{}\n" && code == 3
     _ => false
   }
     && match remote_build_serve_answer(ending: ServeServed, text: "{}") {
@@ -626,6 +727,11 @@ fn run_remote_build_serve_witness() -> ProcessExit {
     check_or_name(name: "a_wait_bound_refusal_is_capacity_limited_and_retry_allowed", held: a_wait_bound_refusal_is_capacity_limited_and_retry_allowed()),
     check_or_name(name: "the_granted_unit_carries_its_remaining_wall_budget", held: the_granted_unit_carries_its_remaining_wall_budget()),
     check_or_name(name: "the_wall_bound_is_on_the_granted_unit_not_the_answer_printer", held: the_wall_bound_is_on_the_granted_unit_not_the_answer_printer()),
+    check_or_name(name: "a_bundle_recording_another_commit_is_refused_before_it_is_fetched", held: a_bundle_recording_another_commit_is_refused_before_it_is_fetched()),
+    check_or_name(name: "a_bundle_that_does_not_record_the_source_ref_is_refused", held: a_bundle_that_does_not_record_the_source_ref_is_refused()),
+    check_or_name(name: "a_missing_payload_refuses_by_whose_fault_it_is", held: a_missing_payload_refuses_by_whose_fault_it_is()),
+    check_or_name(name: "a_held_snapshot_that_does_not_resolve_is_refused_and_not_fetched", held: a_held_snapshot_that_does_not_resolve_is_refused_and_not_fetched()),
+    check_or_name(name: "a_dedicated_kernel_request_is_refused_and_never_run_on_the_shared_os", held: a_dedicated_kernel_request_is_refused_and_never_run_on_the_shared_os()),
   ], "")
   if red == "" {
     ExitSuccess {}
