@@ -2,6 +2,7 @@ module gunbc.uefi_shell_over_sol
 
 import std.types { NonEmptyStr, String, Int, List }
 import extdeps.bmc.ipmi { IpmiCipherSuite }
+import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound }
 import std.optional { Absent }
 import extdeps.bmc.serial_console {
   SolConsoleSendIntent,
@@ -32,6 +33,7 @@ fn uefi_boot_config_sol_send_intent(
   SolConsoleSendIntent {
     bmc_host: bmc_host,
     transport: IpmiSol,
+    retry_bound: bmc_ipmi_retry_bound(),
     username: username,
     cipher_suite: cipher_suite,
     input: uefi_shell_serial_input(commands: uefi_boot_config_commands(desired: desired)),
