@@ -28,6 +28,7 @@ import std.types { String, NonEmptyStr, Int, Bool, List, FilePath, Port, GitRef 
 import std.nat { Nat }
 import gunbc.roadmap.roadmap_attempt_state_layout_move { MoveRow, LegacyWriterFence, LegacyWriterFenceRow, LegacyWriterUnits, LegacyWriterUnit, legacy_writer_fence_for }
 import gunbc.roadmap.roadmap_attempt_state_move_rows { attempt_state_move_rows }
+import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, AutomaticReady, roadmap_belt_production_spawn_mode }
 import std.algebra { trim }
 import extdeps.access.posix {
   FileMode, PermissionBits, file_mode_octal, file_mode_of_octal_text,
@@ -358,6 +359,16 @@ type HostDashboardInstance {
   // worker count has no negative case: the readers that need Int (BeltCapacity.max_concurrent, the
   // launch-admission fold) convert the total way; nothing here validates against a value the type admits.
   belt_max_concurrent: Nat
+  // WHETHER THIS INSTANCE'S BELT MAY START READY NODES ITSELF, AND THE ONE AUTHORITY FOR IT. It was a
+  // single shared constant (gunbc.roadmap.roadmap_spawn_mode roadmap_belt_production_spawn_mode,
+  // ManualReady) read by every instance, so no instance could launch without an operator pressing
+  // dispatch per node. It is a per-instance fact for the same reason belt_max_concurrent is: approvals are
+  // derived from an instance's risk class (operator ruling 2026-11-26), so a lab may launch on its own while
+  // the production instances stay manual. Every launch reader reads THROUGH this field: the launch host
+  // standing (roadmap_belt_actuate belt_launch_host_standing_for_instance), the belt tick's reconcile,
+  // and the launch-deployment receipt's tick-standing check. An instance that does not override carries
+  // roadmap_belt_production_spawn_mode; the srv1 lab overrides to srv1_lab_belt_spawn_mode.
+  belt_spawn_mode: SpawnMode
   directory_owner: PosixOwnerNames
   // THE ACCOUNT A DISPATCHED WORKER UNIT RUNS AS. Equal to directory_owner is the STAGED form of a
   // replacement migration (gunbc.design_argument::replacement_migration, gap-intolerant boundary): the worker as the service user is
@@ -841,6 +852,14 @@ data belt_max_concurrent_default: Nat = 3
 // comment arithmetic and not a hand-typed reader elsewhere.
 data srv1_lab_belt_max_concurrent: Nat = 6
 
+// THE SRV1 LAB LAUNCHES ITS READY NODES ITSELF (gunbc.design_ruling
+// lab_launches_ready_nodes_automatically_2026_11_28). Operator, 2026-11-28: "can we undo the whole
+// 'operator must hand dispatch every node'". Lab approvals are derived from risk class (operator ruling
+// 2026-11-26): the lab is the instance whose reach is confined, so its belt fills free slots from the ready
+// frontier up to srv1_lab_belt_max_concurrent, and each drained exit re-runs the launch. Every other
+// instance keeps roadmap_belt_production_spawn_mode (ManualReady).
+data srv1_lab_belt_spawn_mode: SpawnMode = AutomaticReady
+
 data srv1_linux_toolchain: DashboardToolchain = DashboardToolchain {
   directory_create: "/usr/bin/mkdir" as FilePath,
   path_test: "/usr/bin/test" as FilePath,
@@ -1263,6 +1282,7 @@ fn macbook_local_dashboard_instance() -> HostDashboardInstance {
     belt_obligation_memory_max: belt_obligation_memory_max_default,
     belt_reviewer_memory_max: belt_reviewer_memory_max_default,
     belt_max_concurrent: belt_max_concurrent_default,
+    belt_spawn_mode: roadmap_belt_production_spawn_mode,
     directory_owner: macbook_local_directory_owner,
     worker: WorkerIsServiceUser,
     materialization_store_root: Present { value: PersistentInstanceWorkspace { scope: MacbookLocal } },
@@ -1371,6 +1391,7 @@ fn srv1_live_dashboard_instance() -> HostDashboardInstance {
     belt_obligation_memory_max: belt_obligation_memory_max_default,
     belt_reviewer_memory_max: belt_reviewer_memory_max_default,
     belt_max_concurrent: belt_max_concurrent_default,
+    belt_spawn_mode: roadmap_belt_production_spawn_mode,
     directory_owner: linux_service_directory_owner(),
     worker: WorkerIsServiceUser,
     materialization_store_root: Present { value: DurableHostVolume },
@@ -1623,6 +1644,7 @@ fn isolated_dashboard_instance(
     worker: WorkerIsServiceUser,
     provision_parent_root: dashboard_home_provision_parent_root,
     belt_max_concurrent: belt_max_concurrent_default,
+    belt_spawn_mode: roadmap_belt_production_spawn_mode,
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
   )
 }
@@ -1651,6 +1673,7 @@ fn isolated_dashboard_instance_admitting(
   worker: WorkerIdentity,
   provision_parent_root: FilePath,
   belt_max_concurrent: Nat,
+  belt_spawn_mode: SpawnMode,
   dispatch_worker_memory_max: ByteSize,
 ) -> HostDashboardInstance {
   HostDashboardInstance {
@@ -1694,6 +1717,7 @@ fn isolated_dashboard_instance_admitting(
     belt_obligation_memory_max: belt_obligation_memory_max_default,
     belt_reviewer_memory_max: belt_reviewer_memory_max_default,
     belt_max_concurrent: belt_max_concurrent,
+    belt_spawn_mode: belt_spawn_mode,
     directory_owner: linux_service_directory_owner(),
     worker: worker,
     materialization_store_root: none,
@@ -1754,6 +1778,7 @@ fn srv1_lab_dashboard_instance() -> HostDashboardInstance {
     // 2 x 22 GiB, so this belt admits 6 to LAUNCH while the resident transient-worker cgroup stays bounded by
     // the operator's slice figure -- widening the slice is a separate operator decision (see the ruling).
     belt_max_concurrent: srv1_lab_belt_max_concurrent,
+    belt_spawn_mode: srv1_lab_belt_spawn_mode,
     // 8 GiB WORKER-SESSION policy (srv1_lab_dispatch_worker_memory_max; ruling worker_session_memory_is_a_per_instance_policy_figure).
     // It governs ONLY the worker unit's MemoryMax and the session pool; the lab's compute build ceiling stays
     // compute_build_memory_ceiling_default (a separate field), so builds and the build pool keep 22 GiB.
@@ -1893,6 +1918,7 @@ fn srv2_deploy_dashboard_instance() -> HostDashboardInstance {
     belt_obligation_memory_max: belt_obligation_memory_max_default,
     belt_reviewer_memory_max: belt_reviewer_memory_max_default,
     belt_max_concurrent: belt_max_concurrent_default,
+    belt_spawn_mode: roadmap_belt_production_spawn_mode,
     directory_owner: linux_service_directory_owner(),
     worker: WorkerIsServiceUser,
     materialization_store_root: Present { value: PersistentInstanceWorkspace { scope: Srv2Deploy } },
@@ -2036,6 +2062,7 @@ fn fleet_compute_hermetic_dashboard_instance_at(workspace: FilePath, frame: Int,
     belt_obligation_memory_max: belt_obligation_memory_max_default,
     belt_reviewer_memory_max: belt_reviewer_memory_max_default,
     belt_max_concurrent: belt_max_concurrent_default,
+    belt_spawn_mode: roadmap_belt_production_spawn_mode,
     directory_owner: fleet_compute_hermetic_directory_owner,
     worker: WorkerIsServiceUser,
     materialization_store_root: Present { value: FrameJobWorkspace { frame: frame } },

@@ -169,12 +169,18 @@ test fn a_serving_host_with_no_dashboard_instance_names_its_host_home_owner() ->
 }
 
 // A host that is neither rostered nor runs an instance has no ledger to authorize: the owner is not
-// defaulted to the remote-build account or to any instance, it is refused.
+// defaulted to the remote-build account or to any instance, it is refused. srv9 (retired: on neither serving
+// row, no dashboard instance) carries this red control; butch (srv14) carried it until his roster admission
+// gave him a host home, and he now answers declared -- the flip this claim's subject change records.
 test fn a_host_with_neither_a_home_nor_an_instance_names_no_ledger_owner() -> Bool {
-  match remote_build_serve_ledger_owner(host: "srv14") {
-    ServeLedgerOwnerUndeclared { host: other } => other == "srv14"
+  match remote_build_serve_ledger_owner(host: "srv9") {
+    ServeLedgerOwnerUndeclared { host: other } => other == "srv9"
     ServeLedgerOwnerDeclared { service_user: _ } => false
   }
+    && match remote_build_serve_ledger_owner(host: "srv14") {
+      ServeLedgerOwnerUndeclared { host: _ } => false
+      ServeLedgerOwnerDeclared { service_user: _ } => true
+    }
 }
 
 // ── the serving instance ───────────────────────────────────────────────────────────────────────────

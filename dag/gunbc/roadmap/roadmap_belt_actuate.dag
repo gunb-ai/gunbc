@@ -95,15 +95,17 @@ import gunbc.roadmap.roadmap_authority {
   authored_merged_prs,
 }
 import gunbc.roadmap.roadmap_belt {
-  SpawnMode, Paused, ManualReady, AutomaticReady, spawn_mode_label, spawn_mode_of_label,
   BeltCapacity,
   BeltReconcile,
   belt_reconcile,
   belt_reconcile_refusal_count,
-  roadmap_belt_production_spawn_mode,
-  DispatchMember, DesiredMember, ObservedMember, dispatch_member_key,
+  DispatchMember,
+  DesiredMember,
+  ObservedMember,
+  dispatch_member_key,
   belt_reconcile_upsert_count,
 }
+import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, AutomaticReady, spawn_mode_label, spawn_mode_of_label }
 import gunbc.roadmap.roadmap_launch_admission {
   LaunchCause, Operator, Timer,
   LaunchRefusal,
@@ -371,6 +373,7 @@ import gunbc.roadmap.roadmap_verification_receipt { belt_verification_refused_ca
   VerificationSubject,
   VerificationSubjectObservation,
   VerificationSubjectObserved,
+  VerificationSubjectAwaitingSelection,
   VerificationSubjectUnobserved,
   ValidationExecution,
   VerificationReceipt,
@@ -5018,7 +5021,7 @@ fn belt_tick_teardown_ok_count(t: BeltTickResult) -> Int {
 }
 
 // One belt tick against the LIVE roadmap reads the roadmap authority + merged PRs, builds the ready
-// frontier, and reconciles it in the production spawn mode (ManualReady) at the default capacity.
+// frontier, and reconciles it in the instance's declared spawn mode (instance.belt_spawn_mode) at its capacity.
 // gunbc.roadmap.roadmap_belt_tick_cli belt_run_once_cli is the executable entrypoint (`gunbc run --function belt_run_once_cli`, wet):
 // it requires the deployment's GUNBC_BELT_SPAWN_WORKDIR, resolves that root to its dashboard
 // instance, ticks against it, and persists the BeltTickReceipt and the served observation.
@@ -5041,7 +5044,7 @@ fn belt_run_once_in(
       BeltTickResult {
         host_refusal: Present { value: LaunchAuthorityUnobserved { detail: detail } },
         wholesale: TickPassesRun,
-        reconcile: belt_tick_empty_reconcile(state: roadmap_belt_production_spawn_mode),
+        reconcile: belt_tick_empty_reconcile(state: instance.belt_spawn_mode),
         spawn_outcomes: [],
         teardown_outcomes: [],
         seat_discharge: compute_seat_discharge_pass_in(instance: instance),
@@ -5053,7 +5056,7 @@ fn belt_run_once_in(
     RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld } =>
       belt_tick_for_instance(
         instance: instance,
-        state: roadmap_belt_production_spawn_mode,
+        state: instance.belt_spawn_mode,
         frontier: spawn_frontier(
           doc: doc, merged: authored_merged_prs(), accepted: accepted, withheld: withheld,
         ),
@@ -6059,10 +6062,7 @@ fn belt_verification_subject_from_selection(
   match selection {
     SelectionUnaddressable { cause } =>
       VerificationSubjectUnobserved { reason: cause }
-    SelectionAbsent =>
-      VerificationSubjectUnobserved {
-        reason: "the belt has not selected a verification window for this head yet",
-      }
+    SelectionAbsent => VerificationSubjectAwaitingSelection
     SelectionUnreadable { cause } =>
       VerificationSubjectUnobserved { reason: cause }
     SelectionMalformed { cause } =>
@@ -10728,6 +10728,7 @@ fn belt_verify_one_gated(instance: HostDashboardInstance, node_id: String, attem
             head: revision as CommitSha,
             selection: selection,
           ) {
+            VerificationSubjectAwaitingSelection => belt_verify_one_run(instance: instance, node_id: node_id, attempt_key: attempt_key, mode: mode)
             VerificationSubjectUnobserved { reason: _ } => belt_verify_one_run(instance: instance, node_id: node_id, attempt_key: attempt_key, mode: mode)
             VerificationSubjectObserved { subject } =>
               {
@@ -11646,7 +11647,7 @@ fn belt_launch_host_standing_for_instance(instance: HostDashboardInstance, mode:
 }
 
 fn belt_launch_host_standing(instance: HostDashboardInstance) -> LaunchHostStanding {
-  belt_launch_host_standing_for_instance(instance: instance, mode: roadmap_belt_production_spawn_mode)
+  belt_launch_host_standing_for_instance(instance: instance, mode: instance.belt_spawn_mode)
 }
 
 // POST /dispatch/<node_id> IS A PROJECTION OF THE SHARED ADMISSION (RLM-1). The route observes the
@@ -12306,6 +12307,8 @@ fn belt_publish_admission_for(
         head: subject.expected_head,
         selection: selection,
       ) {
+        VerificationSubjectAwaitingSelection =>
+          PublishWithheld { reason: "the belt has not selected a verification window for this head yet, so no verified candidate exists to publish" as NonEmptyStr }
         VerificationSubjectUnobserved { reason } =>
           PublishWithheld { reason: join(["the verification subject is unobserved: ", reason], "") as NonEmptyStr }
         VerificationSubjectObserved { subject: expected } =>
@@ -13424,6 +13427,12 @@ fn belt_candidate_subject_reading(
         head: head,
         selection: selection,
       ) {
+        VerificationSubjectAwaitingSelection =>
+          CandidateSubjectSettled {
+            verdict: VerificationNotPassed {
+              reason: "the belt has not selected a verification window for this head yet, so no verified candidate exists to integrate",
+            },
+          }
         VerificationSubjectUnobserved { reason } =>
           CandidateSubjectSettled { verdict: VerificationUnreadable { reason: reason } }
         VerificationSubjectObserved { subject } =>

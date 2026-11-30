@@ -155,6 +155,17 @@ fn firecracker_arch_label(a: FirecrackerArch) -> String {
   }
 }
 
+// THE PINNED RELEASE FOR AN ARCHITECTURE, OR NONE. Absent means no release row has been cited for that
+// architecture, not that upstream ships none: v1.16.1 publishes an x86_64 tarball, and its row lands here
+// with the digest read from the upstream release page. Until it does, a consumer refuses that arch rather
+// than spelling a binary name for it.
+fn firecracker_release_for(arch: FirecrackerArch) -> FirecrackerRelease? {
+  match arch {
+    FirecrackerAarch64 => Present { value: firecracker_release_aarch64 }
+    FirecrackerX86_64 => none
+  }
+}
+
 // --- the configuration surface, in upstream's own shape ---
 
 // The kernel is an UNCOMPRESSED image and the boot args are the guest kernel's, not Firecracker's.

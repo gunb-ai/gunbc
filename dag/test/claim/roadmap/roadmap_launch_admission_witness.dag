@@ -10,7 +10,8 @@ import gunbc.roadmap.roadmap_document { RoadmapDocument }
 import gunbc.roadmap.roadmap_spawner { spawn_frontier }
 import gunbc.worker_lifecycle { WorkerProcessRunning, WorkerProcessExited, WorkerProcessAbsent, WorkerProcessUnobserved }
 import gunbc.roadmap.roadmap_launch_admission { LaunchCensusRow }
-import gunbc.roadmap.roadmap_belt { SpawnMode, Paused, ManualReady, AutomaticReady, DesiredMember, roadmap_belt_production_spawn_mode, spawn_mode_label, belt_reconcile_upsert_count, BeltCapacity, belt_free_slots_int }
+import gunbc.roadmap.roadmap_belt { DesiredMember, belt_reconcile_upsert_count, BeltCapacity, belt_free_slots_int }
+import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, AutomaticReady, roadmap_belt_production_spawn_mode, spawn_mode_label }
 import gunbc.roadmap.roadmap_belt_actuate {
   BeltSpawnOutcome, Spawned, SpawnFailed, SpawnNotAdmitted, SpawnLaunchPending,
   belt_tick_admit_and_spawn, belt_dispatch_status_label, belt_dispatch_result_ok,
@@ -435,6 +436,26 @@ test fn witness_launch_admission_refuses_the_lab_at_its_own_ceiling() -> Bool {
     // THE DISCRIMINATOR: with srv1-live's full count running, the LAB still admits more -- only true because
     // the lab's ceiling is its own per-instance figure, not the shared 3 the old constant imposed on all.
     && belt_free_slots_int(cap: lab_cap, occupied_count: nat_to_int(n: belt_max_concurrent_default)) > 0
+}
+
+// THE SRV1 LAB'S BELT STARTS READY NODES ITSELF; SRV1-LIVE'S DOES NOT (gunbc.design_ruling
+// lab_launches_ready_nodes_automatically_2026_11_28). The same Timer-caused launch of the same ready node,
+// decided through the shared admission with each instance's OWN declared spawn mode
+// (HostDashboardInstance.belt_spawn_mode): the lab admits it, srv1-live refuses it with
+// LaunchCauseNotPermitted. RED sensor: with the mode still one shared ManualReady constant both would refuse,
+// and with a shared AutomaticReady both would admit -- only a per-instance mode satisfies both legs.
+test fn witness_timer_launch_admitted_on_the_lab_and_refused_on_live() -> Bool {
+  let lab = srv1_lab_dashboard_instance()
+  let live = srv1_live_dashboard_instance()
+  let on_lab = decide(cause: Timer, standing: launch_fixture_standing(mode: lab.belt_spawn_mode, revision: launch_fixture_revision_observed(), live: [], max_concurrent: 3), g: graph(), node_id: parent_id())
+  let on_live = decide(cause: Timer, standing: launch_fixture_standing(mode: live.belt_spawn_mode, revision: launch_fixture_revision_observed(), live: [], max_concurrent: 3), g: graph(), node_id: parent_id())
+  (match on_lab { LaunchAdmitted { identity: _ } => true LaunchRefused { refusal: _ } => false })
+    && (match on_live {
+      LaunchRefused { refusal } => match refusal { LaunchCauseNotPermitted { cause: _, mode: _ } => true _ => false }
+      LaunchAdmitted { identity: _ } => false
+    })
+    && spawn_mode_label(m: lab.belt_spawn_mode) == "automatic_ready"
+    && spawn_mode_label(m: live.belt_spawn_mode) == spawn_mode_label(m: roadmap_belt_production_spawn_mode)
 }
 
 // reserved: a fold that already admitted `free` launches admits no more this round.
