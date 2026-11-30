@@ -593,6 +593,10 @@ type SystemdServiceResult
   | ServiceResultStartLimitHit
   | ServiceResultResources
   | ServiceResultOomKill
+  // "exec-condition": an ExecCondition= command exited 1 through 254, so the unit's start was skipped and no
+  // main process ran. Not in systemd.exec(5)'s $SERVICE_RESULT list as published; read off `systemd-run --wait`
+  // under systemd 255.4 ("Finished with result: exec-condition"), the major grounded_summary_format_majors reads.
+  | ServiceResultExecCondition
 
 fn systemd_service_result_wire(r: SystemdServiceResult) -> String {
   match r {
@@ -606,6 +610,7 @@ fn systemd_service_result_wire(r: SystemdServiceResult) -> String {
     ServiceResultStartLimitHit => "start-limit-hit"
     ServiceResultResources => "resources"
     ServiceResultOomKill => "oom-kill"
+    ServiceResultExecCondition => "exec-condition"
   }
 }
 
@@ -704,6 +709,7 @@ fn systemd_service_result_parse(wire: String) -> SystemdServiceResultReading {
   else if w == "start-limit-hit" { ServiceResultRead { result: ServiceResultStartLimitHit } }
   else if w == "resources" { ServiceResultRead { result: ServiceResultResources } }
   else if w == "oom-kill" { ServiceResultRead { result: ServiceResultOomKill } }
+  else if w == "exec-condition" { ServiceResultRead { result: ServiceResultExecCondition } }
   else { ServiceResultUnrecognized { wire: w } }
 }
 

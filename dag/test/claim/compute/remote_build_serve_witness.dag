@@ -1,6 +1,6 @@
 module test.claim.compute.remote_build_serve_witness
 
-import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
+import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, EpochSecs }
 import std.optional { Present, Absent }
 import std.list { first_where }
 import std.algebra { skip, trim }
@@ -38,10 +38,10 @@ import gunbc.compute.remote_build_serve {
   parse_serve_binary_identity, read_serve_binary_identity, serve_receipt_with_identity, ServeReceiptAugment, ReceiptAugmented, ReceiptRefused,
   remote_build_runtime_max_at, RemoteBuildWall, remote_build_wait_bound_refusal, remote_build_clock_unreadable_refusal, remote_build_forced_command_words,
 }
-import gunbc.compute.unit_bounds { compute_grant_unit_properties }
+import gunbc.compute.unit_bounds { compute_grant_unit_properties, compute_unit_lease_bound_at, compute_unit_lease_properties, ComputeUnitLeasePropertiesRendered, ComputeUnitLeasePropertiesRefused }
 import gunbc.fleet.fleet_known_hosts_anchor { fleet_leg_wall_deadline, HostBuildLeg }
 import extdeps.systemd { RuntimeMaxSecProperty }
-import extdeps.systemd.systemd_run { NamedUnitSetting }
+import extdeps.systemd.systemd_run { NamedUnitSetting, SystemdRunProperty }
 import extdeps.languages.json.emit { JsonString }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member, JsonMemberFound }
 import gunbc.compute.work_provider_local { ProvideAttached, ProvideFresh, HostRecordWritten }
@@ -591,12 +591,24 @@ test fn a_wait_bound_refusal_is_capacity_limited_and_retry_allowed() -> Bool {
   }
 }
 
-// THE RUN BOUND LANDS ON THE GRANTED UNIT. compute_grant_unit_properties is the one grant->unit authority;
-// given a remaining budget it emits RuntimeMaxSec=<count>, and given none it emits NO RuntimeMaxSec.
-// RED CONTROL: remove the threading (always none) and the first arm goes red -- the child outlives its leg.
+// THE RUN BOUND LANDS ON THE GRANTED UNIT. The request's absolute deadline is the seat's work deadline
+// (gunbc.compute.compute_seat_term compute_seat_term), and the unit's lease settings are rendered from it at the
+// unit's render instant (gunbc.compute.unit_bounds compute_unit_lease_properties): 900 s before the deadline the
+// unit carries RuntimeMaxSec=900. The grant fold alone carries no RuntimeMaxSec.
+// RED CONTROL: render the lease without the runtime and the first arm goes red -- the child outlives its leg.
+fn leased_properties_at(work_deadline: EpochSecs, now: EpochSecs) -> List<SystemdRunProperty> {
+  match compute_unit_lease_bound_at(work_deadline: work_deadline, now: now) {
+    Absent => []
+    Present { value: b } => match compute_unit_lease_properties(bound: b) {
+      ComputeUnitLeasePropertiesRendered { properties, setenv: _ } => properties
+      ComputeUnitLeasePropertiesRefused { cause: _ } => []
+    }
+  }
+}
+
 test fn the_granted_unit_carries_its_remaining_wall_budget() -> Bool {
-  let bounded = compute_grant_unit_properties(granted: kibibyte(count: 1024), working_directory: "/tmp", process_bounds: Absent, runtime_max: Present { value: second(count: 900) })
-  let unbounded = compute_grant_unit_properties(granted: kibibyte(count: 1024), working_directory: "/tmp", process_bounds: Absent, runtime_max: Absent)
+  let bounded = leased_properties_at(work_deadline: 5900, now: 5000)
+  let unbounded = compute_grant_unit_properties(granted: kibibyte(count: 1024), working_directory: "/tmp", process_bounds: Absent)
   bounded |> any(p => match p { NamedUnitSetting { property: RuntimeMaxSecProperty, value: v } => v == "900"  _ => false })
     && !(unbounded |> any(p => match p { NamedUnitSetting { property: RuntimeMaxSecProperty, value: _ } => true  _ => false }))
 }
@@ -611,7 +623,7 @@ test fn the_wall_bound_is_on_the_granted_unit_not_the_answer_printer() -> Bool {
     Present { value: c } =>
       let words = join(map(remote_build_forced_command_words(candidate: c), w => w as String), " ")
       !words.contains("RuntimeMaxSec")
-        && (compute_grant_unit_properties(granted: kibibyte(count: 1024), working_directory: "/tmp", process_bounds: Absent, runtime_max: Present { value: second(count: 900) })
+        && (leased_properties_at(work_deadline: 5900, now: 5000)
             |> any(p => match p { NamedUnitSetting { property: RuntimeMaxSecProperty, value: _ } => true  _ => false }))
     Absent => false
   }
@@ -665,8 +677,8 @@ test fn the_door_roster_lists_every_test_fn_and_nothing_else() -> Bool {
     && !any(rostered, r => first_where(fns, n => n == r) == Absent)
 }
 
-// THE WITNESS DOOR, the aggregate manual-receipt entry -- the same shape as
-// test.claim.compute.compute_recover_catalog_witness. Three of these claims (the probe-decode set this
+// THE WITNESS DOOR, the aggregate manual-receipt entry -- the shape the deleted
+// test.claim.compute.compute_recover_catalog_witness door had. Three of these claims (the probe-decode set this
 // program added) are ALSO enrolled one-per-row in gunbc.workflow.local_repo_wet_terminal
 // local_repo_wet_schedule; the schedule has no runner today, so the posted receipt from running THIS
 // door is the evidence, exactly as in that precedent. Several claims read tempdirs and identity files
