@@ -83,7 +83,7 @@ import gunbc.dispatch_attempt_launch {
   prepared_attempt_executor_origin,
   DispatchExecutorOrigin,
 }
-import gunbc.roadmap.roadmap_dispatch_actuator { DispatchExecutorRequest, ExecutorDefault, dispatch_actuator_selection_for_request, DispatchWorkerRun, DispatchWorkerFirst, DispatchWorkerResumed, DispatchWorkerContinuedFrom, DispatchAttemptSelection, DispatchAttemptPrepared, DispatchAttemptSelectionRefused, dispatch_harness_attempt_selection, prepared_attempt_provider, RecordedAttemptFingerprint, dispatch_tmux_session_scope_for_recorded, filter_dispatch_tmux_sessions, dispatch_node_id_from_session_name, dispatch_review_unit_name, dispatch_review_unit_command, dispatch_audit_unit_name, dispatch_audit_unit_command, dispatch_unit_exec_argv }
+import gunbc.roadmap.roadmap_dispatch_actuator { DispatchExecutorRequest, ExecutorDefault, dispatch_actuator_selection_for_request, DispatchWorkerRun, DispatchWorkerFirst, DispatchWorkerResumed, DispatchWorkerContinuedFrom, DispatchAttemptSelection, DispatchAttemptPrepared, DispatchAttemptSelectionRefused, prepared_attempt_provider, RecordedAttemptFingerprint, dispatch_tmux_session_scope_for_recorded, filter_dispatch_tmux_sessions, dispatch_node_id_from_session_name, dispatch_review_unit_name, dispatch_review_unit_command, dispatch_audit_unit_name, dispatch_audit_unit_command, dispatch_unit_exec_argv }
 import extdeps.systemd.systemd_run {
   systemd_run_option_words_refused_cause_detail, systemd_run_property_assignments,
   SystemdRunPropertyAssignmentsReady, SystemdRunPropertyAssignmentsRefused,
@@ -2547,6 +2547,46 @@ fn belt_spawn_minted_key(instance: HostDashboardInstance, node: RoadmapNode, pro
   }
 }
 
+// THE ATTEMPT A SPAWN PREPARES IS THE DECISION'S. One function turns the continuation decision into the
+// sealed prepared launch: the key comes from the decision (belt_spawn_attempt_key -- a Resume, Restore or
+// ReviewRetry addresses the decided attempt's own key; only a fresh start mints), and the selection is
+// made for exactly that attempt. It is the only producer of the prepared launch on the belt's spawn
+// route, so "which attempt is this launch" has one answer, derived rather than allocated and compared.
+type BeltSpawnPreparation
+  = BeltSpawnPrepared { prepared: PreparedAttemptLaunch }
+  | BeltSpawnPreparationRefused { step: String, detail: String, provider: String }
+
+fn belt_spawn_prepared_for_decision(
+  instance: HostDashboardInstance,
+  node: RoadmapNode,
+  probed_at: String,
+  decision: ContinuationPlan,
+  executor: DispatchExecutorRequest,
+) -> BeltSpawnPreparation {
+  match belt_spawn_attempt_key(instance: instance, node: node, probed_at: probed_at, decision: decision) {
+    BeltSpawnKeyRefused { detail } =>
+      BeltSpawnPreparationRefused {
+        step: "attempt-identity",
+        detail: detail,
+        provider: belt_dispatch_spawn_unselected_provider_wire_label(),
+      }
+    BeltSpawnKeyOf { attempt_key } =>
+      match dispatch_actuator_selection_for_request(
+        attempt: DispatchAttempt { instance: instance, node: node, attempt_key: attempt_key },
+        request: executor,
+        sizing_expectation: sizing_profile_expectation(d: node_sizing_derivation(rn: node)),
+      ) {
+        DispatchAttemptSelectionRefused { reason } =>
+          BeltSpawnPreparationRefused {
+            step: "dispatch-selection",
+            detail: reason as String,
+            provider: belt_dispatch_spawn_selection_refused_provider_wire_label(reason: reason),
+          }
+        DispatchAttemptPrepared { prepared } => BeltSpawnPrepared { prepared: prepared }
+      }
+  }
+}
+
 fn belt_actuate_spawn_for_instance(
   instance: HostDashboardInstance,
   node: RoadmapNode,
@@ -2585,35 +2625,16 @@ fn belt_actuate_spawn_for_instance(
         launch: launch,
       }
     EnvironmentAdmitted { receipts, validation_summary } => {
-      match belt_spawn_attempt_key(instance: instance, node: node, probed_at: probed_at, decision: decision) {
-        BeltSpawnKeyRefused { detail } =>
+      match belt_spawn_prepared_for_decision(instance: instance, node: node, probed_at: probed_at, decision: decision, executor: executor) {
+        BeltSpawnPreparationRefused { step, detail, provider } =>
           SpawnFailed {
             node_id: node.node as String,
-            step: "attempt-identity",
+            step: step,
             detail: detail,
-            provider: belt_dispatch_spawn_unselected_provider_wire_label(),
+            provider: provider,
             launch: launch,
           }
-        BeltSpawnKeyOf { attempt_key: minted_key } => {
-      let attempt = DispatchAttempt {
-        instance: instance,
-        node: node,
-        attempt_key: minted_key,
-      }
-      match dispatch_actuator_selection_for_request(
-        attempt: attempt,
-        request: executor,
-        sizing_expectation: sizing_profile_expectation(d: node_sizing_derivation(rn: node)),
-      ) {
-        DispatchAttemptSelectionRefused { reason } =>
-          SpawnFailed {
-            node_id: node.node as String,
-            step: "dispatch-selection",
-            detail: reason as String,
-            provider: belt_dispatch_spawn_selection_refused_provider_wire_label(reason: reason),
-            launch: launch,
-          }
-        DispatchAttemptPrepared { prepared } => {
+        BeltSpawnPrepared { prepared } => {
           let provider = prepared_attempt_provider(prepared: prepared)
           let post_selection = match belt_provider_preflight_for_instance(
             instance: instance,
@@ -2650,8 +2671,6 @@ fn belt_actuate_spawn_for_instance(
             outcome: post_selection,
           )
         }
-      }
-            }
       }
     }
   }
@@ -3467,122 +3486,6 @@ fn belt_spawn_stage(
   }
 }
 
-// ONE ROSTER READ PER SPAWN, BOUND HERE AND CARRIED. This site preflighted and labelled a provider
-// from one live selection, and belt_resolved_spawn_plan then read the roster AGAIN beneath it -- and
-// it was that second answer whose model reached the process. If the roster moved between the two, a
-// replica dropping out being exactly the event this fleet sees, the preflighted provider and the
-// spawned one could disagree with nothing recording it. That is the same class the observe fold
-// closed, sitting on the one route where the model actually reaches a process, and this module's own
-// rule is that the fix is the carrier rather than the call.
-fn belt_actuate_spawn(
-  instance: HostDashboardInstance,
-  node: RoadmapNode,
-  probed_at: String,
-  workdir: String,
-  launch: LaunchIdentity,
-) -> BeltSpawnOutcome {
-  match dispatch_environment_admit(
-    contract: node.execution,
-    environment: instance.execution_environment,
-  ) {
-    EnvironmentRefused { receipts, validation_summary, reason } =>
-      SpawnFailed {
-        node_id: node.node as String,
-        step: "environment-admission",
-        detail: dispatch_environment_admission_json(
-          admission: EnvironmentRefused {
-            receipts: receipts,
-            validation_summary: validation_summary,
-            reason: reason,
-          },
-        ),
-        provider: belt_dispatch_spawn_unselected_provider_wire_label(),
-        launch: launch,
-      }
-    EnvironmentAdmitted { receipts, validation_summary } => {
-      match belt_dispatch_attempt_identity_mint(instance: instance, node_id: node.node, minted_at: probed_at) {
-        DispatchAttemptIdentityRefused { detail } =>
-          SpawnFailed {
-            node_id: node.node as String,
-            step: "attempt-identity",
-            detail: detail,
-            provider: belt_dispatch_spawn_unselected_provider_wire_label(),
-            launch: launch,
-          }
-        DispatchAttemptMinted { attempt_key: minted_key, ordinal: _ } => {
-      match dispatch_harness_attempt_selection(
-        attempt: DispatchAttempt {
-          instance: instance,
-          node: node,
-          attempt_key: minted_key,
-        },
-        sizing_expectation: sizing_profile_expectation(d: node_sizing_derivation(rn: node)),
-      ) {
-        DispatchAttemptSelectionRefused { reason } =>
-          SpawnFailed {
-            node_id: node.node as String,
-            step: "dispatch-selection",
-            detail: reason as String,
-            provider: belt_dispatch_spawn_selection_refused_provider_wire_label(reason: reason),
-            launch: launch,
-          }
-        DispatchAttemptPrepared { prepared } => {
-          let provider = prepared_attempt_provider(prepared: prepared)
-          match belt_provider_preflight_for_instance(instance: instance, provider: provider) {
-            ProviderPreflightRefused { step: st, detail: d } =>
-              SpawnFailed {
-                node_id: node.node as String,
-                step: st,
-                detail: d,
-                provider: belt_dispatch_spawn_provider_wire_label(provider: provider),
-                launch: launch,
-              }
-            ProviderPreflightOk =>
-              belt_actuate_spawn_exec(
-                probed_at: probed_at,
-                workdir: workdir,
-                admission_receipt: dispatch_environment_admission_json(
-                  admission: EnvironmentAdmitted {
-                    receipts: receipts,
-                    validation_summary: validation_summary,
-                  },
-                ),
-                provider_wire_label: belt_dispatch_spawn_provider_wire_label(provider: provider),
-                launch: launch,
-                prepared: prepared,
-              )
-          }
-        }
-      }
-            }
-      }
-    }
-  }
-}
-
-fn belt_actuate_spawn_exec(
-  probed_at: String,
-  workdir: String,
-  admission_receipt: String,
-  provider_wire_label: String,
-  launch: LaunchIdentity,
-  prepared: PreparedAttemptLaunch,
-) -> BeltSpawnOutcome {
-  belt_actuate_spawn_exec_modeled(
-    probed_at: probed_at,
-    workdir: workdir,
-    admission_receipt: admission_receipt,
-    provider_wire_label: provider_wire_label,
-    launch: launch,
-    prepared: prepared,
-    request: LaunchAutonomous,
-    decision: belt_continuation_decision_for_instance(
-      instance: prepared_attempt(prepared: prepared).instance,
-      node_id: prepared_attempt(prepared: prepared).node.node,
-    ),
-  )
-}
-
 type BeltTeardownOutcome
   = ReapedSession { session_name: String }
   | TeardownFailed { session_name: String, detail: String }
@@ -3793,12 +3696,29 @@ fn belt_spawn_session_uuid(node_id: String, attempt_key: String) -> String {
   belt_uuid_dash(v: belt_uuid_rfc4122(hex: belt_uuid_hex32(node_id: node_id, attempt_key: attempt_key)))
 }
 
+// THE TIMER ROUTE SPAWNS THROUGH THE ONE SPAWN PREPARATION. The tick's desired member reaches the same
+// belt_actuate_spawn_for_instance the operator and claim routes use, as an autonomous launch with the
+// default executor, so the continuation decision is read ONCE and the attempt the prepared launch addresses
+// is derived from it (belt_spawn_attempt_key): a Resume addresses the decided attempt's own key, and only
+// a fresh start mints one. This route used to carry its own copy of the preparation that minted a key
+// unconditionally and read the decision again after preparing, so every Resume it reached was refused at
+// resume-attempt as "the prepared launch addresses attempt <minted>" -- the srv1 lab's 2026-11-30 05:37Z
+// tick, four 429-stranded attempts. The spawn's working directory is the prepared attempt's
+// instance.repo_root (belt_actuate_spawn_exec_for_instance); the tick's workdir resolved that same
+// instance (belt_run_once_json_in), so this parameter no longer selects anything.
 fn belt_actuate_spawn_member(instance: HostDashboardInstance, m: DispatchMember, workdir: String, launch: LaunchIdentity) -> BeltSpawnOutcome {
   match m {
     DesiredMember { node_id: nid, node: node } =>
       match clock_now_probed_at() {
         Present { value: probed_at } =>
-          belt_actuate_spawn(instance: instance, node: node, probed_at: probed_at as String, workdir: workdir, launch: launch)
+          belt_actuate_spawn_for_instance(
+            instance: instance,
+            node: node,
+            probed_at: probed_at as String,
+            launch: launch,
+            request: LaunchAutonomous,
+            executor: ExecutorDefault,
+          )
         Absent =>
           SpawnFailed {
             node_id: nid,
@@ -4997,7 +4917,7 @@ fn belt_tick_teardown_ok_count(t: BeltTickResult) -> Int {
 // belt_run_once_in and belt_run_once_json_in are non-executable projections over a supplied
 // instance (typed BeltTickResult; its serialization) — `gunbc run` rejects both return types. No
 // form of the tick names an instance itself: every entry resolves one from its own input and every
-// step below receives it, down to the spawn (belt_actuate_spawn). The tick observes live
+// step below receives it, down to the spawn (belt_actuate_spawn_for_instance). The tick observes live
 // sessions before actuating planned spawns and teardowns through the provider
 // dispatch_actuator_selection resolves (a refused selection is a typed SpawnFailed at step
 // dispatch-selection, never a defaulted provider), then DISCOVERS which attempts owe an obligation and
@@ -11287,7 +11207,7 @@ fn belt_run_once_json_in(spawn_workdir: String) -> String {
 // lifecycle for a present session -> DispatchSessionLivenessUnobserved (no blind spawn under
 // unknown liveness); spawn failure -> DispatchSpawnFailed (never a fabricated success). Reuses
 // belt_lookup_node (pure roadmap read), belt_sessions_observe_for_instance (the process-aware
-// observation the sessions route already used) and belt_actuate_spawn — no forked spawn path, no
+// observation the sessions route already used) and belt_actuate_spawn_for_instance — no forked spawn path, no
 // second observer.
 type BeltNodeLookup
   = NodeFound { node: RoadmapNode }
