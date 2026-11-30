@@ -236,3 +236,89 @@ fn two_claim_sources_declaring_one_module_refuse_naming_both_paths() {
     );
     assert!(err.contains("also declared by"), "{err}");
 }
+
+/// An exact label outside the claim namespace must first establish that its module exists.
+/// Both admission and evaluation owe only their own reads. An undeclared dependency is observable
+/// even when it happens to leave the claim green, so compare the complete recorded sets as well.
+#[test]
+fn unrelated_source_cannot_change_an_exact_claims_dependencies() {
+    use std::{collections::BTreeSet, fs, process::Command};
+
+    struct Fixture(PathBuf);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+            let _ = fs::remove_file(self.0.with_extension("dag"));
+        }
+    }
+
+    let workspace = v1_compiler::cli_run::workspace_root();
+    let package = format!("zz_claim_reads_{}", std::process::id());
+    let relative = format!("dag/test/manual/{package}");
+    let dir = workspace.join(&relative);
+    fs::create_dir(&dir).expect("unique governed package");
+    let fixture = Fixture(dir);
+    let module = format!("test.manual.{package}");
+    let label = format!("//test/manual/{package}/chosen:selected_claim");
+    fs::write(
+        fixture.0.join("chosen.dag"),
+        format!("module {module}.chosen\n\ntest fn selected_claim() -> Bool {{ true }}\n"),
+    )
+    .expect("selected claim");
+
+    let observe = |receipt_name: &str| -> BTreeSet<String> {
+        let receipt = fixture.0.join(receipt_name);
+        let output = Command::new(env!("CARGO_BIN_EXE_gunbc"))
+            .current_dir(&workspace)
+            .args(["test", &label])
+            .env("GUNBC_READ_SET_OUT", &receipt)
+            .output()
+            .expect("run exact claim");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success()
+                && stdout
+                    .lines()
+                    .any(|l| l.starts_with(&format!("{label} HELD "))),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        fs::read_to_string(receipt)
+            .expect("recorded claim reads")
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    };
+    let before = observe("before.reads");
+    let unrelated = format!("{relative}/unrelated.dag");
+    fs::write(
+        workspace.join(&unrelated),
+        format!("module {module}.unrelated\n\nfn broken(\n"),
+    )
+    .expect("unrelated source");
+    let after = observe("after.reads");
+    assert_eq!(before, after);
+    assert!(after.contains(&format!("file {relative}/chosen.dag")));
+    assert!(after.contains("file src/v2/workflow/floor_discovery_source_authority.dag"));
+    assert!(
+        after.contains(&format!("probe {relative}.dag")),
+        "adding an ancestor can change a binding"
+    );
+    for line in &after {
+        let (kind, path) = line.split_once(' ').expect("read-set member");
+        assert!(
+            path != unrelated && !(kind == "dir" && unrelated.starts_with(&format!("{path}/"))),
+            "unrelated source covered by {line}"
+        );
+    }
+
+    // A newly populated, eligible ancestor must invalidate the previously recorded absence.
+    fs::write(
+        fixture.0.with_extension("dag"),
+        format!("module {module}\n\nfn ancestor_value() -> Int {{ 7 }}\n"),
+    )
+    .expect("eligible ancestor");
+    let with_ancestor = observe("with_ancestor.reads");
+    assert!(with_ancestor.contains(&format!("file {relative}.dag")));
+    assert!(!with_ancestor.contains(&format!("probe {relative}.dag")));
+}

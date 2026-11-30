@@ -126,20 +126,6 @@ pub fn with_module_path_index<R>(
     })
 }
 
-/// The fallible fill of the cached module-path index: the typed refusal set on failure, nothing
-/// cached. `with_module_path_index` exits on it (its callers are infallible); the claim route
-/// reads it as no observation.
-pub(crate) fn try_with_module_path_index(
-    source_roots: &[String],
-) -> Result<(), Vec<ModuleIndexRefusal>> {
-    let key = source_roots
-        .iter()
-        .map(|r| anchor_source_root(r))
-        .collect::<Vec<_>>()
-        .join("\u{1f}");
-    fill_module_path_index_cache(source_roots, &key)
-}
-
 fn fill_module_path_index_cache(
     source_roots: &[String],
     key: &str,
@@ -1600,7 +1586,6 @@ fn multi_entry_index_shell_body(
         reference_reading_parses: std::cell::Cell::new(0),
         parsed_references: RefCell::new(HashMap::new()),
         live_read_manifest: RefCell::new(None),
-        provider_layout: RefCell::new(None),
     }
 }
 
@@ -1859,7 +1844,6 @@ pub enum EntryResolveRefusal {
 pub(crate) enum ResolveFailure {
     Diagnostics(String),
     Infrastructure(String),
-    ProvidersOutsideIndex(Vec<String>),
 }
 
 impl From<String> for ResolveFailure {
@@ -1872,12 +1856,19 @@ impl ResolveFailure {
     pub(crate) fn into_message(self) -> String {
         match self {
             Self::Diagnostics(m) | Self::Infrastructure(m) => m,
-            Self::ProvidersOutsideIndex(modules) => providers_outside_index_message(&modules),
         }
     }
 }
 
 impl EntryResolveRefusal {
+    pub(crate) fn kind(&self) -> &'static str {
+        match self {
+            Self::EntryMissing { .. } => "EntryMissing",
+            Self::ClosureDiagnostics { .. } => "ClosureDiagnostics",
+            Self::ResolveInfrastructure { .. } => "ResolveInfrastructure",
+        }
+    }
+
     pub fn message(&self) -> &str {
         match self {
             Self::EntryMissing { message }
@@ -1905,21 +1896,11 @@ pub fn resolve_entry_with_index_typed(
     resolve_entry_with_parse_cache_typed(index, entry_file).map_err(EntryResolveRefusal::from)
 }
 
-fn providers_outside_index_message(modules: &[String]) -> String {
-    format!(
-        "generated providers {modules:?} are outside this index, and its builder did not rebuild \
-         over them"
-    )
-}
-
 impl From<ResolveFailure> for EntryResolveRefusal {
     fn from(failure: ResolveFailure) -> Self {
         match failure {
             ResolveFailure::Diagnostics(message) => Self::ClosureDiagnostics { message },
             ResolveFailure::Infrastructure(message) => Self::ResolveInfrastructure { message },
-            ResolveFailure::ProvidersOutsideIndex(modules) => Self::ResolveInfrastructure {
-                message: providers_outside_index_message(&modules),
-            },
         }
     }
 }
@@ -2135,19 +2116,6 @@ pub(crate) fn via_index_parse_one_source(
 /// to the `00_core.dag` interpreter-blocking authority on every class those stages
 /// can produce (`ComplexityUnknown`, the sole class where the predicates differ, is
 /// only produced by complexity analysis, which does not run on this path).
-/// What the layout answers for a module the demand-acquired index does not hold: the source it
-/// read, no such module, or a module it names but could not read. Never a Boolean, so a failed read
-/// is never mistaken for absence.
-pub(crate) enum ProviderLayoutAnswer {
-    Holds(Rc<v1_compiler_compile::SourceFile>),
-    Lacks,
-    Unreadable,
-}
-
-/// The terminal-caller wrapper. A builder whose pool holds only what the index read never acquires a
-/// provider from outside it: the route that rebuilt a closure from a layout answer lives in
-/// `cli_run::demand_acquire`, and the machinery this core used to do it with was deleted along with the
-/// lossy run loop that drove it.
 pub(crate) fn resolved_graph_from_sources_with_index(
     index: &MultiEntryIndex,
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
@@ -2324,19 +2292,11 @@ pub(crate) fn resolved_graph_from_sources_with_index_typed(
     // On Acquire, each acquired module's own closure joins the sources and the whole closure is
     // checked again; the closure only grows and the model refuses a module it already holds, so the
     // recursion reaches Complete or a typed refusal. One loop for every caller of this core.
-    // A module in the index is held: its source text was read when the index was built, which
-    // refuses an unreadable or doubly-declared module. Outside it, an index that holds its whole
-    // pool answers Lacks; an index built over a demand-acquired closure carries the layout's answer
-    // (`MultiEntryIndex::answer_providers_from`), and a provider the layout holds refuses this
-    // resolve as `ProvidersOutsideIndex` so its builder rebuilds the closure over it.
-    let provider_layout = index.provider_layout.borrow().clone();
     let pool = |m: &str| {
         if index.source_files.contains_key(m) {
-            return super::provider_acquire::PoolAnswer::Holds;
-        }
-        match &provider_layout {
-            Some(layout) => layout(m),
-            None => super::provider_acquire::PoolAnswer::Lacks,
+            super::provider_acquire::PoolAnswer::Holds
+        } else {
+            super::provider_acquire::PoolAnswer::Lacks
         }
     };
     match super::provider_acquire::judge_closure(
@@ -2385,14 +2345,6 @@ pub(crate) fn resolved_graph_from_sources_with_index_typed(
                     super::provider_acquire::stalled(&provider_demands, &modules)
                 }
                 super::provider_acquire::Extension::OutsideIndex(outside) => {
-                    // Without a layout answer this cannot arrive, and it is a guard rather than a
-                    // route: the pool then answers Holds only for a module in `index.source_files` --
-                    // the same map `provider_closure_of` consults before it can report a module
-                    // outside the index. Refused loudly, never silently: a guard being quiet is not a
-                    // guard being dead.
-                    if provider_layout.is_some() {
-                        return Err(ResolveFailure::ProvidersOutsideIndex(outside));
-                    }
                     return Err(ResolveFailure::Infrastructure(format!(
                         "generated providers {outside:?} are outside the whole-tree index, whose pool \
                          holds only what the index itself read"

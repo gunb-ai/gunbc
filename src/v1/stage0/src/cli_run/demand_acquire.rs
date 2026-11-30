@@ -1,24 +1,14 @@
-//! Demand-acquired module index for plain `gunbc run`.
+//! Demand acquisition for entry compile, run, and selected claims.
 //!
-//! `resolve_entry_graph` still builds a whole-tree `MultiEntryIndex`. That is the
-//! remaining consumer of tree-scale tokenize for compile and the floor — not a
-//! `gunbc run` fallback. This module is the cut the operator asked for on the wet
-//! `gunbc run` path: locate the entry, follow import lines and dotted module
-//! prefixes and the declared module's ancestors through `source_layout_lookup`, and hand resolve an index whose
-//! `source_files` *are* that closure.
-//!
-//! Remaining whole-tree index: none. Unique-bare fill runs over the acquired
-//! same-root files (`tree_bare_census_for_root` on that index), not a walk of
-//! `--source-root`. Governed roots `dag` and `src/v2` stay a layout lookup.
-//! Any other `--source-root` (a temp fixture, an out-of-tree tree) is indexed
-//! by walking *that* root only — never the 8409-file repo trees. `gunbc compile`
-//! still walks the tree.
+//! Governed roots supply imports, qualified references and proper ancestors by layout. A custom root permits other storage paths
+//! and therefore supplies a census. One invocation retains those layout answers and the
+//! parser's work. Each entry and its generated providers resolve in their own closure.
 //!
 //! Seed-growth receipt: `gunbc.run_demand_acquire_seed_growth`
 //! `run_demand_acquire_seed_growth_justification`.
 
 use super::entry_resolve::{
-    new_multi_entry_index_acquired, parsed_file_references, resolve_entry_with_index,
+    new_multi_entry_index_acquired, parsed_file_references, EntryResolveRefusal,
     ReferenceSelectionTier,
 };
 use super::format_error_node;
@@ -28,12 +18,15 @@ use super::{
     ImportResolutionFactRaw, ModuleDeclarationFactRaw, ModuleGraphFactsLive, ModuleSourceIndex,
     MultiEntryIndex,
 };
-use crate::v1_compiler_compile;
+use crate::v1_compiler_compile::{
+    self, CompilePipelineOptions, ResolvedPipelineResult, SourceFile,
+};
 use crate::v1_compiler_infer;
 use crate::v1_std_core::{
     is_error_diagnostic, is_interpreter_blocking_diagnostic, ErrorNode, NewlineIndex,
 };
 use im::HashMap;
+use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 use std::rc::Rc;
@@ -77,11 +70,8 @@ fn read_set_record_to(out: Option<String>, kind: &str, path: &str) {
     }
 }
 
-/// THE ONE PROVIDER-SETTLING LOOP FOR `gunbc run`. `gunbc run` settles its entry closure through the
-/// SAME authority the entry compile uses -- `demand_acquired_entry_resolved` -> the complete `.dag`
-/// compile, every generated provider joining the closure each round -- and consumes that settled
-/// graph. There is no second, lossy resolve: the old `demand_acquired_provider_fixed_point` loop
-/// resolved through an empty occurrence transport and is deleted here.
+/// Resolve an entry for the interpreter with the compiler's complete occurrence transport.
+/// Every provider round goes through the shared entry compiler.
 ///
 /// DIAGNOSTIC BOUNDARY (the correctness condition this preserves): the lossy core refused
 /// parse / resolve / normalize / typed-blocking failures BEFORE a graph was ever handed to the
@@ -113,7 +103,6 @@ pub fn resolve_entry_graph_demand_acquired(
 /// (`DeclarationScope::ReachableFrom`); an empty `requested` is `EveryDeclaration`, the whole-closure
 /// typecheck. Signatures of every function still resolve, so imports and names refuse as before;
 /// only the bodies of declarations no requested function can reach go uninferred.
-///
 #[allow(clippy::type_complexity)]
 pub fn resolve_entry_graph_demand_acquired_scoped(
     source_roots: &[String],
@@ -126,19 +115,23 @@ pub fn resolve_entry_graph_demand_acquired_scoped(
     ),
     String,
 > {
-    let (_sources, resolved) = demand_acquired_entry_resolved(
-        source_roots,
-        entry_file,
-        CustomRootDuplicate::Refuse,
-        v1_compiler_compile::run_settle_compile_options(Rc::new(if requested.is_empty() {
-            v1_compiler_infer::DeclarationScope::EveryDeclaration
-        } else {
-            v1_compiler_infer::DeclarationScope::ReachableFrom {
-                requested: Rc::new(requested.iter().cloned().collect()),
-            }
-        })),
-    )?;
+    let acquisition = DemandAcquisition::for_entry(source_roots, CustomRootDuplicate::Refuse)?;
+    let entry = acquisition
+        .resolve_path(entry_file, requested)
+        .map_err(|e| e.message().to_string())?;
+    Ok((entry.graph, entry.source_indices))
+}
 
+pub(super) struct ResolvedEntry {
+    pub sources: Vec<Rc<SourceFile>>,
+    pub graph: Rc<v1_compiler_compile::ResolvedGraph>,
+    pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+}
+
+fn resolved_entry(
+    sources: Vec<Rc<SourceFile>>,
+    resolved: Rc<ResolvedPipelineResult>,
+) -> Result<ResolvedEntry, EntryResolveRefusal> {
     let graph = match resolved.graph.clone() {
         Some(graph) => graph,
         // No settled graph: a front-end failure (parse / resolve / occurrence). Reproduce the lossy
@@ -152,10 +145,9 @@ pub fn resolve_entry_graph_demand_acquired_scoped(
                     .map(|nl| (nl.file.clone(), nl.clone()))
                     .collect::<HashMap<String, Rc<NewlineIndex>>>(),
             );
-            return Err(super::format_error_nodes(
-                &resolved.diagnostics,
-                &source_indices,
-            ));
+            return Err(EntryResolveRefusal::ClosureDiagnostics {
+                message: super::format_error_nodes(&resolved.diagnostics, &source_indices),
+            });
         }
     };
     // The pipeline carries a `std` source-index map; the run contract carries an `im` map, as before.
@@ -176,11 +168,13 @@ pub fn resolve_entry_graph_demand_acquired_scoped(
         .filter(|d| !graph.diagnostics.iter().any(|g| Rc::ptr_eq(g, d)))
         .collect();
     if !pre_typed.is_empty() {
-        return Err(pre_typed
-            .iter()
-            .map(|d| format_error_node(d, &source_indices))
-            .collect::<Vec<_>>()
-            .join("\n"));
+        return Err(EntryResolveRefusal::ClosureDiagnostics {
+            message: pre_typed
+                .iter()
+                .map(|d| format_error_node(d, &source_indices))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        });
     }
     // Typed stage: the interpreter-blocking typecheck diagnostics -- exactly the lossy typed branch
     // (filter `is_interpreter_blocking_diagnostic`, one `format_error_node` each, joined).
@@ -191,11 +185,17 @@ pub fn resolve_entry_graph_demand_acquired_scoped(
         .map(|d| format_error_node(d, &source_indices))
         .collect();
     if !typed_blocking.is_empty() {
-        return Err(typed_blocking.join("\n"));
+        return Err(EntryResolveRefusal::ClosureDiagnostics {
+            message: typed_blocking.join("\n"),
+        });
     }
     // No blocking diagnostic (clean, or advisory-only): run may evaluate -- it re-gates on
     // `graph.diagnostics` downstream, which now carries the full typed set the interpreter enforces.
-    Ok((graph, source_indices))
+    Ok(ResolvedEntry {
+        sources,
+        graph,
+        source_indices,
+    })
 }
 
 /// What an ENTRY COMPILE emits from: the final ordered closure and the ONE complete `.dag` resolution
@@ -215,202 +215,36 @@ pub(crate) fn demand_acquired_entry_resolved(
     ),
     String,
 > {
-    use super::provider_acquire::{ClosureOfError, PoolAnswer};
-    use std::cell::RefCell;
-    let custom = Rc::new(custom_root_module_census_under(source_roots, duplicates)?);
-    struct Acquired {
-        index: Rc<MultiEntryIndex>,
-        seeds: Vec<(String, Rc<v1_compiler_compile::SourceFile>)>,
-        snapshots: std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>,
+    let acquisition = DemandAcquisition::for_entry(source_roots, duplicates)?;
+    let (module, source) = read_entry(entry_file).map_err(|e| e.message().to_string())?;
+    acquisition.settle(&module, &source, options)
+}
+
+fn read_entry(path: &str) -> Result<(String, Rc<SourceFile>), EntryResolveRefusal> {
+    let rel = super::workspace_relative_entry_path(path);
+    if !Path::new(path).is_file() {
+        read_set_record("probe", &rel);
+        return Err(EntryResolveRefusal::EntryMissing {
+            message: format!("entry file does not exist or is not a file: {path}"),
+        });
     }
-    let entry_sources = |index: &Rc<MultiEntryIndex>,
-                         seeds: &[(String, Rc<v1_compiler_compile::SourceFile>)]|
-     -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-        let mut sources =
-            super::entry_resolve::load_sources_for_entry_with_pool(index, entry_file)?;
-        for (module, _) in seeds {
-            let closure = super::entry_resolve::provider_closure_of(index, module)
-                .map_err(|e| format!("acquired provider {module}: {e:?}"))?;
-            for s in closure {
-                if !sources.iter().any(|x| x.path == s.path) {
-                    sources.push(s);
-                }
-            }
-        }
-        Ok(sources)
-    };
-    let index = build_demand_acquired_index(source_roots, entry_file, &custom, &[], duplicates)?;
-    let sources = entry_sources(&index, &[])?;
-    let state = RefCell::new(Acquired {
-        index,
-        seeds: Vec::new(),
-        snapshots: std::collections::HashMap::new(),
-    });
-    // A module the index holds was read when the index was built. Outside it only the layout has an
-    // answer, and a Holds keeps the bytes it read so the rebuild acquires exactly those.
-    let pool = |m: &str| {
-        if state.borrow().index.source_files.contains_key(m) {
-            return PoolAnswer::Holds;
-        }
-        match layout_provider_answer(source_roots, &custom, m, duplicates) {
-            super::entry_resolve::ProviderLayoutAnswer::Holds(source) => {
-                state.borrow_mut().snapshots.insert(m.to_string(), source);
-                PoolAnswer::Holds
-            }
-            super::entry_resolve::ProviderLayoutAnswer::Unreadable => PoolAnswer::Unreadable,
-            super::entry_resolve::ProviderLayoutAnswer::Lacks => PoolAnswer::Lacks,
-        }
-    };
-    let closure_of = |m: &str| -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, ClosureOfError> {
-        let index = state.borrow().index.clone();
-        super::entry_resolve::provider_closure_of(&index, m)
-    };
-    let rebuild = |outside: &[String], _current: &[Rc<v1_compiler_compile::SourceFile>]| {
-        let mut st = state.borrow_mut();
-        let fresh: Vec<_> = outside
-            .iter()
-            .filter(|m| !st.seeds.iter().any(|(s, _)| s == *m))
-            .filter_map(|m| st.snapshots.get(m).map(|src| (m.clone(), src.clone())))
-            .collect();
-        if fresh.is_empty() {
-            return Err("generated provider acquisition made no progress on the demand-acquired path: every provider it asked for is already seeded".to_string());
-        }
-        st.seeds.extend(fresh);
-        let index =
-            build_demand_acquired_index(source_roots, entry_file, &custom, &st.seeds, duplicates)?;
-        let sources = entry_sources(&index, &st.seeds)?;
-        st.index = index;
-        Ok(sources)
-    };
-    super::provider_acquire::compile_to_provider_fixed_point_with(
-        sources.clone(),
-        options,
-        &pool,
-        &closure_of,
-        &rebuild,
-    )
-}
-
-fn build_demand_acquired_index(
-    source_roots: &[String],
-    entry_file: &str,
-    custom: &std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>,
-    provider_seeds: &[(String, Rc<v1_compiler_compile::SourceFile>)],
-    duplicates: CustomRootDuplicate,
-) -> Result<Rc<MultiEntryIndex>, String> {
-    super::pre_entry_phase::mark_demand_acquired_path();
-    let source_files = super::pre_entry_phase::timed(
-        "demand_layout_acquire",
-        super::pre_entry_phase::PhaseScale::Closure,
-        || {
-            acquire_layout_closure_seeded(
-                source_roots,
-                entry_file,
-                custom,
-                provider_seeds,
-                duplicates,
-            )
-        },
-    )?;
-    super::pre_entry_phase::record_demand_acquired_modules(source_files.len());
-    let facts = module_graph_facts_from_acquired(&source_files, source_roots);
-    Ok(Rc::new(new_multi_entry_index_acquired(
-        source_files,
-        source_roots,
-        facts,
-    )))
-}
-
-/// The layout's typed answer for one module: the source it read, no module, or a module whose bytes
-/// cannot be read. The read is the one `read_layout_module` performs, so Holds carries exactly the
-/// bytes the rebuild will acquire.
-pub(crate) fn layout_provider_answer(
-    source_roots: &[String],
-    custom: &std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>,
-    module: &str,
-    duplicates: CustomRootDuplicate,
-) -> super::entry_resolve::ProviderLayoutAnswer {
-    provider_layout_answer_of(read_layout_module(source_roots, custom, module, duplicates))
-}
-
-fn provider_layout_answer_of(
-    read: Result<Option<Rc<v1_compiler_compile::SourceFile>>, String>,
-) -> super::entry_resolve::ProviderLayoutAnswer {
-    match read {
-        Ok(Some(source)) => super::entry_resolve::ProviderLayoutAnswer::Holds(source),
-        Ok(None) => super::entry_resolve::ProviderLayoutAnswer::Lacks,
-        Err(_) => super::entry_resolve::ProviderLayoutAnswer::Unreadable,
-    }
-}
-
-pub(crate) fn acquire_layout_closure(
-    source_roots: &[String],
-    entry_file: &str,
-) -> Result<ModuleSourceIndex, String> {
-    let custom = custom_root_module_census(source_roots)?;
-    acquire_layout_closure_seeded(
-        source_roots,
-        entry_file,
-        &custom,
-        &[],
-        CustomRootDuplicate::Refuse,
-    )
-}
-
-/// The entry's layout closure, also closing over `provider_seeds` -- providers generated references
-/// demand that no authored reference reaches, each with the exact source the pool answer read. A
-/// seed is inserted from that snapshot, never read again; only its own imports are read, as any
-/// closure's are. `custom` is the caller's custom-root census, taken once: walking it again here
-/// would re-read every seed's file.
-pub(crate) fn acquire_layout_closure_seeded(
-    source_roots: &[String],
-    entry_file: &str,
-    custom: &std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>,
-    provider_seeds: &[(String, Rc<v1_compiler_compile::SourceFile>)],
-    duplicates: CustomRootDuplicate,
-) -> Result<ModuleSourceIndex, String> {
-    let path = Path::new(entry_file);
-    read_set_record("file", &workspace_relative_repo_path(entry_file));
-    if !path.is_file() {
-        return Err(format!(
-            "entry file does not exist or is not a file: {entry_file}"
-        ));
-    }
-    let content = std::fs::read_to_string(path)
-        .map_err(|e| format!("failed to read entry {entry_file}: {e}"))?;
-    let Some(entry_module) = extract_module_path(&content) else {
-        return Err(format!(
-            "entry {entry_file} has no `module` declaration, so a layout closure cannot start"
-        ));
-    };
-    let entry_rel = workspace_relative_repo_path(entry_file);
-    let mut index: ModuleSourceIndex = HashMap::new();
-    index.insert(
-        entry_module.clone(),
-        Rc::new(v1_compiler_compile::SourceFile {
-            path: entry_rel.clone(),
-            content,
-        }),
-    );
-    let mut queue: VecDeque<String> = VecDeque::new();
-    queue.push_back(entry_module);
-    for (seed, snapshot) in provider_seeds {
-        if index.contains_key(seed) {
-            continue;
-        }
-        index.insert(seed.clone(), snapshot.clone());
-        queue.push_back(seed.clone());
-    }
-    close_over_layout(custom, index, queue, &|name: &str| {
-        read_layout_module(source_roots, custom, name, duplicates)
-    })
+    read_set_record("file", &rel);
+    let content = std::fs::read_to_string(path).map_err(|e| EntryResolveRefusal::EntryMissing {
+        message: format!("failed to read entry {path}: {e}"),
+    })?;
+    let module =
+        extract_module_path(&content).ok_or_else(|| EntryResolveRefusal::ClosureDiagnostics {
+            message: format!(
+                "entry {path} has no `module` declaration, so a layout closure cannot start"
+            ),
+        })?;
+    Ok((module, Rc::new(SourceFile { path: rel, content })))
 }
 
 type LayoutRead<'a> =
     &'a dyn Fn(&str) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String>;
 
 fn close_over_layout(
-    custom: &std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>,
     mut index: ModuleSourceIndex,
     mut queue: VecDeque<String>,
     read: LayoutRead,
@@ -420,7 +254,7 @@ fn close_over_layout(
         let Some(source) = index.get(&module).cloned() else {
             continue;
         };
-        let demanded = demanded_module_names(&source.path, &source.content, &known, custom);
+        let demanded = demanded_module_names(&source.path, &source.content, &known, read);
         for name in demanded {
             if index.contains_key(&name) {
                 continue;
@@ -436,97 +270,230 @@ fn close_over_layout(
     Ok(index)
 }
 
-struct ClaimRouteLayoutReads {
+/// Layout answers and parse work live for one invocation. Each entry still resolves in its own closure.
+pub(crate) struct DemandAcquisition {
     source_roots: Vec<String>,
-    custom: std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>,
-    reads: std::cell::RefCell<std::collections::HashMap<String, LayoutReadAnswer>>,
+    duplicates: CustomRootDuplicate,
+    custom: std::collections::HashMap<String, Rc<SourceFile>>,
+    reads: RefCell<std::collections::HashMap<String, LayoutReadAnswer>>,
+    frontend: RefCell<super::provider_acquire::BatchFrontend>,
 }
 
-type LayoutReadAnswer = Result<Option<Rc<v1_compiler_compile::SourceFile>>, String>;
+type LayoutReadAnswer = Result<Option<Rc<SourceFile>>, String>;
 
-impl ClaimRouteLayoutReads {
-    fn read(&self, name: &str) -> LayoutReadAnswer {
+impl DemandAcquisition {
+    fn new(
+        source_roots: &[String],
+        duplicates: CustomRootDuplicate,
+        population: CustomRootPopulation,
+    ) -> Result<Self, String> {
+        Ok(Self {
+            source_roots: source_roots.to_vec(),
+            duplicates,
+            custom: custom_root_census_walk(source_roots, duplicates, population)?,
+            reads: RefCell::default(),
+            frontend: RefCell::default(),
+        })
+    }
+
+    pub(super) fn for_entry(
+        roots: &[String],
+        duplicates: CustomRootDuplicate,
+    ) -> Result<Self, String> {
+        Self::new(roots, duplicates, CustomRootPopulation::Modules)
+    }
+
+    pub(crate) fn for_claims(roots: &[String]) -> Result<Self, String> {
+        Self::new(
+            &super::claim_route_admitted_roots(roots)?,
+            CustomRootDuplicate::Refuse,
+            CustomRootPopulation::ClaimSources,
+        )
+    }
+
+    pub(crate) fn read(&self, name: &str) -> LayoutReadAnswer {
         if let Some(answer) = self.reads.borrow().get(name) {
             return answer.clone();
         }
-        let answer = read_layout_module(
-            &self.source_roots,
-            &self.custom,
-            name,
-            CustomRootDuplicate::Refuse,
-        );
+        let answer = read_layout_module(&self.source_roots, &self.custom, name, self.duplicates);
         self.reads
             .borrow_mut()
             .insert(name.to_string(), answer.clone());
         answer
     }
-}
 
-pub(crate) struct ClaimRouteAcquisition {
-    layout: Rc<ClaimRouteLayoutReads>,
-    parse_work: std::cell::RefCell<Option<super::ParseWork>>,
-}
+    fn build_demand_acquired_index(
+        &self,
+        module: &str,
+        source: &Rc<SourceFile>,
+        providers: &[String],
+    ) -> Result<Rc<MultiEntryIndex>, String> {
+        super::pre_entry_phase::mark_demand_acquired_path();
+        let files = super::pre_entry_phase::timed(
+            "demand_layout_acquire",
+            super::pre_entry_phase::PhaseScale::Closure,
+            || {
+                let mut index = ModuleSourceIndex::new();
+                let mut queue = VecDeque::new();
+                index.insert(module.to_owned(), source.clone());
+                queue.push_back(module.to_owned());
+                for provider in providers {
+                    if !index.contains_key(provider) {
+                        let snapshot = self.read(provider)?.ok_or_else(|| {
+                            format!("acquired provider {provider} has no layout source")
+                        })?;
+                        index.insert(provider.clone(), snapshot);
+                        queue.push_back(provider.clone());
+                    }
+                }
+                close_over_layout(index, queue, &|name| self.read(name))
+            },
+        )?;
+        super::pre_entry_phase::record_demand_acquired_modules(files.len());
+        let facts = module_graph_facts_from_acquired(&files, &self.source_roots);
+        Ok(Rc::new(new_multi_entry_index_acquired(
+            files,
+            &self.source_roots,
+            facts,
+        )))
+    }
 
-pub(crate) struct ClaimEntryResolved {
-    pub(crate) graph: Rc<v1_compiler_compile::ResolvedGraph>,
-    pub(crate) source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    pub(crate) closure_subject: String,
-}
+    fn settle(
+        &self,
+        module: &str,
+        source: &Rc<SourceFile>,
+        options: Rc<CompilePipelineOptions>,
+    ) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), String> {
+        use super::entry_resolve::provider_closure_of;
+        use super::provider_acquire::PoolAnswer;
+        let index = RefCell::new(self.build_demand_acquired_index(module, source, &[])?);
+        let sources = provider_closure_of(&index.borrow(), module)
+            .map_err(|e| format!("entry {module}: {e:?}"))?;
+        let providers = RefCell::new(Vec::new());
+        let pool = |name: &str| {
+            if index.borrow().source_files.contains_key(name) {
+                return PoolAnswer::Holds;
+            }
+            match self.read(name) {
+                Ok(Some(_)) => PoolAnswer::Holds,
+                Ok(None) => PoolAnswer::Lacks,
+                Err(_) => PoolAnswer::Unreadable,
+            }
+        };
+        let rebuild = |outside: &[String], previous: &[Rc<SourceFile>]| {
+            let mut providers = providers.borrow_mut();
+            let before = providers.len();
+            for name in outside {
+                if !providers.contains(name) {
+                    providers.push(name.clone());
+                }
+            }
+            if before == providers.len() {
+                return Err("generated provider acquisition made no progress: every requested provider is already in the index".to_string());
+            }
+            let fresh = self.build_demand_acquired_index(module, source, &providers)?;
+            let mut sources = provider_closure_of(&fresh, module)
+                .map_err(|e| format!("entry {module}: {e:?}"))?;
+            for name in providers.iter() {
+                let closure = provider_closure_of(&fresh, name)
+                    .map_err(|e| format!("acquired provider {name}: {e:?}"))?;
+                for file in closure {
+                    if !sources.iter().any(|s| s.path == file.path) {
+                        sources.push(file);
+                    }
+                }
+            }
+            // In-index provider steps can precede a later layout extension.
+            for file in previous {
+                if !sources.iter().any(|s| s.path == file.path) {
+                    sources.push(file.clone());
+                }
+            }
+            *index.borrow_mut() = fresh;
+            Ok(sources)
+        };
+        super::provider_acquire::compile_to_provider_fixed_point_with(
+            sources,
+            |sources| self.frontend.borrow_mut().compile(sources, options.clone()),
+            &pool,
+            &|name| provider_closure_of(&index.borrow(), name),
+            &rebuild,
+        )
+    }
 
-pub(crate) fn claim_route_acquisition(
-    source_roots: &[String],
-    scopes: &[super::ClaimSelectionScope],
-    module_selected: &dyn Fn(&str) -> bool,
-) -> Result<
-    (
-        ClaimRouteAcquisition,
-        Vec<(String, Rc<v1_compiler_compile::SourceFile>)>,
-    ),
-    String,
-> {
-    let layout = Rc::new(ClaimRouteLayoutReads {
-        source_roots: source_roots.to_vec(),
-        custom: custom_root_census_walk(
-            source_roots,
-            CustomRootDuplicate::Refuse,
-            CustomRootPopulation::ClaimSources,
-        )?,
-        reads: std::cell::RefCell::new(std::collections::HashMap::new()),
-    });
-    let mut candidates: std::collections::BTreeMap<String, Rc<v1_compiler_compile::SourceFile>> =
-        std::collections::BTreeMap::new();
-    let mut walked: Vec<(String, Rc<v1_compiler_compile::SourceFile>)> = Vec::new();
-    for scope in scopes {
-        let name = scope.module_segments.join(".");
-        if !name.is_empty() {
-            if let Some(source) = layout.read(&name)? {
-                admit_claim_candidate(&mut candidates, name.clone(), source)?;
+    pub(super) fn resolve(
+        &self,
+        module: &str,
+        source: &Rc<SourceFile>,
+        functions: &[impl AsRef<str>],
+    ) -> Result<ResolvedEntry, EntryResolveRefusal> {
+        let scope = if functions.is_empty() {
+            v1_compiler_infer::DeclarationScope::EveryDeclaration
+        } else {
+            v1_compiler_infer::DeclarationScope::ReachableFrom {
+                requested: Rc::new(
+                    functions
+                        .iter()
+                        .map(|f| f.as_ref().rsplit('.').next().unwrap_or_default().to_owned())
+                        .collect(),
+                ),
+            }
+        };
+        let (sources, resolved) = self
+            .settle(
+                module,
+                source,
+                v1_compiler_compile::run_settle_compile_options(Rc::new(scope)),
+            )
+            .map_err(|message| EntryResolveRefusal::ResolveInfrastructure { message })?;
+        resolved_entry(sources, resolved)
+    }
+
+    pub(super) fn resolve_path(
+        &self,
+        path: &str,
+        functions: &[impl AsRef<str>],
+    ) -> Result<ResolvedEntry, EntryResolveRefusal> {
+        let (module, source) = read_entry(path)?;
+        self.resolve(&module, &source, functions)
+    }
+
+    pub(super) fn select(
+        &self,
+        scopes: &[super::ClaimSelectionScope],
+        module_selected: &dyn Fn(&str) -> bool,
+    ) -> Result<Vec<(String, Rc<SourceFile>)>, String> {
+        let mut candidates: std::collections::BTreeMap<
+            String,
+            Rc<v1_compiler_compile::SourceFile>,
+        > = std::collections::BTreeMap::new();
+        let mut walked: Vec<(String, Rc<v1_compiler_compile::SourceFile>)> = Vec::new();
+        for scope in scopes {
+            let name = scope.module_segments.join(".");
+            if !name.is_empty() {
+                if let Some(source) = self.read(&name)? {
+                    admit_claim_candidate(&mut candidates, name.clone(), source)?;
+                }
+            }
+            if scope.beneath {
+                for (module, source) in layout_modules_beneath(&self.source_roots, &name)? {
+                    admit_claim_candidate(&mut candidates, module.clone(), source.clone())?;
+                    walked.push((module, source));
+                }
             }
         }
-        if scope.beneath {
-            for (module, source) in layout_modules_beneath(source_roots, &name)? {
-                admit_claim_candidate(&mut candidates, module.clone(), source.clone())?;
-                walked.push((module, source));
-            }
+        for (module, source) in &self.custom {
+            admit_claim_candidate(&mut candidates, module.clone(), source.clone())?;
         }
+        for (module, source) in walked {
+            self.reads.borrow_mut().insert(module, Ok(Some(source)));
+        }
+        let selected = candidates
+            .into_iter()
+            .filter(|(module, _)| module_selected(module))
+            .collect();
+        Ok(selected)
     }
-    for (module, source) in &layout.custom {
-        admit_claim_candidate(&mut candidates, module.clone(), source.clone())?;
-    }
-    for (module, source) in walked {
-        layout.reads.borrow_mut().insert(module, Ok(Some(source)));
-    }
-    let selected = candidates
-        .into_iter()
-        .filter(|(module, _)| module_selected(module))
-        .collect();
-    Ok((
-        ClaimRouteAcquisition {
-            layout,
-            parse_work: std::cell::RefCell::new(None),
-        },
-        selected,
-    ))
 }
 
 fn claim_source_collision(first: &str, second: &str) -> String {
@@ -555,115 +522,6 @@ fn admit_claim_candidate(
     }
 }
 
-impl ClaimRouteAcquisition {
-    pub(crate) fn resolve_entry(
-        &self,
-        entry_module: &str,
-        entry_source: &Rc<v1_compiler_compile::SourceFile>,
-    ) -> Result<ClaimEntryResolved, super::entry_resolve::EntryResolveRefusal> {
-        use super::entry_resolve::{EntryResolveRefusal, ResolveFailure};
-        let mut seeds: Vec<String> = Vec::new();
-        loop {
-            let index = self
-                .entry_index(entry_module, entry_source, &seeds)
-                .map_err(|message| EntryResolveRefusal::ResolveInfrastructure { message })?;
-            let resolved = super::entry_resolve::resolve_entry_with_parse_cache_typed(
-                &index,
-                &entry_source.path,
-            );
-            let step = match resolved {
-                Ok((graph, source_indices)) => {
-                    Ok(super::closure_subject_for_entry(&index, &entry_source.path)
-                        .map(|closure_subject| ClaimEntryResolved {
-                            graph,
-                            source_indices,
-                            closure_subject,
-                        })
-                        .map_err(|e| EntryResolveRefusal::ResolveInfrastructure {
-                            message: format!("closure subject {}: {e}", entry_source.path),
-                        }))
-                }
-                Err(ResolveFailure::ProvidersOutsideIndex(outside)) => Err(outside),
-                Err(failure) => Ok(Err(EntryResolveRefusal::from(failure))),
-            };
-            *self.parse_work.borrow_mut() = Some(index.take_parse_work());
-            let fresh: Vec<String> = match step {
-                Ok(outcome) => return outcome,
-                Err(outside) => outside.into_iter().filter(|m| !seeds.contains(m)).collect(),
-            };
-            if fresh.is_empty() {
-                return Err(EntryResolveRefusal::ResolveInfrastructure {
-                    message: "generated provider acquisition made no progress on the claim route: \
-                              every provider it asked for is already seeded"
-                        .to_string(),
-                });
-            }
-            seeds.extend(fresh);
-        }
-    }
-
-    fn entry_index(
-        &self,
-        entry_module: &str,
-        entry_source: &Rc<v1_compiler_compile::SourceFile>,
-        seeds: &[String],
-    ) -> Result<Rc<MultiEntryIndex>, String> {
-        let layout = &self.layout;
-        super::pre_entry_phase::mark_demand_acquired_path();
-        let source_files = super::pre_entry_phase::timed(
-            "demand_layout_acquire",
-            super::pre_entry_phase::PhaseScale::Closure,
-            || {
-                let mut index: ModuleSourceIndex = HashMap::new();
-                let mut queue: VecDeque<String> = VecDeque::new();
-                index.insert(entry_module.to_string(), entry_source.clone());
-                queue.push_back(entry_module.to_string());
-                for seed in seeds {
-                    if index.contains_key(seed) {
-                        continue;
-                    }
-                    let Some(source) = layout.read(seed)? else {
-                        return Err(format!(
-                            "generated provider {seed} was answered Holds and its read now holds \
-                             no module"
-                        ));
-                    };
-                    index.insert(seed.clone(), source);
-                    queue.push_back(seed.clone());
-                }
-                close_over_layout(&layout.custom, index, queue, &|name: &str| {
-                    layout.read(name)
-                })
-            },
-        )?;
-        super::pre_entry_phase::record_demand_acquired_modules(source_files.len());
-        let facts = module_graph_facts_from_acquired(&source_files, &layout.source_roots);
-        let index = Rc::new(new_multi_entry_index_acquired(
-            source_files,
-            &layout.source_roots,
-            facts,
-        ));
-        if let Some(work) = self.parse_work.borrow_mut().take() {
-            index.adopt_parse_work(work);
-        }
-        let answers = layout.clone();
-        index.answer_providers_from(Rc::new(
-            move |module: &str| match provider_layout_answer_of(answers.read(module)) {
-                super::entry_resolve::ProviderLayoutAnswer::Holds(_) => {
-                    super::provider_acquire::PoolAnswer::Holds
-                }
-                super::entry_resolve::ProviderLayoutAnswer::Lacks => {
-                    super::provider_acquire::PoolAnswer::Lacks
-                }
-                super::entry_resolve::ProviderLayoutAnswer::Unreadable => {
-                    super::provider_acquire::PoolAnswer::Unreadable
-                }
-            },
-        ));
-        Ok(index)
-    }
-}
-
 fn layout_modules_beneath(
     source_roots: &[String],
     module: &str,
@@ -686,19 +544,29 @@ fn layout_modules_beneath(
             continue;
         }
         let dir = workspace_root().join(&dir_rel);
-        if !dir.is_dir() {
+        // A new descendant can change a subtree selection even if this directory is
+        // absent today. A change list names the new file, not its parent directory.
+        read_set_record("dir", &dir_rel);
+        let is_dir = match dir.metadata() {
+            Ok(meta) => meta.is_dir(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            Err(e) => return Err(format!("failed to inspect claim package {dir_rel}: {e}")),
+        };
+        if !is_dir {
             read_set_record("probe", &dir_rel);
             continue;
         }
-        read_set_record("dir", &dir_rel);
         let mut files = Vec::new();
         super::collect_dag_files_result(&dir, &mut files)?;
         for acquired in files {
             let path = acquired.path();
+            let rel = super::module_index_path_key(path);
+            if !acquired.is_derived() {
+                read_set_record("file", &rel);
+            }
             let content = acquired
                 .read()
                 .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-            let rel = super::module_index_path_key(path);
             let Some(declared) = extract_module_path(&content) else {
                 return Err(format!(
                     "cause=ClaimSourceWithoutModule path={rel} -- a source under a selected \
@@ -719,7 +587,6 @@ fn layout_modules_beneath(
                      -- a module is found by its layout path, so one stored elsewhere refuses"
                 ));
             }
-            read_set_record("file", &rel);
             found.push((
                 declared,
                 Rc::new(v1_compiler_compile::SourceFile { path: rel, content }),
@@ -733,7 +600,7 @@ fn demanded_module_names(
     path: &str,
     content: &str,
     known: &HashSet<String>,
-    custom: &std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>,
+    read: LayoutRead,
 ) -> Vec<String> {
     let mut names: HashSet<String> = extract_import_paths(content).into_iter().collect();
     let self_module = extract_module_path(content).unwrap_or_default();
@@ -754,7 +621,7 @@ fn demanded_module_names(
         for name in refs.bare.iter().chain(refs.authored_types.iter()) {
             if name.contains('.') {
                 let segs: Vec<String> = name.split('.').map(str::to_string).collect();
-                if let Some(found) = longest_layout_module_prefix(&segs, custom) {
+                if let Some(found) = longest_layout_module_prefix(&segs, read) {
                     names.insert(found);
                 }
             }
@@ -837,6 +704,10 @@ fn custom_root_census_walk(
         super::collect_dag_files_result(root_path, &mut files)?;
         for acquired in files {
             let path = acquired.path();
+            let rel = super::module_index_path_key(path);
+            if !acquired.is_derived() {
+                read_set_record("file", &rel);
+            }
             let content = acquired
                 .read()
                 .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
@@ -851,10 +722,7 @@ fn custom_root_census_walk(
                 }
                 continue;
             };
-            let src = Rc::new(v1_compiler_compile::SourceFile {
-                path: super::module_index_path_key(path),
-                content,
-            });
+            let src = Rc::new(v1_compiler_compile::SourceFile { path: rel, content });
             if let Some(existing) = by_module.get(&name) {
                 if existing.path != src.path {
                     match duplicates {
@@ -879,37 +747,14 @@ fn custom_root_census_walk(
     Ok(by_module)
 }
 
-thread_local! {
-    static LAYOUT_FILE_EXISTS: std::cell::RefCell<std::collections::HashMap<String, bool>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
-}
-
-fn layout_module_file_exists(name: &str) -> bool {
-    LAYOUT_FILE_EXISTS.with(|c| {
-        let mut c = c.borrow_mut();
-        if let Some(hit) = c.get(name) {
-            return *hit;
-        }
-        let exists = module_storage_relative(name).ok().is_some_and(|rel| {
-            let found = workspace_root().join(&rel).is_file();
-            read_set_record(if found { "file" } else { "probe" }, &rel);
-            found
-        });
-        c.insert(name.to_string(), exists);
-        exists
-    })
-}
-
-fn longest_layout_module_prefix(
-    chain: &[String],
-    custom: &std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>,
-) -> Option<String> {
+fn longest_layout_module_prefix(chain: &[String], read: LayoutRead) -> Option<String> {
     if chain.len() < 2 {
         return None;
     }
     for len in (2..=chain.len()).rev() {
         let name = chain[..len].join(".");
-        if custom.contains_key(&name) || layout_module_file_exists(&name) {
+        // An unreadable declaration still owns this prefix. The cached read returns its refusal.
+        if !matches!(read(&name), Ok(None)) {
             return Some(name);
         }
     }
@@ -1001,7 +846,10 @@ pub(super) fn read_layout_file(
         return Ok(None);
     };
     let abs = workspace_root().join(&rel);
-    if !abs.is_file() || !admit(&abs) {
+    if !admit(&abs) {
+        return Ok(None);
+    }
+    if !abs.is_file() {
         read_set_record("probe", &rel);
         return Ok(None);
     }
@@ -1154,9 +1002,9 @@ mod tests {
     }
 
     use super::{
-        build_demand_acquired_index, claim_route_acquisition, custom_root_module_census_under,
         demand_acquired_entry_resolved, read_derived_roster_module,
-        resolve_entry_graph_demand_acquired, CustomRootDuplicate,
+        resolve_entry_graph_demand_acquired, CustomRootDuplicate, CustomRootPopulation,
+        DemandAcquisition,
     };
     use crate::v1_compiler_compile;
     use std::fs;
@@ -1230,9 +1078,11 @@ mod tests {
             "module gunbc.layout_namespace_row.roster\n",
         )
         .expect("stray source");
-        let refused = match claim_route_acquisition(&roots, &[beneath(&package.module)], &|_| true)
+        let refused = match DemandAcquisition::for_claims(&roots)
+            .unwrap()
+            .select(&[beneath(&package.module)], &|_| true)
         {
-            Ok((_, selected)) => panic!(
+            Ok(selected) => panic!(
                 "a stray roster declaration must refuse, not be acquired: {:?}",
                 selected
                     .iter()
@@ -1256,14 +1106,15 @@ mod tests {
     fn the_derived_roster_is_acquired_beneath_its_row_directory() {
         let roots = governed_roots();
         let roster = crate::cli_run::derived_row_roster::LAYOUT_NAMESPACE_ROW.roster_module;
-        let (_, selected) = claim_route_acquisition(
-            &roots,
-            &[beneath(
-                crate::cli_run::derived_row_roster::LAYOUT_NAMESPACE_ROW.row_module,
-            )],
-            &|_| true,
-        )
-        .expect("the row directory's walk admits the derived roster");
+        let selected = DemandAcquisition::for_claims(&roots)
+            .unwrap()
+            .select(
+                &[beneath(
+                    crate::cli_run::derived_row_roster::LAYOUT_NAMESPACE_ROW.row_module,
+                )],
+                &|_| true,
+            )
+            .expect("the row directory's walk admits the derived roster");
         let walked = selected
             .iter()
             .find(|(module, _)| module == roster)
@@ -1560,7 +1411,6 @@ mod tests {
     #[test]
     #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn layout_provider_answer_keeps_unreadable_distinct_from_absent() {
-        use super::super::entry_resolve::ProviderLayoutAnswer;
         let ws = crate::cli_run::process_workspace_root();
         let roots = vec![ws.join("dag").to_string_lossy().to_string()];
         let custom = std::collections::HashMap::new();
@@ -1574,26 +1424,15 @@ mod tests {
             format!("module {name}\n\nfn probe() -> Int {{ 1 }}\n"),
         )
         .expect("probe file");
-        let holds = matches!(super::layout_provider_answer(&roots, &custom, &name, super::CustomRootDuplicate::Refuse), ProviderLayoutAnswer::Holds(src) if src.content.contains("fn probe"));
+        let holds = matches!(super::read_layout_module(&roots, &custom, &name, super::CustomRootDuplicate::Refuse), Ok(Some(src)) if src.content.contains("fn probe"));
         std::fs::write(&file, [0xffu8, 0xfe, 0xfd]).expect("corrupt the probe");
-        let unreadable = matches!(
-            super::layout_provider_answer(
-                &roots,
-                &custom,
-                &name,
-                super::CustomRootDuplicate::Refuse
-            ),
-            ProviderLayoutAnswer::Unreadable
-        );
+        let unreadable =
+            super::read_layout_module(&roots, &custom, &name, super::CustomRootDuplicate::Refuse)
+                .is_err();
         let _ = std::fs::remove_file(&file);
         let lacks = matches!(
-            super::layout_provider_answer(
-                &roots,
-                &custom,
-                &name,
-                super::CustomRootDuplicate::Refuse
-            ),
-            ProviderLayoutAnswer::Lacks
+            super::read_layout_module(&roots, &custom, &name, super::CustomRootDuplicate::Refuse),
+            Ok(None)
         );
         assert!(holds, "a readable module must be Holds with its bytes");
         assert!(
@@ -1712,7 +1551,6 @@ mod tests {
     /// the answer read. A census taken inside the rebuild would read the corrupted file and refuse.
     #[test]
     fn seeded_rebuild_under_a_custom_root_uses_the_snapshot_and_reads_nothing_again() {
-        use super::super::entry_resolve::ProviderLayoutAnswer;
         let dir = fixture_dir();
         let roots = vec![dir.to_string_lossy().to_string()];
         let entry = dir.join("entry.dag");
@@ -1723,27 +1561,24 @@ mod tests {
             "module probe_provider\n\nfn route() -> Int { 2 }\n",
         )
         .expect("provider");
-        let custom = super::custom_root_module_census(&roots).expect("census");
-        let ProviderLayoutAnswer::Holds(snapshot) = super::layout_provider_answer(
+        let session = DemandAcquisition::new(
             &roots,
-            &custom,
-            "probe_provider",
-            super::CustomRootDuplicate::Refuse,
-        ) else {
-            panic!("the custom-root provider must be Holds");
-        };
+            CustomRootDuplicate::Refuse,
+            CustomRootPopulation::Modules,
+        )
+        .expect("census");
+        let provider_source = session
+            .read("probe_provider")
+            .expect("readable")
+            .expect("present");
+        let (module, source) = super::read_entry(&entry.to_string_lossy()).expect("entry");
         std::fs::write(&provider, [0xffu8, 0xfe, 0xfd]).expect("corrupt the provider");
-        let rebuilt = super::acquire_layout_closure_seeded(
-            &roots,
-            &entry.to_string_lossy(),
-            &custom,
-            &[("probe_provider".to_string(), snapshot)],
-            super::CustomRootDuplicate::Refuse,
-        );
+        let rebuilt =
+            session.build_demand_acquired_index(&module, &source, &["probe_provider".to_owned()]);
         let _ = std::fs::remove_dir_all(&dir);
         let index = rebuilt.expect("the seeded rebuild must not read the provider again");
         assert!(
-            index["probe_provider"].content.contains("fn route"),
+            Rc::ptr_eq(&index.source_files["probe_provider"], &provider_source),
             "the rebuild must hold the snapshot's bytes"
         );
     }
@@ -1777,16 +1612,16 @@ mod tests {
             .clone()
             .expect("the settled closure resolves");
         assert_eq!(graph.modules.len(), acquired.len());
-        let custom = custom_root_module_census_under(&roots, CustomRootDuplicate::FirstRootWins)
-            .expect("census");
-        let unseeded_index = build_demand_acquired_index(
+        let session = DemandAcquisition::new(
             &roots,
-            &entry,
-            &custom,
-            &[],
             CustomRootDuplicate::FirstRootWins,
+            CustomRootPopulation::Modules,
         )
-        .expect("index");
+        .expect("census");
+        let (module, source) = super::read_entry(&entry).expect("entry");
+        let unseeded_index = session
+            .build_demand_acquired_index(&module, &source, &[])
+            .expect("index");
         let unseeded = crate::cli_run::entry_resolve::load_sources_for_entry_with_pool(
             &unseeded_index,
             &entry,

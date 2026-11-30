@@ -143,6 +143,11 @@ impl FloorDiscoveryFoldRefusal {
     }
 }
 
+pub(super) const FLOOR_DISCOVERY_FUNCTIONS: [&str; 2] = [
+    "v2.workflow.floor_discovery_source_authority.discover_floor_rows_for_source",
+    "v2.workflow.floor_discovery_source_authority.floor_discovery_finalize_source_outcomes",
+];
+
 /// THE FLOOR'S DISCOVERY, AS ONE FOLD OVER WHATEVER SOURCES THE CALLER HOLDS.
 ///
 /// `v2.workflow.floor_discovery_source_authority` `discover_floor_rows_for_source` per source, then
@@ -184,7 +189,7 @@ pub(crate) fn floor_discovery_rows_over_sources<'a>(
         ];
         let outcome = v1_interpreter::run_in_context_with_args(
             frame,
-            "v2.workflow.floor_discovery_source_authority.discover_floor_rows_for_source",
+            FLOOR_DISCOVERY_FUNCTIONS[0],
             &args,
             false,
         )
@@ -197,7 +202,7 @@ pub(crate) fn floor_discovery_rows_over_sources<'a>(
     }
     let finalized = v1_interpreter::run_in_context_with_args(
         frame,
-        "v2.workflow.floor_discovery_source_authority.floor_discovery_finalize_source_outcomes",
+        FLOOR_DISCOVERY_FUNCTIONS[1],
         &[(Some("outcomes".to_string()), list_value_from_vec(outcomes))],
         false,
     )
