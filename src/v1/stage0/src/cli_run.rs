@@ -204,6 +204,10 @@ mod required_regen_host;
 // `gunbc.target_invocation_seed_growth`.
 pub mod cgroup_memory;
 pub mod user_work_scope;
+// The build slice the executable is compiled from and its identity, ONE spelling: build.rs includes
+// this same file to stamp the identity, and `gunbc test` re-derives it over its checkout. Enrolled in
+// `gunbc.target_invocation_seed_growth`.
+pub mod build_slice_identity;
 
 #[path = "target_invocation_host.rs"]
 pub mod target_invocation_host;

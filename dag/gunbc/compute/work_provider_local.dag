@@ -880,15 +880,15 @@ fn compute_command_argv_words(instance: HostDashboardInstance, layout: ComputeLa
     RunClaims { entry: _, functions: _, hermetic: _, window: _ } => []
     // THE GATE SUBJECT IS THE CI STEP, SHAPE FOR SHAPE: build the seed with cargo, then run
     // `gunbc test <label>` on the binary that build produced. Those two CI STEPS are ONE cargo
-    // PROGRAM here (`cargo run`), and that is a fact about the guard, not a convenience. `gunbc test`'s
-    // first act measures THE BINARY IT IS RUNNING (src/v1/stage0/src/target_invocation_host.rs
-    // observe_binary_inputs: current_exe, the `gunbc.d` beside it, the fingerprint unit that anchors
-    // the build start) and REFUSES one whose dep-info names inputs outside the worktree it stands in.
-    // So the dependent route's answer -- the build's binary as a verified blob reading out of the
-    // materialization store -- is exactly the case that guard cannot judge, and this operation takes
-    // NO dependency: it builds the seed in its own checkout, which is why the required gate lane
-    // resolves the same program as a path RELATIVE to the checkout (gunbc.gunbc_cli_command
-    // gunbc_test_command) instead of restoring one. The spelling is the build arm's exactly -- the
+    // PROGRAM here (`cargo run`). `gunbc test`'s first act compares the build-slice identity THE
+    // BINARY IT IS RUNNING carries against the same identity derived over the checkout it stands in
+    // (src/v1/stage0/src/target_invocation_host.rs observe_binary_provenance), so the dependent
+    // route's answer -- the build's binary as a verified blob reading out of the materialization
+    // store -- is now judged by the guard like any other binary (the RunClaims arm runs exactly
+    // that). This operation still takes NO dependency and builds the seed in its own checkout,
+    // because the required gate lane resolves the same program as a path RELATIVE to the checkout
+    // (gunbc.gunbc_cli_command gunbc_test_command); moving the gate subject onto the dependency is a
+    // change to that lane's shape, not to the guard. The spelling is the build arm's exactly -- the
     // host's cargo, --target-dir and not CARGO_TARGET_DIR (sccache hashes every CARGO_* into the
     // Rust key), -p v1-compiler --bin gunbc -- and the words of the CI test command itself.
     TestGateSubject { label } =>
