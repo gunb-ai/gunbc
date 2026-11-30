@@ -418,8 +418,28 @@ fn continuation_plan(obs: PriorExecutionObservation?) -> ContinuationPlan {
           // own commit record and settles it), not by inventing a 'legacy' reading the observation cannot
           // support: nothing in this observation can tell an owed-now capture from an old one, so the
           // decision refuses and waits rather than fabricating the distinction (DESIGN §5).
+          //
+          // BUT A SESSION THAT STANDS HAS NOT ENDED, SO NOTHING IS OWED TO CAPTURE. Whether capture is owed
+          // has one authority, gunbc.roadmap.roadmap_belt_obligation belt_attempt_obligation_outstanding:
+          // CaptureObligation is outstanding only once the PROVIDER reads terminal. A session whose recovery
+          // record stands -- a request the front could not serve (429/502/503/no response, recorded
+          // turn.request_pending) or an unexplained engine refusal awaiting its resume (turn.recovery_needed)
+          // -- ends on a non-terminal notice (roadmap_provider_events HarnessSessionRecoveryNotice keeps the
+          // state), so the commit lane never runs for it and its commit record never appears. Reading
+          // CaptureNotAttempted as owed there waited on a producer that is not owed to run: every lab worker
+          // whose turn drew a 429 sat refused here and was never re-delivered (srv1 lab 2026-11-29, four of
+          // five dispatches). The worker unit having exited (worker_terminal) is not the session ending; the
+          // recovery record says which it is, so it decides -- exactly as it does for CaptureAbsent.
           CaptureNotAttempted { reason } =>
-            Refuse { cause: CaptureOwed { reason }, reason: join(["the prior attempt ", prior.attempt_key, " has ended but its submission capture is still owed (", reason, "), so whether its branch holds a declared candidate has not been read; the belt's commit lane settles it, and CONTINUE waits for that capture rather than starting a new attempt from a branch head that would omit work the prior worker had not committed"], "") }
+            match recovery {
+              SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: _, wakes_made: _, last_delivery_at: _, resumable: _, interrupted_calls: _, resume_round: _ } =>
+                continuation_from_absent_capture(prior: prior, recovery: recovery)
+              SessionRecoveryPending { causes: _, resumes_made: _, wakes_made: _, interrupted_calls: _, resume_round: _ } =>
+                continuation_from_absent_capture(prior: prior, recovery: recovery)
+              SessionRecoveryNone => continuation_capture_owed(prior: prior, reason: reason)
+              SessionRecoveryMalformed { mismatch: _ } => continuation_capture_owed(prior: prior, reason: reason)
+              SessionRecoveryUnreadable { detail: _ } => continuation_capture_owed(prior: prior, reason: reason)
+            }
           CaptureForHead { capture: c } =>
             match c.submission.readiness {
               SubmissionBlocked =>
@@ -435,6 +455,11 @@ fn continuation_plan(obs: PriorExecutionObservation?) -> ContinuationPlan {
   }
 }
 
+
+// THE CAPTURE-OWED REFUSAL for a session that has ENDED with no commit record for its head.
+fn continuation_capture_owed(prior: PriorExecutionObservation, reason: String) -> ContinuationPlan {
+  Refuse { cause: CaptureOwed { reason }, reason: join(["the prior attempt ", prior.attempt_key, " has ended but its submission capture is still owed (", reason, "), so whether its branch holds a declared candidate has not been read; the belt's commit lane settles it, and CONTINUE waits for that capture rather than starting a new attempt from a branch head that would omit work the prior worker had not committed"], "") }
+}
 
 // THE NEXT FRESH RESUME ORDINAL -- THE ONE PLACE A RESUME ORDINAL IS MINTED, so the single ordinal authority
 // stays the decision itself (single_authority; #16376 made the slot set the authority for which worker ordinals an
