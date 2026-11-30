@@ -7,7 +7,7 @@ import v1.std.core {
   ExprData, ExprLiteral, ExprVar, ExprCall, ExprLet, ExprBlock, ExprLambda, ExprMatch, ExprForEach, ExprListLit,
   CallSemantics, ResolvedDirectCallSemantics, PlainCallSemantics, LookupCallSemantics, FunctionValueCallSemantics,
   CallTargetIdentity, SourceDeclarationCall, RuntimePrimitiveCall, LocallyBoundCall, CallableTargetUndetermined,
-  ResolvedCallFormal,
+  ResolvedCallFormal, DeclaredCallableIdentity, callable_identity, call_semantics_target,
   NewlineIndex,
   authored_name_at, expr_var_name_at, arg_value,
   let_value, let_body, let_binding_name_at, block_stmts,
@@ -38,8 +38,11 @@ import v1.compiler.infer_items { TypedModule }
 // THE ENCODING IS INJECTIVE. Every variable-length part is written as its length, a colon and its
 // text, so no two different structures can spell the same key.
 
+// `target` is the declaration or primitive the compiler resolved this call to. The consumer executes
+// that target, so the declaration the key names is the declaration that produces the value.
 type DemandKeyRow {
   call: Node
+  target: CallTargetIdentity
   key: String
   callees: List<String>
 }
@@ -128,7 +131,7 @@ fn demand_key_of_call(texpr: Node, cs: CallSemantics?, env: Map<String, NameKey>
           demand_key_join(
             tag: concat("c", demand_key_segment(s: owner), demand_key_segment(s: decl)),
             parts: demand_key_of_planned_args(texpr: texpr, plan: plan, env: env, si: si),
-            extra_callees: [concat(owner, ".", decl)]
+            extra_callees: [callable_identity(id: DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl })]
           )
         RuntimePrimitiveCall { primitive_name: name, projected_from: _ } =>
           demand_key_join(tag: concat("p", demand_key_segment(s: name)), parts: demand_key_of_positional_args(texpr: texpr, env: env, si: si), extra_callees: [])
@@ -182,7 +185,7 @@ fn demand_key_rows_of(texpr: Node, env: Map<String, NameKey>, si: Map<String, Ne
   match texpr.expr_data {
     ExprCall { call_semantics: cs, descent_evidence: _ } =>
       let here = match demand_key_of_call(texpr: texpr, cs: cs, env: env, si: si) {
-        Present { value: k } => [DemandKeyRow { call: texpr, key: k.key, callees: k.callees }]
+        Present { value: k } => [DemandKeyRow { call: texpr, target: call_semantics_target(cs: cs), key: k.key, callees: k.callees }]
         Absent => []
       }
       concat(here, texpr.children |> flat_map(c => demand_key_rows_of(texpr: c, env: env, si: si)))
