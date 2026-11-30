@@ -6461,8 +6461,10 @@ pub fn eval_call_memo_frame_exit(ctx: &InterpContext) {
 //
 // ADMISSION IS THE ONE EFFECT AUTHORITY. A row is keyed only when
 // `v1.compiler.infer_items` `item_is_effectful_callee` answers false for every source declaration the
-// key depends on, after the transitive expansion of `v1.compiler.infer_service`. A callee the registry
-// does not carry is not admitted. Runtime primitives have no effects, so they carry no check.
+// key depends on, after the transitive expansion of `v1.compiler.infer_service`, read from the
+// identity-keyed graph registry (`PreparedScopeIndexes` `declaration_item_registry`). A callee that
+// registry does not carry is not admitted, and the trace counts each refusal by its reason. Runtime
+// primitives have no effects, so they carry no check.
 //
 // SCOPE IS ONE EVALUATION. Values drain at the same frame exit as the eval-frame memo; a repeated key
 // across independent roots is the materialization ladder's decision, not this table's.
@@ -6472,7 +6474,8 @@ pub(crate) struct DemandShareKeys {
     // while this table lives.
     _rows: Vec<Rc<crate::v1_compiler_infer_demand_key::DemandKeyRow>>,
     admitted: u64,
-    withheld: u64,
+    withheld_effectful: u64,
+    withheld_unregistered: u64,
 }
 
 #[derive(Default)]
@@ -6491,27 +6494,37 @@ fn demand_share_keys(ctx: &InterpContext) -> Rc<DemandShareKeys> {
     }
     let mut by_call = HashMap::new();
     let mut rows = Vec::new();
-    let (mut admitted, mut withheld) = (0u64, 0u64);
+    let (mut admitted, mut withheld_effectful, mut withheld_unregistered) = (0u64, 0u64, 0u64);
     for module in ctx.modules.iter() {
         for row in
             crate::v1_compiler_infer_demand_key::demand_key_rows_of_module(module.clone()).iter()
         {
-            let pure = row.callees.iter().all(|callee| {
-                ctx.item_registry
-                    .get(callee)
-                    .map(|info| {
-                        !crate::v1_compiler_infer_items::item_is_effectful_callee(info.clone())
-                    })
-                    .unwrap_or(false)
-            });
+            let infos: Option<Vec<&Rc<ItemInfo>>> = row
+                .callees
+                .iter()
+                .map(|callee| ctx.indexes.declaration_item_registry.get(callee))
+                .collect();
+            let pure = match infos {
+                None => {
+                    withheld_unregistered += 1;
+                    false
+                }
+                Some(infos) => {
+                    let pure = infos.iter().all(|info| {
+                        !crate::v1_compiler_infer_items::item_is_effectful_callee((*info).clone())
+                    });
+                    if !pure {
+                        withheld_effectful += 1;
+                    }
+                    pure
+                }
+            };
             if pure {
                 by_call.insert(
                     Rc::as_ptr(&row.call) as usize,
                     Rc::<str>::from(row.key.as_str()),
                 );
                 admitted += 1;
-            } else {
-                withheld += 1;
             }
             rows.push(row.clone());
         }
@@ -6520,7 +6533,8 @@ fn demand_share_keys(ctx: &InterpContext) -> Rc<DemandShareKeys> {
         by_call,
         _rows: rows,
         admitted,
-        withheld,
+        withheld_effectful,
+        withheld_unregistered,
     });
     ctx.demand_share.borrow_mut().keys = Some(keys.clone());
     keys
@@ -6529,13 +6543,13 @@ fn demand_share_keys(ctx: &InterpContext) -> Rc<DemandShareKeys> {
 fn demand_share_frame_exit(ctx: &InterpContext) {
     let mut share = ctx.demand_share.borrow_mut();
     if std::env::var_os("GUNBC_DEMAND_SHARE_TRACE").is_some() {
-        let (admitted, withheld) = share
+        let (admitted, withheld_effectful, withheld_unregistered) = share
             .keys
             .as_ref()
-            .map(|k| (k.admitted, k.withheld))
-            .unwrap_or((0, 0));
+            .map(|k| (k.admitted, k.withheld_effectful, k.withheld_unregistered))
+            .unwrap_or((0, 0, 0));
         eprintln!(
-            "demand-share: keyed_sites_admitted={admitted} keyed_sites_withheld={withheld} \
+            "demand-share: keyed_sites_admitted={admitted} withheld_effectful={withheld_effectful} withheld_unregistered={withheld_unregistered} \
              distinct_values={} hits={} first_demands={} admitted_but_dispatched_effect={}",
             share.values.len(),
             share.hits,
@@ -7005,6 +7019,11 @@ fn derive_module_scope_fragment(
 pub struct PreparedScopeIndexes {
     pub modules: Rc<im::Vector<Rc<TypedModule>>>,
     pub item_registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+    // The graph registry itself, keyed on declaration identity (`v1.std.core` `callable_identity`).
+    // `item_registry` above is its leaf-keyed projection for bare-name resolution, where two
+    // declarations sharing a leaf name collapse to one; anything that asks about a DECLARATION,
+    // such as the demand share's effect admission, reads this map instead.
+    pub declaration_item_registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     fn_nodes: HashMap<String, Rc<Node>>,
     // Target selection belongs to scope preparation, once per declaration, not to each call.
@@ -7700,6 +7719,7 @@ impl InterpContext {
         Rc::new(PreparedScopeIndexes {
             modules: graph.modules.clone(),
             item_registry: bare_item_registry,
+            declaration_item_registry: graph.item_registry.clone(),
             source_indices,
             fn_nodes,
             fn_call_targets,
