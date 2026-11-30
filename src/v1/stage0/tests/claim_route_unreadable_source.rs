@@ -427,7 +427,9 @@ fn recursive_selection_records_the_target_of_a_linked_directory() {
         (stdout, fs::read_to_string(receipt).unwrap())
     };
     let (initial, reads) = run("initial.reads");
-    assert!(initial.contains("1 held, 0 did not hold, 0 unobserved"));
+    let first = format!("//test/claim/{name}/first:first HELD outcome=Pass ");
+    assert_eq!(initial.lines().count(), 1, "{initial}");
+    assert!(initial.contains(&first), "{initial}");
     assert!(reads.lines().any(|row| row == format!("dir {target}")));
 
     fs::write(
@@ -436,5 +438,10 @@ fn recursive_selection_records_the_target_of_a_linked_directory() {
     )
     .unwrap();
     let (extended, _) = run("extended.reads");
-    assert!(extended.contains("2 held, 0 did not hold, 0 unobserved"));
+    let second = format!("//test/claim/{name}/members/second:second HELD outcome=Pass ");
+    assert_eq!(extended.lines().count(), 2, "{extended}");
+    assert!(
+        extended.contains(&first) && extended.contains(&second),
+        "{extended}"
+    );
 }
