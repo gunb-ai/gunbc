@@ -4,7 +4,13 @@ import extdeps.systemd.loginctl { loginctl_sessions_reading, LoginctlSessions, L
 import std.types { NonEmptyStr, List, String }
 import gunbc.fleet.fleet_known_hosts_anchor { portable_remote_words }
 import extdeps.posix.test_utility { test_regular_file_command }
-import gunbc.compute.remote_build_admission_hold { remote_build_admission_hold_path }
+import gunbc.compute.remote_build_admission_hold { remote_build_admission_hold_path, admission_hold_text }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.command_runner { run_shell_command_capture }
+import extdeps.exec.command { ArgvCommand, LocalExec }
+import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
+import extdeps.crypto.hash { sha256sum_file_command }
+import extdeps.tools.gnu_coreutils { cat_command }
 import gunbc.host.pinned_upstream_file { pinned_file_installed_sha256, PinnedUpstreamFile, PinnedWholeFile }
 import gunbc.compute.vm_host_files { vm_host_pinned_files, VmHostFilesDeclared, VmHostFilesRefused }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
@@ -51,7 +57,7 @@ import gunbc.compute.remote_build_serving_setup {
 import extdeps.access.posix { file_mode_octal }
 import extdeps.rust.rustup { rustup_init_release, rustup_init_url }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_compute_ledger_group_name, fleet_posix_compute_ledger_group_gid }
-import gunbc.compute.remote_build_serving_converge { serving_rustup_init_version, serving_receipt_body, serving_assessment_receipt_text, converge_plan, ConvergeAction, ConvergeDecision, ConvergePlan, EnsureUserManagerLinger, InstallUserWorkSlice, ConvergeSettled, ConvergeUnhandled, ConvergeRefused, converge_kind_rank, converge_action_key, converge_order, converge_dedupe, converge_checkout_step, ConvergeStep, StepDone, StepFailed, converge_execute_with, ConvergeExecuted, ConvergeWriteOutcome, WriteSettled, WriteFailed, ConvergeWriteFailure, converge_apply_receipt_lines, ConvergeApplyTerminal, ApplySettled, ApplyRefused, ApplyUnhandled, ApplyStillNeedsWrites, user_work_slice_install_command_argv, serve_identity_document, serving_slice_cap_of_show, serving_slice_cap_unreachable_manager, serving_slice_cap_account_absent, serving_slice_cap_refused, serving_slice_leg_choice, ServingSliceLegChoice, SliceLegProvenAbsentCap, SliceLegReadSystemd, serving_slice_cap_of_exec, serving_slice_control_read, user_work_slice_show_command_argv, converge_install_binary, converge_draft, RestartUserManager, EnsureGroupMembership, EnsureAccount, EnsurePinnedFile, converge_pinned_digest_step, serving_leg_test_argv, serving_sha256_argv, serving_manager_main_pid_argv, serving_manager_status_argv, serving_manager_work_units_argv, serving_account_sessions_argv, serving_host_clock_argv, serving_manager_work_units_of_listing, serving_cat_sudo, converge_pinned_extract_argv }
+import gunbc.compute.remote_build_serving_converge { serving_rustup_init_version, serving_receipt_body, serving_assessment_receipt_text, converge_plan, ConvergeAction, ConvergeDecision, ConvergePlan, EnsureUserManagerLinger, InstallUserWorkSlice, ConvergeSettled, ConvergeUnhandled, ConvergeRefused, converge_kind_rank, converge_action_key, converge_order, converge_dedupe, converge_checkout_step, ConvergeStep, StepDone, StepFailed, converge_execute_with, ConvergeExecuted, ConvergeWriteOutcome, WriteSettled, WriteFailed, ConvergeWriteFailure, converge_apply_receipt_lines, ConvergeApplyTerminal, ApplySettled, ApplyRefused, ApplyUnhandled, ApplyStillNeedsWrites, user_work_slice_install_command_argv, serve_identity_document, serving_slice_cap_of_show, serving_slice_cap_unreachable_manager, serving_slice_cap_account_absent, serving_slice_cap_refused, serving_slice_leg_choice, ServingSliceLegChoice, SliceLegProvenAbsentCap, SliceLegReadSystemd, serving_slice_cap_of_exec, serving_slice_control_read, user_work_slice_show_command_argv, converge_install_binary, converge_draft, RestartUserManager, EnsureGroupMembership, EnsureAccount, EnsurePinnedFile, converge_pinned_digest_step, serving_leg_test_argv, serving_sha256_argv, serving_manager_main_pid_argv, serving_manager_status_argv, serving_manager_work_units_argv, serving_account_sessions_argv, serving_host_clock_argv, serving_manager_work_units_of_listing, converge_pinned_extract_argv, converge_readback_step, converge_bytes_readback_step, serving_local_first_token }
 import gunbc.compute.unit_bounds { user_work_slice_cgroup_admission, SliceCapped, SliceUncapped, SliceUnknown }
 import extdeps.languages.json.emit { JsonString }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member, JsonMemberFound }
@@ -1708,7 +1714,7 @@ fn plain_route_leg_argvs(d: RemoteBuildServingDesired) -> List<List<String>> {
       serving_manager_status_argv(pid: "3717"),
       serving_manager_work_units_argv(uid: d.account_uid),
       serving_account_sessions_argv(account: d.account_name as NonEmptyStr),
-      serving_cat_sudo(hold),
+      serving_sha256_argv(path: hold),
       serving_leg_test_argv(probe: test_regular_file_command(path: hold)),
       serving_sha256_argv(path: concat(stage, "/fetched")),
       serving_sha256_argv(path: concat(stage, "/release-v1.16.1-aarch64/firecracker-v1.16.1-aarch64")),
@@ -1762,6 +1768,74 @@ test fn the_archive_member_extract_names_only_its_member() -> Bool {
   match last(argv) {
     Present { value: m } => m == "release-v1.16.1-aarch64/firecracker-v1.16.1-aarch64" && any(argv, w => w == "--") && any(argv, w => w == "/tmp/s/fetched")
     Absent => false
+  }
+}
+
+// ── THE ADMISSION HOLD'S WRITE-THEN-READBACK, THROUGH THE REAL SHELL SINK (fleet-converge run 46389128225) ──
+// The hold's text ends in a newline, and every captured stream the seed's shell sink hands back is trimmed
+// (gunbc.recurring_failure_mode captured_stream_text_trimmed_without_a_declared_trim). These claims write the
+// hold's real text to a local file with the call the write uses (Filesystem.Write), then run the readback's
+// own command through run_shell_command_capture on LocalExec, which drains through the same sink as the ssh
+// leg. What they cannot run is the ssh leg itself (no host in a claim), nor its `sudo -n` prefix.
+fn hold_claim_staged_path() -> String { "target/test-claim-admission-hold.staged" }
+fn hold_claim_installed_path() -> String { "target/test-claim-admission-hold.installed" }
+
+// What the readback's command reads from a local file, through the sink: the trimmed stdout as the leg would
+// carry it, or a refusal naming the exit.
+fn hold_claim_local_read(argv: ArgvCommand) -> ObservationAttempt<String, ServingLegFailure> {
+  match run_shell_command_capture(command: argv, transport: LocalExec) {
+    ProcessOutputPresent { text: t } => ObservationEstablished { observed: t }
+    ProcessOutputAbsent => ObservationEstablished { observed: "" }
+    ProcessRefused { exit_code: c, stderr: _ } => ObservationRefused { cause: ServingLegFailure { item: "local", cause: concat("exit ", to_string(c)) } }
+  }
+}
+
+// Stage the hold's text and "install" the given bytes, then read back the way the converge does now: the
+// staged file's sha256 against the installed file's sha256, both first tokens of `sha256sum` through the sink.
+fn hold_claim_sha_readback(installed: String) -> ConvergeStep {
+  let content = admission_hold_text(expires_at: 1796031380)
+  let staged = Filesystem.Write(path: hold_claim_staged_path(), content: content)
+  let put = Filesystem.Write(path: hold_claim_installed_path(), content: installed)
+  if staged.success == false || put.success == false {
+    StepFailed { cause: "the claim could not write its local files" }
+  } else {
+    let read = match serving_local_first_token(cmd: sha256sum_file_command(path: hold_claim_installed_path())) {
+      Present { value: d } => ObservationEstablished { observed: d }
+      Absent => ObservationRefused { cause: ServingLegFailure { item: "local", cause: "no sha256 token" } }
+    }
+    converge_bytes_readback_step(what: "admission hold", staged_sha256: serving_local_first_token(cmd: sha256sum_file_command(path: hold_claim_staged_path())), read: read)
+  }
+}
+
+// GREEN: the installed bytes are the staged bytes, newline included, and the sha readback says done.
+test fn the_admission_hold_reads_back_equal_through_the_sha_route() -> Bool {
+  match hold_claim_sha_readback(installed: admission_hold_text(expires_at: 1796031380)) {
+    StepDone => true
+    StepFailed { cause: _ } => false
+  }
+}
+
+// DISCRIMINATOR: installed bytes that differ from the staged ones ONLY by the trailing newline read back
+// different. That is the difference the cat route cannot see at all.
+test fn a_hold_missing_its_newline_reads_back_different_through_the_sha_route() -> Bool {
+  match hold_claim_sha_readback(installed: "expires_at=1796031380") {
+    StepDone => false
+    StepFailed { cause: c } => string_contains(s: c, pattern: "admission hold sha256 read back different")
+  }
+}
+
+// WHY THE CAT ROUTE IS NOT USED, KEPT AS THE CONTROL OF THE SINK FACT: the exact bytes the write installs, read
+// with `cat` through the sink and compared to the text written, read back different. This is main's comparison
+// before the fix (the RED of run 46389128225). When the sink carries its bytes exactly, this claim turns red and
+// the failure-mode row's trigger has fired.
+test fn the_hold_read_back_by_cat_through_the_shell_sink_loses_its_newline() -> Bool {
+  let content = admission_hold_text(expires_at: 1796031380)
+  let put = Filesystem.Write(path: hold_claim_installed_path(), content: content)
+  if put.success == false { false } else {
+    match converge_readback_step(what: "admission hold", read: hold_claim_local_read(argv: cat_command(path: hold_claim_installed_path())), want: content) {
+      StepDone => false
+      StepFailed { cause: c } => c == "admission hold read back different from the installed value"
+    }
   }
 }
 
@@ -3543,6 +3617,9 @@ fn run_remote_build_serving_converge_witness() -> ProcessExit {
     check_or_name(name: "the_unit_listing_keeps_only_work_units", held: the_unit_listing_keeps_only_work_units()),
     check_or_name(name: "the_archive_member_extract_names_only_its_member", held: the_archive_member_extract_names_only_its_member()),
     check_or_name(name: "the_diagnostic_ledger_prints_the_kvm_probe_beside_a_stale_credential", held: the_diagnostic_ledger_prints_the_kvm_probe_beside_a_stale_credential()),
+    check_or_name(name: "the_admission_hold_reads_back_equal_through_the_sha_route", held: the_admission_hold_reads_back_equal_through_the_sha_route()),
+    check_or_name(name: "a_hold_missing_its_newline_reads_back_different_through_the_sha_route", held: a_hold_missing_its_newline_reads_back_different_through_the_sha_route()),
+    check_or_name(name: "the_hold_read_back_by_cat_through_the_shell_sink_loses_its_newline", held: the_hold_read_back_by_cat_through_the_shell_sink_loses_its_newline()),
     check_or_name(name: "a_work_unit_that_cannot_open_kvm_refuses_the_host", held: a_work_unit_that_cannot_open_kvm_refuses_the_host()),
     check_or_name(name: "an_unread_kvm_probe_refuses", held: an_unread_kvm_probe_refuses()),
     check_or_name(name: "the_account_sessions_reading_never_reads_a_failure_as_idle", held: the_account_sessions_reading_never_reads_a_failure_as_idle()),
