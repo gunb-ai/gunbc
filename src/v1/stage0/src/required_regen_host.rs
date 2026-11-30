@@ -705,7 +705,7 @@ pub fn run_required_regen_scoped(
         generated_product_roles,
     ) = convergence_surface_roles(&workspace, &convergence_roots, &packages)?;
     report_cgroup_memory_diagnostic("child.after_surface_roles");
-    let producer_seed_digest = current_exe_digest()?;
+    let producer_seed_digest = running_image_digest()?;
     let candidate_tree_id = format!("{candidate_dir_rel}:{candidate_digest}");
     // This is the writer's own exact artifact population, including non-Rust products such as
     // the crate manifest.  It is deliberately distinct from `selected_basenames`, whose authority
@@ -4243,6 +4243,7 @@ const STAGE0_SRC_REL: &str = "src/v1/stage0/src";
 const STAGE0_CRATE_REL: &str = "src/v1/stage0";
 
 struct CargoBuildObservation {
+    target: String,
     compiled_crates: u64,
     compiled_packages: Vec<String>,
     /// cargo's own fingerprint log lines for this build (`CARGO_LOG=cargo::core::compiler::
@@ -6385,8 +6386,38 @@ fn compose_seed_build_cost(
     Ok((this_image_crates + c.compiled_crates, marks))
 }
 
+// During the bootstrap transition, CI may still enter through the predecessor
+// executable. Children and Cargo must use the protocol of the image driving the round.
+fn seed_cli_name() -> Result<&'static str, String> {
+    let path = current_exe_on_disk()?;
+    match path.file_name().and_then(|name| name.to_str()) {
+        Some("gunbc") => Ok("gunbc"),
+        Some("claim_executor") => Ok("claim_executor"),
+        _ => Err(format!("unrecognized seed executable: {}", path.display())),
+    }
+}
+
+fn stage0_argv(operation: &str, predecessor_flag: &str) -> Result<Vec<String>, String> {
+    Ok(if seed_cli_name()? == "gunbc" {
+        vec!["stage0".to_string(), operation.to_string()]
+    } else {
+        vec![predecessor_flag.to_string()]
+    })
+}
+
+// Cargo may use a custom target directory, and the invoking gunbc may be installed elsewhere.
+static BUILT_SEED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+fn built_seed_path() -> Result<&'static Path, String> {
+    BUILT_SEED
+        .get()
+        .map(PathBuf::as_path)
+        .ok_or_else(|| "no seed build artifact observed".to_string())
+}
+
 fn seed_cargo_build(workspace: &Path, label: &str) -> Result<CargoBuildObservation, String> {
     v1_rt::trace_mark(format!("{label}.begin"));
+    let target = seed_cli_name()?;
     let output = Command::new("cargo")
         // `--color never`: the compiled-crate count below parses cargo's `Compiling` lines, and an
         // inherited CARGO_TERM_COLOR=always (every workflow sets it) prefixes them with escape
@@ -6396,8 +6427,9 @@ fn seed_cargo_build(workspace: &Path, label: &str) -> Result<CargoBuildObservati
             "--release",
             "--color",
             "never",
+            "--message-format=json-render-diagnostics",
             "--bin",
-            "claim_executor",
+            target,
         ])
         // Ask cargo WHY it rebuilt each unit. The guard below reads `Compiling` lines and can name
         // the packages a scoped rebuild touched, but a refusal that names only them leaves the
@@ -6439,7 +6471,26 @@ fn seed_cargo_build(workspace: &Path, label: &str) -> Result<CargoBuildObservati
         .filter(|line| line.contains("fingerprint"))
         .map(|line| line.trim().to_string())
         .collect();
+    let executable = output
+        .stdout
+        .split(|b| *b == b'\n')
+        .filter_map(|line| {
+            let message: serde_json::Value = serde_json::from_slice(line).ok()?;
+            if message["reason"] != "compiler-artifact" || message["target"]["name"] != target {
+                return None;
+            }
+            message["executable"].as_str().map(PathBuf::from)
+        })
+        .last()
+        .ok_or_else(|| format!("cargo build ({label}) reported no executable for {target}"))?;
+    if BUILT_SEED.get_or_init(|| executable.clone()) != &executable {
+        return Err(format!(
+            "cargo changed seed output path during regeneration: {}",
+            executable.display()
+        ));
+    }
     Ok(CargoBuildObservation {
+        target: target.to_string(),
         compiled_crates,
         compiled_packages,
         fingerprint_reasons,
@@ -6503,7 +6554,7 @@ fn running_image_digest() -> Result<String, String> {
 }
 
 fn current_exe_digest() -> Result<String, String> {
-    let on_disk = current_exe_on_disk()?;
+    let on_disk = built_seed_path()?;
     let bytes = fs::read(&on_disk).map_err(|e| format!("read {}: {e}", on_disk.display()))?;
     Ok(bytes_digest(&bytes))
 }
@@ -7111,7 +7162,10 @@ fn partition_move_explanation_child(
     source_roots: &[String],
     liveness: &SupervisedSubjectModel,
 ) -> Result<PartitionMoveExplanationReceipt, String> {
-    let mut mode = vec!["--regen-partition-move-explanation".to_string()];
+    let mut mode = stage0_argv(
+        "regen-partition-move-explanation",
+        "--regen-partition-move-explanation",
+    )?;
     for root in source_roots {
         mode.push("--source-root".to_string());
         mode.push(root.clone());
@@ -7215,7 +7269,7 @@ fn emission_scope_in_child(
     source_roots: &[String],
     liveness: &SupervisedSubjectModel,
 ) -> Result<RegenEmissionScope, String> {
-    let mut mode = vec!["--regen-emission-scope".to_string()];
+    let mut mode = stage0_argv("regen-emission-scope", "--regen-emission-scope")?;
     for root in source_roots {
         mode.push("--source-root".to_string());
         mode.push(root.clone());
@@ -7409,7 +7463,7 @@ fn checkpoint_subject_child(
 ) -> Result<RegenConvergenceCheckpointSubject, String> {
     match answer_in_child::<CheckpointSubjectReceipt>(
         workspace,
-        &["--regen-checkpoint-subject".to_string()],
+        &stage0_argv("regen-checkpoint-subject", "--regen-checkpoint-subject")?,
         CHECKPOINT_SUBJECT_RECEIPT_REL,
         liveness,
     )? {
@@ -7529,9 +7583,12 @@ fn partition_move_rebuild(
 /// drifted population of the loop (another install and rebuild), never a terminal refusal. A
 /// producer that exits nonzero WITHOUT naming a drifted file did not observe, and refuses.
 fn built_seed_boundary_drift(workspace: &Path) -> Result<Vec<String>, String> {
-    let on_disk = current_exe_on_disk()?;
+    let on_disk = built_seed_path()?;
     let output = Command::new(&on_disk)
-        .arg("--emit-partition-crates")
+        .args(stage0_argv(
+            "emit-partition-crates",
+            "--emit-partition-crates",
+        )?)
         .current_dir(workspace)
         .output()
         .map_err(|e| {
@@ -7588,9 +7645,17 @@ fn install_built_seed_boundary(
         .map(|path| (path.clone(), workspace.join(path)))
         .collect::<Vec<_>>();
     journal_paths_for_subject(workspace, &entries, subject)?;
-    let on_disk = current_exe_on_disk()?;
+    let on_disk = built_seed_path()?;
     let status = Command::new(&on_disk)
-        .args(["--emit-partition-crates", "--write"])
+        .args(stage0_argv(
+            "emit-partition-crates",
+            "--emit-partition-crates",
+        )?)
+        .arg(if seed_cli_name()? == "gunbc" {
+            "--wet"
+        } else {
+            "--write"
+        })
         .current_dir(workspace)
         .output()
         .map_err(|e| {
@@ -7663,8 +7728,8 @@ fn partitioned_rebuild_from_installed(
     Ok(observation)
 }
 
-fn next_pass_executable_digest(workspace: &Path) -> Result<String, String> {
-    let executable = workspace.join("target/release/claim_executor");
+fn next_pass_executable_digest() -> Result<String, String> {
+    let executable = built_seed_path()?;
     fs::read(&executable)
         .map(|bytes| bytes_digest(&bytes))
         .map_err(|e| {
@@ -7736,7 +7801,7 @@ fn run_built_seed_regen(
             )
         })?;
     }
-    let on_disk = current_exe_on_disk()?;
+    let on_disk = built_seed_path()?;
     // The admitted side carries the executable-digest spelling (`current_exe_digest`,
     // `next_pass_executable_digest`); the tagged file digest (`path_digest`) spells the same
     // bytes differently, and this gate compared them verbatim -- unpassable since #9771.
@@ -7749,7 +7814,7 @@ fn run_built_seed_regen(
             on_disk.display()
         ));
     }
-    let mut argv: Vec<String> = vec!["--required-regen".to_string()];
+    let mut argv: Vec<String> = stage0_argv("check-generation", "--required-regen")?;
     if affected_scope {
         argv.push("--regen-emission-scope-carried".to_string());
     }
@@ -9005,11 +9070,11 @@ fn convergence_plan_from_model(
         (Some("changed".to_string()), changed_value),
         (
             Some("build_target".to_string()),
-            str_value("claim_executor"),
+            str_value(seed_cli_name()?),
         ),
         (
             Some("build_invocation".to_string()),
-            str_value("cargo build --release --bin claim_executor"),
+            str_value(format!("cargo build --release --bin {}", seed_cli_name()?)),
         ),
     ];
     let outcome = v1_interpreter::with_active_context(&ctx, || {
@@ -9186,7 +9251,7 @@ fn install_convergence_stage(
             }
             None => partitioned_rebuild_from_installed(workspace, &actuation),
         },
-        || next_pass_executable_digest(workspace),
+        next_pass_executable_digest,
     )?;
     Ok((receipt, partition_move.is_some()))
 }
@@ -9358,8 +9423,8 @@ where
         surfaces,
         deferred_surfaces: Vec::new(),
         dependency_closure_id: dependency_closure_id.to_string(),
-        build_target: "claim_executor".to_string(),
-        build_invocation: "cargo build --release --bin claim_executor".to_string(),
+        build_invocation: format!("cargo build --release --bin {}", build.target),
+        build_target: build.target,
         build_terminal: RegenConvergenceBuildTerminalReceipt::Passed,
         build_compiled_crates: build.compiled_crates,
         build_packages: build.compiled_packages,
@@ -9862,6 +9927,20 @@ pub fn run_regen_round_cost(
     // reads the scope this image decided (`carried_emission_scope`), which a base older than P2a cannot
     // do. A pull-request run's base is main and carries it, but a manual dispatch names any base, so
     // the owning image refuses here, before recovery, bootstrap or re-exec.
+    if base_mirror && handoff_in.is_none() && seed_cli_name()? == "gunbc" {
+        let base = std::env::var(REGEN_ROUND_COST_BASE_MIRROR_ENV)
+            .map_err(|_| format!("--base-mirror requires {REGEN_ROUND_COST_BASE_MIRROR_ENV}"))?;
+        let fork = fork_point_of_base(&workspace, base.trim())?;
+        scoped_round_git(
+            &workspace,
+            &[
+                "cat-file",
+                "-e",
+                &format!("{fork}:src/v1/stage0/src/cli_run/stage0_command.rs"),
+            ],
+        )
+        .map_err(|error| format!("base {fork} predates the gunbc heal command: {error}"))?;
+    }
     if affected_scope && base_mirror && handoff_in.is_none() {
         let base = std::env::var(REGEN_ROUND_COST_BASE_MIRROR_ENV).ok();
         scoped_round_base_admission(&workspace, base.as_deref(), SCOPED_ROUND_PROTOCOL_FLOOR)?;
@@ -10080,7 +10159,7 @@ pub fn run_regen_round_cost(
             // which composes it into the receipt exactly once.
             use std::os::fd::AsRawFd;
             use std::os::unix::process::CommandExt;
-            let on_disk = current_exe_on_disk()?;
+            let on_disk = built_seed_path()?;
             // `carry.built_exe` is the build-output digest; the descriptor we exec must match
             // it before the exec, and the carry is never re-identified from the open.
             let (target, target_digest) = open_exec_target(&on_disk)?;
@@ -10264,7 +10343,7 @@ pub fn run_regen_round_cost(
             let rebuilt =
                 install_built_seed_boundary(&workspace, &boundary_drift, round_subject.as_ref())
                     .and_then(|()| seed_cargo_build(&workspace, "round.rebuild_from_boundary"))
-                    .and_then(|_| next_pass_executable_digest(&workspace));
+                    .and_then(|_| next_pass_executable_digest());
             match rebuilt {
                 Ok(digest) => current_seed_digest = digest,
                 Err(failure) => {

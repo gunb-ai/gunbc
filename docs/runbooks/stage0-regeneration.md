@@ -1,0 +1,32 @@
+# Regenerating the stage0 mirrors
+
+Use a release build of the compiler from the checkout you want to check. Run one regeneration at a time per worktree. The candidate, receipt and transaction journal have workspace-relative paths.
+
+```sh
+cargo build --release --bin gunbc
+target/release/gunbc heal --dry-run
+```
+
+A plain `gunbc heal` does the same check. The command compiles the seed sources, emits candidate Rust, normalizes it and compares it with the tracked mirrors. A drift verdict exits unsuccessfully and leaves the generated candidate under `target/stage0-regen-candidate/`. Inspect the named differences and `target/stage0-regen-receipt.json`. A compiler refusal means emission could not finish. Fix the reported source or bootstrap incompatibility before trying again.
+
+To install a repair, use the wet mode in a worktree dedicated to the change.
+
+```sh
+target/release/gunbc heal --wet
+git diff --stat
+```
+
+The repair journals the tracked files it needs to change, installs a candidate, rebuilds the seed and uses that compiler for the next emission. It checks whether the compiler reproduces its own mirrors. Changing an emitter can require another generation because the first candidate was produced by the preceding compiler. The transaction receipt is `target/regen-convergence-transaction.json`. Review the resulting diff along with the receipt. Publishing a repair belongs to the CI workflow.
+
+## Scope and cost
+
+Add `--affected-scope` to check or repair the mirrors selected for a **committed** change. A successful `no_affected_mirrors` receipt means the change selected no mirrors. A whole-population check that reaches equality reports `first_generation_equal=true`. These observations answer different questions. The CI base-mirror mode also requires `--wet` and the PR base commit in `HEAL_BASE_MIRROR_COMMIT`. It bootstraps from the fork point, so that checkout must already support the command that will be re-executed.
+
+On the recorded final local check for #17308, the full comparison covered 176 mirrors and took 33m56s. The check resolves and typechecks the seed, emits Rust and normalizes the result. Rustfmt has a persistent on-disk cache under `target/stage0-regen-rustfmt-cache/`, and Cargo reuses compiled artifacts. Each newly launched compiler still builds its in-memory resolved program. A formatter cache hit therefore saves only the formatting part. A repair may also pay for one or more seed rebuilds. Timings depend on the change, scope, machine and load.
+
+## Where the process lives
+
+- [CLI schema](../../dag/gunbc/cli_dispatch_surface.dag) declares the commands and flags.
+- [Heal workflow](../../dag/gunbc/heal_workflow.dag) owns the CI job that bootstraps and publishes a PR repair.
+- [Regeneration model](../../src/v2/workflow/required_regen.dag) and [convergence transaction](../../src/v2/workflow/regen_convergence_transaction.dag) describe scope, generations and the evidence for an install.
+- [Seed host](../../src/v1/stage0/src/required_regen_host.rs) performs filesystem, Cargo, compiler-subprocess and comparison operations.
