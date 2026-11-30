@@ -224,7 +224,7 @@ import extdeps.package_managers.apt {
   AptGetInstallCommandRefused,
 }
 import extdeps.tools { CliTool, apt_binary_path_of }
-import extdeps.tools.curl { curl_cli_tool, curl_bmcweb_session_login_command, curl_localhost_max_time }
+import extdeps.tools.curl { curl_cli_tool, curl_bmcweb_session_login_command, curl_localhost_max_time, curl_file_download_command, CurlDownloadShowingErrors }
 import extdeps.http.client
 import extdeps.http.client { http_client_get_argv, http_client_max_time_flag }
 import extdeps.languages.json.parse { json_text_parseable }
@@ -3094,12 +3094,10 @@ fn websocat_stage_download(
       transport: transport,
       workdir: "/",
       bin_path: curl_path,
-      args: [
-        "-fsSL",
-        srv3_actuator_toolchain_websocat_release_download_url(),
-        "-o",
-        install_path,
-      ],
+      args: curl_file_download_command(
+        url: srv3_actuator_toolchain_websocat_release_download_url(),
+        destination: install_path, mode: CurlDownloadShowingErrors,
+      ).arguments,
     ),
   ) {
     WebsocatAlreadySatisfied => Srv3PredicateHolds

@@ -1,0 +1,32 @@
+module test.claim.curl_file_download_witness
+
+import std.types { Bool }
+import extdeps.exec.command { argv_words }
+import extdeps.tools.curl {
+  curl_download_command, curl_file_download_command, CurlDownloadShowingErrors, CurlRetryingDownload,
+}
+
+test fn quiet_download_follows_redirects_and_fails_on_http_errors() -> Bool {
+  argv_words(command: curl_download_command(url: "https://example.test/artifact", destination: "out | file")) ==
+    ["curl", "-fsL", "-o", "out | file", "https://example.test/artifact"]
+}
+
+test fn download_diagnostics_and_progress_follow_the_callers_mode() -> Bool {
+  argv_words(command: curl_file_download_command(
+    url: "https://example.test/key", destination: "key", mode: CurlDownloadShowingErrors,
+  )) == ["curl", "-fsSL", "https://example.test/key", "-o", "key"]
+    && argv_words(command: curl_file_download_command(
+      url: "https://example.test/image", destination: "image", mode: CurlRetryingDownload { retries: 3 },
+    )) == ["curl", "-fL", "--retry", "3", "-o", "image", "https://example.test/image"]
+}
+
+test fn option_looking_urls_and_destinations_are_values() -> Bool {
+  argv_words(command: curl_download_command(url: "--version", destination: "-o")) ==
+    ["curl", "-fsL", "-o", "-o", "--url", "--version"]
+    && argv_words(command: curl_file_download_command(
+      url: "-s", destination: "--help", mode: CurlDownloadShowingErrors,
+    )) == ["curl", "-fsSL", "--url", "-s", "-o", "--help"]
+    && argv_words(command: curl_file_download_command(
+      url: "-L", destination: "-file", mode: CurlRetryingDownload { retries: 0 },
+    )) == ["curl", "-fL", "--retry", "0", "-o", "-file", "--url", "-L"]
+}
