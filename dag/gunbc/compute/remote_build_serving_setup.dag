@@ -1951,6 +1951,37 @@ fn serving_leg_bool_text(a: ObservationAttempt<Bool, ServingLegFailure>) -> Stri
   }
 }
 
+// THE USER MANAGER'S THREE READINGS, each on its own ledger line whatever the assessment made of them. The
+// /dev/kvm probe in particular is printed even when the stale-credential deviation is the one the plan acts
+// on: the deviation names only the missing groups, and after the restart the probe's Established{true} is
+// the evidence the credential landed.
+fn serving_user_manager_groups_text(o: ServingObserved) -> String {
+  match o.user_manager_groups {
+    ObservationRefused { cause: c } => concat("Refused{", c.cause, "}")
+    ObservationEstablished { observed: UserManagerNotRunning } => "NotRunning"
+    ObservationEstablished { observed: UserManagerRunning { gids, live_work_units: _, kvm_from_work_unit: _ } } => concat("Running{gids=", join(map(gids, g => to_string(g)), " "), "}")
+  }
+}
+
+fn serving_user_manager_work_units_text(o: ServingObserved) -> String {
+  match o.user_manager_groups {
+    ObservationRefused { cause: _ } => "NotRead{the manager was not read}"
+    ObservationEstablished { observed: UserManagerNotRunning } => "NotRead{no manager is running}"
+    ObservationEstablished { observed: UserManagerRunning { gids: _, live_work_units: units, kvm_from_work_unit: _ } } => match units {
+      ObservationEstablished { observed: us } => concat("Established{", join(us, ","), "}")
+      ObservationRefused { cause: c } => concat("Refused{", c.cause, "}")
+    }
+  }
+}
+
+fn serving_user_manager_kvm_text(o: ServingObserved) -> String {
+  match o.user_manager_groups {
+    ObservationRefused { cause: _ } => "NotProbed{the manager was not read}"
+    ObservationEstablished { observed: UserManagerNotRunning } => "NotProbed{no manager is running}"
+    ObservationEstablished { observed: UserManagerRunning { gids: _, live_work_units: _, kvm_from_work_unit: k } } => serving_leg_bool_text(a: k)
+  }
+}
+
 fn serving_leg_str_text(a: ObservationAttempt<String, ServingLegFailure>) -> String {
   match a {
     ObservationEstablished { observed: v } => concat("Established{\"", v, "\"}")
@@ -2047,7 +2078,13 @@ fn serving_diagnostic_ledger_text(host_name: String, d: RemoteBuildServingDesire
           line("account", serving_leg_str_text(a: o.passwd))),
         line("group.members", serving_leg_str_text(a: o.group))),
       line("authorized_keys.forced_command", serving_leg_redacted_str_text(a: o.authorized_keys))),
-    line("host.arch", serving_leg_str_text(a: o.target_arch)),
+    concat(
+      line("host.arch", serving_leg_str_text(a: o.target_arch)),
+      concat(
+        line("user_manager.groups", serving_user_manager_groups_text(o: o)),
+        concat(line("user_manager.work_units", serving_user_manager_work_units_text(o: o)), line("user_manager.kvm", serving_user_manager_kvm_text(o: o))),
+      ),
+    ),
   )
   let dev_lines = map(serving_assessment_deviation_list(a: a), x => concat("  DEV ", serving_deviation_text(dev: x), "\n"))
   let unk_lines = map(serving_assessment_unknown_list(a: a), u => concat("  UNREAD ", u.item, ": ", u.cause, "\n"))

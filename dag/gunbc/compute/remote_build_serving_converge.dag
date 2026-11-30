@@ -167,7 +167,7 @@ fn serving_leg_read(item: String, target: SshTarget, context: FleetSshExecutionC
 fn serving_leg_test(elevation: ObservationAttempt<Bool, ServingLegFailure>, item: String, target: SshTarget, context: FleetSshExecutionContext, probe: ArgvCommand) -> ObservationAttempt<Bool, ServingLegFailure> {
   match elevation {
     ObservationRefused { cause: _ } => ObservationRefused { cause: ServingLegFailure { item: item, cause: "sudo -n refused" } }
-    ObservationEstablished { observed: _ } => match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg, target: target, context: context, argv: sudo_elevate_argv(command: argv_words(command: probe))) {
+    ObservationEstablished { observed: _ } => match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg, target: target, context: context, argv: serving_leg_test_argv(probe: probe)) {
       TypedArgvExecRefused { reason: reason } => ObservationRefused { cause: ServingLegFailure { item: item, cause: concat("ssh refused: ", reason) } }
       TypedArgvExecOverran { deadline: d } => ObservationRefused { cause: ServingLegFailure { item: item, cause: concat("ssh refused: ", typed_argv_exec_overran_reason(leg_hint: "remote build serving", deadline: d)) } }
       TypedArgvExecConverged { result: r } => match r.exit_code == 0 {
@@ -266,7 +266,42 @@ fn serving_leg_first_token(item: String, target: SshTarget, context: FleetSshExe
 }
 
 fn serving_leg_sha256(item: String, target: SshTarget, context: FleetSshExecutionContext, path: String) -> ObservationAttempt<String, ServingLegFailure> {
-  serving_leg_first_token(item: item, target: target, context: context, argv: sudo_elevate_argv(command: argv_words(command: sha256sum_file_command(path: path))))
+  serving_leg_first_token(item: item, target: target, context: context, argv: serving_sha256_argv(path: path))
+}
+
+// THE ARGV THE PLAIN-ROUTE LEGS SEND, named so each leg and the claim that its words pass the portable-word
+// gate (gunbc.fleet.fleet_known_hosts_anchor portable_remote_words) read one spelling. The plain route refuses
+// a leg whose words leave that alphabet before it runs, so an argv here that carries a glob or a format
+// character never executes on any host; such an argv rides the POSIX-quoted route instead (serving_leg_stat,
+// converge_host_epoch_seconds).
+fn serving_leg_test_argv(probe: ArgvCommand) -> List<String> {
+  sudo_elevate_argv(command: argv_words(command: probe))
+}
+
+fn serving_sha256_argv(path: String) -> List<String> {
+  sudo_elevate_argv(command: argv_words(command: sha256sum_file_command(path: path)))
+}
+
+fn serving_manager_main_pid_argv(uid: Int) -> List<String> {
+  systemctl_show_property_argv(unit: systemd_user_manager_unit(uid: uid), property: MainPID)
+}
+
+fn serving_manager_status_argv(pid: String) -> List<String> {
+  argv_words(command: cat_command(path: procfs_pid_file_path(pid: pid, file: "status")))
+}
+
+fn serving_manager_work_units_argv(uid: Int) -> List<String> {
+  sudo_elevate_argv(command: systemctl_list_user_units_for_uid_argv(uid: uid))
+}
+
+fn serving_account_sessions_argv(account: NonEmptyStr) -> List<String> {
+  argv_words(command: loginctl_show_user_sessions_command(subject: account))
+}
+
+// The host clock for the admission hold's expiry. `date -u +%s` carries `+` and `%`, which the plain route
+// refuses, so it rides the POSIX-quoted route.
+fn serving_host_clock_argv() -> List<String> {
+  argv_words(command: date_utc_epoch_seconds_command())
 }
 
 // The checkout's revision, read AS ITS OWNER so git does not refuse a repo owned by another user
@@ -639,7 +674,7 @@ fn serving_leg_user_manager_groups(target: SshTarget, context: FleetSshExecution
   let item = "user_manager.groups"
   match uid {
     Absent => ObservationRefused { cause: ServingLegFailure { item: item, cause: "account uid unknown; the manager unit is not locatable" } }
-    Present { value: u } => match serving_leg_read(item: item, target: target, context: context, argv: systemctl_show_property_argv(unit: systemd_user_manager_unit(uid: u), property: MainPID)) {
+    Present { value: u } => match serving_leg_read(item: item, target: target, context: context, argv: serving_manager_main_pid_argv(uid: u)) {
       ObservationRefused { cause: c } => ObservationRefused { cause: c }
       ObservationEstablished { observed: out } => {
         let pid = trim(s: out)
@@ -648,7 +683,7 @@ fn serving_leg_user_manager_groups(target: SshTarget, context: FleetSshExecution
         } else if pid == "" {
           ObservationRefused { cause: ServingLegFailure { item: item, cause: "systemctl show printed no MainPID" } }
         } else {
-          match serving_leg_read(item: item, target: target, context: context, argv: argv_words(command: cat_command(path: procfs_pid_file_path(pid: pid, file: "status")))) {
+          match serving_leg_read(item: item, target: target, context: context, argv: serving_manager_status_argv(pid: pid)) {
             ObservationRefused { cause: c } => ObservationRefused { cause: c }
             ObservationEstablished { observed: status } => match procfs_status_supplementary_gids(content: status) {
               Absent => ObservationRefused { cause: ServingLegFailure { item: item, cause: "the manager's /proc status carries no readable Groups line" } }
@@ -818,18 +853,24 @@ fn serving_kvm_probe_reading(summary: SystemdRunWaitSummary) -> ObservationAttem
 }
 
 // THE MANAGER'S LIVE WORK UNITS: `systemctl --user --machine=<uid>@ list-units` of active, activating and
-// deactivating services whose names carry a work-unit prefix (gunbc.systemd_unit_names
-// serving_manager_work_unit_prefixes), run under sudo so it reaches the account's manager. Each output row
-// starts with the unit id. A failed listing is an unknown, never an empty population.
+// deactivating services, run under sudo so it reaches the account's manager, and the units among them whose
+// names carry a work-unit prefix (gunbc.systemd_unit_names serving_manager_work_unit_prefixes). The listing
+// takes no pattern and the selection is this fold's: a `<prefix>*` pattern is a glob word the plain route
+// refuses, which left the restart unjudgeable on every host. A failed listing is an unknown, never an empty
+// population.
 fn serving_leg_manager_work_units(target: SshTarget, context: FleetSshExecutionContext, uid: Int) -> ObservationAttempt<List<String>, ServingLegFailure> {
-  let patterns = map(serving_manager_work_unit_prefixes(), p => concat(p, "*"))
-  match serving_leg_read(item: "user_manager.work_units", target: target, context: context, argv: sudo_elevate_argv(command: systemctl_list_user_units_for_uid_argv(uid: uid, patterns: patterns))) {
+  match serving_leg_read(item: "user_manager.work_units", target: target, context: context, argv: serving_manager_work_units_argv(uid: uid)) {
     ObservationRefused { cause: c } => ObservationRefused { cause: c }
-    ObservationEstablished { observed: out } => ObservationEstablished { observed: map(
-      filter(split(s: trim(out), delimiter: "\n"), line => systemctl_list_units_line_nonempty(line: line)),
-      line => systemctl_list_units_line_as_unit(line: line) as String,
-    ) }
+    ObservationEstablished { observed: out } => ObservationEstablished { observed: serving_manager_work_units_of_listing(listing: out) }
   }
+}
+
+// The work units in one listing: each nonempty row's unit id, kept when it starts with a work-unit prefix.
+fn serving_manager_work_units_of_listing(listing: String) -> List<String> {
+  filter(
+    map(filter(split(s: trim(listing), delimiter: "\n"), line => systemctl_list_units_line_nonempty(line: line)), line => systemctl_list_units_line_as_unit(line: line) as String),
+    u => any(serving_manager_work_unit_prefixes(), p => starts_with(s: u, prefix: p)),
+  )
 }
 
 fn observe_host_reads(target: SshTarget, context: FleetSshExecutionContext, d: RemoteBuildServingDesired, pin: ServingPlanInput) -> ServingObservedView {
@@ -2029,20 +2070,24 @@ fn converge_restart_under_hold(target: SshTarget, context: FleetSshExecutionCont
 }
 
 // The host's own clock, epoch seconds: the hold's expiry is the front door's clock, never the executor's.
+// Over the POSIX-quoted route (serving_host_clock_argv carries `+%s`).
 fn converge_host_epoch_seconds(target: SshTarget, context: FleetSshExecutionContext) -> Int? {
-  match serving_leg_read(item: "host.clock", target: target, context: context, argv: argv_words(command: date_utc_epoch_seconds_command())) {
-    ObservationRefused { cause: _ } => none
-    ObservationEstablished { observed: out } => match parse_int(s: trim(s: out)) {
-      Present { value: n } => if n < 0 { none } else { Present { value: n } }
-      Absent => none
+  match typed_argv_exec_over_fleet_ssh_posix(kind: ProbeLeg, target: target, context: context, argv: serving_host_clock_argv()) {
+    TypedArgvExecConverged { result: r } => if r.exit_code != 0 { none } else {
+      match parse_int(s: trim(s: r.stdout)) {
+        Present { value: n } => if n < 0 { none } else { Present { value: n } }
+        Absent => none
+      }
     }
+    TypedArgvExecRefused { reason: _ } => none
+    TypedArgvExecOverran { deadline: _ } => none
   }
 }
 
 // The account's live login sessions (extdeps.systemd.loginctl loginctl_sessions_reading).
 fn serving_leg_account_sessions(target: SshTarget, context: FleetSshExecutionContext, account: String) -> ObservationAttempt<List<String>, ServingLegFailure> {
   let item = "account.sessions"
-  match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg, target: target, context: context, argv: argv_words(command: loginctl_show_user_sessions_command(subject: account as NonEmptyStr))) {
+  match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg, target: target, context: context, argv: serving_account_sessions_argv(account: account as NonEmptyStr)) {
     TypedArgvExecRefused { reason: reason } => ObservationRefused { cause: ServingLegFailure { item: item, cause: concat("ssh refused: ", reason) } }
     TypedArgvExecOverran { deadline: d } => ObservationRefused { cause: ServingLegFailure { item: item, cause: typed_argv_exec_overran_reason(leg_hint: "account sessions", deadline: d) } }
     TypedArgvExecConverged { result: r } => match loginctl_sessions_reading(exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr) {
