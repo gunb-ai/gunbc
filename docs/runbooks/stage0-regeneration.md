@@ -24,6 +24,8 @@ Add `--affected-scope` to check or repair the mirrors selected for a **committed
 
 On the recorded final local check for #17308, the full comparison covered 176 mirrors and took 33m56s. The check resolves and typechecks the seed, emits Rust and normalizes the result. Rustfmt has a persistent on-disk cache under `target/stage0-regen-rustfmt-cache/`, and Cargo reuses compiled artifacts. Each newly launched compiler still builds its in-memory resolved program. A formatter cache hit therefore saves only the formatting part. A repair may also pay for one or more seed rebuilds. Timings depend on the change, scope, machine and load.
 
+A separate instrumented run at the #17308 revision measured one partition-model reconciliation at 325.8 seconds. Of that, 318.6 seconds elapsed inside the module realization loop, where the compiler typechecks modules and their dependencies. This is one model load on one machine. It identifies a cost that can be avoided when the same generation already holds the partition. It does not establish that typed modules from an older compiler can be reused safely.
+
 ## Where the process lives
 
 - [CLI schema](../../dag/gunbc/cli_dispatch_surface.dag) declares the commands and flags.
