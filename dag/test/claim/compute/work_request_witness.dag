@@ -24,7 +24,7 @@ import gunbc.compute.work_provider_local {
   UnitPropertyReading, unit_property_from_shell,
 }
 import gunbc.compute.seat_cgroup_absence { SeatCgroupUnobservable }
-import gunbc.compute.unit_bounds { compute_kill_mode_property, compute_kill_mode_value }
+import gunbc.compute.unit_bounds { compute_kill_mode_property, compute_kill_mode_value, compute_unit_lease_bound_at }
 import extdeps.systemd.unit_file { KillModeControlGroup, systemd_kill_mode_wire }
 import extdeps.transports.shell { ShellExited, ShellSpawnRefused }
 import gunbc.compute.attempt_lifecycle {
@@ -61,7 +61,7 @@ import product.fabric.isolation { IsolationProfile, FreshWritableRoot, Dedicated
 import product.fabric.work { isolation_material }
 import gunbc.compute.vm { VmReadback, VmKvmAbsent, VmVmmFailed, VmGuestNoResult, VmCommandFailed, VmCommandSucceeded }
 import extdeps.systemd.systemd_run {
-  SystemdRunWaitSummary, ServiceResultRead, SystemdServiceResult, ServiceResultExitCode, ServiceResultSuccess, ServiceResultOomKill,
+  SystemdRunWaitSummary, ServiceResultRead, SystemdServiceResult, ServiceResultExitCode, ServiceResultSuccess, ServiceResultOomKill, ServiceResultTimeout,
   MemoryPeakNotReported, SummaryNoInvocation,
 }
 import std.materialization_object {
@@ -1068,6 +1068,16 @@ fn vm_unit(exec: ComputeExec, result: SystemdServiceResult) -> ComputeUnitRun {
   }
 }
 
+// A UNIT THE MANAGER STOPPED AT ITS SEAT'S RUNTIME BOUND: result timeout, the wait returning at the work deadline.
+fn vm_unit_stopped_at_its_term(exit_code: Int) -> ComputeUnitRun {
+  ComputeUnitRun {
+    exec: ComputeExecFailed { exit_code: exit_code, stdout: "c", stderr: "" },
+    summary: SystemdRunWaitSummary { result: ServiceResultRead { result: ServiceResultTimeout }, memory_peak: MemoryPeakNotReported { absence: SummaryNoInvocation } },
+    lease: compute_unit_lease_bound_at(work_deadline: 1000, now: 900),
+    ended_at: Present { value: 1000 },
+  }
+}
+
 fn vm_verdict(unit: ComputeUnitRun, guest: VmReadback) -> ComputeVmVerdict {
   compute_vm_verdict(identity: "id", op: CompileEntry { entry: "dag/x.dag" as FilePath }, granted: kibibyte(count: 8388608), grant_was_ceiling: true, unit: unit, guest: guest, log_path: "log")
 }
@@ -1089,7 +1099,8 @@ fn ended_refused_as(v: ComputeVmVerdict, readback: String) -> Bool {
 // realization's failure with the VM's own readback word; the guest's command exit, read from the result drive, is the
 // work's WorkFailed; a guest that wrote no result refuses; only a clean exit with a succeeded frame succeeds. RED
 // against a mapping that reads the unit's exit as the work's (a kvm-absent host would report the compile as failed
-// with exit 78) or that reads a no-result guest as a failure of the compile.
+// with exit 78) or that reads a no-result guest as a failure of the compile. A unit stopped at its seat's term is the
+// lease's end whatever the readback says (vm_verdict_is_expiry_while_running).
 test fn a_vm_seats_exit_is_the_realizations_and_the_guests_frame_is_the_works() -> Bool {
   let console = "c"
   ended_refused_as(v: vm_verdict(unit: vm_unit(exec: ComputeExecFailed { exit_code: 78, stdout: console, stderr: "" }, result: ServiceResultExitCode), guest: VmKvmAbsent { device: "/dev/kvm" as FilePath }), readback: "kvm-absent")
@@ -1107,4 +1118,19 @@ test fn a_vm_seats_exit_is_the_realizations_and_the_guests_frame_is_the_works() 
       ComputeVmEnded { outcome } => match outcome { WorkRefusedByInfrastructure { identity: _, cause } => match cause { UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling: _ } => true  _ => false }  _ => false }
       ComputeVmCommandSucceeded => false
     }
+    && vm_verdict_is_expiry_while_running(v: vm_verdict(unit: vm_unit_stopped_at_its_term(exit_code: 143), guest: VmVmmFailed { exit: 143, console: console }))
+}
+
+// A DEADLINE KILL IS THE LEASE'S END, NEVER A VMM FAILURE. The readback of a unit the manager stopped at its term is
+// VmVmmFailed (gunbc.compute.vm vm_readback does not see how the unit ended), and the caller-facing outcome must still
+// be WorkLeaseExpired while running: the seat's fold is read first and the readback does not override it. RED against
+// a compute_vm_verdict that lets the readback's word win over the seat's lease expiry.
+fn vm_verdict_is_expiry_while_running(v: ComputeVmVerdict) -> Bool {
+  match v {
+    ComputeVmEnded { outcome } => match outcome {
+      WorkLeaseExpired { identity: _, stage, detail: _ } => match stage { ExpiredWhileRunning => true  _ => false }
+      _ => false
+    }
+    ComputeVmCommandSucceeded => false
+  }
 }
