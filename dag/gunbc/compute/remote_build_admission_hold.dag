@@ -1,0 +1,69 @@
+module gunbc.compute.remote_build_admission_hold
+
+import std.types { String, Int, Bool, FilePath, EpochSecs }
+import std.algebra { trim }
+import std.optional { Present, Absent }
+
+// A TERMED HOLD ON A SERVING HOST'S ADMISSION. While the host-setup converge restarts the serving account's
+// user manager, which ends every unit that manager runs, no new request may be handed off on the host. The
+// converge writes this marker, checks that no request is in flight and no work unit is live, restarts,
+// reads back, and removes it. The front door (gunbc.compute.remote_build_serve_front_door) reads it before
+// its ledger gate and, while it holds, answers ServeHostCannotServe, so the client moves to the next host.
+//
+// THE HOLD CARRIES ITS OWN END. A converge that dies between the write and the removal must not wedge the
+// host, so the marker names an expires_at, and a hold past it admits as if absent. That is the same termed
+// shape as a compute seat (gunbc.compute.host_capacity), not a new state.
+//
+// THE PATH IS UNDER /run, root-owned and world-readable, so the account the front door runs as can read
+// it and cannot write it, and a reboot (which ends every unit anyway) clears it.
+//
+// This is a leaf: the front door's probe closure is measured
+// (test.claim.compute.remote_build_serve_front_door_witness), so this module imports std only.
+
+data remote_build_admission_hold_dir: FilePath = "/run/gunbc-remote-build"
+
+data remote_build_admission_hold_path: FilePath = "/run/gunbc-remote-build/admission-hold"
+
+// How long a hold may stand: a manager restart and its readback take seconds, so this bounds only a
+// converge that died holding it.
+data remote_build_admission_hold_term_seconds: Int = 600
+
+data remote_build_admission_hold_expires_word: String = "expires_at="
+
+type AdmissionHold
+  = AdmissionHoldActive { expires_at: EpochSecs }
+  | AdmissionHoldLapsed { expires_at: EpochSecs }
+  | AdmissionHoldUnreadable { detail: String }
+
+// The marker's whole content: one line, expires_at=<epoch seconds>.
+fn admission_hold_text(expires_at: EpochSecs) -> String {
+  join([remote_build_admission_hold_expires_word, to_string(expires_at), "\n"], "")
+}
+
+// A marker's standing at an instant. Anything but exactly the one line refuses as unreadable, which the
+// front door treats as held: a hold it cannot read is not admission.
+fn admission_hold_of_text(text: String, now: EpochSecs) -> AdmissionHold {
+  let line = trim(s: text)
+  if !starts_with(s: line, prefix: remote_build_admission_hold_expires_word) {
+    AdmissionHoldUnreadable { detail: concat("the admission hold does not name its expiry: ", line) }
+  } else {
+    match parse_int(s: replace(s: line, from: remote_build_admission_hold_expires_word, to: "")) {
+      Absent => AdmissionHoldUnreadable { detail: concat("the admission hold's expiry is not epoch seconds: ", line) }
+      Present { value: t } => if t < 0 {
+        AdmissionHoldUnreadable { detail: concat("the admission hold's expiry is negative: ", line) }
+      } else if now < t {
+        AdmissionHoldActive { expires_at: t }
+      } else {
+        AdmissionHoldLapsed { expires_at: t }
+      }
+    }
+  }
+}
+
+fn admission_hold_admits(h: AdmissionHold) -> Bool {
+  match h {
+    AdmissionHoldActive { expires_at: _ } => false
+    AdmissionHoldLapsed { expires_at: _ } => true
+    AdmissionHoldUnreadable { detail: _ } => false
+  }
+}

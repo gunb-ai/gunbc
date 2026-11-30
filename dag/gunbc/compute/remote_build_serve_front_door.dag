@@ -37,7 +37,11 @@ import gunbc.compute.host_capacity {
   SeatChargeScan, ScanOpen, compute_seat_charge_scans, host_capacity_pool_slots_for_home,
   HostCapacityPool, ComputeBuildPool,
 }
-import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadOutcome, FilesystemReadSucceeded, FilesystemReadRefused, filesystem_read_outcome }
+import extdeps.filesystem.filesystem_io {
+  Filesystem, FilesystemReadOutcome, FilesystemReadSucceeded, FilesystemReadRefused, filesystem_read_outcome,
+  filesystem_exact_read, FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized,
+}
+import gunbc.compute.remote_build_admission_hold { remote_build_admission_hold_path, admission_hold_of_text, AdmissionHoldActive, AdmissionHoldLapsed, AdmissionHoldUnreadable }
 import extdeps.linux.cgroup_v2 { cgroup_v2_mount_point, cgroup_v2_child_path }
 import extdeps.systemd { systemd_slice_cgroup_path, SliceCgroupPath, SliceNameNotASlice }
 import extdeps.linux.cgroup_v2_memory {
@@ -212,6 +216,12 @@ fn remote_build_serve_front_door_turn(
               ending: ServeHostCannotServe,
               detail: concat("remote-build: the front door cannot resolve this host's capacity subject to admit the hand-off: ", detail),
             }
+            // The host-setup converge holds admission while it restarts the serving user manager; the
+            // request moves to the next host (gunbc.compute.remote_build_admission_hold).
+            DoorAdmissionHeld { detail } => FrontDoorAnswer {
+              ending: ServeHostCannotServe,
+              detail: concat("remote-build: admission on this host is held: ", detail),
+            }
           }
         }
     }
@@ -301,11 +311,39 @@ type RemoteBuildDoorAdmission
   | DoorPoolFull { held: Nat, seats: Nat }
   | DoorLedgerUnreadable { detail: String }
   | DoorSubjectUnresolved { detail: String }
+  | DoorAdmissionHeld { detail: String }
 
 // ASK THE LEDGER. The instance is the roster's own serving instance for this host -- the same
 // mint the request path uses -- so the subject, the store and the seat count all come from the
 // host's declared rows, never from arguments the caller could steer.
+// THE HOLD FIRST, THEN THE LEDGER. A standing admission hold refuses before the ledger is asked; an absent
+// or lapsed one admits to the ledger gate. A hold the door cannot read is held, never admission.
 fn remote_build_serve_front_door_admission(host: String) -> RemoteBuildDoorAdmission {
+  match remote_build_front_door_hold() {
+    Present { value: detail } => DoorAdmissionHeld { detail: detail }
+    Absent => remote_build_serve_front_door_ledger_admission(host: host)
+  }
+}
+
+fn remote_build_front_door_hold() -> String? {
+  let path = remote_build_admission_hold_path as String
+  let read = Filesystem.Read(path: path)
+  match filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind) {
+    FilesystemExactPathAbsent { path: _ } => none
+    FilesystemExactPathRead { path: _, content: text } => match now_epoch_seconds() {
+      Absent => Present { value: "an admission hold exists and the host clock is unreadable, so whether it lapsed is unknown" }
+      Present { value: now } => match admission_hold_of_text(text: text, now: now) {
+        AdmissionHoldActive { expires_at } => Present { value: concat("the host-setup converge holds it until epoch ", to_string(expires_at)) }
+        AdmissionHoldLapsed { expires_at: _ } => none
+        AdmissionHoldUnreadable { detail } => Present { value: detail }
+      }
+    }
+    FilesystemExactPathUnreadable { path: _, kind: _, error } => Present { value: concat("the admission hold could not be read: ", error) }
+    FilesystemExactPathKindUnrecognized { path: _, observed: _, error } => Present { value: concat("the admission hold could not be read: ", error) }
+  }
+}
+
+fn remote_build_serve_front_door_ledger_admission(host: String) -> RemoteBuildDoorAdmission {
   match host_capacity_subject(instance: remote_build_serving_instance(host: host as HostIdentity), pool: ComputeBuildPool) {
     ComputeSubjectHostUnresolved { host: h } => DoorSubjectUnresolved { detail: join(["host ", h as String, " has no capacity home"], "") }
     ComputeSubjectResolved { subject: subject, appropriation: _ } =>
