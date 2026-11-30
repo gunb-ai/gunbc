@@ -235,7 +235,7 @@ pub use crate::v1_compiler_infer_env::{
     declaration_ref_of_declaration_node, declaration_ref_of_type_node,
     declaration_substitution_basis, declared_module_owner, effective_visible_binding,
     empty_symbol_index, empty_type_env_cache, env_with_type_variable_bindings,
-    generic_actual_position_type, global_bare_declarer_in_scope, global_bare_is_ambiguous,
+    generic_actual_position_type, global_bare_is_ambiguous, global_bare_lookup_candidates,
     global_bare_strict_ambiguity_candidates, host_text_into_structural_sequence,
     inductive_fields_for, inductive_fields_list_to_map, is_recursive_type,
     is_recursive_type_by_name, is_unsolved_type_variable, is_where_refinement_node,
@@ -33416,45 +33416,6 @@ pub fn census_module_nodes(modules: Rc<Vec<Rc<ResolvedModule>>>) -> Rc<Vec<Rc<No
     })
 }
 
-pub fn corpus_disj_variant_name_counts_nodes(
-    module_nodes: Rc<Vec<Rc<Node>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<HashMap<String, i64>> {
-    module_nodes.iter().cloned().fold(
-        v1_rt::rc_empty_map::<String, i64>(),
-        |counts: Rc<HashMap<String, i64>>, module_node: Rc<Node>| {
-            crate::v1_std_core::module_items(module_node.clone())
-                .iter()
-                .cloned()
-                .fold(
-                    counts,
-                    |c: Rc<HashMap<String, i64>>, item: Rc<Node>| match item.connective.clone() {
-                        Connective::Disj => item.children.clone().iter().cloned().fold(
-                            c.clone(),
-                            |c2: Rc<HashMap<String, i64>>, child: Rc<Node>| {
-                                disj_variant_name_count_inc(
-                                    c2,
-                                    crate::v1_std_core::authored_name_at(
-                                        source_indices.clone(),
-                                        child.clone(),
-                                    ),
-                                )
-                            },
-                        ),
-                        _ => c.clone(),
-                    },
-                )
-        },
-    )
-}
-
-pub fn corpus_disj_variant_name_counts(
-    modules: Rc<Vec<Rc<ResolvedModule>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<HashMap<String, i64>> {
-    corpus_disj_variant_name_counts_nodes(census_module_nodes(modules), source_indices)
-}
-
 pub fn corpus_item_name_counts_nodes(
     module_nodes: Rc<Vec<Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -33487,11 +33448,19 @@ pub fn symbol_index_insert_unique_disj_variant_aliases(
     module_path: String,
     items: Rc<Vec<Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    corpus_variant_counts: Rc<HashMap<String, i64>>,
-    corpus_item_counts: Rc<HashMap<String, i64>>,
 ) -> Rc<SymbolIndex> {
     {
         let counts = disj_variant_name_counts(items.clone(), source_indices.clone());
+        let declared_names =
+            items
+                .iter()
+                .cloned()
+                .fold(v1_rt::rc_empty_set::<_>(), |names: _, item: Rc<Node>| {
+                    v1_rt::rc_set_insert(
+                        names,
+                        crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone()),
+                    )
+                });
         items.iter().cloned().fold(
             index.clone(),
             |acc: Rc<SymbolIndex>, item: Rc<Node>| match item.connective.clone() {
@@ -33520,23 +33489,19 @@ pub fn symbol_index_insert_unique_disj_variant_aliases(
                                 item.clone(),
                             );
                             match v1_rt::map_get(&counts, vname.clone()) {
-                                Some(1) => match v1_rt::map_get(
-                                    &corpus_variant_counts,
-                                    vname.clone(),
-                                ) {
-                                    Some(1) => if ((v1_rt::map_get(
-                                        &corpus_item_counts,
+                                Some(1) => {
+                                    let shortcut = v1_rt::concat(
+                                        v1_rt::concat(module_path.clone(), ".".to_string()),
                                         vname.clone(),
-                                    ) != std::option::Option::None)
+                                    );
+                                    if (v1_rt::set_contains(&declared_names, vname.clone())
                                         || crate::v1_compiler_infer_env::overlay_skips_kernel_name(
                                             vname.clone(),
-                                        )) {
+                                        ))
+                                    {
                                         crate::v1_compiler_infer_env::symbol_index_insert(
                                             a2_qualified.clone(),
-                                            v1_rt::concat(
-                                                v1_rt::concat(module_path.clone(), ".".to_string()),
-                                                vname.clone(),
-                                            ),
+                                            shortcut.clone(),
                                             item.clone(),
                                         )
                                     } else {
@@ -33552,16 +33517,8 @@ pub fn symbol_index_insert_unique_disj_variant_aliases(
                                                 alias_rhs: std::option::Option::None,
                                             }),
                                         )
-                                    },
-                                    _ => crate::v1_compiler_infer_env::symbol_index_insert(
-                                        a2_qualified.clone(),
-                                        v1_rt::concat(
-                                            v1_rt::concat(module_path.clone(), ".".to_string()),
-                                            vname.clone(),
-                                        ),
-                                        item.clone(),
-                                    ),
-                                },
+                                    }
+                                }
                                 _ => a2_qualified.clone(),
                             }
                         },
@@ -34309,8 +34266,6 @@ pub fn build_symbol_index_census_raw_nodes(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<SymbolIndex> {
     {
-        let corpus_variant_counts =
-            corpus_disj_variant_name_counts_nodes(module_nodes.clone(), source_indices.clone());
         let corpus_item_counts =
             corpus_item_name_counts_nodes(module_nodes.clone(), source_indices.clone());
         let folded = module_nodes.iter().cloned().fold(
@@ -34338,15 +34293,13 @@ pub fn build_symbol_index_census_raw_nodes(
                     module_path.clone(),
                     items.clone(),
                     source_indices.clone(),
-                    corpus_variant_counts.clone(),
-                    corpus_item_counts.clone(),
                 )
             },
         );
         let alias_graph = transparent_alias_graph(
             module_nodes.clone(),
             source_indices.clone(),
-            corpus_item_counts.clone(),
+            corpus_item_counts,
         );
         Rc::new(SymbolIndex {
             entries: folded.entries.clone(),
@@ -36979,7 +36932,7 @@ pub fn build_local_variants(
 
 pub fn merge_global_bare_variant_locals(
     state: Rc<VariantFoldState>,
-    global_variant_base: Rc<HashMap<String, Rc<TypeBinding>>>,
+    global_variant_base: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
     env: Rc<TypeEnv>,
 ) -> Rc<VariantFoldState> {
     {
@@ -36988,33 +36941,25 @@ pub fn merge_global_bare_variant_locals(
             .cloned()
             .fold(
                 v1_rt::rc_empty_map::<String, Rc<TypeBinding>>(),
-                |acc: Rc<HashMap<String, Rc<TypeBinding>>>, name: String| match v1_rt::map_get(
-                    &env.symbol_index.global_bare.clone(),
-                    name.clone(),
-                )
-                .as_deref()
-                .cloned()
-                {
-                    Some(GlobalBareLookupState::GlobalBareUniqueBinding {
-                        module_path: declarer,
-                        ..
-                    }) => {
-                        if crate::v1_compiler_infer_env::global_bare_declarer_in_scope(
-                            env.clone(),
-                            name.clone(),
-                            declarer.clone(),
-                        ) {
-                            match v1_rt::map_get(&global_variant_base, name.clone()) {
-                                Some(b) => {
-                                    v1_rt::rc_map_insert(acc.clone(), name.clone(), b.clone())
-                                }
-                                std::option::Option::None => acc.clone(),
+                |acc: Rc<HashMap<String, Rc<TypeBinding>>>, name: String| {
+                    match crate::v1_compiler_infer_env::global_bare_lookup_candidates(
+                        env.clone(),
+                        name.clone(),
+                        v1_rt::map_get(&global_variant_base, name.clone()),
+                    ) {
+                        Some(binding) => {
+                            if census_binding_is_variant_alias(
+                                binding.clone(),
+                                name.clone(),
+                                env.source_indices.clone(),
+                            ) {
+                                v1_rt::rc_map_insert(acc.clone(), name.clone(), binding.clone())
+                            } else {
+                                acc.clone()
                             }
-                        } else {
-                            acc.clone()
                         }
+                        std::option::Option::None => acc.clone(),
                     }
-                    _ => acc.clone(),
                 },
             );
         {
@@ -37047,43 +36992,59 @@ pub fn build_global_bare_census(
         .clone()
 }
 
+pub fn census_binding_is_variant_alias(
+    binding: Rc<TypeBinding>,
+    name: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    ((binding.resolved.connective.clone() == Connective::Disj)
+        && crate::v1_std_core::has_child_named(binding.resolved.clone(), name, source_indices))
+}
+
 pub fn build_global_bare_variant_locals(
     global_bare: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<HashMap<String, Rc<TypeBinding>>> {
+) -> Rc<HashMap<String, Rc<GlobalBareLookupState>>> {
     Rc::new(v1_rt::map_keys(&global_bare)).iter().cloned().fold(
-        v1_rt::rc_empty_map::<String, Rc<TypeBinding>>(),
-        |acc: Rc<HashMap<String, Rc<TypeBinding>>>, name: String| match v1_rt::map_get(
+        v1_rt::rc_empty_map::<String, Rc<GlobalBareLookupState>>(),
+        |acc: Rc<HashMap<String, Rc<GlobalBareLookupState>>>, name: String| match v1_rt::map_get(
             &global_bare,
             name.clone(),
-        )
-        .as_deref()
-        .cloned()
-        {
-            Some(GlobalBareLookupState::GlobalBareUniqueBinding { binding, .. }) => {
-                let owner = binding.resolved.clone();
-                if ((owner.connective.clone() == Connective::Disj)
-                    && crate::v1_std_core::has_child_named(
-                        owner.clone(),
-                        name.clone(),
-                        source_indices.clone(),
-                    ))
-                {
-                    v1_rt::rc_map_insert(
-                        acc.clone(),
-                        name.clone(),
-                        Rc::new(TypeBinding {
-                            name: name.clone(),
-                            resolved: owner.clone(),
-                            provenance: Rc::new(SubValueRelation::SubValueUnknown),
-                            alias_rhs: std::option::Option::None,
-                        }),
-                    )
+        ) {
+            Some(row) => {
+                let has_variant = match (*row.clone()).clone() {
+                    GlobalBareLookupState::GlobalBareUniqueBinding { binding, .. } => {
+                        census_binding_is_variant_alias(
+                            binding.clone(),
+                            name.clone(),
+                            source_indices.clone(),
+                        )
+                    }
+                    GlobalBareLookupState::GlobalBareAmbiguousBinding {
+                        candidates: candidates,
+                        ..
+                    } => {
+                        let mut __found = false;
+                        for c in candidates.iter().cloned() {
+                            if census_binding_is_variant_alias(
+                                c.binding.clone(),
+                                name.clone(),
+                                source_indices.clone(),
+                            ) {
+                                __found = true;
+                                break;
+                            }
+                        }
+                        __found
+                    }
+                };
+                if has_variant.clone() {
+                    v1_rt::rc_map_insert(acc.clone(), name.clone(), row.clone())
                 } else {
                     acc.clone()
                 }
             }
-            _ => acc.clone(),
+            std::option::Option::None => acc.clone(),
         },
     )
 }
@@ -37618,7 +37579,7 @@ pub fn build_module_context(
     resolved_imports: Rc<Vec<Rc<ResolvedImport>>>,
     env: Rc<TypeEnv>,
     module_name: String,
-    global_variant_base: Rc<HashMap<String, Rc<TypeBinding>>>,
+    global_variant_base: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
     service_census: Option<Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>>,
 ) -> Rc<ModuleContext> {
     {
@@ -40875,7 +40836,7 @@ pub fn typecheck_module(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     intern_table: Rc<InternTable>,
     symbol_index: Rc<SymbolIndex>,
-    global_variant_base: Rc<HashMap<String, Rc<TypeBinding>>>,
+    global_variant_base: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
     equality_by_target: Rc<HashMap<String, bool>>,
 ) -> Rc<TypecheckModuleResult> {
     typecheck_module_demanded(
@@ -40899,7 +40860,7 @@ pub fn typecheck_module_demanded(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     intern_table: Rc<InternTable>,
     symbol_index: Rc<SymbolIndex>,
-    global_variant_base: Rc<HashMap<String, Rc<TypeBinding>>>,
+    global_variant_base: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
     equality_by_target: Rc<HashMap<String, bool>>,
     demand: Rc<DeclarationDemand>,
     service_census: Option<Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>>,
@@ -41249,7 +41210,7 @@ pub fn typecheck_module_isolated(
         source_indices,
         intern_table,
         crate::v1_compiler_infer_env::empty_symbol_index(),
-        v1_rt::rc_empty_map::<String, Rc<TypeBinding>>(),
+        v1_rt::rc_empty_map::<String, Rc<GlobalBareLookupState>>(),
         v1_rt::rc_empty_map::<String, bool>(),
     )
 }
@@ -42821,7 +42782,7 @@ pub fn realize_module(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     intern_table: Rc<InternTable>,
     symbol_index: Rc<SymbolIndex>,
-    global_variant_base: Rc<HashMap<String, Rc<TypeBinding>>>,
+    global_variant_base: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
     demand: Rc<DeclarationDemand>,
     service_census: Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>,
 ) -> Rc<RealizeState> {
@@ -42988,7 +42949,7 @@ pub fn realization_retype(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     intern_table: Rc<InternTable>,
     symbol_index: Rc<SymbolIndex>,
-    global_variant_base: Rc<HashMap<String, Rc<TypeBinding>>>,
+    global_variant_base: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
     demand: Rc<DeclarationDemand>,
     service_census: Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>,
 ) -> Rc<RealizeState> {
@@ -43074,7 +43035,7 @@ pub fn realization_fixpoint(
     mut __tco_loop_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     mut __tco_loop_intern_table: Rc<InternTable>,
     mut __tco_loop_symbol_index: Rc<SymbolIndex>,
-    mut __tco_loop_global_variant_base: Rc<HashMap<String, Rc<TypeBinding>>>,
+    mut __tco_loop_global_variant_base: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
     mut __tco_loop_service_census: Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>,
 ) -> Rc<RealizeState> {
     {
