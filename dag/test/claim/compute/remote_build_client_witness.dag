@@ -19,6 +19,7 @@ import extdeps.ssh.session {
   SessionCompleted, SessionOverran, SessionWireInconsistent,
 }
 import std.nat { nat_to_decimal_string }
+import gunbc.compute.compute_seat_term { compute_reservation_term_seconds }
 
 import extdeps.ssh.known_hosts { known_hosts_host_field }
 import std.measure { second, second_count, measure_le }
@@ -29,6 +30,8 @@ import gunbc.compute.remote_build {
   RemoteBuildHeldSnapshot, DeliverHeldSnapshot, DeliverGithubRef, remote_build_execution_requirements,
   HostServed, HostWorkFailed, HostCapacityFull, RemoteBuildAnswered, RemoteBuildNoHostAvailable, RemoteBuildAttempt,
   HostLegOverran, HostOutcomeUnknown, remote_build_answer_moves_on,
+  HostWorkInFlight, HostRefusedRequest, remote_build_pre_seat_budget, remote_build_reattach_opens, remote_build_reattach_reading,
+  ReattachStillRunning, ReattachBehindCapacity, ReattachSettled,
   RemoteBuildHostPin, PinRostered, PinOffRoster, remote_build_host_pin, remote_build_pinned_candidates, remote_build_pin_refusal,
 }
 import gunbc.compute.remote_build_hosts {
@@ -38,7 +41,9 @@ import gunbc.compute.test_run {
   snapshot_commit_tree_args, compute_snapshot_author_name, compute_snapshot_author_email,
 }
 import gunbc.compute.remote_build_client {
-  remote_build_answer_word, remote_build_answer_text, remote_gate_step_outcome,
+  remote_build_answer_word, remote_build_answer_text, remote_gate_step_outcome, ReattachNotOpened,
+  ReattachSettledBy, ReattachWindowSpent, remote_build_reattach_json,
+  remote_build_reattach_window, remote_build_reattach_deadline, remote_build_resend_admitted, remote_build_reattach_interval, remote_build_reattach_rounds,
   remote_compile_cli, remote_test_cli, remote_gate_cli,
   GateNoHostAdmitted, GateVerdictOnCode,
   remote_build_probe_leg_kind, remote_build_work_leg_kind, remote_build_work_leg_overrun_detail,
@@ -223,9 +228,9 @@ fn w_run(results: List<RemoteBuildRequestResult>) -> RemoteBuildRun {
 // run that sent nothing is not.
 test fn a_run_is_served_only_when_every_request_was_served() -> Bool {
   let op = RemoteCompileEntry { entry: "dag/x.dag" as FilePath }
-  let served = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostServed { receipt: "{}" } }, deliveries: [] }
-  let failed = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostWorkFailed { receipt: "{}" } }, deliveries: [] }
-  let full = RemoteBuildRequestResult { operation: op, step: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: "srv1" as HostIdentity, answer: HostCapacityFull { detail: "full", retry: RetryHintNone } }] }, deliveries: [] }
+  let served = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostServed { receipt: "{}" } }, deliveries: [], reattach: ReattachNotOpened }
+  let failed = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostWorkFailed { receipt: "{}" } }, deliveries: [], reattach: ReattachNotOpened }
+  let full = RemoteBuildRequestResult { operation: op, step: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: "srv1" as HostIdentity, answer: HostCapacityFull { detail: "full", retry: RetryHintNone } }] }, deliveries: [], reattach: ReattachNotOpened }
   remote_build_run_served(r: w_run(results: [served, served]))
     && !remote_build_run_served(r: w_run(results: [served, failed]))
     && !remote_build_run_served(r: w_run(results: [full]))
@@ -251,7 +256,7 @@ test fn the_capacity_receipt_records_the_retry_allowance() -> Bool {
 // the mixed case that used to exit 0 with the unreadable module only in a note.
 test fn a_selected_module_that_could_not_be_sent_fails_the_run() -> Bool {
   let op = RemoteCompileEntry { entry: "dag/x.dag" as FilePath }
-  let served = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostServed { receipt: "{}" } }, deliveries: [] }
+  let served = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostServed { receipt: "{}" } }, deliveries: [], reattach: ReattachNotOpened }
   let unreadable = RemoteSelectionFailed { note: remote_not_sent_json(label: "//dag/y", reason: "git show could not read the file from the snapshot") }
   let declined = RemoteSelectionDeclined { note: remote_not_sent_json(label: "//dag/z", reason: "not a witness") }
   let sent = RemoteSelectionSent { operation: op }
@@ -624,4 +629,66 @@ test fn an_omitted_host_walks_the_roster_while_an_empty_one_refuses() -> Bool {
       Absent => false
       Present { value: _ } => false
     }
+}
+
+
+// ── THE RE-ATTACH WINDOW (gunbc.design_ruling remote_build_work_outlives_its_client_2026_11_30) ───────
+
+// THE CLIENT'S WHOLE WAIT IS ONE DEADLINE: the seat's term plus the same pre-seat budget the host's start-by bound
+// spends, and a re-send is admitted only while a whole request leg still fits before it. RED CONTROL: size the window
+// at one request leg (the reading this replaced, where the client's patience WAS the work's term) and the first arm
+// goes red; admit a re-send whose leg would run past the deadline and the last arm goes red -- that re-send could
+// reach the host after the lease ended and start a second production.
+test fn the_client_waits_one_deadline_the_seat_term_plus_the_pre_seat_budget() -> Bool {
+  let window = second_count(s: remote_build_reattach_window())
+  let leg = second_count(s: fleet_leg_wall_deadline(kind: remote_build_work_leg_kind())) as Int
+  let deadline = remote_build_reattach_deadline(started: 1000)
+  window == compute_reservation_term_seconds + second_count(s: remote_build_pre_seat_budget())
+    && deadline == 1000 + (window as Int)
+    && remote_build_resend_admitted(now: deadline - leg, deadline: deadline)
+    && !remote_build_resend_admitted(now: deadline - leg + 1, deadline: deadline)
+}
+
+// THE PACE IS TWO COLD RESOLVES, DERIVED, AND THE LOOP IS VISIBLY FINITE. Each re-send costs the host a cold serving
+// resolve for its probe and another for its request, so re-sends are spaced by two of the measured cold answer reads;
+// the loop's bound is the number of such intervals the window holds. RED CONTROL: pace at one cold resolve, or at any
+// literal below two of them, and the first arm goes red; bound the loop by anything the window does not hold and the
+// second does.
+test fn the_resend_pace_is_two_cold_resolves_and_the_loop_is_bounded_by_the_window() -> Bool {
+  let interval = second_count(s: remote_build_reattach_interval())
+  interval == 2 * second_count(s: serving_probe_cold_answer_read)
+    && remote_build_reattach_rounds() * interval <= second_count(s: remote_build_reattach_window())
+    && remote_build_reattach_rounds() > 0
+}
+
+// THE WINDOW OPENS ONLY WHERE THE WORK MAY STILL BE RUNNING, AND IT NEVER CHANGES WHAT THE WALK DOES. An unread request
+// leg and an identity in flight open it; a served answer, a work failure and a refusal the request caused do not.
+// Inside the window a full pool is read as still waiting -- the door admits against the ledger before the provider can
+// see this request's own producer lease -- and counted; outside it a full pool still moves the walk on. RED CONTROL:
+// open the window on HostWorkFailed and a failure is re-sent until the deadline; read capacity-full as settled and
+// the first re-send behind this request's own work ends the wait; make capacity-full final for the walk and a full
+// first host stops the roster: each goes red.
+test fn the_window_opens_only_where_the_work_may_run_and_reads_capacity_full_as_waiting() -> Bool {
+  let full = HostCapacityFull { detail: "full", retry: RetryHintNone }
+  remote_build_reattach_opens(a: HostOutcomeUnknown { detail: "leg overran" })
+    && remote_build_reattach_opens(a: HostWorkInFlight { receipt: "{}" })
+    && !remote_build_reattach_opens(a: HostServed { receipt: "{}" })
+    && !remote_build_reattach_opens(a: HostWorkFailed { receipt: "{}" })
+    && !remote_build_reattach_opens(a: HostRefusedRequest { detail: "bad words" })
+    && !remote_build_reattach_opens(a: full)
+    && match remote_build_reattach_reading(a: full) { ReattachBehindCapacity => true  _ => false }
+    && match remote_build_reattach_reading(a: HostOutcomeUnknown { detail: "leg overran" }) { ReattachStillRunning => true  _ => false }
+    && match remote_build_reattach_reading(a: HostWorkFailed { receipt: "{}" }) { ReattachSettled => true  _ => false }
+    && remote_build_answer_moves_on(a: full)
+}
+
+// THE RECEIPT SHOWS HOW MANY RE-SENDS WERE MADE AND HOW MANY A FULL POOL ANSWERED, so a capacity-full answer read as
+// "still waiting" is never invisible. RED CONTROL: drop either count from the receipt and this goes red.
+test fn the_receipt_counts_resends_and_capacity_full_answers() -> Bool {
+  let settled = serialize_json(v: remote_build_reattach_json(r: ReattachSettledBy { resends: 3, capacity_full: 1 }))
+  let spent = serialize_json(v: remote_build_reattach_json(r: ReattachWindowSpent { resends: 2, capacity_full: 0 }))
+  let none_opened = serialize_json(v: remote_build_reattach_json(r: ReattachNotOpened))
+  settled.contains("\"resends\": \"3\"") && settled.contains("\"capacity_full\": \"1\"") && settled.contains("\"window\": \"settled\"")
+    && spent.contains("\"window\": \"spent\"") && spent.contains("\"resends\": \"2\"")
+    && none_opened.contains("\"window\": \"not-opened\"")
 }

@@ -1,12 +1,14 @@
 module gunbc.compute.remote_build_client
 
-import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
+import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, EpochSecs }
 import std.optional { Present, Absent }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.algebra { trim }
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadSucceeded, FilesystemReadRefused, filesystem_read_outcome }
-import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused, clock_unix_millis_read }
+import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused, clock_unix_millis_read, epoch_secs_of_millis }
+import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
+import gunbc.compute.compute_seat_term { compute_reservation_term_seconds }
 import extdeps.github.github { github_https_clone_url }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_wire_hex, git_object_id_eq }
 import extdeps.git.plumbing
@@ -21,9 +23,9 @@ import extdeps.ssh.session {
   SshSessionExecOutcome, SessionCompleted, SessionOverran, SessionWireInconsistent,
   ssh_session_exec_wire_refusal_text,
 }
-import std.measure { Second, second_count }
+import std.measure { Second, second, second_count }
 import std.retry_law { RetryHint, RetryHintNone, RetryHintDelay, RetryHintUnresolved }
-import std.nat { nat_to_decimal_string }
+import std.nat { Nat, nat_to_decimal_string }
 import std.integer { nat_to_int }
 import extdeps.bazel.label { render_label }
 import extdeps.bazel.target_pattern {
@@ -41,6 +43,7 @@ import gunbc.fleet.fleet_known_hosts_anchor {
   anchored_ssh_target, ssh_target_refusal_text, ssh_target_wire, fleet_ssh_attempt_identity, known_hosts_file_rows,
   portable_remote_words, shape_fleet_ssh_exec,
   FleetLegKind, FleetBareWordLeg, fleet_ssh_exec_key_leg, ServingProbeLeg, HostBuildLeg,
+  fleet_leg_wall_deadline, serving_probe_cold_answer_read,
   OwnerOnlyDirectoryUnreadable, OwnerOnlyDirectoryObserved, create_or_adopt_owner_only_directory,
   fleet_ssh_exec_key_leg_with_stdin,
 }
@@ -70,6 +73,8 @@ import gunbc.compute.remote_build {
   remote_build_host_placement, remote_build_any_host_admits, remote_build_admissible_hosts,
   remote_build_execution_requirements,
   RemoteBuildAttempt, RemoteBuildStep, RemoteBuildTryHost, RemoteBuildAnswered, RemoteBuildNoHostAvailable, remote_build_next_step,
+  remote_build_pre_seat_budget, remote_build_reattach_opens, remote_build_reattach_reading,
+  RemoteBuildReattachReading, ReattachStillRunning, ReattachBehindCapacity, ReattachSettled,
   RemoteBuildOperationDecode, RemoteBuildOperationDecoded, RemoteBuildOperationRefused, remote_build_decode_gate_subject,
   remote_build_gate_word, remote_build_request_refusal_text,
   remote_build_probe_from_exit, remote_build_probe_answer, remote_build_answer_from_exit,
@@ -384,7 +389,9 @@ fn remote_build_send_request(context: FleetSshExecutionContext, host: HostIdenti
       match sent {
         // THE REQUEST WAS SENT AND ITS ANSWER WAS NEVER READ: that host may still be
         // building, so the outcome is unknown and the walk STOPS -- a second host would be
-        // a second producer of one identity. Never an exit code, never a retry.
+        // a second producer of one identity. Never an exit code, and never a retry ELSEWHERE:
+        // the only re-send is to this same host, inside the request's deadline
+        // (remote_build_reattach_loop), where it attaches to the work rather than repeating it.
         SessionOverran { deadline: d } =>
           HostOutcomeUnknown { detail: remote_build_work_leg_overrun_detail(deadline: d) }
         SessionWireInconsistent { fault: f } =>
@@ -591,6 +598,7 @@ fn remote_build_client_scratch_cleanup(paths: List<String>) -> String? {
 type RemoteBuildDriven {
   step: RemoteBuildStep
   deliveries: List<RemoteBuildDeliveryRecord>
+  reattach: RemoteBuildReattachReceipt
 }
 
 type RemoteBuildDriveState {
@@ -598,7 +606,50 @@ type RemoteBuildDriveState {
   deliveries: List<RemoteBuildDeliveryRecord>
 }
 
+// ONE REQUEST: THE WALK, THEN -- WHEN IT SETTLED WHERE THE WORK MAY STILL BE RUNNING -- THE RE-ATTACH WINDOW AT
+// THAT HOST. The clock is read before the walk, which is no later than the first accept, so the window measured
+// from it never reaches past the instant the work's own lease could end.
 fn remote_build_drive(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, pin: RemoteBuildHostPin?) -> RemoteBuildDriven {
+  let started = remote_build_client_clock_secs()
+  let walked = remote_build_walk(context: context, worktree: worktree, request: request, pin: pin)
+  match walked.step {
+    RemoteBuildAnswered { host, answer } =>
+      if !remote_build_reattach_opens(a: answer) {
+        RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachNotOpened }
+      } else {
+        match remote_build_pinned_candidates(pin: pin) |> filter(c => c.host == host) |> first {
+          // The host the walk settled on is always one of its candidates; a walk that settled elsewhere has no
+          // candidate to re-send to, and says so rather than guessing one.
+          Absent => RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachRefused { resends: 0, capacity_full: 0, detail: "the walk settled on a host that is not among its candidates, so there is nothing to re-send to" } }
+          Present { value: candidate } =>
+            match started {
+              Absent => RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachRefused { resends: 0, capacity_full: 0, detail: "the client clock could not be read before the walk, so the request has no deadline to wait inside" } }
+              Present { value: at } => {
+                let waited = remote_build_reattach_loop(
+                  context: context, worktree: worktree, request: request, candidate: candidate,
+                  deadline: remote_build_reattach_deadline(started: at),
+                  last: answer, resends: 0, capacity_full: 0, deliveries: [],
+                  remaining: remote_build_reattach_rounds(),
+                )
+                RemoteBuildDriven {
+                  step: RemoteBuildAnswered { host: host, answer: waited.answer },
+                  deliveries: concat(walked.deliveries, waited.deliveries),
+                  reattach: waited.receipt,
+                }
+              }
+            }
+        }
+      }
+    _ => RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachNotOpened }
+  }
+}
+
+type RemoteBuildWalked {
+  step: RemoteBuildStep
+  deliveries: List<RemoteBuildDeliveryRecord>
+}
+
+fn remote_build_walk(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, pin: RemoteBuildHostPin?) -> RemoteBuildWalked {
   let candidates = remote_build_pinned_candidates(pin: pin)
   let state = fold(candidates, init: RemoteBuildDriveState { attempts: [], deliveries: [] }, f: fn(acc, round) {
     match remote_build_next_step(candidates: candidates, attempts: acc.attempts) {
@@ -620,7 +671,100 @@ fn remote_build_drive(context: FleetSshExecutionContext, worktree: String, reque
       RemoteBuildNoHostAvailable { attempts: _ } => acc
     }
   })
-  RemoteBuildDriven { step: remote_build_next_step(candidates: candidates, attempts: state.attempts), deliveries: state.deliveries }
+  RemoteBuildWalked { step: remote_build_next_step(candidates: candidates, attempts: state.attempts), deliveries: state.deliveries }
+}
+
+// ── THE RE-ATTACH WINDOW ─────────────────────────────────────────────────────────────────────────────
+//
+// A REQUEST IS A FUNCTION CALL UNDER A LEASE (gunbc.design_ruling remote_build_work_outlives_its_client_2026_11_30):
+// once a host has accepted it, its work runs under the seat's term whether or not this client is still asking, and
+// its success is stored under the request's identity. So a client whose request leg ended before the work did does
+// not give up and does not go elsewhere: it asks the SAME host again, where the provider attaches the re-send to the
+// stored success (gunbc.compute.work_provider_local compute_attach_under_lease) or answers that the same identity is
+// still in flight.
+//
+// THE CLIENT'S WHOLE WAIT IS ONE DEADLINE: the seat's term (gunbc.compute.compute_seat_term
+// compute_reservation_term_seconds, the term a remote build's seat is granted) plus the declared pre-seat budget
+// (gunbc.compute.remote_build remote_build_pre_seat_budget, the same quantity the host's start-by bound spends),
+// measured from a clock read no later than the first accept. Past it the work has either stored its answer or been
+// evicted by its lease, so a re-send could only start a second production, which is why every re-send happens
+// inside it: a re-send starts only when a whole request leg still fits before the deadline.
+fn remote_build_reattach_window() -> Second {
+  second(count: compute_reservation_term_seconds + second_count(s: remote_build_pre_seat_budget()))
+}
+
+fn remote_build_reattach_deadline(started: EpochSecs) -> EpochSecs {
+  started + (second_count(s: remote_build_reattach_window()) as Int)
+}
+
+fn remote_build_resend_admitted(now: EpochSecs, deadline: EpochSecs) -> Bool {
+  now + (second_count(s: fleet_leg_wall_deadline(kind: remote_build_work_leg_kind())) as Int) <= deadline
+}
+
+// THE PACE BETWEEN RE-SENDS IS TWO COLD RESOLVES. Every re-send costs the host a cold serving resolve before it can
+// even answer (gunbc.fleet.fleet_known_hosts_anchor serving_probe_cold_answer_read, measured at 240 s), once for
+// the probe leg and once for the request leg, so a re-send paced closer than two of them would have the host doing
+// nothing but answering this client. It is derived from that measurement, not chosen here.
+fn remote_build_reattach_interval() -> Second {
+  second(count: 2 * second_count(s: serving_probe_cold_answer_read))
+}
+
+// THE LOOP'S BOUND: each round sleeps one interval before it asks, so no more rounds than the window holds intervals
+// can fit inside the deadline; the deadline check is what actually stops it, and this bound is what makes the
+// recursion visibly finite.
+fn remote_build_reattach_rounds() -> Nat {
+  second_count(s: remote_build_reattach_window()) / second_count(s: remote_build_reattach_interval())
+}
+
+// WHAT THE RECEIPT SAYS ABOUT THE WINDOW. ReattachNotOpened: the walk's answer was the request's answer. The other
+// arms carry how many re-sends were made and how many of those a full pool answered (counted, because a
+// capacity-full answer inside a window is read as "still waiting", which is only right after a prior accept at this
+// host -- remote_build_reattach_reading), and why the window ended.
+type RemoteBuildReattachReceipt
+  = ReattachNotOpened
+  | ReattachSettledBy { resends: Nat, capacity_full: Nat }
+  | ReattachWindowSpent { resends: Nat, capacity_full: Nat }
+  | ReattachRefused { resends: Nat, capacity_full: Nat, detail: String }
+
+type RemoteBuildReattachWaited {
+  answer: RemoteBuildHostAnswer
+  deliveries: List<RemoteBuildDeliveryRecord>
+  receipt: RemoteBuildReattachReceipt
+}
+
+fn remote_build_client_clock_secs() -> EpochSecs? {
+  match clock_unix_millis_read() {
+    ClockUnixMillisRefused { detail: _ } => none
+    ClockUnixMillisObserved { millis } => Present { value: epoch_secs_of_millis(millis: millis) }
+  }
+}
+
+// ONE ROUND: pace, read the clock, and re-send only if a whole leg still fits before the deadline. A pace that
+// failed elapsed no interval, so the loop stops rather than bursting its remaining re-sends at the host (the same
+// rule gunbc.auth.gcp_operation_wait keeps); an unreadable clock stops it too, because a re-send it cannot place
+// against the deadline might be the one that starts a second production.
+fn remote_build_reattach_loop(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, candidate: RemoteBuildCandidate, deadline: EpochSecs, last: RemoteBuildHostAnswer, resends: Nat, capacity_full: Nat, deliveries: List<RemoteBuildDeliveryRecord>, remaining: Nat) -> RemoteBuildReattachWaited {
+  if remaining == 0 {
+    RemoteBuildReattachWaited { answer: last, deliveries: deliveries, receipt: ReattachWindowSpent { resends: resends, capacity_full: capacity_full } }
+  } else if !sleep_delay_seconds_second_carrier_projection(duration: remote_build_reattach_interval()) {
+    RemoteBuildReattachWaited { answer: last, deliveries: deliveries, receipt: ReattachRefused { resends: resends, capacity_full: capacity_full, detail: join(["the ", nat_to_decimal_string(value: second_count(s: remote_build_reattach_interval())), "-second pace between re-sends failed, so no interval elapsed and no further re-send is made"], "") } }
+  } else {
+    match remote_build_client_clock_secs() {
+      Absent => RemoteBuildReattachWaited { answer: last, deliveries: deliveries, receipt: ReattachRefused { resends: resends, capacity_full: capacity_full, detail: "the client clock could not be read, so a re-send could not be placed inside the request's deadline" } }
+      Present { value: now } =>
+        if !remote_build_resend_admitted(now: now, deadline: deadline) {
+          RemoteBuildReattachWaited { answer: last, deliveries: deliveries, receipt: ReattachWindowSpent { resends: resends, capacity_full: capacity_full } }
+        } else {
+          let tried = remote_build_try_host(context: context, worktree: worktree, request: request, candidate: candidate)
+          let sent = concat(deliveries, match tried.delivery { Absent => []  Present { value: d } => [d] })
+          match remote_build_reattach_reading(a: tried.answer) {
+            ReattachSettled => RemoteBuildReattachWaited { answer: tried.answer, deliveries: sent, receipt: ReattachSettledBy { resends: resends + 1, capacity_full: capacity_full } }
+            ReattachStillRunning => remote_build_reattach_loop(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline, last: tried.answer, resends: resends + 1, capacity_full: capacity_full, deliveries: sent, remaining: remaining - 1)
+            ReattachBehindCapacity => remote_build_reattach_loop(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline, last: tried.answer, resends: resends + 1, capacity_full: capacity_full + 1, deliveries: sent, remaining: remaining - 1)
+          }
+        }
+    }
+  }
 }
 
 // ── THE SOURCE ID, AND THE GITHUB HANDLER'S HIDDEN REF ───────────────────────────────────────────────
@@ -672,6 +816,7 @@ type RemoteBuildRequestResult {
   operation: RemoteBuildOperation
   step: RemoteBuildStep
   deliveries: List<RemoteBuildDeliveryRecord>
+  reattach: RemoteBuildReattachReceipt
 }
 
 // THE RUN'S RECEIPT KEEPS BOTH COMMITS: `commit` is the worktree snapshot S, the provenance of the source,
@@ -804,7 +949,7 @@ fn remote_build_run_with(worktree: String, context: FleetSshExecutionContext, sn
 fn remote_build_request_results(worktree: String, context: FleetSshExecutionContext, snapshot: RemoteBuildRunSnapshot, source: RemoteBuildSourceRef, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, pin: RemoteBuildHostPin?, handler: RemoteBuildSourceHandler) -> List<RemoteBuildRequestResult> {
   operations |> map(op => {
     let driven = remote_build_drive(context: context, worktree: worktree, request: RemoteBuildRequest { snapshot: snapshot, source: source, handler: handler, operation: op, requirements: requirements }, pin: pin)
-    RemoteBuildRequestResult { operation: op, step: driven.step, deliveries: driven.deliveries }
+    RemoteBuildRequestResult { operation: op, step: driven.step, deliveries: driven.deliveries, reattach: driven.reattach }
   })
 }
 
@@ -946,6 +1091,15 @@ fn remote_build_delivery_json(d: RemoteBuildDeliveryRecord) -> JsonValue {
   ])
 }
 
+fn remote_build_reattach_json(r: RemoteBuildReattachReceipt) -> JsonValue {
+  match r {
+    ReattachNotOpened => json_object(members: [json_kv(key: "window", value: json_string(s: "not-opened"))])
+    ReattachSettledBy { resends, capacity_full } => json_object(members: [json_kv(key: "window", value: json_string(s: "settled")), json_kv(key: "resends", value: json_string(s: nat_to_decimal_string(value: resends))), json_kv(key: "capacity_full", value: json_string(s: nat_to_decimal_string(value: capacity_full)))])
+    ReattachWindowSpent { resends, capacity_full } => json_object(members: [json_kv(key: "window", value: json_string(s: "spent")), json_kv(key: "resends", value: json_string(s: nat_to_decimal_string(value: resends))), json_kv(key: "capacity_full", value: json_string(s: nat_to_decimal_string(value: capacity_full)))])
+    ReattachRefused { resends, capacity_full, detail } => json_object(members: [json_kv(key: "window", value: json_string(s: "refused")), json_kv(key: "resends", value: json_string(s: nat_to_decimal_string(value: resends))), json_kv(key: "capacity_full", value: json_string(s: nat_to_decimal_string(value: capacity_full))), json_kv(key: "detail", value: json_string(s: detail))])
+  }
+}
+
 fn remote_build_run_json(r: RemoteBuildRun, declined: List<JsonValue>, failed: List<JsonValue>) -> JsonValue {
   match r {
     RemoteBuildNotSent { step, detail } =>
@@ -964,6 +1118,7 @@ fn remote_build_run_json(r: RemoteBuildRun, declined: List<JsonValue>, failed: L
           json_kv(key: "operation", value: remote_build_operation_json(op: x.operation)),
           json_kv(key: "result", value: remote_build_step_json(s: x.step)),
           json_kv(key: "deliveries", value: json_array(elements: map(x.deliveries, remote_build_delivery_json))),
+          json_kv(key: "reattach", value: remote_build_reattach_json(r: x.reattach)),
         ])))),
         json_kv(key: "not_sent", value: json_array(elements: declined)),
         json_kv(key: "selection_failed", value: json_array(elements: failed)),
