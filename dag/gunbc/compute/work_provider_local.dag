@@ -34,7 +34,7 @@ import gunbc.fabric.fabric_source_snapshot {
   snapshot_identity_refusal_detail, admit_relative_source_path, RelativePathRefused, RelativePathAdmitted, snapshot_path_inside_composition,
 }
 import product.fabric.work { SourceManifestRef }
-import product.capacity.capacity_vector { CapacityVector }
+import product.capacity.capacity_vector { CapacityVector, memory_only_vector }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_null_sha1_object_id, git_object_id_wire_hex }
 import extdeps.systemd { SystemdUnitProperty, ExecStopProperty, ExecStopPostProperty, BindPathsProperty, systemd_unit_property_wire }
 import extdeps.systemd.systemd_run {
@@ -1358,7 +1358,7 @@ fn compute_run_vm(
     VmStaged { dir, argv, guest_memory: _ } => {
       let ran = match compute_unit_run_split(identity: identity_hex, reading: compute_run_unit(
         instance: instance, layout: layout, identity_hex: identity_hex, argv: argv, env: [], launcher_env: [],
-        granted: spec.grant, user_runtime_dir: user_runtime_dir, stop_observations: stop_observations,
+        bounds: memory_only_vector(memory: spec.grant), user_runtime_dir: user_runtime_dir, stop_observations: stop_observations,
         path_virtualization: NoPathVirtualization, lease_expires_at: Present { value: lease_expires_at },
       )) {
         ComputeUnitNotStarted { outcome } => ComputeVmUnitNotStarted { outcome: outcome }

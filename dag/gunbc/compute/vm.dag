@@ -209,12 +209,12 @@ data vm_drive_scratch: NonEmptyStr = "scratch"
 fn vm_drives(spec: VmSpec, dir: String) -> List<FirecrackerDrive> {
   concat(
     [
-      FirecrackerDrive { drive_id: vm_drive_rootfs, path_on_host: spec.image.rootfs, is_root_device: true, is_read_only: true },
-      FirecrackerDrive { drive_id: vm_drive_command, path_on_host: vm_command_drive_path(dir: dir) as FilePath, is_root_device: false, is_read_only: true },
-      FirecrackerDrive { drive_id: vm_drive_result, path_on_host: vm_result_drive_path(dir: dir) as FilePath, is_root_device: false, is_read_only: false },
-      FirecrackerDrive { drive_id: vm_drive_scratch, path_on_host: vm_scratch_drive_path(dir: dir) as FilePath, is_root_device: false, is_read_only: false },
+      FirecrackerDrive { drive_id: vm_drive_rootfs, path_on_host: spec.image.rootfs, is_root_device: true, is_read_only: true, rate_limiter: none },
+      FirecrackerDrive { drive_id: vm_drive_command, path_on_host: vm_command_drive_path(dir: dir) as FilePath, is_root_device: false, is_read_only: true, rate_limiter: none },
+      FirecrackerDrive { drive_id: vm_drive_result, path_on_host: vm_result_drive_path(dir: dir) as FilePath, is_root_device: false, is_read_only: false, rate_limiter: none },
+      FirecrackerDrive { drive_id: vm_drive_scratch, path_on_host: vm_scratch_drive_path(dir: dir) as FilePath, is_root_device: false, is_read_only: false, rate_limiter: none },
     ],
-    map(spec.inputs, i => FirecrackerDrive { drive_id: i.drive_id, path_on_host: i.image, is_root_device: false, is_read_only: true }),
+    map(spec.inputs, i => FirecrackerDrive { drive_id: i.drive_id, path_on_host: i.image, is_root_device: false, is_read_only: true, rate_limiter: none }),
   )
 }
 
