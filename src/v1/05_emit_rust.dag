@@ -7501,23 +7501,26 @@ fn emit_specific_import_use_lines(import_module: String, mod_name: String, filte
     |> filter(n => !import_name_resolves_to_host_realized_kernel_scalar(name: n, module_env: module_env)
       || imported_name_is_resource_declaration(name: n, import_module: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index))
     |> filter(n => !import_name_is_kernel_grounded_constructor(name: n, import_module: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)))
-  let marker_type_names = unique_strings(items: deduped_names |> filter(n =>
-    (type_position_names |> any(name => name == n)) &&
-    match module_env {
-      Present { value: env } => is_phantom_unit_variant_type_arg(env: env, variant_name: n)
-      Absent => false
-    }
+  // A declared resource is a Rust type even when another module declares a variant of the same name.
+  let direct_type_names = unique_strings(items: deduped_names |> filter(n =>
+    (is_known_variant(variant_to_enum: emit_info.variant_to_enum, name: n) &&
+      imported_name_is_resource_declaration(name: n, import_module: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)) ||
+    ((type_position_names |> any(name => name == n)) &&
+      match module_env {
+        Present { value: env } => is_phantom_unit_variant_type_arg(env: env, variant_name: n)
+        Absent => false
+      })
   ))
-  let non_marker_names = deduped_names |> filter(n => marker_type_names |> all(name => name != n))
+  let remaining_names = deduped_names |> filter(n => direct_type_names |> all(name => name != n))
   if deduped_names |> count == 0 {
     []
   } else {
     let import_module_enums = import_module_enum_scope(import_module: import_module, registry: registry, type_summaries: type_summaries, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum)
-    let imported_enums = non_marker_names |> filter(n => import_module_enums |> any(e => e == n))
+    let imported_enums = remaining_names |> filter(n => import_module_enums |> any(e => e == n))
     let classifications = deduped_names |> fold(init: empty_map(), f: (acc, n) =>
       map_insert(acc, n, classify_import_name(n: n, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums))
     )
-    let top_level = non_marker_names |> filter(n =>
+    let top_level = remaining_names |> filter(n =>
       if import_name_is_graph_type(n: n, classifications: classifications, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
         true
       } else if is_known_variant(variant_to_enum: emit_info.variant_to_enum, name: n) {
@@ -7528,7 +7531,7 @@ fn emit_specific_import_use_lines(import_module: String, mod_name: String, filte
         false
       } else { true }
     )
-    let all_parents = non_marker_names |> map(n =>
+    let all_parents = remaining_names |> map(n =>
       import_name_variant_parent(n: n, classifications: classifications, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums)
     ) |> filter(p => p != "")
     let parent_list = unique_strings(items: all_parents)
@@ -7552,7 +7555,7 @@ fn emit_specific_import_use_lines(import_module: String, mod_name: String, filte
       } else { true }
     )
     let direct_names = unique_strings(items: deduped_names |> filter(n =>
-      (marker_type_names |> any(name => name == n)) || (non_variant_top |> any(name => name == n))))
+      (direct_type_names |> any(name => name == n)) || (non_variant_top |> any(name => name == n))))
 
     let local_parent_names = parent_list |> filter(p =>
       deduped_names |> any(n =>

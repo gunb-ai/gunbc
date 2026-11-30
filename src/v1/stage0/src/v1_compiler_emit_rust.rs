@@ -14869,10 +14869,19 @@ pub fn emit_specific_import_use_lines(
             }
             __result
         }));
-        let marker_type_names = crate::v1_compiler_emit_core_support::unique_strings(Rc::new({
+        let direct_type_names = crate::v1_compiler_emit_core_support::unique_strings(Rc::new({
             let mut __result = Vec::new();
             for n in deduped_names.iter().cloned() {
-                if ({
+                if ((crate::v1_compiler_infer_emit_info::is_known_variant(
+                    emit_info.variant_to_enum.clone(),
+                    n.clone(),
+                ) && imported_name_is_resource_declaration(
+                    n.clone(),
+                    import_module.clone(),
+                    typed_modules.clone(),
+                    source_indices.clone(),
+                    module_index.clone(),
+                )) || ({
                     let mut __found = false;
                     for name in type_position_names.iter().cloned() {
                         if (name.clone() == n.clone()) {
@@ -14884,18 +14893,18 @@ pub fn emit_specific_import_use_lines(
                 } && match module_env.clone() {
                     Some(env) => is_phantom_unit_variant_type_arg(env.clone(), n.clone()),
                     std::option::Option::None => false,
-                }) {
+                })) {
                     __result.push(n);
                 }
             }
             __result
         }));
-        let non_marker_names = Rc::new({
+        let remaining_names = Rc::new({
             let mut __result = Vec::new();
             for n in deduped_names.iter().cloned() {
                 if {
                     let mut __all = true;
-                    for name in marker_type_names.iter().cloned() {
+                    for name in direct_type_names.iter().cloned() {
                         if !(name.clone() != n.clone()) {
                             __all = false;
                             break;
@@ -14924,7 +14933,7 @@ pub fn emit_specific_import_use_lines(
                 );
                 let imported_enums = Rc::new({
                     let mut __result = Vec::new();
-                    for n in non_marker_names.iter().cloned() {
+                    for n in remaining_names.iter().cloned() {
                         if {
                             let mut __found = false;
                             for e in import_module_enums.iter().cloned() {
@@ -14964,7 +14973,7 @@ pub fn emit_specific_import_use_lines(
                 );
                 let top_level = Rc::new({
                     let mut __result = Vec::new();
-                    for n in non_marker_names.iter().cloned() {
+                    for n in remaining_names.iter().cloned() {
                         if if import_name_is_graph_type(
                             n.clone(),
                             classifications.clone(),
@@ -15024,7 +15033,7 @@ pub fn emit_specific_import_use_lines(
                     let mut __result = Vec::new();
                     for p in Rc::new({
                         let mut __result = Vec::new();
-                        for n in non_marker_names.iter().cloned() {
+                        for n in remaining_names.iter().cloned() {
                             __result.push(import_name_variant_parent(
                                 n.clone(),
                                 classifications.clone(),
@@ -15145,7 +15154,7 @@ pub fn emit_specific_import_use_lines(
                     for n in deduped_names.iter().cloned() {
                         if ({
                             let mut __found = false;
-                            for name in marker_type_names.iter().cloned() {
+                            for name in direct_type_names.iter().cloned() {
                                 if (name.clone() == n.clone()) {
                                     __found = true;
                                     break;
