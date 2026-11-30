@@ -383,3 +383,58 @@ fn an_exact_linked_module_records_its_referent_and_locates_a_dangling_link() {
         );
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn recursive_selection_records_the_target_of_a_linked_directory() {
+    use std::{fs, os::unix::fs::symlink, process::Command};
+    struct Fixture(PathBuf, PathBuf);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+            let _ = fs::remove_dir_all(&self.1);
+        }
+    }
+    let workspace = v1_compiler::cli_run::workspace_root();
+    let name = format!("zz_claim_members_{}", std::process::id());
+    let target = format!("target/{name}");
+    let fixture = Fixture(
+        workspace.join("dag/test/claim").join(&name),
+        workspace.join(&target),
+    );
+    fs::create_dir(&fixture.0).unwrap();
+    fs::create_dir_all(&fixture.1).unwrap();
+    symlink(&fixture.1, fixture.0.join("members")).unwrap();
+    fs::write(
+        fixture.0.join("first.dag"),
+        format!("module test.claim.{name}.first\n\ntest fn first() -> Bool {{ true }}\n"),
+    )
+    .unwrap();
+    let run = |receipt_name: &str| {
+        let receipt = fixture.1.join(receipt_name);
+        let output = Command::new(env!("CARGO_BIN_EXE_gunbc"))
+            .current_dir(&workspace)
+            .args(["test", &format!("//test/claim/{name}/...")])
+            .env("GUNBC_READ_SET_OUT", &receipt)
+            .output()
+            .expect("run subtree selection");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            output.status.success(),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        (stdout, fs::read_to_string(receipt).unwrap())
+    };
+    let (initial, reads) = run("initial.reads");
+    assert!(initial.contains("1 held, 0 did not hold, 0 unobserved"));
+    assert!(reads.lines().any(|row| row == format!("dir {target}")));
+
+    fs::write(
+        fixture.1.join("second.dag"),
+        format!("module test.claim.{name}.members.second\n\ntest fn second() -> Bool {{ true }}\n"),
+    )
+    .unwrap();
+    let (extended, _) = run("extended.reads");
+    assert!(extended.contains("2 held, 0 did not hold, 0 unobserved"));
+}

@@ -356,6 +356,14 @@ pub(crate) fn collect_dag_files_typed(
     for entry in entries {
         let path = entry.path();
         let named_dag = path.extension().map(|e| e == "dag").unwrap_or(false);
+        // A linked directory can gain members outside the recorded subtree, even if its
+        // target is absent today. Record the target on the same read as the listing.
+        if !named_dag
+            && entry.file_type().is_ok_and(|kind| kind.is_symlink())
+            && std::env::var_os("GUNBC_READ_SET_OUT").is_some()
+        {
+            demand_acquire::read_set_record("dir", &module_index_path_key(&path));
+        }
         if path.is_dir() {
             if named_dag {
                 return Err(DagCollectError::DirectoryNamedDag(path));
