@@ -107,7 +107,7 @@ test fn a_dangling_snapshot_is_fetched_by_id_into_the_requests_ref_and_an_absent
         let work = RemoteBuildWork { commit: oid, source: r, operation: RemoteCompileEntry { entry: "dag/a.dag" as FilePath } }
         let probed = w_git(workdir: serving, args: compute_request_source_probe_args(source: source, work: work))
         let fetched = w_git(workdir: serving, args: compute_request_fetch_argv_from(source: source, work: work))
-        let named = w_out(e: w_git(workdir: serving, args: ["rev-parse", "--verify", "refs/remote-build/1796000000001^{commit}"]))
+        let named = w_out(e: w_git(workdir: serving, args: ["rev-parse", "--verify", "refs/remote-build/1796000000001^\{commit\}"]))
         compute_request_source_standing(exit_code: w_code(e: probed), stderr: "") == SourceHoldsCommit && w_ok(e: fetched) && named == snapshot
       }
     }

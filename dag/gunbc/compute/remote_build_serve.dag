@@ -303,23 +303,23 @@ fn remote_build_serve_request(instance: HostDashboardInstance, work: RemoteBuild
 // (gunbc.compute.compute_request_spool compute_request_fetch_argv). One admission, two source routes.
 fn remote_build_serve_fetched(instance: HostDashboardInstance, work: RemoteBuildWork, wall: RemoteBuildWall, fetch_argv: List<String>) -> CliWireResponse {
   match remote_build_git(instance: instance, args: fetch_argv) {
-      ComputeExecFailed { exit_code, stdout: _, stderr } =>
-        remote_build_serve_answer(ending: ServeHostCannotServe, text: join(["remote-build: fetching ", remote_build_source_ref_name(r: work.source) as String, " failed (exit ", to_string(value: exit_code), "): ", stderr], ""))
-      ComputeExecOk { stdout: _, stderr: _ } =>
-        match remote_build_git(instance: instance, args: ["rev-parse", "--verify", "--quiet", concat(remote_build_source_ref_name(r: work.source) as String, "^\{commit\}")]) {
-          ComputeExecFailed { exit_code: _, stdout: _, stderr } =>
-            remote_build_serve_answer(ending: ServeRequestRefused, text: concat("remote-build: the fetched source ref names no commit: ", stderr))
-          ComputeExecOk { stdout, stderr: _ } =>
-            match git_object_id_from_untagged_hex(hex: trim(stdout)) {
-              Absent => remote_build_serve_answer(ending: ServeHostCannotServe, text: concat("remote-build: rev-parse printed no object id: ", stdout))
-              Present { value: fetched } =>
-                match remote_build_admit_fetched_source(work: work, fetched: fetched) {
-                  RemoteBuildSourceMoved { requested, fetched: seen } =>
-                    remote_build_serve_answer(ending: ServeRequestRefused, text: join(["remote-build: the source ref moved: requested ", requested as String, ", fetched ", seen as String], ""))
-                  RemoteBuildSourceMatches => remote_build_serve_provide(instance: instance, work: work, wall: wall)
-                }
-            }
-        }
+    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+      remote_build_serve_answer(ending: ServeHostCannotServe, text: join(["remote-build: fetching ", remote_build_source_ref_name(r: work.source) as String, " failed (exit ", to_string(value: exit_code), "): ", stderr], ""))
+    ComputeExecOk { stdout: _, stderr: _ } =>
+      match remote_build_git(instance: instance, args: ["rev-parse", "--verify", "--quiet", concat(remote_build_source_ref_name(r: work.source) as String, "^\{commit\}")]) {
+        ComputeExecFailed { exit_code: _, stdout: _, stderr } =>
+          remote_build_serve_answer(ending: ServeRequestRefused, text: concat("remote-build: the fetched source ref names no commit: ", stderr))
+        ComputeExecOk { stdout, stderr: _ } =>
+          match git_object_id_from_untagged_hex(hex: trim(stdout)) {
+            Absent => remote_build_serve_answer(ending: ServeHostCannotServe, text: concat("remote-build: rev-parse printed no object id: ", stdout))
+            Present { value: fetched } =>
+              match remote_build_admit_fetched_source(work: work, fetched: fetched) {
+                RemoteBuildSourceMoved { requested, fetched: seen } =>
+                  remote_build_serve_answer(ending: ServeRequestRefused, text: join(["remote-build: the source ref moved: requested ", requested as String, ", fetched ", seen as String], ""))
+                RemoteBuildSourceMatches => remote_build_serve_provide(instance: instance, work: work, wall: wall)
+              }
+          }
+      }
   }
 }
 
