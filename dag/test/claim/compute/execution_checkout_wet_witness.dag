@@ -1,0 +1,74 @@
+module test.claim.compute.execution_checkout_wet_witness
+
+import std.types { String, Bool, List, FilePath }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import product.fabric.work { SourceManifestRef }
+import gunbc.compute.work_request { WorkOutcome, WorkCancelled, WorkRefusedByInfrastructure, CheckoutUnavailable, work_default_build }
+import std.measure { kibibyte }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.compute.work_provider_local {
+  compute_directory_manifest, SubjectManifestRefused, SubjectManifestRead, ComputeLayout, compute_layout,
+  compute_run_leased, NoComputeDependency, ComputeOnSharedOs, AttemptGateRefused,
+  compute_exec, ComputeExecOk, ComputeExecFailed, compute_program,
+}
+import test.claim.compute.output_capture_absence_wet_witness { witness_instance, compute_ensure_dir_from }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
+import gunbc.roadmap.roadmap_execution_contract { GitWorkspaceCapability }
+
+fn fixture_git(instance: HostDashboardInstance, args: List<String>) -> Bool {
+  match compute_exec(program: compute_program(instance: instance, cap: GitWorkspaceCapability), workdir: instance.repo_root as String, args: args) {
+    ComputeExecOk { stdout: _, stderr: _ } => true
+    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+  }
+}
+
+// Stop the clean control at the launch gate. A matching checkout reaches that gate, while
+// changed bytes must refuse earlier and preserve the declared identity on the outcome.
+fn checkout_attempt(instance: HostDashboardInstance, layout: ComputeLayout, expected: SourceManifestRef) -> WorkOutcome {
+  let attempt = compute_run_leased(instance: instance, commit: "HEAD", layout: layout, identity: "checkout-witness",
+    expected: expected, op: work_default_build(), dependency: NoComputeDependency, realization: ComputeOnSharedOs,
+    granted: kibibyte(count: 1), grant_was_ceiling: true, opened: AttemptGateRefused { detail: "fixture launch gate" }, expires_at: 1)
+  attempt.outcome
+}
+
+fn checkout_pair(instance: HostDashboardInstance, layout: ComputeLayout, manifest: SourceManifestRef) -> Bool {
+  match checkout_attempt(instance: instance, layout: layout, expected: manifest) {
+    WorkCancelled { identity: _, detail } => {
+      let changed = Filesystem.Write(path: concat(layout.checkout, "/Cargo.toml"), content: "[changed]\n")
+      detail == "fixture launch gate" && changed.success && match checkout_attempt(instance: instance, layout: layout, expected: manifest) {
+        WorkRefusedByInfrastructure { identity, cause: CheckoutUnavailable { detail: why } } =>
+          identity == "checkout-witness" && string_contains(s: why, pattern: "differs from requested")
+        _ => false
+      }
+    }
+    _ => false
+  }
+}
+
+test fn retry_refuses_an_execution_checkout_changed_after_admission() -> Bool {
+  let temp = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_execution_checkout_XXXXXX")
+  let root = temp.path as String
+  if root == "" { false } else {
+    let instance = witness_instance(temp_root: root)
+    let repo = instance.repo_root as String
+    let initialized = compute_ensure_dir_from(instance: instance, root: root, path: repo)
+      && fixture_git(instance: instance, args: ["init"])
+      && Filesystem.Write(path: concat(repo, "/Cargo.toml"), content: "[workspace]\n").success
+      && fixture_git(instance: instance, args: ["add", "Cargo.toml"])
+      && fixture_git(instance: instance, args: ["-c", "user.name=Witness", "-c", "user.email=witness@localhost", "-c", "commit.gpgsign=false", "commit", "-m", "fixture"])
+    let witnessed = if initialized {
+      match compute_directory_manifest(instance: instance, directory: repo) {
+        SubjectManifestRefused { detail: _ } => false
+        SubjectManifestRead { manifest: _, build_manifest, files: _, toolchain_file: _ } =>
+          match compute_layout(instance: instance, identity_hex: "checkout-witness") {
+            Absent => false
+            Present { value: layout } => checkout_pair(instance: instance, layout: layout, manifest: build_manifest)
+          }
+      }
+    } else { false }
+    let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+    witnessed && removed.success
+  }
+}
