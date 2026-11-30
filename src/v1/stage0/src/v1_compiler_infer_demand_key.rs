@@ -19,10 +19,11 @@ use crate::v1_std_core::ExprData::{
     ExprVar,
 };
 pub use crate::v1_std_core::{
-    arg_value, arm_body, authored_name_at, block_stmts, expr_var_name_at, foreach_body,
-    foreach_collection, foreach_variable_at, lambda_body, lambda_param_names_at,
-    let_binding_name_at, let_body, let_value, match_arm_nodes, match_scrutinee, CallSemantics,
-    CallTargetIdentity, ExprData, NewlineIndex, Node, ResolvedCallFormal,
+    arg_value, arm_body, authored_name_at, block_stmts, call_semantics_target, callable_identity,
+    expr_var_name_at, foreach_body, foreach_collection, foreach_variable_at, lambda_body,
+    lambda_param_names_at, let_binding_name_at, let_body, let_value, match_arm_nodes,
+    match_scrutinee, CallSemantics, CallTargetIdentity, DeclaredCallableIdentity, ExprData,
+    NewlineIndex, Node, ResolvedCallFormal,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -32,6 +33,7 @@ use std::rc::Rc;
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DemandKeyRow {
     pub call: Rc<Node>,
+    pub target: Rc<CallTargetIdentity>,
     pub key: String,
     pub callees: Rc<Vec<String>>,
 }
@@ -254,10 +256,12 @@ pub fn demand_key_of_call(
                     demand_key_segment(decl.clone()),
                 ),
                 demand_key_of_planned_args(texpr.clone(), plan.clone(), env.clone(), si.clone()),
-                Rc::new(vec![v1_rt::concat(
-                    v1_rt::concat(owner.clone(), ".".to_string()),
-                    decl.clone(),
-                )]),
+                Rc::new(vec![crate::v1_std_core::callable_identity(Rc::new(
+                    DeclaredCallableIdentity {
+                        owner_module_path: owner.clone(),
+                        decl_name: decl.clone(),
+                    },
+                ))]),
             ),
             CallTargetIdentity::RuntimePrimitiveCall {
                 primitive_name: name,
@@ -367,6 +371,7 @@ pub fn demand_key_rows_of(
                     match demand_key_of_call(texpr.clone(), cs.clone(), env.clone(), si.clone()) {
                         Some(k) => Rc::new(vec![Rc::new(DemandKeyRow {
                             call: texpr.clone(),
+                            target: crate::v1_std_core::call_semantics_target(cs.clone()),
                             key: k.key.clone(),
                             callees: k.callees.clone(),
                         })]),
