@@ -298,6 +298,12 @@ fn serving_account_sessions_argv(account: NonEmptyStr) -> List<String> {
   argv_words(command: loginctl_show_user_sessions_command(subject: account))
 }
 
+// The archive-member extract a pinned install runs (over the POSIX-quoted route): the one named member, after
+// `--`, so a member name can never be read as an option.
+fn converge_pinned_extract_argv(archive: String, into: String, member: String) -> List<String> {
+  argv_words(command: tar_extract_member_command(archive: archive, into_directory: into, member: member))
+}
+
 // The host clock for the admission hold's expiry. `date -u +%s` carries `+` and `%`, which the plain route
 // refuses, so it rides the POSIX-quoted route.
 fn serving_host_clock_argv() -> List<String> {
@@ -788,7 +794,7 @@ fn converge_pinned_source(target: SshTarget, context: FleetSshExecutionContext, 
       // The private staging directory itself is the extract root: it exists, and only the connecting user can
       // write into it, so nothing can be swapped in between the extract and the install.
       let into = stage
-      match converge_exec_step(outcome: typed_argv_exec_over_fleet_ssh_posix(kind: ProvisioningLeg, target: target, context: context, argv: argv_words(command: tar_extract_member_command(archive: fetched, into_directory: into, member: m as String)))) {
+      match converge_exec_step(outcome: typed_argv_exec_over_fleet_ssh_posix(kind: ProvisioningLeg, target: target, context: context, argv: converge_pinned_extract_argv(archive: fetched, into: into, member: m as String))) {
         StepFailed { cause: c } => PinnedSourceFailed { cause: join(["extracting ", m as String, ": ", c], "") }
         StepDone => {
           let member_path = join([into, "/", m as String], "")
