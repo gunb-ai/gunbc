@@ -1481,8 +1481,8 @@ mod tests {
         }
     }
 
-    /// Each arm owns a thread-local resolve index and phase counters. The tree arm
-    /// may share its pool across entries, but neither arm inherits the other's state.
+    /// Each resolve models a separate CLI invocation. Its thread owns the route flags and
+    /// the shared index, including cached diagnostics from earlier entries.
     #[test]
     fn demand_matches_whole_tree_resolve_on_selected_entries() {
         let root = repo_root();
@@ -1521,44 +1521,35 @@ mod tests {
             !selected.is_empty(),
             "GUNBC_EQ_ENTRY matched no probe entry"
         );
-        let run_arm = |arm: &str| {
+        let run_arm = |rel: &str, arm: &str| {
             std::thread::scope(|scope| {
                 scope
                     .spawn(|| {
-                        selected
-                            .iter()
-                            .map(|rel| {
-                                let entry = root.join(rel).to_string_lossy().into_owned();
-                                let started = std::time::Instant::now();
-                                let resolved = match arm {
-                                    "demand" => {
-                                        super::resolve_entry_graph_demand_acquired(&roots, &entry)
-                                    }
-                                    "tree" => crate::cli_run::resolve_entry_graph(&roots, &entry),
-                                    _ => panic!("unknown equivalence arm: {arm}"),
-                                };
-                                let answer = resolved.map(|(g, s)| {
-                                    (diag_msgs(&g), function_result(&g, s, function))
-                                });
-                                eprintln!(
-                                    "eq_arm {arm} {rel} elapsed_s={:.3} {answer:?}",
-                                    started.elapsed().as_secs_f64()
-                                );
-                                answer
-                            })
-                            .collect::<Vec<_>>()
+                        let entry = root.join(rel).to_string_lossy().into_owned();
+                        let started = std::time::Instant::now();
+                        let resolved = match arm {
+                            "demand" => super::resolve_entry_graph_demand_acquired(&roots, &entry),
+                            "tree" => crate::cli_run::resolve_entry_graph(&roots, &entry),
+                            _ => panic!("unknown equivalence arm: {arm}"),
+                        };
+                        let answer = resolved
+                            .map(|(g, s)| (diag_msgs(&g), function_result(&g, s, function)));
+                        eprintln!(
+                            "eq_arm {arm} {rel} elapsed_s={:.3} {answer:?}",
+                            started.elapsed().as_secs_f64()
+                        );
+                        answer
                     })
                     .join()
                     .unwrap()
             })
         };
-        if let Ok(arm) = std::env::var("GUNBC_EQ_ARM") {
-            run_arm(&arm);
-        } else {
-            let demand = run_arm("demand");
-            let tree = run_arm("tree");
-            for ((entry, demand), tree) in selected.iter().zip(demand).zip(tree) {
-                assert_eq!(demand, tree, "{entry}");
+        let single_arm = std::env::var("GUNBC_EQ_ARM").ok();
+        for entry in selected {
+            if let Some(arm) = &single_arm {
+                let _ = run_arm(entry, arm);
+            } else {
+                assert_eq!(run_arm(entry, "demand"), run_arm(entry, "tree"), "{entry}");
             }
         }
     }
