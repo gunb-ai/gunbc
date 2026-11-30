@@ -5,6 +5,7 @@ import std.types { Bool, Int, NonEmptyStr, String }
 import std.measure { Kibibyte, kibibyte, kibibyte_count }
 import std.algebra { trim }
 import product.capacity.event_chain { PartitionId }
+import product.capacity.capacity_vector { memory_only_vector }
 import gunbc.deployment_risk { deployment_id }
 import gunbc.host.host_layout { srv1_host_layout }
 import std.types { FilePath }
@@ -17,7 +18,7 @@ import gunbc.compute.host_capacity { TermSeconds,
   ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused,
   compute_reserve_on, compute_reserve_against, compute_release, ComputeRelease, ComputeNothingToRelease, ComputeReleased, ComputeReleaseRefused,
   ComputeCapacityStanding, ComputeCapacityStandingRead, ComputeCapacityStandingUnread, compute_capacity_standing_on,
-  AgentSessionPool, compute_seat, compute_capacity_store, ComputeCapacityStoreReady, ComputeCapacityStoreUnready, compute_memory_root_pool, compute_partition_read_budget,
+  AgentSessionPool, compute_seat, seat_capacity_ceilings, MemoryOnlySeat, compute_capacity_store, ComputeCapacityStoreReady, ComputeCapacityStoreUnready, compute_memory_root_pool, compute_partition_read_budget,
 }
 import gunbc.fabric.fabric_event_log { fabric_seat_observe, SeatRoomObserved, SeatFullObserved, SeatStandingUnobserved, SeatStandingStoreRefused }
 import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
@@ -102,8 +103,8 @@ fn subject_at(root: String) -> ComputeCapacitySubject {
 
 fn reserved_amount(r: ComputeReservation) -> Int {
   match r {
-    ComputeReserved { grant: _, partition: _, amount: a, store: _ } => kibibyte_count(k: a)
-    ComputeCapacityFull { wire: _ } => 0
+    ComputeReserved { grant: _, partition: _, charged: c, store: _ } => kibibyte_count(k: c.memory)
+    ComputeCapacityFull { dimension: _, wire: _ } => 0
     ComputeHostBelowFloor { requested: _, available: _ } => 0
     ComputeReservationRefused { detail: _ } => 0
   }
@@ -111,8 +112,8 @@ fn reserved_amount(r: ComputeReservation) -> Int {
 
 fn is_capacity_full(r: ComputeReservation) -> Bool {
   match r {
-    ComputeCapacityFull { wire: w } => string_contains(s: w, pattern: "pool-full")
-    ComputeReserved { grant: _, partition: _, amount: _, store: _ } => false
+    ComputeCapacityFull { dimension: _, wire: w } => string_contains(s: w, pattern: "pool-full")
+    ComputeReserved { grant: _, partition: _, charged: _, store: _ } => false
     ComputeHostBelowFloor { requested: _, available: _ } => false
     ComputeReservationRefused { detail: _ } => false
   }
@@ -121,8 +122,8 @@ fn is_capacity_full(r: ComputeReservation) -> Bool {
 fn is_ledger_refusal(r: ComputeReservation) -> Bool {
   match r {
     ComputeReservationRefused { detail: d } => string_contains(s: d, pattern: "the capacity ledger refused the acquire")
-    ComputeReserved { grant: _, partition: _, amount: _, store: _ } => false
-    ComputeCapacityFull { wire: _ } => false
+    ComputeReserved { grant: _, partition: _, charged: _, store: _ } => false
+    ComputeCapacityFull { dimension: _, wire: _ } => false
     ComputeHostBelowFloor { requested: _, available: _ } => false
   }
 }
@@ -202,8 +203,8 @@ test fn a_request_the_machine_cannot_back_refuses_below_the_live_floor() -> Bool
   match compute_reserve_against(subject: subject, appropriation: app, request: req, reference: "wet-floor" as NonEmptyStr, term: TermSeconds { seconds: 60 }, total: total, available: available) {
     ComputeHostBelowFloor { requested: rq, available: av } =>
       kibibyte_count(k: rq) == 26 * one_gibibyte_in_kibibytes && kibibyte_count(k: av) == 4 * one_gibibyte_in_kibibytes
-    ComputeReserved { grant: _, partition: _, amount: _, store: _ } => false
-    ComputeCapacityFull { wire: _ } => false
+    ComputeReserved { grant: _, partition: _, charged: _, store: _ } => false
+    ComputeCapacityFull { dimension: _, wire: _ } => false
     ComputeReservationRefused { detail: _ } => false
   }
 }
@@ -218,8 +219,8 @@ test fn an_appropriation_larger_than_the_machine_refuses_rather_than_admitting()
   let req = kibibyte(count: one_gibibyte_in_kibibytes)
   match compute_reserve_against(subject: subject, appropriation: app, request: req, reference: "wet-oversized" as NonEmptyStr, term: TermSeconds { seconds: 60 }, total: total, available: total) {
     ComputeReservationRefused { detail: d } => string_contains(s: d, pattern: "never backed by the machine")
-    ComputeReserved { grant: _, partition: _, amount: _, store: _ } => false
-    ComputeCapacityFull { wire: _ } => false
+    ComputeReserved { grant: _, partition: _, charged: _, store: _ } => false
+    ComputeCapacityFull { dimension: _, wire: _ } => false
     ComputeHostBelowFloor { requested: _, available: _ } => false
   }
 }
@@ -371,8 +372,8 @@ test fn the_real_reservation_route_admits_exactly_what_the_reading_backs() -> Bo
     HostMemoryUnobserved { detail: _ } =>
       match reserved {
         ComputeReservationRefused { detail: d } => string_contains(s: d, pattern: "could not be observed")
-        ComputeReserved { grant: _, partition: _, amount: _, store: _ } => false
-        ComputeCapacityFull { wire: _ } => false
+        ComputeReserved { grant: _, partition: _, charged: _, store: _ } => false
+        ComputeCapacityFull { dimension: _, wire: _ } => false
         ComputeHostBelowFloor { requested: _, available: _ } => false
       }
     HostMemoryObserved { total: _, available: available } =>
@@ -381,8 +382,8 @@ test fn the_real_reservation_route_admits_exactly_what_the_reading_backs() -> Bo
       } else {
         match reserved {
           ComputeHostBelowFloor { requested: rq, available: _ } => kibibyte_count(k: rq) == 1024
-          ComputeReserved { grant: _, partition: _, amount: _, store: _ } => false
-          ComputeCapacityFull { wire: _ } => false
+          ComputeReserved { grant: _, partition: _, charged: _, store: _ } => false
+          ComputeCapacityFull { dimension: _, wire: _ } => false
           ComputeReservationRefused { detail: _ } => false
         }
       }
@@ -432,8 +433,8 @@ fn expiry_frees(subject: ComputeCapacitySubject, app: Kibibyte, req: Kibibyte, n
   match compute_capacity_store(subject: subject) {
     ComputeCapacityStoreUnready { area: _, detail: _ } => false
     ComputeCapacityStoreReady { store: store } =>
-      match compute_seat(subject: subject, store: store, request: req, reference: reference, now: now, term: TermSeconds { seconds: 60 }, ceiling: app) {
-        ComputeReserved { grant: g, partition: _, amount: _, store: _ } =>
+      match compute_seat(subject: subject, store: store, request: memory_only_vector(memory: req), reference: reference, now: now, term: TermSeconds { seconds: 60 }, ceilings: seat_capacity_ceilings(memory: app, seat: MemoryOnlySeat)) {
+        ComputeReserved { grant: g, partition: _, charged: _, store: _ } =>
           g.expires_at == now + 60
             && headroom_at(subject: subject, app: app, at: g.expires_at - 1) == kibibyte_count(k: app) - kibibyte_count(k: req)
             && (if expect_freed {

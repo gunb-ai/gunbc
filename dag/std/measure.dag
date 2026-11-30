@@ -1755,6 +1755,47 @@ fn packet_rate_count(r: PacketRate) -> Nat {
   measure_count(r)
 }
 
+// A RATE OF BLOCK-DEVICE OPERATIONS PER SECOND (IOPS). The same Measure<Frequency, One, Nat> as
+// PacketRate and on its own line for the reason PacketRate gives: an I/O request and a packet are
+// different events, so a figure for one is not a figure for the other. cgroup v2 io.max riops/wiops
+// and systemd.resource-control(5) IOReadIOPSMax=/IOWriteIOPSMax= are denominated in it, and so is the
+// Firecracker rate limiter's `ops` token bucket (product.capacity.capacity_vector is the first consumer).
+type IoOperationRate = Measure<Frequency, One, Nat>
+
+fn io_operation_rate(count: Nat) -> IoOperationRate {
+  Measure { count: count }
+}
+
+fn io_operation_rate_count(r: IoOperationRate) -> Nat {
+  measure_count(r)
+}
+
+// A BYTE RATE IS A Bandwidth, AND Bandwidth IS BITS PER SECOND (DataRate at One, the meaning this
+// module declares for DataRate). A per-second byte figure -- systemd's IOReadBandwidthMax=, cgroup
+// io.max rbps/wbps, Firecracker's `bandwidth` bucket -- enters through this constructor and leaves
+// through its inverse, so the octet factor is spelled once and the round trip is exact for every
+// value minted here. The inverse floors, so a Bandwidth not minted from bytes renders to a byte rate
+// that never exceeds it.
+fn bandwidth_of_bytes_per_second(bytes: Nat) -> Bandwidth {
+  Measure { count: bytes * bits_per_byte() }
+}
+
+fn bandwidth_bytes_per_second_floor(b: Bandwidth) -> Nat {
+  measure_count(b) / bits_per_byte()
+}
+
+// A COUNT OF KERNEL TASKS (processes and threads), the unit of the pids controller (cgroup v2
+// pids.max) and of systemd.resource-control(5) TasksMax=.
+type TaskCount = Measure<Count, One, Nat>
+
+fn task_count(count: Nat) -> TaskCount {
+  Measure { count: count }
+}
+
+fn task_count_value(t: TaskCount) -> Nat {
+  measure_count(t)
+}
+
 // A SYMBOL RATE (BAUD): SYMBOLS PER SECOND, NOT BITS PER SECOND. On the same Frequency axis as
 // PacketRate and at the same One scale, and distinct from Bandwidth for the reason the whole family
 // exists: a modulated lane carries more than one bit per symbol, so baud and bits/s are different

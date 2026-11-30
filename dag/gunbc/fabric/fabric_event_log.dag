@@ -23,10 +23,15 @@ import product.capacity.event_chain {
 }
 import product.capacity.pool_events {
   PoolEvent, pool_event_wire_text, pool_event_decode,
-  PoolFold, PoolFolded, PoolFoldRefused, pool_fold, SeatRequest, SeatProposal, SeatProposed, SeatRefused, propose_acquire, grant_from_admission,
+  PoolFold, PoolFolded, PoolFoldRefused, pool_fold, SeatRequest, SeatProposal, SeatProposed, SeatRefused, propose_acquire, grant_from_admission, grant_from_admission_of,
   PoolReleased, pool_apply_payload,
 }
-import std.resource_release_law { release_law_wire }
+import std.resource_release_law { ReleaseLaw, release_law_wire }
+import product.capacity.capacity_dimension { capacity_dimension_wire }
+import product.capacity.capacity_vector {
+  CapacityVectorPool, VectorSeatRequest, VectorSeatRefusal, VectorFold, VectorFolded, VectorFoldRefused,
+  VectorSeatProposal, VectorSeatProposed, VectorSeatRefused, capacity_vector_fold, propose_vector_acquire,
+}
 import product.capacity.lease { LeasePolicy, LeaseGrant }
 import product.capacity.redemption {
   RedemptionEvent, RedemptionState, RedemptionRefusal, RedemptionProposal, RedemptionProposed, RedemptionRefused,
@@ -230,11 +235,6 @@ type SeatAcquisition
   | SeatAcquireRefused { step: String, reason: String, attempts_used: Nat }
   | SeatStoreRefused { cause: EventLogRefusal, attempts_used: Nat }
 
-type SeatAttemptState {
-  done: SeatAcquisition?
-  attempted: Nat
-}
-
 // ── READING THE POOL WITHOUT TAKING FROM IT ───────────────────────────────────────────────────
 //
 // seat_attempt below learns whether a pool has room by PROPOSING an acquire and seeing it refused.
@@ -363,31 +363,73 @@ fn fabric_seat_acquisition_of<Q, S>(store: FabricStorageBinding, partition: Part
   }
 }
 
-fn seat_attempt<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, request: SeatRequest<Q, S>, policy: LeasePolicy, budget: Nat, attempt: Nat) -> SeatAcquisition? {
+// ONE SEAT LOOP FOR EVERY ACQUIRE SHAPE. The scalar acquire (one Pool<Q, S>) and the vector acquire
+// (product.capacity.capacity_vector, one hold over every dimension) differ only in how they FOLD the chain
+// and DECIDE against it; the read, the append against the head the decision was made at, the retry on a
+// stale head and the grant minted only from an admitted append are the same transaction, so they are
+// written once here and each shape supplies its decision. A second loop beside this one would be two
+// carriers free to disagree about how a contended head is retried.
+type SeatDecision<R>
+  = SeatDecisionPropose { event: ChainEvent<PoolEvent>, expected_head: HeadExpectation, generation: Nat }
+  | SeatDecisionDecline { refusal: R }
+  | SeatDecisionFoldBroken { at_event: EventId, wire: String }
+
+type SeatAttemptOutcome<R>
+  = SeatAttemptGranted { grant: LeaseGrant, generation: Nat, attempts_used: Nat }
+  | SeatAttemptDeclined { refusal: R, attempts_used: Nat }
+  | SeatAttemptContended { attempts: Nat }
+  | SeatAttemptRefused { step: String, reason: String, attempts_used: Nat }
+  | SeatAttemptStoreRefused { cause: EventLogRefusal, attempts_used: Nat }
+
+type SeatLoopState<R> {
+  done: SeatAttemptOutcome<R>?
+}
+
+fn seat_attempt_with<R>(store: FabricStorageBinding, partition: PartitionId, decide: fn(List<ChainEnvelope<PoolEvent>>, HeadExpectation) -> SeatDecision<R>, reference: NonEmptyStr, at: EpochSecs, policy: LeasePolicy, budget: Nat, attempt: Nat) -> SeatAttemptOutcome<R>? {
   match event_log_read_partition(store: store, partition: partition, budget: budget) {
-    PartitionReadRefused { cause: c } => Present { value: SeatStoreRefused { cause: c, attempts_used: attempt } }
+    PartitionReadRefused { cause: c } => Present { value: SeatAttemptStoreRefused { cause: c, attempts_used: attempt } }
     PartitionReadOk { head: head, walk: walk } =>
       match walk {
-        ChainIncomplete { missing: m, newest_first_so_far: _ } => Present { value: SeatAcquireRefused { step: "chain", reason: join(["partition chain is missing event ", m as String], ""), attempts_used: attempt } }
-        ChainBudgetExhausted { at: a } => Present { value: SeatAcquireRefused { step: "chain", reason: join(["partition chain exceeded the read budget at ", a as String], ""), attempts_used: attempt } }
+        ChainIncomplete { missing: m, newest_first_so_far: _ } => Present { value: SeatAttemptRefused { step: "chain", reason: join(["partition chain is missing event ", m as String], ""), attempts_used: attempt } }
+        ChainBudgetExhausted { at: a } => Present { value: SeatAttemptRefused { step: "chain", reason: join(["partition chain exceeded the read budget at ", a as String], ""), attempts_used: attempt } }
         ChainWalked { oldest_first: xs } =>
-          match pool_fold(root: root, oldest_first: xs) {
-            PoolFoldRefused { at_event: e, wire: w } => Present { value: SeatAcquireRefused { step: "fold", reason: join(["event ", e as String, " refused: ", w], ""), attempts_used: attempt } }
-            PoolFolded { pool: p, generation: g } =>
-              match propose_acquire(pool: p, generation: g, head: head, partition: partition, actor: actor, request: request) {
-                SeatRefused { wire: w } => Present { value: SeatFull { wire: w, attempts_used: attempt } }
-                SeatProposed { event: e, expected_head: x } =>
-                  match event_log_append(store: store, partition: partition, event: e, expected: x) {
-                    EventAppendRefused { cause: c } => Present { value: SeatStoreRefused { cause: c, attempts_used: attempt } }
-                    EventAppendStale { expected: _, observed: _ } => none
-                    EventAppended { id: h } =>
-                      match grant_from_admission(request: request, admission: AppendAdmitted { new_head: h, generation: g + 1 }, policy: policy) {
-                        Absent => Present { value: SeatAcquireRefused { step: "grant", reason: "an admitted append minted no grant", attempts_used: attempt } }
-                        Present { value: grant } => Present { value: SeatGranted { grant: grant, generation: g + 1, attempts_used: attempt } }
-                      }
+          match decide(xs, head) {
+            SeatDecisionFoldBroken { at_event: e, wire: w } => Present { value: SeatAttemptRefused { step: "fold", reason: join(["event ", e as String, " refused: ", w], ""), attempts_used: attempt } }
+            SeatDecisionDecline { refusal: r } => Present { value: SeatAttemptDeclined { refusal: r, attempts_used: attempt } }
+            SeatDecisionPropose { event: e, expected_head: x, generation: g } =>
+              match event_log_append(store: store, partition: partition, event: e, expected: x) {
+                EventAppendRefused { cause: c } => Present { value: SeatAttemptStoreRefused { cause: c, attempts_used: attempt } }
+                EventAppendStale { expected: _, observed: _ } => none
+                EventAppended { id: h } =>
+                  match grant_from_admission_of(reference: reference, granted_at: at, admission: AppendAdmitted { new_head: h, generation: g + 1 }, policy: policy) {
+                    Absent => Present { value: SeatAttemptRefused { step: "grant", reason: "an admitted append minted no grant", attempts_used: attempt } }
+                    Present { value: grant } => Present { value: SeatAttemptGranted { grant: grant, generation: g + 1, attempts_used: attempt } }
                   }
               }
           }
+      }
+  }
+}
+
+fn seat_acquire_with<R>(store: FabricStorageBinding, partition: PartitionId, decide: fn(List<ChainEnvelope<PoolEvent>>, HeadExpectation) -> SeatDecision<R>, reference: NonEmptyStr, at: EpochSecs, policy: LeasePolicy, attempts: Nat, budget: Nat) -> SeatAttemptOutcome<R> {
+  let st = fold(nat_range_inclusive(lo: 1, hi: attempts), init: SeatLoopState { done: none }, f: (acc, i) =>
+    match acc.done {
+      Present { value: _ } => acc
+      Absent => SeatLoopState { done: seat_attempt_with(store: store, partition: partition, decide: decide, reference: reference, at: at, policy: policy, budget: budget, attempt: i) }
+    })
+  match st.done {
+    Present { value: d } => d
+    Absent => SeatAttemptContended { attempts: attempts }
+  }
+}
+
+fn scalar_seat_decision<Q, S>(root: Pool<Q, S>, partition: PartitionId, actor: NonEmptyStr, request: SeatRequest<Q, S>, oldest_first: List<ChainEnvelope<PoolEvent>>, head: HeadExpectation) -> SeatDecision<String> {
+  match pool_fold(root: root, oldest_first: oldest_first) {
+    PoolFoldRefused { at_event: e, wire: w } => SeatDecisionFoldBroken { at_event: e, wire: w }
+    PoolFolded { pool: p, generation: g } =>
+      match propose_acquire(pool: p, generation: g, head: head, partition: partition, actor: actor, request: request) {
+        SeatRefused { wire: w } => SeatDecisionDecline { refusal: w }
+        SeatProposed { event: e, expected_head: x } => SeatDecisionPropose { event: e, expected_head: x, generation: g }
       }
   }
 }
@@ -400,27 +442,72 @@ fn seat_attempt<Q, S>(store: FabricStorageBinding, partition: PartitionId, root:
 // side is internally consistent. A mismatch is refused before anything is appended rather than
 // resolved in favour of either side: neither is authoritative over the other, and picking one
 // silently would be the same fail-open in a different costume.
-fn fabric_seat_acquire<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, request: SeatRequest<Q, S>, policy: LeasePolicy, attempts: Nat, budget: Nat) -> SeatAcquisition {
-  if root.release_law != policy.release_law {
-    SeatAcquireRefused {
-      step: "release-law",
-      reason: join([
-        "the pool root enforces ", release_law_wire(law: root.release_law),
-        " while the lease policy declares ", release_law_wire(law: policy.release_law),
-        ", so the seat would be held under one law and released under another",
-      ], ""),
-      attempts_used: 0,
-    }
+fn release_law_mismatch_reason(root_law: ReleaseLaw, policy: LeasePolicy) -> String? {
+  if root_law == policy.release_law {
+    none
   } else {
-  let st = fold(nat_range_inclusive(lo: 1, hi: attempts), init: SeatAttemptState { done: none, attempted: 0 }, f: (acc, i) =>
-    match acc.done {
-      Present { value: _ } => acc
-      Absent => SeatAttemptState { done: seat_attempt(store: store, partition: partition, root: root, actor: actor, request: request, policy: policy, budget: budget, attempt: i), attempted: i }
-    })
-  match st.done {
-    Present { value: d } => d
-    Absent => SeatContended { attempts: attempts }
+    Present { value: join([
+      "the pool root enforces ", release_law_wire(law: root_law),
+      " while the lease policy declares ", release_law_wire(law: policy.release_law),
+      ", so the seat would be held under one law and released under another",
+    ], "") }
   }
+}
+
+fn fabric_seat_acquire<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, request: SeatRequest<Q, S>, policy: LeasePolicy, attempts: Nat, budget: Nat) -> SeatAcquisition {
+  match release_law_mismatch_reason(root_law: root.release_law, policy: policy) {
+    Present { value: why } => SeatAcquireRefused { step: "release-law", reason: why, attempts_used: 0 }
+    Absent =>
+      match seat_acquire_with(
+        store: store, partition: partition,
+        decide: fn(xs, head) { scalar_seat_decision(root: root, partition: partition, actor: actor, request: request, oldest_first: xs, head: head) },
+        reference: request.reference, at: request.at, policy: policy, attempts: attempts, budget: budget,
+      ) {
+        SeatAttemptGranted { grant: g, generation: gen, attempts_used: n } => SeatGranted { grant: g, generation: gen, attempts_used: n }
+        SeatAttemptDeclined { refusal: w, attempts_used: n } => SeatFull { wire: w, attempts_used: n }
+        SeatAttemptContended { attempts: n } => SeatContended { attempts: n }
+        SeatAttemptRefused { step: st, reason: why, attempts_used: n } => SeatAcquireRefused { step: st, reason: why, attempts_used: n }
+        SeatAttemptStoreRefused { cause: c, attempts_used: n } => SeatStoreRefused { cause: c, attempts_used: n }
+      }
+  }
+}
+
+// ── THE VECTOR SEAT: ONE HOLD OVER EVERY DIMENSION, ONE COMPARE-AND-SET ──────────────────────────
+//
+// The same loop, deciding against the vector folded from the partition (product.capacity.capacity_vector).
+// A dimension that would overflow DECLINES the whole hold and names itself, so the outcome is admitted in
+// every dimension or charged in none -- there is no partial hold to compensate.
+type VectorSeatAcquisition
+  = VectorSeatGranted { grant: LeaseGrant, generation: Nat, attempts_used: Nat }
+  | VectorSeatDeclined { refusal: VectorSeatRefusal, attempts_used: Nat }
+  | VectorSeatNotAcquired { acquisition: SeatAcquisition }
+
+fn vector_seat_decision(root: CapacityVectorPool, partition: PartitionId, actor: NonEmptyStr, request: VectorSeatRequest, oldest_first: List<ChainEnvelope<PoolEvent>>, head: HeadExpectation) -> SeatDecision<VectorSeatRefusal> {
+  match capacity_vector_fold(root: root, oldest_first: oldest_first) {
+    VectorFoldRefused { dimension: d, at_event: e, wire: w } => SeatDecisionFoldBroken { at_event: e, wire: join(["dimension ", capacity_dimension_wire(d: d) as String, ": ", w], "") }
+    VectorFolded { pool: p, generation: g } =>
+      match propose_vector_acquire(pool: p, head: head, partition: partition, actor: actor, request: request) {
+        VectorSeatRefused { refusal: r } => SeatDecisionDecline { refusal: r }
+        VectorSeatProposed { event: e, expected_head: x } => SeatDecisionPropose { event: e, expected_head: x, generation: g }
+      }
+  }
+}
+
+fn fabric_vector_seat_acquire(store: FabricStorageBinding, partition: PartitionId, root: CapacityVectorPool, actor: NonEmptyStr, request: VectorSeatRequest, policy: LeasePolicy, attempts: Nat, budget: Nat) -> VectorSeatAcquisition {
+  match release_law_mismatch_reason(root_law: root.memory.release_law, policy: policy) {
+    Present { value: why } => VectorSeatNotAcquired { acquisition: SeatAcquireRefused { step: "release-law", reason: why, attempts_used: 0 } }
+    Absent =>
+      match seat_acquire_with(
+        store: store, partition: partition,
+        decide: fn(xs, head) { vector_seat_decision(root: root, partition: partition, actor: actor, request: request, oldest_first: xs, head: head) },
+        reference: request.reference, at: request.at, policy: policy, attempts: attempts, budget: budget,
+      ) {
+        SeatAttemptGranted { grant: g, generation: gen, attempts_used: n } => VectorSeatGranted { grant: g, generation: gen, attempts_used: n }
+        SeatAttemptDeclined { refusal: r, attempts_used: n } => VectorSeatDeclined { refusal: r, attempts_used: n }
+        SeatAttemptContended { attempts: n } => VectorSeatNotAcquired { acquisition: SeatContended { attempts: n } }
+        SeatAttemptRefused { step: st, reason: why, attempts_used: n } => VectorSeatNotAcquired { acquisition: SeatAcquireRefused { step: st, reason: why, attempts_used: n } }
+        SeatAttemptStoreRefused { cause: c, attempts_used: n } => VectorSeatNotAcquired { acquisition: SeatStoreRefused { cause: c, attempts_used: n } }
+      }
   }
 }
 

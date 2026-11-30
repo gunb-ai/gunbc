@@ -1376,7 +1376,7 @@ type HarnessPredecessor
 
 fn harness_grant_retired_in(oldest_first: List<ChainEnvelope<PoolEvent>>, reference: NonEmptyStr) -> Bool {
   any(oldest_first, env => match env.event.payload {
-    PoolAcquired { reference: r, amount: _, term_seconds: _ } => (r as String) == (reference as String)
+    PoolAcquired { reference: r, amount: _, term_seconds: _, companions: _ } => (r as String) == (reference as String)
     PoolSettled { reference: _, actual: _ } => false
     PoolReleased { reference: _, reason: _ } => false
     PoolLapsed => false
@@ -1476,7 +1476,7 @@ fn harness_current_grant_in(oldest_first: List<ChainEnvelope<PoolEvent>>, refere
     HarnessGrantScan {
       seen: position,
       found: match env.event.payload {
-        PoolAcquired { reference: r, amount: _, term_seconds: term } =>
+        PoolAcquired { reference: r, amount: _, term_seconds: term, companions: _ } =>
           if (r as String) == (reference as String) {
             match cas_generation(n: position as Int) {
               Absent => none
@@ -1966,7 +1966,7 @@ fn admitting_event_for(walk: ChainWalk<PoolEvent>, reference: NonEmptyStr) -> Ev
           Present { value: e } => Present { value: e }
           Absent =>
             match env.event.payload {
-              PoolAcquired { reference: r, amount: _, term_seconds: _ } =>
+              PoolAcquired { reference: r, amount: _, term_seconds: _, companions: _ } =>
                 if (r as String) == (reference as String) { Present { value: env.id } } else { none }
               PoolSettled { reference: _, actual: _ } => none
               PoolReleased { reference: _, reason: _ } => none

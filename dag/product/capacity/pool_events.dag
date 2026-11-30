@@ -4,7 +4,9 @@ import std.types { String, Bool, Int, NonEmptyStr, List, EpochSecs }
 import std.optional { Present, Absent }
 import std.nat { Nat }
 import std.measure { Measure, measure_count }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_kv, json_string, json_int }
+import extdeps.languages.json.emit { JsonValue, JsonObject, JsonNumber, JsonNull, JsonBool, JsonString, JsonArray, JsonKeyValue, json_kv, json_string, json_int, json_object }
+import extdeps.languages.json.parse { json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject }
+import product.capacity.capacity_dimension { CapacityDimension, CompanionCharge, capacity_dimension_wire, capacity_dimension_members, capacity_dimension_of_wire, companion_amount_of, companion_charges_distinct }
 import product.capacity.event_json { chain_event_wire_text, chain_event_decode, member_nonempty, member_nat }
 import product.capacity.pool {
   Pool, PoolOutcome, PoolAdvanced, PoolRefused, PoolRefusal, LedgerRefusal,
@@ -32,17 +34,38 @@ import product.capacity.lease { LeasePolicy, LeaseGrant, lease_grant, lease_fenc
 
 data pool_event_schema: String = "capacity-pool-event/v1"
 
+// A HOLD MAY CHARGE MORE THAN ONE DIMENSION, AND THE ASYMMETRY BELOW IS THE WIRE'S, NOT THE MODEL'S.
+// `amount` is the partition's root dimension -- the one its Pool<Q, S> is denominated in -- and
+// `companions` are the hold's charges in every other dimension (product.capacity.capacity_dimension).
+// The fold and the admission treat every dimension alike: product.capacity.capacity_vector projects
+// this one event onto each dimension, memory included, and decides them together. The split exists for
+// exactly one reason: every partition already on disk, and every pinned event id (the store's content
+// address of these bytes), predates the vector. Keeping the root magnitude in `amount` and writing the
+// `companions` member ONLY when it is non-empty makes a one-dimensional hold byte-identical to the event
+// it was before this change, so no partition is re-keyed and no history becomes unfoldable.
 type PoolEvent
-  = PoolAcquired { reference: NonEmptyStr, amount: Nat, term_seconds: Nat }
+  = PoolAcquired { reference: NonEmptyStr, amount: Nat, term_seconds: Nat, companions: List<CompanionCharge> }
   | PoolSettled { reference: NonEmptyStr, actual: Nat }
   | PoolReleased { reference: NonEmptyStr, reason: NonEmptyStr }
   | PoolLapsed
   | PoolUpstreamObserved { remaining: Nat, term_seconds: Nat }
   | PoolResetObserved { reset_at: EpochSecs }
 
+// A VECTOR HOLD IS ITS OWN KIND WORD, AND THAT IS WHAT MAKES AN UPGRADE REPLAY-SAFE. A reader built before
+// the vector decodes "acquired" from reference, amount and term_seconds and would IGNORE an extra member --
+// so a vector hold written as "acquired" plus a companions member would fold, under that reader, as a
+// memory-only hold, and its CPU, task and disk charges would be invisible to the reader's admission: two
+// binaries on one host, one of them admitting work the other already reserved. Under its own kind word a
+// vector hold is a word the old decoder does not know, so the old reader refuses the WHOLE partition
+// (an undecodable event stops the fold) rather than mis-folding it: fail-closed across the version skew.
+// A hold with no companions keeps "acquired" and is byte-identical to the pre-vector event, so no
+// partition already on disk changes meaning.
+data pool_acquired_kind_word: String = "acquired"
+data pool_acquired_vector_kind_word: String = "acquired-vector"
+
 fn pool_event_kind_word(e: PoolEvent) -> String {
   match e {
-    PoolAcquired { reference: _, amount: _, term_seconds: _ } => "acquired"
+    PoolAcquired { reference: _, amount: _, term_seconds: _, companions: cs } => if length(cs) == 0 { pool_acquired_kind_word } else { pool_acquired_vector_kind_word }
     PoolSettled { reference: _, actual: _ } => "settled"
     PoolReleased { reference: _, reason: _ } => "released"
     PoolLapsed => "lapsed"
@@ -53,11 +76,11 @@ fn pool_event_kind_word(e: PoolEvent) -> String {
 
 fn pool_event_kind_members(e: PoolEvent) -> List<JsonKeyValue> {
   match e {
-    PoolAcquired { reference: r, amount: a, term_seconds: t } => [
+    PoolAcquired { reference: r, amount: a, term_seconds: t, companions: cs } => concat([
       json_kv(key: "reference", value: json_string(s: r as String)),
       json_kv(key: "amount", value: json_int(n: a)),
       json_kv(key: "term_seconds", value: json_int(n: t)),
-    ]
+    ], companion_members(charges: cs))
     PoolSettled { reference: r, actual: a } => [
       json_kv(key: "reference", value: json_string(s: r as String)),
       json_kv(key: "actual", value: json_int(n: a)),
@@ -75,12 +98,78 @@ fn pool_event_kind_members(e: PoolEvent) -> List<JsonKeyValue> {
   }
 }
 
+// THE COMPANIONS MEMBER: absent when there are none (the byte-identity reason on PoolEvent), otherwise
+// one object keyed by dimension word in the roster's order, so one hold has one spelling and one id.
+data companions_member_key: String = "companions"
+
+fn companion_members(charges: List<CompanionCharge>) -> List<JsonKeyValue> {
+  if length(charges) == 0 {
+    []
+  } else {
+    let ordered = filter(capacity_dimension_members, d => match companion_amount_of(charges: charges, dimension: d) { Present { value: _ } => true  Absent => false })
+    [json_kv(key: companions_member_key, value: json_object(members: map(ordered, d =>
+      json_kv(key: capacity_dimension_wire(d: d) as String, value: json_int(n: match companion_amount_of(charges: charges, dimension: d) { Present { value: n } => n  Absent => 0 })))))]
+  }
+}
+
+fn companion_charge_of_member(m: JsonKeyValue) -> CompanionCharge? {
+  match capacity_dimension_of_wire(word: m.key) {
+    Absent => none
+    Present { value: d } =>
+      match m.value {
+        JsonNumber { lexeme: lex } =>
+          match parse_int(s: lex as String) {
+            Absent => none
+            Present { value: n } => if n < 0 { none } else { Present { value: CompanionCharge { dimension: d, amount: n } } }
+          }
+        JsonNull => none
+        JsonBool { value: _ } => none
+        JsonString { value: _ } => none
+        JsonArray { elements: _ } => none
+        JsonObject { members: _ } => none
+      }
+  }
+}
+
+// DECODING IS STRICT IN EVERY DIRECTION THE ENCODER IS. Absent means a one-dimensional hold (and every
+// event written before the vector), which is only admitted under the "acquired" kind; present must be a non-empty object whose every key is a dimension
+// word with a magnitude, each dimension once. An empty object, an unknown word or a repeated dimension is
+// not a spelling the encoder produces, so it is undecodable rather than read as "no companions".
+type CompanionsDecode
+  = CompanionsRead { charges: List<CompanionCharge> }
+  | CompanionsUndecodable
+
+fn companions_decode(doc: JsonValue) -> CompanionsDecode {
+  match json_object_unique_member(v: doc, key: companions_member_key) {
+    JsonMemberAbsent => CompanionsRead { charges: [] }
+    JsonMemberDuplicated { count: _ } => CompanionsUndecodable
+    JsonMemberNotAnObject => CompanionsUndecodable
+    JsonMemberFound { value: v } =>
+      match v {
+        JsonObject { members: ms } => {
+          let read = map(ms, m => companion_charge_of_member(m: m))
+          let charges = flat_map(read, r => match r { Present { value: c } => [c]  Absent => [] as List<CompanionCharge> })
+          if length(ms) == 0 || length(charges) != length(ms) || !companion_charges_distinct(charges: charges) {
+            CompanionsUndecodable
+          } else {
+            CompanionsRead { charges: charges }
+          }
+        }
+        JsonNull => CompanionsUndecodable
+        JsonBool { value: _ } => CompanionsUndecodable
+        JsonNumber { lexeme: _ } => CompanionsUndecodable
+        JsonString { value: _ } => CompanionsUndecodable
+        JsonArray { elements: _ } => CompanionsUndecodable
+      }
+  }
+}
+
 fn pool_event_wire_text(event: ChainEvent<PoolEvent>) -> String {
   chain_event_wire_text(schema: pool_event_schema, e: event, kind: pool_event_kind_word(e: event.payload), members: pool_event_kind_members(e: event.payload))
 }
 
 fn pool_event_kind_decode(doc: JsonValue, word: String) -> PoolEvent? {
-  if word == "acquired" {
+  if word == pool_acquired_kind_word || word == pool_acquired_vector_kind_word {
     match member_nonempty(doc: doc, key: "reference") {
       Absent => none
       Present { value: r } =>
@@ -89,7 +178,19 @@ fn pool_event_kind_decode(doc: JsonValue, word: String) -> PoolEvent? {
           Present { value: a } =>
             match member_nat(doc: doc, key: "term_seconds") {
               Absent => none
-              Present { value: t } => Present { value: PoolAcquired { reference: r, amount: a, term_seconds: t } }
+              Present { value: t } =>
+                match companions_decode(doc: doc) {
+                  CompanionsUndecodable => none
+                  CompanionsRead { charges: cs } =>
+                    // The kind word and the member must agree: "acquired" carries no companions and
+                    // "acquired-vector" carries some. Either disagreement is a spelling the encoder never
+                    // produces, so it is undecodable rather than read as the other kind.
+                    if (word == pool_acquired_vector_kind_word) == (length(cs) > 0) {
+                      Present { value: PoolAcquired { reference: r, amount: a, term_seconds: t, companions: cs } }
+                    } else {
+                      none
+                    }
+                }
             }
         }
     }
@@ -148,7 +249,7 @@ fn pool_apply_event<Q, S>(pool: Pool<Q, S>, env: ChainEnvelope<PoolEvent>) -> Po
 // before append -- and is what a transition that mints its own hold (an upstream reading) is keyed by.
 fn pool_apply_payload<Q, S>(pool: Pool<Q, S>, payload: PoolEvent, at: EpochSecs, identity: NonEmptyStr) -> PoolOutcome<Q, S> {
   match payload {
-    PoolAcquired { reference: r, amount: a, term_seconds: t } => pool_replay_acquire(pool: pool, reference: r, amount: Measure { count: a }, at: at, term_seconds: t)
+    PoolAcquired { reference: r, amount: a, term_seconds: t, companions: _ } => pool_replay_acquire(pool: pool, reference: r, amount: Measure { count: a }, at: at, term_seconds: t)
     PoolSettled { reference: r, actual: a } => pool_settle(pool: pool, reference: r, actual: Measure { count: a }, at: at)
     PoolReleased { reference: r, reason: why } => pool_release(pool: pool, reference: r, reason: why, at: at)
     PoolLapsed => PoolAdvanced { pool: lapse_pass(pool: pool, at: at).pool }
@@ -259,7 +360,7 @@ fn propose_acquire<Q, S>(pool: Pool<Q, S>, generation: Nat, head: HeadExpectatio
         parent: match head { HeadAbsent => none  HeadAt { id: h } => Present { value: h } },
         recorded_at: request.at,
         actor: actor,
-        payload: PoolAcquired { reference: request.reference, amount: measure_count(request.amount), term_seconds: request.term_seconds },
+        payload: PoolAcquired { reference: request.reference, amount: measure_count(request.amount), term_seconds: request.term_seconds, companions: [] },
       },
       expected_head: head,
     }
@@ -269,13 +370,19 @@ fn propose_acquire<Q, S>(pool: Pool<Q, S>, generation: Nat, head: HeadExpectatio
 // THE GRANT IS MINTED FROM THE ADMISSION, never from the proposal: a proposal that lost the
 // compare-and-set mints nothing.
 fn grant_from_admission<Q, S>(request: SeatRequest<Q, S>, admission: AppendDecision, policy: LeasePolicy) -> LeaseGrant? {
+  grant_from_admission_of(reference: request.reference, granted_at: request.at, admission: admission, policy: policy)
+}
+
+// The grant depends on the hold's reference and instant and on nothing about its amount, so the scalar and
+// the vector acquire (product.capacity.capacity_vector) mint it through this one function.
+fn grant_from_admission_of(reference: NonEmptyStr, granted_at: EpochSecs, admission: AppendDecision, policy: LeasePolicy) -> LeaseGrant? {
   match admission {
     AppendStale { expected: _, observed: _ } => none
     AppendAdmitted { new_head: h, generation: g } =>
       match cas_generation(n: g as Int) {
         Absent => none
         Present { value: cg } =>
-          Present { value: lease_grant(reference: request.reference, fence: lease_fence_of(admitting_event: h, generation: cg), granted_at: request.at, policy: policy) }
+          Present { value: lease_grant(reference: reference, fence: lease_fence_of(admitting_event: h, generation: cg), granted_at: granted_at, policy: policy) }
       }
   }
 }

@@ -1,0 +1,275 @@
+module test.claim.capacity_vector_witness
+
+import std.types { Bool, Int, NonEmptyStr, List, String, EpochSecs }
+import std.nat { Nat }
+import std.optional { Present, Absent }
+import std.measure {
+  Measure, Memory, Kibi, kibibyte, kibibyte_count, millicore, millicore_count, byte_size,
+  bandwidth_of_bytes_per_second, bandwidth_bytes_per_second_floor, io_operation_rate, task_count, task_count_value, measure_count,
+}
+import std.resource_release_law { FencedResource, QuiescenceRequired }
+import product.capacity.pool { Pool, pool_of, NoReplenishment, pool_acquire, PoolAdvanced, PoolRefused }
+import product.capacity.event_chain { PartitionId, EventId, ChainEvent, ChainEnvelope, HeadAbsent, HeadAt, EventDecoded, EventUndecodable }
+import product.capacity.pool_events { PoolEvent, PoolAcquired, PoolReleased, pool_event_wire_text, pool_event_decode }
+import product.capacity.capacity_dimension {
+  CapacityDimension, MemoryDimension, CpuDimension, ScratchSpaceDimension, IoReadBandwidthDimension, TasksDimension,
+  capacity_dimension_members, capacity_dimension_wire, capacity_dimension_of_wire, companion_amount_of,
+}
+import product.capacity.capacity_vector {
+  CapacityVector, CapacityCeilings, DimensionCeiling, CeilingStands, CeilingAbsent, memory_only_vector,
+  CapacityVectorPool, capacity_vector_root, VectorFold, VectorFolded, VectorFoldRefused, capacity_vector_fold,
+  VectorSeatRequest, VectorSeatProposal, VectorSeatProposed, VectorSeatRefused, propose_vector_acquire,
+  VectorSeatRefusal, DimensionFull, DimensionCeilingAbsent, DimensionLedgerRefused,
+  VectorReading, VectorRead, VectorReadingRefused, capacity_vector_reading_at,
+}
+
+// THE VECTOR SEAT, PURE: the fold over one chain projected per dimension, the admission that decides every
+// dimension at once and names the one that refuses, the reading that shows expiry returning every axis,
+// and the wire that keeps a one-dimensional hold byte-identical to the event it was before.
+
+fn w_partition() -> PartitionId { "compute-memory-w" as PartitionId }
+
+fn w_env(id: String, parent: String, payload: PoolEvent, at: EpochSecs) -> ChainEnvelope<PoolEvent> {
+  ChainEnvelope {
+    id: id as EventId,
+    event: ChainEvent {
+      partition: w_partition(),
+      parent: if parent == "" { none } else { Present { value: parent as EventId } },
+      recorded_at: at,
+      actor: "w" as NonEmptyStr,
+      payload: payload,
+    },
+  }
+}
+
+// A host offering 100 KiB, 4 CPUs (4000 millicores) and 1000 tasks, and NO ceiling on scratch or I/O --
+// each absent ceiling carrying the reason a real host door supplies.
+fn w_ceilings() -> CapacityCeilings {
+  CapacityCeilings {
+    memory: kibibyte(count: 100),
+    cpu: CeilingStands { ceiling: millicore(count: 4000) },
+    scratch_space: CeilingAbsent { reason: "no scratch budget declared" },
+    io_read_bandwidth: CeilingAbsent { reason: "the io controller is not delegated to the user manager" },
+    io_write_bandwidth: CeilingAbsent { reason: "the io controller is not delegated to the user manager" },
+    io_read_operations: CeilingAbsent { reason: "the io controller is not delegated to the user manager" },
+    io_write_operations: CeilingAbsent { reason: "the io controller is not delegated to the user manager" },
+    tasks: CeilingStands { ceiling: task_count(count: 1000) },
+  }
+}
+
+fn w_root() -> CapacityVectorPool {
+  capacity_vector_root(identity: "compute-memory-w" as NonEmptyStr, ceilings: w_ceilings(), release_law: FencedResource)
+}
+
+fn w_seat(memory: Nat, cpu: Nat, tasks: Nat) -> CapacityVector {
+  CapacityVector {
+    memory: kibibyte(count: memory), cpu: Present { value: millicore(count: cpu) }, scratch_space: none,
+    io_read_bandwidth: none, io_write_bandwidth: none, io_read_operations: none, io_write_operations: none,
+    tasks: Present { value: task_count(count: tasks) },
+  }
+}
+
+// The first hold, as the chain records it: 10 KiB, 3000 millicores, 100 tasks, for 60 s from t=1000.
+fn w_first_hold() -> ChainEnvelope<PoolEvent> {
+  match propose_vector_acquire(pool: w_root(), head: HeadAbsent, partition: w_partition(), actor: "w" as NonEmptyStr,
+    request: VectorSeatRequest { reference: "seat-1" as NonEmptyStr, amounts: w_seat(memory: 10, cpu: 3000, tasks: 100), at: 1000, term_seconds: 60 }) {
+    VectorSeatProposed { event: e, expected_head: _ } => w_env(id: "e1", parent: "", payload: e.payload, at: 1000)
+    VectorSeatRefused { refusal: _ } => w_env(id: "e1", parent: "", payload: PoolReleased { reference: "never" as NonEmptyStr, reason: "fixture refused" as NonEmptyStr }, at: 1000)
+  }
+}
+
+fn w_folded(chain: List<ChainEnvelope<PoolEvent>>) -> CapacityVectorPool? {
+  match capacity_vector_fold(root: w_root(), oldest_first: chain) {
+    VectorFolded { pool: p, generation: _ } => Present { value: p }
+    VectorFoldRefused { dimension: _, at_event: _, wire: _ } => none
+  }
+}
+
+fn w_propose(pool: CapacityVectorPool, amounts: CapacityVector, at: EpochSecs) -> VectorSeatProposal {
+  propose_vector_acquire(pool: pool, head: HeadAt { id: "e1" as EventId }, partition: w_partition(), actor: "w" as NonEmptyStr,
+    request: VectorSeatRequest { reference: "seat-2" as NonEmptyStr, amounts: amounts, at: at, term_seconds: 60 })
+}
+
+// THE RED THIS CHANGE EXISTS FOR. 10 + 10 KiB fits a 100 KiB pool, but 3000 + 2000 millicores does not fit
+// 4000, so the second seat is refused -- and the refusal NAMES the CPU dimension and says it is full.
+test fn a_request_that_fits_memory_but_overflows_cpu_is_refused_naming_cpu() -> Bool {
+  match w_folded(chain: [w_first_hold()]) {
+    Absent => false
+    Present { value: p } =>
+      match w_propose(pool: p, amounts: w_seat(memory: 10, cpu: 2000, tasks: 100), at: 1010) {
+        VectorSeatProposed { event: _, expected_head: _ } => false
+        VectorSeatRefused { refusal: r } =>
+          r.dimension == CpuDimension && (match r.cause { DimensionFull { wire: _ } => true  DimensionCeilingAbsent { reason: _ } => false  DimensionLedgerRefused { wire: _ } => false })
+      }
+  }
+}
+
+// THE CONTROL THAT MAKES THE RED MEAN SOMETHING, and what main does: the memory pool alone, holding the
+// first seat's 10 KiB, ADMITS the second seat's 10 KiB. Memory-only admission cannot see the CPU overflow.
+test fn the_memory_only_pool_admits_the_same_request() -> Bool {
+  let memory_pool = pool_of(identity: "compute-memory-w" as NonEmptyStr, ceiling: kibibyte(count: 100), replenishment: NoReplenishment, release_law: FencedResource)
+  match pool_acquire(pool: memory_pool, reference: "seat-1" as NonEmptyStr, amount: kibibyte(count: 10), at: 1000, term_seconds: 60) {
+    PoolRefused { refusal: _ } => false
+    PoolAdvanced { pool: held } =>
+      match pool_acquire(pool: held, reference: "seat-2" as NonEmptyStr, amount: kibibyte(count: 10), at: 1010, term_seconds: 60) {
+        PoolAdvanced { pool: _ } => true
+        PoolRefused { refusal: _ } => false
+      }
+  }
+}
+
+// AND THE POSITIVE: a second seat within every dimension is admitted, as one event charging every
+// dimension it reserves.
+test fn a_request_within_every_dimension_is_one_event_charging_each() -> Bool {
+  match w_folded(chain: [w_first_hold()]) {
+    Absent => false
+    Present { value: p } =>
+      match w_propose(pool: p, amounts: w_seat(memory: 10, cpu: 1000, tasks: 100), at: 1010) {
+        VectorSeatRefused { refusal: _ } => false
+        VectorSeatProposed { event: e, expected_head: _ } =>
+          match e.payload {
+            PoolAcquired { reference: _, amount: a, term_seconds: _, companions: cs } =>
+              a == 10
+                && companion_amount_of(charges: cs, dimension: CpuDimension) == Present { value: 1000 }
+                && companion_amount_of(charges: cs, dimension: TasksDimension) == Present { value: 100 }
+                && companion_amount_of(charges: cs, dimension: ScratchSpaceDimension) == none
+            _ => false
+          }
+      }
+  }
+}
+
+// A DIMENSION THE HOST OFFERS NO CEILING FOR REFUSES ANY CHARGE ON IT, with the host's reason. Here the
+// reason is the one the host door supplies when the io controller is not delegated: reserving I/O there
+// would render an IO*Max the kernel ignores, so the reservation refuses instead.
+test fn a_charge_on_a_dimension_with_no_ceiling_refuses_with_the_reason() -> Bool {
+  let amounts = CapacityVector {
+    memory: kibibyte(count: 10), cpu: none, scratch_space: none,
+    io_read_bandwidth: Present { value: bandwidth_of_bytes_per_second(bytes: 1048576) }, io_write_bandwidth: none,
+    io_read_operations: none, io_write_operations: none, tasks: none,
+  }
+  match propose_vector_acquire(pool: w_root(), head: HeadAbsent, partition: w_partition(), actor: "w" as NonEmptyStr,
+    request: VectorSeatRequest { reference: "seat-io" as NonEmptyStr, amounts: amounts, at: 1000, term_seconds: 60 }) {
+    VectorSeatProposed { event: _, expected_head: _ } => false
+    VectorSeatRefused { refusal: r } =>
+      r.dimension == IoReadBandwidthDimension
+        && (match r.cause { DimensionCeilingAbsent { reason: why } => why.contains("not delegated")  DimensionFull { wire: _ } => false  DimensionLedgerRefused { wire: _ } => false })
+  }
+}
+
+// EXPIRY OF A FENCED HOLD RETURNS EVERY AXIS AT ONCE. Live at 1030 the hold charges 10 KiB, 3000 millicores
+// and 100 tasks; at 1060 (its expires_at) every dimension reads zero, and the undeclared axes read absent.
+test fn an_expired_fenced_vector_hold_frees_every_dimension() -> Bool {
+  match w_folded(chain: [w_first_hold()]) {
+    Absent => false
+    Present { value: p } =>
+      (match capacity_vector_reading_at(pool: p, at: 1030) {
+        VectorReadingRefused { dimension: _, at: _, anchor: _ } => false
+        VectorRead { committed: c } =>
+          kibibyte_count(k: c.memory) == 10 && c.cpu == Present { value: millicore(count: 3000) } && c.tasks == Present { value: task_count(count: 100) }
+      }) && (match capacity_vector_reading_at(pool: p, at: 1060) {
+        VectorReadingRefused { dimension: _, at: _, anchor: _ } => false
+        VectorRead { committed: c } =>
+          kibibyte_count(k: c.memory) == 0 && c.cpu == Present { value: millicore(count: 0) } && c.tasks == Present { value: task_count(count: 0) }
+            && c.scratch_space == none && c.io_read_bandwidth == none
+      })
+  }
+}
+
+// ...AND THE FREED AXES ADMIT AGAIN: the CPU-overflowing request refused at 1010 is admitted at 1060.
+test fn the_request_refused_for_cpu_is_admitted_once_the_hold_expires() -> Bool {
+  match w_folded(chain: [w_first_hold()]) {
+    Absent => false
+    Present { value: p } =>
+      match w_propose(pool: p, amounts: w_seat(memory: 10, cpu: 2000, tasks: 100), at: 1060) {
+        VectorSeatProposed { event: _, expected_head: _ } => true
+        VectorSeatRefused { refusal: _ } => false
+      }
+  }
+}
+
+// A QUIESCENCE-REQUIRED VECTOR HOLD RETURNS NO AXIS AT EXPIRY: the one law governs every dimension.
+test fn a_quiescence_required_vector_hold_keeps_every_axis_past_expiry() -> Bool {
+  let root = capacity_vector_root(identity: "session-memory-w" as NonEmptyStr, ceilings: w_ceilings(), release_law: QuiescenceRequired)
+  match capacity_vector_fold(root: root, oldest_first: [w_first_hold()]) {
+    VectorFoldRefused { dimension: _, at_event: _, wire: _ } => false
+    VectorFolded { pool: p, generation: _ } =>
+      match capacity_vector_reading_at(pool: p, at: 5000) {
+        VectorReadingRefused { dimension: _, at: _, anchor: _ } => false
+        VectorRead { committed: c } => kibibyte_count(k: c.memory) == 10 && c.cpu == Present { value: millicore(count: 3000) }
+      }
+  }
+}
+
+// A RELEASE RETURNS EVERY AXIS: one PoolReleased event, projected onto every dimension.
+test fn a_release_returns_every_dimension() -> Bool {
+  let released = w_env(id: "e2", parent: "e1", payload: PoolReleased { reference: "seat-1" as NonEmptyStr, reason: "done" as NonEmptyStr }, at: 1010)
+  match w_folded(chain: [w_first_hold(), released]) {
+    Absent => false
+    Present { value: p } =>
+      match capacity_vector_reading_at(pool: p, at: 1011) {
+        VectorReadingRefused { dimension: _, at: _, anchor: _ } => false
+        VectorRead { committed: c } => kibibyte_count(k: c.memory) == 0 && c.cpu == Present { value: millicore(count: 0) } && c.tasks == Present { value: task_count(count: 0) }
+      }
+  }
+}
+
+// ── THE WIRE ────────────────────────────────────────────────────────────────────────────────────
+
+fn w_wire(payload: PoolEvent) -> String {
+  pool_event_wire_text(event: ChainEvent { partition: w_partition(), parent: none, recorded_at: 1000, actor: "w" as NonEmptyStr, payload: payload })
+}
+
+// A ONE-DIMENSIONAL HOLD IS BYTE-IDENTICAL TO THE EVENT IT WAS BEFORE THE VECTOR: no companions member.
+// The literal is the pre-vector encoder's output for this event, so an encoder that began writing an empty
+// member would re-key every partition on disk and go red here.
+test fn a_one_dimensional_hold_carries_no_companions_member() -> Bool {
+  w_wire(payload: PoolAcquired { reference: "r" as NonEmptyStr, amount: 7, term_seconds: 60, companions: [] })
+    == "{\"schema\": \"capacity-pool-event/v1\", \"partition\": \"compute-memory-w\", \"parent\": \"\", \"recorded_at\": 1000, \"actor\": \"w\", \"kind\": \"acquired\", \"reference\": \"r\", \"amount\": 7, \"term_seconds\": 60}"
+}
+
+test fn a_vector_hold_round_trips_through_the_wire() -> Bool {
+  let text = w_wire(payload: w_first_hold().event.payload)
+  text.contains("\"kind\": \"acquired-vector\"")
+    && text.contains("\"companions\": {\"cpu-millicores\": 3000, \"tasks\": 100}")
+    && (match pool_event_decode(text: text) {
+      EventUndecodable { reason: _ } => false
+      EventDecoded { event: e } => e.payload == w_first_hold().event.payload
+    })
+}
+
+fn w_acquire_text(kind: String, companions: String) -> String {
+  join(["{\"schema\":\"capacity-pool-event/v1\",\"partition\":\"p\",\"parent\":\"\",\"recorded_at\":1,\"actor\":\"w\",\"kind\":\"", kind,
+    "\",\"reference\":\"r\",\"amount\":1,\"term_seconds\":60", companions, "}"], "")
+}
+
+fn w_decodes(text: String) -> Bool {
+  match pool_event_decode(text: text) { EventUndecodable { reason: _ } => false  EventDecoded { event: _ } => true }
+}
+
+test fn an_empty_or_unknown_companions_member_is_undecodable() -> Bool {
+  !w_decodes(text: w_acquire_text(kind: "acquired-vector", companions: ",\"companions\":{}"))
+    && !w_decodes(text: w_acquire_text(kind: "acquired-vector", companions: ",\"companions\":{\"gpu-count\":1}"))
+    && w_decodes(text: w_acquire_text(kind: "acquired-vector", companions: ",\"companions\":{\"tasks\":5}"))
+}
+
+// THE KIND WORD AND THE COMPANIONS MEMBER MUST AGREE. A companions member under "acquired" is exactly the
+// record a pre-vector reader would mis-fold as memory-only, so this reader refuses it too; and a vector
+// kind with no companions is not a spelling the encoder writes.
+test fn a_companions_member_under_the_scalar_kind_is_undecodable() -> Bool {
+  !w_decodes(text: w_acquire_text(kind: "acquired", companions: ",\"companions\":{\"tasks\":5}"))
+    && !w_decodes(text: w_acquire_text(kind: "acquired-vector", companions: ""))
+    && w_decodes(text: w_acquire_text(kind: "acquired", companions: ""))
+}
+
+// EVERY DIMENSION'S WIRE WORD DECODES BACK TO IT, so the roster the decoder reads names every member.
+test fn every_dimension_round_trips_its_wire_word() -> Bool {
+  length(capacity_dimension_members) == 8
+    && all(capacity_dimension_members, d => capacity_dimension_of_wire(word: capacity_dimension_wire(d: d) as String) == Present { value: d })
+}
+
+// A BYTE RATE ROUND-TRIPS THROUGH Bandwidth EXACTLY.
+test fn a_byte_rate_round_trips_through_bandwidth() -> Bool {
+  bandwidth_bytes_per_second_floor(b: bandwidth_of_bytes_per_second(bytes: 524288000)) == 524288000
+}
+

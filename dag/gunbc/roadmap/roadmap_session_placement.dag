@@ -502,12 +502,12 @@ fn session_placement_acquire(instance: HostDashboardInstance, stores: SessionPla
               SessionPlacementRefused { detail: join(["the session slot could not be opened, so nothing was reserved: ", d], "") }
             AttemptAdvanced { state: _, generation: g } =>
               match host_capacity_reserve(instance: instance, pool: pool, reference: record.unit as NonEmptyStr, term: TermSeconds { seconds: session_placement_term_seconds }, request: record.granted) {
-                ComputeReserved { grant: lease, partition: p, amount: a, store: _ } =>
+                ComputeReserved { grant: lease, partition: p, charged: c, store: _ } =>
                   SessionPlacementGranted { grant: SessionPlacementGrant {
                     node_id: node_id, attempt_key: attempt_key, ordinal: ordinal, unit: record.unit as NonEmptyStr,
-                    lease: lease, partition: p, amount: a, class_grant: class_grant, slot: record, slot_generation: g,
+                    lease: lease, partition: p, amount: c.memory, class_grant: class_grant, slot: record, slot_generation: g,
                   } }
-                ComputeCapacityFull { wire: w } => session_refused_after_open(stores: stores, record: record, generation: g, refusal: compute_reservation_wire(r: ComputeCapacityFull { wire: w }))
+                ComputeCapacityFull { dimension: d, wire: w } => session_refused_after_open(stores: stores, record: record, generation: g, refusal: compute_reservation_wire(r: ComputeCapacityFull { dimension: d, wire: w }))
                 ComputeHostBelowFloor { requested: rq, available: av } => session_refused_after_open(stores: stores, record: record, generation: g, refusal: compute_reservation_wire(r: ComputeHostBelowFloor { requested: rq, available: av }))
                 ComputeReservationRefused { detail: d } => session_refused_after_open(stores: stores, record: record, generation: g, refusal: compute_reservation_wire(r: ComputeReservationRefused { detail: d }))
               }

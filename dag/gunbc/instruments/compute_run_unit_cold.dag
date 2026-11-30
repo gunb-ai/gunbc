@@ -1,6 +1,7 @@
 module gunbc.instruments.compute_run_unit_cold
 
 import gunbc.compute.compute_attempt_slots_root { compute_seat_directory, ComputeFlatSeat }
+import product.capacity.capacity_vector { memory_only_vector }
 import gunbc.owned_directory { owned_directory_path }
 import std.types { String, Bool, Int, List, FilePath, GitRef, NonEmptyStr }
 import std.algebra { trim, length, list_append }
@@ -407,7 +408,7 @@ fn observe_unit_printenv(runtime_dir: FilePath, toolchain_homes: IsolatedJobTool
           hermetic_toolchain_unit_setenv(homes: toolchain_homes),
         ),
         launcher_env: user_session_launcher_env(runtime_dir: runtime_dir),
-        granted: kibibyte_from_byte_size_floor(b: gibibyte_to_byte_size(g: gibibyte(count: 1))),
+        bounds: memory_only_vector(memory: kibibyte_from_byte_size_floor(b: gibibyte_to_byte_size(g: gibibyte(count: 1)))),
         user_runtime_dir: runtime_dir,
         stop_observations: [] as List<ComputeUnitStopObservation>,
         path_virtualization: NoPathVirtualization,
@@ -632,7 +633,7 @@ fn cold_unit_run_at(runtime_dir: FilePath, toolchain_homes: IsolatedJobToolchain
                       [SystemdSetenvBinding { name: "SCCACHE_LOG", value: "debug" as NonEmptyStr }, SystemdSetenvBinding { name: "SCCACHE_ERROR_LOG", value: server_log_path as NonEmptyStr }],
                     ),
                     launcher_env: user_session_launcher_env(runtime_dir: runtime_dir),
-                    granted: compute_run_unit_cold_unit_grant(),
+                    bounds: memory_only_vector(memory: compute_run_unit_cold_unit_grant()),
                     user_runtime_dir: runtime_dir,
                     stop_observations: stop_observations,
                     path_virtualization: virtualization,

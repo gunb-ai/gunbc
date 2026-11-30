@@ -1,9 +1,10 @@
 module gunbc.compute.host_capacity
 
 import std.types { String, Bool, Int, NonEmptyStr, EpochSecs }
-import std.algebra { empty_map, map_insert, map_lookup }
+import std.algebra { empty_map, map_insert, map_lookup, trim }
 import std.nat { Nat, Succ, Zero }
-import std.measure { Measure, Memory, Kibi, Kibibyte, kibibyte, kibibyte_count, kibibyte_from_byte_size_floor, ByteSize, byte_size, byte_size_count, measure_fits, Fits, Below, measure_sub, MeasureDifference, MeasureSubtrahendExceedsMinuend }
+import std.measure { Millicore, millicore, millicore_count, TaskCount, task_count, task_count_value, Count, Milli, One,
+  Measure, Memory, Kibi, Kibibyte, kibibyte, kibibyte_count, kibibyte_from_byte_size_floor, ByteSize, byte_size, byte_size_count, measure_fits, Fits, Below, measure_sub, MeasureDifference, MeasureSubtrahendExceedsMinuend }
 import extdeps.linux.procfs
 import std.optional { Optional, Present, Absent }
 import std.checked_arithmetic { checked_int_to_nat }
@@ -14,6 +15,14 @@ import product.capacity.event_chain { PartitionId }
 import product.capacity.pool_events { SeatRequest, pool_full_wire, PoolEvent, PoolAcquired, PoolSettled, PoolReleased, PoolLapsed, PoolUpstreamObserved, PoolResetObserved }
 import std.resource_release_law { ReleaseLaw, FencedResource, QuiescenceRequired }
 import product.capacity.lease { LeasePolicy, LeaseGrant }
+import product.capacity.capacity_dimension { CapacityDimension, MemoryDimension, CpuDimension, TasksDimension, capacity_dimension_wire }
+import product.capacity.capacity_vector {
+  CapacityVector, CapacityCeilings, DimensionCeiling, CeilingStands, CeilingAbsent, memory_only_vector, capacity_vector_root,
+  VectorSeatRequest, VectorSeatRefusal, DimensionFull, DimensionCeilingAbsent, DimensionLedgerRefused, vector_seat_refusal_wire,
+}
+import extdeps.linux.cgroup_v2 { cgroup_v2_mount_point, cgroup_v2_child_path, cgroup_v2_controllers_path, decode_cgroup_controllers, cgroup_v2_io_controller }
+import extdeps.linux.sysfs_cpu_online { sysfs_cpu_online_path, cpu_list_count }
+import extdeps.linux.procfs { ProcSysKernelPidMax, procfs_path_literal }
 import gunbc.fabric.fabric_storage_client { FabricStorageBinding, FabricStorageLocalFiles }
 import gunbc.fabric.fabric_storage_file_store {
   FabricStoreStanding, FabricStoreReady, FabricStoreUnready, fabric_store_open_root, fabric_store_area_paths_root,
@@ -27,6 +36,7 @@ import gunbc.fabric.fabric_event_log {
   PoolEventAppend, PoolEventAppended, PoolEventContended, PoolEventAppendRefused, fabric_pool_event_append, pool_event_append_wire,
   SeatAcquisitionObservation, SeatAcquisitionObserved, SeatAcquisitionNoTerm, SeatAcquisitionAmbiguous,
   SeatAcquisitionUnobserved, SeatAcquisitionStoreRefused, fabric_seat_acquisition_of, event_log_refusal_wire,
+  VectorSeatAcquisition, VectorSeatGranted, VectorSeatDeclined, VectorSeatNotAcquired, fabric_vector_seat_acquire,
   PartitionReadOk, PartitionReadRefused, event_log_read_partition,
 }
 import product.capacity.event_chain { ChainEvent, ChainEnvelope, ChainWalked, ChainIncomplete, ChainBudgetExhausted, chain_generation }
@@ -831,6 +841,200 @@ fn observe_host_memory() -> HostMemoryObservation {
   }
 }
 
+// ── THE HOST'S OTHER AXES: CPU, TASKS, AND WHETHER I/O CAN BE BOUNDED AT ALL ──────────────────────
+//
+// A seat reserves more than memory (product.capacity.capacity_vector), and each further axis needs the
+// host's ceiling for it. These are OBSERVATIONS of this machine, read the way /proc/meminfo is above, and
+// an axis that cannot be read is carried as unread with its reason -- never a number.
+//
+// CPU is the count of online CPUs (extdeps.linux.sysfs_cpu_online), in millicores. TASKS is the kernel's
+// pid_max (proc(5)) -- the machine's ceiling on concurrent tasks, and a LOOSER one than the user slice's
+// own pids.max where that is set; admitting against the looser ceiling is the same "does not knowingly
+// promise more than the machine reported" bound memory admits against, stated rather than implied. DECLARED
+// FRONTIER: the tighter user-slice pids.max read; trigger: a seat refused at TasksMax below its share.
+//
+// I/O IS DIFFERENT IN KIND. An IO*Max= on a unit realizes the cgroup io controller's io.max, and under a
+// user manager the io controller exists only where it was DELEGATED (systemd.resource-control(5)
+// Delegate=). Measured read-only on srv1 and srv4 (systemd 255, 2026-11-29): user@<uid>.service delegates
+// `cpu memory pids` and not io, so an IO*Max= rendered on a compute unit there would be accepted and
+// silently not enforced. So whether io is delegated is read here from the user manager's own
+// cgroup.controllers, and an I/O reservation is admitted only where (a) io is delegated, (b) the backing
+// device is known and (c) an operator-set or measured budget exists. No host has (b) and (c) declared
+// today, so every I/O charge refuses with the reason; nothing is assumed, and a throttle is never offered
+// as a guaranteed minimum.
+type HostAxisReading<Q, S>
+  = HostAxisObserved { ceiling: Measure<Q, S, Nat> }
+  | HostAxisUnread { detail: String }
+
+type IoControllerStanding
+  = IoControllerDelegated
+  | IoControllerNotDelegated { controllers: String }
+  | IoControllerUnread { detail: String }
+
+type HostCapacityObservation {
+  cpu: HostAxisReading<Count, Milli>
+  tasks: HostAxisReading<Count, One>
+  io: IoControllerStanding
+}
+
+// THE USER MANAGER'S OWN cgroup DIRECTORY, /sys/fs/cgroup/user.slice/user-<uid>.slice/user@<uid>.service,
+// spelled once: the capacity door reads its cgroup.controllers, and gunbc.compute.seat_cgroup_absence roots
+// its end-proof enumeration at it.
+data user_manager_slice_directory: String = "user.slice"
+data user_manager_user_slice_head: String = "user-"
+data user_manager_slice_tail: String = ".slice"
+data user_manager_service_head: String = "user@"
+data user_manager_service_tail: String = ".service"
+
+fn user_manager_cgroup_dir(mount: NonEmptyStr, uid: Nat) -> NonEmptyStr {
+  cgroup_v2_child_path(
+    parent: cgroup_v2_child_path(
+      parent: cgroup_v2_child_path(parent: mount, child: user_manager_slice_directory as NonEmptyStr),
+      child: join([user_manager_user_slice_head, to_string(value: uid), user_manager_slice_tail], "") as NonEmptyStr),
+    child: join([user_manager_service_head, to_string(value: uid), user_manager_service_tail], "") as NonEmptyStr)
+}
+
+fn io_controller_standing_of(controllers: String) -> IoControllerStanding {
+  if any(decode_cgroup_controllers(body: controllers), w => w == cgroup_v2_io_controller) {
+    IoControllerDelegated
+  } else {
+    IoControllerNotDelegated { controllers: trim(s: controllers) }
+  }
+}
+
+fn observe_io_controller() -> IoControllerStanding {
+  match compute_launching_uid() {
+    Absent => IoControllerUnread { detail: "the launching uid could not be read from /proc/self/status" }
+    Present { value: uid } =>
+      match checked_int_to_nat(n: uid) {
+        Absent => IoControllerUnread { detail: "the launching uid is negative" }
+        Present { value: u } => {
+          let path = cgroup_v2_controllers_path(cgroup_path: user_manager_cgroup_dir(mount: cgroup_v2_mount_point, uid: u))
+          let read = Filesystem.Read(path: path as String)
+          if !read.success { IoControllerUnread { detail: join([path as String, " could not be read"], "") } } else { io_controller_standing_of(controllers: read.content) }
+        }
+      }
+  }
+}
+
+fn observe_host_cpu() -> HostAxisReading<Count, Milli> {
+  let read = Filesystem.Read(path: sysfs_cpu_online_path)
+  if !read.success {
+    HostAxisUnread { detail: join([sysfs_cpu_online_path, " could not be read"], "") }
+  } else {
+    match cpu_list_count(text: read.content) {
+      Absent => HostAxisUnread { detail: join([sysfs_cpu_online_path, " is not a cpulist: ", read.content], "") }
+      Present { value: n } => HostAxisObserved { ceiling: millicore(count: n * 1000) }
+    }
+  }
+}
+
+fn observe_host_tasks() -> HostAxisReading<Count, One> {
+  let path = procfs_path_literal(p: ProcSysKernelPidMax) as String
+  let read = Filesystem.Read(path: path)
+  if !read.success {
+    HostAxisUnread { detail: join([path, " could not be read"], "") }
+  } else {
+    match parse_int(s: trim(s: read.content)) {
+      Absent => HostAxisUnread { detail: join([path, " is not a count: ", read.content], "") }
+      Present { value: n } => if n <= 0 { HostAxisUnread { detail: join([path, " is not positive"], "") } } else { HostAxisObserved { ceiling: task_count(count: n) } }
+    }
+  }
+}
+
+fn observe_host_capacity() -> HostCapacityObservation {
+  HostCapacityObservation { cpu: observe_host_cpu(), tasks: observe_host_tasks(), io: observe_io_controller() }
+}
+
+fn host_axis_ceiling<Q, S>(r: HostAxisReading<Q, S>) -> DimensionCeiling<Q, S> {
+  match r {
+    HostAxisObserved { ceiling: c } => CeilingStands { ceiling: c }
+    HostAxisUnread { detail: d } => CeilingAbsent { reason: d }
+  }
+}
+
+// WHY AN I/O DIMENSION HAS NO CEILING ON THIS HOST, in the order a reader must remove the obstacles.
+fn io_ceiling_absence(io: IoControllerStanding) -> String {
+  match io {
+    IoControllerUnread { detail: d } => join(["whether the io controller is delegated to the user manager could not be read: ", d], "")
+    IoControllerNotDelegated { controllers: c } =>
+      join(["the io controller is not delegated to the user manager (cgroup.controllers: ", c, "), so an IO*Max= on a compute unit would not be enforced"], "")
+    IoControllerDelegated =>
+      "the io controller is delegated, but no backing device and no operator-set or measured I/O budget is declared for this host, so no I/O reservation can be promised"
+  }
+}
+
+// HOW A SEAT IS SHAPED. A memory-only seat charges memory and nothing else (the agent-session pool, whose
+// CPU and task bounds are uncharged process bounds: gunbc.compute.unit_bounds UnitProcessBounds). A host-
+// share seat charges memory as requested and, on every other axis the host's ceiling stands for, an equal
+// share of it per slot -- the same rule the build pool's memory appropriation is divided by.
+type SeatShape
+  = MemoryOnlySeat
+  | HostShareSeat { slots: Nat, host: HostCapacityObservation }
+
+data scratch_ceiling_absence: String = "no scratch-space ceiling is declared: a plain unit has no cgroup limit on file-system space, so scratch is not reserved until a filesystem quota or a preallocated image backs it"
+
+fn seat_capacity_ceilings(memory: Kibibyte, seat: SeatShape) -> CapacityCeilings {
+  match seat {
+    MemoryOnlySeat => CapacityCeilings {
+      memory: memory,
+      cpu: CeilingAbsent { reason: "this pool reserves memory only" },
+      scratch_space: CeilingAbsent { reason: "this pool reserves memory only" },
+      io_read_bandwidth: CeilingAbsent { reason: "this pool reserves memory only" },
+      io_write_bandwidth: CeilingAbsent { reason: "this pool reserves memory only" },
+      io_read_operations: CeilingAbsent { reason: "this pool reserves memory only" },
+      io_write_operations: CeilingAbsent { reason: "this pool reserves memory only" },
+      tasks: CeilingAbsent { reason: "this pool reserves memory only" },
+    }
+    HostShareSeat { slots: _, host: h } => CapacityCeilings {
+      memory: memory,
+      cpu: host_axis_ceiling(r: h.cpu),
+      scratch_space: CeilingAbsent { reason: scratch_ceiling_absence },
+      io_read_bandwidth: CeilingAbsent { reason: io_ceiling_absence(io: h.io) },
+      io_write_bandwidth: CeilingAbsent { reason: io_ceiling_absence(io: h.io) },
+      io_read_operations: CeilingAbsent { reason: io_ceiling_absence(io: h.io) },
+      io_write_operations: CeilingAbsent { reason: io_ceiling_absence(io: h.io) },
+      tasks: host_axis_ceiling(r: h.tasks),
+    }
+  }
+}
+
+// THE SEAT'S VECTOR. A host-share seat REQUIRES its CPU and task axes to be read: a seat that silently
+// dropped an axis whose reading failed would be admitted unbounded on it, so an unread axis refuses the
+// seat, naming the axis. Scratch and I/O are not charged by a build seat today (their ceilings are
+// absent above, with the reasons); a request that does charge them refuses at admission.
+type SeatVector
+  = SeatVectorShaped { amounts: CapacityVector }
+  | SeatVectorUnshaped { dimension: CapacityDimension, detail: String }
+
+fn host_axis_share<Q, S>(r: HostAxisReading<Q, S>, slots: Nat) -> Measure<Q, S, Nat>? {
+  match r {
+    HostAxisUnread { detail: _ } => none
+    HostAxisObserved { ceiling: c } => if slots == 0 { Present { value: Measure { count: 0 } } } else { Present { value: Measure { count: c.count / slots } } }
+  }
+}
+
+fn seat_vector(request: Kibibyte, seat: SeatShape) -> SeatVector {
+  match seat {
+    MemoryOnlySeat => SeatVectorShaped { amounts: memory_only_vector(memory: request) }
+    HostShareSeat { slots: n, host: h } =>
+      match h.cpu {
+        HostAxisUnread { detail: d } => SeatVectorUnshaped { dimension: CpuDimension, detail: d }
+        HostAxisObserved { ceiling: _ } =>
+          match h.tasks {
+            HostAxisUnread { detail: d } => SeatVectorUnshaped { dimension: TasksDimension, detail: d }
+            HostAxisObserved { ceiling: _ } => SeatVectorShaped { amounts: CapacityVector {
+              memory: request,
+              cpu: host_axis_share(r: h.cpu, slots: n),
+              scratch_space: none,
+              io_read_bandwidth: none, io_write_bandwidth: none, io_read_operations: none, io_write_operations: none,
+              tasks: host_axis_share(r: h.tasks, slots: n),
+            } }
+          }
+      }
+  }
+}
+
 // ── THE APPROPRIATION, AND WHAT IT REPLACES ────────────────────────────────────────────────────
 //
 // THE SHARE OF THE HOST THIS PROVIDER MAY COMMIT, denominated in the bytes the old count was
@@ -986,9 +1190,14 @@ fn compute_memory_root_pool(subject: ComputeCapacitySubject, ceiling: Kibibyte) 
 // so; a machine whose live availability cannot back the request is ComputeHostBelowFloor and is a
 // DIFFERENT fact with a different remedy (wait, or find out who else is on the host); an
 // unobservable host reserves nothing at all rather than reserving against a guess.
+// THE GRANT CARRIES THE VECTOR IT CHARGED, and that is the one number every consumer bounds from: the unit
+// renders MemoryMax=, CPUQuota= and TasksMax= from `charged` (gunbc.compute.unit_bounds
+// compute_grant_unit_properties), and a VM realization derives its guest and VMM limits from the same
+// value, so the ledger and the enforcement cannot disagree about what was reserved. A FULL refusal names
+// the dimension that had no room.
 type ComputeReservation
-  = ComputeReserved { grant: LeaseGrant, partition: PartitionId, amount: Kibibyte, store: FabricStorageBinding }
-  | ComputeCapacityFull { wire: String }
+  = ComputeReserved { grant: LeaseGrant, partition: PartitionId, charged: CapacityVector, store: FabricStorageBinding }
+  | ComputeCapacityFull { dimension: CapacityDimension, wire: String }
   | ComputeHostBelowFloor { requested: Kibibyte, available: Kibibyte }
   | ComputeReservationRefused { detail: String }
 
@@ -1026,7 +1235,7 @@ fn host_capacity_reserve(instance: HostDashboardInstance, pool: HostCapacityPool
     ComputeSubjectHostUnresolved { host: h } =>
       ComputeReservationRefused { detail: join(["no dashboard instance is declared for host ", h as String, ", so this host has no compute capacity authority to reserve against"], "") }
     ComputeSubjectResolved { subject: subject, appropriation: appropriation } =>
-      compute_reserve_on(subject: subject, appropriation: appropriation, request: request, reference: reference, term: term)
+      compute_reserve_on(subject: subject, appropriation: appropriation, request: request, reference: reference, term: term, pool: pool)
   }
 }
 
@@ -1043,11 +1252,22 @@ fn host_capacity_reserve(instance: HostDashboardInstance, pool: HostCapacityPool
 // compute_reserve supplies the real one. gunbc.design_argument::witness_one_interface's pairing obligation is discharged by an
 // inhabitance claim that observe_host_memory really produces a well-formed reading of this machine,
 // and by the srv1 receipts, where the whole path runs for real.
-fn compute_reserve_on(subject: ComputeCapacitySubject, appropriation: Kibibyte, request: Kibibyte, reference: NonEmptyStr, term: ComputeSeatTermRequest) -> ComputeReservation {
+// THE POOL DECIDES THE SEAT'S SHAPE: the build pool's seat is a host share on every axis the host reads
+// (its slot count is the one host_capacity_pool_slots_for_home divides memory by), the session pool's is
+// memory only. The default is the session shape only because every existing pure caller supplies memory
+// alone; the production build route passes ComputeBuildPool explicitly.
+fn compute_seat_shape(subject: ComputeCapacitySubject, pool: HostCapacityPool) -> SeatShape {
+  match pool {
+    ComputeBuildPool => HostShareSeat { slots: host_capacity_pool_slots_for_home(home: subject.home, pool: pool), host: observe_host_capacity() }
+    AgentSessionPool { slots: _ } => MemoryOnlySeat
+  }
+}
+
+fn compute_reserve_on(subject: ComputeCapacitySubject, appropriation: Kibibyte, request: Kibibyte, reference: NonEmptyStr, term: ComputeSeatTermRequest, pool: HostCapacityPool = AgentSessionPool { slots: 0 }) -> ComputeReservation {
   match observe_host_memory() {
     HostMemoryUnobserved { detail: d } => ComputeReservationRefused { detail: join(["the host's memory could not be observed, so nothing was reserved: ", d], "") }
     HostMemoryObserved { total: total, available: available } =>
-      compute_reserve_against(subject: subject, appropriation: appropriation, request: request, reference: reference, term: term, total: total, available: available)
+      compute_reserve_against(subject: subject, appropriation: appropriation, request: request, reference: reference, term: term, total: total, available: available, seat: compute_seat_shape(subject: subject, pool: pool))
   }
 }
 
@@ -1059,6 +1279,7 @@ fn compute_reserve_against(
   term: ComputeSeatTermRequest,
   total: Kibibyte,
   available: Kibibyte,
+  seat: SeatShape = MemoryOnlySeat,
 ) -> ComputeReservation {
   if kibibyte_count(k: appropriation) > kibibyte_count(k: total) {
     ComputeReservationRefused {
@@ -1078,7 +1299,14 @@ fn compute_reserve_against(
         ComputeCapacityStoreReady { store: store } =>
           match now_epoch_seconds() {
             Absent => ComputeReservationRefused { detail: "the clock could not be read as epoch seconds" }
-            Present { value: now } => compute_seat(subject: subject, store: store, request: request, reference: reference, now: now, term: term, ceiling: compute_backing_ceiling(appropriation: appropriation, available: available))
+            Present { value: now } =>
+              match seat_vector(request: request, seat: seat) {
+                SeatVectorUnshaped { dimension: d, detail: why } =>
+                  ComputeReservationRefused { detail: join(["the host's ", capacity_dimension_wire(d: d) as String, " ceiling could not be read, so nothing was reserved: ", why], "") }
+                SeatVectorShaped { amounts: amounts } =>
+                  compute_seat(subject: subject, store: store, request: amounts, reference: reference, now: now, term: term,
+                    ceilings: seat_capacity_ceilings(memory: compute_backing_ceiling(appropriation: appropriation, available: available), seat: seat))
+              }
           }
       }
     }
@@ -1090,32 +1318,32 @@ fn compute_reserve_against(
 // an operator looking for a busy host while srv1 had 400 GiB free (2026-09-21). The marker is read
 // from the authority that writes it (product.capacity.pool_events pool_full_wire), never re-spelled
 // here, and anything else is a ledger refusal with its text carried through.
-fn compute_seat(subject: ComputeCapacitySubject, store: FabricStorageBinding, request: Kibibyte, reference: NonEmptyStr, now: EpochSecs, term: ComputeSeatTermRequest, ceiling: Kibibyte) -> ComputeReservation {
+fn compute_seat(subject: ComputeCapacitySubject, store: FabricStorageBinding, request: CapacityVector, reference: NonEmptyStr, now: EpochSecs, term: ComputeSeatTermRequest, ceilings: CapacityCeilings) -> ComputeReservation {
   match compute_seat_term_seconds_at(term: term, now: now) {
     Absent => ComputeReservationRefused { detail: join(["the seat's term ends at or before the acquire's own instant ", to_string(value: now), ", so no seat is taken"], "") }
-    Present { value: term_seconds } => compute_seat_for(subject: subject, store: store, request: request, reference: reference, now: now, term_seconds: term_seconds, ceiling: ceiling)
+    Present { value: term_seconds } => compute_seat_for(subject: subject, store: store, request: request, reference: reference, now: now, term_seconds: term_seconds, ceilings: ceilings)
   }
 }
 
-fn compute_seat_for(subject: ComputeCapacitySubject, store: FabricStorageBinding, request: Kibibyte, reference: NonEmptyStr, now: EpochSecs, term_seconds: Nat, ceiling: Kibibyte) -> ComputeReservation {
-  match fabric_seat_acquire(
+fn compute_seat_for(subject: ComputeCapacitySubject, store: FabricStorageBinding, request: CapacityVector, reference: NonEmptyStr, now: EpochSecs, term_seconds: Nat, ceilings: CapacityCeilings) -> ComputeReservation {
+  match fabric_vector_seat_acquire(
     store: store,
     partition: subject.partition,
-    root: compute_memory_root_pool(subject: subject, ceiling: ceiling),
+    root: capacity_vector_root(identity: subject.partition as String as NonEmptyStr, ceilings: ceilings, release_law: subject.release_law),
     actor: reference,
-    request: SeatRequest { reference: reference, amount: request, at: now, term_seconds: term_seconds },
+    request: VectorSeatRequest { reference: reference, amounts: request, at: now, term_seconds: term_seconds },
     policy: compute_lease_policy(term_seconds: term_seconds, release_law: subject.release_law),
     attempts: compute_seat_attempts,
     budget: compute_partition_read_budget,
   ) {
-    SeatGranted { grant: g, generation: _, attempts_used: _ } => ComputeReserved { grant: g, partition: subject.partition, amount: request, store: store }
-    SeatFull { wire: w, attempts_used: n } =>
-      if starts_with(s: w, prefix: pool_full_wire) {
-        ComputeCapacityFull { wire: join([w, " (attempt ", to_string(value: n), ")"], "") }
-      } else {
-        ComputeReservationRefused { detail: join(["the capacity ledger refused the acquire: ", w, " (attempt ", to_string(value: n), ")"], "") }
+    VectorSeatGranted { grant: g, generation: _, attempts_used: _ } => ComputeReserved { grant: g, partition: subject.partition, charged: request, store: store }
+    VectorSeatDeclined { refusal: r, attempts_used: n } =>
+      match r.cause {
+        DimensionFull { wire: _ } => ComputeCapacityFull { dimension: r.dimension, wire: join([vector_seat_refusal_wire(r: r), " (attempt ", to_string(value: n), ")"], "") }
+        DimensionCeilingAbsent { reason: _ } => ComputeReservationRefused { detail: join(["the capacity ledger refused the acquire: ", vector_seat_refusal_wire(r: r), " (attempt ", to_string(value: n), ")"], "") }
+        DimensionLedgerRefused { wire: _ } => ComputeReservationRefused { detail: join(["the capacity ledger refused the acquire: ", vector_seat_refusal_wire(r: r), " (attempt ", to_string(value: n), ")"], "") }
       }
-    other => ComputeReservationRefused { detail: seat_acquisition_wire(a: other) }
+    VectorSeatNotAcquired { acquisition: other } => ComputeReservationRefused { detail: seat_acquisition_wire(a: other) }
   }
 }
 
@@ -1152,10 +1380,10 @@ type ComputeRelease
 // releases through compute_release_on with its own law (gunbc.roadmap.roadmap_session_placement).
 fn compute_release(reservation: ComputeReservation, reason: NonEmptyStr) -> ComputeRelease {
   match reservation {
-    ComputeCapacityFull { wire: w } => ComputeNothingToRelease { detail: join(["nothing to release: ", w], "") }
+    ComputeCapacityFull { dimension: _, wire: w } => ComputeNothingToRelease { detail: join(["nothing to release: ", w], "") }
     ComputeHostBelowFloor { requested: _, available: _ } => ComputeNothingToRelease { detail: "nothing to release: the host was below its live memory floor" }
     ComputeReservationRefused { detail: d } => ComputeNothingToRelease { detail: join(["nothing to release: ", d], "") }
-    ComputeReserved { grant: g, partition: p, amount: _, store: store } =>
+    ComputeReserved { grant: g, partition: p, charged: _, store: store } =>
       compute_release_on(store: store, partition: p, appropriation: kibibyte(count: 0), release_law: compute_build_release_law, reference: g.reference, reason: reason)
   }
 }
@@ -1341,7 +1569,7 @@ fn seat_charge_scan_cleared() -> Map<String, SeatChargeScan> { empty_map() }
 fn seat_charge_scan_all_step(state: Map<String, SeatChargeScan>, wrapped: ChainEnvelope<PoolEvent>) -> Map<String, SeatChargeScan> {
   let event = wrapped.event
   match event.payload {
-    PoolAcquired { reference: r, amount: _, term_seconds: t } =>
+    PoolAcquired { reference: r, amount: _, term_seconds: t, companions: _ } =>
       map_insert(m: state, key: r as String, value: ScanOpen { acquired_at: event.recorded_at, expires_at: event.recorded_at + t })
     PoolReleased { reference: r, reason: why } =>
       match map_lookup(m: state, key: r as String) {
@@ -1524,11 +1752,27 @@ fn compute_capacity_standing_on(subject: ComputeCapacitySubject, appropriation: 
   }
 }
 
+fn optional_axis_wire<Q, S>(label: String, m: Measure<Q, S, Nat>?) -> String {
+  match m { Absent => ""  Present { value: v } => join([", ", to_string(value: v.count), " ", label], "") }
+}
+
+fn capacity_vector_companions_wire(v: CapacityVector) -> String {
+  join([
+    optional_axis_wire(label: "millicores", m: v.cpu),
+    optional_axis_wire(label: "scratch bytes", m: v.scratch_space),
+    optional_axis_wire(label: "io read bits/s", m: v.io_read_bandwidth),
+    optional_axis_wire(label: "io write bits/s", m: v.io_write_bandwidth),
+    optional_axis_wire(label: "io read ops/s", m: v.io_read_operations),
+    optional_axis_wire(label: "io write ops/s", m: v.io_write_operations),
+    optional_axis_wire(label: "tasks", m: v.tasks),
+  ], "")
+}
+
 fn compute_reservation_wire(r: ComputeReservation) -> String {
   match r {
-    ComputeReserved { grant: g, partition: p, amount: a, store: _ } =>
-      join(["reserved ", to_string(value: kibibyte_count(k: a)), " KiB on ", p as String, " as ", g.reference as String, " fence=", g.fence.grant as String, " expires_at=", to_string(value: g.expires_at)], "")
-    ComputeCapacityFull { wire: w } => join(["capacity full: ", w], "")
+    ComputeReserved { grant: g, partition: p, charged: c, store: _ } =>
+      join(["reserved ", to_string(value: kibibyte_count(k: c.memory)), " KiB", capacity_vector_companions_wire(v: c), " on ", p as String, " as ", g.reference as String, " fence=", g.fence.grant as String, " expires_at=", to_string(value: g.expires_at)], "")
+    ComputeCapacityFull { dimension: _, wire: w } => join(["capacity full: ", w], "")
     ComputeHostBelowFloor { requested: rq, available: av } =>
       join(["host below floor: ", to_string(value: kibibyte_count(k: rq)), " KiB requested, ", to_string(value: kibibyte_count(k: av)), " KiB available"], "")
     ComputeReservationRefused { detail: d } => join(["refused: ", d], "")

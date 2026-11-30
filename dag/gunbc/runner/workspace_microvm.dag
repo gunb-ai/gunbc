@@ -196,8 +196,8 @@ fn workspace_vm_config(binding: WorkspaceLaunchBinding) -> FirecrackerVmConfig {
       boot_args: concat("keep_bootcon console=ttyS0 reboot=k panic=1 pci=off root=/dev/vda rw ", runner_slot_guest_network_boot_args(net: net)) as NonEmptyStr,
     },
     drives: [
-      FirecrackerDrive { drive_id: "workspace-root", path_on_host: jail_workspace_path, is_root_device: true, is_read_only: false },
-      FirecrackerDrive { drive_id: "workspace-bootstrap", path_on_host: workspace_bootstrap_jail_path, is_root_device: false, is_read_only: true },
+      FirecrackerDrive { drive_id: "workspace-root", path_on_host: jail_workspace_path, is_root_device: true, is_read_only: false, rate_limiter: none },
+      FirecrackerDrive { drive_id: "workspace-bootstrap", path_on_host: workspace_bootstrap_jail_path, is_root_device: false, is_read_only: true, rate_limiter: none },
     ],
     network_interfaces: runner_microvm_network_interfaces(net: runner_slot_network_as_microvm_networking(net: net)),
     machine_config: workspace_machine_config(profile: binding.reservation.request.profile, grant: binding.reservation.grant),

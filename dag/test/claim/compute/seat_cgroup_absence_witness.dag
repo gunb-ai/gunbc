@@ -27,12 +27,13 @@ import gunbc.compute.seat_cgroup_absence {
   ParentUnobservable, ParentNotContainingUnit, ParentHasUnitEventsUnreadable, ParentHasUnitPopulated, ParentHasUnitEmpty,
   SeatCgroupEnded, SeatCgroupPreserve, SeatCgroupUnobservable,
   seat_cgroup_end_proof_from_parents, observe_seat_cgroup, seat_unit_cgroup_prefix, seat_unit_cgroup_dir,
-  seat_user_service_dir, seat_cgroup_candidate_parents, seat_unit_kinds, seat_unit_dir_name,
+  seat_cgroup_candidate_parents, seat_unit_kinds, seat_unit_dir_name,
 }
 import gunbc.compute.unit_bounds {
   user_work_scope_service_unit_suffix, user_work_scope_scope_unit_suffix,
 }
 import gunbc.live_deploy.slice_bounds { user_work_slice_unit_name }
+import gunbc.compute.host_capacity { user_manager_cgroup_dir }
 import gunbc.compute.attempt_lifecycle {
   UnitLifecycle, UnitTerminatedCauseUnknown, UnitStillRunning, UnitLifecycleUnknown,
 }
@@ -53,7 +54,7 @@ fn witness_root(kind: String) -> String {
 fn uid_of() -> Nat { 1005 }
 
 fn usrd(root: String) -> String {
-  seat_user_service_dir(mount: root as NonEmptyStr, uid: uid_of()) as String
+  user_manager_cgroup_dir(mount: root as NonEmptyStr, uid: uid_of()) as String
 }
 
 fn plant_usrd(root: String) -> Bool {

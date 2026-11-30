@@ -323,3 +323,21 @@ fn decode_cgroup_procs(body: String) -> List<Int> {
       Present { value: pid } => concat(acc, [pid])
     })
 }
+
+// cgroup.controllers (Documentation/admin-guide/cgroup-v2.rst "Core Interface Files"): "A read-only
+// space separated values file which exists on all cgroups. It shows space separated list of all
+// controllers available to the cgroup." Under a delegated subtree -- a systemd user manager's
+// user@<uid>.service -- it is exactly the set the delegator granted, so it is where a reader learns
+// whether a controller's limits can bind below that point at all.
+data cgroup_v2_controllers_interface_file: NonEmptyStr = "cgroup.controllers"
+
+// The io controller's name as cgroup.controllers prints it; its io.max is what systemd's IO*Max= write.
+data cgroup_v2_io_controller: String = "io"
+
+fn decode_cgroup_controllers(body: String) -> List<String> {
+  filter(split(s: trim(s: body), delimiter: " "), w => w != "")
+}
+
+fn cgroup_v2_controllers_path(cgroup_path: NonEmptyStr) -> NonEmptyStr {
+  cgroup_v2_child_path(parent: cgroup_path, child: cgroup_v2_controllers_interface_file)
+}
