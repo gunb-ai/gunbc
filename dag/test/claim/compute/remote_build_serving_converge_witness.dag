@@ -1,6 +1,10 @@
 module test.claim.compute.remote_build_serving_converge_witness
 
 import extdeps.systemd.loginctl { loginctl_sessions_reading, LoginctlSessions, LoginctlSessionsUnread }
+import std.types { NonEmptyStr, List, String }
+import gunbc.fleet.fleet_known_hosts_anchor { portable_remote_words }
+import extdeps.posix.test_utility { test_regular_file_command }
+import gunbc.compute.remote_build_admission_hold { remote_build_admission_hold_path }
 import gunbc.host.pinned_upstream_file { pinned_file_installed_sha256, PinnedUpstreamFile, PinnedWholeFile }
 import gunbc.compute.vm_host_files { vm_host_pinned_files, VmHostFilesDeclared, VmHostFilesRefused }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
@@ -47,7 +51,7 @@ import gunbc.compute.remote_build_serving_setup {
 import extdeps.access.posix { file_mode_octal }
 import extdeps.rust.rustup { rustup_init_release, rustup_init_url }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_compute_ledger_group_name, fleet_posix_compute_ledger_group_gid }
-import gunbc.compute.remote_build_serving_converge { serving_rustup_init_version, serving_receipt_body, serving_assessment_receipt_text, converge_plan, ConvergeAction, ConvergeDecision, ConvergePlan, EnsureUserManagerLinger, InstallUserWorkSlice, ConvergeSettled, ConvergeUnhandled, ConvergeRefused, converge_kind_rank, converge_action_key, converge_order, converge_dedupe, converge_checkout_step, ConvergeStep, StepDone, StepFailed, converge_execute_with, ConvergeExecuted, ConvergeWriteOutcome, WriteSettled, WriteFailed, ConvergeWriteFailure, converge_apply_receipt_lines, ConvergeApplyTerminal, ApplySettled, ApplyRefused, ApplyUnhandled, ApplyStillNeedsWrites, user_work_slice_install_command_argv, serve_identity_document, serving_slice_cap_of_show, serving_slice_cap_unreachable_manager, serving_slice_cap_account_absent, serving_slice_cap_refused, serving_slice_leg_choice, ServingSliceLegChoice, SliceLegProvenAbsentCap, SliceLegReadSystemd, serving_slice_cap_of_exec, serving_slice_control_read, user_work_slice_show_command_argv, converge_install_binary, converge_draft, RestartUserManager, EnsureGroupMembership, EnsureAccount, EnsurePinnedFile, converge_pinned_digest_step }
+import gunbc.compute.remote_build_serving_converge { serving_rustup_init_version, serving_receipt_body, serving_assessment_receipt_text, converge_plan, ConvergeAction, ConvergeDecision, ConvergePlan, EnsureUserManagerLinger, InstallUserWorkSlice, ConvergeSettled, ConvergeUnhandled, ConvergeRefused, converge_kind_rank, converge_action_key, converge_order, converge_dedupe, converge_checkout_step, ConvergeStep, StepDone, StepFailed, converge_execute_with, ConvergeExecuted, ConvergeWriteOutcome, WriteSettled, WriteFailed, ConvergeWriteFailure, converge_apply_receipt_lines, ConvergeApplyTerminal, ApplySettled, ApplyRefused, ApplyUnhandled, ApplyStillNeedsWrites, user_work_slice_install_command_argv, serve_identity_document, serving_slice_cap_of_show, serving_slice_cap_unreachable_manager, serving_slice_cap_account_absent, serving_slice_cap_refused, serving_slice_leg_choice, ServingSliceLegChoice, SliceLegProvenAbsentCap, SliceLegReadSystemd, serving_slice_cap_of_exec, serving_slice_control_read, user_work_slice_show_command_argv, converge_install_binary, converge_draft, RestartUserManager, EnsureGroupMembership, EnsureAccount, EnsurePinnedFile, converge_pinned_digest_step, serving_leg_test_argv, serving_sha256_argv, serving_manager_main_pid_argv, serving_manager_status_argv, serving_manager_work_units_argv, serving_account_sessions_argv, serving_host_clock_argv, serving_manager_work_units_of_listing, serving_cat_sudo, converge_pinned_extract_argv }
 import gunbc.compute.unit_bounds { user_work_slice_cgroup_admission, SliceCapped, SliceUncapped, SliceUnknown }
 import extdeps.languages.json.emit { JsonString }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member, JsonMemberFound }
@@ -1687,6 +1691,94 @@ test fn an_unread_manager_credential_refuses() -> Bool {
 // cannot fix (the device node is udev's): unhandled, zero writes. A probe nobody read refuses.
 fn manager_with_kvm_probe(probe: ObservationAttempt<Bool, ServingLegFailure>) -> ObservationAttempt<UserManagerCredential, ServingLegFailure> {
   ObservationEstablished { observed: UserManagerRunning { gids: [1005, 1006, 993], live_work_units: ObservationEstablished { observed: [] }, kvm_from_work_unit: probe } }
+}
+
+// ── THE PLAIN-ROUTE LEGS SEND PORTABLE WORDS (srv4 observe, fleet-converge run 46366142823) ──────────
+// Every cell above supplies the observe's readings as values, so none of them ran the argv the legs send
+// through the gate the plain ssh route applies before it runs anything (portable_remote_words). The unit
+// listing carried `gunbc-compute-*`, the gate refused it on every host, and the restart was unjudgeable.
+// These cells are that missing pairing: the real argv of every plain-route leg this converge's manager,
+// admission-hold and pinned-file work sends, through the real gate.
+fn plain_route_leg_argvs(d: RemoteBuildServingDesired) -> List<List<String>> {
+  let hold = remote_build_admission_hold_path as String
+  let stage = "/tmp/gunbc-converge.Ab3xYz"
+  concat(
+    [
+      serving_manager_main_pid_argv(uid: d.account_uid),
+      serving_manager_status_argv(pid: "3717"),
+      serving_manager_work_units_argv(uid: d.account_uid),
+      serving_account_sessions_argv(account: d.account_name as NonEmptyStr),
+      serving_cat_sudo(hold),
+      serving_leg_test_argv(probe: test_regular_file_command(path: hold)),
+      serving_sha256_argv(path: concat(stage, "/fetched")),
+      serving_sha256_argv(path: concat(stage, "/release-v1.16.1-aarch64/firecracker-v1.16.1-aarch64")),
+    ],
+    flat_map(d.pinned_files, f => [serving_leg_test_argv(probe: test_regular_file_command(path: f.install_path as String)), serving_sha256_argv(path: f.install_path as String)]),
+  )
+}
+
+fn plain_route_admits(argv: List<String>) -> Bool {
+  match portable_remote_words(raws: argv) { Present { value: _ } => true  Absent => false }
+}
+
+test fn every_plain_route_leg_of_the_manager_hold_and_pinned_files_sends_portable_words() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let argvs = plain_route_leg_argvs(d: d)
+      length(argvs) == 8 + 2 * length(d.pinned_files) && length(d.pinned_files) == 3 && all(argvs, a => plain_route_admits(argv: a))
+    }
+  }
+}
+
+// RED: the listing with the glob put back is the argv the gate refused on srv4.
+test fn the_unit_listing_with_a_glob_pattern_is_refused_by_the_plain_route() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } =>
+      plain_route_admits(argv: serving_manager_work_units_argv(uid: d.account_uid))
+        && !plain_route_admits(argv: concat(serving_manager_work_units_argv(uid: d.account_uid), ["gunbc-compute-*"]))
+  }
+}
+
+// RED: the host clock's `+%s` is refused by the plain route, which is why converge_host_epoch_seconds sends
+// it over the POSIX-quoted route.
+test fn the_host_clock_argv_is_refused_by_the_plain_route() -> Bool {
+  !plain_route_admits(argv: serving_host_clock_argv())
+}
+
+// The selection the listing's pattern used to make is the fold's: a unit with a work-unit prefix is kept and
+// every other live unit, including the kvm probe's own unit, is dropped.
+test fn the_unit_listing_keeps_only_work_units() -> Bool {
+  let listing = "gunbc-compute-c3e8c465.service loaded active running gunbc compute seat\napp-foo.service loaded active running other\ngunbc-kvm-probe-1005.service loaded activating start probe\n\n"
+  serving_manager_work_units_of_listing(listing: listing) == ["gunbc-compute-c3e8c465.service"]
+    && length(serving_manager_work_units_of_listing(listing: "")) == 0
+}
+
+// The archive-member extract names exactly its member after `--`. Also the first cell that demands the
+// extract builder, so its argv_command admission is resolved here and not first on a host.
+test fn the_archive_member_extract_names_only_its_member() -> Bool {
+  let argv = converge_pinned_extract_argv(archive: "/tmp/s/fetched", into: "/tmp/s", member: "release-v1.16.1-aarch64/firecracker-v1.16.1-aarch64")
+  match last(argv) {
+    Present { value: m } => m == "release-v1.16.1-aarch64/firecracker-v1.16.1-aarch64" && any(argv, w => w == "--") && any(argv, w => w == "/tmp/s/fetched")
+    Absent => false
+  }
+}
+
+// THE PROBE'S READING IS ON THE LEDGER whatever the plan acts on: a stale manager whose probe answered false
+// plans the restart (the deviation names only the missing group) and the ledger still prints the probe.
+test fn the_diagnostic_ledger_prints_the_kvm_probe_beside_a_stale_credential() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let manager = ObservationEstablished { observed: UserManagerRunning { gids: [1005, 1006], live_work_units: ObservationEstablished { observed: [] }, kvm_from_work_unit: ObservationEstablished { observed: false } } }
+      let o = matched_with_group_manager(d: d, line: forced_line(d), group_text: converged_groups(), manager: manager)
+      let ledger = serving_diagnostic_ledger_text(host_name: "srv4", d: d, o: o, a: serving_assess(d: d, o: o, pin: pin_ok()))
+      string_contains(s: ledger, pattern: "user_manager.kvm: Established\{false}")
+        && string_contains(s: ledger, pattern: "user_manager.groups: Running\{gids=1005 1006} => DIVERGED")
+        && string_contains(s: ledger, pattern: "user_manager.work_units: Established\{}")
+    }
+  }
 }
 
 test fn a_work_unit_that_cannot_open_kvm_refuses_the_host() -> Bool {
@@ -3445,6 +3537,12 @@ fn run_remote_build_serving_converge_witness() -> ProcessExit {
     check_or_name(name: "a_stale_manager_with_an_unread_unit_listing_is_not_restarted", held: a_stale_manager_with_an_unread_unit_listing_is_not_restarted()),
     check_or_name(name: "a_manager_that_is_not_running_is_not_stale", held: a_manager_that_is_not_running_is_not_stale()),
     check_or_name(name: "an_unread_manager_credential_refuses", held: an_unread_manager_credential_refuses()),
+    check_or_name(name: "every_plain_route_leg_of_the_manager_hold_and_pinned_files_sends_portable_words", held: every_plain_route_leg_of_the_manager_hold_and_pinned_files_sends_portable_words()),
+    check_or_name(name: "the_unit_listing_with_a_glob_pattern_is_refused_by_the_plain_route", held: the_unit_listing_with_a_glob_pattern_is_refused_by_the_plain_route()),
+    check_or_name(name: "the_host_clock_argv_is_refused_by_the_plain_route", held: the_host_clock_argv_is_refused_by_the_plain_route()),
+    check_or_name(name: "the_unit_listing_keeps_only_work_units", held: the_unit_listing_keeps_only_work_units()),
+    check_or_name(name: "the_archive_member_extract_names_only_its_member", held: the_archive_member_extract_names_only_its_member()),
+    check_or_name(name: "the_diagnostic_ledger_prints_the_kvm_probe_beside_a_stale_credential", held: the_diagnostic_ledger_prints_the_kvm_probe_beside_a_stale_credential()),
     check_or_name(name: "a_work_unit_that_cannot_open_kvm_refuses_the_host", held: a_work_unit_that_cannot_open_kvm_refuses_the_host()),
     check_or_name(name: "an_unread_kvm_probe_refuses", held: an_unread_kvm_probe_refuses()),
     check_or_name(name: "the_account_sessions_reading_never_reads_a_failure_as_idle", held: the_account_sessions_reading_never_reads_a_failure_as_idle()),

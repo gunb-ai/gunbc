@@ -327,12 +327,11 @@ fn systemctl_list_user_units_argv(patterns: List<String>) -> List<String> {
 }
 
 // The same live-population read, addressed to ANOTHER account's user manager through the --machine=<uid>@
-// connector, so a privileged reader asks that account's manager rather than its own.
-fn systemctl_list_user_units_for_uid_argv(uid: Int, patterns: List<String>) -> List<String> {
-  concat(
-    ["systemctl", "--user", systemctl_user_machine_connector(uid: uid), "list-units", "--type=service", "--state=active", "--state=activating", "--state=deactivating", "--plain", "--no-legend", "--no-pager"],
-    patterns,
-  )
+// connector, so a privileged reader asks that account's manager rather than its own. It takes NO unit
+// pattern: a remote reader sends it over the portable-word ssh route, whose alphabet refuses every glob
+// character, so the population is the whole live listing and the reader selects from it.
+fn systemctl_list_user_units_for_uid_argv(uid: Int) -> List<String> {
+  ["systemctl", "--user", systemctl_user_machine_connector(uid: uid), "list-units", "--type=service", "--state=active", "--state=activating", "--state=deactivating", "--plain", "--no-legend", "--no-pager"]
 }
 
 fn systemctl_show_property_argv(unit: NonEmptyStr, property: SystemdUnitProperty) -> List<String> {
