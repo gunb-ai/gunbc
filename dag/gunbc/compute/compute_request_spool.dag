@@ -133,7 +133,7 @@ fn compute_request_source_git_dir(requester: HostDashboardInstance) -> NonEmptyS
 // git dir, the fetch's upload-pack carries; `-c` reaches this process directly (no upload-pack scrub in between).
 fn compute_request_source_probe_args(source: NonEmptyStr, work: RemoteBuildWork) -> List<String> {
   concat(git_safe_directory_override_args(grant: git_dir_fetch_source_grant(git_dir: source)),
-    [concat("--git-dir=", source as String), "cat-file", "-e", concat(git_object_id_wire_hex(oid: work.commit) as String, "^\{commit\}")])
+    [concat("--git-dir=", source as String), "cat-file", "-e", git_object_id_wire_hex(oid: work.commit) as String])
 }
 
 type ComputeRequestSourceStanding
@@ -141,8 +141,11 @@ type ComputeRequestSourceStanding
   | SourceLacksCommit { detail: String }
   | SourceUnreadable { exit_code: Int, detail: String }
 
-// `git cat-file -e` exits 0 when the object exists, 1 when it does not; any other code is git failing to read
-// the repository at all, which says nothing about the commit.
+// `git cat-file -e <oid>` exits 0 when the object exists, 1 when it does not, and 128 when git cannot read the
+// repository at all, which says nothing about the commit (git 2.43, measured 2026-11-30). The probe asks about the
+// bare id, not `<oid>^{commit}`: a peel of a missing object is a 128 "not a valid object name", which would read a
+// missing commit as an unreadable store. Whether the object IS a commit is the shared admission's question after
+// the fetch (gunbc.compute.remote_build_serve remote_build_serve_fetched: the ref must name a commit).
 fn compute_request_source_standing(exit_code: Int, stderr: String) -> ComputeRequestSourceStanding {
   if exit_code == 0 {
     SourceHoldsCommit
