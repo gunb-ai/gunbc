@@ -22967,6 +22967,35 @@ fn typecheck(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, inte
 type DeclarationScope = EveryDeclaration | ReachableFrom { requested: List<String> }
 
 fn typecheck_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, scope: DeclarationScope) -> TypecheckPass {
+  typecheck_with_provider_roots(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, providers: [])
+}
+
+// Generated call targets are declaration references. Only the owning module gets the target
+// as a local root. The target's dependencies use the same naming walk as authored calls.
+type GeneratedDeclarationRoot {
+  declaration: DeclarationRef
+  dependencies: List<String>
+}
+
+fn scoped_module_demand(demand: DeclarationDemand, module_path: String, provider_roots: Map<String, List<String>>) -> DeclarationDemand {
+  match map_get(provider_roots, module_path) {
+    Absent => demand
+    Present { value: roots } => match demand {
+      AllDeclarations => demand
+      OnlyDeclarations { names: names, realization: realization } =>
+        let local_names = fold(roots, init: names, f: (acc, name) => map_insert(acc, name, true))
+        OnlyDeclarations { names: local_names, realization: Realization {
+          active: realization.active, realized: local_names, declared: realization.declared
+        } }
+    }
+  }
+}
+
+fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, scope: DeclarationScope, providers: List<GeneratedDeclarationRoot>) -> TypecheckPass {
+  let provider_roots = fold(providers, init: empty_map(), f: (by_module, root) =>
+    let module_path = root.declaration.module_path as String
+    let names = match map_get(by_module, module_path) { Present { value: ns } => ns  Absent => [] }
+    map_insert(by_module, module_path, list_push(names, root.declaration.decl_name as String)))
   let intern_table = seed_kernel_intern_table(intern_table: intern_table)
   let resolved_by_name = graph.modules |> fold(init: empty_map(), f: (acc, rm) =>
     map_insert(acc, authored_name_at(source_indices: source_indices, node: rm.module), rm)
@@ -22979,7 +23008,7 @@ fn typecheck_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex
     EveryDeclaration => inactive_realization()
     ReachableFrom { requested: requested } => realization_of(
       modules: graph.modules,
-      seeds: requested,
+      seeds: concat(requested, flat_map(providers, p => p.dependencies)),
       symbol_index: symbol_index,
       source_indices: source_indices
     )
@@ -23002,6 +23031,7 @@ fn typecheck_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex
     equality_by_target: empty_map()
   }, f: (st, rm) =>
     realize_module(
+      provider_roots: provider_roots,
       name: authored_name_at(source_indices: source_indices, node: rm.module),
       resolved_by_name: resolved_by_name,
       state: st,
@@ -23023,6 +23053,7 @@ fn typecheck_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex
   // reads, not the closure. Convergence is assumed nowhere: after the rounds, whatever still falls
   // outside is refused, typed, by the audit.
   let state = realization_fixpoint(
+    provider_roots: provider_roots,
     round: 0,
     state: state0,
     realization: realization,
@@ -23062,13 +23093,44 @@ fn typecheck_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex
       Absent => []
     }
   )
-  TypecheckPass {
+  let pass = TypecheckPass {
     graph: TypedGraph {
       modules: modules,
       item_registry: analysed_registry,
-      diagnostics: concat(concat(flat_map(diag_chunks, c => c), incompleteness_diagnostics), realization_profile_diagnostic(realization: realization, modules: graph.modules, diagnostics: flat_map(diag_chunks, c => c), source_indices: source_indices))
+      diagnostics: concat(concat(flat_map(diag_chunks, c => c), incompleteness_diagnostics), realization_profile_diagnostic(realization: realization, provider_roots: provider_roots, modules: graph.modules, diagnostics: flat_map(diag_chunks, c => c), source_indices: source_indices))
     },
     provider_demands: group_provider_demands(demands: flat_map(demand_chunks, c => c))
+  }
+  // A provider outside this graph remains the module-acquisition loop's obligation. A
+  // declaration absent from its owning module remains absent. Only a newly discovered,
+  // present-but-unrealized declaration can add a root and trigger another pass.
+  let more = match scope {
+    EveryDeclaration => []
+    ReachableFrom { requested: _ } => pass.provider_demands |> flat_map(d =>
+      let target = d.declaration
+      let owner = target.module_path as String
+      let name = target.decl_name as String
+      if providers |> any(p => declaration_ref_eq(a: p.declaration, b: target)) { [] }
+      else {
+        match map_get(resolved_by_name, owner) {
+          Absent => []
+          Present { value: rm } =>
+            let already_typed = match map_get(state.module_index, owner) {
+              Present { value: tm } => tm.items |> any(item => authored_name_at(source_indices: source_indices, node: item) == name)
+              Absent => false
+            }
+            if already_typed { [] } else {
+              module_items(n: rm.module) |> filter(item => authored_name_at(source_indices: source_indices, node: item) == name) |> map(item =>
+                GeneratedDeclarationRoot {
+                  declaration: target,
+                  dependencies: realization_row_names(item: item, source_indices: source_indices) |> filter(n => n != name)
+                })
+            }
+        }
+      })
+  }
+  if count(more) == 0 { pass } else {
+    typecheck_with_provider_roots(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, providers: concat(providers, more))
   }
 }
 
@@ -23096,16 +23158,15 @@ fn realization_digit_char(digit: Int) -> String {
   else if digit == 8 { "8" } else { "9" }
 }
 
-fn realization_profile_diagnostic(realization: Realization, modules: List<ResolvedModule>, diagnostics: List<ErrorNode>, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
+fn realization_profile_diagnostic(realization: Realization, provider_roots: Map<String, List<String>>, modules: List<ResolvedModule>, diagnostics: List<ErrorNode>, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
   if !realization.active { [] } else {
     let declarations = fold(modules, init: 0, f: (n, rm) => n + count(module_items(n: rm.module)))
-    let declarations_realized = fold(modules, init: 0, f: (n, rm) =>
-      fold(module_items(n: rm.module), init: n, f: (a, item) =>
-        if realization_includes(realization: realization, name: authored_name_at(source_indices: source_indices, node: item)) { a + 1 } else { a }))
-    let modules_realized = count(fold(modules, init: [], f: (acc, rm) =>
-      if fold(module_items(n: rm.module), init: false, f: (seen, item) =>
-        seen || realization_includes(realization: realization, name: authored_name_at(source_indices: source_indices, node: item)))
-      { list_push(acc: acc, item: rm) } else { acc }))
+    let realized_counts = modules |> map(rm =>
+      let demand = scoped_module_demand(demand: OnlyDeclarations { names: realization.realized, realization: realization }, module_path: authored_name_at(source_indices: source_indices, node: rm.module), provider_roots: provider_roots)
+      let local = declaration_demand_realization(demand: demand)
+      count(module_items(n: rm.module) |> filter(item => realization_includes(realization: local, name: authored_name_at(source_indices: source_indices, node: item)))))
+    let declarations_realized = fold(realized_counts, init: 0, f: (total, n) => total + n)
+    let modules_realized = count(realized_counts |> filter(n => n > 0))
     let gaps = count(fold(diagnostics, init: [], f: (acc, d) =>
       match d.diagnostic { DeclarationRealizationGap { reader: _, target_module: _, name: _, span: _ } => list_push(acc: acc, item: d)  _ => acc }))
     match first(modules) {
@@ -23171,6 +23232,7 @@ fn effect_incompleteness_diagnostics(causes: List<EffectIncompleteness>) -> List
 }
 
 fn realize_module(
+  provider_roots: Map<String, List<String>>,
   name: String,
   resolved_by_name: Map<String, ResolvedModule>,
   state: RealizeState,
@@ -23189,6 +23251,7 @@ fn realize_module(
         Present { value: resolved } =>
           let dep_state = resolved.resolved_imports |> fold(init: state, f: (st, imp) =>
             realize_module(
+              provider_roots: provider_roots,
               name: imp.module_path,
               resolved_by_name: resolved_by_name,
               state: st,
@@ -23201,7 +23264,7 @@ fn realize_module(
             )
           )
           let parent_diagnostics = missing_parent_env_diagnostics(resolved: resolved, module_index: dep_state.module_index, source_indices: source_indices)
-          let tc_result = typecheck_module_demanded(resolved: resolved, parent_index: dep_state.module_index, variant_surfaces: dep_state.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: dep_state.equality_by_target, demand: demand, service_census: Present { value: service_census })
+          let tc_result = typecheck_module_demanded(resolved: resolved, parent_index: dep_state.module_index, variant_surfaces: dep_state.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: dep_state.equality_by_target, demand: scoped_module_demand(demand: demand, module_path: name, provider_roots: provider_roots), service_census: Present { value: service_census })
           let typed = tc_result.typed
           let typed_path = authored_name_at(source_indices: source_indices, node: typed.module)
           RealizeState {
@@ -23251,6 +23314,7 @@ fn realization_gap_modules(state: RealizeState) -> List<String> {
 // nothing keeps its result. This is the whole cost of an implicit read -- one module's context,
 // type environment and inference, not the closure's.
 fn realization_retype(
+  provider_roots: Map<String, List<String>>,
   state: RealizeState,
   names: List<String>,
   resolved_by_name: Map<String, ResolvedModule>,
@@ -23265,7 +23329,7 @@ fn realization_retype(
     match map_get(resolved_by_name, key) {
       Absent => st
       Present { value: resolved } =>
-        let tc_result = typecheck_module_demanded(resolved: resolved, parent_index: st.module_index, variant_surfaces: st.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: st.equality_by_target, demand: demand, service_census: Present { value: service_census })
+        let tc_result = typecheck_module_demanded(resolved: resolved, parent_index: st.module_index, variant_surfaces: st.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: st.equality_by_target, demand: scoped_module_demand(demand: demand, module_path: key, provider_roots: provider_roots), service_census: Present { value: service_census })
         let typed = tc_result.typed
         let typed_path = authored_name_at(source_indices: source_indices, node: typed.module)
         RealizeState {
@@ -23285,6 +23349,7 @@ fn realization_retype(
 
 // The bounded loop: grow by what was read, re-run who read it, until nothing falls outside.
 fn realization_fixpoint(
+  provider_roots: Map<String, List<String>>,
   round: Int,
   state: RealizeState,
   realization: Realization,
@@ -23311,6 +23376,7 @@ fn realization_fixpoint(
       let demand = OnlyDeclarations { names: grown.realized, realization: grown }
       let gapped = realization_gap_modules(state: state)
       let retyped = realization_retype(
+        provider_roots: provider_roots,
         state: state,
         names: gapped,
         resolved_by_name: resolved_by_name,
@@ -23322,6 +23388,7 @@ fn realization_fixpoint(
         service_census: service_census
       )
       realization_fixpoint(
+        provider_roots: provider_roots,
         round: round + 1,
         state: retyped,
         realization: grown,

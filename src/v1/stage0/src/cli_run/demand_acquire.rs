@@ -1245,6 +1245,97 @@ mod tests {
     }
 
     #[test]
+    fn scoped_generated_call_realizes_its_provider_in_either_closure() {
+        use crate::v1_std_core::authored_name_at;
+
+        let dir = fixture_dir();
+        let roots = [
+            repo_root().join("dag"),
+            repo_root().join("src/v2"),
+            dir.clone(),
+        ]
+        .map(|path| path.to_string_lossy().into_owned());
+        // Import this module in both arms so its same-named function is present but uncalled.
+        fs::write(dir.join("other.dag"), "module test.fixture.provider_other\nfn marker() -> Bool { true }\nfn unicode_scalar_unfold() -> Int { \"wrong\" }\n").unwrap();
+        for (stem, imported) in [
+            ("generated_only", ""),
+            (
+                "already_present",
+                "import std.coercion { realization_refusal_label }\n",
+            ),
+        ] {
+            fs::write(dir.join(format!("{stem}.dag")), format!("module test.fixture.{stem}\nimport v2.std.text {{ string_is_empty }}\nimport test.fixture.provider_other {{ marker }}\n{imported}fn take(t: v2.std.text.String) -> Int {{ 0 }}\nfn host_into(s: String) -> Int {{ take(t: s) }}\n")).unwrap();
+        }
+        let acquisition =
+            DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+        for (stem, initially_present) in [("generated_only", false), ("already_present", true)] {
+            let (module, source) =
+                super::read_entry(dir.join(format!("{stem}.dag")).to_str().unwrap()).unwrap();
+            let initial = acquisition
+                .build_demand_acquired_index(&module, &source, &[])
+                .unwrap();
+            let closure =
+                super::super::entry_resolve::provider_closure_of(&initial, &module).unwrap();
+            assert_eq!(
+                closure
+                    .iter()
+                    .any(|s| s.path.ends_with("dag/std/coercion.dag")),
+                initially_present
+            );
+            let result = acquisition
+                .resolve(&module, &source, &["host_into"])
+                .unwrap_or_else(|e| panic!("{stem}: {}", e.message()));
+            for (owner, inferred) in [
+                ("std.coercion", true),
+                ("test.fixture.provider_other", false),
+            ] {
+                let typed = result
+                    .graph
+                    .modules
+                    .iter()
+                    .find(|m| m.type_env.module_path == owner)
+                    .expect("both modules in settled graph");
+                let has_body = typed.items.iter().any(|item| {
+                    authored_name_at(result.source_indices.clone(), item.clone())
+                        == "unicode_scalar_unfold"
+                        && item.body.is_some()
+                });
+                assert_eq!(has_body, inferred, "{stem}: {owner}.unicode_scalar_unfold");
+            }
+        }
+        // The homonym cannot stand in for a missing or invalid declaration in the true owner.
+        let mut overlay_first = roots;
+        overlay_first.rotate_right(1);
+        let (module, source) =
+            super::read_entry(dir.join("generated_only.dag").to_str().unwrap()).unwrap();
+        for (declaration, cause) in [
+            (
+                "fn unrelated() -> Int { 1 }",
+                "its module does not declare it",
+            ),
+            (
+                "fn unicode_scalar_unfold(s: String) -> Int { \"wrong\" }",
+                "its declaration was refused",
+            ),
+        ] {
+            fs::write(
+                dir.join("override.dag"),
+                format!("module std.coercion\n{declaration}\n"),
+            )
+            .unwrap();
+            let overlay =
+                DemandAcquisition::for_entry(&overlay_first, CustomRootDuplicate::FirstRootWins)
+                    .unwrap();
+            let refusal = match overlay.resolve(&module, &source, &["host_into"]) {
+                Ok(_) => panic!("expected provider refusal: {cause}"),
+                Err(refusal) => refusal,
+            };
+            assert!(refusal.message().contains(cause), "{}", refusal.message());
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn unparseable_module_outside_the_closure_does_not_change_resolve() {
         let dir = fixture_dir();
         let entry = dir.join("entry.dag");
