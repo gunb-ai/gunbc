@@ -4,15 +4,17 @@ The claim command resolves discovery and the selected functions with the same co
 
 ## Wall time and peak memory
 
-The baseline is the combined prerequisite tree at `83bbd49abd40`. The measured claim implementation is `e29ba6df1026`. Each sample is a new release-mode process on the shared srv1 host with its ordinary filesystem cache. The commands in each group ran sequentially. Peak memory is the maximum resident set reported by GNU time, in KiB. The per-claim labels, outcomes, interpreter step counts, summaries and exit statuses matched between revisions.
+The baseline is the combined prerequisite tree at `83bbd49abd40`. The measured claim implementation is `d22de3509536`. Each sample is a new release-mode process on the shared srv1 host with its ordinary filesystem cache. The commands in each group ran sequentially. Peak memory is the maximum resident set reported by GNU time, in KiB. The per-claim labels, outcomes, interpreter step counts, summaries and exit statuses matched between revisions.
 
 | Invocation | Held | Before (s) | After (s) | Before (KiB) | After (KiB) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| One token exchange claim | 1 | 241.48 | 47.61 | 1,879,884 | 1,176,068 |
-| Token exchange module | 3 | 242.31 | 47.05 | 1,882,256 | 1,178,160 |
-| Two-module batch | 5 | 245.41 | 46.38 | 1,882,372 | 1,136,252 |
-| One store key claim | 1 | 5.56 | 3.21 | 118,252 | 104,860 |
-| Generated-provider module | 2 | 16.65 | 6.22 | 226,292 | 170,992 |
+| One token exchange claim | 1 | 241.48 | 54.82 | 1,879,884 | 1,174,324 |
+| Token exchange module | 3 | 242.31 | 47.69 | 1,882,256 | 1,174,468 |
+| Two-module batch | 5 | 245.41 | 47.34 | 1,882,372 | 1,135,480 |
+| One store key claim | 1 | 5.56 | 3.06 | 118,252 | 105,324 |
+| Generated-provider module | 2 | 16.65 | 6.60 | 226,292 | 171,628 |
+
+An earlier measurement of the same production code at `e29ba6df1026` took 47.61 s for the token claim, 47.05 s for the module and 46.38 s for the batch. The final revision moved a unit-test fixture under its invocation directory. Across the two after runs, all five commands returned the same verdicts and produced identical read sets.
 
 Run these commands in Bash from each checkout. The measurements used the default source roots and the same 96 GiB memory limit with swap disabled.
 
