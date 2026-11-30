@@ -291,7 +291,18 @@ fn remote_build_serve_request(instance: HostDashboardInstance, work: RemoteBuild
   if gunbc_repository.private {
     remote_build_serve_answer(ending: ServeHostCannotServe, text: "remote-build: the repository row is private, so the anonymous source fetch is not admitted")
   } else {
-    match remote_build_git(instance: instance, args: remote_build_fetch_argv(work: work)) {
+    remote_build_serve_fetched(instance: instance, work: work, wall: wall, fetch_argv: remote_build_fetch_argv(work: work))
+  }
+}
+
+// THE REQUEST, ONCE ITS SOURCE ROUTE IS CHOSEN. The source reaches the serving repository by ONE fetch into the
+// request's own ref name, and from there every step is the same whichever route carried the request: the ref
+// must name a commit, that commit must be the one the words name (remote_build_admit_fetched_source), and only
+// then does the provider run. The ssh route fetches that ref from the public origin (above); the local
+// compute-request spool fetches the named commit by id from the requesting instance's object store
+// (gunbc.compute.compute_request_spool compute_request_fetch_argv). One admission, two source routes.
+fn remote_build_serve_fetched(instance: HostDashboardInstance, work: RemoteBuildWork, wall: RemoteBuildWall, fetch_argv: List<String>) -> CliWireResponse {
+  match remote_build_git(instance: instance, args: fetch_argv) {
       ComputeExecFailed { exit_code, stdout: _, stderr } =>
         remote_build_serve_answer(ending: ServeHostCannotServe, text: join(["remote-build: fetching ", remote_build_source_ref_name(r: work.source) as String, " failed (exit ", to_string(value: exit_code), "): ", stderr], ""))
       ComputeExecOk { stdout: _, stderr: _ } =>
@@ -309,7 +320,6 @@ fn remote_build_serve_request(instance: HostDashboardInstance, work: RemoteBuild
                 }
             }
         }
-    }
   }
 }
 

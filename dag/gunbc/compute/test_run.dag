@@ -13,6 +13,13 @@ import extdeps.bazel.target_pattern {
 import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_int, json_bool, json_array, serialize_json }
 import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance, dashboard_instance_for_repo_root, DashboardInstanceResolved, DashboardInstanceRootUnknown,
+  WorkerIsServiceUser, WorkerDedicatedAccount,
+}
+import extdeps.git.object_store { git_object_id_from_untagged_hex }
+import gunbc.compute.remote_build { RemoteBuildOperation, RemoteRunClaims, RemoteCompileEntry }
+import gunbc.compute.compute_request_spool {
+  ComputeRequestOutcome, ComputeRequestNotFiled, compute_request_file_and_await,
+  compute_request_outcome_ending, compute_request_outcome_document, compute_request_outcome_key,
 }
 import gunbc.roadmap.roadmap_execution_contract { GitWorkspaceCapability, dispatch_capability_program }
 import gunbc.compute.work_request { WorkOperation, RunClaims, CompileEntry, TargetIsExecutingHost }
@@ -103,12 +110,44 @@ fn show_file(git: String, worktree: String, commit: String, path: String) -> Str
   }
 }
 
+// WHERE THE PROVIDER RUNS FOR THIS WORKER. A worker that IS the service user runs the provider in its own process,
+// as before. A worker that runs as a DEDICATED account may not: its git is confined to its own worktree and its
+// reach must not become the service user's, so it files a sha-keyed request the host's serving account answers
+// (gunbc.compute.compute_request_spool). The arm is read off the instance's worker identity, never chosen here.
+type ComputeRoute
+  = ComputeProvidedInThisProcess
+  | ComputeRequestedOfServingAccount
+
+fn compute_route_for(instance: HostDashboardInstance) -> ComputeRoute {
+  match instance.worker {
+    WorkerIsServiceUser => ComputeProvidedInThisProcess
+    WorkerDedicatedAccount => ComputeRequestedOfServingAccount
+  }
+}
+
+fn compute_request_for_commit(instance: HostDashboardInstance, commit: String, operation: RemoteBuildOperation) -> ComputeRequestOutcome {
+  match git_object_id_from_untagged_hex(hex: commit) {
+    Absent => ComputeRequestNotFiled { step: "commit", detail: concat("the snapshot commit is not an object id: ", commit) }
+    Present { value: oid } => compute_request_file_and_await(requester: instance, commit: oid, operation: operation)
+  }
+}
+
 // One selected module's result in the report.
 type ModuleRun
   = ModuleRan { label: String, module_path: String, planned: List<String>, declined: List<WitnessStanding>, ending: String, identity: String, document: String, host_record: String }
   | ModuleAllDeclined { label: String, module_path: String, declined: List<WitnessStanding> }
   | ModuleUnreadable { label: String, path: String, reason: String }
   | ModuleNotAWitness { label: String, path: String, reason: String }
+
+// A REQUESTED RUN'S ROW: the answer's ending and document, keyed by the request. The host record is the serving
+// account's to write beside its own store, so this process holds none and reports none lost.
+fn module_ran_of_request(label: String, module_path: String, planned: List<String>, declined: List<WitnessStanding>, outcome: ComputeRequestOutcome) -> ModuleRun {
+  ModuleRan {
+    label: label, module_path: module_path, planned: planned, declined: declined,
+    ending: compute_request_outcome_ending(o: outcome), identity: compute_request_outcome_key(o: outcome), document: compute_request_outcome_document(o: outcome),
+    host_record: "",
+  }
+}
 
 fn run_selected_module(instance: HostDashboardInstance, worktree: String, commit: String, file: SelectedFile) -> ModuleRun {
   match show_file(git: test_git_program(instance: instance), worktree: worktree, commit: commit, path: file.path) {
@@ -120,11 +159,18 @@ fn run_selected_module(instance: HostDashboardInstance, worktree: String, commit
           if count(planned) == 0 {
             ModuleAllDeclined { label: render_label(l: label), module_path: module_path, declined: declined }
           } else {
-            let result = compute_provide(instance: instance, owner: DirectInvocation { why: "test_run: a local claim or compile run invoked the provider directly" }, commit: commit, op: RunClaims { entry: file.path as FilePath, functions: join(planned, ",") as NonEmptyStr, hermetic: true, window: none }, target: TargetIsExecutingHost)
-            ModuleRan {
-              label: render_label(l: label), module_path: module_path, planned: planned, declined: declined,
-              ending: provide_result_ending(r: result), identity: provide_result_identity(r: result), document: provide_result_document(r: result),
-              host_record: host_record_wire(h: provide_result_host_record(r: result)),
+            match compute_route_for(instance: instance) {
+              ComputeRequestedOfServingAccount =>
+                module_ran_of_request(label: render_label(l: label), module_path: module_path, planned: planned, declined: declined,
+                  outcome: compute_request_for_commit(instance: instance, commit: commit, operation: RemoteRunClaims { entry: file.path as FilePath, functions: map(planned, f => f as NonEmptyStr) }))
+              ComputeProvidedInThisProcess => {
+                let result = compute_provide(instance: instance, owner: DirectInvocation { why: "test_run: a local claim or compile run invoked the provider directly" }, commit: commit, op: RunClaims { entry: file.path as FilePath, functions: join(planned, ",") as NonEmptyStr, hermetic: true, window: none }, target: TargetIsExecutingHost)
+                ModuleRan {
+                  label: render_label(l: label), module_path: module_path, planned: planned, declined: declined,
+                  ending: provide_result_ending(r: result), identity: provide_result_identity(r: result), document: provide_result_document(r: result),
+                  host_record: host_record_wire(h: provide_result_host_record(r: result)),
+                }
+              }
             }
           }
       }
@@ -258,7 +304,9 @@ fn compile_entry_cli(repo_root: String, worktree: String, entry: String, receipt
       } else {
         match snapshot_worktree(git: test_git_program(instance: instance), worktree: worktree) {
           SnapshotRefused { step, detail } => ExitFailure { code: 2, reason: join(["gunbc compile: snapshot refused at ", step, ": ", detail], "") }
-          SnapshotResolved { commit } => {
+          SnapshotResolved { commit } => match compute_route_for(instance: instance) {
+            ComputeRequestedOfServingAccount => compile_requested_exit(receipt_path: receipt_path, outcome: compute_request_for_commit(instance: instance, commit: commit, operation: RemoteCompileEntry { entry: entry as FilePath }))
+            ComputeProvidedInThisProcess => {
             let result = compute_provide(instance: instance, owner: DirectInvocation { why: "test_run: a local claim or compile run invoked the provider directly" }, commit: commit, op: CompileEntry { entry: entry as FilePath }, target: TargetIsExecutingHost)
             let record = provide_result_host_record(r: result)
             let receipt = Filesystem.Write(path: receipt_path, content: provide_result_document(r: result))
@@ -273,8 +321,24 @@ fn compile_entry_cli(repo_root: String, worktree: String, entry: String, receipt
               ExitFailure { code: 1, reason: join(["gunbc compile ", provide_result_ending(r: result), ": ", provide_result_document(r: result)], "") }
             }
           }
+          }
         }
       }
+  }
+}
+
+// A REQUESTED COMPILE'S EXIT: the receipt is the answer's document, and the exit is clean only when the serving
+// account answered served -- the same bar the in-process route reads off provide_result_succeeded.
+fn compile_requested_exit(receipt_path: String, outcome: ComputeRequestOutcome) -> ProcessExit {
+  let document = compute_request_outcome_document(o: outcome)
+  let ending = compute_request_outcome_ending(o: outcome)
+  let receipt = Filesystem.Write(path: receipt_path, content: document)
+  if !receipt.success {
+    ExitFailure { code: 2, reason: join(["gunbc compile: receipt could not be written to ", receipt_path, ": ", receipt.error, "; outcome was ", document], "") }
+  } else if ending == "succeeded" {
+    ExitSuccess
+  } else {
+    ExitFailure { code: 1, reason: join(["gunbc compile ", ending, ": ", document], "") }
   }
 }
 

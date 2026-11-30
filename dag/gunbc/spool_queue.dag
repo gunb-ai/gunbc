@@ -55,6 +55,7 @@ type SpoolKind
   = SpoolAttemptUnit
   | SpoolAttemptExit
   | SpoolPublication
+  | SpoolComputeRequest
 
 // The closed set of places an entry can stand (inbox = RolePending, queued = RoleHandedOff, running = RoleClaimed,
 // done = RoleDone, refused = RoleRefused for the exit spool). HostSpoolStage, the exit spool's former private enum, is deleted.
@@ -153,6 +154,24 @@ fn spool_declaration(kind: SpoolKind) -> SpoolDeclaration {
       claimant: PrincipalDrainer,
       key_separator: "-",
       key_part_count: 1,
+    }
+    // THE COMPUTE-REQUEST SPOOL: a worker that may not run the compute provider in its own process (a
+    // dedicated worker account, gunbc.roadmap.roadmap_dashboard_instance WorkerDedicatedAccount) files ONE
+    // sha-keyed request here and the drain, running as the serving account, claims it by rename and answers it
+    // (gunbc.compute.compute_request_spool). The body is a FILE because the request carries words; the key is
+    // (commit, request id) so two requests for one commit stay two entries. Exclusion is by rename: any number
+    // of drainers is safe. A file entry records no claim boot id, so a claim whose drainer died is not requeued
+    // on evidence -- it stops the line (spool_stale_assess), never re-offered on a guess.
+    SpoolComputeRequest => SpoolDeclaration {
+      exclusion: ExclusiveByRename,
+      entry_kind: SpoolEntryFile { wire_suffix: ".request" },
+      chain: [SpoolStage { role: RolePending, directory: "requests" }, SpoolStage { role: RoleClaimed, directory: "claimed" }],
+      terminals: [SpoolStage { role: RoleDone, directory: "done" }, SpoolStage { role: RoleRefused, directory: "refused" }],
+      parked: [],
+      enqueuer: PrincipalRequester,
+      claimant: PrincipalDrainer,
+      key_separator: "+",
+      key_part_count: 2,
     }
   }
 }
@@ -615,6 +634,7 @@ fn spool_root_name(kind: SpoolKind) -> String {
     SpoolAttemptUnit => "attempt-unit-spool"
     SpoolAttemptExit => "attempt-exit-spool"
     SpoolPublication => "publication-spool"
+    SpoolComputeRequest => "compute-request-spool"
   }
 }
 
@@ -718,6 +738,7 @@ fn spool_watched_roles(kind: SpoolKind) -> List<SpoolRole> {
     SpoolAttemptExit => [RolePending, RoleHandedOff]
     SpoolAttemptUnit => [RolePending]
     SpoolPublication => [RolePending]
+    SpoolComputeRequest => [RolePending]
   }
 }
 
@@ -984,8 +1005,17 @@ type SpoolForeignOutcome
   | SpoolForeignIsAnEntry
   | SpoolForeignUnmovable { cause: String }
 
+// A foreign name moves the way the spool's own entries move: a directory by the no-replace rename, a file by the
+// file rename. The entry kind is read from the declaration, never from the name.
+fn spool_move_foreign(kind: SpoolKind, source: String, destination: String) -> Bool {
+  match spool_declaration(kind: kind).entry_kind {
+    SpoolEntryDirectory => shell.Move.NoReplaceDirectory(source: source as FilePath, destination: destination as FilePath).success
+    SpoolEntryFile => shell.Move.File(source: source as FilePath, destination: destination as FilePath).success
+  }
+}
+
 fn spool_queue_refuse_foreign(store: SpoolStore, name: String) -> SpoolForeignOutcome {
-  match spool_entry_key_of_name(kind: store.kind, name: name) {
+  match spool_entry_key_of_wire_name(kind: store.kind, wire_name: name) {
     SpoolKeyMinted { key: _ } => SpoolForeignIsAnEntry
     SpoolKeyRefused { detail: _ } =>
       match spool_role_path(store: store, role: RolePending) {
@@ -994,13 +1024,183 @@ fn spool_queue_refuse_foreign(store: SpoolStore, name: String) -> SpoolForeignOu
           match spool_role_path(store: store, role: RoleRefused) {
             Absent => SpoolForeignUnmovable { cause: "the spool has no refused directory" }
             Present { value: to } =>
-              if shell.Move.NoReplaceDirectory(source: join([from, "/", name], "") as FilePath, destination: join([to, "/", name], "") as FilePath).success {
+              if spool_move_foreign(kind: store.kind, source: join([from, "/", name], ""), destination: join([to, "/", name], "")) {
                 SpoolForeignRefused { name: name }
               } else {
                 SpoolForeignUnmovable { cause: join(["the rename of ", name, " to the refused role failed"], "") }
               }
           }
       }
+  }
+}
+
+// ── THE STAGING AND ANSWER FACES OF A REQUEST SPOOL ─────────────────────────────────────────────────
+//
+// A spool whose requester WAITS for a reply needs two places beside its roles, and both are declared per kind
+// here rather than spelled at a call site: STAGING, where the requester writes a body before the ONE rename
+// that makes it visible in the first role (so a drainer never reads half a body), and ANSWERS, where the
+// drainer files ONE reply per key, create-only. A kind with no such face answers Absent and every operation
+// over it refuses as undeclared, never a default directory. Only the compute-request spool declares them at
+// this head; the publication and attempt-unit spools keep their own answers/ (the frontier below), and move
+// onto these faces when they migrate.
+fn spool_staging_dir_name(kind: SpoolKind) -> Optional<NonEmptyStr> {
+  match kind {
+    SpoolComputeRequest => Present { value: "staging" }
+    SpoolAttemptUnit => Absent
+    SpoolAttemptExit => Absent
+    SpoolPublication => Absent
+  }
+}
+
+fn spool_answers_dir_name(kind: SpoolKind) -> Optional<NonEmptyStr> {
+  match kind {
+    SpoolComputeRequest => Present { value: "answers" }
+    SpoolAttemptUnit => Absent
+    SpoolAttemptExit => Absent
+    SpoolPublication => Absent
+  }
+}
+
+data spool_answer_wire_suffix: String = ".answer"
+
+type SpoolFacePath
+  = SpoolFacePathReady { path: String }
+  | SpoolFaceUndeclared { face: String }
+  | SpoolFaceKindRefused { detail: String }
+
+fn spool_face_dir(store: SpoolStore, name: Optional<NonEmptyStr>) -> Optional<NonEmptyStr> {
+  match name {
+    Present { value: n } => Present { value: join([spool_root_dir(store: store), "/", n as String], "") as NonEmptyStr }
+    Absent => Absent
+  }
+}
+
+fn spool_staging_dir(store: SpoolStore) -> Optional<NonEmptyStr> {
+  spool_face_dir(store: store, name: spool_staging_dir_name(kind: store.kind))
+}
+
+fn spool_answers_dir(store: SpoolStore) -> Optional<NonEmptyStr> {
+  spool_face_dir(store: store, name: spool_answers_dir_name(kind: store.kind))
+}
+
+fn spool_face_path(store: SpoolStore, key: SpoolEntryKey, face: String, dir: Optional<NonEmptyStr>, wire_name: String) -> SpoolFacePath {
+  match spool_key_kind_refusal(store: store, key: key) {
+    SpoolKeyKindRefused { detail: d } => SpoolFaceKindRefused { detail: d }
+    SpoolKeyKindAdmitted =>
+      match dir {
+        Present { value: d } => SpoolFacePathReady { path: join([d as String, "/", wire_name], "") }
+        Absent => SpoolFaceUndeclared { face: face }
+      }
+  }
+}
+
+fn spool_staging_path(store: SpoolStore, key: SpoolEntryKey) -> SpoolFacePath {
+  spool_face_path(store: store, key: key, face: "staging", dir: spool_staging_dir(store: store), wire_name: spool_entry_wire_name(key: key))
+}
+
+fn spool_answer_path(store: SpoolStore, key: SpoolEntryKey) -> SpoolFacePath {
+  spool_face_path(store: store, key: key, face: "answers", dir: spool_answers_dir(store: store), wire_name: join([key.name as String, spool_answer_wire_suffix], ""))
+}
+
+fn spool_face_path_refusal(p: SpoolFacePath) -> String {
+  match p {
+    SpoolFacePathReady { path: _ } => ""
+    SpoolFaceUndeclared { face } => join(["the spool declares no ", face, " directory"], "")
+    SpoolFaceKindRefused { detail } => detail
+  }
+}
+
+// ENQUEUE ONE FILE ENTRY WITH ITS BODY: judged from a fresh observation (spool_enqueue_assess), written
+// create-only into staging, then made visible by ONE rename into the first role. A key already standing anywhere
+// is EnqueueAlreadyPresent, never overwritten; a staging write that finds a body already there refuses.
+type SpoolEnqueueOutcome
+  = SpoolEnqueued { into: SpoolRole }
+  | SpoolEnqueueNotDone { assessment: SpoolEnqueueAssessment }
+  | SpoolEnqueueRefused { detail: String }
+
+fn spool_queue_enqueue_file(store: SpoolStore, key: SpoolEntryKey, body: String) -> SpoolEnqueueOutcome {
+  match spool_declaration(kind: store.kind).entry_kind {
+    SpoolEntryDirectory => SpoolEnqueueRefused { detail: "a directory entry carries no body; it is enqueued by its creator's mkdir" }
+    SpoolEntryFile { wire_suffix: _ } =>
+      match spool_enqueue_assess(kind: store.kind, observed: spool_queue_observe(store: store, key: key)) {
+        EnqueueEligible { into } =>
+          match spool_staging_path(store: store, key: key) {
+            SpoolFacePathReady { path: staged } =>
+              match spool_entry_path(store: store, role: into, key: key) {
+                SpoolEntryPathReady { path: visible } => {
+                  let written = Filesystem.WriteCreateNew(path: staged, content: body)
+                  match filesystem_create_new(path: staged, success: written.success, error: written.error, error_kind: written.error_kind) {
+                    FilesystemCreated { path: _ } =>
+                      if shell.Move.File(source: staged as FilePath, destination: visible as FilePath).success {
+                        SpoolEnqueued { into: into }
+                      } else {
+                        SpoolEnqueueRefused { detail: join(["the staged body ", staged, " could not be renamed into ", visible], "") }
+                      }
+                    FilesystemCreateTargetOccupied { path: p } => SpoolEnqueueRefused { detail: join(["a staged body already stands at ", p], "") }
+                    FilesystemCreateRefused { path: p, kind: _, error: e } => SpoolEnqueueRefused { detail: join(["the staged body ", p, " was refused: ", e], "") }
+                    FilesystemCreateKindUnrecognized { path: p, observed: _, error: e } => SpoolEnqueueRefused { detail: join(["the staged body ", p, " failed: ", e], "") }
+                  }
+                }
+                SpoolEntryRoleUndeclared { role: _ } => SpoolEnqueueRefused { detail: "the spool declares no directory for its first role" }
+                SpoolEntryKindRefused { detail: d } => SpoolEnqueueRefused { detail: d }
+              }
+            other => SpoolEnqueueRefused { detail: spool_face_path_refusal(p: other) }
+          }
+        other => SpoolEnqueueNotDone { assessment: other }
+      }
+  }
+}
+
+// ONE READ OF A BODY: an entry's body in a named role, or an answer. Absent is its own reading -- the drainer has
+// not answered, or the entry is not in that role -- and an unreadable file is never read as absent.
+type SpoolBodyRead
+  = SpoolBodyPresent { body: String }
+  | SpoolBodyAbsent { path: String }
+  | SpoolBodyUnreadable { detail: String }
+
+fn spool_read_path(path: String) -> SpoolBodyRead {
+  let read = Filesystem.Read(path: path)
+  match filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind) {
+    FilesystemExactPathRead { path: _, content } => SpoolBodyPresent { body: content }
+    FilesystemExactPathAbsent { path: p } => SpoolBodyAbsent { path: p }
+    FilesystemExactPathUnreadable { path: p, error: e } => SpoolBodyUnreadable { detail: join([p, " is unreadable: ", e], "") }
+    FilesystemExactPathKindUnrecognized { path: p, observed: _, error: e } => SpoolBodyUnreadable { detail: join([p, " could not be read: ", e], "") }
+  }
+}
+
+fn spool_queue_read_body(store: SpoolStore, role: SpoolRole, key: SpoolEntryKey) -> SpoolBodyRead {
+  match spool_entry_path(store: store, role: role, key: key) {
+    SpoolEntryPathReady { path } => spool_read_path(path: path)
+    SpoolEntryRoleUndeclared { role: _ } => SpoolBodyUnreadable { detail: "the spool declares no directory for that role" }
+    SpoolEntryKindRefused { detail: d } => SpoolBodyUnreadable { detail: d }
+  }
+}
+
+fn spool_answer_read(store: SpoolStore, key: SpoolEntryKey) -> SpoolBodyRead {
+  match spool_answer_path(store: store, key: key) {
+    SpoolFacePathReady { path } => spool_read_path(path: path)
+    other => SpoolBodyUnreadable { detail: spool_face_path_refusal(p: other) }
+  }
+}
+
+// ONE ANSWER PER KEY, create-only: a second answer for one key refuses rather than replacing the first, so a
+// requester can never read a reply that changed under it.
+type SpoolAnswerWrite
+  = SpoolAnswerWritten { path: String }
+  | SpoolAnswerRefused { detail: String }
+
+fn spool_answer_write(store: SpoolStore, key: SpoolEntryKey, body: String) -> SpoolAnswerWrite {
+  match spool_answer_path(store: store, key: key) {
+    SpoolFacePathReady { path } => {
+      let written = Filesystem.WriteCreateNew(path: path, content: body)
+      match filesystem_create_new(path: path, success: written.success, error: written.error, error_kind: written.error_kind) {
+        FilesystemCreated { path: p } => SpoolAnswerWritten { path: p }
+        FilesystemCreateTargetOccupied { path: p } => SpoolAnswerRefused { detail: join(["an answer already stands at ", p], "") }
+        FilesystemCreateRefused { path: p, kind: _, error: e } => SpoolAnswerRefused { detail: join(["the answer ", p, " was refused: ", e], "") }
+        FilesystemCreateKindUnrecognized { path: p, observed: _, error: e } => SpoolAnswerRefused { detail: join(["the answer ", p, " failed: ", e], "") }
+      }
+    }
+    other => SpoolAnswerRefused { detail: spool_face_path_refusal(p: other) }
   }
 }
 
