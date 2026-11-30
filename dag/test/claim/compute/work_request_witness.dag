@@ -47,7 +47,7 @@ import std.materialization_provider {
 }
 import std.measure { byte_size }
 import gunbc.compute.work_provider_local {
-  compute_work_identity, compute_shared_os_isolation, compute_execution_identity, compute_toolchain_decide, ToolchainObserved, ToolchainObservationRefused,
+  compute_work_identity, compute_shared_os_isolation, compute_isolation_admission, compute_execution_identity, compute_toolchain_decide, ToolchainObserved, ToolchainObservationRefused,
   ComputeExecOk, ComputeExecFailed, compute_materialization_plan, ComputeMaterializationPlanned, ComputeMaterializationRefused,
   ComputeMemoized, ComputeRecomputed, compute_store_read_decide, ComputeStoreServed, ComputeStoreAbsent, ComputeStoreRefused,
   ComputeStoreNotConsulted, compute_operation_env, compute_command_argv, is_compute_command_refused,
@@ -58,6 +58,7 @@ import gunbc.compute.work_provider_local {
   compute_vm_verdict, ComputeVmVerdict, ComputeVmCommandSucceeded, ComputeVmEnded, ComputeUnitRun, ComputeExec,
 }
 import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel, DefaultDenyEgress, isolation_guarantee_label }
+import product.fabric.work { isolation_material }
 import gunbc.compute.vm { VmReadback, VmKvmAbsent, VmVmmFailed, VmGuestNoResult, VmCommandFailed, VmCommandSucceeded }
 import extdeps.systemd.systemd_run {
   SystemdRunWaitSummary, ServiceResultRead, SystemdServiceResult, ServiceResultExitCode, ServiceResultSuccess, ServiceResultOomKill,
@@ -73,7 +74,7 @@ import gunbc.compute.work_request { WorkLeaseExpired, ExpiredWhileRunning,
   ClaimDiffWindow, GunbcDriver, WorkSubject, GitTreeProvenance, WorkToolchainRequirement, AdmittedToolchain, work_toolchain_admitted, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, CargoRelease, CargoDebug,
   WorkToolchainIdentity, work_toolchain_observed, work_default_build, work_declared_outputs,
   DeclaredOutput, WorkOutputRoot, CheckoutRoot, TargetRoot,
-  WorkOutput, WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, HostComputeCapacityFull, DedicatedKernelRefused, UnitMemoryGrantExceeded,
+  WorkOutput, WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, HostComputeCapacityFull, DedicatedKernelRefused, IsolationRequirementDuplicated, UnitMemoryGrantExceeded,
   work_outcome_wire, stored_outcome_decode, StoredOutcomeFound, StoredOutcomeUnreadable, stored_outcome_is_success,
 }
 
@@ -965,6 +966,42 @@ test fn the_required_isolation_keys_a_compute_request_apart() -> Bool {
     && serialize_content_hash(hash: request_key(req: req_isolated(subject: subject, op: op, isolation: compute_shared_os_isolation))) as String == shared
     && request_judgment_contract(req: req_isolated(subject: subject, op: op, isolation: compute_dedicated_kernel_isolation)).demand_identity.declared_inputs
       |> any(i => (i.ref as String) == "compute_work.requirement.isolation")
+}
+
+// A PROFILE IS A SET, SO ITS ORDER IS NOT PART OF THE KEY AND A REPEAT IS REFUSED. RED against the list-order
+// encoding (isolation_material mapping profile.guarantees as listed): the two orderings below key apart, so one
+// requirement would hold two store records and a dedicated-kernel request written in the other order would miss the
+// one its twin produced. The second half is RED against an admission that reads the profile without the canonicity
+// scan: the repeated guarantee would reach the key instead of refusing.
+test fn one_isolation_requirement_in_two_orders_keys_alike_and_a_repeated_guarantee_refuses() -> Bool {
+  let subject = tree(hex: tree_a)
+  let op = CompileEntry { entry: "dag/x.dag" as FilePath }
+  let forward = IsolationProfile { guarantees: [FreshWritableRoot, DedicatedKernel, DefaultDenyEgress] }
+  let reversed = IsolationProfile { guarantees: [DefaultDenyEgress, DedicatedKernel, FreshWritableRoot] }
+  let repeated = IsolationProfile { guarantees: [DedicatedKernel, FreshWritableRoot, DedicatedKernel] }
+  let forward_key = serialize_content_hash(hash: request_key(req: req_isolated(subject: subject, op: op, isolation: forward))) as String
+  forward_key == serialize_content_hash(hash: request_key(req: req_isolated(subject: subject, op: op, isolation: reversed))) as String
+    && (isolation_material(profile: reversed) as String) == "isolation:fresh-writable-root,default-deny-egress,dedicated-kernel"
+    && forward_key != serialize_content_hash(hash: request_key(req: req_isolated(subject: subject, op: op, isolation: compute_dedicated_kernel_isolation))) as String
+    && duplicated_as(r: compute_isolation_admission(isolation: repeated), label: "dedicated-kernel")
+    && admitted_isolation(r: compute_isolation_admission(isolation: reversed))
+}
+
+fn duplicated_as(r: WorkInfrastructureRefusal?, label: String) -> Bool {
+  match r {
+    Present { value: cause } => match cause {
+      IsolationRequirementDuplicated { guarantee } => guarantee == label
+      _ => false
+    }
+    Absent => false
+  }
+}
+
+fn admitted_isolation(r: WorkInfrastructureRefusal?) -> Bool {
+  match r {
+    Present { value: _ } => false
+    Absent => true
+  }
 }
 
 fn selected_shared(s: ComputeRealizationSelection) -> Bool {

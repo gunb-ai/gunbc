@@ -26,7 +26,7 @@ import gunbc.compute.work_request {
   WorkInfrastructureRefusal, ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
   CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, ToolchainUnobserved, DependencyNotSucceeded,
   SubjectUnresolved, ClaimRequestSubjectUnnameable, ToolchainMismatchRefused, UnitMemoryGrantExceeded, UnitEndingUnclassifiable, UnitLaunchRefused,
-  SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, DedicatedKernelRefused,
+  SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused,
 }
 import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance, dashboard_instance_child, dashboard_execution_environment_for_toolchain,
@@ -1235,6 +1235,7 @@ fn remote_build_ending_of_refusal(cause: WorkInfrastructureRefusal) -> RemoteBui
     SeatStopObservationUnrenderable { detail: _ } => ServeHostCannotServe
     SeatLeaseUnrenderable { detail: _ } => ServeHostCannotServe
     IsolationUnrealized { missing: _, reason: _ } => ServeHostCannotServe
+    IsolationRequirementDuplicated { guarantee: _ } => ServeRequestRefused
     DedicatedKernelRefused { readback: _, detail: _ } => ServeHostCannotServe
     DependencyNotSucceeded { dependency_identity: _, ending: _ } => ServeHostCannotServe
     UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling: _ } => ServeWorkEndedUnsuccessfully

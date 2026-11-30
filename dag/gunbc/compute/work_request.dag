@@ -441,6 +441,10 @@ type WorkInfrastructureRefusal
   // seat, and never produced under a weaker profile: `missing` is the guarantees the nearest realization lacks, and
   // `reason` says why the realization that would give them does not serve this operation.
   | IsolationUnrealized { missing: String, reason: String }
+  // THE REQUEST'S ISOLATION PROFILE LISTS ONE GUARANTEE TWICE. A profile is a set carried as a list, so the repeat is an
+  // authoring defect rather than a second requirement; it is refused before any key is derived, never collapsed onto
+  // the profile that lists it once (product.fabric.isolation isolation_profile_canonicity).
+  | IsolationRequirementDuplicated { guarantee: String }
   // THE DEDICATED KERNEL WAS SELECTED AND DID NOT RUN THE WORK: its inputs could not be staged, the VMM could not open
   // the kvm device or failed, or the guest wrote no result. It is the realization's failure, never the work's, so it
   // is not WorkFailed; `readback` is the VM's own word (gunbc.compute.vm vm_readback_word, or `not-staged`).
@@ -532,6 +536,8 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
       join(["the unit was never launched: its lease bound could not be rendered, and a leased seat that starts without its start check and runtime bound could outlive the term the ledger frees it at: ", detail], "")
     IsolationUnrealized { missing, reason } =>
       join(["the request requires isolation this provider does not realize for its operation (", missing, "): ", reason, "; it is refused rather than produced under a weaker profile"], "")
+    IsolationRequirementDuplicated { guarantee } =>
+      join(["the request's isolation profile lists ", guarantee, " more than once; a profile is a set of guarantees, so it is refused rather than read as the profile that lists it once"], "")
     DedicatedKernelRefused { readback, detail } =>
       join(["the dedicated kernel did not run the work (", readback, "): ", detail], "")
     UnitMemoryGrantExceeded { class, granted, peak_upper, grant_was_ceiling } =>
