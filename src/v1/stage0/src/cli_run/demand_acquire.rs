@@ -1124,7 +1124,7 @@ mod tests {
     };
     use crate::v1_compiler_compile;
     use std::fs;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::rc::Rc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -1260,7 +1260,11 @@ mod tests {
     }
 
     fn fixture_dir() -> PathBuf {
-        let dir = repo_root().join("target").join(format!(
+        fixture_dir_under(&repo_root())
+    }
+
+    fn fixture_dir_under(root: &Path) -> PathBuf {
+        let dir = root.join("target").join(format!(
             "gunbc-demand-acquire-{}-{}",
             std::process::id(),
             FIXTURE.fetch_add(1, Ordering::Relaxed)
@@ -1552,7 +1556,7 @@ mod tests {
     #[test]
     fn acquired_claim_preserves_a_located_import_parse_refusal() {
         use crate::cli_run::EntryResolveRefusal;
-        let dir = fixture_dir();
+        let dir = fixture_dir_under(&std::env::current_dir().unwrap());
         let (root, _) = write_identity_fixture(&dir);
         fs::write(
             dir.join("imported.dag"),
