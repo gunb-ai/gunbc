@@ -1,0 +1,42 @@
+diff --git a/src/v1/stage0/src/cli_run.rs b/src/v1/stage0/src/cli_run.rs
+index bf3bb0dd068..70c60b657d6 100644
+--- a/src/v1/stage0/src/cli_run.rs
++++ b/src/v1/stage0/src/cli_run.rs
+@@ -189 +189 @@ mod demand_acquire;
+-use demand_acquire::DemandAcquisition;
++use demand_acquire::{claim_read_phase, DemandAcquisition};
+@@ -20565,0 +20566 @@ fn resolve_workspace_entry(
++    let _phase = claim_read_phase("discovery");
+@@ -20950,0 +20952 @@ fn run_claims(
++            let _phase = claim_read_phase("entry");
+diff --git a/src/v1/stage0/src/cli_run/demand_acquire.rs b/src/v1/stage0/src/cli_run/demand_acquire.rs
+index 398b8415063..5968ea62a62 100644
+--- a/src/v1/stage0/src/cli_run/demand_acquire.rs
++++ b/src/v1/stage0/src/cli_run/demand_acquire.rs
+@@ -45,0 +46,10 @@ thread_local! {
++thread_local! {
++    static CLAIM_READ_PHASE: std::cell::Cell<&'static str> = const { std::cell::Cell::new("unattributed") };
++}
++pub(crate) struct ClaimReadPhase(&'static str);
++pub(crate) fn claim_read_phase(phase: &'static str) -> ClaimReadPhase {
++    ClaimReadPhase(CLAIM_READ_PHASE.with(|seen| seen.replace(phase)))
++}
++impl Drop for ClaimReadPhase {
++    fn drop(&mut self) { CLAIM_READ_PHASE.with(|seen| seen.set(self.0)); }
++}
+@@ -112,0 +123 @@ fn read_set_record_to(out: Option<String>, kind: &str, path: &str) {
++    CLAIM_READ_PHASE.with(|phase| eprintln!("[claim-read]\t{}\t{kind}\t{path}", phase.get()));
+@@ -395,0 +407 @@ impl DemandAcquisition {
++        let _phase = claim_read_phase("selection");
+@@ -462,0 +475 @@ impl DemandAcquisition {
++        let _phase = claim_read_phase("providers");
+@@ -472,0 +486 @@ impl DemandAcquisition {
++        let _phase = claim_read_phase("providers");
+@@ -554,0 +569 @@ impl DemandAcquisition {
++        let _phase = claim_read_phase("selection");
+diff --git a/src/v1/stage0/src/target_invocation_host.rs b/src/v1/stage0/src/target_invocation_host.rs
+index e8cb6aef084..68ce43b68f8 100644
+--- a/src/v1/stage0/src/target_invocation_host.rs
++++ b/src/v1/stage0/src/target_invocation_host.rs
+@@ -3684,0 +3685 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
++            let _phase = cli_run::claim_read_phase("selection");
