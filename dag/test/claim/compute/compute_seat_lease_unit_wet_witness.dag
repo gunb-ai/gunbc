@@ -1,0 +1,256 @@
+module test.claim.compute.compute_seat_lease_unit_wet_witness
+
+import extdeps.shell
+import std.types { Bool, Int, NonEmptyStr, String, FilePath, EpochSecs, List }
+import std.measure { Kibibyte, kibibyte, kibibyte_count, second, second_count }
+import std.algebra { trim }
+import std.optional { Present, Absent }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.owned_directory { owned_directory_path }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, host_capacity_carrier_of }
+import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
+import extdeps.systemd.systemd_run { summary_format_standing, SummaryFormatStanding, SystemdRunProperty, SystemdSetenvBinding }
+import gunbc.compute.host_capacity {
+  TermUntil, ComputeBuildPool, compute_root_directory, compute_capacity_directories, host_capacity_subject_in,
+  ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused,
+  compute_seat, compute_capacity_store, ComputeCapacityStoreReady, ComputeCapacityStoreUnready,
+}
+import gunbc.compute.compute_producer_lease { compute_producer_leases }
+import gunbc.compute.compute_work_records { ComputeWorkRecords, compute_work_records, compute_work_dir }
+import gunbc.compute.unit_bounds {
+  ComputeUnitLeaseBound, compute_unit_lease_bound_at, compute_unit_lease_bound_with, compute_unit_lease_properties, compute_unit_lease_margin_of,
+  ComputeUnitLeasePropertiesRendered, ComputeUnitLeasePropertiesRefused,
+}
+import gunbc.compute.work_request { WorkOutcome, WorkLeaseExpired, ExpiredBeforeStart, ExpiredWhileRunning, CompileEntry, WorkOperation }
+import gunbc.compute.work_provider_local {
+  ComputeLayout, compute_exec, ComputeExec, ComputeExecOk, ComputeExecFailed,
+  compute_run_unit, compute_run_unit_submit, ComputeUnitRunReading, ComputeUnitRunExecuted, ComputeUnitRunRefused,
+  ComputeUnitStopObservationRefused, ComputeUnitLeaseSpentAtLaunch, ComputeUnitLeaseRefused, ComputeUnitStopObservation,
+  NoPathVirtualization, compute_failed_unit_outcome, compute_launching_user_runtime_dir,
+}
+
+// THE LEASE AT THE HOST BOUNDARY, ON THIS MACHINE'S USER MANAGER (review of 3b341e8b6ec, acceptance witnesses).
+// Each claim launches real transient units through the provider's own submission (compute_run_unit and
+// compute_run_unit_submit), each under a fresh root it removes. What each establishes, and what it does not, is
+// stated beside it; the pure arithmetic is witnessed in test.claim.compute.compute_seat_term_witness.
+
+fn instance_at(root: String) -> HostDashboardInstance {
+  isolated_dashboard_instance(
+    deployment: deployment_id(name: "compute-seat-lease-wet" as NonEmptyStr),
+    instance_id: "compute-seat-lease-wet" as NonEmptyStr,
+    layout: srv1_host_layout(),
+    root: trim(s: root) as FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+    listen_port: 18097,
+    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
+    actuation: DashboardActuating,
+    actuator_host: srv1_host_layout().host_identity,
+  )
+}
+
+fn fresh_root() -> String {
+  let made = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_compute_seat_lease.XXXXXX").path
+  let instance = instance_at(root: made)
+  let root_ok = shell.Mkdir.Parents(path: owned_directory_path(t: compute_root_directory(instance: instance)) as String).success
+  let cap_ok = all(compute_capacity_directories(instance: instance), d => shell.Mkdir.Parents(path: owned_directory_path(t: d) as String).success)
+  if root_ok && cap_ok { made as String } else { "" }
+}
+
+fn layout_at(root: String, identity: String) -> ComputeLayout {
+  let records = compute_work_records(instance: instance_at(root: root), identity: identity)
+  let made = shell.Mkdir.Parents(path: compute_work_dir(records: records) as FilePath)
+  ComputeLayout {
+    root: root, work_dir: root, checkout: root, out_dir: root,
+    leases: compute_producer_leases(instance: instance_at(root: root)), identity_hex: identity, staging_dir: root, target_dir: root,
+    records: records,
+  }
+}
+
+fn systemd_run_of(instance: HostDashboardInstance) -> String {
+  match instance.toolchain.systemd_run { Present { value: p } => p as String  Absent => "" }
+}
+
+fn standing_of(instance: HostDashboardInstance, root: String) -> SummaryFormatStanding {
+  summary_format_standing(version_line: match compute_exec(program: systemd_run_of(instance: instance), workdir: root, args: ["--version"]) {
+    ComputeExecOk { stdout: v, stderr: _ } => v
+    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => ""
+  })
+}
+
+fn marker_exists(root: String, name: String) -> Bool {
+  match compute_exec(program: "/usr/bin/test", workdir: root, args: ["-e", join([root, "/", name], "")]) {
+    ComputeExecOk { stdout: _, stderr: _ } => true
+    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+  }
+}
+
+data lease_op: WorkOperation = CompileEntry { entry: "lease-wet" }
+
+// SUBMIT A UNIT CARRYING A SUPPLIED LEASE BOUND through the provider's submission, and classify its ending through
+// the provider's own fold. Supplying the bound is what lets a claim stand in for a launcher that rendered it and was
+// then paused: the render instant is an input, and the unit's own start check still reads the real clock.
+type LeasedRun
+  = LeasedRunEnded { outcome: WorkOutcome?, ran_ok: Bool }
+  | LeasedRunNotSubmitted { why: String }
+
+fn submit_with_bound(root: String, identity: String, bound: ComputeUnitLeaseBound, argv: List<String>) -> LeasedRun {
+  let instance = instance_at(root: root)
+  match compute_launching_user_runtime_dir() {
+    Absent => LeasedRunNotSubmitted { why: "no /run/user/<uid>" }
+    Present { value: runtime_dir } =>
+      match compute_unit_lease_properties(bound: bound) {
+        ComputeUnitLeasePropertiesRefused { cause } => LeasedRunNotSubmitted { why: cause }
+        ComputeUnitLeasePropertiesRendered { properties, setenv } =>
+          match compute_run_unit_submit(
+            systemd_run: systemd_run_of(instance: instance), standing: standing_of(instance: instance, root: root),
+            layout: layout_at(root: root, identity: identity), identity_hex: identity, argv: argv, env: [], launcher_env: [],
+            granted: kibibyte(count: 262144), user_runtime_dir: runtime_dir, path_virtualization: NoPathVirtualization,
+            properties: properties, setenv: setenv, lease: Present { value: bound },
+          ) {
+            ComputeUnitRunExecuted { run } => match run.exec {
+              ComputeExecOk { stdout: _, stderr: _ } => LeasedRunEnded { outcome: none, ran_ok: true }
+              ComputeExecFailed { exit_code, stdout: _, stderr: _ } => LeasedRunEnded {
+                outcome: Present { value: compute_failed_unit_outcome(summary: run.summary, identity: identity, exit_code: exit_code, op: lease_op, granted: kibibyte(count: 262144), grant_was_ceiling: false, log_path: "", lease: run.lease, ended_at: run.ended_at) },
+                ran_ok: false,
+              }
+            }
+            ComputeUnitRunRefused { cause: _ } => LeasedRunNotSubmitted { why: "the systemd-run builder refused" }
+            ComputeUnitStopObservationRefused { cause } => LeasedRunNotSubmitted { why: cause }
+            ComputeUnitLeaseSpentAtLaunch { expires_at: _, now: _ } => LeasedRunNotSubmitted { why: "lease spent" }
+            ComputeUnitLeaseRefused { cause } => LeasedRunNotSubmitted { why: cause }
+          }
+      }
+  }
+}
+
+fn unit_identity(stem: String, now: EpochSecs) -> String { join([stem, to_string(value: now)], "") }
+
+// (1) A IS PAUSED BEFORE SUBMISSION, B ACQUIRES, A RESUMES: A NEVER STARTS. On a real ledger, A takes the whole build
+// pool to expire at E. One second before E a second seat (B) is refused -- the pool is A's; at E, B is granted, with no
+// release by A. A then resumes and reaches the real launch (compute_run_unit) holding E: the work deadline E - margin
+// has passed on the host clock, so the launch refuses with ComputeUnitLeaseSpentAtLaunch and its command (touch a
+// marker) never runs. The ledger instants are supplied; the launch reads the real clock.
+// RED (mutation, run against this head): compute_unit_lease_reading_at answering Launchable for a spent term submits
+// the unit and the marker exists. At 3b341e8b6ec there is no lease bound at compute_run_unit to refuse with.
+test fn a_paused_attempt_never_starts_after_its_seat_is_retaken() -> Bool {
+  let root = fresh_root()
+  let ok = paused_attempt_cell(root: root)
+  let removed = shell.Remove.RecursiveForce(path: root)
+  ok && removed.success
+}
+
+fn paused_attempt_cell(root: String) -> Bool {
+  match now_epoch_seconds() {
+    Absent => false
+    Present { value: now } => {
+      let instance = instance_at(root: root)
+      let subject = host_capacity_subject_in(requesting: instance, host_home: host_capacity_carrier_of(instance: instance), pool: ComputeBuildPool).subject
+      let whole = kibibyte(count: 1048576)
+      // A's work deadline is now, so its lease expires now + margin; it acquired ten seconds earlier.
+      let e = now + compute_unit_lease_margin_of(start_timeout: second(count: 30), stop_timeout: second(count: 90))
+      match compute_capacity_store(subject: subject) {
+        ComputeCapacityStoreUnready { area: _, detail: _ } => false
+        ComputeCapacityStoreReady { store } => {
+          let a = compute_seat(subject: subject, store: store, request: whole, reference: "lease-wet-A" as NonEmptyStr, now: now - 10, term: TermUntil { expires_at: e }, ceiling: whole)
+          let a_ok = match a { ComputeReserved { grant: g, partition: _, amount: _, store: _ } => g.expires_at == e  _ => false }
+          let b_early = match compute_seat(subject: subject, store: store, request: whole, reference: "lease-wet-B-early" as NonEmptyStr, now: e - 1, term: TermUntil { expires_at: e + 600 }, ceiling: whole) {
+            ComputeCapacityFull { wire: _ } => true
+            _ => false
+          }
+          let b_ok = match compute_seat(subject: subject, store: store, request: whole, reference: "lease-wet-B" as NonEmptyStr, now: e, term: TermUntil { expires_at: e + 600 }, ceiling: whole) {
+            ComputeReserved { grant: _, partition: _, amount: _, store: _ } => true
+            _ => false
+          }
+          let identity = unit_identity(stem: "leasewetA", now: now)
+          let a_resumed = match compute_launching_user_runtime_dir() {
+            Absent => false
+            Present { value: runtime_dir } =>
+              match compute_run_unit(instance: instance, layout: layout_at(root: root, identity: identity), identity_hex: identity,
+                argv: ["/usr/bin/touch", join([root, "/A-ran"], "")], env: [], launcher_env: [], granted: whole, user_runtime_dir: runtime_dir,
+                stop_observations: [] as List<ComputeUnitStopObservation>, path_virtualization: NoPathVirtualization, lease_expires_at: Present { value: e }) {
+                ComputeUnitLeaseSpentAtLaunch { expires_at: x, now: n } => x == e && n >= now
+                _ => false
+              }
+          }
+          a_ok && b_early && b_ok && a_resumed && !marker_exists(root: root, name: "A-ran")
+        }
+      }
+    }
+  }
+}
+
+// (2) A UNIT RENDERED BEFORE A PAUSE DOES NOT START PAST ITS START DEADLINE. The launcher rendered A's bound 100 s ago
+// (its start deadline was 70 s ago) and was paused before submitting; the unit is submitted now. Its own start check
+// reads the host clock at activation, the manager skips the start (result exec-condition), the command never runs,
+// and the provider's fold reports WorkLeaseExpired before_start. The positive control renders the same bound now, and
+// the command runs. This closes the check-to-activation window the launch refusal alone leaves open.
+// RED (mutation, run against this head): drop the ExecCondition= setting from compute_unit_lease_properties and the
+// late unit runs its command. At 3b341e8b6ec the unit carried no start check.
+test fn a_unit_submitted_after_its_start_deadline_never_runs_its_command() -> Bool {
+  let root = fresh_root()
+  let ok = match now_epoch_seconds() {
+    Absent => false
+    Present { value: now } =>
+      match compute_unit_lease_bound_at(work_deadline: now + 60, now: now - 100) {
+        Absent => false
+        Present { value: late } =>
+          match compute_unit_lease_bound_at(work_deadline: now + 60, now: now) {
+            Absent => false
+            Present { value: fresh } => {
+              let skipped = match submit_with_bound(root: root, identity: unit_identity(stem: "leasewetlate", now: now), bound: late, argv: ["/usr/bin/touch", join([root, "/late-ran"], "")]) {
+                LeasedRunEnded { outcome: Present { value: o }, ran_ok: false } =>
+                  match o { WorkLeaseExpired { identity: _, stage, detail: _ } => match stage { ExpiredBeforeStart => true  _ => false }  _ => false }
+                _ => false
+              }
+              let ran = match submit_with_bound(root: root, identity: unit_identity(stem: "leasewetfresh", now: now), bound: fresh, argv: ["/usr/bin/touch", join([root, "/fresh-ran"], "")]) {
+                LeasedRunEnded { outcome: _, ran_ok: true } => true
+                _ => false
+              }
+              skipped && !marker_exists(root: root, name: "late-ran") && ran && marker_exists(root: root, name: "fresh-ran")
+            }
+          }
+      }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root)
+  ok && removed.success
+}
+
+// (3) A SLOW-STOPPING CHILD: WHEN CAN B BEGIN? A unit whose processes ignore SIGTERM is given a 2 s runtime, a 5 s start
+// timeout and a 2 s stop timeout. The manager stops it at RuntimeMaxSec=, waits the stop timeout, SIGKILLs the cgroup,
+// and the provider's fold reports WorkLeaseExpired while_running. The launcher's wait returns no earlier than runtime
+// plus stop timeout -- SIGTERM was ignored and the kill was escalated -- and no later than the ledger expiry those
+// timeouts give (work deadline + 2 start + 2 stop): B's seat is grantable from that expiry and not before, and by then
+// the manager has finished with A. What this cannot show is a process that survives SIGKILL; that residue is bounded
+// by the unit's MemoryMax= and by the live MemAvailable read at B's admission (gunbc.compute.unit_bounds).
+test fn a_unit_that_ignores_sigterm_is_gone_by_the_ledger_expiry_its_timeouts_give() -> Bool {
+  let root = fresh_root()
+  let ok = match now_epoch_seconds() {
+    Absent => false
+    Present { value: now } => {
+      let start_timeout = second(count: 5)
+      let stop_timeout = second(count: 2)
+      let w = now + 2
+      let ledger_expiry = w + compute_unit_lease_margin_of(start_timeout: start_timeout, stop_timeout: stop_timeout)
+      match compute_unit_lease_bound_with(work_deadline: w, now: now, start_timeout: start_timeout, stop_timeout: stop_timeout) {
+        Absent => false
+        Present { value: b } => {
+          let ended = submit_with_bound(root: root, identity: unit_identity(stem: "leasewetslow", now: now), bound: b, argv: ["/bin/sh", "-c", "trap '' TERM; sleep 60"])
+          match now_epoch_seconds() {
+            Absent => false
+            Present { value: after } =>
+              (match ended {
+                LeasedRunEnded { outcome: Present { value: o }, ran_ok: false } =>
+                  match o { WorkLeaseExpired { identity: _, stage, detail: _ } => match stage { ExpiredWhileRunning => true  _ => false }  _ => false }
+                _ => false
+              })
+                && after >= now + second_count(s: b.runtime) + second_count(s: stop_timeout)
+                && after <= ledger_expiry
+          }
+        }
+      }
+    }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root)
+  ok && removed.success
+}
