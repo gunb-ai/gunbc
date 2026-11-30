@@ -3954,7 +3954,7 @@ pub fn rust_fold_rendered_type_has_spurious_from_pos(
                             type_str.clone(),
                             v1_rt::int_add(lt_pos.clone(), 1),
                         );
-                        if ((((atom.clone().len() as i64) == 1)
+                        if (((v1_rt::string_length(&atom) == 1)
                             && rust_is_uppercase_letter(atom.clone()))
                             && rust_fold_rendered_type_has_spurious_generic_atom(
                                 atom.clone(),
