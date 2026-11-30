@@ -1,10 +1,10 @@
 #![allow(clippy::disallowed_macros)]
 
+use crate::cli_run::PhaseProfile;
 use std::process::ExitCode;
-use v1_compiler::cli_run::PhaseProfile;
 
 // THE REQUIRED-CI MEASUREMENT RECEIPT AND ITS ADMISSION RELATION NOW LIVE IN THE LIBRARY,
-// `v1_compiler::cli_run::required_ci_measurement`, which carries the hand-Rust deferral note
+// `crate::cli_run::required_ci_measurement`, which carries the hand-Rust deferral note
 // this block used to. They moved for one reason: the relation that decides a required lane's
 // exit status was wrong on at least two landed runs and nothing executed it. A library module
 // has a documented execution route (`cargo test --release -p v1-compiler --lib`); a module
@@ -71,9 +71,9 @@ const DEFAULT_RECEIPT: &str = "target/stage0-regen-receipt.json";
 
 type Status = Result<ExitCode, ExitCode>;
 
-pub(super) fn finish(result: Status) -> ! {
+pub fn finish(result: Status) -> ! {
     let code = result.unwrap_or_else(|code| code);
-    v1_compiler::cli_run::release_process_caches_at_exit();
+    crate::cli_run::release_process_caches_at_exit();
     std::process::exit(if code == ExitCode::SUCCESS {
         0
     } else if code == ExitCode::from(2) {
@@ -92,9 +92,9 @@ fn begin() -> Result<(), ExitCode> {
     if std::env::var_os("GUNBC_RECOMPUTE_TRACE").is_none() {
         std::env::set_var("GUNBC_RECOMPUTE_TRACE", "1");
     }
-    let bind = v1_compiler::memory_governor::apply_memory_cgroup_bind();
-    eprintln!("{}", v1_compiler::memory_governor::cgroup_bind_note(&bind));
-    if v1_compiler::memory_governor::cgroup_bind_refusal_diagnostic(&bind).is_some() {
+    let bind = crate::memory_governor::apply_memory_cgroup_bind();
+    eprintln!("{}", crate::memory_governor::cgroup_bind_note(&bind));
+    if crate::memory_governor::cgroup_bind_refusal_diagnostic(&bind).is_some() {
         return Err(ExitCode::FAILURE);
     }
 
@@ -103,24 +103,22 @@ fn begin() -> Result<(), ExitCode> {
 
 fn resolve_roots(roots: Vec<String>) -> Result<Vec<String>, ExitCode> {
     let roots = if roots.is_empty() {
-        v1_compiler::cli_run::witness_layer_roots()
+        crate::cli_run::witness_layer_roots()
     } else {
         roots
     };
     roots
         .into_iter()
         .map(|root| {
-            v1_compiler::cli_run::resolve_cli_path_arg("gunbc", "--source-root", &root).map_err(
-                |error| {
-                    eprintln!("{error}");
-                    ExitCode::from(2)
-                },
-            )
+            crate::cli_run::resolve_cli_path_arg("gunbc", "--source-root", &root).map_err(|error| {
+                eprintln!("{error}");
+                ExitCode::from(2)
+            })
         })
         .collect()
 }
 
-pub(super) fn heal(
+pub fn heal(
     dry_run: bool,
     wet: bool,
     affected_scope: bool,
@@ -155,7 +153,7 @@ pub(super) fn heal(
     }
 }
 
-pub(super) struct Stage0Request {
+pub struct Stage0Request {
     pub operation_and_paths: Vec<String>,
     pub source_roots: Vec<String>,
     pub wet: bool,
@@ -165,7 +163,7 @@ pub(super) struct Stage0Request {
     pub carried_scope: bool,
 }
 
-pub(super) fn stage0(dry_run: bool, request: Stage0Request) -> Status {
+pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
     let Some((operation, paths)) = request.operation_and_paths.split_first() else {
         return usage("stage0 requires an operation");
     };
@@ -213,7 +211,7 @@ pub(super) fn stage0(dry_run: bool, request: Stage0Request) -> Status {
     let receipt = request.receipt.as_deref().unwrap_or(DEFAULT_RECEIPT);
     match op {
         "measurement-unreached-receipt" => {
-            use v1_compiler::cli_run::required_ci_measurement::{
+            use crate::cli_run::required_ci_measurement::{
                 write_required_ci_measurement_receipt, RequiredCiMeasurementReceipt,
             };
             let [path, cause] = paths else {
@@ -238,7 +236,7 @@ pub(super) fn stage0(dry_run: bool, request: Stage0Request) -> Status {
             let [path] = paths else {
                 return usage("adjudicate-measurement-receipt requires the receipt path");
             };
-            let verdict = v1_compiler::cli_run::required_ci_measurement::adjudicate_required_ci_measurement_receipt_file(path);
+            let verdict = crate::cli_run::required_ci_measurement::adjudicate_required_ci_measurement_receipt_file(path);
             for diagnostic in verdict.diagnostics() {
                 eprintln!("{diagnostic}");
             }
@@ -283,7 +281,7 @@ pub(super) fn stage0(dry_run: bool, request: Stage0Request) -> Status {
 }
 
 fn write_inputs(path: &str) -> Status {
-    match v1_compiler::cli_run::write_checker_inputs_record(std::path::Path::new(path)) {
+    match crate::cli_run::write_checker_inputs_record(std::path::Path::new(path)) {
         Ok(n) => {
             eprintln!("gunbc stage0: wrote {n} checker inputs to {path}");
             Ok(ExitCode::SUCCESS)
@@ -296,13 +294,13 @@ fn write_inputs(path: &str) -> Status {
 }
 
 fn partition_boundary(emit_partition_crates_write: bool) -> Status {
-    let outcome = v1_compiler::cli_run::run_partition_crate_boundary(emit_partition_crates_write);
+    let outcome = crate::cli_run::run_partition_crate_boundary(emit_partition_crates_write);
     match &outcome {
-        v1_compiler::cli_run::PartitionCrateBoundaryOutcome::CarrierRefused { cause } => {
+        crate::cli_run::PartitionCrateBoundaryOutcome::CarrierRefused { cause } => {
             eprintln!("emit-partition-crates: CarrierRefused cause={cause}");
-            return Err(ExitCode::from(1));
+            Err(ExitCode::from(1))
         }
-        v1_compiler::cli_run::PartitionCrateBoundaryOutcome::Rendered { files, written } => {
+        crate::cli_run::PartitionCrateBoundaryOutcome::Rendered { files, written } => {
             for file in files {
                 eprintln!(
                     "emit-partition-crates: {} {}",
@@ -337,17 +335,17 @@ fn partition_boundary(emit_partition_crates_write: bool) -> Status {
                         .collect::<Vec<_>>(),
                 })
             );
-            return if emit_partition_crates_write || unresolved == 0 {
+            if emit_partition_crates_write || unresolved == 0 {
                 Ok(ExitCode::SUCCESS)
             } else {
                 Err(ExitCode::from(1))
-            };
+            }
         }
     }
 }
 
 fn checkpoint_subject(regen_receipt_path: &str) -> Status {
-    match v1_compiler::cli_run::run_checkpoint_subject(regen_receipt_path) {
+    match crate::cli_run::run_checkpoint_subject(regen_receipt_path) {
         Ok(answer) => {
             eprintln!("regen-checkpoint-subject: {answer:?}");
             Ok(ExitCode::SUCCESS)
@@ -360,7 +358,7 @@ fn checkpoint_subject(regen_receipt_path: &str) -> Status {
 }
 
 fn admitted_set(source_roots: &[String]) -> Status {
-    match v1_compiler::cli_run::source_root_ingest_module_identities_for_ci(source_roots) {
+    match crate::cli_run::source_root_ingest_module_identities_for_ci(source_roots) {
         Ok(identities) => {
             for identity in &identities {
                 println!("admitted-module-identities: {identity}");
@@ -380,35 +378,31 @@ fn admitted_set(source_roots: &[String]) -> Status {
 
 fn emit_compile(source_roots: &[String]) -> Status {
     let roots = source_roots;
-    let probe_root = match v1_compiler::cli_run::local_emit_compile_probe_root() {
+    let probe_root = match crate::cli_run::local_emit_compile_probe_root() {
         Ok(root) => root,
         Err(e) => {
             eprintln!("required-emit-compile: probe root not created: {e}");
             return Err(ExitCode::from(1));
         }
     };
-    match v1_compiler::cli_run::run_required_emit_compile(roots, &probe_root) {
+    match crate::cli_run::run_required_emit_compile(roots, &probe_root) {
         Ok(outcomes) => {
             let mut not_passed = 0usize;
             for outcome in &outcomes {
                 eprintln!(
                     "required-emit-compile: {}",
-                    v1_compiler::cli_run::emit_compile_outcome_summary(outcome)
+                    crate::cli_run::emit_compile_outcome_summary(outcome)
                 );
-                if !v1_compiler::cli_run::emit_compile_outcome_passed(outcome) {
+                if !crate::cli_run::emit_compile_outcome_passed(outcome) {
                     not_passed += 1;
-                    if let v1_compiler::cli_run::EmitCompileOutcome::Measured { baseline, .. } =
-                        outcome
-                    {
-                        for line in
-                            v1_compiler::cli_run::cargo_verdict_stderr_tail(baseline).lines()
-                        {
+                    if let crate::cli_run::EmitCompileOutcome::Measured { baseline, .. } = outcome {
+                        for line in crate::cli_run::cargo_verdict_stderr_tail(baseline).lines() {
                             eprintln!("required-emit-compile: cargo| {line}");
                         }
                     }
                 }
             }
-            let (report, retention_error) = v1_compiler::cli_run::emit_compile_report(
+            let (report, retention_error) = crate::cli_run::emit_compile_report(
                 &outcomes,
                 roots,
                 &probe_root,
@@ -428,7 +422,7 @@ fn emit_compile(source_roots: &[String]) -> Status {
         }
         Err(e) => {
             eprintln!("required-emit-compile: roster refused: {e}");
-            return Err(ExitCode::from(1));
+            Err(ExitCode::from(1))
         }
     }
 }
@@ -442,15 +436,13 @@ fn native_route(source_roots: &[String]) -> Status {
     // adjudicates by `gunbc.native_route_universe` `native_route_default_pattern`, read inside
     // the compiler where it is declared, and this caller holds no spelling of it. A narrower
     // pattern reaches the same runner through `gunbc test <operand>`.
-    match v1_compiler::cli_run::run_required_v2_native(roots, None) {
-        v1_compiler::cli_run::NativeRouteOutcome::LaneQualificationHeld { .. } => {
-            Ok(ExitCode::SUCCESS)
-        }
-        v1_compiler::cli_run::NativeRouteOutcome::LaneQualificationRefused { summary, .. } => {
+    match crate::cli_run::run_required_v2_native(roots, None) {
+        crate::cli_run::NativeRouteOutcome::LaneQualificationHeld { .. } => Ok(ExitCode::SUCCESS),
+        crate::cli_run::NativeRouteOutcome::LaneQualificationRefused { summary, .. } => {
             eprintln!("v2-native-route: refused: LaneQualificationRefused — {summary}");
             Err(ExitCode::from(1))
         }
-        v1_compiler::cli_run::NativeRouteOutcome::Unreached { cause } => {
+        crate::cli_run::NativeRouteOutcome::Unreached { cause } => {
             eprintln!("v2-native-route: refused: {cause}");
             Err(ExitCode::from(1))
         }
@@ -459,7 +451,7 @@ fn native_route(source_roots: &[String]) -> Status {
 
 fn v2_emission(source_roots: &[String]) -> Status {
     let roots = source_roots;
-    match v1_compiler::cli_run::run_required_v2_emission(roots) {
+    match crate::cli_run::run_required_v2_emission(roots) {
         Ok(runs) => {
             let mut not_completed = 0usize;
             for run in &runs {
@@ -468,15 +460,15 @@ fn v2_emission(source_roots: &[String]) -> Status {
                 // of nothing by anything that reads one line at a time.
                 eprintln!("{}", run.measurement_line("required-v2-emission"));
                 match &run.disposition {
-                    v1_compiler::cli_run::CompileDisposition::Completed { .. } => {}
-                    v1_compiler::cli_run::CompileDisposition::Refused { phase, cause } => {
+                    crate::cli_run::CompileDisposition::Completed { .. } => {}
+                    crate::cli_run::CompileDisposition::Refused { phase, cause } => {
                         not_completed += 1;
                         eprintln!(
                             "required-v2-emission: EmissionRefused {} phase={phase} cause={cause}",
                             run.subject.receipt()
                         );
                     }
-                    v1_compiler::cli_run::CompileDisposition::NotExecuted {
+                    crate::cli_run::CompileDisposition::NotExecuted {
                         earlier_phase,
                         cause,
                     } => {
@@ -509,7 +501,7 @@ fn v2_emission(source_roots: &[String]) -> Status {
 }
 
 fn emission_scope(regen_receipt_path: &str, source_roots: &[String]) -> Status {
-    match v1_compiler::cli_run::run_emission_scope_answer(regen_receipt_path, source_roots) {
+    match crate::cli_run::run_emission_scope_answer(regen_receipt_path, source_roots) {
         Ok(answer) => {
             eprintln!("regen-emission-scope: {answer:?}");
             Ok(ExitCode::SUCCESS)
@@ -522,7 +514,7 @@ fn emission_scope(regen_receipt_path: &str, source_roots: &[String]) -> Status {
 }
 
 fn partition_move(regen_receipt_path: &str, source_roots: &[String]) -> Status {
-    match v1_compiler::cli_run::run_partition_move_explanation(regen_receipt_path, source_roots) {
+    match crate::cli_run::run_partition_move_explanation(regen_receipt_path, source_roots) {
         Ok(answer) => {
             eprintln!("regen-partition-move-explanation: {answer:?}");
             Ok(ExitCode::SUCCESS)
@@ -535,7 +527,7 @@ fn partition_move(regen_receipt_path: &str, source_roots: &[String]) -> Status {
 }
 
 fn affected_set(source_roots: &[String]) -> Status {
-    match v1_compiler::cli_run::run_regen_affected_set(source_roots) {
+    match crate::cli_run::run_regen_affected_set(source_roots) {
         Ok(outcome) => {
             eprint!("{}", outcome.rendered);
             if outcome.arm == "EditedSetUnlocatable" {
@@ -558,7 +550,7 @@ fn repair(
     regen_affected_scope: bool,
     base_mirror_mode: bool,
 ) -> Status {
-    match v1_compiler::cli_run::run_regen_round_cost(
+    match crate::cli_run::run_regen_round_cost(
         regen_candidate_dir,
         regen_receipt_path,
         source_roots,
@@ -595,18 +587,15 @@ fn check(
     regen_emission_scope_carried: bool,
 ) -> Status {
     let regen = if regen_emission_scope_carried {
-        v1_compiler::cli_run::run_required_regen_carried_scope(
-            regen_candidate_dir,
-            regen_receipt_path,
-        )
+        crate::cli_run::run_required_regen_carried_scope(regen_candidate_dir, regen_receipt_path)
     } else if regen_affected_scope {
-        v1_compiler::cli_run::run_required_regen_scoped(
+        crate::cli_run::run_required_regen_scoped(
             regen_candidate_dir,
             regen_receipt_path,
             source_roots,
         )
     } else {
-        v1_compiler::cli_run::run_required_regen(regen_candidate_dir, regen_receipt_path)
+        crate::cli_run::run_required_regen(regen_candidate_dir, regen_receipt_path)
     };
     match regen {
         Ok(outcome) => {
@@ -757,7 +746,7 @@ mod tests {
     // `from_outcome` that never returned KnownRed at all would also pass.
     #[test]
     fn enrollment_holds_only_semantic_failures_not_undecided_claims() {
-        use v1_compiler::cli_run::{BudgetKind, CiWitnessVerdict, ClaimOutcome};
+        use crate::cli_run::{BudgetKind, CiWitnessVerdict, ClaimOutcome};
 
         let interrupted = ClaimOutcome::BudgetInterrupted {
             elapsed_at_least_ms: 5_000,

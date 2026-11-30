@@ -2,8 +2,7 @@
 
 #![allow(unused_parens, clippy::all, clippy::disallowed_macros)]
 
-#[path = "cli_run/stage0_command.rs"]
-mod stage0_command;
+use v1_compiler::cli_run::stage0_command;
 
 use clap::Subcommand;
 
