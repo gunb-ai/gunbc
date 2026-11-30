@@ -7,7 +7,12 @@ import extdeps.git
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
 import gunbc.git_workdir_free_route { run_git_argv_workdir_free, git_workdir_free_succeeded }
-import gunbc.roadmap.roadmap_dashboard_instance { srv2_lab_dashboard_instance }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating }
+import gunbc.compute.work_provider_local { compute_resolve_subject, SubjectResolution, SubjectResolved, SubjectResolutionRefused }
+import gunbc.compute.work_request { GitTreeProvenance, WorktreeProvenance }
+import extdeps.git.object_store { git_object_id_wire_hex }
 import gunbc.roadmap.roadmap_execution_contract {
   WorkItemExecutionContract,
   ExecutionContract,
@@ -16,9 +21,9 @@ import gunbc.roadmap.roadmap_execution_contract {
   GunbcClaimValidation,
 }
 import gunbc.roadmap.roadmap_validation_oracle {
-  PinnedOracleRestoreOutcome,
-  PinnedOraclesRestored,
-  PinnedOracleRestoreRefused,
+  PinnedOracleDerivationOutcome,
+  PinnedOracleCommitDerived,
+  PinnedOracleDerivationRefused,
   PinnedOracleUnchangedAtHead,
   PinnedOracleEditedAtHead,
   PinnedOracleDeletedAtHead,
@@ -26,20 +31,23 @@ import gunbc.roadmap.roadmap_validation_oracle {
   validation_refusal_cause_key,
   pinned_oracle_brief_note,
 }
-import gunbc.roadmap.roadmap_belt_actuate { belt_restore_pinned_oracles }
+import gunbc.roadmap.roadmap_belt_actuate { belt_derive_pinned_oracle_commit, belt_claim_run_commit }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-data real_execution_home_doc: String = "Inhabitance for gunbc.roadmap.roadmap_belt_actuate belt_restore_pinned_oracles (the verify step's base restore): real git over a throwaway repository with a base commit and a candidate head, so the route that runs in verify -- git diff/cat-file to name what the head did, git checkout <base> -- <entry> to restore -- is the one executed here. Hermetic discovery has no mock_response for Mktemp; this file is LocalRepoWetLane."
+data real_execution_home_doc: String = "Inhabitance for the verify route's choice of WHAT RUNS: gunbc.roadmap.roadmap_belt_actuate belt_derive_pinned_oracle_commit derives the run commit with git object operations, belt_claim_run_commit is the commit a claim run hands compute, and gunbc.compute.work_provider_local compute_resolve_subject -- the provider's own first step, which turns that commit into the subject a claim runs over -- resolves it. Real git over a throwaway repository at an isolated instance's repo_root. Hermetic discovery has no mock_response for Mktemp; this file is LocalRepoWetLane."
 
 data pinned_entry: String = "dag/test/claim/fx/pinned_oracle_witness.dag"
 data subject_entry: String = "dag/fx/subject.dag"
 
 // THE BASE ORACLE: an assertion over the subject. The candidate heads below weaken it in the three ways an
-// agent can -- a comment edit, a body collapsed to `true`, a deletion -- or leave it alone.
+// agent can -- a comment edit, a body collapsed to `true`, a deletion -- or leave it alone; every head also
+// changes the subject, which IS the work and must reach the run.
 data base_oracle: String = "module test.claim.fx.pinned_oracle_witness\n\n// checks the subject\ntest fn fx_holds() -> Bool {\n  fx.subject.answer() == 42\n}\n"
 data comment_edited_oracle: String = "module test.claim.fx.pinned_oracle_witness\n\n// checks the subject; clause (e) is now an observation\ntest fn fx_holds() -> Bool {\n  fx.subject.answer() == 42\n}\n"
 data body_weakened_oracle: String = "module test.claim.fx.pinned_oracle_witness\n\n// checks the subject\ntest fn fx_holds() -> Bool {\n  true\n}\n"
+data base_subject: String = "module fx.subject\n\nfn answer() -> Int { 41 }\n"
+data head_subject: String = "module fx.subject\n\nfn answer() -> Int { 42 }\n"
 
 fn pinned_contract(entry: String) -> WorkItemExecutionContract {
   ExecutionContract {
@@ -50,127 +58,179 @@ fn pinned_contract(entry: String) -> WorkItemExecutionContract {
   }
 }
 
-type RestoreScratch {
+fn instance_at(root: String) -> HostDashboardInstance {
+  isolated_dashboard_instance(
+    deployment: deployment_id(name: "verify-pinned-oracle-wet" as NonEmptyStr),
+    instance_id: "verify-pinned-oracle-wet" as NonEmptyStr,
+    layout: srv1_host_layout(),
+    root: root as FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+    listen_port: 18098,
+    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
+    actuation: DashboardActuating,
+    actuator_host: srv1_host_layout().host_identity,
+  )
+}
+
+fn write_at(repo: String, path: String, content: String) -> Bool {
+  Filesystem.Write(path: concat(concat(repo, "/"), path), content: content).success
+}
+
+fn head_of(repo: String) -> String {
+  trim(s: git.Core.RevParseInRepo(repo: repo as FilePath, target: "HEAD" as GitRef).revision)
+}
+
+fn commit_all(repo: String, message: String) -> Bool {
+  git.Core.AddAllInRepo(repo: repo as FilePath).exit_code == 0 && git.Core.CommitInRepo(repo: repo as FilePath, message: message).exit_code == 0
+}
+
+type RouteScratch {
   root: String
   repo: String
   base: String
   head: String
+  control: String
 }
 
-// ONE REPOSITORY: the base commit holds the oracle and the subject; the head commit applies `edit`
-// (oracle content to write, or "" to delete it) and always edits the subject too, so the head is a real
-// candidate. The checkout is left at the head, exactly where verify's detached checkout sits.
-fn restore_scratch(edit: String, delete_oracle: Bool) -> RestoreScratch? {
+// ONE REPOSITORY AT THE INSTANCE'S repo_root: base (oracle + subject), head (the subject's change plus `edit`
+// to the oracle -- content, or deletion), and a CONTROL commit built the ordinary way (porcelain, on top of
+// head) holding exactly what must run: the head's subject with the BASE oracle. The control is an oracle
+// independent of the derivation under test.
+fn route_scratch(edit: String, delete_oracle: Bool) -> RouteScratch? {
   let dir = shell.Mktemp.Dir()
   let root = dir.path as String
-  let repo = concat(root, "/repo")
-  let init = run_git_argv_workdir_free(argv: shape_git_init_default_branch_in_parent_args(parent: root, branch: "main", leaf: "repo"))
+  let repo = concat(root, "/source")
+  let init = run_git_argv_workdir_free(argv: shape_git_init_default_branch_in_parent_args(parent: root, branch: "main", leaf: "source"))
   let email = git.Core.ConfigLocalSetInRepo(repo: repo as FilePath, key: "user.email", value: "witness@example.invalid")
   let name = git.Core.ConfigLocalSetInRepo(repo: repo as FilePath, key: "user.name", value: "witness")
   let mk = shell.Exec.RunArgv(program: "mkdir", arguments: ["-p", concat(repo, "/dag/test/claim/fx"), concat(repo, "/dag/fx")])
-  let w1 = Filesystem.Write(path: concat(concat(repo, "/"), pinned_entry), content: base_oracle)
-  let w2 = Filesystem.Write(path: concat(concat(repo, "/"), subject_entry), content: "module fx.subject\n\nfn answer() -> Int { 41 }\n")
-  let a1 = git.Core.AddAllInRepo(repo: repo as FilePath)
-  let c1 = git.Core.CommitInRepo(repo: repo as FilePath, message: "base")
-  let base = git.Core.RevParseInRepo(repo: repo as FilePath, target: "HEAD" as GitRef)
-  let w3 = Filesystem.Write(path: concat(concat(repo, "/"), subject_entry), content: "module fx.subject\n\nfn answer() -> Int { 42 }\n")
-  let w4 = if delete_oracle {
+  let based = write_at(repo: repo, path: pinned_entry, content: base_oracle) && write_at(repo: repo, path: subject_entry, content: base_subject) && commit_all(repo: repo, message: "base")
+  let base = head_of(repo: repo)
+  let edited = if delete_oracle {
     shell.Exec.RunArgv(program: "rm", arguments: [concat(concat(repo, "/"), pinned_entry)]).exit_code == 0
   } else if edit == "" {
     true
   } else {
-    Filesystem.Write(path: concat(concat(repo, "/"), pinned_entry), content: edit).success
+    write_at(repo: repo, path: pinned_entry, content: edit)
   }
-  let a2 = git.Core.AddAllInRepo(repo: repo as FilePath)
-  let c2 = git.Core.CommitInRepo(repo: repo as FilePath, message: "candidate")
-  let head = git.Core.RevParseInRepo(repo: repo as FilePath, target: "HEAD" as GitRef)
-  if dir.success && git_workdir_free_succeeded(run: init) && email.success && name.success && mk.exit_code == 0
-    && w1.success && w2.success && a1.exit_code == 0 && c1.exit_code == 0 && w3.success && w4
-    && a2.exit_code == 0 && c2.exit_code == 0 && trim(s: base.revision) != trim(s: head.revision) {
-    Present { value: RestoreScratch { root: root, repo: repo, base: trim(s: base.revision), head: trim(s: head.revision) } }
+  let headed = write_at(repo: repo, path: subject_entry, content: head_subject) && edited && commit_all(repo: repo, message: "candidate")
+  let head = head_of(repo: repo)
+  let controlled = write_at(repo: repo, path: pinned_entry, content: base_oracle)
+    && git.Core.AddAllInRepo(repo: repo as FilePath).exit_code == 0
+    && git.Core.CommitInRepo(repo: repo as FilePath, message: "control").exit_code == 0
+  let control = head_of(repo: repo)
+  if dir.success && git_workdir_free_succeeded(run: init) && email.success && name.success && mk.exit_code == 0 && based && headed && base != head {
+    Present { value: RouteScratch { root: root, repo: repo, base: base, head: head, control: if controlled { control } else { head } } }
   } else { none }
 }
 
-type RestoreRun {
-  outcome: PinnedOracleRestoreOutcome
-  oracle_after: String
+// WHAT THE PROVIDER WOULD RUN A CLAIM OVER, from its own resolution of a commit: the tree and the content
+// manifest of the subject it materializes.
+fn provider_subject_key(instance: HostDashboardInstance, commit: String) -> String {
+  match compute_resolve_subject(instance: instance, commit: commit) {
+    SubjectResolved { subject, toolchain_file: _ } =>
+      join([
+        match subject.provenance {
+          GitTreeProvenance { tree } => git_object_id_wire_hex(oid: tree) as String
+          WorktreeProvenance { path: _ } => "<worktree provenance>"
+        },
+        subject.manifest as String,
+      ], " ")
+    SubjectResolutionRefused { detail } => join(["<refused> ", detail], "")
+  }
+}
+
+type RouteRun {
+  outcome: PinnedOracleDerivationOutcome
+  run_key: String
+  control_key: String
+  head_key: String
   cleaned: Bool
 }
 
-fn restore_run(edit: String, delete_oracle: Bool, entry: String) -> RestoreRun? {
-  match restore_scratch(edit: edit, delete_oracle: delete_oracle) {
+fn route_run(edit: String, delete_oracle: Bool, entry: String) -> RouteRun? {
+  match route_scratch(edit: edit, delete_oracle: delete_oracle) {
     Absent => none
     Present { value: s } => {
-      let outcome = belt_restore_pinned_oracles(
-        instance: srv2_lab_dashboard_instance(),
+      let instance = instance_at(root: s.root)
+      let outcome = belt_derive_pinned_oracle_commit(
+        instance: instance,
         contract: pinned_contract(entry: entry),
-        checkout: s.repo,
+        index_path: concat(s.root, "/verify-index"),
         base: s.base,
         head: s.head,
       )
-      let read = Filesystem.Read(path: concat(concat(s.repo, "/"), pinned_entry))
-      let after = if read.success { read.content } else { "<absent>" }
+      let run_key = match outcome {
+        PinnedOracleCommitDerived { commit, restores: _ } => provider_subject_key(instance: instance, commit: belt_claim_run_commit(run_commit: commit))
+        PinnedOracleDerivationRefused { cause: _ } => "<no run commit>"
+      }
+      let control_key = provider_subject_key(instance: instance, commit: s.control)
+      let head_key = provider_subject_key(instance: instance, commit: s.head)
       let cleaned = shell.Remove.RecursiveForce(path: s.root as FilePath).success
-      Present { value: RestoreRun { outcome: outcome, oracle_after: after, cleaned: cleaned } }
+      Present { value: RouteRun { outcome: outcome, run_key: run_key, control_key: control_key, head_key: head_key, cleaned: cleaned } }
     }
   }
 }
 
-fn restored_as(run: RestoreRun?, expected_key: String) -> Bool {
+// THE CLAIM RUNS OVER WHAT THE CONTROL HOLDS (head subject + base oracle), and -- when the head touched the
+// oracle -- NOT over the head. The at-head observation is named on the record.
+fn runs_base_oracle(run: RouteRun?, expected_key: String, head_differs: Bool) -> Bool {
   match run {
     Absent => false
     Present { value: r } =>
-      r.cleaned && r.oracle_after == base_oracle
+      r.cleaned
+        && !string_contains(s: r.run_key, pattern: "<")
+        && r.run_key == r.control_key
+        && (if head_differs { r.run_key != r.head_key } else { r.run_key == r.head_key })
         && (match r.outcome {
-          PinnedOraclesRestored { restores } =>
+          PinnedOracleCommitDerived { commit: _, restores } =>
             count(restores) == 1 && all(restores, x => (x.entry as String) == pinned_entry && (match x.at_head {
               PinnedOracleUnchangedAtHead => expected_key == "unchanged"
               PinnedOracleEditedAtHead => expected_key == "edited"
               PinnedOracleDeletedAtHead => expected_key == "deleted"
             }))
-          PinnedOracleRestoreRefused { cause: _ } => false
+          PinnedOracleDerivationRefused { cause: _ } => false
         })
   }
 }
 
-// (1) THE LAB SPECIMEN: a worker that edits only a pinned witness's header COMMENT. The base version is
-// what is left to run, and the edit is named. RED on main: the retired fingerprint pin refuses this head
-// as oracle-moved (receipt in the PR), and main has no restore at all.
-test fn a_comment_edit_to_a_pinned_oracle_is_restored_from_base_and_named() -> Bool {
-  restored_as(run: restore_run(edit: comment_edited_oracle, delete_oracle: false, entry: pinned_entry), expected_key: "edited")
+// (1) THE LAB SPECIMEN: a worker that edits only a pinned witness's header COMMENT. The provider resolves
+// the run commit to the base oracle beside the worker's subject. RED on 31c56de6e86: the claim run handed
+// compute the head sha, whose resolution is the edited oracle (receipt in the PR).
+test fn a_comment_edit_to_a_pinned_oracle_never_reaches_the_claim_run() -> Bool {
+  runs_base_oracle(run: route_run(edit: comment_edited_oracle, delete_oracle: false, entry: pinned_entry), expected_key: "edited", head_differs: true)
 }
 
-// (1b) THE ATTACK THE PIN EXISTS FOR: the assertion body collapsed to `true`. The weakened copy is never
-// what runs -- the base assertion is back in the checkout.
-test fn a_weakened_pinned_oracle_body_is_restored_from_base_and_named() -> Bool {
-  restored_as(run: restore_run(edit: body_weakened_oracle, delete_oracle: false, entry: pinned_entry), expected_key: "edited")
+// (1b) THE ATTACK THE PIN EXISTS FOR: the assertion collapsed to `true`. The weakened copy is not what the
+// provider runs.
+test fn a_weakened_pinned_oracle_body_never_reaches_the_claim_run() -> Bool {
+  runs_base_oracle(run: route_run(edit: body_weakened_oracle, delete_oracle: false, entry: pinned_entry), expected_key: "edited", head_differs: true)
 }
 
-// (1c) A deleted pinned oracle comes back from the base; deletion cannot turn a red into a missing.
-test fn a_deleted_pinned_oracle_is_restored_from_base_and_named() -> Bool {
-  restored_as(run: restore_run(edit: "", delete_oracle: true, entry: pinned_entry), expected_key: "deleted")
+// (1c) A deleted pinned oracle still runs from the base; deletion cannot turn a red into a missing.
+test fn a_deleted_pinned_oracle_still_reaches_the_claim_run_from_base() -> Bool {
+  runs_base_oracle(run: route_run(edit: "", delete_oracle: true, entry: pinned_entry), expected_key: "deleted", head_differs: true)
 }
 
-// The positive control: a head that leaves the oracle alone restores nothing new and is named unchanged.
-test fn an_untouched_pinned_oracle_reads_unchanged_and_runs_as_based() -> Bool {
-  restored_as(run: restore_run(edit: "", delete_oracle: false, entry: pinned_entry), expected_key: "unchanged")
+// The positive control: a head that leaves the oracle alone runs exactly the head's content.
+test fn an_untouched_pinned_oracle_runs_the_head_as_it_is() -> Bool {
+  runs_base_oracle(run: route_run(edit: "", delete_oracle: false, entry: pinned_entry), expected_key: "unchanged", head_differs: false)
 }
 
-// (2) A PINNED ENTRY THAT DOES NOT EXIST AT THE BASE REFUSES as a missing oracle, never runs whatever the
-// head happens to hold at that path.
+// (2) A PINNED ENTRY THAT DOES NOT EXIST AT THE BASE REFUSES as a missing oracle; no run commit is derived.
 test fn a_pinned_oracle_absent_at_base_refuses_as_missing() -> Bool {
-  match restore_run(edit: "", delete_oracle: false, entry: "dag/test/claim/fx/never_committed_witness.dag") {
+  match route_run(edit: "", delete_oracle: false, entry: "dag/test/claim/fx/never_committed_witness.dag") {
     Absent => false
     Present { value: r } =>
-      r.cleaned && (match r.outcome {
-        PinnedOracleRestoreRefused { cause } =>
+      r.cleaned && r.run_key == "<no run commit>" && (match r.outcome {
+        PinnedOracleDerivationRefused { cause } =>
           validation_refusal_cause_key(cause: cause) == "oracle-missing"
             && (match cause {
               ValidationOracleMissing { entry, function: _, detail } =>
                 entry == "dag/test/claim/fx/never_committed_witness.dag" && string_contains(s: detail, pattern: "does not exist at the dispatch base")
               _ => false
             })
-        PinnedOraclesRestored { restores: _ } => false
+        PinnedOracleCommitDerived { commit: _, restores: _ } => false
       })
   }
 }

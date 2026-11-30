@@ -18,6 +18,7 @@ import extdeps.languages.json.emit {
   JsonBool,
   JsonArray,
   JsonObject,
+  JsonNull,
   serialize_json,
   json_string,
   json_int,
@@ -664,7 +665,8 @@ fn verification_computation_member_decode(doc: JsonValue) -> ComputationMemberDe
 // live only in ValidationExecution's fields; presentation may render them but no consumer parses
 // that rendering back. oracle_base names the dispatch base commit every pinned oracle ran from (or
 // why none was recorded), and pinned_oracles says, per pinned entry, what the candidate head had done
-// to it before it was restored from that base -- the run never used the head's copy.
+// to it at head; run_commit is the sha every validation ran against (the head's tree with each pinned
+// entry taken from the base), absent when the run refused before one was derived.
 //
 // ValidationVerdict remains owned by gunbc.roadmap.roadmap_validation_oracle. Its current
 // command/detail-bearing arms are the compatibility surface the live attempt-level belt producer
@@ -676,6 +678,7 @@ type VerificationReceipt {
   subject: VerificationSubject
   oracle_base: OracleBaseStanding
   pinned_oracles: List<PinnedOracleRestore>
+  run_commit: String?
   executions: List<ValidationExecution>
   verdict: ValidationVerdict
 }
@@ -1088,6 +1091,13 @@ fn verification_receipt_json(receipt: VerificationReceipt) -> String {
       value: json_array(elements: map(receipt.pinned_oracles, r => pinned_oracle_restore_json(restore: r))),
     ),
     json_kv(
+      key: "run_commit",
+      value: match receipt.run_commit {
+        Present { value: c } => json_string(s: c)
+        Absent => JsonNull
+      },
+    ),
+    json_kv(
       key: "executions",
       value: json_array(elements: map(
         receipt.executions,
@@ -1424,6 +1434,12 @@ fn verification_receipt_decode_document(doc: JsonValue) -> VerificationReceiptDe
                           reason: "verification receipt pinned_oracles is not a readable list of entry/at_head records",
                         }
                       Present { value: pinned_oracles } =>
+                        match verification_run_commit_decode(doc: doc) {
+                          RunCommitMalformed =>
+                            VerificationReceiptUndecodable {
+                              reason: "verification receipt run_commit is neither a commit string nor null",
+                            }
+                          RunCommitRead { value: run_commit } =>
                         match verification_receipt_object_member(doc: doc, key: "verdict") {
                           Absent =>
                             VerificationReceiptUndecodable {
@@ -1454,6 +1470,7 @@ fn verification_receipt_decode_document(doc: JsonValue) -> VerificationReceiptDe
                                               subject: subject,
                                               oracle_base: oracle_base,
                                               pinned_oracles: pinned_oracles,
+                                              run_commit: run_commit,
                                               executions: map(
                                                 filter(readable, x => match x {
                                                   Present { value: _ } => true
@@ -1521,11 +1538,34 @@ fn verification_receipt_decode_document(doc: JsonValue) -> VerificationReceiptDe
                                 }
                             }
                         }
+                        }
                     }
                 }
             }
         }
       }
+  }
+}
+
+type RunCommitDecode
+  = RunCommitRead { value: String? }
+  | RunCommitMalformed
+
+// PRESENT AS A STRING, OR NULL (no run commit was derived); anything else refuses the receipt.
+fn verification_run_commit_decode(doc: JsonValue) -> RunCommitDecode {
+  match json_object_unique_member(v: doc, key: "run_commit") {
+    JsonMemberFound { value: v } =>
+      match v {
+        JsonString { value: c } => RunCommitRead { value: Present { value: c } }
+        JsonNull => RunCommitRead { value: none }
+        JsonBool { value: _ } => RunCommitMalformed
+        JsonNumber { lexeme: _ } => RunCommitMalformed
+        JsonArray { elements: _ } => RunCommitMalformed
+        JsonObject { members: _ } => RunCommitMalformed
+      }
+    JsonMemberAbsent => RunCommitMalformed
+    JsonMemberDuplicated { count: _ } => RunCommitMalformed
+    JsonMemberNotAnObject => RunCommitMalformed
   }
 }
 

@@ -68,10 +68,11 @@ import extdeps.languages.json.emit {
 // run passed. Running a verification automatically is only worth anything if the thing being run
 // cannot be edited by the agent whose work it judges. That is what this module models: the oracle a
 // declared validation names, and the revision it is run FROM. The pin is the dispatch base commit
-// (operator ruling 2026-11-29: delegate the fingerprint to version control). Verify checks out the
-// candidate head and then takes every pinned oracle entry from the base commit before it runs, so a
-// worker's edit to a pinned file -- a comment, a body, a deletion -- is never what runs; it is
-// recorded beside the verdict as a typed observation, and nothing here compares content digests.
+// (operator ruling 2026-11-29: delegate the fingerprint to version control). Verify derives one commit
+// -- the candidate head's tree with every pinned oracle entry's blob taken from the base -- and runs
+// every validation against that sha, so a worker's edit to a pinned file -- a comment, a body, a
+// deletion -- is never what runs; it is recorded beside the verdict as a typed observation, and nothing
+// here compares content digests.
 // Git owns the content identity of a file at a commit, so this module owns no second one.
 
 data validation_oracle_grain_note: String = "WHY THE PINNED UNIT IS THE ENTRY FILE AND NOT THE NAMED DECLARATION ALONE, recorded because the narrower grain is the intuitive choice and it is UNSOUND for this purpose. A declared validation names an entry E and a function F, executed as `gunbc test` of that claim's label. Pinning only F's declaration text would leave every helper, data row, and fixture in E editable by the agent whose work F judges — and a witness is overwhelmingly assertions ABOUT values declared beside it, so weakening a fixture weakens the oracle just as effectively as weakening the assertion. The pinned unit is therefore the whole entry file, run as it was at the dispatch base. Going FURTHER — pinning the entry's whole import closure — is equally wrong in the opposite direction: the subject under test is IN that closure (a frontier witness imports the frontier it tests), so a closure pin would refuse the very diff the node exists to produce. The entry file is the boundary that separates oracle from subject, and it is not an arbitrary one: the corpus already enforces it structurally, because a `test fn` outside a `*_test.dag` file is a naming-hygiene violation at the floor. So the pin's grain rides an existing wall rather than inventing a line. THE RESIDUE THIS GRAIN LEAVES IS NOT DEFERRED — it is made unreachable, and validation_oracle_unpinned_dependency_note owns that decision, its measurement, and its lane. An earlier version of this note ended here with a dissolve-on and shipped the hole; review 45278 was right that a fail-open in the feature's own safety property cannot be a declared scaffold, and the correction is recorded there rather than re-spelled here."
@@ -519,9 +520,13 @@ type OracleBaseStanding
   = OracleBaseRecorded { revision: String }
   | OracleBaseUnrecorded { detail: String }
 
-type PinnedOracleRestoreOutcome
-  = PinnedOraclesRestored { restores: List<PinnedOracleRestore> }
-  | PinnedOracleRestoreRefused { cause: ValidationRefusalCause }
+// THE COMMIT VERIFY RUNS: the candidate head's tree with every pinned entry's blob taken from the
+// base, written by git as an ordinary commit (parent: the head). Every validation runs against this
+// one sha -- claims through compute, commands in a checkout of it -- so what runs is decided by version
+// control and nothing is restored into a working tree. A contract that pins nothing runs the head.
+type PinnedOracleDerivationOutcome
+  = PinnedOracleCommitDerived { commit: String, restores: List<PinnedOracleRestore> }
+  | PinnedOracleDerivationRefused { cause: ValidationRefusalCause }
 
 fn pinned_oracle_at_head_key(at_head: PinnedOracleAtHead) -> String {
   match at_head {

@@ -158,9 +158,9 @@ fn observe_witness(source_readable: Bool, source: String) -> List<OracleObservat
 }
 
 // THE PIN IS THE DISPATCH BASE REVISION. The gate admits on a recorded base and carries it out; the
-// content of each pinned oracle is not adjudicated here at all, because verify restores every pinned
-// entry from that base before the gate observes it (gunbc.roadmap.roadmap_belt_actuate
-// belt_restore_pinned_oracles). The RED for an agent weakening its own witness therefore lives with
+// content of each pinned oracle is not adjudicated here at all, because verify runs a commit whose
+// pinned entries are taken from that base (gunbc.roadmap.roadmap_belt_actuate
+// belt_derive_pinned_oracle_commit). The RED for an agent weakening its own witness therefore lives with
 // the restore route (test.claim.roadmap.verify_runs_pinned_oracles_from_base_wet_witness), not here.
 
 fn pinned_base() -> String {
@@ -757,6 +757,7 @@ fn receipt_for(verdict: ValidationVerdict) -> String {
       subject: verify_fixture_subject(),
       oracle_base: OracleBaseRecorded { revision: pinned_base() },
       pinned_oracles: [],
+      run_commit: none,
       executions: [
         ValidationExecution {
           validation: GunbcClaimValidation {

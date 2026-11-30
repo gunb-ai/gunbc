@@ -2,7 +2,7 @@ module test.claim.roadmap.roadmap_verification_receipt_witness
 
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptVerificationReceipt, attempt_state_text }
 import std.types { Bool, String, NonEmptyStr, FilePath, CommitSha }
-import std.optional { Present }
+import std.optional { Present, Absent }
 import std.content_hash {
   Fnv1a64Structural,
   content_hash_atom,
@@ -77,6 +77,7 @@ fn exact_head_receipt(head: CommitSha) -> VerificationReceipt {
     subject: subject_at(head: head),
     oracle_base: OracleBaseRecorded { revision: "0123456789abcdef0123456789abcdef01234567" },
     pinned_oracles: [PinnedOracleRestore { entry: "dag/test/claim/exact_head_test.dag" as FilePath, at_head: PinnedOracleEditedAtHead }],
+    run_commit: Present { value: "89abcdef0123456789abcdef0123456789abcdef" },
     executions: [
       ValidationExecution {
         validation: GunbcClaimValidation {
@@ -196,6 +197,7 @@ test fn change_window_refused_verdict_round_trips_through_json_codec() -> Bool {
     subject: subject_at(head: head_a),
     oracle_base: OracleBaseUnrecorded { detail: "no oracle base revision was recorded for this attempt at dispatch" },
     pinned_oracles: [],
+    run_commit: none,
     executions: [],
     verdict: ValidationRefused {
       cause: ValidationChangeWindowRefused {
@@ -228,6 +230,7 @@ fn cited_receipt(head: CommitSha) -> VerificationReceipt {
     subject: base.subject,
     oracle_base: base.oracle_base,
     pinned_oracles: base.pinned_oracles,
+    run_commit: base.run_commit,
     executions: map(base.executions, e => ValidationExecution {
       validation: e.validation, command: e.command, exit_code: e.exit_code, stdout: e.stdout, stderr: e.stderr,
       computation: Present { value: SharedComputationCitation {
@@ -277,6 +280,7 @@ test fn a_receipt_round_trips_its_oracle_base_and_pinned_oracle_observations() -
         OracleBaseRecorded { revision } => revision == "0123456789abcdef0123456789abcdef01234567"
         OracleBaseUnrecorded { detail: _ } => false
       })
+        && (match decoded.run_commit { Present { value: c } => c == "89abcdef0123456789abcdef0123456789abcdef"  Absent => false })
         && count(decoded.pinned_oracles) == 1
         && all(decoded.pinned_oracles, r => (r.entry as String) == "dag/test/claim/exact_head_test.dag"
           && (match r.at_head { PinnedOracleEditedAtHead => true  _ => false }))
