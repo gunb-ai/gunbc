@@ -23,7 +23,9 @@ data arity_class: String = "ArityMismatch"
 
 data types_home_source: String = "module std.types\n\ntype Bool = True | False\n\ntype Unit\n\ntype Json\n\ntype Bytes\n\ntype Secret\n\ntype List<element>\n\ntype Set<element>\n\ntype Map<key, value>\n"
 
-data integer_home_source: String = "module std.integer\n\ntype Int\n"
+data nat_home_source: String = "module std.nat\n\ntype Nat\n  = Zero\n  | Succ \{ prev: Nat \}\n"
+
+data integer_home_source: String = "module std.integer\n\nimport std.nat \{ Nat \}\n\ntype Int\n  = NonNegative \{ n: Nat \}\n  | Negative \{ pred: Nat \}\n"
 
 data float_home_source: String = "module std.float\n\ntype Float\n"
 
@@ -76,6 +78,7 @@ data scalar_arity_source: String = "module probe_kernel_full_path_scalar_arity\n
 fn home_sources() -> List<FixtureSource> {
   [
     fixture_source("std/types.dag", types_home_source),
+    fixture_source("std/nat.dag", nat_home_source),
     fixture_source("std/integer.dag", integer_home_source),
     fixture_source("std/float.dag", float_home_source),
     fixture_source("std/optional.dag", optional_home_source),
