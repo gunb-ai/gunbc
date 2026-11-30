@@ -32,7 +32,7 @@ import gunbc.compute.work_provider_local {
 }
 import gunbc.compute.vm {
   VmSpec, VmGuestImage, VmNetworkNone, VmReadback, VmGuestImageResolved, VmGuestImageUnavailable, vm_guest_image_for,
-  VmCommandSucceeded, VmCommandFailed, VmGuestNoResult,
+  VmCommandSucceeded, VmCommandFailed, VmGuestNoResult, VmVmmFailed,
 }
 
 // THE SEAT AROUND THE VM: an instance and a layout rooted in the witness's own directory, minted by the production
@@ -162,15 +162,18 @@ test fn a_guest_that_reboots_before_its_epilogue_reads_back_no_result() -> Bool 
 // THE VM THAT OUTLIVES ITS SEAT'S WORK DEADLINE. Five seconds of work time for a command that sleeps a minute: the
 // manager stops the unit at the RuntimeMaxSec= the lease rendered, the VMM goes with its cgroup, the guest never
 // reaches its epilogue (the drive is still zeroed), and the seat's fold reads the ending as WorkLeaseExpired while
-// running. RED (mutation, run against this head): compute_run_vm handing compute_run_unit no lease -- the unit then
-// carries no RuntimeMaxSec=, the command finishes, the guest reads back succeeded, and this is false.
+// running. The guest side carries NO VERDICT ON THE COMMAND: the stopped unit's exit is nonzero and the drive holds no
+// frame, which gunbc.compute.vm vm_readback reads as VmVmmFailed -- the readback does not see how the unit ended, by
+// its own contract, and the seat's outcome is what names the lease end (measured: vmm-failed with the seat at
+// lease-expired). RED (mutation, run against this head): compute_run_vm handing compute_run_unit no lease -- the
+// unit then carries no RuntimeMaxSec=, the command finishes, the guest reads back succeeded, and this is false.
 fn outlives_its_term(image: VmGuestImage) -> Bool {
   let run = vm_wet_case(image: image, attempt: "vmwet3outlives", command: "sleep 60", work_seconds: 5)
   (match seat_outcome_of(run: run, identity: "vmwet3outlives") {
     Present { value: WorkLeaseExpired { identity: _, stage, detail: _ } } => match stage { ExpiredWhileRunning => true  _ => false }
     _ => false
   }) && (match guest_of(run: run) {
-    Present { value: VmGuestNoResult { detail: _, console: _ } } => true
+    Present { value: VmVmmFailed { exit: _, console: _ } } => true
     _ => false
   })
 }
