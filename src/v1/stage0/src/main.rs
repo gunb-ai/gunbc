@@ -2,6 +2,8 @@
 
 #![allow(unused_parens, clippy::all, clippy::disallowed_macros)]
 
+use v1_compiler::cli_run::stage0_command;
+
 use clap::Subcommand;
 
 use im::HashMap;
@@ -433,6 +435,46 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
             },
             self.dry_run,
         )
+    }
+
+    fn heal_verb(
+        &self,
+        wet: bool,
+        affected_scope: bool,
+        base_mirror: bool,
+        source_roots: Vec<String>,
+    ) -> ! {
+        stage0_command::finish(stage0_command::heal(
+            self.dry_run,
+            wet,
+            affected_scope,
+            base_mirror,
+            source_roots,
+        ))
+    }
+
+    fn stage0_verb(
+        &self,
+        operation_and_paths: Vec<String>,
+        source_roots: Vec<String>,
+        wet: bool,
+        candidate_dir: Option<String>,
+        receipt: Option<String>,
+        lane: Option<String>,
+        carried_scope: bool,
+    ) -> ! {
+        stage0_command::finish(stage0_command::stage0(
+            self.dry_run,
+            stage0_command::Stage0Request {
+                operation_and_paths,
+                source_roots,
+                wet,
+                candidate_dir,
+                receipt,
+                lane,
+                carried_scope,
+            },
+        ))
     }
 
     fn run_verb(

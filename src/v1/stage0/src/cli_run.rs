@@ -97,6 +97,7 @@ mod native_lane_runner;
 mod native_product_cache;
 pub mod reach_base_standings;
 pub mod required_ci_measurement;
+pub mod stage0_command;
 pub use claim_execution::*;
 pub mod http_ingress_host;
 mod required_floor_runner;

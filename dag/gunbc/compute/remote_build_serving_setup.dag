@@ -23,7 +23,7 @@ module gunbc.compute.remote_build_serving_setup
 // account shape must satisfy; a host whose forced-command line will not render is
 // `none` here exactly as `remote_build_authorized_keys_lines` refuses it there.
 
-import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
+import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, EpochSecs }
 import std.optional { Present, Absent }
 import std.list { first_where, distinct_by_key, list_member }
 import std.algebra { trim, skip, non_empty_to_list }
@@ -65,7 +65,12 @@ import std.measure { ByteSize, byte_size_count }
 import gunbc.owned_directory { OwnedDirectoryTarget, owned_directory_owner, owned_directory_path, owned_directory_mode, owned_directory_mode_matches, OwnedDirectoryMode, OwnedDirectoryModeResolved, OwnedDirectoryModeRefused }
 import extdeps.access.posix { file_mode_of_octal_text, file_mode_octal, FileMode, PosixLoginShell, LoginShellObserved, LoginShellUnobserved }
 import gunbc.compute.remote_build_serve { remote_build_render_entry, RemoteBuildEntryRendered }
-import gunbc.compute.vm_host_files { vm_host_pinned_files, VmHostFiles, VmHostFilesDeclared, VmHostFilesRefused }
+import gunbc.compute.vm_host_files { vm_host_pinned_files, VmHostFiles, VmHostFilesDeclared, VmHostFilesRefused, vm_firecracker_arch_of }
+import gunbc.compute.toolchain_guest_image {
+  ToolchainGuestRecipe, ToolchainGuestRecipeDeclared, ToolchainGuestRecipeUndeclared, toolchain_guest_recipe_for,
+  toolchain_guest_receipt_reading, ToolchainGuestReceiptRead, ToolchainGuestReceiptAbsent, ToolchainGuestReceiptUnreadable,
+  toolchain_guest_retention, ToolchainGuestKeep, ToolchainGuestRemove, ToolchainGuestRetentionRefused,
+}
 import gunbc.host.pinned_upstream_file { PinnedUpstreamFile, pinned_file_installed_sha256 }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7 }
 import extdeps.ssh.keys { authorized_key_entry_line }
@@ -153,6 +158,13 @@ type ServingDeviation
   | PinnedFileAbsent { path: FilePath }
   | PinnedFileDigestMismatch { path: FilePath, observed: String }
   | PinnedFileModeMismatch { path: FilePath, declared: FileMode, observed: FileMode }
+  // THE COMPUTE TOOLCHAIN GUEST (gunbc.compute.toolchain_guest_image) of the declared recipe: not installed, or
+  // installed bytes that no longer hash to their receipt. Both remedies are BuildToolchainGuest: build on the host from
+  // the pinned inputs, install, receipt.
+  | ToolchainGuestAbsent { recipe: String }
+  | ToolchainGuestDigestMismatch { recipe: String, observed: String }
+  // An older recipe superseded for at least the lease bound: no unit can still reference it, so RemoveToolchainGuest.
+  | ToolchainGuestSuperseded { recipe: String }
   | GroupGidMismatch { name: String, desired: Int, observed: Int }
   | GroupGidTaken { gid: Int, holder: String }
   | ForcedCommandMismatch { desired: String, observed: String? }
@@ -223,6 +235,16 @@ type UserManagerRestartStanding
 
 // ONE PINNED FILE AS OBSERVED: its presence, then (only under a confirmed-present file) its sha256 and its
 // stat octal mode. Keyed by path, so a desired row with no entry is an unknown, never an absence.
+// THE COMPUTE TOOLCHAIN GUEST AS OBSERVED: the declared recipe's install receipt (established Absent is a confirmed
+// absence), the installed image's sha256 (read only under a present receipt), the recipe directories the host holds,
+// and the host's own clock, which retention reads against the receipt's installed_at.
+type ToolchainGuestObserved {
+  receipt: ObservationAttempt<String?, ServingLegFailure>
+  image_sha256: ObservationAttempt<String, ServingLegFailure>?
+  recipes: ObservationAttempt<List<String>, ServingLegFailure>
+  now: ObservationAttempt<EpochSecs, ServingLegFailure>
+}
+
 type PinnedFileObserved {
   path: FilePath
   present: ObservationAttempt<Bool, ServingLegFailure>
@@ -276,6 +298,9 @@ fn serving_deviation_item(dev: ServingDeviation) -> String {
     PinnedFileAbsent { path } => concat("pinned_file:", path as String)
     PinnedFileDigestMismatch { path, observed: _ } => concat("pinned_file:", path as String, ".sha256")
     PinnedFileModeMismatch { path, declared: _, observed: _ } => concat("pinned_file:", path as String, ".mode")
+    ToolchainGuestAbsent { recipe } => concat("toolchain_guest:", recipe)
+    ToolchainGuestDigestMismatch { recipe, observed: _ } => concat("toolchain_guest:", recipe, ".sha256")
+    ToolchainGuestSuperseded { recipe } => concat("toolchain_guest_superseded:", recipe)
     GroupGidMismatch { name, desired: _, observed: _ } => concat("group.", name, ".gid")
     GroupGidTaken { gid: _, holder: _ } => "group.gid_taken"
     ForcedCommandMismatch { desired: _, observed: _ } => "authorized_keys.forced_command"
@@ -333,6 +358,9 @@ fn serving_deviation_text(dev: ServingDeviation) -> String {
     PinnedFileAbsent { path } => concat(path as String, " (pinned file confirmed absent)")
     PinnedFileDigestMismatch { path, observed } => concat(path as String, " (pinned file hashes ", observed, ")")
     PinnedFileModeMismatch { path, declared, observed } => concat(path as String, " mode (want ", file_mode_octal(mode: declared), ", have ", file_mode_octal(mode: observed), ")")
+    ToolchainGuestAbsent { recipe } => concat("toolchain guest ", recipe, " (not installed)")
+    ToolchainGuestDigestMismatch { recipe, observed } => concat("toolchain guest ", recipe, " (image hashes ", observed, ", not its receipt's sha256)")
+    ToolchainGuestSuperseded { recipe } => concat("toolchain guest ", recipe, " (superseded past the lease bound)")
     GroupGidMismatch { name, desired, observed } => concat("group.", name, " gid (want ", to_string(desired), ", have ", to_string(observed), ")")
     GroupGidTaken { gid, holder } => concat("gid ", to_string(gid), " already held by group ", holder)
     ForcedCommandMismatch { desired: _, observed: _ } => "authorized_keys.forced_command (value withheld from the receipt)"
@@ -406,6 +434,80 @@ fn serving_pinned_files_judge(d: RemoteBuildServingDesired, rows: List<PinnedFil
     let one = serving_pinned_file_outcome(f: row, rows: rows)
     ServingLedgerOutcome { deviations: concat(acc.deviations, one.deviations), unknowns: concat(acc.unknowns, one.unknowns) }
   })
+}
+
+// THE TOOLCHAIN GUEST, JUDGED. The declared recipe's image must be installed with a receipt naming that recipe, an
+// installed_at, and the sha256 its bytes still hash to; a confirmed absence or other bytes is a deviation whose remedy
+// is the build. A receipt that does not parse, names another recipe or carries no installed_at is an unknown: the
+// converge wrote every receipt it reads, so such a file is a defect to look at, not drift to overwrite. Every other
+// recipe directory is judged by the lease law (toolchain_guest_retention); one it cannot judge is an unknown.
+fn serving_toolchain_guest_judge(d: RemoteBuildServingDesired, o: ToolchainGuestObserved) -> ServingLedgerOutcome {
+  match d.toolchain_guest {
+    ToolchainGuestRecipeUndeclared { reason: _ } => ServingLedgerOutcome { deviations: [], unknowns: [] }
+    ToolchainGuestRecipeDeclared { digest } => {
+      let installed = serving_toolchain_guest_installed(recipe: digest as String, o: o)
+      let retained = serving_toolchain_guest_retained(recipe: digest as String, o: o)
+      ServingLedgerOutcome { deviations: concat(installed.deviations, retained.deviations), unknowns: concat(installed.unknowns, retained.unknowns) }
+    }
+  }
+}
+
+fn serving_toolchain_guest_unknown(item: String, cause: String) -> ServingLedgerOutcome {
+  ServingLedgerOutcome { deviations: [], unknowns: [ServingUnknown { item: item, cause: cause }] }
+}
+
+fn serving_toolchain_guest_installed(recipe: String, o: ToolchainGuestObserved) -> ServingLedgerOutcome {
+  let item = concat("toolchain_guest:", recipe)
+  match o.receipt {
+    ObservationRefused { cause: c } => serving_toolchain_guest_unknown(item: item, cause: c.cause)
+    ObservationEstablished { observed: text } => match toolchain_guest_receipt_reading(text: text) {
+      ToolchainGuestReceiptAbsent => ServingLedgerOutcome { deviations: [ToolchainGuestAbsent { recipe: recipe }], unknowns: [] }
+      ToolchainGuestReceiptUnreadable { reason } => serving_toolchain_guest_unknown(item: item, cause: concat("the install receipt does not parse: ", reason))
+      ToolchainGuestReceiptRead { receipt } =>
+        if receipt.recipe != recipe {
+          serving_toolchain_guest_unknown(item: item, cause: concat("the install receipt names recipe ", receipt.recipe))
+        } else {
+          match receipt.installed_at {
+            Absent => serving_toolchain_guest_unknown(item: item, cause: "the install receipt carries no installed_at")
+            Present { value: _ } => match o.image_sha256 {
+              Absent => serving_toolchain_guest_unknown(item: concat(item, ".sha256"), cause: "the sha256 leg was not read under a present receipt")
+              Present { value: ObservationRefused { cause: c } } => serving_toolchain_guest_unknown(item: concat(item, ".sha256"), cause: c.cause)
+              Present { value: ObservationEstablished { observed: h } } =>
+                if h != receipt.sha256 {
+                  ServingLedgerOutcome { deviations: [ToolchainGuestDigestMismatch { recipe: recipe, observed: h }], unknowns: [] }
+                } else {
+                  ServingLedgerOutcome { deviations: [], unknowns: [] }
+                }
+            }
+          }
+        }
+    }
+  }
+}
+
+fn serving_toolchain_guest_retained(recipe: String, o: ToolchainGuestObserved) -> ServingLedgerOutcome {
+  match o.recipes {
+    ObservationRefused { cause: c } => serving_toolchain_guest_unknown(item: "toolchain_guest.recipes", cause: c.cause)
+    ObservationEstablished { observed: names } => {
+      let others = filter(names, n => n != recipe)
+      if length(others) == 0 {
+        ServingLedgerOutcome { deviations: [], unknowns: [] }
+      } else {
+        match o.receipt {
+          ObservationRefused { cause: c } => serving_toolchain_guest_unknown(item: "toolchain_guest.retention", cause: c.cause)
+          ObservationEstablished { observed: text } => match o.now {
+            ObservationRefused { cause: c } => serving_toolchain_guest_unknown(item: "toolchain_guest.retention", cause: concat("the host clock was not read: ", c.cause))
+            ObservationEstablished { observed: now } => fold(others, init: ServingLedgerOutcome { deviations: [], unknowns: [] }, f: (acc, n) =>
+              match toolchain_guest_retention(installed: n, declared_recipe: recipe, declared: toolchain_guest_receipt_reading(text: text), now: now) {
+                ToolchainGuestKeep { recipe: _, reason: _ } => acc
+                ToolchainGuestRemove { recipe: r } => ServingLedgerOutcome { deviations: concat(acc.deviations, [ToolchainGuestSuperseded { recipe: r }]), unknowns: acc.unknowns }
+                ToolchainGuestRetentionRefused { reason } => ServingLedgerOutcome { deviations: acc.deviations, unknowns: concat(acc.unknowns, [ServingUnknown { item: concat("toolchain_guest_retention:", n), cause: reason }]) }
+              })
+          }
+        }
+      }
+    }
+  }
 }
 
 fn serving_pinned_unknown(path: FilePath, cause: String) -> ServingLedgerOutcome {
@@ -723,6 +825,10 @@ type RemoteBuildServingDesired {
   // THE PINNED FILES A VM HOST CARRIES (gunbc.compute.vm_host_files): the Firecracker binary and the guest
   // kernel and rootfs for the host's architecture, so every remote build host can run a build microVM.
   pinned_files: List<PinnedUpstreamFile>
+  // THE COMPUTE TOOLCHAIN GUEST'S RECIPE for the host's architecture (gunbc.compute.toolchain_guest_image
+  // toolchain_guest_recipe_for). Undeclared on an architecture with no pinned toolchain: such a host carries no
+  // toolchain guest, and a dependency build placed on it refuses rather than boot another architecture's image.
+  toolchain_guest: ToolchainGuestRecipe
   // The login shell the account MUST carry, read off the account model
   // (gunbc.fleet.fleet_posix_accounts::fleet_posix_remote_build_user.shell). It is the single
   // authority: the apply's useradd spells it, and the observe checks it against the passwd
@@ -985,6 +1091,16 @@ fn serving_vm_host_files(host: HostIdentity) -> List<PinnedUpstreamFile>? {
   }
 }
 
+fn serving_toolchain_guest_recipe(host: HostIdentity) -> ToolchainGuestRecipe {
+  match executor_host_architecture(host: host) {
+    HostArchitectureUnclassified { host: _ } => ToolchainGuestRecipeUndeclared { reason: "the host's architecture is unclassified" }
+    HostArchitectureKnown { host: _, arch } => match vm_firecracker_arch_of(arch: arch) {
+      Absent => ToolchainGuestRecipeUndeclared { reason: "Firecracker supports no guest on this host architecture" }
+      Present { value: fa } => toolchain_guest_recipe_for(arch: fa)
+    }
+  }
+}
+
 fn remote_build_serving_desired(host: HostIdentity) -> RemoteBuildServingDesired? {
   let instance = remote_build_serving_instance(host: host)
   let home = fleet_posix_remote_build_home() as String
@@ -1072,6 +1188,7 @@ fn remote_build_serving_desired(host: HostIdentity) -> RemoteBuildServingDesired
     compute_attempts_dir: compute_attempts_path(instance: instance) as String,
     forced_command_line: serving_forced_command_line(host: host),
     pinned_files: pinned_files,
+    toolchain_guest: serving_toolchain_guest_recipe(host: host),
             } } } } } }
           }
         }
@@ -1188,6 +1305,8 @@ type ServingObserved {
   ledger_rows: List<ServingLedgerRowObserved>
   // the pinned VM host files, one entry per desired row the observe read (serving_pinned_file_outcome).
   pinned_files: List<PinnedFileObserved>
+  // the compute toolchain guest (serving_toolchain_guest_judge).
+  toolchain_guest: ToolchainGuestObserved
 }
 
 // ---------------------------------------------------------------------------
@@ -1757,6 +1876,7 @@ fn serving_assess_inner(d: RemoteBuildServingDesired, o: ServingObserved, pin: S
       // the ledger, joined to the observe's per-row reads by path (see serving_ledger_judge).
       let ledger = serving_ledger_judge(d: d, rows: o.ledger_rows)
       let pinned = serving_pinned_files_judge(d: d, rows: o.pinned_files)
+      let toolchain_guest = serving_toolchain_guest_judge(d: d, o: o.toolchain_guest)
       // The two added desired-state facts (review 95935), each folded through its own check coproduct
       // so assess never re-derives the octal/shell compare. The account shell drifts as an UNHANDLED
       // deviation (never a usermod); a store directory's mode drifts toward EnsureDirectory at the
@@ -1846,14 +1966,14 @@ fn serving_assess_inner(d: RemoteBuildServingDesired, o: ServingObserved, pin: S
           checkout_revision: match o.checkout_revision { SubjectValueRead { read: ObservationEstablished { observed: v } } => Present { value: v }  _ => Absent },
           target_arch: match o.target_arch { ObservationEstablished { observed: v } => Present { value: v }  ObservationRefused { cause: _ } => Absent },
         },
-        deviations: concat(concat(concat(concat(deviations, concat(pin_deviations, ledger.deviations)), mode_shell_deviations), identity_deviations), pinned.deviations),
+        deviations: concat(concat(concat(concat(deviations, concat(pin_deviations, ledger.deviations)), mode_shell_deviations), identity_deviations), concat(pinned.deviations, toolchain_guest.deviations)),
         // the elevation precondition, folded in FIRST: 'sudo -n' refused (or an elevation leg nobody
         // read) is itself an unknown, and unknowns dominate deviations in assess_by_deviations_and_unknowns,
         // so a refused elevation forces GoalIndeterminate even if a non-sudo leg also shows drift — the
         // apply can never read "drift" for a host whose sudo-dependent state it could not have written anyway.
         unknowns: concat(
           match o.elevation { ObservationEstablished { observed: _ } => []  ObservationRefused { cause: c } => [ServingUnknown { item: "elevation", cause: c.cause }] },
-          concat(concat(concat(concat(concat(unknowns, present_unknowns), concat(pin_unknowns, ledger.unknowns)), concat(mode_shell_unknowns, concat(serving_user_work_slice_unknowns(d: d, o: o), concat(serving_user_manager_linger_unknowns(d: d, o: o), serving_user_manager_groups_unknowns(o: o))))), concat(identity_unknowns, pinned.unknowns))),
+          concat(concat(concat(concat(concat(unknowns, present_unknowns), concat(pin_unknowns, ledger.unknowns)), concat(mode_shell_unknowns, concat(serving_user_work_slice_unknowns(d: d, o: o), concat(serving_user_manager_linger_unknowns(d: d, o: o), serving_user_manager_groups_unknowns(o: o))))), concat(identity_unknowns, concat(pinned.unknowns, toolchain_guest.unknowns)))),
         ),
       )
     }
@@ -2261,6 +2381,7 @@ fn serving_observed_from_reads(
   target_arch: ObservationAttempt<String, ServingLegFailure>,
   ledger_rows: List<ServingLedgerRowObserved>,
   pinned_files: List<PinnedFileObserved>,
+  toolchain_guest: ToolchainGuestObserved,
 ) -> ServingObserved {
   // The elevation precondition applied ONCE here (not re-checked in each leg): when 'sudo -n true' was
   // refused, every sudo-dependent leg is ObservationRefused regardless of what the leg would have read,
@@ -2309,6 +2430,7 @@ fn serving_observed_from_reads(
     target_arch: target_arch,
     ledger_rows: ledger_rows,
     pinned_files: pinned_files,
+    toolchain_guest: toolchain_guest,
   }
 }
 
