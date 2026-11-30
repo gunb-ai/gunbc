@@ -2,7 +2,7 @@ module v1.compiler.infer
 
 import v1.compiler.infer_sigs { call_target_declared_sig, call_target_is_locally_bound, call_target_local_binding }
 import v1.compiler.infer_types { declaration_carried_through_resolution, declaration_is_std_optional, std_optional_declaration_ref, type_node_is_callable, node_declaration_identity, node_declaration_file }
-import v1.compiler.infer_env { declared_module_owner, global_bare_declarer_in_scope, lookup_unit_variant_phantom_type, UnitVariantPhantomPresent }
+import v1.compiler.infer_env { declared_module_owner, global_bare_lookup_candidates, lookup_unit_variant_phantom_type, UnitVariantPhantomPresent }
 import v1.std.core { divergent_type, expr_literal_symbol_optional, module_path_segments, field_access_spine }
 import v1.compiler.ownership { fold_terminal_expr }
 import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceSynthetic }
@@ -20603,7 +20603,7 @@ fn merge_global_bare_variant_locals(
   env: TypeEnv
 ) -> VariantFoldState {
   let in_scope = fold(global_variant_base |> map_keys, init: empty_map(), f: (acc, name) =>
-    match global_bare_lookup(env: env, name: name) {
+    match global_bare_lookup_candidates(env: env, name: name, candidates: map_get(global_variant_base, name)) {
       Present { value: binding } =>
         if census_binding_is_variant_alias(binding: binding, name: name, source_indices: env.source_indices) {
           map_insert(acc, name, binding)

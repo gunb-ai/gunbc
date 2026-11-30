@@ -1107,7 +1107,9 @@ fn record_global_bare_ambiguous_silent_pick(
 // `String` became v2.std.text's code-point sequence. The rule is stated here so it no longer depends
 // on how many modules happen to reuse a kernel spelling.
 fn global_bare_lookup(env: TypeEnv, name: String) -> TypeBinding? {
-  if is_kernel_type(name: name) { none } else { global_bare_lookup_candidates(env: env, name: name) }
+  if is_kernel_type(name: name) { none } else {
+    global_bare_lookup_candidates(env: env, name: name, candidates: map_get(env.symbol_index.global_bare, name))
+  }
 }
 
 // A pool entry declared once corpus-wide answers a bare occurrence only when its declarer sits on
@@ -1146,8 +1148,8 @@ fn named_import_chain_declares(env: TypeEnv, name: String, declarer: String) -> 
   }
 }
 
-fn global_bare_lookup_candidates(env: TypeEnv, name: String) -> TypeBinding? {
-  match map_get(env.symbol_index.global_bare, name) {
+fn global_bare_lookup_candidates(env: TypeEnv, name: String, candidates: GlobalBareLookupState?) -> TypeBinding? {
+  match candidates {
     Present { value: GlobalBareUniqueBinding { module_path: declarer, binding: binding } } =>
       if global_bare_declarer_in_scope(env: env, name: name, declarer: declarer) { Present { value: binding } } else { Absent }
     Present { value: GlobalBareAmbiguousBinding { candidates: cands } } => {
