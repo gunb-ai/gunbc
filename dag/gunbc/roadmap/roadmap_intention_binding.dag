@@ -3,7 +3,7 @@ module gunbc.roadmap.roadmap_intention_binding
 import std.types { String, Int, Bool, List, Set, Map }
 import std.algebra { empty_map, map_insert, map_lookup, list_snoc_item }
 import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_display_key }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNode, roadmap_parent_index, roadmap_parent_ids_in }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNode, roadmap_parent_index, roadmap_parent_ids_in, roadmap_nodes_by_id, roadmap_nodes_with_id }
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, declared_roadmap_edges, nid, roadmap_node_id_set }
 
 // WHICH INTENTION A WORK ITEM SERVES, AND AT WHICH LAYER, AS DATA RATHER THAN PROSE (operator,
@@ -476,16 +476,25 @@ fn binding_layer_order_holds() -> Bool {
       all(filter(bindings_of_node(index: bound, node: p), o => intention_key(b: o) == intention_key(b: b)), o => o.layer <= b.layer)))
 }
 
+// Every row names exactly one declared node: none is an unbound name, two are an ambiguous one. The
+// declarations are indexed once by id (gunbc.roadmap.roadmap_model roadmap_nodes_by_id), which keeps
+// every declaration of an id, so both refusals survive the lookup.
+fn bindings_all_have_nodes_in(rows: List<IntentionBinding>, nodes: List<RoadmapNode>) -> Bool {
+  let index = roadmap_nodes_by_id(nodes: nodes)
+  all(rows, b => count(roadmap_nodes_with_id(index: index, id: b.node)) == 1)
+}
+
 fn binding_has_node(b: IntentionBinding) -> Bool {
-  count(filter(declared_roadmap_nodes(), n => n.node == b.node)) == 1
+  bindings_all_have_nodes_in(rows: [b], nodes: declared_roadmap_nodes())
 }
 
 fn bindings_all_have_nodes() -> Bool {
-  all(roadmap_intention_bindings, b => binding_has_node(b: b))
+  bindings_all_have_nodes_in(rows: roadmap_intention_bindings, nodes: declared_roadmap_nodes())
 }
 
 fn binding_nodes_unique() -> Bool {
-  all(roadmap_intention_bindings, b => count(filter(roadmap_intention_bindings, o => o.node == b.node)) == 1)
+  let index = bindings_by_node(rows: roadmap_intention_bindings)
+  all(roadmap_intention_bindings, b => count(bindings_of_node(index: index, node: b.node)) == 1)
 }
 
 fn binding_layers_nonnegative() -> Bool {
@@ -512,5 +521,6 @@ fn bindings_at_layer(intention: DeclarationRef, layer: Int) -> List<IntentionBin
 }
 
 fn bound_nodes_without_binding() -> List<RoadmapNode> {
-  filter(declared_roadmap_nodes(), n => count(filter(roadmap_intention_bindings, b => b.node == n.node)) == 0)
+  let index = bindings_by_node(rows: roadmap_intention_bindings)
+  filter(declared_roadmap_nodes(), n => count(bindings_of_node(index: index, node: n.node)) == 0)
 }
