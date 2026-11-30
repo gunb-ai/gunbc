@@ -1,0 +1,50 @@
+module gunbc.compute.toolchain_guest_image
+
+import std.types { String, List }
+import extdeps.exec.command { ArgvCommand }
+import extdeps.tools.gnu_coreutils { rm_recursive_force_command }
+import extdeps.tools.mkdir { mkdir_parents_command }
+import extdeps.tools.squashfs_tools { unsquashfs_extract_command }
+import extdeps.tools.tar { tar_extract_command, TarOverwriteDir }
+import extdeps.posix.test_utility { test_executable_command }
+import extdeps.rust.standalone_installer { rust_standalone_install_command }
+import gunbc.compute.vm_guest_artifacts { runner_guest_base_rootfs_artifact, guest_toolchain_rust_dist_artifact, runner_guest_base_artifact_path }
+
+// THE TOOLCHAIN LAYER OF A GUEST TREE: the pinned Ubuntu base rootfs unsquashed, the pinned C closure the caller
+// minted (gunbc.runner.runner_revision_job_toolchain toolchain_tree_commands, passed in as `toolchain` so only a
+// minted closure reaches a tree), and the pinned Rust standalone dist installed into /usr/local by its own
+// install.sh. It is ONE layer with two consumers: the revision-job image adds its job state between the install and
+// the checks (gunbc.runner.runner_revision_job_image revision_job_image_tree_commands), and the compute toolchain
+// guest is this layer alone. The install and the checks are separate lists because the revision-job tree has always
+// run its job-state steps between them, and that order is its pinned image's recipe.
+fn toolchain_layer_install_commands(root: String, tree: String, rust_dist_dir: String, toolchain: List<ArgvCommand>) -> List<ArgvCommand> {
+  [
+    rm_recursive_force_command(path: tree),
+    mkdir_parents_command(path: tree),
+    unsquashfs_extract_command(archive: runner_guest_base_artifact_path(root: root, artifact: runner_guest_base_rootfs_artifact), into_directory: tree),
+  ] + toolchain + [
+    tar_extract_command(archive: runner_guest_base_artifact_path(root: root, artifact: guest_toolchain_rust_dist_artifact), into_directory: rust_dist_dir, strip_components: 0, existing_directories: TarOverwriteDir),
+    rust_standalone_install_command(unpacked_dir: join([rust_dist_dir, "/", guest_toolchain_rust_dist_unpacked_dir()], ""), prefix: concat(tree, "/usr/local")),
+  ]
+}
+
+// The tree refuses unless every tool a cargo build of this workspace reaches is executable in it: git and tar for
+// the source, cargo and rustc for the build, cc and ld because rustc links through cc and three locked crates (psm,
+// stacker, ring) compile C in their build scripts.
+fn toolchain_layer_check_commands(tree: String) -> List<ArgvCommand> {
+  [
+    test_executable_command(path: concat(tree, "/usr/bin/git")),
+    test_executable_command(path: concat(tree, "/usr/bin/tar")),
+    test_executable_command(path: concat(tree, "/usr/local/bin/cargo")),
+    test_executable_command(path: concat(tree, "/usr/local/bin/rustc")),
+    test_executable_command(path: concat(tree, "/usr/bin/cc")),
+    test_executable_command(path: concat(tree, "/usr/bin/ld")),
+  ]
+}
+
+// The dist unpacks to its archive name without ".tar.xz": derived from the pinned row, so the version and target
+// are stated once (gunbc.compute.vm_guest_artifacts guest_toolchain_rust_dist_artifact).
+fn guest_toolchain_rust_dist_unpacked_dir() -> String {
+  let name = guest_toolchain_rust_dist_artifact.filename as String
+  substring(s: name, start: 0, end: length(name) - length(".tar.xz"))
+}
