@@ -12321,7 +12321,8 @@ fn eval_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
     let Some(key) = key else {
         return eval_call_unshared(node, env, ctx);
     };
-    if let Some(value) = ctx.demand_share.borrow().values.get(&key).cloned() {
+    let shared = ctx.demand_share.borrow().values.get(&key).cloned();
+    if let Some(value) = shared {
         ctx.demand_share.borrow_mut().hits += 1;
         return Ok(value);
     }
