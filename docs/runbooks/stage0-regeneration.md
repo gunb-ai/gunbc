@@ -30,6 +30,8 @@ On the same #17308 compiler, adding just a comment to `dag/std/measure.dag` and 
 
 After the CLI cutover, a clean full `gunbc heal --dry-run` took 31m01s. It loaded the partition model once and reported `first_generation_equal=true planned=176 executed=176 adjudicated=176`. This was a different revision and machine load from the #17308 benchmark. The trace directly verifies the avoided model load.
 
+A CI-shaped local wet run on the cutover detected the same two stale mirrors as the dry check. The partition-move check then stalled under shared-host memory pressure. After 2h30m the supervisor reported `MemoryStallRefusedPageThrash`, the checkpoint was restored and `git status --porcelain` was empty. For that outcome, keep the diagnostic and compare it with the host and slot memory observations before scheduling another full run.
+
 ## Where the process lives
 
 - [CLI schema](../../dag/gunbc/cli_dispatch_surface.dag) declares the commands and flags.
