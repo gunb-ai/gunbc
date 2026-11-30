@@ -326,6 +326,15 @@ fn systemctl_list_user_units_argv(patterns: List<String>) -> List<String> {
   )
 }
 
+// The same live-population read, addressed to ANOTHER account's user manager through the --machine=<uid>@
+// connector, so a privileged reader asks that account's manager rather than its own.
+fn systemctl_list_user_units_for_uid_argv(uid: Int, patterns: List<String>) -> List<String> {
+  concat(
+    ["systemctl", "--user", systemctl_user_machine_connector(uid: uid), "list-units", "--type=service", "--state=active", "--state=activating", "--state=deactivating", "--plain", "--no-legend", "--no-pager"],
+    patterns,
+  )
+}
+
 fn systemctl_show_property_argv(unit: NonEmptyStr, property: SystemdUnitProperty) -> List<String> {
   [
     "systemctl",
@@ -487,6 +496,13 @@ fn systemctl_user_restart_argv(unit: NonEmptyStr) -> List<String> {
 // connector wrong, every verb in the family silently targets the wrong manager.
 fn systemctl_user_machine_connector(uid: Int) -> String {
   concat("--machine=", concat(to_string(uid), "@"))
+}
+
+// THE PER-USER MANAGER'S OWN UNIT IN THE SYSTEM MANAGER, user@<uid>.service (systemd user@.service(5)).
+// Its MainPID is the `systemd --user` process whose credential every --user unit inherits, and restarting
+// it re-runs initgroups against the current group database, ending every unit it runs.
+fn systemd_user_manager_unit(uid: Int) -> NonEmptyStr {
+  join(["user@", to_string(uid), ".service"], "") as NonEmptyStr
 }
 
 // THE ROOT-AS-ELEVATED FAMILY, which is why these exist beside the builders above rather than replacing

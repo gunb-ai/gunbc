@@ -1,5 +1,8 @@
 module test.claim.compute.remote_build_serving_converge_witness
 
+import extdeps.systemd.loginctl { loginctl_sessions_reading, LoginctlSessions, LoginctlSessionsUnread }
+import gunbc.host.pinned_upstream_file { pinned_file_installed_sha256, PinnedUpstreamFile, PinnedWholeFile }
+import gunbc.compute.vm_host_files { vm_host_pinned_files, VmHostFilesDeclared, VmHostFilesRefused }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 
 // PR 5(a): the read-only observe arm's receipt COMPOSITION. It lives in the converge module
@@ -32,6 +35,7 @@ import gunbc.fabric.fabric_executor_class { executor_host_architecture, HostArch
 import gunbc.compute.remote_build_hosts { remote_build_serving_candidate_hosts }
 import gunbc.owned_directory { OwnedDirectoryTarget, owned_directory_owner, owned_directory_path }
 import gunbc.compute.remote_build_serving_setup {
+  UserManagerCredential, UserManagerRunning, UserManagerNotRunning, PinnedFileObserved,
   remote_build_serving_desired, RemoteBuildServingDesired, serving_assess, serving_observed_from_reads, ServingObserved,
   ServingLegFailure, serving_forced_command_line, serving_account_presence_gate,
   ServingPlanInput, ServingLedgerRowObserved, serving_ledger_declared_mode_octal,
@@ -42,10 +46,29 @@ import gunbc.compute.remote_build_serving_setup {
 }
 import extdeps.access.posix { file_mode_octal }
 import extdeps.rust.rustup { rustup_init_release, rustup_init_url }
-import gunbc.compute.remote_build_serving_converge { serving_rustup_init_version, serving_receipt_body, serving_assessment_receipt_text, converge_plan, ConvergeAction, ConvergeDecision, ConvergePlan, EnsureUserManagerLinger, InstallUserWorkSlice, ConvergeSettled, ConvergeUnhandled, ConvergeRefused, converge_kind_rank, converge_action_key, converge_order, converge_dedupe, converge_checkout_step, ConvergeStep, StepDone, StepFailed, converge_execute_with, ConvergeExecuted, ConvergeWriteOutcome, WriteSettled, WriteFailed, ConvergeWriteFailure, converge_apply_receipt_lines, ConvergeApplyTerminal, ApplySettled, ApplyRefused, ApplyUnhandled, ApplyStillNeedsWrites, user_work_slice_install_command_argv, serve_identity_document, serving_slice_cap_of_show, serving_slice_cap_unreachable_manager, serving_slice_cap_account_absent, serving_slice_cap_refused, serving_slice_leg_choice, ServingSliceLegChoice, SliceLegProvenAbsentCap, SliceLegReadSystemd, serving_slice_cap_of_exec, serving_slice_control_read, user_work_slice_show_command_argv, converge_install_binary, converge_draft }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_compute_ledger_group_name, fleet_posix_compute_ledger_group_gid }
+import gunbc.compute.remote_build_serving_converge { serving_rustup_init_version, serving_receipt_body, serving_assessment_receipt_text, converge_plan, ConvergeAction, ConvergeDecision, ConvergePlan, EnsureUserManagerLinger, InstallUserWorkSlice, ConvergeSettled, ConvergeUnhandled, ConvergeRefused, converge_kind_rank, converge_action_key, converge_order, converge_dedupe, converge_checkout_step, ConvergeStep, StepDone, StepFailed, converge_execute_with, ConvergeExecuted, ConvergeWriteOutcome, WriteSettled, WriteFailed, ConvergeWriteFailure, converge_apply_receipt_lines, ConvergeApplyTerminal, ApplySettled, ApplyRefused, ApplyUnhandled, ApplyStillNeedsWrites, user_work_slice_install_command_argv, serve_identity_document, serving_slice_cap_of_show, serving_slice_cap_unreachable_manager, serving_slice_cap_account_absent, serving_slice_cap_refused, serving_slice_leg_choice, ServingSliceLegChoice, SliceLegProvenAbsentCap, SliceLegReadSystemd, serving_slice_cap_of_exec, serving_slice_control_read, user_work_slice_show_command_argv, converge_install_binary, converge_draft, RestartUserManager, EnsureGroupMembership, EnsureAccount, EnsurePinnedFile, converge_pinned_digest_step }
 import gunbc.compute.unit_bounds { user_work_slice_cgroup_admission, SliceCapped, SliceUncapped, SliceUnknown }
 import extdeps.languages.json.emit { JsonString }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member, JsonMemberFound }
+
+// THE SERVING USER MANAGER'S CREDENTIAL, CONVERGED: it holds the account's primary group, the ledger group
+// and kvm at the gid the converged /etc/group fixtures give it (993). kvm is host-owned, so its gid is
+// whatever the fixture's /etc/group says, and this credential agrees with that fixture.
+// THE PINNED VM HOST FILES, AS A HOST THAT CARRIES THEM: every desired row present at its installed sha256
+// and declared mode. Supplied to every cell whose subject is another leg.
+fn matched_pinned(d: RemoteBuildServingDesired) -> List<PinnedFileObserved> {
+  map(d.pinned_files, f => PinnedFileObserved {
+    path: f.install_path,
+    present: ObservationEstablished { observed: true },
+    sha256: Present { value: ObservationEstablished { observed: pinned_file_installed_sha256(f: f) as String } },
+    mode: Present { value: ObservationEstablished { observed: file_mode_octal(mode: f.mode) } },
+  })
+}
+
+fn manager_groups_ok() -> ObservationAttempt<UserManagerCredential, ServingLegFailure> {
+  ObservationEstablished { observed: UserManagerRunning { gids: [1005, 1006, 993], live_work_units: ObservationEstablished { observed: [] }, kvm_from_work_unit: ObservationEstablished { observed: true } } }
+}
 
 fn est_s(text: String) -> ObservationAttempt<String, ServingLegFailure> {
   ObservationEstablished { observed: text }
@@ -127,7 +150,8 @@ fn drifted_observed(dline: String, d: RemoteBuildServingDesired) -> ServingObser
     user_work_slice_high: settled_slice_high(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
   
     serve_identity: Absent,
     )
@@ -138,7 +162,7 @@ fn drifted_observed(dline: String, d: RemoteBuildServingDesired) -> ServingObser
 // Fixtures that mean "everything but <the one tested drift> is correct" must include both, or the
 // observe reports a spurious GroupAbsent and the plan picks up an extra groupadd the cell didn't mean.
 fn converged_groups() -> String {
-  "gunbc-compute:x:1006:briansrls,gunbc-build\ngunbc-build:x:1005:\n"
+  "gunbc-compute:x:1006:briansrls,gunbc-build\ngunbc-build:x:1005:\nkvm:x:993:gunbc-build\n"
 }
 
 // THE CONVERGED gunbc-compute GROUP ON A HOST WITH NO DASHBOARD INSTANCE (ken, operator_host_e2d4b7). Its
@@ -148,7 +172,7 @@ fn converged_groups() -> String {
 // group has no briansrls. This is the post-fix converged state; the upload-host fixture above keeps
 // briansrls because srv1/srv2 carry the operator login as their instance service principal.
 fn native_converged_groups() -> String {
-  "gunbc-compute:x:1006:gunbc-build\ngunbc-build:x:1005:\n"
+  "gunbc-compute:x:1006:gunbc-build\ngunbc-build:x:1005:\nkvm:x:993:gunbc-build\n"
 }
 
 // The authorized_keys content AS THE DESIRED STATE DECLARES IT, so a fixture that breaks some other leg
@@ -253,7 +277,8 @@ test fn a_converged_host_receipt_reports_settled() -> Bool {
     user_work_slice_high: settled_slice_high(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
-        target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+        target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
       
         serve_identity: Absent,
     )
@@ -445,7 +470,8 @@ test fn unread_leg_plans_nothing_and_refuses() -> Bool {
     user_work_slice_high: settled_slice_high(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
-        target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+        target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
       
         serve_identity: Absent,
     )
@@ -484,7 +510,8 @@ test fn host_arch_mismatch_is_unhandled_not_written() -> Bool {
     user_work_slice_high: settled_slice_high(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
-        target_arch: est_s("x86_64"), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+        target_arch: est_s("x86_64"), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
       
         serve_identity: Absent,
     )
@@ -526,7 +553,7 @@ fn group_writes_at(ws: List<ConvergeAction>, name: String, gid: Int) -> Int {
 
 fn has_account_primary(ws: List<ConvergeAction>, pg: String) -> Bool {
   length(filter(ws, a => match a {
-    EnsureAccount { name: _, uid: _, gid: _, primary_group: p, home: _, shell: _, supplementary: _ } => p == pg
+    EnsureAccount { name: _, uid: _, gid: _, primary_group: p, home: _, shell: _ } => p == pg
     _ => false
   })) > 0
 }
@@ -546,7 +573,7 @@ fn fresh_absent_observed(dline: String, d: RemoteBuildServingDesired) -> Serving
     elevation: est_elevation(),
     account_name: d.account_name,
     passwd: est_s(""),
-    group: est_s("root:x:0:\n"),
+    group: est_s("root:x:0:\nkvm:x:993:\n"),
     authorized_keys: est_s(""),
     store_root: est_absent(), store_staging: est_absent(), store_root_mode: store_mode_absent(), store_staging_mode: store_mode_absent(), serve_binary: est_absent(),
     scratch_root: est_absent(), scratch_root_mode: store_mode_absent(), compute_attempts: est_absent(),
@@ -557,7 +584,8 @@ fn fresh_absent_observed(dline: String, d: RemoteBuildServingDesired) -> Serving
     user_work_slice_high: settled_slice_high(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: false },
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
   
     serve_identity: Absent,
     )
@@ -617,7 +645,7 @@ test fn fresh_host_on_an_unpublished_machine_is_unhandled() -> Bool {
     Present { value: d } => {
       let pin = ServingPlanInput { dispatched_revision: pin_rev(), executor_arch: Riscv64, local_binary_sha256: pin_sha(), toolchain_channel: "1.90.0" }
       let o = serving_observed_from_reads(
-        elevation: est_elevation(), account_name: d.account_name, passwd: est_s(""), group: est_s("root:x:0:\n"), authorized_keys: est_s(""),
+        elevation: est_elevation(), account_name: d.account_name, passwd: est_s(""), group: est_s("root:x:0:\nkvm:x:993:\n"), authorized_keys: est_s(""),
         store_root: est_absent(), store_staging: est_absent(), store_root_mode: store_mode_absent(), store_staging_mode: store_mode_absent(), serve_binary: est_absent(),
         scratch_root: est_absent(), scratch_root_mode: store_mode_absent(), compute_attempts: est_absent(),
         checkout: est_absent(), toolchain: est_absent(), rustup: est_absent(),
@@ -626,7 +654,8 @@ test fn fresh_host_on_an_unpublished_machine_is_unhandled() -> Bool {
     user_work_slice_high: settled_slice_high(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
-        target_arch: est_s("riscv64"), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+        target_arch: est_s("riscv64"), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
       
         serve_identity: Absent,
     )
@@ -661,7 +690,8 @@ test fn present_rustup_plans_the_toolchain_and_no_bootstrap() -> Bool {
     user_work_slice_high: settled_slice_high(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
-        target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+        target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
       
         serve_identity: Absent,
     )
@@ -692,9 +722,9 @@ test fn fresh_host_writes_are_ordered_by_action_kind_and_deduped() -> Bool {
           && writes_sorted_by_kind(ws)
           && all_group_writes(ws) == 2
           && group_writes_at(ws, d.account_group_name, d.account_gid) == 1
-          && group_writes_at(ws, d.group_name, d.group_gid) == 1
-          && group_writes_at(ws, d.account_group_name, d.group_gid) == 0
-          && group_writes_at(ws, d.group_name, d.account_gid) == 0
+          && group_writes_at(ws, fleet_posix_compute_ledger_group_name as String, fleet_posix_compute_ledger_group_gid) == 1
+          && group_writes_at(ws, d.account_group_name, fleet_posix_compute_ledger_group_gid) == 0
+          && group_writes_at(ws, fleet_posix_compute_ledger_group_name as String, d.account_gid) == 0
           && has_account_primary(ws, d.account_group_name)
         Present { value: _ } => false
       }
@@ -732,7 +762,8 @@ test fn uid_mismatch_is_unhandled_not_planned_as_useradd() -> Bool {
     user_work_slice_high: settled_slice_high(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
-        target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+        target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
       
         serve_identity: Absent,
     )
@@ -769,7 +800,8 @@ test fn refused_elevation_plans_nothing_and_refuses() -> Bool {
     user_work_slice_high: settled_slice_high(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
-        target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+        target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
       
         serve_identity: Absent,
     )
@@ -811,7 +843,8 @@ test fn a_refusal_or_unhandled_divergence_carries_nothing_to_execute() -> Bool {
     user_work_slice_high: settled_slice_high(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
-          target_arch: est_s("x86_64"), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+          target_arch: est_s("x86_64"), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
         
           serve_identity: Absent,
     ), pin: pin_ok()),
@@ -834,7 +867,8 @@ test fn a_refusal_or_unhandled_divergence_carries_nothing_to_execute() -> Bool {
     user_work_slice_high: settled_slice_high(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
-          target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+          target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
         
           serve_identity: Absent,
     ), pin: pin_ok()),
@@ -857,7 +891,8 @@ test fn a_refusal_or_unhandled_divergence_carries_nothing_to_execute() -> Bool {
     user_work_slice_high: settled_slice_high(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
-          target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+          target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
         
           serve_identity: Absent,
     ), pin: pin_ok()),
@@ -894,7 +929,8 @@ fn fully_matched_store(d: RemoteBuildServingDesired, line: String, store_root_mo
     user_work_slice_high: settled_slice_high(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
   
     serve_identity: Absent,
     )
@@ -917,7 +953,8 @@ fn fully_matched_passwd(d: RemoteBuildServingDesired, line: String, passwd: Stri
     user_work_slice_high: settled_slice_high(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
   
     serve_identity: Absent,
     )
@@ -945,7 +982,8 @@ fn fully_matched_scratch(d: RemoteBuildServingDesired, line: String, scratch_roo
     user_work_slice_high: settled_slice_high(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
     serve_identity: Absent,
     )
 }
@@ -972,10 +1010,10 @@ fn has_ensure_directory_mode(ws: List<ConvergeAction>, path: String, mode: Strin
 
 // The login shell the planned useradd (EnsureAccount) would write, or none when no EnsureAccount is planned.
 fn account_write_shell(ws: List<ConvergeAction>) -> String? {
-  match first_where(ws, keep: a => match a { EnsureAccount { name: _, uid: _, gid: _, primary_group: _, home: _, shell: _, supplementary: _ } => true  _ => false }) {
+  match first_where(ws, keep: a => match a { EnsureAccount { name: _, uid: _, gid: _, primary_group: _, home: _, shell: _ } => true  _ => false }) {
     Absent => Absent
     Present { value: a } => match a {
-      EnsureAccount { name: _, uid: _, gid: _, primary_group: _, home: _, shell: sh, supplementary: _ } => Present { value: sh }
+      EnsureAccount { name: _, uid: _, gid: _, primary_group: _, home: _, shell: sh } => Present { value: sh }
       _ => Absent
     }
   }
@@ -1465,10 +1503,20 @@ test fn a_refusal_with_no_applied_arm_is_a_different_receipt() -> Bool {
 // NO writes: the red control is that the apply refuses this host rather than half-fixing it.
 
 fn converged_groups_with_intruder() -> String {
-  "gunbc-compute:x:1006:briansrls,gunbc-build,intruder\ngunbc-build:x:1005:\n"
+  "gunbc-compute:x:1006:briansrls,gunbc-build,intruder\ngunbc-build:x:1005:\nkvm:x:993:gunbc-build\n"
 }
 
 fn matched_with_group(d: RemoteBuildServingDesired, line: String, group_text: String) -> ServingObserved {
+  matched_with_group_manager(d: d, line: line, group_text: group_text, manager: manager_groups_ok())
+}
+
+// The same matched host, with the user manager's credential supplied by the cell.
+fn matched_with_group_manager(d: RemoteBuildServingDesired, line: String, group_text: String, manager: ObservationAttempt<UserManagerCredential, ServingLegFailure>) -> ServingObserved {
+  matched_with_pinned(d: d, line: line, group_text: group_text, manager: manager, pinned: matched_pinned(d: d))
+}
+
+// The same matched host, with the pinned VM host files supplied by the cell.
+fn matched_with_pinned(d: RemoteBuildServingDesired, line: String, group_text: String, manager: ObservationAttempt<UserManagerCredential, ServingLegFailure>, pinned: List<PinnedFileObserved>) -> ServingObserved {
   serving_observed_from_reads(
     elevation: est_elevation(),
     account_name: d.account_name,
@@ -1485,7 +1533,8 @@ fn matched_with_group(d: RemoteBuildServingDesired, line: String, group_text: St
     user_work_slice_high: settled_slice_high(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager,
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: pinned,
   
     serve_identity: Absent,
     )
@@ -1503,6 +1552,318 @@ test fn ledger_group_extra_member_is_unhandled_not_planned() -> Bool {
       plan_is_settled(settled) && plan_is_unhandled(extra) && length(plan_writes(extra)) == 0
     }
   }
+}
+
+// ── membership is its own fact: one row per (group, member), ensured on every run ─────────────────
+//
+// The account's groups used to reach the host only through useradd -G, so an EXISTING account whose
+// roster gained a group (kvm, for the build microVM) planned nothing. These cells hold the replacement:
+// every row is observed on every run; a host-owned group is observed by name and never created; the
+// members of a host-owned group we did not declare are not ours; and the running user manager must hold
+// the groups, not only /etc/group.
+
+fn kvm_without_account() -> String {
+  "gunbc-compute:x:1006:briansrls,gunbc-build\ngunbc-build:x:1005:\nkvm:x:993:\n"
+}
+
+fn manager_without_kvm() -> ObservationAttempt<UserManagerCredential, ServingLegFailure> {
+  ObservationEstablished { observed: UserManagerRunning { gids: [1005, 1006], live_work_units: ObservationEstablished { observed: [] }, kvm_from_work_unit: ObservationEstablished { observed: true } } }
+}
+
+fn is_kvm_membership_for(w: ConvergeAction, member: String) -> Bool {
+  match w { EnsureGroupMembership { group_name: g, member: m } => g == "kvm" && m == member  _ => false }
+}
+
+fn is_manager_restart(w: ConvergeAction) -> Bool {
+  match w { RestartUserManager { uid: _, groups: _ } => true  _ => false }
+}
+
+fn is_account_write(w: ConvergeAction) -> Bool {
+  match w { EnsureAccount { name: _ } => true  _ => false }
+}
+
+// An EXISTING account that is not in kvm plans exactly the kvm membership write and the manager restart
+// that makes it effective, in that order, and no account write.
+test fn an_existing_account_missing_kvm_plans_the_membership_write() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let o = matched_with_group_manager(d: d, line: forced_line(d), group_text: kvm_without_account(), manager: manager_without_kvm())
+      let ws = plan_writes(converge_plan(d: d, a: serving_assess(d: d, o: o, pin: pin_ok()), pin: pin_ok(), target_arch: est_s(pin_arch()), rustup: est_ok()))
+      // The plan is converge_order'd (writes_sorted_by_kind elsewhere), so the rank pair IS the order.
+      let membership_before_restart = converge_kind_rank(EnsureGroupMembership { group_name: "kvm", member: d.account_name }) < converge_kind_rank(RestartUserManager { uid: d.account_uid, groups: ["kvm"] })
+      length(ws) == 2 && any(ws, w => is_kvm_membership_for(w, d.account_name)) && any(ws, w => is_manager_restart(w))
+        && !any(ws, w => is_account_write(w)) && membership_before_restart
+    }
+  }
+}
+
+// kvm is HOST-OWNED: absent from /etc/group, it is never created (no groupadd, no fabricated gid). The plan
+// is unhandled with zero writes, so the apply refuses the host.
+test fn a_host_without_kvm_refuses_rather_than_creating_it() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let no_kvm = "gunbc-compute:x:1006:briansrls,gunbc-build\ngunbc-build:x:1005:\n"
+      let plan = converge_plan(d: d, a: serving_assess(d: d, o: matched_with_group(d: d, line: forced_line(d), group_text: no_kvm), pin: pin_ok()), pin: pin_ok(), target_arch: est_s(pin_arch()), rustup: est_ok())
+      plan_is_unhandled(plan) && length(plan_writes(plan)) == 0
+    }
+  }
+}
+
+// A host-owned group's other members are not ours: kvm carrying an extra member settles, while the SAME
+// extra in the owned ledger group stays unhandled (ledger_group_extra_member_is_unhandled_not_planned).
+test fn kvm_members_we_did_not_declare_are_not_drift() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let shared_kvm = "gunbc-compute:x:1006:briansrls,gunbc-build\ngunbc-build:x:1005:\nkvm:x:993:gunbc-build,libvirt-qemu\n"
+      plan_is_settled(converge_plan(d: d, a: serving_assess(d: d, o: matched_with_group(d: d, line: forced_line(d), group_text: shared_kvm), pin: pin_ok()), pin: pin_ok(), target_arch: est_s(pin_arch()), rustup: est_ok()))
+    }
+  }
+}
+
+// /etc/group already lists the account in kvm, but the running user manager started before that write:
+// the plan is the restart alone. /etc/group reading settled is not the credential the units run with.
+test fn a_stale_manager_credential_plans_a_restart() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let o = matched_with_group_manager(d: d, line: forced_line(d), group_text: converged_groups(), manager: manager_without_kvm())
+      let ws = plan_writes(converge_plan(d: d, a: serving_assess(d: d, o: o, pin: pin_ok()), pin: pin_ok(), target_arch: est_s(pin_arch()), rustup: est_ok()))
+      length(ws) == 1 && all(ws, w => match w { RestartUserManager { uid: u, groups: gs } => u == d.account_uid && gs == ["kvm"]  _ => false })
+    }
+  }
+}
+
+// A restart ends every unit the manager runs, so a LIVE compute unit defers it: unhandled, zero writes.
+test fn a_stale_manager_with_a_live_work_unit_is_not_restarted() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let busy = ObservationEstablished { observed: UserManagerRunning { gids: [1005, 1006], live_work_units: ObservationEstablished { observed: ["gunbc-compute-0a1b.service"] }, kvm_from_work_unit: ObservationEstablished { observed: true } } }
+      let plan = converge_plan(d: d, a: serving_assess(d: d, o: matched_with_group_manager(d: d, line: forced_line(d), group_text: converged_groups(), manager: busy), pin: pin_ok()), pin: pin_ok(), target_arch: est_s(pin_arch()), rustup: est_ok())
+      plan_is_unhandled(plan) && length(plan_writes(plan)) == 0
+    }
+  }
+}
+
+// An UNREAD unit listing never admits the restart: unhandled, zero writes.
+test fn a_stale_manager_with_an_unread_unit_listing_is_not_restarted() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let unread = ObservationEstablished { observed: UserManagerRunning { gids: [1005, 1006], live_work_units: ObservationRefused { cause: ServingLegFailure { item: "user_manager.work_units", cause: "Failed to connect to bus" } }, kvm_from_work_unit: ObservationEstablished { observed: true } } }
+      let plan = converge_plan(d: d, a: serving_assess(d: d, o: matched_with_group_manager(d: d, line: forced_line(d), group_text: converged_groups(), manager: unread), pin: pin_ok()), pin: pin_ok(), target_arch: est_s(pin_arch()), rustup: est_ok())
+      plan_is_unhandled(plan) && length(plan_writes(plan)) == 0
+    }
+  }
+}
+
+// No manager running holds no stale credential: the next one starts with the current groups.
+test fn a_manager_that_is_not_running_is_not_stale() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let o = matched_with_group_manager(d: d, line: forced_line(d), group_text: converged_groups(), manager: ObservationEstablished { observed: UserManagerNotRunning })
+      plan_is_settled(converge_plan(d: d, a: serving_assess(d: d, o: o, pin: pin_ok()), pin: pin_ok(), target_arch: est_s(pin_arch()), rustup: est_ok()))
+    }
+  }
+}
+
+// An UNREAD manager credential is an unknown: the plan refuses rather than settling or restarting.
+test fn an_unread_manager_credential_refuses() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let unread = ObservationRefused { cause: ServingLegFailure { item: "user_manager.groups", cause: "ssh refused" } }
+      let o = matched_with_group_manager(d: d, line: forced_line(d), group_text: converged_groups(), manager: unread)
+      plan_is_refused(converge_plan(d: d, a: serving_assess(d: d, o: o, pin: pin_ok()), pin: pin_ok(), target_arch: est_s(pin_arch()), rustup: est_ok()))
+    }
+  }
+}
+
+// THE END CHECK: a manager holding every group whose unit still cannot open /dev/kvm is a host this converge
+// cannot fix (the device node is udev's): unhandled, zero writes. A probe nobody read refuses.
+fn manager_with_kvm_probe(probe: ObservationAttempt<Bool, ServingLegFailure>) -> ObservationAttempt<UserManagerCredential, ServingLegFailure> {
+  ObservationEstablished { observed: UserManagerRunning { gids: [1005, 1006, 993], live_work_units: ObservationEstablished { observed: [] }, kvm_from_work_unit: probe } }
+}
+
+test fn a_work_unit_that_cannot_open_kvm_refuses_the_host() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let plan = converge_plan(d: d, a: serving_assess(d: d, o: matched_with_group_manager(d: d, line: forced_line(d), group_text: converged_groups(), manager: manager_with_kvm_probe(probe: ObservationEstablished { observed: false })), pin: pin_ok()), pin: pin_ok(), target_arch: est_s(pin_arch()), rustup: est_ok())
+      plan_is_unhandled(plan) && length(plan_writes(plan)) == 0
+    }
+  }
+}
+
+test fn an_unread_kvm_probe_refuses() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let unread = ObservationRefused { cause: ServingLegFailure { item: "user_manager.kvm", cause: "the probe unit's result was not success or exit-code" } }
+      plan_is_refused(converge_plan(d: d, a: serving_assess(d: d, o: matched_with_group_manager(d: d, line: forced_line(d), group_text: converged_groups(), manager: manager_with_kvm_probe(probe: unread)), pin: pin_ok()), pin: pin_ok(), target_arch: est_s(pin_arch()), rustup: est_ok()))
+    }
+  }
+}
+
+// THE IN-FLIGHT READ UNDER THE HOLD: loginctl's Sessions line, parsed. A listed session is a request in
+// flight; an empty line or an account with no user record is none; anything else is unread, never none.
+test fn the_account_sessions_reading_never_reads_a_failure_as_idle() -> Bool {
+  let busy = match loginctl_sessions_reading(exit_code: 0, stdout: "Sessions=2578 2589\n", stderr: "") {
+    LoginctlSessions { sessions } => sessions == ["2578", "2589"]
+    LoginctlSessionsUnread { cause: _ } => false
+  }
+  let idle = match loginctl_sessions_reading(exit_code: 0, stdout: "Sessions=\n", stderr: "") {
+    LoginctlSessions { sessions } => length(sessions) == 0
+    LoginctlSessionsUnread { cause: _ } => false
+  }
+  let no_record = match loginctl_sessions_reading(exit_code: 1, stdout: "", stderr: "Failed to get user: User ID 1005 is not logged in or lingering") {
+    LoginctlSessions { sessions } => length(sessions) == 0
+    LoginctlSessionsUnread { cause: _ } => false
+  }
+  let failed = match loginctl_sessions_reading(exit_code: 1, stdout: "", stderr: "Failed to connect to bus") {
+    LoginctlSessions { sessions: _ } => false
+    LoginctlSessionsUnread { cause: _ } => true
+  }
+  busy && idle && no_record && failed
+}
+
+// ── EnsurePinnedFile: the VM host files ──
+//
+// Every remote build host carries the Firecracker binary and the guest kernel and rootfs for its
+// architecture (gunbc.compute.vm_host_files). Observing them is one sha256 and one stat per path; a file
+// absent, at other bytes or at another mode plans exactly its own install, and an unread one refuses.
+
+fn pinned_with(d: RemoteBuildServingDesired, path: String, row: PinnedFileObserved) -> List<PinnedFileObserved> {
+  map(matched_pinned(d: d), r => if (r.path as String) == path { row } else { r })
+}
+
+fn plan_pinned(d: RemoteBuildServingDesired, pinned: List<PinnedFileObserved>) -> ConvergeDecision {
+  converge_plan(d: d, a: serving_assess(d: d, o: matched_with_pinned(d: d, line: forced_line(d), group_text: converged_groups(), manager: manager_groups_ok(), pinned: pinned), pin: pin_ok()), pin: pin_ok(), target_arch: est_s(pin_arch()), rustup: est_ok())
+}
+
+fn only_pinned_write_for(ws: List<ConvergeAction>, path: String) -> Bool {
+  length(ws) == 1 && all(ws, w => match w { EnsurePinnedFile { file: f } => (f.install_path as String) == path  _ => false })
+}
+
+// srv1 is aarch64: its rows are the aarch64 Firecracker binary at the layout's path, and the aarch64 guest
+// kernel and rootfs at their digest paths.
+test fn the_vm_host_files_are_the_hosts_architecture_rows() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let paths = map(d.pinned_files, f => f.install_path as String)
+      paths == [
+        "/opt/gunbc/vm/firecracker-v1.16.1-aarch64",
+        "/opt/gunbc/vm/images/sha256/cb1291c66bca75bc11cb9c8357fcef9965bb1786dffcb42a60923c3e0e49f319",
+        "/opt/gunbc/vm/images/sha256/c61b6ff3b34cb3d393f9c7d8e274f11c356ca7346609532fcffa415bb7d62d70",
+      ]
+    }
+  }
+}
+
+// ken is x86_64: his binary row is the x86_64 release, so no host runs another architecture's binary.
+test fn an_x86_64_host_gets_the_x86_64_firecracker() -> Bool {
+  match remote_build_serving_desired(host: operator_host_e2d4b7) {
+    Absent => false
+    Present { value: d } => match d.pinned_files.first() {
+      Absent => false
+      Present { value: f } => (f.install_path as String) == "/opt/gunbc/vm/firecracker-v1.16.1-x86_64"
+        && (f.fetched_sha256 as String) == "382a02a869e4d6d5cb14c40577f9545e8458021ea8b0b2d3fc10ec14d9c242e6"
+    }
+  }
+}
+
+// The host carries every file: settled, no write.
+test fn a_host_carrying_its_vm_files_settles() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => plan_is_settled(plan_pinned(d: d, pinned: matched_pinned(d: d)))
+  }
+}
+
+// An installed binary at other bytes plans exactly its reinstall.
+test fn an_installed_binary_with_the_wrong_sha_plans_a_reinstall() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let path = "/opt/gunbc/vm/firecracker-v1.16.1-aarch64"
+      let wrong = PinnedFileObserved { path: path as FilePath, present: ObservationEstablished { observed: true }, sha256: Present { value: ObservationEstablished { observed: "0000000000000000000000000000000000000000000000000000000000000000" } }, mode: Present { value: ObservationEstablished { observed: "755" } } }
+      only_pinned_write_for(plan_writes(plan_pinned(d: d, pinned: pinned_with(d: d, path: path, row: wrong))), path)
+    }
+  }
+}
+
+// A guest image the host does not carry plans exactly its install.
+test fn an_absent_guest_image_plans_its_install() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let path = "/opt/gunbc/vm/images/sha256/c61b6ff3b34cb3d393f9c7d8e274f11c356ca7346609532fcffa415bb7d62d70"
+      let absent = PinnedFileObserved { path: path as FilePath, present: ObservationEstablished { observed: false }, sha256: Absent, mode: Absent }
+      only_pinned_write_for(plan_writes(plan_pinned(d: d, pinned: pinned_with(d: d, path: path, row: absent))), path)
+    }
+  }
+}
+
+// The right bytes at another mode are drift too, with the same remedy.
+test fn a_pinned_file_at_another_mode_plans_its_install() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let path = "/opt/gunbc/vm/firecracker-v1.16.1-aarch64"
+      let loose = PinnedFileObserved { path: path as FilePath, present: ObservationEstablished { observed: true }, sha256: Present { value: ObservationEstablished { observed: "71ca0733576579a75cef268a8fd0ae0629b761b9844559c611f144132ac6038a" } }, mode: Present { value: ObservationEstablished { observed: "777" } } }
+      only_pinned_write_for(plan_writes(plan_pinned(d: d, pinned: pinned_with(d: d, path: path, row: loose))), path)
+    }
+  }
+}
+
+// An unread pinned file is an unknown, and the plan refuses; a file the observe never read is too.
+test fn an_unread_pinned_file_refuses() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let path = "/opt/gunbc/vm/firecracker-v1.16.1-aarch64"
+      let unread = PinnedFileObserved { path: path as FilePath, present: ObservationRefused { cause: ServingLegFailure { item: "pinned_file", cause: "ssh refused" } }, sha256: Absent, mode: Absent }
+      plan_is_refused(plan_pinned(d: d, pinned: pinned_with(d: d, path: path, row: unread)))
+        && plan_is_refused(plan_pinned(d: d, pinned: []))
+    }
+  }
+}
+
+// THE FETCH VERIFICATION: bytes that hash to anything but the pin refuse, naming both digests; only the
+// pinned digest proceeds.
+test fn a_sha_mismatch_on_fetch_refuses() -> Bool {
+  let pinned = "382a02a869e4d6d5cb14c40577f9545e8458021ea8b0b2d3fc10ec14d9c242e6"
+  let refused = match converge_pinned_digest_step(what: "fetched bytes", read: ObservationEstablished { observed: "ffff" }, want: pinned) {
+    StepFailed { cause: c } => string_contains(s: c, pattern: "refused") && string_contains(s: c, pattern: "ffff") && string_contains(s: c, pattern: pinned)
+    StepDone => false
+  }
+  let unread = match converge_pinned_digest_step(what: "fetched bytes", read: ObservationRefused { cause: ServingLegFailure { item: "sha", cause: "ssh refused" } }, want: pinned) {
+    StepFailed { cause: _ } => true
+    StepDone => false
+  }
+  let matched = match converge_pinned_digest_step(what: "fetched bytes", read: ObservationEstablished { observed: pinned }, want: pinned) {
+    StepDone => true
+    StepFailed { cause: _ } => false
+  }
+  refused && unread && matched
+}
+
+// An architecture with no Firecracker support has no rows, and the host is refused rather than settled.
+test fn an_unsupported_architecture_refuses_the_vm_files() -> Bool {
+  let refused = match vm_host_pinned_files(arch: Riscv64) {
+    VmHostFilesRefused { reason: _ } => true
+    VmHostFilesDeclared { files: _ } => false
+  }
+  let declared = match vm_host_pinned_files(arch: X86_64) {
+    VmHostFilesDeclared { files: fs } => length(fs) == 3
+    VmHostFilesRefused { reason: _ } => false
+  }
+  refused && declared
 }
 
 // ── InstallUserWorkSlice: the cap the reader reads ──
@@ -1532,7 +1893,8 @@ fn slice_uncapped_observed(d: RemoteBuildServingDesired, line: String) -> Servin
     user_work_slice_high: ObservationEstablished { observed: CgroupMemoryUnlimited },
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryUnlimited },
     user_manager_linger: ObservationEstablished { observed: true },
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
   
     serve_identity: Absent,
     )
@@ -1671,7 +2033,8 @@ fn slice_refused_max_observed(d: RemoteBuildServingDesired, line: String) -> Ser
     user_work_slice_high: ObservationEstablished { observed: CgroupMemoryUnlimited },
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryUnlimited },
     user_manager_linger: ObservationEstablished { observed: true },
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
   
     serve_identity: Absent,
     )
@@ -1777,7 +2140,8 @@ fn not_lingering_uncapped_observed(d: RemoteBuildServingDesired, line: String) -
     user_work_slice_high: ObservationEstablished { observed: CgroupMemoryUnlimited },
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryUnlimited },
     user_manager_linger: ObservationEstablished { observed: false },
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
   
     serve_identity: Absent,
     )
@@ -1803,7 +2167,8 @@ fn refused_linger_observed(d: RemoteBuildServingDesired, line: String) -> Servin
     user_work_slice_high: ObservationEstablished { observed: CgroupMemoryUnlimited },
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryUnlimited },
     user_manager_linger: ObservationRefused { cause: ServingLegFailure { item: "user_manager.linger", cause: "ssh refused" } },
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
   
     serve_identity: Absent,
     )
@@ -2214,7 +2579,8 @@ fn fully_matched_identity(d: RemoteBuildServingDesired, line: String, sidecar: O
     user_work_slice_high: settled_slice_high(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
   
   )
 }
@@ -2346,7 +2712,8 @@ fn fully_matched_native_identity(d: RemoteBuildServingDesired, line: String, sid
     user_work_slice_high: settled_slice_high(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
-    target_arch: est_s(native_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+    target_arch: est_s(native_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
   
   )
 }
@@ -2433,8 +2800,10 @@ test fn the_native_build_carries_the_single_cargo_package_authority() -> Bool {
 fn every_converge_action(d: RemoteBuildServingDesired) -> List<ConvergeAction> {
   [
     EnsureGroup { name: "gunbc-serve", gid: 900 },
-    EnsureAccount { name: "gunbc-serve", uid: 900, gid: 900, primary_group: "gunbc-serve", home: "/home/gunbc-serve", shell: "/bin/sh", supplementary: [] },
-    EnsureGroupMembership { group_name: "gunbc-serve", group_gid: 900, member: "gunbc-serve" },
+    EnsureAccount { name: "gunbc-serve", uid: 900, gid: 900, primary_group: "gunbc-serve", home: "/home/gunbc-serve", shell: "/bin/sh" },
+    EnsureGroupMembership { group_name: "gunbc-serve", member: "gunbc-serve" },
+    RestartUserManager { uid: 900, groups: ["kvm"] },
+    EnsurePinnedFile { file: PinnedUpstreamFile { url: "https://example.invalid/fc.tgz", fetched_sha256: "aaa", source: PinnedWholeFile, install_path: "/opt/gunbc/vm/fc", owner: "root", group: "root", mode: d.serve_binary_mode, directories: ["/opt/gunbc/vm"], directory_mode: d.serve_binary_mode } },
     EnsureDirectory { path: "/srv/gunbc/store", owner_user: "gunbc-serve", owner_group: "gunbc-serve", mode: d.serve_binary_mode },
     EnsureAuthorizedKeys { path: "/home/gunbc-serve/.ssh/authorized_keys", owner_user: "gunbc-serve", content: "ssh-ed25519 AAAAKEY gunbc-serve" },
     EnsureLedgerDirectory { path: "/srv/gunbc/ledger", owner_user: "gunbc-serve", owner_group: "gunbc-serve", mode: d.authorized_keys_mode },
@@ -2519,7 +2888,7 @@ fn fresh_host_proven_absent_slice_observed(d: RemoteBuildServingDesired) -> Serv
     elevation: est_elevation(),
     account_name: d.account_name,
     passwd: est_s(""),
-    group: est_s("root:x:0:\n"),
+    group: est_s("root:x:0:\nkvm:x:993:\n"),
     authorized_keys: est_s(""),
     store_root: est_absent(), store_staging: est_absent(), store_root_mode: store_mode_absent(), store_staging_mode: store_mode_absent(), serve_binary: est_absent(),
     scratch_root: est_absent(), scratch_root_mode: store_mode_absent(), compute_attempts: est_absent(),
@@ -2530,7 +2899,8 @@ fn fresh_host_proven_absent_slice_observed(d: RemoteBuildServingDesired) -> Serv
     user_work_slice_high: ObservationEstablished { observed: CgroupMemoryUnlimited },
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryUnlimited },
     user_manager_linger: ObservationEstablished { observed: false },
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
     serve_identity: Absent,
     )
 }
@@ -2606,7 +2976,8 @@ fn all_slice_refused_account_present_observed(d: RemoteBuildServingDesired, line
     user_work_slice_high: ObservationRefused { cause: ServingLegFailure { item: "user_work.slice", cause: "systemctl refused, account present" } },
     user_work_slice_swap: ObservationRefused { cause: ServingLegFailure { item: "user_work.slice", cause: "systemctl refused, account present" } },
     user_manager_linger: ObservationEstablished { observed: true },
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
     serve_identity: Absent,
     )
 }
@@ -2649,7 +3020,8 @@ fn refused_passwd_settled_slice_observed(d: RemoteBuildServingDesired, line: Str
     user_work_slice_high: settled_slice_high(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
     serve_identity: Absent,
     )
 }
@@ -2768,7 +3140,7 @@ fn fresh_absent_observed_refused_toolchain(dline: String, d: RemoteBuildServingD
     elevation: est_elevation(),
     account_name: d.account_name,
     passwd: est_s(""),
-    group: est_s("root:x:0:\n"),
+    group: est_s("root:x:0:\nkvm:x:993:\n"),
     authorized_keys: est_s(""),
     store_root: est_absent(), store_staging: est_absent(), store_root_mode: store_mode_absent(), store_staging_mode: store_mode_absent(), serve_binary: est_absent(),
     scratch_root: est_absent(), scratch_root_mode: store_mode_absent(), compute_attempts: est_absent(),
@@ -2779,7 +3151,8 @@ fn fresh_absent_observed_refused_toolchain(dline: String, d: RemoteBuildServingD
     user_work_slice_high: settled_slice_high(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: false },
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
     serve_identity: Absent,
     )
 }
@@ -2853,7 +3226,7 @@ fn fresh_absent_observed_at_arch(line: String, d: RemoteBuildServingDesired, arc
     elevation: est_elevation(),
     account_name: d.account_name,
     passwd: est_s(""),
-    group: est_s("root:x:0:\n"),
+    group: est_s("root:x:0:\nkvm:x:993:\n"),
     authorized_keys: est_s(""),
     store_root: est_absent(), store_staging: est_absent(), store_root_mode: store_mode_absent(), store_staging_mode: store_mode_absent(), serve_binary: est_absent(),
     scratch_root: est_absent(), scratch_root_mode: store_mode_absent(), compute_attempts: est_absent(),
@@ -2864,7 +3237,8 @@ fn fresh_absent_observed_at_arch(line: String, d: RemoteBuildServingDesired, arc
     user_work_slice_high: settled_slice_high(ceiling: user_work_slice_memory_max_for_host(host: d.host)),
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: false },
-    target_arch: est_s(arch), ledger_rows: matched_ledger(d: d),
+    user_manager_groups: manager_groups_ok(),
+    target_arch: est_s(arch), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
     serve_identity: Absent,
     )
 }
@@ -2887,9 +3261,8 @@ fn converge_named_principal(w: ConvergeAction) -> List<String> {
 fn converge_created_principal(w: ConvergeAction) -> List<String> {
   match w {
     EnsureGroup { name: n, gid: _ } => [n]
-    EnsureAccount { name: n, uid: _, gid: _, primary_group: p, home: _, shell: _, supplementary: s } =>
-      concat(concat([n], [p]), map(s, x => x as String))
-    EnsureGroupMembership { group_name: gn, group_gid: _, member: m } => [gn, m]
+    EnsureAccount { name: n, uid: _, gid: _, primary_group: p, home: _, shell: _ } => [n, p]
+    EnsureGroupMembership { group_name: gn, member: m } => [gn, m]
     _ => []
   }
 }
@@ -2917,7 +3290,7 @@ fn candidate_plan_principals_all_grounded(host: HostIdentity) -> Bool {
         let ledger_owners = fold(d.ledger_dirs, init: no_principals, f: (acc, t) =>
           concat(acc, [owned_directory_owner(t: t).user as String, owned_directory_owner(t: t).group as String]))
         let grounded = concat(
-          concat(["root", d.account_name, d.account_group_name, d.group_name, d.ledger_service_user], ledger_owners),
+          concat(["root", d.account_name, d.account_group_name, fleet_posix_compute_ledger_group_name as String, d.ledger_service_user], ledger_owners),
           fold(ws, init: no_principals, f: (acc, w) => concat(acc, converge_created_principal(w)))
         )
         let named = fold(ws, init: no_principals, f: (acc, w) => concat(acc, converge_named_principal(w)))
@@ -3064,6 +3437,26 @@ fn run_remote_build_serving_converge_witness() -> ProcessExit {
     check_or_name(name: "the_apply_receipt_names_applied_arms_then_the_refusal", held: the_apply_receipt_names_applied_arms_then_the_refusal()),
     check_or_name(name: "a_refusal_with_no_applied_arm_is_a_different_receipt", held: a_refusal_with_no_applied_arm_is_a_different_receipt()),
     check_or_name(name: "ledger_group_extra_member_is_unhandled_not_planned", held: ledger_group_extra_member_is_unhandled_not_planned()),
+    check_or_name(name: "an_existing_account_missing_kvm_plans_the_membership_write", held: an_existing_account_missing_kvm_plans_the_membership_write()),
+    check_or_name(name: "a_host_without_kvm_refuses_rather_than_creating_it", held: a_host_without_kvm_refuses_rather_than_creating_it()),
+    check_or_name(name: "kvm_members_we_did_not_declare_are_not_drift", held: kvm_members_we_did_not_declare_are_not_drift()),
+    check_or_name(name: "a_stale_manager_credential_plans_a_restart", held: a_stale_manager_credential_plans_a_restart()),
+    check_or_name(name: "a_stale_manager_with_a_live_work_unit_is_not_restarted", held: a_stale_manager_with_a_live_work_unit_is_not_restarted()),
+    check_or_name(name: "a_stale_manager_with_an_unread_unit_listing_is_not_restarted", held: a_stale_manager_with_an_unread_unit_listing_is_not_restarted()),
+    check_or_name(name: "a_manager_that_is_not_running_is_not_stale", held: a_manager_that_is_not_running_is_not_stale()),
+    check_or_name(name: "an_unread_manager_credential_refuses", held: an_unread_manager_credential_refuses()),
+    check_or_name(name: "a_work_unit_that_cannot_open_kvm_refuses_the_host", held: a_work_unit_that_cannot_open_kvm_refuses_the_host()),
+    check_or_name(name: "an_unread_kvm_probe_refuses", held: an_unread_kvm_probe_refuses()),
+    check_or_name(name: "the_account_sessions_reading_never_reads_a_failure_as_idle", held: the_account_sessions_reading_never_reads_a_failure_as_idle()),
+    check_or_name(name: "the_vm_host_files_are_the_hosts_architecture_rows", held: the_vm_host_files_are_the_hosts_architecture_rows()),
+    check_or_name(name: "an_x86_64_host_gets_the_x86_64_firecracker", held: an_x86_64_host_gets_the_x86_64_firecracker()),
+    check_or_name(name: "a_host_carrying_its_vm_files_settles", held: a_host_carrying_its_vm_files_settles()),
+    check_or_name(name: "an_installed_binary_with_the_wrong_sha_plans_a_reinstall", held: an_installed_binary_with_the_wrong_sha_plans_a_reinstall()),
+    check_or_name(name: "an_absent_guest_image_plans_its_install", held: an_absent_guest_image_plans_its_install()),
+    check_or_name(name: "a_pinned_file_at_another_mode_plans_its_install", held: a_pinned_file_at_another_mode_plans_its_install()),
+    check_or_name(name: "an_unread_pinned_file_refuses", held: an_unread_pinned_file_refuses()),
+    check_or_name(name: "a_sha_mismatch_on_fetch_refuses", held: a_sha_mismatch_on_fetch_refuses()),
+    check_or_name(name: "an_unsupported_architecture_refuses_the_vm_files", held: an_unsupported_architecture_refuses_the_vm_files()),
     check_or_name(name: "uncapped_slice_plans_exactly_one_install_leg", held: uncapped_slice_plans_exactly_one_install_leg()),
     check_or_name(name: "install_slice_names_the_readers_unit", held: install_slice_names_the_readers_unit()),
     check_or_name(name: "install_slice_carries_ceiling_swap_floor_and_unit", held: install_slice_carries_ceiling_swap_floor_and_unit()),

@@ -92,3 +92,27 @@ fn loginctl_linger_reading(exit_code: Int, stdout: String, stderr: String) -> Lo
     LoginctlLingerUnread { cause: join(["loginctl show-user exit ", to_string(value: exit_code), ": stdout=", line, " stderr=", trim(s: stderr)], "") }
   }
 }
+
+// THE ACCOUNT'S LIVE LOGIN SESSIONS: `loginctl show-user <subject> --property=Sessions` prints
+// `Sessions=<id> <id> ...` (empty after the `=` when none). An account that is neither logged in nor
+// lingering has no user record, and loginctl says so on stderr, which is the proven answer "no session".
+// Every ssh connection that runs a forced command opens one through pam_systemd, so this is how a reader
+// learns whether a request is in flight under the account.
+fn loginctl_show_user_sessions_command(subject: NonEmptyStr) -> ArgvCommand {
+  argv_command(program: loginctl_path_resolved_program(), arguments: [loginctl_show_user_verb as String, subject as String, "--property=Sessions"])
+}
+
+type LoginctlSessionsReading
+  = LoginctlSessions { sessions: List<String> }
+  | LoginctlSessionsUnread { cause: String }
+
+fn loginctl_sessions_reading(exit_code: Int, stdout: String, stderr: String) -> LoginctlSessionsReading {
+  let line = trim(s: stdout)
+  if exit_code == 0 && starts_with(s: line, prefix: "Sessions=") {
+    LoginctlSessions { sessions: filter(split(s: replace(s: line, from: "Sessions=", to: ""), delimiter: " "), w => w != "") }
+  } else if exit_code != 0 && string_contains(s: stderr, pattern: "is not logged in or lingering") {
+    LoginctlSessions { sessions: [] }
+  } else {
+    LoginctlSessionsUnread { cause: join(["loginctl show-user exit ", to_string(value: exit_code), ": stdout=", line, " stderr=", trim(s: stderr)], "") }
+  }
+}

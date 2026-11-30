@@ -1,0 +1,130 @@
+module gunbc.compute.vm_host_files
+
+import std.types { String, NonEmptyStr, FilePath, List }
+import std.optional { Present, Absent }
+import extdeps.access.posix { FileMode, file_mode_of_octal_text }
+import extdeps.toolchain.types { Architecture, Aarch64, X86_64 }
+import extdeps.virtualization.firecracker {
+  FirecrackerArch, FirecrackerAarch64, FirecrackerX86_64, FirecrackerRelease,
+  firecracker_release_for, firecracker_release_download_url, firecracker_release_binary_path_in_tarball,
+  firecracker_release_tarball_sha256_for,
+}
+import gunbc.compute.vm_host_layout { vm_host_root, vm_firecracker_binary_path, vm_guest_image_path }
+import gunbc.compute.vm_guest_artifacts {
+  GuestBaseArtifact, ArtifactDigestPinned, ArtifactDigestUnpinned, ArtifactDigestNotPinnable,
+  vm_guest_kernel_for, vm_guest_rootfs_for,
+}
+import gunbc.host.pinned_upstream_file {
+  PinnedUpstreamFile, PinnedWholeFile, PinnedArchiveMember, MeasuredFromVerifiedArchive,
+  pinned_file_sha256_hex, pinned_file_parent,
+}
+
+// THE FILES A HOST MUST CARRY TO RUN A BUILD MICROVM, as pinned-upstream-file rows: the Firecracker binary
+// for the host's architecture, and the guest kernel and rootfs it boots. Every fact comes from its owner:
+// the release and its published tarball digest from extdeps.virtualization.firecracker, the guest pins from
+// gunbc.compute.vm_guest_artifacts, the paths from gunbc.compute.vm_host_layout. This module adds only
+// the member digests (a measurement of this repository, below) and the owner and modes the layout states
+// (root-owned, directories 0755, the binary 0755, images 0644). The consumer is the remote-build serving
+// converge (gunbc.compute.remote_build_serving_setup), which observes each row by one sha256 per path and
+// installs a row through EnsurePinnedFile.
+
+type VmHostFiles
+  = VmHostFilesDeclared { files: List<PinnedUpstreamFile> }
+  | VmHostFilesRefused { reason: String }
+
+// THE FIRECRACKER BINARY'S OWN DIGEST, per architecture. Upstream publishes the tarball digest only, so
+// these are measured: the tarball was fetched, matched firecracker_release_tarball_sha256_for, and the
+// member was extracted and hashed, on srv2 on 2026-11-29.
+fn vm_firecracker_member_sha256(arch: FirecrackerArch) -> NonEmptyStr {
+  match arch {
+    FirecrackerAarch64 => "71ca0733576579a75cef268a8fd0ae0629b761b9844559c611f144132ac6038a" as NonEmptyStr
+    FirecrackerX86_64 => "2fd0171309af7e24cf8dafc8a6f921c1434c49b5f9349bb996b7ed0a4deb8aa7" as NonEmptyStr
+  }
+}
+
+data vm_firecracker_member_measured_from: NonEmptyStr = "srv2: the upstream tarball, verified against its published sha256, member extracted and hashed (rb-host-setup-ensures)"
+
+data vm_firecracker_member_measured_on: NonEmptyStr = "2026-11-29"
+
+// The host architecture as Firecracker names it; none for an architecture Firecracker does not support.
+fn vm_firecracker_arch_of(arch: Architecture) -> FirecrackerArch? {
+  match arch {
+    Aarch64 => Present { value: FirecrackerAarch64 }
+    X86_64 => Present { value: FirecrackerX86_64 }
+    _ => none
+  }
+}
+
+fn vm_root_owner() -> NonEmptyStr { "root" as NonEmptyStr }
+
+fn vm_mode(octal: String) -> FileMode? { file_mode_of_octal_text(text: octal) }
+
+fn vm_firecracker_row(rel: FirecrackerRelease, arch: FirecrackerArch, binary_mode: FileMode, dir_mode: FileMode) -> PinnedUpstreamFile {
+  PinnedUpstreamFile {
+    url: firecracker_release_download_url(rel: rel) as NonEmptyStr,
+    fetched_sha256: firecracker_release_tarball_sha256_for(arch: arch),
+    source: PinnedArchiveMember {
+      member: firecracker_release_binary_path_in_tarball(rel: rel) as NonEmptyStr,
+      member_sha256: vm_firecracker_member_sha256(arch: arch),
+      member_digest_standing: MeasuredFromVerifiedArchive { measured_on: vm_firecracker_member_measured_on, measured_from: vm_firecracker_member_measured_from },
+    },
+    install_path: vm_firecracker_binary_path(rel: rel),
+    owner: vm_root_owner(),
+    group: vm_root_owner(),
+    mode: binary_mode,
+    directories: [vm_host_root],
+    directory_mode: dir_mode,
+  }
+}
+
+// A guest image row, or the reason it cannot be one: only a sha256-PINNED artifact becomes a row. An
+// unpinned or unpinnable artifact refuses; nothing installs bytes no pin names.
+fn vm_guest_image_row(a: GuestBaseArtifact, image_mode: FileMode, dir_mode: FileMode) -> PinnedUpstreamFile? {
+  match a.integrity {
+    ArtifactDigestPinned { digest: d, provenance: _ } => match pinned_file_sha256_hex(d: d) {
+      Absent => none
+      Present { value: hex } => {
+        let path = vm_guest_image_path(digest: d)
+        let alg_dir = pinned_file_parent(path: path as String)
+        let images_dir = pinned_file_parent(path: alg_dir)
+        Present { value: PinnedUpstreamFile {
+          url: a.url,
+          fetched_sha256: hex,
+          source: PinnedWholeFile,
+          install_path: path,
+          owner: vm_root_owner(),
+          group: vm_root_owner(),
+          mode: image_mode,
+          directories: [vm_host_root, images_dir as FilePath, alg_dir as FilePath],
+          directory_mode: dir_mode,
+        } }
+      }
+    }
+    ArtifactDigestUnpinned { cause: _ } => none
+    ArtifactDigestNotPinnable { cause: _ } => none
+  }
+}
+
+// THE ROWS FOR A HOST ARCHITECTURE. Refused, never partial: a host whose Firecracker release or a guest pin
+// is missing gets no rows, so the converge refuses the host rather than settling it on half a VM.
+fn vm_host_pinned_files(arch: Architecture) -> VmHostFiles {
+  match vm_firecracker_arch_of(arch: arch) {
+    Absent => VmHostFilesRefused { reason: "Firecracker supports no guest on this host architecture" }
+    Present { value: fa } => match firecracker_release_for(arch: fa) {
+      Absent => VmHostFilesRefused { reason: "no Firecracker release row is cited for this architecture" }
+      Present { value: fc_rel } => match vm_mode(octal: "0755") {
+        Absent => VmHostFilesRefused { reason: "the declared 0755 mode does not parse" }
+        Present { value: m755 } => match vm_mode(octal: "0644") {
+          Absent => VmHostFilesRefused { reason: "the declared 0644 mode does not parse" }
+          Present { value: m644 } => match vm_guest_image_row(a: vm_guest_kernel_for(arch: fa), image_mode: m644, dir_mode: m755) {
+            Absent => VmHostFilesRefused { reason: "the guest kernel for this architecture carries no sha256 pin" }
+            Present { value: kernel } => match vm_guest_image_row(a: vm_guest_rootfs_for(arch: fa), image_mode: m644, dir_mode: m755) {
+              Absent => VmHostFilesRefused { reason: "the guest rootfs for this architecture carries no sha256 pin" }
+              Present { value: rootfs } => VmHostFilesDeclared { files: [vm_firecracker_row(rel: fc_rel, arch: fa, binary_mode: m755, dir_mode: m755), kernel, rootfs] }
+            }
+          }
+        }
+      }
+    }
+  }
+}

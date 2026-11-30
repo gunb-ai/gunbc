@@ -29,12 +29,12 @@ fn groupadd_with_gid_argv(name: NonEmptyStr, gid: Int) -> List<String> {
   [groupadd_binary_path as String, "-g", to_string(gid), "--", name as String]
 }
 
-// useradd(8) -m -u -g -s -d [-G]: create ACCOUNT with the declared uid, primary gid, shell and HOME
-// (-m seeds it from /etc/skel), plus the declared SUPPLEMENTARY groups as one comma list (useradd
-// takes -G once).
-fn useradd_declared_account_argv(name: NonEmptyStr, uid: Int, gid: Int, shell: NonEmptyStr, home: NonEmptyStr, supplementary: List<NonEmptyStr>) -> List<String> {
-  let extras = if length(supplementary) == 0 { [] } else { ["-G", join(map(supplementary, g => g as String), ",")] }
-  concat([useradd_binary_path as String, "-m", "-u", to_string(uid), "-g", to_string(gid), "-s", shell as String, "-d", home as String], concat(extras, ["--", name as String]))
+// useradd(8) -m -u -g -s -d: create ACCOUNT with the declared uid, primary gid, shell and HOME (-m seeds
+// it from /etc/skel). Supplementary groups are NOT set here: membership is its own fact, ensured on every
+// run by usermod -aG below, so a group the account gains after creation is converged by the same write
+// that converges it at creation.
+fn useradd_declared_account_argv(name: NonEmptyStr, uid: Int, gid: Int, shell: NonEmptyStr, home: NonEmptyStr) -> List<String> {
+  [useradd_binary_path as String, "-m", "-u", to_string(uid), "-g", to_string(gid), "-s", shell as String, "-d", home as String, "--", name as String]
 }
 
 // usermod(8) -aG GROUP LOGIN: append one supplementary membership; -a keeps the member's other groups.

@@ -25,7 +25,7 @@ module gunbc.compute.remote_build_serving_setup
 
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
-import std.list { first_where, distinct_by_key }
+import std.list { first_where, distinct_by_key, list_member }
 import std.algebra { trim, skip, non_empty_to_list }
 import extdeps.linux.etc_group { etc_group_entries, etc_group_entry_named, etc_group_name_of, EtcGroupEntry }
 import extdeps.tools.uname { uname_linux_machine_architecture }
@@ -39,9 +39,9 @@ import gunbc.roadmap.roadmap_dashboard_instance { capacity_ledger_directory_owne
 import gunbc.fleet.fleet_posix_accounts {
   fleet_posix_remote_build_user,
   fleet_posix_remote_build_home,
-  fleet_posix_compute_ledger_group_name,
-  fleet_posix_compute_ledger_group_gid,
+  fleet_posix_compute_ledger_group,
   fleet_posix_remote_build_supplementary_groups,
+  FleetPosixGroup, FleetOwnedGroup, HostOwnedGroup,
 }
 import gunbc.compute.remote_build_serving_identity {
   remote_build_serving_instance,
@@ -65,6 +65,8 @@ import std.measure { ByteSize, byte_size_count }
 import gunbc.owned_directory { OwnedDirectoryTarget, owned_directory_owner, owned_directory_path, owned_directory_mode, owned_directory_mode_matches, OwnedDirectoryMode, OwnedDirectoryModeResolved, OwnedDirectoryModeRefused }
 import extdeps.access.posix { file_mode_of_octal_text, file_mode_octal, FileMode, PosixLoginShell, LoginShellObserved, LoginShellUnobserved }
 import gunbc.compute.remote_build_serve { remote_build_render_entry, RemoteBuildEntryRendered }
+import gunbc.compute.vm_host_files { vm_host_pinned_files, VmHostFiles, VmHostFilesDeclared, VmHostFilesRefused }
+import gunbc.host.pinned_upstream_file { PinnedUpstreamFile, pinned_file_installed_sha256 }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7 }
 import extdeps.ssh.keys { authorized_key_entry_line }
 import std.goal_assessment {
@@ -119,12 +121,38 @@ type ServingDeviation
   = PresentAbsent { item: String }
   | AccountUidMismatch { desired: Int, observed: Int? }
   | AccountGidMismatch { desired: Int, observed: Int? }
-  | GroupMembersMismatch { desired: List<String>, observed: List<String>? }
-  // The two required groups (the account's primary group, and the ledger group) as OBSERVED for
-  // presence and gid. Absent is a proven absence the apply may create (groupadd at the declared gid);
-  // a group present at the wrong gid, or a declared gid already held by a different name, is NOT
-  // auto-fixable — those become unhandled so the run refuses rather than fabricating a gid (fail_closed).
+  // ONE DECLARED MEMBERSHIP ROW (group, member) that /etc/group does not list. Judged per row on every
+  // run, for an existing account exactly as for a fresh one, so a group added to the roster after the
+  // account was created is converged rather than left to useradd's one-time -G (the removed second
+  // authority). The remedy is usermod -aG for that row.
+  | GroupMemberAbsent { group: String, member: String }
+  // Members of a group WE OWN that no declared row names. An owned group's declared rows are its closed
+  // member set, so this is drift; but removing a member is NOT modelled. The converge keeps no record of
+  // the memberships it wrote, so it cannot tell a member it once declared from one a person added (B4:
+  // a human decides). It is unhandled and the apply refuses. The removal trigger is a durable record of
+  // the memberships this converge wrote. A host-owned group's other members are not ours and mint nothing.
+  | GroupMembersUndeclared { group: String, members: List<String> }
+  // A HOST-OWNED group (gunbc.fleet.fleet_posix_accounts HostOwnedGroup, e.g. kvm) that /etc/group does
+  // not carry. It is never created: the OS owns its gid. Unhandled, so the apply refuses the host.
+  | HostGroupAbsent { name: String }
+  // The serving account's RUNNING user manager does not hold a declared group, though /etc/group may.
+  // Supplementary groups are fixed when a process tree starts (initgroups), so a manager that predates a
+  // usermod -aG keeps its old credential, and every --user unit it spawns (the compute and VM units) runs
+  // without the group: /dev/kvm stays EACCES while /etc/group reads settled. The remedy restarts the
+  // manager after the membership write, and only when no seat is held, because a restart ends every unit
+  // the manager runs.
+  | UserManagerGroupsStale { missing: List<String>, restart: UserManagerRestartStanding }
+  // The groups a membership row needs (the account's primary group, and every OWNED group a row names)
+  // as OBSERVED for presence and gid. Absent is a proven absence the apply may create (groupadd at the
+  // declared gid); a group present at the wrong gid, or a declared gid already held by a different name, is
+  // NOT auto-fixable. Those become unhandled so the run refuses rather than fabricating a gid (fail_closed).
   | GroupAbsent { name: String }
+  // A PINNED UPSTREAM FILE (gunbc.host.pinned_upstream_file) the host does not carry, or carries with other
+  // bytes or another mode. Each remedy is EnsurePinnedFile for that row: fetch, verify the fetched sha256
+  // (any mismatch refuses), install, read back.
+  | PinnedFileAbsent { path: FilePath }
+  | PinnedFileDigestMismatch { path: FilePath, observed: String }
+  | PinnedFileModeMismatch { path: FilePath, declared: FileMode, observed: FileMode }
   | GroupGidMismatch { name: String, desired: Int, observed: Int }
   | GroupGidTaken { gid: Int, holder: String }
   | ForcedCommandMismatch { desired: String, observed: String? }
@@ -173,6 +201,45 @@ type ServingDeviation
   // the slice's cgroup -- an empty user slice under a non-lingering account is torn down before anything
   // can read it -- so the converge enables lingering on the account before it installs the slice.
   | UserManagerNotLingering { account_name: NonEmptyStr }
+  // A unit the account's current manager starts cannot open /dev/kvm. Unhandled: no write here owns the
+  // device node, so the host is refused rather than admitted as a VM host that cannot boot one.
+  | KvmUnreachableFromWorkUnit { account_name: String }
+
+// Whether restarting the serving user manager is admissible NOW, judged from the manager's own live units the
+// same observe read. A restart ends every unit the manager runs, so a live work unit (a compute seat;
+// gunbc.systemd_unit_names serving_manager_work_unit_prefixes) defers it, and the next run re-reads it: a
+// deferral is a refused apply, never a waiting state. Under the compute pool's release law
+// (gunbc.compute.host_capacity compute_build_release_law, FencedResource) a seat's unit lives at most its
+// term, so the deferral ends by itself. An unread listing is never admissible.
+//
+// THE RESTART ITSELF RUNS UNDER A HELD ADMISSION (gunbc.compute.remote_build_admission_hold, written by
+// converge_restart_user_manager): with the front door refusing new hand-offs, it re-checks that the
+// account has no login session (no request in flight) and no live work unit, and only then restarts.
+// What remains outside it is work started on the account by anything other than the front door.
+type UserManagerRestartStanding
+  = RestartAdmissible
+  | RestartWouldEndLiveUnits { units: List<String> }
+  | RestartUnjudged { reason: String }
+
+// ONE PINNED FILE AS OBSERVED: its presence, then (only under a confirmed-present file) its sha256 and its
+// stat octal mode. Keyed by path, so a desired row with no entry is an unknown, never an absence.
+type PinnedFileObserved {
+  path: FilePath
+  present: ObservationAttempt<Bool, ServingLegFailure>
+  sha256: ObservationAttempt<String, ServingLegFailure>?
+  mode: ObservationAttempt<String, ServingLegFailure>?
+}
+
+// The serving account's user manager credential as read from its own process: its MainPID's
+// /proc/<pid>/status Groups line. NotRunning (MainPID 0, or the account confirmed absent) means no
+// manager holds a stale credential; the next manager to start runs initgroups against the current
+// /etc/group.
+type UserManagerCredential
+  = UserManagerNotRunning
+  // live_work_units: the manager's live units with a work-unit prefix, the restart gate's reading.
+  // kvm_from_work_unit: whether a transient unit THIS manager starts can open /dev/kvm read-write, the
+  // end check membership and credential only predict (serving_leg_kvm_from_work_unit).
+  | UserManagerRunning { gids: List<Int>, live_work_units: ObservationAttempt<List<String>, ServingLegFailure>, kvm_from_work_unit: ObservationAttempt<Bool, ServingLegFailure> }
 
 // The serve binary's IDENTITY SIDECAR, as a READING -- never a string sentinel. Decoded ONCE by the
 // converge's observe caller of parse_serve_binary_identity (the single serve-side format authority), so
@@ -201,8 +268,14 @@ fn serving_deviation_item(dev: ServingDeviation) -> String {
     PresentAbsent { item } => item
     AccountUidMismatch { desired: _, observed: _ } => "account.uid"
     AccountGidMismatch { desired: _, observed: _ } => "account.gid"
-    GroupMembersMismatch { desired: _, observed: _ } => "group.members"
+    GroupMemberAbsent { group, member } => concat("group.", group, ".member.", member)
+    GroupMembersUndeclared { group, members: _ } => concat("group.", group, ".undeclared_members")
+    HostGroupAbsent { name } => concat("group.", name, ".host_owned")
+    UserManagerGroupsStale { missing: _, restart: _ } => "user_manager.groups"
     GroupAbsent { name } => concat("group.", name)
+    PinnedFileAbsent { path } => concat("pinned_file:", path as String)
+    PinnedFileDigestMismatch { path, observed: _ } => concat("pinned_file:", path as String, ".sha256")
+    PinnedFileModeMismatch { path, declared: _, observed: _ } => concat("pinned_file:", path as String, ".mode")
     GroupGidMismatch { name, desired: _, observed: _ } => concat("group.", name, ".gid")
     GroupGidTaken { gid: _, holder: _ } => "group.gid_taken"
     ForcedCommandMismatch { desired: _, observed: _ } => "authorized_keys.forced_command"
@@ -219,6 +292,7 @@ fn serving_deviation_item(dev: ServingDeviation) -> String {
     UserWorkSliceUncapped { unit_name, reason: _ } => concat("user_work.slice.", unit_name)
     ServeIdentityDrift { path: _, reason: _ } => "serve.binary.identity"
     UserManagerNotLingering { account_name: _ } => "user_manager.linger"
+    KvmUnreachableFromWorkUnit { account_name: _ } => "user_manager.kvm"
   }
 }
 
@@ -228,8 +302,12 @@ fn serving_deviation_item(dev: ServingDeviation) -> String {
 fn serving_opt_int_text(v: Int?) -> String {
   match v { Absent => "absent", Present { value: i } => to_string(i) }
 }
-fn serving_opt_names_text(v: List<String>?) -> String {
-  match v { Absent => "absent", Present { value: ms } => join(ms, ",") }
+fn user_manager_restart_standing_text(s: UserManagerRestartStanding) -> String {
+  match s {
+    RestartAdmissible => "restart admissible"
+    RestartWouldEndLiveUnits { units } => concat("restart deferred: live work units ", join(units, ","))
+    RestartUnjudged { reason } => concat("restart unjudged: ", reason)
+  }
 }
 // PR-1c: how the identity-sidecar drift reads on the converge plan receipt (this is the CONVERGE's own
 // receipt, which owns the write; the serve-side receipt is separate and renders, never parses).
@@ -247,8 +325,14 @@ fn serving_deviation_text(dev: ServingDeviation) -> String {
     PresentAbsent { item } => item
     AccountUidMismatch { desired, observed } => concat("account.uid (want ", to_string(desired), ", have ", serving_opt_int_text(observed), ")")
     AccountGidMismatch { desired, observed } => concat("account.gid (want ", to_string(desired), ", have ", serving_opt_int_text(observed), ")")
-    GroupMembersMismatch { desired, observed } => concat("group.members (want ", join(desired, ","), ", have ", serving_opt_names_text(observed), ")")
+    GroupMemberAbsent { group, member } => concat("group.", group, " (", member, " is not a member)")
+    GroupMembersUndeclared { group, members } => concat("group.", group, " (members no row declares: ", join(members, ","), "; removal is not modelled)")
+    HostGroupAbsent { name } => concat("group.", name, " (host-owned and absent; never created)")
+    UserManagerGroupsStale { missing, restart } => concat("user_manager.groups (the running manager lacks ", join(missing, ","), "; ", user_manager_restart_standing_text(s: restart), ")")
     GroupAbsent { name } => concat("group.", name, " (confirmed absent)")
+    PinnedFileAbsent { path } => concat(path as String, " (pinned file confirmed absent)")
+    PinnedFileDigestMismatch { path, observed } => concat(path as String, " (pinned file hashes ", observed, ")")
+    PinnedFileModeMismatch { path, declared, observed } => concat(path as String, " mode (want ", file_mode_octal(mode: declared), ", have ", file_mode_octal(mode: observed), ")")
     GroupGidMismatch { name, desired, observed } => concat("group.", name, " gid (want ", to_string(desired), ", have ", to_string(observed), ")")
     GroupGidTaken { gid, holder } => concat("gid ", to_string(gid), " already held by group ", holder)
     ForcedCommandMismatch { desired: _, observed: _ } => "authorized_keys.forced_command (value withheld from the receipt)"
@@ -264,6 +348,7 @@ fn serving_deviation_text(dev: ServingDeviation) -> String {
     ServeBinaryModeMismatch { path, declared, observed } => concat(path, " mode (want ", file_mode_octal(mode: declared), ", have ", file_mode_octal(mode: observed), ")")
     UserWorkSliceUncapped { unit_name, reason } => concat("user_work.slice (", unit_name, " not capped at the ceiling with swap forbidden: ", slice_cap_reason_text(reason: reason), ")")
     ServeIdentityDrift { path, reason } => concat((path as String), ".identity ", serve_identity_drift_reason_text(reason))
+    KvmUnreachableFromWorkUnit { account_name } => concat("user_manager.kvm (a unit started by ", account_name, "'s manager cannot open /dev/kvm read-write)")
     UserManagerNotLingering { account_name } => concat("user_manager.linger (", (account_name as String), " not lingering; the user manager must be live before the slice is installed)")
   }
 }
@@ -311,6 +396,52 @@ type ServingLedgerRowObserved {
 type ServingLedgerOutcome {
   deviations: List<ServingDeviation>
   unknowns: List<ServingUnknown>
+}
+
+// THE PINNED FILES, JUDGED: each desired row joined to its observed entry by install path. No entry, or an
+// unread leg, is an unknown; a confirmed-absent file, other bytes or another mode is a deviation whose remedy
+// is EnsurePinnedFile. Both chains come from one join, as the ledger compare's do.
+fn serving_pinned_files_judge(d: RemoteBuildServingDesired, rows: List<PinnedFileObserved>) -> ServingLedgerOutcome {
+  fold(d.pinned_files, init: ServingLedgerOutcome { deviations: [], unknowns: [] }, f: (acc, row) => {
+    let one = serving_pinned_file_outcome(f: row, rows: rows)
+    ServingLedgerOutcome { deviations: concat(acc.deviations, one.deviations), unknowns: concat(acc.unknowns, one.unknowns) }
+  })
+}
+
+fn serving_pinned_unknown(path: FilePath, cause: String) -> ServingLedgerOutcome {
+  ServingLedgerOutcome { deviations: [], unknowns: [ServingUnknown { item: concat("pinned_file:", path as String), cause: cause }] }
+}
+
+fn serving_pinned_file_outcome(f: PinnedUpstreamFile, rows: List<PinnedFileObserved>) -> ServingLedgerOutcome {
+  let path = f.install_path
+  match first_where(rows, keep: r => (r.path as String) == (path as String)) {
+    Absent => serving_pinned_unknown(path: path, cause: "the observe did not read this pinned file")
+    Present { value: r } => match r.present {
+      ObservationRefused { cause: c } => serving_pinned_unknown(path: path, cause: c.cause)
+      ObservationEstablished { observed: false } => ServingLedgerOutcome { deviations: [PinnedFileAbsent { path: path }], unknowns: [] }
+      ObservationEstablished { observed: true } => match r.sha256 {
+        Absent => serving_pinned_unknown(path: path, cause: "the sha256 leg was not read under a present file")
+        Present { value: ObservationRefused { cause: c } } => serving_pinned_unknown(path: path, cause: c.cause)
+        Present { value: ObservationEstablished { observed: h } } =>
+          if h != (pinned_file_installed_sha256(f: f) as String) {
+            ServingLedgerOutcome { deviations: [PinnedFileDigestMismatch { path: path, observed: h }], unknowns: [] }
+          } else {
+            match r.mode {
+              Absent => serving_pinned_unknown(path: path, cause: "the mode leg was not read under a present file")
+              Present { value: ObservationRefused { cause: c } } => serving_pinned_unknown(path: path, cause: c.cause)
+              Present { value: ObservationEstablished { observed: m } } => match file_mode_of_octal_text(text: m) {
+                Absent => serving_pinned_unknown(path: path, cause: concat("stat printed an unparseable mode: ", m))
+                Present { value: mode } => if file_mode_octal(mode: mode) == file_mode_octal(mode: f.mode) {
+                  ServingLedgerOutcome { deviations: [], unknowns: [] }
+                } else {
+                  ServingLedgerOutcome { deviations: [PinnedFileModeMismatch { path: path, declared: f.mode, observed: mode }], unknowns: [] }
+                }
+              }
+            }
+          }
+      }
+    }
+  }
 }
 
 // A VALUE leg that exists only UNDER a subject whose presence the observe CONFIRMED: with no subject
@@ -524,7 +655,7 @@ fn serving_subject_mode_check(leg: ServingSubjectValue, declared: FileMode, subj
 type ServingEvidence {
   account_uid: Int?
   account_gid: Int?
-  group_members: List<String>?
+  group_memberships: List<ServingGroupMembership>?
   authorized_keys_line: String?
   store_root_present: Bool?
   store_staging_present: Bool?
@@ -544,6 +675,30 @@ type ServingAssessment = GoalAssessment<ServingEvidence, ServingDeviation, Servi
 // desired state, per host
 // ---------------------------------------------------------------------------
 
+// ONE DESIRED MEMBERSHIP: this member holds this group.
+type ServingGroupMembership { group: FleetPosixGroup, member: String }
+
+// The rows for a host: the account in each of its declared groups, and the ledger's service user in the
+// ledger group. Deduped by (group, member), so a host whose ledger owner IS the account carries one row.
+fn serving_memberships(account: String, service_user: String) -> List<ServingGroupMembership> {
+  distinct_by_key(
+    concat(
+      map(fleet_posix_remote_build_supplementary_groups, g => ServingGroupMembership { group: g, member: account }),
+      [ServingGroupMembership { group: fleet_posix_compute_ledger_group, member: service_user }],
+    ),
+    m => concat(m.group.name as String, ":", m.member),
+  )
+}
+
+// The distinct groups the rows name, in row order.
+fn serving_membership_groups(d: RemoteBuildServingDesired) -> List<FleetPosixGroup> {
+  map(distinct_by_key(d.memberships, m => m.group.name as String), m => m.group)
+}
+
+fn serving_membership_members_of(d: RemoteBuildServingDesired, group: String) -> List<String> {
+  map(filter(d.memberships, m => (m.group.name as String) == group), m => m.member)
+}
+
 // The full desired state of the remote-build serving setup on ONE host. Built only
 // from the admitted model + a host identity; nothing here depends on SSH.
 type RemoteBuildServingDesired {
@@ -560,12 +715,14 @@ type RemoteBuildServingDesired {
   // group at the wrong gid and strands the host: review 95905 follow-up.
   account_group_name: String
   account_home: String
-  group_name: String
-  group_gid: Int
-  // gunbc-compute's required members: the host ledger's service user, then the account.
-  group_members: List<String>
-  // the account's supplementary groups, from the fleet's declared set.
-  supplementary_groups: List<NonEmptyStr>
+  // THE MEMBERSHIP ROWS, one per (group, member): every supplementary group the account declares
+  // (gunbc.fleet.fleet_posix_accounts fleet_posix_remote_build_supplementary_groups), plus the ledger
+  // group for the host ledger's service user. Each row is observed and ensured on every run; the group's
+  // ownership rides on the row's group, not on the write.
+  memberships: List<ServingGroupMembership>
+  // THE PINNED FILES A VM HOST CARRIES (gunbc.compute.vm_host_files): the Firecracker binary and the guest
+  // kernel and rootfs for the host's architecture, so every remote build host can run a build microVM.
+  pinned_files: List<PinnedUpstreamFile>
   // The login shell the account MUST carry, read off the account model
   // (gunbc.fleet.fleet_posix_accounts::fleet_posix_remote_build_user.shell). It is the single
   // authority: the apply's useradd spells it, and the observe checks it against the passwd
@@ -815,6 +972,19 @@ fn serving_store_mode_check(present: ObservationAttempt<Bool, ServingLegFailure>
   }
 }
 
+// THE VM HOST FILES FOR A HOST, from its execution class's architecture (gunbc.fabric.fabric_executor_class).
+// None when the host is unclassified or its architecture has no Firecracker release or guest pin: the
+// desired state is then absent and the plan refuses the host, rather than settling it without a VM.
+fn serving_vm_host_files(host: HostIdentity) -> List<PinnedUpstreamFile>? {
+  match executor_host_architecture(host: host) {
+    HostArchitectureUnclassified { host: _ } => none
+    HostArchitectureKnown { host: _, arch } => match vm_host_pinned_files(arch: arch) {
+      VmHostFilesDeclared { files } => Present { value: files }
+      VmHostFilesRefused { reason: _ } => none
+    }
+  }
+}
+
 fn remote_build_serving_desired(host: HostIdentity) -> RemoteBuildServingDesired? {
   let instance = remote_build_serving_instance(host: host)
   let home = fleet_posix_remote_build_home() as String
@@ -845,7 +1015,9 @@ fn remote_build_serving_desired(host: HostIdentity) -> RemoteBuildServingDesired
                 Absent => Absent
                 Present { value: serve_binary_dir_mode } => match serving_scratch_root_declared_mode() {
             Absent => Absent
-            Present { value: scratch_root_mode } => Present { value: {
+            Present { value: scratch_root_mode } => match serving_vm_host_files(host: host) {
+            Absent => none
+            Present { value: pinned_files } => Present { value: {
     host: host,
     account_name: fleet_posix_remote_build_user.name as String,
     account_uid: fleet_posix_remote_build_user.uid,
@@ -853,19 +1025,13 @@ fn remote_build_serving_desired(host: HostIdentity) -> RemoteBuildServingDesired
     account_group_name: fleet_posix_remote_build_user.name as String,
     account_home: home,
     account_shell: account_shell as String,
-    group_name: fleet_posix_compute_ledger_group_name as String,
-    group_gid: fleet_posix_compute_ledger_group_gid,
-    // The ledger's service user and the remote-build account are the two members. On a host with a
-    // dashboard instance the service user is the operator login, so this carries two distinct names.
-    // On a host whose ledger owner IS the remote-build account (no dashboard instance, off the legacy
-    // frontier), the service user and the account are the same name — dedupe so the observed group
-    // (which lists each member once) matches the desired count; an undeduped [gunbc-build, gunbc-build]
-    // would never settle (serving_group_deviations compares counts). See the serving setup witness's
-    // fresh_host_group_members_are_a_single_converge_ensured_principal, its settle control
-    // fresh_host_deduped_settles_against_the_single_observed_member, and red control
-    // a_undeduped_second_member_diverges_at_plan_time.
-    group_members: distinct_by_key([service_user, fleet_posix_remote_build_user.name as String], m => m),
-    supplementary_groups: fleet_posix_remote_build_supplementary_groups,
+    // The ledger group's rows are the account and the ledger's service user. On a host with a dashboard
+    // instance the service user is the operator login, so the group carries two distinct members. On a
+    // host whose ledger owner IS the remote-build account (no dashboard instance, off the legacy frontier)
+    // they are the same name, and serving_memberships dedupes the pair to one row. See the serving setup
+    // witness's fresh_host_group_members_are_a_single_converge_ensured_principal and its settle control
+    // fresh_host_deduped_settles_against_the_single_observed_member.
+    memberships: serving_memberships(account: fleet_posix_remote_build_user.name as String, service_user: service_user),
     ledger_dirs: ledger,
     ledger_service_user: service_user,
     cargo_home: concat(home, "/.cargo"),
@@ -905,7 +1071,8 @@ fn remote_build_serving_desired(host: HostIdentity) -> RemoteBuildServingDesired
     // drifting apart (single_authority / minimize_redundancy).
     compute_attempts_dir: compute_attempts_path(instance: instance) as String,
     forced_command_line: serving_forced_command_line(host: host),
-            } } } } }
+    pinned_files: pinned_files,
+            } } } } } }
           }
         }
       }
@@ -1011,11 +1178,16 @@ type ServingObserved {
   // manager is the precondition for the slice cgroup to exist; established-false licenses the enable-linger
   // write, established-true is settled, and a refused read is an unknown (never written toward).
   user_manager_linger: ObservationAttempt<Bool, ServingLegFailure>
+  // the serving user manager's own credential (its MainPID's Groups line), so a membership /etc/group
+  // carries but the running manager does not hold is drift (serving_user_manager_groups_deviations).
+  user_manager_groups: ObservationAttempt<UserManagerCredential, ServingLegFailure>
   // the host_capacity ledger, read per row: one entry per ledger directory the observe read,
   // keyed BY PATH. A desired row with NO entry here is an unknown (nobody read it), NOT an
   // absence -- absence is proven only by a leg established to the empty string (stat 'No such
   // file'). Typed per field so no joined wire format is minted for the comparator to re-parse.
   ledger_rows: List<ServingLedgerRowObserved>
+  // the pinned VM host files, one entry per desired row the observe read (serving_pinned_file_outcome).
+  pinned_files: List<PinnedFileObserved>
 }
 
 // ---------------------------------------------------------------------------
@@ -1062,20 +1234,33 @@ fn serving_account_deviations(d: RemoteBuildServingDesired, passwd: ObservationA
   }
 }
 
-// The ledger group must list EXACTLY the required members (service user + account): same
-// membership and same count. Established-but-absent is proven absence; established-wrong
-// (an extra or missing member) is proven drift; a REFUSED /etc/group read yields nothing.
+// THE MEMBERSHIP ROWS, judged against one SUCCESSFULLY-read /etc/group, on every run. Each declared row
+// whose member the group does not list is a GroupMemberAbsent (the remedy adds that row); a group absent
+// from /etc/group lists nobody, so its rows are absent too, and the group's own presence deviation
+// (serving_group_presence_deviations) decides whether that absence is a write (owned) or a refusal
+// (host-owned). Only a group WE OWN is judged for members no row declares. A REFUSED read yields nothing:
+// the leg's refusal is an unknown.
 fn serving_group_deviations(d: RemoteBuildServingDesired, group: ObservationAttempt<String, ServingLegFailure>) -> List<ServingDeviation> {
   match group {
     ObservationRefused { cause: _ } => []
-    ObservationEstablished { observed: t } =>
-      match serving_group_members(text: Present { value: t }, name: d.group_name) {
-        Absent => [GroupMembersMismatch { desired: d.group_members, observed: none }]
-        Present { value: ms } => match all(d.group_members, m => any(ms, o => o == m)) && count(ms) == count(d.group_members) {
-          true => []
-          false => [GroupMembersMismatch { desired: d.group_members, observed: Present { value: ms } }]
+    ObservationEstablished { observed: t } => {
+      let absent = flat_map(d.memberships, m => match serving_group_members(text: Present { value: t }, name: m.group.name as String) {
+        Absent => [GroupMemberAbsent { group: m.group.name as String, member: m.member }]
+        Present { value: ms } => if any(ms, o => o == m.member) { [] } else { [GroupMemberAbsent { group: m.group.name as String, member: m.member }] }
+      })
+      let undeclared = flat_map(serving_membership_groups(d: d), g => match g.ownership {
+        HostOwnedGroup => []
+        FleetOwnedGroup { gid: _ } => match serving_group_members(text: Present { value: t }, name: g.name as String) {
+          Absent => []
+          Present { value: ms } => {
+            let declared = serving_membership_members_of(d: d, group: g.name as String)
+            let extra = filter(ms, o => list_member(xs: declared, x: o, eq: (x, y) => x == y) == false)
+            if count(extra) == 0 { [] } else { [GroupMembersUndeclared { group: g.name as String, members: extra }] }
+          }
         }
-      }
+      })
+      concat(absent, undeclared)
+    }
   }
 }
 
@@ -1109,7 +1294,13 @@ fn serving_group_presence_deviations(d: RemoteBuildServingDesired, group: Observ
       let entries = etc_group_entries(text: t)
       concat(
         serving_group_presence(name: d.account_group_name, gid: d.account_gid, entries: entries),
-        serving_group_presence(name: d.group_name, gid: d.group_gid, entries: entries),
+        flat_map(serving_membership_groups(d: d), g => match g.ownership {
+          FleetOwnedGroup { gid } => serving_group_presence(name: g.name as String, gid: gid, entries: entries)
+          HostOwnedGroup => match etc_group_entry_named(entries: entries, name: g.name) {
+            Present { value: _ } => []
+            Absent => [HostGroupAbsent { name: g.name as String }]
+          }
+        }),
       )
     }
   }
@@ -1306,6 +1497,68 @@ fn serving_user_manager_linger_deviations(d: RemoteBuildServingDesired, o: Servi
   }
 }
 
+// The gid a declared group runs under on THIS host: an owned group's declared gid, or a host-owned
+// group's gid as /etc/group carries it. none when the group is absent there; that group's presence
+// deviation owns the drift, and the credential comparison skips it rather than guessing a gid.
+fn serving_group_gid_here(g: FleetPosixGroup, entries: List<EtcGroupEntry>) -> Int? {
+  match g.ownership {
+    FleetOwnedGroup { gid } => Present { value: gid }
+    HostOwnedGroup => match etc_group_entry_named(entries: entries, name: g.name) {
+      Present { value: e } => Present { value: e.gid }
+      Absent => Absent
+    }
+  }
+}
+
+// Whether a restart of the user manager would end a live work unit, from the manager's own unit listing.
+fn serving_user_manager_restart_standing(units: ObservationAttempt<List<String>, ServingLegFailure>) -> UserManagerRestartStanding {
+  match units {
+    ObservationRefused { cause: c } => RestartUnjudged { reason: concat("the manager's unit listing was not read: ", c.cause) }
+    ObservationEstablished { observed: live } => if count(live) == 0 { RestartAdmissible } else { RestartWouldEndLiveUnits { units: live } }
+  }
+}
+
+// THE EFFECTIVE CREDENTIAL, not only /etc/group. The account's rows name groups; the running user manager
+// must HOLD each one, because every --user unit inherits the manager's supplementary groups. A manager that
+// is not running mints nothing (the next one starts with the current groups). An unread /etc/group or
+// credential mints nothing here; each is an unknown.
+fn serving_user_manager_groups_deviations(d: RemoteBuildServingDesired, o: ServingObserved) -> List<ServingDeviation> {
+  match o.group {
+    ObservationRefused { cause: _ } => []
+    ObservationEstablished { observed: t } => match o.user_manager_groups {
+      ObservationRefused { cause: _ } => []
+      ObservationEstablished { observed: UserManagerNotRunning } => []
+      ObservationEstablished { observed: UserManagerRunning { gids, live_work_units, kvm_from_work_unit } } => {
+        let entries = etc_group_entries(text: t)
+        let account_groups = map(filter(d.memberships, m => m.member == d.account_name), m => m.group)
+        let missing = flat_map(account_groups, g => match serving_group_gid_here(g: g, entries: entries) {
+          Absent => []
+          Present { value: gid } => if any(gids, h => h == gid) { [] } else { [g.name as String] }
+        })
+        // A current credential must also WORK: a unit the manager starts opens /dev/kvm. A unit that cannot,
+        // under a manager that holds every group, is a host fact this converge cannot write (the device's
+        // owner and mode are udev's), so it is unhandled and refuses the host. A stale credential is the
+        // restart's to fix first; the restart reads the same probe back.
+        if count(missing) == 0 {
+          match kvm_from_work_unit {
+            ObservationEstablished { observed: true } => []
+            ObservationEstablished { observed: false } => [KvmUnreachableFromWorkUnit { account_name: d.account_name }]
+            ObservationRefused { cause: _ } => []
+          }
+        } else { [UserManagerGroupsStale { missing: missing, restart: serving_user_manager_restart_standing(units: live_work_units) }] }
+      }
+    }
+  }
+}
+
+fn serving_user_manager_groups_unknowns(o: ServingObserved) -> List<ServingUnknown> {
+  match o.user_manager_groups {
+    ObservationEstablished { observed: UserManagerRunning { gids: _, live_work_units: _, kvm_from_work_unit: ObservationRefused { cause: c } } } => [ServingUnknown { item: "user_manager.kvm", cause: c.cause }]
+    ObservationEstablished { observed: _ } => []
+    ObservationRefused { cause: c } => [ServingUnknown { item: "user_manager.groups", cause: c.cause }]
+  }
+}
+
 // The unknown the user-manager leg contributes when the linger state could not be read at all: the host is
 // indeterminate and no write is made toward it, exactly as every other refused serving leg.
 fn serving_user_manager_linger_unknowns(d: RemoteBuildServingDesired, o: ServingObserved) -> List<ServingUnknown> {
@@ -1404,7 +1657,7 @@ fn serving_assess_inner(d: RemoteBuildServingDesired, o: ServingObserved, pin: S
               serving_account_deviations(d: d, passwd: o.passwd),
               serving_user_work_slice_deviations(d: d, o: o),
             ),
-            serving_user_manager_linger_deviations(d: d, o: o),
+            concat(serving_user_manager_linger_deviations(d: d, o: o), serving_user_manager_groups_deviations(d: d, o: o)),
           ),
           concat(serving_group_deviations(d: d, group: o.group), serving_group_presence_deviations(d: d, group: o.group)),
         ),
@@ -1503,6 +1756,7 @@ fn serving_assess_inner(d: RemoteBuildServingDesired, o: ServingObserved, pin: S
       )
       // the ledger, joined to the observe's per-row reads by path (see serving_ledger_judge).
       let ledger = serving_ledger_judge(d: d, rows: o.ledger_rows)
+      let pinned = serving_pinned_files_judge(d: d, rows: o.pinned_files)
       // The two added desired-state facts (review 95935), each folded through its own check coproduct
       // so assess never re-derives the octal/shell compare. The account shell drifts as an UNHANDLED
       // deviation (never a usermod); a store directory's mode drifts toward EnsureDirectory at the
@@ -1576,7 +1830,10 @@ fn serving_assess_inner(d: RemoteBuildServingDesired, o: ServingObserved, pin: S
         evidence: ServingEvidence {
           account_uid: match o.passwd { ObservationEstablished { observed: t } => serving_passwd_uid(text: Present { value: t }, name: d.account_name)  ObservationRefused { cause: _ } => Absent },
           account_gid: match o.passwd { ObservationEstablished { observed: t } => serving_passwd_gid(text: Present { value: t }, name: d.account_name)  ObservationRefused { cause: _ } => Absent },
-          group_members: match o.group { ObservationEstablished { observed: t } => serving_group_members(text: Present { value: t }, name: d.group_name)  ObservationRefused { cause: _ } => Absent },
+          group_memberships: match o.group {
+            ObservationEstablished { observed: t } => Present { value: filter(d.memberships, m => match serving_group_members(text: Present { value: t }, name: m.group.name as String) { Present { value: ms } => any(ms, x => x == m.member)  Absent => false }) }
+            ObservationRefused { cause: _ } => Absent
+          },
           authorized_keys_line: match o.authorized_keys { ObservationEstablished { observed: t } => serving_authorized_keys_line(text: Present { value: t })  ObservationRefused { cause: _ } => Absent },
           store_root_present: match o.store_root { ObservationEstablished { observed: b } => Present { value: b }  ObservationRefused { cause: _ } => Absent },
           store_staging_present: match o.store_staging { ObservationEstablished { observed: b } => Present { value: b }  ObservationRefused { cause: _ } => Absent },
@@ -1589,14 +1846,14 @@ fn serving_assess_inner(d: RemoteBuildServingDesired, o: ServingObserved, pin: S
           checkout_revision: match o.checkout_revision { SubjectValueRead { read: ObservationEstablished { observed: v } } => Present { value: v }  _ => Absent },
           target_arch: match o.target_arch { ObservationEstablished { observed: v } => Present { value: v }  ObservationRefused { cause: _ } => Absent },
         },
-        deviations: concat(concat(concat(deviations, concat(pin_deviations, ledger.deviations)), mode_shell_deviations), identity_deviations),
+        deviations: concat(concat(concat(concat(deviations, concat(pin_deviations, ledger.deviations)), mode_shell_deviations), identity_deviations), pinned.deviations),
         // the elevation precondition, folded in FIRST: 'sudo -n' refused (or an elevation leg nobody
         // read) is itself an unknown, and unknowns dominate deviations in assess_by_deviations_and_unknowns,
         // so a refused elevation forces GoalIndeterminate even if a non-sudo leg also shows drift — the
         // apply can never read "drift" for a host whose sudo-dependent state it could not have written anyway.
         unknowns: concat(
           match o.elevation { ObservationEstablished { observed: _ } => []  ObservationRefused { cause: c } => [ServingUnknown { item: "elevation", cause: c.cause }] },
-          concat(concat(concat(concat(concat(unknowns, present_unknowns), concat(pin_unknowns, ledger.unknowns)), concat(mode_shell_unknowns, concat(serving_user_work_slice_unknowns(d: d, o: o), serving_user_manager_linger_unknowns(d: d, o: o)))), identity_unknowns)),
+          concat(concat(concat(concat(concat(unknowns, present_unknowns), concat(pin_unknowns, ledger.unknowns)), concat(mode_shell_unknowns, concat(serving_user_work_slice_unknowns(d: d, o: o), concat(serving_user_manager_linger_unknowns(d: d, o: o), serving_user_manager_groups_unknowns(o: o))))), concat(identity_unknowns, pinned.unknowns))),
         ),
       )
     }
@@ -1768,7 +2025,7 @@ fn serving_diagnostic_ledger_text(host_name: String, d: RemoteBuildServingDesire
     ", scratch=", d.scratch_root_dir,
     ", compute_attempts=", d.compute_attempts_dir,
     ", ledger_dirs=", to_string(count(d.ledger_dirs)),
-    ", group_members=", to_string(count(d.group_members)), "]\n",
+    ", memberships=", to_string(count(d.memberships)), "]\n",
   )
   let items = concat(
     concat(
@@ -1963,8 +2220,10 @@ fn serving_observed_from_reads(
   user_work_slice_high: ObservationAttempt<CgroupMemoryLimitValue, ServingLegFailure>,
   user_work_slice_swap: ObservationAttempt<CgroupMemoryLimitValue, ServingLegFailure>,
   user_manager_linger: ObservationAttempt<Bool, ServingLegFailure>,
+  user_manager_groups: ObservationAttempt<UserManagerCredential, ServingLegFailure>,
   target_arch: ObservationAttempt<String, ServingLegFailure>,
   ledger_rows: List<ServingLedgerRowObserved>,
+  pinned_files: List<PinnedFileObserved>,
 ) -> ServingObserved {
   // The elevation precondition applied ONCE here (not re-checked in each leg): when 'sudo -n true' was
   // refused, every sudo-dependent leg is ObservationRefused regardless of what the leg would have read,
@@ -2009,8 +2268,10 @@ fn serving_observed_from_reads(
     user_work_slice_high: user_work_slice_high,
     user_work_slice_swap: user_work_slice_swap,
     user_manager_linger: user_manager_linger,
+    user_manager_groups: user_manager_groups,
     target_arch: target_arch,
     ledger_rows: ledger_rows,
+    pinned_files: pinned_files,
   }
 }
 
