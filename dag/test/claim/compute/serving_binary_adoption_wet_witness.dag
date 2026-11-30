@@ -27,6 +27,7 @@ import product.fabric.work { SourceManifestRef }
 import gunbc.roadmap.roadmap_execution_contract { GitWorkspaceCapability }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.compute.attempt_lifecycle { DirectInvocation }
+import gunbc.compute.host_capacity { compute_root }
 import gunbc.compute.work_request {
   WorkSubject, GitTreeProvenance, work_default_build, WorkSucceeded, WorkRefusedByInfrastructure, ServingBinaryUnadmitted,
 }
@@ -81,6 +82,8 @@ fn fixture(root: String, recorded: String) -> AdoptionFixture {
   let made = shell.Mkdir.Parents(path: join([repo, "/src/v1"], "") as FilePath).success
     && shell.Mkdir.Parents(path: join([repo, "/dag"], "") as FilePath).success
     && shell.Mkdir.Parents(path: join([root, "/bin"], "") as FilePath).success
+    && shell.Mkdir.Parents(path: join([root, "/store"], "") as FilePath).success
+    && shell.Mkdir.Parents(path: compute_root(instance: instance) as FilePath).success
   if !made || git(instance: instance, args: ["init", "-q"]) == "" { AdoptionFixtureUnready { detail: "the repository could not be made" } } else {
     let base = commit(instance: instance, v1: "fn a() {}\n", dag: "module a\n")
     let dag_only = commit(instance: instance, v1: "fn a() {}\n", dag: "module b\n")

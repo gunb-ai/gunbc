@@ -2161,13 +2161,16 @@ fn compute_capture_verdict_continue(verdict: OutputsReturn, readings_of: fn() ->
 // so it never runs after a refusal.
 fn compute_capture_readings_of_output(instance: HostDashboardInstance, layout: ComputeLayout, d: DeclaredOutput) -> ComputeOutputCapturePair {
   let rel = d.path
-  let src = join([match d.root { CheckoutRoot => layout.checkout  TargetRoot => layout.target_dir }, "/", rel], "")
+  // The executions run IN the root the output is declared under, which exists whenever that output can: a target
+  // output is captured from the owned target whether or not a checkout was made (an adopted build makes none).
+  let root = match d.root { CheckoutRoot => layout.checkout  TargetRoot => layout.target_dir }
+  let src = join([root, "/", rel], "")
   let dst = compute_staged_path(layout: layout, declared: rel)
-  match compute_exec(program: compute_program(instance: instance, cap: GitWorkspaceCapability), workdir: layout.checkout, args: ["hash-object", src]) {
+  match compute_exec(program: compute_program(instance: instance, cap: GitWorkspaceCapability), workdir: root, args: ["hash-object", src]) {
     ComputeExecFailed { exit_code, stdout: _, stderr } =>
       ComputeOutputCapturePair { declared: d, readings: NotHashed { exit_code: exit_code, stderr: stderr } }
     ComputeExecOk { stdout, stderr: _ } =>
-      match compute_exec(program: compute_program(instance: instance, cap: AttemptStateDirectoryCapability), workdir: layout.checkout, args: ["-m", "0755", src, dst]) {
+      match compute_exec(program: compute_program(instance: instance, cap: AttemptStateDirectoryCapability), workdir: root, args: ["-m", "0755", src, dst]) {
         ComputeExecFailed { exit_code, stdout: _, stderr } =>
           ComputeOutputCapturePair { declared: d, readings: NotStored { exit_code: exit_code, stderr: stderr } }
         // The blob is what HASH-OBJECT printed (bound above) -- the content identity of the output
