@@ -528,8 +528,9 @@ pub fn run_required_regen_scoped(
             basenames: Rc::new(selected.iter().cloned().collect()),
         },
     });
+    let packages = emitted_tree_packages(&workspace)?;
     let (emitted, emitted_basenames, authority) =
-        match emit_generated_surface(&sources, &render_selection)? {
+        match emit_generated_surface(&sources, &render_selection, &packages)? {
             // EMIT PRODUCED NOTHING IS NOT A VERDICT ABOUT A TREE. A receipt here would name a
             // `candidate_artifact` no pass wrote -- the impersonation the receipt split ends, one field
             // over. `CandidateTreeUnproduced` in `v2.workflow.required_regen` is the modeled arm and
@@ -702,7 +703,7 @@ pub fn run_required_regen_scoped(
         bootstrap_products,
         seed_embedded_basenames,
         generated_product_roles,
-    ) = convergence_surface_roles(&workspace, &convergence_roots)?;
+    ) = convergence_surface_roles(&workspace, &convergence_roots, &packages)?;
     report_cgroup_memory_diagnostic("child.after_surface_roles");
     let producer_seed_digest = current_exe_digest()?;
     let candidate_tree_id = format!("{candidate_dir_rel}:{candidate_digest}");
@@ -987,8 +988,9 @@ fn scope_selection(
 fn emit_generated_surface(
     sources: &[(String, String)],
     selection: &Rc<RustModuleRenderSelection>,
+    packages: &Rc<crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages>,
 ) -> Result<GeneratedSurfaceEmit, String> {
-    let (emitted, authority) = compile_stage0(sources, selection)?;
+    let (emitted, authority) = compile_stage0(sources, selection, packages)?;
     if emitted.is_empty() {
         return Ok(GeneratedSurfaceEmit::EmitRefused {
             reason: "refusal: emit produced zero files".to_string(),
@@ -1052,6 +1054,7 @@ fn measure_generated_surface(
     let (emitted, emitted_basenames, authority) = match emit_generated_surface(
         sources,
         &Rc::new(RustModuleRenderSelection::RenderEveryModule),
+        &emitted_tree_packages(&workspace_root())?,
     )? {
         GeneratedSurfaceEmit::EmitRefused { reason } => {
             return Ok(GeneratedSurfaceMeasured::Refused { reason })
@@ -1184,6 +1187,7 @@ fn is_declared_divergent(file_name: &str) -> bool {
 fn compile_stage0(
     sources: &[(String, String)],
     selection: &Rc<RustModuleRenderSelection>,
+    packages: &Rc<crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages>,
 ) -> Result<(HashMap<String, String>, MissingMirrorAuthority), String> {
     // This is the one emission whose population IS the stage0 seed, so the host shell's module
     // roster is read from its lib.rs and the package graph from the emitted tree's own partition.
@@ -1195,8 +1199,7 @@ fn compile_stage0(
     // names are read off them here so no later stage resolves the corpus again to ask. An empty
     // declaration is `DeclaredPartitionUnavailable` -- a partition that declares no module is not an
     // authority for anything, and there is no fallback to the copy compiled into this binary.
-    let packages = emitted_tree_packages(&workspace_root())?;
-    let names = declared_partition_module_names(&packages);
+    let names = declared_partition_module_names(packages);
     let authority = if names.is_empty() {
         MissingMirrorAuthority::DeclaredPartitionUnavailable {
             reason: "the partition this run resolved declares no module at all".to_string(),
@@ -1208,7 +1211,7 @@ fn compile_stage0(
         sources,
         selection,
         Rc::new(declared_shell_modules.into_iter().collect()),
-        packages,
+        Rc::clone(packages),
     )?;
     Ok((emitted, authority))
 }
@@ -8509,6 +8512,7 @@ fn report_cgroup_memory_diagnostic(phase: &str) {
 fn convergence_surface_roles(
     workspace: &Path,
     source_roots: &[String],
+    packages: &Rc<crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages>,
 ) -> Result<
     (
         HashMap<String, String>,
@@ -8564,22 +8568,8 @@ fn convergence_surface_roles(
     )?
     .into_iter()
     .collect::<BTreeSet<_>>();
-    // THE PARTITION AS THIS RUN DECLARES IT, never as this binary happens to have been compiled.
-    // The rows compiled into THIS binary are the predecessor's, and for the change this transaction
-    // exists to converge -- a PR that adds a seed module to a partition crate -- the predecessor's
-    // copy is missing that module BY CONSTRUCTION: the row is what the PR authors. Reading the
-    // compiled copy here therefore classified the new module's own mirror as neither an aggregate
-    // product with a declared row nor a seed-embedded member, and `regen_first_unresolved` refused
-    // the whole stage whose job was to install it
-    // (gunbc.recurring_failure_mode::adding_a_seed_module_refuses_convergence_on_an_unowned_lib_rs,
-    // defect 1). `emitted_tree_packages` is the route this file already uses to read the declared
-    // rows off the corpus for exactly this reason -- "the rows compiled into THIS binary are the
-    // predecessor's" (#12171's bootstrap deadlock, broken on #12185 by hand-seeding the mirror) --
-    // and the emitted crate-root render is threaded to the same read. Classification now asks that
-    // one authority rather than keeping a copy of its own; an unreadable or ill-shaped row set
-    // refuses with it, and there is no fallback to the compiled rows.
-    let partition_rows = emitted_tree_packages(workspace)?.rows.clone();
-    let seed_modules = assembled_seed_modules(seed_binary_modules, partition_rows.as_ref());
+    // Classify membership with the same authored partition that admitted this emission.
+    let seed_modules = assembled_seed_modules(seed_binary_modules, packages.rows.as_ref());
     let seed_embedded_basenames = seed_modules
         .into_iter()
         .map(|module| format!("{module}.rs"))
