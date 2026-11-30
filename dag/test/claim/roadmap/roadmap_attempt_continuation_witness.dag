@@ -6,13 +6,13 @@ module test.claim.roadmap.roadmap_attempt_continuation_witness
 // completion; a completion spawns nothing). A witness that only asserts the positive arm passes when
 // the decision is wrong in the confusable direction -- the red control is what makes it discriminate.
 
-import std.types { Bool, String, Int, NonEmptyStr }
+import std.types { Bool, String, Int, NonEmptyStr, EpochSecs }
 import gunbc.systemd_unit_invocation_liveness { DurableHoldHolderLiveness, HolderObservedDead, HolderLivenessUnobservable }
 import gunbc.roadmap.roadmap_model {  RoadmapNodeId }
 import gunbc.roadmap.roadmap_attempt_continuation {
   PriorExecutionObservation,
   WorktreeStanding, WorktreeStands, WorktreeReaped, WorktreeUnknown,
-  ContinuationPlan, StartInitial, AlreadyRunning, Resume, NextAttempt, Restore, AlreadyComplete, Refuse, ReviewRetry,
+  ContinuationPlan, StartInitial, AlreadyRunning, Resume, NextAttempt, Restore, AlreadyComplete, Refuse, ReviewRetry, HoldUntil,
   RefuseCause, RetryExhausted, RetryLedgerUnreadable, BranchAbsent, BranchUndetermined, WorktreeUnobserved, CaptureStoreUnreadable, CaptureOwed, SegmentDamaged,
   continuation_plan,
   OperatorWorkerGone, OperatorNotConfirmed, OperatorConfirmedGone,
@@ -21,7 +21,7 @@ import gunbc.roadmap.roadmap_attempt_continuation {
 import gunbc.roadmap.roadmap_workflow_progress {
   AttemptWorktreePresent, AttemptWorktreeAbsent, AttemptWorktreeUnobserved,
 }
-import gunbc.harness.harness_session_recovery { SessionRecoveryNone }
+import gunbc.harness.harness_session_recovery { SessionRecovery, SessionRecoveryNone, SessionRecoveryRequestPending, SessionRecoveryPending, SessionRecoveryMalformed, PendingUpstreamBusy }
 import gunbc.roadmap.roadmap_submission {
   WorkerSubmission, SubmissionReady, SubmissionBlocked, SubmissionNeedsContext,
   SubmissionCapture, submission_digest, SubmissionCaptureRootBound,
@@ -287,6 +287,63 @@ test fn owed_capture_refuses_and_never_spawns_from_branch_head() -> Bool {
   })
     // RED CONTROL: an owed capture is never continued -- no new attempt is spawned onto a possibly-dirty head.
     && !(match continuation_plan(obs: Present { value: owed }) { NextAttempt { reason: _, from_branch: _ } => true, _ => false })
+}
+
+// A worker whose unit exited (worker_terminal) with no commit record for its head, read with the session's
+// own recovery record and the sweep's clock -- the observation the srv1 lab belt fed for every dispatch whose
+// round drew a 429 (2026-11-29). Worker ordinal 1 is spent.
+fn pri_standing(recovery: SessionRecovery, now: EpochSecs) -> PriorExecutionObservation {
+  PriorExecutionObservation {
+    attempt_key: "a1",
+    branch: "roadmap/n1/a1",
+    standing: WorktreeStands { path: "/wt", capture: CaptureNotAttempted { reason: "the belt's commit step has not run for this attempt" }, recovery: recovery },
+    worker_terminal: true,
+    prior_run_host_liveness: holder_unobservable_for_test(),
+    operator_worker_gone: OperatorNotConfirmed,
+    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [1] },
+    verification: none,
+    review: none,
+    goal_audit: none,
+    verification_retry: RefusedRetryOperatorOnly,
+    review_retry: RefusedRetryOperatorOnly,
+    now: Present { value: now },
+  }
+}
+
+fn upstream_busy_since(at: EpochSecs) -> SessionRecovery {
+  SessionRecoveryRequestPending { cause: PendingUpstreamBusy, since: at, re_deliveries: 0, wakes_made: 0, last_delivery_at: at, resumable: true, interrupted_calls: [], resume_round: 46 }
+}
+
+// A STANDING SESSION OWES NO CAPTURE: ITS RECOVERY RECORD DECIDES. The front answered 429, the worker
+// recorded turn.request_pending and exited; the provider stays non-terminal, so the commit lane is never
+// owed (belt_attempt_obligation_outstanding) and no commit record will ever appear. The decision must
+// RE-DELIVER the same attempt once the re-delivery is due, and HOLD until the instant it names before that.
+// RED (on the base this lands on): both cases returned Refuse CaptureOwed, so the request was never
+// re-delivered -- the lab's four 429'd dispatches. RED CONTROLS: neither case is a capture-owed refusal or a
+// new attempt (which would abandon the standing session), and an S3 recovery-needed session resumes the
+// same way; a session with NO recovery record keeps the capture-owed refusal above unchanged.
+test fn a_standing_session_owes_no_capture_and_is_redelivered_or_held() -> Bool {
+  let due = continuation_plan(obs: Present { value: pri_standing(recovery: upstream_busy_since(at: 1000), now: 2000) })
+  let early = continuation_plan(obs: Present { value: pri_standing(recovery: upstream_busy_since(at: 1000), now: 1001) })
+  let s3 = continuation_plan(obs: Present { value: pri_standing(recovery: SessionRecoveryPending { causes: ["engine refused"], resumes_made: 0, wakes_made: 0, interrupted_calls: [], resume_round: 9 }, now: 2000) })
+  let malformed = continuation_plan(obs: Present { value: pri_standing(recovery: SessionRecoveryMalformed { mismatch: "bad line" }, now: 2000) })
+  (match due {
+    Resume { reason: r, attempt_key: k, ordinal: o, causes: _ } => k == "a1" && o == 2 && r.contains("re-delivery is due")
+    _ => false
+  })
+    && (match early {
+      HoldUntil { reason: _, attempt_key: k, redeliver_at: at } => k == "a1" && at > 1001
+      _ => false
+    })
+    && (match s3 {
+      Resume { reason: r, attempt_key: k, ordinal: o, causes: _ } => k == "a1" && o == 2 && r.contains("resumed in its own session")
+      _ => false
+    })
+    // RED CONTROLS
+    && !(match due { Refuse { cause: CaptureOwed { reason: _ }, reason: _ } => true, NextAttempt { reason: _, from_branch: _ } => true, _ => false })
+    && !(match early { Refuse { cause: CaptureOwed { reason: _ }, reason: _ } => true, NextAttempt { reason: _, from_branch: _ } => true, _ => false })
+    // an unreadable recovery record establishes nothing about the session, so the capture stays owed
+    && (match malformed { Refuse { cause: CaptureOwed { reason: _ }, reason: _ } => true, _ => false })
 }
 
 test fn a_stopped_segment_is_a_refusal_not_a_fallback() -> Bool {
