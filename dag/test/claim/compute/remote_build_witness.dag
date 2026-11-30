@@ -1,6 +1,5 @@
 module test.claim.compute.remote_build_witness
 
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
 import std.algebra { skip }
@@ -447,57 +446,5 @@ test fn every_host_full_or_unreachable_is_a_typed_refusal_carrying_each_attempt(
   match remote_build_next_step(candidates: w_candidates(), attempts: attempts) {
     RemoteBuildNoHostAvailable { attempts: carried } => count(carried) == count(w_candidates())
     _ => false
-  }
-}
-
-// ProcessExit door over EVERY test fn in this module (roster GENERATED from the module's own
-// `test fn` declarations when written). Hermetic discovery remains the completeness authority;
-// this door exists to post a receipt.
-fn check_or_name(name: String, held: Bool) -> String {
-  if held { return "" }
-  return concat(name, "\n")
-}
-
-fn run_remote_build_witness() -> ProcessExit {
-  let red = join([
-    check_or_name(name: "a_claims_request_reads_back_as_itself", held: a_claims_request_reads_back_as_itself()),
-    check_or_name(name: "a_compile_request_reads_back_as_itself", held: a_compile_request_reads_back_as_itself()),
-    check_or_name(name: "a_shell_metacharacter_refuses_the_whole_request", held: a_shell_metacharacter_refuses_the_whole_request()),
-    check_or_name(name: "an_entry_that_climbs_out_of_the_corpus_refuses", held: an_entry_that_climbs_out_of_the_corpus_refuses()),
-    check_or_name(name: "an_entry_outside_dag_refuses", held: an_entry_outside_dag_refuses()),
-    check_or_name(name: "a_source_ref_id_with_a_slash_refuses", held: a_source_ref_id_with_a_slash_refuses()),
-    check_or_name(name: "a_source_ref_names_one_level_under_its_namespace", held: a_source_ref_names_one_level_under_its_namespace()),
-    check_or_name(name: "a_commit_that_is_not_an_object_id_refuses", held: a_commit_that_is_not_an_object_id_refuses()),
-    check_or_name(name: "another_protocol_refuses", held: another_protocol_refuses()),
-    check_or_name(name: "a_claims_request_with_no_function_refuses", held: a_claims_request_with_no_function_refuses()),
-    check_or_name(name: "compile_with_extra_words_refuses", held: compile_with_extra_words_refuses()),
-    check_or_name(name: "an_unknown_operation_refuses", held: an_unknown_operation_refuses()),
-    check_or_name(name: "a_truncated_request_refuses", held: a_truncated_request_refuses()),
-    check_or_name(name: "a_claims_request_reaches_the_provider_as_the_local_route_sends_it", held: a_claims_request_reaches_the_provider_as_the_local_route_sends_it()),
-    check_or_name(name: "a_ref_that_moved_is_not_run", held: a_ref_that_moved_is_not_run()),
-    check_or_name(name: "the_requested_commit_is_admitted", held: the_requested_commit_is_admitted()),
-    check_or_name(name: "a_storeless_instance_is_not_a_candidate", held: a_storeless_instance_is_not_a_candidate()),
-    check_or_name(name: "every_candidate_has_a_store", held: every_candidate_has_a_store()),
-    check_or_name(name: "the_first_candidate_is_tried_first", held: the_first_candidate_is_tried_first()),
-    check_or_name(name: "a_full_host_sends_the_request_to_the_next", held: a_full_host_sends_the_request_to_the_next()),
-    check_or_name(name: "a_work_failure_is_the_answer_and_is_not_retried", held: a_work_failure_is_the_answer_and_is_not_retried()),
-    check_or_name(name: "a_refused_request_is_not_retried", held: a_refused_request_is_not_retried()),
-    check_or_name(name: "every_host_full_or_unreachable_is_a_typed_refusal_carrying_each_attempt", held: every_host_full_or_unreachable_is_a_typed_refusal_carrying_each_attempt()),
-    check_or_name(name: "a_request_from_before_the_delivery_word_refuses_as_another_protocol", held: a_request_from_before_the_delivery_word_refuses_as_another_protocol()),
-    check_or_name(name: "an_unknown_delivery_word_refuses", held: an_unknown_delivery_word_refuses()),
-    check_or_name(name: "each_delivery_word_reads_back_as_itself", held: each_delivery_word_reads_back_as_itself()),
-    check_or_name(name: "the_default_source_handler_is_the_bundle_and_an_unknown_one_refuses", held: the_default_source_handler_is_the_bundle_and_an_unknown_one_refuses()),
-    check_or_name(name: "a_ready_listing_reads_its_snapshots_in_order", held: a_ready_listing_reads_its_snapshots_in_order()),
-    check_or_name(name: "an_empty_listing_holds_nothing", held: an_empty_listing_holds_nothing()),
-    check_or_name(name: "an_unreadable_snapshot_line_refuses_rather_than_being_skipped", held: an_unreadable_snapshot_line_refuses_rather_than_being_skipped()),
-    check_or_name(name: "both_isolation_words_decode_to_their_profiles", held: both_isolation_words_decode_to_their_profiles()),
-    check_or_name(name: "an_unknown_isolation_word_refuses", held: an_unknown_isolation_word_refuses()),
-    check_or_name(name: "a_profile_with_no_word_is_not_rounded_to_one", held: a_profile_with_no_word_is_not_rounded_to_one()),
-    check_or_name(name: "the_isolation_profile_rides_the_requirements_into_identity_and_the_words", held: the_isolation_profile_rides_the_requirements_into_identity_and_the_words()),
-  ], "")
-  if red == "" {
-    ExitSuccess {}
-  } else {
-    ExitFailure { code: 1, reason: concat("run_remote_build_witness claims red: ", red) }
   }
 }
