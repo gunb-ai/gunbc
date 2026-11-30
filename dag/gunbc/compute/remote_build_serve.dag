@@ -277,7 +277,7 @@ fn remote_build_serve_on(instance: HostDashboardInstance, wall: RemoteBuildWall)
         match remote_build_decode_request(text: text) {
           RemoteBuildRequestRefused { cause } =>
             remote_build_serve_answer(ending: ServeRequestRefused, text: concat("remote-build: ", remote_build_request_refusal_text(cause: cause)))
-          RemoteBuildWorkDecoded { work } => remote_build_serve_request(instance: instance, work: work, wall: wall)
+          RemoteBuildWorkDecoded { work } => remote_build_serve_request(instance: instance, work: work, wall: wall, payload_path: remote_build_request_payload_path)
         }
       }
   }
@@ -303,10 +303,16 @@ fn remote_build_fetch_argv(work: RemoteBuildWork) -> List<String> {
 // ONE REQUEST, BY ITS DELIVERY. Each arm ends either in the provider or in a typed answer, and no arm
 // hands a refusal to another: a bundle that does not verify is never re-fetched through GitHub, and a held
 // snapshot that is not held is never fetched from anywhere.
-fn remote_build_serve_request(instance: HostDashboardInstance, work: RemoteBuildWork, wall: RemoteBuildWall) -> CliWireResponse {
+//
+// WHERE A BUNDLE'S BYTES ARE READ FROM is the transport's fact, so it is a parameter and not a constant: the ssh
+// route's request entry reads the payload the front door handed its child on stdin
+// (gunbc.compute.remote_build_wire remote_build_request_payload_path); the local compute-request spool's drain
+// reads the entry's payload file (gunbc.compute.compute_request_drain). Everything after the read -- isolation
+// admission, delivery admission, bundle verify, the snapshot ref, the provider -- is this one path for both.
+fn remote_build_serve_request(instance: HostDashboardInstance, work: RemoteBuildWork, wall: RemoteBuildWall, payload_path: String) -> CliWireResponse {
   match remote_build_isolation_admission(work: work) {
     Present { value: refused } => remote_build_serve_answer(ending: ServeHostCannotServe, text: refused)
-    Absent => remote_build_serve_delivered(instance: instance, work: work, wall: wall)
+    Absent => remote_build_serve_delivered(instance: instance, work: work, wall: wall, payload_path: payload_path)
   }
 }
 
@@ -327,7 +333,7 @@ fn remote_build_isolation_admission(work: RemoteBuildWork) -> String? {
   }
 }
 
-fn remote_build_serve_delivered(instance: HostDashboardInstance, work: RemoteBuildWork, wall: RemoteBuildWall) -> CliWireResponse {
+fn remote_build_serve_delivered(instance: HostDashboardInstance, work: RemoteBuildWork, wall: RemoteBuildWall, payload_path: String) -> CliWireResponse {
   match work.delivery {
     DeliverGithubRef => remote_build_serve_github_ref(instance: instance, work: work, wall: wall)
     DeliverHeldSnapshot =>
@@ -336,7 +342,7 @@ fn remote_build_serve_delivered(instance: HostDashboardInstance, work: RemoteBui
         SourceDelivered => remote_build_serve_provide(instance: instance, work: work, wall: wall)
       }
     DeliverSourceBundle => {
-      let read = Filesystem.Read(path: remote_build_request_payload_path)
+      let read = Filesystem.Read(path: payload_path)
       match remote_build_bundle_admission(git: remote_build_serving_git(instance: instance), work: work, payload: filesystem_read_outcome(content: read.content, success: read.success, error: read.error)) {
         SourceDeliveryRefused { ending, detail } => remote_build_serve_answer(ending: ending, text: detail)
         SourceDelivered => remote_build_serve_provide(instance: instance, work: work, wall: wall)

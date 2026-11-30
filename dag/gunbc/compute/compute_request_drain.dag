@@ -1,0 +1,281 @@
+module gunbc.compute.compute_request_drain
+
+import std.types { String, Bool, Int, List, NonEmptyStr, EpochSecs }
+import std.optional { Present, Absent }
+import std.process { ExitSuccess, ExitFailure }
+import product.host_identity { HostIdentity }
+import gunbc.cli_wire { CliWireResponse, CliWirePrintable, CliWireUnprintable }
+import gunbc.roadmap.roadmap_dashboard_instance {
+  HostDashboardInstance, dashboard_instance_for_repo_root, DashboardInstanceResolved, DashboardInstanceRootUnknown,
+}
+import gunbc.spool_queue {
+  SpoolStore, SpoolEntryKey, RolePending, RoleClaimed, SpoolKeyMinted, SpoolKeyRefused, spool_entry_key_of_wire_name,
+  SpoolListing, SpoolListed, SpoolListingUnreadable, spool_queue_list,
+  SpoolClaimOutcome, SpoolClaimWon, SpoolClaimWonUnrecorded, SpoolClaimLost, SpoolClaimAbsentEntry, SpoolClaimNotDone, SpoolClaimUnmovable, spool_queue_claim,
+  SpoolBodyPresent, SpoolBodyAbsent, SpoolBodyUnreadable, spool_queue_read_body,
+  SpoolAnswerWritten, SpoolAnswerRefused, spool_answer_write,
+  SpoolOutcomeDone, SpoolOutcomeRefused, SpoolCompleted, SpoolCompleteNotDone, SpoolCompleteUnmovable, spool_queue_complete,
+  SpoolForeignRefused, SpoolForeignIsAnEntry, SpoolForeignUnmovable, spool_queue_refuse_foreign,
+}
+import gunbc.compute.remote_build_hosts { remote_build_serving_candidate_hosts }
+import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
+import gunbc.compute.remote_build_serve_principal { RemoteBuildServePrincipalAdmitted, RemoteBuildServePrincipalRefused, remote_build_serve_principal }
+import gunbc.compute.remote_build_wire { remote_build_serve_answer, remote_build_serve_header, ServeRequestRefused, ServeHostCannotServe, remote_build_held_snapshot_lines }
+import gunbc.compute.remote_build_serve {
+  RemoteBuildWall, remote_build_serve_request, remote_build_serve_ledger_owner,
+  ServeLedgerOwnerDeclared, ServeLedgerOwnerUndeclared, remote_build_launch_clock, LaunchClockAt, LaunchClockUnreadable,
+}
+import gunbc.compute.remote_build { RemoteBuildWork, DeliverSourceBundle, DeliverHeldSnapshot, DeliverGithubRef }
+import gunbc.compute.remote_build_serve_front_door { remote_build_serve_front_door_held, DoorHeldListed, DoorHeldUnreadable }
+import gunbc.compute.compute_request_spool {
+  ComputeRequestEnvelope, ComputeRequestEnvelopeDecoded, ComputeRequestEnvelopeRefused, compute_request_envelope_decode, compute_request_key_names_work,
+  compute_request_ceiling, compute_request_host_store, compute_request_held_listing_name,
+}
+import gunbc.spool_queue { SpoolFacePathReady, spool_payload_path, spool_face_path_refusal, spool_publish }
+import gunbc.filesystem_file_observe { filesystem_entry_presence_of_path }
+import extdeps.filesystem.filesystem_io { Filesystem, FilesystemEntryAbsent, FilesystemEntryListed, FilesystemEntryPresenceIndeterminate, FilesystemEntrySubjectRefused }
+
+// ── THE COMPUTE-REQUEST DRAIN: THE SERVING ACCOUNT ANSWERS A LOCAL REQUEST ─────────────────────────────
+//
+// WHAT RUNS THIS, AND AS WHOM. The drain is the serving half of gunbc.compute.compute_request_spool, run when the
+// requesting instance's compute-request spool has a pending entry. It runs as the remote-build serving account of
+// this host -- the account whose own checkout, store, toolchain and binary gunbc.compute.remote_build_serving_identity
+// remote_build_serving_instance mints -- and it ADMITS that before it reads any request, with the very check the
+// ssh route's request entry makes (gunbc.compute.remote_build_serve remote_build_serve_principal over the host's
+// ledger owner). So a drain started under any other account answers nothing: worker-written code is never run
+// with the service user's reach, and the account that runs it is the one that already runs remote requests.
+//
+// WHAT IT DOES PER ENTRY, each step its own typed answer through remote_build_serve_answer:
+//   1. claim the entry by rename (spool_queue_claim) -- a lost election is another drain's, and skipped;
+//   2. read and decode the envelope; the key must name the same commit and request id as the words;
+//   3. bound the request from its filing instant with the host-build leg ceiling (never later than now);
+//   4. serve it through gunbc.compute.remote_build_serve remote_build_serve_request -- the ssh route's own request
+//      path: isolation admission, delivery admission (a held snapshot this checkout retains, or the entry's bundle
+//      verified and listed by git in this account's own repository), the snapshot ref, the seed build when the
+//      operation needs it, the provider -- with the entry's payload file where the ssh route reads stdin, and
+//      reading nothing of the requester's environment and nothing from any third party;
+//   5. write the answer create-only, then complete the entry (done, or refused when the answer could not be
+//      written -- a request whose answer was lost is not called done), and remove the payload it consumed;
+//   6. publish what this checkout now retains (the probe's own listing), so the next filing can name a held
+//      snapshot or thin its bundle with an edge commit, exactly as an ssh client does after a ready probe.
+//
+// WHAT IT DOES NOT DECIDE: the drain's systemd units, the spool directories' owners and modes, and the reach the
+// worker unit is given onto the spool are deployment facts (the account model's dependents), carried in the
+// deploy spec and not here.
+
+type ComputeRequestDrainLine
+  = DrainAnswered { key: String, ending_line: String }
+  | DrainSkipped { name: String, why: String }
+  | DrainStalled { name: String, why: String }
+
+fn drain_line_text(l: ComputeRequestDrainLine) -> String {
+  match l {
+    DrainAnswered { key, ending_line } => join(["answered ", key, " ", ending_line], "")
+    DrainSkipped { name, why } => join(["skipped ", name, ": ", why], "")
+    DrainStalled { name, why } => join(["STALLED ", name, ": ", why], "")
+  }
+}
+
+fn drain_line_stalls(l: ComputeRequestDrainLine) -> Bool {
+  match l {
+    DrainStalled { name: _, why: _ } => true
+    DrainAnswered { key: _, ending_line: _ } => false
+    DrainSkipped { name: _, why: _ } => false
+  }
+}
+
+// THE SERVING INSTANCE FOR THIS HOST: the remote-build serving instance of a host on the serving CANDIDATE row.
+// Candidacy, not the dispatch roster, is the right gate: the roster decides which hosts an ssh client walks to,
+// and a local request never walks; candidacy is the row that says the serving account, its home and its ledger
+// posture are provisioned on this host (gunbc.compute.remote_build_hosts remote_build_host_is_serving_candidate).
+fn compute_request_serving_instance(host: String) -> HostDashboardInstance? {
+  match remote_build_serving_candidate_hosts() |> filter(h => h as String == host) |> first {
+    Present { value: h } => Present { value: remote_build_serving_instance(host: h) }
+    Absent => none
+  }
+}
+
+// THE BOUND FOR ONE REQUEST: the leg ceiling from its filing instant, and never from a future one -- a filing
+// instant later than the drain's own clock is read as now, so no requester can extend a run past the ceiling.
+fn compute_request_wall(filed_at: EpochSecs, now: EpochSecs) -> RemoteBuildWall {
+  RemoteBuildWall { ceiling: compute_request_ceiling(), accepted_at: if (filed_at - now) > 0 { now } else { filed_at } }
+}
+
+fn compute_request_answer_bytes(r: CliWireResponse) -> String {
+  match r {
+    CliWirePrintable { bytes, exit: _ } => bytes
+    CliWireUnprintable { cause } => join([remote_build_serve_header(e: ServeHostCannotServe), "\n", "compute-request: the answer could not be rendered: ", cause as String, "\n"], "")
+  }
+}
+
+// THE ANSWER, ONCE A CLAIMED ENTRY'S BODY IS IN HAND. Every refusal is the remote-build contract's own ending, so
+// the requester reads one vocabulary whichever step refused.
+fn compute_request_answer_for(serving: HostDashboardInstance, store: SpoolStore, key: SpoolEntryKey, body: String) -> CliWireResponse {
+  match compute_request_envelope_decode(text: body) {
+    ComputeRequestEnvelopeRefused { detail } => remote_build_serve_answer(ending: ServeRequestRefused, text: concat("compute-request: ", detail))
+    ComputeRequestEnvelopeDecoded { envelope } =>
+      if !compute_request_key_names_work(key: key, work: envelope.work) {
+        remote_build_serve_answer(ending: ServeRequestRefused, text: concat("compute-request: the entry key names a different commit or request id than its words: ", key.name as String))
+      } else {
+        match spool_payload_path(store: store, key: key) {
+          SpoolFacePathReady { path: payload } =>
+            if compute_request_payload_missing(work: envelope.work, payload: payload) {
+              // A BUNDLE DELIVERY WHOSE PAYLOAD FILE IS NOT THERE is the request's fault, as an empty stdin is on the
+              // ssh route ("a bundle delivery carried no payload"): the requester writes the payload before it
+              // enqueues, so a claimed entry without one names an input that does not exist.
+              remote_build_serve_answer(ending: ServeRequestRefused, text: concat("compute-request: the request carries no payload at ", payload))
+            } else {
+              match remote_build_launch_clock() {
+                LaunchClockUnreadable { detail } => remote_build_serve_answer(ending: ServeHostCannotServe, text: concat("compute-request: the drain cannot read its clock to bound the request: ", detail))
+                LaunchClockAt { at: now } =>
+                  remote_build_serve_request(instance: serving, work: envelope.work, wall: compute_request_wall(filed_at: envelope.filed_at, now: now), payload_path: payload)
+              }
+            }
+          other => remote_build_serve_answer(ending: ServeHostCannotServe, text: concat("compute-request: ", spool_face_path_refusal(p: other)))
+        }
+      }
+  }
+}
+
+fn compute_request_payload_missing(work: RemoteBuildWork, payload: String) -> Bool {
+  match work.delivery {
+    DeliverSourceBundle => match filesystem_entry_presence_of_path(path: payload) {
+      FilesystemEntryListed { directory: _, name: _ } => false
+      FilesystemEntryAbsent(_) => true
+      FilesystemEntryPresenceIndeterminate { cause: _ } => false
+      FilesystemEntrySubjectRefused { directory: _, name: _, cause: _ } => false
+    }
+    DeliverHeldSnapshot => false
+    DeliverGithubRef => false
+  }
+}
+
+// THE CONSUMED PAYLOAD IS REMOVED once the entry is answered, so the payload face holds only requests in flight. A
+// removal that fails is reported on the line, never fatal: the answer already stands.
+fn compute_request_payload_removed(store: SpoolStore, key: SpoolEntryKey) -> String {
+  match spool_payload_path(store: store, key: key) {
+    SpoolFacePathReady { path } =>
+      match filesystem_entry_presence_of_path(path: path) {
+        FilesystemEntryAbsent(_) => ""
+        FilesystemEntryListed { directory: _, name: _ } => {
+          let removed = Filesystem.Delete(path: path)
+          if removed.success { "" } else { join([" (payload ", path, " not removed: ", removed.error, ")"], "") }
+        }
+        FilesystemEntryPresenceIndeterminate { cause } => join([" (payload ", path, " not removed: ", cause, ")"], "")
+        FilesystemEntrySubjectRefused { directory: _, name: _, cause } => join([" (payload ", path, " not removed: ", cause, ")"], "")
+      }
+    other => concat(" (payload: ", concat(spool_face_path_refusal(p: other), ")"))
+  }
+}
+
+fn compute_request_finish(store: SpoolStore, key: SpoolEntryKey, name: String, answer: CliWireResponse) -> ComputeRequestDrainLine {
+  let line = compute_request_finish_entry(store: store, key: key, name: name, answer: answer)
+  let residue = compute_request_payload_removed(store: store, key: key)
+  match line {
+    DrainAnswered { key: k, ending_line } => DrainAnswered { key: k, ending_line: concat(ending_line, residue) }
+    DrainStalled { name: n, why } => DrainStalled { name: n, why: concat(why, residue) }
+    DrainSkipped { name: n, why } => DrainSkipped { name: n, why: concat(why, residue) }
+  }
+}
+
+fn compute_request_finish_entry(store: SpoolStore, key: SpoolEntryKey, name: String, answer: CliWireResponse) -> ComputeRequestDrainLine {
+  let bytes = compute_request_answer_bytes(r: answer)
+  let header = match split(s: bytes, delimiter: "\n") |> first { Present { value: l } => l  Absent => "" }
+  match spool_answer_write(store: store, key: key, body: bytes) {
+    SpoolAnswerWritten { path: _ } =>
+      match spool_queue_complete(store: store, key: key, outcome: SpoolOutcomeDone) {
+        SpoolCompleted { into: _ } => DrainAnswered { key: key.name as String, ending_line: header }
+        SpoolCompleteNotDone { assessment: _ } => DrainStalled { name: name, why: "answered, but the entry could not be completed (it is no longer the claimed entry)" }
+        SpoolCompleteUnmovable { from: _, into: _, cause } => DrainStalled { name: name, why: concat("answered, but the completion rename failed: ", cause) }
+      }
+    SpoolAnswerRefused { detail } =>
+      match spool_queue_complete(store: store, key: key, outcome: SpoolOutcomeRefused { cause: detail }) {
+        SpoolCompleted { into: _ } => DrainStalled { name: name, why: concat("the answer could not be written, so the entry is refused: ", detail) }
+        SpoolCompleteNotDone { assessment: _ } => DrainStalled { name: name, why: concat("the answer could not be written and the entry could not be refused: ", detail) }
+        SpoolCompleteUnmovable { from: _, into: _, cause } => DrainStalled { name: name, why: join(["the answer could not be written (", detail, ") and the refusal rename failed: ", cause], "") }
+      }
+  }
+}
+
+fn compute_request_drain_one(serving: HostDashboardInstance, store: SpoolStore, name: String) -> ComputeRequestDrainLine {
+  match spool_entry_key_of_wire_name(kind: store.kind, wire_name: name) {
+    SpoolKeyRefused { detail } =>
+      match spool_queue_refuse_foreign(store: store, name: name) {
+        SpoolForeignRefused { name: n } => DrainSkipped { name: n, why: concat("not a request this spool declares; moved to refused: ", detail) }
+        SpoolForeignIsAnEntry => DrainStalled { name: name, why: "the name both decodes and does not decode" }
+        SpoolForeignUnmovable { cause } => DrainStalled { name: name, why: concat("a foreign name could not be moved out of the way: ", cause) }
+      }
+    SpoolKeyMinted { key } =>
+      match spool_queue_claim(store: store, key: key) {
+        SpoolClaimLost => DrainSkipped { name: name, why: "another drain claimed it" }
+        SpoolClaimAbsentEntry => DrainSkipped { name: name, why: "it left the spool before it could be claimed" }
+        SpoolClaimNotDone { assessment: _ } => DrainSkipped { name: name, why: "it is not claimable from where it stands" }
+        SpoolClaimUnmovable { from: _, into: _, cause } => DrainStalled { name: name, why: concat("the claim rename failed: ", cause) }
+        SpoolClaimWonUnrecorded { from: _, into: _, cause } => DrainStalled { name: name, why: concat("claimed without a claim record: ", cause) }
+        SpoolClaimWon { from: _, into: _ } =>
+          match spool_queue_read_body(store: store, role: RoleClaimed, key: key) {
+            SpoolBodyPresent { body } => compute_request_finish(store: store, key: key, name: name, answer: compute_request_answer_for(serving: serving, store: store, key: key, body: body))
+            SpoolBodyAbsent { path } => compute_request_finish(store: store, key: key, name: name, answer: remote_build_serve_answer(ending: ServeRequestRefused, text: concat("compute-request: the claimed entry has no body at ", path)))
+            SpoolBodyUnreadable { detail } => compute_request_finish(store: store, key: key, name: name, answer: remote_build_serve_answer(ending: ServeHostCannotServe, text: concat("compute-request: the claimed entry could not be read: ", detail)))
+          }
+      }
+  }
+}
+
+// PUBLISH WHAT THIS CHECKOUT RETAINS, after the entries are answered (an answered bundle request adds a snapshot).
+// The listing is the probe's own reader over the serving checkout, so the spool and the ssh probe can never
+// disagree about what is held. A listing that cannot be read or published STALLS the run (exit 1): requesters
+// would otherwise keep reading a stale listing, or none, and refuse to file -- loud here is the honest arm.
+fn compute_request_publish_held(host: String, serving: HostDashboardInstance, store: SpoolStore) -> ComputeRequestDrainLine {
+  match remote_build_serve_front_door_held(host: host, repo_root: serving.repo_root as String) {
+    DoorHeldUnreadable { detail } => DrainStalled { name: compute_request_held_listing_name as String, why: concat("the retained snapshots could not be listed: ", detail) }
+    DoorHeldListed { listing } =>
+      match spool_publish(store: store, name: compute_request_held_listing_name, body: join(remote_build_held_snapshot_lines(listing: listing), "\n")) {
+        Absent => DrainAnswered { key: compute_request_held_listing_name as String, ending_line: "published" }
+        Present { value: detail } => DrainStalled { name: compute_request_held_listing_name as String, why: detail }
+      }
+  }
+}
+
+fn compute_request_drain_report(lines: List<ComputeRequestDrainLine>) -> CliWireResponse {
+  let text = join(lines |> map(drain_line_text), "\n")
+  let stalled = lines |> filter(drain_line_stalls)
+  CliWirePrintable {
+    bytes: join(["compute-request drain: ", to_string(value: count(lines)), " entries, ", to_string(value: count(stalled)), " stalled\n", text, "\n"], ""),
+    exit: if count(stalled) == 0 { ExitSuccess } else { ExitFailure { code: 1, reason: "" } },
+  }
+}
+
+fn compute_request_drain_refusal(text: String) -> CliWireResponse {
+  CliWirePrintable { bytes: concat(concat("compute-request drain: ", text), "\n"), exit: ExitFailure { code: 2, reason: "" } }
+}
+
+// THE ENTRY THE DRAIN UNIT RUNS, as the host's serving account, from that account's own checkout and binary:
+//   <serving binary> run --source-root <checkout>/dag --source-root <checkout>/src/v2
+//     --entry <checkout>/dag/gunbc/compute/compute_request_drain.dag --function compute_request_drain_cli --arg host=<host>
+// (gunbc.compute.remote_build_wire remote_build_run_words, the words the ssh route's forced command uses). The spool
+// is the host's, so the drain needs no requester: the host names the serving instance, the ledger owner and the
+// principal check, and the store is the host's one compute-request spool.
+fn compute_request_drain_cli(host: String) -> CliWireResponse {
+  match compute_request_serving_instance(host: host) {
+    Absent => compute_request_drain_refusal(text: concat("this host is not a remote-build serving candidate: ", host))
+    Present { value: serving } =>
+      match remote_build_serve_ledger_owner(host: host) {
+        ServeLedgerOwnerUndeclared { host: h } => compute_request_drain_refusal(text: concat("no capacity home is declared for host ", h))
+        ServeLedgerOwnerDeclared { service_user: owner } =>
+          match remote_build_serve_principal(service_user: owner) {
+            RemoteBuildServePrincipalRefused { reason } => compute_request_drain_refusal(text: concat("not draining as this principal: ", reason))
+            RemoteBuildServePrincipalAdmitted => {
+              let store = compute_request_host_store()
+              match spool_queue_list(store: store, role: RolePending) {
+                SpoolListingUnreadable { reason } => compute_request_drain_refusal(text: reason)
+                SpoolListed { names } => {
+                  let lines = names |> map(n => compute_request_drain_one(serving: serving, store: store, name: n))
+                  compute_request_drain_report(lines: concat(lines, [compute_request_publish_held(host: host, serving: serving, store: store)]))
+                }
+              }
+            }
+          }
+      }
+  }
+}

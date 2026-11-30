@@ -1,0 +1,272 @@
+module test.claim.compute.compute_request_spool_wet_witness
+
+import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
+import std.optional { Present, Absent }
+import std.algebra { trim }
+import std.measure { second }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadOutcome, filesystem_read_outcome }
+import extdeps.git.object_store { git_object_id_from_untagged_hex, git_object_id_wire_hex }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating }
+import gunbc.cli_wire { CliWirePrintable, CliWireUnprintable }
+import gunbc.compute.work_provider_local { ComputeExec, ComputeExecOk, ComputeExecFailed, compute_exec }
+import gunbc.spool_queue {
+  SpoolStore, SpoolEntryKey, RolePending, RoleClaimed, RoleDone, RoleRefused, SpoolKeyMinted, SpoolKeyRefused,
+  spool_role_path, spool_staging_dir, spool_answers_dir, spool_payloads_dir, spool_payload_path, SpoolFacePathReady, spool_queue_enqueue_file, SpoolEnqueued, SpoolEnqueueNotDone, SpoolEnqueueRefused,
+  spool_queue_claim, SpoolClaimWon, spool_queue_read_body, SpoolBodyPresent, spool_answer_write, SpoolAnswerWritten, SpoolAnswerRefused,
+  spool_queue_complete, SpoolOutcomeDone, SpoolCompleted, spool_queue_observe, EntryStanding, spool_entry_wire_name, spool_publish, spool_queue_list, SpoolListed,
+}
+import gunbc.compute.remote_build {
+  RemoteBuildWork, RemoteCompileEntry, remote_build_source_ref, HostServed, HostRefusedRequest,
+  DeliverSourceBundle, DeliverHeldSnapshot, remote_build_shared_os_isolation,
+}
+import gunbc.compute.remote_build_wire { remote_build_serve_answer, ServeServed, remote_build_retained_snapshot_ref }
+import gunbc.compute.remote_build_serve { RemoteBuildServingGit, remote_build_bundle_admission, remote_build_held_admission, SourceDelivered, SourceDeliveryRefused }
+import gunbc.compute.compute_request_spool {
+  ComputeRequestEnvelope, ComputeRequestEnvelopeDecoded, ComputeRequestEnvelopeRefused,
+  compute_request_envelope_text, compute_request_envelope_decode, compute_request_key, compute_request_store_at, compute_request_held_listing_name,
+  compute_request_await, compute_request_outcome_of_wait, ComputeRequestAnswered, compute_request_budget,
+  compute_request_file_once, ComputeRequestFiled, ComputeRequestFilingRefused,
+}
+import gunbc.compute.compute_request_drain { compute_request_drain_one, compute_request_publish_held, DrainAnswered }
+
+// THE INHABITANCE PAIR of test.claim.compute.compute_request_spool_witness: the real filing, the real git, the real
+// serve admission, the real drain step, over directories made in a temporary root. It runs as ONE account, so the
+// separation it establishes is of ROUTE, not of principal: the requester's commit reaches the serving repository
+// only inside the request's own payload, and what the serving side holds reaches the requester only through the
+// listing it publishes. The principal half (a drain under any other account answers nothing) is
+// remote_build_serve_principal's, held by test.claim.compute.remote_build_serve_witness; the two-account rehearsal
+// is the deploy's.
+
+fn w_instance(root: String) -> HostDashboardInstance {
+  isolated_dashboard_instance(
+    deployment: deployment_id(name: "compute-request-wet" as NonEmptyStr),
+    instance_id: "compute-request-wet" as NonEmptyStr,
+    layout: srv1_host_layout(),
+    root: root as FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+    listen_port: 18099,
+    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
+    actuation: DashboardActuating,
+    actuator_host: srv1_host_layout().host_identity,
+  )
+}
+
+fn w_git(workdir: String, args: List<String>) -> ComputeExec {
+  compute_exec(program: "git", workdir: workdir, args: args)
+}
+
+fn w_ok(e: ComputeExec) -> Bool {
+  match e { ComputeExecOk { stdout: _, stderr: _ } => true  ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false }
+}
+
+fn w_out(e: ComputeExec) -> String {
+  match e { ComputeExecOk { stdout, stderr: _ } => trim(s: stdout)  ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => "" }
+}
+
+// A requester repository holding one commit with a file, and one DANGLING snapshot commit over it -- the shape
+// test_run's snapshot leaves: reachable only by its id.
+fn w_requester_repo(repo: String) -> String {
+  let made = shell.Mkdir.Parents(path: repo as FilePath).success
+    && w_ok(e: w_git(workdir: repo, args: ["init", "-q"]))
+    && Filesystem.Write(path: join([repo, "/a.dag"], ""), content: "module a\n").success
+    && w_ok(e: w_git(workdir: repo, args: ["add", "a.dag"]))
+    && w_ok(e: w_git(workdir: repo, args: ["-c", "user.name=w", "-c", "user.email=w@w.invalid", "commit", "-q", "-m", "base"]))
+  let snapshot = w_git(workdir: repo, args: ["-c", "user.name=w", "-c", "user.email=w@w.invalid", "commit-tree", w_out(e: w_git(workdir: repo, args: ["write-tree"])), "-p", "HEAD", "-m", "snapshot"])
+  if made { w_out(e: snapshot) } else { "" }
+}
+
+fn w_make_spool(store: SpoolStore) -> Bool {
+  let dirs: List<NonEmptyStr?> = [
+    spool_role_path(store: store, role: RolePending), spool_role_path(store: store, role: RoleClaimed),
+    spool_role_path(store: store, role: RoleDone), spool_role_path(store: store, role: RoleRefused),
+    spool_staging_dir(store: store), spool_answers_dir(store: store), spool_payloads_dir(store: store),
+  ]
+  dirs |> all(d => match d { Present { value: p } => shell.Mkdir.Parents(path: p as FilePath).success  Absent => false })
+}
+
+fn w_bytes(r: gunbc.cli_wire.CliWireResponse) -> String {
+  match r { CliWirePrintable { bytes, exit: _ } => bytes  CliWireUnprintable { cause: _ } => "" }
+}
+
+fn w_filed_work(store: SpoolStore, key: SpoolEntryKey) -> RemoteBuildWork? {
+  match spool_queue_read_body(store: store, role: RolePending, key: key) {
+    SpoolBodyPresent { body } => match compute_request_envelope_decode(text: body) {
+      ComputeRequestEnvelopeDecoded { envelope } => Present { value: envelope.work }
+      ComputeRequestEnvelopeRefused { detail: _ } => none
+    }
+    _ => none
+  }
+}
+
+fn w_payload_read(store: SpoolStore, key: SpoolEntryKey) -> FilesystemReadOutcome {
+  match spool_payload_path(store: store, key: key) {
+    SpoolFacePathReady { path } => {
+      let r = Filesystem.Read(path: path)
+      filesystem_read_outcome(content: r.content, success: r.success, error: r.error)
+    }
+    _ => filesystem_read_outcome(content: "", success: false, error: "no payload face")
+  }
+}
+
+fn w_payload_present(store: SpoolStore, key: SpoolEntryKey) -> Bool {
+  match spool_payload_path(store: store, key: key) {
+    SpoolFacePathReady { path } => Filesystem.Read(path: path).success
+    _ => false
+  }
+}
+
+// THE WHOLE ROUTE, TWICE, OVER ONE SERVING CHECKOUT THAT SHARES NOTHING WITH THE REQUESTER.
+//   1. The serving side has published an EMPTY listing (it holds nothing): the requester's real filing mints the
+//      parentless snapshot and carries it as a bundle on the payload face, names `bundle`, and leaves no ref in its
+//      own repository; the serving checkout's real admission (the ssh route's own) verifies and lists the bundle
+//      and retains the snapshot under its snapshot ref.
+//   2. The drain's real publishing step lists what that checkout now retains: the next filing of the same commit
+//      names `held`, carries NO payload, and the serving checkout's held admission accepts it.
+// RED: the retired route, whose payload was bundled over a base the drain fetched from GitHub by id.
+test fn a_filing_carries_its_source_as_a_bundle_and_once_the_tree_is_retained_names_it_held() -> Bool {
+  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_compute_request.XXXXXX").path as String
+  let repo = join([root, "/requester"], "")
+  let snapshot = w_requester_repo(repo: repo)
+  let serving = w_instance(root: join([root, "/serving-instance"], ""))
+  let serving_repo = serving.repo_root as String
+  let serving_made = shell.Mkdir.Parents(path: serving_repo as FilePath).success && w_ok(e: w_git(workdir: serving_repo, args: ["init", "-q"]))
+  let git = RemoteBuildServingGit { program: "git", repo: serving_repo }
+  let store = compute_request_store_at(home: join([root, "/spool-home"], ""))
+  let made = w_make_spool(store: store) && match spool_publish(store: store, name: compute_request_held_listing_name, body: "") { Absent => true  Present { value: _ } => false }
+  let ok = match git_object_id_from_untagged_hex(hex: snapshot) {
+    Absent => false
+    Present { value: oid } =>
+      match compute_request_file_once(store: store, worktree: repo, commit: oid, operation: RemoteCompileEntry { entry: "a.dag" as FilePath }, budget_start: none) {
+        ComputeRequestFilingRefused { step: _, detail: _ } => false
+        ComputeRequestFiled { key, filed_at: _ } =>
+          match w_filed_work(store: store, key: key) {
+            Absent => false
+            Present { value: work } => {
+              let bundled = work.delivery == DeliverSourceBundle && w_payload_present(store: store, key: key)
+              let no_ref_left = !w_ok(e: w_git(workdir: repo, args: ["rev-parse", "--verify", "--quiet", concat("refs/remote-build/", work.source.id as String)]))
+              let admitted = match remote_build_bundle_admission(git: git, work: work, payload: w_payload_read(store: store, key: key)) { SourceDelivered => true  SourceDeliveryRefused { ending: _, detail: _ } => false }
+              let retained = w_out(e: w_git(workdir: serving_repo, args: ["rev-parse", "--verify", concat(remote_build_retained_snapshot_ref(commit_hex: git_object_id_wire_hex(oid: work.commit) as String) as String, "^\{commit\}")])) == (git_object_id_wire_hex(oid: work.commit) as String)
+              let published = match compute_request_publish_held(host: "srv1", serving: serving, store: store) { DrainAnswered { key: _, ending_line } => ending_line == "published"  _ => false }
+              let second = match compute_request_file_once(store: store, worktree: repo, commit: oid, operation: RemoteCompileEntry { entry: "a.dag" as FilePath }, budget_start: none) {
+                ComputeRequestFilingRefused { step: _, detail: _ } => false
+                ComputeRequestFiled { key: k2, filed_at: _ } =>
+                  match w_filed_work(store: store, key: k2) {
+                    Absent => false
+                    Present { value: held_work } =>
+                      held_work.delivery == DeliverHeldSnapshot && !w_payload_present(store: store, key: k2)
+                        && (match remote_build_held_admission(git: git, work: held_work) { SourceDelivered => true  SourceDeliveryRefused { ending: _, detail: _ } => false })
+                  }
+              }
+              bundled && no_ref_left && admitted && retained && published && second
+            }
+          }
+      }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  snapshot != "" && serving_made && made && ok && removed.success
+}
+
+// AN UNKNOWN LISTING IS NOT AN EMPTY ONE: with no listing published, the requester refuses to file -- it does not send
+// the whole corpus on the guess that nothing is held -- and nothing stands pending.
+test fn a_requester_files_nothing_until_the_serving_side_has_published_what_it_holds() -> Bool {
+  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_compute_request.XXXXXX").path as String
+  let repo = join([root, "/requester"], "")
+  let snapshot = w_requester_repo(repo: repo)
+  let store = compute_request_store_at(home: join([root, "/spool-home"], ""))
+  let made = w_make_spool(store: store)
+  let refused = match git_object_id_from_untagged_hex(hex: snapshot) {
+    Absent => false
+    Present { value: oid } =>
+      match compute_request_file_once(store: store, worktree: repo, commit: oid, operation: RemoteCompileEntry { entry: "a.dag" as FilePath }, budget_start: none) {
+        ComputeRequestFilingRefused { step, detail } => step == "held" && string_contains(s: detail, pattern: "no held-snapshot listing")
+        ComputeRequestFiled { key: _, filed_at: _ } => false
+      }
+  }
+  let nothing_pending = match spool_queue_list(store: store, role: RolePending) { SpoolListed { names } => count(names) == 0  _ => false }
+  let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  snapshot != "" && made && refused && nothing_pending && removed.success
+}
+
+// FILE, CLAIM, ANSWER, READ BACK: a request filed through the spool's staging face stands pending, one claim takes
+// it, its body decodes to the same work, the answer is written once (a second is refused), the entry completes,
+// and the requester's wait reads the answer as the served host answer the ssh client would have read.
+test fn a_filed_request_is_claimed_answered_once_and_read_back_as_a_host_answer() -> Bool {
+  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_compute_request.XXXXXX").path as String
+  let store = compute_request_store_at(home: root)
+  let made = w_make_spool(store: store)
+  let ok = match git_object_id_from_untagged_hex(hex: "0123456789abcdef0123456789abcdef01234567") {
+    Absent => false
+    Present { value: oid } => match remote_build_source_ref(id: "1796000000003") {
+      Absent => false
+      Present { value: r } => {
+        let work = RemoteBuildWork { commit: oid, source: r, delivery: DeliverSourceBundle, isolation: remote_build_shared_os_isolation, operation: RemoteCompileEntry { entry: "dag/a.dag" as FilePath } }
+        match compute_request_key(work: work, request_id: "1796000000003") {
+          SpoolKeyRefused { detail: _ } => false
+          SpoolKeyMinted { key } => {
+            let filed = spool_queue_enqueue_file(store: store, key: key, body: compute_request_envelope_text(e: ComputeRequestEnvelope { filed_at: 1796000000, work: work }))
+            let again = spool_queue_enqueue_file(store: store, key: key, body: "second body")
+            let pending = spool_queue_observe(store: store, key: key) == EntryStanding { role: RolePending }
+            let claimed = match spool_queue_claim(store: store, key: key) { SpoolClaimWon { from: _, into: _ } => true  _ => false }
+            let decoded = match spool_queue_read_body(store: store, role: RoleClaimed, key: key) {
+              SpoolBodyPresent { body } => match compute_request_envelope_decode(text: body) {
+                ComputeRequestEnvelopeDecoded { envelope } => envelope.work.commit == work.commit && envelope.filed_at == 1796000000
+                ComputeRequestEnvelopeRefused { detail: _ } => false
+              }
+              _ => false
+            }
+            let answered = match spool_answer_write(store: store, key: key, body: w_bytes(r: remote_build_serve_answer(ending: ServeServed, text: "receipt-wet"))) { SpoolAnswerWritten { path: _ } => true  SpoolAnswerRefused { detail: _ } => false }
+            let second_answer = match spool_answer_write(store: store, key: key, body: "replaced") { SpoolAnswerRefused { detail: _ } => true  SpoolAnswerWritten { path: _ } => false }
+            let completed = match spool_queue_complete(store: store, key: key, outcome: SpoolOutcomeDone) { SpoolCompleted { into } => into == RoleDone  _ => false }
+            let read = match compute_request_outcome_of_wait(key: key.name as String, wait: compute_request_await(store: store, key: key, remaining: second(count: 0), polls: 0), budget: compute_request_budget()) {
+              ComputeRequestAnswered { key: _, answer, polls: _, refiled: _ } => match answer { HostServed { receipt } => trim(s: receipt) == "receipt-wet"  _ => false }
+              _ => false
+            }
+            (match filed { SpoolEnqueued { into } => into == RolePending  _ => false })
+              && (match again { SpoolEnqueueNotDone { assessment: _ } => true  _ => false })
+              && pending && claimed && decoded && answered && second_answer && completed && read
+          }
+        }
+      }
+    }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  made && ok && removed.success
+}
+
+// THE REAL DRAIN STEP REFUSES A BUNDLE REQUEST THAT CARRIES NO PAYLOAD: it claims the entry, decodes it, finds no
+// payload file on the payload face, answers request-refused, and completes the entry -- no fetch, no provider, and no look at any
+// requester repository. The requester reads the refusal as the remote-build HostRefusedRequest.
+test fn the_drain_answers_a_request_without_its_payload_as_refused_and_completes_it() -> Bool {
+  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_compute_request.XXXXXX").path as String
+  let serving = w_instance(root: root)
+  let store = compute_request_store_at(home: root)
+  let made = w_make_spool(store: store)
+  let ok = match git_object_id_from_untagged_hex(hex: "1111111111111111111111111111111111111111") {
+    Absent => false
+    Present { value: oid } => match remote_build_source_ref(id: "1796000000004") {
+      Absent => false
+      Present { value: r } => {
+        let work = RemoteBuildWork { commit: oid, source: r, delivery: DeliverSourceBundle, isolation: remote_build_shared_os_isolation, operation: RemoteCompileEntry { entry: "dag/a.dag" as FilePath } }
+        match compute_request_key(work: work, request_id: "1796000000004") {
+          SpoolKeyRefused { detail: _ } => false
+          SpoolKeyMinted { key } => {
+            let filed = match spool_queue_enqueue_file(store: store, key: key, body: compute_request_envelope_text(e: ComputeRequestEnvelope { filed_at: 1796000000, work: work })) { SpoolEnqueued { into: _ } => true  _ => false }
+            let line = compute_request_drain_one(serving: serving, store: store, name: spool_entry_wire_name(key: key))
+            let drained = match line { DrainAnswered { key: _, ending_line } => string_contains(s: ending_line, pattern: "ending=request-refused")  _ => false }
+            let done = spool_queue_observe(store: store, key: key) == EntryStanding { role: RoleDone }
+            let read = match compute_request_outcome_of_wait(key: key.name as String, wait: compute_request_await(store: store, key: key, remaining: second(count: 0), polls: 0), budget: compute_request_budget()) {
+              ComputeRequestAnswered { key: _, answer, polls: _, refiled: _ } => match answer { HostRefusedRequest { detail } => string_contains(s: detail, pattern: "carries no payload")  _ => false }
+              _ => false
+            }
+            filed && drained && done && read
+          }
+        }
+      }
+    }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  made && ok && removed.success
+}

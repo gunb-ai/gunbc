@@ -71,7 +71,7 @@ import gunbc.compute.remote_build {
   remote_build_execution_requirements,
   RemoteBuildAttempt, RemoteBuildStep, RemoteBuildTryHost, RemoteBuildAnswered, RemoteBuildNoHostAvailable, remote_build_next_step,
   RemoteBuildOperationDecode, RemoteBuildOperationDecoded, RemoteBuildOperationRefused, remote_build_decode_gate_subject,
-  remote_build_gate_word, remote_build_request_refusal_text,
+  remote_build_gate_word, remote_build_request_refusal_text, remote_build_answer_word, remote_build_answer_text,
   remote_build_probe_from_exit, remote_build_probe_answer, remote_build_answer_from_exit,
   ProbeReady, ProbeUnreachable, ProbeCannotServe, ProbeUnrecognized,
   RemoteBuildRunSnapshot, RemoteBuildSourceHandler, SourceOverSshBundle, SourceThroughGithubRef, remote_build_source_handler,
@@ -840,46 +840,6 @@ fn remote_build_run_clean(run: RemoteBuildRun, failed: List<JsonValue>) -> Bool 
 }
 
 // ── THE RECEIPT ──────────────────────────────────────────────────────────────────────────────────────
-
-fn remote_build_answer_word(a: RemoteBuildHostAnswer) -> String {
-  match a {
-    HostServed { receipt: _ } => "served"
-    HostWorkFailed { receipt: _ } => "work-failed"
-    HostWorkInFlight { receipt: _ } => "work-in-flight"
-    HostCapacityFull { detail: _, retry: _ } => "capacity-full"
-    HostCannotServe { detail: _ } => "cannot-serve"
-    HostUnreachable { detail: _ } => "unreachable"
-    // Reached and silent: the host never spoke the contract. A different fact from "unreachable"
-    // (never reached) and from "cannot-serve" (a declaration the host spoke) -- and from
-    // "outcome-unknown" (work may have started); nothing was sent here.
-    HostUnknown { exit_code: _, detail: _ } => "probe-unanswered"
-    HostRefusedRequest { detail: _ } => "request-refused"
-    HostOutcomeUnknown { detail: _ } => "outcome-unknown"
-    HostLegOverran { deadline: d } =>
-      concat("probe-leg-overran-at-", concat(nat_to_decimal_string(value: second_count(s: d)), "s"))
-    // The word the ledger gives a host the fleet's own execution class refused: the request never
-    // reached it, so this is not a host that declined -- it is a host that was never asked.
-    HostExecutionClassRefused { admission: _, detail: _ } => "execution-class-refused"
-  }
-}
-
-fn remote_build_answer_text(a: RemoteBuildHostAnswer) -> String {
-  match a {
-    HostServed { receipt } => receipt
-    HostWorkFailed { receipt } => receipt
-    HostWorkInFlight { receipt } => receipt
-    HostCapacityFull { detail, retry: _ } => detail
-    HostCannotServe { detail } => detail
-    // The detail IS the verdict, rendered by fabric; nothing here re-describes it.
-    HostExecutionClassRefused { admission: _, detail } => detail
-    HostUnreachable { detail } => detail
-    HostUnknown { exit_code: _, detail } => detail
-    HostRefusedRequest { detail } => detail
-    HostOutcomeUnknown { detail } => detail
-    HostLegOverran { deadline: d } =>
-      concat("the probe leg overran its ", concat(nat_to_decimal_string(value: second_count(s: d)), "s wall-clock deadline; the process group was killed before the host answered"))
-  }
-}
 
 // HOW A HOST'S RETRY ALLOWANCE READS IN THE RECEIPT: the delay it named, "none" when it named no delay
 // (retry still allowed, the caller's own backoff applies), or "unresolved" when it named an unreadable

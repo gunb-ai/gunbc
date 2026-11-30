@@ -1,0 +1,168 @@
+module test.claim.compute.compute_request_spool_witness
+
+import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
+import std.optional { Present, Absent }
+import std.algebra { trim }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex }
+import gunbc.roadmap.roadmap_dashboard_instance { srv1_lab_dashboard_instance, srv1_live_dashboard_instance }
+import gunbc.spool_queue {
+  SpoolComputeRequest, SpoolPublication, SpoolAttemptUnit, RolePending, RoleClaimed, RoleDone, RoleRefused,
+  PrincipalRequester, PrincipalDrainer, SpoolKeyMinted, SpoolKeyRefused,
+  spool_declaration_wellformed, spool_declaration, spool_role_writers, spool_answers_dir_name, spool_staging_dir_name,
+  spool_entry_key_of_wire_name, spool_entry_wire_name, spool_claim_realized,
+}
+import gunbc.compute.remote_build {
+  RemoteBuildWork, RemoteBuildOperation, RemoteRunClaims, RemoteCompileEntry, remote_build_source_ref,
+  RemoteBuildSourceDelivery, DeliverSourceBundle, DeliverHeldSnapshot, remote_build_shared_os_isolation, remote_build_isolation_profiles_equal,
+  HostServed, HostWorkFailed, HostRefusedRequest,
+}
+import std.measure { second, second_count }
+import std.retry_law { RetryHintNone, RetryHintDelay, RetryHintUnresolved }
+import gunbc.compute.remote_build_wire { remote_build_serve_answer, ServeServed, ServeWorkEndedUnsuccessfully }
+import gunbc.cli_wire { CliWirePrintable, CliWireUnprintable }
+import gunbc.compute.compute_request_spool {
+  ComputeRequestEnvelope, ComputeRequestEnvelopeDecoded, ComputeRequestEnvelopeRefused,
+  compute_request_envelope_text, compute_request_envelope_decode, compute_request_key, compute_request_key_names_work,
+  compute_request_answer_of_body,
+  ComputeRequestAnswered, ComputeRequestNoAnswerWithinBudget, compute_request_outcome_ending, compute_request_outcome_document, compute_request_ceiling,
+  compute_request_backoff, compute_request_poll_interval,
+  compute_route_for, ComputeRequestedOfServingAccount, ComputeProvidedInThisProcess,
+}
+
+// THE LOCAL COMPUTE-REQUEST ROUTE AT ITS PURE INTERFACES: the envelope, the key, the answer reading, the route a
+// worker takes, and the source standing. Inputs are SUPPLIED; the real filing, claim, fetch and answer path runs in
+// test.claim.compute.compute_request_spool_wet_witness, which is this file's inhabitance pair.
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data w_commit_hex: String = "0123456789abcdef0123456789abcdef01234567"
+data w_other_hex: String = "89abcdef0123456789abcdef0123456789abcdef"
+
+fn w_work_delivered(hex: String, id: String, op: RemoteBuildOperation, delivery: RemoteBuildSourceDelivery) -> RemoteBuildWork? {
+  match git_object_id_from_untagged_hex(hex: hex) {
+    Absent => none
+    Present { value: oid } => match remote_build_source_ref(id: id) {
+      Absent => none
+      Present { value: source } => Present { value: RemoteBuildWork { commit: oid, source: source, delivery: delivery, isolation: remote_build_shared_os_isolation, operation: op } }
+    }
+  }
+}
+
+fn w_work(hex: String, id: String, op: RemoteBuildOperation) -> RemoteBuildWork? {
+  w_work_delivered(hex: hex, id: id, op: op, delivery: DeliverSourceBundle)
+}
+
+fn w_claims() -> RemoteBuildOperation {
+  RemoteRunClaims { entry: "dag/test/claim/compute/remote_build_witness.dag" as FilePath, functions: ["a_claim" as NonEmptyStr, "b_claim" as NonEmptyStr] }
+}
+
+// THE WORKER'S ROUTE IS ITS IDENTITY'S: the lab (a dedicated worker account) files a request; production (the
+// service user is the worker) keeps the provider in its own process. RED: a dedicated-account worker that reaches
+// compute_provide in its own process -- the 66/66 dubious-ownership refusals on the srv1 lab, 2026-11-29.
+test fn a_dedicated_account_worker_files_a_request_and_a_service_user_worker_provides_in_process() -> Bool {
+  compute_route_for(instance: srv1_lab_dashboard_instance()) == ComputeRequestedOfServingAccount
+    && compute_route_for(instance: srv1_live_dashboard_instance()) == ComputeProvidedInThisProcess
+}
+
+// THE ENVELOPE IS THE FILING INSTANT AHEAD OF THE V2 WORDS, round-tripped whole: commit, source, the delivery the
+// filing chose (bundle, or held when the serving checkout retains the tree), the isolation, the operation.
+test fn the_envelope_round_trips_the_filing_instant_and_the_remote_build_words() -> Bool {
+  [DeliverSourceBundle, DeliverHeldSnapshot] |> all(d =>
+    match w_work_delivered(hex: w_commit_hex, id: "1796000000123", op: w_claims(), delivery: d) {
+      Absent => false
+      Present { value: work } =>
+        match compute_request_envelope_decode(text: compute_request_envelope_text(e: ComputeRequestEnvelope { filed_at: 1796000000, work: work })) {
+          ComputeRequestEnvelopeDecoded { envelope } =>
+            envelope.filed_at == 1796000000 && envelope.work.commit == work.commit && envelope.work.operation == work.operation
+              && envelope.work.delivery == d && remote_build_isolation_profiles_equal(left: envelope.work.isolation, right: remote_build_shared_os_isolation)
+          ComputeRequestEnvelopeRefused { detail: _ } => false
+        }
+    })
+}
+
+// AN ENVELOPE IS REFUSED, NEVER DEFAULTED: no filing line, a filing instant that is not a count, and words the
+// remote-build decode refuses each refuse.
+test fn an_envelope_without_its_filing_line_or_with_unreadable_words_refuses() -> Bool {
+  let words = join(["remote-build-v2 ", w_commit_hex, " 1796000000123 bundle shared-os compile dag/a.dag\n"], "")
+  let well = compute_request_envelope_decode(text: concat("filed_at=1796000000\n", words))
+  let no_line = compute_request_envelope_decode(text: words)
+  let not_count = compute_request_envelope_decode(text: concat("filed_at=soon\n", words))
+  let bad_words = compute_request_envelope_decode(text: "filed_at=1796000000\nnot-the-protocol compile\n")
+  (match well { ComputeRequestEnvelopeDecoded { envelope: _ } => true  ComputeRequestEnvelopeRefused { detail: _ } => false })
+    && (match no_line { ComputeRequestEnvelopeRefused { detail: _ } => true  ComputeRequestEnvelopeDecoded { envelope: _ } => false })
+    && (match not_count { ComputeRequestEnvelopeRefused { detail: _ } => true  ComputeRequestEnvelopeDecoded { envelope: _ } => false })
+    && (match bad_words { ComputeRequestEnvelopeRefused { detail: _ } => true  ComputeRequestEnvelopeDecoded { envelope: _ } => false })
+}
+
+// THE KEY AND THE WORDS NAME ONE REQUEST: a key minted for another commit, or another request id, is refused by
+// the drain's check before anything is fetched.
+test fn a_key_naming_another_commit_or_request_id_does_not_name_the_work() -> Bool {
+  match w_work(hex: w_commit_hex, id: "1796000000123", op: w_claims()) {
+    Absent => false
+    Present { value: work } =>
+      match w_work(hex: w_other_hex, id: "1796000000123", op: w_claims()) {
+        Absent => false
+        Present { value: other_commit } =>
+          match w_work(hex: w_commit_hex, id: "1796000000999", op: w_claims()) {
+            Absent => false
+            Present { value: other_id } =>
+              match compute_request_key(work: work, request_id: "1796000000123") {
+                SpoolKeyRefused { detail: _ } => false
+                SpoolKeyMinted { key } =>
+                  compute_request_key_names_work(key: key, work: work)
+                    && !compute_request_key_names_work(key: key, work: other_commit)
+                    && !compute_request_key_names_work(key: key, work: other_id)
+                    && spool_entry_wire_name(key: key) == join([w_commit_hex, "+1796000000123.request"], "")
+              }
+          }
+      }
+  }
+}
+
+// THE SPOOL IS DECLARED, NOT SPELLED: well-formed, claimed by rename, the requester writes only the first role and
+// the drainer every later one, and only this kind declares staging and answers.
+test fn the_compute_request_spool_declares_its_roles_writers_and_faces() -> Bool {
+  spool_declaration_wellformed(declaration: spool_declaration(kind: SpoolComputeRequest))
+    && spool_claim_realized(kind: SpoolComputeRequest)
+    && spool_role_writers(kind: SpoolComputeRequest, role: RolePending) == [PrincipalRequester, PrincipalDrainer]
+    && spool_role_writers(kind: SpoolComputeRequest, role: RoleClaimed) == [PrincipalDrainer]
+    && spool_role_writers(kind: SpoolComputeRequest, role: RoleDone) == [PrincipalDrainer]
+    && spool_role_writers(kind: SpoolComputeRequest, role: RoleRefused) == [PrincipalDrainer]
+    && spool_answers_dir_name(kind: SpoolComputeRequest) == Present { value: "answers" as NonEmptyStr }
+    && spool_staging_dir_name(kind: SpoolComputeRequest) == Present { value: "staging" as NonEmptyStr }
+    && spool_answers_dir_name(kind: SpoolPublication) == Absent
+    && spool_answers_dir_name(kind: SpoolAttemptUnit) == Absent
+}
+
+fn w_bytes(r: gunbc.cli_wire.CliWireResponse) -> String {
+  match r { CliWirePrintable { bytes, exit: _ } => bytes  CliWireUnprintable { cause: _ } => "" }
+}
+
+// AN ANSWER IS READ ONLY THROUGH ITS HEADER, into the same host answer the ssh client reads; bytes without the
+// header are not an answer. A served answer is the receipt's "succeeded", a failed one keeps its own word.
+test fn an_answer_reads_back_through_the_remote_build_header_and_nothing_else() -> Bool {
+  let served = compute_request_answer_of_body(body: w_bytes(r: remote_build_serve_answer(ending: ServeServed, text: "receipt-a")))
+  let failed = compute_request_answer_of_body(body: w_bytes(r: remote_build_serve_answer(ending: ServeWorkEndedUnsuccessfully, text: "receipt-b")))
+  let headless = compute_request_answer_of_body(body: "receipt-a\n")
+  (match served {
+    Present { value: a } => (match a { HostServed { receipt } => trim(s: receipt) == "receipt-a"  _ => false })
+      && compute_request_outcome_ending(o: ComputeRequestAnswered { key: "k", answer: a, polls: 3, refiled: 0 }) == "succeeded"
+    Absent => false
+  }) && (match failed {
+    Present { value: a } => (match a { HostWorkFailed { receipt: _ } => true  _ => false })
+      && compute_request_outcome_ending(o: ComputeRequestAnswered { key: "k", answer: a, polls: 0, refiled: 2 }) == "work-failed"
+      && string_contains(s: compute_request_outcome_document(o: ComputeRequestAnswered { key: "k", answer: a, polls: 0, refiled: 2 }), pattern: "re-filed 2 times")
+    Absent => false
+  }) && headless == Absent
+    && compute_request_outcome_ending(o: ComputeRequestNoAnswerWithinBudget { key: "k", budget: compute_request_ceiling(), polls: 9 }) == "no-answer-within-budget"
+}
+
+// BACKPRESSURE IS A DELAY, NEVER A GUESS: a capacity answer naming a delay is re-filed after that delay; one naming
+// none is re-filed after the poll interval (the caller's own pacing); one whose delay could not be read is not
+// re-filed at all (Absent) -- the answer stands as it came back.
+test fn a_capacity_answer_is_re_filed_after_its_own_delay_and_an_unreadable_one_is_not() -> Bool {
+  (match compute_request_backoff(hint: RetryHintDelay { delay: second(count: 30) }) { Present { value: d } => second_count(s: d) == 30  Absent => false })
+    && (match compute_request_backoff(hint: RetryHintNone) { Present { value: d } => second_count(s: d) == second_count(s: compute_request_poll_interval)  Absent => false })
+    && (match compute_request_backoff(hint: RetryHintUnresolved { cause: "the retry header was not a count" }) { Present { value: _ } => false  Absent => true })
+}
