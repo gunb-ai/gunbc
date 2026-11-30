@@ -26,6 +26,8 @@ On the recorded final local check for #17308, the full comparison covered 176 mi
 
 A separate instrumented check at the #17308 revision passed in 38m39s, compared 176 mirrors and peaked at 9.6 GiB RSS. Partition-model reconciliation ran twice, taking 325.8 and 330.5 seconds. Of that, 318.6 seconds elapsed inside the module realization loop, where the compiler typechecks modules and their dependencies. This is one model load on one machine. It identifies a cost that can be avoided when the same generation already holds the partition. It does not establish that typed modules from an older compiler can be reused safely.
 
+On the same #17308 compiler, adding just a comment to `dag/std/measure.dag` and running the scoped check took 54m46s and peaked at 15.0 GiB RSS. The receipt reported `planned=176 executed=176 adjudicated=84`. The scope narrowed the final comparison, while the compiler emitted the entire population. The host's generation timer reported 34m25s. About 20m21s of command wall time fell outside that timer, including scope selection. Scope is particularly valuable when it can establish that zero mirrors are affected and skip emission.
+
 ## Where the process lives
 
 - [CLI schema](../../dag/gunbc/cli_dispatch_surface.dag) declares the commands and flags.
