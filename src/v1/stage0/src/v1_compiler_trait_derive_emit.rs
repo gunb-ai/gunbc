@@ -58,8 +58,8 @@ use crate::v1_std_core::ContainerSpellingVerdict::{
 use crate::v1_std_core::InferredNode::Resolved;
 pub use crate::v1_std_core::{
     authored_container_spelling_verdict, authored_name_at, generic_param_name_at,
-    item_generic_param_names, param_node_type_expr, qualified_last_segment, Connective,
-    ContainerSpellingVerdict, InferredNode, NewlineIndex, Node,
+    item_generic_param_names, kernel_spelling_of_full_path, param_node_type_expr,
+    qualified_last_segment, Connective, ContainerSpellingVerdict, InferredNode, NewlineIndex, Node,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -245,20 +245,24 @@ pub fn v1_keyed_map_verdict_from_algebra(
     type_expr: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<KeyedMapVerdict> {
-    match crate::std_types::container_template_algebra(crate::v1_std_core::authored_name_at(
-        source_indices,
-        type_expr,
-    )) {
-        Some(algebra) => {
-            if ((algebra.clone() == "FinitelySupportedFunction".to_string())
-                || (algebra.clone() == "PartialFunction".to_string()))
-            {
-                Rc::new(KeyedMapVerdict::KeyedMap)
-            } else {
-                Rc::new(KeyedMapVerdict::NotKeyedMap)
+    {
+        let spelling = crate::v1_std_core::authored_name_at(source_indices, type_expr);
+        let kernel_name = match crate::v1_std_core::kernel_spelling_of_full_path(spelling.clone()) {
+            Some(kernel) => kernel.clone(),
+            std::option::Option::None => spelling.clone(),
+        };
+        match crate::std_types::container_template_algebra(kernel_name) {
+            Some(algebra) => {
+                if ((algebra.clone() == "FinitelySupportedFunction".to_string())
+                    || (algebra.clone() == "PartialFunction".to_string()))
+                {
+                    Rc::new(KeyedMapVerdict::KeyedMap)
+                } else {
+                    Rc::new(KeyedMapVerdict::NotKeyedMap)
+                }
             }
+            std::option::Option::None => Rc::new(KeyedMapVerdict::NotKeyedMap),
         }
-        std::option::Option::None => Rc::new(KeyedMapVerdict::NotKeyedMap),
     }
 }
 

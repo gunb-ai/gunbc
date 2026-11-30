@@ -56,6 +56,7 @@ pub use crate::std_generated_provider::{
 };
 pub use crate::std_induction::SubValueRelation;
 use crate::std_induction::SubValueRelation::*;
+pub use crate::std_kernel_spelling::kernel_spelling_of_declaration;
 pub use crate::std_literal_elaboration::LiteralElaboration;
 use crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic;
 use crate::std_occurrence_identity::OccurrenceTransportRefusal::{
@@ -5656,16 +5657,46 @@ pub fn known_container_leaf(name: String) -> Option<String> {
     }
 }
 
+pub fn kernel_spelling_of_full_path(spelling: String) -> Option<String> {
+    {
+        let leaf = qualified_last_segment(spelling.clone());
+        let module_length = v1_rt::int_sub(
+            v1_rt::int_sub(v1_rt::string_length(&spelling), v1_rt::string_length(&leaf)),
+            1,
+        );
+        let module_path = if (module_length.clone() <= 0) {
+            "".to_string()
+        } else {
+            v1_rt::substring(&spelling, 0, module_length.clone())
+        };
+        crate::std_kernel_spelling::kernel_spelling_of_declaration(module_path, leaf.clone())
+    }
+}
+
+pub fn kernel_container_spelling_verdict(kernel: String) -> Rc<ContainerSpellingVerdict> {
+    match crate::std_types::container_expected_arity(kernel) {
+        Some(arity) => Rc::new(ContainerSpellingVerdict::ContainerSpellingDeclared {
+            arity: arity.clone(),
+        }),
+        std::option::Option::None => Rc::new(ContainerSpellingVerdict::NotAContainerSpelling),
+    }
+}
+
 pub fn container_spelling_verdict(name: String) -> Rc<ContainerSpellingVerdict> {
     match crate::std_types::container_expected_arity(name.clone()) {
         Some(arity) => Rc::new(ContainerSpellingVerdict::ContainerSpellingDeclared {
             arity: arity.clone(),
         }),
-        std::option::Option::None => match known_container_leaf(name.clone()) {
-            Some(leaf) => Rc::new(ContainerSpellingVerdict::ContainerSpellingUnknown {
-                container_leaf: leaf.clone(),
-            }),
-            std::option::Option::None => Rc::new(ContainerSpellingVerdict::NotAContainerSpelling),
+        std::option::Option::None => match kernel_spelling_of_full_path(name.clone()) {
+            Some(kernel) => kernel_container_spelling_verdict(kernel.clone()),
+            std::option::Option::None => match known_container_leaf(name.clone()) {
+                Some(leaf) => Rc::new(ContainerSpellingVerdict::ContainerSpellingUnknown {
+                    container_leaf: leaf.clone(),
+                }),
+                std::option::Option::None => {
+                    Rc::new(ContainerSpellingVerdict::NotAContainerSpelling)
+                }
+            },
         },
     }
 }

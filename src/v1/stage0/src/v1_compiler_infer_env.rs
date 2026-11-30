@@ -26,6 +26,7 @@ use crate::std_induction::RecursionShape::{
 };
 use crate::std_induction::SubValueRelation::{PreservedValue, SubValueUnknown};
 pub use crate::std_induction::{InductiveField, RecursionShape, SubValueRelation};
+pub use crate::std_kernel_spelling::is_kernel_spelling;
 use crate::std_literal_elaboration::KernelMintDeclarationLookup::KernelMintDeclarationFound;
 pub use crate::std_literal_elaboration::{
     kernel_mint_declaration_for, KernelMintDeclarationLookup,
@@ -412,12 +413,7 @@ pub fn symbol_index_lookup(index: Rc<SymbolIndex>, qualified_name: String) -> Op
 }
 
 pub fn overlay_skips_kernel_name(name: String) -> bool {
-    (((((crate::std_types::is_kernel_type(name.clone())
-        || crate::std_types::is_container_type(name.clone()))
-        || (name.clone() == "Unit".to_string()))
-        || (name.clone() == "Optional".to_string()))
-        || (name.clone() == "Present".to_string()))
-        || (name.clone() == "Absent".to_string()))
+    crate::std_kernel_spelling::is_kernel_spelling(name)
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
