@@ -24,6 +24,9 @@ import std.process { ProcessExit, ExitSuccess, ExitFailure }
 //   gunbc test //test/claim/compute/remote_build_serving_converge_witness:<test fn>   (one operand per test fn)
 
 import std.optional { Present, Absent }
+import gunbc.compute.remote_build_serving_setup { ToolchainGuestObserved }
+import gunbc.compute.toolchain_guest_image { ToolchainGuestRecipeDeclared, ToolchainGuestRecipeUndeclared, toolchain_guest_receipt_text, toolchain_guest_supersession_bound_seconds }
+import std.types { EpochSecs }
 import gunbc.compute.host_capacity { user_work_slice_memory_max_for_host, compute_root }
 import gunbc.compute.work_request { GunbcDriver, gunbc_binary_name, gunbc_cargo_package }
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
@@ -57,7 +60,7 @@ import gunbc.compute.remote_build_serving_setup {
 import extdeps.access.posix { file_mode_octal }
 import extdeps.rust.rustup { rustup_init_release, rustup_init_url }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_compute_ledger_group_name, fleet_posix_compute_ledger_group_gid }
-import gunbc.compute.remote_build_serving_converge { serving_rustup_init_version, serving_receipt_body, serving_assessment_receipt_text, converge_plan, ConvergeAction, ConvergeDecision, ConvergePlan, EnsureUserManagerLinger, InstallUserWorkSlice, ConvergeSettled, ConvergeUnhandled, ConvergeRefused, converge_kind_rank, converge_action_key, converge_order, converge_dedupe, converge_checkout_step, ConvergeStep, StepDone, StepFailed, converge_execute_with, ConvergeExecuted, ConvergeWriteOutcome, WriteSettled, WriteFailed, ConvergeWriteFailure, converge_apply_receipt_lines, ConvergeApplyTerminal, ApplySettled, ApplyRefused, ApplyUnhandled, ApplyStillNeedsWrites, user_work_slice_install_command_argv, serve_identity_document, serving_slice_cap_of_show, serving_slice_cap_unreachable_manager, serving_slice_cap_account_absent, serving_slice_cap_refused, serving_slice_leg_choice, ServingSliceLegChoice, SliceLegProvenAbsentCap, SliceLegReadSystemd, serving_slice_cap_of_exec, serving_slice_control_read, user_work_slice_show_command_argv, converge_install_binary, converge_draft, RestartUserManager, EnsureGroupMembership, EnsureAccount, EnsurePinnedFile, converge_pinned_digest_step, serving_leg_test_argv, serving_sha256_argv, serving_manager_main_pid_argv, serving_manager_status_argv, serving_manager_work_units_argv, serving_account_sessions_argv, serving_host_clock_argv, serving_manager_work_units_of_listing, converge_pinned_extract_argv, converge_readback_step, converge_bytes_readback_step, serving_local_first_token }
+import gunbc.compute.remote_build_serving_converge { BuildToolchainGuest, RemoveToolchainGuest, serving_rustup_init_version, serving_receipt_body, serving_assessment_receipt_text, converge_plan, ConvergeAction, ConvergeDecision, ConvergePlan, EnsureUserManagerLinger, InstallUserWorkSlice, ConvergeSettled, ConvergeUnhandled, ConvergeRefused, converge_kind_rank, converge_action_key, converge_order, converge_dedupe, converge_checkout_step, ConvergeStep, StepDone, StepFailed, converge_execute_with, ConvergeExecuted, ConvergeWriteOutcome, WriteSettled, WriteFailed, ConvergeWriteFailure, converge_apply_receipt_lines, ConvergeApplyTerminal, ApplySettled, ApplyRefused, ApplyUnhandled, ApplyStillNeedsWrites, user_work_slice_install_command_argv, serve_identity_document, serving_slice_cap_of_show, serving_slice_cap_unreachable_manager, serving_slice_cap_account_absent, serving_slice_cap_refused, serving_slice_leg_choice, ServingSliceLegChoice, SliceLegProvenAbsentCap, SliceLegReadSystemd, serving_slice_cap_of_exec, serving_slice_control_read, user_work_slice_show_command_argv, converge_install_binary, converge_draft, RestartUserManager, EnsureGroupMembership, EnsureAccount, EnsurePinnedFile, converge_pinned_digest_step, serving_leg_test_argv, serving_sha256_argv, serving_manager_main_pid_argv, serving_manager_status_argv, serving_manager_work_units_argv, serving_account_sessions_argv, serving_host_clock_argv, serving_manager_work_units_of_listing, converge_pinned_extract_argv, converge_readback_step, converge_bytes_readback_step, serving_local_first_token }
 import gunbc.compute.unit_bounds { user_work_slice_cgroup_admission, SliceCapped, SliceUncapped, SliceUnknown }
 import extdeps.languages.json.emit { JsonString }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member, JsonMemberFound }
@@ -74,6 +77,29 @@ fn matched_pinned(d: RemoteBuildServingDesired) -> List<PinnedFileObserved> {
     sha256: Present { value: ObservationEstablished { observed: pinned_file_installed_sha256(f: f) as String } },
     mode: Present { value: ObservationEstablished { observed: file_mode_octal(mode: f.mode) } },
   })
+}
+
+// THE COMPUTE TOOLCHAIN GUEST AS A CONVERGED HOST CARRIES IT: the declared recipe installed, its receipt naming it with
+// an install instant, its bytes hashing to that receipt, and no other recipe on the host. A host with no declared
+// recipe reads nothing.
+data w_toolchain_guest_sha256: String = "0000000000000000000000000000000000000000000000000000000000000001"
+data w_toolchain_guest_installed_at: EpochSecs = 1000
+
+fn settled_toolchain_guest(d: RemoteBuildServingDesired) -> ToolchainGuestObserved {
+  match d.toolchain_guest {
+    ToolchainGuestRecipeUndeclared { reason: _ } => ToolchainGuestObserved {
+      receipt: ObservationEstablished { observed: none },
+      image_sha256: none,
+      recipes: ObservationEstablished { observed: [] },
+      now: ObservationRefused { cause: ServingLegFailure { item: "toolchain_guest.now", cause: "not read" } },
+    }
+    ToolchainGuestRecipeDeclared { digest } => ToolchainGuestObserved {
+      receipt: ObservationEstablished { observed: Present { value: toolchain_guest_receipt_text(recipe: digest as String, sha256: w_toolchain_guest_sha256, installed_at: Present { value: w_toolchain_guest_installed_at }) } },
+      image_sha256: Present { value: ObservationEstablished { observed: w_toolchain_guest_sha256 } },
+      recipes: ObservationEstablished { observed: [digest as String] },
+      now: ObservationEstablished { observed: w_toolchain_guest_installed_at },
+    }
+  }
 }
 
 fn manager_groups_ok() -> ObservationAttempt<UserManagerCredential, ServingLegFailure> {
@@ -161,7 +187,7 @@ fn drifted_observed(dline: String, d: RemoteBuildServingDesired) -> ServingObser
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
   
     serve_identity: Absent,
     )
@@ -288,7 +314,7 @@ test fn a_converged_host_receipt_reports_settled() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+        target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -481,7 +507,7 @@ test fn unread_leg_plans_nothing_and_refuses() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+        target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -521,7 +547,7 @@ test fn host_arch_mismatch_is_unhandled_not_written() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        target_arch: est_s("x86_64"), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+        target_arch: est_s("x86_64"), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -595,7 +621,7 @@ fn fresh_absent_observed(dline: String, d: RemoteBuildServingDesired) -> Serving
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: false },
     user_manager_groups: manager_groups_ok(),
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
   
     serve_identity: Absent,
     )
@@ -665,7 +691,7 @@ test fn fresh_host_on_an_unpublished_machine_is_unhandled() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        target_arch: est_s("riscv64"), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+        target_arch: est_s("riscv64"), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -701,7 +727,7 @@ test fn present_rustup_plans_the_toolchain_and_no_bootstrap() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+        target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -773,7 +799,7 @@ test fn uid_mismatch_is_unhandled_not_planned_as_useradd() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+        target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -811,7 +837,7 @@ test fn refused_elevation_plans_nothing_and_refuses() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+        target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -854,7 +880,7 @@ test fn a_refusal_or_unhandled_divergence_carries_nothing_to_execute() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-          target_arch: est_s("x86_64"), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+          target_arch: est_s("x86_64"), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
         
           serve_identity: Absent,
     ), pin: pin_ok()),
@@ -878,7 +904,7 @@ test fn a_refusal_or_unhandled_divergence_carries_nothing_to_execute() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-          target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+          target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
         
           serve_identity: Absent,
     ), pin: pin_ok()),
@@ -902,7 +928,7 @@ test fn a_refusal_or_unhandled_divergence_carries_nothing_to_execute() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-          target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+          target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
         
           serve_identity: Absent,
     ), pin: pin_ok()),
@@ -940,7 +966,7 @@ fn fully_matched_store(d: RemoteBuildServingDesired, line: String, store_root_mo
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
   
     serve_identity: Absent,
     )
@@ -964,7 +990,7 @@ fn fully_matched_passwd(d: RemoteBuildServingDesired, line: String, passwd: Stri
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
   
     serve_identity: Absent,
     )
@@ -993,7 +1019,7 @@ fn fully_matched_scratch(d: RemoteBuildServingDesired, line: String, scratch_roo
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
     serve_identity: Absent,
     )
 }
@@ -1522,11 +1548,11 @@ fn matched_with_group(d: RemoteBuildServingDesired, line: String, group_text: St
 
 // The same matched host, with the user manager's credential supplied by the cell.
 fn matched_with_group_manager(d: RemoteBuildServingDesired, line: String, group_text: String, manager: ObservationAttempt<UserManagerCredential, ServingLegFailure>) -> ServingObserved {
-  matched_with_pinned(d: d, line: line, group_text: group_text, manager: manager, pinned: matched_pinned(d: d))
+  matched_with_pinned(d: d, line: line, group_text: group_text, manager: manager, pinned: matched_pinned(d: d), guest: settled_toolchain_guest(d: d))
 }
 
 // The same matched host, with the pinned VM host files supplied by the cell.
-fn matched_with_pinned(d: RemoteBuildServingDesired, line: String, group_text: String, manager: ObservationAttempt<UserManagerCredential, ServingLegFailure>, pinned: List<PinnedFileObserved>) -> ServingObserved {
+fn matched_with_pinned(d: RemoteBuildServingDesired, line: String, group_text: String, manager: ObservationAttempt<UserManagerCredential, ServingLegFailure>, pinned: List<PinnedFileObserved>, guest: ToolchainGuestObserved) -> ServingObserved {
   serving_observed_from_reads(
     elevation: est_elevation(),
     account_name: d.account_name,
@@ -1544,7 +1570,7 @@ fn matched_with_pinned(d: RemoteBuildServingDesired, line: String, group_text: S
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager,
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: pinned,
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: pinned, toolchain_guest: guest,
   
     serve_identity: Absent,
     )
@@ -1908,7 +1934,104 @@ fn pinned_with(d: RemoteBuildServingDesired, path: String, row: PinnedFileObserv
 }
 
 fn plan_pinned(d: RemoteBuildServingDesired, pinned: List<PinnedFileObserved>) -> ConvergeDecision {
-  converge_plan(d: d, a: serving_assess(d: d, o: matched_with_pinned(d: d, line: forced_line(d), group_text: converged_groups(), manager: manager_groups_ok(), pinned: pinned), pin: pin_ok()), pin: pin_ok(), target_arch: est_s(pin_arch()), rustup: est_ok())
+  converge_plan(d: d, a: serving_assess(d: d, o: matched_with_pinned(d: d, line: forced_line(d), group_text: converged_groups(), manager: manager_groups_ok(), pinned: pinned, guest: settled_toolchain_guest(d: d)), pin: pin_ok()), pin: pin_ok(), target_arch: est_s(pin_arch()), rustup: est_ok())
+}
+
+// ── the compute toolchain guest ──
+//
+// The declared recipe (gunbc.compute.toolchain_guest_image) is built and installed on the host by the converge; an
+// older recipe is removed once the lease bound has passed since the declared one was installed. Each claim supplies
+// the toolchain guest observation and runs the real assess and plan.
+
+fn plan_toolchain_guest(d: RemoteBuildServingDesired, guest: ToolchainGuestObserved) -> ConvergeDecision {
+  converge_plan(d: d, a: serving_assess(d: d, o: matched_with_pinned(d: d, line: forced_line(d), group_text: converged_groups(), manager: manager_groups_ok(), pinned: matched_pinned(d: d), guest: guest), pin: pin_ok()), pin: pin_ok(), target_arch: est_s(pin_arch()), rustup: est_ok())
+}
+
+fn w_declared_recipe(d: RemoteBuildServingDesired) -> String {
+  match d.toolchain_guest {
+    ToolchainGuestRecipeDeclared { digest } => digest as String
+    ToolchainGuestRecipeUndeclared { reason: _ } => ""
+  }
+}
+
+// The declared recipe installed at instant 1000, an older recipe still on the host, and the host clock at `now`.
+fn w_guest_with_older(d: RemoteBuildServingDesired, now: EpochSecs) -> ToolchainGuestObserved {
+  let recipe = w_declared_recipe(d: d)
+  ToolchainGuestObserved {
+    receipt: ObservationEstablished { observed: Present { value: toolchain_guest_receipt_text(recipe: recipe, sha256: w_toolchain_guest_sha256, installed_at: Present { value: w_toolchain_guest_installed_at }) } },
+    image_sha256: Present { value: ObservationEstablished { observed: w_toolchain_guest_sha256 } },
+    recipes: ObservationEstablished { observed: ["older-recipe", recipe] },
+    now: ObservationEstablished { observed: now },
+  }
+}
+
+// srv1 is aarch64, so it declares a recipe; ken is x86_64 and declares none.
+test fn an_aarch64_host_declares_a_toolchain_guest_and_an_x86_64_host_does_not() -> Bool {
+  let srv1 = match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => match d.toolchain_guest { ToolchainGuestRecipeDeclared { digest: _ } => true  ToolchainGuestRecipeUndeclared { reason: _ } => false }
+  }
+  let ken = match remote_build_serving_desired(host: operator_host_e2d4b7) {
+    Absent => false
+    Present { value: d } => match d.toolchain_guest { ToolchainGuestRecipeDeclared { digest: _ } => false  ToolchainGuestRecipeUndeclared { reason: _ } => true }
+  }
+  srv1 && ken
+}
+
+// No receipt for the declared recipe plans exactly its build.
+test fn an_absent_toolchain_guest_plans_its_build() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let absent = ToolchainGuestObserved { receipt: ObservationEstablished { observed: none }, image_sha256: none, recipes: ObservationEstablished { observed: [] }, now: ObservationEstablished { observed: w_toolchain_guest_installed_at } }
+      let ws = plan_writes(plan_toolchain_guest(d: d, guest: absent))
+      length(ws) == 1 && all(ws, w => match w { BuildToolchainGuest { recipe: r } => r == w_declared_recipe(d: d)  _ => false })
+    }
+  }
+}
+
+// Installed bytes that no longer hash to their receipt plan the same build.
+test fn a_toolchain_guest_whose_bytes_left_their_receipt_plans_its_build() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let settled = settled_toolchain_guest(d: d)
+      let drifted = ToolchainGuestObserved { receipt: settled.receipt, image_sha256: Present { value: ObservationEstablished { observed: "ff" } }, recipes: settled.recipes, now: settled.now }
+      let ws = plan_writes(plan_toolchain_guest(d: d, guest: drifted))
+      length(ws) == 1 && all(ws, w => match w { BuildToolchainGuest { recipe: r } => r == w_declared_recipe(d: d)  _ => false })
+    }
+  }
+}
+
+// An older recipe superseded for less than the lease bound is kept: the host settles with it still there.
+test fn an_older_recipe_inside_the_lease_bound_is_kept() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => plan_is_settled(plan_toolchain_guest(d: d, guest: w_guest_with_older(d: d, now: w_toolchain_guest_installed_at + toolchain_guest_supersession_bound_seconds() - 1)))
+  }
+}
+
+// At the bound it is removed, and nothing else is written.
+test fn an_older_recipe_past_the_lease_bound_plans_its_removal() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let ws = plan_writes(plan_toolchain_guest(d: d, guest: w_guest_with_older(d: d, now: w_toolchain_guest_installed_at + toolchain_guest_supersession_bound_seconds())))
+      length(ws) == 1 && all(ws, w => match w { RemoveToolchainGuest { recipe: r } => r == "older-recipe"  _ => false })
+    }
+  }
+}
+
+// A receipt the converge cannot parse is an unknown, never overwritten by a rebuild: the plan refuses.
+test fn an_unparseable_toolchain_guest_receipt_refuses_the_plan() -> Bool {
+  match remote_build_serving_desired(host: operator_host_srv1) {
+    Absent => false
+    Present { value: d } => {
+      let settled = settled_toolchain_guest(d: d)
+      let garbled = ToolchainGuestObserved { receipt: ObservationEstablished { observed: Present { value: "not a receipt\n" } }, image_sha256: settled.image_sha256, recipes: settled.recipes, now: settled.now }
+      plan_is_refused(plan_toolchain_guest(d: d, guest: garbled))
+    }
+  }
 }
 
 fn only_pinned_write_for(ws: List<ConvergeAction>, path: String) -> Bool {
@@ -2060,7 +2183,7 @@ fn slice_uncapped_observed(d: RemoteBuildServingDesired, line: String) -> Servin
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryUnlimited },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
   
     serve_identity: Absent,
     )
@@ -2200,7 +2323,7 @@ fn slice_refused_max_observed(d: RemoteBuildServingDesired, line: String) -> Ser
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryUnlimited },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
   
     serve_identity: Absent,
     )
@@ -2307,7 +2430,7 @@ fn not_lingering_uncapped_observed(d: RemoteBuildServingDesired, line: String) -
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryUnlimited },
     user_manager_linger: ObservationEstablished { observed: false },
     user_manager_groups: manager_groups_ok(),
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
   
     serve_identity: Absent,
     )
@@ -2334,7 +2457,7 @@ fn refused_linger_observed(d: RemoteBuildServingDesired, line: String) -> Servin
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryUnlimited },
     user_manager_linger: ObservationRefused { cause: ServingLegFailure { item: "user_manager.linger", cause: "ssh refused" } },
     user_manager_groups: manager_groups_ok(),
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
   
     serve_identity: Absent,
     )
@@ -2746,7 +2869,7 @@ fn fully_matched_identity(d: RemoteBuildServingDesired, line: String, sidecar: O
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
   
   )
 }
@@ -2879,7 +3002,7 @@ fn fully_matched_native_identity(d: RemoteBuildServingDesired, line: String, sid
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-    target_arch: est_s(native_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+    target_arch: est_s(native_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
   
   )
 }
@@ -3066,7 +3189,7 @@ fn fresh_host_proven_absent_slice_observed(d: RemoteBuildServingDesired) -> Serv
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryUnlimited },
     user_manager_linger: ObservationEstablished { observed: false },
     user_manager_groups: manager_groups_ok(),
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
     serve_identity: Absent,
     )
 }
@@ -3143,7 +3266,7 @@ fn all_slice_refused_account_present_observed(d: RemoteBuildServingDesired, line
     user_work_slice_swap: ObservationRefused { cause: ServingLegFailure { item: "user_work.slice", cause: "systemctl refused, account present" } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
     serve_identity: Absent,
     )
 }
@@ -3187,7 +3310,7 @@ fn refused_passwd_settled_slice_observed(d: RemoteBuildServingDesired, line: Str
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
     serve_identity: Absent,
     )
 }
@@ -3318,7 +3441,7 @@ fn fresh_absent_observed_refused_toolchain(dline: String, d: RemoteBuildServingD
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: false },
     user_manager_groups: manager_groups_ok(),
-    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+    target_arch: est_s(pin_arch()), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
     serve_identity: Absent,
     )
 }
@@ -3404,7 +3527,7 @@ fn fresh_absent_observed_at_arch(line: String, d: RemoteBuildServingDesired, arc
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: false },
     user_manager_groups: manager_groups_ok(),
-    target_arch: est_s(arch), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d),
+    target_arch: est_s(arch), ledger_rows: matched_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
     serve_identity: Absent,
     )
 }
