@@ -160,4 +160,33 @@ service gunbc.WitnessBin {
       nonzero => String "Witness binary exited nonzero"
     }
   }
+
+  // The parent opens the staged file before spawn and the child inherits its descriptor.
+  operation RunFromFile {
+    requires opaque
+    input {
+      workdir: FilePath
+      bin_path: FilePath
+      args: List<String> = []
+      input_file: FilePath
+      stderr_capture: WitnessStderrCapturePolicy = BoundedTail { bytes: byte_size(count: 16384) }
+    }
+    output {
+      success: Bool from "exit_success"
+      exit_code: Int from "exit_code"
+      stdout: String from "stdout"
+      stderr: String from "stderr"
+      stderr_truncated: Bool from "stderr_truncated"
+      stderr_total_bytes: Int from "stderr_total_bytes"
+      stderr_retained_bytes: Int from "stderr_retained_bytes"
+    }
+    transport shell {
+      argv: ["env", "-C", "{workdir}", "{bin_path}", args]
+      stdin_file: input_file
+    }
+    exit {
+      0 => Unit
+      nonzero => String "Witness binary exited nonzero"
+    }
+  }
 }
