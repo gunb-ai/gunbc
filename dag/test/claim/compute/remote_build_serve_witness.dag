@@ -34,6 +34,7 @@ import gunbc.compute.remote_build_serve {
   remote_build_authorized_keys_lines, remote_build_render_entry, RemoteBuildEntryUnrenderable, remote_build_unrenderable_line, remote_build_installable_line,
   ServeBinaryIdentity, ServeIdentityAbsent, ServeIdentityObserved, ServeIdentityRefused,
   parse_serve_binary_identity, read_serve_binary_identity, serve_receipt_with_identity, ServeReceiptAugment, ReceiptAugmented, ReceiptRefused,
+  remote_build_receipt_joined, remote_build_realization_join,
   remote_build_runtime_max_at, RemoteBuildWall, remote_build_wait_bound_refusal, remote_build_clock_unreadable_refusal, remote_build_forced_command_words,
 }
 import gunbc.compute.unit_bounds { compute_grant_unit_properties, compute_unit_lease_bound_at, compute_unit_lease_properties, ComputeUnitLeasePropertiesRendered, ComputeUnitLeasePropertiesRefused }
@@ -304,24 +305,51 @@ test fn a_held_snapshot_that_does_not_resolve_is_refused_and_not_fetched() -> Bo
   }
 }
 
-// DEDICATED-KERNEL DECODES AND IS REFUSED ON THIS HEAD. No serving host realizes a dedicated kernel yet
-// (gunbc.compute.remote_build remote_build_realized_isolation), so the serve entry refuses the request as
-// a realization unavailable on this host -- before any source is admitted, and never by running it on the
-// shared OS. shared-os is admitted. When the VM realization lands, the dedicated arm flips to admitted and
-// this claim is the red that says the realization moved.
-test fn a_dedicated_kernel_request_is_refused_and_never_run_on_the_shared_os() -> Bool {
+// DEDICATED-KERNEL IS ADMITTED FOR A COMPILE AND REFUSED FOR THE REST. The provider's selection
+// (gunbc.compute.work_provider_local compute_select_realization) is what the serve entry consults: a compile has a
+// guest command, so it is admitted and runs in the VM; a claim run has none yet, so it is refused before any source
+// is admitted, naming the reason, and never run on the shared OS. shared-os is admitted for both. This claim was the
+// red that said the realization moved: before the VM route the dedicated compile refused too.
+type WAdmission = WAdmitted | WRefused { text: String } | WUndecoded
+
+fn w_admission(text: String) -> WAdmission {
+  match remote_build_decode_request(text: text) {
+    RemoteBuildRequestRefused { cause: _ } => WUndecoded
+    RemoteBuildWorkDecoded { work } => match remote_build_isolation_admission(work: work) {
+      Absent => WAdmitted
+      Present { value: refused } => WRefused { text: refused }
+    }
+  }
+}
+
+test fn a_dedicated_kernel_compile_is_admitted_and_a_dedicated_kernel_claim_run_is_refused() -> Bool {
+  let compile = w_admission(text: concat("remote-build-v2 ", w_commit_hex, " id bundle dedicated-kernel compile dag/x.dag"))
+  let claims = w_admission(text: concat("remote-build-v2 ", w_commit_hex, " id bundle dedicated-kernel claims dag/x.dag f"))
+  let shared = w_admission(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os compile dag/x.dag"))
+  match compile { WAdmitted => true  WRefused { text: _ } => false  WUndecoded => false }
+    && match claims {
+      WRefused { text: refused } => refused.contains("dedicated-kernel") && refused.contains("store provenance") && refused.contains("rather than run on the shared OS")
+      WAdmitted => false
+      WUndecoded => false
+    }
+    && match shared { WAdmitted => true  WRefused { text: _ } => false  WUndecoded => false }
+}
+
+// THE SERVED RECEIPT SAYS WHAT RAN WHERE. A dedicated-kernel compile's receipt names its own realization as the
+// dedicated kernel and its dependency build as a separate request -- its identity, the provider's build profile and
+// the shared OS -- so a reader never infers that the build ran in the VM. RED against a join that stamps the
+// operation's realization on the build, or omits the build.
+test fn a_dedicated_kernel_receipt_names_its_dependency_build_as_a_shared_os_request() -> Bool {
   match remote_build_decode_request(text: concat("remote-build-v2 ", w_commit_hex, " id bundle dedicated-kernel compile dag/x.dag")) {
     RemoteBuildRequestRefused { cause: _ } => false
     RemoteBuildWorkDecoded { work } =>
-      match remote_build_isolation_admission(work: work) {
-        Present { value: refused } => refused.contains("dedicated-kernel") && refused.contains("rather than run on the shared OS")
-        Absent => false
+      match remote_build_receipt_joined(document: "{\"ending\":\"succeeded\"}", join: remote_build_realization_join(work: work, dependency: Present { value: "build-identity-hex" })) {
+        ReceiptRefused { cause: _ } => false
+        ReceiptAugmented { document } =>
+          document.contains("\"realization\":{\"isolation\":\"isolation:fresh-writable-root,dedicated-kernel\",\"realized_by\":\"dedicated-kernel\"}")
+            && document.contains("\"dependency_build\":{\"identity\":\"build-identity-hex\",\"isolation\":\"isolation:fresh-writable-root\",\"realized_by\":\"shared-os\"}")
       }
   }
-    && match remote_build_decode_request(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os compile dag/x.dag")) {
-      RemoteBuildRequestRefused { cause: _ } => false
-      RemoteBuildWorkDecoded { work } => match remote_build_isolation_admission(work: work) { Absent => true  Present { value: _ } => false }
-    }
 }
 
 test fn the_answer_carries_the_document_and_the_endings_code() -> Bool {

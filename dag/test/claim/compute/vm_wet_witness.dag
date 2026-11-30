@@ -18,18 +18,21 @@ import std.optional { Present, Absent }
 import std.measure { gibibyte, gibibyte_to_byte_size, kibibyte_from_byte_size_floor, mebibyte, hardware_thread_count }
 import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
 import gunbc.compute.unit_bounds { compute_unit_lease_margin }
-import gunbc.compute.work_request { WorkOutcome, WorkLeaseExpired, ExpiredWhileRunning, ExpiredBeforeLaunch, work_default_build }
+import gunbc.compute.work_request { WorkOutcome, WorkLeaseExpired, ExpiredWhileRunning, ExpiredBeforeLaunch, work_default_build, CompileEntry, WorkSucceeded, WorkFailed }
 import extdeps.shell
 import extdeps.virtualization.firecracker { FirecrackerAarch64 }
 import gunbc.host.host_layout { srv1_host_layout }
 import gunbc.deployment_risk { deployment_id }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating }
-import gunbc.compute.compute_work_records { compute_work_records, compute_work_dir }
+import gunbc.compute.compute_work_records { compute_work_records, compute_work_dir, compute_work_log_path }
 import gunbc.compute.compute_producer_lease { compute_producer_leases }
 import gunbc.compute.work_provider_local {
   ComputeLayout, ComputeUnitStopObservation, ComputeVmRun, ComputeVmRan, ComputeVmUnitNotStarted, ComputeVmNotRun, compute_run_vm, compute_launching_user_runtime_dir,
   ComputeExecOk, ComputeExecFailed, compute_failed_unit_outcome,
+  compute_spawn_in_vm_on, VerifiedBuildBinaries, AttemptGateRefused,
 }
+import std.fabric_blob { read_staged_fabric_blob, FabricBlobRead, FabricBlobReadRefused }
+import extdeps.filesystem.filesystem_io { Filesystem }
 import gunbc.compute.vm {
   VmSpec, VmGuestImage, VmNetworkNone, VmReadback, VmGuestImageResolved, VmGuestImageUnavailable, vm_guest_image_for,
   VmCommandSucceeded, VmCommandFailed, VmGuestNoResult, VmVmmFailed,
@@ -195,3 +198,69 @@ fn spent_before_launch(image: VmGuestImage) -> Bool {
 }
 
 test fn a_vm_seat_whose_lease_is_spent_at_launch_is_an_expired_lease_before_launch() -> Bool { on_host_image(body: spent_before_launch) }
+
+// ── a provider's work in the dedicated kernel ────────────────────────────────────────────────────────
+//
+// THE REALIZATION BY EXECUTION: compute_spawn_in_vm_on, the provider's VM seat, given a checkout and the seed binary
+// as a verified blob reading (minted by std.fabric_blob's sole mint), stages both as read-only ext4 drives, boots the
+// guest as the seat's unit and reads the compile's own verdict back from the result drive. The image, the checkout
+// and the binary are the three supplied boundaries; everything between them is the production route. Each claim
+// asserts the route as well as the answer: the log the provider wrote names the realization and the guest's readback.
+
+fn vm_compile_attempt(image: VmGuestImage, checkout: String, seed: String, entry: String) -> WorkOutcome? {
+  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_vm_compile.XXXXXX").path as String
+  let instance = vm_wet_instance(root: root)
+  let base = vm_wet_layout(root: root, instance: instance)
+  let layout = ComputeLayout {
+    root: base.root, work_dir: base.work_dir, checkout: checkout, out_dir: base.out_dir, leases: base.leases,
+    producer_hold: none, identity_hex: base.identity_hex, staging_dir: base.staging_dir, target_dir: base.target_dir, records: base.records,
+  }
+  let outcome = match read_staged_fabric_blob(path: seed as NonEmptyStr) {
+    FabricBlobReadRefused { fault: _ } => none
+    FabricBlobRead { reading } => match compute_launching_user_runtime_dir() {
+      Absent => none
+      Present { value: runtime_dir } => match now_epoch_seconds() {
+        Absent => none
+        Present { value: now } => Present { value: compute_spawn_in_vm_on(
+          instance: instance, image: image, layout: layout, identity: "vmwet-compile", op: CompileEntry { entry: entry as FilePath },
+          dependency: VerifiedBuildBinaries { gunbc: reading },
+          granted: kibibyte_from_byte_size_floor(b: gibibyte_to_byte_size(g: gibibyte(count: 6))), grant_was_ceiling: true,
+          reference: concat("vmwet-compile#", entry), launched: AttemptGateRefused { detail: "witness: no attempt record" },
+          expires_at: now + 900 + compute_unit_lease_margin(), user_runtime_dir: runtime_dir,
+        ).outcome }
+      }
+    }
+  }
+  let log = Filesystem.Read(path: compute_work_log_path(records: layout.records))
+  let routed = log.success && log.content.contains("realization: dedicated-kernel (isolation:fresh-writable-root,dedicated-kernel)")
+  let removed = shell.Remove.RecursiveForce(path: root).success
+  if routed && removed { outcome } else { none }
+}
+
+fn compiles_in_the_dedicated_kernel(image: VmGuestImage, checkout: String, seed: String) -> Bool {
+  match vm_compile_attempt(image: image, checkout: checkout, seed: seed, entry: "dag/std/optional.dag") {
+    Present { value: o } => match o { WorkSucceeded { identity: _, outputs: _, log_path: _ } => true  _ => false }
+    Absent => false
+  }
+}
+
+// THE DISCRIMINATING RED BESIDE IT: an entry that does not exist fails the compile INSIDE the guest, so the verdict is
+// the compile's own non-zero exit read from the result drive -- WorkFailed -- and not a refusal of the realization.
+fn a_missing_entry_fails_its_compile_in_the_dedicated_kernel(image: VmGuestImage, checkout: String, seed: String) -> Bool {
+  match vm_compile_attempt(image: image, checkout: checkout, seed: seed, entry: "dag/std/no_such_module.dag") {
+    Present { value: o } => match o { WorkFailed { identity: _, exit_code: e, log_path: _ } => e != 0  _ => false }
+    Absent => false
+  }
+}
+
+// On a serving host: the host layout's image, the provider's own checkout of this head, and the binary built in it.
+data vm_wet_host_checkout: String = "."
+data vm_wet_host_seed: String = "target/release/gunbc"
+
+test fn a_compile_runs_in_the_dedicated_kernel_over_read_only_input_drives() -> Bool {
+  on_host_image(body: image => compiles_in_the_dedicated_kernel(image: image, checkout: vm_wet_host_checkout, seed: vm_wet_host_seed))
+}
+
+test fn a_compile_that_fails_in_the_dedicated_kernel_reads_back_the_compiles_own_exit() -> Bool {
+  on_host_image(body: image => a_missing_entry_fails_its_compile_in_the_dedicated_kernel(image: image, checkout: vm_wet_host_checkout, seed: vm_wet_host_seed))
+}

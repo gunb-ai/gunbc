@@ -26,7 +26,7 @@ import gunbc.compute.work_request {
   WorkInfrastructureRefusal, ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
   CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, ToolchainUnobserved, DependencyNotSucceeded,
   SubjectUnresolved, ClaimRequestSubjectUnnameable, ToolchainMismatchRefused, UnitMemoryGrantExceeded, UnitEndingUnclassifiable, UnitLaunchRefused,
-  SeatStopObservationUnrenderable, SeatLeaseUnrenderable,
+  SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, DedicatedKernelRefused,
 }
 import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance, dashboard_instance_child, dashboard_execution_environment_for_toolchain,
@@ -52,7 +52,7 @@ import product.fabric.work {
   RevocationStanding, RevocationAccepted,
 }
 import product.fabric.envelope { ResourceEnvelope, CpuRequirement }
-import product.fabric.isolation { IsolationProfile, IsolationGuarantee, FreshWritableRoot, DedicatedKernel, isolation_profile_contains }
+import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel, isolation_profile_contains }
 import std.measure {
   hardware_thread_count,
 }
@@ -283,7 +283,9 @@ fn remote_build_held_snapshots_of_body(body: String) -> RemoteBuildHeldReading {
 // identity frames (product.fabric.work isolation_material). A result produced under one profile is
 // therefore never attached to a request for the other.
 //   shared-os        = [FreshWritableRoot]                   -- the fresh worktree on the host's own OS
-//   dedicated-kernel = [FreshWritableRoot, DedicatedKernel]  -- a VM realization (not served yet)
+//   dedicated-kernel = [FreshWritableRoot, DedicatedKernel]  -- the provider's microVM realization
+// WHICH OPERATIONS A HOST REALIZES UNDER WHICH PROFILE is the provider's fact, not a wire fact:
+// gunbc.compute.work_provider_local compute_select_realization, which the serve entry consults.
 // A profile with no word is not sent: the client refuses it before any effect rather than rounding it to
 // the nearest word.
 data remote_build_isolation_shared_os_word: NonEmptyStr = "shared-os"
@@ -315,16 +317,6 @@ fn remote_build_isolation_word(profile: IsolationProfile) -> NonEmptyStr? {
   } else {
     none
   }
-}
-
-// WHAT A SERVING HOST REALIZES TODAY: the provider's fresh worktree on the host's own OS, and nothing
-// more. A request whose profile asks for any guarantee outside this set is refused before any source is
-// admitted or seat taken -- it is never run on the shared OS instead. The VM realization adds
-// DedicatedKernel here when it lands (gunbc.compute.vm*, Worker H's PR-2).
-data remote_build_realized_isolation: IsolationProfile = IsolationProfile { guarantees: [FreshWritableRoot] }
-
-fn remote_build_isolation_unrealized(profile: IsolationProfile) -> List<IsolationGuarantee> {
-  profile.guarantees |> filter(g => !isolation_profile_contains(profile: remote_build_realized_isolation, wanted: g))
 }
 
 // WHAT THE WORDS CARRY: the identity of the work to serve -- which commit, which source, how the source
@@ -1242,6 +1234,8 @@ fn remote_build_ending_of_refusal(cause: WorkInfrastructureRefusal) -> RemoteBui
     UnitLaunchRefused { cause: _ } => ServeHostCannotServe
     SeatStopObservationUnrenderable { detail: _ } => ServeHostCannotServe
     SeatLeaseUnrenderable { detail: _ } => ServeHostCannotServe
+    IsolationUnrealized { missing: _, reason: _ } => ServeHostCannotServe
+    DedicatedKernelRefused { readback: _, detail: _ } => ServeHostCannotServe
     DependencyNotSucceeded { dependency_identity: _, ending: _ } => ServeHostCannotServe
     UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling: _ } => ServeWorkEndedUnsuccessfully
     UnitEndingUnclassifiable { exit_code: _, cause: _ } => ServeWorkEndedUnsuccessfully

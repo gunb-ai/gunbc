@@ -348,7 +348,7 @@ import gunbc.compute.work_request { TargetIsExecutingHost, WorkOperation, WorkRe
 import gunbc.compute.attempt_lifecycle { AttemptOwner, DispatchOwned, attempt_record_json, AttemptTransition, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused, unit_lifecycle_ended }
 import gunbc.compute.host_capacity { compute_capacity_subject, ComputeSubjectResolved, ComputeSubjectHostUnresolved }
 import gunbc.compute.work_provider_local {
-  compute_provide, ProvideResult, ProvideAttached, ProvideFresh, provide_result_document, provide_result_identity, provide_result_ending,
+  compute_provide, compute_shared_os_isolation, ProvideResult, ProvideAttached, ProvideFresh, provide_result_document, provide_result_identity, provide_result_ending,
   provide_result_host_record, host_record_was_written, host_record_wire,
   compute_claim_operands, ComputeClaimOperandsBuilt, ComputeClaimOperandsRefused,
 }
@@ -9429,7 +9429,7 @@ fn belt_run_claim_through_compute(
       ),
     }
     let wire = modeled_validation_command_wire(command: command)
-    let result = compute_provide(target: TargetIsExecutingHost, instance: instance, owner: DispatchOwned { node_id: subject.node_identity as String, attempt_key: subject.attempt_key }, commit: subject.head_sha as String, op: op)
+    let result = compute_provide(target: TargetIsExecutingHost, instance: instance, owner: DispatchOwned { node_id: subject.node_identity as String, attempt_key: subject.attempt_key }, commit: subject.head_sha as String, op: op, isolation: compute_shared_os_isolation)
     let document = provide_result_document(r: result)
     let citation = match stored_outcome_subject_tree(document: document) {
       Present { value: tree } =>
