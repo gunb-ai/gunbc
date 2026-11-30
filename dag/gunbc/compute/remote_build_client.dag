@@ -31,7 +31,8 @@ import extdeps.bazel.target_pattern {
 }
 import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_array, json_bool, serialize_json }
 import product.host_identity { HostIdentity }
-import product.fabric.work { ExecutionRequirements }
+import product.fabric.work { ExecutionRequirements, isolation_material }
+import product.fabric.isolation { IsolationProfile }
 import gunbc.fabric.fabric_executor_class { ExecutorExecutionClass, executor_execution_class_roster }
 import gunbc.repository { gunbc_repository }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_remote_build_user }
@@ -78,6 +79,8 @@ import gunbc.compute.remote_build {
   remote_build_delivery_bundle_word, remote_build_delivery_github_word,
   RemoteBuildHeldSnapshot, RemoteBuildHeldReading, HeldSnapshotsRead, HeldSnapshotsUnreadable, remote_build_held_snapshots_of_body,
   remote_build_bundle_edge_ref_name,
+  remote_build_isolation_word, remote_build_isolation_of_word, remote_build_shared_os_isolation,
+  remote_build_isolation_shared_os_word, remote_build_isolation_dedicated_kernel_word, remote_build_execution_requirements_isolated,
 }
 
 // ── THE REQUESTING SIDE: A SESSION'S COMPILE OR CLAIM RUN, SERVED ON A ROSTER HOST ──────────────────
@@ -742,14 +745,19 @@ fn remote_build_run_pinned(worktree: String, commit_text: String, operations: Li
           match remote_build_placement_gate(requirements: requirements, pin: pin) {
             RemoteBuildPlacementBlocked { detail } => RemoteBuildNotSent { step: "placement", detail: detail }
             RemoteBuildPlacementOpen =>
-              match remote_build_client_context(attempt_raw: concat("remote-build-", source.id as String), identity_file_override: identity_file) {
-                FleetSshContextRefused { cause } => RemoteBuildNotSent { step: "ssh context", detail: cause }
-                FleetSshContextReady { context, receipt: _ } =>
-                  match remote_build_mint_run_snapshot(worktree: worktree, commit: commit) {
-                    SnapshotMintRefused { detail } => RemoteBuildNotSent { step: "parentless snapshot", detail: detail }
-                    SnapshotMinted { snapshot } =>
-                      remote_build_run_with(worktree: worktree, context: context, snapshot: snapshot, source: source, operations: operations, requirements: requirements, pin: pin, handler: handler)
-                  }
+              // AN ISOLATION PROFILE THE WIRE HAS NO WORD FOR IS NOT SENT, and is never rounded to one.
+              match remote_build_isolation_word(profile: requirements.isolation) {
+                Absent => RemoteBuildNotSent { step: "isolation", detail: concat("the requirements name an isolation profile the remote-build wire has no word for: ", isolation_material(profile: requirements.isolation) as String) }
+                Present { value: _ } =>
+                match remote_build_client_context(attempt_raw: concat("remote-build-", source.id as String), identity_file_override: identity_file) {
+                  FleetSshContextRefused { cause } => RemoteBuildNotSent { step: "ssh context", detail: cause }
+                  FleetSshContextReady { context, receipt: _ } =>
+                    match remote_build_mint_run_snapshot(worktree: worktree, commit: commit) {
+                      SnapshotMintRefused { detail } => RemoteBuildNotSent { step: "parentless snapshot", detail: detail }
+                      SnapshotMinted { snapshot } =>
+                        remote_build_run_with(worktree: worktree, context: context, snapshot: snapshot, source: source, operations: operations, requirements: requirements, pin: pin, handler: handler)
+                    }
+                }
               }
           }
       }
@@ -1004,21 +1012,38 @@ fn remote_build_exit(verb: String, receipt_path: String, run: RemoteBuildRun, de
 // Optional --arg source_delivery=github picks the GitHub handler (gunbc.compute.remote_build, how the source
 // reaches the serving host); omitted, or `bundle`, is the bundle over this ssh leg. Any other text refuses
 // before any effect -- it is never read as the default.
+// Optional --arg isolation=dedicated-kernel names the profile the request requires (gunbc.compute.remote_build,
+// the isolation word); omitted is shared-os. Any other text refuses before any effect.
+fn remote_build_cli_isolation(text: String?) -> IsolationProfile? {
+  match text {
+    Absent => Present { value: remote_build_shared_os_isolation }
+    Present { value: t } => remote_build_isolation_of_word(word: t)
+  }
+}
+
+fn remote_build_cli_isolation_refusal(verb: String, text: String?) -> String {
+  join([verb, ": isolation must be ", remote_build_isolation_shared_os_word as String, " or ", remote_build_isolation_dedicated_kernel_word as String, "; got ", match text { Absent => ""  Present { value: t } => t }], "")
+}
+
 fn remote_build_cli_handler_refusal(verb: String, text: String?) -> String {
   join([verb, ": source_delivery must be ", remote_build_delivery_bundle_word as String, " or ", remote_build_delivery_github_word as String, "; got ", match text { Absent => ""  Present { value: t } => t }], "")
 }
 
-fn remote_compile_cli(worktree: String, entry: String, receipt_path: String, identity_file: String? = none, host: String? = none, source_delivery: String? = none) -> ProcessExit {
+fn remote_compile_cli(worktree: String, entry: String, receipt_path: String, identity_file: String? = none, host: String? = none, source_delivery: String? = none, isolation: String? = none) -> ProcessExit {
   if !remote_build_entry_admitted(entry: entry) {
     ExitFailure { code: 2, reason: concat("gunbc remote compile: entry must be a .dag file under dag/, relative to the worktree: ", entry) }
   } else {
     match remote_build_source_handler(text: source_delivery) {
       Absent => ExitFailure { code: 2, reason: remote_build_cli_handler_refusal(verb: "gunbc remote compile", text: source_delivery) }
       Present { value: handler } =>
-        match snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
-          SnapshotRefused { step, detail } => ExitFailure { code: 2, reason: join(["gunbc remote compile: snapshot refused at ", step, ": ", detail], "") }
-          SnapshotResolved { commit } =>
-            remote_build_exit(verb: "gunbc remote compile", receipt_path: receipt_path, run: remote_build_run(worktree: worktree, commit_text: commit, operations: [RemoteCompileEntry { entry: entry as FilePath }], requirements: remote_build_execution_requirements(architecture: none), identity_file: identity_file, host: host, handler: handler), declined: [], failed: [])
+        match remote_build_cli_isolation(text: isolation) {
+          Absent => ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc remote compile", text: isolation) }
+          Present { value: profile } =>
+            match snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
+              SnapshotRefused { step, detail } => ExitFailure { code: 2, reason: join(["gunbc remote compile: snapshot refused at ", step, ": ", detail], "") }
+              SnapshotResolved { commit } =>
+                remote_build_exit(verb: "gunbc remote compile", receipt_path: receipt_path, run: remote_build_run(worktree: worktree, commit_text: commit, operations: [RemoteCompileEntry { entry: entry as FilePath }], requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, handler: handler), declined: [], failed: [])
+            }
         }
     }
   }
@@ -1127,7 +1152,7 @@ fn remote_gate_exit_code(o: RemoteGateOutcome) -> Int {
 // Optional --arg host=<host> PINS this gate to one DISPATCH-roster host; any other host refuses
 // before any effect rather than falling through to the rest of the roster. The `= none` defaults are
 // what make those two words true from argv -- see the note on remote_compile_cli.
-fn remote_gate_cli(worktree: String, label: String, receipt_path: String, identity_file: String? = none, host: String? = none, source_delivery: String? = none) -> ProcessExit {
+fn remote_gate_cli(worktree: String, label: String, receipt_path: String, identity_file: String? = none, host: String? = none, source_delivery: String? = none, isolation: String? = none) -> ProcessExit {
   match remote_build_decode_gate_subject(words: [remote_build_gate_word as String, label], operand: label) {
     RemoteBuildOperationRefused { cause } =>
       ExitFailure { code: 2, reason: join(["gunbc remote gate: ", remote_build_request_refusal_text(cause: cause)], "") }
@@ -1135,9 +1160,13 @@ fn remote_gate_cli(worktree: String, label: String, receipt_path: String, identi
       match remote_build_source_handler(text: source_delivery) {
         Absent => ExitFailure { code: 2, reason: remote_build_cli_handler_refusal(verb: "gunbc remote gate", text: source_delivery) }
         Present { value: handler } =>
-          match snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
-            SnapshotRefused { step, detail } => ExitFailure { code: 2, reason: join(["gunbc remote gate: snapshot refused at ", step, ": ", detail], "") }
-            SnapshotResolved { commit } => remote_gate_run_and_exit(worktree: worktree, commit: commit, operation: operation, receipt_path: receipt_path, identity_file: identity_file, host: host, handler: handler)
+          match remote_build_cli_isolation(text: isolation) {
+            Absent => ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc remote gate", text: isolation) }
+            Present { value: profile } =>
+              match snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
+                SnapshotRefused { step, detail } => ExitFailure { code: 2, reason: join(["gunbc remote gate: snapshot refused at ", step, ": ", detail], "") }
+                SnapshotResolved { commit } => remote_gate_run_and_exit(worktree: worktree, commit: commit, operation: operation, receipt_path: receipt_path, identity_file: identity_file, host: host, handler: handler, isolation: profile)
+              }
           }
       }
   }
@@ -1146,8 +1175,8 @@ fn remote_gate_cli(worktree: String, label: String, receipt_path: String, identi
 // THE RUN, THE RECEIPT, THEN THE CODE. The receipt is written whether or not anything was served --
 // the attempts and their answer words are the record a human reads when the exit says "no host admitted
 // this" -- and the exit code is the class, never a re-derivation of it.
-fn remote_gate_run_and_exit(worktree: String, commit: String, operation: RemoteBuildOperation, receipt_path: String, identity_file: String?, host: String?, handler: RemoteBuildSourceHandler) -> ProcessExit {
-  let run = remote_build_run(worktree: worktree, commit_text: commit, operations: [operation], requirements: remote_build_execution_requirements(architecture: none), identity_file: identity_file, host: host, handler: handler)
+fn remote_gate_run_and_exit(worktree: String, commit: String, operation: RemoteBuildOperation, receipt_path: String, identity_file: String?, host: String?, handler: RemoteBuildSourceHandler, isolation: IsolationProfile) -> ProcessExit {
+  let run = remote_build_run(worktree: worktree, commit_text: commit, operations: [operation], requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: isolation), identity_file: identity_file, host: host, handler: handler)
   let document = serialize_json(v: remote_build_run_json(r: run, declined: [], failed: []))
   let receipt = Filesystem.Write(path: receipt_path, content: document)
   if !receipt.success {
@@ -1213,18 +1242,22 @@ fn remote_not_sent_json(label: String, reason: String) -> JsonValue {
 // Optional --arg host=<host> PINS this test run to one DISPATCH-roster host; any other host refuses
 // before any effect rather than falling through to the rest of the roster. The `= none` defaults are
 // what make those two words true from argv -- see the note on remote_compile_cli.
-fn remote_test_cli(worktree: String, pattern: String, receipt_path: String, identity_file: String? = none, host: String? = none, source_delivery: String? = none) -> ProcessExit {
+fn remote_test_cli(worktree: String, pattern: String, receipt_path: String, identity_file: String? = none, host: String? = none, source_delivery: String? = none, isolation: String? = none) -> ProcessExit {
   match parse_target_pattern(text: pattern) {
     TargetPatternRefused { cause } => ExitFailure { code: 2, reason: concat("gunbc remote test: ", target_pattern_refusal_text(r: cause)) }
     TargetPatternParsed { pattern: parsed } =>
       match remote_build_source_handler(text: source_delivery) {
         Absent => ExitFailure { code: 2, reason: remote_build_cli_handler_refusal(verb: "gunbc remote test", text: source_delivery) }
-        Present { value: handler } => remote_test_cli_with(worktree: worktree, parsed: parsed, receipt_path: receipt_path, identity_file: identity_file, host: host, handler: handler)
+        Present { value: handler } =>
+          match remote_build_cli_isolation(text: isolation) {
+            Absent => ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc remote test", text: isolation) }
+            Present { value: profile } => remote_test_cli_with(worktree: worktree, parsed: parsed, receipt_path: receipt_path, identity_file: identity_file, host: host, handler: handler, isolation: profile)
+          }
       }
   }
 }
 
-fn remote_test_cli_with(worktree: String, parsed: TargetPattern, receipt_path: String, identity_file: String?, host: String?, handler: RemoteBuildSourceHandler) -> ProcessExit {
+fn remote_test_cli_with(worktree: String, parsed: TargetPattern, receipt_path: String, identity_file: String?, host: String?, handler: RemoteBuildSourceHandler, isolation: IsolationProfile) -> ProcessExit {
   match snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
     SnapshotRefused { step, detail } => ExitFailure { code: 2, reason: join(["gunbc remote test: snapshot refused at ", step, ": ", detail], "") }
     SnapshotResolved { commit } =>
@@ -1238,7 +1271,7 @@ fn remote_test_cli_with(worktree: String, parsed: TargetPattern, receipt_path: S
           if count(operations) == 0 {
             remote_build_exit(verb: "gunbc remote test", receipt_path: receipt_path, run: RemoteBuildNotSent { step: "selection", detail: concat("the pattern selected no module with a planned claim: ", render_target_pattern(pattern: parsed)) }, declined: declined, failed: failed)
           } else {
-            remote_build_exit(verb: "gunbc remote test", receipt_path: receipt_path, run: remote_build_run(worktree: worktree, commit_text: commit, operations: operations, requirements: remote_build_execution_requirements(architecture: none), identity_file: identity_file, host: host, handler: handler), declined: declined, failed: failed)
+            remote_build_exit(verb: "gunbc remote test", receipt_path: receipt_path, run: remote_build_run(worktree: worktree, commit_text: commit, operations: operations, requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: isolation), identity_file: identity_file, host: host, handler: handler), declined: declined, failed: failed)
           }
         }
       }

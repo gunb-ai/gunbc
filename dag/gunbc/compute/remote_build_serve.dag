@@ -45,6 +45,7 @@ import gunbc.compute.remote_build_serve_principal {
 import gunbc.roadmap.roadmap_execution_contract { GitWorkspaceCapability, dispatch_capability_program }
 import gunbc.compute.attempt_lifecycle { DirectInvocation }
 import gunbc.compute.work_request { TargetIsExecutingHost, WorkOperation }
+import product.fabric.isolation { isolation_guarantee_label }
 import gunbc.compute.work_provider_local {
   ComputeExec, ComputeExecOk, ComputeExecFailed, compute_exec,
   ProvideResult, ProvideFresh, ProvideAttached, compute_provide, provide_result_document,
@@ -60,7 +61,7 @@ import gunbc.compute.remote_build_wire {
   remote_build_retained_snapshot_bound,
 }
 import gunbc.compute.remote_build {
-  RemoteBuildWork, RemoteBuildWorkDecoded, RemoteBuildRequestRefused, remote_build_decode_request,
+  RemoteBuildWork, remote_build_isolation_unrealized, RemoteBuildWorkDecoded, RemoteBuildRequestRefused, remote_build_decode_request,
   remote_build_request_refusal_text, remote_build_source_ref_name, remote_build_work_operation,
   remote_build_dependency_rule, RemoteBuildBuildsTheSeedFirst, RemoteBuildCarriesItsOwnSeedBuild,
   RemoteBuildSourceMatches, RemoteBuildSourceMoved, remote_build_admit_fetched_source,
@@ -300,6 +301,31 @@ fn remote_build_fetch_argv(work: RemoteBuildWork) -> List<String> {
 // hands a refusal to another: a bundle that does not verify is never re-fetched through GitHub, and a held
 // snapshot that is not held is never fetched from anywhere.
 fn remote_build_serve_request(instance: HostDashboardInstance, work: RemoteBuildWork, wall: RemoteBuildWall) -> CliWireResponse {
+  match remote_build_isolation_admission(work: work) {
+    Present { value: refused } => remote_build_serve_answer(ending: ServeHostCannotServe, text: refused)
+    Absent => remote_build_serve_delivered(instance: instance, work: work, wall: wall)
+  }
+}
+
+// THE ISOLATION IS ADMITTED BEFORE ANYTHING ELSE RUNS. A profile asking for a guarantee this host does not
+// realize (gunbc.compute.remote_build remote_build_realized_isolation) is refused here: no source is
+// admitted, no seat is taken, and the work is never run under a weaker profile than the one it names. The
+// refusal is this host's fact -- a realization unavailable here -- so the walk moves on, and a host that
+// gains the realization answers differently. Absent is admitted; Present carries the refusal text.
+fn remote_build_isolation_admission(work: RemoteBuildWork) -> String? {
+  let missing = remote_build_isolation_unrealized(profile: work.isolation)
+  if count(missing) == 0 {
+    none
+  } else {
+    Present { value: join([
+      "remote-build: the request requires isolation this host does not realize (",
+      join(missing |> map(g => isolation_guarantee_label(g: g)), ","),
+      "); it is refused rather than run on the shared OS",
+    ], "") }
+  }
+}
+
+fn remote_build_serve_delivered(instance: HostDashboardInstance, work: RemoteBuildWork, wall: RemoteBuildWall) -> CliWireResponse {
   match work.delivery {
     DeliverGithubRef => remote_build_serve_github_ref(instance: instance, work: work, wall: wall)
     DeliverHeldSnapshot =>
@@ -466,7 +492,7 @@ fn remote_build_bundle_admission_of(git: RemoteBuildServingGit, work: RemoteBuil
             Absent =>
               match admitted {
                 SourceDeliveryRefused { ending, detail } => SourceDeliveryRefused { ending: ending, detail: detail }
-                SourceDelivered => remote_build_retain_snapshot_bound(git: git)
+                SourceDelivered => remote_build_retain_snapshot_bound(git: git, delivered: remote_build_retained_snapshot_ref(commit_hex: git_object_id_wire_hex(oid: work.commit) as String))
               }
           }
         }
@@ -541,16 +567,18 @@ fn remote_build_bundle_import_head(git: RemoteBuildServingGit, work: RemoteBuild
   }
 }
 
-// THE RETAINED SNAPSHOTS, CUT BACK TO THEIR BOUND after a delivery added one. The names are listed newest
-// committer date first and every name past the bound is deleted; a listing or a deletion that fails
-// refuses, because a bound that is not held is the growth it exists to stop.
-fn remote_build_retain_snapshot_bound(git: RemoteBuildServingGit) -> RemoteBuildSourceDeliveryAdmission {
+// THE RETAINED SNAPSHOTS, CUT BACK TO THEIR BOUND after a delivery added one. The delivery just admitted is
+// kept whatever its date (committer dates tie within a second, and a tie must not cut the snapshot this
+// request is about to build); the others are listed newest committer date first and every one past
+// bound - 1 is deleted, so at most remote_build_retained_snapshot_bound remain. A listing or a deletion
+// that fails refuses, because a bound that is not held is the growth it exists to stop.
+fn remote_build_retain_snapshot_bound(git: RemoteBuildServingGit, delivered: NonEmptyStr) -> RemoteBuildSourceDeliveryAdmission {
   match remote_build_serving_git_exec(git: git, args: git_for_each_ref_names_args(prefix: remote_build_retained_snapshot_namespace)) {
     ComputeExecFailed { exit_code, stdout: _, stderr } =>
       remote_build_delivery_refused_by_host(detail: join(["listing the retained snapshots exited ", to_string(value: exit_code), ": ", stderr], ""))
     ComputeExecOk { stdout, stderr: _ } => {
-      let names = split(s: stdout, delimiter: "\n") |> filter(l => trim(s: l) != "") |> map(l => trim(s: l))
-      let past = names |> skip(n: remote_build_retained_snapshot_bound)
+      let others = split(s: stdout, delimiter: "\n") |> map(l => trim(s: l)) |> filter(l => l != "" && l != (delivered as String))
+      let past = others |> skip(n: remote_build_retained_snapshot_bound - 1)
       let failed = past |> flat_map(n => match remote_build_serving_git_exec(git: git, args: git_delete_ref_args(ref_name: n as NonEmptyStr)) {
         ComputeExecOk { stdout: _, stderr: _ } => []
         ComputeExecFailed { exit_code: _, stdout: _, stderr } => [join([n, ": ", stderr], "")]

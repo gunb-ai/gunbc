@@ -18,7 +18,7 @@ import gunbc.fabric.fabric_executor_class {
 }
 import gunbc.compute.remote_build {
   RemoteBuildRequest, RemoteBuildWork, RemoteBuildSourceRef, RemoteBuildOperation, RemoteCompileEntry,
-  RemoteBuildRunSnapshot, SourceOverSshBundle, DeliverSourceBundle,
+  RemoteBuildRunSnapshot, SourceOverSshBundle, DeliverSourceBundle, remote_build_shared_os_isolation,
   RemoteBuildAttempt, RemoteBuildTryHost, RemoteBuildAnswered, RemoteBuildNoHostAvailable,
   HostExecutionClassRefused, remote_build_source_ref,
   remote_build_request_work, remote_build_request_text, remote_build_execution_requirements,
@@ -79,6 +79,7 @@ fn w_work() -> Optional<RemoteBuildWork> {
           commit: w_oid(hex: "0123456789abcdef0123456789abcdef01234567"),
           source: source,
           delivery: DeliverSourceBundle,
+          isolation: remote_build_shared_os_isolation,
           operation: w_operation,
         }
       }
@@ -139,7 +140,7 @@ test fn the_requirements_ride_the_request_and_not_the_wire() -> Bool {
             // same words as the bare work, and exactly this string
             && remote_build_request_text(r: remote_build_request_work(r: rx, commit: work.commit, delivery: work.delivery)) == remote_build_request_text(r: remote_build_request_work(r: ra, commit: work.commit, delivery: work.delivery))
             && remote_build_request_text(r: remote_build_request_work(r: rx, commit: work.commit, delivery: work.delivery)) == remote_build_request_text(r: work)
-            && remote_build_request_text(r: work) == concat(concat(concat("remote-build-v2 ", "0123456789abcdef0123456789abcdef01234567"), " requirements.1"), " bundle compile dag/gunbc/compute/remote_build.dag")
+            && remote_build_request_text(r: work) == concat(concat(concat("remote-build-v2 ", "0123456789abcdef0123456789abcdef01234567"), " requirements.1"), " bundle shared-os compile dag/gunbc/compute/remote_build.dag")
       }
     }
   }

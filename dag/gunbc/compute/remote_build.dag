@@ -52,7 +52,7 @@ import product.fabric.work {
   RevocationStanding, RevocationAccepted,
 }
 import product.fabric.envelope { ResourceEnvelope, CpuRequirement }
-import product.fabric.isolation { IsolationProfile, FreshWritableRoot }
+import product.fabric.isolation { IsolationProfile, IsolationGuarantee, FreshWritableRoot, DedicatedKernel, isolation_profile_contains }
 import std.measure {
   hardware_thread_count,
 }
@@ -277,6 +277,56 @@ fn remote_build_held_snapshots_of_body(body: String) -> RemoteBuildHeldReading {
   }
 }
 
+// THE ISOLATION A REQUEST NAMES, as one wire word projected from product.fabric.isolation's own profile.
+// There is no second isolation vocabulary here: the word is a spelling of exactly one IsolationProfile,
+// and the decode yields that profile, which rides into the work's ExecutionRequirements and so into its
+// identity frames (product.fabric.work isolation_material). A result produced under one profile is
+// therefore never attached to a request for the other.
+//   shared-os        = [FreshWritableRoot]                   -- the fresh worktree on the host's own OS
+//   dedicated-kernel = [FreshWritableRoot, DedicatedKernel]  -- a VM realization (not served yet)
+// A profile with no word is not sent: the client refuses it before any effect rather than rounding it to
+// the nearest word.
+data remote_build_isolation_shared_os_word: NonEmptyStr = "shared-os"
+data remote_build_isolation_dedicated_kernel_word: NonEmptyStr = "dedicated-kernel"
+
+data remote_build_shared_os_isolation: IsolationProfile = IsolationProfile { guarantees: [FreshWritableRoot] }
+data remote_build_dedicated_kernel_isolation: IsolationProfile = IsolationProfile { guarantees: [FreshWritableRoot, DedicatedKernel] }
+
+fn remote_build_isolation_of_word(word: String) -> IsolationProfile? {
+  if word == (remote_build_isolation_shared_os_word as String) {
+    Present { value: remote_build_shared_os_isolation }
+  } else if word == (remote_build_isolation_dedicated_kernel_word as String) {
+    Present { value: remote_build_dedicated_kernel_isolation }
+  } else {
+    none
+  }
+}
+
+fn remote_build_isolation_profiles_equal(left: IsolationProfile, right: IsolationProfile) -> Bool {
+  count(left.guarantees) == count(right.guarantees)
+    && all(left.guarantees, g => isolation_profile_contains(profile: right, wanted: g))
+}
+
+fn remote_build_isolation_word(profile: IsolationProfile) -> NonEmptyStr? {
+  if remote_build_isolation_profiles_equal(left: profile, right: remote_build_shared_os_isolation) {
+    Present { value: remote_build_isolation_shared_os_word }
+  } else if remote_build_isolation_profiles_equal(left: profile, right: remote_build_dedicated_kernel_isolation) {
+    Present { value: remote_build_isolation_dedicated_kernel_word }
+  } else {
+    none
+  }
+}
+
+// WHAT A SERVING HOST REALIZES TODAY: the provider's fresh worktree on the host's own OS, and nothing
+// more. A request whose profile asks for any guarantee outside this set is refused before any source is
+// admitted or seat taken -- it is never run on the shared OS instead. The VM realization adds
+// DedicatedKernel here when it lands (gunbc.compute.vm*, Worker H's PR-2).
+data remote_build_realized_isolation: IsolationProfile = IsolationProfile { guarantees: [FreshWritableRoot] }
+
+fn remote_build_isolation_unrealized(profile: IsolationProfile) -> List<IsolationGuarantee> {
+  profile.guarantees |> filter(g => !isolation_profile_contains(profile: remote_build_realized_isolation, wanted: g))
+}
+
 // WHAT THE WORDS CARRY: the identity of the work to serve -- which commit, which source, how the source
 // is delivered, which operation. It names no machine and asks no question about one, and it is what the
 // serving host admits and runs. This is the type the forced command's string decodes INTO, because a
@@ -285,6 +335,7 @@ type RemoteBuildWork {
   commit: GitObjectId
   source: RemoteBuildSourceRef
   delivery: RemoteBuildSourceDelivery
+  isolation: IsolationProfile
   operation: RemoteBuildOperation
 }
 
@@ -295,7 +346,11 @@ type RemoteBuildWork {
 // the instruction set as an extdeps.toolchain.types::Architecture), and a second carrier here would be
 // a second place to be wrong about the same fact.
 //
-// THE REQUIREMENTS ARE NOT ON THE WIRE, AND THAT IS DELIBERATE. The serving side runs the account's
+// THE REQUIREMENTS ARE NOT ON THE WIRE -- EXCEPT ISOLATION -- AND THAT IS DELIBERATE. Isolation is the one
+// axis the serving host must itself realize rather than the client place by (a fresh worktree on the
+// shared OS and a dedicated kernel are different executions of the same words), so it crosses as one word
+// beside the delivery word, and the serve entry refuses a profile it does not realize. It joined the wire
+// in the same v2 bump as the delivery word, so no host was asked to read a word it predates. The serving side runs the account's
 // installed bin/gunbc (gunbc.compute.remote_build_serve::remote_build_serve_request), NOT a binary
 // built from the commit being fetched, so the words both sides speak are versioned by the account
 // install and not by the request. Adding a word would make every host whose install predates the
@@ -324,7 +379,7 @@ type RemoteBuildRunSnapshot {
 // THE WORDS' PROJECTION OF A REQUEST, for one leg. The requirements are dropped exactly because the
 // protocol does not carry them; nothing here may read the projection as the whole request.
 fn remote_build_request_work(r: RemoteBuildRequest, commit: GitObjectId, delivery: RemoteBuildSourceDelivery) -> RemoteBuildWork {
-  RemoteBuildWork { commit: commit, source: r.source, delivery: delivery, operation: r.operation }
+  RemoteBuildWork { commit: commit, source: r.source, delivery: delivery, isolation: r.requirements.isolation, operation: r.operation }
 }
 
 // WHAT A REMOTE BUILD REQUIRES, AUTHORED WHERE THE BUILD IS ASKED FOR.
@@ -356,6 +411,11 @@ fn remote_build_request_work(r: RemoteBuildRequest, commit: GitObjectId, deliver
 // one host to run on another is exactly that -- passes the architecture; a caller whose artifact runs
 // where it was built passes Absent and any classified host may carry it.
 fn remote_build_execution_requirements(architecture: Architecture?) -> ExecutionRequirements {
+  remote_build_execution_requirements_isolated(architecture: architecture, isolation: remote_build_shared_os_isolation)
+}
+
+// THE SAME REQUIREMENTS UNDER A NAMED ISOLATION PROFILE. The default above is shared-os.
+fn remote_build_execution_requirements_isolated(architecture: Architecture?, isolation: IsolationProfile) -> ExecutionRequirements {
   ExecutionRequirements {
     capacity_class: ControlPlaneCapacity,
     shape: Shape {
@@ -370,7 +430,7 @@ fn remote_build_execution_requirements(architecture: Architecture?) -> Execution
     },
     capabilities: linux_rust_toolchain_capability,
     trust_domain: gunbc_internal_fleet_trust_domain,
-    isolation: IsolationProfile { guarantees: [FreshWritableRoot] },
+    isolation: isolation,
     revocation: RevocationAccepted,
   }
 }
@@ -384,12 +444,13 @@ fn remote_build_execution_requirements(architecture: Architecture?) -> Execution
 // the serving side never hands the string to a shell. Claim functions are separate words for the same
 // reason (',' is outside the portable set).
 //
-//   remote-build-v2 <commit hex> <source ref id> <delivery> compile <entry>
-//   remote-build-v2 <commit hex> <source ref id> <delivery> claims <entry> <function> [<function> ...]
-//   remote-build-v2 <commit hex> <source ref id> <delivery> gate <label>
+//   remote-build-v2 <commit hex> <source ref id> <delivery> <isolation> compile <entry>
+//   remote-build-v2 <commit hex> <source ref id> <delivery> <isolation> claims <entry> <function> [<function> ...]
+//   remote-build-v2 <commit hex> <source ref id> <delivery> <isolation> gate <label>
 //
-// <delivery> is bundle, held or github (RemoteBuildSourceDelivery). The protocol word moved to v2 with
-// it, so a v1 host refuses these words rather than reading the delivery word as an operation
+// <delivery> is bundle, held or github (RemoteBuildSourceDelivery); <isolation> is shared-os or
+// dedicated-kernel (remote_build_isolation_of_word). The protocol word moved to v2 with them, so a v1
+// host refuses these words rather than reading either as an operation
 // (gunbc.compute.remote_build_wire remote_build_protocol_word).
 //
 // A gate label is ONE word: extdeps.bazel.label's grammar admits exactly the characters the portable
@@ -410,7 +471,14 @@ fn remote_build_operation_words(op: RemoteBuildOperation) -> List<String> {
 
 fn remote_build_request_words(r: RemoteBuildWork) -> List<String> {
   concat(
-    [remote_build_protocol_word as String, git_object_id_wire_hex(oid: r.commit) as String, r.source.id as String, remote_build_delivery_word(d: r.delivery) as String],
+    [
+      remote_build_protocol_word as String, git_object_id_wire_hex(oid: r.commit) as String, r.source.id as String,
+      remote_build_delivery_word(d: r.delivery) as String,
+      // A profile with no word never reaches here: the client refuses it before any effect
+      // (gunbc.compute.remote_build_client remote_build_run_pinned). The empty word it would render is
+      // refused by every decode as not portable.
+      match remote_build_isolation_word(profile: r.isolation) { Present { value: w } => w as String  Absent => "" },
+    ],
     remote_build_operation_words(op: r.operation),
   )
 }
@@ -426,6 +494,7 @@ type RemoteBuildRequestRefusal
   | RequestCommitNotAnObjectId { text: String }
   | RequestSourceRefInvalid { text: String }
   | RequestDeliveryUnknown { word: String }
+  | RequestIsolationUnknown { word: String }
   | RequestOperationUnknown { word: String }
   | RequestEntryOutsideCorpus { entry: String }
   | RequestCompileTakesOneEntry { word_count: Int }
@@ -468,7 +537,7 @@ fn remote_build_decode_request(text: String) -> RemoteBuildRequestDecode {
   match remote_build_first_unportable_word(words: words) {
     Present { value: w } => RemoteBuildRequestRefused { cause: RequestWordNotPortable { word: w } }
     Absent =>
-      if count(words) < 6 {
+      if count(words) < 7 {
         RemoteBuildRequestRefused { cause: RequestTooShort { word_count: count(words) } }
       } else {
         remote_build_decode_words(words: words)
@@ -481,6 +550,7 @@ fn remote_build_decode_words(words: List<String>) -> RemoteBuildRequestDecode {
   let commit_text = remote_build_word_at(words: words, i: 1)
   let source_text = remote_build_word_at(words: words, i: 2)
   let delivery_text = remote_build_word_at(words: words, i: 3)
+  let isolation_text = remote_build_word_at(words: words, i: 4)
   if protocol != (remote_build_protocol_word as String) {
     RemoteBuildRequestRefused { cause: RequestNotThisProtocol { first_word: protocol } }
   } else {
@@ -493,10 +563,14 @@ fn remote_build_decode_words(words: List<String>) -> RemoteBuildRequestDecode {
             match remote_build_delivery_of_word(word: delivery_text) {
               Absent => RemoteBuildRequestRefused { cause: RequestDeliveryUnknown { word: delivery_text } }
               Present { value: delivery } =>
-                match remote_build_decode_operation(words: words |> skip(n: 4)) {
-                  RemoteBuildOperationRefused { cause } => RemoteBuildRequestRefused { cause: cause }
-                  RemoteBuildOperationDecoded { operation } =>
-                    RemoteBuildWorkDecoded { work: RemoteBuildWork { commit: commit, source: source, delivery: delivery, operation: operation } }
+                match remote_build_isolation_of_word(word: isolation_text) {
+                  Absent => RemoteBuildRequestRefused { cause: RequestIsolationUnknown { word: isolation_text } }
+                  Present { value: isolation } =>
+                    match remote_build_decode_operation(words: words |> skip(n: 5)) {
+                      RemoteBuildOperationRefused { cause } => RemoteBuildRequestRefused { cause: cause }
+                      RemoteBuildOperationDecoded { operation } =>
+                        RemoteBuildWorkDecoded { work: RemoteBuildWork { commit: commit, source: source, delivery: delivery, isolation: isolation, operation: operation } }
+                    }
                 }
             }
         }
@@ -578,10 +652,11 @@ fn remote_build_request_refusal_text(cause: RemoteBuildRequestRefusal) -> String
   match cause {
     RequestNotThisProtocol { first_word } => join(["not a ", remote_build_protocol_word as String, " request; first word: ", first_word], "")
     RequestWordNotPortable { word } => concat("a request word is outside the portable set [A-Za-z0-9._-/@:=]: ", word)
-    RequestTooShort { word_count } => concat("a request needs at least six words; saw ", to_string(value: word_count))
+    RequestTooShort { word_count } => concat("a request needs at least seven words; saw ", to_string(value: word_count))
     RequestCommitNotAnObjectId { text } => concat("the commit word is not a git object id: ", text)
     RequestSourceRefInvalid { text } => concat("the source ref id is not one portable word without '/': ", text)
     RequestDeliveryUnknown { word } => concat("unknown source delivery (bundle, held or github): ", word)
+    RequestIsolationUnknown { word } => concat("unknown isolation (shared-os or dedicated-kernel): ", word)
     RequestOperationUnknown { word } => concat("unknown operation (compile, claims or gate): ", word)
     RequestEntryOutsideCorpus { entry } => concat("the entry is not a .dag file under dag/ without '.' or '..' segments: ", entry)
     RequestCompileTakesOneEntry { word_count } => concat("compile takes exactly one entry; operation words: ", to_string(value: word_count))
