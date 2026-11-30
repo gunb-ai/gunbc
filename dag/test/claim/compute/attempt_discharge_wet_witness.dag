@@ -11,7 +11,7 @@ import gunbc.compute.compute_attempt_slots_root {
 }
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
-import std.types { Bool, Int, List, NonEmptyStr, String, FilePath }
+import std.types { Bool, Int, List, NonEmptyStr, String, FilePath, EpochSecs }
 import std.algebra { trim, string_contains }
 import std.measure { Kibibyte, kibibyte, kibibyte_count }
 import std.durable_compare_and_set { cas_generation_first }
@@ -28,8 +28,12 @@ import gunbc.compute.attempt_lifecycle {
 }
 import gunbc.compute.work_provider_local {
   compute_reservation_reference, compute_open_attempt_minted, AttemptGate, AttemptGateReady, AttemptGateRefused, compute_open_retry_attempt,
+  ComputeLayout, ComputeLayoutAcquire, ComputeLayoutHeld, ComputeLayoutOccupied, ComputeLayoutLeaseRefused, compute_layout_acquire,
+  compute_drop_producer_lease, LeaseDrop, LeaseDropped, LeaseNeverTaken, LeaseSuperseded, LeaseNotDropped,
+  compute_settle_owned_target, compute_execution_identity, ComputeRecomputed,
 }
-import gunbc.compute.compute_producer_lease { ComputeProducerLeases, ComputeProducerLeaseAcquired, ComputeProducerLeaseOccupied, ComputeProducerLeaseRefused, ComputeProducerLeaseHeldBy, ComputeProducerLeaseNotHeld, ComputeProducerLeaseUnreadable, ComputeProducerLeasesReading, ComputeProducerLeasesReady, ComputeProducerLeasesUnready, compute_lease_slots, compute_producer_leases, compute_producer_lease_acquire, compute_producer_lease_standing , ComputeProducerLeaseReleased, ComputeProducerLeaseKept, compute_producer_lease_release_current }
+import gunbc.compute.compute_work_records { compute_work_records, compute_work_dir }
+import gunbc.compute.compute_producer_lease { ComputeProducerLeases, ComputeProducerLeaseAcquired, ComputeProducerLeaseOccupied, ComputeProducerLeaseRefused, ComputeProducerLeaseHeldBy, ComputeProducerLeaseNotHeld, ComputeProducerLeaseUnreadable, ComputeProducerLeasesReading, ComputeProducerLeasesReady, ComputeProducerLeasesUnready, compute_lease_slots, compute_producer_leases, compute_producer_lease_acquire, compute_producer_lease_standing , ComputeProducerHold, compute_producer_lease_release_held, ComputeProducerHeldLeaseReleased, ComputeProducerHeldLeaseSuperseded, ComputeProducerHeldLeaseKept, ComputeProducerLeaseReclaimed, ComputeProducerLeaseAcquire, compute_producer_lease_owner }
 
 // THE COMPUTE ATTEMPT'S OWNERSHIP AND EXCLUSION, ON A REAL TEMPORARY STORE: the reservation reference the attempt
 // mints, a ceiling retry inheriting its recorded owner, two dispatch attempts of one identity both admitted, and the
@@ -139,22 +143,35 @@ fn lease_file_at(root: String) -> String {
 
 fn lease_acquired(root: String, owner: String) -> Bool {
   made(path: lease_dir_at(root: root)) && with_leases(root: root, body: fn(l) {
-    match compute_producer_lease_acquire(leases: l, identity: "feedfacefeedface", owner: owner) {
-      ComputeProducerLeaseAcquired => true
+    match compute_producer_lease_acquire(leases: l, identity: "feedfacefeedface", owner: owner, now: witness_now) {
+      ComputeProducerLeaseAcquired { hold: _ } => true
+      ComputeProducerLeaseReclaimed { expired_holder: _, hold: _ } => false
       ComputeProducerLeaseOccupied { holder: _ } => false
       ComputeProducerLeaseRefused { detail: _ } => false
     }
   })
 }
 
-// THE PRODUCER'S OWN DROP of that lease, the same entry point the provider uses when it lets a seat go
-// (gunbc.compute.work_provider_local calls compute_producer_lease_release_current for layout.identity_hex), not a
-// hand-written unlink. True only when the release COMMITTED: a Kept answer is the lease still being held.
-fn lease_released(root: String) -> Bool {
+// THE HOLD AN ACQUIRE TOOK, as the value every later act on it is keyed by.
+fn lease_hold(root: String, owner: String) -> ComputeProducerHold? {
+  let _made = made(path: lease_dir_at(root: root))
+  match acquired_at(root: root, owner: owner, now: witness_now) {
+    ComputeProducerLeaseAcquired { hold: h } => Present { value: h }
+    ComputeProducerLeaseReclaimed { expired_holder: _, hold: _ } => none
+    ComputeProducerLeaseOccupied { holder: _ } => none
+    ComputeProducerLeaseRefused { detail: _ } => none
+  }
+}
+
+// THE PRODUCER'S OWN DROP of that hold, the same entry point the provider's drop reaches
+// (gunbc.compute.work_provider_local compute_drop_producer_lease), not a hand-written unlink: a compare-and-set at the
+// generation the acquire landed. True only when the release COMMITTED.
+fn lease_released(root: String, hold: ComputeProducerHold) -> Bool {
   with_leases(root: root, body: fn(l) {
-    match compute_producer_lease_release_current(leases: l, identity: "feedfacefeedface") {
-      ComputeProducerLeaseReleased => true
-      ComputeProducerLeaseKept { detail: _ } => false
+    match compute_producer_lease_release_held(leases: l, hold: hold, released_by: "witness drop") {
+      ComputeProducerHeldLeaseReleased => true
+      ComputeProducerHeldLeaseSuperseded { detail: _ } => false
+      ComputeProducerHeldLeaseKept { detail: _ } => false
     }
   })
 }
@@ -233,9 +250,10 @@ fn the_lease_mint_is_ready_once_the_operator_removes_the_legacy_lease_cell(root:
 // that refused a held slot, or a standing still naming a holder turns this row red.
 test fn a_released_hold_does_not_refuse_the_lease_mint() -> Bool {
   let root = fresh_root()
-  let ok = lease_acquired(root: root, owner: "holder x\nabc 1\n")
-    && lease_listed(root: root)
-    && lease_released(root: root)
+  let ok = match lease_hold(root: root, owner: "holder x\nabc 1\n") {
+    Absent => false
+    Present { value: hold } => lease_listed(root: root) && lease_released(root: root, hold: hold)
+  }
     && match leases_reading_at(root: root) {
       ComputeProducerLeasesReady { leases: l } => match compute_producer_lease_standing(leases: l, identity: "feedfacefeedface") {
         ComputeProducerLeaseNotHeld => true
@@ -272,9 +290,10 @@ test fn a_held_lease_refuses_a_second_producer_and_names_the_holder() -> Bool {
 
 fn a_held_lease_refuses_a_second_producer_and_names_the_holder_cell(root: String) -> Bool {
   lease_acquired(root: root, owner: "holder first\nabc 1\n")
-    && with_leases(root: root, body: fn(l) { match compute_producer_lease_acquire(leases: l, identity: "feedfacefeedface", owner: "holder second\nabc 2\n") {
+    && with_leases(root: root, body: fn(l) { match compute_producer_lease_acquire(leases: l, identity: "feedfacefeedface", owner: "holder second\nabc 2\n", now: witness_now) {
       ComputeProducerLeaseOccupied { holder: h } => h == "holder first\nabc 1\n"
-      ComputeProducerLeaseAcquired => false
+      ComputeProducerLeaseAcquired { hold: _ } => false
+      ComputeProducerLeaseReclaimed { expired_holder: _, hold: _ } => false
       ComputeProducerLeaseRefused { detail: _ } => false
     } })
 }
@@ -341,4 +360,175 @@ fn a_second_dispatch_attempt_of_one_work_identity_is_admitted_after_the_first_re
   let a = minted_reference(root: root, key: "key-a")
   let b = minted_reference(root: root, key: "key-b")
   ref_a && a != "" && b != "" && reserved_and_released(subject: subject, reference: a) && reserved_and_released(subject: subject, reference: b) && a != b
+}
+
+// THE INSTANT EVERY LEASE CLAIM HERE ACQUIRES AT. A supplied value, not the host clock: whether a term has passed
+// is the question these claims ask, so the clock is an input they set.
+data witness_now: EpochSecs = 2000000000
+data witness_much_later: EpochSecs = 2000100000
+
+fn termed_owner(holder: String, term: Int) -> String {
+  compute_producer_lease_owner(holder_line: join(["holder ", holder, "\n"], ""), term_expires_at: term, detail: "abc 1\n")
+}
+
+fn acquired_at(root: String, owner: String, now: EpochSecs) -> ComputeProducerLeaseAcquire {
+  match leases_reading_at(root: root) {
+    ComputeProducerLeasesReady { leases: l } => compute_producer_lease_acquire(leases: l, identity: "feedfacefeedface", owner: owner, now: now)
+    ComputeProducerLeasesUnready { detail: d } => ComputeProducerLeaseRefused { detail: d }
+  }
+}
+
+fn held_by(root: String, owner: String) -> Bool {
+  with_leases(root: root, body: fn(l) { match compute_producer_lease_standing(leases: l, identity: "feedfacefeedface") {
+    ComputeProducerLeaseHeldBy { owner: o } => o == owner
+    ComputeProducerLeaseNotHeld => false
+    ComputeProducerLeaseUnreadable { detail: _ } => false
+  } })
+}
+
+// A DEAD PRODUCER'S EXCLUSION STOPS BLOCKING AT ITS TERM. The first producer takes the lease for a term that ends
+// at witness_now and never drops it (it died); a second producer acquiring at witness_now takes the lease over,
+// names the expired holder, and is the one the slot now records.
+test fn an_expired_producer_lease_is_reclaimed_at_its_term() -> Bool {
+  let root = fresh_root()
+  let ok = an_expired_producer_lease_is_reclaimed_at_its_term_cell(root: root)
+  let removed = shell.Remove.RecursiveForce(path: root)
+  ok && removed.success
+}
+
+fn an_expired_producer_lease_is_reclaimed_at_its_term_cell(root: String) -> Bool {
+  let dead = termed_owner(holder: "first", term: witness_now)
+  let successor = termed_owner(holder: "second", term: witness_now + 7290)
+  lease_acquired(root: root, owner: dead)
+    && match acquired_at(root: root, owner: successor, now: witness_now) {
+      ComputeProducerLeaseReclaimed { expired_holder: h, hold: _ } => h == dead
+      ComputeProducerLeaseAcquired { hold: _ } => false
+      ComputeProducerLeaseOccupied { holder: _ } => false
+      ComputeProducerLeaseRefused { detail: _ } => false
+    }
+    && held_by(root: root, owner: successor)
+}
+
+// THE RED: one second before the term ends the same hold still excludes, and the slot still records the first
+// producer. A reclaim that ignored the term, or freed on any hold, is false here.
+test fn an_unexpired_producer_lease_still_excludes() -> Bool {
+  let root = fresh_root()
+  let ok = an_unexpired_producer_lease_still_excludes_cell(root: root)
+  let removed = shell.Remove.RecursiveForce(path: root)
+  ok && removed.success
+}
+
+fn an_unexpired_producer_lease_still_excludes_cell(root: String) -> Bool {
+  let live = termed_owner(holder: "first", term: witness_now + 1)
+  lease_acquired(root: root, owner: live)
+    && match acquired_at(root: root, owner: termed_owner(holder: "second", term: witness_now + 7290), now: witness_now) {
+      ComputeProducerLeaseOccupied { holder: h } => h == live
+      ComputeProducerLeaseReclaimed { expired_holder: _, hold: _ } => false
+      ComputeProducerLeaseAcquired { hold: _ } => false
+      ComputeProducerLeaseRefused { detail: _ } => false
+    }
+    && held_by(root: root, owner: live)
+}
+
+// A HOLD WRITTEN BEFORE TERMS EXISTED CARRIES NO TERM AND NEVER LAPSES: it stays Occupied at any instant, the
+// bounded population the reclaim does not reach.
+test fn a_hold_with_no_term_is_never_reclaimed() -> Bool {
+  let root = fresh_root()
+  let ok = a_hold_with_no_term_is_never_reclaimed_cell(root: root)
+  let removed = shell.Remove.RecursiveForce(path: root)
+  ok && removed.success
+}
+
+fn a_hold_with_no_term_is_never_reclaimed_cell(root: String) -> Bool {
+  lease_acquired(root: root, owner: "holder first\nabc 1\n")
+    && match acquired_at(root: root, owner: termed_owner(holder: "second", term: witness_now + 7290), now: witness_much_later) {
+      ComputeProducerLeaseOccupied { holder: h } => h == "holder first\nabc 1\n"
+      ComputeProducerLeaseReclaimed { expired_holder: _, hold: _ } => false
+      ComputeProducerLeaseAcquired { hold: _ } => false
+      ComputeProducerLeaseRefused { detail: _ } => false
+    }
+}
+
+// ── ONE IDENTITY FROM ACQUIRE TO DROP, AND THE DROP AS A COMPARE-AND-SET ─────────────────────────────
+
+// A LAYOUT AS THE PROVIDER BUILDS IT FOR A RECOMPUTED DEMAND: its directories keyed by the EXECUTION identity, the
+// request key with an occurrence suffix (compute_execution_identity over ComputeRecomputed), which is not the key the
+// lease is taken under.
+fn recomputed_layout(root: String) -> ComputeLayout {
+  let instance = instance_at(root: root)
+  let records = compute_work_records(instance: instance, identity: "feedfacefeedface")
+  let _made = made(path: compute_work_dir(records: records) as String)
+  let target = join([root, "/target"], "")
+  let _target = made(path: target)
+  ComputeLayout {
+    root: root, work_dir: root, checkout: root, out_dir: root,
+    leases: leases_reading_at(root: root), producer_hold: none,
+    identity_hex: compute_execution_identity(identity: "feedfacefeedface", plan: ComputeRecomputed { verdict: "wet" }, occurrence: "9"),
+    staging_dir: root, target_dir: target, records: records,
+  }
+}
+
+fn layout_held(root: String, owner: String, now: EpochSecs) -> ComputeLayout? {
+  let _made = made(path: lease_dir_at(root: root))
+  match leases_reading_at(root: root) {
+    ComputeProducerLeasesUnready { detail: _ } => none
+    ComputeProducerLeasesReady { leases: l } => match compute_layout_acquire(layout: recomputed_layout(root: root), leases: l, identity: "feedfacefeedface", owner: owner, now: now) {
+      ComputeLayoutHeld { layout: held } => Present { value: held }
+      ComputeLayoutOccupied { holder: _ } => none
+      ComputeLayoutLeaseRefused { detail: _ } => none
+    }
+  }
+}
+
+fn not_held(root: String) -> Bool {
+  with_leases(root: root, body: fn(l) { match compute_producer_lease_standing(leases: l, identity: "feedfacefeedface") {
+    ComputeProducerLeaseNotHeld => true
+    ComputeProducerLeaseHeldBy { owner: _ } => false
+    ComputeProducerLeaseUnreadable { detail: _ } => false
+  } })
+}
+
+// A RECOMPUTED JOB'S LOCK IS DROPPED. The provider's own acquire (compute_layout_acquire) takes the lease under the
+// request key over a layout whose directories are keyed by the execution identity; the provider's own drop then
+// frees exactly that lease, the slot reads free, and the owned target is removed -- the positive control for the
+// superseded claim below, where the same step keeps it. Before this, the drop named layout.identity_hex -- the
+// execution identity -- and the request key's lease outlived the job.
+test fn a_recomputed_jobs_lock_is_dropped_under_the_identity_it_was_taken() -> Bool {
+  let root = fresh_root()
+  let ok = match layout_held(root: root, owner: termed_owner(holder: "first", term: witness_now + 7290), now: witness_now) {
+    Absent => false
+    Present { value: held } => {
+      let dropped = compute_drop_producer_lease(layout: held)
+      let _record = compute_settle_owned_target(layout: held, owed: true, dropped: dropped)
+      (held.identity_hex != "feedfacefeedface")
+        && match dropped { LeaseDropped => true  _ => false }
+        && not_held(root: root)
+        && !Filesystem.List(path: held.target_dir).success
+    }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root)
+  ok && removed.success
+}
+
+// A SUPERSEDED PRODUCER FAILS ITS OWN DROP, TYPED, AND REMOVES NOTHING. The first producer's term ends at
+// witness_now; a successor's acquire at witness_now reclaims it. The first producer's late drop is then a
+// compare-and-set against a generation that moved: it answers Superseded, the successor still holds the lease, and
+// the settlement step that follows (compute_settle_owned_target, owed) leaves the target directory in place.
+test fn a_superseded_producer_neither_frees_its_successor_nor_removes_the_target() -> Bool {
+  let root = fresh_root()
+  let successor = termed_owner(holder: "second", term: witness_now + 7290)
+  let ok = match layout_held(root: root, owner: termed_owner(holder: "first", term: witness_now), now: witness_now) {
+    Absent => false
+    Present { value: late } => match layout_held(root: root, owner: successor, now: witness_now) {
+      Absent => false
+      Present { value: _ } => {
+        let dropped = compute_drop_producer_lease(layout: late)
+        let superseded = match dropped { LeaseSuperseded { detail: _ } => true  _ => false }
+        let _record = compute_settle_owned_target(layout: late, owed: true, dropped: dropped)
+        superseded && held_by(root: root, owner: successor) && Filesystem.List(path: late.target_dir).success
+      }
+    }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root)
+  ok && removed.success
 }

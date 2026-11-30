@@ -1,6 +1,10 @@
 module gunbc.runner.runner_claim_set_results
 
 import std.types { Bool, Int, List, NonEmptyStr, String }
+import gunbc.compute.vm {
+  ResultDriveRead, ResultDriveFramed, ResultDriveRefused,
+  ResultDriveSizeMismatch, ResultDriveUnobserved, ResultDriveUnwritten, ResultDriveTrailingBytes, result_drive_frame,
+}
 import std.optional { Present, Absent }
 import std.algebra { FreeSemigroup, Cons, Empty }
 import std.content_hash {
@@ -52,8 +56,6 @@ import gunbc.target_invocation { ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, 
 data claim_set_results_magic_line: String = "GUNBC-CLAIMSET-RESULTS 1"
 
 data claim_set_results_digest_tag: NonEmptyStr = "gunbc.claim-set-results.v1"
-
-data claim_set_results_nul: String = "\u{0}"
 
 // A RESULT RECORD, AS THE GUEST WROTE IT. The guest writes the claim's own `gunbc test` exit; the
 // record holds the claim's verdict (gunbc.target_invocation ClaimRouteVerdict), so only held, did not
@@ -147,19 +149,22 @@ fn decode_claim_set_records(lines: List<String>) -> ClaimSetResultsDecode {
   })
 }
 
-// THE DECODE, OVER THE DRIVE'S TEXT AND ITS OBSERVED SIZE. `staged_bytes` is the size the host
-// staged; `observed_bytes` the size it read back after exit. The frame ends at the first NUL; what
-// follows must be NUL to the end.
+// THE DECODE, OVER THE DRIVE'S TEXT AND ITS OBSERVED SIZE. The drive-level reading -- exact staged size, frame up to
+// the first NUL, NUL to the end -- is the one every VM result drive shares (gunbc.compute.vm result_drive_frame);
+// the frame's grammar below is the claim set's.
 fn decode_claim_set_results(text: String, staged_bytes: ByteSize, observed_bytes: ByteSize) -> ClaimSetResultsDecode {
-  if byte_size_count(b: observed_bytes) != byte_size_count(b: staged_bytes) {
-    ClaimSetResultsRefused { cause: ResultsDriveSizeMismatch { staged: staged_bytes, observed: observed_bytes } }
-  } else {
-    let pieces: List<String> = text.split(delimiter: claim_set_results_nul)
-    let frame = match pieces.first() { Present { value: f } => f  Absent => "" }
-    let rest = join(skip(pieces, 1), "")
-    if frame == "" { ClaimSetResultsRefused { cause: ResultsDriveUnwritten } }
-    else if rest != "" { ClaimSetResultsRefused { cause: ResultsTrailingBytes } }
-    else { decode_claim_set_frame(frame: frame) }
+  claim_set_results_of_drive(read: result_drive_frame(text: text, staged_bytes: staged_bytes, observed_bytes: observed_bytes))
+}
+
+fn claim_set_results_of_drive(read: ResultDriveRead) -> ClaimSetResultsDecode {
+  match read {
+    ResultDriveFramed { frame } => decode_claim_set_frame(frame: frame)
+    ResultDriveRefused { fault } => ClaimSetResultsRefused { cause: match fault {
+      ResultDriveSizeMismatch { staged, observed } => ResultsDriveSizeMismatch { staged: staged, observed: observed }
+      ResultDriveUnobserved { detail } => ResultsDriveUnobserved { detail: detail }
+      ResultDriveUnwritten => ResultsDriveUnwritten
+      ResultDriveTrailingBytes => ResultsTrailingBytes
+    } }
   }
 }
 

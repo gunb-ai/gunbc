@@ -1,12 +1,12 @@
 module gunbc.runner.runner_revision_job_launch
 
+import gunbc.compute.vm { drive_newline_sector, drive_text_utf8_size, vm_vmm_realization_allowance }
 import std.types { String, NonEmptyStr, Int, Bool, FilePath, List }
 import std.optional { Present, Absent }
 import std.measure { ByteSize, Mebibyte, mebibyte, mebibyte_count, byte_size_count, gibibyte_to_byte_size, mebibyte_to_byte_size, HardwareThreadCount, hardware_thread_count_value }
 import product.fabric.work { Work }
 import gunbc.fabric.fabric_required_build_cell { RequiredBuildCellSnapshot }
 import gunbc.runner.runner_microvm_attempt { MicroVmAttempt, runner_microvm_attempt_jail_base, runner_microvm_attempt_slice_property }
-import gunbc.runner.runner_microvm { gunbc_runner_microvm_declared_realization_allowance, jit_drive_newline_sector, jit_drive_utf8_size }
 import gunbc.runner.runner_microvm_network { runner_slot_network }
 import gunbc.runner.runner_attempt_launch {
   LaunchWithdrawn, AttemptGround, GroundClear, GroundOccupied, AttemptLaunchPlan, LaunchAuthorized, LaunchRefusedPriorResources,
@@ -83,7 +83,7 @@ fn revision_job_vm_config(vcpus: HardwareThreadCount) -> FirecrackerVmConfig {
 // The jailer unit'"'"'s MemoryMax=: the VM'"'"'s RAM plus the realization allowance. One function, read by the
 // plan and claimed against the slot row, so the property the plan emits is the one claimed.
 fn revision_job_jailer_memory_property() -> SystemdRunProperty {
-  NamedUnitSetting { property: MemoryMax, value: to_string(byte_size_count(b: mebibyte_to_byte_size(m: revision_job_guest_memory())) + byte_size_count(b: gibibyte_to_byte_size(g: gunbc_runner_microvm_declared_realization_allowance))) as NonEmptyStr }
+  NamedUnitSetting { property: MemoryMax, value: to_string(byte_size_count(b: mebibyte_to_byte_size(m: revision_job_guest_memory())) + byte_size_count(b: gibibyte_to_byte_size(g: vm_vmm_realization_allowance))) as NonEmptyStr }
 }
 
 fn revision_job_launch_plan(

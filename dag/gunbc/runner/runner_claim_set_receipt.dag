@@ -12,6 +12,7 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.tools.stat { stat_size_bytes_command, stat_field_reading, StatFieldRead, StatFieldUnread }
 import extdeps.systemd { ExecMainStartTimestampMonotonic, ExecMainExitTimestampMonotonic }
 import gunbc.command_runner { run_shell_command_capture }
+import gunbc.compute.vm { read_result_drive }
 import extdeps.exec.command { LocalExec }
 import gunbc.host.host_effect { LocalShell }
 import gunbc.systemctl_show_read { SystemdPropertyCapture, SystemdPropertyCaptured, SystemdPropertyBlank, SystemdPropertyCaptureRefused, systemctl_show_property_read }
@@ -24,7 +25,7 @@ import gunbc.fabric.fabric_cell_grant { CellGrantSettlement, settle_cell_grant }
 import gunbc.fabric.fabric_allocation_store { FabricAllocationStore }
 import gunbc.runner.runner_claim_set_results {
   ClaimSetResultsDecode, ClaimSetResultsRefused, ResultsDriveSizeMismatch, ResultsDriveUnobserved, ClaimSetResultsAdmission,
-  ClaimSetResultsAdmitted, ClaimSetResult, decode_claim_set_results, admit_claim_set_results,
+  ClaimSetResultsAdmitted, ClaimSetResult, decode_claim_set_results, admit_claim_set_results, claim_set_results_of_drive,
 }
 
 // THE REVISION JOB'S RECEIPT, BUILT ONLY FROM WHAT THE HOST READ.
@@ -104,25 +105,7 @@ fn read_unit_runtime(unit: NonEmptyStr) -> UnitRuntimeReading {
 // the staged size refuses before its text is interpreted; a drive whose size or text could not be
 // read at all is ResultsDriveUnobserved, never a size.
 fn read_results_drive(path: String, staged_bytes: ByteSize) -> ClaimSetResultsDecode {
-  match stat_field_reading(outcome: run_shell_command_capture(command: stat_size_bytes_command(path: path), transport: LocalExec)) {
-    StatFieldUnread { detail: d } => ClaimSetResultsRefused { cause: ResultsDriveUnobserved { detail: join(["stat of ", path, ": ", d], "") } }
-    StatFieldRead { value: v } => match parse_int(s: v) {
-      Absent => ClaimSetResultsRefused { cause: ResultsDriveUnobserved { detail: join(["stat of ", path, " printed a non-integer size: ", v], "") } }
-      Present { value: n } => match checked_int_to_nat(n: n) {
-        Absent => ClaimSetResultsRefused { cause: ResultsDriveUnobserved { detail: join(["stat of ", path, " printed a negative size: ", v], "") } }
-        Present { value: observed_count } => {
-          let observed = byte_size(count: observed_count)
-          if byte_size_count(b: observed) != byte_size_count(b: staged_bytes) {
-            ClaimSetResultsRefused { cause: ResultsDriveSizeMismatch { staged: staged_bytes, observed: observed } }
-          } else {
-            let r = Filesystem.Read(path: path)
-            if !r.success { ClaimSetResultsRefused { cause: ResultsDriveUnobserved { detail: join(["read of ", path, ": ", r.error], "") } } }
-            else { decode_claim_set_results(text: r.content, staged_bytes: staged_bytes, observed_bytes: observed) }
-          }
-        }
-      }
-    }
-  }
+  claim_set_results_of_drive(read: read_result_drive(path: path, staged_bytes: staged_bytes))
 }
 
 // THE RECEIPT KEY names the attempt, the lease generation and the outputs: a second delivery of the

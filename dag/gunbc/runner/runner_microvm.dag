@@ -1,5 +1,6 @@
 module gunbc.runner.runner_microvm
 
+import gunbc.compute.vm { drive_newline_sector, newline_padded_to_whole_sectors, vm_vmm_realization_allowance }
 import gunbc.runner.runner_microvm_network_shape { RunnerMicroVmNetworking, GuestNetworkTap, GuestNetworkAbsent }
 
 import std.types { String, NonEmptyStr, Int, Bool, List, FilePath }
@@ -181,35 +182,11 @@ fn jit_drive_assignment(encoded_jit_config: NonEmptyStr) -> String {
   join([actions_runner_jitconfig_env_name(), "=", encoded_jit_config as String, "\n"], "")
 }
 
-fn jit_drive_utf8_size(text: String) -> ByteSize {
-  byte_size(count: count(bytes_octets(b: utf8_encode_bytes(s: text))))
-}
-
-// ONE SECTOR OF NEWLINES, AS A SOURCE TO CUT PADDING FROM. Built by doubling to 512 and checked
-// against the sector size by the_credential_drive_is_whole_sectors_of_one_assignment: a newline is
-// one UTF-8 byte, so this string's byte size is its length.
-fn jit_drive_newline_sector() -> String {
-  let n2 = "\n\n"
-  let n8 = concat(concat(n2, n2), concat(n2, n2))
-  let n32 = concat(concat(n8, n8), concat(n8, n8))
-  let n128 = concat(concat(n32, n32), concat(n32, n32))
-  concat(concat(n128, n128), concat(n128, n128))
-}
-
 // A DRIVE THAT HONESTLY CARRIES NO CREDENTIAL: one sector of blank lines, which the guest's
 // environment-file read accepts and assigns nothing from. A VM booted with it reaches the listener,
 // which refuses as unconfigured -- the boot-only probe's arm, where no registration may be spent.
 fn jit_drive_without_credential() -> String {
-  jit_drive_newline_sector()
-}
-
-// ANY TEXT A GUEST READS FROM A FIRECRACKER DRIVE, PADDED WITH NEWLINES TO WHOLE SECTORS: the one
-// padding fold every such drive uses (the credential drive here, the workspace bootstrap, the
-// revision job's spec), for the reason the block comment above gives.
-fn newline_padded_to_whole_sectors(body: String) -> String {
-  let sector = byte_size_count(b: firecracker_block_sector_size)
-  let tail = byte_size_count(b: jit_drive_utf8_size(text: body)) % sector
-  if tail == 0 { body } else { concat(body, substring(s: jit_drive_newline_sector(), start: 0, end: sector - tail)) }
+  drive_newline_sector()
 }
 
 fn jit_drive_content(encoded_jit_config: NonEmptyStr) -> String {
@@ -375,51 +352,12 @@ fn guest_memory_fits(
   }
 }
 
-// THE RESERVE IS AN ALLOCATION THIS FLEET SETS ASIDE, NOT A MEASUREMENT IT RECOVERED.
-//
-// The refusal this replaces was right about the quantity it could not find, and that reasoning is
-// preserved rather than overturned: extdeps.virtualization.firecracker cites no VMM memory
-// overhead, and the quantity may not exist as a constant at all -- a VMM's resident footprint
-// scales with guest size through page tables, with the device model, and with host page size, so
-// what upstream documents is a MEASURED overhead for one stated configuration. Waiting for that
-// number to become citable was waiting for a fact in a shape nothing produces.
-//
-// SO THE STANDING CHANGES AND THE NUMBER DOES NOT PRETEND TO BE DERIVED. This is the same move
-// gunbc_runner_microvm_declared_size already made for the guest's own size: a product decision
-// standing where no computation exists. It is operator allocation policy, not a measured
-// Firecracker footprint. Inventing it as a SUBTRAHEND in a derivation would still be the fabricated
-// plausible output gunbc.design_argument::fail_closed forbids; declaring it as policy, with the containment check below still
-// deciding fit, is not.
-//
-// WHAT WOULD REVISE IT, STATED CAREFULLY, BECAUSE AN OOM IS NOT ONE EVIDENCE CLASS. Its adequacy is
-// revised from host- or cell-boundary memory-pressure evidence attributable to the admitted
-// realization. A guest that exhausts its own 4 GiB workload OOMs INSIDE the guest and says nothing
-// about this allowance; only pressure at the cell boundary implicates it. No Firecracker release
-// note revises it either, because upstream does not publish the quantity.
-//
-// IT IS A MINIMUM RESERVED HEADROOM, NOT A CAP ON THE VMM. The containment check establishes
-// guest + allowance <= cell envelope. It does NOT establish VMM usage <= allowance, and nothing
-// here enforces that -- with the declared guest inside the cell there is materially more real slack
-// than this floor claims.
-//
-// WITHOUT IT THE MEMORY-FIT LEG CANNOT BE DECIDED, WHICH IS THE WHOLE REASON THIS ROW EXISTS.
-// guest_memory_fits returns MemoryFitUnresolved on an unmodeled reserve, so
-// gunbc_runner_microvm_admission refused EVERY configuration on that leg alone: the fleet's own size
-// and reserve binding could never satisfy it, whatever else was true. The reserve was the last
-// MEMORY-FIT quantity standing between the declared size and an admissible configuration.
-//
-// IT IS NOT THE LAST PRODUCTION-LAUNCH PREREQUISITE, AND THIS ROW DOES NOT CLAIM TO BE. Nothing in
-// production calls gunbc_runner_microvm_admission and no production binding selects a
-// VmmProcessTopology, so a launch path remains separate, unbuilt work.
-//
-// THE CELL'S CPU AXIS IS NOW ABSOLUTE WHEN THE SLOT SURVEY RESOLVES. fabric_cell_slice_quota_
-// directives emits slice_cpu_quota from the same RunnerSlotCpuQuota this function reads, and
-// runner_microvm_shape below admits the Work's thread count against that ceiling.
-data gunbc_runner_microvm_declared_realization_allowance: Gibibyte = gibibyte(count: 1)
+// THE RESERVE IS gunbc.compute.vm vm_vmm_realization_allowance, the one allocation every VM path sets aside for
+// its VMM; its standing and what would revise it are stated there.
 
 fn gunbc_runner_microvm_realization_reserve() -> RealizationReserve {
   ReserveDeclared {
-    bytes: gibibyte_to_byte_size(gunbc_runner_microvm_declared_realization_allowance),
+    bytes: gibibyte_to_byte_size(vm_vmm_realization_allowance),
   }
 }
 

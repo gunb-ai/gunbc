@@ -54,6 +54,7 @@ import gunbc.compute.unit_bounds { compute_grant_unit_properties, compute_kill_m
 import gunbc.compute.compute_seat_term {
   ComputeSeatTerm, SeatTermGranted, SeatTermSpent, compute_seat_term,
   ComputeUnitLeaseReading, ComputeUnitNotLeased, ComputeUnitLeaseLaunchable, ComputeUnitLeaseSpent, ComputeUnitLeaseUnlaunchable, compute_unit_lease_reading,
+  compute_seat_term_deadline,
 }
 import extdeps.transports.shell { ShellOutcome, ShellExited, ShellSpawnRefused }
 import extdeps.linux.cgroup_v2 {
@@ -134,6 +135,10 @@ import gunbc.instruments.claim_operand {
   claim_identity_operand,
 }
 import extdeps.bazel.label { render_label }
+import gunbc.compute.vm {
+  VmSpec, VmReadback, VmStaged, VmStageRefused, vm_stage, vm_remove, vm_readback,
+  read_result_drive, vm_result_drive_path, vm_result_drive_bytes,
+}
 import gunbc.compute.host_capacity {
   ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused,
   ComputeRelease, ComputeReleased, ComputeNothingToRelease, ComputeReleaseRefused, compute_reserve, compute_release, compute_reservation_wire, compute_memory_ceiling,
@@ -147,8 +152,10 @@ import gunbc.compute.host_capacity {
 import gunbc.compute.compute_work_records { ComputeWorkRecords, ComputeWorkRecordWritten, ComputeWorkRecordUnwritten, ComputeWorkRecordPresent, ComputeWorkRecordUnread, compute_work_root, compute_work_records, compute_work_dir, compute_work_consumption_write, compute_work_consumption_path, compute_work_log_read, compute_work_log_write, compute_work_log_path }
 import gunbc.compute.compute_producer_lease {
   ComputeProducerLeases, ComputeProducerLeasesReading, ComputeProducerLeasesReady, ComputeProducerLeasesUnready, compute_producer_leases, compute_producer_leases_reading_label, ComputeProducerLeaseAcquired, ComputeProducerLeaseOccupied, ComputeProducerLeaseRefused,
-  ComputeProducerLeaseReleased, ComputeProducerLeaseKept,
-  compute_producer_leases, compute_producer_lease_path, compute_producer_lease_acquire, compute_producer_lease_release_current,
+  compute_producer_leases, compute_producer_lease_path, compute_producer_lease_acquire,
+  compute_producer_lease_owner, ComputeProducerLeaseReclaimed, ComputeProducerLeaseAcquire,
+  ComputeProducerHold, compute_producer_lease_release_held,
+  ComputeProducerHeldLeaseReleased, ComputeProducerHeldLeaseSuperseded, ComputeProducerHeldLeaseKept,
 }
 import std.measure { kibibyte }
 import std.materialization_provider { ArtifactRequest, ComputeWorkRequest, refused_identity_components_text, request_canonical_digest, request_kind, request_judgment_contract, compute_work_binary_output }
@@ -227,6 +234,11 @@ type ComputeLayout {
   checkout: String
   out_dir: String
   leases: ComputeProducerLeasesReading
+  // THE PRODUCER LEASE THIS LAYOUT HOLDS, once it is taken (compute_layout_acquire): the identity, owner text and
+  // generation the acquire landed. Every later act on the lease reads THIS value -- the drop is a compare-and-set at
+  // its generation, the stale-lease note names its identity -- so no act re-derives which identity was locked. none:
+  // no lease was taken through this layout, and there is nothing to drop.
+  producer_hold: ComputeProducerHold?
   identity_hex: String
   staging_dir: String
   target_dir: String
@@ -253,6 +265,7 @@ fn compute_layout_in(instance: HostDashboardInstance, store_root: Materializatio
     checkout: join([work_dir, "/src"], ""),
     out_dir: join([work_dir, "/out"], ""),
     leases: compute_producer_leases(instance: instance),
+    producer_hold: none,
     identity_hex: identity_hex,
     staging_dir: materialization_store_staging_root_path(root: store_root),
     // The writable target belongs to THIS IDENTITY (C4), not to the host: it is the owned cargo
@@ -1296,6 +1309,70 @@ fn compute_run_unit_submit(systemd_run: String, standing: SummaryFormatStanding,
         } }
       }
     }
+}
+
+// ── THE VM REALIZATION OF ONE SEAT ─────────────────────────────────────────────────────────────
+//
+// THE VM IS THE COMMAND OF THE SEAT'S OWN UNIT, LAUNCHED BY compute_run_unit AND NOTHING ELSE. So a VM seat
+// carries exactly what every compute seat carries -- the unit name over the execution identity, MemoryMax from the
+// grant, KillMode=control-group, the termed lease's RuntimeMaxSec, the seat's stop observations -- and the end of a
+// VM seat is observed the way any seat's end is. gunbc.compute.vm owns what is particular to the VM: the staged
+// attempt directory, the unit's argv (/dev/kvm opened first, then `firecracker --no-api`), and the readback from
+// the unit's result and exit and the result drive. ONE GRANT: the unit's MemoryMax is the spec's grant, the same
+// number the guest's RAM and the command's cgroup are derived from, so the three bounds cannot be handed two
+// different grants.
+//
+// TWO READINGS, BECAUSE THEY ARE TWO FACTS. How the unit ended -- including a stop at the seat's lease bound -- is
+// the seat's, and the caller classifies it from `unit` exactly as it does for a shared-OS seat; `guest` is what the
+// VM itself reports (the kvm probe, the VMM's exit, this attempt's result frame) and is read only once the unit's
+// ending is not the seat's.
+//
+// A VM SEAT IS ALWAYS A LEASED SEAT: lease_expires_at is the seat's ledger expiry, required rather than optional, and
+// compute_run_unit renders the start guard and RuntimeMaxSec= from it (gunbc.compute.compute_seat_term
+// compute_unit_lease_reading). A term already spent at the render instant submits nothing and is its own arm, so the
+// caller is handed WorkLeaseExpired before launch by the same fold a shared-OS seat goes through
+// (compute_unit_run_split): a VM seat whose unit never started has no VM-specific outcome. ComputeVmNotRun is only
+// what is particular to the VM before or after its unit -- the attempt directory refused to stage or to be removed.
+//
+// The attempt directory is removed after the readback; a directory that cannot be removed refuses the whole run,
+// because the next attempt of the same identity would refuse to stage over it.
+type ComputeVmRun
+  = ComputeVmRan { unit: ComputeUnitRun, guest: VmReadback }
+  | ComputeVmUnitNotStarted { outcome: WorkOutcome }
+  | ComputeVmNotRun { reason: String }
+
+fn compute_run_vm(
+  instance: HostDashboardInstance,
+  layout: ComputeLayout,
+  identity_hex: String,
+  spec: VmSpec,
+  vms_root: String,
+  user_runtime_dir: FilePath,
+  stop_observations: List<ComputeUnitStopObservation>,
+  lease_expires_at: EpochSecs,
+) -> ComputeVmRun {
+  match vm_stage(spec: spec, vms_root: vms_root) {
+    VmStageRefused { reason } => ComputeVmNotRun { reason: reason }
+    VmStaged { dir, argv, guest_memory: _ } => {
+      let ran = match compute_unit_run_split(identity: identity_hex, reading: compute_run_unit(
+        instance: instance, layout: layout, identity_hex: identity_hex, argv: argv, env: [], launcher_env: [],
+        granted: spec.grant, user_runtime_dir: user_runtime_dir, stop_observations: stop_observations,
+        path_virtualization: NoPathVirtualization, lease_expires_at: Present { value: lease_expires_at },
+      )) {
+        ComputeUnitNotStarted { outcome } => ComputeVmUnitNotStarted { outcome: outcome }
+        ComputeUnitStarted { run } => {
+          let drive = read_result_drive(path: vm_result_drive_path(dir: dir), staged_bytes: vm_result_drive_bytes)
+          ComputeVmRan { unit: run, guest: match run.exec {
+            ComputeExecOk { stdout, stderr: _ } => vm_readback(unit_exit: 0, console: stdout, drive: drive, attempt: spec.attempt)
+            ComputeExecFailed { exit_code, stdout, stderr: _ } => vm_readback(unit_exit: exit_code, console: stdout, drive: drive, attempt: spec.attempt)
+          } }
+        }
+      }
+      if vm_remove(dir: dir) { ran } else {
+        ComputeVmNotRun { reason: join(["the attempt directory ", dir, " could not be removed after the run"], "") }
+      }
+    }
+  }
 }
 
 // ── WHETHER THE ATTEMPT HAS ENDED AND ITS UNIT IS GONE ────────────────────────────────────────
@@ -2595,18 +2672,23 @@ fn compute_run_and_settle(
   } else {
     ComputeReleaseRefused { detail: join(["the seat was NOT released: ", unit_termination_wire(t: termination)], "") }
   }
-  let settled = if compute_release_landed(r: returned) {
+  let settlement = if compute_release_landed(r: returned) {
     compute_settled_record(materialization: materialization, layout: layout, identity: identity, subject: subject, op: op, outcome: outcome)
   } else {
-    compute_unreleased_record(
-      layout: layout, identity: identity, subject: subject, op: op, outcome: outcome,
-      reservation: reservation, returned: returned, reference: reference, termination: termination)
+    ComputeSettlement {
+      result: compute_unreleased_record(
+        layout: layout, identity: identity, subject: subject, op: op, outcome: outcome,
+        reservation: reservation, returned: returned, reference: reference, termination: termination),
+      target_removal_owed: false,
+    }
   }
   let closed = compute_settle_attempt(
     instance: instance, gate: launched,
     verdict: AttemptWorkEnded { ending: work_outcome_ending_of(o: outcome) },
     detail: join([unit_termination_wire(t: termination), "; ", compute_release_wire(r: returned)], ""))
-  let dropped = compute_drop_producer_lease(layout: layout)
+  let released = compute_release_producer(layout: layout, settlement: settlement)
+  let dropped = released.dropped
+  let settled = released.settled
   let measured = compute_work_consumption_write(
     records: layout.records,
     content: join([
@@ -2616,7 +2698,12 @@ fn compute_run_and_settle(
       "unit: ", unit_termination_wire(t: termination), "\n",
       "reservation: ", compute_release_wire(r: returned), "\n",
       "attempt: ", compute_attempt_settlement_wire(closed: closed), "\n",
-      match dropped { LeaseDropped => ""  LeaseNotDropped { detail: d } => compute_stale_lease_note(layout: layout, error: d) },
+      match dropped {
+        LeaseDropped => ""
+        LeaseNeverTaken => ""
+        LeaseSuperseded { detail: d } => compute_superseded_lease_note(layout: layout, why: d)
+        LeaseNotDropped { detail: d } => compute_stale_lease_note(layout: layout, error: d)
+      },
     ], ""))
   provide_result_with_host_record(
     r: match measured {
@@ -2661,7 +2748,9 @@ fn compute_with_lost_host_record(
     "; the consumption reading is lost, and ",
     match dropped {
       LeaseDropped => "the producer lease was dropped, so nothing else is outstanding"
-      LeaseNotDropped { detail: d } => join(["THE PRODUCER LEASE AT ", compute_producer_leases_reading_label(reading: layout.leases, identity: layout.identity_hex), " IS ALSO STILL HELD (", d, ") AND NOTHING NOW RECORDS THAT IT IS STALE: an operator must remove the name before this identity can be produced again"], "")
+      LeaseNeverTaken => "no producer lease was taken, so nothing else is outstanding"
+      LeaseSuperseded { detail: d } => join(["the producer lease had passed to another producer (", d, "), which will drop it"], "")
+      LeaseNotDropped { detail: d } => join(["THE PRODUCER LEASE AT ", compute_layout_lease_label(layout: layout), " IS ALSO STILL HELD (", d, ") AND NOTHING NOW RECORDS THAT IT IS STALE: an operator must remove the name before this identity can be produced again"], "")
     },
   ], "")
   provide_result_with_host_record(r: settled, carried: HostRecordLost { detail: detail })
@@ -2680,7 +2769,7 @@ fn compute_with_lost_host_record(
 // stale name only blocks a request that must PRODUCE again.
 fn compute_stale_lease_note(layout: ComputeLayout, error: String) -> String {
   join([
-    "STALE PRODUCER LEASE: ", compute_producer_leases_reading_label(reading: layout.leases, identity: layout.identity_hex), " could not be dropped: ", error,
+    "STALE PRODUCER LEASE: ", compute_layout_lease_label(layout: layout), " could not be dropped: ", error,
     "; the record for this identity is committed in the materialization store under that identity and is authoritative, ",
     "and a caller reaching that record ATTACHES to it -- the attach is decided before this name is ",
     "consulted. The stale name matters only to a request that must PRODUCE again, which it will ",
@@ -2690,6 +2779,26 @@ fn compute_stale_lease_note(layout: ComputeLayout, error: String) -> String {
 
 // THE ORDINARY ENDING: the reservation came back, so the record is the run's own ending and the
 // caller is told the same thing.
+//
+// THE COMMIT FENCES ITSELF; THE TARGET IS FENCED BY THE LEASE. Two acts follow a run, and they are fenced by two
+// different compare-and-sets because they live in two different stores, and no transaction spans the hold slot and
+// the materialization store:
+//   - the RECORD is committed create-once under the request's key (compute_store_commit): a producer whose lease was
+//     taken over fails its own commit, typed (a different result already there is StoreCommitResultContentConflict,
+//     the same one attaches), once its successor has committed first; and if it commits first, what it commits is a
+//     complete result of the same request, which its successor's commit then meets in the same typed way;
+//   - the TARGET is removed only after this producer's hold is released by compare-and-set at the generation it
+//     acquired (compute_settle_owned_target, after compute_drop_producer_lease). A superseded release removes nothing.
+// So settlement no longer READS the lease and then acts: the read-before-act fence that stood here is deleted. A
+// successor that acquires after this release re-reads the store under its own lease and attaches to the record this
+// commit landed, so it never builds in the target this producer then removes.
+type ComputeSettlement {
+  result: ProvideResult
+  // Whether the settlement landed, which is what makes the owned target this producer's to remove once its hold is
+  // released. A refused commit keeps the target.
+  target_removal_owed: Bool
+}
+
 fn compute_settled_record(
   materialization: ComputeMaterialization,
   layout: ComputeLayout,
@@ -2697,13 +2806,13 @@ fn compute_settled_record(
   subject: WorkSubject,
   op: WorkOperation,
   outcome: WorkOutcome,
-) -> ProvideResult {
+) -> ComputeSettlement {
   let document = work_outcome_wire(o: outcome, subject: subject, op: op)
   match compute_store_commit(materialization: materialization, layout: layout, op: op, outcome: outcome, document: document) {
-    ComputeCommitNotOwed => ProvideFresh { outcome: outcome, document: document, host_record: compute_remove_owned_target(layout: layout) }
-    ComputeCommitted => ProvideFresh { outcome: outcome, document: document, host_record: compute_remove_owned_target(layout: layout) }
-    ComputeCommitRefused { detail } =>
-      compute_fresh(
+    ComputeCommitNotOwed => ComputeSettlement { result: ProvideFresh { outcome: outcome, document: document, host_record: HostRecordWritten }, target_removal_owed: true }
+    ComputeCommitted => ComputeSettlement { result: ProvideFresh { outcome: outcome, document: document, host_record: HostRecordWritten }, target_removal_owed: true }
+    ComputeCommitRefused { detail } => ComputeSettlement {
+      result: compute_fresh(
         outcome: WorkRefusedByInfrastructure {
           identity: identity,
           cause: StoreUnavailable {
@@ -2715,7 +2824,41 @@ fn compute_settled_record(
             ], ""),
           },
         },
-        subject: subject, op: op)
+        subject: subject, op: op),
+      target_removal_owed: false,
+    }
+  }
+}
+
+// THE PRODUCER'S RELEASE, AFTER ITS SETTLEMENT, IN THIS ORDER: the hold is dropped by compare-and-set at the
+// generation it was acquired at, and only then is the owned target removed -- when the settlement landed and the
+// drop was this producer's own (compute_settle_owned_target). One function, so every settling route takes the two
+// steps in the same order.
+type ComputeProducerRelease {
+  settled: ProvideResult
+  dropped: LeaseDrop
+}
+
+fn compute_release_producer(layout: ComputeLayout, settlement: ComputeSettlement) -> ComputeProducerRelease {
+  let dropped = compute_drop_producer_lease(layout: layout)
+  ComputeProducerRelease {
+    settled: provide_result_with_host_record(r: settlement.result, carried: compute_settle_owned_target(layout: layout, owed: settlement.target_removal_owed, dropped: dropped)),
+    dropped: dropped,
+  }
+}
+
+// THE TARGET GOES ONLY WITH A HOLD THAT WAS STILL THIS PRODUCER'S. Owed and released: remove it. Superseded: the
+// target is the successor's and is left alone (the drop's own host record says so). Not dropped: whose hold it is
+// was not established, so the target is kept too, beside the stale-lease note an operator acts on. Never taken: no
+// lease guarded it.
+fn compute_settle_owned_target(layout: ComputeLayout, owed: Bool, dropped: LeaseDrop) -> HostRecordStatus {
+  if !owed { HostRecordWritten } else {
+    match dropped {
+      LeaseDropped => compute_remove_owned_target(layout: layout)
+      LeaseNeverTaken => compute_remove_owned_target(layout: layout)
+      LeaseSuperseded { detail: _ } => HostRecordWritten
+      LeaseNotDropped { detail: _ } => HostRecordWritten
+    }
   }
 }
 
@@ -2839,26 +2982,53 @@ fn compute_attach_under_lease(materialization: ComputeMaterialization, layout: C
 // THE CONTRACT, stated once and applied everywhere: a lease that could not be dropped NEVER changes
 // what the work did. It is a host-operational fact, it rides as a HostRecordLost so the caller hears
 // it without the stored record being contradicted, and the remedy is an operator removing the name.
+// THREE ANSWERS, AND THE THIRD IS NOT A STALE NAME. Superseded is the compare-and-set refusing because the hold moved
+// on -- this producer's term passed and a successor reclaimed it -- so the name is held by someone who will drop it,
+// and nothing is stale; but this producer owns nothing under that identity any more, and in particular not its target.
+// NeverTaken is a layout that took no lease (a fixture, or a refusal before the acquire): nothing to drop.
 type LeaseDrop
   = LeaseDropped
+  | LeaseNeverTaken
+  | LeaseSuperseded { detail: String }
   | LeaseNotDropped { detail: String }
 
 fn compute_drop_producer_lease(layout: ComputeLayout) -> LeaseDrop {
-  match layout.leases {
-    ComputeProducerLeasesUnready { detail: d } => LeaseNotDropped { detail: d }
-    ComputeProducerLeasesReady { leases: leases } =>
-      match compute_producer_lease_release_current(leases: leases, identity: layout.identity_hex) {
-        ComputeProducerLeaseReleased => LeaseDropped
-        ComputeProducerLeaseKept { detail: d } => LeaseNotDropped { detail: d }
-      }
+  match layout.producer_hold {
+    Absent => LeaseNeverTaken
+    Present { value: hold } => match layout.leases {
+      ComputeProducerLeasesUnready { detail: d } => LeaseNotDropped { detail: d }
+      ComputeProducerLeasesReady { leases: leases } =>
+        match compute_producer_lease_release_held(leases: leases, hold: hold, released_by: "compute producer drop") {
+          ComputeProducerHeldLeaseReleased => LeaseDropped
+          ComputeProducerHeldLeaseSuperseded { detail: d } => LeaseSuperseded { detail: d }
+          ComputeProducerHeldLeaseKept { detail: d } => LeaseNotDropped { detail: d }
+        }
+    }
+  }
+}
+
+// THE IDENTITY THE STALE-LEASE NOTE NAMES IS THE ONE THE HOLD WAS TAKEN UNDER, never re-derived from the layout.
+fn compute_layout_lease_label(layout: ComputeLayout) -> String {
+  match layout.producer_hold {
+    Present { value: hold } => compute_producer_leases_reading_label(reading: layout.leases, identity: hold.identity)
+    Absent => "no producer lease (none was taken through this layout)"
   }
 }
 
 fn compute_lease_drop_record(dropped: LeaseDrop, layout: ComputeLayout) -> HostRecordStatus {
   match dropped {
     LeaseDropped => HostRecordWritten
+    LeaseNeverTaken => HostRecordWritten
+    LeaseSuperseded { detail: d } => HostRecordLost { detail: compute_superseded_lease_note(layout: layout, why: d) }
     LeaseNotDropped { detail: d } => HostRecordLost { detail: compute_stale_lease_note(layout: layout, error: d) }
   }
+}
+
+fn compute_superseded_lease_note(layout: ComputeLayout, why: String) -> String {
+  join([
+    "PRODUCER SUPERSEDED: ", compute_layout_lease_label(layout: layout), " was no longer this producer's to drop (", why,
+    "): its term passed and another producer reclaimed it, so the target at ", layout.target_dir, " is left to that producer\n",
+  ], "")
 }
 
 // ── THE SHARED COMPUTATION: compute outcomes realize through the materialization store ─────────
@@ -3246,13 +3416,19 @@ fn compute_work_identity(subject: WorkSubject, op: WorkOperation, toolchain: Adm
 }
 
 // THE DEMAND IDENTITY AND THE EXECUTION IDENTITY ARE TWO FACTS (ruling on gunbc#13072, item 2). The
-// request key names the question; a memoized demand has exactly one execution per key, so its lease
-// and work directory are keyed by it and a second request attaches. A demand the ladder recomputes --
-// a wet claim run, a FreshEffect -- is a new execution EVERY time: its lease and work directory are
-// keyed by an occurrence of the request, it never reads the store and is never committed, so two
-// identical wet requests are two executions and neither can attach to the other. Two wet requests in
-// the same clock instant collide on the occurrence's lease and the second refuses ProducerInFlight;
-// they never share an outcome.
+// request key names the question; a memoized demand has exactly one execution per key, so its work
+// directory is keyed by it and a second request attaches. A demand the ladder recomputes -- a wet claim
+// run, a FreshEffect -- is a new execution EVERY time: its work directory is keyed by an occurrence of
+// the request, it never reads the store and is never committed, so two identical wet requests are two
+// executions and neither can attach to the other.
+//
+// THE PRODUCER LEASE IS NOT KEYED HERE. It is keyed by the request (compute_layout_acquire), the same key
+// the unit name, the attempt record and the seat's stop record are spelled from, and the hold it took is
+// carried in the layout so the drop never re-derives it. An earlier shape acquired under the request key
+// and dropped under this one, so a recomputed demand's lease outlived it. One request therefore has one
+// execution in flight; a second wet run of it refuses ProducerInFlight until the first ends, and never
+// shares its outcome. TRIGGER for keying the lease here instead: the unit name and the attempt record
+// keyed by the execution identity too, which is what concurrent executions of one request would need.
 fn compute_execution_identity(identity: String, plan: ComputeMaterializationPlan, occurrence: String) -> String {
   match plan {
     ComputeMemoized => identity
@@ -3317,26 +3493,88 @@ fn compute_provide_produce(
   if !(compute_ensure_dir(instance: instance, path: layout.work_dir) && compute_ensure_dir(instance: instance, path: leases.root as String) && compute_ensure_dir(instance: instance, path: layout.staging_dir) && compute_ensure_dir(instance: instance, path: layout.target_dir) && compute_ensure_seat_dir(instance: instance, seat: ComputeFlatSeat)) {
     compute_fresh(outcome: WorkRefusedByInfrastructure { identity: identity, cause: StoreUnavailable { detail: join(["could not create the compute directories under ", layout.root], "") } }, subject: subject, op: op)
   } else {
-    let lease = compute_producer_lease_acquire(leases: leases, identity: identity, owner: join([compute_seat_holder_line(instance: instance, seat: compute_seat_of(owner: owner)), commit, " ", clock_now_probed_at_or_unknown() as String, "\n"], ""))
-    match lease {
-      ComputeProducerLeaseOccupied { holder: _ } =>
-        compute_fresh(outcome: WorkRefusedByInfrastructure { identity: identity, cause: ProducerInFlight { lease_path: compute_producer_lease_path(leases: leases, identity: identity) } }, subject: subject, op: op)
-      ComputeProducerLeaseRefused { detail: d } =>
-        compute_fresh(outcome: WorkRefusedByInfrastructure { identity: identity, cause: StoreUnavailable { detail: d } }, subject: subject, op: op)
-      ComputeProducerLeaseAcquired => {
-      let reread = compute_read_stored_outcome(materialization: materialization)
-      match reread {
-        ComputeStoreServed { ending: _, identity: _, document: _ } =>
-          compute_attach_under_lease(materialization: materialization, layout: layout, identity: identity, subject: subject, op: op, served: reread)
-        ComputeStoreRefused { detail: _ } =>
-          compute_attach_under_lease(materialization: materialization, layout: layout, identity: identity, subject: subject, op: op, served: reread)
-        ComputeStoreAbsent => compute_reserve_and_run(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, requested_deadline: requested_deadline)
-        ComputeStoreNotConsulted => compute_reserve_and_run(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, requested_deadline: requested_deadline)
-      }
-      }
+    match now_epoch_seconds() {
+      Absent =>
+        compute_fresh(outcome: WorkRefusedByInfrastructure { identity: identity, cause: StoreUnavailable { detail: "the host clock could not be read as epoch seconds, so no producer term can be derived" } }, subject: subject, op: op)
+      Present { value: now } =>
+        match compute_seat_term(requested_deadline: requested_deadline, now: now) {
+          SeatTermSpent { deadline: d, now: n } =>
+            compute_fresh(outcome: WorkCancelled { identity: identity, detail: join(["the request's deadline ", to_string(value: d), " has passed (now ", to_string(value: n), "), so no producer lease is taken for it"], "") }, subject: subject, op: op)
+          SeatTermGranted { expires_at: term_expires } =>
+            // THE PRODUCER'S TERM IS THE SEAT'S TERM, FIXED HERE ONCE. Its expires_at goes into the lease's owner, and
+            // the request is handed on with that instant's work deadline (compute_seat_term_deadline), so the
+            // reservation below and any ceiling retry are granted to expire at the same instant: an absolute deadline
+            // short of the cap yields deadline + margin wherever it is read.
+            match compute_seat_term_deadline(expires_at: term_expires) {
+              Absent =>
+                compute_fresh(outcome: WorkRefusedByInfrastructure { identity: identity, cause: StoreUnavailable { detail: "the producer term's expiry is shorter than the lease margin" } }, subject: subject, op: op)
+              Present { value: producer_deadline } => {
+            let lease_owner = compute_producer_lease_owner(holder_line: compute_seat_holder_line(instance: instance, seat: compute_seat_of(owner: owner)), term_expires_at: term_expires, detail: join([commit, " ", clock_now_probed_at_or_unknown() as String, "\n"], ""))
+            match compute_layout_acquire(layout: layout, leases: leases, identity: identity, owner: lease_owner, now: now) {
+              ComputeLayoutOccupied { holder: _ } =>
+                compute_fresh(outcome: WorkRefusedByInfrastructure { identity: identity, cause: ProducerInFlight { lease_path: compute_producer_lease_path(leases: leases, identity: identity) } }, subject: subject, op: op)
+              ComputeLayoutLeaseRefused { detail: d } =>
+                compute_fresh(outcome: WorkRefusedByInfrastructure { identity: identity, cause: StoreUnavailable { detail: d } }, subject: subject, op: op)
+              ComputeLayoutHeld { layout: held } =>
+                compute_produce_under_lease(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: held, identity: identity, subject: subject, op: op, dependency: dependency, producer_deadline: producer_deadline)
+            }
+              }
+            }
+        }
     }
   }
     }
+  }
+}
+
+// THE ACQUIRE, AS THE ONE PLACE A LAYOUT COMES TO HOLD ITS LEASE. The lease is keyed by the REQUEST identity: that
+// is the key the unit name, the attempt record and the seat's stop record are spelled from, so one request has at
+// most one execution in flight and a second -- a second wet run of the same request included -- refuses
+// ProducerInFlight rather than colliding on a unit name. The execution identity (layout.identity_hex, per occurrence
+// for a recomputed demand) keys the directories only. What the acquire landed is carried in the returned layout,
+// and every later act reads it from there.
+type ComputeLayoutAcquire
+  = ComputeLayoutHeld { layout: ComputeLayout }
+  | ComputeLayoutOccupied { holder: String }
+  | ComputeLayoutLeaseRefused { detail: String }
+
+fn compute_layout_holding(layout: ComputeLayout, hold: ComputeProducerHold) -> ComputeLayout {
+  ComputeLayout {
+    root: layout.root, work_dir: layout.work_dir, checkout: layout.checkout, out_dir: layout.out_dir,
+    leases: layout.leases, producer_hold: Present { value: hold }, identity_hex: layout.identity_hex,
+    staging_dir: layout.staging_dir, target_dir: layout.target_dir, records: layout.records,
+  }
+}
+
+fn compute_layout_acquire(layout: ComputeLayout, leases: ComputeProducerLeases, identity: String, owner: String, now: EpochSecs) -> ComputeLayoutAcquire {
+  match compute_producer_lease_acquire(leases: leases, identity: identity, owner: owner, now: now) {
+    ComputeProducerLeaseAcquired { hold } => ComputeLayoutHeld { layout: compute_layout_holding(layout: layout, hold: hold) }
+    ComputeProducerLeaseReclaimed { expired_holder: _, hold } => ComputeLayoutHeld { layout: compute_layout_holding(layout: layout, hold: hold) }
+    ComputeProducerLeaseOccupied { holder: h } => ComputeLayoutOccupied { holder: h }
+    ComputeProducerLeaseRefused { detail: d } => ComputeLayoutLeaseRefused { detail: d }
+  }
+}
+
+fn compute_produce_under_lease(
+  instance: HostDashboardInstance,
+  owner: AttemptOwner,
+  materialization: ComputeMaterialization,
+  commit: String,
+  layout: ComputeLayout,
+  identity: String,
+  subject: WorkSubject,
+  op: WorkOperation,
+  dependency: ComputeDependency,
+  producer_deadline: EpochSecs,
+) -> ProvideResult {
+  let reread = compute_read_stored_outcome(materialization: materialization)
+  match reread {
+    ComputeStoreServed { ending: _, identity: _, document: _ } =>
+      compute_attach_under_lease(materialization: materialization, layout: layout, identity: identity, subject: subject, op: op, served: reread)
+    ComputeStoreRefused { detail: _ } =>
+      compute_attach_under_lease(materialization: materialization, layout: layout, identity: identity, subject: subject, op: op, served: reread)
+    ComputeStoreAbsent => compute_reserve_and_run(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, requested_deadline: Present { value: producer_deadline })
+    ComputeStoreNotConsulted => compute_reserve_and_run(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, requested_deadline: Present { value: producer_deadline })
   }
 }
 
@@ -3835,36 +4073,12 @@ fn compute_spawn_and_collect(
   if is_compute_command_refused(command: command) {
     compute_claim_refusal_attempt(identity: identity, command: command, launched: launched)
   } else {
-    match compute_run_unit(instance: instance, layout: layout, identity_hex: identity, argv: compute_command_argv_words_of(command: command), env: compute_operation_env(op: op), launcher_env: [], granted: granted, user_runtime_dir: user_runtime_dir, stop_observations: compute_seat_stop_observations(instance: instance, identity: identity, reference: reference), path_virtualization: NoPathVirtualization, lease_expires_at: Present { value: expires_at }) {
-    ComputeUnitRunRefused { cause: cause } =>
-      ComputeAttempt {
-        outcome: WorkRefusedByInfrastructure { identity: identity, cause: UnitLaunchRefused { cause: cause } },
-        summary: compute_unspawned_summary(),
-        gate: launched,
-      }
-    // THE SEAT IS NOT STARTED, AND THE REFUSAL SAYS WHY: no attempt reaches the pool, so no charge is
-    // opened for a run that could never have its end observed.
-    ComputeUnitStopObservationRefused { cause: cause } =>
-      ComputeAttempt {
-        outcome: WorkRefusedByInfrastructure { identity: identity, cause: SeatStopObservationUnrenderable { detail: cause } },
-        summary: compute_unspawned_summary(),
-        gate: launched,
-      }
-    // THE LEASE RAN OUT BEFORE THE UNIT COULD BE SUBMITTED: the launch refuses at the host boundary, so an attempt
-    // that was paused past its seat's term never starts work while another may hold the seat.
-    ComputeUnitLeaseSpentAtLaunch { expires_at: e, now: n } =>
-      ComputeAttempt {
-        outcome: WorkLeaseExpired { identity: identity, stage: ExpiredBeforeLaunch, detail: join(["the seat's work deadline (lease expiry ", to_string(value: e), ") had passed at launch (now ", to_string(value: n), "), so no unit was submitted"], "") },
-        summary: compute_unspawned_summary(),
-        gate: launched,
-      }
-    ComputeUnitLeaseRefused { cause: cause } =>
-      ComputeAttempt {
-        outcome: WorkRefusedByInfrastructure { identity: identity, cause: SeatLeaseUnrenderable { detail: cause } },
-        summary: compute_unspawned_summary(),
-        gate: launched,
-      }
-    ComputeUnitRunExecuted { run: unit_run } => {
+    match compute_unit_run_split(identity: identity, reading: compute_run_unit(instance: instance, layout: layout, identity_hex: identity, argv: compute_command_argv_words_of(command: command), env: compute_operation_env(op: op), launcher_env: [], granted: granted, user_runtime_dir: user_runtime_dir, stop_observations: compute_seat_stop_observations(instance: instance, identity: identity, reference: reference), path_virtualization: NoPathVirtualization, lease_expires_at: Present { value: expires_at })) {
+    // THE SEAT WAS NOT STARTED, AND THE REFUSAL SAYS WHY: no attempt reaches the pool, so no charge is opened for a run
+    // that could never have its end observed (compute_unit_run_split names each cause).
+    ComputeUnitNotStarted { outcome } =>
+      ComputeAttempt { outcome: outcome, summary: compute_unspawned_summary(), gate: launched }
+    ComputeUnitStarted { run: unit_run } => {
   let run = unit_run.exec
   let log = compute_work_log_write(records: layout.records, content: match run {
     ComputeExecOk { stdout, stderr } => join([stdout, stderr], "")
@@ -3887,6 +4101,30 @@ fn compute_spawn_and_collect(
     }
   }
   }
+  }
+}
+
+// WHETHER THE SEAT'S UNIT STARTED, AND IF NOT, THE WORK OUTCOME THAT SAYS WHY -- one fold for every realization of a
+// seat (the shared-OS command and the VM alike), so a lease spent at the render instant is WorkLeaseExpired before
+// launch whichever command the unit would have run, and an unrenderable lease or stop observation is the same typed
+// refusal. Started carries the unit's run on to the realization's own readback.
+type ComputeUnitRunSplit
+  = ComputeUnitStarted { run: ComputeUnitRun }
+  | ComputeUnitNotStarted { outcome: WorkOutcome }
+
+fn compute_unit_run_split(identity: String, reading: ComputeUnitRunReading) -> ComputeUnitRunSplit {
+  match reading {
+    ComputeUnitRunExecuted { run } => ComputeUnitStarted { run: run }
+    ComputeUnitRunRefused { cause: cause } =>
+      ComputeUnitNotStarted { outcome: WorkRefusedByInfrastructure { identity: identity, cause: UnitLaunchRefused { cause: cause } } }
+    ComputeUnitStopObservationRefused { cause: cause } =>
+      ComputeUnitNotStarted { outcome: WorkRefusedByInfrastructure { identity: identity, cause: SeatStopObservationUnrenderable { detail: cause } } }
+    // THE LEASE RAN OUT BEFORE THE UNIT COULD BE SUBMITTED: the launch refuses at the host boundary, so an attempt
+    // that was paused past its seat's term never starts work while another may hold the seat.
+    ComputeUnitLeaseSpentAtLaunch { expires_at: e, now: n } =>
+      ComputeUnitNotStarted { outcome: WorkLeaseExpired { identity: identity, stage: ExpiredBeforeLaunch, detail: join(["the seat's work deadline (lease expiry ", to_string(value: e), ") had passed at launch (now ", to_string(value: n), "), so no unit was submitted"], "") } }
+    ComputeUnitLeaseRefused { cause: cause } =>
+      ComputeUnitNotStarted { outcome: WorkRefusedByInfrastructure { identity: identity, cause: SeatLeaseUnrenderable { detail: cause } } }
   }
 }
 
