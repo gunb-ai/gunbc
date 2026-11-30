@@ -1,5 +1,6 @@
 module test.claim.runner.runner_microvm_witness
 
+import gunbc.compute.vm { vm_vmm_realization_allowance }
 import gunbc.runner.runner_microvm_cell_readiness { GitHubRunnerWorkload }
 
 import std.types { String, NonEmptyStr, Bool, List, FilePath, Int }
@@ -29,73 +30,7 @@ import extdeps.virtualization.firecracker {
   firecracker_config_has_single_root,
 }
 import gunbc.runner.runner_microvm {
-  RealizationReserve,
-  ReserveDeclared,
-  ReserveUnmodeled,
-  GuestMemoryRequest,
-  CellMemoryEnvelope,
-  MemoryFitJudgment,
-  GuestFitsWithinCell,
-  GuestExceedsCell,
-  MemoryFitUnresolved,
-  guest_memory_fits,
-  gunbc_runner_microvm_realization_reserve,
-  gunbc_runner_microvm_declared_realization_allowance,
-  gunbc_runner_microvm_vm_config,
-  gunbc_runner_microvm_admission,
-  MicroVmConfigResolved,
-  MicroVmConfigUnresolved,
-  GuestNetworkAbsent,
-  gunbc_runner_microvm_cell_cpu_entitlement,
-  CellCpuEntitlement,
-  CpuEntitlementAbsolute,
-  CpuEntitlementRelativeOnly,
-  VmmProcessTopology,
-  VmmIsMainProcess,
-  VmmUnderLifecycleController,
-  RunnerMicroVmAdmission,
-  RunnerMicroVmAdmitted,
-  RunnerMicroVmRefusedOrphanableUnit,
-  RunnerMicroVmRefusedSharedCredential,
-  RunnerMicroVmRefusedMalformedVm,
-  RunnerMicroVmRefusedEnvelopeDisagreement,
-  RunnerMicroVmRefusedEnvelopeUnresolved,
-  RunnerMicroVmRefusedHostWithdrawn,
-  RunnerMicroVmRefusedCellWithdrawn,
-  RunnerMicroVmRecoveryRequired,
-  gunbc_runner_microvm_declared_size,
-  RunnerMicroVmShape,
-  RunnerMicroVmShapeResolution,
-  MicroVmShapeResolved,
-  MicroVmShapeRefused,
-  RunnerMicroVmShapeRefusal,
-  ShapeRefusedVcpuCountUnsupported,
-  ShapeRefusedWorkThreadsExceedEntitlement,
-  ShapeRefusedWorkMemoryUnstated,
-  ShapeRefusedReserveUnmodeled,
-  ShapeRefusedReserveExceedsCell,
-  ShapeRefusedWorkMemoryExceedsCellRemainder,
-  ShapeRefusedWorkStorageExceedsWorkspace,
-  ShapeRefusedCacheAllowanceUnderivable,
-  GuestCacheAllowance, AllowanceDerived, AllowanceUnderivable,
-  runner_microvm_shape,
-  gunbc_runner_microvm_shape,
-  runner_microvm_workspace_grant,
-  gunbc_runner_microvm_task_ceiling,
-  runner_microvm_shape_refusal_text,
-  gunbc_runner_microvm_guest_cache_allowance,
-  RunnerMicroVmNetworking,
-  GuestNetworkTap,
-  GuestNetworkAbsent,
-  JitCredentialTransport,
-  JitConfigOnReadOnlyDrive,
-  JitConfigInSharedSlotDirectory,
-  RunnerMicroVmSize,
-  runner_microvm_admission,
-  runner_microvm_vm_config,
-  runner_microvm_provides_dedicated_kernel,
-  gunbc_runner_jit_transport,
-  gunbc_runner_guest_image,
+  RealizationReserve, ReserveDeclared, ReserveUnmodeled, GuestMemoryRequest, CellMemoryEnvelope, MemoryFitJudgment, GuestFitsWithinCell, GuestExceedsCell, MemoryFitUnresolved, guest_memory_fits, gunbc_runner_microvm_realization_reserve, gunbc_runner_microvm_vm_config, gunbc_runner_microvm_admission, MicroVmConfigResolved, MicroVmConfigUnresolved, GuestNetworkAbsent, gunbc_runner_microvm_cell_cpu_entitlement, CellCpuEntitlement, CpuEntitlementAbsolute, CpuEntitlementRelativeOnly, VmmProcessTopology, VmmIsMainProcess, VmmUnderLifecycleController, RunnerMicroVmAdmission, RunnerMicroVmAdmitted, RunnerMicroVmRefusedOrphanableUnit, RunnerMicroVmRefusedSharedCredential, RunnerMicroVmRefusedMalformedVm, RunnerMicroVmRefusedEnvelopeDisagreement, RunnerMicroVmRefusedEnvelopeUnresolved, RunnerMicroVmRefusedHostWithdrawn, RunnerMicroVmRefusedCellWithdrawn, RunnerMicroVmRecoveryRequired, gunbc_runner_microvm_declared_size, RunnerMicroVmShape, RunnerMicroVmShapeResolution, MicroVmShapeResolved, MicroVmShapeRefused, RunnerMicroVmShapeRefusal, ShapeRefusedVcpuCountUnsupported, ShapeRefusedWorkThreadsExceedEntitlement, ShapeRefusedWorkMemoryUnstated, ShapeRefusedReserveUnmodeled, ShapeRefusedReserveExceedsCell, ShapeRefusedWorkMemoryExceedsCellRemainder, ShapeRefusedWorkStorageExceedsWorkspace, ShapeRefusedCacheAllowanceUnderivable, GuestCacheAllowance, AllowanceDerived, AllowanceUnderivable, runner_microvm_shape, gunbc_runner_microvm_shape, runner_microvm_workspace_grant, gunbc_runner_microvm_task_ceiling, runner_microvm_shape_refusal_text, gunbc_runner_microvm_guest_cache_allowance, RunnerMicroVmNetworking, GuestNetworkTap, GuestNetworkAbsent, JitCredentialTransport, JitConfigOnReadOnlyDrive, JitConfigInSharedSlotDirectory, RunnerMicroVmSize, runner_microvm_admission, runner_microvm_vm_config, runner_microvm_provides_dedicated_kernel, gunbc_runner_jit_transport, gunbc_runner_guest_image,
 }
 import extdeps.github.actions_runner { actions_runner_release_2_337_0 }
 import std.measure {
@@ -654,7 +589,7 @@ test fn the_production_reserve_is_the_declared_allowance() -> Bool {
   match gunbc_runner_microvm_realization_reserve() {
     ReserveUnmodeled { cause: _ } => false
     ReserveDeclared { bytes: b } =>
-      byte_size_count(b: b) == byte_size_count(b: gibibyte_to_byte_size(gunbc_runner_microvm_declared_realization_allowance))
+      byte_size_count(b: b) == byte_size_count(b: gibibyte_to_byte_size(vm_vmm_realization_allowance))
         && byte_size_count(b: b) > 0
   }
 }
@@ -687,7 +622,7 @@ test fn the_production_reserve_is_the_declared_allowance() -> Bool {
 // written so the witness is discriminating in whichever state production is in, rather than a
 // probe that has to be rewritten the day the receipt lands.
 test fn the_production_shape_answers_according_to_the_floor_demand_standing() -> Bool {
-  let remainder = byte_size_count(b: gunbc_runner_slot_desired().memory_max) - byte_size_count(b: gibibyte_to_byte_size(gunbc_runner_microvm_declared_realization_allowance))
+  let remainder = byte_size_count(b: gunbc_runner_slot_desired().memory_max) - byte_size_count(b: gibibyte_to_byte_size(vm_vmm_realization_allowance))
   match floor_memory_requirement() {
     Absent =>
       match gunbc_runner_microvm_shape() {
@@ -758,11 +693,11 @@ test fn the_production_shape_resolves_on_the_memory_remainder_since_the_2026_09_
         AllowanceUnderivable { cause: _ } => false
         AllowanceDerived { bytes: a } =>
           byte_size_count(b: need.min_bytes) + byte_size_count(b: a)
-              <= byte_size_count(b: gunbc_runner_slot_desired().memory_max) - byte_size_count(b: gibibyte_to_byte_size(gunbc_runner_microvm_declared_realization_allowance))
+              <= byte_size_count(b: gunbc_runner_slot_desired().memory_max) - byte_size_count(b: gibibyte_to_byte_size(vm_vmm_realization_allowance))
             && match gunbc_runner_microvm_shape() {
               MicroVmShapeResolved { shape: s } =>
                 mebibyte_count(m: s.size.memory)
-                  == (byte_size_count(b: gunbc_runner_slot_desired().memory_max) - byte_size_count(b: gibibyte_to_byte_size(gunbc_runner_microvm_declared_realization_allowance))) / (1024 * 1024)
+                  == (byte_size_count(b: gunbc_runner_slot_desired().memory_max) - byte_size_count(b: gibibyte_to_byte_size(vm_vmm_realization_allowance))) / (1024 * 1024)
               MicroVmShapeRefused { refusal: _ } => false
             }
       }
@@ -880,7 +815,7 @@ test fn the_production_vm_config_mirrors_the_shape_resolution() -> Bool {
 // touches its whole allocation on arrival.
 test fn the_declared_guest_plus_allowance_sits_under_the_cell_throttle() -> Bool {
   let guest = byte_size_count(b: mebibyte_to_byte_size(m: gunbc_runner_microvm_declared_size.memory))
-  let allowance = byte_size_count(b: gibibyte_to_byte_size(gunbc_runner_microvm_declared_realization_allowance))
+  let allowance = byte_size_count(b: gibibyte_to_byte_size(vm_vmm_realization_allowance))
   guest + allowance <= byte_size_count(b: gunbc_runner_slot_desired().memory_high)
 }
 

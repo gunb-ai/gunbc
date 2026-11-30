@@ -1,5 +1,6 @@
 module gunbc.runner.runner_attempt_launch
 
+import gunbc.compute.vm { drive_text_utf8_size }
 import std.types { String, NonEmptyStr, Bool, Int, List, FilePath }
 import std.optional { Absent, Present }
 import std.algebra { trim }
@@ -47,13 +48,7 @@ import gunbc.runner.runner_jit_admission {
   SignatureAxis, ExpiryAxis, jit_admission_axis_standing, AxisRequired, HostMintAdmission,
 }
 import gunbc.runner.runner_microvm {
-  jit_drive_content, jit_drive_utf8_size,
-  runner_microvm_vm_config,
-  attach_workspace_drive,
-  runner_microvm_workspace_drive_id,
-  RunnerMicroVmShape,
-  runner_microvm_workspace_grant,
-  gunbc_runner_jit_transport,
+  jit_drive_content, runner_microvm_vm_config, attach_workspace_drive, runner_microvm_workspace_drive_id, RunnerMicroVmShape, runner_microvm_workspace_grant, gunbc_runner_jit_transport,
 }
 import gunbc.runner.runner_microvm_attempt {
   MicroVmAttempt,
@@ -182,10 +177,10 @@ type JitCredentialAdmission
 // BYTES, MEASURED AS BYTES. string_length counts CODE POINTS, so building a ByteSize from it labels
 // one quantity as another -- they coincide for the base64 GitHub returns and diverge for anything
 // else, which is exactly the silent wrong answer a floor and ceiling must not admit (review 68668).
-// gunbc.runner.runner_microvm jit_drive_utf8_size is the corpus authority for the UTF-8 size of text, and
+// gunbc.compute.vm drive_text_utf8_size is the corpus authority for the UTF-8 size of text, and
 // it is the same measure the staged device is read back against.
 fn jit_credential_bytes(credential: EncodedJitConfig) -> ByteSize {
-  jit_drive_utf8_size(text: credential.encoded as String)
+  drive_text_utf8_size(text: credential.encoded as String)
 }
 
 // THE ROSTER IS CONSUMED, NOT RESTATED. gunbc.runner.runner_jit_admission declares signature and
@@ -716,7 +711,7 @@ fn bootstrap_device_readback(
           bootstrap_device_fact(
             name: "size",
             reading: size,
-            expected: to_string(byte_size_count(b: jit_drive_utf8_size(text: content))),
+            expected: to_string(byte_size_count(b: drive_text_utf8_size(text: content))),
           )
       }
   }

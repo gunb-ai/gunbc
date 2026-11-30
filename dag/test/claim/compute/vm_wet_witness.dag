@@ -1,0 +1,197 @@
+module test.claim.compute.vm_wet_witness
+
+// THE VM PRIMITIVE BY EXECUTION: firecracker booted as the command of a compute seat's unit, on a host that holds
+// the pinned release and guest image under gunbc.compute.vm_host_layout and whose serving account can open
+// /dev/kvm. Each claim boots one VM and asserts the ROUTE its readback came by -- the unit's result, the guest's
+// frame, the drive left zeroed -- so a readback reached by a different mechanism is false here.
+//
+// THE THREE GUEST ENDS: a command that succeeds; one that fails with its own exit; a guest that reboots before the
+// epilogue writes, leaving the drive zeroed. THE FOURTH END IS THE SEAT'S: a VM whose command outlives the seat's work
+// deadline is stopped by the manager at the RuntimeMaxSec= its lease rendered, and the provider's own unit-ending
+// fold (compute_failed_unit_outcome) reads that as WorkLeaseExpired while running -- the same classification a
+// shared-OS seat gets, because the VM is that seat's command. vm_wet_case takes the image as its one supplied
+// boundary so the same route can be driven against other files where the host layout is not installed.
+
+import std.types { Bool, Int, List, NonEmptyStr, String, FilePath, EpochSecs }
+import std.nat { Nat }
+import std.optional { Present, Absent }
+import std.measure { gibibyte, gibibyte_to_byte_size, kibibyte_from_byte_size_floor, mebibyte, hardware_thread_count }
+import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
+import gunbc.compute.unit_bounds { compute_unit_lease_margin }
+import gunbc.compute.work_request { WorkOutcome, WorkLeaseExpired, ExpiredWhileRunning, ExpiredBeforeLaunch, work_default_build }
+import extdeps.shell
+import extdeps.virtualization.firecracker { FirecrackerAarch64 }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating }
+import gunbc.compute.compute_work_records { compute_work_records, compute_work_dir }
+import gunbc.compute.compute_producer_lease { compute_producer_leases }
+import gunbc.compute.work_provider_local {
+  ComputeLayout, ComputeUnitStopObservation, ComputeVmRun, ComputeVmRan, ComputeVmUnitNotStarted, ComputeVmNotRun, compute_run_vm, compute_launching_user_runtime_dir,
+  ComputeExecOk, ComputeExecFailed, compute_failed_unit_outcome,
+}
+import gunbc.compute.vm {
+  VmSpec, VmGuestImage, VmNetworkNone, VmReadback, VmGuestImageResolved, VmGuestImageUnavailable, vm_guest_image_for,
+  VmCommandSucceeded, VmCommandFailed, VmGuestNoResult, VmVmmFailed,
+}
+
+// THE SEAT AROUND THE VM: an instance and a layout rooted in the witness's own directory, minted by the production
+// constructors (the same isolated instance gunbc.compute attempt_lifecycle_wet_witness drives), so the unit is
+// launched by compute_run_unit exactly as a provider's seat is. No stop observation: the seat's charge is not in
+// this witness's subject, and the readback is.
+fn vm_wet_instance(root: String) -> HostDashboardInstance {
+  isolated_dashboard_instance(
+    deployment: deployment_id(name: "vm-wet" as NonEmptyStr),
+    instance_id: "vm-wet" as NonEmptyStr,
+    layout: srv1_host_layout(),
+    root: root as FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+    listen_port: 18097,
+    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
+    actuation: DashboardActuating,
+    actuator_host: srv1_host_layout().host_identity,
+  )
+}
+
+fn vm_wet_layout(root: String, instance: HostDashboardInstance) -> ComputeLayout {
+  let records = compute_work_records(instance: instance, identity: "vm-wet")
+  let _made = shell.Mkdir.Parents(path: compute_work_dir(records: records) as FilePath)
+  ComputeLayout {
+    root: root, work_dir: root, checkout: root, out_dir: root,
+    leases: compute_producer_leases(instance: instance), producer_hold: none, identity_hex: "vm-wet", staging_dir: root, target_dir: root,
+    records: records,
+  }
+}
+
+fn vm_wet_spec(image: VmGuestImage, attempt: String, command: String) -> VmSpec {
+  VmSpec {
+    attempt: attempt as NonEmptyStr,
+    image: image,
+    vcpus: hardware_thread_count(count: 2),
+    grant: kibibyte_from_byte_size_floor(b: gibibyte_to_byte_size(g: gibibyte(count: 3))),
+    inputs: [],
+    scratch: mebibyte(count: 64),
+    network: VmNetworkNone {},
+    command: command,
+  }
+}
+
+// work_seconds is the seat's remaining work time: the lease is supplied as the ledger expiry a seat granted now with
+// that work deadline would carry (deadline + the lease margin), and compute_run_unit renders the unit's start guard
+// and RuntimeMaxSec= from it at its own clock read, exactly as for a provider's seat.
+fn vm_wet_case(image: VmGuestImage, attempt: String, command: String, work_seconds: Int) -> ComputeVmRun {
+  vm_wet_case_until(image: image, attempt: attempt, command: command, work_deadline_from_now: work_seconds)
+}
+
+fn vm_wet_case_until(image: VmGuestImage, attempt: String, command: String, work_deadline_from_now: Int) -> ComputeVmRun {
+  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_vm_wet.XXXXXX").path as String
+  let instance = vm_wet_instance(root: root)
+  let readback = match compute_launching_user_runtime_dir() {
+    Absent => ComputeVmNotRun { reason: "the launching user's runtime directory is not present" }
+    Present { value: runtime_dir } => match now_epoch_seconds() {
+      Absent => ComputeVmNotRun { reason: "the host clock could not be read" }
+      Present { value: now } => compute_run_vm(
+        instance: instance, layout: vm_wet_layout(root: root, instance: instance), identity_hex: concat("vmwet-", attempt),
+        spec: vm_wet_spec(image: image, attempt: attempt, command: command), vms_root: concat(root, "/vms"),
+        user_runtime_dir: runtime_dir, stop_observations: [] as List<ComputeUnitStopObservation>,
+        lease_expires_at: now + work_deadline_from_now + compute_unit_lease_margin(),
+      )
+    }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root).success
+  if removed { readback } else { ComputeVmNotRun { reason: concat("the witness root could not be removed: ", root) } }
+}
+
+fn on_host_image(body: fn(VmGuestImage) -> Bool) -> Bool {
+  match vm_guest_image_for(arch: FirecrackerAarch64) {
+    VmGuestImageResolved { image } => body(image)
+    VmGuestImageUnavailable { arch: _, reason: _ } => false
+  }
+}
+
+fn guest_of(run: ComputeVmRun) -> VmReadback? {
+  match run {
+    ComputeVmNotRun { reason: _ } => none
+    ComputeVmUnitNotStarted { outcome: _ } => none
+    ComputeVmRan { unit: _, guest } => Present { value: guest }
+  }
+}
+
+// THE SEAT'S READING OF HOW THE UNIT ENDED, by the provider's own fold over the unit's result, exit, lease and wait
+// instant; a unit that never started carries the outcome the shared split gave it. none: the stage or removal refused,
+// or the unit exited 0 (no failed ending to classify).
+fn seat_outcome_of(run: ComputeVmRun, identity: String) -> WorkOutcome? {
+  match run {
+    ComputeVmRan { unit, guest: _ } => match unit.exec {
+      ComputeExecOk { stdout: _, stderr: _ } => none
+      ComputeExecFailed { exit_code, stdout: _, stderr: _ } => Present { value: compute_failed_unit_outcome(
+        summary: unit.summary, identity: identity, exit_code: exit_code, op: work_default_build(),
+        granted: kibibyte_from_byte_size_floor(b: gibibyte_to_byte_size(g: gibibyte(count: 3))), grant_was_ceiling: false, log_path: "",
+        lease: unit.lease, ended_at: unit.ended_at) }
+    }
+    ComputeVmUnitNotStarted { outcome } => Present { value: outcome }
+    ComputeVmNotRun { reason: _ } => none
+  }
+}
+
+fn succeeds(image: VmGuestImage) -> Bool {
+  match guest_of(run: vm_wet_case(image: image, attempt: "vmwet0succeeds", command: "test -w /run/gunbc/scratch && cat /proc/self/cgroup | grep -q /gunbc-vm", work_seconds: 120)) {
+    Present { value: VmCommandSucceeded { attempt: a, console: _ } } => a == ("vmwet0succeeds" as NonEmptyStr)
+    _ => false
+  }
+}
+
+fn fails_with_its_exit(image: VmGuestImage) -> Bool {
+  match guest_of(run: vm_wet_case(image: image, attempt: "vmwet1fails", command: "exit 3", work_seconds: 120)) {
+    Present { value: VmCommandFailed { attempt: _, exit: e, console: _ } } => e == 3
+    _ => false
+  }
+}
+
+fn reboots_without_a_result(image: VmGuestImage) -> Bool {
+  match guest_of(run: vm_wet_case(image: image, attempt: "vmwet2noresult", command: "echo b > /proc/sysrq-trigger; sleep 30", work_seconds: 120)) {
+    Present { value: VmGuestNoResult { detail: d, console: _ } } => d == "the guest wrote no result"
+    _ => false
+  }
+}
+
+test fn a_vm_command_that_succeeds_reads_back_succeeded() -> Bool { on_host_image(body: succeeds) }
+test fn a_vm_command_that_fails_reads_back_its_own_exit() -> Bool { on_host_image(body: fails_with_its_exit) }
+test fn a_guest_that_reboots_before_its_epilogue_reads_back_no_result() -> Bool { on_host_image(body: reboots_without_a_result) }
+
+// THE VM THAT OUTLIVES ITS SEAT'S WORK DEADLINE. Five seconds of work time for a command that sleeps a minute: the
+// manager stops the unit at the RuntimeMaxSec= the lease rendered, the VMM goes with its cgroup, the guest never
+// reaches its epilogue (the drive is still zeroed), and the seat's fold reads the ending as WorkLeaseExpired while
+// running. The guest side carries NO VERDICT ON THE COMMAND: the stopped unit's exit is nonzero and the drive holds no
+// frame, which gunbc.compute.vm vm_readback reads as VmVmmFailed -- the readback does not see how the unit ended, by
+// its own contract, and the seat's outcome is what names the lease end (measured: vmm-failed with the seat at
+// lease-expired). RED (mutation, run against this head): compute_run_vm handing compute_run_unit no lease -- the
+// unit then carries no RuntimeMaxSec=, the command finishes, the guest reads back succeeded, and this is false.
+fn outlives_its_term(image: VmGuestImage) -> Bool {
+  let run = vm_wet_case(image: image, attempt: "vmwet3outlives", command: "sleep 60", work_seconds: 5)
+  (match seat_outcome_of(run: run, identity: "vmwet3outlives") {
+    Present { value: WorkLeaseExpired { identity: _, stage, detail: _ } } => match stage { ExpiredWhileRunning => true  _ => false }
+    _ => false
+  }) && (match guest_of(run: run) {
+    Present { value: VmVmmFailed { exit: _, console: _ } } => true
+    _ => false
+  })
+}
+
+test fn a_vm_that_outlives_its_seats_work_deadline_ends_as_an_expired_lease() -> Bool { on_host_image(body: outlives_its_term) }
+
+// A VM SEAT WHOSE LEASE IS ALREADY SPENT AT THE RENDER INSTANT IS NOT STARTED, AND THE CALLER IS TOLD SO IN THE SHARED
+// VOCABULARY. The lease supplied expired its work deadline ten seconds ago (a launcher paused past its seat's term):
+// compute_run_unit submits nothing, and compute_run_vm hands back the outcome compute_unit_run_split gives every seat
+// -- WorkLeaseExpired before launch -- not a VM-specific arm; the staged attempt directory is removed and no guest ran.
+// RED (mutation, run against this head): compute_unit_run_split mapping ComputeUnitLeaseSpentAtLaunch to a launch
+// refusal makes this false.
+fn spent_before_launch(image: VmGuestImage) -> Bool {
+  let run = vm_wet_case_until(image: image, attempt: "vmwet4spent", command: "true", work_deadline_from_now: -10)
+  (match seat_outcome_of(run: run, identity: "vmwet4spent") {
+    Present { value: WorkLeaseExpired { identity: _, stage, detail: _ } } => match stage { ExpiredBeforeLaunch => true  _ => false }
+    _ => false
+  }) && (match guest_of(run: run) { Absent => true  Present { value: _ } => false })
+}
+
+test fn a_vm_seat_whose_lease_is_spent_at_launch_is_an_expired_lease_before_launch() -> Bool { on_host_image(body: spent_before_launch) }

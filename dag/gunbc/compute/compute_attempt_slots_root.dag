@@ -102,8 +102,9 @@ fn compute_seat_directory(instance: HostDashboardInstance, seat: ComputeSeat) ->
 // and it stays byte-identical to what live leases already carry: changing it would make every lease taken before
 // the change read as another holder's. DECLARED RESIDUAL: the holder text contains the seat's path, so a reader
 // of a lease file can see where the seat lives; nothing mints a store from it (the only mint is
-// compute_seat_store). It dissolves when the producer exclusion moves onto the seat's own termed lease
-// (gunbc.rung_drop dead_producer_exclusion_not_reclaimed_with_its_seat).
+// compute_seat_store). It is a name for a diagnostic, not what ends the exclusion: the lease carries the seat's
+// term beside it (gunbc.compute.compute_producer_lease compute_producer_lease_owner), and an acquire past that
+// term takes the lease over without reading anything about this holder.
 fn compute_seat_holder_line(instance: HostDashboardInstance, seat: ComputeSeat) -> String {
   join(["holder ", compute_seat_path(instance: instance, seat: seat) as String, "\n"], "")
 }
