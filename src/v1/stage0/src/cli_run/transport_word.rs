@@ -1,13 +1,12 @@
 // Closed string fields in a transport declaration can be inspected without executing the module.
 use super::{
-    default_source_roots, entry_resolve::with_module_path_index, extdeps_literal_string_value,
-    extdeps_record_field_value, parse_extdeps_module_items, ExtdepsParsedModule,
+    default_source_roots, extdeps_literal_string_value, extdeps_record_field_value,
+    keyed_module_lookup::keyed_module_path, parse_extdeps_module_items, ExtdepsParsedModule,
 };
 use crate::v1_std_core::{
     expr_var_name_at, field_access_base, field_access_field_at, import_is_all,
     import_specific_names_at, ExprData, Node, ParsedModuleItemKind, StringPart,
 };
-use im::HashMap;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -22,7 +21,7 @@ fn local_data(module: &ExtdepsParsedModule, name: &str) -> Option<Rc<Node>> {
 fn named_data(
     module: &ExtdepsParsedModule,
     name: &str,
-    index: &HashMap<String, String>,
+    source_roots: &[String],
 ) -> Option<(ExtdepsParsedModule, Rc<Node>)> {
     if let Some(item) = local_data(module, name) {
         return Some((module.clone(), item));
@@ -36,8 +35,8 @@ fn named_data(
         {
             continue;
         }
-        let path = index.get(&import.name)?;
-        let owner = parse_extdeps_module_items(path);
+        let path = keyed_module_path(source_roots, &import.name)?;
+        let owner = parse_extdeps_module_items(&path);
         if let Some(item) = local_data(&owner, name) {
             if resolved.is_some() {
                 return None;
@@ -51,7 +50,7 @@ fn named_data(
 fn constant_text(
     module: &ExtdepsParsedModule,
     expr: &Rc<Node>,
-    index: &HashMap<String, String>,
+    source_roots: &[String],
     active: &mut HashSet<(String, String)>,
 ) -> Option<String> {
     crate::v1_interpreter::value_depth_guarded(|| match expr.expr_data.as_ref() {
@@ -68,7 +67,7 @@ fn constant_text(
                 return None;
             }
             let name = expr_var_name_at(base, module.2.clone());
-            let (owner, item) = named_data(module, &name, index)?;
+            let (owner, item) = named_data(module, &name, source_roots)?;
             let key = (
                 owner.0.name.clone(),
                 match field.as_ref() {
@@ -84,7 +83,7 @@ fn constant_text(
                 Some(f) => extdeps_record_field_value(body, &f, &owner.2)?,
                 None => body.clone(),
             };
-            let result = constant_text(&owner, &value, index, active);
+            let result = constant_text(&owner, &value, source_roots, active);
             active.remove(&key);
             result
         }
@@ -94,7 +93,7 @@ fn constant_text(
                 match part.as_ref() {
                     StringPart::Text { value } => text.push_str(value),
                     StringPart::Interpolation { expr } => {
-                        text.push_str(&constant_text(module, expr, index, active)?)
+                        text.push_str(&constant_text(module, expr, source_roots, active)?)
                     }
                 }
             }
@@ -124,7 +123,5 @@ pub(super) fn word(
     if is_input(&name) {
         return None;
     }
-    with_module_path_index(&default_source_roots(), |index| {
-        constant_text(module, expr, index, &mut HashSet::new())
-    })
+    constant_text(module, expr, &default_source_roots(), &mut HashSet::new())
 }
