@@ -1,6 +1,10 @@
 module test.claim.curl_file_download_witness
 
 import std.types { Bool }
+import std.operation_argv {
+  shell_materialize_operation_argv, operation_argv_bind_text, ArgvMaterialized,
+  ArgvMaterializationRefused, ArgvExpressionUnsupported,
+}
 import extdeps.exec.command { argv_words }
 import extdeps.tools.curl {
   curl_download_command, curl_file_download_command, CurlDownloadShowingErrors, CurlRetryingDownload,
@@ -29,4 +33,30 @@ test fn option_looking_urls_and_destinations_are_values() -> Bool {
     && argv_words(command: curl_file_download_command(
       url: "-L", destination: "-file", mode: CurlRetryingDownload { retries: 0 },
     )) == ["curl", "-fL", "--retry", "0", "-o", "-file", "--url", "-L"]
+}
+
+test fn the_http_service_binds_the_same_curl_options_and_preserves_operand_boundaries() -> Bool {
+  match shell_materialize_operation_argv(
+    "dag/extdeps/http/client.dag", "http.Client", "DownloadToFile", [
+      operation_argv_bind_text(name: "url", text: "--version"),
+      operation_argv_bind_text(name: "destination", text: "-out | file"),
+    ],
+  ) {
+    ArgvMaterialized { argv: words } => words == ["curl", "-fL", "--url", "--version", "-o", "-out | file"]
+    ArgvMaterializationRefused { at: _, cause: _ } => false
+  }
+}
+
+test fn service_inputs_shadow_imported_options_in_the_argv_reader() -> Bool {
+  let path = "test/fixture_roots/curl_option_scope/option_scope.dag"
+  let inputs = [operation_argv_bind_text(name: "curl_output_option", text: "-caller")]
+  let closed = shell_materialize_operation_argv(path, "probe.OptionScope", "ClosedOutputOption", [])
+  let shadowed = shell_materialize_operation_argv(path, "probe.OptionScope", "ShadowedOutputOption", inputs)
+  let bound = shell_materialize_operation_argv(path, "probe.OptionScope", "BoundOutputOption", [])
+  (match closed { ArgvMaterialized { argv: words } => words == ["printf", "%s", "-o"] _ => false })
+    && (match shadowed { ArgvMaterialized { argv: words } => words == ["printf", "%s", "-caller", "-caller"] _ => false })
+    && (match bound {
+      ArgvMaterializationRefused { at: _, cause: ArgvExpressionUnsupported { detail: _ } } => true
+      _ => false
+    })
 }
