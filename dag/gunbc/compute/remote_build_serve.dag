@@ -59,6 +59,7 @@ import gunbc.compute.remote_build_wire {
   ServeWorkInFlight, ServeHostCannotServe, ServeReady, remote_build_serve_exit_code,
   remote_build_serve_header, remote_build_serve_answer, remote_build_leg_is_probe,
   remote_build_ssh_command_variable, remote_build_serve_front_door_run_words,
+  remote_build_request_envelope, RemoteBuildRawEnvelope, RemoteBuildLegacyEnvelope, RemoteBuildEnvelopeRefused,
   remote_build_request_payload_path, remote_build_retained_snapshot_namespace, remote_build_retained_snapshot_ref,
   remote_build_retained_snapshot_bound,
 }
@@ -216,7 +217,7 @@ fn remote_build_wait_bound_refusal(wall: RemoteBuildWall) -> CliWireResponse {
   )
 }
 
-fn remote_build_serve_cli(host: String, leg_ceiling: String, accept_instant: String) -> CliWireResponse {
+fn remote_build_serve_cli(host: String, leg_ceiling: String, accept_instant: String, staged_payload: String? = none) -> CliWireResponse {
   match remote_build_wall_of_arguments(leg_ceiling: leg_ceiling, accept_instant: accept_instant) {
     Absent => remote_build_serve_answer(ending: ServeHostCannotServe, text: "remote-build: the front door handed the request entry no usable leg ceiling and accept instant")
     Present { value: wall } => match remote_build_candidate_for_host(host: host) {
@@ -228,7 +229,7 @@ fn remote_build_serve_cli(host: String, leg_ceiling: String, accept_instant: Str
             match remote_build_serve_principal(service_user: owner) {
               RemoteBuildServePrincipalRefused { reason } =>
                 remote_build_serve_answer(ending: ServeHostCannotServe, text: concat("remote-build: not serving as this principal: ", reason))
-              RemoteBuildServePrincipalAdmitted => remote_build_serve_on(instance: candidate.instance, wall: wall)
+              RemoteBuildServePrincipalAdmitted => remote_build_serve_on(instance: candidate.instance, wall: wall, staged_payload: staged_payload)
             }
         }
     }
@@ -255,7 +256,31 @@ fn remote_build_serve_ledger_owner(host: String) -> RemoteBuildServeLedgerOwner 
   }
 }
 
-fn remote_build_serve_on(instance: HostDashboardInstance, wall: RemoteBuildWall) -> CliWireResponse {
+type RemoteBuildDeliveryInput
+  = LegacyRequestStdin
+  | LegacyRequestFile { path: String }
+  | RawRequestFile { path: String }
+
+type RemoteBuildServingEnvelope {
+  request: String
+  input: RemoteBuildDeliveryInput
+}
+
+// Only the front door supplies a stage path in the child's argv. The SSH words contain no path.
+fn remote_build_serving_envelope(command: String, staged_payload: String?) -> RemoteBuildServingEnvelope? {
+  match remote_build_request_envelope(command: command) {
+    RemoteBuildLegacyEnvelope { request } => Present { value: RemoteBuildServingEnvelope {
+      request: request, input: match staged_payload { Present { value: path } => LegacyRequestFile { path: path }  Absent => LegacyRequestStdin },
+    } }
+    RemoteBuildRawEnvelope { request, byte_count: _ } => match staged_payload {
+      Present { value: path } => Present { value: RemoteBuildServingEnvelope { request: request, input: RawRequestFile { path: path } } }
+      Absent => none
+    }
+    RemoteBuildEnvelopeRefused => none
+  }
+}
+
+fn remote_build_serve_on(instance: HostDashboardInstance, wall: RemoteBuildWall, staged_payload: String?) -> CliWireResponse {
   match shell.Env.Get(name: remote_build_ssh_command_variable).value {
     Absent => remote_build_serve_answer(ending: ServeRequestRefused, text: "remote-build: no request (SSH_ORIGINAL_COMMAND is unset)")
     Present { value: text } =>
@@ -269,10 +294,18 @@ fn remote_build_serve_on(instance: HostDashboardInstance, wall: RemoteBuildWall)
         // move on rather than treat a stale install as a ready host.
         remote_build_serve_answer(ending: ServeHostCannotServe, text: "remote-build: the probe is answered by the front door (gunbc.compute.remote_build_serve_front_door)")
       } else {
-        match remote_build_decode_request(text: text) {
-          RemoteBuildRequestRefused { cause } =>
-            remote_build_serve_answer(ending: ServeRequestRefused, text: concat("remote-build: ", remote_build_request_refusal_text(cause: cause)))
-          RemoteBuildWorkDecoded { work } => remote_build_serve_request(instance: instance, work: work, wall: wall)
+        match remote_build_serving_envelope(command: text, staged_payload: staged_payload) {
+          Absent => remote_build_serve_answer(ending: ServeRequestRefused, text: "remote-build: invalid payload envelope or missing staging")
+          Present { value: envelope } => match remote_build_decode_request(text: envelope.request) {
+            RemoteBuildRequestRefused { cause } =>
+              remote_build_serve_answer(ending: ServeRequestRefused, text: concat("remote-build: ", remote_build_request_refusal_text(cause: cause)))
+            RemoteBuildWorkDecoded { work } =>
+              if (match envelope.input { RawRequestFile { path: _ } => true  _ => false }) && work.delivery != (DeliverSourceBundle) {
+                remote_build_serve_answer(ending: ServeRequestRefused, text: "remote-build: only a bundle delivery accepts raw bytes")
+              } else {
+                remote_build_serve_request(instance: instance, work: work, wall: wall, input: envelope.input)
+              }
+          }
         }
       }
   }
@@ -298,10 +331,10 @@ fn remote_build_fetch_argv(work: RemoteBuildWork) -> List<String> {
 // ONE REQUEST, BY ITS DELIVERY. Each arm ends either in the provider or in a typed answer, and no arm
 // hands a refusal to another: a bundle that does not verify is never re-fetched through GitHub, and a held
 // snapshot that is not held is never fetched from anywhere.
-fn remote_build_serve_request(instance: HostDashboardInstance, work: RemoteBuildWork, wall: RemoteBuildWall) -> CliWireResponse {
+fn remote_build_serve_request(instance: HostDashboardInstance, work: RemoteBuildWork, wall: RemoteBuildWall, input: RemoteBuildDeliveryInput) -> CliWireResponse {
   match remote_build_isolation_admission(work: work) {
     Present { value: refused } => remote_build_serve_answer(ending: ServeHostCannotServe, text: refused)
-    Absent => remote_build_serve_delivered(instance: instance, work: work, wall: wall)
+    Absent => remote_build_serve_delivered(instance: instance, work: work, wall: wall, input: input)
   }
 }
 
@@ -322,7 +355,7 @@ fn remote_build_isolation_admission(work: RemoteBuildWork) -> String? {
   }
 }
 
-fn remote_build_serve_delivered(instance: HostDashboardInstance, work: RemoteBuildWork, wall: RemoteBuildWall) -> CliWireResponse {
+fn remote_build_serve_delivered(instance: HostDashboardInstance, work: RemoteBuildWork, wall: RemoteBuildWall, input: RemoteBuildDeliveryInput) -> CliWireResponse {
   match work.delivery {
     DeliverGithubRef => remote_build_serve_github_ref(instance: instance, work: work, wall: wall)
     DeliverHeldSnapshot =>
@@ -331,8 +364,19 @@ fn remote_build_serve_delivered(instance: HostDashboardInstance, work: RemoteBui
         SourceDelivered => remote_build_serve_provide(instance: instance, work: work, wall: wall)
       }
     DeliverSourceBundle => {
-      let read = Filesystem.Read(path: remote_build_request_payload_path)
-      match remote_build_bundle_admission(git: remote_build_serving_git(instance: instance), work: work, payload: filesystem_read_outcome(content: read.content, success: read.success, error: read.error)) {
+      let git = remote_build_serving_git(instance: instance)
+      let admitted = match input {
+        RawRequestFile { path } => remote_build_retain_imported_bundle(git: git, work: work, imported: remote_build_verified_bundle_import(git: git, work: work, bundle_path: path))
+        LegacyRequestFile { path } =>
+          // The front door owns the unique directory and its decoded sibling until this child exits.
+          remote_build_retain_imported_bundle(git: git, work: work, imported: remote_build_bundle_import(git: git, work: work, text_path: path, bundle_path: concat(path, ".bundle")))
+        LegacyRequestStdin => {
+          // Compatibility for a legacy front door that only supplies stdin.
+          let read = Filesystem.Read(path: remote_build_request_payload_path)
+          remote_build_bundle_admission(git: git, work: work, payload: filesystem_read_outcome(content: read.content, success: read.success, error: read.error))
+        }
+      }
+      match admitted {
         SourceDeliveryRefused { ending, detail } => remote_build_serve_answer(ending: ending, text: detail)
         SourceDelivered => remote_build_serve_provide(instance: instance, work: work, wall: wall)
       }
@@ -487,10 +531,7 @@ fn remote_build_bundle_admission_of(git: RemoteBuildServingGit, work: RemoteBuil
                 SourceDeliveryRefused { ending, detail } => SourceDeliveryRefused { ending: ending, detail: join([detail, "; and ", left], "") }
               }
             Absent =>
-              match admitted {
-                SourceDeliveryRefused { ending, detail } => SourceDeliveryRefused { ending: ending, detail: detail }
-                SourceDelivered => remote_build_retain_snapshot_bound(git: git, delivered: remote_build_retained_snapshot_ref(commit_hex: git_object_id_wire_hex(oid: work.commit) as String))
-              }
+              remote_build_retain_imported_bundle(git: git, work: work, imported: admitted)
           }
         }
       }
@@ -509,23 +550,34 @@ fn remote_build_delivery_scratch_cleanup(paths: List<String>) -> String? {
 fn remote_build_bundle_import(git: RemoteBuildServingGit, work: RemoteBuildWork, text_path: String, bundle_path: String) -> RemoteBuildSourceDeliveryAdmission {
   match base64_decode_file_to_file(input: text_path as NonEmptyStr, output: bundle_path as NonEmptyStr) {
     Base64FileTranscoded =>
-      match remote_build_serving_git_exec(git: git, args: git_bundle_verify_args(file: bundle_path as FilePath)) {
-        ComputeExecFailed { exit_code, stdout: _, stderr } =>
-          remote_build_delivery_refused_by_request(detail: join(["git bundle verify exited ", to_string(value: exit_code), " (a damaged bundle, or a prerequisite this host does not have): ", stderr], ""))
-        ComputeExecOk { stdout: _, stderr: _ } =>
-          match remote_build_serving_git_exec(git: git, args: git_bundle_list_heads_args(file: bundle_path as FilePath)) {
-            ComputeExecFailed { exit_code, stdout: _, stderr } =>
-              remote_build_delivery_refused_by_request(detail: join(["git bundle list-heads exited ", to_string(value: exit_code), ": ", stderr], ""))
-            ComputeExecOk { stdout: heads, stderr: _ } =>
-              remote_build_bundle_import_head(git: git, work: work, bundle_path: bundle_path, heads: heads)
-          }
-      }
+      remote_build_verified_bundle_import(git: git, work: work, bundle_path: bundle_path)
     Base64InputRefused { stderr } =>
       remote_build_delivery_refused_by_request(detail: concat("the payload is not base64: ", base64_file_transcode_refusal_text(t: Base64InputRefused { stderr: stderr })))
     Base64OutputUnwritable { stderr } =>
       remote_build_delivery_refused_by_host(detail: concat("the bundle file could not be written: ", base64_file_transcode_refusal_text(t: Base64OutputUnwritable { stderr: stderr })))
     Base64TranscodeStatusUnrecognized { exit_code, stderr } =>
       remote_build_delivery_refused_by_host(detail: base64_file_transcode_refusal_text(t: Base64TranscodeStatusUnrecognized { exit_code: exit_code, stderr: stderr }))
+  }
+}
+
+fn remote_build_retain_imported_bundle(git: RemoteBuildServingGit, work: RemoteBuildWork, imported: RemoteBuildSourceDeliveryAdmission) -> RemoteBuildSourceDeliveryAdmission {
+  match imported {
+    SourceDeliveryRefused { ending, detail } => SourceDeliveryRefused { ending: ending, detail: detail }
+    SourceDelivered => remote_build_retain_snapshot_bound(git: git, delivered: remote_build_retained_snapshot_ref(commit_hex: git_object_id_wire_hex(oid: work.commit) as String))
+  }
+}
+
+fn remote_build_verified_bundle_import(git: RemoteBuildServingGit, work: RemoteBuildWork, bundle_path: String) -> RemoteBuildSourceDeliveryAdmission {
+  match remote_build_serving_git_exec(git: git, args: git_bundle_verify_args(file: bundle_path as FilePath)) {
+    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+      remote_build_delivery_refused_by_request(detail: join(["git bundle verify exited ", to_string(value: exit_code), " (a damaged bundle, or a prerequisite this host does not have): ", stderr], ""))
+    ComputeExecOk { stdout: _, stderr: _ } =>
+      match remote_build_serving_git_exec(git: git, args: git_bundle_list_heads_args(file: bundle_path as FilePath)) {
+        ComputeExecFailed { exit_code, stdout: _, stderr } =>
+          remote_build_delivery_refused_by_request(detail: join(["git bundle list-heads exited ", to_string(value: exit_code), ": ", stderr], ""))
+        ComputeExecOk { stdout: heads, stderr: _ } =>
+          remote_build_bundle_import_head(git: git, work: work, bundle_path: bundle_path, heads: heads)
+      }
   }
 }
 
