@@ -19250,24 +19250,6 @@ fn census_module_nodes(modules: List<ResolvedModule>) -> List<Node> {
   modules |> map(rm => rm.module)
 }
 
-fn corpus_disj_variant_name_counts_nodes(module_nodes: List<Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Int> {
-  fold(module_nodes, init: empty_map(), f: (counts, module_node) =>
-    fold(module_items(n: module_node), init: counts, f: (c, item) =>
-      match item.connective {
-        Disj =>
-          fold(item.children, init: c, f: (c2, child) =>
-            disj_variant_name_count_inc(counts: c2, name: authored_name_at(source_indices: source_indices, node: child))
-          )
-        _ => c
-      }
-    )
-  )
-}
-
-fn corpus_disj_variant_name_counts(modules: List<ResolvedModule>, source_indices: Map<String, NewlineIndex>) -> Map<String, Int> {
-  corpus_disj_variant_name_counts_nodes(module_nodes: census_module_nodes(modules: modules), source_indices: source_indices)
-}
-
 fn corpus_item_name_counts_nodes(module_nodes: List<Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Int> {
   fold(module_nodes, init: empty_map(), f: (counts, module_node) =>
     fold(module_items(n: module_node), init: counts, f: (c, item) =>
@@ -19280,26 +19262,18 @@ fn corpus_item_name_counts(modules: List<ResolvedModule>, source_indices: Map<St
   corpus_item_name_counts_nodes(module_nodes: census_module_nodes(modules: modules), source_indices: source_indices)
 }
 
-// Unconditional fully-qualified insertion, ahead of the uniqueness-gated 2-segment
-// aliases below: `module_path.TypeName.variant_name` disambiguates by construction
-// (a variant name is unique within one Disj, and a TypeName is unique within one
-// module), so it needs no corpus-wide uniqueness check the way the bare `module_path.
-// variant_name` shortcut does. This closes the population-A gap named in
-// direct_call_shape_wall_note: a qualified constructor call site like
-// `gunbc.WitnessBin.Run(...)` builds exactly this 3-segment dotted name
-// (ExprMethodCall's qualified_direct_call gate, and func_sig_from_global_bare's
-// borrowed_census_decl, both call symbol_index_lookup on it) and previously found
-// nothing, falling through to the generic method-call bridge instead of the
-// direct_call_shape_diags wall.
+// Type-qualified constructors always bind. A module's shortcut is eligible when exactly one
+// of its own coproducts provides the arm. A same-module declaration retains bare-name priority.
+// Other modules contribute candidates independently. Containment and imports decide visibility.
 fn symbol_index_insert_unique_disj_variant_aliases(
   index: SymbolIndex,
   module_path: String,
   items: List<Node>,
-  source_indices: Map<String, NewlineIndex>,
-  corpus_variant_counts: Map<String, Int>,
-  corpus_item_counts: Map<String, Int>
+  source_indices: Map<String, NewlineIndex>
 ) -> SymbolIndex {
   let counts = disj_variant_name_counts(items: items, source_indices: source_indices)
+  let declared_names = fold(items, init: empty_set(), f: (names, item) =>
+    set_insert(names, authored_name_at(source_indices: source_indices, node: item)))
   fold(items, init: index, f: (acc, item) =>
     match item.connective {
       Disj =>
@@ -19313,31 +19287,14 @@ fn symbol_index_insert_unique_disj_variant_aliases(
           )
           match map_get(counts, vname) {
             Present { value: 1 } =>
-              match map_get(corpus_variant_counts, vname) {
-                Present { value: 1 } =>
-                  if map_get(corpus_item_counts, vname) != none || overlay_skips_kernel_name(name: vname) {
-                    symbol_index_insert(
-                      index: a2_qualified,
-                      qualified_name: concat(module_path, ".", vname),
-                      resolved: item
-                    )
-                  } else {
-                  symbol_index_insert_decl(
-                    index: a2_qualified,
-                    module_path: module_path,
-                    binding: TypeBinding {
-                      name: vname,
-                      resolved: item,
-                      provenance: SubValueUnknown, alias_rhs: none
-                    }
-                  )
-                  }
-                _ =>
-                  symbol_index_insert(
-                    index: a2_qualified,
-                    qualified_name: concat(module_path, ".", vname),
-                    resolved: item
-                  )
+              let shortcut = concat(module_path, ".", vname)
+              if set_contains(declared_names, vname) || overlay_skips_kernel_name(name: vname) {
+                symbol_index_insert(index: a2_qualified, qualified_name: shortcut, resolved: item)
+              } else {
+                symbol_index_insert_decl(
+                  index: a2_qualified, module_path: module_path,
+                  binding: TypeBinding { name: vname, resolved: item, provenance: SubValueUnknown, alias_rhs: none }
+                )
               }
             _ => a2_qualified
           }
@@ -19683,7 +19640,6 @@ fn file_named_imports_of(module_node: Node, source_indices: Map<String, NewlineI
 }
 
 fn build_symbol_index_census_raw_nodes(module_nodes: List<Node>, source_indices: Map<String, NewlineIndex>) -> SymbolIndex {
-  let corpus_variant_counts = corpus_disj_variant_name_counts_nodes(module_nodes: module_nodes, source_indices: source_indices)
   let corpus_item_counts = corpus_item_name_counts_nodes(module_nodes: module_nodes, source_indices: source_indices)
   let folded = fold(module_nodes, init: empty_symbol_index(), f: (index, module_node) =>
     let module_path = authored_name_at(source_indices: source_indices, node: module_node)
@@ -19700,9 +19656,7 @@ fn build_symbol_index_census_raw_nodes(module_nodes: List<Node>, source_indices:
       index: with_items,
       module_path: module_path,
       items: items,
-      source_indices: source_indices,
-      corpus_variant_counts: corpus_variant_counts,
-      corpus_item_counts: corpus_item_counts
+      source_indices: source_indices
     )
   )
   let alias_graph = transparent_alias_graph(module_nodes: module_nodes, source_indices: source_indices, item_counts: corpus_item_counts)
@@ -20641,74 +20595,48 @@ fn build_local_variants(items: List<Node>, source_indices: Map<String, NewlineIn
   )
 }
 
-// Cost shape (bare-minimum-cost, gunbc.design_argument::how_to_work): the census-eligible variant-owner pairs depend only on
-// global_bare and the name-census si — whole-closure facts identical for every module — so
-// build_global_bare_variant_locals computes them ONCE per closure in typecheck
-// and the base map threads down realize_module -> typecheck_module -> build_module_context. The
-// former per-module shape rescanned the whole census and re-inserted every eligible pair into every
-// module's locals: 464 modules x 12,554 census keys = 5.8M iterations and 1.29M persistent-map
-// inserts = 31s of the host_effect_realize entry compile (typecheck-perf investigation, 2026-07-31;
-// PR 7398 landed build_global_bare_variant_locals beside the per-module fold but never wired it).
-// map_merge(base, state.locals) is value-identical to the old fold: overlay wins on collision
-// exactly as the old skip-if-present arm kept state's binding, and the old checked-insert collision
-// arm was unreachable (presence was checked before insert), so the global merge contributed zero
-// collision errors then and now. Fidelity of the hoisted si: authored_name_at reads names
-// identically under the raw closure source_indices and the kernel-augmented env.source_indices
-// (kernel spans compute the same name in both arms; non-kernel misses fall back to node.name in
-// both), and the census owners all live in closure files, so eligibility is unchanged.
-
-// THE CLOSURE-WIDE TIER IS THE STAND-IN FOR THE MODULE'S DECLARED SCOPE, NOT A SECOND SCOPE (neat-boar-16
-// ruling B, 2026-10-01). A bare variant elects first by its expected coproduct
-// (expected_deciding_variant_owner), then from own coproducts and direct imports, then from this
-// closure-unique tier, then the kernel where nothing above declares the spelling and the closure does
-// not find it ambiguous (merge_kernel_variant_locals_low_priority). This tier is filtered by the arm's
-// declarer through `global_bare_declarer_in_scope` (containment chain or import), so it no longer lets a
-// module bind an arm it never imported (gunbc#15247, gunbc.design_argument::guarantee_ladder "names resolve");
-// it stands until quiet-hawk-702's Node.declaration cut installs that scope as
-// v1.compiler.infer build_ancestry_precedence, and that cut DELETES this tier and its threading
-// outright rather than keeping it beside the new scope. The election site above is a named consumer of
-// that definition.
+// Own and explicitly imported constructors have already been collected. For an ancestor
+// shortcut, resolve the census candidates at the consumer before testing the selected binding.
 fn merge_global_bare_variant_locals(
   state: VariantFoldState,
-  global_variant_base: Map<String, TypeBinding>,
+  global_variant_base: Map<String, GlobalBareLookupState>,
   env: TypeEnv
 ) -> VariantFoldState {
   let in_scope = fold(global_variant_base |> map_keys, init: empty_map(), f: (acc, name) =>
-    match map_get(env.symbol_index.global_bare, name) {
-      Present { value: GlobalBareUniqueBinding { module_path: declarer, binding: _ } } =>
-        if global_bare_declarer_in_scope(env: env, name: name, declarer: declarer) {
-          match map_get(global_variant_base, name) {
-            Present { value: b } => map_insert(acc, name, b)
-            Absent => acc
-          }
+    match global_bare_lookup(env: env, name: name) {
+      Present { value: binding } =>
+        if census_binding_is_variant_alias(binding: binding, name: name, source_indices: env.source_indices) {
+          map_insert(acc, name, binding)
         } else { acc }
-      _ => acc
+      Absent => acc
     }
   )
-  VariantFoldState {
-    locals: map_merge(in_scope, state.locals),
-    collision_errors: state.collision_errors
-  }
+  VariantFoldState { locals: map_merge(in_scope, state.locals), collision_errors: state.collision_errors }
 }
 
 fn build_global_bare_census(modules: List<ResolvedModule>, source_indices: Map<String, NewlineIndex>) -> Map<String, GlobalBareLookupState> {
   build_symbol_index_census(modules: modules, source_indices: source_indices).global_bare
 }
 
+fn census_binding_is_variant_alias(binding: TypeBinding, name: String, source_indices: Map<String, NewlineIndex>) -> Bool {
+  binding.resolved.connective == Disj && has_child_named(n: binding.resolved, name: name, source_indices: source_indices)
+}
+
 fn build_global_bare_variant_locals(
   global_bare: Map<String, GlobalBareLookupState>,
   source_indices: Map<String, NewlineIndex>
-) -> Map<String, TypeBinding> {
+) -> Map<String, GlobalBareLookupState> {
   fold(global_bare |> map_keys, init: empty_map(), f: (acc, name) =>
     match map_get(global_bare, name) {
-      Present { value: GlobalBareUniqueBinding { module_path: _, binding: binding } } =>
-        let owner = binding.resolved
-        if owner.connective == Disj && has_child_named(n: owner, name: name, source_indices: source_indices) {
-          map_insert(acc, name, TypeBinding { name: name, resolved: owner, provenance: SubValueUnknown, alias_rhs: none })
-        } else {
-          acc
+      Present { value: row } =>
+        let has_variant = match row {
+          GlobalBareUniqueBinding { module_path: _, binding: binding } =>
+            census_binding_is_variant_alias(binding: binding, name: name, source_indices: source_indices)
+          GlobalBareAmbiguousBinding { candidates: candidates } =>
+            candidates |> any(c => census_binding_is_variant_alias(binding: c.binding, name: name, source_indices: source_indices))
         }
-      _ => acc
+        if has_variant { map_insert(acc, name, row) } else { acc }
+      Absent => acc
     }
   )
 }
@@ -21001,7 +20929,7 @@ fn build_module_context(contributions: List<ItemContribution>,
     resolved_imports: List<ResolvedImport>,
     env: TypeEnv,
     module_name: String,
-    global_variant_base: Map<String, TypeBinding>,
+    global_variant_base: Map<String, GlobalBareLookupState>,
     service_census: Map<String, List<OpEntry>>?) -> ModuleContext {
   let local = fold_module_contributions(
     remaining: contributions,
@@ -22305,11 +22233,11 @@ fn realized_declaration_items(items: List<Node>, demand: DeclarationDemand, sour
   }
 }
 
-fn typecheck_module(resolved: ResolvedModule, parent_index: Map<String, TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, symbol_index: SymbolIndex, global_variant_base: Map<String, TypeBinding>, equality_by_target: Map<String, Bool>) -> TypecheckModuleResult {
+fn typecheck_module(resolved: ResolvedModule, parent_index: Map<String, TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, symbol_index: SymbolIndex, global_variant_base: Map<String, GlobalBareLookupState>, equality_by_target: Map<String, Bool>) -> TypecheckModuleResult {
   typecheck_module_demanded(resolved: resolved, parent_index: parent_index, variant_surfaces: variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: equality_by_target, demand: AllDeclarations, service_census: Absent)
 }
 
-fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String, TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, symbol_index: SymbolIndex, global_variant_base: Map<String, TypeBinding>, equality_by_target: Map<String, Bool>, demand: DeclarationDemand, service_census: Map<String, List<OpEntry>>?) -> TypecheckModuleResult {
+fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String, TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, symbol_index: SymbolIndex, global_variant_base: Map<String, GlobalBareLookupState>, equality_by_target: Map<String, Bool>, demand: DeclarationDemand, service_census: Map<String, List<OpEntry>>?) -> TypecheckModuleResult {
   // DECLARATION-GRAIN REALIZATION, THE FILTER ITSELF. Everything a module's context is built FROM --
   // its type env, its analyzed contributions, the equality members synthesized into it -- comes from
   // the declarations this run realizes, so an unreached declaration costs no type env, no algebra row
@@ -23249,7 +23177,7 @@ fn realize_module(
   source_indices: Map<String, NewlineIndex>,
   intern_table: InternTable,
   symbol_index: SymbolIndex,
-  global_variant_base: Map<String, TypeBinding>,
+  global_variant_base: Map<String, GlobalBareLookupState>,
   demand: DeclarationDemand,
   service_census: Map<String, List<OpEntry>>
 ) -> RealizeState {
@@ -23329,7 +23257,7 @@ fn realization_retype(
   source_indices: Map<String, NewlineIndex>,
   intern_table: InternTable,
   symbol_index: SymbolIndex,
-  global_variant_base: Map<String, TypeBinding>,
+  global_variant_base: Map<String, GlobalBareLookupState>,
   demand: DeclarationDemand,
   service_census: Map<String, List<OpEntry>>
 ) -> RealizeState {
@@ -23365,7 +23293,7 @@ fn realization_fixpoint(
   source_indices: Map<String, NewlineIndex>,
   intern_table: InternTable,
   symbol_index: SymbolIndex,
-  global_variant_base: Map<String, TypeBinding>,
+  global_variant_base: Map<String, GlobalBareLookupState>,
   service_census: Map<String, List<OpEntry>>
 ) -> RealizeState {
   if !realization.active { state }
