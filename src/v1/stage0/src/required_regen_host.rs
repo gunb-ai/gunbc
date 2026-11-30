@@ -6468,7 +6468,7 @@ fn seed_cargo_build(workspace: &Path, label: &str) -> Result<CargoBuildObservati
             }
             message["executable"].as_str().map(PathBuf::from)
         })
-        .last()
+        .next_back()
         .ok_or_else(|| format!("cargo build ({label}) reported no executable for {target}"))?;
     if BUILT_SEED.get_or_init(|| executable.clone()) != &executable {
         return Err(format!(
@@ -6526,12 +6526,6 @@ fn running_image_digest() -> Result<String, String> {
     let mut file =
         fs::File::open("/proc/self/exe").map_err(|e| format!("open /proc/self/exe: {e}"))?;
     digest_open_file(&mut file)
-}
-
-fn current_exe_digest() -> Result<String, String> {
-    let on_disk = built_seed_path()?;
-    let bytes = fs::read(&on_disk).map_err(|e| format!("read {}: {e}", on_disk.display()))?;
-    Ok(bytes_digest(&bytes))
 }
 
 /// HEAD, the digest of the uncommitted tracked diff, and path+content digests of untracked,
@@ -7556,7 +7550,7 @@ fn partition_move_rebuild(
 /// producer that exits nonzero WITHOUT naming a drifted file did not observe, and refuses.
 fn built_seed_boundary_drift(workspace: &Path) -> Result<Vec<String>, String> {
     let on_disk = built_seed_path()?;
-    let output = Command::new(&on_disk)
+    let output = Command::new(on_disk)
         .args(stage0_argv("emit-partition-crates"))
         .current_dir(workspace)
         .output()
@@ -7615,7 +7609,7 @@ fn install_built_seed_boundary(
         .collect::<Vec<_>>();
     journal_paths_for_subject(workspace, &entries, subject)?;
     let on_disk = built_seed_path()?;
-    let status = Command::new(&on_disk)
+    let status = Command::new(on_disk)
         .args(stage0_argv("emit-partition-crates"))
         .arg("--wet")
         .current_dir(workspace)
@@ -7690,9 +7684,9 @@ fn partitioned_rebuild_from_installed(
     Ok(observation)
 }
 
-fn next_pass_executable_digest() -> Result<String, String> {
+fn built_seed_digest() -> Result<String, String> {
     let executable = built_seed_path()?;
-    fs::read(&executable)
+    fs::read(executable)
         .map(|bytes| bytes_digest(&bytes))
         .map_err(|e| {
             format!(
@@ -7765,9 +7759,9 @@ fn run_built_seed_regen(
     }
     let on_disk = built_seed_path()?;
     // The admitted side carries the executable-digest spelling (`current_exe_digest`,
-    // `next_pass_executable_digest`); the tagged file digest (`path_digest`) spells the same
+    // `built_seed_digest`); the tagged file digest (`path_digest`) spells the same
     // bytes differently, and this gate compared them verbatim -- unpassable since #9771.
-    let observed_executable_digest = current_exe_digest()?;
+    let observed_executable_digest = built_seed_digest()?;
     if observed_executable_digest != admitted_executable_digest {
         return Err(format!(
             "CandidateGeneratedByDifferentSeed: stage admitted executable {} but next generation would run {} at {}",
@@ -9216,7 +9210,7 @@ fn install_convergence_stage(
             }
             None => partitioned_rebuild_from_installed(workspace, &actuation),
         },
-        next_pass_executable_digest,
+        built_seed_digest,
     )?;
     Ok((receipt, partition_move.is_some()))
 }
@@ -10100,7 +10094,7 @@ pub fn run_regen_round_cost(
         (Some(b), Some(a)) => Some(a.saturating_sub(b)),
         _ => None,
     };
-    let exe_after = current_exe_digest()?;
+    let exe_after = built_seed_digest()?;
     let seed_build_cost = SeedBuildCost {
         compiled_crates: seed_build.compiled_crates,
         wall_ms: seed_build_wall_ms,
@@ -10127,7 +10121,7 @@ pub fn run_regen_round_cost(
             let on_disk = built_seed_path()?;
             // `carry.built_exe` is the build-output digest; the descriptor we exec must match
             // it before the exec, and the carry is never re-identified from the open.
-            let (target, target_digest) = open_exec_target(&on_disk)?;
+            let (target, target_digest) = open_exec_target(on_disk)?;
             let carry =
                 admit_exec_target(carry, &target_digest).map_err(|cause| cause.to_string())?;
             // F1: carry the RESOLVED SEED AUTHORITY into the child in the form the child reads, so a
@@ -10135,7 +10129,7 @@ pub fn run_regen_round_cost(
             // than main's tip. See `seed_reexec_child_base_env`.
             let mut command = Command::new(format!("/proc/self/fd/{}", target.as_raw_fd()));
             command
-                .arg0(&on_disk)
+                .arg0(on_disk)
                 .args(std::env::args_os().skip(1))
                 .env(REGEN_ROUND_COST_REEXEC_ENV, carry.encode());
             if let Some(restored) = base_bootstrap.as_ref() {
@@ -10226,7 +10220,7 @@ pub fn run_regen_round_cost(
     // below -- is loaded BEFORE generation 0, so the orchestrator's footprint at generation 0 is
     // the baseline every later transition is held to.
     let convergence_model = RegenConvergenceModel::load(source_roots)?;
-    let initial_seed_digest = current_exe_digest()?;
+    let initial_seed_digest = built_seed_digest()?;
     let orchestrator_resident_at_first = admit_generation_begin(&convergence_model, 0, None)?;
     v1_rt::trace_mark("round.built_seed_regen.begin".to_string());
     report_cgroup_memory_diagnostic("parent.begin generation=0");
@@ -10308,7 +10302,7 @@ pub fn run_regen_round_cost(
             let rebuilt =
                 install_built_seed_boundary(&workspace, &boundary_drift, round_subject.as_ref())
                     .and_then(|()| seed_cargo_build(&workspace, "round.rebuild_from_boundary"))
-                    .and_then(|_| next_pass_executable_digest());
+                    .and_then(|_| built_seed_digest());
             match rebuilt {
                 Ok(digest) => current_seed_digest = digest,
                 Err(failure) => {
