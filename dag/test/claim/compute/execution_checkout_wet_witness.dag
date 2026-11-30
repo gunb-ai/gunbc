@@ -5,12 +5,16 @@ import std.optional { Present, Absent }
 import std.algebra { string_contains }
 import product.fabric.work { SourceManifestRef }
 import gunbc.compute.work_request { WorkOutcome, WorkCancelled, WorkRefusedByInfrastructure, CheckoutUnavailable, work_default_build }
+import gunbc.compute.compute_producer_lease { ComputeProducerLeasesReady, ComputeProducerLeasesUnready }
 import std.measure { kibibyte }
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
 import gunbc.compute.work_provider_local {
   compute_directory_manifest, SubjectManifestRefused, SubjectManifestRead, ComputeLayout, compute_layout,
   compute_run_leased, NoComputeDependency, ComputeOnSharedOs, AttemptGateRefused,
+  compute_prepare_subject, ComputeSubjectPrepared, ComputeSubjectPreparationRefused, compute_release_prepared_checkout,
+  compute_move_prepared_checkout, compute_source_directory, compute_ensure_dir, HostRecordWritten, HostRecordLost,
+  compute_layout_in, compute_layout_acquire, ComputeLayoutHeld, ComputeLayoutOccupied, compute_drop_producer_lease, LeaseDropped,
   compute_exec, ComputeExecOk, ComputeExecFailed, compute_program,
 }
 import test.claim.compute.output_capture_absence_wet_witness { witness_instance, compute_ensure_dir_from }
@@ -22,6 +26,14 @@ fn fixture_git(instance: HostDashboardInstance, args: List<String>) -> Bool {
     ComputeExecOk { stdout: _, stderr: _ } => true
     ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
   }
+}
+
+fn fixture_repository(instance: HostDashboardInstance, root: String, repo: String) -> Bool {
+  compute_ensure_dir_from(instance: instance, root: root, path: repo)
+    && fixture_git(instance: instance, args: ["init"])
+    && Filesystem.Write(path: concat(repo, "/Cargo.toml"), content: "[workspace]\n").success
+    && fixture_git(instance: instance, args: ["add", "Cargo.toml"])
+    && fixture_git(instance: instance, args: ["-c", "user.name=Witness", "-c", "user.email=witness@localhost", "-c", "commit.gpgsign=false", "commit", "-m", "fixture"])
 }
 
 // Stop the clean control at the launch gate. A matching checkout reaches that gate, while
@@ -53,11 +65,7 @@ test fn retry_refuses_an_execution_checkout_changed_after_admission() -> Bool {
   if root == "" { false } else {
     let instance = witness_instance(temp_root: root)
     let repo = instance.repo_root as String
-    let initialized = compute_ensure_dir_from(instance: instance, root: root, path: repo)
-      && fixture_git(instance: instance, args: ["init"])
-      && Filesystem.Write(path: concat(repo, "/Cargo.toml"), content: "[workspace]\n").success
-      && fixture_git(instance: instance, args: ["add", "Cargo.toml"])
-      && fixture_git(instance: instance, args: ["-c", "user.name=Witness", "-c", "user.email=witness@localhost", "-c", "commit.gpgsign=false", "commit", "-m", "fixture"])
+    let initialized = fixture_repository(instance: instance, root: root, repo: repo)
     let witnessed = if initialized {
       match compute_directory_manifest(instance: instance, directory: repo) {
         SubjectManifestRefused { detail: _ } => false
@@ -70,5 +78,74 @@ test fn retry_refuses_an_execution_checkout_changed_after_admission() -> Bool {
     } else { false }
     let removed = shell.Remove.RecursiveForce(path: root as FilePath)
     witnessed && removed.success
+  }
+}
+
+// Two concurrent requests for one commit own different staged names. The winning producer
+// receives the same Git worktree (its .git registration is preserved by the move).
+// Releasing either request must leave the winner's execution checkout available.
+test fn a_contending_request_cleans_its_private_source_while_the_producer_uses_the_original_checkout() -> Bool {
+  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_prepared_checkout_XXXXXX").path as String
+  if root == "" { false } else {
+    let instance = witness_instance(temp_root: root)
+    let ready = fixture_repository(instance: instance, root: root, repo: instance.repo_root as String)
+    let observed = if !ready { false } else {
+      match compute_prepare_subject(instance: instance, commit: "HEAD") {
+        ComputeSubjectPreparationRefused { detail: _ } => false
+        ComputeSubjectPrepared { checkout: first, subject, build_subject, toolchain_file: _ } =>
+          match compute_prepare_subject(instance: instance, commit: "HEAD") {
+            ComputeSubjectPreparationRefused { detail: _ } => false
+            ComputeSubjectPrepared { checkout: second, subject: second_subject, build_subject: _, toolchain_file: _ } =>
+              match instance.materialization_store_root {
+                Absent => false
+                Present { value: store } => {
+                  let identity = "4444444444444444444444444444444444444444444444444444444444444444"
+                  let layout = compute_layout_in(instance: instance, store_root: store, identity_hex: identity, prepared_checkout: Present { value: first })
+                  let first_git = Filesystem.Read(path: concat(compute_source_directory(parent: first.root), "/.git"))
+                  match layout.leases {
+                    ComputeProducerLeasesUnready { detail: _ } => false
+                    ComputeProducerLeasesReady { leases } => {
+                      let made = compute_ensure_dir(instance: instance, path: layout.work_dir) && compute_ensure_dir(instance: instance, path: leases.root as String)
+                      made && match compute_layout_acquire(layout: layout, leases: leases, identity: identity, owner: "first", now: 1) {
+                        ComputeLayoutHeld { layout: held } => {
+                          let contender = compute_layout_in(instance: instance, store_root: store, identity_hex: identity, prepared_checkout: Present { value: second })
+                          let occupied = match compute_layout_acquire(layout: contender, leases: leases, identity: identity, owner: "second", now: 2) {
+                            ComputeLayoutOccupied { holder } => holder == "first"
+                            _ => false
+                          }
+                          let moved = match checkout_attempt(instance: instance, layout: held, expected: build_subject.manifest) {
+                            WorkCancelled { identity: _, detail } => detail == "fixture launch gate"
+                            _ => false
+                          }
+                          let competing_move_refused = match compute_move_prepared_checkout(instance: instance, checkout: second, parent: held.work_dir) {
+                            ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => Filesystem.Read(path: concat(compute_source_directory(parent: second.root), "/.git")).success
+                            ComputeExecOk { stdout: _, stderr: _ } => false
+                          }
+                          let released_second = match compute_release_prepared_checkout(instance: instance, checkout: second) {
+                            HostRecordWritten => true
+                            HostRecordLost { detail: _ } => false
+                          }
+                          let released_first = match compute_release_prepared_checkout(instance: instance, checkout: first) {
+                            HostRecordWritten => true
+                            HostRecordLost { detail: _ } => false
+                          }
+                          let execution_git = Filesystem.Read(path: concat(held.checkout, "/.git"))
+                          let dropped = match compute_drop_producer_lease(layout: held) { LeaseDropped => true  _ => false }
+                          first.root != second.root && subject.manifest == second_subject.manifest
+                            && occupied && moved && competing_move_refused && released_first && released_second && dropped
+                            && first_git.success && execution_git.success && execution_git.content == first_git.content
+                            && !Filesystem.List(path: first.root).success && !Filesystem.List(path: second.root).success
+                        }
+                        _ => false
+                      }
+                    }
+                  }
+                }
+              }
+          }
+      }
+    }
+    let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+    observed && removed.success
   }
 }
