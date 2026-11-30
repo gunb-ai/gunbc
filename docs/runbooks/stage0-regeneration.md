@@ -32,6 +32,8 @@ After the CLI cutover, a clean full `gunbc heal --dry-run` took 31m01s. It loade
 
 A CI-shaped local wet run on the cutover detected the same two stale mirrors as the dry check. The partition-move check then stalled under shared-host memory pressure. After 2h30m the supervisor reported `MemoryStallRefusedPageThrash`, the checkpoint was restored and `git status --porcelain` was empty. For that outcome, keep the diagnostic and compare it with the host and slot memory observations before scheduling another full run.
 
+The emission-scope child and the partition-move child each load dependency information. Their decisions use different inputs. The scope can include the generator delta at the PR base, while the partition-move proof reads the floor diff. A cross-process cache could reuse a content-identified dependency index. Reusing one child's verdict as the other's would require proving that both observed the same inputs.
+
 ## Where the process lives
 
 - [CLI schema](../../dag/gunbc/cli_dispatch_surface.dag) declares the commands and flags.
