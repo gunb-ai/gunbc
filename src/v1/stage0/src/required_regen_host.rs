@@ -1336,6 +1336,9 @@ fn emitted_tree_packages(
 {
     use crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages;
     use crate::v1_interpreter::{self, str_value, ExecutionMode};
+    const SHELL_NAME: &str = "generated_host_shell_package_name";
+    const SHELL_DEPS: &str = "generated_host_shell_partition_dependencies";
+    const DECLARED_PACKAGES: &str = "stage0_emitted_tree_packages_as_declared";
     let roots: Vec<String> = declared_partition_corpus_roots(workspace);
     let entry = roots
         .iter()
@@ -1360,8 +1363,12 @@ fn emitted_tree_packages(
     // the index" -- which is why the round peaked in a child while the orchestrator alone was
     // charged for the memory.
     report_cgroup_memory_diagnostic("parent.emitted_tree.resolve.begin");
-    let (graph, indices) = resolve_orchestrator_model(&roots, &entry.to_string_lossy(), &[])
-        .map_err(|e| format!("refusal: the emitted tree's package graph did not resolve: {e}"))?;
+    let (graph, indices) = resolve_orchestrator_model(
+        &roots,
+        &entry.to_string_lossy(),
+        &[SHELL_NAME, SHELL_DEPS, DECLARED_PACKAGES],
+    )
+    .map_err(|e| format!("refusal: the emitted tree's package graph did not resolve: {e}"))?;
     report_cgroup_memory_diagnostic("parent.emitted_tree.resolve.end");
     let ctx = super::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
     // DECODE IS NOT HAND-WRITTEN: `Value` -> `value_to_wire_json` -> `serde_json::from_value` into
@@ -1388,9 +1395,8 @@ fn emitted_tree_packages(
     ) -> Result<T, String> {
         decode_with_args(ctx, name, &[])
     }
-    let host_shell_package_name: String = decode(&ctx, "generated_host_shell_package_name")?;
-    let host_shell_dependencies: im::Vector<String> =
-        decode(&ctx, "generated_host_shell_partition_dependencies")?;
+    let host_shell_package_name: String = decode(&ctx, SHELL_NAME)?;
+    let host_shell_dependencies: im::Vector<String> = decode(&ctx, SHELL_DEPS)?;
     report_cgroup_memory_diagnostic("parent.emitted_tree.decode.shell");
     // THE PACKAGE GRAPH IS THE CHANGE'S OWN, NOT THE CARRIER'S SNAPSHOT.
     //
@@ -1416,7 +1422,7 @@ fn emitted_tree_packages(
     let declared_dependencies: Vec<String> = host_shell_dependencies.iter().cloned().collect();
     let packages: Stage0EmittedTreePackages = decode_with_args(
         &ctx,
-        "stage0_emitted_tree_packages_as_declared",
+        DECLARED_PACKAGES,
         &[
             (
                 Some("host_shell_package_name".to_string()),
