@@ -21044,7 +21044,6 @@ pub fn run_claim_route(
                 );
                 for function in functions {
                     let (outcome, receipt) = run_claim_measured(&ctx, &closure_subject, &function);
-                    v1_interpreter::eval_call_memo_frame_exit(&ctx);
                     members.push(ClaimRouteMember {
                         module_path: module_path.clone(),
                         function,
