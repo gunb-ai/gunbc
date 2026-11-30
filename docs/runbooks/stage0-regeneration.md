@@ -36,6 +36,10 @@ The emission-scope child and the partition-move child each load dependency infor
 
 A second wet run reached the next-generation memory guard after rebuilding the seed. The parent had grown by 3.47 GiB from its generation-zero baseline, above the 3 GiB bound. The candidate partition reader only consumes three model declarations. Asking the resolver for those declarations and what they reach reduced its typechecked items from 14,405 to 107. On the same checkout, the standalone partition comparison matched all 14 files in both runs. Its elapsed time fell from 6m45s to 1m23s and peak RSS from 2.65 GiB to 1.54 GiB.
 
+With the narrower partition lookup, a full dry run took 26m25s. It emitted and compared all 176 mirrors and reported `first_generation_equal=true`.
+
+A local run of the CI repair command with the narrower lookup took 2h27m44s from launch through verification. The fixture started with two stale Rust mirrors and seven stale generated crate headers. The first emission found the mirror drift. After installation and rebuild, the second emission reproduced all 176 mirrors, and the crate-boundary check found the seven headers. The repair installed the headers and rebuilt once more. The third emission reproduced all 176 mirrors, the transaction recorded `fixed_point_verdict=Reached`, and all nine repaired files matched the independently checked cutover tree byte for byte.
+
 ## Where the process lives
 
 - [CLI schema](../../dag/gunbc/cli_dispatch_surface.dag) declares the commands and flags.
