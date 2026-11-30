@@ -35,6 +35,7 @@ import gunbc.compute.work_provider_local {
 }
 import gunbc.roadmap.roadmap_execution_contract { GitWorkspaceCapability }
 import std.algebra { length, trim }
+import std.filesystem { path_basename }
 import std.fabric_blob { read_staged_fabric_blob, FabricBlobRead, FabricBlobReadRefused }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import gunbc.compute.vm {
@@ -291,8 +292,11 @@ fn vm_wet_routed(log: String) -> Bool {
 // A COMPILE IN THE GUEST READS A DRIVE WITH NO REPOSITORY ON IT, so its verdict here is evidence that the compile route
 // needs no workspace root discovered through git: the drive is the commit's archived tree (the claim below), and a
 // route that resolved a root through `.git` would refuse in the guest rather than compile.
+// The reference names the attempt in the seat's exit record, whose hook refuses a reference that is not a safe path
+// segment (gunbc.roadmap.roadmap_attempt_exit_spool compute_attempt_exit_hook), so it carries the entry's base name and
+// never its path.
 fn vm_compile_attempt(image: VmGuestImage, checkout: String, seed: String, entry: String) -> WorkOutcome? {
-  match vm_wet_attempt(image: image, checkout_from: checkout, seed: seed, op: CompileEntry { entry: entry as FilePath }, reference: concat("vmwet-compile#", entry), grant_gib: 6) {
+  match vm_wet_attempt(image: image, checkout_from: checkout, seed: seed, op: CompileEntry { entry: entry as FilePath }, reference: concat("vmwet-compile#", path_basename(path: entry)), grant_gib: 6) {
     VmWetAttemptRan { outcome, log } => if vm_wet_routed(log: log) { Present { value: outcome } } else { none }
     VmWetAttemptNotRun { reason: _ } => none
   }
