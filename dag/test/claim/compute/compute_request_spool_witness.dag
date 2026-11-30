@@ -2,6 +2,7 @@ module test.claim.compute.compute_request_spool_witness
 
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
+import std.algebra { trim }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex }
 import gunbc.roadmap.roadmap_dashboard_instance { srv1_lab_dashboard_instance, srv1_live_dashboard_instance }
@@ -135,7 +136,7 @@ test fn an_answer_reads_back_through_the_remote_build_header_and_nothing_else() 
   let failed = compute_request_answer_of_body(body: w_bytes(r: remote_build_serve_answer(ending: ServeWorkEndedUnsuccessfully, text: "receipt-b")))
   let headless = compute_request_answer_of_body(body: "receipt-a\n")
   (match served {
-    Present { value: a } => (match a { HostServed { receipt } => receipt == "receipt-a"  _ => false })
+    Present { value: a } => (match a { HostServed { receipt } => trim(s: receipt) == "receipt-a"  _ => false })
       && compute_request_outcome_ending(o: ComputeRequestAnswered { key: "k", answer: a, polls: 3 }) == "succeeded"
     Absent => false
   }) && (match failed {

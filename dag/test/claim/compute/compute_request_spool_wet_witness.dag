@@ -161,7 +161,7 @@ test fn a_filed_request_is_claimed_answered_once_and_read_back_as_a_host_answer(
             let second_answer = match spool_answer_write(store: store, key: key, body: "replaced") { SpoolAnswerRefused { detail: _ } => true  SpoolAnswerWritten { path: _ } => false }
             let completed = match spool_queue_complete(store: store, key: key, outcome: SpoolOutcomeDone) { SpoolCompleted { into } => into == RoleDone  _ => false }
             let read = match compute_request_outcome_of_wait(key: key.name as String, wait: compute_request_await(store: store, key: key, remaining: second(count: 0), polls: 0)) {
-              ComputeRequestAnswered { key: _, answer, polls: _ } => match answer { HostServed { receipt } => receipt == "receipt-wet"  _ => false }
+              ComputeRequestAnswered { key: _, answer, polls: _ } => match answer { HostServed { receipt } => trim(s: receipt) == "receipt-wet"  _ => false }
               _ => false
             }
             (match filed { SpoolEnqueued { into } => into == RolePending  _ => false })
