@@ -6,6 +6,7 @@ import std.algebra { trim, skip }
 import std.measure { Second, second, second_count, measure_le, measure_sub, MeasureDifference, MeasureSubtrahendExceedsMinuend }
 import std.nat { nat_to_decimal_string }
 import std.checked_arithmetic { checked_int_to_nat }
+import std.content_hash { sha256_hex_of_text }
 import std.retry_law { RetryHint, RetryHintNone, RetryHintDelay, RetryHintUnresolved }
 import extdeps.clock { clock_unix_millis_read, epoch_secs_of_millis, ClockUnixMillisObserved, ClockUnixMillisRefused }
 import extdeps.tools.sleep
@@ -18,6 +19,7 @@ import gunbc.spool_queue {
   spool_entry_key_parts, SpoolEnqueueOutcome, SpoolEnqueued, SpoolEnqueueNotDone, SpoolEnqueueRefused, spool_queue_enqueue_file,
   SpoolBodyRead, SpoolBodyPresent, SpoolBodyAbsent, SpoolBodyUnreadable, spool_answer_read, spool_read_path,
   SpoolFacePath, SpoolFacePathReady, spool_payload_path, spool_published_path, spool_face_path_refusal,
+  RolePending, spool_entry_path, SpoolEntryPathReady,
 }
 import gunbc.compute.remote_build_wire { remote_build_ending_of_answer, remote_build_split_answer }
 import gunbc.compute.remote_build {
@@ -128,13 +130,13 @@ fn compute_request_envelope_decode(text: String) -> ComputeRequestEnvelopeDecode
   let word = match parts |> first { Present { value: w } => w  Absent => "" }
   let value = match parts |> skip(n: 1) |> first { Present { value: v } => v  Absent => "" }
   if word != (compute_request_filed_word as String) || count(parts) != 2 {
-    ComputeRequestEnvelopeRefused { detail: join(["the request's first line is not ", compute_request_filed_word as String, "=<epoch seconds>: ", head], "") }
+    ComputeRequestEnvelopeRefused { detail: join(["the request's first line is not ", compute_request_filed_word as String, "=<epoch seconds>"], "") }
   } else {
     match parse_int(s: trim(s: value)) {
-      Absent => ComputeRequestEnvelopeRefused { detail: concat("the filing instant is not a count: ", value) }
+      Absent => ComputeRequestEnvelopeRefused { detail: "the filing instant is not a count" }
       Present { value: n } =>
         match checked_int_to_epoch_secs(n: n) {
-          Absent => ComputeRequestEnvelopeRefused { detail: concat("the filing instant is before the epoch: ", value) }
+          Absent => ComputeRequestEnvelopeRefused { detail: "the filing instant is before the epoch" }
           Present { value: filed_at } =>
             match remote_build_decode_request(text: trim(s: words)) {
               RemoteBuildRequestRefused { cause } => ComputeRequestEnvelopeRefused { detail: remote_build_request_refusal_text(cause: cause) }
@@ -145,41 +147,88 @@ fn compute_request_envelope_decode(text: String) -> ComputeRequestEnvelopeDecode
   }
 }
 
-// THE ENTRY KEY IS THE WORK'S OWN IDENTITY: (commit, source id). The source id is the request id the requester
-// minted, the same word the source ref carries, so the key and the words cannot name two different requests;
-// the drain checks they agree (compute_request_key_names_work) before it admits anything.
+// THE ENTRY KEY IS THE WORK'S OWN IDENTITY: (commit, source id, digest of the words). The source id is the request id
+// the requester minted, the same word the source ref carries; the digest is sha256 of the request's whole word line
+// (operation, entry, functions, delivery, isolation included). So the key, the words and the answer addressed to the
+// key cannot name two different requests: another filer with the same commit and id but different words mints a
+// different key, and the requester that filed the first reads only the answer to its own words. The drain checks the
+// three agree (compute_request_key_names_work) before it admits anything.
+fn compute_request_words_digest(work: RemoteBuildWork) -> String {
+  sha256_hex_of_text(text: remote_build_request_text(r: work))
+}
+
 fn compute_request_key(work: RemoteBuildWork, request_id: String) -> SpoolKeyMint {
-  spool_entry_key(kind: SpoolComputeRequest, parts: [git_object_id_wire_hex(oid: work.commit) as String, request_id])
+  spool_entry_key(kind: SpoolComputeRequest, parts: [git_object_id_wire_hex(oid: work.commit) as String, request_id, compute_request_words_digest(work: work)])
 }
 
 fn compute_request_key_names_work(key: SpoolEntryKey, work: RemoteBuildWork) -> Bool {
   let parts = spool_entry_key_parts(key: key)
   let commit_part = match parts |> first { Present { value: p } => p  Absent => "" }
   let id_part = match parts |> skip(n: 1) |> first { Present { value: p } => p  Absent => "" }
+  let digest_part = match parts |> skip(n: 2) |> first { Present { value: p } => p  Absent => "" }
   match remote_build_source_ref(id: id_part) {
     Absent => false
     Present { value: r } =>
       commit_part == (git_object_id_wire_hex(oid: work.commit) as String)
         && (remote_build_source_ref_name(r: r) as String) == (remote_build_source_ref_name(r: work.source) as String)
+        && digest_part == compute_request_words_digest(work: work)
   }
 }
 
-// ── WHAT THE SERVING SIDE SAYS IT HOLDS ──────────────────────────────────────────────────────────────────
+// ── WHAT THE SERVING SIDE SAYS IT HOLDS, AND THAT IT IS THERE ────────────────────────────────────────────
+//
+// The drain publishes the listing on every run -- each request it drains, and its heartbeat timer between them
+// (compute_request_drain_heartbeat; the deploy's timer unit reads this row) -- headed by the instant it published.
+// A listing older than two heartbeats says the drain is not running: the requester refuses to file, typed
+// (ComputeRequestHeldStale), rather than enqueue a request and wait out its whole budget for nobody, leaving its
+// payload behind for a drain that returns later to answer it to no one.
+data compute_request_drain_heartbeat: Second = second(count: 300)
+
+data compute_request_published_word: NonEmptyStr = "published_at"
+
+fn compute_request_held_listing_text(published_at: EpochSecs, snapshot_lines: List<String>) -> String {
+  join(concat([join([compute_request_published_word as String, "=", to_string(value: published_at)], "")], snapshot_lines), "\n")
+}
+
 type ComputeRequestHeld
   = ComputeRequestHeldListed { held: List<RemoteBuildHeldSnapshot> }
   | ComputeRequestHeldUnknown { detail: String }
+  | ComputeRequestHeldStale { published_at: EpochSecs, now: EpochSecs }
 
-fn compute_request_held(store: SpoolStore) -> ComputeRequestHeld {
+fn compute_request_held_of_body(body: String, now: EpochSecs) -> ComputeRequestHeld {
+  let head = match split(s: body, delimiter: "\n") |> first { Present { value: l } => trim(s: l)  Absent => "" }
+  let parts = split(s: head, delimiter: "=")
+  let word = match parts |> first { Present { value: w } => w  Absent => "" }
+  let value = match parts |> skip(n: 1) |> first { Present { value: v } => v  Absent => "" }
+  if word != (compute_request_published_word as String) || count(parts) != 2 {
+    ComputeRequestHeldUnknown { detail: "the held-snapshot listing does not say when it was published" }
+  } else {
+    match parse_int(s: value) {
+      Absent => ComputeRequestHeldUnknown { detail: "the held-snapshot listing's publication instant is not a count" }
+      Present { value: n } =>
+        match checked_int_to_epoch_secs(n: n) {
+          Absent => ComputeRequestHeldUnknown { detail: "the held-snapshot listing's publication instant is before the epoch" }
+          Present { value: published_at } =>
+            if now - published_at > 2 * (second_count(s: compute_request_drain_heartbeat) as Int) {
+              ComputeRequestHeldStale { published_at: published_at, now: now }
+            } else {
+              match remote_build_held_snapshots_of_body(body: body) {
+                HeldSnapshotsUnreadable { line } => ComputeRequestHeldUnknown { detail: concat("the held-snapshot listing has a line this client cannot read: ", line) }
+                HeldSnapshotsRead { held } => ComputeRequestHeldListed { held: held }
+              }
+            }
+        }
+    }
+  }
+}
+
+fn compute_request_held(store: SpoolStore, now: EpochSecs) -> ComputeRequestHeld {
   match spool_published_path(store: store, name: compute_request_held_listing_name) {
     SpoolFacePathReady { path } =>
       match spool_read_path(path: path) {
         SpoolBodyAbsent { path: p } => ComputeRequestHeldUnknown { detail: concat("the serving account has published no held-snapshot listing at ", p) }
         SpoolBodyUnreadable { detail } => ComputeRequestHeldUnknown { detail: concat("the held-snapshot listing could not be read: ", detail) }
-        SpoolBodyPresent { body } =>
-          match remote_build_held_snapshots_of_body(body: body) {
-            HeldSnapshotsUnreadable { line } => ComputeRequestHeldUnknown { detail: concat("the held-snapshot listing has a line this client cannot read: ", line) }
-            HeldSnapshotsRead { held } => ComputeRequestHeldListed { held: held }
-          }
+        SpoolBodyPresent { body } => compute_request_held_of_body(body: body, now: now)
       }
     other => ComputeRequestHeldUnknown { detail: spool_face_path_refusal(p: other) }
   }
@@ -239,7 +288,7 @@ type ComputeRequestOutcome
   = ComputeRequestAnswered { key: String, answer: RemoteBuildHostAnswer, polls: Int, refiled: Int }
   | ComputeRequestNotFiled { step: String, detail: String }
   | ComputeRequestAnswerUndecodable { key: String, detail: String, polls: Int }
-  | ComputeRequestNoAnswerWithinBudget { key: String, budget: Second, polls: Int }
+  | ComputeRequestNoAnswerWithinBudget { key: String, budget: Second, polls: Int, withdrawn: String }
 
 // AN ANSWER'S BYTES BECOME A HOST ANSWER ONLY THROUGH ITS HEADER. The drain writes only what
 // remote_build_serve_answer minted, so a missing header is not a host speaking another vocabulary -- it is an
@@ -259,7 +308,7 @@ fn compute_request_outcome_of_wait(key: String, wait: ComputeRequestWait, budget
         Absent => ComputeRequestAnswerUndecodable { key: key, detail: concat("the answer carries no remote-build header: ", body), polls: polls }
       }
     ComputeRequestAnswerUnreadable { detail, polls } => ComputeRequestAnswerUndecodable { key: key, detail: detail, polls: polls }
-    ComputeRequestUnanswered { polls } => ComputeRequestNoAnswerWithinBudget { key: key, budget: budget, polls: polls }
+    ComputeRequestUnanswered { polls } => ComputeRequestNoAnswerWithinBudget { key: key, budget: budget, polls: polls, withdrawn: "" }
   }
 }
 
@@ -296,8 +345,10 @@ fn compute_request_file_once(store: SpoolStore, worktree: String, commit: GitObj
       match remote_build_source_ref(id: request_id) {
         Absent => ComputeRequestFilingRefused { step: "source", detail: concat("the request id does not mint a source ref: ", request_id) }
         Present { value: source } =>
-          match compute_request_held(store: store) {
+          match compute_request_held(store: store, now: epoch_secs_of_millis(millis: millis)) {
             ComputeRequestHeldUnknown { detail } => ComputeRequestFilingRefused { step: "held", detail: detail }
+            ComputeRequestHeldStale { published_at, now } =>
+              ComputeRequestFilingRefused { step: "drain-absent", detail: join(["the serving account last published at ", to_string(value: published_at), ", ", to_string(value: now - published_at), "s ago, more than two heartbeats; its drain is not running"], "") }
             ComputeRequestHeldListed { held } =>
               match remote_build_mint_run_snapshot(worktree: worktree, commit: commit) {
                 SnapshotMintRefused { detail } => ComputeRequestFilingRefused { step: "snapshot", detail: detail }
@@ -388,8 +439,24 @@ fn compute_request_await_refiling(store: SpoolStore, worktree: String, commit: G
           }
         other => ComputeRequestAnswered { key: k, answer: other, polls: polls, refiled: refiled }
       }
+    ComputeRequestNoAnswerWithinBudget { key: k, budget: b, polls, withdrawn: _ } =>
+      ComputeRequestNoAnswerWithinBudget { key: k, budget: b, polls: polls, withdrawn: compute_request_withdraw(store: store, key: key) }
     other => other
   }
+}
+
+// WITHDRAW AN UNANSWERED REQUEST: once its budget is spent the requester removes its own entry and payload if they
+// still stand pending, so a drain that returns later does not run work nobody is waiting for. An entry already
+// claimed is the drain's and is left to it (it will settle it to one answer). What was done is reported on the
+// outcome's document, never assumed.
+fn compute_request_withdraw(store: SpoolStore, key: SpoolEntryKey) -> String {
+  let entry = match spool_entry_path(store: store, role: RolePending, key: key) { SpoolEntryPathReady { path } => [path]  _ => [] as List<String> }
+  let payload = match spool_payload_path(store: store, key: key) { SpoolFacePathReady { path } => [path]  _ => [] as List<String> }
+  let removed = concat(entry, payload) |> map(p => {
+    let d = Filesystem.Delete(path: p)
+    if d.success { concat("removed ", p) } else if d.error_kind == "not_found" { concat("absent ", p) } else { join(["could not remove ", p, ": ", d.error], "") }
+  })
+  join(removed, "; ")
 }
 
 // THE DELAY A CAPACITY ANSWER ASKS FOR. A named delay is honored; no delay means the caller's own pacing, which on
@@ -432,7 +499,7 @@ fn compute_request_outcome_ending(o: ComputeRequestOutcome) -> String {
       }
     ComputeRequestNotFiled { step: _, detail: _ } => "request-not-filed"
     ComputeRequestAnswerUndecodable { key: _, detail: _, polls: _ } => "answer-undecodable"
-    ComputeRequestNoAnswerWithinBudget { key: _, budget: _, polls: _ } => "no-answer-within-budget"
+    ComputeRequestNoAnswerWithinBudget { key: _, budget: _, polls: _, withdrawn: _ } => "no-answer-within-budget"
   }
 }
 
@@ -442,8 +509,8 @@ fn compute_request_outcome_document(o: ComputeRequestOutcome) -> String {
       if refiled == 0 { remote_build_answer_text(a: answer) } else { join([remote_build_answer_text(a: answer), "\n(re-filed ", to_string(value: refiled), " times after capacity answers)"], "") }
     ComputeRequestNotFiled { step, detail } => join(["the compute request was not filed at ", step, ": ", detail], "")
     ComputeRequestAnswerUndecodable { key, detail, polls: _ } => join(["the answer to ", key, " could not be read: ", detail], "")
-    ComputeRequestNoAnswerWithinBudget { key, budget, polls } =>
-      join(["no answer to ", key, " within its ", nat_to_decimal_string(value: second_count(s: budget)), "s budget after ", to_string(value: polls), " looks; the drain may still be running it"], "")
+    ComputeRequestNoAnswerWithinBudget { key, budget, polls, withdrawn } =>
+      join(["no answer to ", key, " within its ", nat_to_decimal_string(value: second_count(s: budget)), "s budget after ", to_string(value: polls), " looks; the drain may still be running it; withdrawal: ", withdrawn], "")
   }
 }
 
@@ -452,6 +519,6 @@ fn compute_request_outcome_key(o: ComputeRequestOutcome) -> String {
     ComputeRequestAnswered { key, answer: _, polls: _, refiled: _ } => key
     ComputeRequestNotFiled { step: _, detail: _ } => ""
     ComputeRequestAnswerUndecodable { key, detail: _, polls: _ } => key
-    ComputeRequestNoAnswerWithinBudget { key, budget: _, polls: _ } => key
+    ComputeRequestNoAnswerWithinBudget { key, budget: _, polls: _, withdrawn: _ } => key
   }
 }

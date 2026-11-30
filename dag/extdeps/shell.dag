@@ -635,6 +635,22 @@ service shell.Move {
     }
   }
 
+  // A FILE MOVED BY NAME, NEVER INTO A DIRECTORY. `mv -T` treats the destination as a normal file name: when that
+  // name is a directory, or a symbolic link to one, mv refuses or renames over the link itself rather than moving
+  // the file INTO it (GNU coreutils mv, --no-target-directory). rename(2) never follows a symbolic link at either
+  // name. Plain `mv src dst` (File above) moves into a directory found at dst, so a caller whose destination
+  // directory a less-trusted principal can name entries in must use this one.
+  operation FileAsName {
+    requires none
+    input { source: FilePath, destination: FilePath }
+    output { success: Bool from "exit_success" }
+    transport shell { argv: ["mv", "-T", "--", "{source}", "{destination}"] }
+    exit {
+      0 => Unit "File renamed onto the destination name; never moved into a directory found there"
+      nonzero => String "mv -T failed"
+    }
+  }
+
   operation NoReplaceDirectory {
     requires none
     input { source: FilePath, destination: FilePath }

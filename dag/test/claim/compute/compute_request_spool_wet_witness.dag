@@ -23,10 +23,10 @@ import gunbc.compute.remote_build {
   DeliverSourceBundle, DeliverHeldSnapshot, remote_build_shared_os_isolation,
 }
 import gunbc.compute.remote_build_wire { remote_build_serve_answer, ServeServed, remote_build_retained_snapshot_ref }
-import gunbc.compute.remote_build_serve { RemoteBuildServingGit, remote_build_bundle_admission, remote_build_held_admission, SourceDelivered, SourceDeliveryRefused }
+import gunbc.compute.remote_build_serve { remote_build_launch_clock, LaunchClockAt, LaunchClockUnreadable, RemoteBuildServingGit, remote_build_bundle_admission, remote_build_held_admission, SourceDelivered, SourceDeliveryRefused }
 import gunbc.compute.compute_request_spool {
   ComputeRequestEnvelope, ComputeRequestEnvelopeDecoded, ComputeRequestEnvelopeRefused,
-  compute_request_envelope_text, compute_request_envelope_decode, compute_request_key, compute_request_store_at, compute_request_held_listing_name,
+  compute_request_envelope_text, compute_request_envelope_decode, compute_request_key, compute_request_store_at, compute_request_held_listing_name, compute_request_held_listing_text,
   compute_request_await, compute_request_outcome_of_wait, ComputeRequestAnswered, compute_request_budget,
   compute_request_file_once, ComputeRequestFiled, ComputeRequestFilingRefused,
 }
@@ -135,7 +135,7 @@ test fn a_filing_carries_its_source_as_a_bundle_and_once_the_tree_is_retained_na
   let serving_made = shell.Mkdir.Parents(path: serving_repo as FilePath).success && w_ok(e: w_git(workdir: serving_repo, args: ["init", "-q"]))
   let git = RemoteBuildServingGit { program: "git", repo: serving_repo }
   let store = compute_request_store_at(home: join([root, "/spool-home"], ""))
-  let made = w_make_spool(store: store) && match spool_publish(store: store, name: compute_request_held_listing_name, body: "") { Absent => true  Present { value: _ } => false }
+  let made = w_make_spool(store: store) && match spool_publish(store: store, name: compute_request_held_listing_name, body: compute_request_held_listing_text(published_at: w_now(), snapshot_lines: [])) { Absent => true  Present { value: _ } => false }
   let ok = match git_object_id_from_untagged_hex(hex: snapshot) {
     Absent => false
     Present { value: oid } =>
@@ -169,9 +169,11 @@ test fn a_filing_carries_its_source_as_a_bundle_and_once_the_tree_is_retained_na
   snapshot != "" && serving_made && made && ok && removed.success
 }
 
-// AN UNKNOWN LISTING IS NOT AN EMPTY ONE: with no listing published, the requester refuses to file -- it does not send
-// the whole corpus on the guess that nothing is held -- and nothing stands pending.
-test fn a_requester_files_nothing_until_the_serving_side_has_published_what_it_holds() -> Bool {
+// AN UNKNOWN LISTING IS NOT AN EMPTY ONE, AND AN OLD ONE IS A DRAIN THAT IS NOT THERE: with no listing published the
+// requester refuses to file -- it does not send the whole corpus on the guess that nothing is held -- and with a
+// listing older than two heartbeats it refuses as drain-absent rather than wait out its budget for nobody. In both
+// cases nothing stands pending.
+test fn a_requester_files_nothing_without_a_fresh_listing_from_the_serving_side() -> Bool {
   let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_compute_request.XXXXXX").path as String
   let repo = join([root, "/requester"], "")
   let snapshot = w_requester_repo(repo: repo)
@@ -179,15 +181,26 @@ test fn a_requester_files_nothing_until_the_serving_side_has_published_what_it_h
   let made = w_make_spool(store: store)
   let refused = match git_object_id_from_untagged_hex(hex: snapshot) {
     Absent => false
-    Present { value: oid } =>
-      match compute_request_file_once(store: store, worktree: repo, commit: oid, operation: RemoteCompileEntry { entry: "a.dag" as FilePath }, budget_start: none) {
+    Present { value: oid } => {
+      let unknown = match compute_request_file_once(store: store, worktree: repo, commit: oid, operation: RemoteCompileEntry { entry: "a.dag" as FilePath }, budget_start: none) {
         ComputeRequestFilingRefused { step, detail } => step == "held" && string_contains(s: detail, pattern: "no held-snapshot listing")
         ComputeRequestFiled { key: _, filed_at: _ } => false
       }
+      let published_old = match spool_publish(store: store, name: compute_request_held_listing_name, body: compute_request_held_listing_text(published_at: 1796000000, snapshot_lines: [])) { Absent => true  Present { value: _ } => false }
+      let stale = match compute_request_file_once(store: store, worktree: repo, commit: oid, operation: RemoteCompileEntry { entry: "a.dag" as FilePath }, budget_start: none) {
+        ComputeRequestFilingRefused { step, detail: _ } => step == "drain-absent"
+        ComputeRequestFiled { key: _, filed_at: _ } => false
+      }
+      unknown && published_old && stale
+    }
   }
   let nothing_pending = match spool_queue_list(store: store, role: RolePending) { SpoolListed { names } => count(names) == 0  _ => false }
   let removed = shell.Remove.RecursiveForce(path: root as FilePath)
   snapshot != "" && made && refused && nothing_pending && removed.success
+}
+
+fn w_now() -> Int {
+  match remote_build_launch_clock() { LaunchClockAt { at } => at  LaunchClockUnreadable { detail: _ } => 0 }
 }
 
 // FILE, CLAIM, ANSWER, READ BACK: a request filed through the spool's staging face stands pending, one claim takes
