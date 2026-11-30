@@ -13,6 +13,7 @@
 //!
 //! Seed-growth receipt: `gunbc.generated_provider_acquire_seed_growth`.
 
+use super::entry_resolve::ResolveFailure;
 use crate::std_generated_provider::{
     group_provider_demands, stalled_acquisition_step, GeneratedProviderDemand,
     ProviderAcquisitionStep, ProviderModuleFact, ProviderPoolObservation,
@@ -237,10 +238,12 @@ pub(crate) fn compile_to_provider_fixed_point(
         &|outside, _sources| {
             Err(format!(
                 "generated providers {outside:?} are outside a pool this builder holds whole"
-            ))
+            )
+            .into())
         },
     )
     .map(|(_, resolved)| resolved)
+    .map_err(ResolveFailure::into_message)
 }
 
 /// What a builder does with providers its pool holds but its index does not: it rebuilds the whole
@@ -249,7 +252,7 @@ pub(crate) type OutsideIndexRebuild<'a> =
     &'a dyn Fn(
         &[String],
         &[Rc<crate::v1_compiler_compile::SourceFile>],
-    ) -> Result<Vec<Rc<crate::v1_compiler_compile::SourceFile>>, String>;
+    ) -> Result<Vec<Rc<crate::v1_compiler_compile::SourceFile>>, ResolveFailure>;
 
 /// THE LOOP, WITH THE CALLER'S COMPILE OPTIONS AND ITS OWN ANSWER FOR A PROVIDER OUTSIDE ITS INDEX.
 /// Every iteration is a complete `.dag` compile over a closure that only grows; the result returned
@@ -268,7 +271,7 @@ pub(crate) fn compile_to_provider_fixed_point_with(
         Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
         Rc<crate::v1_compiler_compile::ResolvedPipelineResult>,
     ),
-    String,
+    ResolveFailure,
 > {
     let mut sources = sources;
     loop {

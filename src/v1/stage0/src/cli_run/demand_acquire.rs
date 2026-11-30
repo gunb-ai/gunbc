@@ -8,15 +8,14 @@
 //! `run_demand_acquire_seed_growth_justification`.
 
 use super::entry_resolve::{
-    new_multi_entry_index_acquired, parsed_file_references, EntryResolveRefusal,
-    ReferenceSelectionTier,
+    new_multi_entry_index_acquired, parse_module_node_located, parsed_file_references_in_tree,
+    parsed_import_paths, EntryResolveRefusal, ReferenceSelectionTier, ResolveFailure,
 };
 use super::format_error_node;
 use super::source_layout_lookup::module_storage_relative;
 use super::{
-    extract_import_paths, extract_module_path, workspace_relative_repo_path, workspace_root,
-    ImportResolutionFactRaw, ModuleDeclarationFactRaw, ModuleGraphFactsLive, ModuleSourceIndex,
-    MultiEntryIndex,
+    extract_module_path, workspace_relative_repo_path, workspace_root, ImportResolutionFactRaw,
+    ModuleDeclarationFactRaw, ModuleGraphFactsLive, ModuleSourceIndex, MultiEntryIndex,
 };
 use crate::v1_compiler_compile::{
     self, CompilePipelineOptions, ResolvedPipelineResult, SourceFile,
@@ -275,7 +274,9 @@ pub(crate) fn demand_acquired_entry_resolved(
 > {
     let acquisition = DemandAcquisition::for_entry(source_roots, duplicates)?;
     let (module, source) = read_entry(entry_file).map_err(|e| e.message().to_string())?;
-    acquisition.settle(&module, &source, options)
+    acquisition
+        .settle(&module, &source, options)
+        .map_err(ResolveFailure::into_message)
 }
 
 /// A missing path can acquire a binding later. A located, unreadable source refuses.
@@ -333,17 +334,30 @@ fn read_entry(path: &str) -> Result<(String, Rc<SourceFile>), EntryResolveRefusa
 type LayoutRead<'a> =
     &'a dyn Fn(&str) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String>;
 
+/// The parsed imports of the source snapshots that supplied this index.
+struct AcquiredLayoutClosure {
+    sources: ModuleSourceIndex,
+    imports: Vec<(String, String)>,
+}
+
 fn close_over_layout(
     mut index: ModuleSourceIndex,
     mut queue: VecDeque<String>,
     read: LayoutRead,
-) -> Result<ModuleSourceIndex, String> {
+) -> Result<AcquiredLayoutClosure, ResolveFailure> {
+    let mut imports = Vec::new();
     let mut known: HashSet<String> = index.keys().cloned().collect();
     while let Some(module) = queue.pop_front() {
         let Some(source) = index.get(&module).cloned() else {
             continue;
         };
-        let demanded = demanded_module_names(&source.path, &source.content, &known, read);
+        let (demanded, parsed_imports) =
+            demanded_module_names(&source.path, &source.content, &module, &known, read)?;
+        imports.extend(
+            parsed_imports
+                .into_iter()
+                .map(|target| (source.path.clone(), target)),
+        );
         for name in demanded {
             if index.contains_key(&name) {
                 continue;
@@ -356,7 +370,10 @@ fn close_over_layout(
             queue.push_back(name);
         }
     }
-    Ok(index)
+    Ok(AcquiredLayoutClosure {
+        sources: index,
+        imports,
+    })
 }
 
 /// Layout answers and parse work live for one invocation. Each entry still resolves in its own closure.
@@ -416,9 +433,9 @@ impl DemandAcquisition {
         module: &str,
         source: &Rc<SourceFile>,
         providers: &[String],
-    ) -> Result<Rc<MultiEntryIndex>, String> {
+    ) -> Result<Rc<MultiEntryIndex>, ResolveFailure> {
         super::pre_entry_phase::mark_demand_acquired_path();
-        let files = super::pre_entry_phase::timed(
+        let closure = super::pre_entry_phase::timed(
             "demand_layout_acquire",
             super::pre_entry_phase::PhaseScale::Closure,
             || {
@@ -438,10 +455,11 @@ impl DemandAcquisition {
                 close_over_layout(index, queue, &|name| self.read(name))
             },
         )?;
-        super::pre_entry_phase::record_demand_acquired_modules(files.len());
-        let facts = module_graph_facts_from_acquired(&files, &self.source_roots);
+        super::pre_entry_phase::record_demand_acquired_modules(closure.sources.len());
+        let facts =
+            module_graph_facts_from_acquired(&closure.sources, closure.imports, &self.source_roots);
         Ok(Rc::new(new_multi_entry_index_acquired(
-            files,
+            closure.sources,
             &self.source_roots,
             facts,
         )))
@@ -452,7 +470,7 @@ impl DemandAcquisition {
         module: &str,
         source: &Rc<SourceFile>,
         options: Rc<CompilePipelineOptions>,
-    ) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), String> {
+    ) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
         use super::entry_resolve::provider_closure_of;
         use super::provider_acquire::PoolAnswer;
         let index = RefCell::new(self.build_demand_acquired_index(module, source, &[])?);
@@ -478,7 +496,7 @@ impl DemandAcquisition {
                 }
             }
             if before == providers.len() {
-                return Err("generated provider acquisition made no progress: every requested provider is already in the index".to_string());
+                return Err("generated provider acquisition made no progress: every requested provider is already in the index".to_string().into());
             }
             let fresh = self.build_demand_acquired_index(module, source, &providers)?;
             let mut sources = provider_closure_of(&fresh, module)
@@ -534,7 +552,7 @@ impl DemandAcquisition {
                 source,
                 v1_compiler_compile::run_settle_compile_options(Rc::new(scope)),
             )
-            .map_err(|message| EntryResolveRefusal::ResolveInfrastructure { message })?;
+            .map_err(EntryResolveRefusal::from)?;
         resolved_entry(sources, resolved)
     }
 
@@ -688,20 +706,20 @@ fn layout_modules_beneath(
 fn demanded_module_names(
     path: &str,
     content: &str,
+    self_module: &str,
     known: &HashSet<String>,
     read: LayoutRead,
-) -> Vec<String> {
-    let mut names: HashSet<String> = extract_import_paths(content).into_iter().collect();
-    let self_module = extract_module_path(content).unwrap_or_default();
+) -> Result<(HashSet<String>, Vec<String>), ResolveFailure> {
+    let tree = parse_module_node_located(path, content).map_err(ResolveFailure::Diagnostics)?;
+    let mut names = HashSet::new();
     // Bare references may bind at any proper ancestor of the declared module.
     // An absent intermediate module does not cut off its own ancestors.
     for (dot, _) in self_module.match_indices('.') {
         names.insert(self_module[..dot].to_string());
     }
-    if let Ok(refs) = parsed_file_references(path, content, &self_module, known) {
-        for import in &refs.imports {
-            names.insert(import.clone());
-        }
+    let imports = if let Ok(refs) =
+        parsed_file_references_in_tree(path, content, self_module, known, &tree)
+    {
         // Value/method chains are not module names: treating `x.foo.bar` as a layout
         // prefix pulled compiler/std modules the import graph never named, and that
         // set is what typecheck still pays ~9 GiB for on mtcollins1_boot_run.
@@ -715,8 +733,14 @@ fn demanded_module_names(
                 }
             }
         }
-    }
-    names.into_iter().collect()
+        refs.imports
+    } else {
+        // The reference walker could not classify a binder. The parser still supplied
+        // the module's imports, independently of the qualified-reference walk.
+        parsed_import_paths(&tree)
+    };
+    names.extend(imports.iter().cloned());
+    Ok((names, imports))
 }
 
 /// `dag` and `src/v2` are the layout trees. Every other `--source-root` is a custom
@@ -1019,6 +1043,7 @@ pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
 
 fn module_graph_facts_from_acquired(
     source_files: &ModuleSourceIndex,
+    imports: Vec<(String, String)>,
     source_roots: &[String],
 ) -> ModuleGraphFactsLive {
     let mut nodes: Vec<ModuleDeclarationFactRaw> = source_files
@@ -1029,17 +1054,17 @@ fn module_graph_facts_from_acquired(
         })
         .collect();
     nodes.sort_by(|a, b| a.module.cmp(&b.module));
-    let mut edges: Vec<ImportResolutionFactRaw> = Vec::new();
-    for source in source_files.values() {
-        for import_module in extract_import_paths(&source.content) {
+    let edges: Vec<ImportResolutionFactRaw> = imports
+        .into_iter()
+        .map(|(path, import_module)| {
             let target_declared = source_files.contains_key(&import_module);
-            edges.push(ImportResolutionFactRaw {
-                path: source.path.clone(),
+            ImportResolutionFactRaw {
+                path,
                 import_module,
                 target_declared,
-            });
-        }
-    }
+            }
+        })
+        .collect();
     let adjacency = super::entry_resolve::build_import_adjacency(&edges, &nodes);
     let declared_paths: std::collections::HashSet<String> = nodes
         .iter()
@@ -1490,6 +1515,64 @@ mod tests {
                 }
             }
             fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn acquired_graph_records_the_parsed_import_edge() {
+        for whitespace in [" ", "\t"] {
+            let dir = fixture_dir();
+            let (root, entry) = write_identity_fixture(&dir);
+            let text = fs::read_to_string(&entry)
+                .unwrap()
+                .replace("import ", &format!("import{whitespace}"));
+            fs::write(&entry, text).unwrap();
+            let roots = [root];
+            let acquisition =
+                DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+            let (module, source) = super::read_entry(&entry).unwrap();
+            let index = acquisition
+                .build_demand_acquired_index(&module, &source, &[])
+                .unwrap();
+            let source = &index.source_files["test.scoped_identity.entry"];
+            let target = &index.source_files["test.scoped_identity.imported"];
+            let path = super::workspace_relative_repo_path(&source.path);
+            let target_path = super::workspace_relative_repo_path(&target.path);
+            let edges = index.module_graph_facts.adjacency.get(&path);
+            eprintln!("import separator {whitespace:?}: edge from {path} = {edges:?}");
+            assert_eq!(
+                edges,
+                Some(&vec![target_path]),
+                "import separator {whitespace:?}"
+            );
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn acquired_claim_preserves_a_located_import_parse_refusal() {
+        use crate::cli_run::EntryResolveRefusal;
+        let dir = fixture_dir();
+        let (root, _) = write_identity_fixture(&dir);
+        fs::write(
+            dir.join("imported.dag"),
+            "module test.scoped_identity.imported\n\nfn broken( {\n",
+        )
+        .unwrap();
+        let acquisition = DemandAcquisition::for_claims(&[root]).unwrap();
+        let selected = acquisition
+            .select(&[], &|m| m == "test.scoped_identity.entry")
+            .unwrap();
+        let (module, source) = &selected[0];
+        let outcome = acquisition.resolve(module, source, &[] as &[String]);
+        fs::remove_dir_all(dir).unwrap();
+        match outcome {
+            Err(EntryResolveRefusal::ClosureDiagnostics { message }) => {
+                eprintln!("import parse diagnostic: {message}");
+                assert!(message.contains("imported.dag:3:"), "{message}");
+            }
+            Err(other) => panic!("expected a corpus parse diagnostic: {other:?}"),
+            Ok(_) => panic!("the malformed import resolved"),
         }
     }
 
