@@ -3325,6 +3325,24 @@ pub(crate) fn parsed_file_references(
     module_names: &HashSet<String>,
 ) -> Result<ParsedFileReferences, String> {
     let tree = parse_module_node_located(rel, content)?;
+    parsed_file_references_in_tree(rel, content, self_module, module_names, &tree)
+}
+
+pub(crate) fn parsed_import_paths(tree: &Rc<crate::v1_std_core::Node>) -> Vec<String> {
+    crate::v1_std_core::module_imports(tree.clone())
+        .iter()
+        .map(|import| import.name.clone())
+        .filter(|path| !path.is_empty())
+        .collect()
+}
+
+pub(crate) fn parsed_file_references_in_tree(
+    rel: &str,
+    content: &str,
+    self_module: &str,
+    module_names: &HashSet<String>,
+    tree: &Rc<crate::v1_std_core::Node>,
+) -> Result<ParsedFileReferences, String> {
     let mut bare: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut chains: Vec<Vec<String>> = Vec::new();
     // `collect_node_refs` recovers a lambda parameter's name from its authored span, so the
@@ -3371,19 +3389,15 @@ pub(crate) fn parsed_file_references(
     }
     let positions = std::mem::take(&mut classify.bare_positions);
     let mut authored_types = std::collections::HashSet::new();
-    raw_parse_authored_type_names(&tree, &mut authored_types);
-    let imports = crate::v1_std_core::module_imports(tree.clone())
-        .iter()
-        .map(|import| import.name.clone())
-        .filter(|path| !path.is_empty())
-        .collect();
+    raw_parse_authored_type_names(tree, &mut authored_types);
+    let imports = parsed_import_paths(tree);
     Ok(ParsedFileReferences {
         bare,
         chains,
         positions,
         authored_types,
         imports,
-        self_declared: module_self_bound_names(&tree),
+        self_declared: module_self_bound_names(tree),
     })
 }
 
