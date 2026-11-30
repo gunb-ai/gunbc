@@ -22,11 +22,11 @@ import gunbc.emitted_subject_build_gate {
 import extdeps.bazel.label { Label, render_label, parse_label, LabelParsed, LabelRefused }
 import gunbc.compute.work_request {
   WorkOperation, CompileEntry, RunClaims, TestGateSubject, work_default_build,
-  WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch,
+  WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch, WorkLeaseExpired,
   WorkInfrastructureRefusal, ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
   CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, ToolchainUnobserved, DependencyNotSucceeded,
   SubjectUnresolved, ClaimRequestSubjectUnnameable, ToolchainMismatchRefused, UnitMemoryGrantExceeded, UnitEndingUnclassifiable, UnitLaunchRefused,
-  SeatStopObservationUnrenderable,
+  SeatStopObservationUnrenderable, SeatLeaseUnrenderable,
 }
 import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance, dashboard_instance_child, dashboard_execution_environment_for_toolchain,
@@ -1017,6 +1017,7 @@ fn remote_build_ending_of_refusal(cause: WorkInfrastructureRefusal) -> RemoteBui
     ClaimRequestSubjectUnnameable { entry: _, function: _, reason: _ } => ServeRequestRefused
     UnitLaunchRefused { cause: _ } => ServeHostCannotServe
     SeatStopObservationUnrenderable { detail: _ } => ServeHostCannotServe
+    SeatLeaseUnrenderable { detail: _ } => ServeHostCannotServe
     DependencyNotSucceeded { dependency_identity: _, ending: _ } => ServeHostCannotServe
     UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling: _ } => ServeWorkEndedUnsuccessfully
     UnitEndingUnclassifiable { exit_code: _, cause: _ } => ServeWorkEndedUnsuccessfully
@@ -1030,5 +1031,8 @@ fn remote_build_ending_of_outcome(o: WorkOutcome) -> RemoteBuildServeEnding {
     WorkRefusedByInfrastructure { identity: _, cause } => remote_build_ending_of_refusal(cause: cause)
     WorkCancelled { identity: _, detail: _ } => ServeWorkEndedUnsuccessfully
     WorkOutputMismatch { identity: _, detail: _ } => ServeWorkEndedUnsuccessfully
+    // The header says the work ended without serving; the provider's document beside it carries the ending
+    // lease_expired and its stage, so the client reads an expired lease as itself and not as a failing build.
+    WorkLeaseExpired { identity: _, stage: _, detail: _ } => ServeWorkEndedUnsuccessfully
   }
 }

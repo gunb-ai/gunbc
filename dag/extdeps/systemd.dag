@@ -134,6 +134,13 @@ type SystemdUnitProperty
   // before it sends the final SIGKILL. The directive is settable under this name; the manager shows the value as
   // TimeoutStopUSec, which this vocabulary does not read.
   | TimeoutStopSecProperty
+  // systemd.service(5) TimeoutStartSec=: how long the manager lets the start phase (ExecCondition=, ExecStartPre=
+  // and, for Type=simple, the fork of the main process) run before it fails the start with result "timeout".
+  | TimeoutStartSecProperty
+  // systemd.service(5) ExecCondition=: a command run before the start commands; an exit status of 1 through 254
+  // skips the rest of the start without failing the unit, and the manager reports the unit's result as
+  // "exec-condition" (observed under systemd 255.4, `systemd-run --wait`: "Finished with result: exec-condition").
+  | ExecConditionProperty
   // systemd.unit(5) SuccessAction=/FailureAction=: what the MANAGER does when the unit stops cleanly or
   // fails (extdeps.systemd.unit_file SystemdUnitStateAction is the value set). Both are [Unit] settings a
   // transient unit accepts (systemd-run(1) --property), so the action belongs to the manager, not to a command.
@@ -233,6 +240,8 @@ fn systemd_unit_property_wire(property: SystemdUnitProperty) -> NonEmptyStr {
     DelegateProperty => "Delegate" as NonEmptyStr
     RestartProperty => "Restart" as NonEmptyStr
     TimeoutStopSecProperty => "TimeoutStopSec" as NonEmptyStr
+    TimeoutStartSecProperty => "TimeoutStartSec" as NonEmptyStr
+    ExecConditionProperty => "ExecCondition" as NonEmptyStr
     SuccessActionProperty => "SuccessAction" as NonEmptyStr
     FailureActionProperty => "FailureAction" as NonEmptyStr
   }
@@ -315,6 +324,8 @@ fn systemd_property_carries_paths(property: SystemdUnitProperty) -> Bool {
     DelegateProperty => false
     RestartProperty => false
     TimeoutStopSecProperty => false
+    TimeoutStartSecProperty => false
+    ExecConditionProperty => true
     SuccessActionProperty => false
     FailureActionProperty => false
   }

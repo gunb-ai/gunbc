@@ -59,7 +59,7 @@ import std.materialization_object {
 }
 import extdeps.realization.materialization_store_local { LocalStorePartsLookup }
 import std.content_hash { content_hash_tagged_structural }
-import gunbc.compute.work_request {
+import gunbc.compute.work_request { WorkLeaseExpired, ExpiredWhileRunning,
   ClaimDiffWindow, GunbcDriver, WorkSubject, GitTreeProvenance, WorkToolchainRequirement, AdmittedToolchain, work_toolchain_admitted, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, CargoRelease, CargoDebug,
   WorkToolchainIdentity, work_toolchain_observed, work_default_build, work_declared_outputs,
   DeclaredOutput, WorkOutputRoot, CheckoutRoot, TargetRoot,
@@ -487,6 +487,7 @@ test fn the_attempt_completion_fact_is_not_the_works_ending() -> Bool {
     && compute_attempt_completed(outcome: WorkOutputMismatch { identity: "a", detail: "d" })
     && !compute_attempt_completed(outcome: WorkFailed { identity: "a", exit_code: 1, log_path: "/l" })
     && !compute_attempt_completed(outcome: WorkCancelled { identity: "a", detail: "d" })
+    && !compute_attempt_completed(outcome: WorkLeaseExpired { identity: "a", stage: ExpiredWhileRunning, detail: "d" })
     && !compute_attempt_completed(outcome: WorkRefusedByInfrastructure { identity: "a", cause: HostComputeCapacityFull { wire: "pool-full" } })
 }
 
@@ -699,7 +700,7 @@ test fn the_lifecycle_verdict_has_four_states_and_unknown_carries_why() -> Bool 
 //
 // AND THE REMEDY IS ASSERTED TO NAME A ROUTE THAT EXISTS. A refusal whose remedy names a
 // capability nobody built decays into advice; this one names the lease term
-// (gunbc.compute.work_provider_local compute_seat_term), and the assertion is here so that
+// (gunbc.compute.compute_seat_term compute_seat_term), and the assertion is here so that
 // deleting or renaming it makes this cell red rather than leaving the text pointing at nothing.
 test fn an_undropped_lease_is_recorded_and_never_becomes_the_works_verdict() -> Bool {
   let layout = compute_layout_in(instance: srv1_live_dashboard_instance(), store_root: DurableHostVolume, identity_hex: "abc")

@@ -43,7 +43,7 @@ import product.capacity.lease { LeaseGrant, LeaseFence, GrantIdentity }
 import product.capacity.event_chain { PartitionId }
 import gunbc.fabric.fabric_storage_client { FabricStorageLocalFiles }
 import gunbc.compute.host_capacity { compute_capacity_directories, ComputeCapacityStoreStanding, ComputeCapacityStoreReady, ComputeCapacityStoreUnready }
-import gunbc.compute.host_capacity {
+import gunbc.compute.host_capacity { TermSeconds,
   ComputeCapacitySubject, host_capacity_subject_in, AgentSessionPool, compute_reserve_against, compute_capacity_store, compute_release_on, agent_session_release_law,
   compute_seat_acquisition_at, SeatAcquisitionRead, SeatAcquisitionNotHeld, SeatAcquisitionRefused,
   compute_seat_charge_returned, ComputeSeatCharge, SeatChargeReturned, SeatChargeStillHeld, SeatChargeNeverAcquired, SeatChargeUnproven, ReturnedByRelease,
@@ -212,7 +212,7 @@ fn launched_without_a_ledger_seat(dir: String) -> Bool {
 
 fn reserve_real(dir: String) -> LeaseGrant? {
   if !capacity_provisioned(dir: dir) { none } else {
-  match compute_reserve_against(subject: subject_at(dir: dir), appropriation: fixture_appropriation, request: kibibyte(count: 1024), reference: unit_a() as NonEmptyStr, term_seconds: 14400, total: kibibyte(count: 1073741824), available: kibibyte(count: 1073741824)) {
+  match compute_reserve_against(subject: subject_at(dir: dir), appropriation: fixture_appropriation, request: kibibyte(count: 1024), reference: unit_a() as NonEmptyStr, term: TermSeconds { seconds: 14400 }, total: kibibyte(count: 1073741824), available: kibibyte(count: 1073741824)) {
     ComputeReserved { grant, partition: _, amount: _, store: _ } => Present { value: grant }
     ComputeCapacityFull { wire: _ } => none
     ComputeHostBelowFloor { requested: _, available: _ } => none

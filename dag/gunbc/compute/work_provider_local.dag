@@ -50,7 +50,11 @@ import extdeps.systemd.systemd_run {
   systemd_run_option_words_refused_cause_detail,
 }
 import extdeps.systemd.systemctl
-import gunbc.compute.unit_bounds { compute_grant_unit_properties, compute_kill_mode_property, compute_kill_mode_value, gunbc_user_work_wait_command, compute_unit_stop_timeout }
+import gunbc.compute.unit_bounds { compute_grant_unit_properties, compute_kill_mode_property, compute_kill_mode_value, gunbc_user_work_wait_command, ComputeUnitLeaseBound }
+import gunbc.compute.compute_seat_term {
+  ComputeSeatTerm, SeatTermGranted, SeatTermSpent, compute_seat_term,
+  ComputeUnitLeaseReading, ComputeUnitNotLeased, ComputeUnitLeaseLaunchable, ComputeUnitLeaseSpent, ComputeUnitLeaseUnlaunchable, compute_unit_lease_reading,
+}
 import extdeps.transports.shell { ShellOutcome, ShellExited, ShellSpawnRefused }
 import extdeps.linux.cgroup_v2 {
   cgroup_v2_mount_point, cgroup_v2_events_path,
@@ -186,9 +190,9 @@ import gunbc.compute.work_request {
   WorkToolchainIdentity, work_toolchain_observed, rustc_verbose_host_triple, work_default_build, work_default_bins,
   GunbcBinary, GunbcDriver, gunbc_binary_name, gunbc_cargo_package, work_binary_declared_path, work_declared_outputs,
   DeclaredOutput, WorkOutputRoot, CheckoutRoot, TargetRoot,
-  WorkOutput, WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch,
+  WorkOutput, WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch, WorkLeaseExpired, WorkLeaseExpiryStage, ExpiredBeforeLaunch, ExpiredBeforeStart, ExpiredWhileRunning,
   WorkInfrastructureRefusal, ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
-  CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, UnitLaunchRefused, SeatStopObservationUnrenderable,
+  CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, UnitLaunchRefused, SeatStopObservationUnrenderable, SeatLeaseUnrenderable,
   ToolchainUnobserved, DependencyNotSucceeded, SubjectUnresolved, UnitMemoryGrantExceeded, UnitEndingUnclassifiable,
   work_outcome_wire, work_outcome_ending, work_outcome_ending_of, work_operation_canonical, work_outcome_identity, StoredOutcomeRead, StoredOutcomeFound, StoredOutcomeUnreadable, stored_outcome_decode, stored_outcome_is_success,
 }
@@ -204,58 +208,7 @@ import gunbc.systemd_unit_names { compute_unit_name, compute_unit_identity_from_
 // nothing (compute-deduplication-and-admission's first slice: two callers, one build). Placement
 // across the fabric is the next slice; this provider's boundary is the host.
 
-// A COMPUTE SEAT IS A TERMED LEASE (gunbc.design_ruling compute_seat_is_a_termed_lease_evicted_at_expiry_2026_11_29),
-// AND THE TERM IS ENFORCED BY THE RESOURCE, NOT BY A PASS THAT LOOKS FOR DEAD SEATS. Two facts carry it, both
-// derived here from one term:
-//
-//   THE UNIT'S BOUND. The unit runs with RuntimeMaxSec= set to what is left of the term at launch, and
-//   KillMode=control-group (gunbc.compute.unit_bounds), so systemd evicts the whole cgroup when the term runs out
-//   -- and, on the root process returning, at once. Nothing outlives its lease on the machine.
-//   THE LEDGER'S TERM. The charge is acquired for that term PLUS the unit's stop timeout
-//   (gunbc.compute.unit_bounds compute_unit_stop_timeout), the longest systemd can take to finish the kill. The
-//   compute pool's release law is FencedResource (gunbc.compute.host_capacity compute_build_release_law), so the
-//   ledger counts the charge as free from its expires_at with no proof step -- by which instant the unit is gone.
-//
-// The provider still releases the charge when its wait returns, so a seat normally comes back as soon as its build
-// ends; the term is what frees it when nothing is left to release it.
-//
-// THE CAP: the term of a request that carries no deadline of its own (an operator's direct request, a local test
-// run, a dispatch build), and the ceiling on one that does. Two hours covers the cold release build this
-// provider's heaviest class runs. DECLARED FRONTIER: it is provider-wide, not per host or per class -- no
-// per-class runtime authority exists, and its trigger is a class whose bound must differ.
-data compute_reservation_term_seconds: Nat = 7200
-
-type ComputeSeatTerm
-  = SeatTermGranted { runtime: Second, ledger_seconds: Nat }
-  | SeatTermSpent { deadline: EpochSecs, now: EpochSecs }
-
-// THE TERM IS THE REQUEST'S REMAINING DEADLINE, NEVER MORE THAN THE CAP. A remote-build request carries one
-// absolute deadline (gunbc.compute.remote_build_serve remote_build_deadline: the door's accept instant plus the
-// HostBuildLeg wall ceiling), so its unit is killed exactly when its client stops waiting. A deadline at or before
-// now is no term, and no seat is taken for it.
-fn compute_seat_term(requested_deadline: EpochSecs?, now: EpochSecs) -> ComputeSeatTerm {
-  match requested_deadline {
-    Absent => compute_seat_term_of(runtime_seconds: compute_reservation_term_seconds)
-    Present { value: deadline } =>
-      match checked_int_to_nat(n: deadline - now) {
-        Absent => SeatTermSpent { deadline: deadline, now: now }
-        Present { value: remaining } =>
-          if remaining == 0 {
-            SeatTermSpent { deadline: deadline, now: now }
-          } else if remaining < compute_reservation_term_seconds {
-            compute_seat_term_of(runtime_seconds: remaining)
-          } else {
-            compute_seat_term_of(runtime_seconds: compute_reservation_term_seconds)
-          }
-      }
-  }
-}
-
-fn compute_seat_term_of(runtime_seconds: Nat) -> ComputeSeatTerm {
-  SeatTermGranted { runtime: second(count: runtime_seconds), ledger_seconds: runtime_seconds + second_count(s: compute_unit_stop_timeout) }
-}
-
-// THE RESERVATION, TAKEN FOR THE LEDGER TERM.
+// THE RESERVATION, TAKEN TO EXPIRE AT THE TERM'S INSTANT.
 fn compute_reserve_termed(instance: HostDashboardInstance, reference: NonEmptyStr, requested_deadline: EpochSecs?, request: Kibibyte) -> ComputeReservation {
   match now_epoch_seconds() {
     Absent => ComputeReservationRefused { detail: "the host clock could not be read as epoch seconds, so no lease term can be derived" }
@@ -263,28 +216,10 @@ fn compute_reserve_termed(instance: HostDashboardInstance, reference: NonEmptySt
       match compute_seat_term(requested_deadline: requested_deadline, now: now) {
         SeatTermSpent { deadline: d, now: n } =>
           ComputeReservationRefused { detail: join(["the request's deadline ", to_string(value: d), " has passed (now ", to_string(value: n), "), so no seat is taken for it"], "") }
-        SeatTermGranted { runtime: _, ledger_seconds: t } => compute_reserve(instance: instance, reference: reference, term_seconds: t, request: request)
+        SeatTermGranted { expires_at: e } => compute_reserve(instance: instance, reference: reference, term: TermUntil { expires_at: e }, request: request)
       }
   }
 }
-
-// THE UNIT'S BOUND AT ITS LAUNCH INSTANT: the ledger's expires_at less the stop timeout, less now. The unit starts
-// after the checkout, so its own clock starts later than the lease's; rendering the REMAINING runtime is what
-// makes systemd's kill finish by the instant the ledger frees the charge. Absent -- nothing left -- is no launch.
-fn compute_seat_launch_runtime(expires_at: EpochSecs, now: EpochSecs) -> Second? {
-  match checked_int_to_nat(n: expires_at - second_count(s: compute_unit_stop_timeout) - now) {
-    Absent => none
-    Present { value: remaining } => if remaining == 0 { none } else { Present { value: second(count: remaining) } }
-  }
-}
-
-fn compute_seat_launch_runtime_now(expires_at: EpochSecs) -> Second? {
-  match now_epoch_seconds() {
-    Absent => none
-    Present { value: now } => compute_seat_launch_runtime(expires_at: expires_at, now: now)
-  }
-}
-
 
 type ComputeLayout {
   root: String
@@ -349,6 +284,11 @@ type ComputeUnitRunReading
   // be rendered, and starting the seat anyway would leave a seat whose end no reading can ever show --
   // the condition this route exists to close, so it refuses the launch instead of degrading into it.
   | ComputeUnitStopObservationRefused { cause: String }
+  // A LEASED SEAT IS NOT STARTED PAST ITS TERM. At the render instant the work deadline had passed, so no unit was
+  // submitted: the seat's lease ran out before its work could start, which is an expired lease, not a refused launch.
+  | ComputeUnitLeaseSpentAtLaunch { expires_at: EpochSecs, now: EpochSecs }
+  // The lease's unit settings could not be rendered, so the unit is not started without its start guard.
+  | ComputeUnitLeaseRefused { cause: String }
 
 fn compute_exec(program: String, workdir: String, args: List<String>) -> ComputeExec {
   let r = gunbc.WitnessBin.Run(workdir: workdir as FilePath, bin_path: program as FilePath, args: args, expect: OutcomeIsData)
@@ -985,9 +925,9 @@ fn compute_dependency_program(dependency: ComputeDependency, bin: GunbcBinary) -
 // THE PROPERTIES ARE A FOLD SO THE BOUND POLICY IS CHECKABLE, and the fold is
 // gunbc.compute.unit_bounds compute_grant_unit_properties -- the one authority from a grant to a
 // unit, shared with the agent session's unit. A compute unit states no process bounds.
-fn compute_unit_properties(layout: ComputeLayout, granted: Kibibyte, path_virtualization: ComputeUnitPathVirtualization, runtime_max: Second? = none) -> List<SystemdRunProperty> {
+fn compute_unit_properties(layout: ComputeLayout, granted: Kibibyte, path_virtualization: ComputeUnitPathVirtualization) -> List<SystemdRunProperty> {
   concat(
-    compute_grant_unit_properties(granted: granted, working_directory: compute_unit_working_directory(layout: layout, path_virtualization: path_virtualization), process_bounds: none, runtime_max: runtime_max),
+    compute_grant_unit_properties(granted: granted, working_directory: compute_unit_working_directory(layout: layout, path_virtualization: path_virtualization), process_bounds: none),
     compute_path_virtualization_properties(layout: layout, path_virtualization: path_virtualization),
   )
 }
@@ -1059,9 +999,15 @@ fn compute_path_virtualization_properties(layout: ComputeLayout, path_virtualiza
 // wall that actually refuses a quiet launcher is the argv fold inside systemd_run_wait_summary,
 // rung 2, not this type. The no-systemd arm reports NOTHING rather than a peak of zero: there was
 // no unit, so there is no unit peak, and no launcher token to read one with.
+// THE RUN CARRIES THE LEASE IT WAS STARTED UNDER AND THE INSTANT ITS WAIT RETURNED, because the manager's result
+// alone does not say whether the lease ended the unit: "timeout" is also what a stop-post hook or a process left
+// behind after the main one exited reports when it outlives TimeoutStopSec=, at any instant. Only the clock against
+// the lease's own deadlines tells them apart (compute_failed_unit_outcome).
 type ComputeUnitRun {
   exec: ComputeExec
   summary: SystemdRunWaitSummary
+  lease: ComputeUnitLeaseBound?
+  ended_at: EpochSecs?
 }
 
 // ITS `standing` BINDING OBSERVES THE VERSION FROM THE SAME BINARY WHOSE OUTPUT IS PARSED, not from
@@ -1276,12 +1222,14 @@ fn compute_seat_stop_observations(instance: HostDashboardInstance, identity: Str
 // launcher_env is applied to the systemd-run process via env(1), not as unit --setenv. Empty is
 // inherit; a cold instrument supplies XDG_RUNTIME_DIR / DBUS_SESSION_BUS_ADDRESS when the job env
 // has none. One fold: production and the instrument both call this.
-fn compute_run_unit(instance: HostDashboardInstance, layout: ComputeLayout, identity_hex: String, argv: List<String>, env: List<SystemdSetenvBinding>, launcher_env: List<EnvBinding>, granted: Kibibyte, user_runtime_dir: FilePath, stop_observations: List<ComputeUnitStopObservation>, path_virtualization: ComputeUnitPathVirtualization, runtime_max: Second? = none) -> ComputeUnitRunReading {
+fn compute_run_unit(instance: HostDashboardInstance, layout: ComputeLayout, identity_hex: String, argv: List<String>, env: List<SystemdSetenvBinding>, launcher_env: List<EnvBinding>, granted: Kibibyte, user_runtime_dir: FilePath, stop_observations: List<ComputeUnitStopObservation>, path_virtualization: ComputeUnitPathVirtualization, lease_expires_at: EpochSecs? = none) -> ComputeUnitRunReading {
   let systemd_run = match instance.toolchain.systemd_run { Present { value: p } => p as String  Absent => "" }
   if systemd_run == "" {
     ComputeUnitRunExecuted { run: ComputeUnitRun {
       exec: ComputeExecFailed { exit_code: 127, stdout: "", stderr: "this instance's toolchain declares no systemd-run; the local provider runs only under systemd" },
       summary: SystemdRunWaitSummary { result: ServiceResultNotReported { absence: SummaryNoInvocation }, memory_peak: MemoryPeakNotReported { absence: SummaryNoInvocation } },
+      lease: none,
+      ended_at: none,
     } }
   } else {
     let standing = summary_format_standing(version_line: match compute_exec(program: systemd_run, workdir: layout.checkout, args: ["--version"]) {
@@ -1293,17 +1241,36 @@ fn compute_run_unit(instance: HostDashboardInstance, layout: ComputeLayout, iden
       cause: join(["a stop observation of this seat could not be rendered, and a seat started without an observable end is the defect this route exists to close; the renders that refused said: ", join(causes, " | ")], ""),
     }
     StopObservationPropertiesOk { properties: stop_properties } =>
+      // THE LEASE IS RENDERED LAST, FROM ITS INSTANT, AT THE CLOCK READ MADE HERE -- after the version probe and
+      // every other rendering, so the only work between this read and the submission is the exec itself, and the
+      // unit's own ExecCondition= re-reads the clock at activation.
+      match compute_unit_lease_reading(lease_expires_at: lease_expires_at) {
+        ComputeUnitLeaseSpent { expires_at: e, now: n } => ComputeUnitLeaseSpentAtLaunch { expires_at: e, now: n }
+        ComputeUnitLeaseUnlaunchable { cause } => ComputeUnitLeaseRefused { cause: cause }
+        ComputeUnitNotLeased =>
+          compute_run_unit_submit(systemd_run: systemd_run, standing: standing, layout: layout, identity_hex: identity_hex, argv: argv, env: env, launcher_env: launcher_env, granted: granted, user_runtime_dir: user_runtime_dir, path_virtualization: path_virtualization, properties: stop_properties, setenv: [], lease: none)
+        ComputeUnitLeaseLaunchable { bound: lease_bound, properties: lease_properties, setenv: lease_setenv } =>
+          compute_run_unit_submit(systemd_run: systemd_run, standing: standing, layout: layout, identity_hex: identity_hex, argv: argv, env: env, launcher_env: launcher_env, granted: granted, user_runtime_dir: user_runtime_dir, path_virtualization: path_virtualization, properties: concat(stop_properties, lease_properties), setenv: lease_setenv, lease: Present { value: lease_bound })
+      }
+  }
+  }
+}
+
+fn compute_run_unit_submit(systemd_run: String, standing: SummaryFormatStanding, layout: ComputeLayout, identity_hex: String, argv: List<String>, env: List<SystemdSetenvBinding>, launcher_env: List<EnvBinding>, granted: Kibibyte, user_runtime_dir: FilePath, path_virtualization: ComputeUnitPathVirtualization, properties: List<SystemdRunProperty>, setenv: List<SystemdSetenvBinding>, lease: ComputeUnitLeaseBound?) -> ComputeUnitRunReading {
     match gunbc_user_work_wait_command(
       unit: compute_unit_name(identity_hex: identity_hex),
-      properties: concat(compute_unit_properties(layout: layout, granted: granted, path_virtualization: path_virtualization, runtime_max: runtime_max), stop_properties),
+      properties: concat(compute_unit_properties(layout: layout, granted: granted, path_virtualization: path_virtualization), properties),
       setenv_bindings: concat(
         concat(
-          [
-            SystemdSetenvBinding { name: "RUSTC_WRAPPER", value: sccache_installed_binary_path },
-          ],
-          compute_unit_sccache_setenv(user_runtime_dir: user_runtime_dir),
+          concat(
+            [
+              SystemdSetenvBinding { name: "RUSTC_WRAPPER", value: sccache_installed_binary_path },
+            ],
+            compute_unit_sccache_setenv(user_runtime_dir: user_runtime_dir),
+          ),
+          env,
         ),
-        env,
+        setenv,
       ),
       command_argv: argv,
     ) {
@@ -1324,11 +1291,11 @@ fn compute_run_unit(instance: HostDashboardInstance, layout: ComputeLayout, iden
             ComputeExecOk { stdout: _, stderr } => stderr
             ComputeExecFailed { exit_code: _, stdout: _, stderr } => stderr
           }),
+          lease: lease,
+          ended_at: now_epoch_seconds(),
         } }
       }
     }
-  }
-}
 }
 
 // ── WHETHER THE ATTEMPT HAS ENDED AND ITS UNIT IS GONE ────────────────────────────────────────
@@ -2142,6 +2109,10 @@ fn compute_attempt_completed(outcome: WorkOutcome) -> Bool {
     WorkFailed { identity: _, exit_code: _, log_path: _ } => false
     WorkRefusedByInfrastructure { identity: _, cause: _ } => false
     WorkCancelled { identity: _, detail: _ } => false
+    // An expired lease is decided on the unit's termination like every other unfinished ending: a unit the
+    // manager stopped at RuntimeMaxSec= or skipped at its start check is released once the manager no longer
+    // lists it, and one never submitted is absent from the start.
+    WorkLeaseExpired { identity: _, stage: _, detail: _ } => false
   }
 }
 
@@ -2790,7 +2761,7 @@ fn compute_unreleased_record(
 
 // THE REMEDY SENTENCE FOR A SEAT THIS PROVIDER COULD NOT GIVE BACK ITSELF. The seat is a termed lease
 // (compute_seat_term), so the remedy is not a door anyone runs: the seat comes back at its term.
-data compute_stuck_reservation_remedy: String = "THE REMEDY IS THE LEASE: this seat was taken for a term (gunbc.compute.work_provider_local compute_seat_term), its unit runs under RuntimeMaxSec so systemd evicts it when the term runs out, and the ledger counts the charge free from its expires_at (the compute pool is FencedResource, gunbc.compute.host_capacity compute_build_release_law). Nothing is to be run by hand; the seat comes back at its expires_at. What is NOT safe is clearing the capacity partition by hand under live admission: that removes the record the admission arithmetic is computed from."
+data compute_stuck_reservation_remedy: String = "THE REMEDY IS THE LEASE: this seat was taken for a term (gunbc.compute.compute_seat_term compute_seat_term), its unit runs under RuntimeMaxSec so systemd evicts it when the term runs out, and the ledger counts the charge free from its expires_at (the compute pool is FencedResource, gunbc.compute.host_capacity compute_build_release_law). Nothing is to be run by hand; the seat comes back at its expires_at. What is NOT safe is clearing the capacity partition by hand under live admission: that removes the record the admission arithmetic is computed from."
 
 // THE ORDER THE TWO HOLDS ARE TAKEN IN, and they are two facts rather than one. The producer lease
 // excludes a SECOND PRODUCER OF THIS IDENTITY and is a NAME, so an exclusive create settles it; the
@@ -3145,6 +3116,7 @@ fn compute_store_commit(materialization: ComputeMaterialization, layout: Compute
         WorkRefusedByInfrastructure { identity: _, cause: _ } => ComputeCommitNotOwed
         WorkCancelled { identity: _, detail: _ } => ComputeCommitNotOwed
         WorkOutputMismatch { identity: _, detail: _ } => ComputeCommitNotOwed
+        WorkLeaseExpired { identity: _, stage: _, detail: _ } => ComputeCommitNotOwed
       }
   }
 }
@@ -3621,9 +3593,18 @@ type ComputeAttempt {
 // in exactly the case where the manager's result was unavailable -- the version-grounding refusal
 // two files up, discarded one layer down. THE PREDICATE WAS NOT WRONG; ASKING A YES/NO QUESTION OF
 // A THREE-VALUED FACT WAS. So the boundary decides in the vocabulary the parser produces.
+//
+// TWO RESULTS ARE NOT THE COMMAND'S, AND NEITHER IS THE LEASE'S ON ITS OWN. "timeout" is the manager stopping the
+// unit at a timer: RuntimeMaxSec= (the lease's runtime), TimeoutStartSec= (the lease's start window), or
+// TimeoutStopSec= outlived by a stop-post hook or by a process left behind after the main one exited -- and the last
+// two are not the lease at all and can happen at any instant. "exec-condition" is the start check skipping the start,
+// which is the lease's start deadline passing or the check itself failing (an unreadable clock). So the fold names
+// the result, and compute_failed_unit_outcome decides whether the lease ended the unit from the clock.
 type UnitEnding
   = EndingOomKill
   | EndingNotOomKill
+  | EndingTimedOut
+  | EndingStartConditionFailed
   | EndingUnclassifiable { cause: String }
 
 fn compute_unit_ending(summary: SystemdRunWaitSummary) -> UnitEnding {
@@ -3631,7 +3612,7 @@ fn compute_unit_ending(summary: SystemdRunWaitSummary) -> UnitEnding {
     ServiceResultRead { result: r } => match r {
     ServiceResultSuccess => EndingNotOomKill
     ServiceResultProtocol => EndingNotOomKill
-    ServiceResultTimeout => EndingNotOomKill
+    ServiceResultTimeout => EndingTimedOut
     ServiceResultExitCode => EndingNotOomKill
     ServiceResultSignal => EndingNotOomKill
     ServiceResultCoreDump => EndingNotOomKill
@@ -3639,6 +3620,7 @@ fn compute_unit_ending(summary: SystemdRunWaitSummary) -> UnitEnding {
     ServiceResultStartLimitHit => EndingNotOomKill
     ServiceResultResources => EndingNotOomKill
     ServiceResultOomKill => EndingOomKill
+    ServiceResultExecCondition => EndingStartConditionFailed
 }
     ServiceResultUnrecognized { wire } => EndingUnclassifiable { cause: join(["the manager reported a result this corpus does not recognize: ", wire], "") }
     ServiceResultNotReported { absence } => EndingUnclassifiable { cause: summary_absence_wire(a: absence) }
@@ -3656,15 +3638,69 @@ fn compute_unit_ending(summary: SystemdRunWaitSummary) -> UnitEnding {
 // function an effectful call site calls, so bypassing this fold entirely is not detectable here. The
 // pairing obligation (gunbc.design_argument::witness_one_interface) for that is the real-path run, which is the srv1 inhabitance run
 // this PR declares as not executed.
-fn compute_failed_unit_outcome(summary: SystemdRunWaitSummary, identity: String, exit_code: Int, op: WorkOperation, granted: Kibibyte, grant_was_ceiling: Bool, log_path: String) -> WorkOutcome {
+fn compute_failed_unit_outcome(summary: SystemdRunWaitSummary, identity: String, exit_code: Int, op: WorkOperation, granted: Kibibyte, grant_was_ceiling: Bool, log_path: String, lease: ComputeUnitLeaseBound? = none, ended_at: EpochSecs? = none) -> WorkOutcome {
   match compute_unit_ending(summary: summary) {
     EndingOomKill =>
       WorkRefusedByInfrastructure { identity: identity, cause: UnitMemoryGrantExceeded {
         class: work_class_wire(c: work_class_of(op: op)), granted: granted, peak_upper: work_class_summary_peak_upper(summary: summary), grant_was_ceiling: grant_was_ceiling,
       } }
     EndingNotOomKill => WorkFailed { identity: identity, exit_code: exit_code, log_path: log_path }
+    // THE LEASE ENDED IT ONLY IF ITS WAIT RETURNED AT OR AFTER THE WORK DEADLINE: RuntimeMaxSec= counts from
+    // activation, which is no earlier than the render instant, so the runtime stop is never before the deadline. A
+    // timeout before it is a start window that did not complete or a stop that outlived TimeoutStopSec=, neither of
+    // which is the term running out, and an unleased unit has no term: both refuse as unclassified, never as expiry.
+    EndingTimedOut =>
+      match compute_unit_lease_reached(deadline: compute_unit_lease_work_deadline(lease: lease), ended_at: ended_at) {
+        Present { value: t } => WorkLeaseExpired { identity: identity, stage: ExpiredWhileRunning, detail: join([
+          "the manager stopped the unit at a timer (result timeout) and its wait returned at ", to_string(value: t),
+          ", at or after the seat's work deadline; the command may have run, and its own verdict is not known",
+        ], "") }
+        Absent => WorkRefusedByInfrastructure { identity: identity, cause: UnitEndingUnclassifiable { exit_code: exit_code, cause: compute_timeout_not_the_lease_cause(lease: lease, ended_at: ended_at) } }
+      }
+    // THE START CHECK SKIPPED THE START: an expired lease only if its wait returned at or after the start deadline the
+    // check compares against; before it, the check failed for another reason (an unreadable clock), and no lease ran out.
+    EndingStartConditionFailed =>
+      match compute_unit_lease_reached(deadline: compute_unit_lease_start_by(lease: lease), ended_at: ended_at) {
+        Present { value: t } => WorkLeaseExpired { identity: identity, stage: ExpiredBeforeStart, detail: join([
+          "the unit's start check skipped its start (result exec-condition) at or after its start deadline (wait returned at ", to_string(value: t), "), so no command ran",
+        ], "") }
+        Absent => WorkRefusedByInfrastructure { identity: identity, cause: UnitEndingUnclassifiable { exit_code: exit_code, cause: "the unit's start check skipped its start (result exec-condition) before its start deadline, or the unit carried no lease; the check failed for a reason that is not the lease, and no command ran" } }
+      }
     EndingUnclassifiable { cause } =>
       WorkRefusedByInfrastructure { identity: identity, cause: UnitEndingUnclassifiable { exit_code: exit_code, cause: cause } }
+  }
+}
+
+// THE INSTANT THE WAIT RETURNED, WHEN IT IS AT OR AFTER THE LEASE DEADLINE NAMED; Absent when the unit carried no
+// lease, the clock was not read, or the wait returned before that deadline.
+fn compute_unit_lease_reached(deadline: EpochSecs?, ended_at: EpochSecs?) -> EpochSecs? {
+  match deadline {
+    Absent => none
+    Present { value: d } => match ended_at {
+      Absent => none
+      Present { value: t } => if t >= d { Present { value: t } } else { none }
+    }
+  }
+}
+
+fn compute_unit_lease_work_deadline(lease: ComputeUnitLeaseBound?) -> EpochSecs? {
+  match lease { Present { value: b } => Present { value: b.work_deadline }  Absent => none }
+}
+
+fn compute_unit_lease_start_by(lease: ComputeUnitLeaseBound?) -> EpochSecs? {
+  match lease { Present { value: b } => Present { value: b.start_by }  Absent => none }
+}
+
+fn compute_timeout_not_the_lease_cause(lease: ComputeUnitLeaseBound?, ended_at: EpochSecs?) -> String {
+  match lease {
+    Absent => "the manager reported timeout for a unit that carried no lease, so it is a start or stop timer of the unit's own and not a term running out"
+    Present { value: b } => match ended_at {
+      Absent => "the manager reported timeout and the host clock could not be read when the wait returned, so whether the seat's work deadline had passed is not known"
+      Present { value: t } => join([
+        "the manager reported timeout at ", to_string(value: t), ", before the seat's work deadline ", to_string(value: b.work_deadline),
+        ": a start window that did not complete, or a stop-post hook or a process left after the main one exited outliving TimeoutStopSec=; not the lease",
+      ], "")
+    }
   }
 }
 
@@ -3684,6 +3720,7 @@ fn compute_summary_is_oom_kill(summary: SystemdRunWaitSummary) -> Bool {
     ServiceResultStartLimitHit => false
     ServiceResultResources => false
     ServiceResultOomKill => true
+    ServiceResultExecCondition => false
 }
     ServiceResultUnrecognized { wire: _ } => false
     ServiceResultNotReported { absence: _ } => false
@@ -3792,21 +3829,13 @@ fn compute_spawn_and_collect(
         gate: launched,
       }
     Present { value: user_runtime_dir } =>
-  match compute_seat_launch_runtime_now(expires_at: expires_at) {
-    Absent =>
-      ComputeAttempt {
-        outcome: WorkCancelled { identity: identity, detail: join(["the seat's lease (expires ", to_string(value: expires_at), ") has no term left at launch, or the host clock could not be read, so no unit is started against it"], "") },
-        summary: compute_unspawned_summary(),
-        gate: launched,
-      }
-    Present { value: lease_remaining } =>
   let command = compute_command_argv(instance: instance, layout: layout, op: op, dependency: dependency)
   // THE GUARD COMES BEFORE THE SPAWN. A request whose subject the route cannot name never reaches
   // systemd: it is reported, with its row and reason, as the work's outcome.
   if is_compute_command_refused(command: command) {
     compute_claim_refusal_attempt(identity: identity, command: command, launched: launched)
   } else {
-    match compute_run_unit(instance: instance, layout: layout, identity_hex: identity, argv: compute_command_argv_words_of(command: command), env: compute_operation_env(op: op), launcher_env: [], granted: granted, user_runtime_dir: user_runtime_dir, stop_observations: compute_seat_stop_observations(instance: instance, identity: identity, reference: reference), path_virtualization: NoPathVirtualization, runtime_max: Present { value: lease_remaining }) {
+    match compute_run_unit(instance: instance, layout: layout, identity_hex: identity, argv: compute_command_argv_words_of(command: command), env: compute_operation_env(op: op), launcher_env: [], granted: granted, user_runtime_dir: user_runtime_dir, stop_observations: compute_seat_stop_observations(instance: instance, identity: identity, reference: reference), path_virtualization: NoPathVirtualization, lease_expires_at: Present { value: expires_at }) {
     ComputeUnitRunRefused { cause: cause } =>
       ComputeAttempt {
         outcome: WorkRefusedByInfrastructure { identity: identity, cause: UnitLaunchRefused { cause: cause } },
@@ -3821,6 +3850,20 @@ fn compute_spawn_and_collect(
         summary: compute_unspawned_summary(),
         gate: launched,
       }
+    // THE LEASE RAN OUT BEFORE THE UNIT COULD BE SUBMITTED: the launch refuses at the host boundary, so an attempt
+    // that was paused past its seat's term never starts work while another may hold the seat.
+    ComputeUnitLeaseSpentAtLaunch { expires_at: e, now: n } =>
+      ComputeAttempt {
+        outcome: WorkLeaseExpired { identity: identity, stage: ExpiredBeforeLaunch, detail: join(["the seat's work deadline (lease expiry ", to_string(value: e), ") had passed at launch (now ", to_string(value: n), "), so no unit was submitted"], "") },
+        summary: compute_unspawned_summary(),
+        gate: launched,
+      }
+    ComputeUnitLeaseRefused { cause: cause } =>
+      ComputeAttempt {
+        outcome: WorkRefusedByInfrastructure { identity: identity, cause: SeatLeaseUnrenderable { detail: cause } },
+        summary: compute_unspawned_summary(),
+        gate: launched,
+      }
     ComputeUnitRunExecuted { run: unit_run } => {
   let run = unit_run.exec
   let log = compute_work_log_write(records: layout.records, content: match run {
@@ -3831,7 +3874,7 @@ fn compute_spawn_and_collect(
   ComputeAttempt {
     outcome: match run {
       ComputeExecFailed { exit_code, stdout: _, stderr: _ } =>
-        compute_failed_unit_outcome(summary: summary, identity: identity, exit_code: exit_code, op: op, granted: granted, grant_was_ceiling: grant_was_ceiling, log_path: compute_work_log_path(records: layout.records))
+        compute_failed_unit_outcome(summary: summary, identity: identity, exit_code: exit_code, op: op, granted: granted, grant_was_ceiling: grant_was_ceiling, log_path: compute_work_log_path(records: layout.records), lease: unit_run.lease, ended_at: unit_run.ended_at)
       ComputeExecOk { stdout: _, stderr: _ } =>
         match compute_return_outputs(instance: instance, layout: layout, declared: work_declared_outputs(op: op)) {
           OutputsMismatch { detail } => WorkOutputMismatch { identity: identity, detail: detail }
@@ -3842,7 +3885,6 @@ fn compute_spawn_and_collect(
     gate: launched,
   }
     }
-  }
   }
   }
   }

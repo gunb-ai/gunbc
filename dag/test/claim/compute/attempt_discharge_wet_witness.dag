@@ -17,7 +17,7 @@ import std.measure { Kibibyte, kibibyte, kibibyte_count }
 import std.durable_compare_and_set { cas_generation_first }
 import product.capacity.event_chain { PartitionId }
 import gunbc.owned_directory { owned_directory_path }
-import gunbc.compute.host_capacity {
+import gunbc.compute.host_capacity { TermSeconds,
   compute_root, compute_root_directory, compute_capacity_directories,
   ComputeCapacitySubject, host_capacity_subject_in, ComputeBuildPool, compute_reserve_against, ComputeReservation, ComputeReserved,
   ComputeRelease, ComputeReleased, compute_release,
@@ -315,7 +315,7 @@ fn minted_reference(root: String, key: String) -> String {
 }
 
 fn reserved_and_released(subject: ComputeCapacitySubject, reference: String) -> Bool {
-  let r = compute_reserve_against(subject: subject, appropriation: witness_appropriation(), request: witness_request(), reference: reference as NonEmptyStr, term_seconds: 60, total: supplied_host, available: supplied_host)
+  let r = compute_reserve_against(subject: subject, appropriation: witness_appropriation(), request: witness_request(), reference: reference as NonEmptyStr, term: TermSeconds { seconds: 60 }, total: supplied_host, available: supplied_host)
   match r {
     ComputeReserved { grant: _, partition: _, amount: _, store: _ } => match compute_release(reservation: r, reason: "control release" as NonEmptyStr) {
       ComputeReleased { partition: _, reference: _, reason: _ } => true

@@ -344,7 +344,7 @@ import gunbc.roadmap.roadmap_publish_observe {
   WorktreeBoundToRepository, WorktreeBoundElsewhere, WorktreeRemoteUnreadable,
   observe_worktree_repository_binding,
 }
-import gunbc.compute.work_request { TargetIsExecutingHost, WorkOperation, WorkRefusedByInfrastructure, HostComputeCapacityFull, RunClaims, ClaimDiffWindow, stored_outcome_subject_tree, work_ending_decode, WorkEndedSucceeded, WorkEndedFailed, WorkEndedRefusedByInfrastructure, WorkEndedCancelled, WorkEndedOutputMismatch }
+import gunbc.compute.work_request { TargetIsExecutingHost, WorkOperation, WorkRefusedByInfrastructure, HostComputeCapacityFull, RunClaims, ClaimDiffWindow, stored_outcome_subject_tree, work_ending_decode, WorkEndedSucceeded, WorkEndedFailed, WorkEndedRefusedByInfrastructure, WorkEndedCancelled, WorkEndedOutputMismatch, WorkEndedLeaseExpired }
 import gunbc.compute.attempt_lifecycle { AttemptOwner, DispatchOwned, attempt_record_json, AttemptTransition, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused, unit_lifecycle_ended }
 import gunbc.compute.host_capacity { compute_capacity_subject, ComputeSubjectResolved, ComputeSubjectHostUnresolved }
 import gunbc.compute.work_provider_local {
@@ -9530,7 +9530,7 @@ fn belt_run_claim_through_compute(
     }
     let ending = provide_result_ending(r: result)
     let record = provide_result_host_record(r: result)
-    let run_exit = match work_ending_decode(word: ending) { Present { value: e } => match e { WorkEndedSucceeded => 0  WorkEndedFailed => 1  WorkEndedRefusedByInfrastructure => 1  WorkEndedCancelled => 1  WorkEndedOutputMismatch => 1 }  Absent => 1 }
+    let run_exit = match work_ending_decode(word: ending) { Present { value: e } => match e { WorkEndedSucceeded => 0  WorkEndedFailed => 1  WorkEndedRefusedByInfrastructure => 1  WorkEndedCancelled => 1  WorkEndedOutputMismatch => 1  WorkEndedLeaseExpired => 1 }  Absent => 1 }
     let executions = map(covered, validation => ValidationExecution {
       validation: validation,
       command: command,
@@ -9600,6 +9600,11 @@ fn belt_run_claim_through_compute(
                 verdict: ValidationRefused { cause: compute_refusal_cause(ending: e, document: document) },
               }
             WorkEndedOutputMismatch =>
+              BeltValidationRun {
+                executions: concat(acc.executions, executions),
+                verdict: ValidationRefused { cause: compute_refusal_cause(ending: e, document: document) },
+              }
+            WorkEndedLeaseExpired =>
               BeltValidationRun {
                 executions: concat(acc.executions, executions),
                 verdict: ValidationRefused { cause: compute_refusal_cause(ending: e, document: document) },

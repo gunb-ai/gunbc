@@ -1,7 +1,7 @@
 module gunbc.roadmap.roadmap_refused_retry
 
 import std.types { String, Int, Bool, List }
-import gunbc.compute.work_request { WorkEnding, work_ending_wire, WorkEndedSucceeded, WorkEndedFailed, WorkEndedRefusedByInfrastructure, WorkEndedCancelled, WorkEndedOutputMismatch }
+import gunbc.compute.work_request { WorkEnding, work_ending_wire, WorkEndedSucceeded, WorkEndedFailed, WorkEndedRefusedByInfrastructure, WorkEndedCancelled, WorkEndedOutputMismatch, WorkEndedLeaseExpired }
 import gunbc.roadmap.roadmap_validation_oracle {
   ValidationRefusalCause, validation_refusal_cause_detail,
   ValidationContractUnspecified, ValidationContractClosesNothing, ValidationNotAgentWork, ValidationOracleUnpinnable, ValidationOracleMissing,
@@ -59,6 +59,10 @@ fn compute_refusal_cause(ending: WorkEnding, document: String) -> ValidationRefu
     WorkEndedCancelled =>
       ValidationCommandRefused { program: compute_refusal_program, reason: compute_refusal_reason(ending: work_ending_wire(e: ending), document: document) }
     WorkEndedOutputMismatch =>
+      ValidationCommandRefused { program: compute_refusal_program, reason: compute_refusal_reason(ending: work_ending_wire(e: ending), document: document) }
+    // A run that outlived its seat's term is not an environment fact a retry clears: the same run under the same
+    // term ends the same way, so it stays with the operator.
+    WorkEndedLeaseExpired =>
       ValidationCommandRefused { program: compute_refusal_program, reason: compute_refusal_reason(ending: work_ending_wire(e: ending), document: document) }
   }
 }

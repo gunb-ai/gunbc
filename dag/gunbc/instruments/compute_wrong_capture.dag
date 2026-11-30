@@ -18,7 +18,7 @@ import gunbc.compute.compute_producer_lease { compute_producer_leases_reading_la
 import gunbc.compute.work_provider_local {
   ComputeLayout, compute_layout, compute_exec, ComputeExecOk, ComputeExecFailed,
   compute_build_command_argv, compute_operation_env, compute_run_unit, ComputeUnitRunExecuted, ComputeUnitRunRefused,
-  ComputeUnitStopObservation, ComputeUnitStopObservationRefused,
+  ComputeUnitStopObservation, ComputeUnitStopObservationRefused, ComputeUnitLeaseRefused, ComputeUnitLeaseSpentAtLaunch,
   NoStopObservation, NoPathVirtualization,
   NoComputeDependency, compute_return_outputs, OutputsReturn, OutputsReturned, OutputsMismatch, compute_staged_path,
 }
@@ -182,6 +182,8 @@ fn wrong_capture_build(
   ) {
     ComputeUnitRunRefused { cause: _ } => "unit launch refused"
     ComputeUnitStopObservationRefused { cause: _ } => "unit launch refused"
+    ComputeUnitLeaseRefused { cause: _ } => "unit launch refused"
+    ComputeUnitLeaseSpentAtLaunch { expires_at: _, now: _ } => "unit launch refused"
     ComputeUnitRunExecuted { run: unit_run } =>
       match unit_run.exec {
         ComputeExecOk { stdout: _, stderr: _ } => ""

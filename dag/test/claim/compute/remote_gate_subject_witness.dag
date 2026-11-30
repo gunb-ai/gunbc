@@ -8,7 +8,7 @@ import std.optional { Present, Absent }
 import extdeps.bazel.label { render_label, label_structural_eq }
 import gunbc.instrument_targets { v2_native_cli_label }
 import gunbc.compute.work_request { TestGateSubject, BuildGunbcBinaries, CargoRelease, GunbcDriver }
-import gunbc.compute.host_capacity {
+import gunbc.compute.host_capacity { TermSeconds,
   compute_capacity_subject, ComputeSubjectResolved, ComputeSubjectHostUnresolved,
   compute_reserve_against, ComputeHostBelowFloor,
 }
@@ -263,7 +263,7 @@ test fn a_gate_reservation_larger_than_live_availability_refuses_typed() -> Bool
         appropriation: appropriation,
         request: bound,
         reference: "gate-witness@1" as NonEmptyStr,
-        term_seconds: 3600,
+        term: TermSeconds { seconds: 3600 },
         total: kibibyte(count: kibibyte_count(k: bound) * 4),
         available: kibibyte(count: kibibyte_count(k: bound) - 1),
       ) {

@@ -464,11 +464,15 @@ fn host_capacity_pool_partition(pool: HostCapacityPool, host: NonEmptyStr) -> Pa
 // WHAT AN EXPIRED CHARGE MEANS, PER POOL (std.resource_release_law).
 //
 // A COMPUTE BUILD SEAT IS FENCED BY ITS OWN UNIT (gunbc.design_ruling
-// compute_seat_is_a_termed_lease_evicted_at_expiry_2026_11_29). The unit runs under RuntimeMaxSec= with
-// KillMode=control-group and a declared TimeoutStopSec=, and its ledger term is that runtime plus that stop
-// timeout (gunbc.compute.work_provider_local compute_seat_term). So by the instant the charge expires, systemd has
-// already evicted every process the charge paid for: the resource itself has refused the stale holder, which is
-// what FencedResource means, and the fold frees the charge with no proof step. This replaces a law under which a
+// compute_seat_is_a_termed_lease_evicted_at_expiry_2026_11_29). The charge expires at one instant fixed when the
+// seat is taken (gunbc.compute.compute_seat_term compute_seat_term, TermUntil above). The unit is rendered from that
+// instant at its launch: it checks its own start deadline at activation (ExecCondition=), runs under RuntimeMaxSec=
+// with KillMode=control-group, and its start and stop timeouts are inside the margin between its work deadline and
+// the expiry (gunbc.compute.unit_bounds compute_unit_lease_margin). So by the instant the charge expires, the manager
+// has stopped, SIGKILLed and finished waiting on every process the charge paid for, and a launch that came too late
+// never started one: the resource itself has refused the stale holder, which is what FencedResource means, and the
+// fold frees the charge with no proof step. A process that survives SIGKILL is the stated residue
+// (gunbc.compute.unit_bounds), bounded by its MemoryMax= and by the next admission's live MemAvailable read. This replaces a law under which a
 // dead holder's seat stayed charged until a census, a recovery door and an operator attestation proved it ended.
 //
 // AN AGENT SESSION SEAT IS NOT. Its unit runs with no wall bound, so its expiry is not its eviction, and the
@@ -989,21 +993,40 @@ type ComputeReservation
   | ComputeReservationRefused { detail: String }
 
 data compute_seat_attempts: Nat = 3
+
+// THE SEAT'S TERM, AS ITS CALLER KNOWS IT. A session seat asks for a span; a build seat asks to expire at one
+// absolute instant (gunbc.compute.compute_seat_term compute_seat_term), so the span is derived from the clock read
+// the acquire itself makes (compute_reserve_against) and the grant's expires_at IS that instant -- no duration
+// computed from an earlier read is restarted from a later one. An instant already reached is no term.
+type ComputeSeatTermRequest
+  = TermSeconds { seconds: Nat }
+  | TermUntil { expires_at: EpochSecs }
+
+fn compute_seat_term_seconds_at(term: ComputeSeatTermRequest, now: EpochSecs) -> Nat? {
+  match term {
+    TermSeconds { seconds } => Present { value: seconds }
+    TermUntil { expires_at } =>
+      match checked_int_to_nat(n: expires_at - now) {
+        Absent => none
+        Present { value: left } => if left == 0 { none } else { Present { value: left } }
+      }
+  }
+}
 data compute_partition_read_budget: Nat = 4096
 
 // THE APPROPRIATION IS CHECKED AGAINST THE MACHINE BEFORE ANY SEAT IS TAKEN. A host too small for
 // the declared share is a configuration error that would otherwise present as an OOM kill during a
 // build, which is the same information arriving hours later and destructively.
-fn compute_reserve(instance: HostDashboardInstance, reference: NonEmptyStr, term_seconds: Nat, request: Kibibyte) -> ComputeReservation {
-  host_capacity_reserve(instance: instance, pool: ComputeBuildPool, reference: reference, term_seconds: term_seconds, request: request)
+fn compute_reserve(instance: HostDashboardInstance, reference: NonEmptyStr, term: ComputeSeatTermRequest, request: Kibibyte) -> ComputeReservation {
+  host_capacity_reserve(instance: instance, pool: ComputeBuildPool, reference: reference, term: term, request: request)
 }
 
-fn host_capacity_reserve(instance: HostDashboardInstance, pool: HostCapacityPool, reference: NonEmptyStr, term_seconds: Nat, request: Kibibyte) -> ComputeReservation {
+fn host_capacity_reserve(instance: HostDashboardInstance, pool: HostCapacityPool, reference: NonEmptyStr, term: ComputeSeatTermRequest, request: Kibibyte) -> ComputeReservation {
   match host_capacity_subject(instance: instance, pool: pool) {
     ComputeSubjectHostUnresolved { host: h } =>
       ComputeReservationRefused { detail: join(["no dashboard instance is declared for host ", h as String, ", so this host has no compute capacity authority to reserve against"], "") }
     ComputeSubjectResolved { subject: subject, appropriation: appropriation } =>
-      compute_reserve_on(subject: subject, appropriation: appropriation, request: request, reference: reference, term_seconds: term_seconds)
+      compute_reserve_on(subject: subject, appropriation: appropriation, request: request, reference: reference, term: term)
   }
 }
 
@@ -1020,11 +1043,11 @@ fn host_capacity_reserve(instance: HostDashboardInstance, pool: HostCapacityPool
 // compute_reserve supplies the real one. gunbc.design_argument::witness_one_interface's pairing obligation is discharged by an
 // inhabitance claim that observe_host_memory really produces a well-formed reading of this machine,
 // and by the srv1 receipts, where the whole path runs for real.
-fn compute_reserve_on(subject: ComputeCapacitySubject, appropriation: Kibibyte, request: Kibibyte, reference: NonEmptyStr, term_seconds: Nat) -> ComputeReservation {
+fn compute_reserve_on(subject: ComputeCapacitySubject, appropriation: Kibibyte, request: Kibibyte, reference: NonEmptyStr, term: ComputeSeatTermRequest) -> ComputeReservation {
   match observe_host_memory() {
     HostMemoryUnobserved { detail: d } => ComputeReservationRefused { detail: join(["the host's memory could not be observed, so nothing was reserved: ", d], "") }
     HostMemoryObserved { total: total, available: available } =>
-      compute_reserve_against(subject: subject, appropriation: appropriation, request: request, reference: reference, term_seconds: term_seconds, total: total, available: available)
+      compute_reserve_against(subject: subject, appropriation: appropriation, request: request, reference: reference, term: term, total: total, available: available)
   }
 }
 
@@ -1033,7 +1056,7 @@ fn compute_reserve_against(
   appropriation: Kibibyte,
   request: Kibibyte,
   reference: NonEmptyStr,
-  term_seconds: Nat,
+  term: ComputeSeatTermRequest,
   total: Kibibyte,
   available: Kibibyte,
 ) -> ComputeReservation {
@@ -1055,7 +1078,7 @@ fn compute_reserve_against(
         ComputeCapacityStoreReady { store: store } =>
           match now_epoch_seconds() {
             Absent => ComputeReservationRefused { detail: "the clock could not be read as epoch seconds" }
-            Present { value: now } => compute_seat(subject: subject, store: store, request: request, reference: reference, now: now, term_seconds: term_seconds, ceiling: compute_backing_ceiling(appropriation: appropriation, available: available))
+            Present { value: now } => compute_seat(subject: subject, store: store, request: request, reference: reference, now: now, term: term, ceiling: compute_backing_ceiling(appropriation: appropriation, available: available))
           }
       }
     }
@@ -1067,7 +1090,14 @@ fn compute_reserve_against(
 // an operator looking for a busy host while srv1 had 400 GiB free (2026-09-21). The marker is read
 // from the authority that writes it (product.capacity.pool_events pool_full_wire), never re-spelled
 // here, and anything else is a ledger refusal with its text carried through.
-fn compute_seat(subject: ComputeCapacitySubject, store: FabricStorageBinding, request: Kibibyte, reference: NonEmptyStr, now: EpochSecs, term_seconds: Nat, ceiling: Kibibyte) -> ComputeReservation {
+fn compute_seat(subject: ComputeCapacitySubject, store: FabricStorageBinding, request: Kibibyte, reference: NonEmptyStr, now: EpochSecs, term: ComputeSeatTermRequest, ceiling: Kibibyte) -> ComputeReservation {
+  match compute_seat_term_seconds_at(term: term, now: now) {
+    Absent => ComputeReservationRefused { detail: join(["the seat's term ends at or before the acquire's own instant ", to_string(value: now), ", so no seat is taken"], "") }
+    Present { value: term_seconds } => compute_seat_for(subject: subject, store: store, request: request, reference: reference, now: now, term_seconds: term_seconds, ceiling: ceiling)
+  }
+}
+
+fn compute_seat_for(subject: ComputeCapacitySubject, store: FabricStorageBinding, request: Kibibyte, reference: NonEmptyStr, now: EpochSecs, term_seconds: Nat, ceiling: Kibibyte) -> ComputeReservation {
   match fabric_seat_acquire(
     store: store,
     partition: subject.partition,

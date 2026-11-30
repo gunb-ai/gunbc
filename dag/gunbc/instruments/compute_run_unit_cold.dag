@@ -37,7 +37,7 @@ import gunbc.compute.compute_work_records { ComputeWorkRecords, compute_work_log
 import gunbc.compute.work_provider_local {
   ComputeLayout, compute_layout, compute_exec, ComputeExecOk, ComputeExecFailed,
   compute_build_command_argv, compute_operation_env, compute_run_unit, ComputeUnitRunExecuted, ComputeUnitRunRefused,
-  ComputeUnitStopObservationRefused,
+  ComputeUnitStopObservationRefused, ComputeUnitLeaseRefused, ComputeUnitLeaseSpentAtLaunch,
   ComputeUnitStopObservation, NoStopObservation, SccacheStatsAtStop, NoPathVirtualization, CheckoutAndTargetAtStablePaths,
   NoComputeDependency, compute_program, compute_summary_result_wire, compute_summary_peak_wire,
   compute_return_outputs, OutputsReturned, OutputsMismatch, compute_observe_toolchain, ToolchainObserved, ToolchainObservationRefused,
@@ -414,6 +414,8 @@ fn observe_unit_printenv(runtime_dir: FilePath, toolchain_homes: IsolatedJobTool
       ) {
         ComputeUnitRunRefused { cause: _ } => UnitPrintenvRefused { reason: "unit launch refused", text: "" }
         ComputeUnitStopObservationRefused { cause: _ } => UnitPrintenvRefused { reason: "unit launch refused", text: "" }
+        ComputeUnitLeaseRefused { cause: _ } => UnitPrintenvRefused { reason: "unit launch refused", text: "" }
+        ComputeUnitLeaseSpentAtLaunch { expires_at: _, now: _ } => UnitPrintenvRefused { reason: "unit launch refused", text: "" }
         ComputeUnitRunExecuted { run: unit_run } =>
           match unit_run.exec {
             ComputeExecOk { stdout, stderr: _ } => UnitPrintenvObserved {
@@ -645,6 +647,18 @@ fn cold_unit_run_at(runtime_dir: FilePath, toolchain_homes: IsolatedJobToolchain
                       CliWirePrintable {
                         bytes: join(["compute-run-unit-cold: stop observation refused: ", cause], ""),
                         exit: ExitFailure { code: 1, reason: "stop observation refused" },
+                      }
+                    // This instrument launches no leased unit, so neither lease arm is reachable from it; each is
+                    // still answered as itself rather than folded into another refusal.
+                    ComputeUnitLeaseRefused { cause: cause } =>
+                      CliWirePrintable {
+                        bytes: join(["compute-run-unit-cold: lease refused: ", cause], ""),
+                        exit: ExitFailure { code: 1, reason: "lease refused" },
+                      }
+                    ComputeUnitLeaseSpentAtLaunch { expires_at: e, now: n } =>
+                      CliWirePrintable {
+                        bytes: join(["compute-run-unit-cold: lease spent at launch (expires ", to_string(value: e), ", now ", to_string(value: n), ")"], ""),
+                        exit: ExitFailure { code: 1, reason: "lease spent at launch" },
                       }
                     ComputeUnitRunExecuted { run: unit_run } => {
                       let invoked = unit_was_invoked(summary: unit_run.summary)
