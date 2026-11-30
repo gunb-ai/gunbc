@@ -10396,6 +10396,10 @@ fn belt_git_step_refusal(step: String, outcome: BeltExecOutcome) -> ValidationRe
   }
 }
 
+fn belt_no_git_step_refusal() -> ValidationRefusalCause? {
+  none
+}
+
 fn belt_exec_stdout(outcome: BeltExecOutcome) -> String {
   match outcome {
     ExecOk { stdout } => trim(stdout)
@@ -10432,7 +10436,7 @@ fn belt_derive_pinned_oracle_commit(instance: HostDashboardInstance, contract: W
         match belt_git_step_refusal(step: "read-tree of the head", outcome: read) {
           Present { value: cause } => PinnedOracleDerivationRefused { cause: cause }
           Absent => {
-            let updated = fold(plans, init: none as ValidationRefusalCause?, f: fn(acc, plan) {
+            let updated = fold(plans, init: belt_no_git_step_refusal(), f: fn(acc, plan) {
               match acc {
                 Present { value: _ } => acc
                 Absent =>
