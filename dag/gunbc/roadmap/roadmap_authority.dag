@@ -9706,6 +9706,63 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       dispatch: dispatchable(),
       parent: in_project(project: "remote-build-bandwidth", contribution: "Stale seats on every host are released by the converge itself, so srv1 can rejoin the roster."),
     ),
+    // RESIDUE OF THE PR-2 RULING (option A, operator-confirmed 2026-11-30), tracked here as well as in the drop roster
+    // so it is found from the roadmap: gunbc.rung_drop.dedicated_kernel_dependency_build_on_the_shared_os.
+    roadmap_node(
+      identity: "rn_KRJPB36D8MVG4AB50S60YJNX7P",
+      id: "dedicated-kernel-dependency-build-in-the-vm",
+      owner: "fleet",
+      carriers: carrier(path: "dag/gunbc/rung_drop/dedicated_kernel_dependency_build_on_the_shared_os.dag"),
+      line: ticket(t: fields(
+        headline: "The seed build a dedicated-kernel request depends on runs inside the VM, and the shared-OS build drop is retired",
+        boundary: "Since the VM route landed, a dedicated-kernel remote compile runs its operation in a microVM (gunbc.compute.work_provider_local compute_select_realization, compute_spawn_in_vm) while its BuildGunbcBinaries dependency is a separate request at the provider's fixed build profile, gunbc.compute.work_provider_local compute_dependency_build_isolation -- the shared OS -- so cargo runs build.rs and proc macros from the requested tree on the serving host's kernel. That is the declared drop gunbc.rung_drop.dedicated_kernel_dependency_build_on_the_shared_os, bounded to requests under admitted client keys (the operator's own tree). The constant is what keeps the operation's key complete (compute_provide_dependent says why), so the fix is not to read the build profile from the request: it is a build realization the dedicated kernel can run, after which the provider's build profile for a dedicated-kernel request is the dedicated-kernel profile, as a function of the operation's own isolation, and the operation's key derivation states that function.",
+        displaced_cost: "A request that names DedicatedKernel to keep a tree's code off the host still runs that tree's build scripts on the host, so the guarantee holds for the operation and not for the closure; the receipt says so, and the guarantee a tenant would buy is not yet sold.",
+        first_slice: "A toolchain guest -- a guest image that carries the rust toolchain and the vendored dependency set the build needs with no network -- and compute_vm_guest_words admitting BuildGunbcBinaries over it, with the build's outputs read back from a writable output drive rather than the guest scratch. Then compute_dependency_build_isolation becomes a function of the operation's isolation, and the drop's standing flips to Retired citing that change. Target: gunbc.compute.work_provider_local compute_vm_guest_words and compute_dependency_build_isolation; gunbc.compute.vm VmSpec inputs.",
+        red_control: "A dedicated-kernel compile whose served receipt names its dependency build as realized by shared-os, which is green on the head that lands the VM route and must be red here; and a shared-os request whose dependency build is keyed and served exactly as before.",
+        out_of_scope: "the jailer (its trigger is a guest whose input is not the operator's own tree); guest network; RunClaims in the guest, which waits on a workspace root supplied at spawn (guest-workspace-root-supplied-at-spawn).",
+        handback: "The merged change; a dedicated-kernel compile served by srv4 whose receipt's dependency_build reads realized_by dedicated-kernel with an isolation that carries dedicated-kernel; and gunbc.rung_drop.dedicated_kernel_dependency_build_on_the_shared_os standing Retired by its trigger.",
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "vm-service", contribution: "A dedicated kernel holds for the whole closure a request consumes, not only for its last step."),
+    ),
+    // RESIDUE OF THE PR-2 CANONICAL-ENCODING RULING (lead, 2026-11-30): the encoding is canonical and injective, a repeat
+    // is refused only at the compute provider's door, and this row makes it unconstructible instead.
+    roadmap_node(
+      identity: "rn_NEFTSTW6SP8H66PYGZTD1C80YQ",
+      id: "isolation-profile-is-a-canonical-set",
+      owner: "fleet",
+      carriers: carrier(path: "dag/product/fabric/isolation.dag"),
+      line: ticket(t: fields(
+        headline: "An isolation profile is a canonical set with one constructor, so no key is ever derived from a repeated guarantee",
+        boundary: "Since the VM route landed, product.fabric.work isolation_material renders a profile's guarantees in the declared total order (product.fabric.isolation isolation_guarantee_rank), so one requirement written in two orders is one key, and the encoding is injective over the list. But IsolationProfile is still a struct over List<IsolationGuarantee> that any literal can build with a repeat. The only wall is a scan at one door: gunbc.compute.work_provider_local compute_isolation_admission runs product.fabric.isolation isolation_profile_canonicity before compute_provide derives a key, and refuses IsolationRequirementDuplicated. Every other route -- product.fabric.work derive_work_key and its callers first -- derives a distinct key from a repeat rather than refusing. That costs a cache miss, not a collision, so it is an efficiency gap and not a safety one; but it is a mechanically preventable class (rung 2) whose ceiling is structural impossibility (rung 4).",
+        displaced_cost: "A profile with a repeat silently keys apart from its twin on every route but one, so the store and the fabric each hold a second record of one requirement, and the one wall that refuses it is a scan someone must remember to call at each new door.",
+        first_slice: "IsolationProfile becomes a canonical set whose sole constructor sorts by isolation_guarantee_rank and refuses a duplicate, typed; the corpus's profile literals go through it (shared_kernel_sandbox_profile, dedicated_kernel_sandbox_profile, the provider's compute_*_isolation rows, the witnesses); derive_work_key and isolation_material stay total over a type that cannot hold a repeat. Then compute_isolation_admission and the IsolationRequirementDuplicated refusal arm are deleted: the lower-rung scan this row retires. Target: product.fabric.isolation IsolationProfile; gunbc.compute.work_provider_local compute_isolation_admission.",
+        red_control: "A profile literal that lists a guarantee twice, handed to the compiler as a fixture: on this row's head it is refused at construction, and on the head that lands the VM route it is accepted and refused only at compute_provide. Positive control: one requirement in two orders keys alike (test.claim.compute.work_request_witness one_isolation_requirement_in_two_orders_keys_alike_and_a_repeated_guarantee_refuses keeps its first half).",
+        out_of_scope: "a general Set carrier in std beyond what this one type needs; changing any label or the declared order, which would rekey every store.",
+        handback: "The merged change; the duplicate-literal fixture refused at construction; compute_isolation_admission and IsolationRequirementDuplicated gone from the corpus; the reordered-profile key claim still green.",
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "vm-service", contribution: "What a request requires of its executor has one spelling per requirement, so one requirement is one key on every route."),
+    ),
+    // RESIDUE OF THE PR-2 RUNCLAIMS RULING (lead, 2026-11-30): the guest admits the build's binary but has no workspace
+    // root, so a claim run stays refused in the dedicated kernel until the root is a declared fact supplied at spawn.
+    roadmap_node(
+      identity: "rn_YH53ZHT1R9CJS4N0131TVHZYAG",
+      id: "guest-workspace-root-supplied-at-spawn",
+      owner: "fleet",
+      carriers: carrier(path: "dag/gunbc/compute/work_provider_local.dag"),
+      line: ticket(t: fields(
+        headline: "A claim run in the dedicated kernel reads a workspace root supplied at spawn, evidenced by the source image's digest",
+        boundary: "Since the VM route landed, gunbc.compute.work_provider_local compute_vm_guest_words refuses RunClaims in the guest. The binary is no longer the reason: since gunbc#17300 the seed admits the staged build binary on its stamped build-slice identity, and in the guest it prints its freshness line against the source drive. What stops the run is the next step of `gunbc test`, which resolves the process workspace root (v1_compiler.cli_run workspace_root_resolve). The source drive is the commit's archived tree (compute_vm_stage_inputs), with no repository on it, and the guest receives no root at spawn. The seed's one spawn-root contract (gunbc.cli_run_workspace_root_scaffold gunbc_workspace_root_env_name) is a RELEASE LOCUS root: it requires the release tree receipt (release_locus_tree_receipt_name), whose installed_digest names an installed release. Writing one onto a source drive would make that receipt name two things, so the guest needs a fact of its own. Measured on a local guest run: with a root supplied (an experiment that reused the locus contract, not landed), the claim ran to its own verdict.",
+        displaced_cost: "A request that needs a claim run kept off the shared OS cannot get one: dedicated-kernel admits a compile only, so the claims a tenant would most want isolated -- wet ones over a requested tree -- run on the host kernel or not at all.",
+        first_slice: "A declared 'workspace root supplied at spawn' fact with its own carrier: the root's path, plus the evidence that the tree there is the one requested -- the source image's digest, computed by the provider when it stages the drive and checked by the seed against the tree it reads. The seed admits that carrier as the workspace root without a walk, and refuses it on a digest mismatch, typed. compute_vm_guest_words then admits RunClaims over compute_claim_argv with the guest's relative roots, and the wet witness runs one claim that holds and one that does not through the provider's VM seat. Target: gunbc.compute.work_provider_local compute_vm_guest_words and compute_vm_stage_inputs; the seed's workspace_root_resolve.",
+        red_control: "A RunClaims request under dedicated-kernel that is refused here on the head that lands the VM route, and runs to the claim's own verdict on this row's head: a false claim read back WorkFailed with exit 1, never success. Plus a spawn-supplied root whose digest does not match the tree it names, refused by the seed and not walked around.",
+        out_of_scope: "claim runs that read an affected-set window, which need the window on a drive of their own; reusing the release-locus receipt for the guest, which this row exists to avoid.",
+        handback: "The merged change; a claim that holds and a claim that does not, each run in a local guest through compute_spawn_in_vm_on, with their freshness lines and verdicts in the log; and the RunClaims refusal arm gone from compute_vm_guest_words.",
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "vm-service", contribution: "A dedicated kernel can run the claims a request asks for, not only its compile."),
+    ),
     // Layer 1: per host, each after the layer-0 rows its boundary names.
     roadmap_node(
       identity: "rn_7PI7X0MZSI49YIUB2NQ3SNTJW1",

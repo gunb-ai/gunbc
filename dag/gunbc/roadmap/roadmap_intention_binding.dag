@@ -1,9 +1,10 @@
 module gunbc.roadmap.roadmap_intention_binding
 
-import std.types { String, Int, Bool, List }
+import std.types { String, Int, Bool, List, Set, Map }
+import std.algebra { empty_map, map_insert, map_lookup, list_snoc_item }
 import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_display_key }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNode }
-import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, declared_roadmap_edges, nid }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNode, roadmap_parent_index, roadmap_parent_ids_in, roadmap_nodes_by_id, roadmap_nodes_with_id }
+import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, declared_roadmap_edges, nid, roadmap_node_id_set }
 
 // WHICH INTENTION A WORK ITEM SERVES, AND AT WHICH LAYER, AS DATA RATHER THAN PROSE (operator,
 // 2026-11-17: "move planning to more of a code based approach - a lot of the issues you refer to would
@@ -387,44 +388,113 @@ fn terminals_of(intention: DeclarationRef) -> List<RoadmapNodeId> {
   fold(intention_terminals, init: [], f: fn(acc, t) { if declaration_ref_display_key(ref: t.intention) == declaration_ref_display_key(ref: intention) { concat(acc, t.terminals) } else { acc } })
 }
 
-fn edges_parents_of(node: RoadmapNodeId) -> List<RoadmapNodeId> {
-  declared_roadmap_edges() |> filter(e => e.child == node) |> map(e => e.parent)
+// THE NODES ON A PATH TO AN INTENTION'S TERMINALS: every terminal and everything it reaches walking parent
+// edges, read from the prerequisite relation's one-pass index (gunbc.roadmap.roadmap_model
+// roadmap_parent_index) and collected once per intention, so a binding is answered by membership rather
+// than by a walk of its own over the whole edge list.
+type AncestorRound {
+  seen: Set<RoadmapNodeId>
+  next: List<RoadmapNodeId>
 }
 
-// A terminal reaches the node walking parent edges, bounded by the node count so the walk terminates.
-fn reaches_from(start: RoadmapNodeId, target: RoadmapNodeId, budget: Int) -> Bool {
-  if budget <= 0 { false } else {
-    if start == target { true } else {
-      any(edges_parents_of(node: start), p => reaches_from(start: p, target: target, budget: budget - 1))
+fn ancestor_round(parents: Map<String, List<RoadmapNodeId>>, frontier: List<RoadmapNodeId>, seen: Set<RoadmapNodeId>) -> AncestorRound {
+  fold(frontier, init: AncestorRound { seen: seen, next: [] }, f: fn(acc, n) {
+    fold(roadmap_parent_ids_in(parents: parents, node: n), init: acc, f: fn(r, p) {
+      if set_contains(r.seen, p) { r } else { AncestorRound { seen: set_insert(r.seen, p), next: list_snoc_item(xs: r.next, item: p) } }
+    })
+  })
+}
+
+// No budget: a round's frontier is exactly the ids that round added to `seen`, and every id is drawn from
+// the finite edge list, so the frontier is empty after at most as many rounds as there are distinct ids.
+fn ancestors_from(parents: Map<String, List<RoadmapNodeId>>, frontier: List<RoadmapNodeId>, seen: Set<RoadmapNodeId>) -> Set<RoadmapNodeId> {
+  if count(frontier) == 0 { seen } else {
+    let r = ancestor_round(parents: parents, frontier: frontier, seen: seen)
+    ancestors_from(parents: parents, frontier: r.next, seen: r.seen)
+  }
+}
+
+// A terminal is on its own path, so the walk starts with the terminals already seen.
+fn intention_reach(parents: Map<String, List<RoadmapNodeId>>, intention: DeclarationRef) -> Set<RoadmapNodeId> {
+  let terminals = terminals_of(intention: intention)
+  ancestors_from(parents: parents, frontier: terminals, seen: roadmap_node_id_set(ids: terminals))
+}
+
+// Every intention that declares terminals, keyed by intention_key's display key, each walked once.
+fn intention_reach_index(parents: Map<String, List<RoadmapNodeId>>) -> Map<String, Set<RoadmapNodeId>> {
+  let empty: Map<String, Set<RoadmapNodeId>> = empty_map()
+  fold(intention_terminals, init: empty, f: fn(acc, t) {
+    let key = declaration_ref_display_key(ref: t.intention)
+    match map_lookup(m: acc, key: key) {
+      Present { value: _ } => acc
+      Absent => map_insert(m: acc, key: key, value: intention_reach(parents: parents, intention: t.intention))
     }
+  })
+}
+
+// An intention with no terminals has no path, so none of its bindings is on one.
+fn binding_on_a_path_in(reach: Map<String, Set<RoadmapNodeId>>, b: IntentionBinding) -> Bool {
+  match map_lookup(m: reach, key: intention_key(b: b)) {
+    Absent => false
+    Present { value: on_path } => set_contains(on_path, b.node)
   }
 }
 
 fn binding_on_a_path(b: IntentionBinding) -> Bool {
-  any(terminals_of(intention: b.intention), t => reaches_from(start: t, target: b.node, budget: count(declared_roadmap_nodes())))
+  set_contains(intention_reach(parents: roadmap_parent_index(edges: declared_roadmap_edges()), intention: b.intention), b.node)
 }
 
 fn bindings_all_on_a_path() -> Bool {
-  all(roadmap_intention_bindings, b => binding_on_a_path(b: b))
+  let reach = intention_reach_index(parents: roadmap_parent_index(edges: declared_roadmap_edges()))
+  all(roadmap_intention_bindings, b => binding_on_a_path_in(reach: reach, b: b))
+}
+
+// The bindings naming each node, one pass over the rows, so a parent's bindings are a lookup.
+fn bindings_by_node(rows: List<IntentionBinding>) -> Map<String, List<IntentionBinding>> {
+  let empty: Map<String, List<IntentionBinding>> = empty_map()
+  fold(rows, init: empty, f: fn(acc, b) {
+    match map_lookup(m: acc, key: b.node as String) {
+      Present { value: bs } => map_insert(m: acc, key: b.node as String, value: list_snoc_item(xs: bs, item: b))
+      Absent => map_insert(m: acc, key: b.node as String, value: [b])
+    }
+  })
+}
+
+fn bindings_of_node(index: Map<String, List<IntentionBinding>>, node: RoadmapNodeId) -> List<IntentionBinding> {
+  match map_lookup(m: index, key: node as String) {
+    Absent => []
+    Present { value: bs } => bs
+  }
 }
 
 // Layer order: a bound parent is never at a higher layer than its bound child of the same intention.
 fn binding_layer_order_holds() -> Bool {
+  let parents = roadmap_parent_index(edges: declared_roadmap_edges())
+  let bound = bindings_by_node(rows: roadmap_intention_bindings)
   all(roadmap_intention_bindings, b =>
-    all(edges_parents_of(node: b.node), p =>
-      all(filter(roadmap_intention_bindings, o => o.node == p && intention_key(b: o) == intention_key(b: b)), o => o.layer <= b.layer)))
+    all(roadmap_parent_ids_in(parents: parents, node: b.node), p =>
+      all(filter(bindings_of_node(index: bound, node: p), o => intention_key(b: o) == intention_key(b: b)), o => o.layer <= b.layer)))
+}
+
+// Every row names exactly one declared node: none is an unbound name, two are an ambiguous one. The
+// declarations are indexed once by id (gunbc.roadmap.roadmap_model roadmap_nodes_by_id), which keeps
+// every declaration of an id, so both refusals survive the lookup.
+fn bindings_all_have_nodes_in(rows: List<IntentionBinding>, nodes: List<RoadmapNode>) -> Bool {
+  let index = roadmap_nodes_by_id(nodes: nodes)
+  all(rows, b => count(roadmap_nodes_with_id(index: index, id: b.node)) == 1)
 }
 
 fn binding_has_node(b: IntentionBinding) -> Bool {
-  count(filter(declared_roadmap_nodes(), n => n.node == b.node)) == 1
+  bindings_all_have_nodes_in(rows: [b], nodes: declared_roadmap_nodes())
 }
 
 fn bindings_all_have_nodes() -> Bool {
-  all(roadmap_intention_bindings, b => binding_has_node(b: b))
+  bindings_all_have_nodes_in(rows: roadmap_intention_bindings, nodes: declared_roadmap_nodes())
 }
 
 fn binding_nodes_unique() -> Bool {
-  all(roadmap_intention_bindings, b => count(filter(roadmap_intention_bindings, o => o.node == b.node)) == 1)
+  let index = bindings_by_node(rows: roadmap_intention_bindings)
+  all(roadmap_intention_bindings, b => count(bindings_of_node(index: index, node: b.node)) == 1)
 }
 
 fn binding_layers_nonnegative() -> Bool {
@@ -451,5 +521,6 @@ fn bindings_at_layer(intention: DeclarationRef, layer: Int) -> List<IntentionBin
 }
 
 fn bound_nodes_without_binding() -> List<RoadmapNode> {
-  filter(declared_roadmap_nodes(), n => count(filter(roadmap_intention_bindings, b => b.node == n.node)) == 0)
+  let index = bindings_by_node(rows: roadmap_intention_bindings)
+  filter(declared_roadmap_nodes(), n => count(bindings_of_node(index: index, node: n.node)) == 0)
 }
