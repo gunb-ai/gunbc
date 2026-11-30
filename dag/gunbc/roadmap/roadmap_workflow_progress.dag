@@ -37,6 +37,10 @@ import gunbc.roadmap.roadmap_provider_events {
   provider_execution_terminality,
   parse_codex_jsonl,
 }
+import gunbc.harness.harness_session_recovery {
+  SessionRecovery, SessionRecoveryNone, SessionRecoveryPending, SessionRecoveryRequestPending, SessionRecoveryMalformed, SessionRecoveryUnreadable,
+  session_recovery_of_stream,
+}
 import gunbc.harness.harness_throughput { HarnessRoundLedger, RoundsUnobserved, throughput_cell_text, harness_throughput_from_ledger, harness_round_ledger_from_events }
 import gunbc.roadmap.roadmap_review_role { CriterionReviewEvidence }
 import gunbc.roadmap.roadmap_review_function { ReviewReport }
@@ -481,12 +485,53 @@ fn workflow_provider_from_observed(
       ], ""),
     }
   } else {
-    provider_execution_reconcile_process(
-      provider: provider_execution_state(
+    provider_execution_with_session_standing(
+      parsed: provider_execution_state(
         parsed: parse_codex_jsonl(text: evidence.provider_events),
       ),
+      recovery: session_recovery_of_stream(content: evidence.provider_events),
       process: evidence.process,
     )
+  }
+}
+
+// A SESSION THAT STILL STANDS HAS NOT ENDED, so its worker's exit is not the provider's terminal evidence.
+// A round the front could not serve (turn.request_pending) or an unexplained engine refusal awaiting its
+// resume (turn.recovery_needed) makes the worker take its refusal exit, by design: the session stands and the
+// belt re-delivers or resumes it. Read through provider_execution_reconcile_process alone, that non-zero exit
+// over a non-terminal stream became ProviderFailed, which is terminal, so capture was owed on a session the
+// continuation was about to re-deliver (and while the reader refused turn.request_pending, the whole stream
+// refused instead, which hid it). Whether a session stands is the harness's one fold
+// (gunbc.harness.harness_session_recovery session_recovery_of_stream), the same reading the continuation
+// decides on: standing keeps the provider open, a completed round clears it and the exit reconciles as
+// before, and an unreadable record refuses rather than guessing either way.
+fn provider_execution_with_session_standing(
+  parsed: ProviderExecutionState,
+  recovery: SessionRecovery,
+  process: WorkerProcessEvidence,
+) -> ProviderExecutionState {
+  match recovery {
+    SessionRecoveryNone => provider_execution_reconcile_process(provider: parsed, process: process)
+    SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: n, wakes_made: _, last_delivery_at: _, resumable: _, interrupted_calls: _, resume_round: round } =>
+      provider_session_standing(parsed: parsed, activity: join(["request pending at round ", to_string(round), " · re-delivery owed (", to_string(n), " so far)"], ""))
+    SessionRecoveryPending { causes: _, resumes_made: _, wakes_made: _, interrupted_calls: _, resume_round: round } =>
+      provider_session_standing(parsed: parsed, activity: join(["recovery needed at round ", to_string(round), " · resume owed"], ""))
+    SessionRecoveryMalformed { mismatch } =>
+      ProviderEventsRefused { activity: "session recovery record malformed", detail: mismatch }
+    SessionRecoveryUnreadable { detail } =>
+      ProviderEventsRefused { activity: "session recovery record unreadable", detail: detail }
+  }
+}
+
+// A standing session reads as still running unless its own stream already says something stronger: a
+// turn.failed or provider error stays failed, and a refused stream stays refused.
+fn provider_session_standing(parsed: ProviderExecutionState, activity: String) -> ProviderExecutionState {
+  match provider_execution_terminality(state: parsed) {
+    TerminalityNotStarted => ProviderRunning { activity: activity }
+    TerminalityWorking => ProviderRunning { activity: activity }
+    TerminalityCompleted { activity: _ } => parsed
+    TerminalityRefused => parsed
+    TerminalityEventsRefused => parsed
   }
 }
 

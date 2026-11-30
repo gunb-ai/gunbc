@@ -1,7 +1,7 @@
 module test.claim.roadmap.roadmap_belt_obligation_witness
 
 import std.optional { Present, Absent }
-import std.types { Bool, String, List, NonEmptyStr }
+import std.types { Bool, String, List, NonEmptyStr, Int }
 import gunbc.roadmap.roadmap_workflow_stage {
   WorkflowSegment, WorkflowSegmentKind, WorkflowSegmentState,
   SubmissionWorkflowSegment, VerificationWorkflowSegment, PublicationWorkflowSegment, ReviewWorkflowSegment, GoalAuditWorkflowSegment,
@@ -20,10 +20,10 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_prior_attempt_recovery_from_exact,
 }
 import gunbc.roadmap.roadmap_provider_events { parse_codex_jsonl, provider_execution_state }
-import gunbc.roadmap.roadmap_workflow_progress { provider_execution_reconcile_process }
+import gunbc.roadmap.roadmap_workflow_progress { provider_execution_with_session_standing }
 import gunbc.worker_lifecycle { WorkerProcessExited }
 import gunbc.harness.harness_session_recovery {
-  session_event_request_pending, session_event_request_redelivered, PendingUpstreamBusy, SessionValidated,
+  session_event_request_pending, session_event_request_redelivered, PendingUpstreamBusy, SessionValidated, session_recovery_of_stream,
   SessionRecovery, SessionRecoveryNone, SessionRecoveryRequestPending,
 }
 import extdeps.filesystem.filesystem_io { FilesystemExactPathRead }
@@ -188,27 +188,31 @@ fn lab_stream_text(completed: Bool) -> String {
   concat(join(lab_redelivered_stream_lines(completed: completed), "\n"), "\n")
 }
 
-fn lab_stream_outstanding(completed: Bool) -> String {
-  let provider = provider_execution_reconcile_process(
-    provider: provider_execution_state(parsed: parse_codex_jsonl(text: lab_stream_text(completed: completed))),
-    process: WorkerProcessExited { exit_code: 0, last_command: "" },
+fn lab_stream_outstanding(completed: Bool, exit_code: Int) -> String {
+  let text = lab_stream_text(completed: completed)
+  let provider = provider_execution_with_session_standing(
+    parsed: provider_execution_state(parsed: parse_codex_jsonl(text: text)),
+    recovery: session_recovery_of_stream(content: text),
+    process: WorkerProcessExited { exit_code: exit_code, last_command: "" },
   )
   keys(kinds: belt_attempt_outstanding(provider: provider, segments: segments(submission: WorkflowSegmentPending, verification: WorkflowSegmentPending, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
 }
 
 test fn a_redelivered_round_that_completed_owes_its_capture_and_is_not_resumed() -> Bool {
   let recovery = belt_prior_attempt_recovery_from_exact(exact: FilesystemExactPathRead { path: "provider-events.jsonl", content: lab_stream_text(completed: true) })
-  lab_stream_outstanding(completed: true) == "capture" && (match recovery {
+  lab_stream_outstanding(completed: true, exit_code: 0) == "capture" && (match recovery {
     SessionRecoveryNone => true
     _ => false
   })
 }
 
-// THE CONTROL: a pending round that has not completed still stands pending (the continuation re-delivers
-// it) and owes no capture, so admitting the lifecycle types did not turn a waiting session terminal.
+// THE CONTROL: the same stream without its terminal event still stands pending (the continuation re-delivers
+// it) and owes no capture, whether the worker took its refusal exit (1, as the lab's pending workers did:
+// ...+worker+71564acc...+exit-code+exited+1) or exited 0. RED once the lifecycle lines became readable and
+// the exit was read alone: exit 1 over a non-terminal stream read ProviderFailed, which owes capture.
 test fn a_pending_round_without_a_completion_owes_nothing_and_stays_pending() -> Bool {
   let recovery = belt_prior_attempt_recovery_from_exact(exact: FilesystemExactPathRead { path: "provider-events.jsonl", content: lab_stream_text(completed: false) })
-  (match recovery {
+  lab_stream_outstanding(completed: false, exit_code: 1) == "" && lab_stream_outstanding(completed: false, exit_code: 0) == "" && (match recovery {
     SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: n, wakes_made: _, last_delivery_at: _, resumable: r, interrupted_calls: _, resume_round: round } => n == 1 && r && round == 46
     _ => false
   })

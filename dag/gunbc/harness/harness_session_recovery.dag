@@ -319,7 +319,17 @@ fn session_lifecycle_event_type_word(t: SessionLifecycleEventType) -> String {
   }
 }
 
+// THE READABLE SET, and the one decode from a wire word: a reader that admits a lifecycle line asks this
+// and nothing else, so a type is readable exactly when it is a member here. The set is authored beside the
+// exhaustive spelling above because the substrate has no enumeration of a closed type's variants yet; the
+// conformance claim test.claim.harness_session_recovery_witness
+// every_lifecycle_variant_is_written_and_read_through_the_one_set forces a new variant into the witness
+// (its per-variant writer line is an exhaustive match) and fails when this set omits it.
 data session_lifecycle_event_types: List<SessionLifecycleEventType> = [LifecycleRecoveryNeeded, LifecycleResumed, LifecycleRequestPending, LifecycleRequestRedelivered]
+
+fn session_lifecycle_event_type_of_word(word: String) -> SessionLifecycleEventType? {
+  (session_lifecycle_event_types |> filter(t => session_lifecycle_event_type_word(t: t) == word)).first()
+}
 
 fn session_cause_text(round: Int, refusal: UnexplainedEngineRefusal) -> String {
   join([
@@ -732,6 +742,14 @@ fn session_recovery_event_of_line(line: String) -> SessionRecoveryEvent {
 // session ended exactly as it was before this slice: an unreadable stream can lose a resume, it
 // cannot manufacture one. A line that CLAIMS to be a recovery event and cannot be read in full is
 // not that: it is Malformed, and the decision refuses on it.
+// THE RECOVERY STANDING OF ONE EVENT STREAM'S TEXT: the lines the worker wrote, blank lines dropped, through
+// the one fold. The continuation (gunbc.roadmap.roadmap_belt_actuate belt_prior_attempt_recovery_from_exact)
+// and the workflow progress (gunbc.roadmap.roadmap_workflow_progress) both read a session's standing here, so
+// "does this session still stand" has one answer for the decision to re-deliver and the decision to capture.
+fn session_recovery_of_stream(content: String) -> SessionRecovery {
+  session_recovery_of_events(lines: split(s: content, delimiter: "\n") |> filter(l => trim(l) != ""))
+}
+
 fn session_recovery_of_events(lines: List<String>) -> SessionRecovery {
   let events = lines |> map(l => session_recovery_event_of_line(line: l))
   let malformed = events |> flat_map(e => match e {
