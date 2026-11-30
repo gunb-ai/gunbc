@@ -7501,23 +7501,26 @@ fn emit_specific_import_use_lines(import_module: String, mod_name: String, filte
     |> filter(n => !import_name_resolves_to_host_realized_kernel_scalar(name: n, module_env: module_env)
       || imported_name_is_resource_declaration(name: n, import_module: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index))
     |> filter(n => !import_name_is_kernel_grounded_constructor(name: n, import_module: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)))
-  let marker_type_names = unique_strings(items: deduped_names |> filter(n =>
-    (type_position_names |> any(name => name == n)) &&
-    match module_env {
-      Present { value: env } => is_phantom_unit_variant_type_arg(env: env, variant_name: n)
-      Absent => false
-    }
+  // A declared resource is a Rust type even when another module declares a variant of the same name.
+  let direct_type_names = unique_strings(items: deduped_names |> filter(n =>
+    (is_known_variant(variant_to_enum: emit_info.variant_to_enum, name: n) &&
+      imported_name_is_resource_declaration(name: n, import_module: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)) ||
+    ((type_position_names |> any(name => name == n)) &&
+      match module_env {
+        Present { value: env } => is_phantom_unit_variant_type_arg(env: env, variant_name: n)
+        Absent => false
+      })
   ))
-  let non_marker_names = deduped_names |> filter(n => marker_type_names |> all(name => name != n))
+  let remaining_names = deduped_names |> filter(n => direct_type_names |> all(name => name != n))
   if deduped_names |> count == 0 {
     []
   } else {
     let import_module_enums = import_module_enum_scope(import_module: import_module, registry: registry, type_summaries: type_summaries, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum)
-    let imported_enums = non_marker_names |> filter(n => import_module_enums |> any(e => e == n))
+    let imported_enums = remaining_names |> filter(n => import_module_enums |> any(e => e == n))
     let classifications = deduped_names |> fold(init: empty_map(), f: (acc, n) =>
       map_insert(acc, n, classify_import_name(n: n, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums))
     )
-    let top_level = non_marker_names |> filter(n =>
+    let top_level = remaining_names |> filter(n =>
       if import_name_is_graph_type(n: n, classifications: classifications, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
         true
       } else if is_known_variant(variant_to_enum: emit_info.variant_to_enum, name: n) {
@@ -7528,7 +7531,7 @@ fn emit_specific_import_use_lines(import_module: String, mod_name: String, filte
         false
       } else { true }
     )
-    let all_parents = non_marker_names |> map(n =>
+    let all_parents = remaining_names |> map(n =>
       import_name_variant_parent(n: n, classifications: classifications, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums)
     ) |> filter(p => p != "")
     let parent_list = unique_strings(items: all_parents)
@@ -7552,7 +7555,7 @@ fn emit_specific_import_use_lines(import_module: String, mod_name: String, filte
       } else { true }
     )
     let direct_names = unique_strings(items: deduped_names |> filter(n =>
-      (marker_type_names |> any(name => name == n)) || (non_variant_top |> any(name => name == n))))
+      (direct_type_names |> any(name => name == n)) || (non_variant_top |> any(name => name == n))))
 
     let local_parent_names = parent_list |> filter(p =>
       deduped_names |> any(n =>
@@ -19403,8 +19406,8 @@ fn emit_exit_arm(prop: Node, result_fields: List<ShellResultField>, source_indic
 fn emit_shell_call(op_name: String, transport: Node, registry: Map<String, ItemInfo>, depth: Int, result_fields: List<ShellResultField>, op_node: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
   let argv = transport.children
   let optional_params = op_node.params
-    |> filter(p => param_node_type_expr(n: p).return_cardinality == CardOptional)
-    |> fold(init: empty_map(), f: (acc, p) => map_insert(acc, param_node_name_at(n: p, source_indices: source_indices), true))
+    |> fold(init: empty_map(), f: (acc, p) => map_insert(acc, param_node_name_at(n: p, source_indices: source_indices),
+      param_node_type_expr(n: p).return_cardinality == CardOptional))
   let argv_scope = shell_argv_emit_scope(env: env, registry: registry)
   let has_stdin = match transport_stdin(t: transport, source_indices: source_indices) {
     Present { value: _ } => true
@@ -19596,16 +19599,22 @@ fn emit_shell_argv_element(arg: Node, optional_params: Map<String, Bool>, regist
       let args = parts |> flat_map(p => match p {
         Text { value: _ } => []
         Interpolation { expr: e } => {
-          let name = expr_var_name_at(texpr: e, source_indices: source_indices)
-          let var_name = emit_ident(name: name, target: Rust)
+          let name = match e.expr_data {
+            ExprVar { binding_kind: _ } => expr_var_name_at(texpr: e, source_indices: source_indices)
+            _ => ""
+          }
+          let value_expr = match map_get(optional_params, name) {
+            Present { value: _ } => emit_ident(name: name, target: Rust)
+            Absent => emit_typed_expr(texpr: e, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
+          }
           let is_opt = is_optional_typed_expr(e: e) || match map_get(optional_params, name) {
-            Present { value: _ } => true
+            Present { value: optional } => optional
             Absent => false
           }
           if is_opt {
-            [concat(var_name, ".as_deref().unwrap_or(\"\")")]
+            [concat(value_expr, ".as_deref().unwrap_or(\"\")")]
           } else {
-            [var_name]
+            [value_expr]
           }
         }
       })
@@ -19614,15 +19623,21 @@ fn emit_shell_argv_element(arg: Node, optional_params: Map<String, Bool>, regist
     }
     ExprVar { binding_kind: _ } => {
       let name = expr_var_name_at(texpr: arg, source_indices: source_indices)
-      let var_name = emit_ident(name: name, target: Rust)
+      // A service input is a Rust parameter. A closed DAG data declaration
+      // has the accessor emitted by the ordinary typed expression renderer.
+      let var_name = match map_get(optional_params, name) {
+        Present { value: _ } => emit_ident(name: name, target: Rust)
+        Absent => emit_typed_expr(texpr: arg, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
+      }
       let is_opt = is_optional_typed_expr(e: arg) || match map_get(optional_params, name) {
-        Present { value: _ } => true
+        Present { value: optional } => optional
         Absent => false
       }
       if is_opt {
         emit_rust_dag_string_to_host_via_seam(dag_expr: concat(var_name, ".as_deref().unwrap_or(\"\")"))
       } else {
-        emit_rust_dag_string_to_host_via_seam(dag_expr: var_name)
+        // Command copies the word. Keep the service input available to later argv or stdin.
+        emit_rust_dag_string_to_host_via_seam(dag_expr: concat("&", var_name))
       }
     }
     _ =>

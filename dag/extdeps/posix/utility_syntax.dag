@@ -1,0 +1,27 @@
+module extdeps.posix.utility_syntax
+
+import std.types { NonEmptyStr, String }
+import std.decl_ref { decl_ref }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import extdeps.uri { Uri, Https }
+
+data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
+  uri: Uri { scheme: Https, locator: "pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap12.html" }
+}
+
+data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef { declaration: decl_ref(module_path: "extdeps.posix.utility_syntax", decl_name: "separate_option_argument") },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [],
+}
+
+// The receiving utility's manual supplies the meaning and the accepted spelling.
+type UtilityFlagSpelling { spelling: NonEmptyStr, authority: ExternalAuthority }
+type UtilityValueOptionSpelling { spelling: NonEmptyStr, authority: ExternalAuthority }
+
+data short_option_prefix: NonEmptyStr = "-"
+
+// XBD 12.1 and 12.2, guideline 6. The option-argument occupies its own argv element.
+fn separate_option_argument(option: UtilityValueOptionSpelling, argument: String) -> List<String> {
+  [option.spelling as String, argument]
+}

@@ -171,6 +171,7 @@ pub(crate) use witness_gates::*;
 mod inert_carrier;
 pub(crate) use inert_carrier::*;
 mod external_authority;
+mod transport_word;
 pub(crate) use external_authority::*;
 mod class_b_census;
 pub(crate) use class_b_census::*;
@@ -27719,9 +27720,18 @@ pub fn parse_extdeps_module_items(
 /// (`std.operation_argv`): the binding vocabulary is the operation's own
 /// `input { .. }` block, never a fixed list the seed happens to know.
 pub struct OperationArgvDeclaration {
+    source: ExtdepsParsedModule,
     pub argv: Rc<im::Vector<Rc<crate::v1_std_core::Node>>>,
     pub declared_inputs: Vec<(String, Option<Rc<crate::v1_std_core::Node>>)>,
     pub source_indices: Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+}
+
+impl OperationArgvDeclaration {
+    pub(crate) fn static_argument(&self, node: &Rc<crate::v1_std_core::Node>) -> Option<String> {
+        transport_word::word(&self.source, node, |name| {
+            self.declared_inputs.iter().any(|(input, _)| input == name)
+        })
+    }
 }
 
 fn operation_declared_inputs(
@@ -27747,7 +27757,7 @@ pub fn shell_transport_operation_declaration(
     service: &str,
     operation: &str,
 ) -> Option<OperationArgvDeclaration> {
-    let (_module, items, source_indices) = parse_extdeps_module_items(path);
+    let (module, items, source_indices) = parse_extdeps_module_items(path);
     for item in items.iter() {
         if item.name != service {
             continue;
@@ -27774,6 +27784,7 @@ pub fn shell_transport_operation_declaration(
                 return None;
             }
             return Some(OperationArgvDeclaration {
+                source: (module.clone(), items.clone(), source_indices.clone()),
                 argv: eff.children.clone(),
                 declared_inputs: operation_declared_inputs(op, &source_indices),
                 source_indices,
@@ -27999,6 +28010,7 @@ fn extdeps_argv_expr_token(
     node: &Rc<crate::v1_std_core::Node>,
     source_indices: &Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
     located: &str,
+    static_word: &impl Fn(&Rc<crate::v1_std_core::Node>) -> Option<String>,
 ) -> String {
     use crate::v1_interpreter::{expr_data_form_name, literal_value_form_name};
     use crate::v1_std_core::{expr_var_name_at, ExprData, StringPart};
@@ -28015,6 +28027,9 @@ fn extdeps_argv_expr_token(
             }
         },
         ExprData::ExprVar { .. } => {
+            if let Some(word) = static_word(node) {
+                return word;
+            }
             let name = expr_var_name_at(node.clone(), source_indices.clone());
             if name.is_empty() {
                 node.name.clone()
@@ -28027,14 +28042,20 @@ fn extdeps_argv_expr_token(
             for part in crate::v1_compiler_emit::extract_string_interp_parts(node.clone()).iter() {
                 match part.as_ref() {
                     StringPart::Text { value } => out.push_str(value),
-                    StringPart::Interpolation { expr } => {
-                        out.push_str(&extdeps_argv_expr_token(expr, source_indices, located))
-                    }
+                    StringPart::Interpolation { expr } => out.push_str(&extdeps_argv_expr_token(
+                        expr,
+                        source_indices,
+                        located,
+                        static_word,
+                    )),
                 }
             }
             out
         }
         other => {
+            if let Some(word) = static_word(node) {
+                return word;
+            }
             eprintln!(
                 "[extdeps-argv-unprojectable] {located}: `{}` expression has no argv token \
                  projection; the census token is empty and matches no policy predicate",
@@ -28184,7 +28205,8 @@ pub fn extdeps_shape_transport_policy_module_facts(
     };
 
     let path = source_path_for_module_path(module_path.to_string());
-    let (_module, items, source_indices) = parse_extdeps_module_items(&path);
+    let source = parse_extdeps_module_items(&path);
+    let (_, items, source_indices) = source.clone();
 
     let mut argv_facts: Vec<ExtdepsArgvFactRaw> = Vec::new();
     let mut input_facts: Vec<ExtdepsInputFactRaw> = Vec::new();
@@ -28214,11 +28236,20 @@ pub fn extdeps_shape_transport_policy_module_facts(
                 } else {
                     "Shell"
                 };
+            let inputs = operation_declared_inputs(op, &source_indices);
             for (idx, arg) in eff.children.iter().enumerate() {
                 let token = extdeps_argv_expr_token(
                     arg,
                     &source_indices,
                     &format!("{module_path} `{}.{}` argv[{idx}]", item.name, op.name),
+                    &|node| {
+                        if idx == 0 {
+                            return None;
+                        }
+                        transport_word::word(&source, node, |name| {
+                            inputs.iter().any(|(input, _)| input == name)
+                        })
+                    },
                 );
                 argv_facts.push(ExtdepsArgvFactRaw {
                     module_path: module_path.to_string(),
