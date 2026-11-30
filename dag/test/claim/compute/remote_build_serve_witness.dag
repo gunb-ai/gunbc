@@ -41,7 +41,7 @@ import gunbc.compute.unit_bounds { compute_grant_unit_properties, compute_unit_l
 import gunbc.fleet.fleet_known_hosts_anchor { fleet_leg_wall_deadline, HostBuildLeg }
 import extdeps.systemd { RuntimeMaxSecProperty }
 import extdeps.systemd.systemd_run { NamedUnitSetting, SystemdRunProperty }
-import extdeps.languages.json.emit { JsonString }
+import extdeps.languages.json.emit { JsonString, JsonValue }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member, JsonMemberFound }
 import gunbc.compute.work_provider_local { ProvideAttached, ProvideFresh, HostRecordWritten }
 import extdeps.ssh.keys { ssh_key_blob_sha256_fingerprint, authorized_key_entry_line }
@@ -337,18 +337,35 @@ test fn a_dedicated_kernel_compile_is_admitted_and_a_dedicated_kernel_claim_run_
 
 // THE SERVED RECEIPT SAYS WHAT RAN WHERE. A dedicated-kernel compile's receipt names its own realization as the
 // dedicated kernel and its dependency build as a separate request -- its identity, the provider's build profile and
-// the shared OS -- so a reader never infers that the build ran in the VM. RED against a join that stamps the
-// operation's realization on the build, or omits the build.
+// the shared OS -- so a reader never infers that the build ran in the VM. Read back through the parser rather than
+// substring-matched, as the serve_binary member is. RED against a join that stamps the operation's realization on
+// the build, or omits the build.
 test fn a_dedicated_kernel_receipt_names_its_dependency_build_as_a_shared_os_request() -> Bool {
   match remote_build_decode_request(text: concat("remote-build-v2 ", w_commit_hex, " id bundle dedicated-kernel compile dag/x.dag")) {
     RemoteBuildRequestRefused { cause: _ } => false
     RemoteBuildWorkDecoded { work } =>
       match remote_build_receipt_joined(document: "{\"ending\":\"succeeded\"}", join: remote_build_realization_join(work: work, dependency: Present { value: "build-identity-hex" })) {
         ReceiptRefused { cause: _ } => false
-        ReceiptAugmented { document } =>
-          document.contains("\"realization\":{\"isolation\":\"isolation:fresh-writable-root,dedicated-kernel\",\"realized_by\":\"dedicated-kernel\"}")
-            && document.contains("\"dependency_build\":{\"identity\":\"build-identity-hex\",\"isolation\":\"isolation:fresh-writable-root\",\"realized_by\":\"shared-os\"}")
+        ReceiptAugmented { document } => match parse_json_document(s: document) {
+          JsonDocumentUnreadable { gap: _ } => false
+          JsonDocumentParsed { value: doc } =>
+            w_member_string_is(doc: doc, outer: "realization", inner: "isolation", expected: "isolation:fresh-writable-root,dedicated-kernel")
+              && w_member_string_is(doc: doc, outer: "realization", inner: "realized_by", expected: "dedicated-kernel")
+              && w_member_string_is(doc: doc, outer: "dependency_build", inner: "identity", expected: "build-identity-hex")
+              && w_member_string_is(doc: doc, outer: "dependency_build", inner: "isolation", expected: "isolation:fresh-writable-root")
+              && w_member_string_is(doc: doc, outer: "dependency_build", inner: "realized_by", expected: "shared-os")
+        }
       }
+  }
+}
+
+fn w_member_string_is(doc: JsonValue, outer: String, inner: String, expected: String) -> Bool {
+  match json_object_unique_member(v: doc, key: outer) {
+    JsonMemberFound { value: o } => match json_object_unique_member(v: o, key: inner) {
+      JsonMemberFound { value: JsonString { value: s } } => s == expected
+      _ => false
+    }
+    _ => false
   }
 }
 
