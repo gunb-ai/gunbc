@@ -28,7 +28,11 @@ import gunbc.compute.remote_build_serve {
 import gunbc.compute.compute_request_spool {
   ComputeRequestEnvelopeDecoded, ComputeRequestEnvelopeRefused, compute_request_envelope_decode, compute_request_key_names_work,
   compute_request_store, compute_request_fetch_argv, compute_request_ceiling,
+  compute_request_source_git_dir, compute_request_source_probe_args, compute_request_source_standing,
+  SourceHoldsCommit, SourceLacksCommit, SourceUnreadable,
 }
+import gunbc.compute.work_provider_local { ComputeExecOk, ComputeExecFailed, compute_exec }
+import gunbc.roadmap.roadmap_execution_contract { GitWorkspaceCapability, dispatch_capability_program }
 
 // ── THE COMPUTE-REQUEST DRAIN: THE SERVING ACCOUNT ANSWERS A LOCAL REQUEST ─────────────────────────────
 //
@@ -108,15 +112,27 @@ fn compute_request_answer_for(serving: HostDashboardInstance, requester: HostDas
       if !compute_request_key_names_work(key: key, work: envelope.work) {
         remote_build_serve_answer(ending: ServeRequestRefused, text: concat("compute-request: the entry key names a different commit or request id than its words: ", key.name as String))
       } else {
-        match remote_build_launch_clock() {
-          LaunchClockUnreadable { detail } => remote_build_serve_answer(ending: ServeHostCannotServe, text: concat("compute-request: the drain cannot read its clock to bound the request: ", detail))
-          LaunchClockAt { at: now } =>
-            remote_build_serve_fetched(
-              instance: serving,
-              work: envelope.work,
-              wall: compute_request_wall(filed_at: envelope.filed_at, now: now),
-              fetch_argv: compute_request_fetch_argv(requester: requester, work: envelope.work),
-            )
+        let source = compute_request_source_git_dir(requester: requester)
+        let probe = match compute_exec(program: dispatch_capability_program(environment: serving.execution_environment, cap: GitWorkspaceCapability), workdir: serving.repo_root as String, args: compute_request_source_probe_args(source: source, work: envelope.work)) {
+          ComputeExecOk { stdout: _, stderr } => compute_request_source_standing(exit_code: 0, stderr: stderr)
+          ComputeExecFailed { exit_code, stdout: _, stderr } => compute_request_source_standing(exit_code: exit_code, stderr: stderr)
+        }
+        match probe {
+          SourceLacksCommit { detail } =>
+            remote_build_serve_answer(ending: ServeRequestRefused, text: join(["compute-request: the commit is not in the requesting instance's object store ", source as String, ": ", detail], ""))
+          SourceUnreadable { exit_code, detail } =>
+            remote_build_serve_answer(ending: ServeHostCannotServe, text: join(["compute-request: the requesting instance's object store ", source as String, " could not be read (git exit ", to_string(value: exit_code), "): ", detail], ""))
+          SourceHoldsCommit =>
+            match remote_build_launch_clock() {
+              LaunchClockUnreadable { detail } => remote_build_serve_answer(ending: ServeHostCannotServe, text: concat("compute-request: the drain cannot read its clock to bound the request: ", detail))
+              LaunchClockAt { at: now } =>
+                remote_build_serve_fetched(
+                  instance: serving,
+                  work: envelope.work,
+                  wall: compute_request_wall(filed_at: envelope.filed_at, now: now),
+                  fetch_argv: compute_request_fetch_argv(requester: requester, work: envelope.work),
+                )
+            }
         }
       }
   }

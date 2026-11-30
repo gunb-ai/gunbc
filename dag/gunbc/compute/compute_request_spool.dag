@@ -8,7 +8,7 @@ import std.nat { nat_to_decimal_string }
 import std.checked_arithmetic { checked_int_to_nat }
 import extdeps.clock { clock_unix_millis_read, epoch_secs_of_millis, ClockUnixMillisObserved, ClockUnixMillisRefused }
 import extdeps.tools.sleep
-import extdeps.git { git_non_bare_git_dir, git_dir_fetch_source_grant, git_local_fetch_upload_pack_command }
+import extdeps.git { git_non_bare_git_dir, git_dir_fetch_source_grant, git_local_fetch_upload_pack_command, git_safe_directory_override_args }
 import extdeps.git.object_store { GitObjectId, git_object_id_wire_hex }
 import gunbc.fleet.fleet_known_hosts_anchor { fleet_leg_wall_deadline, HostBuildLeg }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
@@ -121,18 +121,54 @@ fn compute_request_store(requester: HostDashboardInstance) -> SpoolStore {
   spool_open(kind: SpoolComputeRequest, instance_root: requester.instance_root as String)
 }
 
+// THE SOURCE: the requesting instance's own object store, named by its GIT DIR -- the directory upload-pack checks
+// ownership against (extdeps.git git_local_fetch_source_grant), not the checkout.
+fn compute_request_source_git_dir(requester: HostDashboardInstance) -> NonEmptyStr {
+  git_non_bare_git_dir(worktree: requester.repo_root as String as NonEmptyStr)
+}
+
+// IS THE NAMED COMMIT IN THE SOURCE AT ALL? Asked before any fetch, so a request naming a commit the requester never
+// made is the REQUEST's refusal, and a fetch that fails afterwards is the serving side's -- two different facts a
+// failed fetch alone cannot tell apart. The source is trusted for this one read with the same grant, on the same
+// git dir, the fetch's upload-pack carries; `-c` reaches this process directly (no upload-pack scrub in between).
+fn compute_request_source_probe_args(source: NonEmptyStr, work: RemoteBuildWork) -> List<String> {
+  concat(git_safe_directory_override_args(grant: git_dir_fetch_source_grant(git_dir: source)),
+    [concat("--git-dir=", source as String), "cat-file", "-e", concat(git_object_id_wire_hex(oid: work.commit) as String, "^{commit}")])
+}
+
+type ComputeRequestSourceStanding
+  = SourceHoldsCommit
+  | SourceLacksCommit { detail: String }
+  | SourceUnreadable { exit_code: Int, detail: String }
+
+// `git cat-file -e` exits 0 when the object exists, 1 when it does not; any other code is git failing to read
+// the repository at all, which says nothing about the commit.
+fn compute_request_source_standing(exit_code: Int, stderr: String) -> ComputeRequestSourceStanding {
+  if exit_code == 0 {
+    SourceHoldsCommit
+  } else if exit_code == 1 {
+    SourceLacksCommit { detail: stderr }
+  } else {
+    SourceUnreadable { exit_code: exit_code, detail: stderr }
+  }
+}
+
 // THE SOURCE ROUTE: fetch exactly the named commit, by id, from the requesting instance's object store into the
 // serving repository under the request's own ref name. The source's ownership is trusted only inside the
 // upload-pack process, through extdeps.git git_local_fetch_upload_pack_command, and only for the source GIT DIR;
-// the fetching repository is the drain's own, so no second trusted path is added.
-fn compute_request_fetch_argv(requester: HostDashboardInstance, work: RemoteBuildWork) -> List<String> {
-  let source = git_non_bare_git_dir(worktree: requester.repo_root as String as NonEmptyStr)
+// the fetching repository is the drain's own, so no second trusted path is added. A fetch by object id is admitted
+// by upload-pack under protocol v2 for any object the source holds, a dangling snapshot commit included.
+fn compute_request_fetch_argv_from(source: NonEmptyStr, work: RemoteBuildWork) -> List<String> {
   [
     "fetch", "--no-tags", "--no-write-fetch-head",
     concat("--upload-pack=", git_local_fetch_upload_pack_command(grant: git_dir_fetch_source_grant(git_dir: source))),
     source as String,
     join(["+", git_object_id_wire_hex(oid: work.commit) as String, ":", remote_build_source_ref_name(r: work.source) as String], ""),
   ]
+}
+
+fn compute_request_fetch_argv(requester: HostDashboardInstance, work: RemoteBuildWork) -> List<String> {
+  compute_request_fetch_argv_from(source: compute_request_source_git_dir(requester: requester), work: work)
 }
 
 // ── THE BOUND: ONE BUDGET, SPENT ONCE ─────────────────────────────────────────────────────────────────

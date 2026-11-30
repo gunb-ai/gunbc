@@ -1,0 +1,170 @@
+module test.claim.compute.compute_request_spool_witness
+
+import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
+import std.optional { Present, Absent }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex }
+import gunbc.roadmap.roadmap_dashboard_instance { srv1_lab_dashboard_instance, srv1_live_dashboard_instance }
+import gunbc.spool_queue {
+  SpoolComputeRequest, SpoolPublication, SpoolAttemptUnit, RolePending, RoleClaimed, RoleDone, RoleRefused,
+  PrincipalRequester, PrincipalDrainer, SpoolKeyMinted, SpoolKeyRefused,
+  spool_declaration_wellformed, spool_declaration, spool_role_writers, spool_answers_dir_name, spool_staging_dir_name,
+  spool_entry_key_of_wire_name, spool_entry_wire_name, spool_claim_realized,
+}
+import gunbc.compute.remote_build {
+  RemoteBuildWork, RemoteBuildOperation, RemoteRunClaims, RemoteCompileEntry, remote_build_source_ref,
+  HostServed, HostWorkFailed, HostRefusedRequest,
+}
+import gunbc.compute.remote_build_wire { remote_build_serve_answer, ServeServed, ServeWorkEndedUnsuccessfully }
+import gunbc.cli_wire { CliWirePrintable, CliWireUnprintable }
+import gunbc.compute.compute_request_spool {
+  ComputeRequestEnvelope, ComputeRequestEnvelopeDecoded, ComputeRequestEnvelopeRefused,
+  compute_request_envelope_text, compute_request_envelope_decode, compute_request_key, compute_request_key_names_work,
+  compute_request_answer_of_body, compute_request_source_standing, SourceHoldsCommit, SourceLacksCommit, SourceUnreadable,
+  ComputeRequestAnswered, ComputeRequestNoAnswerWithinBudget, compute_request_outcome_ending, compute_request_ceiling,
+  compute_request_fetch_argv_from,
+}
+import gunbc.compute.test_run { compute_route_for, ComputeRequestedOfServingAccount, ComputeProvidedInThisProcess }
+
+// THE LOCAL COMPUTE-REQUEST ROUTE AT ITS PURE INTERFACES: the envelope, the key, the answer reading, the route a
+// worker takes, and the source standing. Inputs are SUPPLIED; the real filing, claim, fetch and answer path runs in
+// test.claim.compute.compute_request_spool_wet_witness, which is this file's inhabitance pair.
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data w_commit_hex: String = "0123456789abcdef0123456789abcdef01234567"
+data w_other_hex: String = "89abcdef0123456789abcdef0123456789abcdef"
+
+fn w_work(hex: String, id: String, op: RemoteBuildOperation) -> RemoteBuildWork? {
+  match git_object_id_from_untagged_hex(hex: hex) {
+    Absent => none
+    Present { value: oid } => match remote_build_source_ref(id: id) {
+      Absent => none
+      Present { value: source } => Present { value: RemoteBuildWork { commit: oid, source: source, operation: op } }
+    }
+  }
+}
+
+fn w_claims() -> RemoteBuildOperation {
+  RemoteRunClaims { entry: "dag/test/claim/compute/remote_build_witness.dag" as FilePath, functions: ["a_claim" as NonEmptyStr, "b_claim" as NonEmptyStr] }
+}
+
+// THE WORKER'S ROUTE IS ITS IDENTITY'S: the lab (a dedicated worker account) files a request; production (the
+// service user is the worker) keeps the provider in its own process. RED: a dedicated-account worker that reaches
+// compute_provide in its own process -- the 66/66 dubious-ownership refusals on the srv1 lab, 2026-11-29.
+test fn a_dedicated_account_worker_files_a_request_and_a_service_user_worker_provides_in_process() -> Bool {
+  compute_route_for(instance: srv1_lab_dashboard_instance()) == ComputeRequestedOfServingAccount
+    && compute_route_for(instance: srv1_live_dashboard_instance()) == ComputeProvidedInThisProcess
+}
+
+test fn the_envelope_round_trips_the_filing_instant_and_the_remote_build_words() -> Bool {
+  match w_work(hex: w_commit_hex, id: "1796000000123", op: w_claims()) {
+    Absent => false
+    Present { value: work } =>
+      match compute_request_envelope_decode(text: compute_request_envelope_text(e: ComputeRequestEnvelope { filed_at: 1796000000, work: work })) {
+        ComputeRequestEnvelopeRefused { detail: _ } => false
+        ComputeRequestEnvelopeDecoded { envelope } =>
+          envelope.filed_at == 1796000000 && envelope.work.commit == work.commit && envelope.work.operation == work.operation
+            && (match compute_request_key(work: work, request_id: "1796000000123") {
+              SpoolKeyMinted { key } => compute_request_key_names_work(key: key, work: envelope.work)
+              SpoolKeyRefused { detail: _ } => false
+            })
+      }
+  }
+}
+
+// AN ENVELOPE IS REFUSED, NEVER DEFAULTED: no filing line, a filing instant that is not a count, and words the
+// remote-build decode refuses each refuse.
+test fn an_envelope_without_its_filing_line_or_with_unreadable_words_refuses() -> Bool {
+  let no_line = compute_request_envelope_decode(text: "remote-build-v1 compile 0123456789abcdef0123456789abcdef01234567 x dag/a.dag\n")
+  let not_count = compute_request_envelope_decode(text: "filed_at=soon\nremote-build-v1 compile 0123456789abcdef0123456789abcdef01234567 x dag/a.dag\n")
+  let bad_words = compute_request_envelope_decode(text: "filed_at=1796000000\nnot-the-protocol compile\n")
+  (match no_line { ComputeRequestEnvelopeRefused { detail: _ } => true  ComputeRequestEnvelopeDecoded { envelope: _ } => false })
+    && (match not_count { ComputeRequestEnvelopeRefused { detail: _ } => true  ComputeRequestEnvelopeDecoded { envelope: _ } => false })
+    && (match bad_words { ComputeRequestEnvelopeRefused { detail: _ } => true  ComputeRequestEnvelopeDecoded { envelope: _ } => false })
+}
+
+// THE KEY AND THE WORDS NAME ONE REQUEST: a key minted for another commit, or another request id, is refused by
+// the drain's check before anything is fetched.
+test fn a_key_naming_another_commit_or_request_id_does_not_name_the_work() -> Bool {
+  match w_work(hex: w_commit_hex, id: "1796000000123", op: w_claims()) {
+    Absent => false
+    Present { value: work } =>
+      match w_work(hex: w_other_hex, id: "1796000000123", op: w_claims()) {
+        Absent => false
+        Present { value: other_commit } =>
+          match w_work(hex: w_commit_hex, id: "1796000000999", op: w_claims()) {
+            Absent => false
+            Present { value: other_id } =>
+              match compute_request_key(work: work, request_id: "1796000000123") {
+                SpoolKeyRefused { detail: _ } => false
+                SpoolKeyMinted { key } =>
+                  compute_request_key_names_work(key: key, work: work)
+                    && !compute_request_key_names_work(key: key, work: other_commit)
+                    && !compute_request_key_names_work(key: key, work: other_id)
+                    && spool_entry_wire_name(key: key) == join([w_commit_hex, "+1796000000123.request"], "")
+              }
+          }
+      }
+  }
+}
+
+// THE SPOOL IS DECLARED, NOT SPELLED: well-formed, claimed by rename, the requester writes only the first role and
+// the drainer every later one, and only this kind declares staging and answers.
+test fn the_compute_request_spool_declares_its_roles_writers_and_faces() -> Bool {
+  spool_declaration_wellformed(declaration: spool_declaration(kind: SpoolComputeRequest))
+    && spool_claim_realized(kind: SpoolComputeRequest)
+    && spool_role_writers(kind: SpoolComputeRequest, role: RolePending) == [PrincipalRequester, PrincipalDrainer]
+    && spool_role_writers(kind: SpoolComputeRequest, role: RoleClaimed) == [PrincipalDrainer]
+    && spool_role_writers(kind: SpoolComputeRequest, role: RoleDone) == [PrincipalDrainer]
+    && spool_role_writers(kind: SpoolComputeRequest, role: RoleRefused) == [PrincipalDrainer]
+    && spool_answers_dir_name(kind: SpoolComputeRequest) == Present { value: "answers" as NonEmptyStr }
+    && spool_staging_dir_name(kind: SpoolComputeRequest) == Present { value: "staging" as NonEmptyStr }
+    && spool_answers_dir_name(kind: SpoolPublication) == Absent
+    && spool_answers_dir_name(kind: SpoolAttemptUnit) == Absent
+}
+
+fn w_bytes(r: gunbc.cli_wire.CliWireResponse) -> String {
+  match r { CliWirePrintable { bytes, exit: _ } => bytes  CliWireUnprintable { cause: _ } => "" }
+}
+
+// AN ANSWER IS READ ONLY THROUGH ITS HEADER, into the same host answer the ssh client reads; bytes without the
+// header are not an answer. A served answer is the receipt's "succeeded", a failed one keeps its own word.
+test fn an_answer_reads_back_through_the_remote_build_header_and_nothing_else() -> Bool {
+  let served = compute_request_answer_of_body(body: w_bytes(r: remote_build_serve_answer(ending: ServeServed, text: "receipt-a")))
+  let failed = compute_request_answer_of_body(body: w_bytes(r: remote_build_serve_answer(ending: ServeWorkEndedUnsuccessfully, text: "receipt-b")))
+  let headless = compute_request_answer_of_body(body: "receipt-a\n")
+  (match served {
+    Present { value: a } => (match a { HostServed { receipt } => receipt == "receipt-a"  _ => false })
+      && compute_request_outcome_ending(o: ComputeRequestAnswered { key: "k", answer: a, polls: 3 }) == "succeeded"
+    Absent => false
+  }) && (match failed {
+    Present { value: a } => (match a { HostWorkFailed { receipt: _ } => true  _ => false })
+      && compute_request_outcome_ending(o: ComputeRequestAnswered { key: "k", answer: a, polls: 0 }) == "work-failed"
+    Absent => false
+  }) && headless == Absent
+    && compute_request_outcome_ending(o: ComputeRequestNoAnswerWithinBudget { key: "k", budget: compute_request_ceiling(), polls: 9 }) == "no-answer-within-budget"
+}
+
+// THE SOURCE STANDING SEPARATES THE REQUEST'S FAULT FROM THE HOST'S: git cat-file -e answers 0 or 1 about the
+// object, and anything else is git failing to read the repository.
+test fn a_missing_commit_is_the_requests_fault_and_an_unreadable_store_is_the_hosts() -> Bool {
+  compute_request_source_standing(exit_code: 0, stderr: "") == SourceHoldsCommit
+    && (match compute_request_source_standing(exit_code: 1, stderr: "") { SourceLacksCommit { detail: _ } => true  _ => false })
+    && (match compute_request_source_standing(exit_code: 128, stderr: "fatal: detected dubious ownership") { SourceUnreadable { exit_code: c, detail: _ } => c == 128  _ => false })
+}
+
+// THE FETCH NAMES THE COMMIT BY ID AND TRUSTS THE SOURCE ONLY INSIDE UPLOAD-PACK: the refspec is the object id into
+// the request's own ref, and the trust rides in --upload-pack, never as a -c on the fetch.
+test fn the_fetch_names_the_commit_by_id_into_the_requests_own_ref() -> Bool {
+  match w_work(hex: w_commit_hex, id: "1796000000123", op: RemoteCompileEntry { entry: "dag/a.dag" as FilePath }) {
+    Absent => false
+    Present { value: work } => {
+      let argv = compute_request_fetch_argv_from(source: "/opt/x/source/.git" as NonEmptyStr, work: work)
+      argv |> any(a => a == join(["+", w_commit_hex, ":refs/remote-build/1796000000123"], ""))
+        && argv |> any(a => a == "/opt/x/source/.git")
+        && argv |> any(a => string_contains(s: a, pattern: "--upload-pack=") && string_contains(s: a, pattern: "safe.directory=/opt/x/source/.git"))
+        && !(argv |> any(a => a == "-c"))
+    }
+  }
+}
