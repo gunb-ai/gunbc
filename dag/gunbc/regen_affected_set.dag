@@ -328,22 +328,22 @@ fn regen_generated_product_owner_paths() -> List<String> {
 // The host asks this projection for every member of regen_generated_product_owner_paths. Both
 // answers come from the declared row authorities, so a non-module product retains its producer;
 // a synthesized basename-to-module fallback is refused.
-fn regen_generated_product_source_modules(product: String) -> List<String> {
+fn regen_generated_product_source_modules(shadowed_product: String) -> List<String> {
   concat(
     regen_bootstrap_edges
-      |> filter(edge => edge.product == product)
+      |> filter(edge => edge.product == shadowed_product)
       |> map(edge => edge.source_module),
     regen_generated_aggregate_product_owners
-      |> filter(row => row.product == product)
+      |> filter(row => row.product == shadowed_product)
       |> map(row => row.source_module)
   )
 }
 
 // Host-boundary projection of the closed aggregate role. A product absent from these rows has
 // no role answer; callers must refuse rather than infer OutsideSeed from seed-manifest absence.
-fn regen_generated_product_generation_role_labels(product: String) -> List<String> {
+fn regen_generated_product_generation_role_labels(shadowed_product: String) -> List<String> {
   regen_generated_aggregate_product_owners
-    |> filter(row => row.product == product)
+    |> filter(row => row.product == shadowed_product)
     |> map(row => match row.generation_role {
       AggregateGenerationInput => "GenerationInput"
       AggregateGenerationSubject => "GenerationSubject"
@@ -352,9 +352,9 @@ fn regen_generated_product_generation_role_labels(product: String) -> List<Strin
 }
 
 // Host-boundary projection of the declared membership, the one answer for an aggregate product.
-fn regen_generated_product_seed_membership_labels(product: String) -> List<String> {
+fn regen_generated_product_seed_membership_labels(shadowed_product: String) -> List<String> {
   regen_generated_aggregate_product_owners
-    |> filter(row => row.product == product)
+    |> filter(row => row.product == shadowed_product)
     |> map(row => match row.seed_membership {
       AggregateSeedEmbedded => "SeedEmbedded"
       AggregateOutsideSeed => "OutsideSeed"

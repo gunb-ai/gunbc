@@ -94,10 +94,10 @@ fn board_fru_observation_of_text(content: String) -> BoardFruObservation {
     FruFieldValue { value: mfg } =>
       match fru_field(content: content, field: "Board Product") {
         FruFieldGap { gap: _ } => BoardFruNotRead { cause: BoardAreaFieldsUnreadable }
-        FruFieldValue { value: product } =>
+        FruFieldValue { value: shadowed_product } =>
           BoardFruRead { fru: BoardFruIdentity {
             manufacturer: mfg,
-            product: product,
+            product: shadowed_product,
             part_number: match fru_field(content: content, field: "Board Part Number") {
               FruFieldValue { value: pn } => Present { value: pn }
               FruFieldGap { gap: _ } => none
