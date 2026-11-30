@@ -2,6 +2,9 @@
 // Source module: std.host_text
 
 pub use crate::std_algebra::{fold_list, list_head, list_reverse, skip, FreeMonoid};
+pub use crate::std_error_primitives::{
+    pure_dag_seam_unreachable_int, pure_dag_seam_unreachable_string,
+};
 pub use crate::std_nat::Nat;
 pub use crate::std_optional::Optional;
 pub use crate::std_types::{Char, List};
@@ -64,5 +67,36 @@ pub fn char_at(text: std::string::String, pos: Nat) -> Option<std::string::Strin
     {
         std::option::Option::None => std::option::Option::None,
         Some(scalar) => Some(v1_rt::text_of_chars(&Rc::new(vec![scalar.clone()]))),
+    }
+}
+
+pub fn trim(s: String) -> String {
+    v1_rt::trim(s)
+}
+
+pub fn replace(s: String, from: String, to: String) -> String {
+    crate::std_error_primitives::pure_dag_seam_unreachable_string()
+}
+
+pub fn code_point(c: String) -> i64 {
+    crate::std_error_primitives::pure_dag_seam_unreachable_int()
+}
+
+pub fn chars_to_string(chars: Rc<Vec<i64>>, start: i64, end: i64) -> String {
+    crate::std_error_primitives::pure_dag_seam_unreachable_string()
+}
+
+pub fn concat_separated(fields: Rc<Vec<String>>, separator: String) -> String {
+    {
+        let __fm = fields.clone();
+        if __fm.is_empty() {
+            "".to_string()
+        } else {
+            let first = (*__fm)[0].clone();
+            let rest: Rc<Vec<_>> = Rc::new(__fm.skip(1));
+            crate::std_algebra::fold_list(rest.clone(), first.clone(), |acc, field| {
+                v1_rt::concat(v1_rt::concat(acc.clone(), separator.clone()), field.clone())
+            })
+        }
     }
 }
