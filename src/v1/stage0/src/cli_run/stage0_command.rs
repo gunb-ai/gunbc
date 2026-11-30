@@ -19,7 +19,7 @@ use v1_compiler::cli_run::PhaseProfile;
 fn verify_build_artifacts(paths: &[String]) -> Result<ExitCode, ExitCode> {
     use std::os::unix::fs::PermissionsExt;
     if paths.is_empty() {
-        eprintln!("gunbc stage0: --verify-build-artifacts requires at least one artifact path");
+        eprintln!("gunbc stage0: verify-build-artifacts requires at least one artifact path");
         return Err(ExitCode::from(2));
     }
     for path in paths {
@@ -813,7 +813,7 @@ mod tests {
     fn verify_build_artifacts_accepts_nonempty_executables() {
         let dir = std::env::temp_dir().join(format!("cev-ok-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let a = write_exec(&dir, "claim_executor", b"\x7fELF-not-really-but-nonempty");
+        let a = write_exec(&dir, "compiler-probe", b"\x7fELF-not-really-but-nonempty");
         let b = write_exec(&dir, "gunbc", b"binary");
         let r = verify_build_artifacts(&[a, b]);
         std::fs::remove_dir_all(&dir).ok();
@@ -827,7 +827,7 @@ mod tests {
     fn verify_build_artifacts_reds_on_zero_byte() {
         let dir = std::env::temp_dir().join(format!("cev-zero-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let a = write_exec(&dir, "claim_executor", b"ok");
+        let a = write_exec(&dir, "compiler-probe", b"ok");
         let b = write_exec(&dir, "gunbc", b""); // sccache served a truncated/empty cached artifact
         let r = verify_build_artifacts(&[a, b]);
         std::fs::remove_dir_all(&dir).ok();
