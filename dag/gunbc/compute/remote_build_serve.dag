@@ -33,11 +33,10 @@ import extdeps.tools.base64 {
 }
 import extdeps.filesystem.filesystem_io {
   Filesystem, FilesystemReadOutcome, FilesystemReadSucceeded, FilesystemReadRefused, filesystem_read_outcome,
-  FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized,
 }
-import gunbc.source_root_read { source_root_read_file }
+import gunbc.compute.serve_binary_identity { ServeBinaryIdentity, ServeIdentityAbsent, ServeIdentityObserved, ServeIdentityRefused, read_serve_binary_identity }
 import extdeps.languages.json.emit { JsonValue, JsonKeyValue, JsonObject, json_object, json_kv, json_string, serialize_json }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text, json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject }
+import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject }
 import gunbc.compute.remote_build_serve_principal {
   RemoteBuildServePrincipal, RemoteBuildServePrincipalAdmitted, RemoteBuildServePrincipalRefused,
   remote_build_serve_principal,
@@ -739,63 +738,6 @@ fn remote_build_serve_settled(instance: HostDashboardInstance, result: ProvideRe
     _ => remote_build_serve_answer(ending: work_ending, text: provide_result_document(r: result))
   }
 }
-// THE SERVING BINARY'S IDENTITY, read from the sidecar the converge step writes beside the binary.
-// A receipt that does not say WHICH binary served it lets a stale or substituted serve binary pass for
-// the dispatched one, so the receipt names the dispatched revision and the binary's own sha256. The
-// bytes live at `<serve_binary>.identity`, written by the fleet-converge RecordServeIdentity step
-// (gunbc.compute.remote_build_serving_converge); this slice only READS them. The format is one JSON
-// object carrying string members `revision` and `sha256`; PR-1b writes exactly this, and the reader
-// here is the one authority on it.
-//
-// The three readings are distinct and never collapsed (gunbc.design_argument::fail_closed): the file
-// being ABSENT is the honest "no identity yet" (the member is simply absent, never fabricated), while a
-// file that is present but unreadable or not the documented object is REFUSED -- reading it as "absent"
-// would let a damaged identity file pass for a freshly-installed binary with none.
-type ServeBinaryIdentity
-  = ServeIdentityAbsent
-  | ServeIdentityObserved { revision: String, sha256: String }
-  | ServeIdentityRefused { cause: String }
-
-// One string member of an already-parsed JSON object, or none when it is absent, duplicated, or not a
-// string. Shared by the two members the identity file must carry.
-fn serve_identity_string_member(doc: JsonValue, key: String) -> String? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: JsonString { value: s } } => Present { value: s }
-    _ => Absent
-  }
-}
-
-// Parse the identity file's bytes. The file is present (the caller has already established that), so
-// anything short of the documented two-string object is a refusal, never an absent reading.
-fn parse_serve_binary_identity(content: String) -> ServeBinaryIdentity {
-  match parse_json_document(s: content) {
-    JsonDocumentUnreadable { gap: gap } => ServeIdentityRefused { cause: concat("identity file is not readable JSON: ", json_document_gap_text(gap: gap)) }
-    JsonDocumentParsed { value: doc } =>
-      match serve_identity_string_member(doc: doc, key: "revision") {
-        Absent => ServeIdentityRefused { cause: "identity file carries no string `revision`" }
-        Present { value: revision } =>
-          match serve_identity_string_member(doc: doc, key: "sha256") {
-            Absent => ServeIdentityRefused { cause: "identity file carries no string `sha256`" }
-            Present { value: sha256 } => ServeIdentityObserved { revision: revision, sha256: sha256 }
-          }
-      }
-  }
-}
-
-// Read the sidecar beside the serving binary. Only the host's own absent answer is read as absent; an
-// unreadable path or an unexpected kind refuses with its own cause (extdeps.filesystem.filesystem_io
-// types the failure by the host, and a present-but-broken file is not the absent file).
-fn read_serve_binary_identity(serve_binary: String) -> ServeBinaryIdentity {
-  match source_root_read_file(path: concat(serve_binary, ".identity")) {
-    FilesystemExactPathRead { path: _, content: content } => parse_serve_binary_identity(content: content)
-    FilesystemExactPathAbsent { path: _ } => ServeIdentityAbsent
-    FilesystemExactPathUnreadable { path: unreadable, kind: _, error: error } =>
-      ServeIdentityRefused { cause: concat("identity file unreadable (", unreadable, "): ", error) }
-    FilesystemExactPathKindUnrecognized { path: unrecognized, observed: observed, error: error } =>
-      ServeIdentityRefused { cause: concat("identity file is not a regular file (", unrecognized, " is ", observed, "): ", error) }
-  }
-}
-
 // A receipt is the work's own JSON object; the identity is folded in as one top-level member. The
 // absent identity leaves the document untouched (member absent, never a null or a guess); a refused
 // identity refuses the whole answer rather than emitting a receipt that silently omits who served it.

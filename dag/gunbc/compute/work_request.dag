@@ -10,6 +10,8 @@ import product.fabric.work { SourceManifestRef }
 import std.decl_ref { decl_ref }
 import extdeps.git.object_store { GitObjectId, git_object_id_wire_hex, git_null_sha1_object_id }
 import gunbc.fabric.fabric_source_snapshot { SourceComposition, DeclaredRootsComposition }
+import gunbc.seed_build_inputs { seed_build_input_members }
+import v2.std.read_set { ReadSetMember, ReadSetFile, ReadSetProbe, ReadSetDir }
 import extdeps.bazel.label { Label, render_label }
 import extdeps.languages.json.emit {
   JsonValue, json_object, json_kv, json_string, json_int, json_array, serialize_json,
@@ -94,13 +96,62 @@ fn work_toolchain_admitted(requirement: WorkToolchainRequirement, observed: Work
   ]
   = AdmittedToolchain { requirement: requirement, observed: observed }
 
+// THE BUILD SLICE: which paths of a tree the seed's binaries are a function of. It is DERIVED from
+// gunbc.seed_build_inputs seed_build_input_members -- the one declaration of what builds the seed, which the
+// seed's own build-slice identity (GUNBC_BUILD_SLICE_IDENTITY) mirrors -- and never re-spelled here. A
+// directory member is a declared root and a file member a declared file; a probe member is admitted as a
+// file, which digests its bytes as well as its presence (a superset of what a probe reads, never less).
+// A BuildGunbcBinaries request is keyed on the manifest of THIS composition, not of work_declared_source: the
+// binary does not read dag/, so a dag-only change is the same build and attaches to it.
+fn work_build_slice_directory(m: ReadSetMember) -> List<NonEmptyStr> {
+  match m {
+    ReadSetDir { path } => [path as NonEmptyStr]
+    ReadSetFile { path: _ } => []
+    ReadSetProbe { path: _ } => []
+  }
+}
+
+fn work_build_slice_file(m: ReadSetMember) -> List<NonEmptyStr> {
+  match m {
+    ReadSetDir { path: _ } => []
+    ReadSetFile { path } => [path as NonEmptyStr]
+    ReadSetProbe { path } => [path as NonEmptyStr]
+  }
+}
+
+data work_build_slice_source: SourceComposition = DeclaredRootsComposition {
+  directory_roots: flat_map(seed_build_input_members, m => work_build_slice_directory(m: m)),
+  file_paths: flat_map(seed_build_input_members, m => work_build_slice_file(m: m)),
+}
+
+// The same members as repository paths, for a reader that compares two revisions over the slice by git's
+// own content addressing (gunbc.compute.work_provider_local compute_slice_comparison).
+data work_build_slice_paths: List<String> = seed_build_input_members |> map(m => match m {
+  ReadSetDir { path } => path
+  ReadSetFile { path } => path
+  ReadSetProbe { path } => path
+})
+
 // THE DECLARED SOURCE: which paths of a tree are the work's subject. A ROW, not a literal in either
 // adapter, so the clean-tree adapter and the dirty-worktree adapter cannot disagree about it and a
-// declared root is a fact of the identity (the roots are in the manifest body). Build inputs outside
-// dag/ and src/ are the files named here.
+// declared root is a fact of the identity (the roots are in the manifest body). It is dag/ and src/ PLUS
+// the whole build slice, so the build slice is a sub-composition of it: a dependent operation's key may
+// omit its build's key only because that build is a function of the operation's own subject
+// (compute_provide_dependent), and a slice member outside the declared source -- .cargo and rust-toolchain
+// were, before this derivation -- would be an input of the build the dependent's key does not name.
+data work_declared_source_roots: List<NonEmptyStr> = ["dag" as NonEmptyStr, "src" as NonEmptyStr]
+
+fn work_root_covers(root: NonEmptyStr, path: NonEmptyStr) -> Bool {
+  (root as String) == (path as String) || starts_with(s: path as String, prefix: join([root as String, "/"], ""))
+}
+
 data work_declared_source: SourceComposition = DeclaredRootsComposition {
-  directory_roots: ["dag" as NonEmptyStr, "src" as NonEmptyStr],
-  file_paths: ["Cargo.toml" as NonEmptyStr, "Cargo.lock" as NonEmptyStr, "rust-toolchain.toml" as NonEmptyStr],
+  directory_roots: concat(
+    work_declared_source_roots,
+    flat_map(seed_build_input_members, m => work_build_slice_directory(m: m))
+      |> filter(d => !any(work_declared_source_roots, r => work_root_covers(root: r, path: d))),
+  ),
+  file_paths: flat_map(seed_build_input_members, m => work_build_slice_file(m: m)),
 }
 
 // WHERE THE WORK IS DECLARED TO RUN. The target is a fact of the REQUEST, never a global: the fleet is
@@ -449,6 +500,11 @@ type WorkInfrastructureRefusal
   // the kvm device or failed, or the guest wrote no result. It is the realization's failure, never the work's, so it
   // is not WorkFailed; `readback` is the VM's own word (gunbc.compute.vm vm_readback_word, or `not-staged`).
   | DedicatedKernelRefused { readback: String, detail: String }
+  // THE SERVING BINARY CLAIMS TO BE THIS BUILD AND COULD NOT BE ADMITTED AS IT. The host records a serving binary
+  // (its `<serve_binary>.identity` sidecar) whose revision's build slice equals the requested one, or could not
+  // establish whether it does, and its identity or its bytes did not verify. It is refused rather than rebuilt:
+  // a cargo build beside a serving binary that disagrees with its own pinned identity would hide that disagreement.
+  | ServingBinaryUnadmitted { detail: String }
 
 fn work_outcome_identity(o: WorkOutcome) -> String {
   match o {
@@ -540,6 +596,8 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
       join(["the request's isolation profile lists ", guarantee, " more than once; a profile is a set of guarantees, so it is refused rather than read as the profile that lists it once"], "")
     DedicatedKernelRefused { readback, detail } =>
       join(["the dedicated kernel did not run the work (", readback, "): ", detail], "")
+    ServingBinaryUnadmitted { detail } =>
+      join(["the serving binary could not be admitted as this build: ", detail], "")
     UnitMemoryGrantExceeded { class, granted, peak_upper, grant_was_ceiling } =>
       join(["the unit was OOM-killed at its memory grant: class ", class, " was granted ", to_string(value: kibibyte_count(k: granted)),
         " KiB and its manager reported a peak of ", match peak_upper { Present { value: k } => join(["at most ", to_string(value: kibibyte_count(k: k)), " KiB"], "")  Absent => "NOTHING (no Memory peak line was reported)" },
