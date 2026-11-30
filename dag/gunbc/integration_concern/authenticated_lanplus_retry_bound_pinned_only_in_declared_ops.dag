@@ -8,7 +8,9 @@ module gunbc.integration_concern.authenticated_lanplus_retry_bound_pinned_only_i
 
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
-import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, SuspectedFork, authenticated_lanplus_retry_bound_pinned_only_in_declared_ops_authorities, authenticated_lanplus_retry_bound_receipts_revision, authenticated_lanplus_retry_bound_sighting_revision }
+import std.optional { Present }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, Triaged, SuspectedFork, authenticated_lanplus_retry_bound_pinned_only_in_declared_ops_authorities, authenticated_lanplus_retry_bound_receipts_revision, authenticated_lanplus_retry_bound_sighting_revision }
 
 // The revision at which the three string-built ipmitool script builders were sighted bound-free, alongside
 // the pinning of the declared ops (the sighting text describes that tree).
@@ -47,5 +49,20 @@ data authenticated_lanplus_retry_bound_pinned_only_in_declared_ops: IntegrationC
       account: "RECEIPTS AND RULING, carried as data rather than comment (review 94474): review 94250 asked for the retry policy as ONE row with its reason, which is why bmc_ipmi_policy_retries and bmc_ipmi_policy_response_timeout live in gunbc.machine_intake.bmc_read_policy and nowhere else; review 94264 asked that an invalid row refuse loudly rather than drop the bound; review 94277 asked that the bound be an undroppable checked carrier rather than a droppable argv list, which is why ipmi_retry_bound is the sole door (zero retries or a non-positive timeout mints nothing) and omission of a declared word refuses as DeclaredInputUnbound. Operator ruling (smart-crane-730, 2026-11-11, srv15 lockout budget): retries stay at 1 with a 1s response timeout -- worst case two failed authentications per authenticated invocation, counted against the controller's Bad Password Threshold the same way the census reads were. The rung is stated in extdeps.bmc.ipmi's header and stays honest there: positivity is enforced by this door plus the witness-pinned rows, not by the transport signature; the named gap is the typed row gunbc.guarantee_stall.ipmi_transport_timing_inputs_take_words_not_carriers_stall, beside this module's string_duration_transport_surface row.",
     },],
   },
-  disposition: Open,
+  disposition: Triaged {
+    home: ExistingHome { model: decl_ref(module_path: "gunbc.machine_intake.bmc_read_policy", decl_name: "bmc_ipmi_retry_bound") },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "extdeps.bmc.ipmi", decl_name: "ipmi_authenticated_lanplus_options"),
+        control: Present { value: decl_ref(module_path: "test.claim.bmc.ipmi_cipher_suite_argv_witness", decl_name: "a_suite_changes_the_sol_hold_script_after_lanplus_only") },
+        statement: "Keep the optional cipher suite and the controller retry and timeout words together in each authenticated script.",
+      },
+      PreservedObligation {
+        holder: decl_ref(module_path: "extdeps.bmc.ipmi", decl_name: "ipmi_retry_bound"),
+        control: Present { value: decl_ref(module_path: "test.claim.bmc.ipmi_cipher_suite_argv_witness", decl_name: "a_zero_retries_or_timeout_mints_no_bound") },
+        statement: "An invalid retry count or timeout cannot mint a bound.",
+      },
+    ],
+    next: climbs_when(capability: "Record the main revision carrying the three authenticated script builders and their offline render checks. The local implementation is 1f23b25e9985ad610d4a2cce28b7082c7d7555c8. The retry policy remains in bmc_read_policy and the three builders render its checked bound."),
+  },
 }
