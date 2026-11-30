@@ -6565,7 +6565,26 @@ impl DemandShareReach<'_> {
         if !declaration.uses.is_empty() {
             return Some(format!("{identity} uses a resource").into());
         }
-        self.node(&declaration)
+        // The evidence must be about what runs. Where the interpreter supplies the implementation,
+        // the authored body is not it.
+        match executed_implementation(self.ctx, &declaration) {
+            ExecutedImplementation::SourceBody => self.node(&declaration),
+            ExecutedImplementation::HostPrimitive(name) => {
+                if self.pure_operations.contains(name.as_str()) {
+                    // A modeled projection falls back to its body when the host declines the
+                    // arguments, so the body must be pure too.
+                    self.node(&declaration)
+                } else {
+                    Some(
+                        format!("{identity} executes the host primitive {name}, which has no evidence of purity")
+                            .into(),
+                    )
+                }
+            }
+            ExecutedImplementation::HostSeam(what) => {
+                Some(format!("{identity} executes {what}").into())
+            }
+        }
     }
 
     fn node(&mut self, node: &Node) -> Option<Rc<str>> {
@@ -12584,6 +12603,88 @@ macro_rules! v1_bound_native_intercept_dispatch {
             None => {}
         }
     };
+}
+
+/// The implementation the interpreter executes for a declaration, read from the same guards that
+/// decide it at a call: `try_witness_evaluation_dispatch`, `try_v2_std_collection_map_primitive_grounding`
+/// and `try_resolved_declaration_realization` (bridge families, `std.algebra` native intercepts, and a
+/// declaration whose resolved target is a runtime primitive).
+enum ExecutedImplementation {
+    SourceBody,
+    /// A runtime primitive runs in place of the body; its name is the evidence key.
+    HostPrimitive(String),
+    /// A host operation with no purity evidence of its own.
+    HostSeam(String),
+}
+
+macro_rules! v1_bridge_supplies {
+    ($f:ident, $a:ident, $n:ident, $c:ident;
+     $(family $cname:ident $module:literal $lookup_fn:ident $arm_macro:ident {
+         $(arm $id:tt { $lit:literal } => $body:expr ,)*
+     })*) => {
+        $(
+            if is_v4_bridge_family($c, $n, $cname, $module) {
+                return Some($module);
+            }
+        )*
+    };
+}
+
+/// The bridge family module whose host arm executes `node`, if any.
+fn bridge_family_supplying(ctx: &InterpContext, node: &Rc<Node>) -> Option<&'static str> {
+    v1_bridge_family_arms!(v1_bridge_supplies, func_name, args, node, ctx);
+    None
+}
+
+/// The builtin a map-grounded `std.algebra` declaration executes.
+fn map_grounding_builtin(grounded_name: &str) -> Option<&'static str> {
+    Some(v1_map_grounding_arms!(
+        v1_map_grounding_dispatch,
+        grounded_name
+    ))
+}
+
+fn executed_implementation(ctx: &InterpContext, fn_node: &Rc<Node>) -> ExecutedImplementation {
+    let owner = ctx
+        .indexes
+        .file_module_paths
+        .get(fn_node.span.file.as_str())
+        .cloned();
+    if owner.as_deref() == Some(WITNESS_EVALUATION_MODULE) {
+        return ExecutedImplementation::HostSeam(format!(
+            "a {WITNESS_EVALUATION_MODULE} host operation"
+        ));
+    }
+    if is_v2_std_collection_map_grounded_fn(ctx, fn_node) {
+        return match map_grounding_builtin(fn_node.name.as_str()) {
+            Some(builtin) => ExecutedImplementation::HostPrimitive(builtin.to_string()),
+            None => ExecutedImplementation::HostSeam("an unmapped map grounding".to_string()),
+        };
+    }
+    if let Some(module) = bridge_family_supplying(ctx, fn_node) {
+        return ExecutedImplementation::HostSeam(format!("the {module} bridge"));
+    }
+    if owner.as_deref() == Some("std.algebra")
+        && crate::v1_interpreter_dispatch_generated::lookup_eval_call_native_intercept(
+            fn_node.name.as_str(),
+        )
+        .is_some()
+    {
+        return ExecutedImplementation::HostPrimitive(fn_node.name.clone());
+    }
+    if let Some(target) = ctx
+        .indexes
+        .fn_call_targets
+        .get(&(Rc::as_ptr(fn_node) as usize))
+    {
+        if let crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall {
+            primitive_name, ..
+        } = target.as_ref()
+        {
+            return ExecutedImplementation::HostPrimitive(primitive_name.clone());
+        }
+    }
+    ExecutedImplementation::SourceBody
 }
 
 // The node is already bound, including for a callable passed through a local variable.
@@ -33436,6 +33537,31 @@ mod demand_share_tests {
                     .keys()
                     .any(|r| r.contains("toolchain_home_interference_probe")),
                 "withheld for the probe: {:?}",
+                share.withheld
+            );
+        });
+    }
+
+    // THE EVIDENCE IS ABOUT WHAT RUNS. `witness_evaluation_frame_active` is authored as `false`, and
+    // the interpreter executes a read of the witness-frame stack instead, which advances no counter.
+    // Admission must see the supplied implementation: the predicate and a wrapper over it are
+    // withheld, so a read inside a frame is never served to a read after it.
+    #[test]
+    fn an_interpreter_supplied_implementation_needs_its_own_evidence() {
+        let frame = "module v2.std.witness_evaluation\n\
+            fn witness_evaluation_frame_active() -> Bool { false }\n\
+            fn frame_now() -> Bool { witness_evaluation_frame_active() }\n\
+            fn caller() -> Bool { frame_now() }\n";
+        with_ctx(&[("witness_evaluation.dag", frame)], |ctx| {
+            demand_share_key_module(ctx, "witness_evaluation.dag");
+            let share = ctx.demand_share.borrow();
+            assert_eq!(share.admitted, 0, "nothing admitted: {:?}", share.withheld);
+            assert!(
+                share
+                    .withheld
+                    .keys()
+                    .any(|r| r.contains("witness_evaluation_frame_active executes")),
+                "withheld for the supplied implementation: {:?}",
                 share.withheld
             );
         });
