@@ -1,0 +1,136 @@
+module test.claim.kernel_full_path_witness
+
+import std.types { String, Bool, List }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import gunbc.instruments.multi_module_compile_fixture {
+  MultiModuleCompileFixture,
+  MultiModuleCompileFixtureOutcome,
+  FixtureInstrumentRefused,
+  FixtureCompileRefused,
+  FixtureCompileCompleted,
+  FixtureSource,
+  fixture_source,
+  compile_fixture,
+  fixture_has_class
+}
+import gunbc.compile_diagnostic_census { CompileDiagnosticCensusRow }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+data unresolved_class: String = "UnresolvedType"
+
+data arity_class: String = "ArityMismatch"
+
+data types_home_source: String = "module std.types\n\ntype Bool = True | False\n\ntype Unit\n\ntype Json\n\ntype Bytes\n\ntype Secret\n\ntype List<element>\n\ntype Set<element>\n\ntype Map<key, value>\n"
+
+data integer_home_source: String = "module std.integer\n\ntype Int\n"
+
+data float_home_source: String = "module std.float\n\ntype Float\n"
+
+data optional_home_source: String = "module std.optional\n\ntype Optional<T>\n  = Absent\n  | Present \{ value: T \}\n"
+
+data host_text_home_source: String = "module std.host_text\n\ntype HostText\n"
+
+data witness_home_source: String = "module v2.std.witness\n\ntype Witness<C>\n"
+
+data full_path_source: String = [
+  "module probe_kernel_full_path\n\n",
+  "fn int_in(x: std.integer.Int) -> Int \{\n  x\n\}\n\n",
+  "fn int_out(x: Int) -> std.integer.Int \{\n  x\n\}\n\n",
+  "fn bool_in(x: std.types.Bool) -> Bool \{\n  x\n\}\n\n",
+  "fn bool_out(x: Bool) -> std.types.Bool \{\n  x\n\}\n\n",
+  "fn float_in(x: std.float.Float) -> Float \{\n  x\n\}\n\n",
+  "fn float_out(x: Float) -> std.float.Float \{\n  x\n\}\n\n",
+  "fn secret_in(x: std.types.Secret) -> Secret \{\n  x\n\}\n\n",
+  "fn secret_out(x: Secret) -> std.types.Secret \{\n  x\n\}\n\n",
+  "fn json_in(x: std.types.Json) -> Json \{\n  x\n\}\n\n",
+  "fn json_out(x: Json) -> std.types.Json \{\n  x\n\}\n\n",
+  "fn unit_in(x: std.types.Unit) -> Unit \{\n  x\n\}\n\n",
+  "fn unit_out(x: Unit) -> std.types.Unit \{\n  x\n\}\n\n",
+  "fn bytes_in(x: std.types.Bytes) -> Bytes \{\n  x\n\}\n\n",
+  "fn bytes_out(x: Bytes) -> std.types.Bytes \{\n  x\n\}\n\n",
+  "fn text_in(x: std.host_text.HostText) -> String \{\n  x\n\}\n\n",
+  "fn text_out(x: String) -> std.host_text.HostText \{\n  x\n\}\n\n",
+  "fn list_in(x: std.types.List<Int>) -> List<Int> \{\n  x\n\}\n\n",
+  "fn list_out(x: List<Int>) -> std.types.List<Int> \{\n  x\n\}\n\n",
+  "fn set_in(x: std.types.Set<Int>) -> Set<Int> \{\n  x\n\}\n\n",
+  "fn set_out(x: Set<Int>) -> std.types.Set<Int> \{\n  x\n\}\n\n",
+  "fn map_in(x: std.types.Map<String, Int>) -> Map<String, Int> \{\n  x\n\}\n\n",
+  "fn map_out(x: Map<String, Int>) -> std.types.Map<String, Int> \{\n  x\n\}\n\n",
+  "fn optional_in(x: std.optional.Optional<Int>) -> Optional<Int> \{\n  x\n\}\n\n",
+  "fn optional_out(x: Optional<Int>) -> std.optional.Optional<Int> \{\n  x\n\}\n\n",
+  "fn witness_in(x: v2.std.witness.Witness<Int>) -> Witness<Int> \{\n  x\n\}\n\n",
+  "fn witness_out(x: Witness<Int>) -> v2.std.witness.Witness<Int> \{\n  x\n\}\n\n",
+  "fn present_one() -> Optional<Int> \{\n  std.optional.Present \{ value: 1 \}\n\}\n\n",
+  "fn absent_one() -> Optional<Int> \{\n  std.optional.Absent\n\}\n"
+] |> join(separator: "")
+
+data unresolved_full_path_source: String = "module probe_kernel_full_path_nope\n\nfn nope(x: std.types.Nope<Int>) -> Int \{\n  0\n\}\n"
+
+data unresolved_bare_source: String = "module probe_kernel_bare_nope\n\nfn nope(x: Nope<Int>) -> Int \{\n  0\n\}\n"
+
+data container_arity_source: String = "module probe_kernel_full_path_arity\n\nfn wrong(x: std.types.List<Int, Int>) -> Int \{\n  0\n\}\n"
+
+data scalar_arity_source: String = "module probe_kernel_full_path_scalar_arity\n\nfn wrong(x: std.integer.Int<Int>) -> Int \{\n  0\n\}\n"
+
+fn home_sources() -> List<FixtureSource> {
+  [
+    fixture_source("std/types.dag", types_home_source),
+    fixture_source("std/integer.dag", integer_home_source),
+    fixture_source("std/float.dag", float_home_source),
+    fixture_source("std/optional.dag", optional_home_source),
+    fixture_source("std/host_text.dag", host_text_home_source),
+    fixture_source("v2/std/witness.dag", witness_home_source)
+  ]
+}
+
+fn compile_probe(path: String, content: String) -> MultiModuleCompileFixtureOutcome {
+  compile_fixture(MultiModuleCompileFixture {
+    sources: concat(home_sources(), [fixture_source(path, content)]),
+    entry: path
+  })
+}
+
+fn outcome_rows(o: MultiModuleCompileFixtureOutcome) -> List<CompileDiagnosticCensusRow>? {
+  match o {
+    FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: _, compiler_digest: _ } => Present { value: rows }
+    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } => Present { value: rows }
+    FixtureInstrumentRefused { cause: _ } => none
+  }
+}
+
+fn outcome_clean(o: MultiModuleCompileFixtureOutcome) -> Bool {
+  match o {
+    FixtureCompileCompleted { module_count: n, emitted_files: files, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
+      count(rows) == 0 && count(files) > 0 && n > 0,
+    FixtureCompileRefused { module_count: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false,
+    FixtureInstrumentRefused { cause: _ } => false
+  }
+}
+
+fn outcome_has_class(o: MultiModuleCompileFixtureOutcome, wanted: String) -> Bool {
+  match outcome_rows(o: o) {
+    Absent => false
+    Present { value: rows } => fixture_has_class(rows: rows, wanted: wanted)
+  }
+}
+
+test fn every_kernel_name_written_as_its_home_path_means_the_bare_name() -> Bool {
+  outcome_clean(o: compile_probe(path: "probe_kernel_full_path.dag", content: full_path_source))
+}
+
+test fn an_unresolved_home_path_application_refuses() -> Bool {
+  outcome_has_class(o: compile_probe(path: "probe_kernel_full_path_nope.dag", content: unresolved_full_path_source), wanted: unresolved_class)
+}
+
+test fn an_unresolved_bare_application_refuses() -> Bool {
+  outcome_has_class(o: compile_probe(path: "probe_kernel_bare_nope.dag", content: unresolved_bare_source), wanted: unresolved_class)
+}
+
+test fn a_container_home_path_takes_its_arity_from_the_declaration() -> Bool {
+  outcome_has_class(o: compile_probe(path: "probe_kernel_full_path_arity.dag", content: container_arity_source), wanted: arity_class)
+}
+
+test fn a_scalar_home_path_takes_its_arity_from_the_declaration() -> Bool {
+  outcome_has_class(o: compile_probe(path: "probe_kernel_full_path_scalar_arity.dag", content: scalar_arity_source), wanted: arity_class)
+}

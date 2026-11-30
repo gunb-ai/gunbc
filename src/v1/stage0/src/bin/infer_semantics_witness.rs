@@ -1680,13 +1680,13 @@ fn container_spelling_verdict_not_a_container_for_user_type() {
 }
 
 fn container_spelling_verdict_unknown_for_qualified_container() {
-    let text = "data x: std.types.List";
-    let node = authored_leaf_node("std.types.List", text);
+    let text = "data x: other.types.List";
+    let node = authored_leaf_node("other.types.List", text);
     match &*authored_container_spelling_verdict(node, authored_source_indices(text)) {
         ContainerSpellingVerdict::ContainerSpellingUnknown { container_leaf } => {
             assert_eq!(container_leaf, "List")
         }
-        other => panic!("expected ContainerSpellingUnknown for std.types.List, got {other:?}"),
+        other => panic!("expected ContainerSpellingUnknown for other.types.List, got {other:?}"),
     }
 }
 
@@ -1694,12 +1694,29 @@ fn container_spelling_verdict_unknown_for_qualified_container() {
 /// container spelling reported FULLY RESOLVED, because the missing arity row took
 /// the same arm as "String is not a container". It is now refused — and refused
 /// distinctly from under-parameterization, which has a different remedy.
+fn container_spelling_verdict_declared_for_the_home_path() {
+    for (spelling, arity) in [
+        ("std.types.List", 1),
+        ("std.types.Set", 1),
+        ("std.types.Map", 2),
+    ] {
+        let text = format!("data x: {spelling}");
+        let node = authored_leaf_node(spelling, &text);
+        match &*authored_container_spelling_verdict(node, authored_source_indices(&text)) {
+            ContainerSpellingVerdict::ContainerSpellingDeclared { arity: declared } => {
+                assert_eq!(*declared, arity, "{spelling}")
+            }
+            other => panic!("expected ContainerSpellingDeclared for {spelling}, got {other:?}"),
+        }
+    }
+}
+
 fn type_resolution_verdict_refuses_unrecognized_container_spelling() {
-    let text = "data x: std.types.List";
-    let node = authored_leaf_node("std.types.List", text);
+    let text = "data x: other.types.List";
+    let node = authored_leaf_node("other.types.List", text);
     match &*type_resolution_verdict(node.clone(), authored_source_indices(text)) {
         TypeResolutionVerdict::ContainerSpellingUnresolvable { name } => {
-            assert_eq!(name, "std.types.List")
+            assert_eq!(name, "other.types.List")
         }
         other => panic!("expected ContainerSpellingUnresolvable, got {other:?}"),
     }
@@ -1783,11 +1800,11 @@ fn authored_spelling_refuses_where_synthesized_one_does_not() {
 }
 
 fn keyed_map_verdict_undecidable_for_unrecognized_container_spelling() {
-    let text = "data x: std.types.Map";
-    let node = authored_leaf_node("std.types.Map", text);
+    let text = "data x: other.types.Map";
+    let node = authored_leaf_node("other.types.Map", text);
     match &*v1_type_expr_keyed_map_verdict(node, authored_source_indices(text)) {
-        KeyedMapVerdict::KeyedMapUndecidable { name } => assert_eq!(name, "std.types.Map"),
-        other => panic!("expected KeyedMapUndecidable for std.types.Map, got {other:?}"),
+        KeyedMapVerdict::KeyedMapUndecidable { name } => assert_eq!(name, "other.types.Map"),
+        other => panic!("expected KeyedMapUndecidable for other.types.Map, got {other:?}"),
     }
 }
 
@@ -2369,6 +2386,10 @@ fn main() -> ExitCode {
         (
             "container_spelling_verdict_unknown_for_qualified_container",
             container_spelling_verdict_unknown_for_qualified_container,
+        ),
+        (
+            "container_spelling_verdict_declared_for_the_home_path",
+            container_spelling_verdict_declared_for_the_home_path,
         ),
         (
             "type_resolution_verdict_refuses_unrecognized_container_spelling",

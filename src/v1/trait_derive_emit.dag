@@ -34,7 +34,8 @@ import v1.std.core {
   ContainerSpellingDeclared,
   NotAContainerSpelling,
   ContainerSpellingUnknown,
-  authored_container_spelling_verdict
+  authored_container_spelling_verdict,
+  kernel_spelling_of_full_path
 }
 import std.trait_derive_shape {
   ReprDeriveElemKernelInt,
@@ -288,7 +289,12 @@ fn v1_type_expr_keyed_map_verdict(type_expr: Node, source_indices: Map<String, N
 // diagnostic. `PartialFunction` stays in the test because a declaration may now name the open
 // carrier directly, and a keyed lookup is what both carriers are for.
 fn v1_keyed_map_verdict_from_algebra(type_expr: Node, source_indices: Map<String, NewlineIndex>) -> KeyedMapVerdict {
-  match container_template_algebra(name: authored_name_at(source_indices: source_indices, node: type_expr)) {
+  let spelling = authored_name_at(source_indices: source_indices, node: type_expr)
+  let kernel_name = match kernel_spelling_of_full_path(spelling: spelling) {
+    Present { value: kernel } => kernel
+    Absent => spelling
+  }
+  match container_template_algebra(name: kernel_name) {
     Present { value: algebra } =>
       if algebra == "FinitelySupportedFunction" || algebra == "PartialFunction" { KeyedMap } else { NotKeyedMap }
     Absent => NotKeyedMap

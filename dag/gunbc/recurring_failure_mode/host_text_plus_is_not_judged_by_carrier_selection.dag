@@ -1,10 +1,9 @@
 module gunbc.recurring_failure_mode.host_text_plus_is_not_judged_by_carrier_selection
 
 import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
 import gunbc.guarantee_rung { StructurallyGuaranteed }
-import gunbc.rung_climb { AwaitsOneGrounding, GroundingDeclared }
+import gunbc.rung_climb { ClimbableButUnbuilt }
 
 data host_text_plus_is_not_judged_by_carrier_selection: RecurringFailureMode = RecurringFailureMode {
   identity: "host_text_plus_is_not_judged_by_carrier_selection" as NonEmptyStr,
@@ -14,12 +13,14 @@ data host_text_plus_is_not_judged_by_carrier_selection: RecurringFailureMode = R
     standing: BelowCeiling {
       current: FoundBelowTheLadder,
       ceiling: StructurallyGuaranteed,
-      blocker: AwaitsOneGrounding { grounding: GroundingDeclared { reference: DeclarationRef { module_path: "v2.extdeps.languages.dag", decl_name: "dag_kernel_value_type_roster", field: WholeDeclaration } } },
-      trigger_capability: "the seed can consume one kernel-spelling authority (dag_kernel_value_type_roster), either relocated under the name-to-path rule or reachable as a seed import -- sufficient for v1.compiler.infer_types operand_carrier_ref to ground every kernel spelling of one kernel value type (the bare String, v2.std.node String, std.host_text HostText) to one carrier, so a text operand pair is judged by v1.compiler.infer_types arithmetic_carrier_selection instead of being declined by operand_is_text."
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "v1.compiler.infer_types operand_carrier_ref grounds every declaration std.kernel_spelling lists for one kernel spelling (the bare String, v2.std.node String, std.host_text HostText) to one carrier, so a text operand pair is judged by v1.compiler.infer_types arithmetic_carrier_selection instead of being declined by operand_is_text"
     },
   },
 
   receipts: [
+    "GROUNDING LANDED (names-cut, 2026-11-30): the spelling, home declarations and foreign-declaration policy of v2.extdeps.languages.dag dag_kernel_value_type_roster moved to std.kernel_spelling kernel_spelling_rows, which the seed imports (v1.compiler.infer_env overlay_skips_kernel_name, v1.std.core kernel_spelling_of_full_path) and the v2 roster reads by reference (KernelValueType.kernel); the value-type node stays in src/v2. It is a move, not a dag/ copy: the roster no longer carries those columns. The former trigger -- the seed can consume one kernel-spelling authority -- is therefore met, and the climb itself is unbuilt.",
+
     "**host text + is not judged by carrier selection** (an arithmetic operator whose operand v1.compiler.infer_env text_representation_by_identity reads as text keeps the left-operand typing it had before carrier selection existed: v1.compiler.infer_types arithmetic_carrier_selection declines it through operand_is_text, and nothing judges the pair).",
 
     "INVALID STATE: an Accepted program in which `+` has a text operand and an operand of a different kernel value type or text representation -- host text beside a structural FreeMonoid<Char> String, or text beside an Int -- and is typed from its left operand with no carrier judgment.",

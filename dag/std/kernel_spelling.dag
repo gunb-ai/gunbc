@@ -1,0 +1,72 @@
+module std.kernel_spelling
+
+import std.types { List, String, Bool }
+import std.optional { Optional, Present, Absent, optional_present, optional_absent }
+import std.decl_ref { DeclarationRef, decl_ref }
+
+type KernelSpellingForeignDeclaration
+  = ForeignDeclarationRefuses
+  | ForeignDeclarationBinds
+
+type KernelSpelling {
+  spelling: String
+  declarations: List<DeclarationRef>
+  foreign_declaration: KernelSpellingForeignDeclaration
+}
+
+data kernel_spelling_int: KernelSpelling = KernelSpelling {
+  spelling: "Int",
+  declarations: [decl_ref(module_path: "v2.std.integer", decl_name: "Int"), decl_ref(module_path: "std.integer", decl_name: "Int")],
+  foreign_declaration: ForeignDeclarationRefuses
+}
+
+data kernel_spelling_bool: KernelSpelling = KernelSpelling {
+  spelling: "Bool",
+  declarations: [decl_ref(module_path: "std.types", decl_name: "Bool")],
+  foreign_declaration: ForeignDeclarationRefuses
+}
+
+data kernel_spelling_symbol: KernelSpelling = KernelSpelling {
+  spelling: "Symbol",
+  declarations: [decl_ref(module_path: "v2.std.node", decl_name: "Symbol")],
+  foreign_declaration: ForeignDeclarationRefuses
+}
+
+data kernel_spelling_string: KernelSpelling = KernelSpelling {
+  spelling: "String",
+  declarations: [decl_ref(module_path: "v2.std.node", decl_name: "String"), decl_ref(module_path: "std.host_text", decl_name: "HostText")],
+  foreign_declaration: ForeignDeclarationBinds
+}
+
+data kernel_spelling_rows: List<KernelSpelling> = [
+  kernel_spelling_string,
+  kernel_spelling_int,
+  kernel_spelling_bool,
+  KernelSpelling { spelling: "Float", declarations: [decl_ref(module_path: "std.float", decl_name: "Float")], foreign_declaration: ForeignDeclarationRefuses },
+  KernelSpelling { spelling: "Secret", declarations: [decl_ref(module_path: "std.types", decl_name: "Secret")], foreign_declaration: ForeignDeclarationRefuses },
+  KernelSpelling { spelling: "Json", declarations: [decl_ref(module_path: "std.types", decl_name: "Json")], foreign_declaration: ForeignDeclarationRefuses },
+  KernelSpelling { spelling: "Unit", declarations: [decl_ref(module_path: "std.types", decl_name: "Unit"), decl_ref(module_path: "v2.std.cardinality", decl_name: "Unit")], foreign_declaration: ForeignDeclarationRefuses },
+  KernelSpelling { spelling: "Bytes", declarations: [decl_ref(module_path: "std.types", decl_name: "Bytes")], foreign_declaration: ForeignDeclarationRefuses },
+  KernelSpelling { spelling: "List", declarations: [decl_ref(module_path: "std.types", decl_name: "List")], foreign_declaration: ForeignDeclarationRefuses },
+  KernelSpelling { spelling: "Set", declarations: [decl_ref(module_path: "std.types", decl_name: "Set")], foreign_declaration: ForeignDeclarationRefuses },
+  KernelSpelling { spelling: "Map", declarations: [decl_ref(module_path: "std.types", decl_name: "Map")], foreign_declaration: ForeignDeclarationRefuses },
+  KernelSpelling { spelling: "Witness", declarations: [decl_ref(module_path: "v2.std.witness", decl_name: "Witness")], foreign_declaration: ForeignDeclarationRefuses },
+  KernelSpelling { spelling: "Optional", declarations: [decl_ref(module_path: "std.optional", decl_name: "Optional")], foreign_declaration: ForeignDeclarationRefuses },
+  KernelSpelling { spelling: "Present", declarations: [decl_ref(module_path: "std.optional", decl_name: "Present")], foreign_declaration: ForeignDeclarationRefuses },
+  KernelSpelling { spelling: "Absent", declarations: [decl_ref(module_path: "std.optional", decl_name: "Absent")], foreign_declaration: ForeignDeclarationRefuses }
+]
+
+fn is_kernel_spelling(name: String) -> Bool {
+  kernel_spelling_rows |> filter(row => row.spelling == name) |> count > 0
+}
+
+fn kernel_spelling_declares(row: KernelSpelling, module_path: String, decl_name: String) -> Bool {
+  row.declarations |> filter(d => (d.module_path as String) == module_path && (d.decl_name as String) == decl_name) |> count > 0
+}
+
+fn kernel_spelling_of_declaration(module_path: String, decl_name: String) -> Optional<String> {
+  match kernel_spelling_rows |> filter(row => kernel_spelling_declares(row: row, module_path: module_path, decl_name: decl_name)) |> first {
+    Present { value: row } => optional_present(value: row.spelling)
+    Absent => optional_absent()
+  }
+}

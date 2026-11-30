@@ -1,0 +1,29 @@
+module test.claim.is_variant_binds_the_scrutinee_arm_witness
+
+import std.types { Bool }
+import extdeps.systemd { SystemdUnitProperty, UnitFileState }
+import std.upsert_decision { ObservationVerdict, Converged }
+
+fn property_is_unit(p: SystemdUnitProperty) -> Bool {
+  p is Unit
+}
+
+fn verdict_is_absent(v: ObservationVerdict) -> Bool {
+  v is Absent
+}
+
+test fn is_unit_on_a_systemd_property_holds_for_systemds_unit_arm() -> Bool {
+  property_is_unit(p: extdeps.systemd.Unit)
+}
+
+test fn is_unit_on_a_systemd_property_fails_for_another_arm() -> Bool {
+  !property_is_unit(p: UnitFileState)
+}
+
+test fn is_absent_on_an_observation_verdict_holds_for_its_own_absent_arm() -> Bool {
+  verdict_is_absent(v: std.upsert_decision.Absent)
+}
+
+test fn is_absent_on_an_observation_verdict_fails_for_another_arm() -> Bool {
+  !verdict_is_absent(v: Converged)
+}

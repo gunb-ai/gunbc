@@ -5,6 +5,7 @@ import std.decl_ref { DeclarationRef, decl_ref, decl_type_parameter_ref, declara
 import std.occurrence_identity { OccurrenceSynthetic }
 
 import std.types { SourceSpan, container_param_name }
+import std.kernel_spelling { is_kernel_spelling }
 
 import std.syntax { LiteralValue }
 
@@ -40,7 +41,7 @@ import v1.std.core { Unmarked,
   CardOptional, no_span,
   unit_type, string_type,
   default_ident_span, kernel_span, node_name_span, intern,
-  qualified_last_segment, resolved_node_is_kernel_identity_for_name
+  qualified_last_segment, resolved_node_is_kernel_identity_for_name, kernel_spelling_of_full_path
 }
 
 import v1.compiler.infer_types {
@@ -51,7 +52,7 @@ import std.induction { SubValueUnknown }
 
 import v1.compiler.infer_env {
   TypeEnv, TypeBinding, substitute_type_slots, substitute_type_slots_scoped, declaration_ref_of_declaration_node, lookup_type, lookup_type_by_name, lookup_type_for, lookup_binding_by_name, is_recursive_type, is_recursive_type_by_name, is_recursive_type_for, authored_name,
-  env_with_type_variable_bindings, bare_name_miss_diagnostic,
+  env_with_type_variable_bindings, bare_name_miss_diagnostic, qualified_all_but_last,
   type_ref_measure_binding_authority, TypeRefMeasureBinding, TypeRefMeasureBound, TypeRefMeasureDisagreesWithProduction, TypeRefMeasureUnbound,
   width_resolution_declaration, symbol_index_lookup, lookup_unit_variant_phantom_type, UnitVariantPhantomLookup, UnitVariantPhantomPresent, UnitVariantPhantomAbsent, UnitVariantPhantomEvidenceUnavailable,
   UnitVariantContribution
@@ -603,7 +604,68 @@ data resolve_node_bounded_masked_boundary: String = "Selective-import fail-close
 // UnlistedImportUse advisory path. Leaf path only; is_user_generic_use_site unchanged. Dissolve-on:
 // gunbc.type_ref_hit_ne_bind_measure.authority type_ref_hit_ne_bind_measure_dissolve_trigger.
 
+type KernelHomePathReading
+  = KernelHomePathRegrounded { node: Node }
+  | KernelHomePathRefused { diagnostics: List<ErrorNode> }
+  | NotAKernelHomePath
+
+fn kernel_spelling_of_home_path(n: Node, name: String) -> Node {
+  Node {
+    ident: Absent,
+    occurrence_identity: OccurrenceSynthetic, name: name, span: n.span, ident_span: Present { value: kernel_span(name: name) },
+    children: n.children, connective: n.connective, params: n.params, inferred: n.inferred,
+    return_cardinality: n.return_cardinality, uses: n.uses, body: n.body, transport: n.transport,
+    properties: n.properties, type_annotation: n.type_annotation,
+    is_self_recursive: n.is_self_recursive, has_non_tail_self_call: n.has_non_tail_self_call,
+    match_pattern: n.match_pattern, module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
+  }
+}
+
+fn kernel_home_path_declared_reading(n: Node, env: TypeEnv, module_name: String, spelling: String, leaf: String) -> KernelHomePathReading {
+  match lookup_type_for(env: env, node: n) {
+    Absent => NotAKernelHomePath
+    Present { value: _ } =>
+      let declared = resolve_generic_use_decl(env: env, n: n).params |> count
+      let supplied = n.children |> count
+      if declared != supplied {
+        KernelHomePathRefused { diagnostics: [make_error_node(diagnostic: ArityMismatch { name: spelling, expected: declared, got: supplied, span: n.span }, module_name: module_name)] }
+      } else {
+        KernelHomePathRegrounded { node: kernel_spelling_of_home_path(n: n, name: leaf) }
+      }
+  }
+}
+
+fn kernel_home_path_reading(n: Node, env: TypeEnv, module_name: String) -> KernelHomePathReading {
+  let spelling = authored_name(env: env, node: n)
+  if n.connective != NoConnective || !contains(spelling, ".") { NotAKernelHomePath }
+  else {
+    match kernel_spelling_of_full_path(spelling: spelling) {
+      Absent => NotAKernelHomePath
+      Present { value: kernel } => kernel_home_path_declared_reading(n: n, env: env, module_name: module_name, spelling: spelling, leaf: kernel)
+    }
+  }
+}
+
+fn unresolved_type_application(n: Node, env: TypeEnv) -> Bool {
+  let name = authored_name(env: env, node: n)
+  n.connective == NoConnective
+    && n.children |> count > 0
+    && name != ""
+    && !is_container_type(name: name)
+    && !is_kernel_spelling(name: name)
+    && lookup_type_for(env: env, node: n) == none
+    && lookup_type_by_name(env: env, name: name) == none
+}
+
 fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, masked: Bool) -> NodeResolveResult {
+  match kernel_home_path_reading(n: n, env: env, module_name: module_name) {
+    KernelHomePathRegrounded { node: grounded } => resolve_node_bounded_structural(n: grounded, env: env, module_name: module_name, depth: depth, masked: masked)
+    KernelHomePathRefused { diagnostics: refusals } => NodeResolveResult { resolved: n, diagnostics: refusals }
+    NotAKernelHomePath => resolve_node_bounded_structural(n: n, env: env, module_name: module_name, depth: depth, masked: masked)
+  }
+}
+
+fn resolve_node_bounded_structural(n: Node, env: TypeEnv, module_name: String, depth: Int, masked: Bool) -> NodeResolveResult {
   if depth > 100 {
     return NodeResolveResult {
       resolved: n,
@@ -778,6 +840,11 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
         diagnostics: concat(arity_diags, kind_diags, arg_diags)
       }
       result
+    }
+  } else if unresolved_type_application(n: n, env: env) {
+    NodeResolveResult {
+      resolved: n,
+      diagnostics: [make_error_node(diagnostic: bare_name_miss_diagnostic(env: env, name: authored_name(env: env, node: n), span: n.span), module_name: module_name)]
     }
   } else {
     let is_map = node_is_keyed_collection(n: n, source_indices: env.source_indices)

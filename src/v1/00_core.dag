@@ -1,6 +1,7 @@
 module v1.std.core
 
 import std.types { FilePath, NonEmptyStr, SourceSpan, kernel_type_set, is_kernel_type, container_type_arity, is_container_type, container_expected_arity }
+import std.kernel_spelling { kernel_spelling_of_declaration }
 import std.syntax {
   BinOp, Add, Sub, Mul, Div, Mod, Eq, Ne, Lt, Gt, Le, Ge, And, Or, NullCoalesce,
   LiteralValue, LitStr, LitInt, LitFloat, LitBool, LitNull, LitSymbol,
@@ -3271,13 +3272,31 @@ fn known_container_leaf(name: String) -> String? {
   }
 }
 
+fn kernel_spelling_of_full_path(spelling: String) -> String? {
+  let leaf = qualified_last_segment(name: spelling)
+  let module_length = string_length(s: spelling) - string_length(s: leaf) - 1
+  let module_path = if module_length <= 0 { "" } else { substring(s: spelling, start: 0, end: module_length) }
+  kernel_spelling_of_declaration(module_path: module_path, decl_name: leaf)
+}
+
+fn kernel_container_spelling_verdict(kernel: String) -> ContainerSpellingVerdict {
+  match container_expected_arity(name: kernel) {
+    Present { value: arity } => ContainerSpellingDeclared { arity: arity }
+    Absent => NotAContainerSpelling
+  }
+}
+
 fn container_spelling_verdict(name: String) -> ContainerSpellingVerdict {
   match container_expected_arity(name: name) {
     Present { value: arity } => ContainerSpellingDeclared { arity: arity }
     Absent =>
-      match known_container_leaf(name: name) {
-        Present { value: leaf } => ContainerSpellingUnknown { container_leaf: leaf }
-        Absent => NotAContainerSpelling
+      match kernel_spelling_of_full_path(spelling: name) {
+        Present { value: kernel } => kernel_container_spelling_verdict(kernel: kernel)
+        Absent =>
+          match known_container_leaf(name: name) {
+            Present { value: leaf } => ContainerSpellingUnknown { container_leaf: leaf }
+            Absent => NotAContainerSpelling
+          }
       }
   }
 }
