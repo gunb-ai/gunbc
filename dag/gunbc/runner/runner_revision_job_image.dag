@@ -18,7 +18,7 @@ import extdeps.rust.standalone_installer { rust_standalone_install_command }
 import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import extdeps.rust.rustc { rustc_version_command }
 import gunbc.command_runner { run_shell_command_capture, process_outcome_admitted }
-import gunbc.runner.microvm_guest_artifacts {
+import gunbc.compute.vm_guest_artifacts {
   runner_guest_base_rootfs_artifact, revision_job_rust_dist_artifact, runner_guest_base_artifact_path,
   guest_artifact_verdict, ArtifactMatchesPin, ArtifactUnpinnedFirstContact, ArtifactBuildReceipt,
   ArtifactContradictsPin, ArtifactNotMeasured,
@@ -37,7 +37,7 @@ import gunbc.runner.workspace_guest_image { workspace_image_file_protected }
 
 // THE REVISION-JOB GUEST IMAGE: a sibling of gunbc.runner.workspace_guest_image, built the same way
 // and from the same pinned base. The tree is the pinned Ubuntu base rootfs unsquashed, plus:
-//   - the Rust toolchain, the pinned standalone dist (gunbc.runner.microvm_guest_artifacts
+//   - the Rust toolchain, the pinned standalone dist (gunbc.compute.vm_guest_artifacts
 //     revision_job_rust_dist_artifact) installed by its own install.sh into /usr/local;
 //   - /etc/fstab mounting the job's work disk (/dev/vdf, ext2) at /work;
 //   - the cargo source replacement pointing crates-io at the vendored set the job stages
@@ -103,7 +103,7 @@ fn revision_job_image_tree_commands(root: String, rust_dist_dir: String, toolcha
 }
 
 // The dist unpacks to its archive name without ".tar.xz": derived from the pinned row, so the version
-// and target are stated once (gunbc.runner.microvm_guest_artifacts revision_job_rust_dist_artifact).
+// and target are stated once (gunbc.compute.vm_guest_artifacts revision_job_rust_dist_artifact).
 fn revision_job_rust_dist_unpacked_dir() -> String {
   let name = revision_job_rust_dist_artifact.filename as String
   substring(s: name, start: 0, end: length(name) - length(".tar.xz"))
@@ -144,7 +144,7 @@ type RevisionJobImageBuild
 
 data revision_job_toolchain_closure_inputs: List<String> = ["git", "cc", "ld", "libc6-dev"]
 
-fn pinned(artifact_path: String, artifact: gunbc.runner.microvm_guest_artifacts.GuestBaseArtifact) -> Bool {
+fn pinned(artifact_path: String, artifact: gunbc.compute.vm_guest_artifacts.GuestBaseArtifact) -> Bool {
   match guest_artifact_verdict(artifact: artifact, observed: sha256sum_file_digest_via_shell(path: artifact_path as NonEmptyStr)) {
     ArtifactMatchesPin => true
     ArtifactUnpinnedFirstContact { digest_hex: _ } => false
