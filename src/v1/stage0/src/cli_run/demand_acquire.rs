@@ -4,7 +4,7 @@
 //! remaining consumer of tree-scale tokenize for compile and the floor — not a
 //! `gunbc run` fallback. This module is the cut the operator asked for on the wet
 //! `gunbc run` path: locate the entry, follow import lines and dotted module
-//! prefixes through `source_layout_lookup`, and hand resolve an index whose
+//! prefixes and the declared module's ancestors through `source_layout_lookup`, and hand resolve an index whose
 //! `source_files` *are* that closure.
 //!
 //! Remaining whole-tree index: none. Unique-bare fill runs over the acquired
@@ -737,6 +737,11 @@ fn demanded_module_names(
 ) -> Vec<String> {
     let mut names: HashSet<String> = extract_import_paths(content).into_iter().collect();
     let self_module = extract_module_path(content).unwrap_or_default();
+    // Bare references may bind at any proper ancestor of the declared module.
+    // An absent intermediate module does not cut off its own ancestors.
+    for (dot, _) in self_module.match_indices('.') {
+        names.insert(self_module[..dot].to_string());
+    }
     if let Ok(refs) = parsed_file_references(path, content, &self_module, known) {
         for import in &refs.imports {
             names.insert(import.clone());
@@ -1402,6 +1407,51 @@ mod tests {
         );
     }
 
+    #[test]
+    fn bare_type_binds_to_an_ancestor_and_refuses_an_off_chain_declarer() {
+        for (declarer, binds) in [("fx.a", true), ("fx.other", false)] {
+            let dir = fixture_dir();
+            fs::write(
+                dir.join("declarer.dag"),
+                format!("module {declarer}\n\ntype AncestorRecord {{ value: Int }}\n"),
+            )
+            .unwrap();
+            let entry = dir.join("entry.dag");
+            fs::write(
+                &entry,
+                "module fx.a.b\n\nfn read_value(input: AncestorRecord) -> Int { input.value }\n",
+            )
+            .unwrap();
+            let roots = [dir.to_string_lossy().into_owned()];
+            let entry = entry.to_string_lossy().into_owned();
+            for (arm, resolve) in [
+                (
+                    "tree",
+                    crate::cli_run::resolve_entry_graph as fn(&[String], &str) -> _,
+                ),
+                ("demand", resolve_entry_graph_demand_acquired),
+            ] {
+                let answer = std::thread::scope(|scope| {
+                    scope
+                        .spawn(|| resolve(&roots, &entry).map(|_| ()))
+                        .join()
+                        .unwrap()
+                });
+                eprintln!("{arm} fx.a.b with {declarer}: {answer:?}");
+                if binds {
+                    answer.unwrap_or_else(|err| panic!("{arm}: {err}"));
+                } else {
+                    let refusal = answer.expect_err("off-chain declarer is outside binding scope");
+                    assert!(
+                        refusal.contains("unresolved type 'AncestorRecord'"),
+                        "{arm}: {refusal}"
+                    );
+                }
+            }
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
     fn diag_msgs(g: &crate::v1_compiler_compile::ResolvedGraph) -> Vec<String> {
         let mut v: Vec<String> = g
             .diagnostics
@@ -1422,25 +1472,20 @@ mod tests {
             si,
             crate::v1_interpreter::ExecutionMode::Hermetic,
         );
-        let tag = match crate::v1_interpreter::run_in_context_with_args(&ctx, function, &[], true) {
+        match crate::v1_interpreter::run_in_context_with_args(&ctx, function, &[], true) {
             Ok(_) => "ok".to_string(),
             Err(crate::v1_interpreter::InterpError::NoSuchFunction { name }) => {
                 format!("NoSuchFunction:{name}")
             }
             Err(e) => format!("{e:?}"),
-        };
-        std::mem::forget(ctx);
-        tag
+        }
     }
 
-    /// One arm per process: `GUNBC_EQ_ARM=demand` or `tree`. Paired mode is unwritable
-    /// (`PROCESS_RESOLVE_INDEX` / `DEMAND_PATH` leak). Ignored: tree arm ~8 GiB.
+    /// Each arm owns a thread-local resolve index and phase counters. The tree arm
+    /// may share its pool across entries, but neither arm inherits the other's state.
     #[test]
-    #[ignore = "whole-tree shared index; memory-capped only"]
     fn demand_matches_whole_tree_resolve_on_selected_entries() {
         let root = repo_root();
-        let prev = std::env::current_dir().expect("cwd");
-        std::env::set_current_dir(&root).expect("chdir");
         let roots = ["dag".to_string(), "src/v2".to_string()];
         let entries = [
             "dag/gunbc/machine_intake/mtcollins1_boot_admission.dag",
@@ -1476,57 +1521,46 @@ mod tests {
             !selected.is_empty(),
             "GUNBC_EQ_ENTRY matched no probe entry"
         );
-        let arm = std::env::var("GUNBC_EQ_ARM").unwrap_or_default();
-        assert!(
-            arm == "demand" || arm == "tree",
-            "paired demand-then-tree in one process is forbidden: PROCESS_RESOLVE_INDEX / DEMAND_PATH leak. Set GUNBC_EQ_ARM=demand or GUNBC_EQ_ARM=tree in a fresh process"
-        );
-        eprintln!("eq_arm={arm}");
-        for rel in selected {
-            let entry = root.join(rel).to_string_lossy().into_owned();
-            let started = std::time::Instant::now();
-            eprintln!("eq_start {arm} {rel}");
-            let outcome = if arm == "demand" {
-                match super::resolve_entry_graph_demand_acquired(&roots, &entry) {
-                    Ok((g, s)) => {
-                        let diags = diag_msgs(&g);
-                        let f = function_result(&g, s, function);
-                        drop(g);
-                        Ok((diags, f))
-                    }
-                    Err(e) => Err(e),
-                }
-            } else {
-                match crate::cli_run::resolve_entry_graph(&roots, &entry) {
-                    Ok((g, s)) => {
-                        let diags = diag_msgs(&g);
-                        let f = function_result(&g, s, function);
-                        drop(g);
-                        Ok((diags, f))
-                    }
-                    Err(e) => Err(e),
-                }
-            };
-            match outcome {
-                Ok((diags, f)) => {
-                    eprintln!(
-                        "eq_arm {arm} {rel} resolve=Ok elapsed_s={:.3} function={f} diag_count={}",
-                        started.elapsed().as_secs_f64(),
-                        diags.len()
-                    );
-                    for d in &diags {
-                        eprintln!("eq_diag {arm} {d}");
-                    }
-                }
-                Err(e) => {
-                    eprintln!(
-                        "eq_arm {arm} {rel} resolve=Err elapsed_s={:.3} err={e}",
-                        started.elapsed().as_secs_f64()
-                    );
-                }
+        let run_arm = |arm: &str| {
+            std::thread::scope(|scope| {
+                scope
+                    .spawn(|| {
+                        selected
+                            .iter()
+                            .map(|rel| {
+                                let entry = root.join(rel).to_string_lossy().into_owned();
+                                let started = std::time::Instant::now();
+                                let resolved = match arm {
+                                    "demand" => {
+                                        super::resolve_entry_graph_demand_acquired(&roots, &entry)
+                                    }
+                                    "tree" => crate::cli_run::resolve_entry_graph(&roots, &entry),
+                                    _ => panic!("unknown equivalence arm: {arm}"),
+                                };
+                                let answer = resolved.map(|(g, s)| {
+                                    (diag_msgs(&g), function_result(&g, s, function))
+                                });
+                                eprintln!(
+                                    "eq_arm {arm} {rel} elapsed_s={:.3} {answer:?}",
+                                    started.elapsed().as_secs_f64()
+                                );
+                                answer
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .join()
+                    .unwrap()
+            })
+        };
+        if let Ok(arm) = std::env::var("GUNBC_EQ_ARM") {
+            run_arm(&arm);
+        } else {
+            let demand = run_arm("demand");
+            let tree = run_arm("tree");
+            for ((entry, demand), tree) in selected.iter().zip(demand).zip(tree) {
+                assert_eq!(demand, tree, "{entry}");
             }
         }
-        let _ = std::env::set_current_dir(prev);
     }
 
     /// The demand-acquired layout answer at its real read boundary, under the governed `dag` root:
