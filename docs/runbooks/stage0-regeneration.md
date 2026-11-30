@@ -28,6 +28,8 @@ A separate instrumented check at the #17308 revision passed in 38m39s, compared 
 
 On the same #17308 compiler, adding just a comment to `dag/std/measure.dag` and running the scoped check took 54m46s and peaked at 15.0 GiB RSS. The receipt reported `planned=176 executed=176 adjudicated=84`. The scope narrowed the final comparison, while the compiler emitted the entire population. The host's generation timer reported 34m25s. About 20m21s of command wall time fell outside that timer, including scope selection. Scope is particularly valuable when it can establish that zero mirrors are affected and skip emission.
 
+After the CLI cutover, a clean full `gunbc heal --dry-run` took 31m01s. It loaded the partition model once and reported `first_generation_equal=true planned=176 executed=176 adjudicated=176`. This was a different revision and machine load from the #17308 benchmark. The trace directly verifies the avoided model load.
+
 ## Where the process lives
 
 - [CLI schema](../../dag/gunbc/cli_dispatch_surface.dag) declares the commands and flags.
