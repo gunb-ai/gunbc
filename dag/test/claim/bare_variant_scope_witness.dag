@@ -45,7 +45,8 @@ test fn unrelated_function_preserves_ancestor_arm() -> Bool {
 test fn off_chain_unimported_arm_refuses() -> Bool {
   match scope_fixture(consumer: "module fx.m", other: "fn unrelated() -> Int { 8 }\n") {
     FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      fixture_has_class(rows: rows, wanted: "UnresolvedType")
+      fixture_has_class(rows: rows, wanted: "UnresolvedType") &&
+      (rows |> any(row => row.blocking && row.subject_name == "variable:X"))
     _ => false
   }
 }
