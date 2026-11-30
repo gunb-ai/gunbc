@@ -1,45 +1,33 @@
 module v1.compiler.infer_demand_key
 
-import std.syntax { LiteralValue, LitStr, LitInt, LitFloat, LitBool, LitNull, LitSymbol }
-
 import v1.std.core {
   Node,
-  ExprData, ExprLiteral, ExprVar, ExprCall, ExprLet, ExprBlock, ExprLambda, ExprMatch, ExprForEach, ExprListLit,
-  CallSemantics, ResolvedDirectCallSemantics, PlainCallSemantics, LookupCallSemantics, FunctionValueCallSemantics,
-  CallTargetIdentity, SourceDeclarationCall, RuntimePrimitiveCall, LocallyBoundCall, CallableTargetUndetermined,
-  ResolvedCallFormal, DeclaredCallableIdentity, callable_identity, call_semantics_target,
-  NewlineIndex,
-  authored_name_at, expr_var_name_at, arg_value,
-  let_value, let_body, let_binding_name_at, block_stmts,
-  lambda_body, lambda_param_names_at,
-  match_scrutinee, match_arm_nodes, arm_body,
-  foreach_collection, foreach_body, foreach_variable_at
+  ExprCall,
+  CallSemantics, ResolvedDirectCallSemantics,
+  CallTargetIdentity, SourceDeclarationCall,
+  DeclaredCallableIdentity, callable_identity, call_semantics_target
 }
 
 import v1.compiler.infer_items { TypedModule }
 
-// THE DEMAND KEY OF A CLOSED CALL, DERIVED BY THE COMPILER (gunbc.plans.demand_engine_program
-// section 2.3.1). A call is closed when everything it depends on is known before it runs: its
-// callee is a resolved source declaration or a runtime primitive, and each argument is a literal,
-// a list of closed values, a let-bound name whose definition is closed, or another closed call.
-// Two closed calls with equal keys are the same computation, so one evaluation may produce it once.
+// THE DEMAND KEY OF A CALL, DERIVED BY THE COMPILER (gunbc.plans.demand_engine_program section
+// 2.3.1). Two calls with equal keys are the same computation, so one evaluation may produce it once.
 //
-// THIS SLICE KEYS ONLY CLOSED CALLS. A parameter, a lambda or match binding, a module-level name, a
-// function value, a locally bound callee, an elaborated literal and every other expression form is
-// OPEN: it gets no key, so it is never shared. Leaving a form open can only miss a share; it can
-// never make two different computations look equal. The open forms are the remaining range of
-// section 2.3.1 (parameters bound at call sites, effect observations, callable values).
+// THIS SLICE KEYS ONE FORM: a resolved direct call to a source declaration with no authored
+// argument. Its key is the declaration's identity, because nothing else is supplied at the site: a
+// defaulted formal takes the declaration's own default at every call. Every other call is OPEN and
+// gets no key, so it is never shared. Leaving a form open can only miss a share; it can never make
+// two different computations look equal.
 //
-// PURITY IS NOT DECIDED HERE. Each row lists the source declarations its key depends on, and the
-// consumer admits the row only if v1.compiler.infer_items item_is_effectful_callee answers false for
-// every one of them, so the one authority for "this callee has effects" stays the only one. Runtime
-// primitives have no effects (operator, 2026-11-29), so they need no such check.
+// Argument keys are the expansion (`compiler-derives-the-demand-key-tree`). They return with the
+// binder each reference names, supplied by the names program, and with one structural key node per
+// child, so a child referenced twice is keyed once rather than spelled out twice.
 //
-// THE ENCODING IS INJECTIVE. Every variable-length part is written as its length, a colon and its
-// text, so no two different structures can spell the same key.
+// PURITY IS NOT DECIDED HERE. A key says which computation a call is, not that it may be shared:
+// the consumer admits a row only when every operation the declaration reaches is known pure.
 
-// `target` is the declaration or primitive the compiler resolved this call to. The consumer executes
-// that target, so the declaration the key names is the declaration that produces the value.
+// `target` is the declaration the compiler resolved this call to. The consumer executes that
+// target, so the declaration the key names is the declaration that produces the value.
 type DemandKeyRow {
   call: Node
   target: CallTargetIdentity
@@ -47,193 +35,42 @@ type DemandKeyRow {
   callees: List<String>
 }
 
-type ClosedKey {
-  key: String
-  callees: List<String>
-}
-
-type NameKey
-  = NameClosed { key: ClosedKey }
-  | NameOpen
-
 fn demand_key_segment(s: String) -> String {
   concat(to_string(string_length(s: s)), ":", s)
 }
 
-fn demand_key_of_literal(v: LiteralValue) -> String {
-  match v {
-    LitStr { value: s } => concat("s", demand_key_segment(s: s))
-    LitInt { value: i } => concat("i", demand_key_segment(s: to_string(i)))
-    LitFloat { value: f } => concat("f", demand_key_segment(s: f))
-    LitBool { value: b } => if b { "b1" } else { "b0" }
-    LitNull => "n"
-    LitSymbol { value: y } => concat("y", demand_key_segment(s: y))
-  }
-}
-
-// Every part is closed, or the whole is open.
-fn demand_key_join(tag: String, parts: List<ClosedKey?>, extra_callees: List<String>) -> ClosedKey? {
-  let closed = parts |> flat_map(p => match p { Present { value: k } => [k]  Absent => [] })
-  if closed |> count != parts |> count { none } else {
-    Present { value: ClosedKey {
-      key: concat(tag, "(", join(closed |> map(k => demand_key_segment(s: k.key)), ","), ")"),
-      callees: concat(extra_callees, closed |> flat_map(k => k.callees))
-    } }
-  }
-}
-
-// Arguments keyed in FORMAL order through the application plan, so a named call keys the same
-// however its arguments are spelled at the call site. A formal left to its declared default keys as
-// the default of that formal, which is the same value at every call of this callee.
-fn demand_key_of_planned_args(texpr: Node, plan: List<ResolvedCallFormal>, env: Map<String, NameKey>, si: Map<String, NewlineIndex>) -> List<ClosedKey?> {
-  plan |> map(formal =>
-    match formal.matched_argument_index {
-      Present { value: index } =>
-        match texpr.children |> skip(index) |> first {
-          Present { value: arg } =>
-            match demand_key_of(texpr: arg_value(n: arg), env: env, si: si) {
-              Present { value: k } => Present { value: ClosedKey { key: concat("a", to_string(formal.formal_index), "=", k.key), callees: k.callees } }
-              Absent => none
-            }
-          Absent => none
-        }
-      Absent => Present { value: ClosedKey { key: concat("d", to_string(formal.formal_index)), callees: [] } }
-    }
-  )
-}
-
-// A primitive's arguments keyed positionally, and only when none is named: a named argument has no
-// plan here to put it in formal order, so it stays open rather than risk two orders keying alike.
-fn demand_key_of_positional_args(texpr: Node, env: Map<String, NameKey>, si: Map<String, NewlineIndex>) -> List<ClosedKey?> {
-  texpr.children |> map(arg =>
-    match arg.ident_span {
-      Present { value: _ } => none
-      Absent => demand_key_of(texpr: arg_value(n: arg), env: env, si: si)
-    }
-  )
-}
-
-fn demand_key_of_primitive_target(texpr: Node, target: CallTargetIdentity, env: Map<String, NameKey>, si: Map<String, NewlineIndex>) -> ClosedKey? {
-  match target {
-    RuntimePrimitiveCall { primitive_name: name, projected_from: _ } =>
-      demand_key_join(tag: concat("p", demand_key_segment(s: name)), parts: demand_key_of_positional_args(texpr: texpr, env: env, si: si), extra_callees: [])
-    SourceDeclarationCall { owner_module_path: _, decl_name: _ } => none
-    LocallyBoundCall { name: _ } => none
-    CallableTargetUndetermined => none
-  }
-}
-
-fn demand_key_of_call(texpr: Node, cs: CallSemantics?, env: Map<String, NameKey>, si: Map<String, NewlineIndex>) -> ClosedKey? {
+fn demand_key_row_of_call(texpr: Node, cs: CallSemantics?) -> List<DemandKeyRow> {
   match cs {
-    Present { value: ResolvedDirectCallSemantics { target: target, application_plan: plan } } =>
+    Present { value: ResolvedDirectCallSemantics { target: target, application_plan: _ } } =>
       match target {
         SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
-          demand_key_join(
-            tag: concat("c", demand_key_segment(s: owner), demand_key_segment(s: decl)),
-            parts: demand_key_of_planned_args(texpr: texpr, plan: plan, env: env, si: si),
-            extra_callees: [callable_identity(id: DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl })]
-          )
-        RuntimePrimitiveCall { primitive_name: name, projected_from: _ } =>
-          demand_key_join(tag: concat("p", demand_key_segment(s: name)), parts: demand_key_of_positional_args(texpr: texpr, env: env, si: si), extra_callees: [])
-        LocallyBoundCall { name: _ } => none
-        CallableTargetUndetermined => none
+          if texpr.children |> count > 0 { [] } else {
+            [DemandKeyRow {
+              call: texpr,
+              target: call_semantics_target(cs: cs),
+              key: concat("c", demand_key_segment(s: owner), demand_key_segment(s: decl), "()"),
+              callees: [callable_identity(id: DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl })]
+            }]
+          }
+        _ => []
       }
-    Present { value: PlainCallSemantics { target: target } } => demand_key_of_primitive_target(texpr: texpr, target: target, env: env, si: si)
-    Present { value: LookupCallSemantics { target: target } } => demand_key_of_primitive_target(texpr: texpr, target: target, env: env, si: si)
-    Present { value: FunctionValueCallSemantics } => none
-    Absent => none
+    _ => []
   }
 }
 
-fn demand_key_of(texpr: Node, env: Map<String, NameKey>, si: Map<String, NewlineIndex>) -> ClosedKey? {
-  match texpr.expr_data {
-    ExprLiteral { value: v } => Present { value: ClosedKey { key: demand_key_of_literal(v: v), callees: [] } }
-    ExprVar { binding_kind: _ } =>
-      match map_get(env, expr_var_name_at(texpr: texpr, source_indices: si)) {
-        Present { value: NameClosed { key: k } } => Present { value: k }
-        Present { value: NameOpen } => none
-        Absent => none
-      }
-    ExprCall { call_semantics: cs, descent_evidence: _ } => demand_key_of_call(texpr: texpr, cs: cs, env: env, si: si)
-    ExprListLit => demand_key_join(tag: "l", parts: texpr.children |> map(c => demand_key_of(texpr: c, env: env, si: si)), extra_callees: [])
-    _ => none
+fn demand_key_rows_of(texpr: Node) -> List<DemandKeyRow> {
+  let here = match texpr.expr_data {
+    ExprCall { call_semantics: cs, descent_evidence: _ } => demand_key_row_of_call(texpr: texpr, cs: cs)
+    _ => []
   }
+  concat(here, texpr.children |> flat_map(c => demand_key_rows_of(texpr: c)))
 }
 
-fn demand_key_name_of(texpr: Node, env: Map<String, NameKey>, si: Map<String, NewlineIndex>) -> NameKey {
-  match demand_key_of(texpr: texpr, env: env, si: si) {
-    Present { value: k } => NameClosed { key: k }
-    Absent => NameOpen
-  }
-}
-
-fn demand_key_open_names(env: Map<String, NameKey>, names: List<String>) -> Map<String, NameKey> {
-  names |> fold(init: env, f: (e, n) => map_insert(e, n, NameOpen))
-}
-
-type DemandKeyWalk {
-  env: Map<String, NameKey>
-  rows: List<DemandKeyRow>
-}
-
-// One walk per expression. The env carries what each visible name is known to be; a binder that
-// introduces a name the walk cannot key (a lambda or foreach variable) maps it to NameOpen, so it
-// shadows any outer closed binding of the same spelling. A match arm starts from an EMPTY env: this
-// slice does not read which names a pattern binds, so no outer binding is visible inside an arm, and
-// an arm can only key calls that are closed on their own.
-fn demand_key_rows_of(texpr: Node, env: Map<String, NameKey>, si: Map<String, NewlineIndex>) -> List<DemandKeyRow> {
-  match texpr.expr_data {
-    ExprCall { call_semantics: cs, descent_evidence: _ } =>
-      let here = match demand_key_of_call(texpr: texpr, cs: cs, env: env, si: si) {
-        Present { value: k } => [DemandKeyRow { call: texpr, target: call_semantics_target(cs: cs), key: k.key, callees: k.callees }]
-        Absent => []
-      }
-      concat(here, texpr.children |> flat_map(c => demand_key_rows_of(texpr: c, env: env, si: si)))
-    ExprLet =>
-      let value = let_value(texpr: texpr)
-      let value_rows = demand_key_rows_of(texpr: value, env: env, si: si)
-      let inner = map_insert(env, let_binding_name_at(texpr: texpr, source_indices: si), demand_key_name_of(texpr: value, env: env, si: si))
-      match let_body(texpr: texpr) {
-        Present { value: body } => concat(value_rows, demand_key_rows_of(texpr: body, env: inner, si: si))
-        Absent => value_rows
-      }
-    ExprBlock =>
-      let walked = block_stmts(texpr: texpr) |> fold(init: DemandKeyWalk { env: env, rows: [] }, f: (w, stmt) =>
-        match stmt.expr_data {
-          ExprLet =>
-            let value = let_value(texpr: stmt)
-            DemandKeyWalk {
-              env: map_insert(w.env, let_binding_name_at(texpr: stmt, source_indices: si), demand_key_name_of(texpr: value, env: w.env, si: si)),
-              rows: concat(w.rows, demand_key_rows_of(texpr: value, env: w.env, si: si))
-            }
-          _ => DemandKeyWalk { env: w.env, rows: concat(w.rows, demand_key_rows_of(texpr: stmt, env: w.env, si: si)) }
-        }
-      )
-      walked.rows
-    ExprLambda =>
-      demand_key_rows_of(texpr: lambda_body(texpr: texpr), env: demand_key_open_names(env: env, names: lambda_param_names_at(texpr: texpr, source_indices: si)), si: si)
-    ExprMatch =>
-      concat(
-        demand_key_rows_of(texpr: match_scrutinee(texpr: texpr), env: env, si: si),
-        match_arm_nodes(texpr: texpr) |> flat_map(arm => demand_key_rows_of(texpr: arm_body(n: arm), env: empty_map(), si: si))
-      )
-    ExprForEach =>
-      concat(
-        demand_key_rows_of(texpr: foreach_collection(texpr: texpr), env: env, si: si),
-        demand_key_rows_of(texpr: foreach_body(texpr: texpr), env: map_insert(env, foreach_variable_at(texpr: texpr, source_indices: si), NameOpen), si: si)
-      )
-    _ => texpr.children |> flat_map(c => demand_key_rows_of(texpr: c, env: env, si: si))
-  }
-}
-
-// The closed calls of every function body in one typed module. Parameters are not entered in the
-// env: an unknown name is already open, so a parameter can never key, and a let that shadows one
-// replaces it in the env as any binding does.
+// The keyed calls of every function body in one typed module.
 fn demand_key_rows_of_module(m: TypedModule) -> List<DemandKeyRow> {
-  let si = m.type_env.source_indices
   m.items |> flat_map(item =>
     match item.body {
-      Present { value: body } => demand_key_rows_of(texpr: body, env: empty_map(), si: si)
+      Present { value: body } => demand_key_rows_of(texpr: body)
       Absent => []
     }
   )
