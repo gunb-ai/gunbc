@@ -7,6 +7,7 @@ import gunbc.compute.compute_attempt_slots_root {
 }
 import gunbc.owned_directory { owned_directory_path }
 import extdeps.tools.gnu_coreutils { coreutils_install_directories_arguments, cp_command }
+import extdeps.tools.tar { tar_extract_command, TarOverwriteDir }
 import extdeps.tools.e2fsprogs { mke2fs_populate_command, Ext4 }
 import extdeps.tools.uname { uname_machine_command, uname_linux_machine_architecture }
 import extdeps.virtualization.firecracker { firecracker_arch_of }
@@ -34,7 +35,7 @@ import gunbc.git_diff_change_window { gunbc_diff_window_path_env }
 import extdeps.languages.json.emit { json_object, json_kv, json_string, json_array, serialize_json }
 import extdeps.gunbc
 import extdeps.shell
-import extdeps.git { shape_git_worktree_add_detached_argv }
+import extdeps.git { shape_git_worktree_add_detached_argv, git_archive_tar_command }
 import extdeps.crypto.hash { Digest, sha256sum_line_digest }
 import gunbc.fabric.fabric_source_snapshot {
   SnapshotSourceFile, SnapshotIdentityRefused, SnapshotIdentified, snapshot_manifest_identity, source_manifest_ref,
@@ -733,7 +734,7 @@ fn compute_claim_argv(
           words: gunbc_test_batch_invocation_words(
             operands: operands,
             mode: if hermetic { HermeticBatch } else { WetBatch },
-            source_roots: [join([layout.checkout, "/dag"], ""), join([layout.checkout, "/src/v2"], "")]
+            source_roots: compute_source_roots(checkout: CheckoutAt { root: layout.checkout })
           )
         ),
         invocation_words_bare(
@@ -891,7 +892,7 @@ fn compute_command_argv_words(instance: HostDashboardInstance, layout: ComputeLa
         concat(["-p", gunbc_cargo_package(b: GunbcDriver) as String], flat_map(bins, b => ["--bin", gunbc_binary_name(b: b) as String])),
       )
     CompileEntry { entry } =>
-      compute_compile_entry_words(program: compute_dependency_program(dependency: dependency, bin: GunbcDriver), checkout: layout.checkout, out_dir: layout.out_dir, entry: entry)
+      compute_compile_entry_words(program: compute_dependency_program(dependency: dependency, bin: GunbcDriver), checkout: CheckoutAt { root: layout.checkout }, out_dir: layout.out_dir, entry: entry)
     // UNREACHABLE FOR ANY CALLER THAT ASKS THROUGH `compute_command_argv`, and deliberately so: that
     // dispatcher answers every `RunClaims` request through `compute_claim_argv`, which is the one place a
     // name the route cannot spell refuses the WHOLE request with the row and the reason. This arm exists
@@ -935,10 +936,34 @@ type ComputeDependency
 // THE COMPILE'S WORDS, OVER WHERE ITS PROGRAM, TREE AND OUTPUT ARE. One spelling for every realization: the shared-OS
 // seat passes its layout's paths and the dedicated kernel passes the guest's (compute_vm_guest_words), so a compile in
 // the VM is the same command over other paths and never a second spelling of it.
-fn compute_compile_entry_words(program: String, checkout: String, out_dir: String, entry: FilePath) -> List<String> {
-  [program, "compile",
-   "--source-root", join([checkout, "/dag"], ""), "--source-root", join([checkout, "/src/v2"], ""),
-   "--entry", join([checkout, "/", entry as String], ""), "--output-dir", out_dir, "--target", "dag"]
+fn compute_compile_entry_words(program: String, checkout: ComputeCheckoutSpelling, out_dir: String, entry: FilePath) -> List<String> {
+  concat(concat([program, "compile"], compute_source_root_flags(checkout: checkout)),
+   ["--entry", compute_checkout_path(checkout: checkout, relative: entry as String), "--output-dir", out_dir, "--target", "dag"])
+}
+
+// WHERE THE CHECKOUT IS, AS THE COMMAND SPELLS IT. On the shared OS the command runs wherever the unit puts it and
+// names the checkout by its absolute path, under which the seed DISCOVERS the workspace root through git. In the
+// guest there is no repository: the source drive is a tree of files, so the command runs WITH THE CHECKOUT AS ITS
+// WORKING DIRECTORY and names every root relative to it -- the seed's declared-base rule
+// (src/v1/stage0/src/cli_run.rs declared_workspace_root_from), which admits a base only when every root is a relative
+// path of ordinary components. "./dag" is not one, so the relative spelling is the bare path, never prefixed.
+type ComputeCheckoutSpelling
+  = CheckoutAt { root: String }
+  | CheckoutIsTheWorkingDirectory
+
+fn compute_checkout_path(checkout: ComputeCheckoutSpelling, relative: String) -> String {
+  match checkout {
+    CheckoutAt { root } => join([root, "/", relative], "")
+    CheckoutIsTheWorkingDirectory => relative
+  }
+}
+
+fn compute_source_roots(checkout: ComputeCheckoutSpelling) -> List<String> {
+  [compute_checkout_path(checkout: checkout, relative: "dag"), compute_checkout_path(checkout: checkout, relative: "src/v2")]
+}
+
+fn compute_source_root_flags(checkout: ComputeCheckoutSpelling) -> List<String> {
+  fold(compute_source_roots(checkout: checkout), init: [] as List<String>, f: (acc, root) => concat(acc, ["--source-root", root]))
 }
 
 fn compute_dependency_program(dependency: ComputeDependency, bin: GunbcBinary) -> String {
@@ -4089,7 +4114,7 @@ fn compute_run_leased(
           ComputeAttempt { outcome: WorkCancelled { identity: identity, detail: d }, summary: compute_unspawned_summary(), gate: AttemptGateRefused { detail: d } }
         AttemptGateReady { record: rec2, generation: g2 } =>
           compute_spawn_and_collect(
-            instance: instance, layout: layout, identity: identity, op: op, dependency: dependency, realization: realization,
+            instance: instance, commit: commit, layout: layout, identity: identity, op: op, dependency: dependency, realization: realization,
             granted: granted, grant_was_ceiling: grant_was_ceiling, reference: rec2.reference, launched: AttemptGateReady { record: rec2, generation: g2 }, expires_at: expires_at)
       }
   }
@@ -4097,6 +4122,7 @@ fn compute_run_leased(
 
 fn compute_spawn_and_collect(
   instance: HostDashboardInstance,
+  commit: String,
   layout: ComputeLayout,
   identity: String,
   op: WorkOperation,
@@ -4120,7 +4146,7 @@ fn compute_spawn_and_collect(
       }
     Present { value: user_runtime_dir } => match realization {
       ComputeInDedicatedKernel => compute_spawn_in_vm(
-        instance: instance, layout: layout, identity: identity, op: op, dependency: dependency, granted: granted,
+        instance: instance, commit: commit, layout: layout, identity: identity, op: op, dependency: dependency, granted: granted,
         grant_was_ceiling: grant_was_ceiling, reference: reference, launched: launched, expires_at: expires_at, user_runtime_dir: user_runtime_dir)
       ComputeOnSharedOs => {
   let command = compute_command_argv(instance: instance, layout: layout, op: op, dependency: dependency)
@@ -4204,7 +4230,7 @@ fn compute_select_realization(op: WorkOperation, required: IsolationProfile) -> 
     } else {
       match compute_vm_guest_words(op: op, dependency: NoComputeDependency) {
         VmGuestUnrealizable { reason } => ComputeIsolationUnrealized { missing: beyond_shared, reason: reason }
-        VmGuestWords { words: _ } => ComputeRealizationSelected { realization: ComputeInDedicatedKernel }
+        VmGuestWords { workdir: _, words: _ } => ComputeRealizationSelected { realization: ComputeInDedicatedKernel }
       }
     }
   }
@@ -4213,7 +4239,7 @@ fn compute_select_realization(op: WorkOperation, required: IsolationProfile) -> 
 // ── the dedicated kernel ─────────────────────────────────────────────────────────────────────────────
 
 type ComputeVmGuestWords
-  = VmGuestWords { words: List<String> }
+  = VmGuestWords { workdir: String, words: List<String> }
   | VmGuestUnrealizable { reason: String }
 
 data compute_vm_input_source: NonEmptyStr = "src"
@@ -4226,16 +4252,31 @@ data compute_vm_input_gunbc: NonEmptyStr = "gunbc"
 // output from.
 fn compute_vm_guest_words(op: WorkOperation, dependency: ComputeDependency) -> ComputeVmGuestWords {
   match op {
-    CompileEntry { entry } => VmGuestWords { words: compute_compile_entry_words(
-      program: compute_vm_dependency_program(dependency: dependency),
-      checkout: vm_input_mount_path(drive_id: compute_vm_input_source),
-      out_dir: join([vm_guest_scratch_path, "/out"], ""),
-      entry: entry,
-    ) }
+    CompileEntry { entry } => VmGuestWords {
+      workdir: vm_input_mount_path(drive_id: compute_vm_input_source),
+      words: compute_compile_entry_words(
+        program: compute_vm_dependency_program(dependency: dependency),
+        checkout: CheckoutIsTheWorkingDirectory,
+        out_dir: join([vm_guest_scratch_path, "/out"], ""),
+        entry: entry,
+      ),
+    }
     BuildGunbcBinaries { profile: _, bins: _ } => VmGuestUnrealizable { reason: "a cargo build has no toolchain inside the dedicated kernel: the guest rootfs carries no rust toolchain" }
     TestGateSubject { label: _ } => VmGuestUnrealizable { reason: "a gate subject builds the seed with cargo, and the guest rootfs carries no rust toolchain" }
-    RunClaims { entry: _, functions: _, hermetic: _, window: _ } => VmGuestUnrealizable { reason: "a claim run in the guest needs the seed to admit a binary on store provenance, which it does not yet" }
+    // A CLAIM RUN IS NOT REALIZED IN THE GUEST YET. The seed admits the staged binary on its stamped build-slice identity
+    // against the source drive (gunbc#17300, measured: the guest prints its freshness line), and then `gunbc test`
+    // resolves the process workspace root, which the guest cannot supply: the drive is the commit's tree, with no
+    // repository and no root received at spawn. The remaining step is a declared workspace root supplied at spawn, whose
+    // evidence is the source image's digest (roadmap vm-service guest-workspace-root-supplied-at-spawn).
+    RunClaims { entry: _, functions: _, hermetic: _, window: _ } => VmGuestUnrealizable { reason: "a claim run in the guest has no declared workspace root: the source drive carries neither a resolvable git checkout nor a spawn locus receipt (the binary is admitted since gunbc#17300)" }
   }
+}
+
+// THE GUEST'S COMMAND LINE: the words, quoted, run from the working directory the operation names. The guest script
+// (gunbc.compute.vm vm_guest_script) runs it as a POSIX shell command in a subshell, so a directory that cannot be
+// entered fails the command with cd's own exit, which the result drive reads back as the work's.
+fn compute_vm_guest_command(workdir: String, words: List<String>) -> String {
+  join(["cd ", shell_quote(arg: workdir), " && ", join(words |> map(w => shell_quote(arg: w)), " ")], "")
 }
 
 fn compute_vm_dependency_program(dependency: ComputeDependency) -> String {
@@ -4304,43 +4345,76 @@ fn compute_vm_ext4_image(workdir: String, from: String, image: String, size: Meb
   }
 }
 
-// THE INPUTS, AS READ-ONLY DRIVES: the checkout, and the verified build binary when the operation depends on one. The
-// binary is COPIED out of the store into a directory of its own rather than imaged in place, because an ext4 image is
-// made from a directory and the store's blob directory holds other blobs.
-fn compute_vm_stage_inputs(layout: ComputeLayout, dependency: ComputeDependency) -> ComputeVmInputs {
+// THE INPUTS, AS READ-ONLY DRIVES: the commit's tree, and the verified build binary when the operation depends on one.
+// The binary is COPIED out of the store into a directory of its own rather than imaged in place, because an ext4 image
+// is made from a directory and the store's blob directory holds other blobs.
+//
+// THE SOURCE DRIVE IS THE COMMIT'S TRACKED TREE AND NOTHING ELSE: `git archive` of the attempt's commit, read from the
+// checkout's repository and unpacked into a directory of its own, then imaged. It is never the checkout directory
+// itself, because a checkout made by `git worktree add` carries a `.git` FILE naming a gitdir on the host; imaged, the
+// guest would hold a pointer to a repository it cannot see, and a tool that takes the presence of `.git` as a checkout
+// would answer from it (gunbc.recurring_failure_mode dangling_git_pointer_taken_as_a_checkout). An archive has no
+// constructor for that entry, so the drive cannot carry it.
+fn compute_vm_source_tree(instance: HostDashboardInstance, commit: String, layout: ComputeLayout, dir: String) -> ComputeVmSourceTree {
+  let tar = join([dir, "/src.tar"], "")
+  let tree = join([dir, "/src-tree"], "")
+  match compute_exec(program: compute_program(instance: instance, cap: GitWorkspaceCapability), workdir: dir, args: git_archive_tar_command(repository_dir: layout.checkout, revision: commit, output: tar).arguments) {
+    ComputeExecFailed { exit_code, stdout: _, stderr } => ComputeVmSourceTreeRefused { detail: join(["git archive of ", commit, " exited ", to_string(value: exit_code), ": ", stderr], "") }
+    ComputeExecOk { stdout: _, stderr: _ } =>
+      if !shell.Mkdir.Parents(path: tree as FilePath).success {
+        ComputeVmSourceTreeRefused { detail: join(["could not create ", tree], "") }
+      } else {
+        match compute_exec(program: env_absolute_program().invocation as String, workdir: dir, args: argv_words(command: tar_extract_command(archive: tar, into_directory: tree, strip_components: 0, existing_directories: TarOverwriteDir))) {
+          ComputeExecFailed { exit_code, stdout: _, stderr } => ComputeVmSourceTreeRefused { detail: join(["unpacking the archive of ", commit, " exited ", to_string(value: exit_code), ": ", stderr], "") }
+          ComputeExecOk { stdout: _, stderr: _ } =>
+            if shell.Remove.RecursiveForce(path: tar as FilePath).success { ComputeVmSourceTreeStaged { tree: tree } } else { ComputeVmSourceTreeRefused { detail: join(["could not remove ", tar], "") } }
+        }
+      }
+  }
+}
+
+type ComputeVmSourceTree
+  = ComputeVmSourceTreeStaged { tree: String }
+  | ComputeVmSourceTreeRefused { detail: String }
+
+fn compute_vm_stage_inputs(instance: HostDashboardInstance, commit: String, layout: ComputeLayout, dependency: ComputeDependency) -> ComputeVmInputs {
   let dir = compute_vm_inputs_dir(layout: layout)
   let source_image = join([dir, "/src.ext4"], "")
   if !(vm_remove(dir: dir) && shell.Mkdir.Parents(path: dir).success) {
     ComputeVmInputsRefused { detail: join(["could not create a fresh ", dir], "") }
   } else {
-    match compute_vm_ext4_image(workdir: dir, from: layout.checkout, image: source_image, size: compute_vm_source_drive_capacity) {
-      Present { value: d } => ComputeVmInputsRefused { detail: concat("the checkout could not be imaged: ", d) }
-      Absent => {
-        let source = VmInputDrive { drive_id: compute_vm_input_source, image: source_image as FilePath }
-        match dependency {
-          NoComputeDependency => ComputeVmInputsStaged { drives: [source] }
-          VerifiedBuildBinaries { gunbc } => {
-            let bin_dir = join([dir, "/gunbc-bin"], "")
-            let bin_image = join([dir, "/gunbc.ext4"], "")
-            if !shell.Mkdir.Parents(path: bin_dir).success {
-              ComputeVmInputsRefused { detail: join(["could not create ", bin_dir], "") }
-            } else {
-              match compute_exec(program: env_absolute_program().invocation as String, workdir: dir, args: argv_words(command: cp_command(
-                source: fabric_blob_reading_path(reading: gunbc) as String,
-                destination: join([bin_dir, "/", gunbc_binary_name(b: GunbcDriver) as String], ""),
-              ))) {
-                ComputeExecFailed { exit_code, stdout: _, stderr } =>
-                  ComputeVmInputsRefused { detail: join(["copying the build binary exited ", to_string(value: exit_code), ": ", stderr], "") }
-                ComputeExecOk { stdout: _, stderr: _ } =>
-                  match compute_vm_ext4_image(workdir: dir, from: bin_dir, image: bin_image, size: compute_vm_binary_drive_capacity) {
-                    Present { value: d } => ComputeVmInputsRefused { detail: concat("the build binary could not be imaged: ", d) }
-                    Absent => ComputeVmInputsStaged { drives: [source, VmInputDrive { drive_id: compute_vm_input_gunbc, image: bin_image as FilePath }] }
+    match compute_vm_source_tree(instance: instance, commit: commit, layout: layout, dir: dir) {
+      ComputeVmSourceTreeRefused { detail } => ComputeVmInputsRefused { detail: concat("the commit's tree could not be staged: ", detail) }
+      ComputeVmSourceTreeStaged { tree } =>
+        match compute_vm_ext4_image(workdir: dir, from: tree, image: source_image, size: compute_vm_source_drive_capacity) {
+          Present { value: d } => ComputeVmInputsRefused { detail: concat("the commit's tree could not be imaged: ", d) }
+          Absent => {
+            let source = VmInputDrive { drive_id: compute_vm_input_source, image: source_image as FilePath }
+            match dependency {
+              NoComputeDependency => ComputeVmInputsStaged { drives: [source] }
+              VerifiedBuildBinaries { gunbc } => {
+                let bin_dir = join([dir, "/gunbc-bin"], "")
+                let bin_image = join([dir, "/gunbc.ext4"], "")
+                if !shell.Mkdir.Parents(path: bin_dir).success {
+                  ComputeVmInputsRefused { detail: join(["could not create ", bin_dir], "") }
+                } else {
+                  match compute_exec(program: env_absolute_program().invocation as String, workdir: dir, args: argv_words(command: cp_command(
+                    source: fabric_blob_reading_path(reading: gunbc) as String,
+                    destination: join([bin_dir, "/", gunbc_binary_name(b: GunbcDriver) as String], ""),
+                  ))) {
+                    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+                      ComputeVmInputsRefused { detail: join(["copying the build binary exited ", to_string(value: exit_code), ": ", stderr], "") }
+                    ComputeExecOk { stdout: _, stderr: _ } =>
+                      match compute_vm_ext4_image(workdir: dir, from: bin_dir, image: bin_image, size: compute_vm_binary_drive_capacity) {
+                        Present { value: d } => ComputeVmInputsRefused { detail: concat("the build binary could not be imaged: ", d) }
+                        Absent => ComputeVmInputsStaged { drives: [source, VmInputDrive { drive_id: compute_vm_input_gunbc, image: bin_image as FilePath }] }
+                      }
                   }
+                }
               }
             }
           }
         }
-      }
     }
   }
 }
@@ -4423,6 +4497,7 @@ fn compute_vm_outcome(
 
 fn compute_spawn_in_vm(
   instance: HostDashboardInstance,
+  commit: String,
   layout: ComputeLayout,
   identity: String,
   op: WorkOperation,
@@ -4437,7 +4512,7 @@ fn compute_spawn_in_vm(
   match compute_vm_guest_image(instance: instance) {
     ComputeVmImageRefused { detail } => compute_vm_refused_attempt(identity: identity, launched: launched, readback: "not-staged", detail: detail)
     ComputeVmImageResolved { image } => compute_spawn_in_vm_on(
-      instance: instance, image: image, layout: layout, identity: identity, op: op, dependency: dependency, granted: granted,
+      instance: instance, commit: commit, image: image, layout: layout, identity: identity, op: op, dependency: dependency, granted: granted,
       grant_was_ceiling: grant_was_ceiling, reference: reference, launched: launched, expires_at: expires_at, user_runtime_dir: user_runtime_dir)
   }
 }
@@ -4447,6 +4522,7 @@ fn compute_spawn_in_vm(
 // installed.
 fn compute_spawn_in_vm_on(
   instance: HostDashboardInstance,
+  commit: String,
   image: VmGuestImage,
   layout: ComputeLayout,
   identity: String,
@@ -4461,8 +4537,8 @@ fn compute_spawn_in_vm_on(
 ) -> ComputeAttempt {
   match compute_vm_guest_words(op: op, dependency: dependency) {
     VmGuestUnrealizable { reason } => compute_vm_refused_attempt(identity: identity, launched: launched, readback: "not-staged", detail: reason)
-    VmGuestWords { words } =>
-          match compute_vm_stage_inputs(layout: layout, dependency: dependency) {
+    VmGuestWords { workdir, words } =>
+          match compute_vm_stage_inputs(instance: instance, commit: commit, layout: layout, dependency: dependency) {
             ComputeVmInputsRefused { detail } => compute_vm_refused_attempt(identity: identity, launched: launched, readback: "not-staged", detail: detail)
             ComputeVmInputsStaged { drives } =>
               if !vm_remove(dir: compute_vm_root(layout: layout)) {
@@ -4478,7 +4554,7 @@ fn compute_spawn_in_vm_on(
                     inputs: drives,
                     scratch: compute_vm_scratch,
                     network: VmNetworkNone {},
-                    command: join(words |> map(w => shell_quote(arg: w)), " "),
+                    command: compute_vm_guest_command(workdir: workdir, words: words),
                   },
                   vms_root: compute_vm_root(layout: layout),
                   user_runtime_dir: user_runtime_dir,

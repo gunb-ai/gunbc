@@ -1045,18 +1045,23 @@ test fn the_weakest_realization_that_gives_every_required_guarantee_is_selected(
     && unrealized_missing(s: compute_select_realization(op: compile, required: IsolationProfile { guarantees: [FreshWritableRoot, DedicatedKernel, DefaultDenyEgress] }), label: "default-deny-egress")
 }
 
-// A COMPILE IN THE DEDICATED KERNEL IS THE SHARED-OS COMPILE'S OWN WORDS OVER THE GUEST'S PATHS: the tree read from the
-// source drive's mount, the output in the guest's scratch. RED against a VM arm that re-spells the compile (a second
-// spelling drifts) or reads the tree from the host's checkout path, which the guest cannot see.
+// A COMPILE IN THE DEDICATED KERNEL IS THE SHARED-OS COMPILE'S OWN WORDS, RUN FROM THE SOURCE DRIVE'S MOUNT WITH EVERY
+// ROOT RELATIVE TO IT: the drive is the commit's tree with no repository, so the root is the working directory, named
+// by relative roots of ordinary components (the seed's declared-base rule). The output is in the guest's scratch. RED
+// against a VM arm that spells the roots under the mount's absolute path or re-spells the compile (a second spelling
+// drifts). A claim run is refused, naming what the guest lacks: its `gunbc test` resolves a workspace root that neither
+// a repository nor a spawn-supplied root gives it.
 test fn a_compile_in_the_dedicated_kernel_reads_its_tree_from_the_source_drive() -> Bool {
-  match compute_vm_guest_words(op: CompileEntry { entry: "dag/x.dag" as FilePath }, dependency: NoComputeDependency) {
+  (match compute_vm_guest_words(op: CompileEntry { entry: "dag/x.dag" as FilePath }, dependency: NoComputeDependency) {
     VmGuestUnrealizable { reason: _ } => false
-    VmGuestWords { words } =>
-      words == concat([compute_dependency_program(dependency: NoComputeDependency, bin: GunbcDriver)], [
-        "compile", "--source-root", "/run/gunbc/input/src/dag", "--source-root", "/run/gunbc/input/src/src/v2",
-        "--entry", "/run/gunbc/input/src/dag/x.dag", "--output-dir", "/run/gunbc/scratch/out", "--target", "dag",
-      ])
-  }
+    VmGuestWords { workdir, words } =>
+      workdir == "/run/gunbc/input/src"
+        && words == [compute_dependency_program(dependency: NoComputeDependency, bin: GunbcDriver), "compile", "--source-root", "dag", "--source-root", "src/v2",
+          "--entry", "dag/x.dag", "--output-dir", "/run/gunbc/scratch/out", "--target", "dag"]
+  }) && (match compute_vm_guest_words(op: RunClaims { entry: "dag/x.dag" as FilePath, functions: "f" as NonEmptyStr, hermetic: true, window: none }, dependency: NoComputeDependency) {
+    VmGuestUnrealizable { reason } => reason.contains("no declared workspace root")
+    VmGuestWords { workdir: _, words: _ } => false
+  })
 }
 
 fn vm_unit(exec: ComputeExec, result: SystemdServiceResult) -> ComputeUnitRun {
