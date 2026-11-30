@@ -779,8 +779,29 @@ fn converge_toolchain_guest_build_root(d: RemoteBuildServingDesired) -> String {
 
 // THE FREE SPACE, BEFORE ANYTHING IS FETCHED: the build root's filesystem and the install root's, each against the
 // declared peak (gunbc.compute.toolchain_guest_image toolchain_guest_build_peak). Absent is admitted.
-fn converge_toolchain_guest_disk(target: SshTarget, context: FleetSshExecutionContext, path: String) -> String? {
-  let observed = match typed_argv_exec_over_fleet_ssh_posix(kind: ProbeLeg, target: target, context: context, argv: host_disk_free_space_argv(path: path)) {
+//
+// EACH ROOT IS READ BY THE PRINCIPAL THAT WRITES IT. The build root is under the serving account's own scratch root,
+// inside a home the converge's ssh principal may not traverse -- srv4's first converge stopped there,
+// `df: .../compute: Permission denied` -- and the build that fills it runs as the serving account
+// (converge_toolchain_guest_run), so its free space is read on that same route (converge_as_user_argv): a df that
+// cannot see the tree the build will write has not measured what the build needs. The install root is under
+// gunbc.compute.vm_host_layout vm_host_root, root-owned and world-traversable, and is written by the elevated install
+// (converge_toolchain_guest_install), so the ssh principal reads it as it reads the rest of that layout.
+type ToolchainGuestDiskRead {
+  path: String
+  argv: List<String>
+}
+
+fn converge_toolchain_guest_disk_reads(d: RemoteBuildServingDesired) -> List<ToolchainGuestDiskRead> {
+  [
+    ToolchainGuestDiskRead { path: d.scratch_root_dir, argv: converge_as_user_argv(account: d.account_name, argv: host_disk_free_space_argv(path: d.scratch_root_dir)) },
+    ToolchainGuestDiskRead { path: vm_host_root as String, argv: host_disk_free_space_argv(path: vm_host_root as String) },
+  ]
+}
+
+fn converge_toolchain_guest_disk(target: SshTarget, context: FleetSshExecutionContext, read: ToolchainGuestDiskRead) -> String? {
+  let path = read.path
+  let observed = match typed_argv_exec_over_fleet_ssh_posix(kind: ProbeLeg, target: target, context: context, argv: read.argv) {
     TypedArgvExecRefused { reason: r } => DiskObservationRefused { detail: concat("df refused before exec: ", r) as NonEmptyStr }
     TypedArgvExecOverran { deadline: dl } => DiskObservationRefused { detail: concat("df ", typed_argv_exec_overran_reason(leg_hint: "toolchain guest free space", deadline: dl)) as NonEmptyStr }
     TypedArgvExecConverged { result: r } => host_disk_observation_of_df(exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr, observed_on: path as NonEmptyStr)
@@ -816,22 +837,22 @@ fn converge_build_toolchain_guest(target: SshTarget, context: FleetSshExecutionC
 }
 
 fn converge_toolchain_guest_admitted(target: SshTarget, context: FleetSshExecutionContext, d: RemoteBuildServingDesired, recipe: String, root: String) -> ConvergeStep {
-  match converge_toolchain_guest_disk(target: target, context: context, path: d.scratch_root_dir) {
+  match fold(converge_toolchain_guest_disk_reads(d: d), init: none, f: (acc, read) => match acc {
+    Present { value: _ } => acc
+    Absent => converge_toolchain_guest_disk(target: target, context: context, read: read)
+  }) {
     Present { value: c } => StepFailed { cause: c }
-    Absent => match converge_toolchain_guest_disk(target: target, context: context, path: vm_host_root as String) {
-      Present { value: c } => StepFailed { cause: c }
-      Absent => match admit_named_argument(name: toolchain_guest_build_root_argument, value: root) {
-        NamedArgumentNameEmpty => StepFailed { cause: "the build entry's root argument has an empty name" }
-        NamedArgumentNameHoldsSeparator { name: n } => StepFailed { cause: concat("the build entry's root argument name holds a separator: ", n) }
-        NamedArgumentAdmitted { argument } => match converge_toolchain_guest_run(target: target, context: context, d: d, run_argv: concat([d.serve_binary], gunbc_run_transport_argv_with_arguments(
-            source_roots: [concat(d.checkout_dir, "/dag"), concat(d.checkout_dir, "/src/v2")],
-            entry: join([d.checkout_dir, "/", toolchain_guest_build_entry], ""),
-            function: toolchain_guest_build_function,
-            arguments: [argument],
-          ))) {
-          StepFailed { cause: c } => StepFailed { cause: c }
-          StepDone => converge_toolchain_guest_install(target: target, context: context, d: d, recipe: recipe, root: root)
-        }
+    Absent => match admit_named_argument(name: toolchain_guest_build_root_argument, value: root) {
+      NamedArgumentNameEmpty => StepFailed { cause: "the build entry's root argument has an empty name" }
+      NamedArgumentNameHoldsSeparator { name: n } => StepFailed { cause: concat("the build entry's root argument name holds a separator: ", n) }
+      NamedArgumentAdmitted { argument } => match converge_toolchain_guest_run(target: target, context: context, d: d, run_argv: concat([d.serve_binary], gunbc_run_transport_argv_with_arguments(
+          source_roots: [concat(d.checkout_dir, "/dag"), concat(d.checkout_dir, "/src/v2")],
+          entry: join([d.checkout_dir, "/", toolchain_guest_build_entry], ""),
+          function: toolchain_guest_build_function,
+          arguments: [argument],
+        ))) {
+        StepFailed { cause: c } => StepFailed { cause: c }
+        StepDone => converge_toolchain_guest_install(target: target, context: context, d: d, recipe: recipe, root: root)
       }
     }
   }
