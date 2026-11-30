@@ -1881,6 +1881,16 @@ fn converge_readback_step(what: String, read: ObservationAttempt<String, Serving
   }
 }
 
+// A readback that must be BYTE-EXACT: the installed file's sha256 against the sha256 of the local file that was
+// staged and uploaded. Both digests are first tokens of `sha256sum`, so neither side depends on what the shell
+// sink keeps of a stream's trailing whitespace. A staged digest the executor cannot read fails the step.
+fn converge_bytes_readback_step(what: String, staged_sha256: String?, read: ObservationAttempt<String, ServingLegFailure>) -> ConvergeStep {
+  match staged_sha256 {
+    Absent => StepFailed { cause: concat(what, ": the staged file's sha256 could not be read on the executor") }
+    Present { value: s } => converge_readback_step(what: concat(what, " sha256"), read: read, want: s)
+  }
+}
+
 // Upload a locally-materialized content string and install it as the owner, staging in a PRIVATE
 // 0700 mktemp dir (not a fixed /tmp path — review 5b #5), then READ THE INSTALLED FILE BACK through the
 // same observer the settle gate uses and require equality: a successful install is not proof the intended
@@ -2104,7 +2114,10 @@ fn serving_leg_account_sessions(target: SshTarget, context: FleetSshExecutionCon
 }
 
 // WRITE THE HOLD, READ IT BACK: its directory root:root 0755, then the one-line marker root:root 0644 through
-// a private staging directory, then the installed bytes must equal the text the front door will parse.
+// a private staging directory, then the installed bytes must equal the staged bytes the front door will parse.
+// The readback compares sha256 digests (converge_bytes_readback_step), not `cat` output: the hold ends in a
+// newline and captured stdout is trimmed (gunbc.recurring_failure_mode
+// captured_stream_text_trimmed_without_a_declared_trim).
 fn converge_write_admission_hold(target: SshTarget, context: FleetSshExecutionContext, expires_at: Int) -> ConvergeStep {
   let path = remote_build_admission_hold_path as String
   let content = admission_hold_text(expires_at: expires_at)
@@ -2126,7 +2139,7 @@ fn converge_write_admission_hold(target: SshTarget, context: FleetSshExecutionCo
                 StepFailed { cause: c } => StepFailed { cause: c }
                 StepDone => match converge_sudo(kind: ProvisioningLeg, target: target, context: context, argv: sudo_elevate_argv(command: coreutils_install_file_owned_argv(mode: "0644" as NonEmptyStr, owner: "root" as NonEmptyStr, group: "root" as NonEmptyStr, source: remote_staging, dest: path))) {
                   StepFailed { cause: c } => StepFailed { cause: concat("install: ", c) }
-                  StepDone => converge_readback_step(what: "admission hold", read: serving_leg_read(item: "admission.hold", target: target, context: context, argv: serving_cat_sudo(path)), want: content)
+                  StepDone => converge_bytes_readback_step(what: "admission hold", staged_sha256: serving_local_first_token(cmd: sha256sum_file_command(path: staging_local)), read: serving_leg_sha256(item: "admission.hold.sha256", target: target, context: context, path: path))
                 }
               }
               let cleanup = converge_exec_step(outcome: typed_argv_exec_over_fleet_ssh_posix(kind: ProvisioningLeg, target: target, context: context, argv: argv_words(command: rm_recursive_force_command(path: stage))))
