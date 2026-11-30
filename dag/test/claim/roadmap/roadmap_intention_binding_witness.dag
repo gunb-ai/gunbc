@@ -1,9 +1,12 @@
 module test.claim.roadmap.roadmap_intention_binding_witness
 
-import std.types { Bool, Int, String }
+import std.types { Bool, Int, String, List }
 import std.decl_ref { decl_ref }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNode, PrsMerged, Dispatchable }
+import gunbc.roadmap.roadmap_status { DerivableLine }
+import gunbc.roadmap.roadmap_execution_contract { ExecutionContractUnspecified }
 import gunbc.roadmap.roadmap_intention_binding {
-  roadmap_intention_bindings, bindings_all_have_nodes, binding_nodes_unique, binding_layers_nonnegative,
+  IntentionBinding, roadmap_intention_bindings, bindings_all_have_nodes, bindings_all_have_nodes_in, binding_nodes_unique, binding_layers_nonnegative,
   nodes_serving, nodes_serving_from, bindings_at_layer, serves, binding_has_node, bindings_all_on_a_path, binding_layer_order_holds, binding_on_a_path,
 }
 
@@ -16,6 +19,38 @@ test fn every_binding_names_a_declared_node() -> Bool {
 
 test fn a_binding_to_an_undeclared_node_is_refused() -> Bool {
   !binding_has_node(b: serves(node: "no-such-node-2026-11-17", module_path: "gunbc.plans.v2_self_host", plan: "v2_self_host_plan", layer: 0))
+}
+
+// The lookup at its interface, on supplied declarations: a bound id with no declaration, one, and two.
+fn fixture_node_id(s: String) -> RoadmapNodeId { s }
+
+fn fixture_node(id: String) -> RoadmapNode {
+  RoadmapNode {
+    identity: "rnfx_P2E65A1P1148Z5Y175QT" as RoadmapNodeIdentity,
+    node: fixture_node_id(s: id),
+    line: DerivableLine { prs: [1], title: id, description: "" },
+    carriers: [],
+    dispatch: Dispatchable { repo: "gunbc", acceptance: PrsMerged },
+    execution: ExecutionContractUnspecified,
+    owner: "",
+    parent: none,
+  }
+}
+
+fn fixture_binding_rows() -> List<IntentionBinding> {
+  [serves(node: "fixture-bound-node", module_path: "gunbc.plans.v2_self_host", plan: "v2_self_host_plan", layer: 0)]
+}
+
+test fn a_bound_id_with_no_declaration_is_refused() -> Bool {
+  !bindings_all_have_nodes_in(rows: fixture_binding_rows(), nodes: [fixture_node(id: "fixture-other-node")])
+}
+
+test fn a_bound_id_with_one_declaration_holds() -> Bool {
+  bindings_all_have_nodes_in(rows: fixture_binding_rows(), nodes: [fixture_node(id: "fixture-other-node"), fixture_node(id: "fixture-bound-node")])
+}
+
+test fn a_bound_id_with_two_declarations_is_refused() -> Bool {
+  !bindings_all_have_nodes_in(rows: fixture_binding_rows(), nodes: [fixture_node(id: "fixture-bound-node"), fixture_node(id: "fixture-bound-node")])
 }
 
 test fn no_node_is_bound_twice() -> Bool {
