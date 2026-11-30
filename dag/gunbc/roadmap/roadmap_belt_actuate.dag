@@ -344,7 +344,7 @@ import gunbc.roadmap.roadmap_publish_observe {
   WorktreeBoundToRepository, WorktreeBoundElsewhere, WorktreeRemoteUnreadable,
   observe_worktree_repository_binding,
 }
-import gunbc.compute.work_request { TargetIsExecutingHost, WorkOperation, WorkRefusedByInfrastructure, HostComputeCapacityFull, RunClaims, ClaimDiffWindow, stored_outcome_subject_tree, work_ending_decode, WorkEndedSucceeded, WorkEndedFailed, WorkEndedRefusedByInfrastructure, WorkEndedCancelled, WorkEndedOutputMismatch }
+import gunbc.compute.work_request { TargetIsExecutingHost, WorkOperation, WorkRefusedByInfrastructure, HostComputeCapacityFull, RunClaims, ClaimDiffWindow, stored_outcome_subject_tree, stored_outcome_decode, StoredOutcomeFound, StoredOutcomeUnreadable, work_ending_decode, WorkEndedSucceeded, WorkEndedFailed, WorkEndedRefusedByInfrastructure, WorkEndedCancelled, WorkEndedOutputMismatch }
 import gunbc.compute.attempt_lifecycle { AttemptOwner, DispatchOwned, attempt_record_json, AttemptTransition, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused, unit_lifecycle_ended }
 import gunbc.compute.host_capacity { compute_capacity_subject, ComputeSubjectResolved, ComputeSubjectHostUnresolved }
 import gunbc.compute.compute_seat_ensure {
@@ -368,7 +368,7 @@ import gunbc.roadmap.roadmap_refused_retry {
   RefusedRetryVerdict, RefusedRetryPassThrough, RefusedRetryRun, RefusedRetryStop, belt_verification_retry_verdict,
 }
 import gunbc.roadmap.roadmap_verification_receipt { belt_verification_refused_cause, verification_file_evidence_for, VerificationFileDecoded, VerificationFileUnreadable, VerificationFileAbsent,
-  SharedComputationCitation, ComputationAttached, ComputationComputed,
+  SharedComputationCitation, ComputationOrigin, ComputationAttached, ComputationComputed, ComputationServed,
   VerificationEvidence, VerificationEvidenceForSubject,
   VerificationSubject,
   VerificationSubjectObservation,
@@ -486,7 +486,16 @@ import gunbc.git_diff_change_window {
   git_diff_window_env_assignment,
   git_diff_window_identity_hex,
   git_diff_window_absent_identity,
+  git_diff_window_from_path,
+  GitDiffWindowObserved,
+  GitDiffWindowMalformed,
+  GitDiffWindowReadRefused,
 }
+import gunbc.compute.compute_request_spool {
+  compute_route_for, ComputeProvidedInThisProcess, ComputeRequestedOfServingAccount, compute_request_for_commit,
+  compute_request_outcome_ending, compute_request_outcome_document,
+}
+import gunbc.compute.remote_build { RemoteRunWindowedClaims, RemoteBuildClaimWindow }
 import extdeps.git.object_store { git_object_id_from_untagged_hex, git_object_id_wire_hex }
 import gunbc.fleet.origin_main_revision_observe {
   local_tree_revision,
@@ -9517,6 +9526,77 @@ fn belt_provide_converging(instance: HostDashboardInstance, owner: AttemptOwner,
   }
 }
 
+// WHAT ONE CLAIM RUN'S ROUTE RETURNS TO VERIFY: the work's ending and document, the outcome identity the citation
+// keys, who produced it, and whether THIS side owed a host record and wrote it. The in-process route owes one (its
+// provider writes beside this instance's store); the request route owes none here, because the serving account
+// writes its own beside its own store -- so record_written is true there by what the route is, not by default.
+type BeltClaimComputeReading {
+  ending: String
+  document: String
+  identity: String
+  origin: ComputationOrigin
+  record_written: Bool
+  record_wire: String
+}
+
+fn belt_claim_reading_of_provide(result: ProvideResult) -> BeltClaimComputeReading {
+  let record = provide_result_host_record(r: result)
+  BeltClaimComputeReading {
+    ending: provide_result_ending(r: result),
+    document: provide_result_document(r: result),
+    identity: provide_result_identity(r: result),
+    origin: match result {
+      ProvideAttached { identity: _, ending: _, document: _, host_record: _ } => ComputationAttached
+      ProvideFresh { outcome: _, document: _, host_record: _ } => ComputationComputed
+    },
+    record_written: host_record_was_written(h: record),
+    record_wire: host_record_wire(h: record),
+  }
+}
+
+// A REQUESTED RUN'S READING. The window verify prepared is THIS account's own file, so it is read here and its
+// coordinates travel by identity; the serving side derives the same window from them and refuses if its identity
+// disagrees (gunbc.compute.remote_build RequestWindowIdentityDisagrees). A window whose head is not the subject's is
+// refused before anything is filed. When the serving account answered with the provider's document, its ending is
+// read from that document -- the provider's own word, so a failed claim is a failure and not a refusal -- and
+// otherwise the answer's word stands, which no work ending decodes, so the tail refuses it as located.
+fn belt_claim_reading_of_request(instance: HostDashboardInstance, subject: VerificationSubject, entry: FilePath, functions: List<String>, window_path: String) -> BeltClaimComputeReading {
+  match git_diff_window_from_path(path: window_path) {
+    GitDiffWindowMalformed { detail } => belt_claim_reading_refused(ending: "window-unreadable", detail: join(["the prepared diff window at ", window_path, " is malformed: ", detail], ""))
+    GitDiffWindowReadRefused { path, cause } => belt_claim_reading_refused(ending: "window-unreadable", detail: join(["the prepared diff window at ", path, " could not be read: ", cause], ""))
+    GitDiffWindowObserved { window } =>
+      if (git_object_id_wire_hex(oid: window.head) as String) != (subject.head_sha as String) {
+        belt_claim_reading_refused(ending: "window-head-moved", detail: join(["the prepared diff window's head ", git_object_id_wire_hex(oid: window.head) as String, " is not the verified head ", subject.head_sha as String], ""))
+      } else {
+        let outcome = compute_request_for_commit(
+          instance: instance,
+          commit: subject.head_sha as String,
+          operation: RemoteRunWindowedClaims {
+            entry: entry,
+            functions: map(functions, f => f as NonEmptyStr),
+            window: RemoteBuildClaimWindow {
+              target: window.target,
+              target_generation: window.target_generation,
+              base: window.base,
+              identity_hex: git_diff_window_identity_hex(identity: window.window_identity) as NonEmptyStr,
+            },
+          },
+        )
+        let document = compute_request_outcome_document(o: outcome)
+        match stored_outcome_decode(text: document) {
+          StoredOutcomeFound { ending, identity, document: d } =>
+            BeltClaimComputeReading { ending: ending, document: d, identity: identity, origin: ComputationServed, record_written: true, record_wire: "" }
+          StoredOutcomeUnreadable { reason: _ } =>
+            BeltClaimComputeReading { ending: compute_request_outcome_ending(o: outcome), document: document, identity: "", origin: ComputationServed, record_written: true, record_wire: "" }
+        }
+      }
+  }
+}
+
+fn belt_claim_reading_refused(ending: String, detail: String) -> BeltClaimComputeReading {
+  BeltClaimComputeReading { ending: ending, document: detail, identity: "", origin: ComputationServed, record_written: true, record_wire: "" }
+}
+
 fn belt_run_claim_through_compute(
   instance: HostDashboardInstance,
   subject: VerificationSubject,
@@ -9564,27 +9644,32 @@ fn belt_run_claim_through_compute(
       ),
     }
     let wire = modeled_validation_command_wire(command: command)
-    let result = belt_provide_converging(instance: instance, owner: DispatchOwned { node_id: subject.node_identity as String, attempt_key: subject.attempt_key }, commit: subject.head_sha as String, op: op)
-    let document = provide_result_document(r: result)
+    // WHERE THE WORKER-WRITTEN CLAIM RUNS is the instance's one route fact (gunbc.compute.compute_request_spool
+    // compute_route_for), the same one the worker's own test run reads: an instance whose worker is the service user
+    // provides in this process as before, and one whose worker is a dedicated account files the run as a request its
+    // serving account answers in its own checkout, so the worker's code never executes as this account.
+    let reading = match compute_route_for(instance: instance) {
+      ComputeProvidedInThisProcess =>
+        belt_claim_reading_of_provide(result: belt_provide_converging(instance: instance, owner: DispatchOwned { node_id: subject.node_identity as String, attempt_key: subject.attempt_key }, commit: subject.head_sha as String, op: op))
+      ComputeRequestedOfServingAccount =>
+        belt_claim_reading_of_request(instance: instance, subject: subject, entry: entry, functions: belt_claim_function_names(covered: covered), window_path: window_path)
+    }
+    let document = reading.document
     let citation = match stored_outcome_subject_tree(document: document) {
       Present { value: tree } =>
-        if tree == "" || provide_result_identity(r: result) == "" {
+        if tree == "" || reading.identity == "" {
           none
         } else {
           Present { value: SharedComputationCitation {
-            request_key: provide_result_identity(r: result) as NonEmptyStr,
-            outcome_identity: provide_result_identity(r: result),
+            request_key: reading.identity as NonEmptyStr,
+            outcome_identity: reading.identity,
             subject_tree: tree as NonEmptyStr,
-            origin: match result {
-              ProvideAttached { identity: _, ending: _, document: _, host_record: _ } => ComputationAttached
-              ProvideFresh { outcome: _, document: _, host_record: _ } => ComputationComputed
-            },
+            origin: reading.origin,
           } }
         }
       Absent => none
     }
-    let ending = provide_result_ending(r: result)
-    let record = provide_result_host_record(r: result)
+    let ending = reading.ending
     let run_exit = match work_ending_decode(word: ending) { Present { value: e } => match e { WorkEndedSucceeded => 0  WorkEndedFailed => 1  WorkEndedRefusedByInfrastructure => 1  WorkEndedCancelled => 1  WorkEndedOutputMismatch => 1 }  Absent => 1 }
     let executions = map(covered, validation => ValidationExecution {
       validation: validation,
@@ -9597,7 +9682,7 @@ fn belt_run_claim_through_compute(
         GunbcClaimValidation { entry: _, function: f } => belt_claim_stdout(document: document, function: f)
         _ => document
       },
-      stderr: if host_record_was_written(h: record) { "" } else { host_record_wire(h: record) },
+      stderr: if reading.record_written { "" } else { reading.record_wire },
       computation: citation,
     })
     if match citation { Present { value: _ } => false  Absent => true } {
@@ -9610,13 +9695,13 @@ fn belt_run_claim_through_compute(
           },
         },
       }
-    } else if !host_record_was_written(h: record) {
+    } else if !reading.record_written {
       BeltValidationRun {
         executions: concat(acc.executions, executions),
         verdict: ValidationRefused {
           cause: ValidationCommandRefused {
             program: "gunbc-compute",
-            reason: join(["the claim run ended ", ending, " but its host record was not written: ", host_record_wire(h: record)], ""),
+            reason: join(["the claim run ended ", ending, " but its host record was not written: ", reading.record_wire], ""),
           },
         },
       }

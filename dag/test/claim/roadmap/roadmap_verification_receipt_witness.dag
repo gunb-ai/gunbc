@@ -38,7 +38,7 @@ import gunbc.roadmap.roadmap_verification_receipt {
   VerificationReceiptDecoded,
   VerificationReceiptUndecodable,
   verification_receipt_schema,
-  SharedComputationCitation, ComputationAttached, ComputationComputed,
+  SharedComputationCitation, ComputationAttached, ComputationComputed, ComputationServed, computation_origin_wire, computation_origin_decode,
 }
 import gunbc.git_diff_change_window {
   git_diff_window_absent_identity,
@@ -240,7 +240,7 @@ test fn a_compute_citation_round_trips_and_a_broken_one_makes_the_receipt_unread
     VerificationReceiptDecoded { receipt: decoded } =>
       all(decoded.executions, e => match e.computation {
         Present { value: c } => (c.request_key as String) == "0123456789abcdef" && (c.subject_tree as String) == "1111111111111111111111111111111111111111"
-          && (match c.origin { ComputationAttached => true  ComputationComputed => false })
+          && (match c.origin { ComputationAttached => true  ComputationComputed => false  ComputationServed => false })
         Absent => false
       }) && count(decoded.executions) > 0
     VerificationReceiptUndecodable { reason: _ } => false
@@ -255,4 +255,15 @@ test fn a_compute_citation_round_trips_and_a_broken_one_makes_the_receipt_unread
     VerificationReceiptUndecodable { reason: _ } => false
   }
   round_trips && broken != wire && refuses_broken && uncited
+}
+
+// A SERVED CITATION KEEPS ITS OWN WORD: a claim run a serving account answered is cited as "served", which decodes
+// back to itself and to neither of the in-process origins, so a receipt never claims to know how another account
+// produced its outcome.
+test fn a_served_computation_origin_round_trips_as_its_own_word() -> Bool {
+  computation_origin_wire(o: ComputationServed) == "served"
+    && match computation_origin_decode(word: "served") {
+      Present { value: o } => match o { ComputationServed => true  ComputationAttached => false  ComputationComputed => false }
+      Absent => false
+    }
 }

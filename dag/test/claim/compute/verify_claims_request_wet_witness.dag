@@ -1,0 +1,189 @@
+module test.claim.compute.verify_claims_request_wet_witness
+
+import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, GitRef }
+import std.optional { Present, Absent }
+import std.algebra { trim, skip }
+import extdeps.shell
+import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_wire_hex, git_object_id_eq }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating }
+import gunbc.git_diff_change_window {
+  git_exact_diff_window_for_verification, git_diff_window_identity_hex, git_diff_window_from_path,
+  GitDiffWindowObserved, GitDiffWindowMalformed, GitDiffWindowReadRefused,
+}
+import gunbc.compute.work_provider_local { ComputeExec, ComputeExecOk, ComputeExecFailed, compute_exec }
+import gunbc.compute.work_request { RunClaims, CompileEntry, BuildGunbcBinaries, TestGateSubject }
+import gunbc.compute.remote_build { RemoteBuildWork, RemoteRunWindowedClaims, RemoteBuildClaimWindow, remote_build_source_ref }
+import gunbc.compute.remote_build_wire { ServeRequestRefused, ServeHostCannotServe }
+import gunbc.compute.remote_build_serve { remote_build_serving_operation, ServingOperationReady, ServingOperationRefused }
+import gunbc.spool_queue {
+  SpoolStore, RolePending, RoleClaimed, RoleDone, RoleRefused, SpoolKeyMinted, SpoolKeyRefused,
+  spool_role_path, spool_staging_dir, spool_answers_dir, spool_queue_enqueue_file, SpoolEnqueued,
+  spool_queue_observe, EntryStanding, spool_entry_wire_name,
+}
+import gunbc.compute.compute_request_spool { ComputeRequestEnvelope, compute_request_envelope_text, compute_request_key, compute_request_store }
+import gunbc.compute.compute_request_drain { compute_request_drain_one, DrainAnswered }
+
+// THE INHABITANCE PAIR of test.claim.compute.verify_claims_request_witness: the serving step of a windowed claim
+// request in a REAL repository. The serving account derives the window from the request's coordinates in its own
+// checkout, checks the base is an ancestor of the fetched commit, and writes the window where the unit reads it --
+// so verify's window FILE never crosses to the serving side, only its identity does. Run as one account: the
+// principal separation is remote_build_serve_principal's, held by test.claim.compute.remote_build_serve_witness.
+
+fn v_instance(root: String) -> HostDashboardInstance {
+  isolated_dashboard_instance(
+    deployment: deployment_id(name: "verify-claims-request-wet" as NonEmptyStr),
+    instance_id: "verify-claims-request-wet" as NonEmptyStr,
+    layout: srv1_host_layout(),
+    root: root as FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+    listen_port: 18098,
+    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
+    actuation: DashboardActuating,
+    actuator_host: srv1_host_layout().host_identity,
+  )
+}
+
+fn v_git(workdir: String, args: List<String>) -> ComputeExec {
+  compute_exec(program: "git", workdir: workdir, args: args)
+}
+
+fn v_ok(e: ComputeExec) -> Bool {
+  match e { ComputeExecOk { stdout: _, stderr: _ } => true  ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false }
+}
+
+fn v_out(e: ComputeExec) -> String {
+  match e { ComputeExecOk { stdout, stderr: _ } => trim(s: stdout)  ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => "" }
+}
+
+fn v_commit(repo: String, message: String) -> String {
+  let made = v_ok(e: v_git(workdir: repo, args: ["-c", "user.name=v", "-c", "user.email=v@v.invalid", "commit", "-q", "--allow-empty", "-m", message]))
+  if made { v_out(e: v_git(workdir: repo, args: ["rev-parse", "HEAD"])) } else { "" }
+}
+
+// THE SERVING REPOSITORY as the fetch leaves it: a base, a head on top of it, and an orphan commit that is no
+// ancestor of the head. Returns [base, head, orphan], or an empty list if git could not build it.
+fn v_serving_repo(repo: String) -> List<String> {
+  let made = shell.Mkdir.Parents(path: repo as FilePath).success && v_ok(e: v_git(workdir: repo, args: ["init", "-q"]))
+  let base = v_commit(repo: repo, message: "base")
+  let head = v_commit(repo: repo, message: "head")
+  let orphan_tree = v_out(e: v_git(workdir: repo, args: ["write-tree"]))
+  let orphan = v_out(e: v_git(workdir: repo, args: ["-c", "user.name=v", "-c", "user.email=v@v.invalid", "commit-tree", orphan_tree, "-m", "orphan"]))
+  if made && base != "" && head != "" && orphan != "" { [base, head, orphan] } else { [] }
+}
+
+fn v_at(xs: List<String>, i: Int) -> String {
+  match xs |> skip(n: i) |> first { Present { value: x } => x  Absent => "" }
+}
+
+fn v_window_work(head_hex: String, base_hex: String, generation_hex: String, id: String) -> RemoteBuildWork? {
+  match git_object_id_from_untagged_hex(hex: head_hex) {
+    Absent => none
+    Present { value: head } => match git_object_id_from_untagged_hex(hex: base_hex) {
+      Absent => none
+      Present { value: base } => match git_object_id_from_untagged_hex(hex: generation_hex) {
+        Absent => none
+        Present { value: generation } => match remote_build_source_ref(id: id) {
+          Absent => none
+          Present { value: r } => {
+            let exact = git_exact_diff_window_for_verification(target: "refs/heads/main" as GitRef, target_generation: generation, base: base, head: head)
+            Present { value: RemoteBuildWork {
+              commit: head,
+              source: r,
+              operation: RemoteRunWindowedClaims {
+                entry: "dag/a.dag",
+                functions: ["first_claim"],
+                window: RemoteBuildClaimWindow { target: "refs/heads/main" as GitRef, target_generation: generation, base: base, identity_hex: git_diff_window_identity_hex(identity: exact.window_identity) as NonEmptyStr },
+              },
+            } }
+          }
+        }
+      }
+    }
+  }
+}
+
+// THE SERVING SIDE REALIZES THE WINDOW ITSELF: for a base that is an ancestor of the commit, the provider is handed
+// a wet claim run whose window file exists under this instance's compute root, reads back as a window over exactly
+// that base and head, and carries the identity the request declared. For a base that is NOT an ancestor of the
+// commit, the step refuses as the request's fault before any provider is reached.
+test fn the_serving_step_writes_the_derived_window_for_an_ancestor_base_and_refuses_a_foreign_one() -> Bool {
+  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_verify_request.XXXXXX").path as String
+  let serving = v_instance(root: root)
+  let commits = v_serving_repo(repo: serving.repo_root as String)
+  let base = v_at(xs: commits, i: 0)
+  let head = v_at(xs: commits, i: 1)
+  let orphan = v_at(xs: commits, i: 2)
+  let realized = match v_window_work(head_hex: head, base_hex: base, generation_hex: base, id: "1796000000201") {
+    Absent => false
+    Present { value: work } =>
+      match remote_build_serving_operation(instance: serving, work: work) {
+        ServingOperationRefused { ending: _, text: _ } => false
+        ServingOperationReady { op } => match op {
+          RunClaims { entry: _, functions: _, hermetic, window } =>
+            !hermetic && match window {
+              Absent => false
+              Present { value: w } =>
+                match git_diff_window_from_path(path: w.path as String) {
+                  GitDiffWindowObserved { window: read } =>
+                    (git_object_id_wire_hex(oid: read.base) as String) == base
+                      && (git_object_id_wire_hex(oid: read.head) as String) == head
+                      && git_diff_window_identity_hex(identity: read.window_identity) == git_diff_window_identity_hex(identity: w.identity)
+                      && match work.operation { RemoteRunWindowedClaims { entry: _, functions: _, window: declared } => declared.identity_hex as String == git_diff_window_identity_hex(identity: w.identity)  _ => false }
+                  GitDiffWindowMalformed { detail: _ } => false
+                  GitDiffWindowReadRefused { path: _, cause: _ } => false
+                }
+            }
+          CompileEntry { entry: _ } => false
+          BuildGunbcBinaries { profile: _, bins: _ } => false
+          TestGateSubject { label: _ } => false
+        }
+      }
+  }
+  let foreign_refused = match v_window_work(head_hex: head, base_hex: orphan, generation_hex: base, id: "1796000000202") {
+    Absent => false
+    Present { value: work } =>
+      match remote_build_serving_operation(instance: serving, work: work) {
+        ServingOperationRefused { ending, text } => ending == ServeRequestRefused && text != ""
+        ServingOperationReady { op: _ } => false
+      }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  count(commits) == 3 && realized && foreign_refused && removed.success
+}
+
+fn v_make_spool(store: SpoolStore) -> Bool {
+  let dirs: List<NonEmptyStr?> = [
+    spool_role_path(store: store, role: RolePending), spool_role_path(store: store, role: RoleClaimed),
+    spool_role_path(store: store, role: RoleDone), spool_role_path(store: store, role: RoleRefused),
+    spool_staging_dir(store: store), spool_answers_dir(store: store),
+  ]
+  dirs |> all(d => match d { Present { value: p } => shell.Mkdir.Parents(path: p as FilePath).success  Absent => false })
+}
+
+// A VERIFY REQUEST FOR A COMMIT THE REQUESTER NEVER MADE is refused by the real drain step before any fetch or
+// window: the same source probe every request passes answers request-refused and completes the entry.
+test fn the_drain_refuses_a_windowed_request_for_an_absent_commit() -> Bool {
+  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_verify_request.XXXXXX").path as String
+  let requester = v_instance(root: root)
+  let commits = v_serving_repo(repo: requester.repo_root as String)
+  let store = compute_request_store(requester: requester)
+  let made = v_make_spool(store: store)
+  let absent = "2222222222222222222222222222222222222222"
+  let ok = match v_window_work(head_hex: absent, base_hex: v_at(xs: commits, i: 0), generation_hex: v_at(xs: commits, i: 0), id: "1796000000203") {
+    Absent => false
+    Present { value: work } =>
+      match compute_request_key(work: work, request_id: "1796000000203") {
+        SpoolKeyRefused { detail: _ } => false
+        SpoolKeyMinted { key } => {
+          let filed = match spool_queue_enqueue_file(store: store, key: key, body: compute_request_envelope_text(e: ComputeRequestEnvelope { filed_at: 1796000000, work: work })) { SpoolEnqueued { into: _ } => true  _ => false }
+          let line = compute_request_drain_one(serving: requester, requester: requester, store: store, name: spool_entry_wire_name(key: key))
+          let drained = match line { DrainAnswered { key: _, ending_line } => ending_line == "remote-build-v1 ending=request-refused"  _ => false }
+          filed && drained && spool_queue_observe(store: store, key: key) == EntryStanding { role: RoleDone }
+        }
+      }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  count(commits) == 3 && made && ok && removed.success
+}

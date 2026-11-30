@@ -580,7 +580,10 @@ type ValidationExecution {
 // and whether this execution attached to a committed record or produced it. Present exactly when the
 // validation ran as compute work; an execution that ran as a host command carries none, and a
 // receipt that claims one must decode it whole.
-type ComputationOrigin = ComputationAttached | ComputationComputed
+// SERVED: the claim ran as a request the instance's serving account answered (gunbc.compute.compute_request_spool),
+// in that account's own store. Whether it attached or computed is that account's fact and does not cross the route,
+// so the citation says who produced it rather than guessing how.
+type ComputationOrigin = ComputationAttached | ComputationComputed | ComputationServed
 
 type SharedComputationCitation {
   request_key: NonEmptyStr
@@ -593,12 +596,14 @@ fn computation_origin_wire(o: ComputationOrigin) -> String {
   match o {
     ComputationAttached => "attached"
     ComputationComputed => "computed"
+    ComputationServed => "served"
   }
 }
 
 fn computation_origin_decode(word: String) -> ComputationOrigin? {
   if word == "attached" { Present { value: ComputationAttached } }
   else if word == "computed" { Present { value: ComputationComputed } }
+  else if word == "served" { Present { value: ComputationServed } }
   else { none }
 }
 

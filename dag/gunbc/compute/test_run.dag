@@ -13,12 +13,11 @@ import extdeps.bazel.target_pattern {
 import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_int, json_bool, json_array, serialize_json }
 import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance, dashboard_instance_for_repo_root, DashboardInstanceResolved, DashboardInstanceRootUnknown,
-  WorkerIsServiceUser, WorkerDedicatedAccount,
 }
-import extdeps.git.object_store { git_object_id_from_untagged_hex }
-import gunbc.compute.remote_build { RemoteBuildOperation, RemoteRunClaims, RemoteCompileEntry }
+import gunbc.compute.remote_build { RemoteRunClaims, RemoteCompileEntry }
 import gunbc.compute.compute_request_spool {
-  ComputeRequestOutcome, ComputeRequestNotFiled, compute_request_file_and_await,
+  ComputeRequestOutcome,
+  ComputeProvidedInThisProcess, ComputeRequestedOfServingAccount, compute_route_for, compute_request_for_commit,
   compute_request_outcome_ending, compute_request_outcome_document, compute_request_outcome_key,
 }
 import gunbc.roadmap.roadmap_execution_contract { GitWorkspaceCapability, dispatch_capability_program }
@@ -107,28 +106,6 @@ fn show_file(git: String, worktree: String, commit: String, path: String) -> Str
   match test_exec(git: git, workdir: worktree, args: ["show", join([commit, ":", path], "")]) {
     gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
     gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => Present { value: stdout }
-  }
-}
-
-// WHERE THE PROVIDER RUNS FOR THIS WORKER. A worker that IS the service user runs the provider in its own process,
-// as before. A worker that runs as a DEDICATED account may not: its git is confined to its own worktree and its
-// reach must not become the service user's, so it files a sha-keyed request the host's serving account answers
-// (gunbc.compute.compute_request_spool). The arm is read off the instance's worker identity, never chosen here.
-type ComputeRoute
-  = ComputeProvidedInThisProcess
-  | ComputeRequestedOfServingAccount
-
-fn compute_route_for(instance: HostDashboardInstance) -> ComputeRoute {
-  match instance.worker {
-    WorkerIsServiceUser => ComputeProvidedInThisProcess
-    WorkerDedicatedAccount => ComputeRequestedOfServingAccount
-  }
-}
-
-fn compute_request_for_commit(instance: HostDashboardInstance, commit: String, operation: RemoteBuildOperation) -> ComputeRequestOutcome {
-  match git_object_id_from_untagged_hex(hex: commit) {
-    Absent => ComputeRequestNotFiled { step: "commit", detail: concat("the snapshot commit is not an object id: ", commit) }
-    Present { value: oid } => compute_request_file_and_await(requester: instance, commit: oid, operation: operation)
   }
 }
 

@@ -25,7 +25,7 @@ import gunbc.emitted_subject_build_gate {
 import gunbc.gunbc_cli_command { gunbc_test_invocation_words }
 import gunbc.cli_invoke { invocation_words_bare }
 import gunbc.compute.remote_build {
-  RemoteBuildOperation, RemoteGateSubject, remote_build_decode_request,
+  RemoteBuildOperation, RemoteBuildWork, RemoteGateSubject, remote_build_decode_request,
   RemoteBuildWorkDecoded, RemoteBuildRequestRefused, RemoteBuildRequestRefusal,
   RequestGateLabelNotAGateRow, RequestGateLabelUnparsable, RequestGateTakesOneLabel,
   RequestGateLabelAmbiguousRows, remote_build_gate_row_refusal,
@@ -64,9 +64,16 @@ fn g_request_text(label_text: String) -> String {
 }
 
 fn g_decode(text: String) -> RemoteBuildOperation? {
+  match g_decode_work(text: text) {
+    Present { value: work } => Present { value: work.operation }
+    Absent => none
+  }
+}
+
+fn g_decode_work(text: String) -> RemoteBuildWork? {
   match remote_build_decode_request(text: text) {
     RemoteBuildRequestRefused { cause: _ } => none
-    RemoteBuildWorkDecoded { work } => Present { value: work.operation }
+    RemoteBuildWorkDecoded { work } => Present { value: work }
   }
 }
 
@@ -87,12 +94,13 @@ test fn every_gate_row_decodes_through_the_real_request_route() -> Bool {
   let rows = emitted_subject_build_rows()
   count_where(list_map(xs: rows, f: fn(row) {
       let text = emitted_subject_build_label_text(row: row)
-      match g_decode(text: g_request_text(label_text: text)) {
+      match g_decode_work(text: g_request_text(label_text: text)) {
         Absent => false
-        Present { value: op } =>
+        Present { value: work } => {
+          let op = work.operation
           match op {
             RemoteGateSubject { label } =>
-              match remote_build_work_operation(op: op) {
+              match remote_build_work_operation(work: work, windows: "/srv/windows") {
                 TestGateSubject { label: mapped } =>
                   // The label survives the wire AND the mapping onto the operation the provider runs.
                   count(remote_build_operation_words(op: op)) == 2 &&
@@ -105,7 +113,9 @@ test fn every_gate_row_decodes_through_the_real_request_route() -> Bool {
               }
             RemoteCompileEntry { entry: _ } => false
             RemoteRunClaims { entry: _, functions: _ } => false
+            RemoteRunWindowedClaims { entry: _, functions: _, window: _ } => false
           }
+        }
       }
     }), b => b) == count(rows) && count(rows) > 0
 }
