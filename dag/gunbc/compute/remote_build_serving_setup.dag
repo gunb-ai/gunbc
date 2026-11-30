@@ -1959,16 +1959,16 @@ fn serving_user_manager_groups_text(o: ServingObserved) -> String {
   match o.user_manager_groups {
     ObservationRefused { cause: c } => concat("Refused{", c.cause, "}")
     ObservationEstablished { observed: UserManagerNotRunning } => "NotRunning"
-    ObservationEstablished { observed: UserManagerRunning { gids, live_work_units: _, kvm_from_work_unit: _ } } => concat("Running{gids=", join(map(gids, g => to_string(g)), " "), "}")
+    ObservationEstablished { observed: UserManagerRunning { gids, live_work_units: _, kvm_from_work_unit: _ } } => concat("Running\{gids=", join(map(gids, g => to_string(g)), " "), "}")
   }
 }
 
 fn serving_user_manager_work_units_text(o: ServingObserved) -> String {
   match o.user_manager_groups {
-    ObservationRefused { cause: _ } => "NotRead{the manager was not read}"
-    ObservationEstablished { observed: UserManagerNotRunning } => "NotRead{no manager is running}"
+    ObservationRefused { cause: _ } => "NotRead\{the manager was not read}"
+    ObservationEstablished { observed: UserManagerNotRunning } => "NotRead\{no manager is running}"
     ObservationEstablished { observed: UserManagerRunning { gids: _, live_work_units: units, kvm_from_work_unit: _ } } => match units {
-      ObservationEstablished { observed: us } => concat("Established{", join(us, ","), "}")
+      ObservationEstablished { observed: us } => concat("Established\{", join(us, ","), "}")
       ObservationRefused { cause: c } => concat("Refused{", c.cause, "}")
     }
   }
@@ -1976,8 +1976,8 @@ fn serving_user_manager_work_units_text(o: ServingObserved) -> String {
 
 fn serving_user_manager_kvm_text(o: ServingObserved) -> String {
   match o.user_manager_groups {
-    ObservationRefused { cause: _ } => "NotProbed{the manager was not read}"
-    ObservationEstablished { observed: UserManagerNotRunning } => "NotProbed{no manager is running}"
+    ObservationRefused { cause: _ } => "NotProbed\{the manager was not read}"
+    ObservationEstablished { observed: UserManagerNotRunning } => "NotProbed\{no manager is running}"
     ObservationEstablished { observed: UserManagerRunning { gids: _, live_work_units: _, kvm_from_work_unit: k } } => serving_leg_bool_text(a: k)
   }
 }
