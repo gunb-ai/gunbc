@@ -296,6 +296,31 @@ fn session_conversation_messages(conversation: JsonValue) -> List<JsonValue> {
 // is written by the resume before its first post, naming the recovery it answers. Neither is an
 // absorbing fallback: a refusal that explains itself, a refusal on a hosted route and every other
 // failure write neither, and stay ended.
+// THE SESSION-LIFECYCLE EVENT TYPES: every event type this module writes into an attempt's event stream,
+// declared once. The writers below spell a line's `type` through session_lifecycle_event_type_word, the
+// recovery reader (session_recovery_event_of_line) classifies through it, and the provider-event reader
+// (gunbc.roadmap.roadmap_provider_events) admits every member of session_lifecycle_event_types as a
+// non-terminal notice. Before this, each of the three spelled the words itself: the writers gained
+// turn.request_pending and turn.request_redelivered and the provider reader was never taught them, so it
+// refused the whole stream at the first such line, the provider never read terminal after a re-delivered
+// round completed, and no capture was ever owed (srv1 lab, 2026-11-30: four completed workers, `steps: []`).
+type SessionLifecycleEventType
+  = LifecycleRecoveryNeeded
+  | LifecycleResumed
+  | LifecycleRequestPending
+  | LifecycleRequestRedelivered
+
+fn session_lifecycle_event_type_word(t: SessionLifecycleEventType) -> String {
+  match t {
+    LifecycleRecoveryNeeded => "turn.recovery_needed"
+    LifecycleResumed => "turn.resumed"
+    LifecycleRequestPending => "turn.request_pending"
+    LifecycleRequestRedelivered => "turn.request_redelivered"
+  }
+}
+
+data session_lifecycle_event_types: List<SessionLifecycleEventType> = [LifecycleRecoveryNeeded, LifecycleResumed, LifecycleRequestPending, LifecycleRequestRedelivered]
+
 fn session_cause_text(round: Int, refusal: UnexplainedEngineRefusal) -> String {
   join([
     "round ", to_string(value: round), ": the engine answered ", to_string(value: refusal.status),
@@ -305,7 +330,7 @@ fn session_cause_text(round: Int, refusal: UnexplainedEngineRefusal) -> String {
 
 fn session_event_recovery_needed(round: Int, refusal: UnexplainedEngineRefusal, validation: SessionValidation) -> String {
   serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: "turn.recovery_needed")),
+    json_kv(key: "type", value: json_string(s: session_lifecycle_event_type_word(t: LifecycleRecoveryNeeded))),
     json_kv(key: "round", value: json_int(n: round)),
     json_kv(key: "status", value: json_int(n: refusal.status)),
     json_kv(key: "request_id", value: json_string(s: session_request_id_text(refusal: refusal))),
@@ -409,7 +434,7 @@ fn session_request_pending_cause(round: Int, cause: RequestPendingCause) -> Stri
 // resumable, and the tool calls still without a recorded result.
 fn session_event_request_pending(round: Int, cause: RequestPendingCause, since: EpochSecs, validation: SessionValidation) -> String {
   serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: "turn.request_pending")),
+    json_kv(key: "type", value: json_string(s: session_lifecycle_event_type_word(t: LifecycleRequestPending))),
     json_kv(key: "round", value: json_int(n: round)),
     json_kv(key: "cause", value: json_string(s: session_request_pending_cause(round: round, cause: cause))),
     json_kv(key: "cause_class", value: json_string(s: request_pending_cause_wire(c: cause))),
@@ -424,7 +449,7 @@ fn session_event_request_pending(round: Int, cause: RequestPendingCause, since: 
 // doubles from, and counts the re-deliveries. Re-deliveries are not resumes: session_resume_bound never sees one.
 fn session_event_request_redelivered(ordinal: Int, round: Int, at: EpochSecs) -> String {
   serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: "turn.request_redelivered")),
+    json_kv(key: "type", value: json_string(s: session_lifecycle_event_type_word(t: LifecycleRequestRedelivered))),
     json_kv(key: "ordinal", value: json_int(n: ordinal)),
     json_kv(key: "round", value: json_int(n: round)),
     json_kv(key: "at_epoch_seconds", value: json_int(n: at)),
@@ -433,7 +458,7 @@ fn session_event_request_redelivered(ordinal: Int, round: Int, at: EpochSecs) ->
 
 fn session_event_resumed(ordinal: Int, round: Int, cause: String) -> String {
   serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: "turn.resumed")),
+    json_kv(key: "type", value: json_string(s: session_lifecycle_event_type_word(t: LifecycleResumed))),
     json_kv(key: "ordinal", value: json_int(n: ordinal)),
     json_kv(key: "round", value: json_int(n: round)),
     json_kv(key: "cause", value: json_string(s: cause)),
@@ -677,15 +702,15 @@ fn session_recovery_event_of_line(line: String) -> SessionRecoveryEvent {
         FieldAbsent => RecoveryEventOther
         FieldMalformed { cause: m } => RecoveryEventMalformed { mismatch: join(["an event line's type: ", m], "") }
         FieldRead { value: kind } =>
-          if kind == "turn.resumed" {
+          if kind == session_lifecycle_event_type_word(t: LifecycleResumed) {
             RecoveryEventResumed
           } else if kind == "turn.completed" {
             // THE REQUEST IS ANSWERED: a completed round is the only thing that ends a standing pending.
             // A re-delivery answers nothing (it is itself a delivery), so only this clears the contract.
             RecoveryEventCompleted
-          } else if kind == "turn.request_pending" {
+          } else if kind == session_lifecycle_event_type_word(t: LifecycleRequestPending) {
             session_request_pending_event_of(doc: doc)
-          } else if kind == "turn.request_redelivered" {
+          } else if kind == session_lifecycle_event_type_word(t: LifecycleRequestRedelivered) {
             match session_int_member(v: doc, key: "round") {
               SessionIntMalformed { mismatch: m } => RecoveryEventMalformed { mismatch: join(["turn.request_redelivered: ", m], "") }
               SessionIntFound { value: round } =>
@@ -694,7 +719,7 @@ fn session_recovery_event_of_line(line: String) -> SessionRecoveryEvent {
                   SessionEpochRead { value: at } => RecoveryEventRequestRedelivered { round: round, at: at }
                 }
             }
-          } else if kind == "turn.recovery_needed" {
+          } else if kind == session_lifecycle_event_type_word(t: LifecycleRecoveryNeeded) {
             session_needed_event_of(doc: doc)
           } else {
             RecoveryEventOther
