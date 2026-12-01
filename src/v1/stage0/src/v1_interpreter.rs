@@ -26102,34 +26102,6 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(result))
             },
 
-            arm "free_call.extdeps_external_authority_facts_for_qualified_name" { "extdeps_external_authority_facts_for_qualified_name" } => {
-                let qn = $positional.first().ok_or_else(|| InterpError::TypeError {
-                    msg: "extdeps_external_authority_facts_for_qualified_name requires a QualifiedName"
-                        .to_string(),
-                })?;
-                let module_path = crate::cli_run::free_monoid_symbol_value_to_dotted_string(qn);
-                let facts = crate::cli_run::extdeps_external_authority_module_facts(&module_path);
-                let result = Value::Record {
-                    type_name: $ctx.sym("ExtdepsExternalAuthorityModuleFacts"),
-                    fields: Rc::new(sorted_fields(vec![
-                        ($ctx.sym("anchor_kind"), str_value(facts.anchor_kind)),
-                        (
-                            $ctx.sym("scheme_identity"),
-                            str_value(facts.scheme_identity),
-                        ),
-                        ($ctx.sym("locator"), str_value(facts.locator)),
-                    ])),
-                };
-                Ok(Some(result))
-            },
-
-            arm "free_call.extdeps_external_authority_live_clean_tree_holds" { "extdeps_external_authority_live_clean_tree_holds" } => Ok(Some(Value::Bool(
-                crate::cli_run::extdeps_external_authority_live_clean_tree_holds(),
-            ))),
-            arm "free_call.extdeps_external_authority_live_roster_module_count" { "extdeps_external_authority_live_roster_module_count" } => Ok(Some(Value::Int(
-                crate::cli_run::extdeps_external_authority_live_roster_module_count(),
-            ))),
-
             arm "free_call.seed_runner_bool_false_failure_detail" { "seed_runner_bool_false_failure_detail" } => {
                 let witness = expect_str($positional.first().copied(), $name)?;
                 Ok(Some(str_value(crate::cli_run::seed_runner_bool_false_failure_detail(

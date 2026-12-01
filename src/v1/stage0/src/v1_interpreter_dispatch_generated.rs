@@ -89,9 +89,6 @@ pub enum EvalBuiltinArm {
     FreeCallExtdepsQualifiedNameResolvesInDerivedModuleSet,
     FreeCallTransportScriptPositionFactsForPath,
     FreeCallExtdepsShapeTransportPolicyFactsForQualifiedName,
-    FreeCallExtdepsExternalAuthorityFactsForQualifiedName,
-    FreeCallExtdepsExternalAuthorityLiveCleanTreeHolds,
-    FreeCallExtdepsExternalAuthorityLiveRosterModuleCount,
     FreeCallSeedRunnerBoolFalseFailureDetail,
     FreeCallFloorDiscoverySourceInventory,
     FreeCallParsedImportStatements,
@@ -203,9 +200,6 @@ pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
         "extdeps_qualified_name_resolves_in_derived_module_set" => Some(EvalBuiltinArm::FreeCallExtdepsQualifiedNameResolvesInDerivedModuleSet),
         "transport_script_position_facts_for_path" => Some(EvalBuiltinArm::FreeCallTransportScriptPositionFactsForPath),
         "extdeps_shape_transport_policy_facts_for_qualified_name" => Some(EvalBuiltinArm::FreeCallExtdepsShapeTransportPolicyFactsForQualifiedName),
-        "extdeps_external_authority_facts_for_qualified_name" => Some(EvalBuiltinArm::FreeCallExtdepsExternalAuthorityFactsForQualifiedName),
-        "extdeps_external_authority_live_clean_tree_holds" => Some(EvalBuiltinArm::FreeCallExtdepsExternalAuthorityLiveCleanTreeHolds),
-        "extdeps_external_authority_live_roster_module_count" => Some(EvalBuiltinArm::FreeCallExtdepsExternalAuthorityLiveRosterModuleCount),
         "seed_runner_bool_false_failure_detail" => Some(EvalBuiltinArm::FreeCallSeedRunnerBoolFalseFailureDetail),
         "floor_discovery_source_inventory" => Some(EvalBuiltinArm::FreeCallFloorDiscoverySourceInventory),
         "parsed_import_statements" => Some(EvalBuiltinArm::FreeCallParsedImportStatements),
@@ -315,9 +309,6 @@ macro_rules! eval_builtin_inner_arm {
     ("free_call.extdeps_qualified_name_resolves_in_derived_module_set") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallExtdepsQualifiedNameResolvesInDerivedModuleSet };
     ("free_call.transport_script_position_facts_for_path") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallTransportScriptPositionFactsForPath };
     ("free_call.extdeps_shape_transport_policy_facts_for_qualified_name") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallExtdepsShapeTransportPolicyFactsForQualifiedName };
-    ("free_call.extdeps_external_authority_facts_for_qualified_name") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallExtdepsExternalAuthorityFactsForQualifiedName };
-    ("free_call.extdeps_external_authority_live_clean_tree_holds") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallExtdepsExternalAuthorityLiveCleanTreeHolds };
-    ("free_call.extdeps_external_authority_live_roster_module_count") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallExtdepsExternalAuthorityLiveRosterModuleCount };
     ("free_call.seed_runner_bool_false_failure_detail") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallSeedRunnerBoolFalseFailureDetail };
     ("free_call.floor_discovery_source_inventory") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallFloorDiscoverySourceInventory };
     ("free_call.parsed_import_statements") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallParsedImportStatements };
