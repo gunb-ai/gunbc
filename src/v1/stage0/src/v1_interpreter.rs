@@ -26166,23 +26166,6 @@ macro_rules! v1_builtin_arms {
                 ))))
             },
 
-            arm "free_call.doc_graph_orphan_count" { "doc_graph_orphan_count" } => {
-                let extra_roots = expect_str_list($positional.first().copied(), $name)?;
-                Ok(Some(Value::Int(crate::cli_run::doc_graph_orphan_count(
-                    extra_roots,
-                ))))
-            },
-            arm "free_call.doc_graph_admitted_root_count" { "doc_graph_admitted_root_count" } => {
-                let extra_roots = expect_str_list($positional.first().copied(), $name)?;
-                Ok(Some(Value::Int(
-                    crate::cli_run::doc_graph_admitted_root_count(extra_roots),
-                )))
-            },
-            arm "free_call.doc_graph_dangling_link_count" { "doc_graph_dangling_link_count" } => Ok(Some(Value::Int(
-                crate::cli_run::doc_graph_dangling_link_count(),
-            ))),
-            arm "free_call.doc_graph_doc_count" { "doc_graph_doc_count" } => Ok(Some(Value::Int(crate::cli_run::doc_graph_doc_count()))),
-
             arm "free_call.floor_discovery_source_inventory" { "floor_discovery_source_inventory" } => {
                 let roots = expect_str_list($positional.first().copied(), $name)?;
                 let outcome = match crate::cli_run::floor_discovery_source_inventory(&roots) {
