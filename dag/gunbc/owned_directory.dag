@@ -15,6 +15,7 @@ import gunbc.managed_directory {
   declared_directory_mode_inheriting_setgid,
   managed_directory_permissions,
   managed_directory_admit,
+  managed_directory_admission_refusal,
   ManagedDirectoryAdmitted,
   ManagedDirectoryRefused,
 }
@@ -179,6 +180,8 @@ fn owned_directory_mode(t: OwnedDirectoryTarget) -> OwnedDirectoryMode {
               " is neither its owner nor in its group, so no mode is derived",
             ], "") as NonEmptyStr,
           }
+        refused =>
+          OwnedDirectoryModeRefused { reason: join(["owned directory: ", managed_directory_admission_refusal(a: refused)], "") as NonEmptyStr }
       }
   }
 }

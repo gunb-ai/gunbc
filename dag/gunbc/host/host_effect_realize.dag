@@ -105,7 +105,7 @@ import gunbc.host.host_axis_caps { slice_control_converge_argvs_for_unit }
 import gunbc.host.host_converge { SliceControlUnit, SliceControlPlanNotOwed, SliceControlPlanDerived, SliceControlPlanRefused, slice_control_plan_for }
 import std.algebra { FreeSemigroup, non_empty_to_list }
 import gunbc.host_command_binding { admitted_scratch_path }
-import gunbc.managed_directory { managed_directory_admit, ManagedDirectoryAdmitted, ManagedDirectoryRefused }
+import gunbc.managed_directory { managed_directory_admit, managed_directory_admission_refusal, ManagedDirectoryAdmitted }
 import gunbc.auth.approval_broker_state_directories { approval_broker_state_directories, broker_state_directory_install_argv }
 import gunbc.fleet.fleet_posix_accounts { GroundedPosixPrincipal, grounded_posix_principal_name, fleet_rm_binary_path, fleet_posix_nologin_shell_path }
 import gunbc.live_deploy.spec {
@@ -8129,9 +8129,8 @@ fn dark_state_directory_admit_step(st: DarkState, d: ManagedDirectory) -> DarkSt
   match st {
     DarkFailed { step: s, reason: r } => DarkFailed { step: s, reason: r }
     DarkOk => match managed_directory_admit(d: d) {
-      ManagedDirectoryRefused { member: m, path: p, writer: w } =>
-        DarkFailed { step: DarkStepDeviceStore, reason: join([m as String, " writer uncovered path=", p as String, " writer=", w as String], "") }
       ManagedDirectoryAdmitted { dir: _ } => DarkOk
+      refused => DarkFailed { step: DarkStepDeviceStore, reason: managed_directory_admission_refusal(a: refused) }
     }
   }
 }

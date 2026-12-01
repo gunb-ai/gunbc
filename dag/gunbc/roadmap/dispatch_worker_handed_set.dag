@@ -1,6 +1,7 @@
 module gunbc.roadmap.dispatch_worker_handed_set
 
 import std.types { String, NonEmptyStr, Bool, List }
+import std.effect_grant { Verb, Read, Write, Execute }
 import extdeps.systemd {
   SystemdUnitProperty,
   WorkingDirectoryProperty,
@@ -74,6 +75,38 @@ fn handed_entry_leaf_is_directory(entry: HandedEntry) -> Bool {
   }
 }
 
+// WHOSE PATH IT IS, AS A PRINCIPAL. Every entry is entered either by the unit's worker account or by its
+// manager, and which is decided by the role alone -- so the accessor is DERIVED from the entry, never stored
+// beside it where the two could disagree. The handed-access judge (gunbc.roadmap.dispatch_worker_handed_access)
+// reads it, with handed_entry_needs, to refuse at planning a worker path whose declared directory grants that
+// account less than the role requires.
+type HandedPrincipal = HandedToTheWorker | HandedToTheManager
+
+fn handed_entry_principal(entry: HandedEntry) -> HandedPrincipal {
+  match entry.role {
+    HandedExitRoot => HandedToTheManager
+    HandedCredentialSource { identifier: _ } => HandedToTheManager
+    _ => HandedToTheWorker
+  }
+}
+
+// WHAT THE ACCESSOR DOES TO A DIRECTORY LEAF, as std.effect_grant verbs: it enters the working directory and
+// lists it, writes into a read-write carve-out, and reads and walks a module root. A file leaf (the executable,
+// a read-only pointer, a stream target) asks nothing of a directory demand and lists no verb here.
+fn handed_entry_needs(entry: HandedEntry) -> List<Verb> {
+  match entry.role {
+    HandedWorkingDirectory => [Read, Execute]
+    HandedReadWrite => [Write, Execute]
+    HandedSourceRoot => [Read, Execute]
+    HandedExitRoot => [Write, Execute]
+    HandedReadOnly { missing_ok: _ } => [] as List<Verb>
+    HandedStdout => [] as List<Verb>
+    HandedStderr => [] as List<Verb>
+    HandedExecutable => [] as List<Verb>
+    HandedCredentialSource { identifier: _ } => [] as List<Verb>
+  }
+}
+
 // WHOSE PATH IT IS. The exit root is the MANAGER's: ExecStopPost carries the "+" prefix, so the hook
 // runs outside the sandbox with the manager's privileges and the worker uid never touches the inbox.
 // The set keeps it because the unit renders ExecStopPost from it; the worker-traversal fold
@@ -81,10 +114,9 @@ fn handed_entry_leaf_is_directory(entry: HandedEntry) -> Bool {
 // root belongs to the manager-created-path handoff (gunbc.roadmap.dispatch_unit_created_paths), with
 // the manager as creator and the drain principal as consumer.
 fn handed_entry_is_entered_by_the_worker(entry: HandedEntry) -> Bool {
-  match entry.role {
-    HandedExitRoot => false
-    HandedCredentialSource { identifier: _ } => false
-    _ => true
+  match handed_entry_principal(entry: entry) {
+    HandedToTheWorker => true
+    HandedToTheManager => false
   }
 }
 

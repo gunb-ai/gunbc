@@ -72,6 +72,7 @@ import gunbc.roadmap.dispatch_worker_traversal {
   DispatchWorkerTraversalAdmitted,
   DispatchWorkerAncestorNotTraversable,
   DispatchWorkerTraversalCouldNotLook,
+  DispatchWorkerHandedAccessRefused,
 }
 import gunbc.dispatch_attempt_launch {
   PreparedAttemptLaunch,
@@ -1487,6 +1488,8 @@ fn belt_worker_traversal_outcome(reach: DispatchWorkerTraversal) -> BeltExecStep
       ExecStepFailed { step: "worker-traversal", detail: dispatch_worker_traversal_wire(reach: reach) }
     DispatchWorkerTraversalCouldNotLook { worker: _, handed_path: _, subject: _, reason: _ } =>
       ExecStepFailed { step: "worker-traversal", detail: dispatch_worker_traversal_wire(reach: reach) }
+    DispatchWorkerHandedAccessRefused { access: _ } =>
+      ExecStepFailed { step: "worker-handed-access", detail: dispatch_worker_traversal_wire(reach: reach) }
   }
 }
 
