@@ -3119,6 +3119,18 @@ pub fn resolve_frontend_occurrence_transport(
 }
 
 pub fn front_end_sources(sources: Rc<Vec<Rc<SourceFile>>>) -> Rc<FrontendResult> {
+    front_end_from_parsed(parse_frontend_files(
+        sources,
+        crate::v1_std_core::empty_intern_table(),
+        crate::std_occurrence_identity::occurrence_id_allocator_initial(),
+    ))
+}
+
+pub fn parse_frontend_files(
+    sources: Rc<Vec<Rc<SourceFile>>>,
+    table: Rc<InternTable>,
+    allocator: OccurrenceIdAllocator,
+) -> Rc<FrontendAccum> {
     {
         let prepared = Rc::new({
             let mut __result = Vec::new();
@@ -3140,19 +3152,18 @@ pub fn front_end_sources(sources: Rc<Vec<Rc<SourceFile>>>) -> Rc<FrontendResult>
             __result
         });
         let intern_table = prepared.iter().cloned().fold(
-            crate::v1_std_core::empty_intern_table(),
+            table.clone(),
             |t: Rc<InternTable>, p: Rc<FrontendPrepared>| {
                 crate::v1_std_core::pre_intern_tokens(p.tokens.clone(), t)
             },
         );
-        let parsed = prepared.iter().cloned().fold(
+        prepared.iter().cloned().fold(
             Rc::new(FrontendAccum {
                 parse_results: Rc::new(vec![]),
                 module_inputs: Rc::new(vec![]),
                 newline_indices: Rc::new(vec![]),
                 intern_table: intern_table.clone(),
-                occurrence_allocator:
-                    crate::std_occurrence_identity::occurrence_id_allocator_initial(),
+                occurrence_allocator: allocator.clone(),
             }),
             |acc: Rc<FrontendAccum>, p: Rc<FrontendPrepared>| {
                 let parsed = crate::v1_compiler_parse::parse_with_table_in_occurrence_scope(
@@ -3189,7 +3200,12 @@ pub fn front_end_sources(sources: Rc<Vec<Rc<SourceFile>>>) -> Rc<FrontendResult>
                     occurrence_allocator: parsed.occurrence_allocator.clone(),
                 })
             },
-        );
+        )
+    }
+}
+
+pub fn front_end_from_parsed(parsed: Rc<FrontendAccum>) -> Rc<FrontendResult> {
+    {
         let parse_results = parsed.parse_results.clone();
         let newline_indices = parsed.newline_indices.clone();
         let parse_diagnostics = collect_diagnostics(parse_results);
@@ -3539,6 +3555,15 @@ pub fn compile_to_resolved_with_options(
     {
         let _ = v1_rt::trace_mark("compile.frontend.begin".to_string());
         let frontend = front_end_sources(sources);
+        compile_frontend_with_options(frontend, options)
+    }
+}
+
+pub fn compile_frontend_with_options(
+    frontend: Rc<FrontendResult>,
+    options: Rc<CompilePipelineOptions>,
+) -> Rc<ResolvedPipelineResult> {
+    {
         let _ = v1_rt::trace_mark("compile.frontend.done".to_string());
         let newline_indices = frontend.newline_indices.clone();
         match frontend.graph.clone() {

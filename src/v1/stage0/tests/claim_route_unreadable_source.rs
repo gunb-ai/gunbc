@@ -236,3 +236,220 @@ fn two_claim_sources_declaring_one_module_refuse_naming_both_paths() {
     );
     assert!(err.contains("also declared by"), "{err}");
 }
+
+/// An exact label outside the claim namespace must first establish that its module exists.
+/// Both admission and evaluation owe only their own reads. An undeclared dependency is observable
+/// even when it happens to leave the claim green, so compare the complete recorded sets as well.
+#[test]
+fn unrelated_source_cannot_change_an_exact_claims_dependencies() {
+    use std::{collections::BTreeSet, fs, process::Command};
+
+    struct Fixture(PathBuf);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+            let _ = fs::remove_file(self.0.with_extension("dag"));
+        }
+    }
+
+    let workspace = v1_compiler::cli_run::workspace_root();
+    let package = format!("zz_claim_reads_{}", std::process::id());
+    let relative = format!("dag/test/manual/{package}");
+    let dir = workspace.join(&relative);
+    fs::create_dir(&dir).expect("unique governed package");
+    let fixture = Fixture(dir);
+    let module = format!("test.manual.{package}");
+    let label = format!("//test/manual/{package}/chosen:selected_claim");
+    fs::write(
+        fixture.0.join("support.dag"),
+        format!("module {module}.support\n\nfn holds() -> Bool {{ true }}\n"),
+    )
+    .expect("qualified claim dependency");
+    fs::write(
+        fixture.0.join("chosen.dag"),
+        format!(
+            "module {module}.chosen\n\ntest fn selected_claim() -> Bool {{ {module}.support.holds() }}\n"
+        ),
+    )
+    .expect("selected claim");
+
+    let observe = |receipt_name: &str| -> BTreeSet<String> {
+        let receipt = fixture.0.join(receipt_name);
+        let output = Command::new(env!("CARGO_BIN_EXE_gunbc"))
+            .current_dir(&workspace)
+            .args(["test", &label])
+            .env("GUNBC_READ_SET_OUT", &receipt)
+            .output()
+            .expect("run exact claim");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success()
+                && stdout
+                    .lines()
+                    .any(|l| l.starts_with(&format!("{label} HELD "))),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        fs::read_to_string(receipt)
+            .expect("recorded claim reads")
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    };
+    let before = observe("before.reads");
+    let unrelated = format!("{relative}/unrelated.dag");
+    fs::write(
+        workspace.join(&unrelated),
+        format!("module {module}.unrelated\n\nfn broken(\n"),
+    )
+    .expect("unrelated source");
+    let after = observe("after.reads");
+    assert_eq!(before, after);
+    assert!(after.contains(&format!("file {relative}/chosen.dag")));
+    assert!(after.contains(&format!("file {relative}/support.dag")));
+    assert!(after.contains("file src/v2/workflow/floor_discovery_source_authority.dag"));
+    assert!(
+        after.contains(&format!("probe {relative}.dag")),
+        "adding an ancestor can change a binding"
+    );
+    for line in &after {
+        let (kind, path) = line.split_once(' ').expect("read-set member");
+        assert!(
+            path != unrelated && !(kind == "dir" && unrelated.starts_with(&format!("{path}/"))),
+            "unrelated source covered by {line}"
+        );
+    }
+
+    // A newly populated, eligible ancestor must invalidate the previously recorded absence.
+    fs::write(
+        fixture.0.with_extension("dag"),
+        format!("module {module}\n\nfn ancestor_value() -> Int {{ 7 }}\n"),
+    )
+    .expect("eligible ancestor");
+    let with_ancestor = observe("with_ancestor.reads");
+    assert!(with_ancestor.contains(&format!("file {relative}.dag")));
+    assert!(!with_ancestor.contains(&format!("probe {relative}.dag")));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_exact_linked_module_records_its_referent_and_locates_a_dangling_link() {
+    use std::{fs, os::unix::fs::symlink, process::Command};
+    struct Fixture(PathBuf);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let workspace = v1_compiler::cli_run::workspace_root();
+    let name = format!("zz_claim_link_{}", std::process::id());
+    let dir = format!("dag/test/manual/{name}");
+    fs::create_dir(workspace.join(&dir)).expect("governed fixture directory");
+    let fixture = Fixture(workspace.join(&dir));
+    symlink("alias", fixture.0.join("chosen.dag")).expect("module link");
+    symlink("bytes", fixture.0.join("alias")).expect("dangling link");
+    let invoke = |receipt: &str| {
+        Command::new(env!("CARGO_BIN_EXE_gunbc"))
+            .current_dir(&workspace)
+            .args(["test", &format!("//test/manual/{name}/chosen:chosen")])
+            .env("GUNBC_READ_SET_OUT", fixture.0.join(receipt))
+            .output()
+            .expect("run exact label")
+    };
+
+    let missing = invoke("missing.reads");
+    let rendered = format!(
+        "{}{}",
+        String::from_utf8_lossy(&missing.stdout),
+        String::from_utf8_lossy(&missing.stderr)
+    );
+    assert_eq!(missing.status.code(), Some(2), "{rendered}");
+    assert!(
+        rendered.contains("failed to read layout module")
+            && rendered.contains(&format!("{dir}/chosen.dag")),
+        "{rendered}"
+    );
+
+    fs::write(
+        fixture.0.join("bytes"),
+        format!("module test.manual.{name}.chosen\n\ntest fn chosen() -> Bool {{ true }}\n"),
+    )
+    .expect("source bytes");
+    let held = invoke("held.reads");
+    assert!(
+        held.status.success(),
+        "{}",
+        String::from_utf8_lossy(&held.stderr)
+    );
+    let reads = fs::read_to_string(fixture.0.join("held.reads")).expect("recorded reads");
+    for member in ["chosen.dag", "alias", "bytes"] {
+        assert!(
+            reads
+                .lines()
+                .any(|row| row == format!("file {dir}/{member}")),
+            "missing {member} in {reads}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn recursive_selection_records_the_target_of_a_linked_directory() {
+    use std::{fs, os::unix::fs::symlink, process::Command};
+    struct Fixture(PathBuf, PathBuf);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+            let _ = fs::remove_dir_all(&self.1);
+        }
+    }
+    let workspace = v1_compiler::cli_run::workspace_root();
+    let name = format!("zz_claim_members_{}", std::process::id());
+    let target = format!("target/{name}");
+    let fixture = Fixture(
+        workspace.join("dag/test/claim").join(&name),
+        workspace.join(&target),
+    );
+    fs::create_dir(&fixture.0).unwrap();
+    fs::create_dir_all(&fixture.1).unwrap();
+    symlink(&fixture.1, fixture.0.join("members")).unwrap();
+    fs::write(
+        fixture.0.join("first.dag"),
+        format!("module test.claim.{name}.first\n\ntest fn first() -> Bool {{ true }}\n"),
+    )
+    .unwrap();
+    let run = |receipt_name: &str| {
+        let receipt = fixture.1.join(receipt_name);
+        let output = Command::new(env!("CARGO_BIN_EXE_gunbc"))
+            .current_dir(&workspace)
+            .args(["test", &format!("//test/claim/{name}/...")])
+            .env("GUNBC_READ_SET_OUT", &receipt)
+            .output()
+            .expect("run subtree selection");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            output.status.success(),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        (stdout, fs::read_to_string(receipt).unwrap())
+    };
+    let (initial, reads) = run("initial.reads");
+    let first = format!("//test/claim/{name}/first:first HELD outcome=Pass ");
+    assert_eq!(initial.lines().count(), 1, "{initial}");
+    assert!(initial.contains(&first), "{initial}");
+    assert!(reads.lines().any(|row| row == format!("dir {target}")));
+
+    fs::write(
+        fixture.1.join("second.dag"),
+        format!("module test.claim.{name}.members.second\n\ntest fn second() -> Bool {{ true }}\n"),
+    )
+    .unwrap();
+    let (extended, _) = run("extended.reads");
+    let second = format!("//test/claim/{name}/members/second:second HELD outcome=Pass ");
+    assert_eq!(extended.lines().count(), 2, "{extended}");
+    assert!(
+        extended.contains(&first) && extended.contains(&second),
+        "{extended}"
+    );
+}

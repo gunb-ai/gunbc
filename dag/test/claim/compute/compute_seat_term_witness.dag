@@ -14,7 +14,7 @@ import gunbc.compute.unit_bounds {
   ComputeUnitLeasePropertiesRendered, ComputeUnitLeasePropertiesRefused, compute_unit_start_guard_variable,
 }
 import gunbc.compute.compute_seat_term {
-  compute_reservation_term_seconds, ComputeSeatTerm, SeatTermGranted, SeatTermSpent, compute_seat_term, compute_seat_term_deadline,
+  compute_reservation_term_seconds, compute_seat_term, compute_seat_term_deadline, compute_seat_term_open_at,
   ComputeUnitLeaseReading, ComputeUnitNotLeased, ComputeUnitLeaseLaunchable, ComputeUnitLeaseSpent, ComputeUnitLeaseUnlaunchable,
   compute_unit_lease_reading_at,
 }
@@ -39,26 +39,31 @@ test fn an_expired_build_charge_is_free_and_an_unexpired_one_is_held() -> Bool {
   freed && held && session_held
 }
 
-// THE TERM IS ONE INSTANT. No deadline takes the cap from now; a near deadline is kept; a far one is capped; a deadline
-// at or before now is no term. The ledger expiry is the work deadline plus the unit's lease margin, and the launch side
-// reads the work deadline back from that expiry exactly.
-test fn the_seat_term_is_one_instant_the_work_deadline_plus_the_lease_margin() -> Bool {
+// THE TERM IS ONE INSTANT, FIXED FROM NOW. The ledger expiry of a seat taken at `now` is the cap from now plus the
+// unit's lease margin, and the launch side reads the work deadline back from that expiry exactly: the cap from now.
+// No request carries a deadline that could shorten it, so two takes at different instants differ by exactly the
+// time between them. RED CONTROL: drop the margin from the expiry (the work deadline read back is then the cap less
+// the margin), or size the term by anything but the cap, and this goes red.
+test fn the_seat_term_is_one_instant_the_cap_plus_the_lease_margin() -> Bool {
   let m = compute_unit_lease_margin()
-  let none_given = match compute_seat_term(requested_deadline: none, now: 5000) {
-    SeatTermGranted { expires_at: e } => e == 5000 + compute_reservation_term_seconds + m
-    SeatTermSpent { deadline: _, now: _ } => false
-  }
-  let near = match compute_seat_term(requested_deadline: Present { value: 5900 }, now: 5000) {
-    SeatTermGranted { expires_at: e } => e == 5900 + m && (match compute_seat_term_deadline(expires_at: e) { Present { value: w } => w == 5900  Absent => false })
-    SeatTermSpent { deadline: _, now: _ } => false
-  }
-  let far = match compute_seat_term(requested_deadline: Present { value: 5000 + 99999 }, now: 5000) {
-    SeatTermGranted { expires_at: e } => e == 5000 + compute_reservation_term_seconds + m
-    SeatTermSpent { deadline: _, now: _ } => false
-  }
-  let at = match compute_seat_term(requested_deadline: Present { value: 5000 }, now: 5000) { SeatTermSpent { deadline: _, now: _ } => true  SeatTermGranted { expires_at: _ } => false }
-  let past = match compute_seat_term(requested_deadline: Present { value: 4000 }, now: 5000) { SeatTermSpent { deadline: d, now: n } => d == 4000 && n == 5000  SeatTermGranted { expires_at: _ } => false }
-  none_given && near && far && at && past
+  let e = compute_seat_term(now: 5000)
+  e == 5000 + compute_reservation_term_seconds + m
+    && compute_seat_term(now: 6000) == e + 1000
+    && match compute_seat_term_deadline(expires_at: e) { Present { value: w } => w == 5000 + compute_reservation_term_seconds  Absent => false }
+}
+
+// A RESERVATION AGAINST A FIXED TERM IS TAKEN ONLY BEFORE ITS WORK DEADLINE. One second before that deadline it is; at
+// the deadline it is not, and it stays refused through the lease margin up to the expiry and after, so a ceiling retry
+// that comes after the producer's work deadline takes no seat. RED CONTROL: compare against the expiry instead of the
+// work deadline and the deadline and margin arms go red; admit at the deadline (<= instead of <) and its arm does.
+test fn a_reservation_against_a_spent_term_takes_no_seat() -> Bool {
+  let e = compute_seat_term(now: 5000)
+  let w = 5000 + compute_reservation_term_seconds
+  compute_seat_term_open_at(expires_at: e, now: w - 1)
+    && !compute_seat_term_open_at(expires_at: e, now: w)
+    && !compute_seat_term_open_at(expires_at: e, now: e - 1)
+    && !compute_seat_term_open_at(expires_at: e, now: e)
+    && !compute_seat_term_open_at(expires_at: e, now: e + 1)
 }
 
 // THE ACQUIRE DOES NOT RESTART A DURATION. Review of 3b341e8b6ec: the provider computed a duration, and the acquire read
