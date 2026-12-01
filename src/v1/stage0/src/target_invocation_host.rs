@@ -2418,7 +2418,7 @@ fn claim_route_fold(members: &[cli_run::ClaimRouteMember]) -> ClaimRouteFold {
         // raise path records a byte offset, not a line/col; a panic carries no location), so it stays
         // absent rather than fabricated. Populating it once a source location is carried on the
         // outcome is the deferred trigger, not this item.
-        use cli_run::{ClaimMemberOutcome as M, ClaimOutcome as O, EntryResolveRefusal as R};
+        use cli_run::{ClaimMemberOutcome as M, ClaimOutcome as O};
         let (kind, cause, code, detail): (&str, Option<String>, Option<i32>, Option<String>) =
             match &m.outcome {
                 M::Evaluated(o) => {
@@ -2445,14 +2445,7 @@ fn claim_route_fold(members: &[cli_run::ClaimRouteMember]) -> ClaimRouteFold {
                     };
                     (cli_run::claim_outcome_kind(o), cause, code, detail)
                 }
-                M::Unresolved(r) => {
-                    let kind = match r {
-                        R::EntryMissing { .. } => "EntryMissing",
-                        R::ClosureDiagnostics { .. } => "ClosureDiagnostics",
-                        R::ResolveInfrastructure { .. } => "ResolveInfrastructure",
-                    };
-                    (kind, None, None, Some(r.message().to_string()))
-                }
+                M::Unresolved(r) => (r.kind(), None, None, Some(r.message().to_string())),
             };
         let mut line = format!("{label} {word} outcome={kind}");
         if let Some(cause) = &cause {
@@ -2528,7 +2521,7 @@ fn claim_selection_scopes(patterns: &[TargetPattern]) -> Vec<cli_run::ClaimSelec
 
 fn run_claim_selection(
     patterns: &[TargetPattern],
-    roots: &[String],
+    acquisition: Result<cli_run::DemandAcquisition, String>,
     execution_mode: crate::v1_interpreter::ExecutionMode,
     fixture_store: Option<std::rc::Rc<crate::recorded_fixture::RecordedFixtureStore>>,
 ) -> InvocationOutcome {
@@ -2556,14 +2549,16 @@ fn run_claim_selection(
         })
     };
     let scopes = claim_selection_scopes(patterns);
-    let members = match cli_run::run_claim_route(
-        roots,
-        &scopes,
-        &module_selected,
-        &claim_selected,
-        execution_mode,
-        fixture_store,
-    ) {
+    let members = match acquisition.and_then(|acquisition| {
+        cli_run::run_claims(
+            acquisition,
+            &scopes,
+            &module_selected,
+            &claim_selected,
+            execution_mode,
+            fixture_store,
+        )
+    }) {
         Ok(members) => members,
         Err(cause) => {
             return InvocationOutcome {
@@ -3673,36 +3668,39 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
     };
     // AN EXACT CLAIM OUTSIDE `//test/claim/...` (a pinned oracle under dag/test/manual, a parse control
     // under src/v1/tests/claim) is admitted by its module resolving in the roots the batch would read.
-    // The corpus is indexed only when some exact label is unbound, so an instrument run pays nothing,
-    // and the index it fills is the process-shared one the claim route reads next.
-    let classes = if classes
+    // Probe only the unbound labels. Selection and evaluation reuse the layout answers.
+    let mut prepared = None;
+    let requested: Vec<_> = classes
         .exact
         .iter()
-        .any(|label| !instrument_registry_binds(label))
-    {
+        .filter(|label| !instrument_registry_binds(label))
+        .collect();
+    let classes = if !requested.is_empty() {
         let roots = if options.source_roots.is_empty() {
             cli_run::witness_layer_roots()
         } else {
             options.source_roots.clone()
         };
-        // A CORPUS THAT CANNOT BE INDEXED LEAVES THE QUESTION UNANSWERED, AND THAT IS WHAT IS REPORTED:
-        // whether an unbound label names a claim is unknown, so the run is the subject unreached with
-        // the index's own cause -- never `TargetIsUnknown`, which would name a real label a typo
-        // (gunbc.design_argument::fail_closed: every degradation typed and located).
-        let modules = match cli_run::claim_route_module_paths(&roots) {
+        let probe = || -> Result<_, String> {
+            let acquisition = cli_run::DemandAcquisition::for_claims(&roots)?;
+            let mut held = std::collections::HashSet::new();
+            for label in &requested {
+                let name = label.package_segments.join(".");
+                if acquisition.read(&name)?.is_some() {
+                    held.insert(name);
+                }
+            }
+            Ok((acquisition, held))
+        };
+        let (acquisition, modules) = match probe() {
             Ok(modules) => modules,
             Err(cause) => {
-                let unbound: Vec<String> = classes
-                    .exact
-                    .iter()
-                    .filter(|label| !instrument_registry_binds(label))
-                    .map(render_label)
-                    .collect();
+                let unbound: Vec<_> = requested.into_iter().map(render_label).collect();
                 return InvocationOutcome {
                     termination: Termination::SubjectUnreached,
                     message: format!(
                         "gunbc test: {} is bound to no instrument, and whether it names a claim \
-                         could not be decided because the claim corpus ({}) did not index — no \
+                         could not be decided because module lookup in ({}) failed — no \
                          observation\n  cause: {cause}",
                         unbound.join(", "),
                         roots.join(", ")
@@ -3710,6 +3708,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
                 };
             }
         };
+        prepared = Some(acquisition);
         admit_resolvable_exact_targets(classes, &instrument_registry_binds, &|label: &Label| {
             modules.contains(&label.package_segments.join("."))
         })
@@ -3759,7 +3758,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
         };
         return run_claim_selection(
             &claim,
-            &roots,
+            prepared.map_or_else(|| cli_run::DemandAcquisition::for_claims(&roots), Ok),
             execution_mode,
             cli_run::claim_fixture_store_rc(&options.fixture_store_path()),
         );
@@ -4555,17 +4554,14 @@ mod claim_route_result_contract_tests {
     // at the workspace root, a cargo test at the crate), so each run pins it to the workspace root
     // -- the value the seed's own `run_claim_route` sets it to anyway.
     //
-    // They are `#[ignore]`d because they index the whole `.dag` corpus. Run them with `--release`
-    // (a debug interpreter is far too slow to finish the corpus index walk; the release walk is on
-    // the order of minutes), one at a time, so each command and its output stand alone as evidence.
-    // Never by required CI (gunbc.design_ruling::no_ci_claim_execution_until_native_frontier_clears):
+    // The live execution controls run explicitly on a local or fleet worker under release.
     //     cargo test -p v1-compiler --release --lib claim_route_result_contract_tests::<name> -- --ignored --test-threads=1
     //
     // ONE scratch corpus carries every scenario; a single route run selects them all and returns the
     // ONE collection every assertion below is drawn from -- so the contract is checked over the very
     // collection the route produced, not a hand-assembled one.
     #[test]
-    #[ignore = "indexes the whole .dag corpus; run with --release (see the module comment)"]
+    #[ignore = "executes live claims; run explicitly with --release"]
     fn the_real_route_gives_each_selected_identity_one_located_outcome() {
         let members = real_route(&[
             // A and C: resolvable entries, both hold.
@@ -4665,7 +4661,7 @@ mod claim_route_result_contract_tests {
 
     // ---- an empty selection through the real route is the subject unreached ---------------
     #[test]
-    #[ignore = "indexes the whole .dag corpus; run with --release (see the module comment)"]
+    #[ignore = "executes live claims; run explicitly with --release"]
     fn an_empty_selection_through_the_real_route_is_the_subject_unreached() {
         let members = real_route_named(
             "zz_ac.dag",
@@ -5739,10 +5735,9 @@ mod test_batch_admission_controls {
         );
     }
 
-    /// Review 98733: a corpus that does not index leaves "is this label a claim?" unanswered, so the
-    /// run is the subject unreached carrying the index's cause -- never `TargetIsUnknown`.
+    /// A lookup failure leaves the exact label undecided and carries the located source error.
     #[test]
-    fn an_unindexable_corpus_is_the_subject_unreached_not_an_unknown_target() {
+    fn a_failed_module_lookup_leaves_the_subject_unreached() {
         let root = scratch_claim_root(
             "unindexable_exact_label",
             &[("headerless.dag", "fn not_a_module() -> Bool { true }\n")],
@@ -5756,7 +5751,7 @@ mod test_batch_admission_controls {
             "{}",
             out.message
         );
-        assert!(out.message.contains("did not index"), "{}", out.message);
+        assert!(out.message.contains("module lookup"), "{}", out.message);
         assert!(!out.message.contains("unknown"), "{}", out.message);
     }
 

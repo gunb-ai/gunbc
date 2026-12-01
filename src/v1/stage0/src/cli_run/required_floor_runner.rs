@@ -143,6 +143,12 @@ impl FloorDiscoveryFoldRefusal {
     }
 }
 
+const DISCOVER_SOURCE: &str =
+    "v2.workflow.floor_discovery_source_authority.discover_floor_rows_for_source";
+const FINALIZE_DISCOVERY: &str =
+    "v2.workflow.floor_discovery_source_authority.floor_discovery_finalize_source_outcomes";
+pub(super) const FLOOR_DISCOVERY_FUNCTIONS: [&str; 2] = [DISCOVER_SOURCE, FINALIZE_DISCOVERY];
+
 /// THE FLOOR'S DISCOVERY, AS ONE FOLD OVER WHATEVER SOURCES THE CALLER HOLDS.
 ///
 /// `v2.workflow.floor_discovery_source_authority` `discover_floor_rows_for_source` per source, then
@@ -182,22 +188,18 @@ pub(crate) fn floor_discovery_rows_over_sources<'a>(
                 str_value(source.content.clone()),
             ),
         ];
-        let outcome = v1_interpreter::run_in_context_with_args(
-            frame,
-            "v2.workflow.floor_discovery_source_authority.discover_floor_rows_for_source",
-            &args,
-            false,
-        )
-        .map_err(|e| FloorDiscoveryFoldRefusal::Unevaluable {
-            source: Some(repo_path),
-            function: "discover_floor_rows_for_source",
-            error: e.to_string(),
-        })?;
+        let outcome =
+            v1_interpreter::run_in_context_with_args(frame, DISCOVER_SOURCE, &args, false)
+                .map_err(|e| FloorDiscoveryFoldRefusal::Unevaluable {
+                    source: Some(repo_path),
+                    function: "discover_floor_rows_for_source",
+                    error: e.to_string(),
+                })?;
         outcomes.push(outcome);
     }
     let finalized = v1_interpreter::run_in_context_with_args(
         frame,
-        "v2.workflow.floor_discovery_source_authority.floor_discovery_finalize_source_outcomes",
+        FINALIZE_DISCOVERY,
         &[(Some("outcomes".to_string()), list_value_from_vec(outcomes))],
         false,
     )
