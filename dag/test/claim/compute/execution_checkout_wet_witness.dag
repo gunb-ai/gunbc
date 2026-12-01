@@ -10,7 +10,7 @@ import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
 import gunbc.compute.work_provider_local {
   compute_directory_manifest, SubjectManifestRefused, SubjectManifestRead, ComputeLayout, compute_layout,
-  compute_run_leased, NoComputeDependency, ComputeOnSharedOs, AttemptGateRefused,
+  compute_run_leased, compute_run_ceiling_retry, NoComputeDependency, ComputeOnSharedOs, AttemptGateRefused,
   compute_exec, ComputeExecOk, ComputeExecFailed, compute_program,
 }
 import test.claim.compute.output_capture_absence_wet_witness { witness_instance, compute_ensure_dir_from }
@@ -33,15 +33,31 @@ fn checkout_attempt(instance: HostDashboardInstance, layout: ComputeLayout, expe
   attempt.outcome
 }
 
+fn retry_refusal(instance: HostDashboardInstance, layout: ComputeLayout, expected: SourceManifestRef, reason: String) -> Bool {
+  let retry = compute_run_ceiling_retry(instance: instance, commit: "HEAD", layout: layout, identity: "checkout-witness",
+    expected: expected, op: work_default_build(), dependency: NoComputeDependency, realization: ComputeOnSharedOs,
+    granted: kibibyte(count: 1), opened: AttemptGateRefused { detail: "fixture launch gate" }, expires_at: 1)
+  match retry.outcome {
+    WorkRefusedByInfrastructure { identity, cause: CheckoutUnavailable { detail } } =>
+      identity == "checkout-witness" && string_contains(s: detail, pattern: reason)
+    _ => false
+  }
+}
+
 fn checkout_pair(instance: HostDashboardInstance, layout: ComputeLayout, manifest: SourceManifestRef) -> Bool {
   match checkout_attempt(instance: instance, layout: layout, expected: manifest) {
     WorkCancelled { identity: _, detail } => {
-      let changed = Filesystem.Write(path: concat(layout.checkout, "/Cargo.toml"), content: "[changed]\n")
-      detail == "fixture launch gate" && changed.success && match checkout_attempt(instance: instance, layout: layout, expected: manifest) {
-        WorkRefusedByInfrastructure { identity, cause: CheckoutUnavailable { detail: why } } =>
-          identity == "checkout-witness" && string_contains(s: why, pattern: "differs from requested")
-        _ => false
-      }
+      let cargo = concat(layout.checkout, "/Cargo.toml")
+      let ignored = concat(layout.checkout, "/ignored-binary")
+      detail == "fixture launch gate"
+        && Filesystem.Write(path: ignored, content: "previous attempt bytes").success
+        && retry_refusal(instance: instance, layout: layout, expected: manifest, reason: "ignored inputs: ? ignored-binary")
+        && Filesystem.Delete(path: ignored).success
+        && Filesystem.Write(path: cargo, content: "[changed]\n").success
+        && retry_refusal(instance: instance, layout: layout, expected: manifest, reason: "differs from requested")
+        && fixture_git(instance: instance, args: ["worktree", "remove", "--force", layout.checkout])
+        && retry_refusal(instance: instance, layout: layout, expected: manifest, reason: "the retry could not read its execution checkout")
+        && !Filesystem.List(path: layout.checkout).success
     }
     _ => false
   }
@@ -56,7 +72,8 @@ test fn retry_refuses_an_execution_checkout_changed_after_admission() -> Bool {
     let initialized = compute_ensure_dir_from(instance: instance, root: root, path: repo)
       && fixture_git(instance: instance, args: ["init"])
       && Filesystem.Write(path: concat(repo, "/Cargo.toml"), content: "[workspace]\n").success
-      && fixture_git(instance: instance, args: ["add", "Cargo.toml"])
+      && Filesystem.Write(path: concat(repo, "/.gitignore"), content: "/ignored-binary\n").success
+      && fixture_git(instance: instance, args: ["add", "Cargo.toml", ".gitignore"])
       && fixture_git(instance: instance, args: ["-c", "user.name=Witness", "-c", "user.email=witness@localhost", "-c", "commit.gpgsign=false", "commit", "-m", "fixture"])
     let witnessed = if initialized {
       match compute_directory_manifest(instance: instance, directory: repo) {
