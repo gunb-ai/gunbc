@@ -319,15 +319,15 @@ fn session_lifecycle_event_type_word(t: SessionLifecycleEventType) -> String {
   }
 }
 
-// THE READABLE SET, AND WHY IT IS AUTHORED. The compiler does not hold this list to the type: a variant
-// can be spelled and written while this list omits it. The language can enumerate the variants
-// (v2.std.node_reflection coproduct_nullary_inhabitants), but only under the interpreter. This module is in
-// the emitted closure of gunbc.roadmap.roadmap_native_ingress, where that reflection has no realization, so
-// the list cannot be derived here. The wall is the claim
-// test.claim.harness_session_recovery_witness
-// every_lifecycle_variant_is_written_and_read_through_the_one_set, which takes the variants from
-// reflection and fails when this list omits or repeats one. It protects only where that claim runs. The
-// list becomes derivable when variant enumeration is realized in emitted code.
+// THE READABLE SET IS AUTHORED, AND THIS IS ALL THAT HOLDS IT TO THE TYPE.
+// - A variant with no word is a compile error: session_lifecycle_event_type_word is a total match.
+// - A variant with a word that this list omits compiles and can be written, but neither reader recognizes
+//   it. That omission is caught only if the claim test.claim.harness_session_recovery_witness
+//   every_listed_lifecycle_variant_is_written_and_read_through_the_one_decoder lists the variant and
+//   someone runs the claim. That claim's list is authored too.
+// - A variant missing from both lists is caught by nothing. CI enforces none of the witness checks.
+// The missing capability is variant enumeration in the language that works in emitted code: this module is
+// in the emitted closure of gunbc.roadmap.roadmap_native_ingress.
 data session_lifecycle_event_types: List<SessionLifecycleEventType> = [LifecycleRecoveryNeeded, LifecycleResumed, LifecycleRequestPending, LifecycleRequestRedelivered]
 
 // THE ONE DECODER. `spelled` says whether the line under test carries a word as its type; the caller owns
