@@ -129,38 +129,6 @@ service gunbc.WitnessBin {
     }
   }
 
-  // Run with a payload on the child's stdin: the same argv as Run, plus a declared stdin. Run's child gets
-  // an empty stdin, and a parent that has to hand its own input on (the remote-build front door, which
-  // receives the request payload on the ssh channel and hands the request to the serving entry) has no
-  // other channel. The payload is text, as every declared stdin is.
-  operation RunWithStdin {
-    requires opaque
-    input {
-      workdir: FilePath
-      bin_path: FilePath
-      args: List<String> = []
-      stdin_payload: String
-      stderr_capture: WitnessStderrCapturePolicy = BoundedTail { bytes: byte_size(count: 16384) }
-    }
-    output {
-      success: Bool from "exit_success"
-      exit_code: Int from "exit_code"
-      stdout: String from "stdout"
-      stderr: String from "stderr"
-      stderr_truncated: Bool from "stderr_truncated"
-      stderr_total_bytes: Int from "stderr_total_bytes"
-      stderr_retained_bytes: Int from "stderr_retained_bytes"
-    }
-    transport shell {
-      argv: ["env", "-C", "{workdir}", "{bin_path}", args]
-      stdin: stdin_payload
-    }
-    exit {
-      0 => Unit
-      nonzero => String "Witness binary exited nonzero"
-    }
-  }
-
   // The parent opens the staged file before spawn and the child inherits its descriptor.
   operation RunFromFile {
     requires opaque
