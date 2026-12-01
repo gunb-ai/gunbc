@@ -1533,7 +1533,7 @@ pub(crate) fn new_multi_entry_index_shell(
 }
 
 #[track_caller]
-pub(crate) fn new_multi_entry_index_acquired(
+pub(super) fn new_multi_entry_index_acquired(
     source_files: ModuleSourceIndex,
     source_roots: &[String],
     facts: ModuleGraphFactsLive,
