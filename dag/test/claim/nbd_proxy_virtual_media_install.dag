@@ -1,31 +1,34 @@
 module test.claim.nbd_proxy_virtual_media_install
 
+import extdeps.bmc.virtual_media { NbdProxyWebsocatParams }
 import extdeps.bmc.types { BootTargetCd, BootTargetPxe }
-import extdeps.bmc.webui.nbd_proxy { VmSlotIndexEndpoint }
+import extdeps.bmc.endpoint { BmcControllerEndpoint }
+import gunbc.machine_intake.access { BootDeliveryTarget, ControllerAddressedTarget, same_boot_delivery_target }
+import gunbc.machine_intake.subject { MachineIntakeSubject, UnitKey, BoardUnitKey, qualification_subject_of }
 import extdeps.bmc.webui.nbd_proxy_serve { nbd_proxy_serve_systemd_realization_disposition }
 import extdeps.provisioning.ubuntu_seeded_install_media { ubuntu_seeded_install_media_built }
 import extdeps.tools.websocat { websocat_header_argv_word_dissolution_trigger }
-import gunbc.boot_artifact_delivery { BootControlTarget, BootDeliveryPlanned, BootDeliveryRefused, BootFromNetworkPxe, BootFromRemovableMedia, redfish_boot_target_of_control }
+import gunbc.boot_artifact_delivery { BootControlByFirmwareBootOrder, BootDeliveryPlanned, BootDeliveryRefused, BootFromNetworkPxe, BootFromRemovableMedia, redfish_boot_target_of_control }
 import gunbc.fleet.fleet_boot_delivery_solution { srv3_boot_delivery_solution }
 import gunbc.fleet.fleet_intent { srv1_host }
 import gunbc.host.host_effect { Srv3NbdProxyServe }
-import gunbc.nbd_proxy_virtual_media_install { ActuatorArmNbdProxy, ActuatorBootDeliveryPlanIncoherent, OsInstallActuatorArm, os_install_actuator_plan_standing_for, ActuatorArmPxe, ActuatorBootOnce, ActuatorFirmwareUpdate, ActuatorForceRestart, ActuatorNbdProxyServe, ActuatorPlanReady, ActuatorPlanRealized, ActuatorPlanRefused, ActuatorPlanUnrealized, ActuatorPxeNetworkBootStaging, ActuatorRedfishInsertMedia, ActuatorStepActuatorHostUnsatisfiable, ActuatorStepImageUnresolved, ActuatorStepReady, ActuatorStepRealizationAbsent, ActuatorStepRefused, OsInstallActuatorStep, actuator_plan_realization, actuator_step_realization, actuator_step_realization_under, os_install_actuator_steps, srv3_nbd_proxy_export_dissolution_trigger, srv3_nbd_proxy_export_placeholder, srv3_os_install_actuator_plan_standing }
-import gunbc.os_install_actuator_selection { ActuatorSelected, ActuatorUnsatisfiable, OsInstallActuatorSelection, srv3_os_install_actuator_selection }
+import gunbc.nbd_proxy_virtual_media_install { ActuatorArmNbdProxy, ActuatorBootDeliveryPlanIncoherent, OsInstallActuatorArm, os_install_actuator_plan_standing_for, ActuatorArmPxe, ActuatorBootOnce, ActuatorFirmwareUpdate, ActuatorNbdProxyServe, ActuatorPlanReady, ActuatorPlanRealized, ActuatorPlanRefused, ActuatorPlanUnrealized, ActuatorPxeNetworkBootStaging, ActuatorRedfishInsertMedia, ActuatorStepsUnrealized, ActuatorStepActuatorHostUnsatisfiable, ActuatorStepImageUnresolved, ActuatorStepReady, ActuatorStepRealizationAbsent, ActuatorStepRefused, OsInstallActuatorStep, ActuatorStepRealization, actuator_plan_realization, actuator_step_realization, actuator_step_realization_under, os_install_actuator_steps, srv3_nbd_proxy_export_dissolution_trigger, srv3_nbd_proxy_export_placeholder, srv3_os_install_actuator_plan_standing }
+import gunbc.os_install_actuator_selection { srv3_install_target_bmc_address, ActuatorSelected, ActuatorUnsatisfiable, OsInstallActuatorSelection, srv3_os_install_actuator_selection }
 import gunbc.provisioning.seeded_install_media_publish { SeededImageNotBuilt, SeededImageRecordDiverged, SeededImageRecordedImageAbsent, SeededImageResolution, SeededImageResolved, SeededImageUnobservable }
 import gunbc.srv3.srv3_seeded_install_media_artifact { srv3_seeded_install_media_input_for }
 import std.algebra { string_contains, length }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, List, NonEmptyStr }
-import test.fixture.boot_delivery_plans { incoherent_pxe_solution, pxe_solution }
+import test.fixture.boot_delivery_plans { incoherent_pxe_solution, pxe_solution, intake_subject, attempt_two, network_target, pxe_plan, removable_media_plan, assembly, firmware_manifest }
+import test.fixture.nbd_install_actuator { nbd_fixture_recipient, nbd_fixture_params, nbd_plan_for }
 
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// The supplied-values boundary for the step-shape claims: arm and control are given here because these claims are
-// about what each step sequence contains, not about which plan selects it (the plan route is the
-// os_install_actuator_plan_standing_for claims below, which admit the plan and derive both).
-fn actuator_steps_fixture(arm: OsInstallActuatorArm, boot_control: BootControlTarget) -> List<OsInstallActuatorStep> {
-  os_install_actuator_steps(arm: arm, boot_control: boot_control, export: srv3_nbd_proxy_export_placeholder)
+// Exercise each step sequence under the delivery plan of that family.
+fn actuator_steps_fixture(arm: OsInstallActuatorArm) -> List<OsInstallActuatorStep> {
+  let plan = match arm { ActuatorArmPxe => pxe_plan  _ => nbd_plan_for(recipient: nbd_fixture_recipient) }
+  os_install_actuator_steps(plan: plan, arm: arm, export: srv3_nbd_proxy_export_placeholder)
 }
 
 // P1a RED: a contradictory plan (PXE delivery, removable-media control) is refused as incoherent BEFORE any
@@ -86,31 +89,107 @@ test fn srv3_actuator_plan_is_solve_driven_and_follows_the_refusal() -> Bool {
   }
 }
 
-test fn nbd_proxy_actuator_steps_serve_boot_restart() -> Bool {
-  let steps = actuator_steps_fixture(arm: ActuatorArmNbdProxy, boot_control: BootFromRemovableMedia)
-  length(xs: steps) == 3
+test fn nbd_proxy_actuator_steps_serve_and_stage_the_requested_boot() -> Bool {
+  let steps = actuator_steps_fixture(arm: ActuatorArmNbdProxy { params: nbd_fixture_params })
+  length(xs: steps) == 2
     && match steps.first() {
-      ActuatorNbdProxyServe { endpoint: e, slot: 0, index: 0, export: _ } =>
-        e == VmSlotIndexEndpoint
+      Present { value: ActuatorNbdProxyServe { params: p, export: _, recipient: t } } =>
+        p.ws_path == nbd_fixture_params.ws_path && same_boot_delivery_target(left: t, right: nbd_fixture_recipient)
       _ => false
     }
     && match steps.skip(n: 1).first() {
-      ActuatorBootOnce { target: BootTargetCd, enabled: _ } => true
-      _ => false
-    }
-    && match steps.skip(n: 2).first() {
-      ActuatorForceRestart { reset_type: _ } => true
+      Present { value: ActuatorBootOnce { recipient: t, control: c, route: r } } =>
+        same_boot_delivery_target(left: t, right: nbd_fixture_recipient)
+          && c == BootFromRemovableMedia && r == removable_media_plan.boot_control_route
       _ => false
     }
 }
 
-test fn pxe_actuator_steps_stage_boot_restart() -> Bool {
-  let steps = actuator_steps_fixture(arm: ActuatorArmPxe, boot_control: BootFromNetworkPxe)
-  length(xs: steps) == 3
+test fn a_network_addressed_pxe_target_carries_its_firmware_boot_order_obligation() -> Bool {
+  let steps = actuator_steps_fixture(arm: ActuatorArmPxe)
+  length(xs: steps) == 2
     && match steps.first() {
-      ActuatorPxeNetworkBootStaging => true
+      Present { value: ActuatorPxeNetworkBootStaging } => true
       _ => false
     }
+    && match steps.skip(n: 1).first() {
+      Present { value: ActuatorBootOnce { recipient: t, control: BootFromNetworkPxe, route: BootControlByFirmwareBootOrder } } =>
+        same_boot_delivery_target(left: t, right: network_target)
+      _ => false
+    }
+}
+
+// Read the pending boot back through the same admission and realization used for a solved plan.
+// Each target must appear in its own refusal, including when only the intake attempt changed.
+fn pending_boot_matches_recipient(recipient: BootDeliveryTarget) -> Bool {
+  let solution = BootDeliveryPlanned { plan: nbd_plan_for(recipient: recipient) }
+  match os_install_actuator_plan_standing_for(solution: solution, export: srv3_nbd_proxy_export_placeholder, image: srv3_resolved_image_fixture) {
+    ActuatorPlanRefused { cause: ActuatorStepsUnrealized { refusals: rs } } =>
+      any(rs, r => match r {
+        ActuatorStepRealizationAbsent { step: ActuatorBootOnce { recipient: t, control: c, route: r } } =>
+          same_boot_delivery_target(left: t, right: recipient) && c == BootFromRemovableMedia && r == removable_media_plan.boot_control_route
+        _ => false
+      })
+    _ => false
+  }
+}
+
+test fn boot_handoff_carries_the_admitted_controller_and_attempt_and_cannot_reset() -> Bool {
+  let other_unit = qualification_subject_of(unit_key: UnitKey { kind: BoardUnitKey, value: "board-B" }, assembly: assembly, firmware: firmware_manifest)
+  let first = MachineIntakeSubject { subject: other_unit, attempt_id: intake_subject.attempt_id }
+  let second = MachineIntakeSubject { subject: other_unit, attempt_id: attempt_two }
+  let other_controller = BmcControllerEndpoint { host: "192.0.2.22" }
+  pending_boot_matches_recipient(recipient: nbd_fixture_recipient)
+    && pending_boot_matches_recipient(recipient: ControllerAddressedTarget { subject: first, endpoint: other_controller })
+    && pending_boot_matches_recipient(recipient: ControllerAddressedTarget { subject: second, endpoint: other_controller })
+}
+
+test fn another_controller_cannot_use_the_srv3_nbd_actuator_grant() -> Bool {
+  let other = ControllerAddressedTarget {
+    subject: intake_subject, endpoint: BmcControllerEndpoint { host: "192.0.2.22" },
+  }
+  match os_install_actuator_plan_standing_for(solution: BootDeliveryPlanned { plan: nbd_plan_for(recipient: other) }, export: srv3_nbd_proxy_export_placeholder, image: srv3_resolved_image_fixture) {
+    ActuatorPlanRefused { cause: ActuatorStepsUnrealized { refusals: rs } } =>
+      any(rs, r => match r {
+        ActuatorStepActuatorHostUnsatisfiable { step: ActuatorNbdProxyServe { recipient: t }, reason } =>
+          same_boot_delivery_target(left: t, right: other) && reason == "the installed NBD proxy selection and session lease cover only the srv3 controller"
+        _ => false
+      })
+    _ => false
+  }
+}
+
+// Supply a real image and selected actuator so that each refusal is attributable to the
+// recipient or independently altered grant word.
+fn fixture_nbd_realization(recipient: BootDeliveryTarget, params: NbdProxyWebsocatParams) -> ActuatorStepRealization {
+  actuator_step_realization_under(
+    step: ActuatorNbdProxyServe { recipient: recipient, params: params, export: srv3_nbd_proxy_export_placeholder },
+    selection: ActuatorSelected { host: srv1_host },
+    image: srv3_resolved_image_fixture,
+  )
+}
+
+test fn a_network_recipient_has_no_nbd_actuator_realization() -> Bool {
+  match fixture_nbd_realization(recipient: network_target, params: nbd_fixture_params) {
+    ActuatorStepRefused { cause: ActuatorStepRealizationAbsent { step: ActuatorNbdProxyServe { recipient } } } =>
+      same_boot_delivery_target(left: recipient, right: network_target)
+    _ => false
+  }
+}
+
+fn outside_nbd_grant(params: NbdProxyWebsocatParams) -> Bool {
+  match fixture_nbd_realization(recipient: nbd_fixture_recipient, params: params) {
+    ActuatorStepRefused { cause: ActuatorStepActuatorHostUnsatisfiable { reason, step: ActuatorNbdProxyServe { params: rejected } } } =>
+      reason == "the selected NBD session, port or websocket path is outside the actuator grant" && rejected == params
+    _ => false
+  }
+}
+
+test fn a_changed_nbd_session_port_or_path_is_outside_the_actuator_grant() -> Bool {
+  let p = nbd_fixture_params
+  outside_nbd_grant(params: NbdProxyWebsocatParams { local_nbd_port: p.local_nbd_port, ws_path: p.ws_path, session_token: "other-session" })
+    && outside_nbd_grant(params: NbdProxyWebsocatParams { local_nbd_port: 10810, ws_path: p.ws_path, session_token: p.session_token })
+    && outside_nbd_grant(params: NbdProxyWebsocatParams { local_nbd_port: p.local_nbd_port, ws_path: "/other-slot", session_token: p.session_token })
 }
 
 // steps.first() is an Optional, so an ABSENT first step may not read as ready; the realization is
@@ -122,7 +201,7 @@ test fn pxe_actuator_steps_stage_boot_restart() -> Bool {
 // extdeps.tools.websocat, admitted at the argv_command wall), so the scaffold retired to Terminal
 // and this witness asserts the standing plus the reason that says why.
 test fn nbd_proxy_serve_step_maps_to_actuator_host_shell_intent() -> Bool {
-  let steps = actuator_steps_fixture(arm: ActuatorArmNbdProxy, boot_control: BootFromRemovableMedia)
+  let steps = actuator_steps_fixture(arm: ActuatorArmNbdProxy { params: nbd_fixture_params })
   let first_step_ready = match steps.first() {
     Absent => false
     Present { value: first_step } =>
@@ -189,10 +268,10 @@ test fn unrealized_actuator_steps_refuse_rather_than_reporting_absent() -> Bool 
 // not just the first. The PXE arm's staging step has no realization, so its plan refuses.
 test fn plan_with_unrealized_steps_is_refused_and_names_them() -> Bool {
   match actuator_plan_realization(
-    steps: actuator_steps_fixture(arm: ActuatorArmPxe, boot_control: BootFromNetworkPxe),
+    steps: actuator_steps_fixture(arm: ActuatorArmPxe),
     image: srv3_resolved_image_fixture,
   ) {
-    ActuatorPlanUnrealized { refusals: rs } => length(xs: rs) == 1
+    ActuatorPlanUnrealized { refusals: rs } => length(xs: rs) == 2
     ActuatorPlanRealized { intents: _ } => false
   }
 }
@@ -210,7 +289,7 @@ fn nbd_serve_step_refuses_image(step: OsInstallActuatorStep, image: SeededImageR
 // arm must refuse by name rather than serve a path of its own.
 test fn nbd_serve_step_serves_the_resolved_image_and_refuses_an_unresolved_one() -> Bool {
   let selection = ActuatorSelected { host: srv1_host }
-  match actuator_steps_fixture(arm: ActuatorArmNbdProxy, boot_control: BootFromRemovableMedia).first() {
+  match actuator_steps_fixture(arm: ActuatorArmNbdProxy { params: nbd_fixture_params }).first() {
     Absent => false
     Present { value: step } => nbd_serve_step_claims_hold(step: step, selection: selection)
   }
@@ -221,7 +300,7 @@ fn nbd_serve_step_claims_hold(step: OsInstallActuatorStep, selection: OsInstallA
     ActuatorStepReady { intent: i } =>
       match i.effect {
         Srv3NbdProxyServe { intent: nbd, lease_key: _ } =>
-          nbd.iso_path == "/var/lib/gunbc/artifacts/ubuntu-24.04.3-live-server-srv3-seeded-abababababababab.iso"
+          nbd.bmc_host == srv3_install_target_bmc_address && nbd.ws_path == nbd_fixture_params.ws_path && nbd.iso_path == "/var/lib/gunbc/artifacts/ubuntu-24.04.3-live-server-srv3-seeded-abababababababab.iso"
         _ => false
       }
     ActuatorStepRefused { cause: _ } => false
