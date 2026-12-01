@@ -9,6 +9,7 @@ module gunbc.integration_concern.authenticated_lanplus_retry_bound_pinned_only_i
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import std.optional { Present }
+import std.types { CommitSha }
 import gunbc.guarantee_stall { climbs_when }
 import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, Triaged, SuspectedFork, authenticated_lanplus_retry_bound_pinned_only_in_declared_ops_authorities, authenticated_lanplus_retry_bound_receipts_revision, authenticated_lanplus_retry_bound_sighting_revision }
 
@@ -23,7 +24,7 @@ data authenticated_lanplus_retry_bound_pinned_only_in_declared_ops: IntegrationC
     head: decl_ref(module_path: "extdeps.bmc.ipmi", decl_name: "diagnostic.ipmi.Tool"),
     tail: [],
   },
-  question: "Is the authenticated-lanplus retry bound one rule with the declared operations as its only authority, or does every string-built ipmitool invocation carry its own? The declared ops now pin '-R','1','-N','1' (at most 2 failed authentications per invocation against a lockout-budgeted controller); these three script builders splice the cipher-suite fragment but no retry bound, so their sessions run ipmitool(1)'s default (-R 4) and one bad credential can cost up to 5 failed attempts per invocation on their hosts.",
+  question: "Do the authenticated SOL and firmware script routes consume the same checked retry count and response timeout as the declared IPMI operations?",
   sightings: FreeSemigroup {
     head: ConcernSighting {
       revision: authenticated_lanplus_retry_bound_sighting_revision,
@@ -47,7 +48,17 @@ data authenticated_lanplus_retry_bound_pinned_only_in_declared_ops: IntegrationC
         ],
       },
       account: "RECEIPTS AND RULING, carried as data rather than comment (review 94474): review 94250 asked for the retry policy as ONE row with its reason, which is why bmc_ipmi_policy_retries and bmc_ipmi_policy_response_timeout live in gunbc.machine_intake.bmc_read_policy and nowhere else; review 94264 asked that an invalid row refuse loudly rather than drop the bound; review 94277 asked that the bound be an undroppable checked carrier rather than a droppable argv list, which is why ipmi_retry_bound is the sole door (zero retries or a non-positive timeout mints nothing) and omission of a declared word refuses as DeclaredInputUnbound. Operator ruling (smart-crane-730, 2026-11-11, srv15 lockout budget): retries stay at 1 with a 1s response timeout -- worst case two failed authentications per authenticated invocation, counted against the controller's Bad Password Threshold the same way the census reads were. The rung is stated in extdeps.bmc.ipmi's header and stays honest there: positivity is enforced by this door plus the witness-pinned rows, not by the transport signature; the named gap is the typed row gunbc.guarantee_stall.ipmi_transport_timing_inputs_take_words_not_carriers_stall, beside this module's string_duration_transport_surface row.",
-    },],
+    }, ConcernSighting {
+      revision: "9424c4cbc11c90826f91f1b1482ce60b5ed04369" as CommitSha,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "test.claim.bmc.authenticated_script_retry_budget_witness", decl_name: "srv4_serial_intent_supplies_the_policy_budget") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "test.claim.bmc.authenticated_script_retry_budget_witness", decl_name: "mtcollins_sol_hold_supplies_the_policy_budget") },
+          CitesDeclaration { declaration: decl_ref(module_path: "test.claim.bmc.authenticated_script_retry_budget_witness", decl_name: "firmware_dry_run_supplies_the_policy_budget") },
+        ],
+      },
+      account: "The three production routes and three renderers with a supplied budget of three retries and five seconds passed all six offline claims. Changing only the policy to seven retries and eleven seconds preserved all six. Replacing the retry options in each renderer with the default literal -R 1 -N 1 under that changed policy failed all six assertions. Every run observed all six claims.",
+    }],
   },
   disposition: Triaged {
     home: ExistingHome { model: decl_ref(module_path: "gunbc.machine_intake.bmc_read_policy", decl_name: "bmc_ipmi_retry_bound") },
