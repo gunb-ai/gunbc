@@ -5767,19 +5767,35 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       parent: in_project(project: "v2-frontend", contribution: "Allocated occurrence identities make every row locate to one source occurrence, which the demand engine keys on."),
     ),
     roadmap_node(
+      identity: "rn_WRQ9AQKDRKJB24GAMKRHYG5SJ6",
+      id: "full-path-direct-read",
+      owner: "namespace",
+      carriers: carrier(path: "dag/gunbc/plans/names_without_imports.dag"),
+      line: ticket(t: fields(
+        headline: "v1 reads each full path's one declaration directly",
+        boundary: "Serves gunbc.design_ruling::full_path_is_read_directly_2026_12_01 in v1; names-bind-to-the-unique-declaration owns the same rule in v2. Build one index of declarations by full path, and refuse a path with two providers before anything reads the index. A full-path reference reads its path once, then checks that the declaration is the right kind for where it is used. Found, missing and wrong kind are separate results. Local variables use the same index and read once their short name is expanded (declaration-identity-switchover). Each kernel name also has one exact identity.",
+        displaced_cost: "Several v1 lookups can give different answers for the same name, so a program can silently change meaning, and each search keeps choosing even when the full path already says which declaration is meant.",
+        first_slice: "Read one kind of v1 declaration reference from the index, move everything that reads that result, and delete its old lookup in the same change. The kind of reference is chosen when this work is approved.",
+        red_control: "Two providers for one path refuse, naming both. A missing path refuses even if another declaration has the same last segment. A declaration of the wrong kind refuses. Moving a declaration to another file changes nothing. A local variable's short name and its full identity give the same result. A correct full path is accepted.",
+        out_of_scope: "v2 (names-bind-to-the-unique-declaration); expanding a local variable's short name (declaration-identity-switchover); loading declarations and finding dependencies (namespace-reference-derived-closure); the final check that every old lookup is gone (namespace-legacy-choice-retirement). Existing duplicate checks stay until the index refuses duplicates itself.",
+        handback: "The first slice uses the direct read in real v1 code, its old lookup is gone, every case above has been run, and the remaining old lookups are listed."
+      )),
+      parent: in_project(project: "namespace-unique-on-chain", contribution: "In v1, each full path means one declaration, with no choosing between candidates."),
+    ),
+    roadmap_node(
       identity: "rn_1ZM59ZX3RGYJX81YEJ6Z22Z2QG",
       id: "declaration-identity-switchover",
       owner: "namespace",
       carriers: carrier(path: "src/v2/compiler/resolve.dag"),
-      line: ticket(t: updated(t: updated(t: fields(
+      line: ticket(t: updated(t: updated(t: updated(t: fields(
           headline: "Every name reference carries its declaration",
-          boundary: "Resolve records a declaration identity on every reference (v1 Node.declaration #12612; recursive types #12635; type parameters #12690; census #12592). All consumers read that identity and not the leaf name (#12506, #12766), under one declared-scope definition (gunbc.recurring_failure_mode name_canonicalisation_depends_on_the_co_compiled_graph). Absorbs namespace-canonical-binding and namespace-bound-only-consumers. Built in shadow now; its root cut is XL-6.",
+          boundary: "Resolve records the exact identity (path and tagged member) on every reference to a declaration (v1 Node.declaration #12612; recursive types #12635; type parameters #12690; census #12592). Local variables get the same kind of identity, inside the declaration that owns them, and a short name is expanded to it once by one keyed read of its scope (gunbc.design_ruling::local_variables_are_sugar_over_namespaced_resolution_2026_12_01), and a type parameter is identified by the declaration that owns it, never by name. All consumers read the recorded identity and not the leaf name (#12506, #12766), under one declared-scope definition (gunbc.recurring_failure_mode name_canonicalisation_depends_on_the_co_compiled_graph). Absorbs namespace-canonical-binding and namespace-bound-only-consumers. Each change moves everything that writes or reads one fact and deletes the old way.",
           displaced_cost: "Consumers matching leaf names can bind a different declaration than resolve chose.",
-          first_slice: "Reuse resolved_reference_identity and generated_reference_binding_entries; identify the remaining downstream re-resolution consumers by occurrence category, then switch one actual remaining family.",
-          red_control: "A consumer reading a leaf where an identity exists turns the census red. Unresolved and ambiguous references stop before infer.",
-          out_of_scope: "Deleting the old lookup (namespace-legacy-choice-retirement).",
-          handback: "The census at zero leaf-matching consumers."
-        ), on: "2026-09-30", note: "Not yet centered: quiet-hawk-702 lane in flight."), on: "2026-11-19", note: "Source review at 398136026b345e087968a9db4ba42ec551c5ca4c (2026-11-19); source presence is not acceptance. v2.compiler.resolve::resolved_reference_identity and generated_reference_binding_entries exist; #12735 is in history. Reuse those carriers. Residual is checking downstream readers and all occurrence categories for re-resolution, then moving only the actual remaining consumers; the seven category labels are coverage cases, not seven fresh carrier implementations.")),
+          first_slice: "Make kernel identity exact first: in resolved_reference_identity, matching only the last segment of a path never makes it a kernel name. Then reuse it and generated_reference_binding_entries for one remaining kind of reference, move everything that reads that result, and delete its old lookup.",
+          red_control: "A consumer reading a leaf where an identity exists turns the census red. A path such as other.m.String is never kernel String. A field and a variant with one name stay different, as do two declarations' parameters named T. Unresolved references, and duplicate paths found while building the index, stop before infer. Correct references are accepted.",
+          out_of_scope: "The final check that every old lookup is gone (namespace-legacy-choice-retirement). Each change here still deletes the lookups it replaces.",
+          handback: "The census at zero leaf-matching consumers, with executed results for every kind of reference. Running that census needs separate operator approval."
+        ), on: "2026-09-30", note: "Not yet centered: quiet-hawk-702 lane in flight."), on: "2026-11-19", note: "Source review at 398136026b345e087968a9db4ba42ec551c5ca4c (2026-11-19); source presence is not acceptance. v2.compiler.resolve::resolved_reference_identity and generated_reference_binding_entries exist; #12735 is in history. Reuse those carriers. Residual is checking downstream readers and all occurrence categories for re-resolution, then moving only the actual remaining consumers; the seven category labels are coverage cases, not seven fresh carrier implementations."), on: "2026-12-01", note: "Updated for gunbc.design_ruling::full_path_is_read_directly_2026_12_01. The XL-6 root cut is removed because that program ended. Source reading at f7f9a500e856267e35711036cc5bda25672b879e, not executed: resolved_reference_identity compares only the last segment for canonical and kernel names, so reuse it only after making that exact.")),
       parent: in_project(project: "namespace-unique-on-chain", contribution: "Every reference carries its declaration, with one definition of 'in scope'."),
     ),
     roadmap_node(
