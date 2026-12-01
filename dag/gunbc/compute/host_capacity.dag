@@ -473,9 +473,10 @@ fn host_capacity_pool_partition(pool: HostCapacityPool, host: NonEmptyStr) -> Pa
 // timeouts to finish exiting, and a launch that came too late never started one: the resource itself has refused the
 // stale holder, which is what FencedResource means, and the fold frees the charge with no proof step. The manager's
 // own wait for the cgroup to empty is NOT part of this: systemd 255.4 can declare the unit failed with exiting tasks
-// still in it (gunbc.compute.unit_bounds, the stop-sequence annotation), and the fence is checked on the cgroup at the
-// expiry by test.claim.compute.compute_seat_lease_unit_wet_witness
-// a_rustc_shaped_tree_the_manager_stops_waiting_on_is_gone_by_the_ledger_expiry. A process that survives SIGKILL is the stated residue
+// still in it (gunbc.compute.unit_bounds, the stop-sequence annotation). The fence then holds by systemd's
+// procs-before-threads kill ordering and kernel exit semantics, and is NOT re-checked on the cgroup when this fold frees
+// the charge; it is exercised on one host's user manager by test.claim.compute.compute_seat_lease_unit_wet_witness
+// a_tree_on_the_threads_only_kill_path_is_gone_from_its_cgroup_by_the_ledger_expiry. A process that survives SIGKILL is the stated residue
 // (gunbc.compute.unit_bounds), bounded by its MemoryMax= and by the next admission's live MemAvailable read. This replaces a law under which a
 // dead holder's seat stayed charged until a census, a recovery door and an operator attestation proved it ended.
 //

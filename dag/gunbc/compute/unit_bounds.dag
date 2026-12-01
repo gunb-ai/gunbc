@@ -165,10 +165,15 @@ fn worker_root_equivalent_socket_denial_properties() -> List<SystemdRunProperty>
 // exiting. So when the manager stops waiting, every task left in the cgroup has been sent SIGKILL or is already in
 // exit, and none runs user code again; the residue is kernel exit teardown, which must end within the
 // 2 stop_timeout the margin still leaves after the stop began -- the same population as the uninterruptible-sleep
-// residue below, not a new one. The manager's "failed" is therefore NOT evidence the cgroup is empty, which is why
+// residue below, not a new one. That is the fence's whole standing: it holds by systemd's procs-before-threads ordering
+// plus kernel exit semantics, evidenced by srv4's journal and the srv2 reproduction, and it is NOT re-checked on the
+// resource when the ledger frees the charge. It is restored to the manager's own wait by systemd 8783355fd984 on the
+// fleet (noble SRU, or 255.8+), or replaced by a check if the release law reads the cgroup at the expiry -- both named
+// in gunbc.recurring_failure_mode.an_eviction_fence_is_asserted_from_the_managers_report_and_not_checked_on_the_resource.
+// The manager's "failed" is therefore NOT evidence the cgroup is empty, which is why
 // the provider reads the cgroup (gunbc.compute.work_provider_local observe_unit_termination), and
 // test.claim.compute.compute_seat_lease_unit_wet_witness
-// a_rustc_shaped_tree_the_manager_stops_waiting_on_is_gone_by_the_ledger_expiry checks the fence on that path, at the
+// a_tree_on_the_threads_only_kill_path_is_gone_from_its_cgroup_by_the_ledger_expiry checks the fence on that path, at the
 // expiry, on the cgroup itself.
 //
 // WHAT THIS DOES NOT BOUND, said rather than implied. A process that survives SIGKILL -- uninterruptible sleep
