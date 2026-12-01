@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Drive the SSH stdin/argv boundary locally. Both repositories belong to this test."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+repo = Path(__file__).resolve().parents[2]
+fixture = repo / "dag/test/fixture/remote_build_receiver"
+gunbc = repo / "target/release/gunbc"
+
+
+def fixture_environment():
+    # Git's caller may have selected a worktree or index with environment overrides.
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    return env
+
+
+def run(*args, **kwargs):
+    return subprocess.run(args, check=True, env=fixture_environment(), **kwargs)
+
+
+def child(argv):
+    path = Path(next(arg.split("=", 1)[1] for arg in argv if arg.startswith("staged_payload=")))
+    Path(os.environ["RECEIVER_STAGE_RECORD"]).write_text(str(path))
+    # First bind the exact arguments against the production entry. An unknown host must
+    # return its typed refusal before that entry can read any local principal or ledger.
+    production = subprocess.run([gunbc, *argv], capture_output=True)
+    if (production.returncode != 5 or not production.stdout.startswith(b"remote-build-v2 ending=host-cannot-serve\n")
+            or b"the roster has no serving instance for host" not in production.stdout):
+        sys.stderr.buffer.write(production.stdout + production.stderr)
+        return 1
+    # Only substitute the admitted instance. The fixture uses exactly the same incoming
+    # command, staged path, real Git receiver and delivery path as the rostered entry.
+    argv[argv.index("--entry") + 1] = str(fixture / "serve.dag")
+    argv[argv.index("--function") + 1] = "receive"
+    os.execv(gunbc, [str(gunbc), *argv])
+
+
+def check():
+    with tempfile.TemporaryDirectory(prefix="gunbc-raw-receiver-") as directory:
+        root = Path(directory)
+        origin = root / "origin"
+        receiver = root / "source"
+        for work in (origin, receiver):
+            run("git", "init", "--quiet", work)
+        run("git", "-C", origin, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "commit", "--quiet", "--allow-empty", "-m", "fixture")
+        commit = run("git", "-C", origin, "rev-parse", "HEAD", capture_output=True, text=True).stdout.strip()
+        source_ref = "refs/remote-build/fixture"
+        run("git", "-C", origin, "update-ref", source_ref, commit)
+        bundle = root / "input.bundle"
+        run("git", "-C", origin, "bundle", "create", bundle, source_ref)
+        request = f"remote-build-bytes-v1 {bundle.stat().st_size} remote-build-v2 {commit} fixture bundle shared-os compile dag/x.dag"
+        record = root / "stage-path"
+        with bundle.open("rb") as stream:
+            answer = subprocess.run([
+                gunbc, "run", "--source-root", repo / "dag", "--source-root", repo / "src/v2",
+                "--entry", fixture / "door.dag", "--function", "receive",
+                "--arg", f"command={request}", "--arg", f"repo={repo}", "--arg", f"program={__file__}",
+                "--arg", f"host={root}",
+            ], stdin=stream, capture_output=True, env={**fixture_environment(), "SSH_ORIGINAL_COMMAND": request,
+                                                       "RECEIVER_STAGE_RECORD": str(record)})
+        if (answer.returncode != 3 or not answer.stdout.startswith(b"remote-build-v2 ending=host-full\n")
+                or b"no seat is taken" not in answer.stdout):
+            sys.stderr.buffer.write(answer.stdout + answer.stderr)
+            return 1
+        retained = run("git", "-C", receiver, "rev-parse", f"refs/remote-build/snapshots/{commit}",
+                       capture_output=True, text=True).stdout.strip()
+        return int(retained != commit or Path(record.read_text()).parent.exists())
+
+
+def spawn_refused():
+    with tempfile.TemporaryDirectory(prefix="gunbc-spawn-refusal-") as directory:
+        root = Path(directory)
+        record = root / "allocated"
+        # mktemp records the exact allocation, rm is available, and the handoff launcher
+        # (env) is deliberately missing. No enumeration of shared /tmp is needed.
+        (root / "mktemp").write_text(
+            '#!/bin/sh\npath=$(/usr/bin/mktemp "$@") || exit 1\n'
+            'echo "$path" > "$RECEIVER_STAGE_RECORD"\necho "$path"\n'
+        )
+        (root / "mktemp").chmod(0o700)
+        (root / "rm").symlink_to(shutil.which("rm"))
+        command = "remote-build-bytes-v1 1 remote-build-v2"
+        answer = subprocess.run([
+            gunbc, "run", "--source-root", repo / "dag", "--source-root", repo / "src/v2",
+            "--entry", fixture / "door.dag", "--function", "receive", "--arg", f"command={command}",
+            "--arg", f"repo={repo}", "--arg", f"program={gunbc}", "--arg", "host=unused",
+        ], input=b"x", capture_output=True, env={**os.environ, "PATH": str(root), "RECEIVER_STAGE_RECORD": str(record)})
+        allocated = Path(record.read_text().strip()) if record.exists() else None
+        try:
+            if (answer.returncode == 5 and b"could not start env" in answer.stdout
+                    and allocated is not None and not allocated.exists()):
+                return 0
+            sys.stderr.buffer.write(answer.stdout + answer.stderr)
+            return 1
+        finally:
+            if allocated is not None and allocated.is_dir():
+                shutil.rmtree(allocated)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["spawn-refused"]:
+        sys.exit(spawn_refused())
+    sys.exit(child(sys.argv[1:]) if sys.argv[1:] else check())

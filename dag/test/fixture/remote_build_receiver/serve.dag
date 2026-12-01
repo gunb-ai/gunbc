@@ -1,0 +1,24 @@
+module test.fixture.remote_build_receiver.serve
+
+import std.types { String, NonEmptyStr, FilePath }
+import std.optional { Present, Absent }
+import gunbc.cli_wire { CliWireResponse }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.roadmap.roadmap_dashboard_instance { isolated_dashboard_instance, DashboardActuating }
+import gunbc.compute.remote_build_serve { remote_build_wall_of_arguments, remote_build_serve_on }
+import gunbc.compute.remote_build_wire { remote_build_serve_answer, ServeRequestRefused }
+
+// Supply a private serving instance at the point immediately after the production principal check.
+// An expired pre-seat budget prevents the admitted bundle from starting a unit.
+fn receive(host: String, leg_ceiling: String, accept_instant: String, staged_payload: String? = none) -> CliWireResponse {
+  let instance = isolated_dashboard_instance(
+    deployment: deployment_id(name: "raw-receiver" as NonEmptyStr), instance_id: "raw-receiver" as NonEmptyStr,
+    layout: srv1_host_layout(), root: host as FilePath, serve_function: "unused" as NonEmptyStr, listen_port: 18097,
+    source_anchor_ref: "refs/heads/main" as NonEmptyStr, actuation: DashboardActuating, actuator_host: srv1_host_layout().host_identity,
+  )
+  match remote_build_wall_of_arguments(leg_ceiling: leg_ceiling, accept_instant: accept_instant) {
+    Present { value: wall } => remote_build_serve_on(instance: instance, wall: wall, staged_payload: staged_payload)
+    Absent => remote_build_serve_answer(ending: ServeRequestRefused, text: "invalid fixture wall")
+  }
+}
