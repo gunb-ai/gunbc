@@ -182,15 +182,15 @@ fn build_unit_variant_index(str_bindings: Map<String, TypeBinding>, parents: Lis
   )
 }
 
-data global_bare_fallback_invariant: String = "Corpus-wide bare-name census, resolved by ONE uniform containment walk (operator ruling 2026-07-18: global uniqueness is NOT a special tier — it is the shallowest level of the same walk; filepaths are irrelevant, the declared module path is the containment tree). SymbolIndex.global_bare is keyed on the bare declared name and built once by build_symbol_index_census over graph.modules before any module typechecks (order-independent). Tracking is decl-only via symbol_index_insert_decl / local_binding_for_item (type/fn/data names) plus corpus-globally-unique Disj variant aliases (unique across the WHOLE bare-name space: a variant whose name any type/fn/data decl claims stays qualified-only, never a global_bare candidate — else a type-vs-variant tie, e.g. actions.Job vs ExpressionContext.Job, refuses every far use of the TYPE); every homonym keeps its FULL candidate list (module_path + binding), never a candidate-free Ambiguous tombstone. Resolution (global_bare_lookup): a single candidate resolves from anywhere (the one-candidate degenerate case of the walk); multiple candidates resolve by nearest-ancestor containment under ImportScoped, while NamespaceOnlyY filters to the referencing module's containment chain and routes 0/1/many through module_path_owner_binding_decide. The production flip that removes the corpus fallback is downstream of reference-derived closure. lookup_binding_by_name consults global_bare only after str_bindings/ancestry_str_bindings/intern+bindings all miss. Variant arms additionally merge into per-module variant_locals via merge_global_bare_variant_locals (constructor_binding_authority — owner is the coproduct node)."
+data global_bare_fallback_invariant: String = "The census records declarations and module-unique Disj aliases by name with their declaring module. Kernel spellings and a declaration in the same module retain priority. Production lookup applies containment or explicit imports at the use site. Local and imported constructor owners precede the census. A declaration outside the visible scope cannot remove an arm from the index. This seed shortcut retires at names-bind-to-the-unique-declaration under gunbc.design_ruling::declaration_references_are_fully_qualified."
 
 // Grammar lane G1/G1b: container.member module projection in value/type/pattern and fn/data/let
 // type-annotation positions resolves via symbol_index_lookup on the full qualified path (module
 // projection), not value field-access — v2 resolve: TypeNode Conj QN spines; v1 typecheck:
 // lookup_binding_by_name after global_bare; v1 patterns: lookup_variant_in_type routes dotted
 // variant names through symbol_index_lookup. build_symbol_index_census materializes declared-module
-// item paths plus module-unique Disj variant aliases (qualified path always; corpus-unique variants
-// also enter global_bare — mirrors v2 symbol_index_fill_containment_node's alias arm);
+// item paths and Disj variant aliases. The type-qualified arm always exists. Module-unique
+// non-kernel arms enter global_bare unless the module already declares their name;
 // lookup_qualified_module_projection runs only when the reference carries a dot (fail-closed on
 // miss — never widens to field-access semantics).
 
@@ -1107,7 +1107,9 @@ fn record_global_bare_ambiguous_silent_pick(
 // `String` became v2.std.text's code-point sequence. The rule is stated here so it no longer depends
 // on how many modules happen to reuse a kernel spelling.
 fn global_bare_lookup(env: TypeEnv, name: String) -> TypeBinding? {
-  if is_kernel_type(name: name) { none } else { global_bare_lookup_candidates(env: env, name: name) }
+  if is_kernel_type(name: name) { none } else {
+    global_bare_lookup_candidates(env: env, name: name, candidates: map_get(env.symbol_index.global_bare, name))
+  }
 }
 
 // A pool entry declared once corpus-wide answers a bare occurrence only when its declarer sits on
@@ -1146,8 +1148,8 @@ fn named_import_chain_declares(env: TypeEnv, name: String, declarer: String) -> 
   }
 }
 
-fn global_bare_lookup_candidates(env: TypeEnv, name: String) -> TypeBinding? {
-  match map_get(env.symbol_index.global_bare, name) {
+fn global_bare_lookup_candidates(env: TypeEnv, name: String, candidates: GlobalBareLookupState?) -> TypeBinding? {
+  match candidates {
     Present { value: GlobalBareUniqueBinding { module_path: declarer, binding: binding } } =>
       if global_bare_declarer_in_scope(env: env, name: name, declarer: declarer) { Present { value: binding } } else { Absent }
     Present { value: GlobalBareAmbiguousBinding { candidates: cands } } => {
