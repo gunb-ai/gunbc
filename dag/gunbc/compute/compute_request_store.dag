@@ -1,0 +1,20 @@
+module gunbc.compute.compute_request_store
+
+import std.types { String }
+import gunbc.roadmap.roadmap_dashboard_instance { host_capacity_home_root }
+import gunbc.spool_queue { SpoolStore, SpoolComputeRequest, spool_open }
+
+// WHERE THE HOST'S COMPUTE-REQUEST SPOOL STANDS: under the host capacity home, beside the capacity ledger, so every
+// requester on a host and its one serving account open the same store and its ancestors are ones both already
+// traverse -- never under a requesting instance's root, which the serving account must not be able to enter. A module
+// of its own because two layers read it: the route that files and drains requests (gunbc.compute.compute_request_spool,
+// gunbc.compute.compute_request_drain) and the directories that realize the store's reach
+// (gunbc.compute.compute_request_spool_directories), which sits beneath the provider the route reaches. `_at` takes
+// the home so a wet witness can place the store.
+fn compute_request_store_at(home: String) -> SpoolStore {
+  spool_open(kind: SpoolComputeRequest, instance_root: home)
+}
+
+fn compute_request_host_store() -> SpoolStore {
+  compute_request_store_at(home: host_capacity_home_root as String)
+}

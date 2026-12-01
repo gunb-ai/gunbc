@@ -14,6 +14,7 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.git.object_store { GitObjectId, git_object_id_wire_hex }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, WorkerIsServiceUser, WorkerDedicatedAccount, host_capacity_home_root }
 import gunbc.fleet.fleet_known_hosts_anchor { fleet_leg_wall_deadline, HostBuildLeg }
+import gunbc.compute.compute_request_store { compute_request_store_at, compute_request_host_store }
 import gunbc.spool_queue {
   SpoolStore, SpoolComputeRequest, SpoolEntryKey, SpoolKeyMint, SpoolKeyMinted, SpoolKeyRefused, spool_open, spool_entry_key,
   spool_entry_key_parts, SpoolEnqueueOutcome, SpoolEnqueued, SpoolEnqueueNotDone, SpoolEnqueueRefused, spool_queue_enqueue_file,
@@ -93,13 +94,6 @@ fn compute_route_for(instance: HostDashboardInstance) -> ComputeRoute {
   }
 }
 
-fn compute_request_store_at(home: String) -> SpoolStore {
-  spool_open(kind: SpoolComputeRequest, instance_root: home)
-}
-
-fn compute_request_host_store() -> SpoolStore {
-  compute_request_store_at(home: host_capacity_home_root as String)
-}
 
 data compute_request_filed_word: NonEmptyStr = "filed_at"
 
