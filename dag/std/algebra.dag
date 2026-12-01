@@ -1290,7 +1290,7 @@ fn fold_non_empty<T>(head: T, tail: FreeMonoid<T>, cons: fn(T, T) -> T) -> T {
   fold_list(xs: tail, empty: head, cons: cons)
 }
 
-fn join_separated<T>(fields: FreeMonoid<T>, separator: T, combine: fn(T, T) -> T, empty: T) -> T {
+fn concat_separated<T>(fields: FreeMonoid<T>, separator: T, combine: fn(T, T) -> T, empty: T) -> T {
   match fields {
     Empty => empty
     Cons { head: first, tail: rest } =>
@@ -1300,15 +1300,6 @@ fn join_separated<T>(fields: FreeMonoid<T>, separator: T, combine: fn(T, T) -> T
         cons: fn(acc, field) { combine(combine(acc, separator), field) }
       )
   }
-}
-
-fn string_concat_join(fields: FreeMonoid<String>, separator: String) -> String {
-  join_separated(
-    fields: fields,
-    separator: separator,
-    combine: fn(acc, field) { concat(acc, field) },
-    empty: ""
-  )
 }
 
 fn fold_list_right<T, A>(xs: FreeMonoid<T>, empty: A, snoc: fn(A, T) -> A) -> A {
@@ -1517,6 +1508,7 @@ fn map_contains_key<K, V>(m: FinitelySupportedFunction<K, V>, key: K) -> Bool {
 // is total in the same way `map_lookup` is: an index outside the list is an answer (`Absent`), never a
 // sentinel. The body was a fold from the head, O(index) per read, so a caller walking positions paid
 // the quadratic the lexer cursor exists to remove.
+
 fn list_at_primitive_delegate<T>(xs: FreeMonoid<T>, index: Int) -> Optional<T> {
   list_at_primitive_delegate(xs: xs, index: index)
 }
