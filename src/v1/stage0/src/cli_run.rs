@@ -23313,11 +23313,7 @@ pub fn layer_import_facts(
     out
 }
 
-// Host-fed fact extraction for `v2.lens.fact_cardinality` — the lens `.dag` table owns
-// verdict logic; this bridge only projects top-level decl keys + content hashes from the
-// witness-layer trees. DISSOLUTION: node-tree reader at gunbc#5364; until then one shared
-// host seam (Chunk D).
-const FACT_CARDINALITY_ITEM_KEYWORDS: [&str; 8] = [
+const TOP_LEVEL_DECL_KEYWORDS: [&str; 8] = [
     "data ",
     "fn ",
     "func ",
@@ -23327,12 +23323,6 @@ const FACT_CARDINALITY_ITEM_KEYWORDS: [&str; 8] = [
     "pattern ",
     "resource ",
 ];
-
-pub struct FactCardinalityDeclFactRaw {
-    pub rel_path_decl_key: String,
-    pub tree: String,
-    pub content_hash: String,
-}
 
 fn normalize_decl_body(source: &str) -> String {
     source
@@ -23358,7 +23348,7 @@ pub fn extract_top_level_decls(content: &str) -> Vec<(String, String)> {
             i += 1;
             continue;
         }
-        let Some(kw) = FACT_CARDINALITY_ITEM_KEYWORDS
+        let Some(kw) = TOP_LEVEL_DECL_KEYWORDS
             .iter()
             .find(|kw| line.starts_with(*kw))
         else {
@@ -23382,7 +23372,7 @@ pub fn extract_top_level_decls(content: &str) -> Vec<(String, String)> {
         while i < lines.len() {
             let next = lines[i];
             if depth <= 0
-                && FACT_CARDINALITY_ITEM_KEYWORDS
+                && TOP_LEVEL_DECL_KEYWORDS
                     .iter()
                     .any(|kw| next.starts_with(kw))
                 && !next.starts_with("test ")
@@ -23397,85 +23387,6 @@ pub fn extract_top_level_decls(content: &str) -> Vec<(String, String)> {
         out.push((name, decl_body_hash(&body)));
     }
     out
-}
-
-fn rel_path_within_tree(top_root: &Path, path: &Path) -> String {
-    path.strip_prefix(top_root)
-        .unwrap_or_else(|_| {
-            panic!(
-                "fact_cardinality_decl_facts: path {} is not under tree root {}",
-                path.display(),
-                top_root.display()
-            )
-        })
-        .to_string_lossy()
-        .replace('\\', "/")
-}
-
-fn walk_fact_cardinality_tree_dir(
-    top_root: &Path,
-    dir: &Path,
-    tree: &str,
-    records: &mut Vec<FactCardinalityDeclFactRaw>,
-) {
-    let entries = std::fs::read_dir(dir).unwrap_or_else(|e| {
-        panic!(
-            "fact_cardinality_decl_facts: failed to read dir {}: {e}",
-            dir.display()
-        )
-    });
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            walk_fact_cardinality_tree_dir(top_root, &path, tree, records);
-            continue;
-        }
-        if path.extension().and_then(|e| e.to_str()) != Some("dag") {
-            continue;
-        }
-        let rel = rel_path_within_tree(top_root, &path);
-        let content = std::fs::read_to_string(&path).unwrap_or_else(|e| {
-            panic!(
-                "fact_cardinality_decl_facts: failed to read {}: {e}",
-                path.display()
-            )
-        });
-        for (name, hash) in extract_top_level_decls(&content) {
-            records.push(FactCardinalityDeclFactRaw {
-                rel_path_decl_key: format!("{rel}:{name}"),
-                tree: tree.to_string(),
-                content_hash: hash,
-            });
-        }
-    }
-}
-
-fn walk_fact_cardinality_tree(
-    top_root: &Path,
-    tree: &str,
-    records: &mut Vec<FactCardinalityDeclFactRaw>,
-) {
-    if !top_root.is_dir() {
-        panic!(
-            "fact_cardinality_decl_facts: tree root {} does not exist",
-            top_root.display()
-        );
-    }
-    walk_fact_cardinality_tree_dir(top_root, top_root, tree, records);
-}
-
-pub fn fact_cardinality_decl_facts() -> Vec<FactCardinalityDeclFactRaw> {
-    let ws = workspace_root();
-    let mut records = Vec::new();
-    for root in witness_layer_roots() {
-        let tree = Path::new(&root)
-            .file_name()
-            .expect("ci_layer_roots: each root must have a file_name component")
-            .to_string_lossy()
-            .into_owned();
-        walk_fact_cardinality_tree(&ws.join(&root), &tree, &mut records);
-    }
-    records
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]

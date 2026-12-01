@@ -84,7 +84,6 @@ pub enum EvalBuiltinArm {
     FreeCallDeclFactsAt,
     FreeCallModuleDeclarationFacts,
     FreeCallModuleDeclarationFactsAt,
-    FreeCallFactCardinalityDeclFacts,
     FreeCallShellMaterializeOperationArgv,
     FreeCallShellTransportOperationRows,
     FreeCallExtdepsQualifiedNameResolvesInDerivedModuleSet,
@@ -199,7 +198,6 @@ pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
         "decl_facts_at" => Some(EvalBuiltinArm::FreeCallDeclFactsAt),
         "module_declaration_facts" => Some(EvalBuiltinArm::FreeCallModuleDeclarationFacts),
         "module_declaration_facts_at" => Some(EvalBuiltinArm::FreeCallModuleDeclarationFactsAt),
-        "fact_cardinality_decl_facts" => Some(EvalBuiltinArm::FreeCallFactCardinalityDeclFacts),
         "shell_materialize_operation_argv" => Some(EvalBuiltinArm::FreeCallShellMaterializeOperationArgv),
         "shell_transport_operation_rows" => Some(EvalBuiltinArm::FreeCallShellTransportOperationRows),
         "extdeps_qualified_name_resolves_in_derived_module_set" => Some(EvalBuiltinArm::FreeCallExtdepsQualifiedNameResolvesInDerivedModuleSet),
@@ -312,7 +310,6 @@ macro_rules! eval_builtin_inner_arm {
     ("free_call.decl_facts_at") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDeclFactsAt };
     ("free_call.module_declaration_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallModuleDeclarationFacts };
     ("free_call.module_declaration_facts_at") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallModuleDeclarationFactsAt };
-    ("free_call.fact_cardinality_decl_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallFactCardinalityDeclFacts };
     ("free_call.shell_materialize_operation_argv") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallShellMaterializeOperationArgv };
     ("free_call.shell_transport_operation_rows") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallShellTransportOperationRows };
     ("free_call.extdeps_qualified_name_resolves_in_derived_module_set") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallExtdepsQualifiedNameResolvesInDerivedModuleSet };

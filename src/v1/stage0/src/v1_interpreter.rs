@@ -25905,35 +25905,6 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(list_value(items)))
             },
 
-            arm "free_call.fact_cardinality_decl_facts" { "fact_cardinality_decl_facts" } => {
-                let facts = crate::cli_run::fact_cardinality_decl_facts();
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    let tree = match f.tree.as_str() {
-                        "dag" => "Dag",
-                        "v2" => "V2",
-                        other => panic!("fact_cardinality_decl_facts: unknown tree {other:?}"),
-                    };
-                    let tree_value = Value::Variant {
-                        type_name: $ctx.sym("FactCardinalityTree"),
-                        variant_name: $ctx.sym(tree),
-                        fields: Rc::new(vec![]),
-                    };
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("FactCardinalityDeclFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            (
-                                $ctx.sym("rel_path_decl_key"),
-                                str_value(f.rel_path_decl_key),
-                            ),
-                            ($ctx.sym("tree"), tree_value),
-                            ($ctx.sym("content_hash"), str_value(f.content_hash)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
             arm "free_call.shell_materialize_operation_argv" { "shell_materialize_operation_argv" } => {
                 let path = expect_str(
                     $positional.first().copied(),
