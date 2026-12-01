@@ -33,16 +33,16 @@ data cas_generation_expectation_admitted_twice: IntegrationConcern = Integration
       account: "Six rows of the store's wet witness were run at two heads. Mutating the std fold's absent arm to admit a generation expectation: six green, no row moved. Mutating the store's own ProbedAbsent arm to commit a generation expectation at the successor of the EXPECTED generation -- the ordering the store's header retires -- reddened exactly the empty-store row. The store reads the slot and decides inline; it never calls the std fold. So the rule the store enforces and the rule the std fold enforces are two rules, kept in agreement by nothing.",
     },
     tail: [ConcernSighting {
-      revision: "d5a59012d742766e7943077a2a2158e1488c1c0d" as CommitSha,
+      revision: "59471955e4868a9297db0e1140ad5cb64afaae40" as CommitSha,
       evidence: FreeSemigroup {
         head: CitesDeclaration { declaration: decl_ref(module_path: "test.claim.durable_cas_file_store_wet_witness", decl_name: "a_generation_expectation_against_an_empty_store_refuses_and_writes_no_slot_by_real_execution") },
-        tail: [CitesDeclaration { declaration: decl_ref(module_path: "std.durable_compare_and_set", decl_name: "cas_expectation_admits") }],
+        tail: [CitesDeclaration { declaration: decl_ref(module_path: "std.durable_compare_and_set", decl_name: "cas_decide") }],
       },
-      account: "At this local implementation revision all 21 real-file store controls passed under gunbc test --wet //test/claim/durable_cas_file_store_wet_witness:all. In a separate checkout, changing only the CasReadableAbsent / ExpectSlotGeneration arm of cas_expectation_admits from false to true caused the store to publish never-written.1 and the named empty-store control to fail with exit 1.",
+      account: "All 21 real-file controls held under gunbc test --wet //test/claim/durable_cas_file_store_wet_witness:all. In a detached checkout of this revision, replacing the admission condition in std.durable_compare_and_set::cas_decide_readable with true made the store create never-written.1. The named empty-store control failed with exit 1.",
     }],
   },
   disposition: Triaged {
-    home: ExistingHome { model: decl_ref(module_path: "std.durable_compare_and_set", decl_name: "cas_expectation_admits") },
+    home: ExistingHome { model: decl_ref(module_path: "std.durable_compare_and_set", decl_name: "cas_decide") },
     preserve: [
       PreservedObligation {
         holder: decl_ref(module_path: "gunbc.durable_cas_file_store", decl_name: "cas_compare_and_set_outcome"),
@@ -50,6 +50,6 @@ data cas_generation_expectation_admitted_twice: IntegrationConcern = Integration
         statement: "an ExpectSlotGeneration attempt against a store holding nothing refuses, the refusal names the absence rather than a competing version, and the store is left with no slot file at all",
       },
     ],
-    next: climbs_when(capability: "After the store delegates expectation admission on main, record the reachable landing and verify the real-file store controls there."),
+    next: climbs_when(capability: "After the store delegates its decision to cas_decide on main, record the reachable landing and verify the real-file store controls there."),
   },
 }
