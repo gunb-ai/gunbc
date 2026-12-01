@@ -2,7 +2,21 @@
 
 The claim command resolves discovery and the selected functions with the same compiler as `gunbc run`. One invocation retains layout answers, source bytes, parsed syntax and occurrence data across entries. Each entry has its own resolved graph. Generated declarations demanded during inference enter that graph with their dependencies.
 
-## Wall time and peak memory
+## Wall time and peak memory after qualified references landed
+
+The baseline is `38660805f54e` on main. The combined compiler is `4603c22ab885`. Both include the qualified-reference change. Each operand ran in a fresh release process on srv1, with GNU time, the ordinary filesystem cache and a 48 GiB memory limit. All five comparisons matched on selected identities, verdicts, evaluation steps, summaries and exit status.
+
+| Invocation | Held | Before (s) | After (s) | Before (KiB) | After (KiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| One token exchange claim | 1 | 245.14 | 48.30 | 1,887,624 | 1,178,140 |
+| Token exchange module | 3 | 242.28 | 47.26 | 1,888,420 | 1,186,132 |
+| Two-module batch | 5 | 250.78 | 48.54 | 1,886,640 | 1,141,720 |
+| One store key claim | 1 | 6.29 | 3.22 | 119,472 | 104,840 |
+| Generated-provider module | 2 | 16.73 | 6.62 | 225,728 | 170,456 |
+
+The CLI regression also exercises a selected claim that calls an unimported sibling function by its qualified name. The previously consolidated compiler at `ca7badff5f18` reported a located closure diagnostic and exited 2. The combined test checks that the claim holds, the read set includes the sibling that defines the function, and a new malformed sibling leaves that set unchanged.
+
+## Original controlled measurements
 
 The baseline is the combined prerequisite tree at `83bbd49abd40`. The measured claim implementation is `d22de3509536`. Each sample is a new release-mode process on the shared srv1 host with its ordinary filesystem cache. The commands in each group ran sequentially. Peak memory is the maximum resident set reported by GNU time, in KiB. The per-claim labels, outcomes, interpreter step counts, summaries and exit statuses matched between revisions.
 
@@ -57,12 +71,12 @@ done
 
 ## Recorded dependencies
 
-The two tab-separated receipts give the demand, observation kind and workspace-relative path for every observation from the release binary. A file supplies bytes, a probe records a path whose availability can change the answer, and a directory records membership used in selection. Counts can overlap when two phases observe the same path. The read set for the token-exchange module includes a subtree operand's directory even when the module has no descendants.
+The two tab-separated receipts give the demand, observation kind and workspace-relative path for every observation from the combined release at `4603c22ab885`. A file supplies bytes, a probe records a path whose availability can change the answer, and a directory records membership used in selection. Counts can overlap when two phases observe the same path. The read set for the token-exchange module includes a subtree operand's directory even when the module has no descendants.
 
 | Operand | Selection | Discovery | Entry | Generated providers | Distinct observations |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Token exchange | 3 | 18 | 381 | 0 | 402 |
-| Host text crossing | 3 | 18 | 4 | 30 | 55 |
+| Token exchange | 3 | 18 | 520 | 0 | 541 |
+| Host text crossing | 3 | 18 | 4 | 31 | 56 |
 
 The attribution patch labels the active call before the read recorder deduplicates observations. A cache hit reuses a previously recorded observation. To reproduce attribution, save the regular release receipts, then apply the patch in another checkout of this pull request. Rebuild the binary and repeat the module and provider measurements in that checkout.
 
