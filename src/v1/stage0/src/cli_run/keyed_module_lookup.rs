@@ -36,10 +36,9 @@
 //! `keyed_module_lookup_seed_growth_justification`.
 
 use super::demand_acquire::{
-    custom_root_module_census, read_derived_roster_module, read_layout_file,
-    source_root_is_governed_layout, under_source_roots,
+    custom_root_module_census, read_governed_layout_module, source_root_is_governed_layout,
 };
-use super::{anchor_source_root, module_index_path_key, refuse_module_index, ModuleIndexRefusal};
+use super::{anchor_source_root, refuse_module_index, ModuleIndexRefusal};
 use crate::module_path_index::{parse_module_binding, ModuleBindingOutcome};
 use crate::v1_compiler_compile::SourceFile;
 use std::cell::RefCell;
@@ -100,29 +99,13 @@ pub(crate) fn keyed_module_sources(pool_roots: &[String], module: &str) -> Vec<R
     };
     for root in &roots {
         if source_root_is_governed_layout(root) {
-            let one_root = std::slice::from_ref(root);
-            let derived = read_derived_roster_module(module).unwrap_or_else(|cause| {
-                refuse_unreadable(root, cause);
-                unreachable!("refuse_module_index exits on a nonempty refusal set")
-            });
-            if let Some(src) = derived {
-                // A derived roster is minted in memory; it exists under this root exactly when
-                // the root contains its row directory (its path is `<row dir>/roster.dag`).
-                if under_source_roots(one_root, &super::workspace_root().join(&src.path)) {
-                    push(src);
-                }
-                continue;
-            }
-            let layout = read_layout_file(module, |abs| under_source_roots(one_root, abs))
+            let source = read_governed_layout_module(std::slice::from_ref(root), module)
                 .unwrap_or_else(|cause| {
                     refuse_unreadable(root, cause);
                     unreachable!("refuse_module_index exits on a nonempty refusal set")
                 });
-            if let Some((abs, _rel, content)) = layout {
-                push(Rc::new(SourceFile {
-                    path: module_index_path_key(&abs),
-                    content,
-                }));
+            if let Some(source) = source {
+                push(source);
             }
         } else if let Some(src) = custom_root_census_for(root).get(module) {
             push(src.clone());

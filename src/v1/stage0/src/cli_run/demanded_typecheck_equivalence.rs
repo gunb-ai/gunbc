@@ -2001,3 +2001,45 @@ fn grain_seeds_the_wire_contract_alias_chain_in_the_host_module_scope() {
         "an undemanded, unread data declaration with a name nothing shares must stay UNREALIZED: the seed is a seed, not the old blanket rule"
     );
 }
+
+#[test]
+fn scoped_equality_realizes_coproducts_named_only_by_their_variants() {
+    let workspace = super::process_workspace_root();
+    let roots = ["dag", "src/v2"].map(|root| workspace.join(root).to_string_lossy().into_owned());
+    let entry =
+        workspace.join("dag/test/fixture/demanded_scope/variant_spelled_coproduct_consumer.dag");
+
+    // fell_by compares Measure<Memory, Kibi, Int>. Judging that equality requires
+    // Quantity and Scale, though the alias spells only their variants.
+    for (requested, expects_fell_by) in [
+        (vec![], true),
+        (vec!["reaches_fell_by".to_string()], true),
+        (vec!["reaches_nothing".to_string()], false),
+    ] {
+        let (graph, indices) = super::demand_acquire::resolve_entry_graph_demand_acquired_scoped(
+            &roots,
+            entry.to_str().unwrap(),
+            &requested,
+        )
+        .unwrap_or_else(|cause| {
+            panic!("equality on the fixture must resolve for {requested:?}: {cause}")
+        });
+        let consumer = graph
+            .modules
+            .iter()
+            .find(|m| {
+                m.type_env.module_path
+                    == "test.fixture.demanded_scope.variant_spelled_coproduct_consumer"
+            })
+            .expect("consumer module");
+        let inferred_fell_by = consumer
+            .items
+            .iter()
+            .find(|item| authored_name_at(indices.clone(), (*item).clone()) == "fell_by")
+            .is_some_and(|item| item.body.is_some());
+        assert_eq!(
+            inferred_fell_by, expects_fell_by,
+            "fell_by body under {requested:?}"
+        );
+    }
+}
