@@ -128,80 +128,69 @@ pub(super) fn prepare(
             );
         }
     }
-    let entry_path: &str = match &request.subject {
-        CompileSubject::Entry(path) => path.as_str(),
-        CompileSubject::PrimaryRoot(root) => root.as_str(),
-    };
-    if let CompileSubject::Entry(_) = &request.subject {
-        // The entry is a FILE, so it is anchored against the workspace root directly rather
-        // than through `anchor_source_root`, which asserts a directory and panics on a path.
-        let entry_abs = if std::path::Path::new(entry_path).is_absolute() {
-            std::path::PathBuf::from(entry_path)
-        } else {
-            process_workspace_root().join(entry_path)
-        };
-        if !entry_abs.is_file() {
-            return stopped("entry-read",
+    let options = v1_compiler_compile::default_compile_pipeline_options();
+    let (sources, resolved) = match &request.subject {
+        CompileSubject::Entry(entry_path) => {
+            // The entry is a FILE, so it is anchored against the workspace root directly rather
+            // than through `anchor_source_root`, which asserts a directory and panics on a path.
+            let entry_abs = process_workspace_root().join(entry_path);
+            if !entry_abs.is_file() {
+                return stopped("entry-read",
             format!(
                 "entry file does not exist: {entry_path} (--entry names a repo path, not a module path)"
             ),
         );
-        }
-        // AN ENTRY OUTSIDE THE WORKSPACE ROOT REFUSES HERE, WHERE THE PATH IS STILL A CLI
-        // ARGUMENT, instead of panicking four frames down in module-graph keying.
-        //
-        // THE PREDICATE IS `repo_relative_path`, NOT `try_repo_relative_path_normalized`, and the
-        // difference is load-bearing (review 55344). The `try_` helper has a third arm that strips
-        // the COMPILE-TIME `workspace_root()`, which exists so sccache-embedded absolute spellings
-        // from another runner checkout still key correctly -- an internal concern about paths the
-        // compiler produced. Reused for a USER-SUPPLIED path it becomes a widening fallback: on a
-        // host where the build checkout still exists, `--entry /that/other/checkout/x.dag` would be
-        // admitted and keyed as though it belonged to THIS tree, silently mixing two trees. That is
-        // the gunbc.design_argument::fail_closed failure arm that widens instead of refusing, inside the guard added to stop a
-        // different gunbc.design_argument::fail_closed failure. `repo_relative_path` anchors against the PROCESS root only and is
-        // already fail-closed by its own contract.
-        //
-        // HAND-RUST RECEIPT: this adds NO new path predicate. It consumes the existing gate, whose
-        // authority is `gunbc.cli_run_repo_grant` `cli_run_repo_path_admissible` and whose
-        // Rust/authority equivalence is pinned by
-        // `dag/test/claim/cli_run_repo_grant_hand_rust_equivalence_witness.dag` together with
-        // this file's `cli_run_repo_grant_equivalence_tests`. Its dissolve-on is that module's:
-        // cli_run.rs Chunk F (docs/plans/cli-run-reconcile-defork.md), when the refusal becomes the
-        // located `std.access.AccessDecision::Deny` from the single grant policy. Routing a second
-        // hand-rolled containment check beside it would have been the gunbc.design_argument::single_authority fork this receipt exists
-        // to prevent.
-        //
-        // `repo_relative_path_normalized` panics for a path it cannot anchor, and that is the
-        // right shape THERE: by the time a path reaches module-index keying, being unanchorable
-        // is a broken invariant and not an input. But `--entry` is an INPUT, and an existing
-        // file outside the repository is an ordinary thing to hand it -- a scratch fixture in
-        // `/tmp` is what anyone probing this compiler writes first. The existence check above
-        // passes for such a file, so it used to reach the keying panic: `rc=101`, no phase, no
-        // located cause, and a caller reading only stdout sees an empty result indistinguishable
-        // from a clean compile (measured 2026-08-24 while validating an annotation-grain probe).
-        //
-        // A panic is loud and fabricates nothing, so this is not silent wrongness -- it is an
-        // untyped, unlocated failure where gunbc.design_argument::fail_closed asks for a typed located diagnostic. The refusal
-        // names both the path and the root, because "not under the workspace root" is unactionable
-        // without saying which root the process resolved.
-        if repo_relative_path(&entry_abs).is_err() {
-            return stopped(
-                "entry-admission",
-                format!(
-                    "entry file is outside the workspace root: {} is not under {} \
+            }
+            // AN ENTRY OUTSIDE THE WORKSPACE ROOT REFUSES HERE, WHERE THE PATH IS STILL A CLI
+            // ARGUMENT, instead of panicking four frames down in module-graph keying.
+            //
+            // THE PREDICATE IS `repo_relative_path`, NOT `try_repo_relative_path_normalized`, and the
+            // difference is load-bearing (review 55344). The `try_` helper has a third arm that strips
+            // the COMPILE-TIME `workspace_root()`, which exists so sccache-embedded absolute spellings
+            // from another runner checkout still key correctly -- an internal concern about paths the
+            // compiler produced. Reused for a USER-SUPPLIED path it becomes a widening fallback: on a
+            // host where the build checkout still exists, `--entry /that/other/checkout/x.dag` would be
+            // admitted and keyed as though it belonged to THIS tree, silently mixing two trees. That is
+            // the gunbc.design_argument::fail_closed failure arm that widens instead of refusing, inside the guard added to stop a
+            // different gunbc.design_argument::fail_closed failure. `repo_relative_path` anchors against the PROCESS root only and is
+            // already fail-closed by its own contract.
+            //
+            // HAND-RUST RECEIPT: this adds NO new path predicate. It consumes the existing gate, whose
+            // authority is `gunbc.cli_run_repo_grant` `cli_run_repo_path_admissible` and whose
+            // Rust/authority equivalence is pinned by
+            // `dag/test/claim/cli_run_repo_grant_hand_rust_equivalence_witness.dag` together with
+            // this file's `cli_run_repo_grant_equivalence_tests`. Its dissolve-on is that module's:
+            // cli_run.rs Chunk F (docs/plans/cli-run-reconcile-defork.md), when the refusal becomes the
+            // located `std.access.AccessDecision::Deny` from the single grant policy. Routing a second
+            // hand-rolled containment check beside it would have been the gunbc.design_argument::single_authority fork this receipt exists
+            // to prevent.
+            //
+            // `repo_relative_path_normalized` panics for a path it cannot anchor, and that is the
+            // right shape THERE: by the time a path reaches module-index keying, being unanchorable
+            // is a broken invariant and not an input. But `--entry` is an INPUT, and an existing
+            // file outside the repository is an ordinary thing to hand it -- a scratch fixture in
+            // `/tmp` is what anyone probing this compiler writes first. The existence check above
+            // passes for such a file, so it used to reach the keying panic: `rc=101`, no phase, no
+            // located cause, and a caller reading only stdout sees an empty result indistinguishable
+            // from a clean compile (measured 2026-08-24 while validating an annotation-grain probe).
+            //
+            // A panic is loud and fabricates nothing, so this is not silent wrongness -- it is an
+            // untyped, unlocated failure where gunbc.design_argument::fail_closed asks for a typed located diagnostic. The refusal
+            // names both the path and the root, because "not under the workspace root" is unactionable
+            // without saying which root the process resolved.
+            if repo_relative_path(&entry_abs).is_err() {
+                return stopped(
+                    "entry-admission",
+                    format!(
+                        "entry file is outside the workspace root: {} is not under {} \
                  (--entry names a path inside the repository; a fixture written elsewhere, \
                  such as /tmp, cannot be keyed into the module graph -- write it under a \
                  source root and delete it afterwards)",
-                    entry_abs.display(),
-                    process_workspace_root().display()
-                ),
-            );
-        }
-    }
-
-    let options = v1_compiler_compile::default_compile_pipeline_options();
-    let (sources, resolved) = match &request.subject {
-        CompileSubject::Entry(path) => {
+                        entry_abs.display(),
+                        process_workspace_root().display()
+                    ),
+                );
+            }
             if let Some(cause) = source_roots
                 .iter()
                 .find_map(|root| admit_source_root(root).err())
@@ -215,7 +204,7 @@ pub(super) fn prepare(
             };
             match demand_acquire::demand_acquired_entry_resolved(
                 source_roots,
-                path,
+                &entry_abs.to_string_lossy(),
                 duplicates,
                 options,
             ) {
