@@ -4675,7 +4675,7 @@ fn compute_unspawned_summary() -> SystemdRunWaitSummary {
 fn compute_provide(instance: HostDashboardInstance, owner: AttemptOwner, commit: String, op: WorkOperation, target: WorkTarget, isolation: IsolationProfile, requested_deadline: EpochSecs? = none) -> ProvideResult {
   match compute_isolation_admission(isolation: isolation) {
     Present { value: cause } => compute_refuse_unresolved(cause: cause, op: op)
-    Absent => compute_provide_admitted(instance: instance, owner: owner, commit: commit, op: op, target: target, isolation: isolation, requested_deadline: requested_deadline)
+    Absent => compute_provide_admitted(provision: compute_resolve_provision(instance: instance, commit: commit, target: target), instance: instance, owner: owner, op: op, isolation: isolation, requested_deadline: requested_deadline)
   }
 }
 
@@ -4696,46 +4696,80 @@ fn compute_refuse_unresolved(cause: WorkInfrastructureRefusal, op: WorkOperation
   ProvideFresh { outcome: outcome, document: work_outcome_wire_unresolved(o: outcome, op: op), host_record: HostRecordWritten }
 }
 
+// THE PROVISION: everything a provide needs that is a function of the COMMIT AND THE TARGET and never of the
+// operation -- the resolved subject and its build slice, the admitted toolchain, the store. It is resolved ONCE
+// per request and carried to every provide of that request (compute_provide_under), because a request that
+// provides twice (a remote build's seed build, then its operation) asks the same question of the same commit
+// twice: the scratch checkout, the listing and the digest of every file are the same work with the same answer
+// (gunbc.design_argument::demand_before_materialization: the repetition was authored duplication, so the first
+// value is carried rather than the second one cached). Carrying it is also the more faithful answer: the
+// operation's dependency build is keyed on the toolchain the build was admitted under, and re-observing it
+// between the two provides could key the operation onto a build that was never made.
+//
+// A refusal keeps the subject when one was resolved, so each provide renders the refusal exactly as it did
+// when it resolved for itself (compute_fresh against the subject, or the unresolved wire before one exists).
+type ComputeProvision
+  = ProvisionResolved { commit: String, subject: WorkSubject, build_subject: WorkSubject, toolchain: AdmittedToolchain, store: ComputeStore }
+  | ProvisionRefused { cause: WorkInfrastructureRefusal, subject: WorkSubject? }
+
 // The subject is resolved FIRST because the declared release is read from the subject's own
 // rust-toolchain.toml; the observed toolchain is then admitted against that requirement.
-fn compute_provide_admitted(instance: HostDashboardInstance, owner: AttemptOwner, commit: String, op: WorkOperation, target: WorkTarget, isolation: IsolationProfile, requested_deadline: EpochSecs? = none) -> ProvideResult {
+fn compute_resolve_provision(instance: HostDashboardInstance, commit: String, target: WorkTarget) -> ComputeProvision {
   match compute_resolve_subject(instance: instance, commit: commit) {
-    SubjectResolutionRefused { detail } => compute_refuse_unresolved(cause: SubjectUnresolved { detail: detail }, op: op)
+    SubjectResolutionRefused { detail } => ProvisionRefused { cause: SubjectUnresolved { detail: detail }, subject: none }
     SubjectResolved { subject, build_subject, toolchain_file } =>
-          match compute_observe_toolchain(instance: instance) {
-            ToolchainObservationRefused { detail } =>
-              compute_fresh(outcome: WorkRefusedByInfrastructure { identity: "", cause: ToolchainUnobserved { detail: detail } }, subject: subject, op: op)
-            ToolchainObserved { toolchain: observed } =>
-      match work_toolchain_requirement(toolchain_file: toolchain_file, target_triple: work_target_triple(target: target, observed: observed)) {
-        ToolchainRequirementRefused { cause } => compute_fresh(outcome: WorkRefusedByInfrastructure { identity: "", cause: SubjectUnresolved { detail: cause } }, subject: subject, op: op)
-        ToolchainRequired { requirement } =>
+      match compute_observe_toolchain(instance: instance) {
+        ToolchainObservationRefused { detail } => ProvisionRefused { cause: ToolchainUnobserved { detail: detail }, subject: Present { value: subject } }
+        ToolchainObserved { toolchain: observed } =>
+          match work_toolchain_requirement(toolchain_file: toolchain_file, target_triple: work_target_triple(target: target, observed: observed)) {
+            ToolchainRequirementRefused { cause } => ProvisionRefused { cause: SubjectUnresolved { detail: cause }, subject: Present { value: subject } }
+            ToolchainRequired { requirement } =>
               match work_toolchain_admit(requirement: requirement, observed: observed) {
                 ToolchainMismatch { field, declared, observed: seen } =>
-                  compute_fresh(outcome: WorkRefusedByInfrastructure { identity: "", cause: ToolchainMismatchRefused { field: toolchain_mismatch_field_wire(field: field), declared: declared as String, observed: seen as String } }, subject: subject, op: op)
+                  ProvisionRefused { cause: ToolchainMismatchRefused { field: toolchain_mismatch_field_wire(field: field), declared: declared as String, observed: seen as String }, subject: Present { value: subject } }
                 ToolchainAdmitted { admitted: toolchain } =>
                   match compute_store(instance: instance) {
-                    Absent =>
-                      compute_fresh(outcome: WorkRefusedByInfrastructure { identity: "", cause: MaterializationStoreUndeclared { instance_id: instance.instance_id as String } }, subject: subject, op: op)
-                    Present { value: store } =>
-                      match op {
-                        // A BUILD IS KEYED ON THE BUILD SLICE (build_subject), so a request whose tree differs from a
-                        // stored build's only outside gunbc.seed_build_inputs attaches to that build.
-                        BuildGunbcBinaries { profile: _, bins: _ } =>
-                          compute_provide_leaf(store: store, instance: instance, owner: owner, commit: commit, subject: build_subject, op: op, toolchain: toolchain, dependency: NoComputeDependency, isolation: isolation, requested_deadline: requested_deadline)
-                        CompileEntry { entry: _ } => compute_provide_dependent(store: store, instance: instance, owner: owner, commit: commit, subject: subject, build_subject: build_subject, op: op, toolchain: toolchain, isolation: isolation, requested_deadline: requested_deadline)
-                        RunClaims { entry: _, functions: _, hermetic: _, window: _ } => compute_provide_dependent(store: store, instance: instance, owner: owner, commit: commit, subject: subject, build_subject: build_subject, op: op, toolchain: toolchain, isolation: isolation, requested_deadline: requested_deadline)
-                        // A LEAF, deliberately: the gate subject carries its own seed build inside its
-                        // argv (compute_operation_argv's arm), because the dependent route hands the
-                        // operation the build's binary as a store blob and `gunbc test` cannot judge one
-                        // it did not build in the checkout it stands in. It also never holds two
-                        // reservations at once, which the dependent route would: the build's charge plus
-                        // the gate profile's, and on a carved host those do not both fit.
-                        TestGateSubject { label: _ } =>
-                          compute_provide_leaf(store: store, instance: instance, owner: owner, commit: commit, subject: subject, op: op, toolchain: toolchain, dependency: NoComputeDependency, isolation: isolation, requested_deadline: requested_deadline)
-                      }
+                    Absent => ProvisionRefused { cause: MaterializationStoreUndeclared { instance_id: instance.instance_id as String }, subject: Present { value: subject } }
+                    Present { value: store } => ProvisionResolved { commit: commit, subject: subject, build_subject: build_subject, toolchain: toolchain, store: store }
                   }
               }
           }
+      }
+  }
+}
+
+// ONE PROVIDE OVER A PROVISION ALREADY RESOLVED FOR ITS REQUEST. The isolation is still admitted per provide,
+// because it is the provide's own input (a request's build and its operation are asked at different profiles).
+fn compute_provide_under(provision: ComputeProvision, instance: HostDashboardInstance, owner: AttemptOwner, op: WorkOperation, isolation: IsolationProfile, requested_deadline: EpochSecs? = none) -> ProvideResult {
+  match compute_isolation_admission(isolation: isolation) {
+    Present { value: cause } => compute_refuse_unresolved(cause: cause, op: op)
+    Absent => compute_provide_admitted(provision: provision, instance: instance, owner: owner, op: op, isolation: isolation, requested_deadline: requested_deadline)
+  }
+}
+
+fn compute_provide_admitted(provision: ComputeProvision, instance: HostDashboardInstance, owner: AttemptOwner, op: WorkOperation, isolation: IsolationProfile, requested_deadline: EpochSecs? = none) -> ProvideResult {
+  match provision {
+    ProvisionRefused { cause, subject: resolved } =>
+      match resolved {
+        Absent => compute_refuse_unresolved(cause: cause, op: op)
+        Present { value: subject } => compute_fresh(outcome: WorkRefusedByInfrastructure { identity: "", cause: cause }, subject: subject, op: op)
+      }
+    ProvisionResolved { commit, subject, build_subject, toolchain, store } =>
+      match op {
+        // A BUILD IS KEYED ON THE BUILD SLICE (build_subject), so a request whose tree differs from a
+        // stored build's only outside gunbc.seed_build_inputs attaches to that build.
+        BuildGunbcBinaries { profile: _, bins: _ } =>
+          compute_provide_leaf(store: store, instance: instance, owner: owner, commit: commit, subject: build_subject, op: op, toolchain: toolchain, dependency: NoComputeDependency, isolation: isolation, requested_deadline: requested_deadline)
+        CompileEntry { entry: _ } => compute_provide_dependent(store: store, instance: instance, owner: owner, commit: commit, subject: subject, build_subject: build_subject, op: op, toolchain: toolchain, isolation: isolation, requested_deadline: requested_deadline)
+        RunClaims { entry: _, functions: _, hermetic: _, window: _ } => compute_provide_dependent(store: store, instance: instance, owner: owner, commit: commit, subject: subject, build_subject: build_subject, op: op, toolchain: toolchain, isolation: isolation, requested_deadline: requested_deadline)
+        // A LEAF, deliberately: the gate subject carries its own seed build inside its
+        // argv (compute_operation_argv's arm), because the dependent route hands the
+        // operation the build's binary as a store blob and `gunbc test` cannot judge one
+        // it did not build in the checkout it stands in. It also never holds two
+        // reservations at once, which the dependent route would: the build's charge plus
+        // the gate profile's, and on a carved host those do not both fit.
+        TestGateSubject { label: _ } =>
+          compute_provide_leaf(store: store, instance: instance, owner: owner, commit: commit, subject: subject, op: op, toolchain: toolchain, dependency: NoComputeDependency, isolation: isolation, requested_deadline: requested_deadline)
       }
   }
 }

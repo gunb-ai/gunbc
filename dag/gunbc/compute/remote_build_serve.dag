@@ -50,7 +50,8 @@ import gunbc.compute.work_provider_local {
   compute_select_realization, ComputeRealizationSelected, ComputeIsolationUnrealized, ComputeRealization, ComputeOnSharedOs, ComputeInDedicatedKernel,
   compute_dependency_build_isolation, provide_result_identity,
   ComputeExec, ComputeExecOk, ComputeExecFailed, compute_exec,
-  ProvideResult, ProvideFresh, ProvideAttached, compute_provide, provide_result_document,
+  ProvideResult, ProvideFresh, ProvideAttached, provide_result_document,
+  ComputeProvision, compute_resolve_provision, compute_provide_under,
   provide_result_host_record, host_record_was_written, host_record_wire, provide_result_succeeded,
 }
 import gunbc.compute.remote_build_wire {
@@ -591,16 +592,24 @@ fn remote_build_retain_snapshot_bound(git: RemoteBuildServingGit, delivered: Non
 // (gunbc.design_ruling remote_build_work_outlives_its_client_2026_11_30). The trade is stated there: an
 // abandoned request holds its seat up to its term, fenced by the ledger expiry, and in return its result is
 // stored and a re-send of the same request attaches to it.
-fn remote_build_provide_on(instance: HostDashboardInstance, work: RemoteBuildWork, op: WorkOperation, isolation: IsolationProfile) -> ProvideResult {
-  compute_provide(
+//
+// THE SUBJECT IS RESOLVED ONCE PER REQUEST (remote_build_provision) and every provide of the request runs under that
+// one provision, so a request that builds the seed first does not check out, list and digest its commit a second time
+// for the operation (gunbc.compute.work_provider_local ComputeProvision).
+fn remote_build_provide_on(instance: HostDashboardInstance, provision: ComputeProvision, op: WorkOperation, isolation: IsolationProfile) -> ProvideResult {
+  compute_provide_under(
+    provision: provision,
     instance: instance,
     owner: DirectInvocation { why: "remote-build: a request arriving over the remote-build key invoked the provider directly" },
-    commit: git_object_id_wire_hex(oid: work.commit) as String,
     op: op,
-    target: TargetIsExecutingHost,
     isolation: isolation,
     requested_deadline: remote_build_requested_deadline(),
   )
+}
+
+// THE REQUEST'S ONE PROVISION: its delivered commit, resolved on the executing host.
+fn remote_build_provision(instance: HostDashboardInstance, work: RemoteBuildWork) -> ComputeProvision {
+  compute_resolve_provision(instance: instance, commit: git_object_id_wire_hex(oid: work.commit) as String, target: TargetIsExecutingHost)
 }
 
 // THE DEADLINE A REMOTE BUILD ASKS ITS SEAT FOR: none. Named, rather than left to the parameter's default, so the
@@ -630,22 +639,23 @@ fn remote_build_serve_provide(instance: HostDashboardInstance, work: RemoteBuild
       if !remote_build_start_admitted(wall: wall, launch_now: now) {
         remote_build_wait_bound_refusal(wall: wall)
       } else {
+        let provision = remote_build_provision(instance: instance, work: work)
         match remote_build_dependency_rule(op: work.operation) {
           RemoteBuildCarriesItsOwnSeedBuild => remote_build_serve_settled(
             instance: instance,
-            result: remote_build_provide_on(instance: instance, work: work, op: remote_build_work_operation(op: work.operation), isolation: work.isolation),
+            result: remote_build_provide_on(instance: instance, provision: provision, op: remote_build_work_operation(op: work.operation), isolation: work.isolation),
             join: remote_build_realization_join(work: work, dependency: none),
           )
           RemoteBuildBuildsTheSeedFirst => {
             // THE BUILD IS ASKED AT THE PROVIDER'S BUILD PROFILE, never the work's (compute_provide_dependent): the
             // operation that follows attaches to exactly this request, and the receipt names it as its own.
-            let build = remote_build_provide_on(instance: instance, work: work, op: remote_build_dependency_operation(), isolation: compute_dependency_build_isolation)
+            let build = remote_build_provide_on(instance: instance, provision: provision, op: remote_build_dependency_operation(), isolation: compute_dependency_build_isolation)
             match remote_build_ending_of_provide(r: build) {
               // The operation launches when the build returns, under its own seat term: no second start-by
               // check, so a long build is followed by its operation rather than discarded.
               ServeServed => remote_build_serve_settled(
                 instance: instance,
-                result: remote_build_provide_on(instance: instance, work: work, op: remote_build_work_operation(op: work.operation), isolation: work.isolation),
+                result: remote_build_provide_on(instance: instance, provision: provision, op: remote_build_work_operation(op: work.operation), isolation: work.isolation),
                 join: remote_build_realization_join(work: work, dependency: Present { value: provide_result_identity(r: build) }),
               )
               // The dependency build did not serve: its ending IS the work's answer, identity aside.
