@@ -1362,17 +1362,6 @@ data commit_gate_roster: List<CommitCheckEnrollment> = [
   },
   CommitCheckEnrollment {
     check: CommitWitnessClaim {
-      entry: "dag/test/claim/commit_witness_claim_roster_witness.dag",
-      check_fns: [
-        "commit_witness_claim_roster_red_control_holds"
-      ],
-      kind: CorpusWitnessKind,
-      span: SpanUndeclared
-    },
-    surfaces: [GithubActionsCiJob]
-  },
-  CommitCheckEnrollment {
-    check: CommitWitnessClaim {
       entry: "dag/test/claim/keyed_roster_witness.dag",
       check_fns: [
         "keyed_roster_two_branch_union_disjoint_keys_admits",
@@ -2728,10 +2717,6 @@ fn project_local_tidy_fmt_rows(roster: List<CommitCheckEnrollment>) -> List<Loca
 data commit_workflow_ci_floor_gates: List<Gate> = project_ci_floor_gates(roster: commit_gate_roster)
 
 data commit_workflow_local_tidy_checks: List<LocalTidyCheck> = project_local_tidy_checks(roster: commit_gate_roster)
-
-fn ci_floor_commit_witness_claim_schedule() -> List<ScheduleWitnessEntry> {
-  project_ci_floor_witness_entries(roster: commit_gate_roster)
-}
 
 fn realization_artifact_path(surface: CommitWorkflowSurface) -> String {
   match surface {

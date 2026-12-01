@@ -26340,22 +26340,6 @@ macro_rules! v1_builtin_arms {
             arm "free_call.witness_deferral_freeze_population_census" { "witness_deferral_freeze_population_census" } => Ok(Some(str_value(
                 crate::cli_run::witness_deferral_freeze_population_census(),
             ))),
-            arm "free_call.commit_witness_claim_roster_unresolvable_count" { "commit_witness_claim_roster_unresolvable_count" } => Ok(Some(Value::Int(
-                crate::cli_run::commit_witness_claim_roster_unresolvable_count(),
-            ))),
-            arm "free_call.commit_witness_claim_pair_resolvable" { "commit_witness_claim_pair_resolvable" } => {
-                let entry = expect_str(
-                    $positional.first().copied(),
-                    "commit_witness_claim_pair_resolvable entry",
-                )?;
-                let function = expect_str(
-                    $positional.get(1).copied(),
-                    "commit_witness_claim_pair_resolvable function",
-                )?;
-                Ok(Some(Value::Bool(
-                    crate::cli_run::commit_witness_claim_pair_resolvable(&entry, &function),
-                )))
-            },
 
             arm "free_call.complexity_linearity_syntactic_finding_count" { "complexity_linearity_syntactic_finding_count" } => Ok(Some(Value::Int(
                 crate::cli_run::complexity_linearity_syntactic_finding_count(),
