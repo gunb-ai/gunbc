@@ -100,13 +100,13 @@ pub use crate::v1_std_core::{
     render_span_location, rest_transport_node, service_config_properties, shell_transport_node,
     transport_auth_basic_key, transport_body_key, transport_headers_key, transport_method_key,
     transport_path_key, transport_path_template_key, transport_query_key,
-    transport_response_format_key, transport_stdin_key, transport_tls_key, transport_url_key,
-    type_param_kind_property_name, undeclared_transport_node, unlocated_cause_phrase,
-    variant_node_fields, variant_node_name_at, with_required_cardinality, Cardinality,
-    CompilerDiagnostic, Connective, DeclarationMarker, ErrorNode, ExprData, ExprErrorKind,
-    FieldAccessSpine, InferredNode, InternResult, InternTable, MatchPattern, NewlineIndex, Node,
-    OperationModifier, ParsedModuleItemKind, SpanLocation, StringPart, Token, TokenShape,
-    UnaryOpKind,
+    transport_response_format_key, transport_stdin_file_key, transport_stdin_key,
+    transport_tls_key, transport_url_key, type_param_kind_property_name, undeclared_transport_node,
+    unlocated_cause_phrase, variant_node_fields, variant_node_name_at, with_required_cardinality,
+    Cardinality, CompilerDiagnostic, Connective, DeclarationMarker, ErrorNode, ExprData,
+    ExprErrorKind, FieldAccessSpine, InferredNode, InternResult, InternTable, MatchPattern,
+    NewlineIndex, Node, OperationModifier, ParsedModuleItemKind, SpanLocation, StringPart, Token,
+    TokenShape, UnaryOpKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -10191,6 +10191,7 @@ pub fn parse_shell_binding_body(
         Rc::new(vec![]),
         std::option::Option::None,
         std::option::Option::None,
+        std::option::Option::None,
     )
 }
 
@@ -10199,6 +10200,7 @@ pub fn parse_shell_fields(
     mut __tco_loop_ctx: Rc<ParseContext>,
     mut __tco_loop_argv: Rc<Vec<Rc<Node>>>,
     mut __tco_loop_stdin: Option<Rc<Node>>,
+    mut __tco_loop_stdin_file: Option<Rc<Node>>,
     mut __tco_loop_wall_deadline: Option<Rc<Node>>,
 ) -> Rc<TransportResult> {
     {
@@ -10212,6 +10214,8 @@ pub fn parse_shell_fields(
             #[allow(unused_mut)]
             let mut stdin = __tco_loop_stdin;
             #[allow(unused_mut)]
+            let mut stdin_file = __tco_loop_stdin_file;
+            #[allow(unused_mut)]
             let mut wall_deadline = __tco_loop_wall_deadline;
             tokens = skip_newlines(tokens.clone());
             let span = token_span(token_stream_first(tokens.clone()));
@@ -10224,11 +10228,21 @@ pub fn parse_shell_fields(
             {
                 let minted =
                     mint_parsed_node_identity(ctx.clone(), Rc::new(ParsedExtentAt::CompletedLater));
+                let file_fields = match stdin_file.clone() {
+                    std::option::Option::None => Rc::new(vec![]),
+                    Some(file) => Rc::new(vec![crate::v1_std_core::make_field_init_node(
+                        Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                        transport_stdin_file_key(),
+                        file.clone(),
+                        crate::v1_std_core::no_span(),
+                        crate::v1_std_core::no_span(),
+                    )]),
+                };
                 break Rc::new(TransportResult {
                     transport: crate::v1_std_core::shell_transport_node(
                         minted.identity.clone(),
                         argv.clone(),
-                        Rc::new(vec![]),
+                        file_fields,
                         stdin.clone(),
                         wall_deadline.clone(),
                         span.clone(),
@@ -10299,16 +10313,30 @@ pub fn parse_shell_fields(
                         let __tco_1 = r4.ctx.clone();
                         let __tco_2 = r4.exprs.clone();
                         let __tco_3 = stdin;
-                        let __tco_4 = wall_deadline;
+                        let __tco_4 = stdin_file;
+                        let __tco_5 = wall_deadline;
                         __tco_loop_tokens = __tco_0;
                         __tco_loop_ctx = __tco_1;
                         __tco_loop_argv = __tco_2;
                         __tco_loop_stdin = __tco_3;
-                        __tco_loop_wall_deadline = __tco_4;
+                        __tco_loop_stdin_file = __tco_4;
+                        __tco_loop_wall_deadline = __tco_5;
                         continue;
                     }
                 } else {
-                    if (fname.clone() == transport_stdin_key()) {
+                    if ((fname.clone() == transport_stdin_key())
+                        || (fname.clone() == transport_stdin_file_key()))
+                    {
+                        if ((stdin.clone() != std::option::Option::None)
+                            || (stdin_file.clone() != std::option::Option::None))
+                        {
+                            return Rc::new(TransportResult {
+    transport: dummy.clone(),
+    tokens: r2.tokens.clone(),
+    ctx: ctx.clone(),
+    err: Some(parse_error("a shell transport declares at most one stdin or stdin_file source".to_string(), r.span.clone())),
+});
+                        }
                         let r3 = parse_expr(r2.tokens.clone(), ctx.clone());
                         if has_err(r3.err.clone()) {
                             return Rc::new(TransportResult {
@@ -10323,18 +10351,38 @@ pub fn parse_shell_fields(
                             EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
                             EatResult::EatUnchanged { tokens: _, .. } => r3.tokens.clone(),
                         };
-                        {
-                            let __tco_0 = tokens;
-                            let __tco_1 = r3.ctx.clone();
-                            let __tco_2 = argv;
-                            let __tco_3 = Some(r3.expr.clone());
-                            let __tco_4 = wall_deadline;
-                            __tco_loop_tokens = __tco_0;
-                            __tco_loop_ctx = __tco_1;
-                            __tco_loop_argv = __tco_2;
-                            __tco_loop_stdin = __tco_3;
-                            __tco_loop_wall_deadline = __tco_4;
-                            continue;
+                        if (fname.clone() == transport_stdin_key()) {
+                            {
+                                let __tco_0 = tokens;
+                                let __tco_1 = r3.ctx.clone();
+                                let __tco_2 = argv;
+                                let __tco_3 = Some(r3.expr.clone());
+                                let __tco_4 = std::option::Option::None;
+                                let __tco_5 = wall_deadline;
+                                __tco_loop_tokens = __tco_0;
+                                __tco_loop_ctx = __tco_1;
+                                __tco_loop_argv = __tco_2;
+                                __tco_loop_stdin = __tco_3;
+                                __tco_loop_stdin_file = __tco_4;
+                                __tco_loop_wall_deadline = __tco_5;
+                                continue;
+                            }
+                        } else {
+                            {
+                                let __tco_0 = tokens;
+                                let __tco_1 = r3.ctx.clone();
+                                let __tco_2 = argv;
+                                let __tco_3 = std::option::Option::None;
+                                let __tco_4 = Some(r3.expr.clone());
+                                let __tco_5 = wall_deadline;
+                                __tco_loop_tokens = __tco_0;
+                                __tco_loop_ctx = __tco_1;
+                                __tco_loop_argv = __tco_2;
+                                __tco_loop_stdin = __tco_3;
+                                __tco_loop_stdin_file = __tco_4;
+                                __tco_loop_wall_deadline = __tco_5;
+                                continue;
+                            }
                         }
                     } else {
                         if (fname.clone() == transport_wall_deadline_key()) {
@@ -10375,12 +10423,14 @@ pub fn parse_shell_fields(
                                 let __tco_1 = r3.ctx.clone();
                                 let __tco_2 = argv;
                                 let __tco_3 = stdin;
-                                let __tco_4 = Some(r3.expr.clone());
+                                let __tco_4 = stdin_file;
+                                let __tco_5 = Some(r3.expr.clone());
                                 __tco_loop_tokens = __tco_0;
                                 __tco_loop_ctx = __tco_1;
                                 __tco_loop_argv = __tco_2;
                                 __tco_loop_stdin = __tco_3;
-                                __tco_loop_wall_deadline = __tco_4;
+                                __tco_loop_stdin_file = __tco_4;
+                                __tco_loop_wall_deadline = __tco_5;
                                 continue;
                             }
                         } else {
@@ -10388,7 +10438,7 @@ pub fn parse_shell_fields(
     transport: dummy.clone(),
     tokens: r2.tokens.clone(),
     ctx: ctx.clone(),
-    err: Some(parse_error(v1_rt::concat(v1_rt::concat("transport shell has no field `".to_string(), fname.clone()), "`; the declared fields are `argv`, `stdin` and `wall_deadline`".to_string()), r.span.clone())),
+    err: Some(parse_error(v1_rt::concat(v1_rt::concat("transport shell has no field `".to_string(), fname.clone()), "`; the declared fields are `argv`, `stdin`, `stdin_file` and `wall_deadline`".to_string()), r.span.clone())),
 });
                         }
                     }

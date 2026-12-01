@@ -2,7 +2,7 @@ module v2.compiler.service_realization
 
 import std.fidelity { TransportClass, LocalDirect, ShellLocal, FileBoundary, RestNetwork, InterfaceStub, Unknown }
 import extdeps.ietf.http_semantics { HttpStatusClass, Informational, Successful, Redirection, ClientError, ServerError, http_status_class_digit }
-import extdeps.transports.shell_declared { ShellArgvContract, ShellExitCode, ShellExitNonzero, ShellExitPattern, ShellStringTemplateContract, shell_binding_field_contract, shell_binding_field_of_key, shell_exit_nonzero_spelling, shell_output_channel_of_key }
+import extdeps.transports.shell_declared { ShellArgvContract, ShellExitCode, ShellExitNonzero, ShellExitPattern, ShellStringTemplateContract, ShellFileStdinContract, shell_binding_field_contract, shell_binding_field_of_key, shell_exit_nonzero_spelling, shell_output_channel_of_key }
 import extdeps.transports.rest_declared { RestOtherContract, RestResponseStatus, RestStatusClass, RestStatusCode, RestStringTemplateContract, rest_binding_field_contract, rest_binding_field_of_key }
 import extdeps.transports.file_declared { FileOtherContract, FileStringTemplateContract, file_binding_field_contract, file_binding_field_of_key, file_output_channel_of_key }
 import extdeps.uri_path {
@@ -616,6 +616,7 @@ fn realization_declared_field_refusal(kind: DeclaredTransport, op: Node, key: St
           match shell_binding_field_contract(field: field) {
             ShellArgvContract => shell_argv_refusal(op: op, argv: value)
             ShellStringTemplateContract => transport_string_field_refusal(op: op, value: value)
+            ShellFileStdinContract => realization_refusal(reason: ^service_realization_transport_unmodeled, at: value)
           }
         Absent => realization_refusal(reason: ^service_realization_binding_field_unknown, at: value)
       }
