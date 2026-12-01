@@ -9922,6 +9922,23 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       parent: in_project(project: "remote-build-bandwidth", contribution: "The client stops importing the compile path, so a probe pays for what it reads instead of ~909 modules."),
     ),
     roadmap_node(
+      identity: "rn_01M8QG899089ZVSZQ8495GHG92",
+      id: "remote-build-serve-closure-layer-inversions",
+      owner: "fleet",
+      carriers: carrier(path: "dag/gunbc/compute/remote_build_serve.dag"),
+      line: ticket(t: fields(
+        headline: "The serving request entry's closure reaches the compiler, CI merge admission, BMC intake and GCP estate observation through production modules that read one or two names from each",
+        boundary: "Read on 2026-12-01 for the serve child's resolve (gunbc#17335 thread, lead ruling: file, do not fix). gunbc.compute.remote_build_serve's import closure is 912 modules. Four groups of edges are layer inversions -- a production module on the request path importing a layer it does not own for a value or a renderer: (1) gunbc.compute.unit_bounds -> v2.workflow.bash_emit (bash_emit_stmt, to render the one start-guard statement) and -> v2.extdeps.languages.bash_build, which reach the v2 compiler (v2.compiler.infer, body_lowering_fold, resolve, target_serialize); and unit_bounds -> gunbc.live_deploy.spec for the one value modeled_system_slice_memory_max; (2) extdeps.tools.hostname and extdeps.tools.jq -> v2.std.compilers.lexing, v2.std.compilers.target_model and v2.std.compilers.cli_surface, so an upstream tool's argv model carries the compiler's lexing and target model; (3) gunbc.compute.remote_build -> gunbc.fabric.fabric_executor_class -> gunbc.runner.runner_slot_allocation -> gunbc.ci.ci_failure_class -> gunbc.merge_admission (and on to gunbc.commit_workflow); (4) gunbc.fleet.fleet_known_hosts_anchor -> gunbc.fleet.fleet_host_key_enrollment -> gunbc.fleet.fleet_enrollment -> gunbc.fleet.fleet_machine_unit_binding -> gunbc.machine_intake.mtcollins1_bmc_secure_observation -> gunbc.machine_intake.bmc_secure, and fleet_host_key_enrollment -> gunbc.auth.fleet_convergence_federation -> gunbc.gcp.gcp_estate_observation -> gunbc.assimilate.bmc_token_federation. MEASURED, static import reachability over the tree at 8e09fee97f1: cutting every edge above together takes the closure from 912 to 789 modules; no single edge removes more than 142, because the closure is dense and the compiler is re-reached by other routes. This is NOT the serve child's dominant cost: a trivial function in the same entry pays about 130 s of closure-proportional front end against about 315 s for remote_build_serve_cli, and the per-request recompilation of a revision-fixed program is its own row (the serving entries built once per revision, under serving-binary-built-through-the-compute-provider).",
+        displaced_cost: "Closure-proportional front-end time and resident memory on every resolve of an entry that reaches these modules -- the serve request entry, the remote-build client, the serving converge -- in proportion to the 123 modules the cuts remove of 912, plus every consumer of unit_bounds, remote_build and fleet_known_hosts_anchor that is not on the request path.",
+        first_slice: "unit_bounds: render the start-guard statement without importing v2.workflow.bash_emit, and take the slice memory ceiling from the layer that owns it rather than importing gunbc.live_deploy.spec; re-measure the serve closure.",
+        red_control: "An import-closure claim over gunbc.compute.remote_build_serve that is red while any listed edge stands (v2.compiler.* reachable from unit_bounds; gunbc.merge_admission reachable from remote_build; gunbc.machine_intake.bmc_secure reachable from fleet_known_hosts_anchor), and green after each group's cut; and the static count re-taken at head, which falsifies the row's sizing if it does not move toward 789.",
+        out_of_scope: "Fixing the edges in the change that files this row (ruled 2026-12-01); the per-request recompilation of the serving entries; the remote-build client's own closure, which remote-build-client-closure-cost owns; the seed's front-end cost per module.",
+        handback: "The import-closure claim with its reds, the re-taken module count, and the serve child's [pre-entry] resolve figures before and after.",
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "remote-build-bandwidth", contribution: "The serving request entry stops reaching the compiler, CI merge admission and machine intake through production modules that read one name each."),
+    ),
+    roadmap_node(
       identity: "rn_DOK3VEPFHMW5TMM1DFIFUDAVGW",
       id: "remote-build-served-attempt-host-log-read",
       owner: "fleet",
