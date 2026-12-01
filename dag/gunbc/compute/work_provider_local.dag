@@ -173,7 +173,7 @@ import gunbc.compute.compute_producer_lease {
 import std.measure { kibibyte, Mebibyte, mebibyte, HardwareThreadCount, hardware_thread_count }
 import std.materialization_provider { ArtifactRequest, ComputeWorkRequest, refused_identity_components_text, request_canonical_digest, request_kind, request_judgment_contract, compute_work_binary_output }
 import std.cache_identity { ArtifactKindId }
-import std.content_hash { Sha256Digest, sha256_hex_digest, sha256_hex_of_text }
+import std.content_hash { Sha256Digest, sha256_digest_wire_form, sha256_hex_digest, sha256_hex_of_text }
 import std.judgment_contract { output_compute_work_outcome, output_compute_work_log, output_compute_work_outputs, length_prefixed_encode }
 import std.materialization_ladder {
   Frame, FrameDemand, UnboundedSiblingsFrame, LadderVerdict, RefusedNoProvider,
@@ -4297,7 +4297,7 @@ fn compute_establish_execution_checkout(instance: HostDashboardInstance, commit:
 
 // A previous attempt can leave a writable checkout. Read the declared source from the directory
 // the next seat will use, on its first launch and on a ceiling retry.
-fn compute_prepare_execution_checkout(instance: HostDashboardInstance, commit: String, layout: ComputeLayout, expected: SourceManifestRef, op: WorkOperation, require_existing_checkout: Bool) -> String? {
+fn compute_prepare_execution_checkout(instance: HostDashboardInstance, commit: String, layout: ComputeLayout, expected: Sha256Digest, op: WorkOperation, require_existing_checkout: Bool) -> String? {
   let existing = Filesystem.List(path: layout.checkout)
   if require_existing_checkout && !existing.success {
     return Present { value: concat("the retry could not read its execution checkout: ", existing.error) }
@@ -4312,7 +4312,7 @@ fn compute_prepare_execution_checkout(instance: HostDashboardInstance, commit: S
         SubjectManifestRead { manifest, build_manifest, files: _, toolchain_file: _ } => {
           let observed = match op { BuildGunbcBinaries { profile: _, bins: _ } => build_manifest  _ => manifest }
           if observed == expected { compute_execution_checkout_ignored_refusal(instance: instance, directory: layout.checkout) } else {
-            Present { value: join(["execution checkout manifest ", observed as String, " differs from requested ", expected as String], "") }
+            Present { value: join(["execution checkout manifest ", sha256_digest_wire_form(digest: observed) as String, " differs from requested ", sha256_digest_wire_form(digest: expected) as String], "") }
           }
         }
     }
@@ -4324,7 +4324,7 @@ fn compute_run_leased(
   commit: String,
   layout: ComputeLayout,
   identity: String,
-  expected: SourceManifestRef,
+  expected: Sha256Digest,
   op: WorkOperation,
   dependency: ComputeDependency,
   realization: ComputeRealization,
