@@ -7691,12 +7691,15 @@ fn parsed_file_references_of(
     }
     let module_names = pool_module_names(index);
     let self_module = extract_module_path(&sf.content).unwrap_or_default();
-    index
-        .reference_reading_parses
-        .set(index.reference_reading_parses.get() + 1);
-    let reading =
+    let reading = if let Some(parsed) = index.acquired_syntax.get(&sf.path) {
+        parsed.references(&self_module, &module_names)
+    } else {
+        index
+            .reference_reading_parses
+            .set(index.reference_reading_parses.get() + 1);
         entry_resolve::parsed_file_references(&sf.path, &sf.content, &self_module, &module_names)
-            .map(Rc::new);
+    }
+    .map(Rc::new);
     index
         .parsed_references
         .borrow_mut()
@@ -7712,7 +7715,12 @@ pub(crate) fn reference_reading_parse_control(
 ) -> Result<(usize, usize), String> {
     let files = index.parsed_references.borrow().len();
     let parses = index.reference_reading_parses.get();
-    if parses != files {
+    let expected = if index.acquired_syntax.is_empty() {
+        files
+    } else {
+        0
+    };
+    if parses != expected {
         return Err(format!(
             "ReferenceReadingReparsed: {parses} full parses for {files} files on index generation {} \
              -- a file's reference reading was parsed more than once",
@@ -11928,8 +11936,9 @@ pub struct MultiEntryIndex {
     /// Workspace-relative and as-indexed path → source, over `source_files`. Derived once, for
     /// the same reason as `pool_module_names`: every closure walk looks pulled paths up in it.
     pool_path_lookup: std::cell::OnceCell<Rc<HashMap<String, Rc<v1_compiler_compile::SourceFile>>>>,
-    /// Full parses `parsed_file_references_of` performed on this index. Every one lands in
-    /// `parsed_references`, so this equals that map's size exactly when no file was parsed twice.
+    /// Demand acquisition has already parsed these files in the batch's shared symbol namespace.
+    acquired_syntax: provider_acquire::ParsedSources,
+    /// Full parses performed while deriving reference rows. An acquired index reuses its syntax.
     reference_reading_parses: Cell<usize>,
     /// Each demanded file's full-parse reference reading (`parsed_file_references_of`), refusals
     /// included, keyed by workspace-relative path. Both halves of a file's closure row -- its
@@ -14301,6 +14310,12 @@ fn parse_module_heads_for_pool_census(
     source: Rc<v1_compiler_compile::SourceFile>,
 ) -> Result<(Rc<Node>, Rc<NewlineIndex>), String> {
     note_source_hash(index, &source);
+    if let Some(parsed) = index.acquired_syntax.get(&source.path) {
+        return Ok((
+            v1_compiler_compile::census_heads_module_node(parsed.tree()?),
+            parsed.lines.clone(),
+        ));
+    }
     // One acquisition, not one per walk -- see `cli_run::pool_acquire`.
     let nl_index = pool_acquire::newline_index_for(&source.path, &source.content);
     let current_table = index.intern_table.borrow().clone();
