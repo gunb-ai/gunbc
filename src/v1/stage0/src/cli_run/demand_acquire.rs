@@ -578,6 +578,24 @@ impl DemandAcquisition {
         self.resolve(&module, &source, functions)
     }
 
+    pub(super) fn marked_decls(
+        &self,
+        source: &Rc<SourceFile>,
+        repo_path: &str,
+    ) -> Result<Vec<super::test_marker::TestMarkedDecl>, String> {
+        let parsed = self.frontend.borrow_mut().parse(source);
+        match parsed.tree() {
+            Ok(tree) => Ok(super::test_marker::marked_decls_in_tree(
+                &tree,
+                parsed.lines.clone(),
+                source.content.len(),
+            )),
+            // A malformed body can still have a readable test head. Discover that identity
+            // so its cached full-parse diagnostic reaches the member's outcome.
+            Err(_) => super::test_marker::test_marked_decls(&source.content, repo_path),
+        }
+    }
+
     pub(super) fn select(
         &self,
         scopes: &[super::ClaimSelectionScope],
@@ -1548,6 +1566,24 @@ mod tests {
             );
             fs::remove_dir_all(dir).unwrap();
         }
+    }
+
+    #[test]
+    fn a_bad_test_body_still_has_a_discoverable_head() {
+        let acquisition = DemandAcquisition::for_entry(&[], CustomRootDuplicate::Refuse).unwrap();
+        let source = Rc::new(v1_compiler_compile::SourceFile {
+            path: "bad_body.dag".to_owned(),
+            content: "module fx.bad_body\n\ntest fn observed() -> Bool { true + }\n".to_owned(),
+        });
+        assert!(acquisition
+            .frontend
+            .borrow_mut()
+            .parse(&source)
+            .tree()
+            .is_err());
+        let marked = acquisition.marked_decls(&source, &source.path).unwrap();
+        assert_eq!(marked.len(), 1);
+        assert_eq!(marked[0].name, "observed");
     }
 
     #[test]

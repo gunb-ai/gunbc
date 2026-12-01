@@ -20655,7 +20655,7 @@ fn run_claims(
             discovery.source_indices,
             v1_interpreter::ExecutionMode::Wet,
         );
-        floor_discovery_rows_over_sources(&frame, selected.iter().map(|(_, sf)| sf.as_ref()))
+        floor_discovery_rows_over_sources(&frame, &acquisition, selected.iter().map(|(_, sf)| sf))
             .map_err(|refusal| refusal.rendered())?
     };
     let mut groups: Vec<(&String, &Rc<v1_compiler_compile::SourceFile>, Vec<String>)> = Vec::new();
