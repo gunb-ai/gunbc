@@ -22,8 +22,6 @@ This inventory follows cold calls after claim discovery and selected functions m
 | `namespace_baseline::evaluate_owned_item_in`, `LiveDagIndex::get` via `closure_paths_of` | What value does the revision's named item declare, and which live files make up the comparison closure? | Demand the named entry from the appropriate revision or live tree. Preserve hermetic evaluation, exact declaration ownership and revision-specific source bytes. |
 | `run_typed_graph_exclusive_bytes_floor_subject` | How many bytes does each class own in the floor's strictly prepared subject? | Retain preparation of the floor's actual subject. The measurement must use the same gate seeds, exclusions and observation point as the floor. |
 
-The native product key now consumes the source snapshots held by the prepared emission, including generated providers.
-
 The shared pool enters through `try_process_shared_index_for_pool`. The strict wrapper `try_process_shared_index`, the fatal wrapper `process_shared_index_or_refuse`, and `resolve_entry_graph_shared` feed it. `try_index_for_run_or_owned_pool` selects the live shared pool or an owned one. The primary-precedence and owned constructors are included above because callers can take those routes on different inputs.
 
 The per-root `tree_census_nodes` seeds the files beneath that root and follows import adjacency. `primary_root_subject_closure` also follows qualified and bare references to a fixed point. The comment on `tree_bare_census_for_root` claims the two have gate parity by construction. Import adjacency alone does not establish that parity. Revisit `closure_name_census` and `tree_symbol_index_memo` with the last consumer of each population.
@@ -37,4 +35,4 @@ git grep -nE '(try_process_shared_index(_for_pool)?|process_shared_index_or_refu
 git grep -nE 'tree_census_nodes|closure_name_census|tree_symbol_index_memo|primary_root_subject_closure' -- ':(glob)src/v1/stage0/src/**/*.rs'
 ```
 
-The claim command resolves unknown exact labels by module layout, resolves discovery on its own closure, and resolves each selected entry on its settled closure. The pool remains a concrete cost in the native product key even when measurements of a warm process show no new walk.
+The claim command resolves unknown exact labels by module layout, resolves discovery on its own closure, and resolves each selected entry on its settled closure. For a native entry, `native_product_cache::derive_key` hashes the source snapshots held by the prepared emission, including generated providers.
