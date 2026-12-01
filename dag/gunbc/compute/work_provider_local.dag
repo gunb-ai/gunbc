@@ -557,8 +557,7 @@ fn compute_resolve_worktree_subject(instance: HostDashboardInstance, worktree: S
 
 // THE CLEAN-TREE ADAPTER (option A of the PR 2 ruling): the commit is checked out detached into a
 // throwaway directory unique to the call (named for its tree, made by mktemp -d), that directory is hashed by the same capture, and the
-// directory is removed. The identity-keyed checkout the run uses later comes from the same commit, so
-// the bytes hashed are the bytes that run. KNOWN DUPLICATE MATERIALIZATION: the provider checks the
+// directory is removed. Before launch the provider compares the execution checkout to that manifest. KNOWN DUPLICATE MATERIALIZATION: the provider checks the
 // commit out twice. Its dissolution trigger is PR 5's executor extraction, which computes identity
 // from the executor's own single materialization (recorded on
 // gunbc.plans.durable_work_program_boundaries).
@@ -2542,7 +2541,7 @@ fn compute_run_opened(
   term_expires_at: EpochSecs,
 ) -> ProvideResult {
   let granted = work_class_grant_amount(g: grant)
-  let attempt = compute_run_leased(instance: instance, commit: commit, layout: layout, identity: identity, op: op, dependency: dependency, realization: realization, granted: granted, grant_was_ceiling: work_class_grant_is_ceiling(g: grant), opened: opened, expires_at: expires_at)
+  let attempt = compute_run_leased(instance: instance, commit: commit, layout: layout, identity: identity, expected: subject.manifest, op: op, dependency: dependency, realization: realization, granted: granted, grant_was_ceiling: work_class_grant_is_ceiling(g: grant), opened: opened, expires_at: expires_at)
   if !compute_attempt_retries_at_ceiling(grant: grant, attempt: attempt) {
     compute_run_and_settle(instance: instance, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, grant: grant, attempt: attempt, reference: reference, reservation: reservation)
   } else {
@@ -2626,8 +2625,8 @@ fn compute_run_ceiling_retry(
       compute_refused_before_launch(identity: identity, subject: subject, op: op, layout: layout, reservation: reservation, detail: d)
     AttemptGateReady { record: rec, generation: g } => {
       let retry = compute_run_leased(
-        instance: instance, commit: commit, layout: layout, identity: identity, op: op, dependency: dependency, realization: realization,
-        granted: work_class_grant_amount(g: grant), grant_was_ceiling: true, opened: AttemptGateReady { record: rec, generation: g }, expires_at: expires_at)
+        instance: instance, commit: commit, layout: layout, identity: identity, expected: subject.manifest, op: op, dependency: dependency, realization: realization,
+        granted: work_class_grant_amount(g: grant), grant_was_ceiling: true, opened: AttemptGateReady { record: rec, generation: g }, expires_at: expires_at, require_existing_checkout: true)
       compute_run_and_settle(instance: instance, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, grant: grant, attempt: retry, reference: reference, reservation: reservation)
     }
   }
@@ -2997,6 +2996,7 @@ fn compute_unreleased_record(
       "the seat for ", reference as String, " is STILL CHARGED and this provider has no way to discharge it: ",
       unit_termination_wire(t: termination), ". ", compute_release_wire(r: returned),
       ". The work itself ended ", work_outcome_ending(o: outcome),
+      match outcome { WorkRefusedByInfrastructure { identity: _, cause } => concat(": ", work_refusal_detail(r: cause))  _ => "" },
       " and any declared outputs are in the store. ", compute_stuck_reservation_remedy,
     ], ""),
   }
@@ -4149,11 +4149,57 @@ fn compute_peak_sample_wire(instance: HostDashboardInstance, identity: String, o
   ], "")
 }
 
+// The manifest deliberately excludes ignored files. A private execution checkout must also
+// be free of ignored inputs left by an earlier invocation (including ignored build outputs).
+// Git's -t prefix makes even a whitespace-only name visible on the text transport.
+fn compute_execution_checkout_ignored_refusal(instance: HostDashboardInstance, directory: String) -> String? {
+  match compute_exec(program: compute_program(instance: instance, cap: GitWorkspaceCapability), workdir: directory,
+    args: ["ls-files", "-t", "--others", "--ignored", "--exclude-standard", "--directory"]) {
+    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+      Present { value: join(["git could not inspect ignored execution inputs (exit ", to_string(value: exit_code), "): ", stderr], "") }
+    ComputeExecOk { stdout, stderr: _ } =>
+      if stdout == "" { none } else { Present { value: concat("execution checkout contains ignored inputs: ", stdout) } }
+  }
+}
+
+// A previous attempt can leave a writable checkout. Read the declared source from the directory
+// the next seat will use, on its first launch and on a ceiling retry.
+fn compute_prepare_execution_checkout(instance: HostDashboardInstance, commit: String, directory: String, expected: SourceManifestRef, op: WorkOperation, require_existing_checkout: Bool) -> String? {
+  let existing = Filesystem.List(path: directory)
+  if require_existing_checkout && !existing.success {
+    return Present { value: concat("the retry could not read its execution checkout: ", existing.error) }
+  }
+  let checkout = if existing.success {
+    ComputeExecOk { stdout: "", stderr: "" }
+  } else {
+    compute_exec(
+      program: compute_program(instance: instance, cap: GitWorkspaceCapability),
+      workdir: instance.repo_root as String,
+      args: shape_git_worktree_add_detached_argv(path: directory as FilePath, commit: commit as GitRef),
+    )
+  }
+  match checkout {
+    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+      Present { value: join(["git worktree add exited ", to_string(value: exit_code), ": ", stderr], "") }
+    ComputeExecOk { stdout: _, stderr: _ } =>
+      match compute_directory_manifest(instance: instance, directory: directory) {
+        SubjectManifestRefused { detail } => Present { value: detail }
+        SubjectManifestRead { manifest, build_manifest, files: _, toolchain_file: _ } => {
+          let observed = match op { BuildGunbcBinaries { profile: _, bins: _ } => build_manifest  _ => manifest }
+          if observed == expected { compute_execution_checkout_ignored_refusal(instance: instance, directory: directory) } else {
+            Present { value: join(["execution checkout manifest ", observed as String, " differs from requested ", expected as String], "") }
+          }
+        }
+      }
+  }
+}
+
 fn compute_run_leased(
   instance: HostDashboardInstance,
   commit: String,
   layout: ComputeLayout,
   identity: String,
+  expected: SourceManifestRef,
   op: WorkOperation,
   dependency: ComputeDependency,
   realization: ComputeRealization,
@@ -4161,25 +4207,16 @@ fn compute_run_leased(
   grant_was_ceiling: Bool,
   opened: AttemptGate,
   expires_at: EpochSecs,
+  require_existing_checkout: Bool = false,
 ) -> ComputeAttempt {
-  let existing = Filesystem.List(path: layout.checkout)
-  let checkout = if existing.success {
-    ComputeExecOk { stdout: "", stderr: "" }
-  } else {
-    compute_exec(
-      program: compute_program(instance: instance, cap: GitWorkspaceCapability),
-      workdir: instance.repo_root as String,
-      args: shape_git_worktree_add_detached_argv(path: layout.checkout as FilePath, commit: commit as GitRef),
-    )
-  }
-  match checkout {
-    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+  match compute_prepare_execution_checkout(instance: instance, commit: commit, directory: layout.checkout, expected: expected, op: op, require_existing_checkout: require_existing_checkout) {
+    Present { value: detail } =>
       ComputeAttempt {
-        outcome: WorkRefusedByInfrastructure { identity: identity, cause: CheckoutUnavailable { detail: join(["git worktree add exited ", to_string(value: exit_code), ": ", stderr], "") } },
+        outcome: WorkRefusedByInfrastructure { identity: identity, cause: CheckoutUnavailable { detail: detail } },
         summary: compute_unspawned_summary(),
         gate: opened,
       }
-    ComputeExecOk { stdout: _, stderr: _ } =>
+    Absent =>
       match compute_begin_launch(instance: instance, gate: opened) {
         AttemptGateRefused { detail: d } =>
           ComputeAttempt { outcome: WorkCancelled { identity: identity, detail: d }, summary: compute_unspawned_summary(), gate: AttemptGateRefused { detail: d } }
