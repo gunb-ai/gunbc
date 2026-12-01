@@ -2,9 +2,12 @@ module test.claim.harness_session_recovery_witness
 
 import std.types { Bool, String, List, Int, NonEmptyStr, EpochSecs }
 import gunbc.systemd_unit_invocation_liveness { HolderLivenessUnobservable }
-import std.algebra { length }
+import std.algebra { bag_eq, length }
 import std.optional { Present, Absent }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.node { Symbol }
+import v2.std.node_reflection { coproduct_nullary_inhabitants }
 import extdeps.http.header_dump { HeaderDumpRead }
 import gunbc.harness.harness_turn { HarnessPostOutcome, harness_post_drew_no_response, harness_request_pending_cause, harness_route_is_fleet_engine }
 import gunbc.harness.harness_transport_retry_policy { harness_transport_retry_policy_now, transport_retry_next_delivery_at }
@@ -15,7 +18,7 @@ import gunbc.harness.harness_session_recovery {
   harness_unexplained_refusal, session_messages_validation, session_conversation_from_request, session_conversation_messages,
   session_event_recovery_needed, session_event_resumed, session_recovery_of_events, session_resume_bound,
   SessionLifecycleEventType, LifecycleRecoveryNeeded, LifecycleResumed, LifecycleRequestPending, LifecycleRequestRedelivered,
-  session_lifecycle_event_types, session_lifecycle_event_type_word, session_lifecycle_event_type_of_word,
+  session_lifecycle_event_types, session_lifecycle_event_type_word, session_lifecycle_event_type_spelled,
 }
 import gunbc.harness.harness_hosted_route { BackendAdmittedBySeat, BackendAdmittedByOperatorEndpoint }
 import gunbc.roadmap.roadmap_attempt_continuation {
@@ -663,15 +666,13 @@ test fn legacy_claim_request_pending_round_number_is_not_read_as_capacity_status
   })
 }
 
-// EVERY LIFECYCLE VARIANT THE HARNESS CAN WRITE IS ONE THE PROVIDER READER ADMITS, through the one set.
-// witness_lifecycle_line is an exhaustive match over SessionLifecycleEventType returning that variant's REAL
-// writer output, so a fifth variant does not compile here until it has a line; witness_lifecycle_variants
-// then carries it, and the set comparison fails while gunbc.harness.harness_session_recovery
-// session_lifecycle_event_types omits it. For each variant: its written line classifies as
-// HarnessSessionRecoveryNotice in gunbc.roadmap.roadmap_provider_events, and its word decodes back to it
-// through session_lifecycle_event_type_of_word. The control is an unfamiliar turn.* type, which still refuses.
-// (The set is authored because the substrate cannot yet enumerate a closed type's variants; this claim is
-// the wall until it can.)
+// EVERY LIFECYCLE VARIANT THE HARNESS CAN WRITE IS ONE BOTH READERS ADMIT. The variants come from
+// reflection over SessionLifecycleEventType, never from a list spelled here, so a variant added to the type
+// reaches this claim with no edit here beyond its writer line (witness_lifecycle_line is an exhaustive
+// match). The claim fails when gunbc.harness.harness_session_recovery session_lifecycle_event_types omits
+// or repeats a variant, when a variant's REAL written line is not HarnessSessionRecoveryNotice in
+// gunbc.roadmap.roadmap_provider_events or does not decode back to that variant, and when reflection
+// refuses or is empty. The control is an unfamiliar turn.* type, which still refuses.
 fn witness_lifecycle_line(t: SessionLifecycleEventType) -> String {
   match t {
     LifecycleRecoveryNeeded => needed_line(round: 3)
@@ -681,10 +682,12 @@ fn witness_lifecycle_line(t: SessionLifecycleEventType) -> String {
   }
 }
 
-data witness_lifecycle_variants: List<SessionLifecycleEventType> = [LifecycleRecoveryNeeded, LifecycleResumed, LifecycleRequestPending, LifecycleRequestRedelivered]
+fn witness_lifecycle_discriminant(value: SessionLifecycleEventType) -> Symbol {
+  discriminant(v: value)
+}
 
-fn lifecycle_words(ts: List<SessionLifecycleEventType>) -> String {
-  join(ts |> map(t => session_lifecycle_event_type_word(t: t)), ",")
+fn lifecycle_words(ts: List<SessionLifecycleEventType>) -> List<String> {
+  ts |> map(t => session_lifecycle_event_type_word(t: t))
 }
 
 fn lifecycle_variant_is_read(t: SessionLifecycleEventType) -> Bool {
@@ -692,7 +695,7 @@ fn lifecycle_variant_is_read(t: SessionLifecycleEventType) -> Bool {
     ProviderEventObserved { kind: HarnessSessionRecoveryNotice } => true
     _ => false
   }
-  let decoded = match session_lifecycle_event_type_of_word(word: session_lifecycle_event_type_word(t: t)) {
+  let decoded = match session_lifecycle_event_type_spelled(spelled: w => string_contains(s: witness_lifecycle_line(t: t), pattern: join(["\"type\":\"", w, "\""], ""))) {
     Present { value: d } => session_lifecycle_event_type_word(t: d) == session_lifecycle_event_type_word(t: t)
     Absent => false
   }
@@ -704,11 +707,19 @@ test fn every_lifecycle_variant_is_written_and_read_through_the_one_set() -> Boo
     ProviderEventLineRefused { reason: _ } => true
     _ => false
   }
-  lifecycle_words(ts: witness_lifecycle_variants) == lifecycle_words(ts: session_lifecycle_event_types)
-    && count(witness_lifecycle_variants |> filter(t => !lifecycle_variant_is_read(t: t))) == 0
-    && unfamiliar_refuses
-    && (match session_lifecycle_event_type_of_word(word: "turn.request_parked") {
-      Present { value: _ } => false
-      Absent => true
-    })
+  let unfamiliar_undecoded = match session_lifecycle_event_type_spelled(spelled: w => w == "turn.request_parked") {
+    Present { value: _ } => false
+    Absent => true
+  }
+  let conforms = match coproduct_nullary_inhabitants(
+    type_name: ^SessionLifecycleEventType,
+    discriminant_of: witness_lifecycle_discriminant
+  ) {
+    Accepted { value: variants, diagnostics: _ } =>
+      count(variants) > 0
+        && bag_eq(xs: lifecycle_words(ts: variants), ys: lifecycle_words(ts: session_lifecycle_event_types), eq: (a, b) => a == b)
+        && count(variants |> filter(t => !lifecycle_variant_is_read(t: t))) == 0
+    Rejected { diagnostics: _ } => false
+  }
+  conforms && unfamiliar_refuses && unfamiliar_undecoded
 }

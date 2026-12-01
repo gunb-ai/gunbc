@@ -15,7 +15,7 @@ import extdeps.languages.json.grammar {
   json_text_skip_ws,
   json_text_starts_with_at,
 }
-import gunbc.harness.harness_session_recovery { SessionLifecycleEventType, session_lifecycle_event_type_word, session_lifecycle_event_types }
+import gunbc.harness.harness_session_recovery { session_lifecycle_event_type_spelled }
 import gunbc.harness.harness_tool_kind {
   HarnessTool, RunCommandTool, ReadFileTool, WriteFileTool, EditFileTool, ValidateWorktreeTool,
   WaitJobsTool, ReadJobOutputTool, KillJobTool,
@@ -74,7 +74,7 @@ type ProviderItemActivity
 // refused (gunbc.harness.harness_turn). The phase fold leaves the provider state unchanged on the
 // non-terminal pair; turn.placement_waiting, the worker announcing that it is waiting in line for a
 // serving seat before any provider call (gunbc.harness.harness_cli harness_bind_seat_waiting); and the session-lifecycle
-// events (gunbc.harness.harness_session_recovery session_lifecycle_event_types: turn.recovery_needed, turn.resumed, turn.request_pending, turn.request_redelivered), non-terminal notices the provider
+// events (gunbc.harness.harness_session_recovery SessionLifecycleEventType), non-terminal notices the provider
 // phase leaves unchanged -- the continuation reads them from the same stream through session_recovery_of_events, so
 // refusing them here refused the whole stream (an unknown line refuses the parse) while the recovery reader needed them. Before these arms the whole stream was refused at such a line as an unknown
 // event type, so a live harness attempt rendered as "Agent evidence refused" with no strip
@@ -480,12 +480,15 @@ fn provider_item_activity_label(activity: ProviderItemActivity) -> String {
 }
 
 // EVERY SESSION-LIFECYCLE EVENT IS A NON-TERMINAL NOTICE, and which types those are is the harness's one
-// vocabulary (gunbc.harness.harness_session_recovery session_lifecycle_event_types), never a list spelled
+// decoder (gunbc.harness.harness_session_recovery session_lifecycle_event_type_spelled), never a list spelled
 // here: the two arms this replaced named turn.recovery_needed and turn.resumed, so when the harness gained
 // turn.request_pending and turn.request_redelivered this reader refused the whole stream at the first one,
 // and a re-delivered round that completed never read terminal, so no capture was owed.
 fn provider_line_is_session_lifecycle_event(raw: String) -> Bool {
-  count(session_lifecycle_event_types |> filter(t => codex_line_has_top_level_type(raw: raw, event_type: session_lifecycle_event_type_word(t: t)))) > 0
+  match session_lifecycle_event_type_spelled(spelled: w => codex_line_has_top_level_type(raw: raw, event_type: w)) {
+    Present { value: _ } => true
+    Absent => false
+  }
 }
 
 fn classify_provider_event_line(raw: String) -> ProviderEventLineDisposition {
