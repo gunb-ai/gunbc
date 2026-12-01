@@ -1,0 +1,247 @@
+module gunbc.heal_round_start
+
+import std.types { String, Int, NonEmptyStr, FilePath, Secret, CommitSha, GitRef }
+import std.process { ProcessExit, ExitSuccess, exit_failure }
+import std.optional { Present, Absent }
+import std.algebra { trim }
+import extdeps.shell
+import extdeps.git
+import extdeps.git.inspect
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.github.commits { CommitDetail, CommitAccount }
+import extdeps.transports.rest { RestAnswered, RestRefused, rest_refusal_text }
+import extdeps.languages.json.emit { json_kv, json_string, json_object, serialize_json, JsonValue }
+import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text }
+import gunbc.repository { gunbc_repository }
+import gunbc.heal_publication_boundary { HealPublicationRefusal, candidate_commit_member, candidate_nonempty_member, CandidateTextFound, CandidateTextRefused, heal_publication_refusal_detail }
+import gunbc.heal_generation {
+  HealCommitObservation, HealHeadLineage, HeadLineageRefused, HeadStartsGenerations, HeadCarriesGeneration, heal_head_lineage,
+  HealGenerationProvenance, admit_heal_round_start, HealStartsFromBase, HealResumesFromHead, HealRoundStartRefused, HealRoundStart,
+  HealRoundVerdict, decode_heal_round_verdict, HealRoundVerdictDecoded, HealRoundVerdictUnknown, HealCompletedRound
+}
+
+data heal_round_start_path: String = "target/heal-round-start.json"
+data heal_round_verdict_path: String = "target/heal-round-verdict.json"
+data heal_round_start_token_env: NonEmptyStr = "GITHUB_TOKEN"
+data heal_round_start_base_env: NonEmptyStr = "HEAL_BASE_MIRROR_COMMIT"
+
+fn optional_text(text: String?) -> String {
+  match text {
+    Absent => ""
+    Present { value: t } => t
+  }
+}
+
+fn account_login(account: CommitAccount?) -> String {
+  match account {
+    Absent => ""
+    Present { value: a } => optional_text(text: a.login)
+  }
+}
+
+fn account_type(account: CommitAccount?) -> String {
+  match account {
+    Absent => ""
+    Present { value: a } => optional_text(text: a.type)
+  }
+}
+
+fn heal_commit_observation(detail: CommitDetail) -> HealCommitObservation {
+  HealCommitObservation {
+    sha: detail.sha as String,
+    author_login: account_login(account: detail.author),
+    author_type: account_type(account: detail.author),
+    committer_login: account_login(account: detail.committer),
+    signature_verified: detail.commit.verification.verified,
+    parents: map(detail.parents, p => p.sha as String),
+    message: detail.commit.message
+  }
+}
+
+fn observe_head_lineage_wet(token: Secret, owner: String, repo: String, head: String) -> HealHeadLineage {
+  match github.Commits.Get(auth_token: token, owner: owner, repo: repo, ref: head) {
+    RestRefused { refusal } => HeadLineageRefused { cause: join(["HealHeadCommitUnreadable: ", head, ": ", rest_refusal_text(o: refusal)], "") }
+    RestAnswered { answer: read } =>
+      if (read.detail.sha as String) != head {
+        HeadLineageRefused { cause: join(["HealHeadCommitDisagreed: asked for ", head, ", answered ", read.detail.sha as String], "") }
+      } else {
+        heal_head_lineage(c: heal_commit_observation(detail: read.detail))
+      }
+  }
+}
+
+type GitReading
+  = GitReadingFound { sha: String }
+  | GitReadingRefused { cause: String }
+
+fn source_head_behind(root: String, head: String, lineage: HealHeadLineage) -> GitReading {
+  match lineage {
+    HeadLineageRefused { cause } => GitReadingRefused { cause: cause }
+    HeadStartsGenerations => GitReadingFound { sha: head }
+    HeadCarriesGeneration { generation, provenance: _ } => {
+      let target = join([head, "~", to_string(generation)], "")
+      let read = git.Core.RevParseInRepo(repo: root as FilePath, target: target as GitRef)
+      if read.exit_code != 0 {
+        GitReadingRefused { cause: join(["HealResumeSourceHeadUnreadable: ", target, ": ", read.stderr], "") }
+      } else {
+        GitReadingFound { sha: trim(s: read.revision) }
+      }
+    }
+  }
+}
+
+fn heal_round_start_json(head: String, seed: String, generation: Int, provenance: HealGenerationProvenance) -> String {
+  serialize_json(v: json_object(members: [
+    json_kv(key: "head", value: json_string(s: head)),
+    json_kv(key: "seed", value: json_string(s: seed)),
+    json_kv(key: "generation", value: json_string(s: to_string(generation))),
+    json_kv(key: "source_head", value: json_string(s: provenance.source_head as String)),
+    json_kv(key: "base_mirror", value: json_string(s: provenance.base_mirror as String))
+  ]))
+}
+
+fn write_heal_round_start(head: String, start: HealRoundStart) -> ProcessExit {
+  match start {
+    HealRoundStartRefused { cause } => exit_failure(reason: cause)
+    HealStartsFromBase { provenance } =>
+      write_heal_round_start_text(text: heal_round_start_json(head: head, seed: "base-mirror", generation: 0, provenance: provenance))
+    HealResumesFromHead { generation, provenance } =>
+      write_heal_round_start_text(text: heal_round_start_json(head: head, seed: "head", generation: generation, provenance: provenance))
+  }
+}
+
+fn write_heal_round_start_text(text: String) -> ProcessExit {
+  let w = Filesystem.Write(path: heal_round_start_path, content: text)
+  if w.success { ExitSuccess } else { exit_failure(reason: join(["HealRoundStartUnwritten: ", heal_round_start_path, ": ", w.error], "")) }
+}
+
+fn heal_round_start_over(root: String, base: String, head: String, lineage: HealHeadLineage) -> ProcessExit {
+  let fork = git.Inspect.MergeBase(repository_path: root, left: base as GitRef, right: head as GitRef)
+  if !fork.success {
+    exit_failure(reason: join(["HealRoundForkPointUnreadable: ", base, " and ", head, ": ", fork.stderr], ""))
+  } else {
+    match source_head_behind(root: root, head: head, lineage: lineage) {
+      GitReadingRefused { cause } => exit_failure(reason: cause)
+      GitReadingFound { sha } =>
+        write_heal_round_start(
+          head: head,
+          start: admit_heal_round_start(head: head, lineage: lineage, source_head_observed: sha, base_mirror_observed: trim(s: fork.sha as String))
+        )
+    }
+  }
+}
+
+fn required_start_env(name: NonEmptyStr) -> String {
+  match shell.Env.Get(name: name).value {
+    Absent => ""
+    Present { value: raw } => trim(s: raw)
+  }
+}
+
+fn heal_round_start_wet() -> ProcessExit {
+  let removed = shell.Remove.RecursiveForce(path: heal_round_verdict_path as FilePath)
+  let cleared = shell.Remove.RecursiveForce(path: heal_round_start_path as FilePath)
+  let token = required_start_env(name: heal_round_start_token_env)
+  let base = required_start_env(name: heal_round_start_base_env)
+  let head = git.Inspect.HeadCommitIn(repository_path: ".")
+  if !removed.success || !cleared.success {
+    exit_failure(reason: "HealRoundStartStale: an earlier round's receipts could not be removed")
+  } else if token == "" || base == "" {
+    exit_failure(reason: "HealRoundStartContextUnreadable: GITHUB_TOKEN and HEAL_BASE_MIRROR_COMMIT must both be set")
+  } else if !head.success {
+    exit_failure(reason: concat("HealRoundStartContextUnreadable: the checked-out head did not resolve: ", head.stderr))
+  } else {
+    let sha = trim(s: head.sha)
+    heal_round_start_over(
+      root: ".",
+      base: base,
+      head: sha,
+      lineage: observe_head_lineage_wet(token: token as Secret, owner: gunbc_repository.owner, repo: gunbc_repository.name, head: sha)
+    )
+  }
+}
+
+type HealCompletedRoundRead
+  = HealCompletedRoundFound { round: HealCompletedRound }
+  | HealCompletedRoundRefused { cause: String }
+
+type ReceiptDocument
+  = ReceiptDocumentFound { doc: JsonValue }
+  | ReceiptDocumentRefused { cause: String }
+
+fn read_receipt(path: String) -> ReceiptDocument {
+  let read = Filesystem.Read(path: path)
+  if !read.success {
+    ReceiptDocumentRefused { cause: join(["HealRoundReceiptMissing: ", path, ": ", read.error], "") }
+  } else {
+    match parse_json_document(s: read.content) {
+      JsonDocumentUnreadable { gap } => ReceiptDocumentRefused { cause: join(["HealRoundReceiptUnreadable: ", path, " is ", json_document_gap_text(gap: gap)], "") }
+      JsonDocumentParsed { value: doc } => ReceiptDocumentFound { doc: doc }
+    }
+  }
+}
+
+fn receipt_refused(refusal: HealPublicationRefusal) -> HealCompletedRoundRead {
+  HealCompletedRoundRefused { cause: concat("HealRoundReceiptUnreadable: ", heal_publication_refusal_detail(r: refusal)) }
+}
+
+fn read_heal_completed_round(head: String) -> HealCompletedRoundRead {
+  match read_receipt(path: heal_round_start_path) {
+    ReceiptDocumentRefused { cause } => HealCompletedRoundRefused { cause: cause }
+    ReceiptDocumentFound { doc: start } =>
+      match read_receipt(path: heal_round_verdict_path) {
+        ReceiptDocumentRefused { cause } => HealCompletedRoundRefused { cause: cause }
+        ReceiptDocumentFound { doc: verdict } => heal_completed_round(head: head, start: start, verdict: verdict)
+      }
+  }
+}
+
+fn heal_completed_round(head: String, start: JsonValue, verdict: JsonValue) -> HealCompletedRoundRead {
+  match candidate_commit_member(v: start, key: "head") {
+    CandidateTextRefused { refusal } => receipt_refused(refusal: refusal)
+    CandidateTextFound { text: start_head } =>
+      match candidate_commit_member(v: verdict, key: "head") {
+        CandidateTextRefused { refusal } => receipt_refused(refusal: refusal)
+        CandidateTextFound { text: verdict_head } =>
+          if start_head != head || verdict_head != head {
+            HealCompletedRoundRefused { cause: join(["HealRoundReceiptHeadDisagreed: checked out ", head, ", started at ", start_head, ", judged ", verdict_head], "") }
+          } else {
+            heal_completed_round_of_head(start: start, verdict: verdict)
+          }
+      }
+  }
+}
+
+fn heal_completed_round_of_head(start: JsonValue, verdict: JsonValue) -> HealCompletedRoundRead {
+  match candidate_nonempty_member(v: start, key: "generation") {
+    CandidateTextRefused { refusal } => receipt_refused(refusal: refusal)
+    CandidateTextFound { text: generation_text } =>
+      match parse_int(s: generation_text) {
+        Absent => HealCompletedRoundRefused { cause: concat("HealRoundReceiptUnreadable: generation is not decimal: ", generation_text) }
+        Present { value: generation } =>
+          match candidate_commit_member(v: start, key: "source_head") {
+            CandidateTextRefused { refusal } => receipt_refused(refusal: refusal)
+            CandidateTextFound { text: source_head } =>
+              match candidate_commit_member(v: start, key: "base_mirror") {
+                CandidateTextRefused { refusal } => receipt_refused(refusal: refusal)
+                CandidateTextFound { text: base_mirror } =>
+                  match candidate_nonempty_member(v: verdict, key: "verdict") {
+                    CandidateTextRefused { refusal } => receipt_refused(refusal: refusal)
+                    CandidateTextFound { text: wire } =>
+                      match decode_heal_round_verdict(wire: wire) {
+                        HealRoundVerdictUnknown { wire: unknown } => HealCompletedRoundRefused { cause: concat("HealRoundVerdictUnknown: ", unknown) }
+                        HealRoundVerdictDecoded { verdict: decoded } =>
+                          HealCompletedRoundFound {
+                            round: HealCompletedRound {
+                              prior_generation: generation,
+                              provenance: HealGenerationProvenance { source_head: source_head as CommitSha, base_mirror: base_mirror as CommitSha },
+                              verdict: decoded
+                            }
+                          }
+                      }
+                  }
+              }
+          }
+      }
+  }
+}

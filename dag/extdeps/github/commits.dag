@@ -3,7 +3,7 @@ import std.types { Bearer }
 
 import extdeps.github.github { default_api_base, default_per_page }
 import extdeps.github.errors { GitHubErrorShape }
-import std.types { String, Int, CommitSha, NonEmptyStr, Timestamp, List }
+import std.types { String, Int, Bool, CommitSha, NonEmptyStr, Timestamp, List }
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import extdeps.uri { Uri, Https }
@@ -49,13 +49,27 @@ type CommitSignature {
   date: Timestamp
 }
 
+type CommitVerification {
+  verified: Bool
+  reason: String
+}
+
 type CommitMeta {
   committer: CommitSignature
+  message: String
+  verification: CommitVerification
+}
+
+type CommitAccount {
+  login: String?
+  type: String?
 }
 
 type CommitDetail {
   sha: CommitSha
   commit: CommitMeta
+  author: CommitAccount?
+  committer: CommitAccount?
   parents: List<CommitParentRef>
 }
 
