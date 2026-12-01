@@ -2589,14 +2589,10 @@ fn compute_run_opened(
                 compute_refused_after_open(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: retry_opened, cause: HostBelowMemoryFloor { requested: rq, available: av })
               ComputeReservationRefused { detail: d } =>
                 compute_refused_after_open(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: retry_opened, cause: ComputeCapacityLedgerUnavailable { detail: d })
-              ComputeReserved { grant: retry_lease, partition: _, amount: _, store: _ } => {
-                let retry = compute_run_ceiling_retry(instance: instance, commit: commit, layout: layout, identity: identity,
-                  expected: subject.manifest, op: op, dependency: dependency, realization: realization, granted: work_class_grant_amount(g: retry_grant),
-                  opened: retry_opened, expires_at: retry_lease.expires_at)
-                compute_run_and_settle(instance: instance, materialization: materialization, commit: commit, layout: layout,
-                  identity: identity, subject: subject, op: op, dependency: dependency, grant: retry_grant, attempt: retry,
-                  reference: retry_reference, reservation: retry_reservation)
-              }
+              ComputeReserved { grant: retry_lease, partition: _, amount: _, store: _ } =>
+                compute_run_ceiling_retry(
+                  instance: instance, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op,
+                  dependency: dependency, realization: realization, grant: retry_grant, reference: retry_reference, reservation: retry_reservation, opened: retry_opened, expires_at: retry_lease.expires_at)
             }
           }
         },
@@ -2605,13 +2601,35 @@ fn compute_run_opened(
   }
 }
 
-// The retry uses the first attempt's checkout. A missing checkout is evidence of loss.
-fn compute_run_ceiling_retry(instance: HostDashboardInstance, commit: String, layout: ComputeLayout, identity: String,
-  expected: SourceManifestRef, op: WorkOperation, dependency: ComputeDependency, realization: ComputeRealization,
-  granted: Kibibyte, opened: AttemptGate, expires_at: EpochSecs) -> ComputeAttempt {
-  compute_run_leased(instance: instance, commit: commit, layout: layout, identity: identity, expected: expected, op: op,
-    dependency: dependency, realization: realization, granted: granted, grant_was_ceiling: true, opened: opened,
-    expires_at: expires_at, require_existing_checkout: true)
+// THE RETRY GOES THROUGH THE SAME GATE: open under its own reference, check out, ASK, spawn. A
+// refused open returns the ceiling seat unused, exactly as a first attempt's refusal does, and the
+// retry itself is never retried -- its grant is the ceiling.
+fn compute_run_ceiling_retry(
+  instance: HostDashboardInstance,
+  materialization: ComputeMaterialization,
+  commit: String,
+  layout: ComputeLayout,
+  identity: String,
+  subject: WorkSubject,
+  op: WorkOperation,
+  dependency: ComputeDependency,
+  realization: ComputeRealization,
+  grant: WorkClassGrant,
+  reference: NonEmptyStr,
+  reservation: ComputeReservation,
+  opened: AttemptGate,
+  expires_at: EpochSecs,
+) -> ProvideResult {
+  match opened {
+    AttemptGateRefused { detail: d } =>
+      compute_refused_before_launch(identity: identity, subject: subject, op: op, layout: layout, reservation: reservation, detail: d)
+    AttemptGateReady { record: rec, generation: g } => {
+      let retry = compute_run_leased(
+        instance: instance, commit: commit, layout: layout, identity: identity, expected: subject.manifest, op: op, dependency: dependency, realization: realization,
+        granted: work_class_grant_amount(g: grant), grant_was_ceiling: true, opened: AttemptGateReady { record: rec, generation: g }, expires_at: expires_at, require_existing_checkout: true)
+      compute_run_and_settle(instance: instance, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, grant: grant, attempt: retry, reference: reference, reservation: reservation)
+    }
+  }
 }
 
 // THE ASK, IMMEDIATELY BEFORE THE SPAWN. Reserved -> Launching against the generation the open
@@ -2700,6 +2718,26 @@ fn compute_attempt_settlement_wire(closed: AttemptSettlement) -> String {
 // returned unconditionally rather than through the unit-termination fold -- there is no unit to
 // observe, and routing an unspawned attempt through a termination decision would make the release
 // depend on evidence that cannot exist.
+fn compute_refused_before_launch(
+  identity: String,
+  subject: WorkSubject,
+  op: WorkOperation,
+  layout: ComputeLayout,
+  reservation: ComputeReservation,
+  detail: String,
+) -> ProvideResult {
+  let returned = compute_release(reservation: reservation, reason: join(["the attempt never launched: ", detail], "") as NonEmptyStr)
+  let dropped = compute_drop_producer_lease(layout: layout)
+  let fresh = compute_fresh(
+    outcome: WorkRefusedByInfrastructure { identity: identity, cause: StoreUnavailable { detail: join([detail, "; ", compute_release_wire(r: returned)], "") } },
+    subject: subject, op: op)
+  provide_result_with_host_record(
+    r: fresh,
+    carried: host_record_join(
+      a: compute_lease_drop_record(dropped: dropped, layout: layout),
+      b: if compute_release_landed(r: returned) { HostRecordWritten } else { HostRecordLost { detail: join(["the seat for this unlaunched attempt was NOT returned: ", compute_release_wire(r: returned)], "") } }))
+}
+
 fn compute_run_and_settle(
   instance: HostDashboardInstance,
   materialization: ComputeMaterialization,
@@ -2958,6 +2996,7 @@ fn compute_unreleased_record(
       "the seat for ", reference as String, " is STILL CHARGED and this provider has no way to discharge it: ",
       unit_termination_wire(t: termination), ". ", compute_release_wire(r: returned),
       ". The work itself ended ", work_outcome_ending(o: outcome),
+      match outcome { WorkRefusedByInfrastructure { identity: _, cause } => concat(": ", work_refusal_detail(r: cause))  _ => "" },
       " and any declared outputs are in the store. ", compute_stuck_reservation_remedy,
     ], ""),
   }
