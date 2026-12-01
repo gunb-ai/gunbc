@@ -4,13 +4,16 @@ module test.claim.roadmap.belt_spawn_instance_wet_witness
 // instance once and passes it down through belt_tick_spawn_decided and belt_actuate_spawn_member to
 // belt_actuate_spawn; until this control's change the last of those re-picked srv1-live, so a lab or
 // srv2 tick spawned against srv1-live's environment and state. The control drives that route with a
-// test-owned instance whose root is unprovisioned, so the spawn's first host effect, the environment
-// admission, refuses; the refusal names the paths it probed, and those must be the test instance's own.
+// test-owned instance whose root is unprovisioned, so the spawn's first host effect refuses; the refusal
+// names the paths it probed, and those must be the test instance's own. Since the timer route spawns
+// through the one spawn preparation (belt_actuate_spawn_for_instance), that first effect is the
+// footprint admission, which probes the instance's dispatch worktree root before the environment
+// admission runs.
 //
-// THE MUTATION THIS GOES RED UNDER: in gunbc.roadmap.roadmap_belt_actuate belt_actuate_spawn, replace
-// the received instance with `let instance = srv1_live_dashboard_instance()` (or re-pick it in
+// THE MUTATION THIS GOES RED UNDER: in gunbc.roadmap.roadmap_belt_actuate belt_actuate_spawn_for_instance,
+// replace the received instance with `let instance = srv1_live_dashboard_instance()` (or re-pick it in
 // belt_actuate_spawn_member or belt_tick_spawn_decided). The admission then probes srv1-live's
-// environment, the detail names srv1-live's serve binary, and both clauses below fail.
+// roots, the detail names srv1-live's paths, and both clauses below fail.
 //
 // Wet: the admission probes host capabilities by execution. It needs no provisioned host and writes
 // nothing, because the refusal precedes every mutation of the spawn.
@@ -32,7 +35,11 @@ import gunbc.roadmap.roadmap_launch_admission { launch_identity_exemplar }
 import gunbc.roadmap.roadmap_belt_actuate {
   belt_tick_spawn_decided, BeltLaunchDecided,
   BeltSpawnOutcome, Spawned, SpawnFailed, SpawnNotAdmitted, SpawnLaunchPending,
+  belt_spawn_prepared_for_decision, BeltSpawnPreparation, BeltSpawnPrepared, BeltSpawnPreparationRefused,
 }
+import gunbc.roadmap.roadmap_attempt_continuation { ContinuationPlan, Resume, NextAttempt, StartInitial }
+import gunbc.roadmap.roadmap_dispatch_actuator { ExecutorDefault }
+import gunbc.dispatch_attempt_launch { prepared_attempt }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -73,7 +80,7 @@ fn control_node() -> RoadmapNode {
 fn admission_detail(o: BeltSpawnOutcome) -> String {
   match o {
     SpawnFailed { node_id: _, step, detail, provider: _, launch: _ } =>
-      if step == "environment-admission" { detail } else { "" }
+      if step == "footprint-root-absent" || step == "environment-admission" { detail } else { "" }
     Spawned { node_id: _, session_name: _, provider: _, launch: _ } => ""
     SpawnNotAdmitted { node_id: _, refusal: _ } => ""
     SpawnLaunchPending { node_id: _, session_name: _, provider: _, launch: _, entry: _ } => ""
@@ -92,6 +99,85 @@ test fn the_timer_route_spawn_probes_the_instance_it_was_handed() -> Bool {
   )
   let details = outcomes |> map(o => admission_detail(o: o))
   count(details) == 1
-    && all(details, d => string_contains(s: d, pattern: instance.serve_binary as String))
-    && all(details, d => !string_contains(s: d, pattern: srv1_live_dashboard_instance().serve_binary as String))
+    && all(details, d => string_contains(s: d, pattern: control_root))
+    && all(details, d => !string_contains(s: d, pattern: srv1_live_dashboard_instance().repo_root as String))
+}
+
+// THE TIMER ROUTE SPAWNS THROUGH THE ONE SPAWN PREPARATION. The same unprovisioned control drives the
+// tick's spawn, and its first refusal must be the footprint admission's -- a gate only the shared
+// preparation (belt_actuate_spawn_for_instance) runs. RED ON MAIN at 71509ab95f2: the timer route had its
+// own copy of the preparation, without that gate, so the first refusal was environment-admission. That
+// copy is the one that minted a fresh attempt key regardless of the continuation decision, which is why
+// the srv1 lab's 2026-11-30T05:37Z tick refused every Resume at resume-attempt.
+test fn the_timer_route_spawns_through_the_one_preparation() -> Bool {
+  let instance = control_instance()
+  let outcomes = belt_tick_spawn_decided(
+    instance: instance,
+    decisions: [BeltLaunchDecided {
+      member: DesiredMember { node_id: "belt-spawn-instance-control", node: control_node() },
+      launch: launch_identity_exemplar(),
+    }],
+    workdir: instance.repo_root as String,
+  )
+  count(outcomes) == 1
+    && all(outcomes, o => match o {
+      SpawnFailed { node_id: _, step, detail: _, provider: _, launch: _ } => step == "footprint-root-absent"
+      Spawned { node_id: _, session_name: _, provider: _, launch: _ } => false
+      SpawnNotAdmitted { node_id: _, refusal: _ } => false
+      SpawnLaunchPending { node_id: _, session_name: _, provider: _, launch: _, entry: _ } => false
+    })
+}
+
+fn preparation_step(p: BeltSpawnPreparation) -> String {
+  match p {
+    BeltSpawnPrepared { prepared: _ } => ""
+    BeltSpawnPreparationRefused { step, detail: _, provider: _ } => step
+  }
+}
+
+// A RESUME PREPARES THE DECIDED ATTEMPT, AND ONLY A FRESH START MINTS. The control instance's attempt-state
+// root does not exist, so any route that MINTS a key refuses at attempt-identity. A Resume names the
+// attempt it continues (the lab's 85f8df45c11e11f2), so its preparation never reads the identity store: it
+// is never refused at attempt-identity, and when the harness selection serves, the sealed prepared launch
+// addresses exactly that key. A NextAttempt and a StartInitial still mint, so both refuse at
+// attempt-identity -- the decision decides which arm allocates, and no arm allocates and then compares.
+test fn a_resume_prepares_the_decided_attempt_and_only_a_fresh_start_mints() -> Bool {
+  let instance = control_instance()
+  let node = control_node()
+  let resumed = belt_spawn_prepared_for_decision(
+    instance: instance, node: node, probed_at: "2026-11-30T05:37:35Z",
+    decision: Resume { reason: "request pending, re-delivery due", attempt_key: "85f8df45c11e11f2", ordinal: 2, causes: ["upstream_busy"] },
+    executor: ExecutorDefault,
+  )
+  let next = belt_spawn_prepared_for_decision(
+    instance: instance, node: node, probed_at: "2026-11-30T05:37:35Z",
+    decision: NextAttempt { reason: "changes requested", from_branch: "dispatch/belt-spawn-instance-control-a85f8df45c11e11f2" },
+    executor: ExecutorDefault,
+  )
+  let fresh = belt_spawn_prepared_for_decision(
+    instance: instance, node: node, probed_at: "2026-11-30T05:37:35Z",
+    decision: StartInitial { reason: "no prior attempt" },
+    executor: ExecutorDefault,
+  )
+  (match resumed {
+    BeltSpawnPrepared { prepared } => prepared_attempt(prepared: prepared).attempt_key == "85f8df45c11e11f2"
+    BeltSpawnPreparationRefused { step, detail: _, provider: _ } => step != "attempt-identity"
+  })
+    && preparation_step(p: next) == "attempt-identity"
+    && preparation_step(p: fresh) == "attempt-identity"
+}
+
+// THE RESUME ARM REACHES THE PREPARED LAUNCH ON THIS HOST. The previous claim admits a selection refusal on
+// the Resume arm so that it stays a statement about which arm mints; this one requires the harness roster to
+// serve, so the sealed prepared launch is actually built and read back. On a host where no harness route
+// serves it fails, and that failure is the roster's, named by the detail.
+test fn a_resume_seals_a_launch_for_the_decided_attempt() -> Bool {
+  match belt_spawn_prepared_for_decision(
+    instance: control_instance(), node: control_node(), probed_at: "2026-11-30T05:37:35Z",
+    decision: Resume { reason: "request pending, re-delivery due", attempt_key: "85f8df45c11e11f2", ordinal: 2, causes: ["upstream_busy"] },
+    executor: ExecutorDefault,
+  ) {
+    BeltSpawnPrepared { prepared } => prepared_attempt(prepared: prepared).attempt_key == "85f8df45c11e11f2"
+    BeltSpawnPreparationRefused { step: _, detail: _, provider: _ } => false
+  }
 }

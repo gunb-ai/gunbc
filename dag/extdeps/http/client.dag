@@ -10,6 +10,7 @@ import extdeps.tools.curl {
   curl_localhost_connect_timeout,
   curl_localhost_max_time,
 }
+import extdeps.tools.curl_options { curl_fail_location_flag, curl_url_option, curl_output_option }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
@@ -603,7 +604,9 @@ service http.Client {
     requires Network
     input { url: NonEmptyStr, destination: NonEmptyStr }
     output { success: Bool from "exit_success" }
-    transport shell { argv: ["curl", "-fL", "{url}", "-o", "{destination}"] }
+    transport shell {
+      argv: ["curl", curl_fail_location_flag.spelling, curl_url_option.spelling, "{url}", curl_output_option.spelling, "{destination}"]
+    }
     exit {
       0 => Unit
       nonzero => String "curl download failed"

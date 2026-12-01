@@ -1320,6 +1320,14 @@ fn resolve_frontend_occurrence_transport(
 }
 
 fn front_end_sources(sources: List<SourceFile>) -> FrontendResult {
+  front_end_from_parsed(parsed: parse_frontend_files(
+    sources: sources, table: empty_intern_table(), allocator: occurrence_id_allocator_initial()
+  ))
+}
+
+// A batch shares the interner and occurrence allocator across the files it parses.
+// Each resolve consumes only the parsed files in its ordered closure.
+fn parse_frontend_files(sources: List<SourceFile>, table: InternTable, allocator: OccurrenceIdAllocator) -> FrontendAccum {
   let prepared = sources |> map(s =>
     let artifact = tokenize_artifact(source: s.content, file: s.path, env: dag_parse_environment)
     let si = build_newline_index(file: s.path, source: s.content)
@@ -1328,13 +1336,13 @@ fn front_end_sources(sources: List<SourceFile>) -> FrontendResult {
       newline_index: si,
     }
   )
-  let intern_table = prepared |> fold(init: empty_intern_table(), f: (t, p) => pre_intern_tokens(tokens: p.tokens, table: t))
-  let parsed = prepared |> fold(init: FrontendAccum {
+  let intern_table = prepared |> fold(init: table, f: (t, p) => pre_intern_tokens(tokens: p.tokens, table: t))
+  prepared |> fold(init: FrontendAccum {
     parse_results: [],
     module_inputs: [],
     newline_indices: [],
     intern_table: intern_table,
-    occurrence_allocator: occurrence_id_allocator_initial(),
+    occurrence_allocator: allocator,
   }, f: (acc, p) =>
     let parsed = parse_with_table_in_occurrence_scope(
       tokens: p.tokens,
@@ -1362,6 +1370,9 @@ fn front_end_sources(sources: List<SourceFile>) -> FrontendResult {
       occurrence_allocator: parsed.occurrence_allocator,
     }
   )
+}
+
+fn front_end_from_parsed(parsed: FrontendAccum) -> FrontendResult {
   let parse_results = parsed.parse_results
   let newline_indices = parsed.newline_indices
   let parse_diagnostics = collect_diagnostics(parse_results: parse_results)
@@ -1653,6 +1664,10 @@ fn compile_to_resolved(sources: List<SourceFile>) -> ResolvedPipelineResult {
 fn compile_to_resolved_with_options(sources: List<SourceFile>, options: CompilePipelineOptions) -> ResolvedPipelineResult {
   let _ = trace_mark("compile.frontend.begin")
   let frontend = front_end_sources(sources: sources)
+  compile_frontend_with_options(frontend: frontend, options: options)
+}
+
+fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipelineOptions) -> ResolvedPipelineResult {
   let _ = trace_mark("compile.frontend.done")
   let newline_indices = frontend.newline_indices
   match frontend.graph {

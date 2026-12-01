@@ -1,0 +1,100 @@
+module gunbc.compute.compute_seat_term
+
+import std.types { String, List, EpochSecs, checked_int_to_epoch_secs }
+import std.nat { Nat }
+import std.optional { Present, Absent }
+import extdeps.systemd.systemd_run { SystemdRunProperty, SystemdSetenvBinding }
+import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
+import gunbc.compute.unit_bounds {
+  ComputeUnitLeaseBound, compute_unit_lease_margin, compute_unit_lease_bound_at, compute_unit_lease_properties,
+  ComputeUnitLeasePropertiesRendered, ComputeUnitLeasePropertiesRefused,
+}
+
+// THE TERM OF A COMPUTE SEAT, IN ITS OWN MODULE. It is here rather than in gunbc.compute.work_provider_local because
+// its consumers include ones that must not import the provider (the producer lease and the VM primitive, whose
+// units are bounded by the same term); the provider imports it back.
+
+// A COMPUTE SEAT IS A TERMED LEASE (gunbc.design_ruling compute_seat_is_a_termed_lease_evicted_at_expiry_2026_11_29),
+// AND ITS TERM IS ONE ABSOLUTE INSTANT. The instant is the ledger expiry, fixed when the seat is taken; every other
+// time is derived from it at the moment it is used, never carried as a duration from an earlier clock read:
+//
+//   THE LEDGER. The charge is acquired to expire at that instant (gunbc.compute.host_capacity TermUntil), the
+//   duration computed from the clock read the acquire itself makes. The build pool is FencedResource
+//   (gunbc.compute.host_capacity compute_build_release_law), so the fold counts the charge free from that instant.
+//   THE UNIT. Its work deadline is the expiry less the unit's lease margin (gunbc.compute.unit_bounds
+//   compute_unit_lease_margin), and its runtime, start deadline and timeouts are rendered from that deadline at
+//   the instant its properties are rendered, just before submission (compute_run_unit). The unit checks its own
+//   start deadline at activation (ExecCondition=), so work never starts after its seat could have been taken by
+//   another. gunbc.compute.unit_bounds carries the arithmetic that makes the unit gone by the expiry.
+//
+// The provider still releases the charge when its wait returns, so a seat normally comes back as soon as its build
+// ends; the expiry is what frees it when nothing is left to release it.
+//
+// THE CAP: the work deadline of every request. No request carries a deadline of its own: the remote build used to
+// (the front door's accept instant plus the leg ceiling), so its unit was stopped when its client stopped waiting,
+// which threw away the only result a re-send could attach to; since 2026-11-30 a unit is evicted by its lease, not
+// by its client's patience (gunbc.design_ruling remote_build_work_outlives_its_client_2026_11_30). Two hours covers
+// the cold release build this provider's heaviest class runs. DECLARED FRONTIER: it is provider-wide, not per host or
+// per class -- no per-class runtime authority exists, so a compile that needs twenty minutes reserves two hours; the
+// roadmap row remote-build-operation-class-term owns the per-operation-class term that replaces it.
+data compute_reservation_term_seconds: Nat = 7200
+
+// THE TERM, FIXED ONCE: the ledger expiry of a seat taken at `now` -- the cap from now plus the unit's lease margin.
+// The producer reads it once (gunbc.compute.work_provider_local compute_provide_produce) and hands the INSTANT on, so
+// its lease, its reservation and any ceiling retry all expire at that same instant; nothing downstream derives a term
+// again. There is no "spent" reading here: a term computed from now is never already over. A later reservation
+// against the instant is what can find it over, and it refuses there (compute_reserve_termed).
+fn compute_seat_term(now: EpochSecs) -> EpochSecs {
+  now + compute_reservation_term_seconds + compute_unit_lease_margin()
+}
+
+// A RESERVATION AGAINST A TERM ALREADY FIXED IS TAKEN ONLY BEFORE THAT TERM'S WORK DEADLINE, not its expiry. The
+// margin between the two is for the unit to be gone in, so a seat taken inside it could start no work (its launch
+// reads ComputeUnitLeaseSpent): the producer's reservations (its first, and the ceiling retry) take none from there.
+fn compute_seat_term_open_at(expires_at: EpochSecs, now: EpochSecs) -> Bool {
+  match compute_seat_term_deadline(expires_at: expires_at) {
+    Absent => false
+    Present { value: work_deadline } => now < work_deadline
+  }
+}
+
+// THE INVERSE, read at launch from the grant's own expires_at: the instant the unit's work must stop by. Absent when
+// the expiry is closer to the epoch than the margin, which compute_seat_term never grants.
+fn compute_seat_term_deadline(expires_at: EpochSecs) -> EpochSecs? {
+  checked_int_to_epoch_secs(n: expires_at - compute_unit_lease_margin())
+}
+
+// THE UNIT'S LEASE AT ITS RENDER INSTANT. A unit with no lease carries no bound; a leased one is rendered from
+// its work deadline at the clock read made here, or refused: a term already spent is its own reading, because a
+// seat whose lease ran out before its unit could start is an expired lease, not a failed launch.
+type ComputeUnitLeaseReading
+  = ComputeUnitNotLeased
+  | ComputeUnitLeaseLaunchable { bound: ComputeUnitLeaseBound, properties: List<SystemdRunProperty>, setenv: List<SystemdSetenvBinding> }
+  | ComputeUnitLeaseSpent { expires_at: EpochSecs, now: EpochSecs }
+  | ComputeUnitLeaseUnlaunchable { cause: String }
+
+fn compute_unit_lease_reading_at(expires_at: EpochSecs, now: EpochSecs) -> ComputeUnitLeaseReading {
+  match compute_seat_term_deadline(expires_at: expires_at) {
+    Absent => ComputeUnitLeaseSpent { expires_at: expires_at, now: now }
+    Present { value: work_deadline } =>
+  match compute_unit_lease_bound_at(work_deadline: work_deadline, now: now) {
+    Absent => ComputeUnitLeaseSpent { expires_at: expires_at, now: now }
+    Present { value: bound } =>
+      match compute_unit_lease_properties(bound: bound) {
+        ComputeUnitLeasePropertiesRendered { properties, setenv } => ComputeUnitLeaseLaunchable { bound: bound, properties: properties, setenv: setenv }
+        ComputeUnitLeasePropertiesRefused { cause } => ComputeUnitLeaseUnlaunchable { cause: cause }
+      }
+  }
+  }
+}
+
+fn compute_unit_lease_reading(lease_expires_at: EpochSecs?) -> ComputeUnitLeaseReading {
+  match lease_expires_at {
+    Absent => ComputeUnitNotLeased
+    Present { value: e } =>
+      match now_epoch_seconds() {
+        Absent => ComputeUnitLeaseUnlaunchable { cause: "the host clock could not be read as epoch seconds, so the unit's lease bound cannot be rendered" }
+        Present { value: now } => compute_unit_lease_reading_at(expires_at: e, now: now)
+      }
+  }
+}

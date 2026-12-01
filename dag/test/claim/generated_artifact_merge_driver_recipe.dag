@@ -3,7 +3,7 @@ module test.claim.generated_artifact_merge_driver_recipe
 import std.logic { Bool }
 import std.types { String }
 import gunbc.generated_artifact_merge_driver { expected_generated_artifact_merge_driver_sh }
-import gunbc.generated_artifact { generated_artifact_author_regen_command }
+import gunbc.generated_artifact_merge_driver { generated_artifact_author_regen_command }
 import gunbc.generated_artifact_merge_driver { generated_artifact_merge_driver_emit_dissolution_trigger }
 import gunbc.local_tidy_spec { generated_artifact_merge_driver_emit_scaffold }
 import std.dissolution { dissolution_description }
@@ -39,18 +39,10 @@ fn emitted_driver_script() -> String {
   )
 }
 
-// claim_executor refuses every mode below its argument guard with `provide at least one
-// --source-root`. The recipe's surviving call must carry the roots, and must not name the deleted
-// fixed-point mode, which no longer parses as a flag. RED: the recipe as it stood before
-// 2026-10-04, whose last command was that mode.
-test fn author_regeneration_recipe_passes_source_roots_to_every_claim_executor_call() -> Bool {
+test fn author_regeneration_recipe_uses_the_verified_heal_command() -> Bool {
   let script = emitted_driver_script()
-  string_contains(
-    s: script,
-    pattern: "target/release/claim_executor --required-regen --source-root dag --source-root src/v2"
-  )
-    && string_contains(s: script, pattern: "--required-regen\" >&2") == false
-    && string_contains(s: script, pattern: "--required-regen-fixed-point") == false
+  string_contains(s: script, pattern: "target/release/gunbc heal --wet")
+    && string_contains(s: script, pattern: "gunbc heal --dry-run")
 }
 
 // THE HEAL CASE ARM IS DELETED. Its quoting defects (the specimens of

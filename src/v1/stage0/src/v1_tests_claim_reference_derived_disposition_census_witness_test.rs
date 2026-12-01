@@ -15,7 +15,7 @@ pub use crate::v1_compiler_infer_emit_info::{TypeSummary, TypeSummaryIndex, empt
 pub use crate::v1_compiler_infer_items::{ItemInfo, ItemKind};
 pub use crate::v1_std_core::{ErrorNode, no_span, diagnostic_to_message, is_error_diagnostic};
 pub use crate::v1_std_core::{FieldSummary, LeafOwner, NewlineIndex};
-use crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::{CandidateSurvived, CandidateOwnModule, CandidateRegistryAbsent, CandidateExportProofFailed, CandidateVariantDelegatedToParent, CandidateVariantParentUnresolved};
+use crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::{CandidateSurvived, CandidateOwnModule, CandidateRegistryAbsent, CandidateExportProofFailed, CandidateVariantDelegatedToParent, CandidateVariantParentUnresolved, CandidateLeafAmbiguous};
 use crate::v1_compiler_infer_emit_info::TypeRepr::{EnumRepr};
 use crate::v1_compiler_infer_items::ItemKind::{FnItem};
 use crate::v1_std_core::LeafOwner::*;
@@ -408,6 +408,7 @@ pub fn only_export_proof_failed_produces_a_diagnostic() -> bool {
         ]);
         ((crate::v1_compiler_emit_rust::reference_derived_row_diagnostics(
             rows,
+            v1_rt::rc_empty_map::<String, Rc<ItemInfo>>(),
             crate::v1_std_core::no_span(),
         )
         .len() as i64)
@@ -430,6 +431,7 @@ pub fn the_export_unproven_diagnostic_is_advisory() -> bool {
             let mut __all = true;
             for e in crate::v1_compiler_emit_rust::reference_derived_row_diagnostics(
                 rows,
+                v1_rt::rc_empty_map::<String, Rc<ItemInfo>>(),
                 crate::v1_std_core::no_span(),
             )
             .iter()
@@ -463,6 +465,7 @@ pub fn registry_absent_produces_no_diagnostic() -> bool {
         })]);
         ((crate::v1_compiler_emit_rust::reference_derived_row_diagnostics(
             rows,
+            v1_rt::rc_empty_map::<String, Rc<ItemInfo>>(),
             crate::v1_std_core::no_span(),
         )
         .len() as i64)
@@ -485,6 +488,7 @@ pub fn the_export_unproven_message_names_its_own_remedy() -> bool {
             let mut __all = true;
             for e in crate::v1_compiler_emit_rust::reference_derived_row_diagnostics(
                 rows,
+                v1_rt::rc_empty_map::<String, Rc<ItemInfo>>(),
                 crate::v1_std_core::no_span(),
             )
             .iter()
@@ -500,5 +504,69 @@ pub fn the_export_unproven_message_names_its_own_remedy() -> bool {
             }
             __all
         }
+    }
+}
+
+pub fn fixture_homonym_registry() -> Rc<HashMap<String, Rc<ItemInfo>>> {
+    v1_rt::rc_map_insert(
+        v1_rt::rc_map_insert(
+            v1_rt::rc_empty_map::<String, Rc<ItemInfo>>(),
+            "std.measure.BitWidth".to_string(),
+            fixture_item_info("BitWidth".to_string(), "std.measure".to_string()),
+        ),
+        "test.fixture.qualified_alias_homonym.BitWidth".to_string(),
+        fixture_item_info(
+            "BitWidth".to_string(),
+            "test.fixture.qualified_alias_homonym".to_string(),
+        ),
+    )
+}
+
+pub fn a_leaf_naming_two_declarations_refuses_naming_both() -> bool {
+    {
+        let rows = Rc::new(vec![Rc::new(ReferenceDerivedCandidateRow {
+            module_name: "m".to_string(),
+            name: "BitWidth".to_string(),
+            disposition: Rc::new(ReferenceDerivedCandidateDisposition::CandidateLeafAmbiguous),
+        })]);
+        let diagnostics = crate::v1_compiler_emit_rust::reference_derived_row_diagnostics(
+            rows,
+            fixture_homonym_registry(),
+            crate::v1_std_core::no_span(),
+        );
+        let messages = Rc::new({
+            let mut __result = Vec::new();
+            for e in diagnostics.iter().cloned() {
+                __result.push(crate::v1_std_core::diagnostic_to_message(
+                    e.diagnostic.clone(),
+                ));
+            }
+            __result
+        });
+        ((((diagnostics.clone().len() as i64) == 1) && {
+            let mut __all = true;
+            for e in diagnostics.iter().cloned() {
+                if !(crate::v1_std_core::is_error_diagnostic(e.diagnostic.clone())) {
+                    __all = false;
+                    break;
+                }
+            }
+            __all
+        }) && {
+            let mut __all = true;
+            for m in messages.iter().cloned() {
+                if !((v1_rt::string_contains(&m, "ambiguous reference 'BitWidth'".to_string())
+                    && v1_rt::string_contains(&m, "std.measure".to_string()))
+                    && v1_rt::string_contains(
+                        &m,
+                        "test.fixture.qualified_alias_homonym".to_string(),
+                    ))
+                {
+                    __all = false;
+                    break;
+                }
+            }
+            __all
+        })
     }
 }

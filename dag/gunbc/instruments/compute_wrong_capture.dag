@@ -18,7 +18,7 @@ import gunbc.compute.compute_producer_lease { compute_producer_leases_reading_la
 import gunbc.compute.work_provider_local {
   ComputeLayout, compute_layout, compute_exec, ComputeExecOk, ComputeExecFailed,
   compute_build_command_argv, compute_operation_env, compute_run_unit, ComputeUnitRunExecuted, ComputeUnitRunRefused,
-  ComputeUnitStopObservation, ComputeUnitStopObservationRefused,
+  ComputeUnitStopObservation, ComputeUnitStopObservationRefused, ComputeUnitLeaseRefused, ComputeUnitLeaseSpentAtLaunch,
   NoStopObservation, NoPathVirtualization,
   NoComputeDependency, compute_return_outputs, OutputsReturn, OutputsReturned, OutputsMismatch, compute_staged_path,
 }
@@ -58,7 +58,7 @@ data wrong_capture_dependency_marker_b: String = "C5-DEP-WRONG-CAPTURE-MARKER-B"
 
 // No typed file-write effect exists for compute_exec (missing capability); sed -i takes the path as one argv element, no shell interprets it.
 // A marked source gets a #[used] static, so each tree's binary carries its own marker bytes.
-data wrong_capture_marked_sources: List<String> = ["src/v1/stage0/src/main.rs", "src/v1/stage0/src/bin/claim_executor.rs"]
+data wrong_capture_marked_sources: List<String> = ["src/v1/stage0/src/main.rs", "src/v1/stage0/src/cli_run/stage0_command.rs"]
 
 // THE C5 DEPENDENCY-ONLY ARM: the top crate is byte-identical across the two identities here; only this
 // in-repo dependency of both built binaries differs (package v1-stage0-v1-infer, the path dependency
@@ -182,6 +182,8 @@ fn wrong_capture_build(
   ) {
     ComputeUnitRunRefused { cause: _ } => "unit launch refused"
     ComputeUnitStopObservationRefused { cause: _ } => "unit launch refused"
+    ComputeUnitLeaseRefused { cause: _ } => "unit launch refused"
+    ComputeUnitLeaseSpentAtLaunch { expires_at: _, now: _ } => "unit launch refused"
     ComputeUnitRunExecuted { run: unit_run } =>
       match unit_run.exec {
         ComputeExecOk { stdout: _, stderr: _ } => ""

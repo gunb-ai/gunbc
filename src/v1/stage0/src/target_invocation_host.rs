@@ -2243,16 +2243,25 @@ fn test_operand_set_form_refusal_rendered(operand: &str) -> String {
     )
 }
 
-/// WHY A PACKAGE-WIDE `:all` / `:*` IS REFUSED *INSIDE* THE CLAIM UNIVERSE (distinct from
-/// `test_operand_set_form_refusal_rendered`, which is for a set form outside every universe). Here the
-/// population is real -- it is the claims of one package -- but `:all` is not a claim selection: the route
-/// runs claims named exactly by label, or a whole package/subtree by their own forms. The typed cause names
-/// the contract (the operand's doc, the generated help, and
-/// `gunbc.design_ruling::claim_execution_has_one_v1_entrypoint`) so the refusal says why, not just that.
-fn claim_route_all_refusal_rendered(operand: &str) -> String {
-    format!(
-        "gunbc test: {operand} names a package-wide target set (`:all`/`:*`), which is not a claim selection on the claim route; cause: ClaimRouteAllNotAClaimSelection -- name each claim by its exact label, or take a whole package or subtree by its own form; `:all` is refused here so one entrypoint keeps one selection rule"
-    )
+fn claim_route_empty_selection_note(patterns: &[TargetPattern]) -> String {
+    let subtrees: Vec<String> = patterns
+        .iter()
+        .filter_map(|pattern| match pattern {
+            TargetPattern::SingleTarget(label) => {
+                Some(format!("`//{}:all`", label.package_segments.join("/")))
+            }
+            TargetPattern::PackageTargets(_) | TargetPattern::SubtreeTargets(_) => None,
+        })
+        .collect();
+    if subtrees.is_empty() {
+        " — the pattern selected no discovered claim".to_string()
+    } else {
+        format!(
+            " — the pattern selected no discovered claim; an exact label names one claim, and every \
+             claim of its module is {}",
+            subtrees.join(", ")
+        )
+    }
 }
 
 /// `gunbc.discovery_census` `claim_route_universe`, mirrored: `//test/claim/...`, the subtree
@@ -2454,7 +2463,7 @@ fn claim_route_fold(
         // raise path records a byte offset, not a line/col; a panic carries no location), so it stays
         // absent rather than fabricated. Populating it once a source location is carried on the
         // outcome is the deferred trigger, not this item.
-        use cli_run::{ClaimMemberOutcome as M, ClaimOutcome as O, EntryResolveRefusal as R};
+        use cli_run::{ClaimMemberOutcome as M, ClaimOutcome as O};
         let (kind, cause, code, detail): (&str, Option<String>, Option<i32>, Option<String>) =
             match &m.outcome {
                 M::Evaluated(o) => {
@@ -2481,14 +2490,7 @@ fn claim_route_fold(
                     };
                     (cli_run::claim_outcome_kind(o), cause, code, detail)
                 }
-                M::Unresolved(r) => {
-                    let kind = match r {
-                        R::EntryMissing { .. } => "EntryMissing",
-                        R::ClosureDiagnostics { .. } => "ClosureDiagnostics",
-                        R::ResolveInfrastructure { .. } => "ResolveInfrastructure",
-                    };
-                    (kind, None, None, Some(r.message().to_string()))
-                }
+                M::Unresolved(r) => (r.kind(), None, None, Some(r.message().to_string())),
             };
         let mut line = format!("{label} {word} outcome={kind}");
         if let Some(cause) = &cause {
@@ -2544,19 +2546,40 @@ fn quote_detail(text: &str) -> String {
 }
 
 /// THE CLAIM ROUTE: select the discovered claims the batch's patterns contain, evaluate each, print one
-/// line per claim, fold the verdicts. THE BATCH IS ONE PROCESS AND ONE SELECTION: the corpus is walked
-/// once (`cli_run::run_claim_route`'s single module-index pass), the claims are enumerated from that
-/// walk, and each is matched against EVERY pattern -- so selection is driven by the discovered corpus
-/// rather than by the operand list, and a claim two operands both denote is enrolled once, not twice.
-/// No operand widens another: a pattern selects only what it contains.
+/// line per claim, fold the verdicts. THE BATCH IS ONE PROCESS AND ONE SELECTION: the selected modules
+/// are read once (`cli_run::run_claim_route`'s selection), the claims are enumerated from them, and
+/// each is matched against EVERY pattern -- so selection is driven by the discovered corpus rather
+/// than by the operand list, and a claim two operands both denote is enrolled once, not twice. No
+/// operand widens another: a pattern selects only what it contains, and no selected module changes
+/// what another module's entry resolves against.
 ///
 /// The subject is narrowed to the modules the patterns can reach BEFORE discovery, so a batch of exact
 /// labels reads those modules rather than the corpus; the corpus roots arrive from the caller's
 /// `admitted_source_roots` (the witness-layer roots when no option was given) and are the floor's own
 /// authority for them.
+fn claim_selection_scopes(patterns: &[TargetPattern]) -> Vec<cli_run::ClaimSelectionScope> {
+    patterns
+        .iter()
+        .map(|pattern| match pattern {
+            TargetPattern::SingleTarget(label) => cli_run::ClaimSelectionScope {
+                module_segments: label.package_segments.clone(),
+                beneath: false,
+            },
+            TargetPattern::PackageTargets(package) => cli_run::ClaimSelectionScope {
+                module_segments: package.clone(),
+                beneath: false,
+            },
+            TargetPattern::SubtreeTargets(package) => cli_run::ClaimSelectionScope {
+                module_segments: package.clone(),
+                beneath: true,
+            },
+        })
+        .collect()
+}
+
 fn run_claim_selection(
     patterns: &[TargetPattern],
-    roots: &[String],
+    acquisition: Result<cli_run::DemandAcquisition, String>,
     execution_mode: crate::v1_interpreter::ExecutionMode,
     fixture_store: Option<std::rc::Rc<crate::recorded_fixture::RecordedFixtureStore>>,
 ) -> InvocationOutcome {
@@ -2583,13 +2606,17 @@ fn run_claim_selection(
             target_pattern_within(&TargetPattern::SingleTarget(label.clone()), pattern)
         })
     };
-    let members = match cli_run::run_claim_route(
-        roots,
-        &module_selected,
-        &claim_selected,
-        execution_mode,
-        fixture_store,
-    ) {
+    let scopes = claim_selection_scopes(patterns);
+    let members = match acquisition.and_then(|acquisition| {
+        cli_run::run_claims(
+            acquisition,
+            &scopes,
+            &module_selected,
+            &claim_selected,
+            execution_mode,
+            fixture_store,
+        )
+    }) {
         Ok(members) => members,
         Err(cause) => {
             return InvocationOutcome {
@@ -2628,15 +2655,18 @@ fn run_claim_selection(
             ),
         };
     }
-    let note = if fold.unmatched.is_empty() {
-        String::new()
+    let mut note = if fold.verdicts.is_empty() {
+        claim_route_empty_selection_note(patterns)
     } else {
-        format!(
+        String::new()
+    };
+    if !fold.unmatched.is_empty() {
+        note.push_str(&format!(
             " — {} operand(s) selected no discovered claim: {}",
             fold.unmatched.len(),
             fold.unmatched.join(", ")
-        )
-    };
+        ));
+    }
     InvocationOutcome {
         termination: fold.termination(),
         message: format!(
@@ -2646,23 +2676,20 @@ fn run_claim_selection(
     }
 }
 
-/// `gunbc.target_invocation` `BinaryInput`, mirrored.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BinaryInput {
-    NotNewer(String),
-    Newer(String),
-    Missing(String),
-    OutsideWorktree(String),
-}
+/// THE IDENTITY THIS BINARY CARRIES: the build slice it was compiled from, stamped by build.rs
+/// through `cli_run::build_slice_identity`. It is in the binary's bytes, so it travels with every
+/// copy (a store blob, a scratch path, a guest's staged seed) and no file beside the binary is read.
+pub const CARRIED_BUILD_SLICE_IDENTITY: &str = env!("GUNBC_BUILD_SLICE_IDENTITY");
 
-/// `gunbc.target_invocation` `BinaryInputObservation`, mirrored.
+/// `gunbc.target_invocation` `BinaryProvenanceObservation`, mirrored.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BinaryInputObservation {
+pub enum BinaryProvenanceObservation {
     Observed {
         binary: String,
-        inputs: Vec<BinaryInput>,
+        carried: String,
+        checkout: String,
     },
-    DepInfoUnreadable {
+    CheckoutSliceUnreadable {
         binary: String,
         reason: String,
     },
@@ -2673,12 +2700,12 @@ pub enum BinaryInputObservation {
 pub enum BinaryFreshness {
     Fresh {
         binary: String,
-        inputs: usize,
+        identity: String,
     },
     Stale {
         binary: String,
-        input: String,
-        why: String,
+        carried: String,
+        checkout: String,
     },
     Undecided {
         binary: String,
@@ -2686,70 +2713,48 @@ pub enum BinaryFreshness {
     },
 }
 
-fn binary_built_elsewhere(binary: &str, path: &str) -> BinaryFreshness {
-    BinaryFreshness::Undecided {
-        binary: binary.to_string(),
-        reason: format!(
-            "its dep-info names an input outside this worktree ({path}); it was built from another checkout, so nothing here says whether it answers for this one"
-        ),
-    }
-}
-
-/// `gunbc.target_invocation` `binary_freshness_step`, mirrored arm for arm.
-fn binary_freshness_step(acc: BinaryFreshness, input: &BinaryInput) -> BinaryFreshness {
-    match acc {
-        BinaryFreshness::Undecided { .. } => acc,
-        BinaryFreshness::Stale { ref binary, .. } => match input {
-            BinaryInput::OutsideWorktree(p) => binary_built_elsewhere(binary, p),
-            _ => acc,
-        },
-        BinaryFreshness::Fresh { binary, inputs } => match input {
-            BinaryInput::OutsideWorktree(p) => binary_built_elsewhere(&binary, p),
-            BinaryInput::Newer(p) => BinaryFreshness::Stale {
-                binary,
-                input: p.clone(),
-                why: "changed after the binary was built".to_string(),
-            },
-            BinaryInput::Missing(p) => BinaryFreshness::Stale {
-                binary,
-                input: p.clone(),
-                why: "no longer exists".to_string(),
-            },
-            BinaryInput::NotNewer(_) => BinaryFreshness::Fresh {
-                binary,
-                inputs: inputs + 1,
-            },
-        },
-    }
-}
-
-/// `gunbc.target_invocation` `assess_binary_freshness`, mirrored.
-pub fn assess_binary_freshness(observed: &BinaryInputObservation) -> BinaryFreshness {
+/// `gunbc.target_invocation` `assess_binary_freshness`, mirrored arm for arm.
+pub fn assess_binary_freshness(observed: &BinaryProvenanceObservation) -> BinaryFreshness {
     match observed {
-        BinaryInputObservation::DepInfoUnreadable { binary, reason } => {
+        BinaryProvenanceObservation::CheckoutSliceUnreadable { binary, reason } => {
             BinaryFreshness::Undecided {
                 binary: binary.clone(),
                 reason: reason.clone(),
             }
         }
-        BinaryInputObservation::Observed { binary, inputs } => inputs.iter().fold(
-            BinaryFreshness::Fresh {
-                binary: binary.clone(),
-                inputs: 0,
-            },
-            binary_freshness_step,
-        ),
+        BinaryProvenanceObservation::Observed {
+            binary,
+            carried,
+            checkout,
+        } => {
+            if carried == checkout {
+                BinaryFreshness::Fresh {
+                    binary: binary.clone(),
+                    identity: carried.clone(),
+                }
+            } else {
+                BinaryFreshness::Stale {
+                    binary: binary.clone(),
+                    carried: carried.clone(),
+                    checkout: checkout.clone(),
+                }
+            }
+        }
     }
 }
 
 /// `gunbc.target_invocation` `binary_freshness_rendered`, mirrored.
 pub fn binary_freshness_rendered(f: &BinaryFreshness) -> String {
     match f {
-        BinaryFreshness::Fresh { binary, .. } => {
-            format!("gunbc test: binary fresh against its dep-info: {binary}")
+        BinaryFreshness::Fresh { binary, identity } => {
+            format!("gunbc test: binary fresh against this checkout's build slice: {binary} ({identity})")
         }
-        BinaryFreshness::Stale { binary, input, why } => format!(
-            "gunbc test: REFUSED cause=StaleBinary — {binary}: input {input} {why}; rebuild before measuring"
+        BinaryFreshness::Stale {
+            binary,
+            carried,
+            checkout,
+        } => format!(
+            "gunbc test: REFUSED cause=StaleBinary — {binary}: it was built from build slice {carried} and this checkout's build slice is {checkout}; rebuild before measuring"
         ),
         BinaryFreshness::Undecided { binary, reason } => {
             format!("gunbc test: REFUSED cause=BinaryFreshnessUndecided — {binary}: {reason}")
@@ -2757,194 +2762,43 @@ pub fn binary_freshness_rendered(f: &BinaryFreshness) -> String {
     }
 }
 
-/// The inputs of a cargo dep-info file: the first rule's prerequisites, `\ `-escaped spaces
-/// unescaped. Cargo's uplifted `<bin>.d` is one rule, `<bin>: <input> <input> ...`.
-pub fn dep_info_inputs(dep_info: &str) -> Result<Vec<String>, String> {
-    let rule = dep_info
-        .lines()
-        .find(|l| !l.trim().is_empty() && !l.starts_with('#'))
-        .ok_or("dep-info carries no rule")?;
-    let (_, prerequisites) = rule
-        .split_once(": ")
-        .ok_or("dep-info rule has no `: ` separator")?;
-    let mut inputs = Vec::new();
-    let mut current = String::new();
-    let mut chars = prerequisites.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' if chars.peek() == Some(&' ') => {
-                current.push(' ');
-                chars.next();
-            }
-            ' ' => {
-                if !current.is_empty() {
-                    inputs.push(std::mem::take(&mut current));
-                }
-            }
-            other => current.push(other),
-        }
-    }
-    if !current.is_empty() {
-        inputs.push(current);
-    }
-    if inputs.is_empty() {
-        return Err("dep-info lists no inputs".to_string());
-    }
-    Ok(inputs)
-}
-
-/// THE CRATE THE BINARY WAS BUILT FROM is the directory of the first `Cargo.toml` its dep-info
-/// lists; the checkout is that manifest's `src/v1/stage0` ancestor. Comparing that ONE root
-/// against ours is the "built elsewhere" test -- not a list of excluded prefixes. Registry and
-/// sysroot inputs are outside every checkout and are judged by mtime like any other input.
-///
-/// Git paths are skipped, with a reason: build.rs watches `HEAD`, `index`, `packed-refs` and the
-/// branch ref only to re-stamp `GUNBC_BUILD_IDENTITY`, the version string. `packed-refs` moves on
-/// any fetch in any worktree, so judging them would refuse a binary whose code did not change --
-/// the spurious refusal this check exists not to make. The cost is that a fresh binary may print
-/// an older commit as its identity; its bytes are still those that commit built.
-pub fn classify_binary_inputs(
-    inputs: &[String],
+/// The effectful half: derive this checkout's build-slice identity, by the same function that
+/// stamped `carried`. A slice that cannot be read refuses. It is never a pass because the
+/// question could not be asked. `binary` names the running program in the message only.
+pub fn observe_binary_provenance_of(
+    binary: &str,
+    carried: &str,
     workspace: &std::path::Path,
-    built_at: std::time::SystemTime,
-) -> Result<Vec<BinaryInput>, String> {
-    // NO BUILD ROOT IS A REFUSAL, NOT A SKIPPED CHECK (review 74282). If no input names the
-    // crate manifest, the checkout the binary was built from is unknown, and judging the
-    // remaining inputs by mtime alone would answer `Fresh` for a binary another worktree built.
-    let build_root = inputs
-        .iter()
-        .find(|p| p.ends_with("/src/v1/stage0/Cargo.toml"))
-        .map(|p| p.trim_end_matches("/src/v1/stage0/Cargo.toml").to_string())
-        .ok_or_else(|| {
-            "its dep-info names no src/v1/stage0/Cargo.toml, so the checkout it was built from is unknown"
-                .to_string()
-        })?;
-    let mut out = Vec::new();
-    if std::path::Path::new(&build_root) != workspace {
-        out.push(BinaryInput::OutsideWorktree(build_root.clone()));
-    }
-    for input in inputs {
-        if input.contains("/.git/") {
-            continue;
-        }
-        // Only NotFound is `Missing`; any other stat failure (permission, I/O) is a reading we
-        // could not take, which refuses with its own cause rather than a wrong label (review 74474).
-        let classified = match std::fs::metadata(input).and_then(|m| m.modified()) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                BinaryInput::Missing(input.clone())
-            }
-            Err(e) => return Err(format!("cannot stat dep-info input {input}: {e}")),
-            Ok(modified) if modified > built_at => BinaryInput::Newer(input.clone()),
-            Ok(_) => BinaryInput::NotNewer(input.clone()),
-        };
-        out.push(classified);
-    }
-    Ok(out)
-}
-
-/// THE ANCHOR IS WHEN COMPILATION STARTED, NOT WHEN THE BINARY WAS LINKED. An input edited after
-/// rustc read it but before the link finished is older than the binary and newer than the
-/// compile, so comparing against the binary's mtime would answer `Fresh` where cargo rebuilds
-/// (calm-boar-904's objection on #13007). Cargo's own comparator is the unit's fingerprint
-/// dep-info, `.fingerprint/<pkg>-<hash>/dep-bin-<name>`, whose mtime it rewinds to build start.
-///
-/// THE UNIT IS DERIVED, NOT SEARCHED FOR BY NAME. The uplifted executable is a hard link to
-/// `deps/<name>-<hash>`; that file is found by inode, its `<hash>` names exactly one fingerprint
-/// directory, and `dep-bin-<name>` in it is the anchor. Many fingerprint directories carry
-/// `dep-bin-gunbc` (one per past build configuration), so picking by name or by newest mtime
-/// would be a guess. Every break in the chain -- no hard-link twin, two twins, zero or several
-/// fingerprint directories -- is an error, which refuses.
-pub fn build_start_anchor(exe: &std::path::Path) -> Result<std::time::SystemTime, String> {
-    use std::os::unix::fs::MetadataExt;
-    let profile_dir = exe
-        .parent()
-        .ok_or_else(|| format!("{} has no parent directory", exe.display()))?;
-    let name = exe
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or_else(|| format!("{} has no file name", exe.display()))?;
-    let inode = std::fs::metadata(exe)
-        .map_err(|e| format!("cannot stat {}: {e}", exe.display()))?
-        .ino();
-    let deps = profile_dir.join("deps");
-    let prefix = format!("{name}-");
-    let twins: Vec<String> = std::fs::read_dir(&deps)
-        .map_err(|e| format!("cannot list {}: {e}", deps.display()))?
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.metadata().map(|m| m.ino() == inode).unwrap_or(false))
-        .filter_map(|entry| entry.file_name().to_str().map(str::to_string))
-        .filter(|file| file.starts_with(&prefix) && !file.ends_with(".d"))
-        .collect();
-    let hash = match twins.as_slice() {
-        [one] => one[prefix.len()..].to_string(),
-        _ => {
-            return Err(format!(
-                "the binary has {} hard-link twins under {}, so the compile unit that built it is unknown",
-                twins.len(),
-                deps.display()
-            ))
-        }
-    };
-    let fingerprint = profile_dir.join(".fingerprint");
-    let suffix = format!("-{hash}");
-    let units: Vec<std::path::PathBuf> = std::fs::read_dir(&fingerprint)
-        .map_err(|e| format!("cannot list {}: {e}", fingerprint.display()))?
-        .filter_map(|entry| entry.ok().map(|e| e.path()))
-        .filter(|path| {
-            path.file_name()
-                .and_then(|n| n.to_str())
-                .map(|n| n.ends_with(&suffix))
-                .unwrap_or(false)
-        })
-        .collect();
-    let unit = match units.as_slice() {
-        [one] => one.join(format!("dep-bin-{name}")),
-        _ => {
-            return Err(format!(
-                "{} fingerprint units end in {suffix}, so the build-start anchor is unknown",
-                units.len()
-            ))
-        }
-    };
-    std::fs::metadata(&unit)
-        .and_then(|m| m.modified())
-        .map_err(|e| format!("cannot read the build-start anchor {}: {e}", unit.display()))
-}
-
-/// The effectful half: read the binary's dep-info, anchor at build start, and stat its inputs.
-/// Every failure is `DepInfoUnreadable`, which refuses -- never a pass because the question could
-/// not be asked.
-pub fn observe_binary_inputs_of(
-    exe: &std::path::Path,
-    workspace: &std::path::Path,
-) -> BinaryInputObservation {
-    let binary = exe.display().to_string();
-    let dep_info_path = exe.with_extension("d");
-    let observed = (|| {
-        let build_start = build_start_anchor(exe)?;
-        let text = std::fs::read_to_string(&dep_info_path)
-            .map_err(|e| format!("cannot read dep-info {}: {e}", dep_info_path.display()))?;
-        let inputs = dep_info_inputs(&text)?;
-        classify_binary_inputs(&inputs, workspace, build_start)
-    })();
-    match observed {
-        Ok(inputs) => BinaryInputObservation::Observed { binary, inputs },
-        Err(reason) => BinaryInputObservation::DepInfoUnreadable { binary, reason },
-    }
-}
-
-fn observe_binary_inputs() -> BinaryInputObservation {
-    match std::env::current_exe() {
-        Ok(exe) => observe_binary_inputs_of(&exe, &cli_run::process_workspace_root()),
-        Err(e) => BinaryInputObservation::DepInfoUnreadable {
-            binary: "<current_exe unreadable>".to_string(),
-            reason: e.to_string(),
+) -> BinaryProvenanceObservation {
+    match cli_run::build_slice_identity::build_slice_identity(workspace) {
+        Ok(checkout) => BinaryProvenanceObservation::Observed {
+            binary: binary.to_string(),
+            carried: carried.to_string(),
+            checkout,
+        },
+        Err(cause) => BinaryProvenanceObservation::CheckoutSliceUnreadable {
+            binary: binary.to_string(),
+            reason: format!(
+                "this checkout's build slice cannot be derived under {}: {cause}",
+                workspace.display()
+            ),
         },
     }
 }
 
-/// THE INVOCATION'S FIRST ACT: refuse a binary that no longer answers for its own inputs
-/// (`gunbc.target_invocation` `assess_binary_freshness`), then route. Kept beside `test_verb`
+fn observe_binary_provenance() -> BinaryProvenanceObservation {
+    let binary = std::env::current_exe()
+        .map(|exe| exe.display().to_string())
+        .unwrap_or_else(|e| format!("<current_exe unreadable: {e}>"));
+    observe_binary_provenance_of(
+        &binary,
+        CARRIED_BUILD_SLICE_IDENTITY,
+        &cli_run::process_workspace_root(),
+    )
+}
+
+/// THE INVOCATION'S FIRST ACT: refuse a binary that does not answer for this checkout's build
+/// slice (`gunbc.target_invocation` `assess_binary_freshness`), then route. Kept beside `test_verb`
 /// rather than inside it so the routing tests stay a function of the operand alone.
 /// WHAT A `gunbc test` INVOCATION ASKED FOR, as the CLI collected it. One struct rather than six
 /// parameters, because the admission below reads all of it together: the batch route decides whether the
@@ -3171,7 +3025,10 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
             };
         }
     };
-    let outcome = test_verb_after(options, &assess_binary_freshness(&observe_binary_inputs()));
+    let outcome = test_verb_after(
+        options,
+        &assess_binary_freshness(&observe_binary_provenance()),
+    );
     // THE PEAK-AND-SWAP RECEIPT, after the producer and whatever it spawned have run: read from
     // the cgroup that bounds the step (every child process was charged to it), against the
     // reading taken before the producer, so a cgroup that outlives the step -- the slot's --
@@ -3679,14 +3536,14 @@ fn test_verb_after(
 }
 
 /// THE FRESHNESS DECISION, ALONE: `Some` is the refusal a stale or undecided binary earns before any
-/// producer runs, `None` admits the run (after logging the fresh inputs). Split from
+/// producer runs, `None` admits the run (after logging the identity it matched). Split from
 /// `test_verb_after` so its witness exercises the decision without reaching `test_verb`'s producers,
 /// several of which set the process cwd (`process_cwd_mutation_reachability_gate`).
 fn stale_binary_refusal(freshness: &BinaryFreshness) -> Option<InvocationOutcome> {
     let line = binary_freshness_rendered(freshness);
     match freshness {
-        BinaryFreshness::Fresh { inputs, .. } => {
-            eprintln!("{line} inputs={inputs}");
+        BinaryFreshness::Fresh { .. } => {
+            eprintln!("{line}");
             None
         }
         BinaryFreshness::Stale { .. } | BinaryFreshness::Undecided { .. } => {
@@ -3756,24 +3613,7 @@ fn classify_test_operands(
         if target_pattern_within(&pattern, native_universe) {
             native.push(pattern);
         } else if target_pattern_within(&pattern, claim_universe) {
-            match pattern {
-                // A package-wide set form (`:all`, `:*`) is NOT a claim selection on the claim route.
-                // The operand's own doc (gunbc_cli_dispatch_surface `CliClaimNameOperand`), the generated
-                // help (gunbc_cli_dispatch_generated), and
-                // gunbc.design_ruling::claim_execution_has_one_v1_entrypoint all refuse it here; a route
-                // that silently expanded `:all` into the package's claims was the defect. A claim is named
-                // exactly by label, or a whole package/subtree is taken by its own form -- never `:all`.
-                // `PackageTargets` is exactly the `:all`/`:*` spelling (parse_target_pattern strips those
-                // suffixes into it), so this refuses `:all` while leaving a bare package (SingleTarget) and
-                // a subtree (`/...`, SubtreeTargets) admitted, as the operand doc permits.
-                TargetPattern::PackageTargets(_) => {
-                    return Err(InvocationOutcome {
-                        termination: Termination::Refused,
-                        message: claim_route_all_refusal_rendered(operand),
-                    })
-                }
-                admitted => claim.push(admitted),
-            }
+            claim.push(pattern);
         } else {
             match pattern {
                 // An exact label outside both universes is the registry's to answer (an instrument
@@ -3893,36 +3733,39 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
     };
     // AN EXACT CLAIM OUTSIDE `//test/claim/...` (a pinned oracle under dag/test/manual, a parse control
     // under src/v1/tests/claim) is admitted by its module resolving in the roots the batch would read.
-    // The corpus is indexed only when some exact label is unbound, so an instrument run pays nothing,
-    // and the index it fills is the process-shared one the claim route reads next.
-    let classes = if classes
+    // Probe only the unbound labels. Selection and evaluation reuse the layout answers.
+    let mut prepared = None;
+    let requested: Vec<_> = classes
         .exact
         .iter()
-        .any(|label| !instrument_registry_binds(label))
-    {
+        .filter(|label| !instrument_registry_binds(label))
+        .collect();
+    let classes = if !requested.is_empty() {
         let roots = if options.source_roots.is_empty() {
             cli_run::witness_layer_roots()
         } else {
             options.source_roots.clone()
         };
-        // A CORPUS THAT CANNOT BE INDEXED LEAVES THE QUESTION UNANSWERED, AND THAT IS WHAT IS REPORTED:
-        // whether an unbound label names a claim is unknown, so the run is the subject unreached with
-        // the index's own cause -- never `TargetIsUnknown`, which would name a real label a typo
-        // (gunbc.design_argument::fail_closed: every degradation typed and located).
-        let modules = match cli_run::claim_route_module_paths(&roots) {
+        let probe = || -> Result<_, String> {
+            let acquisition = cli_run::DemandAcquisition::for_claims(&roots)?;
+            let mut held = std::collections::HashSet::new();
+            for label in &requested {
+                let name = label.package_segments.join(".");
+                if acquisition.read(&name)?.is_some() {
+                    held.insert(name);
+                }
+            }
+            Ok((acquisition, held))
+        };
+        let (acquisition, modules) = match probe() {
             Ok(modules) => modules,
             Err(cause) => {
-                let unbound: Vec<String> = classes
-                    .exact
-                    .iter()
-                    .filter(|label| !instrument_registry_binds(label))
-                    .map(render_label)
-                    .collect();
+                let unbound: Vec<_> = requested.into_iter().map(render_label).collect();
                 return InvocationOutcome {
                     termination: Termination::SubjectUnreached,
                     message: format!(
                         "gunbc test: {} is bound to no instrument, and whether it names a claim \
-                         could not be decided because the claim corpus ({}) did not index — no \
+                         could not be decided because module lookup in ({}) failed — no \
                          observation\n  cause: {cause}",
                         unbound.join(", "),
                         roots.join(", ")
@@ -3930,6 +3773,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
                 };
             }
         };
+        prepared = Some(acquisition);
         admit_resolvable_exact_targets(classes, &instrument_registry_binds, &|label: &Label| {
             modules.contains(&label.package_segments.join("."))
         })
@@ -3979,7 +3823,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
         };
         return run_claim_selection(
             &claim,
-            &roots,
+            prepared.map_or_else(|| cli_run::DemandAcquisition::for_claims(&roots), Ok),
             execution_mode,
             cli_run::claim_fixture_store_rc(&options.fixture_store_path()),
         );
@@ -4819,17 +4663,14 @@ mod claim_route_result_contract_tests {
     // at the workspace root, a cargo test at the crate), so each run pins it to the workspace root
     // -- the value the seed's own `run_claim_route` sets it to anyway.
     //
-    // They are `#[ignore]`d because they index the whole `.dag` corpus. Run them with `--release`
-    // (a debug interpreter is far too slow to finish the corpus index walk; the release walk is on
-    // the order of minutes), one at a time, so each command and its output stand alone as evidence.
-    // Never by required CI (gunbc.design_ruling::no_ci_claim_execution_until_native_frontier_clears):
+    // The live execution controls run explicitly on a local or fleet worker under release.
     //     cargo test -p v1-compiler --release --lib claim_route_result_contract_tests::<name> -- --ignored --test-threads=1
     //
     // ONE scratch corpus carries every scenario; a single route run selects them all and returns the
     // ONE collection every assertion below is drawn from -- so the contract is checked over the very
     // collection the route produced, not a hand-assembled one.
     #[test]
-    #[ignore = "indexes the whole .dag corpus; run with --release (see the module comment)"]
+    #[ignore = "executes live claims; run explicitly with --release"]
     fn the_real_route_gives_each_selected_identity_one_located_outcome() {
         let members = real_route(&[
             // A and C: resolvable entries, both hold.
@@ -4929,7 +4770,7 @@ mod claim_route_result_contract_tests {
 
     // ---- an empty selection through the real route is the subject unreached ---------------
     #[test]
-    #[ignore = "indexes the whole .dag corpus; run with --release (see the module comment)"]
+    #[ignore = "executes live claims; run explicitly with --release"]
     fn an_empty_selection_through_the_real_route_is_the_subject_unreached() {
         let members = real_route_named(
             "zz_ac.dag",
@@ -4987,12 +4828,246 @@ mod claim_route_result_contract_tests {
         // asks, which `execution_mode_for` answers Hermetic, and passes no fixture store.
         cli_run::run_claim_route(
             &roots,
+            &[],
             module_selected,
             &|_, _| true,
             crate::v1_interpreter::ExecutionMode::Hermetic,
             None,
         )
         .expect("the scratch corpus must resolve to a collection, not a route refusal")
+    }
+
+    fn route_over(
+        roots: &[String],
+        scopes: &[cli_run::ClaimSelectionScope],
+        module_selected: &dyn Fn(&str) -> bool,
+    ) -> Result<Vec<ClaimRouteMember>, String> {
+        std::env::set_current_dir(cli_run::workspace_root()).expect("enter workspace");
+        cli_run::run_claim_route(
+            roots,
+            scopes,
+            module_selected,
+            &|_, _| true,
+            crate::v1_interpreter::ExecutionMode::Hermetic,
+            None,
+        )
+    }
+
+    fn module_scope(module: &str, beneath: bool) -> cli_run::ClaimSelectionScope {
+        cli_run::ClaimSelectionScope {
+            module_segments: module.split('.').map(str::to_string).collect(),
+            beneath,
+        }
+    }
+
+    fn outcomes_of(members: &[ClaimRouteMember], module: &str) -> Vec<(String, M)> {
+        let mut out: Vec<(String, M)> = members
+            .iter()
+            .filter(|m| m.module_path == module)
+            .map(|m| (m.function.clone(), m.outcome.clone()))
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+
+    fn labels_of(members: &[ClaimRouteMember]) -> Vec<String> {
+        let mut labels: Vec<String> = members
+            .iter()
+            .map(|m| format!("{}:{}", m.module_path, m.function))
+            .collect();
+        labels.sort();
+        labels
+    }
+
+    struct GovernedClaimPackage(std::path::PathBuf);
+
+    impl GovernedClaimPackage {
+        fn new(package: &str, files: &[(&str, &str)]) -> Self {
+            let dir = cli_run::workspace_root()
+                .join("dag/test/claim")
+                .join(package);
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("governed fixture package");
+            for (file, body) in files {
+                std::fs::write(dir.join(file), body).expect("governed fixture source");
+            }
+            GovernedClaimPackage(dir)
+        }
+    }
+
+    impl Drop for GovernedClaimPackage {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    #[ignore = "drives the real claim route over the live corpus; run with --release --ignored"]
+    fn a_generated_provider_is_acquired_whatever_else_the_batch_selects() {
+        let importer = "test.claim.zz_coercion_importer";
+        let scratch = scratch_root(
+            "provider_batch",
+            &[(
+                "zz_coercion_importer.dag",
+                "module test.claim.zz_coercion_importer\n\nimport std.coercion { dag_can_cast }\n\ntest fn zz_imports_the_route() -> Bool {\n  dag_can_cast(source_type: \"Int\", target_type: \"Int\") || true\n}\n",
+            )],
+        );
+        let mut roots = vec![scratch];
+        roots.extend(cli_run::witness_layer_roots());
+        let crossing = "test.claim.host_text_crossing_entry_witness";
+        let isolated = route_over(&roots, &[module_scope(crossing, false)], &|m| m == crossing)
+            .expect("the isolated crossing witness is a collection, not a route refusal");
+        let batched = route_over(
+            &roots,
+            &[module_scope(crossing, false), module_scope(importer, false)],
+            &|m| m == crossing || m == importer,
+        )
+        .expect("the batched crossing witness is a collection, not a route refusal");
+        let held = vec![
+            (
+                "a_nonempty_host_text_crosses_to_a_nonempty_sequence".to_string(),
+                M::Evaluated(O::Pass),
+            ),
+            (
+                "an_empty_host_text_crosses_to_an_empty_sequence".to_string(),
+                M::Evaluated(O::Pass),
+            ),
+        ];
+        assert_eq!(outcomes_of(&isolated, crossing), held, "isolated");
+        assert_eq!(outcomes_of(&batched, crossing), held, "batched");
+    }
+
+    #[test]
+    #[ignore = "drives the real claim route over the live corpus; run with --release --ignored"]
+    fn a_bare_name_binds_alike_whatever_else_the_batch_selects() {
+        let parent = "test.claim.zz_bare_parent";
+        let child = "test.claim.zz_bare_parent.child";
+        let scratch = scratch_root(
+            "bare_batch",
+            &[
+                (
+                    "zz_bare_parent.dag",
+                    "module test.claim.zz_bare_parent\n\nfn zz_bare_unique_helper() -> Bool {\n  true\n}\n\ntest fn zz_parent_calls_its_helper() -> Bool {\n  zz_bare_unique_helper()\n}\n",
+                ),
+                (
+                    "zz_bare_child.dag",
+                    "module test.claim.zz_bare_parent.child\n\ntest fn zz_child_calls_the_parent_helper() -> Bool {\n  zz_bare_unique_helper()\n}\n",
+                ),
+            ],
+        );
+        let mut roots = vec![scratch];
+        roots.extend(cli_run::witness_layer_roots());
+        let isolated = route_over(&roots, &[module_scope(child, false)], &|m| m == child)
+            .expect("the isolated child is a collection, not a route refusal");
+        let batched = route_over(
+            &roots,
+            &[module_scope(child, false), module_scope(parent, false)],
+            &|m| m == child || m == parent,
+        )
+        .expect("the batched child is a collection, not a route refusal");
+        assert_eq!(outcomes_of(&isolated, child).len(), 1);
+        assert_eq!(
+            outcomes_of(&isolated, child),
+            outcomes_of(&batched, child),
+            "the child's bare name must bind alike whether or not its parent is selected"
+        );
+        assert_eq!(
+            outcomes_of(&batched, parent),
+            vec![(
+                "zz_parent_calls_its_helper".to_string(),
+                M::Evaluated(O::Pass)
+            )],
+            "the helper binds for the module that declares it"
+        );
+    }
+
+    #[test]
+    #[ignore = "drives the real claim route over the live corpus; run with --release --ignored"]
+    fn every_spelling_of_a_governed_root_selects_the_same_subtree() {
+        let package = format!("zz_claim_route_spelling_{}", std::process::id());
+        let _fixture = GovernedClaimPackage::new(
+            &package,
+            &[
+                (
+                    "a.dag",
+                    &format!(
+                        "module test.claim.{package}.a\n\ntest fn zz_a() -> Bool {{\n  true\n}}\n"
+                    ),
+                ),
+                (
+                    "b.dag",
+                    &format!(
+                        "module test.claim.{package}.b\n\ntest fn zz_b() -> Bool {{\n  true\n}}\n"
+                    ),
+                ),
+            ],
+        );
+        let subtree = format!("test.claim.{package}");
+        let prefix = format!("{subtree}.");
+        let absolute = cli_run::workspace_root()
+            .join("dag")
+            .to_string_lossy()
+            .into_owned();
+        let labels_under = |dag: &str| {
+            let roots = vec![dag.to_string(), "src/v2".to_string()];
+            labels_of(
+                &route_over(&roots, &[module_scope(&subtree, true)], &|m| {
+                    m.starts_with(&prefix)
+                })
+                .unwrap_or_else(|cause| panic!("--source-root {dag}: {cause}")),
+            )
+        };
+        let expected = vec![format!("{subtree}.a:zz_a"), format!("{subtree}.b:zz_b")];
+        assert_eq!(labels_under("dag"), expected, "dag");
+        assert_eq!(labels_under("./dag"), expected, "./dag");
+        assert_eq!(labels_under(&absolute), expected, "{absolute}");
+    }
+
+    #[test]
+    #[ignore = "drives the real claim route over the live corpus; run with --release --ignored"]
+    fn a_module_two_roots_declare_refuses_under_every_selector_and_one_file_is_one_member() {
+        let package = format!("zz_claim_route_dup_{}", std::process::id());
+        let child = format!("test.claim.{package}.child");
+        let body = format!("module {child}\n\ntest fn zz_child() -> Bool {{\n  true\n}}\n");
+        let _fixture = GovernedClaimPackage::new(&package, &[("child.dag", &body)]);
+        let governed_path = format!("dag/test/claim/{package}/child.dag");
+        let custom = scratch_root(
+            &format!("dup_{}", std::process::id()),
+            &[("child.dag", &body)],
+        );
+        let custom_path = format!(
+            "target/gunbc_claim_route_contract_dup_{}/test/claim/child.dag",
+            std::process::id()
+        );
+        let subtree = format!("test.claim.{package}");
+        let prefix = format!("{subtree}.");
+        let selected = |m: &str| m.starts_with(&prefix);
+        let both_roots = vec!["dag".to_string(), "src/v2".to_string(), custom.clone()];
+        for (spelling, scope) in [
+            ("subtree", module_scope(&subtree, true)),
+            (":all", module_scope(&child, false)),
+        ] {
+            let refused = route_over(&both_roots, &[scope], &selected);
+            let cause = refused
+                .as_ref()
+                .err()
+                .unwrap_or_else(|| panic!("{spelling} must refuse the collision: {refused:?}"));
+            assert!(
+                cause.contains(&format!("module {child} is declared in both"))
+                    && cause.contains(&governed_path)
+                    && cause.contains(&custom_path),
+                "{spelling} must name both files: {cause}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&custom);
+        let governed_only = vec!["dag".to_string(), "src/v2".to_string()];
+        let members = route_over(
+            &governed_only,
+            &[module_scope(&subtree, true), module_scope(&child, false)],
+            &selected,
+        )
+        .expect("overlapping selectors over one file are a collection, not a refusal");
+        assert_eq!(labels_of(&members), vec![format!("{child}:zz_child")]);
     }
 }
 
@@ -5108,37 +5183,39 @@ mod native_route_termination_tests {
 #[cfg(test)]
 mod binary_freshness_tests {
     use super::*;
+    use cli_run::build_slice_identity::{
+        build_slice_files, build_slice_identity, build_slice_roots,
+    };
+    use std::path::{Path, PathBuf};
 
-    /// THE OLD BEHAVIOUR RAN THE INSTRUMENT ON EVERY ARM BELOW; the stale and undecided arms are
-    /// the refusals it lacked. Mirrors `test.claim.target_invocation_witness`'s freshness tests.
-    #[test]
-    fn freshness_precedence_matches_the_model() {
-        let obs = |inputs: Vec<BinaryInput>| BinaryInputObservation::Observed {
+    fn observed(carried: &str, checkout: &str) -> BinaryProvenanceObservation {
+        BinaryProvenanceObservation::Observed {
             binary: "bin".into(),
-            inputs,
-        };
-        let fresh = assess_binary_freshness(&obs(vec![
-            BinaryInput::NotNewer("a".into()),
-            BinaryInput::NotNewer("b".into()),
-        ]));
-        assert!(matches!(fresh, BinaryFreshness::Fresh { inputs: 2, .. }));
-        match assess_binary_freshness(&obs(vec![
-            BinaryInput::NotNewer("a".into()),
-            BinaryInput::Newer("b".into()),
-            BinaryInput::Missing("c".into()),
-        ])) {
-            BinaryFreshness::Stale { input, .. } => assert_eq!(input, "b"),
-            other => panic!("{other:?}"),
+            carried: carried.into(),
+            checkout: checkout.into(),
         }
+    }
+
+    /// Mirrors `test.claim.target_invocation_witness`'s freshness tests: equal identities admit,
+    /// unequal refuse naming BOTH, an unreadable slice is undecided.
+    #[test]
+    fn freshness_matches_the_model() {
+        assert_eq!(
+            assess_binary_freshness(&observed("sha256:aa", "sha256:aa")),
+            BinaryFreshness::Fresh {
+                binary: "bin".into(),
+                identity: "sha256:aa".into()
+            }
+        );
+        let stale = assess_binary_freshness(&observed("sha256:aa", "sha256:bb"));
+        let line = binary_freshness_rendered(&stale);
+        assert!(line.contains("cause=StaleBinary"), "{line}");
+        assert!(
+            line.contains("sha256:aa") && line.contains("sha256:bb"),
+            "{line}"
+        );
         assert!(matches!(
-            assess_binary_freshness(&obs(vec![
-                BinaryInput::Newer("b".into()),
-                BinaryInput::OutsideWorktree("/w/other".into()),
-            ])),
-            BinaryFreshness::Undecided { .. }
-        ));
-        assert!(matches!(
-            assess_binary_freshness(&BinaryInputObservation::DepInfoUnreadable {
+            assess_binary_freshness(&BinaryProvenanceObservation::CheckoutSliceUnreadable {
                 binary: "bin".into(),
                 reason: "none".into()
             }),
@@ -5146,140 +5223,166 @@ mod binary_freshness_tests {
         ));
     }
 
-    /// The observation over REAL files: a file touched after the build instant is named; a
-    /// git watch path is skipped; another checkout's manifest is outside; escaped spaces parse.
-    #[test]
-    fn dep_info_classification_over_real_files() {
-        let dir = std::env::temp_dir().join(format!("freshness-{}", std::process::id()));
-        let ws = dir.join("ws");
-        std::fs::create_dir_all(ws.join("src/v1/stage0")).unwrap();
-        let old = ws.join("old file.rs");
-        std::fs::write(&old, "x").unwrap();
-        let built_at = std::time::SystemTime::now();
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        let new = ws.join("new.rs");
-        std::fs::write(&new, "y").unwrap();
-        let manifest = ws.join("src/v1/stage0/Cargo.toml");
-        std::fs::write(&manifest, "").unwrap();
-        let text = format!(
-            "/t/gunbc: {} {} {} {} /nowhere/.git/index\n",
-            manifest.display(),
-            old.display().to_string().replace(' ', "\\ "),
-            new.display(),
-            ws.join("gone.rs").display()
-        );
-        let inputs = dep_info_inputs(&text).unwrap();
-        assert_eq!(inputs.len(), 5);
-        let classified = classify_binary_inputs(&inputs, &ws, built_at).unwrap();
-        assert_eq!(
-            classified.len(),
-            4,
-            "the .git path is skipped: {classified:?}"
-        );
-        assert!(classified.contains(&BinaryInput::NotNewer(old.display().to_string())));
-        assert!(classified.contains(&BinaryInput::Newer(new.display().to_string())));
-        assert!(classified.contains(&BinaryInput::Missing(
-            ws.join("gone.rs").display().to_string()
-        )));
-        let elsewhere = classify_binary_inputs(&inputs, &dir.join("other"), built_at).unwrap();
-        assert_eq!(
-            elsewhere[0],
-            BinaryInput::OutsideWorktree(ws.display().to_string())
-        );
-        // NO MANIFEST, NO VERDICT: dep-info without the crate's Cargo.toml refuses rather than
-        // judging the other inputs by mtime alone (review 74282's silent-Fresh case).
-        let no_manifest = dep_info_inputs(&format!(
-            "/t/gunbc: {}\n",
-            old.display().to_string().replace(' ', "\\ ")
-        ))
-        .unwrap();
-        assert!(classify_binary_inputs(&no_manifest, &dir.join("other"), built_at).is_err());
-        let _ = std::fs::remove_dir_all(&dir);
+    fn write(root: &Path, rel: &str, body: &str) {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
     }
 
-    /// THE MID-BUILD EDIT (calm-boar-904): build_start < input_mtime < binary_mtime must be
-    /// StaleBinary. Against the binary's mtime it read Fresh. Laid out as cargo lays it out: an
-    /// uplifted binary hard-linked to deps/<name>-<hash>, and .fingerprint/<pkg>-<hash>/dep-bin-<name>
-    /// stamped at build start. A decoy unit with the same file name and a later stamp must not be
-    /// chosen, because only the hash names the unit.
+    /// A workspace shaped like this one: the seed build inputs (`rust-toolchain` absent, as here),
+    /// the executable's package with its projection, one linked partition crate, and non-members
+    /// beside them.
+    fn fixture(root: &Path) {
+        let _ = std::fs::remove_dir_all(root);
+        for f in [
+            "Cargo.toml",
+            "Cargo.lock",
+            "rust-toolchain.toml",
+            ".cargo/config.toml",
+        ] {
+            write(root, f, f);
+        }
+        write(root, "src/v1/stage0/Cargo.toml", "pkg");
+        write(root, "src/v1/stage0/build.rs", "fn main() {}");
+        write(
+            root,
+            "src/v1/stage0/linked_partition_crates.generated.txt",
+            "# header\nsrc/v1/part\n",
+        );
+        write(root, "src/v1/stage0/src/main.rs", "fn main() {}");
+        write(root, "src/v1/stage0/src/cli_run/deep.rs", "// deep");
+        write(root, "src/v1/part/Cargo.toml", "part");
+        write(root, "src/v1/part/src/lib.rs", "");
+        write(root, "src/v1/stage0/tests/integration.rs", "");
+        write(root, "dag/std/types.dag", "module std.types");
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("build-slice-{}-{name}", std::process::id()))
+    }
+
+    /// THE RELATION, OVER REAL FILES. The identity is the same for the same bytes at another path
+    /// (a copy of the checkout, the guest's staged tree), moves with any member, and does not move
+    /// with a dag/ edit or a test-only file outside the linked sources.
     #[test]
-    fn an_input_edited_during_the_build_is_stale() {
-        use std::time::{Duration, SystemTime};
-        let dir = std::env::temp_dir().join(format!("anchor-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let ws = dir.join("ws");
-        let release = dir.join("target/release");
-        std::fs::create_dir_all(ws.join("src/v1/stage0")).unwrap();
-        std::fs::create_dir_all(release.join("deps")).unwrap();
-        std::fs::create_dir_all(release.join(".fingerprint/pkg-abc123")).unwrap();
-        std::fs::create_dir_all(release.join(".fingerprint/pkg-decoy99")).unwrap();
-        let t0 = SystemTime::now() - Duration::from_secs(100);
-        let stamp = |path: &std::path::Path, at: SystemTime| {
-            std::fs::File::options()
-                .write(true)
-                .open(path)
-                .unwrap()
-                .set_modified(at)
-                .unwrap();
-        };
-        let start = release.join(".fingerprint/pkg-abc123/dep-bin-gunbc");
-        std::fs::write(&start, "").unwrap();
-        stamp(&start, t0);
-        let decoy = release.join(".fingerprint/pkg-decoy99/dep-bin-gunbc");
-        std::fs::write(&decoy, "").unwrap();
-        stamp(&decoy, t0 + Duration::from_secs(80));
-        let manifest = ws.join("src/v1/stage0/Cargo.toml");
-        std::fs::write(&manifest, "").unwrap();
-        stamp(&manifest, t0 - Duration::from_secs(10));
-        let edited = ws.join("edited.rs");
-        std::fs::write(&edited, "").unwrap();
-        stamp(&edited, t0 + Duration::from_secs(30));
-        let linked = release.join("deps/gunbc-abc123");
-        std::fs::write(&linked, "bin").unwrap();
-        stamp(&linked, t0 + Duration::from_secs(60));
-        let exe = release.join("gunbc");
-        std::fs::hard_link(&linked, &exe).unwrap();
-        std::fs::write(
-            release.join("gunbc.d"),
-            format!(
-                "{}: {} {}\n",
-                exe.display(),
-                manifest.display(),
-                edited.display()
-            ),
+    fn the_build_slice_identity_is_content_over_the_members_only() {
+        let a = scratch("a");
+        let b = scratch("b");
+        fixture(&a);
+        fixture(&b);
+        let base = build_slice_identity(&a).unwrap();
+        assert!(
+            base.starts_with("sha256:") && base.len() == 7 + 64,
+            "{base}"
+        );
+        assert_eq!(
+            build_slice_identity(&b).unwrap(),
+            base,
+            "location-independent"
+        );
+        write(&b, "dag/std/types.dag", "module std.types // edited");
+        write(&b, "src/v1/stage0/tests/integration.rs", "// edited");
+        assert_eq!(
+            build_slice_identity(&b).unwrap(),
+            base,
+            "non-members do not move it"
+        );
+        for member in [
+            "Cargo.lock",
+            "rust-toolchain.toml",
+            "src/v1/stage0/src/cli_run/deep.rs",
+            "src/v1/part/src/lib.rs",
+            "src/v1/stage0/build.rs",
+            ".cargo/config.toml",
+        ] {
+            fixture(&b);
+            write(&b, member, "edited");
+            assert_ne!(
+                build_slice_identity(&b).unwrap(),
+                base,
+                "{member} is a member"
+            );
+        }
+        // A FILE MOVED BETWEEN TWO MEMBERS IS A DIFFERENT SLICE: the path is in the preimage.
+        fixture(&b);
+        std::fs::rename(
+            b.join("src/v1/stage0/src/cli_run/deep.rs"),
+            b.join("src/v1/stage0/src/deep.rs"),
         )
         .unwrap();
-        assert_eq!(build_start_anchor(&exe).unwrap(), t0);
-        match assess_binary_freshness(&observe_binary_inputs_of(&exe, &ws)) {
-            BinaryFreshness::Stale { input, .. } => assert_eq!(input, edited.display().to_string()),
-            other => panic!("a mid-build edit must be stale: {other:?}"),
+        assert_ne!(build_slice_identity(&b).unwrap(), base);
+        // A FILE ADDED where nothing was hashed moves it: a seed-input file absent at build, a file
+        // added beside a linked crate's manifest (a build.rs Cargo discovers), one in `.cargo`.
+        for added in [
+            "rust-toolchain",
+            "src/v1/part/build.rs",
+            ".cargo/extra.toml",
+        ] {
+            fixture(&b);
+            write(&b, added, "added");
+            assert_ne!(build_slice_identity(&b).unwrap(), base, "{added} added");
         }
-        // THE OLD ANCHOR, FOR CONTRAST: against the binary's own mtime the same tree reads fresh.
-        let at_link = std::fs::metadata(&exe).unwrap().modified().unwrap();
-        let inputs =
-            dep_info_inputs(&std::fs::read_to_string(release.join("gunbc.d")).unwrap()).unwrap();
-        assert!(matches!(
-            assess_binary_freshness(&BinaryInputObservation::Observed {
-                binary: "b".into(),
-                inputs: classify_binary_inputs(&inputs, &ws, at_link).unwrap()
-            }),
-            BinaryFreshness::Fresh { .. }
-        ));
-        // A copied binary has no hard-link twin: undecided, not fresh.
-        let copied = release.join("copied");
-        std::fs::copy(&linked, &copied).unwrap();
-        assert!(build_start_anchor(&copied).is_err());
-        let _ = std::fs::remove_dir_all(&dir);
+        // AN ABSENT SEED-INPUT FILE is a different slice, not a refusal: its path left the preimage.
+        fixture(&b);
+        std::fs::remove_file(b.join("rust-toolchain.toml")).unwrap();
+        assert_ne!(build_slice_identity(&b).unwrap(), base);
+        // A REQUIRED MEMBER ABSENT, A NON-FILE AT A FILE INPUT, OR A PROJECTED CRATE WITH NO src
+        // REFUSES, never a smaller slice.
+        fixture(&b);
+        std::fs::remove_dir_all(b.join(".cargo")).unwrap();
+        assert!(build_slice_identity(&b).is_err());
+        fixture(&b);
+        std::fs::create_dir_all(b.join("rust-toolchain")).unwrap();
+        assert!(build_slice_identity(&b).is_err());
+        fixture(&b);
+        std::fs::remove_dir_all(b.join("src/v1/part/src")).unwrap();
+        assert!(build_slice_identity(&b).is_err());
+        let _ = std::fs::remove_dir_all(&a);
+        let _ = std::fs::remove_dir_all(&b);
+    }
+
+    /// WATCHED EQUALS HASHED (the build script's `rerun-if-changed` list is `build_slice_roots`):
+    /// every hashed file lies under a watched root, so cargo cannot recompile a member without
+    /// rerunning the build script and restamping. Run over this checkout, not a fixture.
+    #[test]
+    fn every_hashed_file_lies_under_a_watched_root() {
+        let ws = cli_run::process_workspace_root();
+        let roots = build_slice_roots(&ws).unwrap();
+        let files = build_slice_files(&ws).unwrap();
+        assert!(files.len() > roots.len(), "{} files", files.len());
+        for (rel, _) in &files {
+            assert!(
+                roots
+                    .iter()
+                    .any(|r| rel == r.relative() || rel.starts_with(&format!("{}/", r.relative()))),
+                "{rel} is hashed and watched by no root"
+            );
+        }
+    }
+
+    /// THE REAL PATH: this test binary was compiled from this checkout by the same build script, so
+    /// the identity it carries is the identity re-derived over the checkout. A tree edited after the
+    /// build makes this red, which is the refusal `gunbc test` owes that tree.
+    #[test]
+    fn the_carried_identity_is_this_checkouts_slice() {
+        let ws = cli_run::process_workspace_root();
+        assert_eq!(
+            assess_binary_freshness(&observe_binary_provenance_of(
+                "test",
+                CARRIED_BUILD_SLICE_IDENTITY,
+                &ws
+            )),
+            BinaryFreshness::Fresh {
+                binary: "test".into(),
+                identity: CARRIED_BUILD_SLICE_IDENTITY.into()
+            }
+        );
     }
 
     /// THE ROUTE: a stale verdict refuses with status 2 and never reaches the producer.
     #[test]
     fn a_stale_binary_is_refused_before_any_instrument_runs() {
-        let stale = BinaryFreshness::Stale {
-            binary: "bin".into(),
-            input: "a.rs".into(),
-            why: "changed after the binary was built".into(),
-        };
+        let stale = assess_binary_freshness(&observed("sha256:aa", "sha256:bb"));
         let outcome = stale_binary_refusal(&stale).expect("a stale binary is refused");
         assert_eq!(outcome.termination, Termination::Refused);
         assert!(
@@ -5287,7 +5390,8 @@ mod binary_freshness_tests {
             "{}",
             outcome.message
         );
-        assert!(outcome.message.contains("a.rs"));
+        let fresh = assess_binary_freshness(&observed("sha256:aa", "sha256:aa"));
+        assert!(stale_binary_refusal(&fresh).is_none());
     }
 }
 
@@ -5740,10 +5844,9 @@ mod test_batch_admission_controls {
         );
     }
 
-    /// Review 98733: a corpus that does not index leaves "is this label a claim?" unanswered, so the
-    /// run is the subject unreached carrying the index's cause -- never `TargetIsUnknown`.
+    /// A lookup failure leaves the exact label undecided and carries the located source error.
     #[test]
-    fn an_unindexable_corpus_is_the_subject_unreached_not_an_unknown_target() {
+    fn a_failed_module_lookup_leaves_the_subject_unreached() {
         let root = scratch_claim_root(
             "unindexable_exact_label",
             &[("headerless.dag", "fn not_a_module() -> Bool { true }\n")],
@@ -5757,7 +5860,7 @@ mod test_batch_admission_controls {
             "{}",
             out.message
         );
-        assert!(out.message.contains("did not index"), "{}", out.message);
+        assert!(out.message.contains("module lookup"), "{}", out.message);
         assert!(!out.message.contains("unknown"), "{}", out.message);
     }
 
@@ -6094,30 +6197,34 @@ mod test_batch_admission_controls {
         assert_eq!(classes.claim.len(), 2);
     }
 
-    /// A PACKAGE-WIDE `:all` (`:*` likewise) IS NOT A CLAIM SELECTION ON THE CLAIM ROUTE. It names a real
-    /// population (a package's claims), so it is not the "outside every universe" refusal; it is refused
-    /// because one entrypoint keeps one selection rule, per the operand doc, the generated help, and
-    /// gunbc.design_ruling::claim_execution_has_one_v1_entrypoint. The typed cause is named so the refusal
-    /// says why. A bare package and a subtree (`/...`) remain admissible; only `:all`/`:*` refuses.
     #[test]
-    fn a_package_wide_all_refuses_on_the_claim_route() {
-        let all = refused(&["//test/claim/x:all"]);
-        assert_eq!(all.termination, Termination::Refused);
-        assert!(
-            all.message.contains("ClaimRouteAllNotAClaimSelection"),
-            "{}",
-            all.message
-        );
-        assert!(
-            all.message.contains("not a claim selection"),
-            "{}",
-            all.message
-        );
-        let colon_star = refused(&["//test/claim/x:*"]);
-        assert_eq!(colon_star.termination, Termination::Refused);
-        // A subtree over the same package stays admitted (the operand doc permits it).
+    fn a_package_wide_all_selects_the_package_on_the_claim_route() {
+        for operand in ["//test/claim/x:all", "//test/claim/x:*"] {
+            let all = admitted(&[operand]);
+            assert_eq!(all.claim.len(), 1, "{operand}");
+            assert_eq!(
+                all.claim[0],
+                TargetPattern::PackageTargets(vec![
+                    "test".to_string(),
+                    "claim".to_string(),
+                    "x".to_string()
+                ]),
+                "{operand}"
+            );
+        }
         let subtree = admitted(&["//test/claim/x/..."]);
         assert_eq!(subtree.claim.len(), 1);
+    }
+
+    #[test]
+    fn an_empty_single_label_selection_names_the_module_form() {
+        let bare = parse_target_pattern("//test/claim/a/b").expect("a bare label parses");
+        let note = claim_route_empty_selection_note(&[bare]);
+        assert!(note.contains("selected no discovered claim"), "{note}");
+        assert!(note.contains("`//test/claim/a/b:all`"), "{note}");
+        let subtree = parse_target_pattern("//test/claim/a/b/...").expect("a subtree parses");
+        let plain = claim_route_empty_selection_note(&[subtree]);
+        assert_eq!(plain, " — the pattern selected no discovered claim");
     }
 
     /// A SET FORM OUTSIDE EVERY UNIVERSE REFUSES RATHER THAN WIDENING: `//not/a/universe/...` names no
@@ -6275,6 +6382,7 @@ mod test_batch_admission_controls {
         };
         let members = match cli_run::run_claim_route(
             &roots,
+            &claim_selection_scopes(&patterns),
             &module_selected,
             &claim_selected,
             crate::v1_interpreter::ExecutionMode::Hermetic,

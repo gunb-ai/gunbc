@@ -199,6 +199,7 @@ pub enum CliOperandValue {
     CliTargetPatternOperand,
     CliScmReadVerbOperand,
     CliProgramOperand,
+    CliStage0OperationAndPaths,
 }
 
 #[derive(
@@ -560,6 +561,113 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
 }),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliSubcommandRow {
+    verb: "heal".to_string(),
+    variant: "Heal".to_string(),
+    doc: Rc::new(vec!["Check generated stage0 mirrors or install a verified repair with --wet. Candidate files and receipts are written under target/.".to_string()]),
+    operands: Rc::new(vec![]),
+    options: Rc::new(vec![Rc::new(CliOptionRow {
+    field: "wet".to_string(),
+    long: "wet".to_string(),
+    value: Rc::new(CliOptionValue::CliToggleValue {}),
+    arity: CliOptionArity::CliRequired {},
+    doc: Rc::new(vec!["Install generated files. The default only checks.".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliOptionRow {
+    field: "affected_scope".to_string(),
+    long: "affected-scope".to_string(),
+    value: Rc::new(CliOptionValue::CliToggleValue {}),
+    arity: CliOptionArity::CliRequired {},
+    doc: Rc::new(vec!["Select the mirrors affected by the committed change.".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliOptionRow {
+    field: "base_mirror".to_string(),
+    long: "base-mirror".to_string(),
+    value: Rc::new(CliOptionValue::CliToggleValue {}),
+    arity: CliOptionArity::CliRequired {},
+    doc: Rc::new(vec!["Seed a wet repair from the PR base supplied in HEAL_BASE_MIRROR_COMMIT.".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliOptionRow {
+    field: "source_roots".to_string(),
+    long: "source-root".to_string(),
+    value: Rc::new(CliOptionValue::CliTextValue {
+    text_default: std::option::Option::None,
+}),
+    arity: CliOptionArity::CliRepeated,
+    doc: Rc::new(vec!["Source root for the regeneration models. Repeat for each root.".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+})]),
+    realization: Rc::new(CliArmRealization::CliDelegatesToHostFn {
+    symbol: "heal_verb".to_string(),
+}),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliSubcommandRow {
+    verb: "stage0".to_string(),
+    variant: "Stage0".to_string(),
+    doc: Rc::new(vec!["Run a seed build or verification operation.".to_string()]),
+    operands: Rc::new(vec![Rc::new(CliOperandRow {
+    field: "operation_and_paths".to_string(),
+    placeholder: "OPERATION_OR_PATH".to_string(),
+    value: CliOperandValue::CliStage0OperationAndPaths {},
+    arity: CliOperandArity::CliOneOrMoreOperands {},
+    doc: Rc::new(vec!["Operation followed by its path operands.".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+})]),
+    options: Rc::new(vec![Rc::new(CliOptionRow {
+    field: "source_roots".to_string(),
+    long: "source-root".to_string(),
+    value: Rc::new(CliOptionValue::CliTextValue {
+    text_default: std::option::Option::None,
+}),
+    arity: CliOptionArity::CliRepeated,
+    doc: Rc::new(vec!["Source root for the regeneration models. Repeat for each root.".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliOptionRow {
+    field: "wet".to_string(),
+    long: "wet".to_string(),
+    value: Rc::new(CliOptionValue::CliToggleValue {}),
+    arity: CliOptionArity::CliRequired {},
+    doc: Rc::new(vec!["Install generated files. The default only checks.".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliOptionRow {
+    field: "candidate_dir".to_string(),
+    long: "regen-candidate-dir".to_string(),
+    value: Rc::new(CliOptionValue::CliTextValue {
+    text_default: std::option::Option::None,
+}),
+    arity: CliOptionArity::CliAtMostOne,
+    doc: Rc::new(vec!["Candidate directory for the generation child.".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliOptionRow {
+    field: "receipt".to_string(),
+    long: "regen-receipt".to_string(),
+    value: Rc::new(CliOptionValue::CliTextValue {
+    text_default: std::option::Option::None,
+}),
+    arity: CliOptionArity::CliAtMostOne,
+    doc: Rc::new(vec!["Receipt path for the generation child.".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliOptionRow {
+    field: "lane".to_string(),
+    long: "required-lane".to_string(),
+    value: Rc::new(CliOptionValue::CliTextValue {
+    text_default: std::option::Option::None,
+}),
+    arity: CliOptionArity::CliAtMostOne,
+    doc: Rc::new(vec!["CI lane for the admitted-module reading.".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliOptionRow {
+    field: "carried_scope".to_string(),
+    long: "regen-emission-scope-carried".to_string(),
+    value: Rc::new(CliOptionValue::CliToggleValue {}),
+    arity: CliOptionArity::CliRequired {},
+    doc: Rc::new(vec!["Use the selection already decided by the repair process.".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+})]),
+    realization: Rc::new(CliArmRealization::CliDelegatesToHostFn {
+    symbol: "stage0_verb".to_string(),
+}),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliSubcommandRow {
     verb: "build".to_string(),
     variant: "Build".to_string(),
     doc: Rc::new(vec!["Build one exact executable for a named program".to_string()]),
@@ -678,13 +786,13 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
 }), Rc::new(CliSubcommandRow {
     verb: "test".to_string(),
     variant: "Test".to_string(),
-    doc: Rc::new(vec!["Run a target named by an absolute label or a bazel-style target PATTERN, and".to_string(), "report the standing its own producer answers in. An exact label routes to".to_string(), "its bound producer. A set form (`//pkg:all`, `//pkg:*`, `//pkg/...`) is".to_string(), "admitted and refused with status 2: it runs only through the native test".to_string(), "route, never the interpreter. A form the pattern grammar does not admit, or".to_string(), "an unbound or unknown target, refuses rather than reporting a pass.".to_string()]),
+    doc: Rc::new(vec!["Run a target named by an absolute label or a bazel-style target PATTERN, and".to_string(), "report the standing its own producer answers in. An exact label routes to".to_string(), "its bound producer. Under `//test/claim` patterns mean what they mean in".to_string(), "bazel: `//pkg:all` runs one module's claims and `//pkg/...` runs it and every".to_string(), "module beneath it. Outside it a set form runs only through the native test".to_string(), "route, or is refused with status 2.".to_string(), "A form the pattern grammar does not admit, or an unbound or unknown target,".to_string(), "refuses rather than reporting a pass.".to_string()]),
     operands: Rc::new(vec![Rc::new(CliOperandRow {
     field: "operands".to_string(),
     placeholder: "TARGET_PATTERN".to_string(),
     value: CliOperandValue::CliTargetPatternOperand {},
     arity: CliOperandArity::CliOneOrMoreOperands {},
-    doc: Rc::new(vec!["Names of the claims to run: absolute labels (`//dag/test/claim/x:the_claim`),".to_string(), "a package (`//dag/test/claim/x`) or a subtree (`//dag/test/claim/...`).".to_string(), "Several operands run exactly the claims they denote, together in ONE".to_string(), "process; an identity two operands both denote is selected once.".to_string(), "`:all` is not a claim selection here -- it is refused on the claim route.".to_string()]),
+    doc: Rc::new(vec!["Names of the claims to run: an exact label (`//test/claim/x:the_claim`),".to_string(), "every claim of one module (`//test/claim/x:all`), or a module and everything".to_string(), "beneath it (`//test/claim/x/...`). A bare `//test/claim/x` is bazel shorthand".to_string(), "for the one claim `//test/claim/x:x`. Several operands run exactly the claims".to_string(), "they denote, together in ONE process; an identity two operands both denote".to_string(), "is selected once.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 })]),
     options: Rc::new(vec![Rc::new(CliOptionRow {
@@ -891,6 +999,8 @@ pub struct CliTargetPatternOperand;
 pub struct CliScmReadVerbOperand;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CliProgramOperand;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CliStage0OperationAndPaths;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CliExactlyOneOperand;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

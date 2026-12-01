@@ -213,6 +213,9 @@ import gunbc.parse_verdict_publish {
   parse_verdict_publish_step_name,
   parse_verdict_save_step_name,
 }
+import gunbc.ci.ci_yaml_validate { ci_yml_parses }
+import gunbc.generated_artifact { WitnessFloorYamlArtifact, artifact_path }
+import gunbc.generated_artifact_production { ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, GeneratedWorkflowProvenance, ArtifactGenerated }
 
 // THE HOSTED BUILD PRELUDE. No job of this workflow uses it: gunbc.instruments.instrument_dispatch_workflow builds
 // `gunbc` on a hosted runner through it. It was the whole job of the `compiler` lane the 2026-09-28
@@ -802,9 +805,11 @@ fn compiler_gate_emit_build_subject_bound_steps() -> List<CompilerGateBoundStep>
 // the cache never sees. The job builds the seed on every run the fast lane does not cover
 // (compiler_gate_emit_build_bound_steps guards it); the prelude itself carries no condition, because the
 // qualification floor (compiler_gate_floor_steps_after_checkout) runs it unconditionally.
-// THE LANE BUILDS `gunbc` IN ITS OWN CHECKOUT. `gunbc test` refuses a binary whose cargo dep-info it
-// cannot read inside this checkout (BinaryFreshnessUndecided, #13007), so a binary restored from
-// anywhere else is one the freshness guard rightly cannot judge.
+// THE LANE BUILDS `gunbc` IN ITS OWN CHECKOUT. `gunbc test` refuses a binary whose stamped build-slice
+// identity differs from this checkout's (gunbc.target_invocation assess_binary_freshness; #13007 for
+// the guard, which since the provenance cut judges a binary restored from elsewhere by the same
+// identity rather than refusing it as unjudgeable). Building here is this lane's choice, not the
+// guard's requirement.
 // THE v1 UNIT-TEST POPULATION IS TYPECHECKED ON THE REQUIRED CONTEXT, AND ITS ASSERTIONS RUN NOWHERE HERE.
 //
 // `cargo build` never compiles `#[cfg(test)]` code, so a step like this is the only thing between a
@@ -1612,3 +1617,24 @@ fn compiler_gate_render(profile: RepositoryCiProfile, workflow: Workflow) -> Wit
 }
 
 data compiler_gate_checkout_ref: Expression = ContextAccess { context: Github, path: ["sha"] }
+
+fn witness_floor_yaml_artifact_generated() -> ArtifactGenerationOutcome {
+  match expected_compiler_gate_yml() {
+      WitnessFloorGenerated { content } => ArtifactGenerated { content: content }
+      WitnessFloorGenerationRefused { reason } => ArtifactGenerationRefused { reason: reason }
+    }
+}
+
+fn witness_floor_yaml_artifact_extra_valid(_generated: ArtifactGenerationOutcome) -> Bool {
+  ci_yml_parses(path: artifact_path(a: WitnessFloorYamlArtifact))
+}
+
+data witness_floor_yaml_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
+  artifact: WitnessFloorYamlArtifact,
+  generate: witness_floor_yaml_artifact_generated,
+  extra_valid: witness_floor_yaml_artifact_extra_valid,
+  provenance: Present { value: GeneratedWorkflowProvenance {
+    generator: "gunbc.witness.compiler_gate_workflow expected_compiler_gate_yml",
+    authority: "gunbc.witness.compiler_gate_workflow compiler_gate_workflow",
+  } },
+}

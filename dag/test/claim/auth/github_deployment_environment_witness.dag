@@ -2,7 +2,8 @@ module test.claim.auth.github_deployment_environment_witness
 
 import std.types { Bool, String, Int, NonEmptyStr }
 import extdeps.github.github { GitHubUser, User }
-import std.algebra { string_contains, string_concat_join, FreeSemigroup, length }
+import std.algebra { string_contains, FreeSemigroup, length }
+import std.host_text { concat_separated }
 import extdeps.github.deployment_environments {
   GitHubEnvironmentProtectionSettings, SelectedBranchesAndTags, DeploymentBranchPolicyRule, PolicyRefBranch, PolicyRefTag, RequiredReviewers,
 }
@@ -75,7 +76,7 @@ test fn srv15_arrival_environment_boundary_requires_reviewers_and_main() -> Bool
 test fn srv15_arrival_standing_names_the_environment_read_back() -> Bool {
   match srv15_arrival_protection_standing {
     EnvironmentProtectionUnobserved { required: _, read_obligation: r } =>
-      string_contains(s: r, pattern: string_concat_join(fields: ["environments/", srv15_arrival_environment_name as String], separator: ""))
+      string_contains(s: r, pattern: concat_separated(fields: ["environments/", srv15_arrival_environment_name as String], separator: ""))
         && string_contains(s: r, pattern: "required_reviewers")
     EnvironmentProtectionHolds { required: _ } => false
     EnvironmentProtectionDiverges { required: _, detail: _ } => false

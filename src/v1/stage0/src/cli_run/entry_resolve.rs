@@ -126,20 +126,6 @@ pub fn with_module_path_index<R>(
     })
 }
 
-/// The fallible fill of the cached module-path index: the typed refusal set on failure, nothing
-/// cached. `with_module_path_index` exits on it (its callers are infallible); the claim route
-/// reads it as no observation.
-pub(crate) fn try_with_module_path_index(
-    source_roots: &[String],
-) -> Result<(), Vec<ModuleIndexRefusal>> {
-    let key = source_roots
-        .iter()
-        .map(|r| anchor_source_root(r))
-        .collect::<Vec<_>>()
-        .join("\u{1f}");
-    fill_module_path_index_cache(source_roots, &key)
-}
-
 fn fill_module_path_index_cache(
     source_roots: &[String],
     key: &str,
@@ -1875,6 +1861,14 @@ impl ResolveFailure {
 }
 
 impl EntryResolveRefusal {
+    pub(crate) fn kind(&self) -> &'static str {
+        match self {
+            Self::EntryMissing { .. } => "EntryMissing",
+            Self::ClosureDiagnostics { .. } => "ClosureDiagnostics",
+            Self::ResolveInfrastructure { .. } => "ResolveInfrastructure",
+        }
+    }
+
     pub fn message(&self) -> &str {
         match self {
             Self::EntryMissing { message }
@@ -2122,19 +2116,6 @@ pub(crate) fn via_index_parse_one_source(
 /// to the `00_core.dag` interpreter-blocking authority on every class those stages
 /// can produce (`ComplexityUnknown`, the sole class where the predicates differ, is
 /// only produced by complexity analysis, which does not run on this path).
-/// What the layout answers for a module the demand-acquired index does not hold: the source it
-/// read, no such module, or a module it names but could not read. Never a Boolean, so a failed read
-/// is never mistaken for absence.
-pub(crate) enum ProviderLayoutAnswer {
-    Holds(Rc<v1_compiler_compile::SourceFile>),
-    Lacks,
-    Unreadable,
-}
-
-/// The terminal-caller wrapper. A builder whose pool holds only what the index read never acquires a
-/// provider from outside it: the route that rebuilt a closure from a layout answer lives in
-/// `cli_run::demand_acquire`, and the machinery this core used to do it with was deleted along with the
-/// lossy run loop that drove it.
 pub(crate) fn resolved_graph_from_sources_with_index(
     index: &MultiEntryIndex,
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
@@ -2311,12 +2292,6 @@ pub(crate) fn resolved_graph_from_sources_with_index_typed(
     // On Acquire, each acquired module's own closure joins the sources and the whole closure is
     // checked again; the closure only grows and the model refuses a module it already holds, so the
     // recursion reaches Complete or a typed refusal. One loop for every caller of this core.
-    // A module in the index is held: its source text was read when the index was built, which
-    // refuses an unreadable or doubly-declared module. Outside it this index has NO answer: the
-    // layout-backed answer belonged to the lossy run loop that answered from a layout and rebuilt its
-    // own closure, and that machinery is deleted with the loop. The demand-acquired route answers each
-    // module from `layout_provider_answer` and rebuilds through
-    // `provider_acquire::compile_to_provider_fixed_point_with`, never through this core.
     let pool = |m: &str| {
         if index.source_files.contains_key(m) {
             super::provider_acquire::PoolAnswer::Holds
@@ -2370,14 +2345,6 @@ pub(crate) fn resolved_graph_from_sources_with_index_typed(
                     super::provider_acquire::stalled(&provider_demands, &modules)
                 }
                 super::provider_acquire::Extension::OutsideIndex(outside) => {
-                    // Cannot arrive for THIS builder, and it is a guard rather than a route: the model
-                    // only ever demands acquisition of a module its pool answered Holds for, and this
-                    // core's pool answers Holds only for a module in `index.source_files` -- the same
-                    // map `provider_closure_of` consults before it can report a module outside the
-                    // index. The other builders that DO rebuild (the demand-acquired route, and
-                    // emit-check/the hermetic fixture through their own adapter) answer this variant
-                    // themselves. Refused loudly, never silently: a guard being quiet is not a guard
-                    // being dead.
                     return Err(ResolveFailure::Infrastructure(format!(
                         "generated providers {outside:?} are outside the whole-tree index, whose pool \
                          holds only what the index itself read"
@@ -3234,6 +3201,7 @@ pub(crate) struct ParsedFileReferences {
     /// The names this module binds for itself (`module_self_bound_names`): a bare occurrence of
     /// one is bound by that declaration and is never a reference out.
     pub(crate) self_declared: BTreeSet<String>,
+    pub(crate) module_declared: BTreeSet<String>,
 }
 
 /// The authored type positions of a RAW parse (see `ParsedFileReferences::authored_types`),
@@ -3310,6 +3278,24 @@ pub(crate) fn parsed_file_references(
     module_names: &HashSet<String>,
 ) -> Result<ParsedFileReferences, String> {
     let tree = parse_module_node_located(rel, content)?;
+    parsed_file_references_in_tree(rel, content, self_module, module_names, &tree)
+}
+
+pub(crate) fn parsed_import_paths(tree: &Rc<crate::v1_std_core::Node>) -> Vec<String> {
+    crate::v1_std_core::module_imports(tree.clone())
+        .iter()
+        .map(|import| import.name.clone())
+        .filter(|path| !path.is_empty())
+        .collect()
+}
+
+pub(crate) fn parsed_file_references_in_tree(
+    rel: &str,
+    content: &str,
+    self_module: &str,
+    module_names: &HashSet<String>,
+    tree: &Rc<crate::v1_std_core::Node>,
+) -> Result<ParsedFileReferences, String> {
     let mut bare: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut chains: Vec<Vec<String>> = Vec::new();
     // `collect_node_refs` recovers a lambda parameter's name from its authored span, so the
@@ -3356,19 +3342,16 @@ pub(crate) fn parsed_file_references(
     }
     let positions = std::mem::take(&mut classify.bare_positions);
     let mut authored_types = std::collections::HashSet::new();
-    raw_parse_authored_type_names(&tree, &mut authored_types);
-    let imports = crate::v1_std_core::module_imports(tree.clone())
-        .iter()
-        .map(|import| import.name.clone())
-        .filter(|path| !path.is_empty())
-        .collect();
+    raw_parse_authored_type_names(tree, &mut authored_types);
+    let imports = parsed_import_paths(tree);
     Ok(ParsedFileReferences {
         bare,
         chains,
         positions,
         authored_types,
         imports,
-        self_declared: module_self_bound_names(&tree),
+        self_declared: module_self_bound_names(tree),
+        module_declared: super::collect_module_decl_names(tree).into_iter().collect(),
     })
 }
 

@@ -327,6 +327,10 @@ import extdeps.languages.yaml.emit { emit_yaml, EmittedYaml, YamlEmitRefused, ya
 import extdeps.languages.json.emit { json_kv, json_object, json_string, serialize_json }
 import extdeps.languages.yaml.gha_workflow { project_workflow_to_yaml, step_yaml }
 import std.types { NonEmptyStr, List, String, Int, Bool, Duration, Map }
+import gunbc.ci.ci_yaml_validate { ci_yml_parses }
+import gunbc.generated_artifact { FleetConvergeYamlArtifact, artifact_path }
+import gunbc.generated_artifact_production { ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, GeneratedWorkflowProvenance, ArtifactGenerated }
+import std.optional { Present }
 
 // Emitted on-demand fleet converge workflow (operator directive 2026-08-13, sleek-heron-218).
 // workflow_dispatch with host=srv1|srv2|srv3|srv4 (executor runner pin) and
@@ -1640,7 +1644,7 @@ data fleet_converge_plan_revision_step_if: String = fleet_converge_any_mode_step
 
 fn fleet_converge_plan_revision_pair_build_step() -> Step {
   RunStep {
-    name: Present { value: "Build the compiler pair that resolves the plan's revision (claim_executor + gunbc)" },
+    name: Present { value: "Build the compiler pair that resolves the plan's revision (gunbc)" },
     id: Present { value: "pair_build" },
     run: repo_self_seed_build_step_run(command: compiler_pair_release_product().build_line),
     shell: none,
@@ -6829,7 +6833,7 @@ fn fleet_converge_mtcollins1_boot_runner() -> RunnerSpec {
 // verify. When the fabric cache credentials are pinned, the canonical pair for this tree is read from
 // the cache before this build and the build becomes the miss path (gunbc.fabric.fabric_blob_shell).
 fn fleet_converge_mtcollins1_boot_pair_build_step() -> Step {
-  fleet_converge_in_job_compiler_pair_build_step(name: "Build the compiler pair this boot runs (claim_executor + gunbc)")
+  fleet_converge_in_job_compiler_pair_build_step(name: "Build the compiler pair this boot runs (gunbc)")
 }
 
 // THE ONE BUILD STEP EVERY fleet_converge_in_job_compiler_pair_jobs ROW RUNS, under its own name.
@@ -9663,7 +9667,7 @@ fn fleet_converge_review_sheet_converge_job() -> Outcome<Job> {
       o: sequence_outcome(xs: concat(
           ci_prelude_steps_with_checkout(checkout: fleet_converge_event_sha_checkout_step(), exact_head_preflight: []),
           [
-          outcome_accepted(value: fleet_converge_in_job_compiler_pair_build_step(name: "Build the compiler pair this converge runs (claim_executor + gunbc)")),
+          outcome_accepted(value: fleet_converge_in_job_compiler_pair_build_step(name: "Build the compiler pair this converge runs (gunbc)")),
           outcome_accepted(value: fleet_converge_review_sheet_writer_token_step()),
           bind_outcome(o: gunbc_ci_review_sheet_converge_invoke(), f: fn(zr) { outcome_accepted(value: RunStep {
         name: Present { value: "Converge every review sheet kind (live Drive and Sheets, every write read back)" },
@@ -10397,4 +10401,25 @@ fn fleet_converge_managed_host_network_install_receipt_upload_step() -> Step {
     continue_on_error: none,
     timeout_minutes: Present { value: gunbc_ci_artifact_transfer_step_timeout_minutes }
   }
+}
+
+fn fleet_converge_yaml_artifact_generated() -> ArtifactGenerationOutcome {
+  match expected_fleet_converge_yml() {
+      FleetConvergeYamlGenerated { content } => ArtifactGenerated { content: content }
+      FleetConvergeYamlGenerationRefused { reason } => ArtifactGenerationRefused { reason: reason }
+    }
+}
+
+fn fleet_converge_yaml_artifact_extra_valid(_generated: ArtifactGenerationOutcome) -> Bool {
+  ci_yml_parses(path: artifact_path(a: FleetConvergeYamlArtifact))
+}
+
+data fleet_converge_yaml_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
+  artifact: FleetConvergeYamlArtifact,
+  generate: fleet_converge_yaml_artifact_generated,
+  extra_valid: fleet_converge_yaml_artifact_extra_valid,
+  provenance: Present { value: GeneratedWorkflowProvenance {
+    generator: "gunbc.fleet.fleet_converge_workflow expected_fleet_converge_yml",
+    authority: "gunbc.fleet.fleet_converge_workflow fleet_converge_workflow",
+  } },
 }

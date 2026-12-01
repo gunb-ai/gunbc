@@ -11,7 +11,7 @@ import gunbc.repo.repo_self_build { repo_self_build_package }
 import extdeps.rust.cargo_build { cargo_build_release_bin_offline_command }
 import extdeps.exec.command { argv_words }
 import gunbc.cli_invoke { gunbc_bin_name, release_bin_rel_path }
-import gunbc.runner.microvm_guest_artifacts {
+import gunbc.compute.vm_guest_artifacts {
   GuestBaseArtifact, ArtifactDigestPinned, ArtifactDigestUnpinned, ArtifactDigestNotPinnable,
   runner_guest_kernel_artifact, runner_guest_base_rootfs_artifact,
 }
@@ -34,7 +34,7 @@ import gunbc.fabric.fabric_witness_run {
 // - source: the caller's FabricCiSource; only a verified commit-and-tree reaches Work, so a moving
 //   ref or a working directory refuses before any guest boots (the stale-head and FETCH_HEAD class).
 // - toolchain: the guest kernel and base rootfs by their pinned SHA-256
-//   (gunbc.runner.microvm_guest_artifacts), plus rust-toolchain.toml read from the verified tree.
+//   (gunbc.compute.vm_guest_artifacts), plus rust-toolchain.toml read from the verified tree.
 //   The channel is not restated here: that file is its sole authority and the tree already pins it.
 //   An artifact without a pinned digest refuses rather than entering identity as a name.
 // - executable: the one binary the claims invoke, built once, offline and locked, by exactly the
@@ -84,7 +84,7 @@ fn claim_set_toolchain_provenance(kernel: GuestBaseArtifact, rootfs: GuestBaseAr
 }
 
 // The guest artifacts are parameters so a witness can supply an unpinned one; production passes the
-// two rows microvm_guest_artifacts declares.
+// two rows vm_guest_artifacts declares.
 fn claim_set_run_work_with_guest(
   source: FabricCiSource,
   claims: FreeSemigroup<Label>,

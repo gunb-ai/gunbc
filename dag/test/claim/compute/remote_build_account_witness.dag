@@ -58,7 +58,7 @@ import gunbc.compute.remote_build_serve_principal {
 
 test fn the_remote_build_account_holds_no_root_equivalent_group() -> Bool {
   fleet_posix_remote_build_user.uid != 0
-    && fleet_posix_remote_build_supplementary_groups |> all(g => !(fleet_root_equivalent_group_names |> any(r => r as String == g as String)))
+    && fleet_posix_remote_build_supplementary_groups |> all(g => !(fleet_root_equivalent_group_names |> any(r => r as String == g.name as String)))
 }
 
 // sshd runs a forced command through the login shell, so a nologin shell would accept the key and run
@@ -76,7 +76,7 @@ test fn the_remote_build_ids_collide_with_no_known_principal() -> Bool {
 
 // ── the principal the serving entry admits ─────────────────────────────────────────────────────────
 
-data w_group_file: String = "briansrls:x:1000:\ngunbc-build:x:1005:\ngunbc-compute:x:1006:briansrls,gunbc-build\ndocker:x:998:gunbc-build\n"
+data w_group_file: String = "briansrls:x:1000:\ngunbc-build:x:1005:\nkvm:x:993:gunbc-build\ngunbc-compute:x:1006:briansrls,gunbc-build\ndocker:x:998:gunbc-build\n"
 
 fn w_status(uid: Int, groups: String) -> String {
   join(["Name:\tgunbc\nUid:\t", to_string(value: uid), "\t", to_string(value: uid), "\t", to_string(value: uid), "\t", to_string(value: uid), "\nGroups:\t", groups, "\n"], "")
@@ -90,7 +90,7 @@ fn w_admitted(p: RemoteBuildServePrincipal) -> Bool {
 }
 
 test fn the_account_in_its_own_and_the_ledger_group_is_admitted() -> Bool {
-  w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 1006 "), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
+  w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 1006 993 "), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
 }
 
 // A key installed in the operator's authorized_keys serves nothing.
@@ -99,7 +99,7 @@ test fn the_operator_is_not_admitted() -> Bool {
 }
 
 test fn the_account_in_a_root_equivalent_group_is_not_admitted() -> Bool {
-  !w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 1006 998 "), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
+  !w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 1006 993 998 "), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
 }
 
 // The hand step can miss each half of the ledger share, and each miss refuses at the principal check
@@ -108,20 +108,26 @@ test fn the_account_outside_the_ledger_group_is_not_admitted() -> Bool {
   !w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 "), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
 }
 
+// kvm is a declared group like the ledger group: an account that does not hold it cannot open /dev/kvm
+// for the build microVM, and the serving entry refuses it rather than failing at the first launch.
+test fn the_account_outside_kvm_is_not_admitted() -> Bool {
+  !w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 1006 "), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
+}
+
 test fn a_ledger_group_at_another_gid_is_not_admitted() -> Bool {
-  let moved = "briansrls:x:1000:\ngunbc-build:x:1005:\ngunbc-compute:x:1007:briansrls,gunbc-build\n"
-  !w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 1007 "), group_file: moved, service_user: fleet_posix_operator_user.name))
+  let moved = "briansrls:x:1000:\ngunbc-build:x:1005:\nkvm:x:993:gunbc-build\ngunbc-compute:x:1007:briansrls,gunbc-build\n"
+  !w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 1007 993 "), group_file: moved, service_user: fleet_posix_operator_user.name))
 }
 
 // The declared gid held under another name is not the declared group: only the by-name check sees it.
 test fn the_ledger_gid_under_another_name_is_not_admitted() -> Bool {
-  let renamed = "briansrls:x:1000:\ngunbc-build:x:1005:\nbuilders:x:1006:briansrls,gunbc-build\ngunbc-compute:x:1007:briansrls\n"
-  !w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 1006 "), group_file: renamed, service_user: fleet_posix_operator_user.name))
+  let renamed = "briansrls:x:1000:\ngunbc-build:x:1005:\nkvm:x:993:gunbc-build\nbuilders:x:1006:briansrls,gunbc-build\ngunbc-compute:x:1007:briansrls\n"
+  !w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 1006 993 "), group_file: renamed, service_user: fleet_posix_operator_user.name))
 }
 
 test fn a_ledger_group_without_the_service_user_is_not_admitted() -> Bool {
-  let without = "briansrls:x:1000:\ngunbc-build:x:1005:\ngunbc-compute:x:1006:gunbc-build\n"
-  !w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 1006 "), group_file: without, service_user: fleet_posix_operator_user.name))
+  let without = "briansrls:x:1000:\ngunbc-build:x:1005:\nkvm:x:993:gunbc-build\ngunbc-compute:x:1006:gunbc-build\n"
+  !w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 1006 993 "), group_file: without, service_user: fleet_posix_operator_user.name))
 }
 
 // ── whose ledger the serving entry authorizes ──────────────────────────────────────────────────────
@@ -161,7 +167,7 @@ test fn a_serving_host_with_no_dashboard_instance_names_its_host_home_owner() ->
           ServeLedgerOwnerUndeclared { host: _ } => false
           ServeLedgerOwnerDeclared { service_user: owner } =>
             (owner as String) == (home.directory_owner.user as String)
-              && w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 1006 "), group_file: w_group_file, service_user: owner))
+              && w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 1006 993 "), group_file: w_group_file, service_user: owner))
         }
       }
     }
@@ -478,6 +484,7 @@ fn run_remote_build_account_witness() -> ProcessExit {
     check_or_name(name: "the_operator_is_not_admitted", held: the_operator_is_not_admitted()),
     check_or_name(name: "the_account_in_a_root_equivalent_group_is_not_admitted", held: the_account_in_a_root_equivalent_group_is_not_admitted()),
     check_or_name(name: "the_account_outside_the_ledger_group_is_not_admitted", held: the_account_outside_the_ledger_group_is_not_admitted()),
+    check_or_name(name: "the_account_outside_kvm_is_not_admitted", held: the_account_outside_kvm_is_not_admitted()),
     check_or_name(name: "a_ledger_group_at_another_gid_is_not_admitted", held: a_ledger_group_at_another_gid_is_not_admitted()),
     check_or_name(name: "the_ledger_gid_under_another_name_is_not_admitted", held: the_ledger_gid_under_another_name_is_not_admitted()),
     check_or_name(name: "a_ledger_group_without_the_service_user_is_not_admitted", held: a_ledger_group_without_the_service_user_is_not_admitted()),

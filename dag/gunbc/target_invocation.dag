@@ -736,96 +736,60 @@ fn invocation_refusal_rendered(cause: TargetInvocationRefusal) -> String {
 // IS THE BINARY ANSWERING FOR THE TREE IT IS ABOUT TO READ?
 //
 // Every instrument behind `gunbc test` is compiled into the binary that runs it, and reads a live
-// tree beside it. A binary whose inputs have changed since it was built answers for code that is
-// no longer there, and its reading is reported under the current tree's name -- a silent wrong
-// answer, four incidents in one day before this check existed. So the invocation's first act is
-// to ask whether the binary still answers for its inputs, and refuse when it does not or when
+// tree beside it. A binary built from other sources than this tree's answers for code that is not
+// here, and its reading is reported under the current tree's name. That is a silent wrong answer:
+// four incidents in one day before this check existed. So the invocation's first act is to ask
+// whether the binary was built from this checkout's sources, and to refuse when it was not or when
 // nothing can say.
 //
-// THE INPUT SET IS THE ONE RUSTC RECORDED, NOT A LIST WE AUTHOR. Cargo's dep-info beside the
-// binary (`<bin>.d`) lists every file the compile read, `include_str!` files included, so the
-// set is exact, not a path heuristic. Keying on HEAD equality instead would refuse a correct binary
-// after every unrelated commit, which teaches people to route around the check
-// (calm-boar-904's ruling on #13007).
+// THE QUESTION IS ANSWERED BY PROVENANCE THE BINARY CARRIES, NOT BY FILES BESIDE IT. The build
+// script stamps the binary with the identity of its BUILD SLICE: the declared seed build inputs
+// (gunbc.seed_build_inputs -- the workspace manifest, lockfile, toolchain pin and cargo
+// configuration, which decide what the compile means without rustc reading them) with their
+// src/v1 member narrowed to the crates the executable links. The host re-derives the same identity over the checkout it is about to read, by the same
+// function (src/v1/stage0/src/cli_run/build_slice_identity.rs). Freshness is equality. The
+// dep-info and build-start-anchor reading this replaced judged mtimes beside the binary, so it
+// could not judge any binary run outside the cargo target directory that built it: a store blob
+// (gunbc.compute.work_provider_local compute_dependency_program), a scratch copy, or a guest's
+// staged seed. That reading answered the same question for fewer binaries, so it is deleted
+// rather than kept as a second route.
 //
-// The comparison is cargo's own rule: an input newer than the BUILD START, read from the unit's
-// fingerprint dep-info, which cargo rewinds to when compilation began. The binary's own mtime is
-// the wrong anchor: an input edited after rustc read it but before the link finished is older
-// than the binary and was never compiled. So a refusal here means exactly "cargo build would
-// rebuild". It is NOT content-exact: an input whose mtime moved
-// without its bytes changing refuses too, as cargo would rebuild. A content-exact check needs a
-// digest recorded AFTER the compile that writes dep-info, which no in-tree build hook can do.
+// The slice is narrower than the tree. Keying on HEAD or on the whole tree would refuse a correct
+// binary after every unrelated commit, which teaches people to route around the check
+// (calm-boar-904's ruling on #13007). A dag-only edit does not move the slice.
 //
-// An input outside this worktree is the shared-target hazard: `/cargo-target` serves a binary
-// another worktree built, and its dep-info names that worktree's files. Nothing here can say
-// whether those files match ours, so that is undecided, not fresh.
-//
-// The host classifies each input (the effectful mtime and path reads); this function decides
-// the precedence: undecided beats stale beats fresh, so an unjudgeable input is never masked by a
-// staleness verdict and a stale input never by a fresh one.
-type BinaryInput
-  = InputNotNewer { path: String }
-  | InputNewer { path: String }
-  | InputMissing { path: String }
-  | InputOutsideWorktree { path: String }
-
-type BinaryInputObservation
-  = InputsObserved { binary: String, inputs: List<BinaryInput> }
-  | DepInfoUnreadable { binary: String, reason: String }
+// RESIDUAL, STATED: the identity is computed by the build script before rustc reads the members.
+// A member edited after that hash and reverted before the test is admitted although the binary
+// compiled the transient bytes. An edit that persists refuses, because the stamp then disagrees
+// with the checkout.
+type BinaryProvenanceObservation
+  = ProvenanceObserved { binary: String, carried: String, checkout: String }
+  | CheckoutSliceUnreadable { binary: String, reason: String }
 
 type BinaryFreshness
-  = BinaryFresh { binary: String, inputs: Int }
-  | BinaryStale { binary: String, input: String, why: String }
+  = BinaryFresh { binary: String, identity: String }
+  | BinaryStale { binary: String, carried: String, checkout: String }
   | BinaryFreshnessUndecided { binary: String, reason: String }
 
-// One input's step. An undecided verdict absorbs every later input; a stale one absorbs every
-// later input except an outside one, which outranks it.
-fn binary_freshness_step(acc: BinaryFreshness, input: BinaryInput) -> BinaryFreshness {
-  match acc {
-    BinaryFreshnessUndecided { binary: _, reason: _ } => acc
-    BinaryStale { binary: b, input: _, why: _ } =>
-      match input {
-        InputOutsideWorktree { path: p } => binary_built_elsewhere(binary: b, path: p)
-        InputNewer { path: _ } => acc
-        InputMissing { path: _ } => acc
-        InputNotNewer { path: _ } => acc
-      }
-    BinaryFresh { binary: b, inputs: n } =>
-      match input {
-        InputOutsideWorktree { path: p } => binary_built_elsewhere(binary: b, path: p)
-        InputNewer { path: p } => BinaryStale { binary: b, input: p, why: "changed after the binary was built" }
-        InputMissing { path: p } => BinaryStale { binary: b, input: p, why: "no longer exists" }
-        InputNotNewer { path: _ } => BinaryFresh { binary: b, inputs: n + 1 }
-      }
-  }
-}
-
-fn binary_built_elsewhere(binary: String, path: String) -> BinaryFreshness {
-  BinaryFreshnessUndecided {
-    binary: binary,
-    reason: concat(concat("its dep-info names an input outside this worktree (", path),
-      "); it was built from another checkout, so nothing here says whether it answers for this one")
-  }
-}
-
-fn assess_binary_freshness(observed: BinaryInputObservation) -> BinaryFreshness {
+fn assess_binary_freshness(observed: BinaryProvenanceObservation) -> BinaryFreshness {
   match observed {
-    DepInfoUnreadable { binary: b, reason: r } => BinaryFreshnessUndecided { binary: b, reason: r }
-    InputsObserved { binary: b, inputs: ins } =>
-      fold(ins, init: BinaryFresh { binary: b, inputs: 0 }, f: fn(acc, i) {
-        binary_freshness_step(acc: acc, input: i)
-      })
+    CheckoutSliceUnreadable { binary: b, reason: r } => BinaryFreshnessUndecided { binary: b, reason: r }
+    ProvenanceObserved { binary: b, carried: c, checkout: k } =>
+      if c == k { BinaryFresh { binary: b, identity: c } } else { BinaryStale { binary: b, carried: c, checkout: k } }
   }
 }
 
 // Only `BinaryFresh` admits the invocation; both other arms terminate `InvocationRefused` (exit
-// 2, no observation) with their line, never a warning printed beside a reading.
+// 2, no observation) with their line, never a warning printed beside a reading. A stale line
+// names BOTH identities, the one the binary carries and the one this checkout derives.
 fn binary_freshness_rendered(f: BinaryFreshness) -> String {
   match f {
-    BinaryFresh { binary: b, inputs: _ } => concat("gunbc test: binary fresh against its dep-info: ", b)
-    BinaryStale { binary: b, input: p, why: w } =>
+    BinaryFresh { binary: b, identity: i } =>
+      concat(concat(concat(concat("gunbc test: binary fresh against this checkout's build slice: ", b), " ("), i), ")")
+    BinaryStale { binary: b, carried: c, checkout: k } =>
       concat(concat(concat(concat(concat(concat(
-        "gunbc test: REFUSED cause=StaleBinary — ", b), ": input "), p), " "), w), "; rebuild before measuring")
+        "gunbc test: REFUSED cause=StaleBinary — ", b), ": it was built from build slice "), c),
+        " and this checkout's build slice is "), k), "; rebuild before measuring")
     BinaryFreshnessUndecided { binary: b, reason: r } =>
       concat(concat(concat("gunbc test: REFUSED cause=BinaryFreshnessUndecided — ", b), ": "), r)
   }

@@ -66,6 +66,45 @@ pub enum Commands {
         #[arg(long = "arg")]
         args: Vec<String>,
     },
+    /// Check generated stage0 mirrors or install a verified repair with --wet. Candidate files and receipts are written under target/.
+    Heal {
+        /// Install generated files. The default only checks.
+        #[arg(long)]
+        wet: bool,
+        /// Select the mirrors affected by the committed change.
+        #[arg(long)]
+        affected_scope: bool,
+        /// Seed a wet repair from the PR base supplied in HEAL_BASE_MIRROR_COMMIT.
+        #[arg(long)]
+        base_mirror: bool,
+        /// Source root for the regeneration models. Repeat for each root.
+        #[arg(long = "source-root")]
+        source_roots: Vec<String>,
+    },
+    /// Run a seed build or verification operation.
+    Stage0 {
+        /// Operation followed by its path operands.
+        #[arg(value_name = "OPERATION_OR_PATH", num_args = 1..)]
+        operation_and_paths: Vec<String>,
+        /// Source root for the regeneration models. Repeat for each root.
+        #[arg(long = "source-root")]
+        source_roots: Vec<String>,
+        /// Install generated files. The default only checks.
+        #[arg(long)]
+        wet: bool,
+        /// Candidate directory for the generation child.
+        #[arg(long = "regen-candidate-dir")]
+        candidate_dir: Option<String>,
+        /// Receipt path for the generation child.
+        #[arg(long = "regen-receipt")]
+        receipt: Option<String>,
+        /// CI lane for the admitted-module reading.
+        #[arg(long = "required-lane")]
+        lane: Option<String>,
+        /// Use the selection already decided by the repair process.
+        #[arg(long = "regen-emission-scope-carried")]
+        carried_scope: bool,
+    },
     /// Build one exact executable for a named program
     Build {
         /// Program name from the offered program roster
@@ -102,16 +141,19 @@ pub enum Commands {
     },
     /// Run a target named by an absolute label or a bazel-style target PATTERN, and
     /// report the standing its own producer answers in. An exact label routes to
-    /// its bound producer. A set form (`//pkg:all`, `//pkg:*`, `//pkg/...`) is
-    /// admitted and refused with status 2: it runs only through the native test
-    /// route, never the interpreter. A form the pattern grammar does not admit, or
-    /// an unbound or unknown target, refuses rather than reporting a pass.
+    /// its bound producer. Under `//test/claim` patterns mean what they mean in
+    /// bazel: `//pkg:all` runs one module's claims and `//pkg/...` runs it and every
+    /// module beneath it. Outside it a set form runs only through the native test
+    /// route, or is refused with status 2.
+    /// A form the pattern grammar does not admit, or an unbound or unknown target,
+    /// refuses rather than reporting a pass.
     Test {
-        /// Names of the claims to run: absolute labels (`//dag/test/claim/x:the_claim`),
-        /// a package (`//dag/test/claim/x`) or a subtree (`//dag/test/claim/...`).
-        /// Several operands run exactly the claims they denote, together in ONE
-        /// process; an identity two operands both denote is selected once.
-        /// `:all` is not a claim selection here -- it is refused on the claim route.
+        /// Names of the claims to run: an exact label (`//test/claim/x:the_claim`),
+        /// every claim of one module (`//test/claim/x:all`), or a module and everything
+        /// beneath it (`//test/claim/x/...`). A bare `//test/claim/x` is bazel shorthand
+        /// for the one claim `//test/claim/x:x`. Several operands run exactly the claims
+        /// they denote, together in ONE process; an identity two operands both denote
+        /// is selected once.
         #[arg(value_name = "TARGET_PATTERN", num_args = 1..)]
         operands: Vec<String>,
         /// Hermetic execution (the default): no clock, entropy, random, wall time,
@@ -155,6 +197,23 @@ pub trait CliDispatchHost {
         functions: Vec<String>,
         entry: Option<String>,
         args: Vec<String>,
+    ) -> !;
+    fn heal_verb(
+        &self,
+        wet: bool,
+        affected_scope: bool,
+        base_mirror: bool,
+        source_roots: Vec<String>,
+    ) -> !;
+    fn stage0_verb(
+        &self,
+        operation_and_paths: Vec<String>,
+        source_roots: Vec<String>,
+        wet: bool,
+        candidate_dir: Option<String>,
+        receipt: Option<String>,
+        lane: Option<String>,
+        carried_scope: bool,
     ) -> !;
     fn invoke_bound_target_producer(
         &self,
@@ -204,6 +263,35 @@ pub fn dispatch<H: CliDispatchHost>(
             },
             _,
         ) => __gunbc_dispatch_executor_0.run_verb(source_roots, functions, entry, args),
+        (
+            Commands::Heal {
+                wet,
+                affected_scope,
+                base_mirror,
+                source_roots,
+            },
+            _,
+        ) => __gunbc_dispatch_executor_0.heal_verb(wet, affected_scope, base_mirror, source_roots),
+        (
+            Commands::Stage0 {
+                operation_and_paths,
+                source_roots,
+                wet,
+                candidate_dir,
+                receipt,
+                lane,
+                carried_scope,
+            },
+            _,
+        ) => __gunbc_dispatch_executor_0.stage0_verb(
+            operation_and_paths,
+            source_roots,
+            wet,
+            candidate_dir,
+            receipt,
+            lane,
+            carried_scope,
+        ),
         (Commands::Build { .. }, true) => {
             eprintln!("REFUSED: --dry-run cannot execute a bootstrap successor operation");
             std::process::exit(2);

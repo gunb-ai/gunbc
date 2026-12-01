@@ -1,0 +1,44 @@
+module gunbc.roadmap.roadmap_spawn_mode
+
+import std.types { String }
+
+// RLM-1 (docs/plans/roadmap-launch-mvp-plan.md (deleted 2026-11-08) section 3): the belt's run state and the launch
+// admission's spawn mode were ONE concept, migrated at the root (gunbc.design_argument::replacement_migration replacement migration) --
+// BeltRunState = Running | Paused is gone and SpawnMode stands where it stood. Paused: no cause may
+// start work and the reconciler emits nothing. ManualReady (the default): the operator may start a
+// Ready node through the shared launch admission; the timer may not start new work, while its
+// reconciliation (teardown of departed members), verification, publication and cleanup continue --
+// so the reconciler still runs and only the launch admission (gunbc.roadmap.roadmap_launch_admission
+// launch_gate_cause) withholds the timer's spawns. AutomaticReady: the timer starts Ready nodes up
+// to capacity, the retired default. The default value is roadmap_belt_production_spawn_mode; each instance declares its own (belt_spawn_mode).
+
+type SpawnMode
+  = Paused
+  | ManualReady
+  | AutomaticReady
+
+fn spawn_mode_label(m: SpawnMode) -> String {
+  match m {
+    Paused => "paused"
+    ManualReady => "manual_ready"
+    AutomaticReady => "automatic_ready"
+  }
+}
+
+fn spawn_mode_of_label(label: String) -> SpawnMode? {
+  match label {
+    "paused" => Present { value: Paused }
+    "manual_ready" => Present { value: ManualReady }
+    "automatic_ready" => Present { value: AutomaticReady }
+    _ => none
+  }
+}
+
+// THE DEFAULT AN INSTANCE CARRIES UNLESS IT DECLARES OTHERWISE. Spawn mode is a per-instance fact read
+// through the instance (gunbc.roadmap.roadmap_dashboard_instance HostDashboardInstance.belt_spawn_mode),
+// exactly as belt concurrency is (gunbc.design_ruling belt_concurrency_is_a_per_instance_fact); this row is
+// the value every instance that does not override carries. The srv1 lab overrides it
+// (gunbc.design_ruling lab_launches_ready_nodes_automatically_2026_11_28). It lives in this leaf module,
+// not in gunbc.roadmap.roadmap_belt, because the instance record must name the type and roadmap_belt
+// already imports the instance module (an import cycle the other way).
+data roadmap_belt_production_spawn_mode: SpawnMode = ManualReady

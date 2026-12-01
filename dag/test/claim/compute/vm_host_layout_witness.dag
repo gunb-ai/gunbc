@@ -1,0 +1,44 @@
+module test.claim.compute.vm_host_layout_witness
+
+// THE HOST LAYOUT A VM IS BOOTED FROM: one path per pinned Firecracker release and one per guest-image
+// digest, read off the real rows (the aarch64 release and the measured kernel and rootfs pins), and the
+// per-arch release lookup that refuses an arch with no cited row.
+
+import std.types { Bool, String }
+import std.optional { Present, Absent }
+import extdeps.crypto.hash { sha512_digest }
+import extdeps.virtualization.firecracker { FirecrackerAarch64, FirecrackerX86_64, firecracker_release_for, firecracker_release_aarch64 }
+import gunbc.compute.vm_host_layout { vm_firecracker_binary_path, vm_guest_image_path }
+import gunbc.compute.vm_guest_artifacts { runner_guest_kernel_artifact, runner_guest_base_rootfs_artifact, ArtifactDigestPinned, ArtifactDigestUnpinned, ArtifactDigestNotPinnable, GuestBaseArtifact }
+
+fn pinned_path(a: GuestBaseArtifact) -> String {
+  match a.integrity {
+    ArtifactDigestPinned { digest: d, provenance: _ } => vm_guest_image_path(digest: d) as String
+    ArtifactDigestUnpinned { cause: _ } => "unpinned"
+    ArtifactDigestNotPinnable { cause: _ } => "not-pinnable"
+  }
+}
+
+// Both releases resolve, and each binary path carries its version and arch, so the two never share a path.
+test fn the_firecracker_binary_path_is_the_pinned_release_per_arch() -> Bool {
+  let aarch64 = match firecracker_release_for(arch: FirecrackerAarch64) {
+    Present { value: r } => (vm_firecracker_binary_path(rel: r) as String) == "/opt/gunbc/vm/firecracker-v1.16.1-aarch64"
+    Absent => false
+  }
+  let x86_64 = match firecracker_release_for(arch: FirecrackerX86_64) {
+    Present { value: r } => (vm_firecracker_binary_path(rel: r) as String) == "/opt/gunbc/vm/firecracker-v1.16.1-x86_64"
+    Absent => false
+  }
+  aarch64 && x86_64 && (vm_firecracker_binary_path(rel: firecracker_release_aarch64) as String) != "/opt/gunbc/vm/firecracker"
+}
+
+// The kernel and the rootfs land at their own digests, distinct from each other, and the algorithm is a
+// segment of the path, so a sha512 digest with the same hex text is a different path.
+test fn a_guest_image_path_is_its_digest() -> Bool {
+  let kernel = pinned_path(a: runner_guest_kernel_artifact)
+  let rootfs = pinned_path(a: runner_guest_base_rootfs_artifact)
+  kernel == "/opt/gunbc/vm/images/sha256/cb1291c66bca75bc11cb9c8357fcef9965bb1786dffcb42a60923c3e0e49f319"
+    && rootfs == "/opt/gunbc/vm/images/sha256/c61b6ff3b34cb3d393f9c7d8e274f11c356ca7346609532fcffa415bb7d62d70"
+    && kernel != rootfs
+    && (vm_guest_image_path(digest: sha512_digest(hex: "cb1291c66bca75bc11cb9c8357fcef9965bb1786dffcb42a60923c3e0e49f319")) as String) != kernel
+}

@@ -1,0 +1,70 @@
+module gunbc.host.pinned_upstream_file
+
+import std.types { String, NonEmptyStr, FilePath, List }
+import std.optional { Present, Absent }
+import extdeps.access.posix { FileMode }
+import extdeps.crypto.hash { Digest, Sha256, Sha512 }
+
+// ONE FILE A HOST MUST CARRY, NAMED BY THE UPSTREAM BYTES IT COMES FROM. The row says where the bytes are
+// fetched (url), what they must hash to (fetched_sha256: any mismatch REFUSES, nothing is unpacked or
+// installed), whether the installed file IS those bytes or one member of an archive they form, and where,
+// as whom and at what mode the file is installed. The installed file's own sha256 is part of the row, so
+// observing the host is a hash of one path: no fetch, no unpack, seconds or less.
+//
+// THE ROW IS GENERIC; ITS CONSUMERS SUPPLY THE FACTS. A consumer that installs a pinned binary or image
+// builds rows from the authorities that own the url and digests, such as gunbc.compute.vm_host_files for a
+// VM host's Firecracker binary and guest images. The realization that fetches, verifies and installs a row
+// over a transport is the consumer converge's write (gunbc.compute.remote_build_serving_converge
+// EnsurePinnedFile), and it carries every value it uses on this row.
+
+// WHERE THE INSTALLED FILE'S BYTES COME FROM. A whole-file row installs the fetched bytes themselves, so
+// its installed digest IS fetched_sha256 and cannot disagree with it. An archive-member row installs one
+// member of a tar archive, so the member's own digest is a separate fact, carried with its standing.
+type PinnedFileSource
+  = PinnedWholeFile
+  | PinnedArchiveMember { member: NonEmptyStr, member_sha256: NonEmptyStr, member_digest_standing: PinnedMemberDigestStanding }
+
+// HOW A MEMBER'S DIGEST IS KNOWN. Upstream publishes a digest for the archive, not for each member, so a
+// member digest is this repository's measurement of a member taken out of the archive after the archive
+// matched upstream's published digest: a receipt in this layer, not a fact upstream owns.
+type PinnedMemberDigestStanding
+  = MeasuredFromVerifiedArchive { measured_on: NonEmptyStr, measured_from: NonEmptyStr }
+
+// directories are the install path's parent chain, outermost first, which the install creates with the
+// row's owner and group at directory_mode, so no intermediate directory is left to a umask.
+type PinnedUpstreamFile {
+  url: NonEmptyStr
+  fetched_sha256: NonEmptyStr
+  source: PinnedFileSource
+  install_path: FilePath
+  owner: NonEmptyStr
+  group: NonEmptyStr
+  mode: FileMode
+  directories: List<FilePath>
+  directory_mode: FileMode
+}
+
+// The sha256 the INSTALLED file must hash to: the fetched bytes for a whole file, the member's digest for an
+// archive member. The observe compares a host's file against this and nothing else.
+fn pinned_file_installed_sha256(f: PinnedUpstreamFile) -> NonEmptyStr {
+  match f.source {
+    PinnedWholeFile => f.fetched_sha256
+    PinnedArchiveMember { member: _, member_sha256: h, member_digest_standing: _ } => h
+  }
+}
+
+// The hex of a sha256 Digest, or none for any other algorithm: a row is verified with sha256sum, so a
+// digest of another algorithm cannot become a row's pin.
+fn pinned_file_sha256_hex(d: Digest) -> NonEmptyStr? {
+  match d.algorithm {
+    Sha256 => Present { value: d.hex }
+    Sha512 => none
+  }
+}
+
+// The directory a path sits in: the path with its last segment removed (the same split the archive
+// staging uses, gunbc.host.verified_archive_install staged_archive_directory).
+fn pinned_file_parent(path: String) -> String {
+  let tail = match last(split(path, "/")) { Present { value: t } => t  Absent => "" }
+  replace(s: path, from: concat("/", tail), to: "")
+}

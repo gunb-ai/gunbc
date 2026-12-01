@@ -8,11 +8,13 @@
 //! file cannot be missing from it (gunbc.design_argument::single_authority, one authority: the build tool's record).
 //!
 //! THE RECORD IS CARGO'S DEP-INFO BESIDE THE RUNNING BINARY (`target/<profile>/<bin>.d`), which
-//! lists every source file rustc read for that binary, including `include_str!` inputs. Build
-//! manifests decide which of those files and crates are compiled, so the manifest of every
-//! workspace package the record reaches is an input too, as are the workspace's lockfile and
-//! toolchain pin. Paths outside the workspace (registry crates) are governed by the lockfile and
-//! are not repository paths a diff can name.
+//! lists every source file rustc read for that binary, including `include_str!` inputs, and every
+//! path the build script watches. Build manifests decide which of those files and crates are
+//! compiled, so the manifest of every workspace package the record reaches is an input too. The
+//! workspace's manifest, lockfile, toolchain pin and cargo configuration reach the record as
+//! watched paths of the build script (`gunbc.seed_build_inputs`), so they are not listed here.
+//! Paths outside the workspace (registry crates) are governed by the lockfile and are not
+//! repository paths a diff can name.
 
 use super::*;
 use std::collections::BTreeSet;
@@ -78,9 +80,8 @@ fn find_rule_colon(line: &str) -> Option<usize> {
     })
 }
 
-/// Workspace-relative checker inputs: every dep-info prerequisite inside `workspace_root`, the
-/// nearest `Cargo.toml` above each, and the workspace's `Cargo.toml`, `Cargo.lock` and
-/// `rust-toolchain.toml` where they exist.
+/// Workspace-relative checker inputs: every dep-info prerequisite inside `workspace_root` and the
+/// nearest `Cargo.toml` above each.
 pub(crate) fn checker_input_paths(prerequisites: &[String], workspace_root: &Path) -> Vec<String> {
     let mut inputs: BTreeSet<String> = BTreeSet::new();
     let mut manifests: BTreeSet<PathBuf> = BTreeSet::new();
@@ -105,12 +106,6 @@ pub(crate) fn checker_input_paths(prerequisites: &[String], workspace_root: &Pat
                 break;
             }
             dir = d.parent();
-        }
-    }
-    for name in ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"] {
-        let p = workspace_root.join(name);
-        if p.is_file() {
-            manifests.insert(p);
         }
     }
     for manifest in manifests {
@@ -449,7 +444,7 @@ mod tests {
 
     #[test]
     fn dep_info_prerequisites_unescape_spaces_and_join_continuations() {
-        let text = "/w/target/release/claim_executor: /w/src/a.rs /w/src/b\\ c.rs \\\n /w/src/d.rs\n\n/w/src/a.rs:\n";
+        let text = "/w/target/release/gunbc: /w/src/a.rs /w/src/b\\ c.rs \\\n /w/src/d.rs\n\n/w/src/a.rs:\n";
         assert_eq!(
             parse_dep_info_prerequisites(text),
             vec!["/w/src/a.rs", "/w/src/b c.rs", "/w/src/d.rs"]
@@ -467,12 +462,17 @@ mod tests {
             a.to_string_lossy().to_string(),
             "crate/src/relative_helper.rs".to_string(),
             "/registry/serde/src/lib.rs".to_string(),
+            root.join("Cargo.lock").to_string_lossy().to_string(),
+            root.join(".cargo/config.toml")
+                .to_string_lossy()
+                .to_string(),
         ];
         let inputs = checker_input_paths(&prerequisites, &root);
         assert!(inputs.contains(&"crate/src/infer_helper.rs".to_string()));
         assert!(inputs.contains(&"crate/src/relative_helper.rs".to_string()));
         assert!(inputs.contains(&"crate/Cargo.toml".to_string()));
         assert!(inputs.contains(&"Cargo.lock".to_string()));
+        assert!(inputs.contains(&".cargo/config.toml".to_string()));
         assert!(!inputs.iter().any(|p| p.contains("serde")));
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -489,7 +489,7 @@ mod tests {
         assert!(refusal.contains("per-crate"), "{refusal}");
     }
 
-    // THE CARGO FORM, which the floor's claim_executor carries: manifests listed, the infer
+    // THE CARGO FORM, which the floor's gunbc carries: manifests listed, the infer
     // crate's files listed, and this file (the anchor) listed. Admitted, and dropping the anchor
     // refuses it.
     #[test]
@@ -499,23 +499,22 @@ mod tests {
         let abs = |p: &str| root.join(p).to_string_lossy().into_owned();
         let with_anchor = format!(
             "{}: {} {} {}\n",
-            abs("target/release/claim_executor"),
+            abs("target/release/gunbc"),
             abs("src/v1/stage0/Cargo.toml"),
             abs("src/v1/stage0/src/v1_compiler_infer.rs"),
             abs(file!())
         );
-        let inputs = checker_inputs_from_record(&with_anchor, Path::new("claim_executor.d"), &root)
+        let inputs = checker_inputs_from_record(&with_anchor, Path::new("gunbc.d"), &root)
             .expect("a cargo record with its anchor is the checker's inputs");
         assert!(inputs.contains(&"src/v1/stage0/src/v1_compiler_infer.rs".to_string()));
         let without_anchor = format!(
             "{}: {} {}\n",
-            abs("target/release/claim_executor"),
+            abs("target/release/gunbc"),
             abs("src/v1/stage0/Cargo.toml"),
             abs("src/v1/stage0/src/v1_compiler_infer.rs")
         );
-        let refusal =
-            checker_inputs_from_record(&without_anchor, Path::new("claim_executor.d"), &root)
-                .expect_err("a record that omits the running checker's own file is refused");
+        let refusal = checker_inputs_from_record(&without_anchor, Path::new("gunbc.d"), &root)
+            .expect_err("a record that omits the running checker's own file is refused");
         assert!(refusal.contains("does not list"), "{refusal}");
     }
 
@@ -524,17 +523,16 @@ mod tests {
     #[test]
     fn a_restored_pair_record_is_admitted_only_with_its_anchor() {
         let with_anchor = format!("src/v1/stage0/Cargo.toml\n{}\n", file!());
-        let inputs =
-            checker_inputs_from_sidecar(&with_anchor, Path::new("claim_executor_checker_inputs"))
-                .expect("a record listing the anchor is the checker's inputs");
+        let inputs = checker_inputs_from_sidecar(&with_anchor, Path::new("gunbc_checker_inputs"))
+            .expect("a record listing the anchor is the checker's inputs");
         assert!(inputs.contains(&normalize_repo_path(file!())));
         let refusal = checker_inputs_from_sidecar(
             "src/v1/stage0/Cargo.toml\n",
-            Path::new("claim_executor_checker_inputs"),
+            Path::new("gunbc_checker_inputs"),
         )
         .expect_err("a record omitting the running checker's own file is refused");
         assert!(refusal.contains("does not list"), "{refusal}");
-        let empty = checker_inputs_from_sidecar("", Path::new("claim_executor_checker_inputs"))
+        let empty = checker_inputs_from_sidecar("", Path::new("gunbc_checker_inputs"))
             .expect_err("an empty record is refused, never read as no checker input changed");
         assert!(empty.contains("does not list"), "{empty}");
     }
@@ -542,8 +540,8 @@ mod tests {
     #[test]
     fn the_restored_pair_record_sits_beside_the_binary_under_its_stem() {
         assert_eq!(
-            restored_checker_inputs_path(Path::new("/w/target/release/claim_executor")),
-            PathBuf::from("/w/target/release/claim_executor_checker_inputs")
+            restored_checker_inputs_path(Path::new("/w/target/release/gunbc")),
+            PathBuf::from("/w/target/release/gunbc_checker_inputs")
         );
     }
 

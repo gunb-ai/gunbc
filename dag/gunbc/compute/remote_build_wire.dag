@@ -121,9 +121,55 @@ fn remote_build_serve_answer(ending: RemoteBuildServeEnding, text: String) -> Cl
 // THE PROTOCOL WORD, shared by the request grammar (gunbc.compute.remote_build, which encodes and
 // decodes requests whose first word is this) and by every answer header below. It lives here because
 // both ends read it; neither may re-spell it.
-data remote_build_protocol_word: NonEmptyStr = "remote-build-v1"
+//
+// THE WORD IS VERSIONED WHEN THE GRAMMAR BEHIND IT CHANGES, so a host built before a change refuses the
+// new words instead of misreading them (gunbc.recurring_failure_mode
+// a_stale_serving_host_re_reads_a_verb_it_does_not_know_as_another_operations_operand). v2 added the
+// source delivery word and the request payload: a v1 front door reading "remote-build-v2 ..." refuses it
+// as "does not name the remote-build contract" before any hand-off, and a v1 door answers a v2 probe with
+// a v1 header, which a v2 client cannot read as ready, so the probe moves the walk on.
+data remote_build_protocol_word: NonEmptyStr = "remote-build-v2"
 
-data remote_build_probe_text: NonEmptyStr = "remote-build-v1 probe"
+data remote_build_probe_text: NonEmptyStr = "remote-build-v2 probe"
+
+// THE REQUEST PAYLOAD'S CEILING, in bytes of the text that crosses the leg's stdin. The payload is the
+// base64 text of a source bundle (gunbc.compute.remote_build RemoteBuildSourceDelivery), so the ceiling
+// is sized against that text, measured on 2026-11-29: the one-commit bundle of the corpus tree was
+// 53,329,763 bytes and its base64 text 71,106,352 bytes. 128 MiB holds that with about 1.9x margin for
+// corpus growth. The client refuses to send above it before the request leg is sent, and the front door
+// refuses to hand off above it. Both read this one row.
+data remote_build_request_payload_byte_limit: Int = 134217728
+
+// WHERE A SERVING PROCESS READS THE PAYLOAD: its own standard input. The front door's is the ssh channel
+// (sshd connects it), and the serving entry's is the door's hand-off (extdeps.gunbc WitnessBin.RunWithStdin).
+data remote_build_request_payload_path: String = "/dev/stdin"
+
+// ── THE SNAPSHOTS A SERVING HOST RETAINS ─────────────────────────────────────────────────────────────
+//
+// A bundle delivery (gunbc.compute.remote_build RemoteBuildSourceDelivery) leaves its snapshot commit on
+// the serving host under this namespace, one ref per snapshot, named by the commit. The host keeps at
+// most remote_build_retained_snapshot_bound of them, newest committer date first, and deletes the rest
+// after each delivery. The ready probe answer lists them, one body line each:
+//   snapshot <commit> <tree>
+// so a client sends only what the host lacks: nothing when a retained snapshot's tree is the tree it is
+// about to send, a bundle thinned against a retained snapshot it also has, and the whole one-commit
+// bundle only when the host retains nothing the client has.
+data remote_build_retained_snapshot_namespace: NonEmptyStr = "refs/remote-build/snapshots/"
+data remote_build_retained_snapshot_bound: Int = 8
+data remote_build_held_snapshot_word: NonEmptyStr = "snapshot"
+
+fn remote_build_retained_snapshot_ref(commit_hex: String) -> NonEmptyStr {
+  concat(remote_build_retained_snapshot_namespace as String, commit_hex) as NonEmptyStr
+}
+
+// THE PROBE BODY'S SNAPSHOT LINES, from the host's for-each-ref listing ("<commit> <tree>" per line,
+// extdeps.git.bundle git_for_each_ref_commit_tree_args). Each listed line is re-spoken with the word in
+// front, and nothing is judged here: the client types the ids and refuses a line it cannot read.
+fn remote_build_held_snapshot_lines(listing: String) -> List<String> {
+  split(s: listing, delimiter: "\n")
+    |> filter(l => trim(s: l) != "")
+    |> map(l => concat(remote_build_held_snapshot_word as String, " ", trim(s: l)))
+}
 
 // ── THE ARGV OF EACH SERVING ENTRY, DECLARED ONCE ───────────────────────────────────────────────────
 //

@@ -3,7 +3,7 @@ module std.decimal
 import std.types { String, Int, Bool, range }
 import std.error_primitives { pure_dag_seam_unreachable_int }
 import std.render_repeat_string_bootstrap { repeat_string }
-import std.algebra { string_concat_join }
+import std.host_text { concat_separated }
 import std.checked_arithmetic { CheckedInt, CheckedIntReady, CheckedIntOverflow, IntegerOverflow, checked_int_multiply, checked_int_subtract }
 
 data decimal_note: String = "Positional decimal notation for a FIXED-POINT magnitude: an integer paired with the power of ten it is scaled by. It exists because two unrelated boundaries needed the identical projection and neither is the right owner of it — WebAudio's gain and time arguments are decimal seconds and a linear amplitude in [0, 1], and CSS transform scale factors are decimal ratios. Each carried its magnitude integrally upstream (a fractional literal in a .dag row would be a second representation of the same number), so each needed to divide exactly once, at its own wire. Giving each boundary its own formatter would have put the same numeral logic in two places for no reason other than that the two consumers are far apart in the layer graph, which is the horizontal redundancy gunbc.design_argument::minimize_redundancy names — the concept is one, so it is modeled once and both uses derive.
@@ -25,7 +25,7 @@ fn zero_pad_left(digits: String, width: Int) -> String {
   if have >= width {
     digits
   } else {
-    string_concat_join(fields: [repeat_string(s: "0", n: width - have), digits], separator: "")
+    concat_separated(fields: [repeat_string(s: "0", n: width - have), digits], separator: "")
   }
 }
 
@@ -36,7 +36,7 @@ fn fixed_point_wire(value: Int, decimals: Int) -> String {
   if frac == 0 {
     to_string(whole)
   } else {
-    string_concat_join(fields: [to_string(whole), ".", zero_pad_left(digits: to_string(frac), width: decimals)], separator: "")
+    concat_separated(fields: [to_string(whole), ".", zero_pad_left(digits: to_string(frac), width: decimals)], separator: "")
   }
 }
 
@@ -203,7 +203,7 @@ fn exact_decimal_sub_admitted(a: ExactDecimal, b: ExactDecimal) -> ExactDecimalD
 fn exact_decimal_wire(d: ExactDecimal) -> String {
   let c = canonical_exact_decimal(d: d)
   if c.units < 0 {
-    string_concat_join(fields: ["-", fixed_point_wire(value: 0 - c.units, decimals: c.fraction_digits)], separator: "")
+    concat_separated(fields: ["-", fixed_point_wire(value: 0 - c.units, decimals: c.fraction_digits)], separator: "")
   } else {
     fixed_point_wire(value: c.units, decimals: c.fraction_digits)
   }

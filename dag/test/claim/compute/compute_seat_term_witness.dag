@@ -1,0 +1,175 @@
+module test.claim.compute.compute_seat_term_witness
+
+import std.types { Bool, String, List, NonEmptyStr, EpochSecs }
+import std.optional { Present, Absent }
+import std.measure { kibibyte, second, second_count }
+import std.durable_exclusive_hold { HolderLivenessUnobservable }
+import std.resource_release_law { resource_capacity_after_expiry, CapacityFreed, LeaseNotExpired, CapacityHeldPendingQuiescence }
+import extdeps.systemd { RuntimeMaxSecProperty, TimeoutStopSecProperty, TimeoutStartSecProperty, ExecConditionProperty }
+import extdeps.systemd.systemd_run { SystemdRunProperty, NamedUnitSetting, SystemdSetenvBinding, systemd_run_user_wait_command, SystemdSummaryPrintingWaitReady, SystemdSummaryPrintingWaitRefused }
+import gunbc.compute.host_capacity { compute_build_release_law, agent_session_release_law, TermUntil, TermSeconds, compute_seat_term_seconds_at }
+import gunbc.compute.unit_bounds {
+  compute_grant_unit_properties, compute_unit_stop_timeout, compute_unit_start_timeout, compute_unit_lease_margin,
+  ComputeUnitLeaseBound, compute_unit_lease_bound_at, compute_unit_lease_properties,
+  ComputeUnitLeasePropertiesRendered, ComputeUnitLeasePropertiesRefused, compute_unit_start_guard_variable,
+}
+import gunbc.compute.compute_seat_term {
+  compute_reservation_term_seconds, compute_seat_term, compute_seat_term_deadline, compute_seat_term_open_at,
+  ComputeUnitLeaseReading, ComputeUnitNotLeased, ComputeUnitLeaseLaunchable, ComputeUnitLeaseSpent, ComputeUnitLeaseUnlaunchable,
+  compute_unit_lease_reading_at,
+}
+
+// A COMPUTE SEAT IS A TERMED LEASE (gunbc.design_ruling compute_seat_is_a_termed_lease_evicted_at_expiry_2026_11_29),
+// witnessed at the interfaces that carry it, with every input supplied: the release law's arm, the one instant the
+// provider derives, the launch decision at that instant, and the unit settings it becomes. The route -- compute_seat
+// acquiring on the real ledger, the real fold answering at the expiry instant, a paused attempt refused at launch,
+// and real units under the rendered settings -- is witnessed on the wet lane by
+// test.claim.compute.host_capacity_wet_witness and test.claim.compute.compute_seat_lease_unit_wet_witness.
+
+fn unobservable() -> HolderLivenessUnobservable { HolderLivenessUnobservable { cause: "supplied: nothing reads the holder" as NonEmptyStr } }
+
+// AN EXPIRED BUILD CHARGE FOLDS AS FREE, WITH NO PROOF STEP. The discriminating red is main's law: under
+// QuiescenceRequired the same expired charge with an unobservable holder is CapacityHeldPendingQuiescence, which
+// is the arm that kept dead holders' seats charged. One second before expiry the charge is held under either law,
+// and the session pool keeps the quiescence law.
+test fn an_expired_build_charge_is_free_and_an_unexpired_one_is_held() -> Bool {
+  let freed = match resource_capacity_after_expiry(law: compute_build_release_law, expires_at: 1000, at: 1000, holder: unobservable()) { CapacityFreed => true  _ => false }
+  let held = match resource_capacity_after_expiry(law: compute_build_release_law, expires_at: 1000, at: 999, holder: unobservable()) { LeaseNotExpired { until: u } => u == 1000  _ => false }
+  let session_held = match resource_capacity_after_expiry(law: agent_session_release_law, expires_at: 1000, at: 1000, holder: unobservable()) { CapacityHeldPendingQuiescence => true  _ => false }
+  freed && held && session_held
+}
+
+// THE TERM IS ONE INSTANT, FIXED FROM NOW. The ledger expiry of a seat taken at `now` is the cap from now plus the
+// unit's lease margin, and the launch side reads the work deadline back from that expiry exactly: the cap from now.
+// No request carries a deadline that could shorten it, so two takes at different instants differ by exactly the
+// time between them. RED CONTROL: drop the margin from the expiry (the work deadline read back is then the cap less
+// the margin), or size the term by anything but the cap, and this goes red.
+test fn the_seat_term_is_one_instant_the_cap_plus_the_lease_margin() -> Bool {
+  let m = compute_unit_lease_margin()
+  let e = compute_seat_term(now: 5000)
+  e == 5000 + compute_reservation_term_seconds + m
+    && compute_seat_term(now: 6000) == e + 1000
+    && match compute_seat_term_deadline(expires_at: e) { Present { value: w } => w == 5000 + compute_reservation_term_seconds  Absent => false }
+}
+
+// A RESERVATION AGAINST A FIXED TERM IS TAKEN ONLY BEFORE ITS WORK DEADLINE. One second before that deadline it is; at
+// the deadline it is not, and it stays refused through the lease margin up to the expiry and after, so a ceiling retry
+// that comes after the producer's work deadline takes no seat. RED CONTROL: compare against the expiry instead of the
+// work deadline and the deadline and margin arms go red; admit at the deadline (<= instead of <) and its arm does.
+test fn a_reservation_against_a_spent_term_takes_no_seat() -> Bool {
+  let e = compute_seat_term(now: 5000)
+  let w = 5000 + compute_reservation_term_seconds
+  compute_seat_term_open_at(expires_at: e, now: w - 1)
+    && !compute_seat_term_open_at(expires_at: e, now: w)
+    && !compute_seat_term_open_at(expires_at: e, now: e - 1)
+    && !compute_seat_term_open_at(expires_at: e, now: e)
+    && !compute_seat_term_open_at(expires_at: e, now: e + 1)
+}
+
+// THE ACQUIRE DOES NOT RESTART A DURATION. Review of 3b341e8b6ec: the provider computed a duration, and the acquire read
+// the clock again after the memory read and the store open and started that duration from the later instant, so the
+// grant expired later than the term the provider meant. Now the acquire is handed the instant and derives its span from
+// its own clock read: whatever instant the acquire reads, at + span is the same expiry. An instant already reached is
+// no term, and a span request stays a span.
+test fn the_acquire_derives_its_span_from_the_instant_it_is_handed() -> Bool {
+  let e = 9000
+  let same = [8000, 8500, 8999] |> all(at => match compute_seat_term_seconds_at(term: TermUntil { expires_at: e }, now: at) { Present { value: span } => at + span == e  Absent => false })
+  let reached = match compute_seat_term_seconds_at(term: TermUntil { expires_at: e }, now: e) { Absent => true  Present { value: _ } => false }
+  let passed = match compute_seat_term_seconds_at(term: TermUntil { expires_at: e }, now: e + 1) { Absent => true  Present { value: _ } => false }
+  let span = match compute_seat_term_seconds_at(term: TermSeconds { seconds: 60 }, now: 8000) { Present { value: s } => s == 60  Absent => false }
+  same && reached && passed && span
+}
+
+// AN EXPIRED ATTEMPT IS REFUSED AT LAUNCH. A provider paused past its seat's work deadline reads the lease as spent at
+// its render instant, and no unit is submitted; one second earlier it is launchable. This is the launcher's check; the
+// unit's own check at activation is the ExecCondition= the launchable arm carries.
+test fn a_lease_spent_at_its_render_instant_is_not_launched() -> Bool {
+  let e = 20000
+  let w = e - compute_unit_lease_margin()
+  let spent_at = match compute_unit_lease_reading_at(expires_at: e, now: w) { ComputeUnitLeaseSpent { expires_at: x, now: n } => x == e && n == w  _ => false }
+  let spent_after = match compute_unit_lease_reading_at(expires_at: e, now: e) { ComputeUnitLeaseSpent { expires_at: _, now: _ } => true  _ => false }
+  let launchable = match compute_unit_lease_reading_at(expires_at: e, now: w - 1) { ComputeUnitLeaseLaunchable { bound: _, properties: _, setenv: _ } => true  _ => false }
+  spent_at && spent_after && launchable
+}
+
+// THE BOUND AT ITS RENDER INSTANT: runtime is what is left of the work deadline, and the unit must START by the earlier
+// of the work deadline and the render instant plus the start timeout. A render instant at or after the deadline is no
+// bound.
+test fn the_unit_bound_is_rendered_from_the_work_deadline_at_its_render_instant() -> Bool {
+  let g = second_count(s: compute_unit_start_timeout)
+  let early = match compute_unit_lease_bound_at(work_deadline: 10000, now: 9000) {
+    Present { value: b } => second_count(s: b.runtime) == 1000 && b.start_by == 9000 + g
+    Absent => false
+  }
+  let late = match compute_unit_lease_bound_at(work_deadline: 10000, now: 10000 - 5) {
+    Present { value: b } => second_count(s: b.runtime) == 5 && b.start_by == 10000
+    Absent => false
+  }
+  let none_at = match compute_unit_lease_bound_at(work_deadline: 10000, now: 10000) { Absent => true  Present { value: _ } => false }
+  let none_after = match compute_unit_lease_bound_at(work_deadline: 10000, now: 10001) { Absent => true  Present { value: _ } => false }
+  early && late && none_at && none_after
+}
+
+// THE MARGIN COVERS THE WORST CASE. Whatever the render instant, the last instant the manager can still be stopping the
+// unit -- the start deadline, plus a start that takes the whole start timeout, plus the runtime, plus SIGTERM's wait,
+// plus the wait after SIGKILL -- is at or before the ledger expiry, so the ledger never counts free a seat whose unit
+// the manager has not finished with. Its discriminating red is the margin it replaces (the stop timeout alone).
+test fn the_worst_case_stop_of_a_leased_unit_ends_by_the_ledger_expiry() -> Bool {
+  let e = 50000
+  let w = e - compute_unit_lease_margin()
+  let g = second_count(s: compute_unit_start_timeout)
+  let t = second_count(s: compute_unit_stop_timeout)
+  [w - 7000, w - 100, w - g, w - 1] |> all(r => match compute_unit_lease_bound_at(work_deadline: w, now: r) {
+    Present { value: b } => b.start_by + g + second_count(s: b.runtime) + 2 * t <= e
+    Absent => false
+  })
+}
+
+fn setting_value(properties: List<SystemdRunProperty>, wanted: String) -> String? {
+  fold(properties, init: none, f: (acc, p) => match acc {
+    Present { value: _ } => acc
+    Absent => match p {
+      NamedUnitSetting { property: q, value: v } => match q {
+        RuntimeMaxSecProperty => if wanted == "RuntimeMaxSec" { Present { value: v as String } } else { none }
+        TimeoutStopSecProperty => if wanted == "TimeoutStopSec" { Present { value: v as String } } else { none }
+        TimeoutStartSecProperty => if wanted == "TimeoutStartSec" { Present { value: v as String } } else { none }
+        ExecConditionProperty => if wanted == "ExecCondition" { Present { value: v as String } } else { none }
+        _ => none
+      }
+      _ => none
+    }
+  })
+}
+
+// THE UNIT CARRIES ITS LEASE: its start check with the absolute start deadline as its argument and the guard program
+// in the environment it names, the start and stop timeouts, and the runtime. The grant fold alone carries none of
+// them, so an unleased unit (the agent session's) is not bounded by a lease it does not hold.
+test fn the_leased_unit_carries_its_start_check_timeouts_and_runtime() -> Bool {
+  match compute_unit_lease_bound_at(work_deadline: 10000, now: 9000) {
+    Absent => false
+    Present { value: b } =>
+      match compute_unit_lease_properties(bound: b) {
+        ComputeUnitLeasePropertiesRefused { cause: _ } => false
+        ComputeUnitLeasePropertiesRendered { properties, setenv } => {
+          let guard = join(["${", compute_unit_start_guard_variable as String, "}"], "")
+          let condition_ok = match setting_value(properties: properties, wanted: "ExecCondition") {
+            Present { value: v } => v == join(["sh -c ", guard, " ", to_string(value: b.start_by)], "")
+            Absent => false
+          }
+          let runtime_ok = match setting_value(properties: properties, wanted: "RuntimeMaxSec") { Present { value: v } => v == "1000"  Absent => false }
+          let start_ok = match setting_value(properties: properties, wanted: "TimeoutStartSec") { Present { value: v } => v == to_string(value: second_count(s: compute_unit_start_timeout))  Absent => false }
+          let stop_ok = match setting_value(properties: properties, wanted: "TimeoutStopSec") { Present { value: v } => v == to_string(value: second_count(s: compute_unit_stop_timeout))  Absent => false }
+          let env_ok = setenv |> any(s => (s.name as String) == (compute_unit_start_guard_variable as String) && (s.value as String).contains("-lt"))
+          let unleased = compute_grant_unit_properties(granted: kibibyte(count: 1024), working_directory: "/tmp", process_bounds: Absent)
+          let unleased_ok = ["RuntimeMaxSec", "TimeoutStopSec", "TimeoutStartSec", "ExecCondition"] |> all(k => match setting_value(properties: unleased, wanted: k) { Absent => true  Present { value: _ } => false })
+          // THE WHOLE LAUNCH RENDERS: the settings and the guard's environment go through systemd-run's own projection,
+          // which refuses a value it cannot carry (a guard program ending in a newline was the first such refusal).
+          let launch_ok = match systemd_run_user_wait_command(unit: "gunbc-lease-fixture", properties: properties, setenv_bindings: setenv, command_argv: ["true"]) {
+            SystemdSummaryPrintingWaitReady { wait: _ } => true
+            SystemdSummaryPrintingWaitRefused { cause: _ } => false
+          }
+          condition_ok && runtime_ok && start_ok && stop_ok && env_ok && unleased_ok && launch_ok
+        }
+      }
+  }
+}
