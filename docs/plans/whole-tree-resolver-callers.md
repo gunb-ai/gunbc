@@ -4,7 +4,7 @@ This inventory follows cold calls after claim discovery and selected functions m
 
 | Caller | Question it answers | Disposition |
 | --- | --- | --- |
-| `compile_emission_over_inner`, whole-root and population subjects | What does the chosen primary population emit? | Retain primary enumeration. Include dependency-root sources as the primary subject reaches them. The explicit-entry arm already uses demand acquisition. |
+| `emission::prepare`, whole-root and population subjects | What does the chosen primary population emit? | Retain primary enumeration. Include dependency-root sources as the primary subject reaches them. The explicit-entry arm already uses demand acquisition. |
 | `run_required_bare_reference_admission` | Does every source in the pool have a bare-reference admission verdict? | Retain complete enumeration for floor coverage. Parse sweeps and layout conformance also require their declared populations. |
 | `heads_reading_differential` | Do the full parser and the declaration-head reader agree on every indexed module? | Retain enumeration. A smaller sample changes the meaning of the differential. |
 | `bare_reference_channel_readings` | For the named entries, which providers did the legacy bare-reference channel pull? | Keep the legacy index while this instrument measures that channel. Retire this measurement with the channel or compare both producers during migration. |
