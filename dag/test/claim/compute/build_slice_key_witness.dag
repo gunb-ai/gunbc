@@ -9,7 +9,7 @@ module test.claim.compute.build_slice_key_witness
 
 import std.types { String, Bool, List, NonEmptyStr }
 import extdeps.crypto.hash { Digest, sha256_digest }
-import product.fabric.work { SourceManifestRef }
+import std.content_hash { Sha256Digest }
 import extdeps.git.object_store { git_null_sha1_object_id }
 import gunbc.compute.work_request { WorkSubject, GitTreeProvenance, work_default_build }
 import gunbc.compute.work_provider_local { compute_subject_manifests, SubjectManifests, SubjectManifestsIdentified, SubjectManifestsRefused }
@@ -50,7 +50,7 @@ fn manifests(cargo_config: String, dag: String, v1: String, v2: String) -> Subje
   compute_subject_manifests(paths: base_paths, digests: digests(cargo_config: cargo_config, dag: dag, v1: v1, v2: v2))
 }
 
-fn subject_of(manifest: SourceManifestRef) -> WorkSubject {
+fn subject_of(manifest: Sha256Digest) -> WorkSubject {
   WorkSubject { manifest: manifest, provenance: GitTreeProvenance { tree: git_null_sha1_object_id } }
 }
 

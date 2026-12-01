@@ -2,7 +2,6 @@ module test.claim.compute.work_request_witness
 
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_null_sha1_object_id, git_object_id_wire_hex }
-import product.fabric.work { SourceManifestRef }
 import std.materialization_store_grant { DurableHostVolume }
 import gunbc.compute.compute_producer_lease { compute_producer_leases_reading_label, ComputeProducerHold }
 import std.durable_compare_and_set { cas_generation_first }
@@ -35,7 +34,7 @@ import std.measure { kibibyte }
 import extdeps.systemd { systemd_unit_property_wire }
 import extdeps.systemd.systemd_run { SystemdRunProperty, systemd_run_property_assignment, SystemdRunPropertyAssignmentReady, SystemdRunPropertyAssignmentRefused }
 import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
-import std.content_hash { serialize_content_hash, content_hash_atom, content_hash_equal, sha256_hex_digest, as_content_hash_cryptographic }
+import std.content_hash { Sha256Digest, serialize_content_hash, content_hash_atom, content_hash_equal, sha256_hex_digest, as_content_hash_cryptographic }
 import std.cache_identity { compute_work_artifact_kind }
 import std.judgment_contract { ArtifactOutputId, output_compute_work_outcome, output_compute_work_log, output_compute_work_outputs, output_compute_work_gunbc_binary }
 import std.materialization_ladder { DemandNature, IdempotentEffect, FreshEffect, PureComputation, WorldRead }
@@ -86,9 +85,18 @@ import gunbc.compute.work_request { WorkLeaseExpired, ExpiredWhileRunning,
 // "no such tree". Making these fixtures refuse outright is a separate change: tree(hex:) has 24 call
 // sites in this file, and a refusal type would touch every one -- a fixture-authoring gate, not a cast
 // removal, and out of scope here.
+// A made-up source digest per tree: the tree's hex padded to a SHA-256's length, so two trees are two
+// digests. A tree whose hex does not pad to one reads as the all-zero digest, as tree(hex:) below reads a bad one as git's null id.
+fn fixture_source_digest(tree: GitObjectId) -> Sha256Digest {
+  match sha256_hex_digest(hex: join([git_object_id_wire_hex(oid: tree) as String, "000000000000000000000000"], "")) {
+    Present { value: digest } => digest
+    Absent => Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" }
+  }
+}
+
 fn fixture_subject(tree: GitObjectId) -> WorkSubject {
   WorkSubject {
-    manifest: join(["fixture-manifest:", git_object_id_wire_hex(oid: tree) as String], "") as SourceManifestRef,
+    manifest: fixture_source_digest(tree: tree),
     provenance: GitTreeProvenance { tree: tree },
   }
 }
