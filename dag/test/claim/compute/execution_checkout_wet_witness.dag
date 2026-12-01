@@ -167,6 +167,16 @@ test fn a_contending_request_cleans_its_private_source_while_the_producer_uses_t
                             WorkCancelled { identity: _, detail } => detail == "fixture launch gate"
                             _ => false
                           }
+                          // The build consumed this private source. The next cold leaf opens a
+                          // different writable checkout while the original registration stays put.
+                          let next = compute_layout_in(instance: instance, store_root: store, identity_hex: "5555555555555555555555555555555555555555555555555555555555555555", prepared_checkout: Present { value: first })
+                          let separate = compute_ensure_dir(instance: instance, path: next.work_dir) && match checkout_attempt(instance: instance, layout: next, expected: build_subject.manifest) {
+                            WorkCancelled { identity: _, detail } => {
+                              let next_git = Filesystem.Read(path: concat(next.checkout, "/.git"))
+                              detail == "fixture launch gate" && next_git.success && next_git.content != first_git.content
+                            }
+                            _ => false
+                          }
                           let competing_move_refused = match compute_move_prepared_checkout(instance: instance, checkout: second, parent: held.work_dir) {
                             ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => Filesystem.Read(path: concat(compute_source_directory(parent: second.root), "/.git")).success
                             ComputeExecOk { stdout: _, stderr: _ } => false
@@ -182,7 +192,7 @@ test fn a_contending_request_cleans_its_private_source_while_the_producer_uses_t
                           let execution_git = Filesystem.Read(path: concat(held.checkout, "/.git"))
                           let dropped = match compute_drop_producer_lease(layout: held) { LeaseDropped => true  _ => false }
                           first.root != second.root && subject.manifest == second_subject.manifest
-                            && occupied && moved && competing_move_refused && released_first && released_second && dropped
+                            && occupied && moved && separate && competing_move_refused && released_first && released_second && dropped
                             && first_git.success && execution_git.success && execution_git.content == first_git.content
                             && !Filesystem.List(path: first.root).success && !Filesystem.List(path: second.root).success
                         }
