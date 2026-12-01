@@ -16,7 +16,7 @@ import gunbc.compute.remote_build_wire {
   ServeServed, ServeWorkEndedUnsuccessfully, ServeWorkInFlight,
   remote_build_leg_is_probe, remote_build_serve_answer,
   remote_build_ending_of_answer,
-  RemoteBuildHandOff, remote_build_serve_hand_off, remote_build_ssh_command_variable,
+  RemoteBuildHandOff, remote_build_serve_hand_off, remote_build_staged_hand_off_arguments, remote_build_ssh_command_variable,
   remote_build_capacity_body, remote_build_capacity_retry_floor,
   remote_build_retained_snapshot_namespace, remote_build_held_snapshot_lines, remote_build_request_payload_byte_limit,
   remote_build_raw_payload_capability, remote_build_request_envelope,
@@ -481,7 +481,7 @@ fn remote_build_serve_front_door_hand_off(hand_off: RemoteBuildHandOff, path: St
   let child = gunbc.WitnessBin.RunFromFile(
     workdir: hand_off.workdir as FilePath,
     bin_path: hand_off.program as FilePath,
-    args: concat(hand_off.arguments, ["--arg", concat("staged_payload=", path)]),
+    args: remote_build_staged_hand_off_arguments(hand_off: hand_off, path: path),
     input_file: path as FilePath,
     expect: OutcomeIsData,
   )

@@ -105,7 +105,17 @@ pub fn gunbc_stage_stdin(
     })();
     drop(stage);
     if !matches!(received, Ok(Some(_))) {
-        std::fs::remove_file(path)?;
+        if let Err(error) = std::fs::remove_file(path) {
+            // A cleanup failure can accompany either a limit refusal or a read error.
+            // The receiver still needs the original result to classify the request.
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "could not remove incomplete stdin stage {}: {}",
+                path,
+                error
+            );
+        }
     }
     received
 }
