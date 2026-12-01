@@ -204,7 +204,7 @@ import std.fabric_blob { FabricBlobReading, fabric_blob_reading_path, fabric_blo
 import extdeps.rust.target_triple { parse_rust_target_triple, render_rust_target_triple }
 import gunbc.compute.work_request {
   work_refusal_detail, work_ending_decode, WorkEndedSucceeded,
-  WorkSubject, GitTreeProvenance, WorktreeProvenance, AdmittedToolchain, WorkToolchainRequirement, WorkTarget, TargetDeclared, TargetIsExecutingHost, work_target_triple, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, ToolchainMismatchRefused, toolchain_mismatch_field_wire, work_declared_source, work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused, work_outcome_wire_unresolved, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, CargoProfile, CargoRelease, CargoDebug,
+  WorkSubject, GitTreeProvenance, WorktreeProvenance, AdmittedToolchain, WorkToolchainRequirement, WorkTarget, TargetDeclared, TargetIsExecutingHost, work_target_triple, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, ToolchainMismatchRefused, toolchain_mismatch_field_wire, work_declared_source, work_build_slice_source, work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused, work_outcome_wire_unresolved, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, CargoProfile, CargoRelease, CargoDebug,
   WorkToolchainIdentity, work_toolchain_observed, rustc_verbose_host_triple, work_default_build, work_default_bins,
   GunbcBinary, GunbcDriver, gunbc_binary_name, gunbc_cargo_package, work_binary_declared_path, work_declared_outputs,
   DeclaredOutput, WorkOutputRoot, CheckoutRoot, TargetRoot,
@@ -382,8 +382,14 @@ fn compute_toolchain_decide(rustc: ComputeExec, cargo: ComputeExec, cache: Compu
 
 // THE SUBJECT IS THE COMMIT'S TREE: a caller holds a commit (its committed head) and the identity is
 // the tree that commit names, read from git rather than trusted from the caller.
+//
+// TWO SUBJECTS FROM ONE CAPTURE. `subject` is the manifest over work_declared_source, the key of every operation
+// that reads the tree; `build_subject` is the manifest over work_build_slice_source -- the members the seed's
+// binaries are a function of (gunbc.seed_build_inputs) -- with the same provenance, and it is the key of a
+// BuildGunbcBinaries request. Both come from one listing and one set of digests (compute_subject_manifests), so the
+// slice is never hashed twice and the two can never be read from different bytes.
 type SubjectResolution
-  = SubjectResolved { subject: WorkSubject, toolchain_file: String? }
+  = SubjectResolved { subject: WorkSubject, build_subject: WorkSubject, toolchain_file: String? }
   | SubjectResolutionRefused { detail: String }
 
 // THE DIRECTORY ADAPTER: ONE CAPTURE OVER A DIRECTORY, whichever way the bytes got there. The clean-tree
@@ -396,7 +402,7 @@ type SubjectResolution
 // refuses. LIMIT: the identity NAMES bytes by digest and does not carry them; moving bytes to an
 // executor is PRs 5 and 7 (gunbc.plans.durable_work_program_boundaries).
 type SubjectManifestReading
-  = SubjectManifestRead { manifest: SourceManifestRef, files: Int, toolchain_file: String? }
+  = SubjectManifestRead { manifest: SourceManifestRef, build_manifest: SourceManifestRef, files: Int, toolchain_file: String? }
   | SubjectManifestRefused { detail: String }
 
 type SubjectDigestsReading
@@ -452,6 +458,36 @@ fn compute_subject_in_declared_source(path: String) -> Bool {
   }
 }
 
+fn compute_subject_in_build_slice(path: String) -> Bool {
+  match admit_relative_source_path(text: path) {
+    RelativePathRefused { text: _, cause: _ } => false
+    RelativePathAdmitted { path: relative } => snapshot_path_inside_composition(composition: work_build_slice_source, path: relative)
+  }
+}
+
+// THE TWO MANIFESTS OF ONE CAPTURE, PURE: the declared-source paths and their digests, in the same order, give the
+// subject's manifest and -- over the members of those paths inside the build slice -- the build's manifest. The
+// slice is a sub-composition of the declared source (gunbc.compute.work_request work_declared_source), so every
+// slice member is already among the paths and is digested once. This is the function the provider's capture and
+// test.claim.compute.build_slice_key_witness both call, so a claim over the build key is a claim over this route.
+type SubjectManifests
+  = SubjectManifestsIdentified { manifest: SourceManifestRef, build_manifest: SourceManifestRef, files: Int }
+  | SubjectManifestsRefused { detail: String }
+
+fn compute_subject_manifests(paths: List<String>, digests: List<Digest>) -> SubjectManifests {
+  let files = zip_map(a: paths, b: digests, f: fn(p, d) { compute_source_file(path: p, digest: d) })
+  let slice = zip_map(a: paths, b: digests, f: fn(p, d) { if compute_subject_in_build_slice(path: p) { [compute_source_file(path: p, digest: d)] } else { [] as List<SnapshotSourceFile> } }) |> flat_map(fs => fs)
+  match snapshot_manifest_identity(composition: work_declared_source, files: files) {
+    SnapshotIdentityRefused { cause } => SubjectManifestsRefused { detail: join(["manifest identity refused: ", snapshot_identity_refusal_detail(cause: cause)], "") }
+    SnapshotIdentified { manifest, files: n, composition: _ } =>
+      match snapshot_manifest_identity(composition: work_build_slice_source, files: slice) {
+        SnapshotIdentityRefused { cause } => SubjectManifestsRefused { detail: join(["build-slice manifest identity refused: ", snapshot_identity_refusal_detail(cause: cause)], "") }
+        SnapshotIdentified { manifest: build, files: _, composition: _ } =>
+          SubjectManifestsIdentified { manifest: source_manifest_ref(manifest: manifest), build_manifest: source_manifest_ref(manifest: build), files: n }
+      }
+  }
+}
+
 fn compute_directory_manifest(instance: HostDashboardInstance, directory: String) -> SubjectManifestReading {
   let git = compute_program(instance: instance, cap: GitWorkspaceCapability)
   match compute_exec(program: git, workdir: directory, args: ["ls-files", "--cached", "--others", "--exclude-standard"]) {
@@ -490,15 +526,12 @@ fn compute_manifest_of_files(directory: String, paths: List<String>) -> SubjectM
   match compute_digest_batches(directory: directory, paths: paths) {
     SubjectDigestsRefused { detail } => SubjectManifestRefused { detail: detail }
     SubjectDigestsRead { digests } =>
-      match snapshot_manifest_identity(
-        composition: work_declared_source,
-        files: zip_map(a: paths, b: digests, f: fn(p, d) { compute_source_file(path: p, digest: d) }),
-      ) {
-        SnapshotIdentityRefused { cause } => SubjectManifestRefused { detail: join(["manifest identity refused: ", snapshot_identity_refusal_detail(cause: cause)], "") }
-        SnapshotIdentified { manifest, files, composition: _ } =>
+      match compute_subject_manifests(paths: paths, digests: digests) {
+        SubjectManifestsRefused { detail } => SubjectManifestRefused { detail: detail }
+        SubjectManifestsIdentified { manifest, build_manifest, files } =>
           match compute_toolchain_file_text(directory: directory, paths: paths) {
             SubjectToolchainUnread { detail } => SubjectManifestRefused { detail: detail }
-            SubjectToolchainText { text } => SubjectManifestRead { manifest: source_manifest_ref(manifest: manifest), files: files, toolchain_file: text }
+            SubjectToolchainText { text } => SubjectManifestRead { manifest: manifest, build_manifest: build_manifest, files: files, toolchain_file: text }
           }
       }
   }
@@ -512,7 +545,11 @@ fn compute_manifest_of_files(directory: String, paths: List<String>) -> SubjectM
 fn compute_resolve_worktree_subject(instance: HostDashboardInstance, worktree: String) -> SubjectResolution {
   match compute_directory_manifest(instance: instance, directory: worktree) {
     SubjectManifestRefused { detail } => SubjectResolutionRefused { detail: detail }
-    SubjectManifestRead { manifest, files: _, toolchain_file } => SubjectResolved { subject: WorkSubject { manifest: manifest, provenance: WorktreeProvenance { path: worktree } }, toolchain_file: toolchain_file }
+    SubjectManifestRead { manifest, build_manifest, files: _, toolchain_file } => SubjectResolved {
+      subject: WorkSubject { manifest: manifest, provenance: WorktreeProvenance { path: worktree } },
+      build_subject: WorkSubject { manifest: build_manifest, provenance: WorktreeProvenance { path: worktree } },
+      toolchain_file: toolchain_file,
+    }
   }
 }
 
@@ -558,10 +595,14 @@ fn compute_resolve_in_scratch(instance: HostDashboardInstance, commit: String, t
               let removed = compute_exec(program: git, workdir: instance.repo_root as String, args: ["worktree", "remove", "--force", scratch])
               match reading {
                 SubjectManifestRefused { detail } => SubjectResolutionRefused { detail: detail }
-                SubjectManifestRead { manifest, files: _, toolchain_file } =>
+                SubjectManifestRead { manifest, build_manifest, files: _, toolchain_file } =>
                   match removed {
                     ComputeExecFailed { exit_code, stdout: _, stderr } => SubjectResolutionRefused { detail: join(["the subject scratch checkout could not be removed (git worktree remove exited ", to_string(value: exit_code), "): ", stderr], "") }
-                    ComputeExecOk { stdout: _, stderr: _ } => SubjectResolved { subject: WorkSubject { manifest: manifest, provenance: GitTreeProvenance { tree: tree } }, toolchain_file: toolchain_file }
+                    ComputeExecOk { stdout: _, stderr: _ } => SubjectResolved {
+                      subject: WorkSubject { manifest: manifest, provenance: GitTreeProvenance { tree: tree } },
+                      build_subject: WorkSubject { manifest: build_manifest, provenance: GitTreeProvenance { tree: tree } },
+                      toolchain_file: toolchain_file,
+                    }
                   }
               }
             }
@@ -2119,13 +2160,16 @@ fn compute_capture_verdict_continue(verdict: OutputsReturn, readings_of: fn() ->
 // so it never runs after a refusal.
 fn compute_capture_readings_of_output(instance: HostDashboardInstance, layout: ComputeLayout, d: DeclaredOutput) -> ComputeOutputCapturePair {
   let rel = d.path
-  let src = join([match d.root { CheckoutRoot => layout.checkout  TargetRoot => layout.target_dir }, "/", rel], "")
+  // The executions run IN the root the output is declared under, which exists whenever that output can: a target
+  // output is captured from the owned target, and nothing about it requires a checkout to exist.
+  let root = match d.root { CheckoutRoot => layout.checkout  TargetRoot => layout.target_dir }
+  let src = join([root, "/", rel], "")
   let dst = compute_staged_path(layout: layout, declared: rel)
-  match compute_exec(program: compute_program(instance: instance, cap: GitWorkspaceCapability), workdir: layout.checkout, args: ["hash-object", src]) {
+  match compute_exec(program: compute_program(instance: instance, cap: GitWorkspaceCapability), workdir: root, args: ["hash-object", src]) {
     ComputeExecFailed { exit_code, stdout: _, stderr } =>
       ComputeOutputCapturePair { declared: d, readings: NotHashed { exit_code: exit_code, stderr: stderr } }
     ComputeExecOk { stdout, stderr: _ } =>
-      match compute_exec(program: compute_program(instance: instance, cap: AttemptStateDirectoryCapability), workdir: layout.checkout, args: ["-m", "0755", src, dst]) {
+      match compute_exec(program: compute_program(instance: instance, cap: AttemptStateDirectoryCapability), workdir: root, args: ["-m", "0755", src, dst]) {
         ComputeExecFailed { exit_code, stdout: _, stderr } =>
           ComputeOutputCapturePair { declared: d, readings: NotStored { exit_code: exit_code, stderr: stderr } }
         // The blob is what HASH-OBJECT printed (bound above) -- the content identity of the output
@@ -4657,7 +4701,7 @@ fn compute_refuse_unresolved(cause: WorkInfrastructureRefusal, op: WorkOperation
 fn compute_provide_admitted(instance: HostDashboardInstance, owner: AttemptOwner, commit: String, op: WorkOperation, target: WorkTarget, isolation: IsolationProfile, requested_deadline: EpochSecs? = none) -> ProvideResult {
   match compute_resolve_subject(instance: instance, commit: commit) {
     SubjectResolutionRefused { detail } => compute_refuse_unresolved(cause: SubjectUnresolved { detail: detail }, op: op)
-    SubjectResolved { subject, toolchain_file } =>
+    SubjectResolved { subject, build_subject, toolchain_file } =>
           match compute_observe_toolchain(instance: instance) {
             ToolchainObservationRefused { detail } =>
               compute_fresh(outcome: WorkRefusedByInfrastructure { identity: "", cause: ToolchainUnobserved { detail: detail } }, subject: subject, op: op)
@@ -4674,10 +4718,12 @@ fn compute_provide_admitted(instance: HostDashboardInstance, owner: AttemptOwner
                       compute_fresh(outcome: WorkRefusedByInfrastructure { identity: "", cause: MaterializationStoreUndeclared { instance_id: instance.instance_id as String } }, subject: subject, op: op)
                     Present { value: store } =>
                       match op {
+                        // A BUILD IS KEYED ON THE BUILD SLICE (build_subject), so a request whose tree differs from a
+                        // stored build's only outside gunbc.seed_build_inputs attaches to that build.
                         BuildGunbcBinaries { profile: _, bins: _ } =>
-                          compute_provide_leaf(store: store, instance: instance, owner: owner, commit: commit, subject: subject, op: op, toolchain: toolchain, dependency: NoComputeDependency, isolation: isolation, requested_deadline: requested_deadline)
-                        CompileEntry { entry: _ } => compute_provide_dependent(store: store, instance: instance, owner: owner, commit: commit, subject: subject, op: op, toolchain: toolchain, isolation: isolation, requested_deadline: requested_deadline)
-                        RunClaims { entry: _, functions: _, hermetic: _, window: _ } => compute_provide_dependent(store: store, instance: instance, owner: owner, commit: commit, subject: subject, op: op, toolchain: toolchain, isolation: isolation, requested_deadline: requested_deadline)
+                          compute_provide_leaf(store: store, instance: instance, owner: owner, commit: commit, subject: build_subject, op: op, toolchain: toolchain, dependency: NoComputeDependency, isolation: isolation, requested_deadline: requested_deadline)
+                        CompileEntry { entry: _ } => compute_provide_dependent(store: store, instance: instance, owner: owner, commit: commit, subject: subject, build_subject: build_subject, op: op, toolchain: toolchain, isolation: isolation, requested_deadline: requested_deadline)
+                        RunClaims { entry: _, functions: _, hermetic: _, window: _ } => compute_provide_dependent(store: store, instance: instance, owner: owner, commit: commit, subject: subject, build_subject: build_subject, op: op, toolchain: toolchain, isolation: isolation, requested_deadline: requested_deadline)
                         // A LEAF, deliberately: the gate subject carries its own seed build inside its
                         // argv (compute_operation_argv's arm), because the dependent route hands the
                         // operation the build's binary as a store blob and `gunbc test` cannot judge one
@@ -4704,17 +4750,18 @@ fn compute_provide_admitted(instance: HostDashboardInstance, owner: AttemptOwner
 // option A). Its isolation is compute_dependency_build_isolation -- a constant of this provider, never read from the
 // operation's request -- and that is what keeps the operation's key complete: the operation's key carries the subject,
 // the operation, the toolchain and the operation's isolation but not the dependency's key, and it may omit the
-// dependency only because the dependency is a FUNCTION of those inputs (the default build of this subject, under this
-// toolchain, at this fixed profile). A build profile that varied with the request would be an input the operation's
+// dependency only because the dependency is a FUNCTION of those inputs (the default build of this subject's build
+// slice, under this toolchain, at this fixed profile -- the slice is a sub-composition of the declared source, so its
+// manifest is a function of the subject's). A build profile that varied with the request would be an input the operation's
 // key does not name. What this withholds from a dedicated-kernel operation -- the build, and so build.rs from the
 // requested tree, runs on the shared OS -- is the declared drop gunbc.rung_drop
 // dedicated_kernel_dependency_build_on_the_shared_os, retired by its trigger alone.
-fn compute_provide_dependent(store: ComputeStore, instance: HostDashboardInstance, owner: AttemptOwner, commit: String, subject: WorkSubject, op: WorkOperation, toolchain: AdmittedToolchain, isolation: IsolationProfile, requested_deadline: EpochSecs? = none) -> ProvideResult {
-  let build = compute_provide_leaf(store: store, instance: instance, owner: owner, commit: commit, subject: subject, op: work_default_build(), toolchain: toolchain, dependency: NoComputeDependency, isolation: compute_dependency_build_isolation, requested_deadline: requested_deadline)
+fn compute_provide_dependent(store: ComputeStore, instance: HostDashboardInstance, owner: AttemptOwner, commit: String, subject: WorkSubject, build_subject: WorkSubject, op: WorkOperation, toolchain: AdmittedToolchain, isolation: IsolationProfile, requested_deadline: EpochSecs? = none) -> ProvideResult {
+  let build = compute_provide_leaf(store: store, instance: instance, owner: owner, commit: commit, subject: build_subject, op: work_default_build(), toolchain: toolchain, dependency: NoComputeDependency, isolation: compute_dependency_build_isolation, requested_deadline: requested_deadline)
   if provide_result_succeeded(r: build) {
     let build_identity = provide_result_identity(r: build)
     let identity = compute_work_identity(subject: subject, op: op, toolchain: toolchain, isolation: isolation)
-    match compute_dependency_read(store: store, build: ComputeWorkRequest { subject: subject, operation: work_default_build(), toolchain: toolchain, isolation: compute_dependency_build_isolation }) {
+    match compute_dependency_read(store: store, build: ComputeWorkRequest { subject: build_subject, operation: work_default_build(), toolchain: toolchain, isolation: compute_dependency_build_isolation }) {
       ComputeDependencyRefused { detail } =>
         provide_result_with_host_record(
           r: compute_fresh(outcome: WorkRefusedByInfrastructure { identity: identity, cause: DependencyNotSucceeded { dependency_identity: build_identity, ending: join(["succeeded, but ", detail], "") } }, subject: subject, op: op),
