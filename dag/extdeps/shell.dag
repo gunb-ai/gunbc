@@ -635,6 +635,24 @@ service shell.Move {
     }
   }
 
+  // A NAME MOVED ONLY ONTO A NAME THAT DOES NOT EXIST. `mv -n -T` on one filesystem is one
+  // renameat2(RENAME_NOREPLACE): it never moves INTO a directory found at the destination, never follows a
+  // symbolic link at either name, and leaves an existing destination of any kind -- file, directory, dangling or
+  // resolving link -- exactly as it was (GNU coreutils 9.4 mv, --no-clobber --no-target-directory). It is a rename
+  // and not a link, so it also moves a file the caller does not own, which a hard link would refuse under
+  // fs.protected_hardlinks. A SKIPPED MOVE'S EXIT STATUS IS NOT STABLE ACROSS COREUTILS RELEASES (some skip with 0),
+  // so a caller reads the move as done only once the source name is gone.
+  operation NameNoReplace {
+    requires none
+    input { source: FilePath, destination: FilePath }
+    output { success: Bool from "exit_success" }
+    transport shell { argv: ["mv", "-n", "-T", "--", "{source}", "{destination}"] }
+    exit {
+      0 => Unit "mv returned; the move is done only if the source name is gone"
+      nonzero => String "mv did not move the name"
+    }
+  }
+
   operation NoReplaceDirectory {
     requires none
     input { source: FilePath, destination: FilePath }
