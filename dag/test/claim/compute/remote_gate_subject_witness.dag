@@ -36,7 +36,7 @@ import gunbc.compute.work_provider_local { work_class_memory_ceiling, compute_me
 import gunbc.compute.remote_build_client {
   RemoteGateOutcome, GateServedClean, GateVerdictOnCode, GateRequestRejected, GateNoHostAdmitted, GateRefLeftOnOrigin,
   remote_gate_run_outcome, remote_gate_exit_code,
-  RemoteBuildRun, RemoteBuildRan, RemoteBuildRequestResult, RemoteBuildAnswered, RemoteBuildNoHostAvailable,
+  RemoteBuildRun, RemoteBuildRan, RemoteBuildRequestResult, ReattachNotOpened, RemoteBuildAnswered, RemoteBuildNoHostAvailable,
   RemoteBuildRefCleanup, RemoteBuildRefLeft, RemoteBuildRefDeleted,
 }
 import gunbc.compute.remote_build {
@@ -319,7 +319,7 @@ fn g_ran(results: List<RemoteBuildRequestResult>, cleanup: RemoteBuildRefCleanup
 }
 
 fn g_step(answer: RemoteBuildHostAnswer) -> RemoteBuildRequestResult {
-  RemoteBuildRequestResult { operation: RemoteGateSubject { label: v2_native_cli_label() }, step: RemoteBuildAnswered { host: "srv1", answer: answer }, deliveries: [] }
+  RemoteBuildRequestResult { operation: RemoteGateSubject { label: v2_native_cli_label() }, step: RemoteBuildAnswered { host: "srv1", answer: answer }, deliveries: [], reattach: ReattachNotOpened }
 }
 
 // A FULL POOL IS NOT A FAILED TEST. This is the whole reason the gate CLI has its own exit table: a
@@ -343,7 +343,7 @@ test fn a_work_failure_is_the_only_code_verdict_and_outranks_a_leftover_ref() ->
 test fn no_host_available_is_the_same_class_as_a_full_pool() -> Bool {
   let outcome = remote_gate_run_outcome(run: RemoteBuildRan {
     commit: g_commit_hex, snapshot: g_commit_hex, handler: SourceOverSshBundle, source_ref: "clever-raven-401.1",
-    results: [RemoteBuildRequestResult { operation: RemoteGateSubject { label: v2_native_cli_label() }, step: RemoteBuildNoHostAvailable { attempts: [] }, deliveries: [] }],
+    results: [RemoteBuildRequestResult { operation: RemoteGateSubject { label: v2_native_cli_label() }, step: RemoteBuildNoHostAvailable { attempts: [] }, deliveries: [], reattach: ReattachNotOpened }],
     cleanup: RemoteBuildRefDeleted,
   })
   outcome == (GateNoHostAdmitted as RemoteGateOutcome) && remote_gate_exit_code(o: outcome) == 3

@@ -2,7 +2,6 @@ module gunbc.spool_queue
 
 import std.types { String, NonEmptyStr, List, Bool, Int, FilePath, path_segment_is_safe }
 import std.nat { Nat, nat_to_decimal_string }
-import std.algebra { trim }
 import extdeps.shell
 import extdeps.exec.command { ArgvCommand }
 import extdeps.tools.gnu_coreutils { mkdir_create_only_command }
@@ -16,7 +15,9 @@ import extdeps.filesystem.filesystem_io {
   filesystem_exact_read, FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized,
   filesystem_delete, FilesystemDeleted, FilesystemDeleteTargetAbsent, FilesystemDeleteRefused, FilesystemDeleteKindUnrecognized,
 }
-import std.algebra { unique, zip_map, skip, list_append, string_concat_join, is_empty }
+import std.algebra { trim }
+import std.algebra { unique, zip_map, skip, list_append, is_empty }
+import std.host_text { concat_separated }
 import std.optional { Optional, Present, Absent, optional_is_absent }
 import std.roster_frontier { FrontierRow, frontier_row_decl }
 import std.decl_ref { decl_ref }
@@ -263,7 +264,7 @@ fn spool_entry_key_of_name(kind: SpoolKind, name: String) -> SpoolKeyMint {
 fn spool_entry_wire_name(key: SpoolEntryKey) -> String {
   match spool_declaration(kind: key.kind).entry_kind {
     SpoolEntryDirectory => key.name as String
-    SpoolEntryFile { wire_suffix: suffix } => string_concat_join(fields: [key.name as String, suffix as String], separator: "")
+    SpoolEntryFile { wire_suffix: suffix } => concat_separated(fields: [key.name as String, suffix as String], separator: "")
   }
 }
 

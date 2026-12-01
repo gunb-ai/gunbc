@@ -1,11 +1,21 @@
 module test.claim.runner.runner_revision_job_image_witness
 
-import std.types { Bool, String }
+import std.types { Bool, String, List }
 import std.algebra { string_contains }
 import gunbc.runner.runner_revision_job_image {
-  revision_job_fstab, revision_job_cargo_config, revision_job_rust_dist_unpacked_dir, revision_job_image_tree_commands,
+  revision_job_fstab, revision_job_cargo_config, revision_job_image_tree_commands, revision_job_unit_name,
   revision_job_image_build, RevisionJobImageToolchainClosureMissing,
 }
+import gunbc.compute.toolchain_guest_image { guest_toolchain_rust_dist_unpacked_dir }
+import gunbc.compute.vm_guest_artifacts { runner_guest_base_rootfs_artifact, guest_toolchain_rust_dist_artifact, runner_guest_base_artifact_path }
+import gunbc.runner.runner_guest_image { runner_guest_agent_target }
+import extdeps.exec.command { ArgvCommand }
+import extdeps.tools.gnu_coreutils { rm_force_command, rm_recursive_force_command, ln_symbolic_force_command }
+import extdeps.tools.mkdir { mkdir_parents_command }
+import extdeps.tools.squashfs_tools { unsquashfs_extract_command }
+import extdeps.tools.tar { tar_extract_command, TarOverwriteDir }
+import extdeps.posix.test_utility { test_executable_command }
+import extdeps.rust.standalone_installer { rust_standalone_install_command }
 import gunbc.runner.runner_revision_job_guest { revision_job_vendor_dir, revision_job_cargo_config_steps }
 import extdeps.exec.command { argv_words }
 
@@ -19,7 +29,7 @@ test fn the_image_mounts_the_work_disk_and_points_cargo_at_the_staged_vendor_set
   revision_job_fstab() == "/dev/vdf /work ext2 defaults 0 2\n"
     && string_contains(s: revision_job_cargo_config(), pattern: "replace-with = \"vendored\"")
     && string_contains(s: revision_job_cargo_config(), pattern: concat(concat("directory = \"", revision_job_vendor_dir), "\""))
-    && revision_job_rust_dist_unpacked_dir() == "rust-1.93.0-aarch64-unknown-linux-gnu"
+    && guest_toolchain_rust_dist_unpacked_dir() == "rust-1.93.0-aarch64-unknown-linux-gnu"
 }
 
 test fn the_tree_refuses_without_git_tar_cargo_and_rustc() -> Bool {
@@ -39,4 +49,43 @@ test fn the_image_build_refuses_without_the_toolchain_closure_naming_what_is_mis
     RevisionJobImageToolchainClosureMissing { missing: m } => join(m, ",") == "git,cc,ld,libc6-dev"
     _ => false
   }
+}
+
+// THE REVISION-JOB TREE DID NOT MOVE WHEN ITS TOOLCHAIN LAYER BECAME SHARED. The list below is the recipe as it was
+// written before the layer was extracted (gunbc.compute.toolchain_guest_image), kept here verbatim as the oracle:
+// the pinned revision-job image (gunbc.runner.runner_revision_job_unit revision_job_image_pinned_sha256) was built by
+// that recipe, so the composed function must render the same commands in the same order, a closure step included so
+// its position between the base and the dist is checked too. RED against a layer that reorders, drops or adds a step.
+fn revision_job_tree_recipe_before_the_layer(root: String, rust_dist_dir: String, toolchain: List<ArgvCommand>) -> List<ArgvCommand> {
+  let tree = concat(root, "/revision-job-tree")
+  let unit_wants = join([tree, "/etc/systemd/system/", runner_guest_agent_target as String, ".wants"], "")
+  [
+    rm_recursive_force_command(path: tree),
+    mkdir_parents_command(path: tree),
+    unsquashfs_extract_command(archive: runner_guest_base_artifact_path(root: root, artifact: runner_guest_base_rootfs_artifact), into_directory: tree),
+  ] + toolchain + [
+    tar_extract_command(archive: runner_guest_base_artifact_path(root: root, artifact: guest_toolchain_rust_dist_artifact), into_directory: rust_dist_dir, strip_components: 0, existing_directories: TarOverwriteDir),
+    rust_standalone_install_command(unpacked_dir: join([rust_dist_dir, "/", "rust-1.93.0-aarch64-unknown-linux-gnu"], ""), prefix: concat(tree, "/usr/local")),
+    mkdir_parents_command(path: concat(tree, "/work")),
+    mkdir_parents_command(path: unit_wants),
+    ln_symbolic_force_command(target: "/proc/net/pnp", link_name: concat(tree, "/etc/resolv.conf")),
+    ln_symbolic_force_command(target: concat("../", revision_job_unit_name), link_name: join([unit_wants, "/", revision_job_unit_name], "")),
+    rm_force_command(path: concat(tree, "/etc/systemd/system/sysinit.target.wants/fcnet.service")),
+    test_executable_command(path: concat(tree, "/usr/bin/git")),
+    test_executable_command(path: concat(tree, "/usr/bin/tar")),
+    test_executable_command(path: concat(tree, "/usr/local/bin/cargo")),
+    test_executable_command(path: concat(tree, "/usr/local/bin/rustc")),
+    test_executable_command(path: concat(tree, "/usr/bin/cc")),
+    test_executable_command(path: concat(tree, "/usr/bin/ld")),
+  ]
+}
+
+fn rendered_recipe(commands: List<ArgvCommand>) -> List<String> {
+  map(commands, c => join(argv_words(command: c), " "))
+}
+
+test fn the_revision_job_tree_is_the_shared_layer_with_its_job_state_in_the_same_order() -> Bool {
+  let closure_step = [mkdir_parents_command(path: "/r/closure-marker")]
+  rendered_recipe(commands: revision_job_image_tree_commands(root: "/r", rust_dist_dir: "/d", toolchain: closure_step))
+    == rendered_recipe(commands: revision_job_tree_recipe_before_the_layer(root: "/r", rust_dist_dir: "/d", toolchain: closure_step))
 }

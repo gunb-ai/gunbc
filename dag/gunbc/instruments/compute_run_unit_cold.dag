@@ -35,7 +35,7 @@ import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 import extdeps.rust.rustup { rustup_home_env_name }
 import gunbc.compute.compute_work_records { ComputeWorkRecords, compute_work_log_path, compute_work_consumption_path }
 import gunbc.compute.work_provider_local {
-  ComputeLayout, compute_layout, compute_exec, ComputeExecOk, ComputeExecFailed,
+  compute_shared_os_isolation, ComputeLayout, compute_layout, compute_exec, ComputeExecOk, ComputeExecFailed,
   compute_build_command_argv, compute_operation_env, compute_run_unit, ComputeUnitRunExecuted, ComputeUnitRunRefused,
   ComputeUnitStopObservationRefused, ComputeUnitLeaseRefused, ComputeUnitLeaseSpentAtLaunch,
   ComputeUnitStopObservation, NoStopObservation, SccacheStatsAtStop, NoPathVirtualization, CheckoutAndTargetAtStablePaths,
@@ -247,7 +247,7 @@ fn cold_commit_and_attach(instance: HostDashboardInstance, layout: ComputeLayout
             ToolchainMismatch { field: _, declared: wanted, observed: seen } => join(["toolchain mismatch: declared ", wanted, ", observed ", seen], "")
             ToolchainAdmitted { admitted: toolchain } => {
               let op = work_default_build()
-              let identity = compute_work_identity(subject: subject, op: op, toolchain: toolchain)
+              let identity = compute_work_identity(subject: subject, op: op, toolchain: toolchain, isolation: compute_shared_os_isolation)
               // The hermetic frame root holds no store yet (a durable host volume is provisioned ahead of the first request).
               let staged = mkdir_ok(instance: instance, path: materialization_store_root_path(root: store.root)) && mkdir_ok(instance: instance, path: layout.staging_dir) && match compute_producer_leases_reading_path(reading: layout.leases, identity: "") {
                 Absent => false
@@ -260,14 +260,14 @@ fn cold_commit_and_attach(instance: HostDashboardInstance, layout: ComputeLayout
                   OutputsReturned { outputs } => {
                     let outcome = WorkSucceeded { identity: identity, outputs: outputs, log_path: compute_work_log_path(records: layout.records) }
                     match compute_store_commit(
-                      materialization: ComputeMaterialization { store: store, request: ComputeWorkRequest { subject: subject, operation: op, toolchain: toolchain }, plan: ComputeMemoized },
+                      materialization: ComputeMaterialization { store: store, request: ComputeWorkRequest { subject: subject, operation: op, toolchain: toolchain, isolation: compute_shared_os_isolation }, plan: ComputeMemoized },
                       layout: layout, op: op, outcome: outcome,
                       document: work_outcome_wire(o: outcome, subject: subject, op: op),
                     ) {
                       ComputeCommitNotOwed => "the commit was not owed"
                       ComputeCommitRefused { detail } => join(["the commit was refused: ", detail], "")
                       ComputeCommitted =>
-                        match compute_provide_leaf(store: store, instance: instance, owner: DirectInvocation { why: "compute-run-unit-cold" }, commit: head, subject: subject, op: op, toolchain: toolchain, dependency: NoComputeDependency) {
+                        match compute_provide_leaf(store: store, instance: instance, owner: DirectInvocation { why: "compute-run-unit-cold" }, commit: head, subject: subject, op: op, toolchain: toolchain, dependency: NoComputeDependency, isolation: compute_shared_os_isolation) {
                           ProvideFresh { outcome: _, document: _, host_record: _ } => "the production leaf did not attach to the committed record"
                           ProvideAttached { identity: attached, ending: _, document: _, host_record: _ } =>
                             if attached == identity { "" } else { "the leaf attached to a different identity" }

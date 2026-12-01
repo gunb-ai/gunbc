@@ -15,6 +15,9 @@ import extdeps.access.posix { file_mode_octal }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.types { Bool, String, FilePath }
 import std.optional { Present, Absent }
+import gunbc.compute.remote_build_serving_setup { ToolchainGuestObserved }
+import gunbc.compute.toolchain_guest_image { ToolchainGuestRecipeDeclared, ToolchainGuestRecipeUndeclared, toolchain_guest_receipt_text }
+import std.types { EpochSecs }
 import std.algebra { count_where, non_empty_to_list, string_contains, FreeSemigroup }
 import std.goal_assessment {
   ObservationAttempt, ObservationEstablished, ObservationRefused,
@@ -295,6 +298,29 @@ fn matched_pinned(d: RemoteBuildServingDesired) -> List<PinnedFileObserved> {
   })
 }
 
+// THE COMPUTE TOOLCHAIN GUEST AS A CONVERGED HOST CARRIES IT: the declared recipe installed, its receipt naming it with
+// an install instant, its bytes hashing to that receipt, and no other recipe on the host. A host with no declared
+// recipe reads nothing.
+data w_toolchain_guest_sha256: String = "0000000000000000000000000000000000000000000000000000000000000001"
+data w_toolchain_guest_installed_at: EpochSecs = 1000
+
+fn settled_toolchain_guest(d: RemoteBuildServingDesired) -> ToolchainGuestObserved {
+  match d.toolchain_guest {
+    ToolchainGuestRecipeUndeclared { reason: _ } => ToolchainGuestObserved {
+      receipt: ObservationEstablished { observed: none },
+      image_sha256: none,
+      recipes: ObservationEstablished { observed: [] },
+      now: ObservationRefused { cause: ServingLegFailure { item: "toolchain_guest.now", cause: "not read" } },
+    }
+    ToolchainGuestRecipeDeclared { digest } => ToolchainGuestObserved {
+      receipt: ObservationEstablished { observed: Present { value: toolchain_guest_receipt_text(recipe: digest as String, sha256: w_toolchain_guest_sha256, installed_at: Present { value: w_toolchain_guest_installed_at }) } },
+      image_sha256: Present { value: ObservationEstablished { observed: w_toolchain_guest_sha256 } },
+      recipes: ObservationEstablished { observed: [digest as String] },
+      now: ObservationEstablished { observed: w_toolchain_guest_installed_at },
+    }
+  }
+}
+
 fn manager_groups_ok() -> ObservationAttempt<UserManagerCredential, ServingLegFailure> {
   ObservationEstablished { observed: UserManagerRunning { gids: [1005, 1006, 993], live_work_units: ObservationEstablished { observed: [] }, kvm_from_work_unit: ObservationEstablished { observed: true } } }
 }
@@ -325,7 +351,7 @@ fn converged_observed(dline: String, d: RemoteBuildServingDesired) -> ServingObs
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-    ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+    ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
   
     serve_identity: Absent,
     )
@@ -410,7 +436,7 @@ fn settled_host_reads(dline: String, d: RemoteBuildServingDesired, checkout_head
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-    ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+    ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
     serve_identity: Present { value: ObservationEstablished { observed: sidecar } },
     )
 }
@@ -533,7 +559,7 @@ test fn wrong_uid_diverges_the_account() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -567,7 +593,7 @@ test fn group_without_the_account_diverges() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -601,7 +627,7 @@ test fn authorized_keys_with_a_stray_key_diverges() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -638,7 +664,7 @@ test fn confirmed_absent_authorized_keys_is_drift_not_indeterminate() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -675,7 +701,7 @@ test fn confirmed_absent_store_dir_is_drift_not_indeterminate() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -716,7 +742,7 @@ test fn an_unreadable_passwd_is_indeterminate_not_drift() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -753,7 +779,7 @@ test fn an_unreadable_store_leg_is_indeterminate() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -789,7 +815,7 @@ test fn the_receipt_names_indeterminate_never_drift_for_an_unread_leg() -> Bool 
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -874,7 +900,7 @@ fn reads_over(
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-    ledger_rows: ledger, pinned_files: matched_pinned(d: d),
+    ledger_rows: ledger, pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
   
     serve_identity: Absent,
     )
@@ -1110,7 +1136,7 @@ test fn converged_host_has_both_groups_at_declared_gids() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -1141,7 +1167,7 @@ test fn account_group_at_wrong_gid_diverges() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -1172,7 +1198,7 @@ test fn ledger_group_gid_taken_by_another_name_diverges() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -1204,7 +1230,7 @@ test fn fresh_host_reports_both_required_groups_absent() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -1232,7 +1258,7 @@ fn refused_elevation_observed(d: RemoteBuildServingDesired) -> ServingObserved {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-    ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+    ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
     serve_identity: Absent,
     )
 }
@@ -1338,7 +1364,7 @@ test fn refused_elevation_beats_a_real_drift() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -1369,7 +1395,7 @@ test fn established_elevation_still_reports_store_drift() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -1417,7 +1443,7 @@ fn fresh_host_observed(d: RemoteBuildServingDesired) -> ServingObserved {
     user_manager_linger: ObservationEstablished { observed: false },
     user_manager_groups: manager_groups_ok(),
     target_arch: pin_arch_leg(),
-    ledger_rows: absent_ledger(d: d), pinned_files: matched_pinned(d: d),
+    ledger_rows: absent_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
   
     serve_identity: Absent,
     )
@@ -1464,7 +1490,7 @@ fn wrong_channel_observed(dline: String, d: RemoteBuildServingDesired) -> Servin
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-    ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+    ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
   
     serve_identity: Absent,
     )
@@ -1521,7 +1547,7 @@ test fn rustup_leg_unreadable_is_an_unknown() -> Bool {
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -1567,7 +1593,7 @@ test fn installed_but_hash_unreadable_is_indeterminate() -> Bool {
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
         target_arch: pin_arch_leg(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -1604,7 +1630,7 @@ test fn unread_subject_presence_leaves_the_value_leg_unread() -> Bool {
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
         target_arch: pin_arch_leg(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -1642,7 +1668,7 @@ test fn present_subject_with_never_read_value_is_indeterminate() -> Bool {
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
         target_arch: pin_arch_leg(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -1682,7 +1708,7 @@ test fn world_writable_authorized_keys_with_right_line_is_a_drift() -> Bool {
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
         target_arch: pin_arch_leg(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -1715,7 +1741,7 @@ test fn world_writable_serve_binary_with_right_hash_is_a_drift() -> Bool {
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
         target_arch: pin_arch_leg(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -1750,7 +1776,7 @@ test fn declared_spellings_of_the_same_file_mode_are_settled() -> Bool {
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
         target_arch: pin_arch_leg(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -1785,7 +1811,7 @@ test fn unreadable_file_mode_under_present_subject_is_indeterminate() -> Bool {
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
         target_arch: pin_arch_leg(),
-        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+        ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
       
         serve_identity: Absent,
     )
@@ -1980,7 +2006,7 @@ fn toolchain_probe_observed(dline: String, d: RemoteBuildServingDesired, rustup_
     user_work_slice_swap: ObservationEstablished { observed: CgroupMemoryLimited { bytes: user_work_slice_memory_swap_max } },
     user_manager_linger: ObservationEstablished { observed: true },
     user_manager_groups: manager_groups_ok(),
-    ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d),
+    ledger_rows: converged_ledger(d: d), pinned_files: matched_pinned(d: d), toolchain_guest: settled_toolchain_guest(d: d),
     serve_identity: Present { value: ObservationEstablished { observed: SidecarRecorded { revision: settled_rev(), sha256: settled_sha() } } },
     )
 }

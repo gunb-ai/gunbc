@@ -1,6 +1,6 @@
 module gunbc.gunbc_cli_command
 
-import extdeps.exec.program { uncataloged_program }
+import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
 import std.types { String, List, NonEmptyStr }
 import std.execution_mode { ExecutionMode, Hermetic, Wet, Record }
@@ -71,9 +71,17 @@ fn gunbc_test_invocation_words(label: String) -> List<InvocationWord> {
 // `shell_command_render`, the same transport the required lanes already use for `claim_executor`.
 // The two realizations differ in quoting, not in the invocation shape, which is why the shape above
 // is separate from either.
+fn gunbc_program() -> ProgramIdentity {
+  uncataloged_program(invocation: release_bin_rel_path(bin_name: gunbc_bin_name) as NonEmptyStr)
+}
+
+fn gunbc_stage0_command(operation: String, operands: List<String>) -> ArgvCommand {
+  argv_command(program: gunbc_program(), arguments: append(["stage0", operation], items: operands))
+}
+
 fn gunbc_test_command(label: String) -> ArgvCommand {
   argv_command(
-    program: uncataloged_program(invocation: release_bin_rel_path(bin_name: gunbc_bin_name) as NonEmptyStr),
+    program: gunbc_program(),
     arguments: invocation_words_bare(words: gunbc_test_invocation_words(label: label)),
   )
 }
@@ -83,7 +91,7 @@ fn gunbc_test_command(label: String) -> ArgvCommand {
 // release binary, as gunbc_test_command does for `test`.
 fn gunbc_run_command(entry: String, functions: List<String>) -> ArgvCommand {
   argv_command(
-    program: uncataloged_program(invocation: release_bin_rel_path(bin_name: gunbc_bin_name) as NonEmptyStr),
+    program: gunbc_program(),
     arguments: invocation_words_bare(words: gunbc_run_invocation_words_with_functions(
       source_roots: ["dag", "src/v2"],
       entry: entry,
@@ -252,7 +260,7 @@ fn gunbc_test_batch_command(
   source_roots: List<String>
 ) -> ArgvCommand {
   argv_command(
-    program: uncataloged_program(invocation: release_bin_rel_path(bin_name: gunbc_bin_name) as NonEmptyStr),
+    program: gunbc_program(),
     arguments: invocation_words_bare(
       words: gunbc_test_batch_invocation_words(operands: operands, mode: mode, source_roots: source_roots)
     ),

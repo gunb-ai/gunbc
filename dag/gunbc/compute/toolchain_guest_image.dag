@@ -1,0 +1,374 @@
+module gunbc.compute.toolchain_guest_image
+
+import std.types { String, NonEmptyStr, List, Int, Bool, EpochSecs, checked_int_to_epoch_secs }
+import std.nat { Nat, nat_to_decimal_string }
+import std.integer { int_to_decimal_string }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import std.measure { ByteSize, Mebibyte, mebibyte, mebibyte_count, byte_size, byte_size_count, mebibyte_to_byte_size, measure_add }
+import std.content_hash { content_hash_of_value, serialize_content_hash }
+import extdeps.virtualization.firecracker { FirecrackerArch, FirecrackerAarch64, FirecrackerX86_64 }
+import gunbc.host.host_disk_observation { HostDiskObservation, DiskObserved, DiskObservationRefused, DiskUnobserved }
+import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
+import extdeps.exec.command { ArgvCommand, argv_words }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.tools.e2fsprogs { Ext4, mke2fs_populate_command }
+import extdeps.tools.gnu_coreutils { rm_force_command }
+import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable, sha256sum_file_digest_via_shell }
+import extdeps.os.ubuntu_ports_archive { ubuntu_archive_keyring_path }
+import gunbc.command_runner { run_shell_commands, LocalExec }
+import gunbc.guest_image_delivery { guest_image_stage_inputs }
+import gunbc.compute.vm_guest_artifacts {
+  runner_guest_base_rootfs_artifact, guest_toolchain_rust_dist_artifact, runner_guest_base_artifact_path, GuestBaseArtifact, ArtifactDigestPinned, guest_artifact_verdict, ArtifactMatchesPin, ArtifactUnpinnedFirstContact,
+  ArtifactBuildReceipt, ArtifactContradictsPin, ArtifactNotMeasured,
+}
+import gunbc.compute.compute_seat_term { compute_reservation_term_seconds }
+import gunbc.compute.unit_bounds { compute_unit_lease_margin }
+import gunbc.runner.runner_revision_job_toolchain {
+  RevisionJobToolchainClosure, toolchain_tree_commands, toolchain_rows_canonical,
+  prove_toolchain_rows, ToolchainRowsProven, ToolchainRowsRefused,
+  prepare_toolchain_closure, ToolchainClosurePrepared, PinnedRowsUnproven, ToolchainClosureRefused,
+}
+import gunbc.runner.revision_job_toolchain_pins { toolchain_pinned_debs }
+import extdeps.tools.gnu_coreutils { rm_recursive_force_command }
+import extdeps.tools.mkdir { mkdir_parents_command }
+import extdeps.tools.squashfs_tools { unsquashfs_extract_command }
+import extdeps.tools.tar { tar_extract_command, TarOverwriteDir }
+import extdeps.posix.test_utility { test_executable_command }
+import extdeps.rust.standalone_installer { rust_standalone_install_command }
+
+// THE TOOLCHAIN LAYER OF A GUEST TREE: the pinned Ubuntu base rootfs unsquashed, the pinned C closure the caller
+// minted (gunbc.runner.runner_revision_job_toolchain toolchain_tree_commands, passed in as `toolchain` so only a
+// minted closure reaches a tree), and the pinned Rust standalone dist installed into /usr/local by its own
+// install.sh. It is ONE layer with two consumers: the revision-job image adds its job state between the install and
+// the checks (gunbc.runner.runner_revision_job_image revision_job_image_tree_commands), and the compute toolchain
+// guest is this layer alone. The install and the checks are separate lists because the revision-job tree has always
+// run its job-state steps between them, and that order is its pinned image's recipe.
+fn toolchain_layer_install_commands(root: String, tree: String, rust_dist_dir: String, toolchain: List<ArgvCommand>) -> List<ArgvCommand> {
+  [
+    rm_recursive_force_command(path: tree),
+    mkdir_parents_command(path: tree),
+    unsquashfs_extract_command(archive: runner_guest_base_artifact_path(root: root, artifact: runner_guest_base_rootfs_artifact), into_directory: tree),
+  ] + toolchain + [
+    tar_extract_command(archive: runner_guest_base_artifact_path(root: root, artifact: guest_toolchain_rust_dist_artifact), into_directory: rust_dist_dir, strip_components: 0, existing_directories: TarOverwriteDir),
+    rust_standalone_install_command(unpacked_dir: join([rust_dist_dir, "/", guest_toolchain_rust_dist_unpacked_dir()], ""), prefix: concat(tree, "/usr/local")),
+  ]
+}
+
+// The tree refuses unless every tool a cargo build of this workspace reaches is executable in it: git and tar for
+// the source, cargo and rustc for the build, cc and ld because rustc links through cc and three locked crates (psm,
+// stacker, ring) compile C in their build scripts.
+fn toolchain_layer_check_commands(tree: String) -> List<ArgvCommand> {
+  [
+    test_executable_command(path: concat(tree, "/usr/bin/git")),
+    test_executable_command(path: concat(tree, "/usr/bin/tar")),
+    test_executable_command(path: concat(tree, "/usr/local/bin/cargo")),
+    test_executable_command(path: concat(tree, "/usr/local/bin/rustc")),
+    test_executable_command(path: concat(tree, "/usr/bin/cc")),
+    test_executable_command(path: concat(tree, "/usr/bin/ld")),
+  ]
+}
+
+// The dist unpacks to its archive name without ".tar.xz": derived from the pinned row, so the version and target
+// are stated once (gunbc.compute.vm_guest_artifacts guest_toolchain_rust_dist_artifact).
+fn guest_toolchain_rust_dist_unpacked_dir() -> String {
+  let name = guest_toolchain_rust_dist_artifact.filename as String
+  substring(s: name, start: 0, end: length(name) - length(".tar.xz"))
+}
+
+// A PINNED INPUT IS ADMITTED ONLY WHEN ITS BYTES MATCH ITS PIN: unpinned, contradicted and unmeasured all refuse.
+fn guest_layer_input_matches_pin(artifact_path: String, artifact: GuestBaseArtifact) -> Bool {
+  match guest_artifact_verdict(artifact: artifact, observed: sha256sum_file_digest_via_shell(path: artifact_path as NonEmptyStr)) {
+    ArtifactMatchesPin => true
+    ArtifactUnpinnedFirstContact { digest_hex: _ } => false
+    ArtifactBuildReceipt { digest_hex: _ } => false
+    ArtifactContradictsPin { expected_hex: _, observed_hex: _ } => false
+    ArtifactNotMeasured { reason: _ } => false
+  }
+}
+
+// ── the compute toolchain guest ────────────────────────────────────────────────────────────────────
+//
+// THE IMAGE A DEDICATED-KERNEL BUILD BOOTS: the layer alone, with no job state. The compute VM boots it with
+// init=/bin/sh over its command drive (gunbc.compute.vm vm_boot_args), read-only, so nothing in it runs but the
+// command. It is BUILT ON THE SERVING HOST from pinned inputs (gunbc.compute.remote_build_serving_converge), never
+// downloaded from a CI run: every input is pinned upstream, so the host needs no artifact store and no GitHub run.
+fn toolchain_guest_tree_commands(root: String, tree: String, rust_dist_dir: String, toolchain: List<ArgvCommand>) -> List<ArgvCommand> {
+  toolchain_layer_install_commands(root: root, tree: tree, rust_dist_dir: rust_dist_dir, toolchain: toolchain)
+    + toolchain_layer_check_commands(tree: tree)
+}
+
+// The layer measures ~1.7 GB (the base tree and the installed toolchain below); 4 GiB leaves the closure and ext4's
+// own metadata room. The rootfs is read-only in the guest, so a build writes nothing to it.
+data toolchain_guest_image_size: Mebibyte = mebibyte(count: 4096)
+
+fn toolchain_guest_tree_path(root: String) -> String { concat(root, "/toolchain-guest-tree") }
+fn toolchain_guest_rust_dist_dir(root: String) -> String { concat(root, "/rust-dist") }
+fn toolchain_guest_built_image_path(root: String) -> String { concat(root, "/rootfs.ext4") }
+fn toolchain_guest_build_receipt_path(root: String) -> String { concat(root, "/rootfs.ext4.receipt") }
+
+// THE IMAGE'S IDENTITY IS ITS RECIPE, NOT ITS BYTES. mke2fs output is not byte-reproducible
+// (gunbc.recurring_failure_mode guest_image_digest_is_a_one_build_receipt), so two hosts building one recipe hold two
+// different images of one meaning. The recipe is every input the tree depends on -- the base rootfs pin, the Rust dist
+// pin, the proven C closure rows, the image size -- and the tree function itself, rendered at a fixed root so a
+// change to any command is a different recipe. The closure's rows enter as their canonical text (each row carries its
+// deb's sha256), so the recipe is pure: computing it reads no file and runs no command. The digest is the corpus's
+// structural content hash (std.content_hash) of that whole preimage. It is an IDENTITY, not an integrity check: the
+// bytes a VM boots are held to the receipt's sha256 and sit in a root-owned tree, so what a structural collision could
+// cost is one stale recipe read as current, never foreign bytes booted.
+type ToolchainGuestRecipe
+  = ToolchainGuestRecipeDeclared { digest: NonEmptyStr }
+  | ToolchainGuestRecipeUndeclared { reason: String }
+
+fn guest_artifact_pin_hex(a: GuestBaseArtifact) -> String? {
+  match a.integrity {
+    ArtifactDigestPinned { digest, provenance: _ } => Present { value: digest.hex as String }
+    _ => none
+  }
+}
+
+// The root every recipe renders its commands at, so the rendering depends on the commands and not on a host's paths.
+data toolchain_guest_recipe_root: String = "/recipe"
+
+fn toolchain_guest_recipe_commands() -> List<ArgvCommand> {
+  toolchain_guest_tree_commands(root: toolchain_guest_recipe_root, tree: toolchain_guest_tree_path(root: toolchain_guest_recipe_root), rust_dist_dir: toolchain_guest_rust_dist_dir(root: toolchain_guest_recipe_root), toolchain: [])
+}
+
+fn toolchain_guest_recipe_digest(base_sha256: String, dist_sha256: String, closure_rows: String, commands: List<ArgvCommand>) -> NonEmptyStr {
+  let lines = [
+    "gunbc-toolchain-guest-recipe",
+    concat("base-rootfs-sha256=", base_sha256),
+    concat("rust-dist-sha256=", dist_sha256),
+    concat("c-closure-rows:\n", closure_rows),
+    concat("image-mebibytes=", nat_to_decimal_string(value: mebibyte_count(m: toolchain_guest_image_size))),
+  ] + map(commands, c => join(argv_words(command: c), " "))
+  serialize_content_hash(hash: content_hash_of_value(value: join(lines, "\n") as NonEmptyStr))
+}
+
+// THE RECIPE FOR A HOST'S ARCHITECTURE. The layer's pins -- the base rootfs, the C closure's ports-archive debs and the
+// Rust dist -- are aarch64's, so an x86_64 host has no toolchain guest declared: its dependency builds refuse typed
+// rather than boot an image of another architecture.
+fn toolchain_guest_recipe_for(arch: FirecrackerArch) -> ToolchainGuestRecipe {
+  match arch {
+    FirecrackerAarch64 => toolchain_guest_recipe()
+    FirecrackerX86_64 => ToolchainGuestRecipeUndeclared { reason: "no toolchain closure or Rust dist is pinned for x86_64" }
+  }
+}
+
+// The aarch64 recipe, the one the pins below declare.
+fn toolchain_guest_recipe() -> ToolchainGuestRecipe {
+  match guest_artifact_pin_hex(a: runner_guest_base_rootfs_artifact) {
+    Absent => ToolchainGuestRecipeUndeclared { reason: "the base rootfs carries no pin" }
+    Present { value: base } => match guest_artifact_pin_hex(a: guest_toolchain_rust_dist_artifact) {
+      Absent => ToolchainGuestRecipeUndeclared { reason: "the Rust dist carries no pin" }
+      Present { value: dist } => ToolchainGuestRecipeDeclared {
+        digest: toolchain_guest_recipe_digest(base_sha256: base, dist_sha256: dist, closure_rows: toolchain_rows_canonical(rows: toolchain_pinned_debs), commands: toolchain_guest_recipe_commands()),
+      }
+    }
+  }
+}
+
+// THE BUILD'S ENTRY, as the converge invokes it on the host with `gunbc run` (gunbc.cli_invoke): this module and the
+// function below, read from the host's own checkout so the host computes the recipe from the same source.
+data toolchain_guest_build_entry: String = "dag/gunbc/compute/toolchain_guest_image.dag"
+data toolchain_guest_build_function: String = "toolchain_guest_image_build_wet"
+data toolchain_guest_build_root_argument: String = "root"
+
+// THE BUILD, run on the serving host by the converge as the serving account under fakeroot, so ownership survives the
+// unsquash and mke2fs -d without root (the CI image build's pattern, gunbc.revision_job_image_delivery). `root` is the
+// converge's build root; the converge removes it before and after, on every outcome, so a failed build leaves nothing.
+// Exit 0 only with the image and its receipt (recipe and sha256) written under root.
+fn toolchain_guest_image_build_wet(root: String) -> ProcessExit {
+  match toolchain_guest_recipe() {
+    ToolchainGuestRecipeUndeclared { reason } => exit_failure(reason: concat("ToolchainGuestBuildRefused: ", reason))
+    ToolchainGuestRecipeDeclared { digest } => {
+      let store = concat(root, "/closure-store")
+      let index = concat(root, "/toolchain-index")
+      let debs = concat(root, "/debs")
+      match guest_image_stage_inputs(root: root, label: "ToolchainGuestBuildRefused",
+        prepare: [mkdir_parents_command(path: store), mkdir_parents_command(path: index),
+          mkdir_parents_command(path: toolchain_guest_rust_dist_dir(root: root)), mkdir_parents_command(path: debs)],
+        downloads: [runner_guest_base_rootfs_artifact, guest_toolchain_rust_dist_artifact]) {
+        ExitFailure { code, reason } => ExitFailure { code: code, reason: reason }
+        ExitSuccess => match prove_toolchain_rows(store: store, dir: index, keyring: ubuntu_archive_keyring_path) {
+          ToolchainRowsRefused { reasons } => exit_failure(reason: concat("ToolchainGuestBuildRefused: toolchain rows unproven:\n", join(reasons, "\n")))
+          ToolchainRowsProven { receipt: _ } => match prepare_toolchain_closure(store: store, debs_dir: debs) {
+            PinnedRowsUnproven { rows_digest: d, expected_receipt: r } => exit_failure(reason: join(["ToolchainGuestBuildRefused: the pinned toolchain rows ", d, " are unproven; no receipt at ", r], ""))
+            ToolchainClosureRefused { reasons } => exit_failure(reason: concat("ToolchainGuestBuildRefused: the toolchain closure refused:\n", join(reasons, "\n")))
+            ToolchainClosurePrepared { closure } => toolchain_guest_pack(root: root, recipe: digest, closure: closure)
+          }
+        }
+      }
+    }
+  }
+}
+
+fn toolchain_guest_pack(root: String, recipe: NonEmptyStr, closure: RevisionJobToolchainClosure) -> ProcessExit {
+  let tree = toolchain_guest_tree_path(root: root)
+  let image = toolchain_guest_built_image_path(root: root)
+  if !guest_layer_input_matches_pin(artifact_path: runner_guest_base_artifact_path(root: root, artifact: runner_guest_base_rootfs_artifact), artifact: runner_guest_base_rootfs_artifact) {
+    exit_failure(reason: "ToolchainGuestBuildRefused: the base rootfs does not match its pin")
+  } else if !guest_layer_input_matches_pin(artifact_path: runner_guest_base_artifact_path(root: root, artifact: guest_toolchain_rust_dist_artifact), artifact: guest_toolchain_rust_dist_artifact) {
+    exit_failure(reason: "ToolchainGuestBuildRefused: the Rust standalone dist does not match its upstream-published pin")
+  } else {
+    match run_shell_commands(commands: toolchain_guest_tree_commands(root: root, tree: tree, rust_dist_dir: toolchain_guest_rust_dist_dir(root: root), toolchain: toolchain_tree_commands(tree: tree, closure: closure))
+        + [rm_force_command(path: image), mke2fs_populate_command(fs: Ext4, image_path: image, from_directory: tree, size: toolchain_guest_image_size)], transport: LocalExec) {
+      ExitFailure { code, reason } => ExitFailure { code: code, reason: concat("ToolchainGuestBuildRefused: a tree or pack step failed: ", reason) }
+      ExitSuccess => match sha256sum_file_digest_via_shell(path: image as NonEmptyStr) {
+        Sha256FileDigestUnavailable { path: _, reason } => exit_failure(reason: concat("ToolchainGuestBuildRefused: the packed image could not be measured: ", reason))
+        Sha256FileDigest { digest } => {
+          let written = Filesystem.Write(path: toolchain_guest_build_receipt_path(root: root),
+            content: toolchain_guest_receipt_text(recipe: recipe as String, sha256: digest.hex as String, installed_at: none))
+          if written.success { ExitSuccess } else { exit_failure(reason: concat("ToolchainGuestBuildRefused: the receipt could not be written: ", written.error)) }
+        }
+      }
+    }
+  }
+}
+
+// ── the receipt: what was built, and when it was installed ──────────────────────────────────────────
+//
+// One carrier from the build to the install. The build writes recipe and sha256; the converge adds installed_at when
+// it installs, and that instant is the SUPERSESSION instant of every other recipe on the host: a launch picks its image
+// when it launches, so once the declared recipe is installed no new unit can reach an older one.
+type ToolchainGuestReceipt { recipe: String, sha256: String, installed_at: EpochSecs? }
+
+type ToolchainGuestReceiptReading
+  = ToolchainGuestReceiptRead { receipt: ToolchainGuestReceipt }
+  | ToolchainGuestReceiptAbsent
+  | ToolchainGuestReceiptUnreadable { reason: String }
+
+fn toolchain_guest_receipt_text(recipe: String, sha256: String, installed_at: EpochSecs?) -> String {
+  join([concat("recipe=", recipe), concat("sha256=", sha256)] + match installed_at {
+    Present { value: t } => [concat("installed_at=", int_to_decimal_string(value: t))]
+    Absent => []
+  }, "\n") + "\n"
+}
+
+// The receipt as the host carries it: no file is a confirmed absence, a file is parsed.
+fn toolchain_guest_receipt_reading(text: String?) -> ToolchainGuestReceiptReading {
+  match text {
+    Absent => ToolchainGuestReceiptAbsent
+    Present { value: t } => toolchain_guest_receipt_of_text(text: t)
+  }
+}
+
+fn toolchain_guest_receipt_field(lines: List<String>, key: String) -> String? {
+  match filter(lines, l => starts_with(s: l, prefix: concat(key, "="))).first() {
+    Absent => none
+    Present { value: l } => Present { value: substring(s: l, start: length(key) + 1, end: length(l)) }
+  }
+}
+
+fn toolchain_guest_receipt_of_text(text: String) -> ToolchainGuestReceiptReading {
+  let lines: List<String> = split(s: text, delimiter: "\n")
+  match toolchain_guest_receipt_field(lines: lines, key: "recipe") {
+    Absent => ToolchainGuestReceiptUnreadable { reason: "the receipt names no recipe" }
+    Present { value: recipe } => match toolchain_guest_receipt_field(lines: lines, key: "sha256") {
+      Absent => ToolchainGuestReceiptUnreadable { reason: "the receipt names no sha256" }
+      Present { value: sha } => match toolchain_guest_receipt_field(lines: lines, key: "installed_at") {
+        Absent => ToolchainGuestReceiptRead { receipt: ToolchainGuestReceipt { recipe: recipe, sha256: sha, installed_at: none } }
+        Present { value: t } => match parse_int(s: t) {
+          Absent => ToolchainGuestReceiptUnreadable { reason: concat("installed_at is not an instant: ", t) }
+          Present { value: n } => match checked_int_to_epoch_secs(n: n) {
+            Absent => ToolchainGuestReceiptUnreadable { reason: concat("installed_at is not an instant: ", t) }
+            Present { value: e } => ToolchainGuestReceiptRead { receipt: ToolchainGuestReceipt { recipe: recipe, sha256: sha, installed_at: Present { value: e } } }
+          }
+        }
+      }
+    }
+  }
+}
+
+// ── retention: an image no unit can still reference is removed ─────────────────────────────────────
+//
+// THE BOUND IS THE LEASE LAW'S. No compute unit runs past its seat's term, whose cap is compute_reservation_term_seconds
+// (gunbc.compute.compute_seat_term), and the ledger expiry adds compute_unit_lease_margin (gunbc.compute.unit_bounds).
+// A unit launched just before the supersession instant is gone by that instant plus the bound, so an older recipe is
+// referenced by nothing after it. DEPENDENCY: the cap is provider-wide today; if it becomes per-class, this bound is the
+// maximum across classes.
+fn toolchain_guest_supersession_bound_seconds() -> Int {
+  compute_reservation_term_seconds + compute_unit_lease_margin()
+}
+
+type ToolchainGuestRetention
+  = ToolchainGuestKeep { recipe: String, reason: String }
+  | ToolchainGuestRemove { recipe: String }
+  | ToolchainGuestRetentionRefused { reason: String }
+
+// `installed` is one recipe directory on the host; `declared` is the declared recipe's install receipt as read back.
+fn toolchain_guest_retention(installed: String, declared_recipe: String, declared: ToolchainGuestReceiptReading, now: EpochSecs) -> ToolchainGuestRetention {
+  // The name becomes a path the removal runs `rm -r` on, so only a single plain path segment is ever judged removable.
+  if installed == "" || installed == "." || installed == ".." || string_contains(s: installed, pattern: "/") {
+    ToolchainGuestRetentionRefused { reason: concat("the toolchain root holds an entry that is not one path segment: ", installed) }
+  } else if installed == declared_recipe {
+    ToolchainGuestKeep { recipe: installed, reason: "the declared recipe" }
+  } else {
+    match declared {
+      // Not installed yet, so nothing supersedes the older recipe: a unit may still launch on it.
+      ToolchainGuestReceiptAbsent => ToolchainGuestKeep { recipe: installed, reason: "the declared recipe is not installed, so nothing supersedes this one yet" }
+      ToolchainGuestReceiptUnreadable { reason } => ToolchainGuestRetentionRefused { reason: concat("the declared recipe's install receipt is unreadable: ", reason) }
+      ToolchainGuestReceiptRead { receipt } =>
+        if receipt.recipe != declared_recipe {
+          ToolchainGuestRetentionRefused { reason: join(["the declared recipe's receipt names ", receipt.recipe, ", not ", declared_recipe], "") }
+        } else {
+          match receipt.installed_at {
+            Absent => ToolchainGuestRetentionRefused { reason: "the declared recipe's receipt carries no installed_at, so no supersession instant" }
+            Present { value: t } =>
+              if now - t >= toolchain_guest_supersession_bound_seconds() { ToolchainGuestRemove { recipe: installed } }
+              else { ToolchainGuestKeep { recipe: installed, reason: join(["superseded ", int_to_decimal_string(value: now - t), " s ago, under the lease bound of ", int_to_decimal_string(value: toolchain_guest_supersession_bound_seconds()), " s"], "") } }
+          }
+        }
+    }
+  }
+}
+
+// ── the disk the build needs, derived ───────────────────────────────────────────────────────────────
+//
+// MEASURED 2026-11-30 on an aarch64 workstation from the pinned inputs (the dist's sha matched its pin): the dist
+// archive is the pinned URL's Content-Length; the unpacked dist and the installed toolchain are `du -sb` of the
+// unpacked directory and of install.sh's --prefix; the base tree is `du -sb` of the unsquashed pinned rootfs. The C
+// closure is NOT measured: its allowance is the closure's installed packages (gcc-13, binutils, libc6-dev and their
+// dependencies) plus the downloaded debs, rounded up.
+//
+// THE PEAK IS THE MOMENT OF INSTALL: the archive, the unpacked dist, the tree and the packed image are all still in the
+// build root, and the installed copy is being written beside the image it supersedes. The packed image and the
+// installed copy each allocate the tree's content again (mke2fs -d writes only used blocks, and install(1) keeps the
+// holes). The superseded image is part of the footprint too, held for up to the lease bound after a recipe bump -- but
+// it is already allocated, so it sits in the used bytes df reports and the free-space check does not ask for it again.
+// The check is made against BOTH the build root and the install root, each at the whole peak, because they may share
+// one filesystem; on a host where they do not, the install side is over-asked by the build terms, never under-asked.
+data toolchain_build_rust_dist_archive_bytes: ByteSize = byte_size(count: 169930452)
+data toolchain_build_rust_dist_unpacked_bytes: ByteSize = byte_size(count: 1424491640)
+data toolchain_build_rust_installed_bytes: ByteSize = byte_size(count: 1424630751)
+data toolchain_build_base_tree_bytes: ByteSize = byte_size(count: 278278787)
+data toolchain_build_closure_allowance: Mebibyte = mebibyte(count: 768)
+
+fn toolchain_guest_tree_bytes() -> ByteSize {
+  measure_add(measure_add(toolchain_build_base_tree_bytes, toolchain_build_rust_installed_bytes), mebibyte_to_byte_size(m: toolchain_build_closure_allowance))
+}
+
+// archive + unpacked dist + three copies of the tree's content: the tree, the packed image, the installed copy.
+fn toolchain_guest_build_peak() -> ByteSize {
+  measure_add(
+    measure_add(toolchain_build_rust_dist_archive_bytes, toolchain_build_rust_dist_unpacked_bytes),
+    measure_add(toolchain_guest_tree_bytes(), measure_add(toolchain_guest_tree_bytes(), toolchain_guest_tree_bytes())),
+  )
+}
+
+// THE FREE-SPACE ADMISSION, before anything is fetched: a filesystem with less available than the peak refuses, and an
+// unread or refused df refuses too, never a pass.
+type ToolchainGuestDiskAdmission
+  = ToolchainGuestDiskAdmitted
+  | ToolchainGuestDiskShort { path: String, available: ByteSize, needed: ByteSize }
+  | ToolchainGuestDiskUnread { path: String, detail: String }
+
+fn toolchain_guest_disk_admission(path: String, observed: HostDiskObservation) -> ToolchainGuestDiskAdmission {
+  match observed {
+    DiskObservationRefused { detail } => ToolchainGuestDiskUnread { path: path, detail: detail as String }
+    DiskUnobserved { reason } => ToolchainGuestDiskUnread { path: path, detail: reason }
+    DiskObserved { free_bytes, observed_on: _ } =>
+      if byte_size_count(b: free_bytes) >= byte_size_count(b: toolchain_guest_build_peak()) { ToolchainGuestDiskAdmitted }
+      else { ToolchainGuestDiskShort { path: path, available: free_bytes, needed: toolchain_guest_build_peak() } }
+  }
+}

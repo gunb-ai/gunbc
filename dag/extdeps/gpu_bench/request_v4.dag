@@ -3,7 +3,7 @@ module extdeps.gpu_bench.request_v4
 import std.types { String, NonEmptyStr, Bool, List }
 import std.optional { Present, Absent }
 import std.nat { Nat }
-import std.algebra { string_concat_join }
+import std.host_text { concat_separated }
 import std.decimal { ExactDecimal }
 import std.content_hash { Sha256Digest, sha256_hex_digest }
 import std.measure { TokenCount, token_count, Microsecond, microsecond, ByteSize, byte_size }
@@ -147,7 +147,7 @@ type NatMemberRead
 
 fn required_nat(obj: JsonValue, key: String) -> NatMemberRead {
   match json_field_nat(obj: obj, key: key) {
-    FieldAbsent => NatMemberUnreadable { cause: refused(cause: string_concat_join(fields: [key, " member absent"], separator: "")) }
+    FieldAbsent => NatMemberUnreadable { cause: refused(cause: concat_separated(fields: [key, " member absent"], separator: "")) }
     FieldMalformed { cause: c } => NatMemberUnreadable { cause: c as NonEmptyStr }
     FieldRead { value: n } => NatMemberRead { value: n }
   }
@@ -203,7 +203,7 @@ fn optional_digest(obj: JsonValue, key: String) -> DigestMemberRead {
     FieldMalformed { cause: c } => DigestMemberUnreadable { cause: c as NonEmptyStr }
     FieldRead { value: hex } => match sha256_hex_digest(hex: hex) {
       Present { value: d } => DigestMemberRead { value: Present { value: d } }
-      Absent => DigestMemberUnreadable { cause: refused(cause: string_concat_join(fields: [key, " is not 64 lower-case hex digits"], separator: "")) }
+      Absent => DigestMemberUnreadable { cause: refused(cause: concat_separated(fields: [key, " is not 64 lower-case hex digits"], separator: "")) }
     }
   }
 }
@@ -265,10 +265,10 @@ fn epoch_seconds(obj: JsonValue, key: String) -> EpochSecondsRead {
         JsonNumberExact { value: d } => EpochSecondsRead { value: Present { value: d } }
         JsonNumberOutsideExactFragment { lexeme: _, refusal: r } => EpochSecondsUnreadable { cause: json_number_fragment_refusal_text(r: r) }
       }
-      JsonBool { value: _ } => EpochSecondsUnreadable { cause: refused(cause: string_concat_join(fields: [key, " is a bool where epoch seconds were expected"], separator: "")) }
-      JsonString { value: _ } => EpochSecondsUnreadable { cause: refused(cause: string_concat_join(fields: [key, " is a string where epoch seconds were expected"], separator: "")) }
-      JsonArray { elements: _ } => EpochSecondsUnreadable { cause: refused(cause: string_concat_join(fields: [key, " is an array where epoch seconds were expected"], separator: "")) }
-      JsonObject { members: _ } => EpochSecondsUnreadable { cause: refused(cause: string_concat_join(fields: [key, " is an object where epoch seconds were expected"], separator: "")) }
+      JsonBool { value: _ } => EpochSecondsUnreadable { cause: refused(cause: concat_separated(fields: [key, " is a bool where epoch seconds were expected"], separator: "")) }
+      JsonString { value: _ } => EpochSecondsUnreadable { cause: refused(cause: concat_separated(fields: [key, " is a string where epoch seconds were expected"], separator: "")) }
+      JsonArray { elements: _ } => EpochSecondsUnreadable { cause: refused(cause: concat_separated(fields: [key, " is an array where epoch seconds were expected"], separator: "")) }
+      JsonObject { members: _ } => EpochSecondsUnreadable { cause: refused(cause: concat_separated(fields: [key, " is an object where epoch seconds were expected"], separator: "")) }
     }
   }
 }

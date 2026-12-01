@@ -9,3 +9,4 @@ Runbooks link the modeled operation, operator prerequisites and required readbac
 - [srv3 OS installation](srv3-os-install-actuate.md)
 - [GCP IAM root ceremony](gcp-iam-root-ceremony-apply.md)
 - [Roadmap event-log cutover — retired and accepted in one place](roadmap-event-log-cutover.md)
+- [Stage0 mirror regeneration](stage0-regeneration.md)

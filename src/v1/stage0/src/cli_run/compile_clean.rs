@@ -329,6 +329,7 @@ pub fn compile_clean_diagnostic_histogram_key(d: &Rc<ErrorNode>) -> (String, Str
             "KernelMintDeclarationAmbiguousAtImport"
         }
         CompilerDiagnostic::UnresolvedType { .. } => "UnresolvedType",
+        CompilerDiagnostic::UnresolvedQualifiedReference { .. } => "UnresolvedQualifiedReference",
         CompilerDiagnostic::TypeRefMeasureBindingDisagreement { .. } => {
             "TypeRefMeasureBindingDisagreement"
         }
@@ -463,6 +464,7 @@ pub fn compile_clean_diagnostic_histogram_key(d: &Rc<ErrorNode>) -> (String, Str
         CompilerDiagnostic::ImportCollidesWithKernelName { name, .. } => name.clone(),
         CompilerDiagnostic::KernelMintDeclarationAmbiguousAtImport { name, .. } => name.clone(),
         CompilerDiagnostic::UnresolvedType { name, .. } => name.clone(),
+        CompilerDiagnostic::UnresolvedQualifiedReference { path, .. } => path.clone(),
         CompilerDiagnostic::TypeRefMeasureBindingDisagreement { name, .. } => name.clone(),
         CompilerDiagnostic::UnitVariantPhantomIdentityEvidenceUnavailable { name, .. } => {
             name.clone()
@@ -738,6 +740,7 @@ pub fn compile_clean_diagnostic_rendered_pair(d: &Rc<ErrorNode>) -> Option<(Stri
         CompilerDiagnostic::UnlistedVariantValueUse { .. } => None,
         CompilerDiagnostic::UnresolvedImport { .. } => None,
         CompilerDiagnostic::UnresolvedType { .. } => None,
+        CompilerDiagnostic::UnresolvedQualifiedReference { .. } => None,
         CompilerDiagnostic::VariantCollision { .. } => None,
         CompilerDiagnostic::VariantNotFound { .. } => None,
         CompilerDiagnostic::WhereRefinementUnenforced { .. } => None,

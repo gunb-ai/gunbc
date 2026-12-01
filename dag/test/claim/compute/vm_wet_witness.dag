@@ -18,18 +18,26 @@ import std.optional { Present, Absent }
 import std.measure { gibibyte, gibibyte_to_byte_size, kibibyte_from_byte_size_floor, mebibyte, hardware_thread_count }
 import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
 import gunbc.compute.unit_bounds { compute_unit_lease_margin }
-import gunbc.compute.work_request { WorkOutcome, WorkLeaseExpired, ExpiredWhileRunning, ExpiredBeforeLaunch, work_default_build }
+import gunbc.compute.work_request { WorkOutcome, WorkLeaseExpired, ExpiredWhileRunning, ExpiredBeforeLaunch, work_default_build, CompileEntry, WorkOperation, WorkSucceeded, WorkFailed }
 import extdeps.shell
 import extdeps.virtualization.firecracker { FirecrackerAarch64 }
 import gunbc.host.host_layout { srv1_host_layout }
 import gunbc.deployment_risk { deployment_id }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating }
-import gunbc.compute.compute_work_records { compute_work_records, compute_work_dir }
+import gunbc.compute.compute_work_records { compute_work_records, compute_work_dir, compute_work_log_path }
 import gunbc.compute.compute_producer_lease { compute_producer_leases }
 import gunbc.compute.work_provider_local {
   ComputeLayout, ComputeUnitStopObservation, ComputeVmRun, ComputeVmRan, ComputeVmUnitNotStarted, ComputeVmNotRun, compute_run_vm, compute_launching_user_runtime_dir,
-  ComputeExecOk, ComputeExecFailed, compute_failed_unit_outcome,
+  compute_vm_verdict, ComputeVmEnded, ComputeVmCommandSucceeded,
+  compute_spawn_in_vm_on, VerifiedBuildBinaries, NoComputeDependency, AttemptGateRefused,
+  compute_exec, compute_program, ComputeExecOk, ComputeExecFailed,
+  compute_vm_stage_inputs, compute_vm_inputs_dir, ComputeVmInputsStaged, ComputeVmInputsRefused,
 }
+import gunbc.roadmap.roadmap_execution_contract { GitWorkspaceCapability }
+import std.algebra { length, trim }
+import std.filesystem { path_basename }
+import std.fabric_blob { read_staged_fabric_blob, FabricBlobRead, FabricBlobReadRefused }
+import extdeps.filesystem.filesystem_io { Filesystem }
 import gunbc.compute.vm {
   VmSpec, VmGuestImage, VmNetworkNone, VmReadback, VmGuestImageResolved, VmGuestImageUnavailable, vm_guest_image_for,
   VmCommandSucceeded, VmCommandFailed, VmGuestNoResult, VmVmmFailed,
@@ -117,17 +125,19 @@ fn guest_of(run: ComputeVmRun) -> VmReadback? {
   }
 }
 
-// THE SEAT'S READING OF HOW THE UNIT ENDED, by the provider's own fold over the unit's result, exit, lease and wait
-// instant; a unit that never started carries the outcome the shared split gave it. none: the stage or removal refused,
-// or the unit exited 0 (no failed ending to classify).
+// THE OUTCOME THE PROVIDER HANDS ITS CALLER for a VM that ended other than by its command succeeding: the provider's
+// own join of the seat's reading and the guest's readback (compute_vm_verdict, which reads the seat first), so this
+// is the route a caller's outcome comes by and not a re-derivation beside it; a unit that never started carries the
+// outcome the shared split gave it. none: the stage or removal refused, or the command succeeded.
 fn seat_outcome_of(run: ComputeVmRun, identity: String) -> WorkOutcome? {
   match run {
-    ComputeVmRan { unit, guest: _ } => match unit.exec {
-      ComputeExecOk { stdout: _, stderr: _ } => none
-      ComputeExecFailed { exit_code, stdout: _, stderr: _ } => Present { value: compute_failed_unit_outcome(
-        summary: unit.summary, identity: identity, exit_code: exit_code, op: work_default_build(),
-        granted: kibibyte_from_byte_size_floor(b: gibibyte_to_byte_size(g: gibibyte(count: 3))), grant_was_ceiling: false, log_path: "",
-        lease: unit.lease, ended_at: unit.ended_at) }
+    ComputeVmRan { unit, guest } => match compute_vm_verdict(
+      identity: identity, op: work_default_build(),
+      granted: kibibyte_from_byte_size_floor(b: gibibyte_to_byte_size(g: gibibyte(count: 3))), grant_was_ceiling: false,
+      unit: unit, guest: guest, log_path: "",
+    ) {
+      ComputeVmEnded { outcome } => Present { value: outcome }
+      ComputeVmCommandSucceeded => none
     }
     ComputeVmUnitNotStarted { outcome } => Present { value: outcome }
     ComputeVmNotRun { reason: _ } => none
@@ -164,9 +174,11 @@ test fn a_guest_that_reboots_before_its_epilogue_reads_back_no_result() -> Bool 
 // reaches its epilogue (the drive is still zeroed), and the seat's fold reads the ending as WorkLeaseExpired while
 // running. The guest side carries NO VERDICT ON THE COMMAND: the stopped unit's exit is nonzero and the drive holds no
 // frame, which gunbc.compute.vm vm_readback reads as VmVmmFailed -- the readback does not see how the unit ended, by
-// its own contract, and the seat's outcome is what names the lease end (measured: vmm-failed with the seat at
-// lease-expired). RED (mutation, run against this head): compute_run_vm handing compute_run_unit no lease -- the
-// unit then carries no RuntimeMaxSec=, the command finishes, the guest reads back succeeded, and this is false.
+// its own contract, and the outcome the caller is handed -- the provider's join, compute_vm_verdict -- is the lease's
+// end and never a VMM failure: a deadline kill reported as "the VMM failed" would misattribute it. REDS (mutations,
+// run against this head): compute_run_vm handing compute_run_unit no lease -- the unit then carries no RuntimeMaxSec=,
+// the command finishes, the guest reads back succeeded; and compute_vm_verdict letting the readback's word win over
+// the seat's lease expiry. Either makes this false.
 fn outlives_its_term(image: VmGuestImage) -> Bool {
   let run = vm_wet_case(image: image, attempt: "vmwet3outlives", command: "sleep 60", work_seconds: 5)
   (match seat_outcome_of(run: run, identity: "vmwet3outlives") {
@@ -195,3 +207,162 @@ fn spent_before_launch(image: VmGuestImage) -> Bool {
 }
 
 test fn a_vm_seat_whose_lease_is_spent_at_launch_is_an_expired_lease_before_launch() -> Bool { on_host_image(body: spent_before_launch) }
+
+// ── a provider's work in the dedicated kernel ────────────────────────────────────────────────────────
+//
+// THE REALIZATION BY EXECUTION: compute_spawn_in_vm_on, the provider's VM seat, given a checkout and the seed binary
+// as a verified blob reading (minted by std.fabric_blob's sole mint), stages both as read-only ext4 drives, boots the
+// guest as the seat's unit and reads the compile's own verdict back from the result drive. The image, the checkout
+// and the binary are the three supplied boundaries; everything between them is the production route. Each claim
+// asserts the route as well as the answer: the log the provider wrote names the realization and the guest's readback.
+
+// THE REPOSITORY AND THE COMMIT THE GUEST'S DRIVE IS THE TREE OF: the checkout the witness is handed, named by its
+// absolute top level (the provider names a checkout by its absolute path), at its own HEAD. The provider stages the
+// source drive by archiving that commit out of that repository (compute_vm_stage_inputs), so the witness supplies the
+// repository and the commit and copies no tree of its own.
+type VmWetSource = VmWetSourceAt { checkout: String, commit: String } | VmWetSourceUnread
+
+fn vm_wet_git_line(instance: HostDashboardInstance, checkout: String, args: List<String>) -> String? {
+  match compute_exec(program: compute_program(instance: instance, cap: GitWorkspaceCapability), workdir: checkout, args: args) {
+    ComputeExecOk { stdout, stderr: _ } => Present { value: trim(s: stdout) }
+    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+  }
+}
+
+fn vm_wet_source(instance: HostDashboardInstance, checkout: String) -> VmWetSource {
+  match vm_wet_git_line(instance: instance, checkout: checkout, args: ["rev-parse", "--show-toplevel"]) {
+    Absent => VmWetSourceUnread
+    Present { value: top } => match vm_wet_git_line(instance: instance, checkout: checkout, args: ["rev-parse", "--verify", "HEAD"]) {
+      Absent => VmWetSourceUnread
+      Present { value: head } => VmWetSourceAt { checkout: top, commit: head }
+    }
+  }
+}
+
+fn vm_wet_source_layout(base: ComputeLayout, checkout: String) -> ComputeLayout {
+  ComputeLayout {
+    root: base.root, work_dir: base.work_dir, checkout: checkout, out_dir: base.out_dir, leases: base.leases,
+    producer_hold: none, identity_hex: base.identity_hex, staging_dir: base.staging_dir, target_dir: base.target_dir, records: base.records,
+  }
+}
+
+// ONE ATTEMPT THROUGH THE PROVIDER'S VM SEAT, and what it left: the outcome the provider hands its caller and the work
+// log it wrote, which carries the guest's console.
+type VmWetAttempt
+  = VmWetAttemptRan { outcome: WorkOutcome, log: String }
+  | VmWetAttemptNotRun { reason: String }
+
+fn vm_wet_attempt(image: VmGuestImage, checkout_from: String, seed: String, op: WorkOperation, reference: String, grant_gib: Int) -> VmWetAttempt {
+  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_vm_attempt.XXXXXX").path as String
+  let instance = vm_wet_instance(root: root)
+  let base = vm_wet_layout(root: root, instance: instance)
+  let attempt = match vm_wet_source(instance: instance, checkout: checkout_from) {
+    VmWetSourceUnread => VmWetAttemptNotRun { reason: "the checkout's top level and HEAD could not be read" }
+    VmWetSourceAt { checkout, commit } => {
+      let layout = vm_wet_source_layout(base: base, checkout: checkout)
+      match read_staged_fabric_blob(path: seed as NonEmptyStr) {
+        FabricBlobReadRefused { fault: _ } => VmWetAttemptNotRun { reason: "the seed could not be read as a staged blob" }
+        FabricBlobRead { reading } => match compute_launching_user_runtime_dir() {
+          Absent => VmWetAttemptNotRun { reason: "no runtime directory" }
+          Present { value: runtime_dir } => match now_epoch_seconds() {
+            Absent => VmWetAttemptNotRun { reason: "no clock" }
+            Present { value: now } => {
+              let outcome = compute_spawn_in_vm_on(
+                instance: instance, commit: commit, image: image, layout: layout, identity: "vmwet-attempt", op: op,
+                dependency: VerifiedBuildBinaries { gunbc: reading },
+                granted: kibibyte_from_byte_size_floor(b: gibibyte_to_byte_size(g: gibibyte(count: grant_gib))), grant_was_ceiling: true,
+                reference: reference, launched: AttemptGateRefused { detail: "witness: no attempt record" },
+                expires_at: now + 900 + compute_unit_lease_margin(), user_runtime_dir: runtime_dir,
+              ).outcome
+              let log = Filesystem.Read(path: compute_work_log_path(records: layout.records))
+              VmWetAttemptRan { outcome: outcome, log: if log.success { log.content } else { "" } }
+            }
+          }
+        }
+      }
+    }
+  }
+  if shell.Remove.RecursiveForce(path: root).success { attempt } else { VmWetAttemptNotRun { reason: concat("the attempt root could not be removed: ", root) } }
+}
+
+fn vm_wet_routed(log: String) -> Bool {
+  log.contains("realization: dedicated-kernel (isolation:fresh-writable-root,dedicated-kernel)")
+}
+
+// A COMPILE IN THE GUEST READS A DRIVE WITH NO REPOSITORY ON IT, so its verdict here is evidence that the compile route
+// needs no workspace root discovered through git: the drive is the commit's archived tree (the claim below), and a
+// route that resolved a root through `.git` would refuse in the guest rather than compile.
+// The reference names the attempt in the seat's exit record, whose hook refuses a reference that is not a safe path
+// segment (gunbc.roadmap.roadmap_attempt_exit_spool compute_attempt_exit_hook), so it carries the entry's base name and
+// never its path.
+fn vm_compile_attempt(image: VmGuestImage, checkout: String, seed: String, entry: String) -> WorkOutcome? {
+  match vm_wet_attempt(image: image, checkout_from: checkout, seed: seed, op: CompileEntry { entry: entry as FilePath }, reference: concat("vmwet-compile#", path_basename(path: entry)), grant_gib: 6) {
+    VmWetAttemptRan { outcome, log } => if vm_wet_routed(log: log) { Present { value: outcome } } else { none }
+    VmWetAttemptNotRun { reason: _ } => none
+  }
+}
+
+fn compiles_in_the_dedicated_kernel(image: VmGuestImage, checkout: String, seed: String) -> Bool {
+  match vm_compile_attempt(image: image, checkout: checkout, seed: seed, entry: "dag/std/optional.dag") {
+    Present { value: o } => match o { WorkSucceeded { identity: _, outputs: _, log_path: _ } => true  _ => false }
+    Absent => false
+  }
+}
+
+// THE DISCRIMINATING RED BESIDE IT: an entry that does not exist fails the compile INSIDE the guest, so the verdict is
+// the compile's own non-zero exit read from the result drive -- WorkFailed -- and not a refusal of the realization.
+fn a_missing_entry_fails_its_compile_in_the_dedicated_kernel(image: VmGuestImage, checkout: String, seed: String) -> Bool {
+  match vm_compile_attempt(image: image, checkout: checkout, seed: seed, entry: "dag/std/no_such_module.dag") {
+    Present { value: o } => match o { WorkFailed { identity: _, exit_code: e, log_path: _ } => e != 0  _ => false }
+    Absent => false
+  }
+}
+
+// THE SOURCE DRIVE IS THE COMMIT'S TREE AND CARRIES NO `.git`. Staged from a checkout that has one -- a worktree's
+// `.git` file naming a gitdir on the host, or a clone's directory -- the tree the drive is imaged from holds the
+// tracked roots and no `.git` entry, so the guest cannot hold a pointer to a repository it cannot see
+// (gunbc.recurring_failure_mode dangling_git_pointer_taken_as_a_checkout). The checkout's own `.git` is asserted
+// present, so the claim is over a source that would carry one. RED: the drive staged from the checkout directory, or
+// from a copy of it, which carries the checkout's `.git`.
+fn vm_wet_entry_exists(path: String) -> Bool {
+  Filesystem.Read(path: path as FilePath).success || Filesystem.List(path: path).success
+}
+
+fn the_source_drive_carries_the_commits_tree_and_no_git_link(checkout_from: String) -> Bool {
+  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_vm_inputs.XXXXXX").path as String
+  let instance = vm_wet_instance(root: root)
+  let held = match vm_wet_source(instance: instance, checkout: checkout_from) {
+    VmWetSourceUnread => false
+    VmWetSourceAt { checkout, commit } => {
+      let layout = vm_wet_source_layout(base: vm_wet_layout(root: root, instance: instance), checkout: checkout)
+      match compute_vm_stage_inputs(instance: instance, commit: commit, layout: layout, dependency: NoComputeDependency) {
+        ComputeVmInputsRefused { detail: _ } => false
+        ComputeVmInputsStaged { drives } => {
+          let tree = join([compute_vm_inputs_dir(layout: layout), "/src-tree"], "")
+          length(xs: drives) == 1
+            && vm_wet_entry_exists(path: join([checkout, "/.git"], ""))
+            && vm_wet_entry_exists(path: join([tree, "/dag/std/optional.dag"], ""))
+            && vm_wet_entry_exists(path: join([tree, "/Cargo.toml"], ""))
+            && !vm_wet_entry_exists(path: join([tree, "/.git"], ""))
+        }
+      }
+    }
+  }
+  shell.Remove.RecursiveForce(path: root).success && held
+}
+
+// On a serving host: the host layout's image, the provider's own checkout of this head, and the binary built in it.
+data vm_wet_host_checkout: String = "."
+data vm_wet_host_seed: String = "target/release/gunbc"
+
+test fn a_compile_runs_in_the_dedicated_kernel_over_read_only_input_drives() -> Bool {
+  on_host_image(body: image => compiles_in_the_dedicated_kernel(image: image, checkout: vm_wet_host_checkout, seed: vm_wet_host_seed))
+}
+
+test fn a_compile_that_fails_in_the_dedicated_kernel_reads_back_the_compiles_own_exit() -> Bool {
+  on_host_image(body: image => a_missing_entry_fails_its_compile_in_the_dedicated_kernel(image: image, checkout: vm_wet_host_checkout, seed: vm_wet_host_seed))
+}
+
+test fn the_dedicated_kernels_source_drive_is_the_commits_tree_and_carries_no_git_link() -> Bool {
+  the_source_drive_carries_the_commits_tree_and_no_git_link(checkout_from: vm_wet_host_checkout)
+}

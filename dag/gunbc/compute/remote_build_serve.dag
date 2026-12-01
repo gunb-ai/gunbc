@@ -8,7 +8,6 @@ import std.measure { Second, second, second_count }
 import std.nat { nat_to_decimal_string }
 import std.checked_arithmetic { checked_int_to_nat }
 import extdeps.clock { clock_unix_millis_read, epoch_secs_of_millis, ClockUnixMillisObserved, ClockUnixMillisRefused }
-import gunbc.fleet.fleet_known_hosts_anchor { fleet_leg_wall_deadline, HostBuildLeg }
 import extdeps.shell
 import extdeps.ssh.keys {
   AuthorizedKeyEntry, AuthorizedKeyForcedCommand, authorized_key_forced_command, ForcedCommandOption, RestrictOption, authorized_key_entry_line,
@@ -36,7 +35,7 @@ import extdeps.filesystem.filesystem_io {
   FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized,
 }
 import gunbc.source_root_read { source_root_read_file }
-import extdeps.languages.json.emit { JsonValue, JsonObject, json_object, json_kv, json_string, serialize_json }
+import extdeps.languages.json.emit { JsonValue, JsonKeyValue, JsonObject, json_object, json_kv, json_string, serialize_json }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text, json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject }
 import gunbc.compute.remote_build_serve_principal {
   RemoteBuildServePrincipal, RemoteBuildServePrincipalAdmitted, RemoteBuildServePrincipalRefused,
@@ -45,8 +44,11 @@ import gunbc.compute.remote_build_serve_principal {
 import gunbc.roadmap.roadmap_execution_contract { GitWorkspaceCapability, dispatch_capability_program }
 import gunbc.compute.attempt_lifecycle { DirectInvocation }
 import gunbc.compute.work_request { TargetIsExecutingHost, WorkOperation }
-import product.fabric.isolation { isolation_guarantee_label }
+import product.fabric.isolation { IsolationProfile, isolation_guarantee_label }
+import product.fabric.work { isolation_material }
 import gunbc.compute.work_provider_local {
+  compute_select_realization, ComputeRealizationSelected, ComputeIsolationUnrealized, ComputeRealization, ComputeOnSharedOs, ComputeInDedicatedKernel,
+  compute_dependency_build_isolation, provide_result_identity,
   ComputeExec, ComputeExecOk, ComputeExecFailed, compute_exec,
   ProvideResult, ProvideFresh, ProvideAttached, compute_provide, provide_result_document,
   provide_result_host_record, host_record_was_written, host_record_wire, provide_result_succeeded,
@@ -61,7 +63,7 @@ import gunbc.compute.remote_build_wire {
   remote_build_retained_snapshot_bound,
 }
 import gunbc.compute.remote_build {
-  RemoteBuildWork, remote_build_isolation_unrealized, RemoteBuildWorkDecoded, RemoteBuildRequestRefused, remote_build_decode_request,
+  RemoteBuildWork, remote_build_pre_seat_budget, RemoteBuildWorkDecoded, RemoteBuildRequestRefused, remote_build_decode_request,
   remote_build_request_refusal_text, remote_build_source_ref_name, remote_build_work_operation,
   remote_build_dependency_rule, RemoteBuildBuildsTheSeedFirst, RemoteBuildCarriesItsOwnSeedBuild,
   RemoteBuildSourceMatches, RemoteBuildSourceMoved, remote_build_admit_fetched_source,
@@ -108,14 +110,20 @@ import gunbc.compute.remote_build {
 // instead let one host answer twice -- the subject at the host home under the host's service root, the
 // principal from an instance row that need not exist -- so srv3 and srv4, serving hosts with no dashboard
 // instance of their own, refused the ledger they were writing.
-// THE HOST-SIDE WALL BOUND, carried from the front door. The ceiling is the leg's wall budget, carried as
-// the std.measure Second the fleet authority mints for HostBuildLeg (projected to a count only in the
-// forced command's word); the accept instant is the door's own host-clock reading at the moment it accepted,
-// carried as std.types EpochSecs -- a host-clock instant is never a bare Int (gunbc.spark.awaited_incarnation,
-// review 76436). Both are host-local (no cross-host skew). The wall carries ONE absolute deadline (accept +
-// ceiling): every unit derives its run bound from THAT deadline, so the wait-before-start bound and the run
-// bound are the SAME budget spent once by construction -- there is no second remaining to drift -- and a
-// request can never hold a seat past the instant its own client stopped waiting.
+// THE HOST-SIDE START-BY BOUND, carried from the front door. The ceiling is the request's pre-seat budget
+// (gunbc.compute.remote_build remote_build_pre_seat_budget), carried as the std.measure Second it is minted in
+// and projected to a count only in the forced command's word; the accept instant is the door's own host-clock
+// reading at the moment it accepted, carried as std.types EpochSecs -- a host-clock instant is never a bare Int
+// (gunbc.spark.awaited_incarnation, review 76436). Both are host-local (no cross-host skew).
+//
+// IT BOUNDS THE WAIT BEFORE THE FIRST SEAT, AND NOTHING AFTER IT (gunbc.design_ruling
+// remote_build_work_outlives_its_client_2026_11_30). A request that has not reached its first launch by accept +
+// ceiling refuses to start, which keeps the srv3 orphan class -- a request held 17h before its unit ran --
+// impossible at the one decision that launches the unit. Once launched, the work runs under the seat's own term
+// (gunbc.compute.compute_seat_term compute_seat_term, asked with no request deadline), not under this wall: a
+// unit is no longer stopped when its client stops waiting, so its result is stored and a re-send attaches to
+// it. Until 2026-11-30 this wall also bounded the run, and run 1 of the srv2 -> srv4 end-to-end showed the cost:
+// a cold dependency build was killed at the instant its client's leg lapsed, and its result was lost.
 type RemoteBuildWall {
   ceiling: Second
   accepted_at: EpochSecs
@@ -149,28 +157,18 @@ fn remote_build_wall_of_arguments(leg_ceiling: String, accept_instant: String) -
   }
 }
 
-// THE ONE ABSOLUTE DEADLINE: the instant the request must finish by, derived once from the accept instant
-// and the ceiling (EpochSecs + a Second projected to a count, the retry-law instant+duration shape). This
-// is the single budget; both units are bounded by it, so "spent once" is structural, not two recomputations.
-fn remote_build_deadline(wall: RemoteBuildWall) -> EpochSecs {
+// THE START-BY INSTANT: accept + the pre-seat budget (EpochSecs + a Second projected to a count, the
+// retry-law instant+duration shape), derived once from the wall.
+fn remote_build_start_by(wall: RemoteBuildWall) -> EpochSecs {
   wall.accepted_at + (second_count(s: wall.ceiling) as Int)
 }
 
-// THE RUN CEILING FOR A UNIT LAUNCHED NOW, or Absent when the request has already spent its whole leg
-// budget (the caller reads Absent as refuse-to-start). The remaining is the deadline less the launch
-// instant (EpochSecs - EpochSecs lands in Int); a non-positive remaining is Absent before any crossing,
-// and the positive remaining crosses to Nat through std.checked_arithmetic's sanctioned checked_int_to_nat
-// (an `as Nat` cast over an arbitrary Int is refused by the checker, std.coercion refinement_cast_rules).
-fn remote_build_runtime_max_at(wall: RemoteBuildWall, launch_now: EpochSecs) -> Second? {
-  let remaining = remote_build_deadline(wall: wall) - launch_now
-  if remaining <= 0 {
-    none
-  } else {
-    match checked_int_to_nat(n: remaining) {
-      Absent => none
-      Present { value: k } => Present { value: second(count: k) }
-    }
-  }
+// WHETHER THE REQUEST'S FIRST UNIT MAY LAUNCH NOW. Strictly before the start-by instant; at or past it the
+// request refuses to start (remote_build_wait_bound_refusal). It is asked once, at the first launch: the
+// operation a dependency build precedes launches when that build returns, under its own seat term, because
+// refusing it there would discard the build's work for the very reason the run bound was removed.
+fn remote_build_start_admitted(wall: RemoteBuildWall, launch_now: EpochSecs) -> Bool {
+  launch_now < remote_build_start_by(wall: wall)
 }
 
 // THE HOST CLOCK AT A UNIT LAUNCH, or the honest reason it could not be read. A clock the host cannot
@@ -213,7 +211,7 @@ fn remote_build_wait_bound_refusal(wall: RemoteBuildWall) -> CliWireResponse {
     ending: ServeHostFull,
     text: remote_build_capacity_body(
       retry_after: remote_build_capacity_retry_floor,
-      detail: join(["remote-build: the request waited past its ", nat_to_decimal_string(value: second_count(s: wall.ceiling)), "s host leg budget before its unit could start; the seat is released and the request moves on"], ""),
+      detail: join(["remote-build: the request waited past its ", nat_to_decimal_string(value: second_count(s: wall.ceiling)), "s pre-seat budget before its first unit could start; no seat is taken and the request moves on"], ""),
     ),
   )
 }
@@ -307,20 +305,19 @@ fn remote_build_serve_request(instance: HostDashboardInstance, work: RemoteBuild
   }
 }
 
-// THE ISOLATION IS ADMITTED BEFORE ANYTHING ELSE RUNS. A profile asking for a guarantee this host does not
-// realize (gunbc.compute.remote_build remote_build_realized_isolation) is refused here: no source is
-// admitted, no seat is taken, and the work is never run under a weaker profile than the one it names. The
-// refusal is this host's fact -- a realization unavailable here -- so the walk moves on, and a host that
-// gains the realization answers differently. Absent is admitted; Present carries the refusal text.
+// THE ISOLATION IS ADMITTED BEFORE ANYTHING ELSE RUNS. Which operations the provider realizes under which profile is
+// the provider's own selection (gunbc.compute.work_provider_local compute_select_realization), consulted here rather
+// than restated: a profile it does not realize for this operation is refused before any source is admitted or seat
+// taken, and the work is never run under a weaker profile than the one it names. The refusal is this host's fact, so
+// the walk moves on. Admission is by operation, not by host: a host whose kvm device or guest image is missing refuses
+// later, typed, at the seat (DedicatedKernelRefused), and that too ends ServeHostCannotServe. Absent is admitted.
 fn remote_build_isolation_admission(work: RemoteBuildWork) -> String? {
-  let missing = remote_build_isolation_unrealized(profile: work.isolation)
-  if count(missing) == 0 {
-    none
-  } else {
-    Present { value: join([
-      "remote-build: the request requires isolation this host does not realize (",
+  match compute_select_realization(op: remote_build_work_operation(op: work.operation), required: work.isolation) {
+    ComputeRealizationSelected { realization: _ } => none
+    ComputeIsolationUnrealized { missing, reason } => Present { value: join([
+      "remote-build: the request requires isolation this host does not realize for its operation (",
       join(missing |> map(g => isolation_guarantee_label(g: g)), ","),
-      "); it is refused rather than run on the shared OS",
+      "): ", reason, "; it is refused rather than run on the shared OS",
     ], "") }
   }
 }
@@ -588,15 +585,30 @@ fn remote_build_retain_snapshot_bound(git: RemoteBuildServingGit, delivered: Non
   }
 }
 
-fn remote_build_provide_on(instance: HostDashboardInstance, work: RemoteBuildWork, op: WorkOperation, deadline: EpochSecs) -> ProvideResult {
+// THE PROVIDER IS ASKED FOR NO DEADLINE. The work's term is the seat's own (compute_seat_term with no request
+// deadline: gunbc.compute.compute_seat_term compute_reservation_term_seconds from the seat's take), so a unit
+// outlives the client that asked for it and is evicted by its lease, never by the client's patience
+// (gunbc.design_ruling remote_build_work_outlives_its_client_2026_11_30). The trade is stated there: an
+// abandoned request holds its seat up to its term, fenced by the ledger expiry, and in return its result is
+// stored and a re-send of the same request attaches to it.
+fn remote_build_provide_on(instance: HostDashboardInstance, work: RemoteBuildWork, op: WorkOperation, isolation: IsolationProfile) -> ProvideResult {
   compute_provide(
     instance: instance,
     owner: DirectInvocation { why: "remote-build: a request arriving over the remote-build key invoked the provider directly" },
     commit: git_object_id_wire_hex(oid: work.commit) as String,
     op: op,
     target: TargetIsExecutingHost,
-    requested_deadline: Present { value: deadline },
+    isolation: isolation,
+    requested_deadline: remote_build_requested_deadline(),
   )
+}
+
+// THE DEADLINE A REMOTE BUILD ASKS ITS SEAT FOR: none. Named, rather than left to the parameter's default, so the
+// claim reads the route's own choice through gunbc.compute.compute_seat_term compute_seat_term instead of
+// restating it, and so the frontier that deletes the parameter (its trigger, gunbc#17324 merging, fired on
+// 2026-11-30) has one call site to cut.
+fn remote_build_requested_deadline() -> EpochSecs? {
+  none
 }
 
 // THE DEPENDENCY RULE DECIDES THE SHAPE OF THE RUN, and it is decided in gunbc.compute.remote_build,
@@ -611,43 +623,35 @@ fn remote_build_provide_on(instance: HostDashboardInstance, work: RemoteBuildWor
 // answer is shared by both -- one authority on what a completed serve attests (remote_build_serve_settled),
 // not two copies that can drift.
 fn remote_build_serve_provide(instance: HostDashboardInstance, work: RemoteBuildWork, wall: RemoteBuildWall) -> CliWireResponse {
-  match remote_build_dependency_rule(op: work.operation) {
-    RemoteBuildCarriesItsOwnSeedBuild =>
-      match remote_build_launch_clock() {
-        LaunchClockUnreadable { detail } => remote_build_clock_unreadable_refusal(detail: detail)
-        LaunchClockAt { at: now } => match remote_build_runtime_max_at(wall: wall, launch_now: now) {
-          Absent => remote_build_wait_bound_refusal(wall: wall)
-          Present { value: _ } => remote_build_serve_settled(
+  // THE START-BY CHECK, ONCE, BEFORE THE FIRST LAUNCH. Past it nothing is launched and no seat is taken.
+  match remote_build_launch_clock() {
+    LaunchClockUnreadable { detail } => remote_build_clock_unreadable_refusal(detail: detail)
+    LaunchClockAt { at: now } =>
+      if !remote_build_start_admitted(wall: wall, launch_now: now) {
+        remote_build_wait_bound_refusal(wall: wall)
+      } else {
+        match remote_build_dependency_rule(op: work.operation) {
+          RemoteBuildCarriesItsOwnSeedBuild => remote_build_serve_settled(
             instance: instance,
-            result: remote_build_provide_on(instance: instance, work: work, op: remote_build_work_operation(op: work.operation), deadline: remote_build_deadline(wall: wall)),
+            result: remote_build_provide_on(instance: instance, work: work, op: remote_build_work_operation(op: work.operation), isolation: work.isolation),
+            join: remote_build_realization_join(work: work, dependency: none),
           )
-        }
-      }
-    RemoteBuildBuildsTheSeedFirst =>
-      match remote_build_launch_clock() {
-        LaunchClockUnreadable { detail } => remote_build_clock_unreadable_refusal(detail: detail)
-        LaunchClockAt { at: build_now } => match remote_build_runtime_max_at(wall: wall, launch_now: build_now) {
-          Absent => remote_build_wait_bound_refusal(wall: wall)
-          Present { value: _ } =>
-            let build = remote_build_provide_on(instance: instance, work: work, op: remote_build_dependency_operation(), deadline: remote_build_deadline(wall: wall))
+          RemoteBuildBuildsTheSeedFirst => {
+            // THE BUILD IS ASKED AT THE PROVIDER'S BUILD PROFILE, never the work's (compute_provide_dependent): the
+            // operation that follows attaches to exactly this request, and the receipt names it as its own.
+            let build = remote_build_provide_on(instance: instance, work: work, op: remote_build_dependency_operation(), isolation: compute_dependency_build_isolation)
             match remote_build_ending_of_provide(r: build) {
-              ServeServed =>
-                // The operation launches after the build, so its bound is what remains of the SAME deadline
-                // at its own launch instant: the wall carries one deadline, both units are bounded by it, and
-                // the operation is refused rather than started past it. One budget, spent once.
-                match remote_build_launch_clock() {
-                  LaunchClockUnreadable { detail } => remote_build_clock_unreadable_refusal(detail: detail)
-                  LaunchClockAt { at: work_now } => match remote_build_runtime_max_at(wall: wall, launch_now: work_now) {
-                    Absent => remote_build_wait_bound_refusal(wall: wall)
-                    Present { value: _ } => remote_build_serve_settled(
-                      instance: instance,
-                      result: remote_build_provide_on(instance: instance, work: work, op: remote_build_work_operation(op: work.operation), deadline: remote_build_deadline(wall: wall)),
-                    )
-                  }
-                }
+              // The operation launches when the build returns, under its own seat term: no second start-by
+              // check, so a long build is followed by its operation rather than discarded.
+              ServeServed => remote_build_serve_settled(
+                instance: instance,
+                result: remote_build_provide_on(instance: instance, work: work, op: remote_build_work_operation(op: work.operation), isolation: work.isolation),
+                join: remote_build_realization_join(work: work, dependency: Present { value: provide_result_identity(r: build) }),
+              )
               // The dependency build did not serve: its ending IS the work's answer, identity aside.
               _ => remote_build_serve_answer(ending: remote_build_ending_of_provide(r: build), text: provide_result_document(r: build))
             }
+          }
         }
       }
   }
@@ -663,14 +667,72 @@ fn remote_build_serve_provide(instance: HostDashboardInstance, work: RemoteBuild
 // Not served (unsuccessful, refused, host full, in flight): the work's OWN typed outcome is the answer,
 // untouched. The serving binary never attested a success here, so there is nothing to vouch for and a
 // present-but-broken identity file must not overwrite the work's verdict.
-fn remote_build_serve_settled(instance: HostDashboardInstance, result: ProvideResult) -> CliWireResponse {
+// WHAT RAN THE WORK, JOINED INTO THE SERVED RECEIPT. The operation's own isolation and the realization that produced
+// it, and -- for an operation that depends on the seed build -- that build as the separate request it is: its
+// identity, its isolation and its realization, which is always the provider's build profile on the shared OS. A
+// reader of a dedicated-kernel receipt is told where the build ran rather than left to infer that it ran in the VM.
+type RemoteBuildRealizationJoin {
+  isolation: IsolationProfile
+  realization: ComputeRealization?
+  dependency_identity: String?
+}
+
+fn remote_build_realization_join(work: RemoteBuildWork, dependency: String?) -> RemoteBuildRealizationJoin {
+  RemoteBuildRealizationJoin {
+    isolation: work.isolation,
+    realization: match compute_select_realization(op: remote_build_work_operation(op: work.operation), required: work.isolation) {
+      ComputeRealizationSelected { realization } => Present { value: realization }
+      ComputeIsolationUnrealized { missing: _, reason: _ } => none
+    },
+    dependency_identity: dependency,
+  }
+}
+
+fn remote_build_realization_word(r: ComputeRealization) -> String {
+  match r {
+    ComputeOnSharedOs => "shared-os"
+    ComputeInDedicatedKernel => "dedicated-kernel"
+  }
+}
+
+fn remote_build_realization_members(join: RemoteBuildRealizationJoin) -> List<JsonKeyValue> {
+  concat(
+    [json_kv(key: "realization", value: json_object(members: [
+      json_kv(key: "isolation", value: json_string(s: isolation_material(profile: join.isolation) as String)),
+      json_kv(key: "realized_by", value: json_string(s: match join.realization { Present { value: r } => remote_build_realization_word(r: r)  Absent => "unrealized" })),
+    ]))],
+    match join.dependency_identity {
+      Absent => []
+      Present { value: d } => [json_kv(key: "dependency_build", value: json_object(members: [
+        json_kv(key: "identity", value: json_string(s: d)),
+        json_kv(key: "isolation", value: json_string(s: isolation_material(profile: compute_dependency_build_isolation) as String)),
+        json_kv(key: "realized_by", value: json_string(s: remote_build_realization_word(r: ComputeOnSharedOs))),
+      ]))]
+    },
+  )
+}
+
+fn remote_build_receipt_joined(document: String, join: RemoteBuildRealizationJoin) -> ServeReceiptAugment {
+  match parse_json_document(s: document) {
+    JsonDocumentUnreadable { gap: gap } => ReceiptRefused { cause: concat("receipt is not readable JSON: ", json_document_gap_text(gap: gap)) }
+    JsonDocumentParsed { value: doc } => match doc {
+      JsonObject { members: members } => ReceiptAugmented { document: serialize_json(v: json_object(members: concat(members, remote_build_realization_members(join: join)))) }
+      _ => ReceiptRefused { cause: "receipt is not a JSON object" }
+    }
+  }
+}
+
+fn remote_build_serve_settled(instance: HostDashboardInstance, result: ProvideResult, join: RemoteBuildRealizationJoin) -> CliWireResponse {
   let work_ending = remote_build_ending_of_provide(r: result)
   match work_ending {
-    ServeServed => remote_build_serve_identity_answer(
-      ending: ServeServed,
-      document: provide_result_document(r: result),
-      identity: read_serve_binary_identity(serve_binary: instance.serve_binary as String),
-    )
+    ServeServed => match remote_build_receipt_joined(document: provide_result_document(r: result), join: join) {
+      ReceiptRefused { cause } => remote_build_serve_answer(ending: ServeRequestRefused, text: concat("realization receipt: ", cause))
+      ReceiptAugmented { document: joined } => remote_build_serve_identity_answer(
+        ending: ServeServed,
+        document: joined,
+        identity: read_serve_binary_identity(serve_binary: instance.serve_binary as String),
+      )
+    }
     _ => remote_build_serve_answer(ending: work_ending, text: provide_result_document(r: result))
   }
 }
@@ -808,15 +870,17 @@ fn remote_build_ending_of_provide(r: ProvideResult) -> RemoteBuildServeEnding {
 // 2026-11-15, by the first live probe). The directory and the words are rendered by that module's one
 // quoting rule, never spliced as shell text here (review 95657).
 fn remote_build_forced_command_words(candidate: RemoteBuildCandidate) -> List<NonEmptyStr> {
-  // THE HOST-DECLARED CEILING RIDES IN THE FORCED COMMAND, taken from the same authority the client arms
-  // its leg with (fleet_leg_wall_deadline, HostBuildLeg). It is rendered here, at converge time, into the
-  // authorized_keys line -- so an old client cannot bypass it, and changing the ceiling needs a reconverge
-  // to reach the installed line.
+  // THE HOST-DECLARED START-BY BUDGET RIDES IN THE FORCED COMMAND, taken from the one authority the client
+  // also adds to its re-attach window (gunbc.compute.remote_build remote_build_pre_seat_budget). It is rendered
+  // here, at converge time, into the authorized_keys line -- so an old client cannot bypass it, and changing
+  // the budget needs a reconverge to reach the installed line. The word keeps its name, leg_ceiling, because
+  // the budget is today that leg's ceiling and renaming the installed word would force a reconverge for no
+  // change in value.
   remote_build_serve_front_door_run_words(
     serve_binary: candidate.instance.serve_binary as NonEmptyStr,
     repo_root: candidate.instance.repo_root as NonEmptyStr,
     host: candidate.host as String,
-    leg_ceiling: nat_to_decimal_string(value: second_count(s: fleet_leg_wall_deadline(kind: HostBuildLeg))) as NonEmptyStr,
+    leg_ceiling: nat_to_decimal_string(value: second_count(s: remote_build_pre_seat_budget())) as NonEmptyStr,
   )
 }
 

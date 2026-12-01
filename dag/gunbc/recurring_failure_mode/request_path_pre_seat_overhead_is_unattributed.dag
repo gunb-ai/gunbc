@@ -1,0 +1,37 @@
+module gunbc.recurring_failure_mode.request_path_pre_seat_overhead_is_unattributed
+
+import std.types { NonEmptyStr }
+import std.decl_ref { DeclarationRef, decl_ref }
+import gunbc.recurring_failure_mode { RecurringFailureMode, BelowCeiling, FoundOnRung, RungRead }
+import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data request_path_pre_seat_overhead_is_unattributed: RecurringFailureMode = RecurringFailureMode {
+  identity: "request_path_pre_seat_overhead_is_unattributed" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundOnRung { rung: Mitigatable },
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: Mitigatable },
+      ceiling: MechanicallyPreventable,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "a route that carries the remote-build serve child's own phase timings back on a SERVED answer, not only on a refused one, sufficient that every second between the front door's accept and the seat's take is attributed to a named phase in the client's receipt and a receipt whose phases do not account for that interval is refused rather than written; its other triggers, each of which changes the quantity rather than attributing it, are the serve hand-off answering accepted-and-in-flight instead of blocking on the work through a waiting systemd-run, and the front door admitting a request that could attach to work already held on the host instead of refusing it as capacity-full"
+    }
+  },
+
+  receipts: [
+    "**INVALID STATE: a remote-build request spends a large, fixed stretch of wall time between the front door's accept and the seat's take, and that stretch is ONE quantity in every reading the corpus can make of it -- no receipt divides it into phases. It is charged against a declared budget (gunbc.compute.remote_build remote_build_pre_seat_budget, which the host's start-by bound and the client's re-attach window both spend), so a budget that is too small or too large cannot be told from an overhead that grew.**",
+
+    "HARM: the overhead is time the request pays before any work starts, on every request, and it cannot be ranked for removal because nothing names what it is spent on. Until 2026-11-30 it also shortened the work's own run bound, because the work ran under what was left of the client's leg (gunbc.design_ruling remote_build_work_outlives_its_client_2026_11_30); that coupling is gone, and the overhead now costs latency and a share of the start-by budget only.",
+
+    "FOUND, AS MEASURED: 2026-11-30, the srv2 -> srv4 end-to-end at main b1477bb9e93, two CompileEntry requests for dag/extdeps/git/bundle.dag pinned to srv4, read from srv4's journal and the client's logs. Run 1 delivered a 71,152,548-byte bundle: the door started the request at 11:51:20Z and the seat was taken at 11:59:50Z. Run 2, the same request against the held snapshot with a 0-byte payload: door at 12:12:30Z, seat at 12:20:53Z. A third request, a CompileEntry of dag/test/claim/compute/remote_build_serve_front_door_witness.dag against the held snapshot (0 bytes): door at 12:26:54Z, seat at 12:36:33Z. Door to seat was about 8.5 minutes in run 1 and 8.4 in run 2, so the overhead is FLAT IN PAYLOAD -- the 71 MB bundle is not where it goes -- and about 9.7 minutes for the third, a different entry. Of it, the front door's own resolve of its entry graph read about 56 s (the third run's door scope: 12:26:54Z to 12:27:49Z, 54.35 s of CPU). THE REMAINDER IS UNATTRIBUTED: the serve child the door hands off to runs as a waited systemd-run unit whose stderr is dropped when its answer is served, so no reading of what the child spent its time on survives a successful request. No component of the remainder is named here, because none was measured.",
+
+    "WHERE IT SITS ON THE LADDER: Mitigatable. The host's start-by bound refuses to start a request that has not reached its seat within the pre-seat budget, so an overhead that grows past the budget is a typed capacity-limited refusal rather than unbounded waiting -- containment, not attribution. The ceiling is MechanicallyPreventable: once the served answer carries the child's phases, a receipt that does not account for the interval can be refused, and the overhead becomes something a change can be measured against. It cannot climb further while the quantity is time on a shared host.",
+  ],
+
+  evidence: [
+    decl_ref(module_path: "gunbc.compute.remote_build", decl_name: "remote_build_pre_seat_budget"),
+    decl_ref(module_path: "gunbc.compute.remote_build_serve", decl_name: "remote_build_start_admitted"),
+    decl_ref(module_path: "gunbc.design_ruling", decl_name: "remote_build_work_outlives_its_client_2026_11_30"),
+  ],
+}

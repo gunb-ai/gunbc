@@ -61,7 +61,7 @@ import gunbc.ci.ci_release_build { ci_release_pack_build_line }
 import gunbc.auth.bearer_header_file { gunbc_ci_auth_header_file_write_statement, gunbc_ci_auth_header_file_args }
 import gunbc.ci.ci_failure_class { floor_attempt_command_log_filename, wrap_command_with_floor_attempt_receipt }
 import extdeps.rust.cargo { cargo_default_release_dir_rel }
-import gunbc.claim_executor_cli { claim_executor_relative_path }
+import gunbc.cli_invoke { release_bin_rel_path, gunbc_bin_name }
 import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, GeneratedArtifactProduction, GeneratedWorkflowProvenance, artifact_always_valid }
 import gunbc.generated_artifact { ReleaseBinsConsumerCheckScriptArtifact }
 
@@ -233,7 +233,7 @@ fn fleet_release_bins_product() -> ReleaseBinsProduct {
 // admission used to download is deleted with that consumer.
 // claim_executor's own spelling of the sidecar beside it: <stem>_checker_inputs
 // (v1_compiler cli_run checker_dependency restored_checker_inputs_path).
-data compiler_pair_checker_inputs_sidecar: String = "claim_executor_checker_inputs"
+data compiler_pair_checker_inputs_sidecar: String = "gunbc_checker_inputs"
 
 fn compiler_pair_release_product() -> ReleaseBinsProduct {
   ReleaseBinsProduct {
@@ -243,7 +243,7 @@ fn compiler_pair_release_product() -> ReleaseBinsProduct {
     build_line: repo_self_build_command(bins: ci_floor_invoked_bins),
     diagnostics: BuildLogMember { member: "build_diagnostics", source: floor_attempt_command_log_filename },
     sidecars: [compiler_pair_checker_inputs_sidecar],
-    sidecar_writer: [concat("./", claim_executor_relative_path()), "--write-checker-inputs"],
+    sidecar_writer: [concat("./", release_bin_rel_path(bin_name: gunbc_bin_name)), "stage0", "write-checker-inputs"],
   }
 }
 data release_bins_admitted_producer_ref: String = "refs/heads/main"
@@ -2173,7 +2173,7 @@ fn release_bins_consumer_statements(product: ReleaseBinsProduct) -> List<Node> {
         product: product,
       ), [
         cmd(ws: concat(
-          [rooted(file: claim_executor_relative_path()), lit(t: "--verify-build-artifacts")],
+          [rooted(file: release_bin_rel_path(bin_name: gunbc_bin_name)), lit(t: "stage0"), lit(t: "verify-build-artifacts")],
           map(product.roster, m => rooted(file: join([cargo_default_release_dir_rel, "/", m], ""))),
         )),
       ]]),
@@ -2260,7 +2260,7 @@ fn release_bins_canonical_consumer_statements(product: ReleaseBinsProduct) -> Li
     ),
     [
       cmd(ws: concat(
-        [rooted(file: claim_executor_relative_path()), lit(t: "--verify-build-artifacts")],
+        [rooted(file: release_bin_rel_path(bin_name: gunbc_bin_name)), lit(t: "stage0"), lit(t: "verify-build-artifacts")],
         map(product.roster, m => rooted(file: join([cargo_default_release_dir_rel, "/", m], ""))),
       )),
       cmd(ws: [lit(t: "echo"), lit(t: join(["release-bins: canonical ", product.kind, " pack verified and promoted"], ""))]),

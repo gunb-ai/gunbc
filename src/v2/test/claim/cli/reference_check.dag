@@ -4,7 +4,7 @@ import std.types { Bool }
 import std.algebra { Cons, Empty, is_empty, string_contains }
 import std.occurrence_identity { occurrence_id_allocator_initial }
 import v2.cli.population_verbs { PopulationReport }
-import v2.cli.reference_check { check_references, reference_check_holds_head, reference_check_refused_head, run_step_target_extract_from_load, ReferenceWalkCaller, run_step_target_callee_verdict, run_step_target_row_named, RunStepTargetCalleeUnconfirmed, RunStepTargetIsConstructor, RunStepTargetNotConstructor }
+import v2.cli.reference_check { check_references, reference_check_holds_head, reference_check_refused_head, run_step_target_extract_from_load, ReferenceWalkCaller, run_step_target_callee_verdict, run_step_target_row_named, RunStepTargetBareCallee, RunStepTargetCalleeUnconfirmed, RunStepTargetIsConstructor, RunStepTargetNotConstructor }
 import v2.compiler.live_resolution_context { live_context_load_empty }
 import v2.compiler.name_resolve { ResolutionContext, resolution_context }
 import v2.std.cross_tree.resolution { source_root_index_empty }
@@ -88,9 +88,10 @@ test fn an_empty_root_is_not_a_check_of_zero_holds() -> Bool {
 // ---- run-step target decl_name (gunbc.ci.ci_run_step_target) ---------------------------------------
 //
 // The same production fold, over fixture roots that build run-step targets through the one constructor. The
-// holding root contains a well-formed target, an inert comment occurrence, and a same-named LOCAL fn whose call
-// must NOT be treated as a site (identity, not spelling). The refusing root misspells an entry, passes a
-// non-literal entry, and names a module that was never declared.
+// holding root contains a well-formed target called bare and one called by its qualified path, an inert comment
+// occurrence, and a same-named LOCAL fn whose call, bare or qualified, must NOT be treated as a site (identity,
+// not spelling). The refusing root misspells an entry (bare and qualified), passes a non-literal entry, and names
+// a module that was never declared.
 
 fn run_step_target_holds_report() -> PopulationReport {
   reference_check_over(directory: "fixtures/run_step_target_holds/dag")
@@ -131,6 +132,22 @@ test fn a_misspelled_run_step_target_entry_refuses_located_holds() -> Bool {
 }
 
 // CONDITION 2: a non-literal entry argument refuses typed (never skipped).
+// THE RED FOR A QUALIFIED CALLEE. A call written by its full path `gunbc.ci.ci_run_step_target.gunbc_run_step_target(..)`
+// has a qualified-name spine for its head, which the head layer does not read as a callee; the site walk read only
+// atom heads, so this misspelled entry was never a site and the root held with it unchecked.
+test fn a_qualified_run_step_target_with_a_misspelled_entry_refuses_holds() -> Bool {
+  run_step_target_refused_fragment("gunbc/run_step_target_qualified_step.dag")
+    && run_step_target_refused_fragment("run_step_target_qualified_TYPO")
+    && run_step_target_refused_fragment("RunStepTargetDeclarationAbsent")
+}
+
+// ITS CONTROL: the same qualified call with a real entry resolves, so the root holds, and a qualified call to the
+// same-named LOCAL fn is a different full path, so its bogus pair does not refuse.
+test fn a_qualified_run_step_target_resolves_and_a_qualified_local_fn_is_not_a_site_holds() -> Bool {
+  let r = run_step_target_holds_report()
+  r.held && !string_contains(s: r.text, pattern: "gunbc.no_such_qualified_module")
+}
+
 test fn a_nonliteral_run_step_target_entry_refuses_typed_holds() -> Bool {
   run_step_target_refused_fragment("gunbc/run_step_target_nonliteral_step.dag")
     && run_step_target_refused_fragment("RunStepTargetArgumentNotLiteral")
@@ -225,7 +242,7 @@ test fn a_run_step_target_unconfirmable_callee_refuses_and_is_not_dropped_holds(
     Present { value: constructor } => match run_step_target_empty_context() {
       Rejected { diagnostics: _ } => false
       Accepted { value: context, diagnostics: _ } =>
-        match run_step_target_callee_verdict(caller: "gunbc.a_caller_not_in_the_context", constructor: constructor, context: context) {
+        match run_step_target_callee_verdict(caller: "gunbc.a_caller_not_in_the_context", callee: RunStepTargetBareCallee { name: constructor.constructor_name }, constructor: constructor, context: context) {
           RunStepTargetCalleeUnconfirmed { reason: _ } => true
           RunStepTargetNotConstructor => false
           RunStepTargetIsConstructor => false

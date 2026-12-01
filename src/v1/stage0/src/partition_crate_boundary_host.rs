@@ -101,8 +101,7 @@ impl PartitionCrateBoundaryOutcome {
 /// A constant, not prose in a message, because the refusal below MUST name a route that exists:
 /// this class came from a header naming a producer deleted five days earlier, and an author met
 /// by a refusal with no remedy hand-edits the artifact.
-pub const PARTITION_CRATE_PRODUCING_COMMAND: &str =
-    "claim_executor --emit-partition-crates --write";
+pub const PARTITION_CRATE_PRODUCING_COMMAND: &str = "gunbc stage0 emit-partition-crates --wet";
 
 fn absolute(path: &str) -> PathBuf {
     workspace_root().join(path)

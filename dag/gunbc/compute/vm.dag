@@ -63,6 +63,13 @@ type VmInputDrive {
   image: FilePath
 }
 
+// WHERE THE GUEST SEES AN INPUT DRIVE. The guest script mounts each drive here and a caller spells its guest
+// command's paths from here, so the two cannot disagree on where an input is.
+fn vm_input_mount_path(drive_id: NonEmptyStr) -> String { concat("/run/gunbc/input/", drive_id as String) }
+
+// THE GUEST'S WRITABLE ROOT: the attempt's scratch drive, formatted fresh by the guest script and the command's cwd.
+data vm_guest_scratch_path: String = "/run/gunbc/scratch"
+
 // THE GUEST IMAGE, AS THE PATHS THE VMM OPENS. On a host they come from vm_guest_image_for: the kernel and the
 // rootfs named by their pinned digests and found under gunbc.compute.vm_host_layout, so a host holding other bytes at
 // those paths is a host whose image delivery is broken, not a host booting something else under the same name. A
@@ -271,8 +278,8 @@ data vm_result_magic_line: String = "GUNBC-VM-RESULT 1"
 // subshell so its own `exit` still reaches the epilogue, which writes the frame to the result drive and syncs.
 fn vm_guest_script(spec: VmSpec, drives: List<FirecrackerDrive>, command_envelope: ByteSize) -> String {
   let mounts = join(map(spec.inputs, i => join([
-    "mkdir -p /run/gunbc/input/", i.drive_id as String, "\n",
-    "mount -o ro ", vm_device(drives: drives, id: i.drive_id), " /run/gunbc/input/", i.drive_id as String, "\n",
+    "mkdir -p ", vm_input_mount_path(drive_id: i.drive_id), "\n",
+    "mount -o ro ", vm_device(drives: drives, id: i.drive_id), " ", vm_input_mount_path(drive_id: i.drive_id), "\n",
   ], "")), "")
   join([
     "mount -t proc proc /proc\n",
@@ -286,11 +293,11 @@ fn vm_guest_script(spec: VmSpec, drives: List<FirecrackerDrive>, command_envelop
     "echo ", to_string(value: byte_size_count(b: command_envelope)), " > /sys/fs/cgroup/gunbc-vm/memory.max\n",
     "echo 0 > /sys/fs/cgroup/gunbc-vm/memory.swap.max 2>/dev/null\n",
     "echo $$ > /sys/fs/cgroup/gunbc-vm/cgroup.procs\n",
-    "mkdir -p /run/gunbc/scratch\n",
-    "mkfs.ext4 -q ", vm_device(drives: drives, id: vm_drive_scratch), " && mount ", vm_device(drives: drives, id: vm_drive_scratch), " /run/gunbc/scratch\n",
+    "mkdir -p ", vm_guest_scratch_path, "\n",
+    "mkfs.ext4 -q ", vm_device(drives: drives, id: vm_drive_scratch), " && mount ", vm_device(drives: drives, id: vm_drive_scratch), " ", vm_guest_scratch_path, "\n",
     mounts,
-    "export HOME=/run/gunbc/scratch\n",
-    "cd /run/gunbc/scratch\n",
+    "export HOME=", vm_guest_scratch_path, "\n",
+    "cd ", vm_guest_scratch_path, "\n",
     "(\n", spec.command, "\n)\n",
     "rc=$?\n",
     "printf '", vm_result_magic_line, "\\nattempt %s\\nexit %d\\n' '", spec.attempt as String, "' \"$rc\" > ", vm_device(drives: drives, id: vm_drive_result), "\n",

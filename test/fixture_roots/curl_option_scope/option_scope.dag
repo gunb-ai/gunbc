@@ -1,0 +1,25 @@
+module option_scope
+
+import std.types { String }
+import extdeps.posix.utility_syntax { UtilityValueOptionSpelling }
+import extdeps.tools.curl_options { curl_output_option }
+
+service probe.OptionScope {
+  operation ClosedOutputOption {
+    input {}
+    output { stdout: String from "stdout" }
+    transport shell { argv: ["printf", "%s", curl_output_option.spelling] }
+  }
+
+  operation ShadowedOutputOption {
+    input { curl_output_option: String }
+    output { stdout: String from "stdout" }
+    transport shell { argv: ["printf", "%s", curl_output_option, curl_output_option] }
+  }
+
+  operation BoundOutputOption {
+    input { curl_output_option: UtilityValueOptionSpelling }
+    output { stdout: String from "stdout" }
+    transport shell { argv: ["printf", "%s", curl_output_option.spelling] }
+  }
+}

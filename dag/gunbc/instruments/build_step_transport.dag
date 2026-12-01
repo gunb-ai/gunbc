@@ -7,7 +7,7 @@ import extdeps.git
 import extdeps.git.inspect
 import extdeps.gunbc
 import extdeps.tools.chmod { chmod_add_executable_args, chmod_binary_path }
-import gunbc.cli_invoke { claim_executor_bin_name }
+import gunbc.cli_invoke { gunbc_bin_name }
 import gunbc.cli_services
 import gunbc.output_policy { ExpectSuccess, OutcomeIsData }
 import std.logic { Bool }
@@ -34,19 +34,19 @@ fn probe_bin_path(tmp_dir: String) -> String {
   concat(tmp_dir, "/probe_bin")
 }
 
-fn claim_executor_readiness(root: String) -> WitnessBinReadiness {
+fn compiler_readiness(root: String) -> WitnessBinReadiness {
   witness_bin_ensure_built_typed(
     root: root,
-    bin: witness_bin(var_name: "CLAIM_EXECUTOR", bin_name: claim_executor_bin_name)
+    bin: witness_bin(var_name: "GUNBC", bin_name: gunbc_bin_name)
   )
 }
 
-fn claim_executor_ready(root: String) -> Bool {
-  witness_bin_readiness_is_ready(readiness: claim_executor_readiness(root: root))
+fn compiler_ready(root: String) -> Bool {
+  witness_bin_readiness_is_ready(readiness: compiler_readiness(root: root))
 }
 
-fn claim_executor_path(root: String) -> String {
-  witness_bin_release_path(root: root, bin_name: claim_executor_bin_name)
+fn compiler_path(root: String) -> String {
+  witness_bin_release_path(root: root, bin_name: gunbc_bin_name)
 }
 
 fn make_probe_executable(path: String) -> Bool {
@@ -60,9 +60,9 @@ fn make_probe_executable(path: String) -> Bool {
 }
 
 fn verify_artifacts_typed(root: String, paths: List<String>) -> Bool {
-  let result = claim_executor.Executor.VerifyBuildArtifacts(
+  let result = gunbc.Cli.VerifyBuildArtifacts(
     workdir: root,
-    bin_path: claim_executor_path(root: root),
+    bin_path: compiler_path(root: root),
     artifact_paths: paths,
     expect: OutcomeIsData,
   )
@@ -71,7 +71,7 @@ fn verify_artifacts_typed(root: String, paths: List<String>) -> Bool {
 
 fn corruption_probe_with_content(content: String, expect_verify_success: Bool) -> Bool {
   let root = git.Inspect.Toplevel()
-  if claim_executor_ready(root: root.path) {
+  if compiler_ready(root: root.path) {
     let tmp = shell.Mktemp.Dir()
     if tmp.success {
       let path = probe_bin_path(tmp_dir: tmp.path)

@@ -1,7 +1,7 @@
 module v2.cli.reference_check
 
 import std.types { Bool, Int, List, Map, NonEmptyStr }
-import std.algebra { string_contains, Cons, Empty, FreeMonoid, empty_map, fold_list, is_empty, length, list_append, list_map, list_reverse, list_snoc_item, map_insert, map_lookup, map_support_keys }
+import std.algebra { string_contains, Cons, Empty, FreeMonoid, empty_map, fold_list, is_empty, length, list_append, list_at_optional, list_map, list_reverse, list_snoc_item, map_insert, map_lookup, map_support_keys }
 import std.optional { Absent, Optional, Present }
 import std.integer { int_to_decimal_string }
 import std.occurrence_identity { occurrence_id_allocator_initial, OccurrenceSynthetic }
@@ -39,12 +39,13 @@ import v2.compiler.program_assembly { program_assembly_ingest_scope_outcome, pro
 import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest, module_file_key, source_root_set_from_ingest }
 import v2.compiler.tokenize { tokenize_artifact_prepared, PreparedLexRules }
 import v2.extdeps.languages.dag { dag_language_model, dag_string_literal_decoded_text, dag_string_literal_value_optional, qualified_name_from_module_node, dag_node_is_fn_decl, dag_surface_kw_then_ident_from_captured, parse_production_captured_child_optional }
-import v2.std.compilers.body_lowering { application_head_read, ApplicationHeadFound, ApplicationHeadRefused, NotApplicationHead, AtomHead }
-import v2.std.qualified_name { qualified_name_from_dotted_string }
+import v2.std.compilers.body_lowering { application_head_read, ApplicationHeadFound, ApplicationHeadRefused, NotApplicationHead, ArrowHead, AtomHead }
+import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string, qualified_name_from_node, qualified_name_last_segment, qualified_name_spine_shape_present, qualified_name_to_dotted_string }
 import v2.std.compilers.lexing { LexArtifact, Token, UnboundSourceAnnotation, lex_artifact_annotations, lex_artifact_semantic_tokens, token_stream_all }
 import v2.std.decl_ref_resolution {
   DeclarationRefContested,
   DeclarationRefDeclarationAbsent,
+  DeclarationIdentity,
   DeclarationRefFieldAbsent,
   DeclarationRefModuleAbsent,
   DeclarationRefResolution,
@@ -52,7 +53,7 @@ import v2.std.decl_ref_resolution {
   resolve_declaration_ref,
 }
 import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { symbol_intern_lexeme, symbol_lexeme, node_subtree_nodes, node_occurrence_id_ceiling, Bool, Edge, Node, Symbol, Authored }
+import v2.std.node { symbol_intern_lexeme, symbol_lexeme, node_subtree_nodes, node_occurrence_id_ceiling, positional_child_target_nodes, Bool, Edge, Node, Symbol, Authored }
 import v2.std.resolution_policy { ImportScoped }
 import v2.std.text { String }
 
@@ -189,12 +190,13 @@ fn reference_walk_go(env: AcquisitionEnv, pending: List<String>, walk: Reference
 // marked references use, so a bad entry refuses in the required job (rung 2, mechanically preventable -- DESIGN
 // "A rung is a mechanism's job, and the only way up the ladder is to build it").
 //
-// A call is a SITE only when its callee resolves, in this check's OWN ResolutionContext and through the
-// caller's imports, to that one constructor's declaring home -- not any call lexically named the same
-// (DESIGN closed_grounded_substrate: a heuristic is never necessary; identity, not spelling). The symbol index
-// binds an imported name at the importing module's position and a local declaration at the module itself, so a
-// same-named local fn, or a same-named fn imported from elsewhere, resolves to a DIFFERENT declaring home and is
-// not a site; only the real constructor resolves here. Both arguments must be string literals: a non-literal
+// A call is a SITE only when its callee IS that one constructor's declaring home -- not any call lexically named
+// the same (DESIGN closed_grounded_substrate: a heuristic is never necessary; identity, not spelling). A qualified
+// callee names its full path, which is compared with the constructor's; a bare callee is resolved, in this
+// check's OWN ResolutionContext, through the caller's imports. The symbol index binds an imported name at the
+// importing module's position and a local declaration at the module itself, so a same-named local fn, or a
+// same-named fn imported from elsewhere, resolves to a DIFFERENT declaring home and is not a site; only the real
+// constructor resolves here. Both arguments must be string literals: a non-literal
 // entry is exactly the un-checkable route this check exists to close, so it refuses typed rather than being
 // skipped (never-skip is why the mint subject now carries a typed mint_target rather than two loose strings).
 // The run-step-target constructor row: each row names a constructor that builds a LATER RUN-TIME ROUTE from
@@ -254,10 +256,17 @@ type RunStepTargetArg
   = RunStepTargetLiteral { value: String }
   | RunStepTargetNotLiteral { text: String }
 
+// How a call names its callee: a bare name, bound through the caller's imports, or a qualified path, which is
+// the callee's containment path and so its identity without any import.
+type RunStepTargetCallee
+  = RunStepTargetBareCallee { name: String }
+  | RunStepTargetQualifiedCallee { path: QualifiedName }
+
 type RunStepTargetSite {
   file: String
   caller: String
   start: Int
+  callee: RunStepTargetCallee
   constructor: RunStepTargetConstructor
   module_arg: RunStepTargetArg
   function_arg: RunStepTargetArg
@@ -325,27 +334,69 @@ fn run_step_target_arg_of_label(node: Node, label: String) -> RunStepTargetArg {
   }
 }
 
-// One call node becomes a site iff its head is an atom spelling the constructor; the (module, function) pair
-// is then read from the call's labeled children. An application head that is not the constructor, or a node
-// that is not an application, contributes nothing (the fold continues).
-fn run_step_target_site_of_call(caller: String, file: String, node: Node) -> Optional<RunStepTargetSite> {
+// The callee of one call node. A bare head is an atom. A qualified head `m.f(..)` is a qualified-name spine,
+// which the head layer refuses as not a callee, so it is read from the call's first positional child through
+// v2.std.qualified_name, the spine's one reader.
+fn run_step_target_callee_of_call(node: Node) -> Optional<RunStepTargetCallee> {
   match application_head_read(site: node) {
     ApplicationHeadFound { head: _, head_identity: AtomHead { identity: id }, operands: _ } =>
-      match run_step_target_row_named(name: symbol_lexeme(sym: id)) {
-        Present { value: row } =>
-          Present {
-            value: RunStepTargetSite {
-              file: file,
-              caller: caller,
-              start: node_occurrence_id_ceiling(node: node, floor: 0),
-              constructor: row,
-              module_arg: run_step_target_arg_of_label(node: node, label: row.module_label),
-              function_arg: run_step_target_arg_of_label(node: node, label: row.function_label)
+      Present { value: RunStepTargetBareCallee { name: symbol_lexeme(sym: id) } }
+    ApplicationHeadFound { head: _, head_identity: ArrowHead, operands: _ } => Absent
+    NotApplicationHead => Absent
+    ApplicationHeadRefused { diagnostics: _ } =>
+      match list_at_optional(xs: positional_child_target_nodes(node: node), index: 0) {
+        Absent => Absent
+        Present { value: head } =>
+          if qualified_name_spine_shape_present(root: head) {
+            match qualified_name_from_node(root: head) {
+              Accepted { value: path, diagnostics: _ } => Present { value: RunStepTargetQualifiedCallee { path: path } }
+              Rejected { diagnostics: _ } => Absent
             }
+          } else {
+            Absent
           }
+      }
+  }
+}
+
+fn run_step_target_callee_leaf(callee: RunStepTargetCallee) -> Optional<String> {
+  match callee {
+    RunStepTargetBareCallee { name: n } => Present { value: n }
+    RunStepTargetQualifiedCallee { path: p } =>
+      match qualified_name_last_segment(qn: p) {
+        Present { value: leaf } => Present { value: symbol_lexeme(sym: leaf) }
         Absent => Absent
       }
-    _ => Absent
+  }
+}
+
+// One call node becomes a site iff its callee, bare or qualified, ends in an enrolled constructor's name; the
+// (module, function) pair is then read from the call's labeled children. Whether that callee IS the constructor
+// is the verdict's question. A call naming no enrolled constructor, or a node that is not an application,
+// contributes nothing (the fold continues).
+fn run_step_target_site_of_call(caller: String, file: String, node: Node) -> Optional<RunStepTargetSite> {
+  match run_step_target_callee_of_call(node: node) {
+    Absent => Absent
+    Present { value: callee } =>
+      match run_step_target_callee_leaf(callee: callee) {
+        Absent => Absent
+        Present { value: leaf } =>
+          match run_step_target_row_named(name: leaf) {
+            Present { value: row } =>
+              Present {
+                value: RunStepTargetSite {
+                  file: file,
+                  caller: caller,
+                  start: node_occurrence_id_ceiling(node: node, floor: 0),
+                  callee: callee,
+                  constructor: row,
+                  module_arg: run_step_target_arg_of_label(node: node, label: row.module_label),
+                  function_arg: run_step_target_arg_of_label(node: node, label: row.function_label)
+                }
+              }
+            Absent => Absent
+          }
+      }
   }
 }
 
@@ -558,7 +609,7 @@ fn run_step_target_site_head(site: RunStepTargetSite) -> String {
 // to the one constructor's declaring home -- otherwise the call lexically names the constructor but is not it
 // (a same-named local, or imported from elsewhere) and is not a site at all (condition 1, closed_grounded_substrate).
 fn run_step_target_site_line(site: RunStepTargetSite, context: ResolutionContext, lex: PreparedLexRules, grammar: PreparedGrammar, standing: Map<String, CitedModule>) -> Optional<String> {
-  match run_step_target_callee_verdict(caller: site.caller, constructor: site.constructor, context: context) {
+  match run_step_target_callee_verdict(caller: site.caller, callee: site.callee, constructor: site.constructor, context: context) {
     RunStepTargetIsConstructor => run_step_target_entry_line(site: site, lex: lex, grammar: grammar, standing: standing)
     RunStepTargetNotConstructor => Absent
     RunStepTargetCalleeUnconfirmed { reason: reason } =>
@@ -567,12 +618,13 @@ fn run_step_target_site_line(site: RunStepTargetSite, context: ResolutionContext
 }
 
 // Whether a call lexically spelling the constructor IS the constructor is THREE-valued, not boolean (fail_closed).
-// CONFIRMED when resolving the callee through the caller's imports yields the SAME declaring identity as the
-// constructor in its own home -- grounded on declaration identity, not spelling (condition 1,
-// closed_grounded_substrate). NOT-A-SITE ONLY when the callee POSITIVELY resolves to a DIFFERENT declaring home (a
-// same-named local fn, or one imported from elsewhere) -- the one case that is evidence it is not the constructor.
-// UNCONFIRMED when the check itself cannot be made: the constructor's home did not normalize into the context, OR
-// the caller could not be resolved at all (ModuleAbsent / DeclarationAbsent / contested). Any of those is an
+// CONFIRMED when the callee's identity is the constructor's declaring identity in its own home -- a qualified
+// callee's full path equals it, or a bare callee resolved through the caller's imports yields it -- grounded on
+// declaration identity, not spelling (condition 1, closed_grounded_substrate). NOT-A-SITE ONLY when the callee is
+// POSITIVELY a DIFFERENT declaration (another full path, a same-named local fn, or one imported from elsewhere) --
+// the one case that is evidence it is not the constructor. UNCONFIRMED when the check itself cannot be made: the
+// constructor's home did not normalize into the context, OR a bare caller could not be resolved at all
+// (ModuleAbsent / DeclarationAbsent / contested). Any of those is an
 // environment failure and REFUSES the site rather than letting a token the scan did see report "held" unchecked --
 // the gunbc#8377 escape hatch a silent NotConstructor would open (DESIGN gunbc.design_argument::fail_closed).
 type RunStepTargetCalleeVerdict
@@ -580,27 +632,40 @@ type RunStepTargetCalleeVerdict
   | RunStepTargetNotConstructor
   | RunStepTargetCalleeUnconfirmed { reason: String }
 
-fn run_step_target_callee_verdict(caller: String, constructor: RunStepTargetConstructor, context: ResolutionContext) -> RunStepTargetCalleeVerdict {
+fn run_step_target_callee_verdict(caller: String, callee: RunStepTargetCallee, constructor: RunStepTargetConstructor, context: ResolutionContext) -> RunStepTargetCalleeVerdict {
   match resolve_declaration_ref(ref: decl_ref(module_path: constructor.home_module, decl_name: constructor.constructor_name), context: context) {
     DeclarationRefResolved { declaration_identity: canon } =>
-      match resolve_declaration_ref(ref: decl_ref(module_path: caller, decl_name: constructor.constructor_name), context: context) {
-        DeclarationRefResolved { declaration_identity: site_id } =>
-          if site_id == canon {
+      match callee {
+        RunStepTargetQualifiedCallee { path: p } =>
+          if qualified_name_to_dotted_string(qn: p) == canon.qualified_name {
             RunStepTargetIsConstructor
           } else {
             RunStepTargetNotConstructor
           }
-        DeclarationRefContested { reference: _, claimants: _ } =>
-          RunStepTargetCalleeUnconfirmed { reason: "the callee name is contested in its caller module, so its identity could not be confirmed against the constructor" }
-        DeclarationRefModuleAbsent { reference: _ } =>
-          RunStepTargetCalleeUnconfirmed { reason: concat("the caller module ", caller, " is absent from the resolution context, so its run-step target entry could not be confirmed -- this is NOT evidence the call is not the constructor, so it refuses rather than skips") }
-        DeclarationRefDeclarationAbsent { reference: _ } =>
-          RunStepTargetCalleeUnconfirmed { reason: concat("the caller module ", caller, " declares no ", constructor.constructor_name, " to confirm the call against, so its run-step target entry could not be confirmed") }
-        DeclarationRefFieldAbsent { reference: _ } =>
-          RunStepTargetCalleeUnconfirmed { reason: concat("the run-step target reference in ", caller, " resolved to no field, so its entry could not be confirmed against the constructor") }
+        RunStepTargetBareCallee { name: _ } => run_step_target_bare_callee_verdict(caller: caller, constructor: constructor, canon: canon, context: context)
       }
     _ =>
       RunStepTargetCalleeUnconfirmed { reason: concat("the constructor home ", constructor.home_module, " did not normalize into the resolution context, so no run-step target could be confirmed against it") }
+  }
+}
+
+// A bare callee carries no path of its own: its identity is what the caller's binding of the name resolves to.
+fn run_step_target_bare_callee_verdict(caller: String, constructor: RunStepTargetConstructor, canon: DeclarationIdentity, context: ResolutionContext) -> RunStepTargetCalleeVerdict {
+  match resolve_declaration_ref(ref: decl_ref(module_path: caller, decl_name: constructor.constructor_name), context: context) {
+    DeclarationRefResolved { declaration_identity: site_id } =>
+      if site_id == canon {
+        RunStepTargetIsConstructor
+      } else {
+        RunStepTargetNotConstructor
+      }
+    DeclarationRefContested { reference: _, claimants: _ } =>
+      RunStepTargetCalleeUnconfirmed { reason: "the callee name is contested in its caller module, so its identity could not be confirmed against the constructor" }
+    DeclarationRefModuleAbsent { reference: _ } =>
+      RunStepTargetCalleeUnconfirmed { reason: concat("the caller module ", caller, " is absent from the resolution context, so its run-step target entry could not be confirmed -- this is NOT evidence the call is not the constructor, so it refuses rather than skips") }
+    DeclarationRefDeclarationAbsent { reference: _ } =>
+      RunStepTargetCalleeUnconfirmed { reason: concat("the caller module ", caller, " declares no ", constructor.constructor_name, " to confirm the call against, so its run-step target entry could not be confirmed") }
+    DeclarationRefFieldAbsent { reference: _ } =>
+      RunStepTargetCalleeUnconfirmed { reason: concat("the run-step target reference in ", caller, " resolved to no field, so its entry could not be confirmed against the constructor") }
   }
 }
 

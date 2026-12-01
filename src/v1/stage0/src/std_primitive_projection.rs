@@ -479,6 +479,439 @@ pub fn primitive_compile_dag_diagnostic_census() -> Rc<PrimitiveIdentity> {
     CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
 }
 
+pub fn primitive_replace() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("replace".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_code_point() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("code_point".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_chars_to_string() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("chars_to_string".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_observed_peak_resident_bytes() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("observed_peak_resident_bytes".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_observed_monotonic_nanos() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("observed_monotonic_nanos".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_observed_thread_cpu_nanos() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("observed_thread_cpu_nanos".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_observed_allocation_available() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("observed_allocation_available".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_observed_allocation_operations() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("observed_allocation_operations".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_observed_allocation_bytes() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("observed_allocation_bytes".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_trace_mark() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("trace_mark".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_discriminant() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("discriminant".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_contiguous_loop_elementwise_kernel() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("contiguous_loop_elementwise_kernel".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_contiguous_loop_elementwise_float_kernel() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("contiguous_loop_elementwise_float_kernel".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_fact_cardinality_decl_facts() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("fact_cardinality_decl_facts".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_doc_graph_orphan_count() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("doc_graph_orphan_count".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_doc_graph_admitted_root_count() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("doc_graph_admitted_root_count".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_doc_graph_dangling_link_count() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("doc_graph_dangling_link_count".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_doc_graph_doc_count() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("doc_graph_doc_count".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_test_migration_debt_module_names() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("test_migration_debt_module_names".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_test_migration_legacy_behavior_ids() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("test_migration_legacy_behavior_ids".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_test_migration_witness_behavior_ids() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("test_migration_witness_behavior_ids".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_test_migration_behavior_discovery_holds() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("test_migration_behavior_discovery_holds".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_inert_carrier_names_live() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("inert_carrier_names_live".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_inert_carrier_declared_count() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("inert_carrier_declared_count".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_complexity_linearity_syntactic_finding_count() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("complexity_linearity_syntactic_finding_count".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_complexity_linearity_wildcard_facts() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("complexity_linearity_wildcard_facts".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_complexity_linearity_syntactic_site_fired() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("complexity_linearity_syntactic_site_fired".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_extdeps_external_authority_facts_for_qualified_name() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("extdeps_external_authority_facts_for_qualified_name".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_extdeps_external_authority_live_clean_tree_holds() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("extdeps_external_authority_live_clean_tree_holds".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_extdeps_external_authority_live_roster_module_count() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("extdeps_external_authority_live_roster_module_count".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_extdeps_shape_transport_policy_facts_for_qualified_name() -> Rc<PrimitiveIdentity>
+{
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("extdeps_shape_transport_policy_facts_for_qualified_name".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_extdeps_qualified_name_resolves_in_derived_module_set() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("extdeps_qualified_name_resolves_in_derived_module_set".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_transport_script_position_facts_for_path() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("transport_script_position_facts_for_path".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_commit_witness_claim_roster_unresolvable_count() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("commit_witness_claim_roster_unresolvable_count".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_commit_witness_claim_pair_resolvable() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("commit_witness_claim_pair_resolvable".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_floor_discovery_source_inventory() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("floor_discovery_source_inventory".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_toolchain_home_interference_probe() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("toolchain_home_interference_probe".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_emit_host_native_cache_evict() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("emit_host_native_cache_evict".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_record_generated_artifact_drift_gate_failure_detail() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("record_generated_artifact_drift_gate_failure_detail".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_record_generated_artifact_drift_gate_clean() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("record_generated_artifact_drift_gate_clean".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_consume_generated_artifact_drift_gate_receipt() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("consume_generated_artifact_drift_gate_receipt".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_compile_dag_multi_module_fixture() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("compile_dag_multi_module_fixture".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_claim_scope_dag_multi_module_fixture() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("claim_scope_dag_multi_module_fixture".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_compile_dag_rust_emit_check() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("compile_dag_rust_emit_check".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_compile_dag_operation_requires() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("compile_dag_operation_requires".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_seed_runner_bool_false_failure_detail() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("seed_runner_bool_false_failure_detail".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_shell_transport_operation_rows() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("shell_transport_operation_rows".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_witness_deferral_freeze_population_census() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("witness_deferral_freeze_population_census".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
 pub fn symbol_lexeme_seam_disposition_note() -> String {
     thread_local! {
         static CACHED: String = {
@@ -648,6 +1081,12 @@ pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
             Rc::new(ProjectionFidelity::HostRealizedSeam),
         ),
         primitive_projection_row(
+            primitive_trim(),
+            "std.host_text".to_string(),
+            "trim".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
             primitive_text_of_chars(),
             "std.host_text".to_string(),
             "text_of_chars".to_string(),
@@ -717,6 +1156,294 @@ pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
             primitive_compile_dag_diagnostic_census(),
             "gunbc.compile_diagnostic_census".to_string(),
             "compile_dag_diagnostic_census".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_replace(),
+            "std.host_text".to_string(),
+            "replace".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_code_point(),
+            "std.host_text".to_string(),
+            "code_point".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_chars_to_string(),
+            "std.host_text".to_string(),
+            "chars_to_string".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_observed_peak_resident_bytes(),
+            "std.realization_measurement".to_string(),
+            "observed_peak_resident_bytes".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_observed_monotonic_nanos(),
+            "std.realization_measurement".to_string(),
+            "observed_monotonic_nanos".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_observed_thread_cpu_nanos(),
+            "std.realization_measurement".to_string(),
+            "observed_thread_cpu_nanos".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_observed_allocation_available(),
+            "std.realization_measurement".to_string(),
+            "observed_allocation_available".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_observed_allocation_operations(),
+            "std.realization_measurement".to_string(),
+            "observed_allocation_operations".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_observed_allocation_bytes(),
+            "std.realization_measurement".to_string(),
+            "observed_allocation_bytes".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_trace_mark(),
+            "std.realization_measurement".to_string(),
+            "trace_mark".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_discriminant(),
+            "std.reflection".to_string(),
+            "discriminant".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_contiguous_loop_elementwise_kernel(),
+            "extdeps.languages.simd.kernel".to_string(),
+            "contiguous_loop_elementwise_kernel".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_contiguous_loop_elementwise_float_kernel(),
+            "extdeps.languages.simd.kernel".to_string(),
+            "contiguous_loop_elementwise_float_kernel".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_fact_cardinality_decl_facts(),
+            "v2.lens.fact_cardinality".to_string(),
+            "fact_cardinality_decl_facts".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_doc_graph_orphan_count(),
+            "v2.lens.doc_reachability".to_string(),
+            "doc_graph_orphan_count".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_doc_graph_admitted_root_count(),
+            "v2.lens.doc_reachability".to_string(),
+            "doc_graph_admitted_root_count".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_doc_graph_dangling_link_count(),
+            "v2.lens.doc_reachability".to_string(),
+            "doc_graph_dangling_link_count".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_doc_graph_doc_count(),
+            "v2.lens.doc_reachability".to_string(),
+            "doc_graph_doc_count".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_test_migration_debt_module_names(),
+            "v2.lens.test_migration_debt".to_string(),
+            "test_migration_debt_module_names".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_test_migration_legacy_behavior_ids(),
+            "v2.lens.test_migration_debt".to_string(),
+            "test_migration_legacy_behavior_ids".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_test_migration_witness_behavior_ids(),
+            "v2.lens.test_migration_debt".to_string(),
+            "test_migration_witness_behavior_ids".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_test_migration_behavior_discovery_holds(),
+            "v2.lens.test_migration_debt".to_string(),
+            "test_migration_behavior_discovery_holds".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_inert_carrier_names_live(),
+            "v2.lens.inert_carrier".to_string(),
+            "inert_carrier_names_live".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_inert_carrier_declared_count(),
+            "v2.lens.inert_carrier".to_string(),
+            "inert_carrier_declared_count".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_complexity_linearity_syntactic_finding_count(),
+            "v2.lens.complexity_linearity_audit".to_string(),
+            "complexity_linearity_syntactic_finding_count".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_complexity_linearity_wildcard_facts(),
+            "v2.lens.complexity_linearity_audit".to_string(),
+            "complexity_linearity_wildcard_facts".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_complexity_linearity_syntactic_site_fired(),
+            "v2.lens.complexity_linearity_audit".to_string(),
+            "complexity_linearity_syntactic_site_fired".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_extdeps_external_authority_facts_for_qualified_name(),
+            "v2.lens.mandatory_tag.corpus_scan".to_string(),
+            "extdeps_external_authority_facts_for_qualified_name".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_extdeps_external_authority_live_clean_tree_holds(),
+            "v2.lens.mandatory_tag.corpus_scan".to_string(),
+            "extdeps_external_authority_live_clean_tree_holds".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_extdeps_external_authority_live_roster_module_count(),
+            "v2.lens.mandatory_tag.corpus_scan".to_string(),
+            "extdeps_external_authority_live_roster_module_count".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_extdeps_shape_transport_policy_facts_for_qualified_name(),
+            "v2.lens.extdeps_shape_transport_policy".to_string(),
+            "extdeps_shape_transport_policy_facts_for_qualified_name".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_extdeps_qualified_name_resolves_in_derived_module_set(),
+            "v2.lens.extdeps_shape_transport_policy".to_string(),
+            "extdeps_qualified_name_resolves_in_derived_module_set".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_transport_script_position_facts_for_path(),
+            "v2.lens.host_language_transport_script".to_string(),
+            "transport_script_position_facts_for_path".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_commit_witness_claim_roster_unresolvable_count(),
+            "v2.workflow.commit_witness_claim_roster".to_string(),
+            "commit_witness_claim_roster_unresolvable_count".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_commit_witness_claim_pair_resolvable(),
+            "v2.workflow.commit_witness_claim_roster".to_string(),
+            "commit_witness_claim_pair_resolvable".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_floor_discovery_source_inventory(),
+            "v2.workflow.floor_discovery_producer".to_string(),
+            "floor_discovery_source_inventory".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_toolchain_home_interference_probe(),
+            "v2.extdeps.toolchain_interference".to_string(),
+            "toolchain_home_interference_probe".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_emit_host_native_cache_evict(),
+            "extdeps.realization.emit_on_demand_host".to_string(),
+            "emit_host_native_cache_evict".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_record_generated_artifact_drift_gate_failure_detail(),
+            "gunbc.instruments.generated_artifact_gate".to_string(),
+            "record_generated_artifact_drift_gate_failure_detail".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_record_generated_artifact_drift_gate_clean(),
+            "gunbc.instruments.generated_artifact_gate".to_string(),
+            "record_generated_artifact_drift_gate_clean".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_consume_generated_artifact_drift_gate_receipt(),
+            "gunbc.instruments.generated_artifact_gate".to_string(),
+            "consume_generated_artifact_drift_gate_receipt".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_compile_dag_multi_module_fixture(),
+            "gunbc.instruments.multi_module_compile_fixture".to_string(),
+            "compile_dag_multi_module_fixture".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_claim_scope_dag_multi_module_fixture(),
+            "gunbc.instruments.multi_module_compile_fixture".to_string(),
+            "claim_scope_dag_multi_module_fixture".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_compile_dag_rust_emit_check(),
+            "gunbc.compile_diagnostic_census".to_string(),
+            "compile_dag_rust_emit_check".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_compile_dag_operation_requires(),
+            "gunbc.compile_diagnostic_census".to_string(),
+            "compile_dag_operation_requires".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_seed_runner_bool_false_failure_detail(),
+            "gunbc.compile_diagnostic_census".to_string(),
+            "seed_runner_bool_false_failure_detail".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_shell_transport_operation_rows(),
+            "gunbc.compile_diagnostic_census".to_string(),
+            "shell_transport_operation_rows".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_witness_deferral_freeze_population_census(),
+            "gunbc.instruments.witness_deferral_freeze_population".to_string(),
+            "witness_deferral_freeze_population_census".to_string(),
             Rc::new(ProjectionFidelity::HostRealizedSeam),
         ),
         primitive_projection_row(

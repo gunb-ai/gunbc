@@ -1,0 +1,33 @@
+module gunbc.recurring_failure_mode.dangling_git_pointer_taken_as_a_checkout
+
+import std.types { NonEmptyStr }
+import std.decl_ref { DeclarationRef, decl_ref }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data dangling_git_pointer_taken_as_a_checkout: RecurringFailureMode = RecurringFailureMode {
+  identity: "dangling_git_pointer_taken_as_a_checkout" as NonEmptyStr,
+
+  rung: RungRead { found_at: FoundBelowTheLadder, standing: BelowCeiling { current: FoundBelowTheLadder, ceiling: StructurallyGuaranteed, blocker: ClimbableButUnbuilt, trigger_capability: "the capability of admitting a workspace root only through a repository that resolves or a root declared at spawn with its own evidence, so that a `.git` entry naming no repository cannot stand for a checkout on any route the seed resolves a root by" } },
+
+  receipts: [
+    "**a dangling git pointer taken as a checkout** (a tree that holds a `.git` entry naming a repository that is not there -- a git worktree's `.git` FILE, `gitdir: <host path>`, carried into a place where that path does not resolve -- is admitted as a git checkout by a resolver that tests only whether `.git` EXISTS, so the tree is treated as a repository's working copy while nothing about the repository can be read).",
+
+    "INVALID STATE: a workspace root admitted on the presence of a `.git` entry whose gitdir does not resolve. The seed's walk in v1_compiler.cli_run workspace_root_resolve returns the first ancestor where `.git` exists, file or directory, without resolving it; try_resolve_process_workspace_root then falls back to an ancestor walk for Cargo.toml plus dag/ when `git rev-parse` fails, so neither resolver refuses a pointer to nothing.",
+
+    "HARM: silent. The root is right by accident whenever the tree happens to be the one the pointer was written for, and every git-derived fact a later step reads off that root -- a revision, a diff base, a tracked set -- is unavailable or comes from wherever the pointer does resolve. The refusal the resolver was written to give ('is not inside a git checkout') is the one that does not fire.",
+
+    "SPECIMEN (2026-11-30, the PR-2 dedicated-kernel route). The provider imaged the guest's source drive straight from the attempt's checkout (gunbc.compute.work_provider_local compute_vm_stage_inputs), a `git worktree add` directory, so the drive carried a `.git` file naming a gitdir under the host's repository, which the guest cannot see. Measured on a local guest: `gunbc test` over a drive with NO `.git` panics in workspace_root_resolve ('/run/gunbc/input/src is not inside a git checkout'). DISCRIMINATOR, the dangling-pointer fixture: the same drive with one file added, `.git` containing `gitdir: /nonexistent/gitdir/of/a/host/repository`. Measured on the same local guest, same seed binary: the walk admitted the tree, and `gunbc test` ran the fixture claim to its own verdict (HELD, guest exit 0) with no repository behind the pointer. The admission is exactly as silent as the refusal is loud.",
+
+    "REPAIR FOR THE VM ROUTE (PR-2): the source drive is staged from `git archive` of the attempt's commit, unpacked into a directory of its own (compute_vm_source_tree), so it holds the tracked tree and has no constructor for a `.git` entry; test.claim.compute.vm_wet_witness the_dedicated_kernels_source_drive_is_the_commits_tree_and_carries_no_git_link stages from a checkout that has a `.git` and asserts the tree has none. That removes this route's instance. It does not touch the resolver, so the class stands for every other tree a `.git` file is copied into: a copied worktree, a tarred checkout, a container layer.",
+
+    "RUNG: found BELOW the ladder -- the wrong admission is silent and no typed refusal fires. CEILING 3, structurally guaranteed: whether a gitdir resolves is decidable at the resolver from the filesystem it already reads, and a root received at spawn is already a separate, declared arm (gunbc.cli_run_workspace_root_scaffold gunbc_workspace_root_env_name). NEXT-RUNG TRIGGER: the capability named in this row's standing, built as a resolver that follows the pointer and refuses, typed, when it names no repository; its control is the dangling-pointer fixture above going from admitted to refused, with a real worktree still admitted.",
+  ],
+
+  evidence: [
+    decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_vm_source_tree"),
+    decl_ref(module_path: "test.claim.compute.vm_wet_witness", decl_name: "the_dedicated_kernels_source_drive_is_the_commits_tree_and_carries_no_git_link"),
+    decl_ref(module_path: "gunbc.cli_run_workspace_root_scaffold", decl_name: "gunbc_workspace_root_env_name"),
+  ],
+}

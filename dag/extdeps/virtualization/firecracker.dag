@@ -4,6 +4,8 @@ import extdeps.exec.program { uncataloged_program }
 
 import extdeps.exec.command { ArgvCommand, argv_command }
 import std.types { String, NonEmptyStr, Int, Bool, List, FilePath }
+import std.optional { Present, Absent }
+import extdeps.toolchain.types { Architecture, X86_64, Aarch64 }
 import std.disposition { Disposition, Terminal }
 import std.measure { ByteSize, byte_size, HardwareThreadCount, hardware_thread_count, hardware_thread_count_value }
 import std.filesystem { path_basename }
@@ -163,6 +165,17 @@ data firecracker_ci_smoke_rootfs_url_x86_64: String = "https://s3.amazonaws.com/
 type FirecrackerArch
   = FirecrackerX86_64
   | FirecrackerAarch64
+
+// THE GUEST ARCHITECTURE A HOST'S MACHINE ARCHITECTURE BOOTS, OR NONE. Firecracker runs a guest of the host's own
+// architecture under KVM, never another, so the host's architecture (extdeps.tools.uname, read on the host) is the
+// only input; every architecture outside the closed set above has no Firecracker build and is Absent.
+fn firecracker_arch_of(arch: Architecture) -> FirecrackerArch? {
+  match arch {
+    X86_64 => Present { value: FirecrackerX86_64 }
+    Aarch64 => Present { value: FirecrackerAarch64 }
+    _ => none
+  }
+}
 
 fn firecracker_arch_label(a: FirecrackerArch) -> String {
   match a {

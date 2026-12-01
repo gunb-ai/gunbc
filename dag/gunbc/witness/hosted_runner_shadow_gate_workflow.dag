@@ -115,6 +115,48 @@ data shadow_gate_dissolution: DissolutionCondition = unbound_dissolution(descrip
 data shadow_gate_job_id: String = "remote-build-shadow"
 data shadow_gate_timeout_minutes: Int = 30
 
+// THE JOB'S BUDGET, SPLIT ONCE AMONG ITS STEPS. A remote-build client whose request leg overran waits on the same
+// host for the work's stored result, inside the seat's term (gunbc.compute.remote_build_client
+// remote_build_reattach_window) -- far longer than this job lives. Unbounded, a remote step would be killed by the
+// job timeout mid-wait and leave no receipt, where it used to receive a typed outcome-unknown. A bound measured
+// against the JOB's timeout does not close that, because several steps share one job and none of them can see what
+// the earlier ones spent. So the job's timeout is SPLIT: every step carries its own timeout-minutes from the rows
+// below, the shares sum to no more than the job's timeout (claimed, with a red where a share is raised past it),
+// and each remote step's client is handed a wait bound derived from its OWN share. A step's bound is then sound by
+// construction and depends on no earlier step's elapsed time. The WIF auth step's share is not restated here: it
+// is the auxiliary-step timeout its own authority sets (gunbc.fleet.fleet_workflow_steps
+// gunbc_ci_aux_step_timeout_minutes), and the claim reads it off the emitted job.
+//
+// The prelude shares sit above what the steps were read to take on the dispatched runs (45774944663, 45013976820,
+// 45008834135: checkout about 10 s, build 4 to 6 min, credential fetch under 1 s, tailnet join under 10 s).
+data shadow_gate_checkout_share_minutes: Int = 2
+data shadow_gate_build_share_minutes: Int = 10
+data shadow_gate_credentials_fetch_share_minutes: Int = 1
+data shadow_gate_tailnet_join_share_minutes: Int = 2
+// What is left after the prelude, divided among the remote steps (the plumbing proof plus one per gate row) and
+// rounded down. A gate row added without a matching change here fails the sum claim rather than overrunning the job.
+data shadow_gate_remote_step_share_minutes: Int = 3
+
+// WHAT A REMOTE STEP SPENDS OUTSIDE THE CLIENT'S WAIT. Before the client reads its clock it resolves its own entry
+// closure (run 45774944663, on this runner image: resolve_entry_graph_inclusive ms=68193 over 906 files); after its
+// wait ends it writes the receipt and exits, and the step cats it. The wait bound is the step's share less both.
+data shadow_gate_client_start_allowance_seconds: Int = 90
+data shadow_gate_receipt_write_margin_seconds: Int = 60
+
+fn shadow_gate_client_wait_bound_seconds() -> Int {
+  shadow_gate_remote_step_share_minutes * 60 - shadow_gate_client_start_allowance_seconds - shadow_gate_receipt_write_margin_seconds
+}
+
+// WHAT THIS SPLIT CANNOT HOLD AT A 30-MINUTE JOB, stated rather than hidden: one remote-build attempt is a probe leg
+// plus a request leg (gunbc.fleet.fleet_known_hosts_anchor remote_build_step_budget), far more than a remote step's
+// share, so the client refuses each operation up front -- typed, nothing sent, the receipt saying the caller's
+// bound could not hold one attempt (gunbc.compute.remote_build_client remote_build_walk_refusal). No step is killed
+// without a receipt, and no step completes a remote build either. Holding one attempt per remote step needs the
+// job's timeout raised, which is a CI budget change and the operator's decision, not this authority's.
+fn shadow_gate_wait_bound_arg() -> String {
+  concat(" --arg wait_bound=", int_to_decimal_string(value: shadow_gate_client_wait_bound_seconds()))
+}
+
 // ── THE TRIGGERS ─────────────────────────────────────────────────────────────────────────────────
 //
 // pull_request (same-repo only, since forks receive no secrets), merge_group, and
@@ -314,7 +356,7 @@ fn shadow_gate_tailscale_join_step() -> Step {
     env: none,
     if_condition: none,
     continue_on_error: none,
-    timeout_minutes: none
+    timeout_minutes: Present { value: shadow_gate_tailnet_join_share_minutes }
   }
 }
 
@@ -405,7 +447,7 @@ fn shadow_gate_ci_credentials_fetch_step() -> Step {
     ] },
     if_condition: none,
     continue_on_error: none,
-    timeout_minutes: none,
+    timeout_minutes: Present { value: shadow_gate_credentials_fetch_share_minutes },
   }
 }
 
@@ -505,7 +547,7 @@ fn shadow_gate_remote_build_step() -> Step {
     ] },
     if_condition: none,
     continue_on_error: none,
-    timeout_minutes: none
+    timeout_minutes: Present { value: shadow_gate_remote_step_share_minutes }
   }
 }
 // THE PLUMBING PROOF'S COMMAND, one place: when the roster names a host, the client invocation
@@ -526,7 +568,7 @@ fn shadow_gate_plumbing_proof_run() -> String {
       join([
         "set -euo pipefail",
         "echo '--- remote gate step ---'",
-        concat(concat(concat(concat(concat(concat(concat(concat(concat(shadow_gate_gunbc_binary, concat(" run ", shadow_gate_source_root_args)), " --entry dag/gunbc/compute/remote_build_client.dag --function remote_test_cli --arg worktree=$PWD --arg pattern=\"${"), shadow_gate_pattern_env), ":-"), shadow_gate_plumbing_proof_pattern), "}\" --arg host="), _host), " --arg receipt_path=/tmp/shadow-gate-receipt-plumbing-proof.json --arg identity_file="), shadow_gate_ci_ssh_key_file),
+        concat(concat(concat(concat(concat(concat(concat(concat(concat(shadow_gate_gunbc_binary, concat(" run ", shadow_gate_source_root_args)), " --entry dag/gunbc/compute/remote_build_client.dag --function remote_test_cli --arg worktree=$PWD --arg pattern=\"${"), shadow_gate_pattern_env), ":-"), shadow_gate_plumbing_proof_pattern), "}\" --arg host="), _host), " --arg receipt_path=/tmp/shadow-gate-receipt-plumbing-proof.json --arg identity_file="), concat(shadow_gate_ci_ssh_key_file, shadow_gate_wait_bound_arg())),
         "cat /tmp/shadow-gate-receipt-plumbing-proof.json",
       ], " && ")
   }
@@ -565,7 +607,7 @@ fn shadow_gate_remote_gate_step(row: EmittedSubjectBuildRow) -> Step {
       join([
         "set -uo pipefail",
         "rc=0",
-        concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(shadow_gate_gunbc_binary, concat(" run ", shadow_gate_source_root_args)), " --entry dag/gunbc/compute/remote_build_client.dag --function remote_gate_cli --arg worktree=$GITHUB_WORKSPACE --arg label='"), label_text), "' --arg host="), host), " --arg receipt_path=\"$RUNNER_TEMP/gate-"), row.step_id), ".json\" --arg identity_file="), shadow_gate_ci_ssh_key_file), " || rc=$?"),
+        concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(shadow_gate_gunbc_binary, concat(" run ", shadow_gate_source_root_args)), " --entry dag/gunbc/compute/remote_build_client.dag --function remote_gate_cli --arg worktree=$GITHUB_WORKSPACE --arg label='"), label_text), "' --arg host="), host), " --arg receipt_path=\"$RUNNER_TEMP/gate-"), row.step_id), ".json\" --arg identity_file="), concat(shadow_gate_ci_ssh_key_file, shadow_gate_wait_bound_arg())), " || rc=$?"),
         concat(concat("cat \"$RUNNER_TEMP/gate-", row.step_id), ".json\" || true"),
         "case \"$rc\" in",
         "  0) exit 0;;",
@@ -584,7 +626,7 @@ fn shadow_gate_remote_gate_step(row: EmittedSubjectBuildRow) -> Step {
     env: none,
     if_condition: none,
     continue_on_error: none,
-    timeout_minutes: none
+    timeout_minutes: Present { value: shadow_gate_remote_step_share_minutes }
   }
 }
 
@@ -622,7 +664,7 @@ fn shadow_gate_checkout_step() -> Step {
     env: none,
     if_condition: none,
     continue_on_error: none,
-    timeout_minutes: none
+    timeout_minutes: Present { value: shadow_gate_checkout_share_minutes }
   }
 }
 
@@ -636,7 +678,7 @@ fn shadow_gate_build_step() -> Step {
     env: none,
     if_condition: none,
     continue_on_error: none,
-    timeout_minutes: none
+    timeout_minutes: Present { value: shadow_gate_build_share_minutes }
   }
 }
 

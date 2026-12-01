@@ -121,6 +121,8 @@ import std.materialization_ladder { DemandNature, PureComputation, IdempotentEff
 // work vocabulary (the exact tree, the operation, the observed execution identity) has ONE home,
 // gunbc.compute.work_request, and restating it here would fork it. That module imports nothing that
 // reaches this one, so the edge is acyclic, which is the import graph's only law (gunbc.design_argument::single_authority).
+import product.fabric.isolation { IsolationProfile }
+import product.fabric.work { isolation_material }
 import gunbc.compute.work_request {
   WorkSubject, AdmittedToolchain, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, TestGateSubject, WorkToolchainIdentity,
   GunbcBinary, GunbcDriver, gunbc_binary_name,
@@ -180,7 +182,7 @@ type ArtifactRequest
   | NativeCompilerArtifactRequest { generation: PreMaterializationIdentity }
   | UniverseArtifactRequest { tested_tree_identity: ContentHash, route_binary: DeclaredInput }
   | NativeModuleVerdictBundleRequest(NativeModuleVerdictBundleSubject)
-  | ComputeWorkRequest { subject: WorkSubject, operation: WorkOperation, toolchain: AdmittedToolchain }
+  | ComputeWorkRequest { subject: WorkSubject, operation: WorkOperation, toolchain: AdmittedToolchain, isolation: IsolationProfile }
   | FabricBlobRequest { address: FabricBlobAddress }
 
 // THE NATIVE ROUTE'S THREE REQUEST FAMILIES (operator rulings 2026-09-11: the replacement native CI
@@ -429,7 +431,7 @@ fn request_evaluation_bucket(identity: EvaluationIdentity, req: ArtifactRequest)
     native_compiler: g => evaluation_identity_index_bucket(evaluation: identity),
     universe: (tt, rb) => evaluation_identity_index_bucket(evaluation: identity),
     module_verdict_bundle: s => evaluation_identity_index_bucket(evaluation: identity),
-    compute_work: (sj, op, tc) => evaluation_identity_index_bucket(evaluation: identity),
+    compute_work: (sj, op, tc, iso) => evaluation_identity_index_bucket(evaluation: identity),
     fabric_blob: a => evaluation_identity_index_bucket(evaluation: identity)
   )
 }
@@ -520,7 +522,7 @@ fn request_git_object_rows(req: ArtifactRequest) -> List<EvaluationIdentityCompo
     native_compiler: g => [],
     universe: (tt, rb) => [],
     module_verdict_bundle: s => [],
-    compute_work: (sj, op, tc) => [
+    compute_work: (sj, op, tc, iso) => [
       EvaluationIdentityComponentRow { ref: compute_work_provider_revision_ref, component: git_object_identity_component(oid: tc.observed.provider_revision) }
     ],
     fabric_blob: a => []
@@ -1046,7 +1048,8 @@ fn compute_work_demand_nature(operation: WorkOperation) -> DemandNature {
 fn compute_work_judgment_contract(
   subject: WorkSubject,
   operation: WorkOperation,
-  toolchain: AdmittedToolchain
+  toolchain: AdmittedToolchain,
+  isolation: IsolationProfile
 ) -> JudgmentContract {
   JudgmentContract {
     demand_identity: DemandIdentity {
@@ -1064,7 +1067,15 @@ fn compute_work_judgment_contract(
         DeclaredInput { ref: "compute_work.execution.target_triple", component: identity_text_component(content: toolchain.observed.target_triple) },
         DeclaredInput { ref: "compute_work.execution.cargo_version", component: identity_text_component(content: toolchain.observed.cargo_version) },
         DeclaredInput { ref: "compute_work.execution.cache_release", component: identity_text_component(content: toolchain.observed.cache_release) },
-        DeclaredInput { ref: compute_work_provider_revision_ref, component: git_object_identity_component(oid: toolchain.observed.provider_revision) }
+        DeclaredInput { ref: compute_work_provider_revision_ref, component: git_object_identity_component(oid: toolchain.observed.provider_revision) },
+        // THE ISOLATION THE WORK REQUIRES IS A SEMANTIC INPUT OF ITS RESULT, as product.fabric.work's identity already
+        // says of ExecutionRequirements (isolation_material, the same encoding). A build inside a dedicated kernel and the
+        // same build on the shared OS are two answers, so they are two keys: a dedicated-kernel request never attaches
+        // to a record a shared-OS seat produced. The encoding is total over every profile, an empty one included.
+        // ONE-TIME COLD REKEY: every compute record committed before this input was declared is keyed without it, so
+        // no request reads it again; those records are unreachable, not wrong, and the store's per-family byte budget
+        // (LocalStoreFamilyBudget, LeastRecentlyUsed) is what bounds how long they occupy it.
+        DeclaredInput { ref: "compute_work.requirement.isolation", component: identity_text_component(content: isolation_material(profile: isolation) as String) }
       ]
     },
     result: ResultContract {
@@ -1136,7 +1147,7 @@ fn request_fold<T>(
   native_compiler: fn(PreMaterializationIdentity) -> T,
   universe: fn(ContentHash, DeclaredInput) -> T,
   module_verdict_bundle: fn(NativeModuleVerdictBundleSubject) -> T,
-  compute_work: fn(WorkSubject, WorkOperation, AdmittedToolchain) -> T,
+  compute_work: fn(WorkSubject, WorkOperation, AdmittedToolchain, IsolationProfile) -> T,
   fabric_blob: fn(FabricBlobAddress) -> T
 ) -> T {
   match req {
@@ -1148,7 +1159,7 @@ fn request_fold<T>(
     NativeCompilerArtifactRequest { generation: g } => native_compiler(g)
     UniverseArtifactRequest { tested_tree_identity: tt, route_binary: rb } => universe(tt, rb)
     NativeModuleVerdictBundleRequest(subject) => module_verdict_bundle(subject)
-    ComputeWorkRequest { subject: sj, operation: op, toolchain: tc } => compute_work(sj, op, tc)
+    ComputeWorkRequest { subject: sj, operation: op, toolchain: tc, isolation: iso } => compute_work(sj, op, tc, iso)
     FabricBlobRequest { address: a } => fabric_blob(a)
   }
 }

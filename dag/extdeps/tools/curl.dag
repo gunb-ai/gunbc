@@ -1,7 +1,14 @@
 module extdeps.tools.curl
 
 import std.optional { Absent, Present }
+import std.nat { Nat }
+import std.decl_ref { decl_ref }
 import extdeps.exec.program { ProgramIdentity, cataloged_program }
+import extdeps.posix.utility_syntax { separate_option_argument, short_option_prefix }
+import extdeps.tools.curl_options {
+  curl_manual, curl_fail_silent_location_flag, curl_fail_silent_show_error_location_flag,
+  curl_fail_location_flag, curl_output_option, curl_retry_option, curl_url_option,
+}
 
 import std.types { String, NonEmptyStr, Bool, List, FilePath, Int, HttpStatus, http_status_of, Unit }
 import std.algebra { trim, Less, Equal, Greater, length, list_push }
@@ -10,18 +17,18 @@ import std.measure { Second, second, second_count, Microsecond, microsecond, mic
 import extdeps.version.semver { SemVerVersion, semver_compare, semver_core_of_dotted, semver_minimum_of_constraint }
 import std.checked_arithmetic { checked_int_to_nat }
 import extdeps.version { VersionConstraint }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 import extdeps.object_storage { ObjectEntityTag, ObjectPutPrecondition, PutUnconditional, PutIfAbsent, PutIfMatch }
 import extdeps.exec.command { ArgvCommand, argv_command }
 import extdeps.tools { CliTool, SourceApt }
 import extdeps.package_managers.apt { apt_bin_dir, package_curl }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
-    locator: "curl.se/docs/manpage.html"
-  }
+data extdeps_external_authority_anchor: ExternalAuthority = curl_manual
+
+data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef { declaration: decl_ref(module_path: "extdeps.tools.curl", decl_name: "curl_program") },
+  first_citation: curl_manual,
+  further_citations: [],
 }
 
 data curl_pinned_version: VersionConstraint = ">= 7.68"
@@ -98,8 +105,29 @@ fn curl_cacert_get_with_header_file_command(url: String, ca_file: String, header
   ])
 }
 
+type CurlFileDownloadMode
+  = CurlQuietDownload
+  | CurlDownloadShowingErrors
+  | CurlRetryingDownload { retries: Nat }
+
+fn curl_file_download_command(url: String, destination: String, mode: CurlFileDownloadMode) -> ArgvCommand {
+  let output = separate_option_argument(option: curl_output_option, argument: destination)
+  let source = if starts_with(s: url, prefix: short_option_prefix) {
+    separate_option_argument(option: curl_url_option, argument: url)
+  } else { [url] }
+  let arguments = match mode {
+    CurlQuietDownload => concat([curl_fail_silent_location_flag.spelling as String], concat(output, source))
+    CurlDownloadShowingErrors => concat([curl_fail_silent_show_error_location_flag.spelling as String], concat(source, output))
+    CurlRetryingDownload { retries: n } => concat(
+      [curl_fail_location_flag.spelling as String],
+      concat(separate_option_argument(option: curl_retry_option, argument: to_string(n)), concat(output, source)),
+    )
+  }
+  argv_command(program: curl_program(), arguments: arguments)
+}
+
 fn curl_download_command(url: String, destination: String) -> ArgvCommand {
-  argv_command(program: curl_program(), arguments: ["-fsL", "-o", destination, url])
+  curl_file_download_command(url: url, destination: destination, mode: CurlQuietDownload)
 }
 
 // THE BMCWEB SESSION LOGIN the srv3 install path runs (gunbc.host.host_effect_realize

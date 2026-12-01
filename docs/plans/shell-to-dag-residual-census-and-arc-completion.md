@@ -58,6 +58,8 @@ The July §4 snapshot missed later `package_delivery`, `codex_app_server_press` 
 
 ### Obligations across lanes
 
+As a CLI-backed site is next changed, keep each option with the program that reads it. For example, `sudo` owns its elevation options and carries the child command to the execution boundary. A caller of `find` can supply a typed predicate for ownership or permissions. Check that a dash-leading path arrives as one operand and that an option from another tool is refused. Keep these checks with the individual wrapper or operation. The extdeps preflight covers the external tool’s grammar. The claim-execution plan covers options that gunbc itself accepts. [sudo builder](../../dag/extdeps/sudo/elevation.dag) · [find probe](../../dag/extdeps/tools/findutils.dag) · [Extdeps preflight](../../dag/gunbc/plans/extdeps_modeling_preflight.dag) · [Claim execution](../../dag/gunbc/plans/claim_execution_consolidation.dag)
+
 CLI lane owes a negative falsifier proving a Redfish/REST path reaches no JqInvocation, CliSurface, ProcessArgvExpansion or shell target, and its scoped supersession statement: argv ceases to be terminal authority only inside CLI-backed handlers. This does not replace domain effects, typed extdeps, host routing or native realizations. gunbc.design_argument::single_authority already owns the interface/realization/policy split; no extra authority paragraph is needed. Existing `retained_runtime`/`retained_srvn` populations and host-effect completion require their own closeout; dated census counts do not discharge them.
 
 ## 1. Residual-shell census (dated observations and retained obligations)

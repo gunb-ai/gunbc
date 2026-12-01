@@ -65,7 +65,8 @@ import v2.std.node { symbol_intern_lexeme }
 // makes the two concerns separable (gunbc.design_argument::single_authority).
 
 import std.types { String, NonEmptyStr, Port, List, FilePath, Int }
-import std.algebra { string_concat_join, length }
+import std.algebra { length }
+import std.host_text { concat_separated }
 import std.content_hash { sha256_hex_of_text }
 import std.nat { Nat, NatDivisionByZero, NatQuotientRemainder, nat_div_rem }
 import std.optional { Absent, Optional, Present }
@@ -2207,7 +2208,7 @@ fn srv1_replica_engine_args_host_path(replica: Srv1ServingReplicaSpec) -> NonEmp
 fn srv1_replica_engine_args_body(config: Srv1LaunchConfig) -> Outcome<String> {
   bind_outcome(
     o: srv1_boot_bytes_check(config: config),
-    f: _ => outcome_accepted(value: string_concat_join(srv1_replica_engine_argv(config: config) as List<String>, "\n"))
+    f: _ => outcome_accepted(value: concat_separated(srv1_replica_engine_argv(config: config) as List<String>, "\n"))
   )
 }
 
@@ -2761,7 +2762,7 @@ fn srv1_replica_docker_argv(replica: Srv1ServingReplicaSpec, config: Srv1LaunchC
     f: script => outcome_accepted(
       value: concat(
         concat(concat(identity, published), mounted),
-        concat(entered, [string_concat_join(script, "\n")])
+        concat(entered, [concat_separated(script, "\n")])
       )
     )
   )
@@ -3059,7 +3060,7 @@ fn srv1_launcher_started_echo(
   config: Srv1LaunchConfig
 ) -> Outcome<Node> {
   let site = "launcher started echo"
-  let message = string_concat_join(
+  let message = concat_separated(
     [
       "lil-replica: started " as String,
       replica.container_name as String,
@@ -3146,7 +3147,7 @@ fn srv1_replica_launcher_lines(replicas: List<Srv1ServingReplicaSpec>, config: S
 // config that breaks the tier contract; splitting the two is what lets a control read the bytes of an admitted
 // config without going through the refusal again.
 fn srv1_replica_launcher_lines_body(replicas: List<Srv1ServingReplicaSpec>, config: Srv1LaunchConfig) -> Outcome<List<String>> {
-  let known = string_concat_join(map(replicas, r => to_string(r.index)) as List<String>, " ")
+  let known = concat_separated(map(replicas, r => to_string(r.index)) as List<String>, " ")
   // The header is the file's own explanation of what it is, emitted through the comment
   // row rather than written into the file by whoever last rendered it.
   let header = srv1_bash_lines(
@@ -3316,7 +3317,7 @@ fn srv1_replica_launcher_lines_body(replicas: List<Srv1ServingReplicaSpec>, conf
 fn srv1_render_replica_launcher() -> Outcome<String> {
   bind_outcome(
     o: srv1_replica_launcher_lines(replicas: srv1_serving_replica_roster, config: srv1_admitted_launch_config),
-    f: lines => outcome_accepted(value: concat(string_concat_join(lines, "\n"), "\n"))
+    f: lines => outcome_accepted(value: concat(concat_separated(lines, "\n"), "\n"))
   )
 }
 
@@ -3396,7 +3397,7 @@ data srv1_replica_helper_replacement_lines: List<String> = [
 
 fn srv1_replica_helper_name_table_line(replicas: List<Srv1ServingReplicaSpec>) -> String {
   let arms = map(replicas, r => concat(concat(to_string(r.index), ") NAME="), r.container_name))
-  let joined = string_concat_join(arms, " ;; ")
+  let joined = concat_separated(arms, " ;; ")
   let head = concat("case $IDX in ", joined)
   concat(head, " ;; *) echo \"unknown GPU index $IDX\" >&2; exit 2 ;; esac")
 }
@@ -3436,7 +3437,7 @@ fn srv1_replica_helper_lines(replicas: List<Srv1ServingReplicaSpec>) -> List<Str
 }
 
 fn srv1_render_replica_helper() -> String {
-  concat(string_concat_join(srv1_replica_helper_lines(replicas: srv1_serving_replica_roster), "\n"), "\n")
+  concat(concat_separated(srv1_replica_helper_lines(replicas: srv1_serving_replica_roster), "\n"), "\n")
 }
 
 fn srv1_render_replica_helper_sha256() -> String {

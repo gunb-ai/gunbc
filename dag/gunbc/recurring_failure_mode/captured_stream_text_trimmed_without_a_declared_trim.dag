@@ -1,0 +1,35 @@
+module gunbc.recurring_failure_mode.captured_stream_text_trimmed_without_a_declared_trim
+
+import std.types { NonEmptyStr }
+import std.decl_ref { decl_ref }
+import gunbc.recurring_failure_mode { RecurringFailureMode, RungRead, FoundOnRung, BelowCeiling }
+import gunbc.guarantee_rung { Mitigatable, StructurallyImpossible }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data captured_stream_text_trimmed_without_a_declared_trim: RecurringFailureMode = RecurringFailureMode {
+  identity: "captured_stream_text_trimmed_without_a_declared_trim" as NonEmptyStr,
+
+  // FOUND MITIGATED: the one live instance failed closed (a readback step refused) and wrote nothing wrong.
+  // The ceiling is construction: once the captured text either IS the stream's bytes or is a type that says
+  // it was trimmed, a comparison of trimmed text against intended bytes has no constructor.
+  rung: RungRead { found_at: FoundOnRung { rung: Mitigatable }, standing: BelowCeiling { current: FoundOnRung { rung: Mitigatable }, ceiling: StructurallyImpossible, blocker: ClimbableButUnbuilt, trigger_capability: "captured stream text carries its bytes exactly, or the operation's declared result type states the trim" } },
+
+  receipts: [
+    "INVALID STATE: a `transport shell` operation's `stdout`/`stderr` field is declared `String from \"stdout\"`, and a consumer reads it as the stream's bytes, but the seed's sink hands back the stream with its trailing whitespace removed (bounded_shell_host_drain CapturedStreamEvidence::from_observation stores retained_utf8_lossy_trimmed, which is from_utf8_lossy(..).trim_end()). Nothing in the operation's declaration or result type says so.",
+
+    "HARM: a byte comparison against a captured stream is wrong for any content ending in whitespace. Comparing the trimmed text to the intended bytes refuses a correct write. Comparing it to trimmed intended bytes accepts two files that differ only in trailing whitespace, which is silent. Both readings are premised on a fact the declaration does not carry.",
+
+    "RECEIPT: fleet-converge run 46389128225 (remote_build_serving_converge on srv4, main 835db270e04). gunbc.compute.remote_build_serving_converge converge_write_admission_hold installed admission_hold_text (\"expires_at=1796031380\\n\", 22 bytes; the installed file on srv4 read back as exactly those 22 bytes), then compared it with converge_readback_step against the stdout of `sudo -n cat` over typed_argv_exec_over_fleet_ssh (extdeps.ssh.session ExecPortableWords). The stdout was the 21-byte trimmed text, so the step failed `admission hold read back different from the installed value` and the eight writes after it were skipped. The repair in that change reads the hold back byte-exact by sha256 (converge_bytes_readback_step) and does not change the sink.",
+
+    "LATENT INSTANCES, SAME COMPARISON, PASSING ONLY BECAUSE THE CONTENT HAS NO TRAILING WHITESPACE: converge_install_content's readbacks of the serve identity document (serve_identity_document, serialized JSON) and of the authorized_keys line (EnsureAuthorizedKeys content) compare `cat` stdout to the intended content with converge_readback_step. Either turns into the hold's failure the day its content gains a trailing newline.",
+
+    "THE EARLIEST UNJUSTIFIED BOUNDARY IS THE SINK, NOT THE COMPARISON: the comparison is correct against what the operation declares. A consumer-side `trim(want)` would be a second copy of the sink's undeclared rule at the symptom link. The evidence that the sink fact still holds is test.claim.compute.remote_build_serving_converge_witness the_hold_read_back_by_cat_through_the_shell_sink_loses_its_newline, which runs the real text through the real sink on the local transport; it turns red when the trigger fires.",
+
+    "NEXT-RUNG TRIGGER, AS A CAPABILITY: captured stream text carries its bytes exactly, or the operation's declared result type states the trim. Either one, applied to every shell-transport operation rather than to one operation, makes a trimmed stream standing as bytes unwritable. Changing one call site's comparison does not retire this row.",
+  ],
+
+  evidence: [
+    decl_ref(module_path: "test.claim.compute.remote_build_serving_converge_witness", decl_name: "the_hold_read_back_by_cat_through_the_shell_sink_loses_its_newline"),
+    decl_ref(module_path: "test.claim.compute.remote_build_serving_converge_witness", decl_name: "a_hold_missing_its_newline_reads_back_different_through_the_sha_route"),
+  ],
+}

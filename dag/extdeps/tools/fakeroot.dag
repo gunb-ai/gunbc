@@ -1,0 +1,38 @@
+module extdeps.tools.fakeroot
+
+import extdeps.exec.program { ProgramIdentity, uncataloged_program }
+
+import std.types { String, List }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import extdeps.uri { Uri, Https }
+import extdeps.exec.command { ArgvCommand, argv_command }
+
+data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "manpages.debian.org/bookworm/fakeroot/fakeroot.1.en.html"
+  }
+}
+
+data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef {
+    declaration: DeclarationRef {
+      module_path: "extdeps.tools.fakeroot",
+      decl_name: "fakeroot_command",
+      field: WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+fn fakeroot_program() -> ProgramIdentity = uncataloged_program(invocation: "fakeroot")
+
+// RUN ONE COMMAND IN A FAKEROOT ENVIRONMENT: fakeroot(1) `fakeroot [--] [command]`. Inside it the command sees uid 0
+// and every file it creates as root-owned, so an unsquashed tree keeps its ownership and mke2fs -d copies uid 0 into
+// the image without the caller holding root. `--` ends fakeroot's own options, so a command whose first word starts
+// with `-` is never read as one.
+fn fakeroot_command(command: List<String>) -> ArgvCommand {
+  argv_command(program: fakeroot_program(), arguments: ["--"] + command)
+}

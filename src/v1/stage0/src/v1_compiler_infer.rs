@@ -408,7 +408,7 @@ use crate::v1_std_core::CompilerDiagnostic::{
     SiblingOperandEffectOrderUndetermined, SoleConstructorViolation,
     TextCrossingHasNoImplicitRoute, TextRepresentationUnidentifiedAtBoundary,
     TypeArgumentArityMismatch, TypeMismatch, TypeParameterInValuePosition, UnlistedVariantValueUse,
-    UnresolvedType, VariantCollision,
+    UnresolvedQualifiedReference, UnresolvedType, VariantCollision,
 };
 use crate::v1_std_core::Connective::{Arrow, Conj, Disj, NoConnective};
 use crate::v1_std_core::DeclarationMarker::Unmarked;
@@ -16877,6 +16877,125 @@ pub fn spine_root_is_shadowed(scope: Rc<InferScope>, root: String) -> bool {
     }
 }
 
+pub fn field_access_spine_root_node(mut __tco_loop_texpr: Rc<Node>) -> Rc<Node> {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut texpr = __tco_loop_texpr;
+            match (*texpr.expr_data.clone()).clone() {
+                ExprData::ExprFieldAccess { summary: _, .. } => {
+                    let __tco_0 = crate::v1_std_core::field_access_base(texpr);
+                    __tco_loop_texpr = __tco_0;
+                    continue;
+                }
+                _ => {
+                    break texpr.clone();
+                }
+            }
+        }
+    }
+}
+
+pub fn typed_var_is_unbound(typed: Rc<Node>) -> bool {
+    match (*typed.expr_data.clone()).clone() {
+        ExprData::ExprVar {
+            binding_kind: bk, ..
+        } => match bk.clone() {
+            Some(_) => false,
+            std::option::Option::None => {
+                let resolved = crate::v1_compiler_infer_types::resolved_type(typed.clone());
+                match resolved.inferred.clone() {
+                    Some(inferred) => crate::v1_std_core::is_compiler_error(inferred.clone()),
+                    std::option::Option::None => false,
+                }
+            }
+        },
+        _ => false,
+    }
+}
+
+pub fn qualified_path_has_declared_prefix(
+    mut __tco_loop_index: Rc<SymbolIndex>,
+    mut __tco_loop_path: String,
+) -> bool {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut index = __tco_loop_index;
+            #[allow(unused_mut)]
+            let mut path = __tco_loop_path;
+            let prefix = crate::v1_compiler_infer_env::qualified_all_but_last(path);
+            if ((crate::v1_std_core::module_path_segments(prefix.clone()).len() as i64) < 2) {
+                break false;
+            } else {
+                match crate::v1_compiler_infer_env::symbol_index_lookup(
+                    index.clone(),
+                    prefix.clone(),
+                ) {
+                    Some(_) => {
+                        break true;
+                    }
+                    std::option::Option::None => {
+                        let __tco_0 = index;
+                        let __tco_1 = prefix.clone();
+                        __tco_loop_index = __tco_0;
+                        __tco_loop_path = __tco_1;
+                        continue;
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn unresolved_qualified_reference_optional(
+    receiver: Rc<Node>,
+    root: String,
+    path: String,
+    span: Rc<SourceSpan>,
+    scope: Rc<InferScope>,
+) -> Option<Rc<InferResult>> {
+    if ((spine_root_is_shadowed(scope.clone(), root.clone())
+        || name_is_enclosing_declared_type_parameter(root.clone(), scope.clone()))
+        || qualified_path_has_declared_prefix(scope.type_env.symbol_index.clone(), path.clone()))
+    {
+        std::option::Option::None
+    } else {
+        if typed_var_is_unbound(
+            infer_expr(
+                field_access_spine_root_node(receiver),
+                scope.clone(),
+                std::option::Option::None,
+            )
+            .typed
+            .clone(),
+        ) {
+            Some(Rc::new(InferResult {
+                typed: crate::v1_std_core::make_expr_error_node(
+                    Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                    ExprErrorKind::SemanticExprError,
+                    v1_rt::concat(
+                        v1_rt::concat("unresolved qualified reference '".to_string(), path.clone()),
+                        "'".to_string(),
+                    ),
+                    span.clone(),
+                ),
+                emissions: infer_emissions_of_diagnostics(Rc::new(vec![
+                    crate::v1_std_core::make_error_node(
+                        Rc::new(CompilerDiagnostic::UnresolvedQualifiedReference {
+                            path: path.clone(),
+                            span: span.clone(),
+                        }),
+                        scope.module_name.clone(),
+                    ),
+                ])),
+            }))
+        } else {
+            std::option::Option::None
+        }
+    }
+}
+
 pub fn qualified_value_projection(
     texpr: Rc<Node>,
     scope: Rc<InferScope>,
@@ -16956,7 +17075,19 @@ pub fn qualified_or_service_projection(
     match qualified_value_projection(texpr.clone(), scope.clone(), span.clone(), expected) {
         Some(proj) => Some(proj.clone()),
         std::option::Option::None => match service_spine_projection(texpr.clone(), scope.clone()) {
-            std::option::Option::None => std::option::Option::None,
+            std::option::Option::None => match crate::v1_std_core::field_access_spine(
+                texpr.clone(),
+                scope.type_env.source_indices.clone(),
+            ) {
+                std::option::Option::None => std::option::Option::None,
+                Some(spine) => unresolved_qualified_reference_optional(
+                    crate::v1_std_core::field_access_base(texpr.clone()),
+                    spine.root.clone(),
+                    spine.dotted.clone(),
+                    span.clone(),
+                    scope.clone(),
+                ),
+            },
             Some(svc_type) => {
                 let svc_name = crate::v1_std_core::authored_name_at(
                     scope.type_env.source_indices.clone(),
@@ -19230,7 +19361,7 @@ Rc::new(InferResult {
                             match service_spine_projection(recv.clone(), scope.clone()) {
     Some(_) => std::option::Option::None,
     std::option::Option::None => match crate::v1_compiler_infer_env::declared_module_owner(scope.type_env.symbol_index.clone(), dotted.clone()) {
-    std::option::Option::None => std::option::Option::None,
+    std::option::Option::None => unresolved_qualified_reference_optional(recv.clone(), recv_spine.root.clone(), dotted.clone(), span.clone(), scope.clone()),
     Some(_) => Some(infer_expr(crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), dotted.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
     target: Rc::new(CallTargetIdentity::CallableTargetUndetermined),
@@ -29347,52 +29478,110 @@ pub fn infer_transport_node(
     }
 }
 
-pub fn parameter_default_emissions(item: Rc<Node>, scope: Rc<InferScope>) -> Rc<InferEmissions> {
-    infer_emissions_concat_all(Rc::new({
-        let mut __result = Vec::new();
-        for p in item.params.clone().iter().cloned() {
-            __result.push(
-                match crate::v1_std_core::param_node_default_value(p.clone()) {
-                    std::option::Option::None => infer_emissions_empty(),
-                    Some(default_expr) => {
-                        if (param_is_generic_decl(p.clone(), scope.type_env.source_indices.clone())
-                            || direct_call_formal_has_unbound_type_variable(
-                                crate::v1_std_core::param_node_type_expr(p.clone()),
-                            ))
-                        {
-                            infer_emissions_empty()
-                        } else {
-                            {
-                                let declared = crate::v1_std_core::param_node_type_expr(p.clone());
-                                let r = infer_expr(
-                                    default_expr.clone(),
-                                    scope.clone(),
-                                    Some(declared.clone()),
-                                );
-                                infer_emissions_concat(
-                                    r.emissions.clone(),
-                                    infer_emissions_of_diagnostics(
-                                        declared_type_conformance_diags(
-                                            DeclaredTypePosition::PositionParameterDefault,
-                                            crate::v1_std_core::authored_name_at(
-                                                scope.type_env.source_indices.clone(),
-                                                p.clone(),
-                                            ),
-                                            declared.clone(),
-                                            expression_value_type(r.typed.clone()),
-                                            r.typed.span.clone(),
-                                            scope.clone(),
-                                        ),
-                                    ),
-                                )
-                            }
-                        }
-                    }
-                },
-            );
+pub fn parameter_defaults_inferred(
+    item: Rc<Node>,
+    scope: Rc<InferScope>,
+) -> Rc<TypedParameterDefaults> {
+    {
+        let typed = Rc::new({
+            let mut __result = Vec::new();
+            for p in item.params.clone().iter().cloned() {
+                __result.push(parameter_default_inferred(p.clone(), scope.clone()));
+            }
+            __result
+        });
+        Rc::new(TypedParameterDefaults {
+            params: Rc::new({
+                let mut __result = Vec::new();
+                for t in typed.iter().cloned() {
+                    __result.push(t.item.clone());
+                }
+                __result
+            }),
+            emissions: infer_emissions_concat_all(Rc::new({
+                let mut __result = Vec::new();
+                for t in typed.iter().cloned() {
+                    __result.push(t.emissions.clone());
+                }
+                __result
+            })),
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TypedParameterDefaults {
+    pub params: Rc<Vec<Rc<Node>>>,
+    pub emissions: Rc<InferEmissions>,
+}
+
+pub fn parameter_default_inferred(p: Rc<Node>, scope: Rc<InferScope>) -> Rc<TypedItemResult> {
+    match crate::v1_std_core::param_node_default_value(p.clone()) {
+        std::option::Option::None => Rc::new(TypedItemResult {
+            item: p.clone(),
+            emissions: infer_emissions_empty(),
+        }),
+        Some(default_expr) => {
+            if (param_is_generic_decl(p.clone(), scope.type_env.source_indices.clone())
+                || direct_call_formal_has_unbound_type_variable(
+                    crate::v1_std_core::param_node_type_expr(p.clone()),
+                ))
+            {
+                Rc::new(TypedItemResult {
+                    item: p.clone(),
+                    emissions: infer_emissions_empty(),
+                })
+            } else {
+                {
+                    let declared = crate::v1_std_core::param_node_type_expr(p.clone());
+                    let r = infer_expr(default_expr.clone(), scope.clone(), Some(declared.clone()));
+                    Rc::new(TypedItemResult {
+                        item: Rc::new(Node {
+                            ident: p.ident.clone(),
+                            occurrence_identity: p.occurrence_identity.clone(),
+                            name: p.name.clone(),
+                            span: p.span.clone(),
+                            ident_span: p.ident_span.clone(),
+                            children: v1_rt::concat(
+                                Rc::new(v1_rt::list_take(&p.children.clone(), 1)),
+                                Rc::new(vec![r.typed.clone()]),
+                            ),
+                            connective: p.connective.clone(),
+                            params: p.params.clone(),
+                            inferred: p.inferred.clone(),
+                            return_cardinality: p.return_cardinality.clone(),
+                            uses: p.uses.clone(),
+                            body: p.body.clone(),
+                            transport: p.transport.clone(),
+                            properties: p.properties.clone(),
+                            type_annotation: p.type_annotation.clone(),
+                            is_self_recursive: p.is_self_recursive.clone(),
+                            has_non_tail_self_call: p.has_non_tail_self_call.clone(),
+                            match_pattern: p.match_pattern.clone(),
+                            module_item_kind: p.module_item_kind.clone(),
+                            declaration_marker: p.declaration_marker.clone(),
+                            declaration: p.declaration.clone(),
+                            expr_data: p.expr_data.clone(),
+                        }),
+                        emissions: infer_emissions_concat(
+                            r.emissions.clone(),
+                            infer_emissions_of_diagnostics(declared_type_conformance_diags(
+                                DeclaredTypePosition::PositionParameterDefault,
+                                crate::v1_std_core::authored_name_at(
+                                    scope.type_env.source_indices.clone(),
+                                    p.clone(),
+                                ),
+                                declared.clone(),
+                                expression_value_type(r.typed.clone()),
+                                r.typed.span.clone(),
+                                scope.clone(),
+                            )),
+                        ),
+                    })
+                }
+            }
         }
-        __result
-    }))
+    }
 }
 
 pub fn infer_item(
@@ -29565,6 +29754,7 @@ pub fn infer_item(
                     } else {
                         body_typed.clone()
                     };
+                    let defaults = parameter_defaults_inferred(item.clone(), scope.clone());
                     Rc::new(TypedItemResult {
                         item: Rc::new(Node {
                             ident: std::option::Option::None,
@@ -29583,7 +29773,7 @@ pub fn infer_item(
                                 }
                                 __result
                             }),
-                            params: item.params.clone(),
+                            params: defaults.params.clone(),
                             inferred: inferred_ret.clone(),
                             return_cardinality: item.return_cardinality.clone(),
                             uses: item.uses.clone(),
@@ -29613,7 +29803,7 @@ pub fn infer_item(
                             props_emissions.clone(),
                             body_emissions.clone(),
                             infer_emissions_of_diagnostics(return_conformance_diags),
-                            parameter_default_emissions(item.clone(), scope.clone()),
+                            defaults.emissions.clone(),
                         ])),
                     })
                 }
@@ -29695,55 +29885,60 @@ pub fn infer_item(
                     if (((item.params.clone().len() as i64) > 0)
                         && (item.body.clone() == std::option::Option::None))
                     {
-                        Rc::new(TypedItemResult {
-                            item: Rc::new(Node {
-                                ident: std::option::Option::None,
-                                occurrence_identity: item.occurrence_identity.clone(),
-                                name: item.name.clone(),
-                                span: item.span.clone(),
-                                ident_span: item.ident_span.clone(),
-                                children: Rc::new({
-                                    let mut __result = Vec::new();
-                                    for c in item.children.clone().iter().cloned() {
-                                        __result.push(
-                                            infer_item(
-                                                c.clone(),
-                                                scope.clone(),
-                                                data_values.clone(),
-                                            )
-                                            .item
-                                            .clone(),
-                                        );
-                                    }
-                                    __result
+                        {
+                            let defaults = parameter_defaults_inferred(item.clone(), scope.clone());
+                            Rc::new(TypedItemResult {
+                                item: Rc::new(Node {
+                                    ident: std::option::Option::None,
+                                    occurrence_identity: item.occurrence_identity.clone(),
+                                    name: item.name.clone(),
+                                    span: item.span.clone(),
+                                    ident_span: item.ident_span.clone(),
+                                    children: Rc::new({
+                                        let mut __result = Vec::new();
+                                        for c in item.children.clone().iter().cloned() {
+                                            __result.push(
+                                                infer_item(
+                                                    c.clone(),
+                                                    scope.clone(),
+                                                    data_values.clone(),
+                                                )
+                                                .item
+                                                .clone(),
+                                            );
+                                        }
+                                        __result
+                                    }),
+                                    params: defaults.params.clone(),
+                                    inferred: if (item.inferred.clone()
+                                        != std::option::Option::None)
+                                    {
+                                        item.inferred.clone()
+                                    } else {
+                                        Some(Rc::new(InferredNode::Resolved { node: unit_type() }))
+                                    },
+                                    return_cardinality: item.return_cardinality.clone(),
+                                    uses: item.uses.clone(),
+                                    body: std::option::Option::None,
+                                    connective: Connective::NoConnective,
+                                    transport: typed_transport.clone(),
+                                    properties: typed_properties.clone(),
+                                    type_annotation: typed_anno.clone(),
+                                    is_self_recursive: false,
+                                    has_non_tail_self_call: false,
+                                    match_pattern: std::option::Option::None,
+                                    module_item_kind: item.module_item_kind.clone(),
+                                    declaration_marker: item.declaration_marker.clone(),
+                                    declaration: item.declaration.clone(),
+                                    expr_data: Rc::new(ExprData::NoExprData),
                                 }),
-                                params: item.params.clone(),
-                                inferred: if (item.inferred.clone() != std::option::Option::None) {
-                                    item.inferred.clone()
-                                } else {
-                                    Some(Rc::new(InferredNode::Resolved { node: unit_type() }))
-                                },
-                                return_cardinality: item.return_cardinality.clone(),
-                                uses: item.uses.clone(),
-                                body: std::option::Option::None,
-                                connective: Connective::NoConnective,
-                                transport: typed_transport.clone(),
-                                properties: typed_properties.clone(),
-                                type_annotation: typed_anno.clone(),
-                                is_self_recursive: false,
-                                has_non_tail_self_call: false,
-                                match_pattern: std::option::Option::None,
-                                module_item_kind: item.module_item_kind.clone(),
-                                declaration_marker: item.declaration_marker.clone(),
-                                declaration: item.declaration.clone(),
-                                expr_data: Rc::new(ExprData::NoExprData),
-                            }),
-                            emissions: infer_emissions_concat_all(Rc::new(vec![
-                                transport_emissions.clone(),
-                                props_emissions.clone(),
-                                parameter_default_emissions(item.clone(), scope.clone()),
-                            ])),
-                        })
+                                emissions: infer_emissions_concat_all(Rc::new(vec![
+                                    transport_emissions.clone(),
+                                    props_emissions.clone(),
+                                    defaults.emissions.clone(),
+                                ])),
+                            })
+                        }
                     } else {
                         Rc::new(TypedItemResult {
                             item: Rc::new(Node {

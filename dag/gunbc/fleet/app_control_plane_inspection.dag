@@ -4,7 +4,8 @@ import std.types { NonEmptyStr, String, Bool, Int, List }
 import std.error_primitives { Never }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.algebra { list_map, non_empty_to_list, string_concat_join }
+import std.algebra { list_map, non_empty_to_list }
+import std.host_text { concat_separated }
 import std.goal_assessment {
   ObservationAttempt, ObservationEstablished, ObservationRefused,
   GoalAssessment, GoalSatisfied, GoalDiverged, GoalIndeterminate, GoalAssessmentRefused,
@@ -771,20 +772,20 @@ fn hook_assessment_wire(a: GoalAssessment<Int, HookDeviation, HookUnknown, Never
   match a {
     GoalSatisfied { evidence: _ } => "satisfied"
     GoalDiverged { deviations } =>
-      string_concat_join(
-        fields: ["diverged:", string_concat_join(
+      concat_separated(
+        fields: ["diverged:", concat_separated(
           fields: list_map(xs: non_empty_to_list(xs: deviations), f: d => hook_deviation_text(d: d)),
           separator: ","
         )],
         separator: ""
       )
     GoalIndeterminate { known_deviations, unknowns } =>
-      string_concat_join(
+      concat_separated(
         fields: [
           "indeterminate:known=",
-          string_concat_join(fields: list_map(xs: known_deviations, f: d => hook_deviation_text(d: d)), separator: ","),
+          concat_separated(fields: list_map(xs: known_deviations, f: d => hook_deviation_text(d: d)), separator: ","),
           ";unknown=",
-          string_concat_join(fields: list_map(xs: non_empty_to_list(xs: unknowns), f: u => hook_unknown_text(u: u)), separator: ",")
+          concat_separated(fields: list_map(xs: non_empty_to_list(xs: unknowns), f: u => hook_unknown_text(u: u)), separator: ",")
         ],
         separator: ""
       )
@@ -910,20 +911,20 @@ fn registration_assessment_wire(a: GoalAssessment<GitHubAppId, RegistrationDevia
   match a {
     GoalSatisfied { evidence: _ } => "satisfied"
     GoalDiverged { deviations } =>
-      string_concat_join(
-        fields: ["diverged:", string_concat_join(
+      concat_separated(
+        fields: ["diverged:", concat_separated(
           fields: list_map(xs: non_empty_to_list(xs: deviations), f: d => registration_deviation_text(d: d)),
           separator: ","
         )],
         separator: ""
       )
     GoalIndeterminate { known_deviations, unknowns } =>
-      string_concat_join(
+      concat_separated(
         fields: [
           "indeterminate:known=",
-          string_concat_join(fields: list_map(xs: known_deviations, f: d => registration_deviation_text(d: d)), separator: ","),
+          concat_separated(fields: list_map(xs: known_deviations, f: d => registration_deviation_text(d: d)), separator: ","),
           ";unknown=",
-          string_concat_join(fields: list_map(xs: non_empty_to_list(xs: unknowns), f: u => registration_unknown_text(u: u)), separator: ",")
+          concat_separated(fields: list_map(xs: non_empty_to_list(xs: unknowns), f: u => registration_unknown_text(u: u)), separator: ",")
         ],
         separator: ""
       )

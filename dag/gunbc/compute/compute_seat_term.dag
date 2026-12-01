@@ -30,20 +30,27 @@ import gunbc.compute.unit_bounds {
 // The provider still releases the charge when its wait returns, so a seat normally comes back as soon as its build
 // ends; the expiry is what frees it when nothing is left to release it.
 //
-// THE CAP: the work deadline of a request that carries no deadline of its own (an operator's direct request, a
-// local test run, a dispatch build), and the ceiling on one that does. Two hours covers the cold release build
-// this provider's heaviest class runs. DECLARED FRONTIER: it is provider-wide, not per host or per class -- no
-// per-class runtime authority exists, and its trigger is a class whose bound must differ.
+// THE CAP: the work deadline of a request that carries no deadline of its own -- since 2026-11-30 that is every
+// request, the remote build's included (gunbc.design_ruling remote_build_work_outlives_its_client_2026_11_30) --
+// and the ceiling on one that does. Two hours covers the cold release build this provider's heaviest class runs.
+// DECLARED FRONTIER: it is provider-wide, not per host or per class -- no per-class runtime authority exists, so
+// a compile that needs twenty minutes reserves two hours; the roadmap row remote-build-operation-class-term owns
+// the per-operation-class term that replaces it.
 data compute_reservation_term_seconds: Nat = 7200
 
 type ComputeSeatTerm
   = SeatTermGranted { expires_at: EpochSecs }
   | SeatTermSpent { deadline: EpochSecs, now: EpochSecs }
 
-// THE WORK DEADLINE IS THE REQUEST'S DEADLINE, NEVER LATER THAN THE CAP FROM NOW. A remote-build request carries one
-// absolute deadline (gunbc.compute.remote_build_serve remote_build_deadline: the door's accept instant plus the
-// HostBuildLeg wall ceiling), so its unit is stopped when its client stops waiting. A deadline at or before now is
-// no term, and no seat is taken for it. The ledger expiry is the work deadline plus the unit's lease margin.
+// THE WORK DEADLINE IS THE CAP FROM NOW, OR A CALLER'S DEADLINE IF SHORTER. The remote build USED to pass one -- the
+// front door's accept instant plus the leg ceiling -- so its unit was stopped when its client stopped waiting; that
+// threw away the only result a re-send could attach to, and since 2026-11-30 it passes none (gunbc.design_ruling
+// remote_build_work_outlives_its_client_2026_11_30): a unit is evicted by its lease, not by its client's patience.
+// DECLARED FRONTIER: no caller passes a deadline now, so the Present arms below (a shorter deadline, and a spent one
+// refusing the seat) are reached by no production caller. They are deleted, with the requested_deadline parameter
+// through gunbc.compute.work_provider_local's provide and reserve chain, by a follow-up whose trigger was gunbc#17324
+// merging (it edited the same provide calls); that trigger FIRED on 2026-11-30 (a13b0a80bb2), so the follow-up is
+// due, as its own change to the provider. The ledger expiry is the work deadline plus the unit's lease margin.
 fn compute_seat_term(requested_deadline: EpochSecs?, now: EpochSecs) -> ComputeSeatTerm {
   let capped = now + compute_reservation_term_seconds
   match requested_deadline {

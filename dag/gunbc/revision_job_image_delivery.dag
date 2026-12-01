@@ -5,7 +5,7 @@ import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
 import extdeps.tools.mkdir { mkdir_parents_command }
 import gunbc.guest_image_delivery { guest_image_stage_inputs, guest_image_write_digest_receipt }
 import gunbc.compute.vm_guest_artifacts {
-  runner_guest_kernel_artifact, runner_guest_base_rootfs_artifact, revision_job_rust_dist_artifact, runner_guest_base_artifact_path,
+  runner_guest_kernel_artifact, runner_guest_base_rootfs_artifact, guest_toolchain_rust_dist_artifact, runner_guest_base_artifact_path,
 }
 import extdeps.os.ubuntu_ports_archive { ubuntu_archive_keyring_path }
 import gunbc.runner.runner_revision_job_unit { revision_job_image_staging_root }
@@ -35,7 +35,7 @@ fn revision_job_image_build_wet() -> ProcessExit {
   match guest_image_stage_inputs(root: root, label: "RevisionJobImageBuildRefused",
     prepare: [mkdir_parents_command(path: store), mkdir_parents_command(path: index),
       mkdir_parents_command(path: concat(root, "/rust-dist")), mkdir_parents_command(path: concat(root, "/debs"))],
-    downloads: [runner_guest_base_rootfs_artifact, revision_job_rust_dist_artifact]) {
+    downloads: [runner_guest_base_rootfs_artifact, guest_toolchain_rust_dist_artifact]) {
     ExitFailure { code, reason } => ExitFailure { code: code, reason: reason }
     ExitSuccess => match prove_toolchain_rows(store: store, dir: index, keyring: ubuntu_archive_keyring_path) {
       ToolchainRowsRefused { reasons } => exit_failure(reason: concat("RevisionJobImageBuildRefused: toolchain rows unproven:\n", join(reasons, "\n")))

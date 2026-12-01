@@ -3,12 +3,12 @@
 
 use self::ExactDecimalAdmission::*;
 use self::ExactDecimalDifference::*;
-pub use crate::std_algebra::string_concat_join;
 use crate::std_checked_arithmetic::CheckedInt::{CheckedIntOverflow, CheckedIntReady};
 pub use crate::std_checked_arithmetic::{
     checked_int_multiply, checked_int_subtract, CheckedInt, IntegerOverflow,
 };
 pub use crate::std_error_primitives::pure_dag_seam_unreachable_int;
+pub use crate::std_host_text::concat_separated;
 pub use crate::std_render_repeat_string_bootstrap::repeat_string;
 pub use crate::std_types::{range, Bool};
 use crate::v1_rt;
@@ -43,7 +43,7 @@ pub fn zero_pad_left(digits: String, width: i64) -> String {
         if (have.clone() >= width.clone()) {
             digits.clone()
         } else {
-            crate::std_algebra::string_concat_join(
+            crate::std_host_text::concat_separated(
                 Rc::new(vec![
                     crate::std_render_repeat_string_bootstrap::repeat_string(
                         "0".to_string(),
@@ -65,7 +65,7 @@ pub fn fixed_point_wire(value: i64, decimals: i64) -> String {
         if (frac.clone() == 0) {
             (whole.clone()).to_string()
         } else {
-            crate::std_algebra::string_concat_join(
+            crate::std_host_text::concat_separated(
                 Rc::new(vec![
                     (whole.clone()).to_string(),
                     ".".to_string(),
@@ -292,7 +292,7 @@ pub fn exact_decimal_wire(d: ExactDecimal) -> String {
     {
         let c = canonical_exact_decimal(d);
         if (c.units.clone() < 0) {
-            crate::std_algebra::string_concat_join(
+            crate::std_host_text::concat_separated(
                 Rc::new(vec![
                     "-".to_string(),
                     fixed_point_wire(

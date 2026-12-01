@@ -3005,6 +3005,47 @@ pub(crate) fn probe_toolchain_identity_for_key() -> Result<String, String> {
 mod tests {
     use super::*;
 
+    #[test]
+    #[ignore = "spawns cargo over an emitted closure (minutes); run with --ignored, as the sibling fixture-closure arms are"]
+    fn a_qualified_parameter_default_fills_the_call_from_its_declaration_through_rustc() {
+        let probe_root = local_emit_compile_probe_root().expect("probe root");
+        let outcome = fixture_arm_verdict(
+            "fixtures/fixture_closure_rustc/qualified_default_probe.dag",
+            &probe_root,
+        );
+        let emitted = match &outcome {
+            FixtureClosureOutcome::Measured { crate_dir, .. } => {
+                let mut pending = vec![std::path::PathBuf::from(crate_dir)];
+                let mut found = None;
+                while let Some(dir) = pending.pop() {
+                    for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                        let path = entry.path();
+                        if path.is_dir() && !path.ends_with("target") {
+                            pending.push(path);
+                        } else if path.file_name().and_then(|n| n.to_str())
+                            == Some("fixture_closure_rustc_qualified_default_probe.rs")
+                        {
+                            found = std::fs::read_to_string(&path).ok();
+                        }
+                    }
+                }
+                found.unwrap_or_default()
+            }
+            _ => String::new(),
+        };
+        assert!(
+            emitted.contains("read(crate::fixture_closure_rustc_qualified_default_base::base())")
+                && !emitted.contains("compile_error!"),
+            "the omitted argument reads its declaration: {}\n{emitted}",
+            fixture_closure_summary(&outcome)
+        );
+        assert!(
+            fixture_closure_compiled(&outcome),
+            "{}",
+            fixture_closure_summary(&outcome)
+        );
+    }
+
     /// A NON-ZERO COMPLETED VERDICT MUST NAME WHAT RUSTC SAID. The native lane's refusal
     /// interpolates only this summary; a status-only render is how a cargo failure reached CI
     /// as `Completed status=101` with the diagnostic sitting unread in the same verdict.

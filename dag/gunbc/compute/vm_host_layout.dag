@@ -42,3 +42,25 @@ fn vm_guest_image_algorithm_segment(a: HashAlgorithm) -> String {
 fn vm_guest_image_path(digest: Digest) -> FilePath {
   join([vm_host_root as String, "/images/", vm_guest_image_algorithm_segment(a: digest.algorithm), "/", digest.hex as String], "") as FilePath
 }
+
+// THE COMPUTE TOOLCHAIN GUEST IS STORED UNDER ITS RECIPE, not its digest: it is built on the host, and mke2fs output
+// is not byte-reproducible, so its bytes are a one-build receipt while its recipe is its identity
+// (gunbc.compute.toolchain_guest_image toolchain_guest_recipe). The directory holds the image and its install receipt,
+// which records the bytes' sha256 and the instant the image was installed -- the instant every other recipe here was
+// superseded. The converge builds and installs it (gunbc.compute.remote_build_serving_converge) and removes a recipe
+// directory once nothing can still reference it.
+fn vm_toolchain_guest_root() -> FilePath {
+  concat(vm_host_root as String, "/toolchain") as FilePath
+}
+
+fn vm_toolchain_guest_dir(recipe: String) -> FilePath {
+  join([vm_toolchain_guest_root() as String, "/", recipe], "") as FilePath
+}
+
+fn vm_toolchain_guest_rootfs_path(recipe: String) -> FilePath {
+  concat(vm_toolchain_guest_dir(recipe: recipe) as String, "/rootfs.ext4") as FilePath
+}
+
+fn vm_toolchain_guest_receipt_path(recipe: String) -> FilePath {
+  concat(vm_toolchain_guest_dir(recipe: recipe) as String, "/rootfs.ext4.receipt") as FilePath
+}

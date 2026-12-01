@@ -1,0 +1,118 @@
+module test.claim.compute.toolchain_guest_image_witness
+
+import std.types { String, Bool, List, EpochSecs }
+import std.optional { Present, Absent }
+import std.algebra { skip }
+import std.measure { byte_size, byte_size_count }
+import extdeps.exec.command { ArgvCommand }
+import extdeps.virtualization.firecracker { FirecrackerAarch64, FirecrackerX86_64 }
+import gunbc.host.host_disk_observation { DiskObserved, DiskObservationRefused }
+import gunbc.compute.toolchain_guest_image {
+  toolchain_guest_recipe_for, toolchain_guest_recipe_digest, toolchain_guest_recipe_commands,
+  ToolchainGuestRecipeDeclared, ToolchainGuestRecipeUndeclared,
+  ToolchainGuestReceipt, ToolchainGuestReceiptReading, ToolchainGuestRetention, toolchain_guest_receipt_text, toolchain_guest_receipt_of_text, toolchain_guest_receipt_reading,
+  ToolchainGuestReceiptRead, ToolchainGuestReceiptAbsent, ToolchainGuestReceiptUnreadable,
+  toolchain_guest_retention, toolchain_guest_supersession_bound_seconds,
+  ToolchainGuestKeep, ToolchainGuestRemove, ToolchainGuestRetentionRefused,
+  toolchain_guest_build_peak, toolchain_guest_disk_admission,
+  ToolchainGuestDiskAdmitted, ToolchainGuestDiskShort, ToolchainGuestDiskUnread,
+}
+
+// ── the recipe ──
+
+fn w_digest_of(commands: List<ArgvCommand>) -> String {
+  toolchain_guest_recipe_digest(base_sha256: "b", dist_sha256: "r", closure_rows: "c\n", commands: commands) as String
+}
+
+// A recipe is its commands as much as its pins: dropping one tree command is a different recipe, and the same
+// commands are the same recipe.
+test fn the_recipe_changes_when_a_tree_command_changes() -> Bool {
+  let commands = toolchain_guest_recipe_commands()
+  let fewer = skip(commands, 1)
+  length(fewer) == length(commands) - 1
+    && w_digest_of(commands: commands) == w_digest_of(commands: commands)
+    && w_digest_of(commands: commands) != w_digest_of(commands: fewer)
+}
+
+// The pins themselves are in the preimage: another base rootfs pin is another recipe.
+test fn the_recipe_changes_when_a_pin_changes() -> Bool {
+  let commands = toolchain_guest_recipe_commands()
+  (toolchain_guest_recipe_digest(base_sha256: "b", dist_sha256: "r", closure_rows: "c\n", commands: commands) as String)
+    != (toolchain_guest_recipe_digest(base_sha256: "b2", dist_sha256: "r", closure_rows: "c\n", commands: commands) as String)
+}
+
+// The real pins declare an aarch64 recipe; x86_64 has none pinned.
+test fn the_recipe_is_declared_for_aarch64_only() -> Bool {
+  let arm = match toolchain_guest_recipe_for(arch: FirecrackerAarch64) { ToolchainGuestRecipeDeclared { digest: _ } => true  ToolchainGuestRecipeUndeclared { reason: _ } => false }
+  let x86 = match toolchain_guest_recipe_for(arch: FirecrackerX86_64) { ToolchainGuestRecipeDeclared { digest: _ } => false  ToolchainGuestRecipeUndeclared { reason: _ } => true }
+  arm && x86
+}
+
+// ── the receipt ──
+
+data w_installed_at: EpochSecs = 1000
+
+test fn a_receipt_reads_back_what_was_written() -> Bool {
+  let installed = match toolchain_guest_receipt_of_text(text: toolchain_guest_receipt_text(recipe: "rec", sha256: "abc", installed_at: Present { value: w_installed_at })) {
+    ToolchainGuestReceiptRead { receipt } => receipt.recipe == "rec" && receipt.sha256 == "abc" && match receipt.installed_at { Present { value: t } => t == w_installed_at  Absent => false }
+    _ => false
+  }
+  let built = match toolchain_guest_receipt_of_text(text: toolchain_guest_receipt_text(recipe: "rec", sha256: "abc", installed_at: none)) {
+    ToolchainGuestReceiptRead { receipt } => match receipt.installed_at { Present { value: _ } => false  Absent => true }
+    _ => false
+  }
+  let absent = match toolchain_guest_receipt_reading(text: none) { ToolchainGuestReceiptAbsent => true  _ => false }
+  let garbled = match toolchain_guest_receipt_of_text(text: "recipe=rec\nsha256=abc\ninstalled_at=soon\n") { ToolchainGuestReceiptUnreadable { reason: _ } => true  _ => false }
+  installed && built && absent && garbled
+}
+
+// ── retention ──
+
+fn w_declared(installed_at: EpochSecs?) -> ToolchainGuestReceiptReading {
+  ToolchainGuestReceiptRead { receipt: ToolchainGuestReceipt { recipe: "new", sha256: "abc", installed_at: installed_at } }
+}
+
+fn w_is_keep(r: ToolchainGuestRetention) -> Bool { match r { ToolchainGuestKeep { recipe: _, reason: _ } => true  _ => false } }
+fn w_is_refused(r: ToolchainGuestRetention) -> Bool { match r { ToolchainGuestRetentionRefused { reason: _ } => true  _ => false } }
+
+// A recipe superseded for one second less than the lease bound is kept: a unit launched just before the supersession
+// may still be running on it.
+test fn a_recipe_younger_than_the_lease_bound_is_kept() -> Bool {
+  w_is_keep(toolchain_guest_retention(installed: "old", declared_recipe: "new", declared: w_declared(installed_at: Present { value: w_installed_at }), now: w_installed_at + toolchain_guest_supersession_bound_seconds() - 1))
+}
+
+// At the bound it is removed.
+test fn a_recipe_superseded_for_the_lease_bound_is_removed() -> Bool {
+  match toolchain_guest_retention(installed: "old", declared_recipe: "new", declared: w_declared(installed_at: Present { value: w_installed_at }), now: w_installed_at + toolchain_guest_supersession_bound_seconds()) {
+    ToolchainGuestRemove { recipe } => recipe == "old"
+    _ => false
+  }
+}
+
+// Nothing supersedes a recipe until the declared one is installed, and the declared one is never removed.
+test fn an_uninstalled_declared_recipe_supersedes_nothing_and_the_declared_recipe_stays() -> Bool {
+  w_is_keep(toolchain_guest_retention(installed: "old", declared_recipe: "new", declared: ToolchainGuestReceiptAbsent, now: 999999999))
+    && w_is_keep(toolchain_guest_retention(installed: "new", declared_recipe: "new", declared: w_declared(installed_at: Present { value: w_installed_at }), now: 999999999))
+}
+
+// Retention refuses rather than guess: an unreadable receipt, a receipt without its install instant, a receipt naming
+// another recipe, and an entry that is not one path segment.
+test fn retention_refuses_what_it_cannot_judge() -> Bool {
+  let late = w_installed_at + toolchain_guest_supersession_bound_seconds() + 1
+  w_is_refused(toolchain_guest_retention(installed: "old", declared_recipe: "new", declared: ToolchainGuestReceiptUnreadable { reason: "x" }, now: late))
+    && w_is_refused(toolchain_guest_retention(installed: "old", declared_recipe: "new", declared: w_declared(installed_at: none), now: late))
+    && w_is_refused(toolchain_guest_retention(installed: "old", declared_recipe: "other", declared: w_declared(installed_at: Present { value: w_installed_at }), now: late))
+    && w_is_refused(toolchain_guest_retention(installed: "..", declared_recipe: "new", declared: w_declared(installed_at: Present { value: w_installed_at }), now: late))
+    && w_is_refused(toolchain_guest_retention(installed: "a/b", declared_recipe: "new", declared: w_declared(installed_at: Present { value: w_installed_at }), now: late))
+}
+
+// ── the disk ──
+
+// A filesystem one byte short of the declared peak refuses; at the peak it admits; a df that did not answer refuses.
+test fn the_free_space_admission_is_the_declared_peak() -> Bool {
+  let peak = byte_size_count(b: toolchain_guest_build_peak())
+  let short = match toolchain_guest_disk_admission(path: "/x", observed: DiskObserved { free_bytes: byte_size(count: peak - 1), observed_on: "/x" }) { ToolchainGuestDiskShort { path: _, available: _, needed: _ } => true  _ => false }
+  let enough = match toolchain_guest_disk_admission(path: "/x", observed: DiskObserved { free_bytes: byte_size(count: peak), observed_on: "/x" }) { ToolchainGuestDiskAdmitted => true  _ => false }
+  let unread = match toolchain_guest_disk_admission(path: "/x", observed: DiskObservationRefused { detail: "df exited 1" }) { ToolchainGuestDiskUnread { path: _, detail: _ } => true  _ => false }
+  short && enough && unread
+}

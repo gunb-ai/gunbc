@@ -38,7 +38,7 @@ import gunbc.action_use_admission { checkout_action, setup_rust_action }
 import extdeps.github.action_release { ActionRelease }
 import v2.workflow.ci_workflow_run_emit { ci_toolchain_home_isolation_script, ci_pin_rustup_default_script }
 import v2.std.diagnostic { Outcome, Accepted, Rejected }
-import gunbc.claim_executor_cli { claim_executor_command, claim_executor_program }
+import gunbc.gunbc_cli_command { gunbc_stage0_command, gunbc_program }
 import gunbc.repo.repo_self_build { repo_self_build_all_bins_command }
 import gunbc.ci.ci_layer_roots { witness_layer_roots }
 import std.types { String, List }
@@ -376,7 +376,7 @@ fn required_witnesses_build_work(source: FabricCiSource) -> FabricCiWorkBinding 
           source: source,
           checkout_materialization: [action_ref_material(action: checkout_action), "fetch-depth=0", isolate_script],
           toolchain_provenance: [action_ref_material(action: setup_rust_action), "rust-toolchain.toml:1.93.0+clippy+rustfmt", pin_script],
-          executable_provenance: [repo_self_build_all_bins_command(), claim_executor_program().invocation],
+          executable_provenance: [repo_self_build_all_bins_command(), gunbc_program().invocation],
           environment: [
             FabricCiEnvironmentEntry { name: "CARGO_TERM_COLOR", value: "always" },
             FabricCiEnvironmentEntry { name: "GUNBC_EXPECTED_RED_ROSTER_JOIN", value: "expected_red_roster_join.tsv" },
@@ -514,7 +514,7 @@ fn required_witnesses_build_frozen_identity_wire(
 // resumability that would restore it belongs with the cost basis, not here.
 fn floor_work_contract(source: SourceManifestRef) -> WorkContract {
   WorkContract {
-    execution: MaterializedProgram { program: "gunbc.claim_executor", source: source, runtime_closure: "gunbc.toolchain.rust-1.93.0+clippy+rustfmt" },
+    execution: MaterializedProgram { program: "gunbc", source: source, runtime_closure: "gunbc.toolchain.rust-1.93.0+clippy+rustfmt" },
     steps: [
       WorkStep { step_id: "required-ci", resumability: ReceiptSatisfiable },
     ],
@@ -570,8 +570,8 @@ fn floor_inputs_manifest_ref() -> ArtifactManifestRef {
 data measurement_receipt_flag: String = "--measurement-receipt"
 
 fn required_ci_lane_command(lane: String, measurement_receipt: String) -> ArgvCommand {
-  claim_executor_command(
-    mode_flag: "--required-ci",
+  gunbc_stage0_command(
+    operation: "required-ci",
     operands: append(
       fold(
         witness_layer_roots,

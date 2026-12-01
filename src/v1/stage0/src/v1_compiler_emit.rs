@@ -2764,17 +2764,7 @@ pub enum ShellEmissionRefusal {
     ShellOutputKeyNotModeled { key: String },
     ShellChannelNotRealizedByTarget { key: String, target_name: String },
     ShellCapturePolicyInputAbsent { key: String },
-}
-impl ShellEmissionRefusal {
-    pub fn key(&self) -> String {
-        match self {
-            ShellEmissionRefusal::ShellOutputKeyNotModeled { key: __val, .. } => __val.clone(),
-            ShellEmissionRefusal::ShellChannelNotRealizedByTarget { key: __val, .. } => {
-                __val.clone()
-            }
-            ShellEmissionRefusal::ShellCapturePolicyInputAbsent { key: __val, .. } => __val.clone(),
-        }
-    }
+    ShellArgvExpressionUnrealized { target_name: String },
 }
 
 pub fn shell_result_channel_of_key(key: String) -> Option<ShellResultChannel> {
@@ -2882,6 +2872,7 @@ pub fn shell_emission_refusal_fact(refusal: Rc<ShellEmissionRefusal>) -> String 
     match (*refusal.clone()).clone() {
     ShellEmissionRefusal::ShellOutputKeyNotModeled { key: k, .. } => v1_rt::concat(v1_rt::concat("shell transport output key '".to_string(), k.clone()), "' has no modeled channel -- the modeled channels are stdout, stderr, exit_success, success, exists, exit_code, stdout_lines, stderr_truncated, stderr_total_bytes, stderr_retained_bytes, overran and wall_deadline_seconds".to_string()),
     ShellEmissionRefusal::ShellChannelNotRealizedByTarget { key: k, target_name: tn, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("shell output channel '".to_string(), k.clone()), "' is a modeled channel that target ".to_string()), tn.clone()), " cannot realize -- the compiled path implements no wall-deadline kill and no bounded-capture policy, so answering this channel would assert that an unenforced bound was honoured".to_string()),
+    ShellEmissionRefusal::ShellArgvExpressionUnrealized { target_name: tn, .. } => v1_rt::concat(v1_rt::concat("target ".to_string(), tn.clone()), " cannot evaluate expressions in the declared shell argv".to_string()),
     ShellEmissionRefusal::ShellCapturePolicyInputAbsent { key: k, .. } => v1_rt::concat(v1_rt::concat("shell output channel '".to_string(), k.clone()), "' is a capture-accounting channel and this operation does not declare a required scalar stderr_capture: WitnessStderrCapturePolicy -- answering it would apply a policy nobody declared".to_string()),
 }
 }
@@ -6136,6 +6127,112 @@ pub fn target_emission_mode(target: RenderTarget) -> TargetEmissionMode {
     }
 }
 
+pub fn shell_argv_needs_expression(
+    word: Rc<Node>,
+    input_names: Rc<Vec<String>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        match (*word.expr_data.clone()).clone() {
+            ExprData::ExprFieldAccess { summary: _, .. } => true,
+            ExprData::ExprCall { .. } => true,
+            ExprData::ExprVar {
+                binding_kind: _, ..
+            } => {
+                let name =
+                    crate::v1_std_core::expr_var_name_at(word.clone(), source_indices.clone());
+                !{
+                    let mut __found = false;
+                    for input in input_names.iter().cloned() {
+                        if (input.clone() == name.clone()) {
+                            __found = true;
+                            break;
+                        }
+                    }
+                    __found
+                }
+            }
+            _ => {
+                let mut __found = false;
+                for child in word.children.clone().iter().cloned() {
+                    if shell_argv_needs_expression(
+                        child.clone(),
+                        input_names.clone(),
+                        source_indices.clone(),
+                    ) {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            }
+        }
+    })
+}
+
+pub fn shell_argv_expression_diagnostics(
+    t: Rc<Node>,
+    op: Rc<Node>,
+    env: Rc<TypeEnv>,
+    module_name: String,
+    service_name: String,
+    target: RenderTarget,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    if (target_is_rust(target.clone()) || !target_renders_shell_transport(target.clone())) {
+        Rc::new(vec![])
+    } else {
+        {
+            let input_names = Rc::new({
+                let mut __result = Vec::new();
+                for p in op.params.clone().iter().cloned() {
+                    __result.push(crate::v1_std_core::param_node_name_at(
+                        p.clone(),
+                        env.source_indices.clone(),
+                    ));
+                }
+                __result
+            });
+            match Rc::new({
+                let mut __result = Vec::new();
+                for word in t.children.clone().iter().cloned() {
+                    if shell_argv_needs_expression(
+                        word.clone(),
+                        input_names.clone(),
+                        env.source_indices.clone(),
+                    ) {
+                        __result.push(word);
+                    }
+                }
+                __result
+            })
+            .first()
+            .cloned()
+            {
+                std::option::Option::None => Rc::new(vec![]),
+                Some(word) => Rc::new(vec![crate::v1_std_core::make_error_node(
+                    Rc::new(CompilerDiagnostic::TransportEmissionNotModeled {
+                        transport_kind: "shell".to_string(),
+                        service: service_name.clone(),
+                        operation: crate::v1_compiler_infer_env::authored_name(
+                            env.clone(),
+                            op.clone(),
+                        ),
+                        declaring_module: module_name.clone(),
+                        target: render_target_name(target.clone()),
+                        missing_realization_fact: shell_emission_refusal_fact(Rc::new(
+                            ShellEmissionRefusal::ShellArgvExpressionUnrealized {
+                                target_name: render_target_name(target.clone()),
+                            },
+                        )),
+                        span: word.span.clone(),
+                    }),
+                    module_name.clone(),
+                )]),
+            }
+        }
+    }
+}
+
 pub fn unmodeled_shell_transport_operation_diagnostics(
     tm: Rc<TypedModule>,
     item: Rc<Node>,
@@ -6154,11 +6251,12 @@ pub fn unmodeled_shell_transport_operation_diagnostics(
                 __result.extend((*{
             let t = effective_operation_transport(op_node.clone(), fallback.clone());
 match crate::v1_std_core::classify_transport(t.clone(), si.clone()) {
-    Some(TransportKind::ShellTransport) => Rc::new({ let mut __result = Vec::new(); for ch in shell_output_channel_fields(op_node.clone()).iter().cloned() { __result.extend((*match shell_result_channel_of_key(shell_output_channel_of_field(ch.clone(), si.clone())) {
+    Some(TransportKind::ShellTransport) => {
+                let output_diags = Rc::new({ let mut __result = Vec::new(); for ch in shell_output_channel_fields(op_node.clone()).iter().cloned() { __result.extend((*match shell_result_channel_of_key(shell_output_channel_of_field(ch.clone(), si.clone())) {
     std::option::Option::None => if !shell_field_authors_from_key(ch.clone(), si.clone()) {
-                Rc::new(vec![])
-            } else {
-                Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TransportEmissionNotModeled {
+                    Rc::new(vec![])
+                } else {
+                    Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TransportEmissionNotModeled {
     transport_kind: "shell".to_string(),
     service: service_name.clone(),
     operation: crate::v1_compiler_infer_env::authored_name(env.clone(), op_node.clone()),
@@ -6169,9 +6267,9 @@ match crate::v1_std_core::classify_transport(t.clone(), si.clone()) {
 })),
     span: ch.span.clone(),
 }), module_name.clone())])
-            },
+                },
     Some(c) => if ((shell_channel_is_capture_accounting(c.clone()) && target_is_rust(target.clone())) && !operation_declares_required_stderr_capture_policy(op_node.clone(), env.clone())) {
-                Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TransportEmissionNotModeled {
+                    Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TransportEmissionNotModeled {
     transport_kind: "shell".to_string(),
     service: service_name.clone(),
     operation: crate::v1_compiler_infer_env::authored_name(env.clone(), op_node.clone()),
@@ -6182,11 +6280,11 @@ match crate::v1_std_core::classify_transport(t.clone(), si.clone()) {
 })),
     span: ch.span.clone(),
 }), module_name.clone())])
-            } else {
-                if shell_channel_realized_by_target(c.clone(), target.clone()) {
-                    Rc::new(vec![])
                 } else {
-                    Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TransportEmissionNotModeled {
+                    if shell_channel_realized_by_target(c.clone(), target.clone()) {
+                        Rc::new(vec![])
+                    } else {
+                        Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TransportEmissionNotModeled {
     transport_kind: "shell".to_string(),
     service: service_name.clone(),
     operation: crate::v1_compiler_infer_env::authored_name(env.clone(), op_node.clone()),
@@ -6198,9 +6296,11 @@ match crate::v1_std_core::classify_transport(t.clone(), si.clone()) {
 })),
     span: ch.span.clone(),
 }), module_name.clone())])
-                }
-            },
-}).iter().cloned()); } __result }),
+                    }
+                },
+}).iter().cloned()); } __result });
+v1_rt::concat(shell_argv_expression_diagnostics(t.clone(), op_node.clone(), env.clone(), module_name.clone(), service_name.clone(), target.clone()), output_diags.clone())
+},
     _ => Rc::new(vec![]),
 }
 }).iter().cloned());

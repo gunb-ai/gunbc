@@ -357,7 +357,7 @@ test fn fleet_converge_in_job_pair_jobs_build_the_pair_and_wait_on_nothing() -> 
     && all(fleet_converge_job_edges, e => if any(fleet_converge_in_job_compiler_pair_jobs, j => j == (e.id as String)) { fleet_converge_pair_job_needs_hold(e: e, expected: fleet_converge_expected_job_ids()) } else { true })
     && match fleet_converge_mtcollins1_boot_pair_build_step() {
       RunStep { name: _, id: i, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
-        string_contains(s: r, pattern: "--bin claim_executor") && string_contains(s: r, pattern: "--bin gunbc")
+        !string_contains(s: r, pattern: "--bin claim_executor") && string_contains(s: r, pattern: "--bin gunbc")
       UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
     }
 }

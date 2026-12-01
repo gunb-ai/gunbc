@@ -223,3 +223,12 @@ fn w_nominal_record_alone_keeps_its_use_line() -> Bool {
 test fn a_singly_declared_nominal_record_keeps_its_use_line() -> Bool {
   w_nominal_record_alone_keeps_its_use_line()
 }
+
+test fn a_resource_keeps_its_import_when_an_unrelated_variant_shares_its_name() -> Bool {
+  compile_dag_rust_emit_check(
+    "module imported_resource_receiver\n\nimport std.resources { Network }\nimport std.cache_interface { VisibilityScope }\n\nfn observe(scope: VisibilityScope) -> Bool uses net: Network { true }\n",
+    "src/imported_resource_receiver.rs",
+    ["pub use crate::std_resources::", "net: &Network"],
+    []
+  )
+}

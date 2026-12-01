@@ -56,7 +56,6 @@ pub use crate::std_generated_provider::{
 };
 pub use crate::std_induction::SubValueRelation;
 use crate::std_induction::SubValueRelation::*;
-pub use crate::std_kernel_spelling::kernel_spelling_of_declaration;
 pub use crate::std_literal_elaboration::LiteralElaboration;
 use crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic;
 use crate::std_occurrence_identity::OccurrenceTransportRefusal::{
@@ -592,6 +591,10 @@ pub enum CompilerDiagnostic {
         name: String,
         span: Rc<SourceSpan>,
     },
+    UnresolvedQualifiedReference {
+        path: String,
+        span: Rc<SourceSpan>,
+    },
     TypeRefMeasureBindingDisagreement {
         name: String,
         production_route: String,
@@ -1086,6 +1089,7 @@ pub fn diagnostic_to_span(d: Rc<CompilerDiagnostic>) -> Rc<SourceSpan> {
         CompilerDiagnostic::ImportCollidesWithKernelName { span: s, .. } => s.clone(),
         CompilerDiagnostic::KernelMintDeclarationAmbiguousAtImport { span: s, .. } => s.clone(),
         CompilerDiagnostic::UnresolvedType { span: s, .. } => s.clone(),
+        CompilerDiagnostic::UnresolvedQualifiedReference { span: s, .. } => s.clone(),
         CompilerDiagnostic::TypeRefMeasureBindingDisagreement { span: s, .. } => s.clone(),
         CompilerDiagnostic::UnitVariantPhantomIdentityEvidenceUnavailable { span: s, .. } => {
             s.clone()
@@ -1182,6 +1186,7 @@ pub fn diagnostic_to_message(d: Rc<CompilerDiagnostic>) -> String {
     CompilerDiagnostic::ImportCollidesWithKernelName { name: n, module_path: m, importing_module: i, kernel_declaration_module: k, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("import of '".to_string(), n.clone()), "' from module '".to_string()), m.clone()), "' (imported by '".to_string()), i.clone()), "') collides with the kernel name whose mint is the declaration in '".to_string()), k.clone()), "'. An authored import of a different type of that name is refused so the type environment and the field binding cannot type the same spelling two ways.".to_string()),
     CompilerDiagnostic::KernelMintDeclarationAmbiguousAtImport { name: n, module_path: m, importing_module: i, row_count: c, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("import of '".to_string(), n.clone()), "' from module '".to_string()), m.clone()), "' (imported by '".to_string()), i.clone()), "') cannot be judged against the kernel mint: ".to_string()), (c.clone()).to_string()), " kernel_mint_declaration_rows bind that minted name, so the owning declaration is undecidable and the import is refused rather than bound to a guessed module.".to_string()),
     CompilerDiagnostic::UnresolvedType { name: n, .. } => v1_rt::concat(v1_rt::concat("unresolved type '".to_string(), n.clone()), "'".to_string()),
+    CompilerDiagnostic::UnresolvedQualifiedReference { path: p, .. } => v1_rt::concat(v1_rt::concat("unresolved qualified reference '".to_string(), p.clone()), "': nothing in scope binds its root and no loaded module declares the path".to_string()),
     CompilerDiagnostic::TypeRefMeasureBindingDisagreement { name: n, production_route: r, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("type reference '".to_string(), n.clone()), "' resolves in production through ".to_string()), r.clone()), ", but the N1a measure's binding authority finds no binding for it here: its qualifier is neither an ancestor of this module nor a module this module imports. The two routes disagree; the measure refuses rather than reading a production binding as unresolved.".to_string()),
     CompilerDiagnostic::UnitVariantPhantomIdentityEvidenceUnavailable { name: n, .. } => v1_rt::concat(v1_rt::concat("unit-variant marker identity evidence unavailable for '".to_string(), n.clone()), "'".to_string()),
     CompilerDiagnostic::TypeMismatch { expected: e, got: g, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("type mismatch: expected '".to_string(), e.clone()), "', got '".to_string()), g.clone()), "'".to_string()),
@@ -1323,6 +1328,10 @@ pub fn diagnostic_disposition(d: Rc<CompilerDiagnostic>) -> Rc<DiagnosticDisposi
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
     CompilerDiagnostic::UnresolvedType { .. } => Rc::new(DiagnosticDisposition {
+    severity: DiagnosticSeverity::SeverityError,
+    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
+}),
+    CompilerDiagnostic::UnresolvedQualifiedReference { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
@@ -5657,46 +5666,16 @@ pub fn known_container_leaf(name: String) -> Option<String> {
     }
 }
 
-pub fn kernel_spelling_of_full_path(spelling: String) -> Option<String> {
-    {
-        let leaf = qualified_last_segment(spelling.clone());
-        let module_length = v1_rt::int_sub(
-            v1_rt::int_sub(v1_rt::string_length(&spelling), v1_rt::string_length(&leaf)),
-            1,
-        );
-        let module_path = if (module_length.clone() <= 0) {
-            "".to_string()
-        } else {
-            v1_rt::substring(&spelling, 0, module_length.clone())
-        };
-        crate::std_kernel_spelling::kernel_spelling_of_declaration(module_path, leaf.clone())
-    }
-}
-
-pub fn kernel_container_spelling_verdict(kernel: String) -> Rc<ContainerSpellingVerdict> {
-    match crate::std_types::container_expected_arity(kernel) {
-        Some(arity) => Rc::new(ContainerSpellingVerdict::ContainerSpellingDeclared {
-            arity: arity.clone(),
-        }),
-        std::option::Option::None => Rc::new(ContainerSpellingVerdict::NotAContainerSpelling),
-    }
-}
-
 pub fn container_spelling_verdict(name: String) -> Rc<ContainerSpellingVerdict> {
     match crate::std_types::container_expected_arity(name.clone()) {
         Some(arity) => Rc::new(ContainerSpellingVerdict::ContainerSpellingDeclared {
             arity: arity.clone(),
         }),
-        std::option::Option::None => match kernel_spelling_of_full_path(name.clone()) {
-            Some(kernel) => kernel_container_spelling_verdict(kernel.clone()),
-            std::option::Option::None => match known_container_leaf(name.clone()) {
-                Some(leaf) => Rc::new(ContainerSpellingVerdict::ContainerSpellingUnknown {
-                    container_leaf: leaf.clone(),
-                }),
-                std::option::Option::None => {
-                    Rc::new(ContainerSpellingVerdict::NotAContainerSpelling)
-                }
-            },
+        std::option::Option::None => match known_container_leaf(name.clone()) {
+            Some(leaf) => Rc::new(ContainerSpellingVerdict::ContainerSpellingUnknown {
+                container_leaf: leaf.clone(),
+            }),
+            std::option::Option::None => Rc::new(ContainerSpellingVerdict::NotAContainerSpelling),
         },
     }
 }

@@ -1352,6 +1352,7 @@ type ShellEmissionRefusal
   = ShellOutputKeyNotModeled { key: String }
   | ShellChannelNotRealizedByTarget { key: String, target_name: String }
   | ShellCapturePolicyInputAbsent { key: String }
+  | ShellArgvExpressionUnrealized { target_name: String }
 
 // The single authority for which declared output keys the shell realization can
 // answer. Read by the binding; there is no second list.
@@ -1457,6 +1458,8 @@ fn shell_emission_refusal_fact(refusal: ShellEmissionRefusal) -> String {
     ShellChannelNotRealizedByTarget { key: k, target_name: tn } =>
       concat("shell output channel '", k, "' is a modeled channel that target ", tn,
         " cannot realize -- the compiled path implements no wall-deadline kill and no bounded-capture policy, so answering this channel would assert that an unenforced bound was honoured")
+    ShellArgvExpressionUnrealized { target_name: tn } =>
+      concat("target ", tn, " cannot evaluate expressions in the declared shell argv")
     ShellCapturePolicyInputAbsent { key: k } =>
       concat("shell output channel '", k,
         "' is a capture-accounting channel and this operation does not declare a required scalar stderr_capture: WitnessStderrCapturePolicy -- answering it would apply a policy nobody declared")
@@ -2991,6 +2994,37 @@ fn target_emission_mode(target: RenderTarget) -> TargetEmissionMode {
 // diagnostic keyed on "this key resolves to no channel" alone would refuse
 // `output { result: String }` -- valid source the corpus is built on. Reading the
 // same authorship fact the binding reads is what keeps the two readers agreeing.
+fn shell_argv_needs_expression(word: Node, input_names: List<String>, source_indices: Map<String, NewlineIndex>) -> Bool {
+  match word.expr_data {
+    ExprFieldAccess { summary: _ } => true
+    ExprCall { call_semantics: _, descent_evidence: _ } => true
+    ExprVar { binding_kind: _ } => {
+      let name = expr_var_name_at(texpr: word, source_indices: source_indices)
+      !any(input_names, input => input == name)
+    }
+    _ => word.children |> any(child => shell_argv_needs_expression(word: child, input_names: input_names, source_indices: source_indices))
+  }
+}
+
+fn shell_argv_expression_diagnostics(t: Node, op: Node, env: TypeEnv, module_name: String, service_name: String, target: RenderTarget) -> List<ErrorNode> {
+  if target_is_rust(target: target) || !target_renders_shell_transport(target: target) { [] }
+  else {
+    let input_names = op.params |> map(p => param_node_name_at(n: p, source_indices: env.source_indices))
+    match t.children |> filter(word => shell_argv_needs_expression(word: word, input_names: input_names, source_indices: env.source_indices)) |> first {
+      Absent => []
+      Present { value: word } => [make_error_node(
+        diagnostic: TransportEmissionNotModeled {
+          transport_kind: "shell", service: service_name, operation: authored_name(env: env, node: op),
+          declaring_module: module_name, target: render_target_name(target: target),
+          missing_realization_fact: shell_emission_refusal_fact(refusal: ShellArgvExpressionUnrealized { target_name: render_target_name(target: target) }),
+          span: word.span,
+        },
+        module_name: module_name,
+      )]
+    }
+  }
+}
+
 fn unmodeled_shell_transport_operation_diagnostics(tm: TypedModule, item: Node, target: RenderTarget) -> List<ErrorNode> {
   let env = tm.type_env
   let si = env.source_indices
@@ -3000,8 +3034,8 @@ fn unmodeled_shell_transport_operation_diagnostics(tm: TypedModule, item: Node, 
   item.children |> flat_map(op_node => {
     let t = effective_operation_transport(op_node: op_node, fallback: fallback)
     match classify_transport(t: t, source_indices: si) {
-      Present { value: ShellTransport } =>
-        shell_output_channel_fields(op_node: op_node) |> flat_map(ch =>
+      Present { value: ShellTransport } => {
+        let output_diags = shell_output_channel_fields(op_node: op_node) |> flat_map(ch =>
           match shell_result_channel_of_key(key: shell_output_channel_of_field(ch: ch, source_indices: si)) {
             Absent =>
               if !shell_field_authors_from_key(ch: ch, source_indices: si) { [] }
@@ -3052,6 +3086,8 @@ fn unmodeled_shell_transport_operation_diagnostics(tm: TypedModule, item: Node, 
                 },
                 module_name: module_name)] }
           })
+        concat(shell_argv_expression_diagnostics(t: t, op: op_node, env: env, module_name: module_name, service_name: service_name, target: target), output_diags)
+      }
       _ => []
     }
   })

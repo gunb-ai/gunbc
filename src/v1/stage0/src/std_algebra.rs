@@ -2435,7 +2435,7 @@ pub fn fold_non_empty<T: Clone>(
     fold_list(tail, head, cons)
 }
 
-pub fn join_separated<T: Clone>(
+pub fn concat_separated<T: Clone>(
     fields: Rc<FreeMonoid<T>>,
     separator: T,
     combine: impl Fn(T, T) -> T + Clone,
@@ -2453,15 +2453,6 @@ pub fn join_separated<T: Clone>(
             })
         }
     }
-}
-
-pub fn string_concat_join(fields: Rc<Vec<String>>, separator: String) -> String {
-    join_separated(
-        fields,
-        separator,
-        |acc, field| v1_rt::concat(acc.clone(), field.clone()),
-        "".to_string(),
-    )
 }
 
 pub fn fold_list_right<T: Clone, A: Clone>(

@@ -30,7 +30,7 @@ pub fn generated_host_shell_package_name() -> String {
 pub fn generated_next_pass_bin_name() -> String {
     thread_local! {
         static CACHED: String = {
-            "claim_executor".to_string()
+            "gunbc".to_string()
         };
     }
     CACHED.with(|c: &String| c.clone())
