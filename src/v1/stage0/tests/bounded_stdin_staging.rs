@@ -94,3 +94,29 @@ fn process_staging_reads_a_socket_without_consuming_the_rest_of_the_channel() {
     assert!(!path.exists());
     fs::remove_dir(dir).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn an_unlink_error_preserves_the_observed_byte_limit_refusal() {
+    use std::path::Path;
+
+    struct ReplaceStageOnLookahead<'a>(&'a Path);
+    impl Read for ReplaceStageOnLookahead<'_> {
+        fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+            fs::rename(self.0, self.0.with_extension("partial"))?;
+            fs::create_dir(self.0)?;
+            out[0] = 2;
+            Ok(1)
+        }
+    }
+
+    let dir = std::env::temp_dir().join(format!("gunbc-stage-unlink-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let stage = dir.join("request");
+    let reader = Cursor::new([1]).chain(ReplaceStageOnLookahead(&stage));
+    let result = file_transport::gunbc_stage_stdin(stage.to_str().unwrap(), 1, reader);
+    assert_eq!(fs::read(stage.with_extension("partial")).unwrap(), [1]);
+    assert!(stage.is_dir());
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(result.unwrap(), None);
+}
