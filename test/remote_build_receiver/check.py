@@ -7,13 +7,20 @@ import subprocess
 import sys
 import tempfile
 
-fixture = Path(__file__).resolve().parent
-repo = fixture.parents[3]
+repo = Path(__file__).resolve().parents[2]
+fixture = repo / "dag/test/fixture/remote_build_receiver"
 gunbc = repo / "target/release/gunbc"
 
 
+def fixture_environment():
+    # Git's caller may have selected a worktree or index with environment overrides.
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    return env
+
+
 def run(*args, **kwargs):
-    return subprocess.run(args, check=True, **kwargs)
+    return subprocess.run(args, check=True, env=fixture_environment(), **kwargs)
 
 
 def child(argv):
@@ -55,7 +62,7 @@ def check():
                 "--entry", fixture / "door.dag", "--function", "receive",
                 "--arg", f"command={request}", "--arg", f"repo={repo}", "--arg", f"program={__file__}",
                 "--arg", f"host={root}",
-            ], stdin=stream, capture_output=True, env={**os.environ, "SSH_ORIGINAL_COMMAND": request,
+            ], stdin=stream, capture_output=True, env={**fixture_environment(), "SSH_ORIGINAL_COMMAND": request,
                                                        "RECEIVER_STAGE_RECORD": str(record)})
         if (answer.returncode != 3 or not answer.stdout.startswith(b"remote-build-v2 ending=host-full\n")
                 or b"no seat is taken" not in answer.stdout):
