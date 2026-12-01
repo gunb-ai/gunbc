@@ -74,6 +74,7 @@ import extdeps.systemd.unit_file {
 import extdeps.package_managers.apt { package_dnsmasq_base, apt_exact_non_removing_install_command, apt_remove_command, AptGetInstallCommand, AptGetInstallCommandReady, AptGetInstallCommandRefused }
 import extdeps.package_managers.dpkg { dpkg_query_status_argv, dpkg_query_status_verdict_of, DpkgInstalledState, DpkgPackageInstalled, DpkgPackageNotInstalled, DpkgPackageUnknown, DpkgQueryUndecidable }
 import extdeps.exec.command { argv_words }
+import extdeps.tools.curl { curl_file_download_command, CurlRetryingDownload }
 import product.host_identity { HostIdentity }
 import gunbc.clock_read { clock_now_probed_at, probed_at_word, observer_clock_read, ObserverClockObserved, ObserverClockUnreadable, observer_instant_millis }
 import gunbc.actions_run_binding { actions_variable_read, ActionsVariablePresent, ActionsVariableAbsent, fleet_converge_expected_host_env_name }
@@ -2694,7 +2695,8 @@ fn site_pxe_edge_place_image(target: SshTarget, context: FleetSshExecutionContex
   } else {
     let staged = join([site_pxe_edge_image_staging_root as String, "/", ubuntu_install_media_filename(artifact: image.media) as String], "") as NonEmptyStr
     let url = ubuntu_install_media_mirror_url(artifact: image.media, mirror: ubuntu_install_media_publishing_mirror(arch: image.media.architecture))
-    match site_pxe_edge_posix_leg(target: target, context: context, argv: ["curl", "-fL", "--retry", "3", "-o", staged as String, url as String], step: "curl") {
+    let fetch = curl_file_download_command(url: url as String, destination: staged as String, mode: CurlRetryingDownload { retries: 3 })
+    match site_pxe_edge_posix_leg(target: target, context: context, argv: argv_words(command: fetch), step: "curl") {
       Present { value: why } => PlacementRefused { step: "fetch installer image", reason: why }
       Absent =>
         if site_pxe_edge_digest_agrees(observation: site_pxe_edge_posix_digest(target: target, context: context, path: staged), pinned: image.digest) == false {

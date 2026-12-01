@@ -68,13 +68,14 @@ data runner_guest_kernel_artifact: GuestBaseArtifact = GuestBaseArtifact {
   },
 }
 
-// THE REVISION-JOB GUEST'S RUST TOOLCHAIN: the standalone dist for the channel rust-toolchain.toml
+// THE GUEST TOOLCHAIN LAYER'S RUST (gunbc.compute.toolchain_guest_image), shared by the revision-job image and the
+// compute toolchain guest: the standalone dist for the channel rust-toolchain.toml
 // names (1.93.0) on the guest's architecture (aarch64, the pinned base rootfs's), installed into the
 // image tree by its own install.sh (extdeps.rust.standalone_installer). Pinned by the digest upstream
 // publishes beside the archive, so a fetch that disagrees refuses the build. When rust-toolchain.toml
 // moves, this row moves with it in the same change; the job's host-side toolchain check
 // (gunbc.runner.runner_revision_job_stage) refuses any tree whose channel the image does not carry.
-data revision_job_rust_dist_artifact: GuestBaseArtifact = GuestBaseArtifact {
+data guest_toolchain_rust_dist_artifact: GuestBaseArtifact = GuestBaseArtifact {
   url: "https://static.rust-lang.org/dist/rust-1.93.0-aarch64-unknown-linux-gnu.tar.xz" as NonEmptyStr,
   filename: "rust-1.93.0-aarch64-unknown-linux-gnu.tar.xz" as NonEmptyStr,
   integrity: ArtifactDigestPinned {

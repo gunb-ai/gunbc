@@ -49,6 +49,7 @@ import std.process { ExitSuccess, ProcessExit, exit_failure }
 import std.env_binding { EnvSet }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.exec.command { ArgvCommand, argv_words, env_prefixed_command }
+import extdeps.tools.curl { curl_file_download_command, CurlDownloadShowingErrors }
 import extdeps.sudo.elevation { sudo_elevate_as_command, sudo_elevate_command }
 import extdeps.systemd.systemctl {
   systemctl_daemon_reload_command,
@@ -3244,7 +3245,7 @@ fn gpu_container_provision_repo_actions(repo: NvidiaContainerToolkitAptRepo) -> 
 // `|` the shell form leaned on; the key goes to the staging directory and only the VERIFIED bytes are ever
 // dearmored into the system keyring path.
 fn gpu_container_provision_keyring_fetch_argv(url: NonEmptyStr, staged_path: String) -> List<String> {
-  ["curl", "-fsSL", url as String, "-o", staged_path]
+  argv_words(command: curl_file_download_command(url: url as String, destination: staged_path, mode: CurlDownloadShowingErrors))
 }
 
 fn gpu_container_provision_dearmor_argv(source: String, dest: String) -> List<String> {
