@@ -1,0 +1,134 @@
+module test.claim.compute.vm_witness
+
+// THE VM PRIMITIVE'S PURE HALF, OVER SUPPLIED VALUES: the envelope one grant yields, the drive layout and boot
+// line the config renders, and the guest readback over a supplied unit exit and result drive. The real path --
+// firecracker booted in a compute seat's unit -- is test.claim.compute.vm_wet_witness.
+
+import std.types { Bool, Int, List, NonEmptyStr, String, FilePath }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import std.measure { byte_size, byte_size_count, gibibyte, gibibyte_to_byte_size, kibibyte_from_byte_size_floor, mebibyte, mebibyte_count, mebibyte_to_byte_size, hardware_thread_count }
+import extdeps.virtualization.firecracker { FirecrackerAarch64, FirecrackerX86_64, firecracker_vm_config_document }
+import gunbc.compute.vm {
+  VmSpec, VmGuestImage, VmNetworkNone, VmInputDrive, VmAdmitted, VmRefused, vm_admit, vm_guest_script,
+  VmGuestImageResolved, VmGuestImageUnavailable, vm_guest_image_for,
+  ResultDriveRead, ResultDriveFramed, ResultDriveRefused, ResultDriveUnwritten, ResultDriveTrailingBytes, ResultDriveSizeMismatch, result_drive_frame,
+  VmCommandSucceeded, VmCommandFailed, VmGuestNoResult, VmKvmAbsent, VmKvmAccessRefused, VmVmmFailed,
+  vm_readback, vm_readback_word, vm_result_magic_line, vm_kvm_denied_exit, vm_kvm_absent_exit, vm_unit_argv,
+}
+
+
+fn spec_with(grant_gib: Int, vcpus: Int) -> VmSpec {
+  VmSpec {
+    attempt: "attempt-a" as NonEmptyStr,
+    image: VmGuestImage { arch: FirecrackerAarch64, firecracker: "/opt/gunbc/vm/firecracker-v1.16.1-aarch64" as FilePath, kernel: "/k" as FilePath, rootfs: "/r" as FilePath },
+    vcpus: hardware_thread_count(count: vcpus),
+    grant: kibibyte_from_byte_size_floor(b: gibibyte_to_byte_size(g: gibibyte(count: grant_gib))),
+    inputs: [VmInputDrive { drive_id: "src" as NonEmptyStr, image: "/w/src.img" as FilePath }],
+    scratch: mebibyte(count: 64),
+    network: VmNetworkNone {},
+    command: "true",
+  }
+}
+
+// ONE GRANT, THREE BOUNDS: an 8 GiB seat gives the guest 7 GiB (the VMM's 1 GiB stays inside the unit's MemoryMax)
+// and the command 6 GiB under its own cgroup; a 1 GiB seat leaves no guest RAM and refuses, as does a vCPU count
+// outside the pinned release's range.
+test fn one_grant_bounds_the_unit_the_guest_and_the_command() -> Bool {
+  let fits = match vm_admit(spec: spec_with(grant_gib: 8, vcpus: 4), dir: "/w/vm/attempt-a") {
+    VmAdmitted { config, guest_memory, command_envelope } =>
+      mebibyte_count(m: guest_memory) == 7168
+        && config.machine_config.mem_size_mib == 7168
+        && config.machine_config.vcpu_count == 4
+        && byte_size_count(b: command_envelope) == byte_size_count(b: mebibyte_to_byte_size(m: mebibyte(count: 6144)))
+        && string_contains(s: vm_guest_script(spec: spec_with(grant_gib: 8, vcpus: 4), drives: config.drives, command_envelope: command_envelope), pattern: "echo 6442450944 > /sys/fs/cgroup/gunbc-vm/memory.max")
+    VmRefused { reason: _ } => false
+  }
+  let too_small = match vm_admit(spec: spec_with(grant_gib: 1, vcpus: 4), dir: "/w/vm/attempt-a") { VmRefused { reason: r } => string_contains(s: r, pattern: "realization allowance")  VmAdmitted { config: _, guest_memory: _, command_envelope: _ } => false }
+  let too_wide = match vm_admit(spec: spec_with(grant_gib: 8, vcpus: 33), dir: "/w/vm/attempt-a") { VmRefused { reason: r } => string_contains(s: r, pattern: "vCPUs")  VmAdmitted { config: _, guest_memory: _, command_envelope: _ } => false }
+  fits && too_small && too_wide
+}
+
+// THE DRIVE ORDER IS THE GUEST'S DEVICE NAMES, the rootfs is read-only, the writable drives are files in the
+// attempt's own directory, there is no network interface, and the boot line exits by reboot on both arches.
+test fn the_config_attaches_a_read_only_rootfs_and_writable_drives_in_the_attempt_dir() -> Bool {
+  match vm_admit(spec: spec_with(grant_gib: 8, vcpus: 2), dir: "/w/vm/attempt-a") {
+    VmAdmitted { config, guest_memory: _, command_envelope: e } => {
+      let doc = firecracker_vm_config_document(config: config)
+      let script = vm_guest_script(spec: spec_with(grant_gib: 8, vcpus: 2), drives: config.drives, command_envelope: e)
+      string_contains(s: doc, pattern: "\"drive_id\": \"rootfs\", \"path_on_host\": \"/r\", \"is_root_device\": true, \"is_read_only\": true")
+        && string_contains(s: doc, pattern: "\"drive_id\": \"result\", \"path_on_host\": \"/w/vm/attempt-a/result.raw\", \"is_root_device\": false, \"is_read_only\": false")
+        && string_contains(s: doc, pattern: "\"drive_id\": \"scratch\", \"path_on_host\": \"/w/vm/attempt-a/scratch.raw\", \"is_root_device\": false, \"is_read_only\": false")
+        && string_contains(s: doc, pattern: "\"drive_id\": \"src\", \"path_on_host\": \"/w/src.img\", \"is_root_device\": false, \"is_read_only\": true")
+        && string_contains(s: doc, pattern: "\"network-interfaces\": []")
+        && string_contains(s: doc, pattern: "console=ttyS0 reboot=k panic=1 ro root=/dev/vda init=/bin/sh -- /dev/vdb")
+        && string_contains(s: script, pattern: "mount -o ro /dev/vde /run/gunbc/input/src")
+        && string_contains(s: script, pattern: "' 'attempt-a' \"$rc\" > /dev/vdc")
+        && !string_contains(s: script, pattern: "poweroff")
+    }
+    VmRefused { reason: _ } => false
+  }
+}
+
+// THE UNIT'S COMMAND OPENS /dev/kvm BEFORE IT EXECS THE VMM, and the VMM runs with no API socket.
+test fn the_unit_opens_kvm_first_and_runs_the_vmm_without_its_api() -> Bool {
+  let argv = vm_unit_argv(spec: spec_with(grant_gib: 8, vcpus: 2), dir: "/w/vm/attempt-a")
+  match argv.first() {
+    Present { value: sh } => sh == "/bin/sh"
+      && join(argv, " ") == "/bin/sh -c [ -e /dev/kvm ] || exit 78; true 2>/dev/null 3<>/dev/kvm || exit 77; exec \"$@\" gunbc-vm-kvm-probe /opt/gunbc/vm/firecracker-v1.16.1-aarch64 --no-api --config-file /w/vm/attempt-a/firecracker.json"
+    Absent => false
+  }
+}
+
+// THE PER-ARCH IMAGE: aarch64 resolves to the pinned release and the digest paths, x86_64 refuses until its pins
+// land (the host-setup change's accessors).
+test fn the_guest_image_resolves_per_arch_or_refuses() -> Bool {
+  let aarch64 = match vm_guest_image_for(arch: FirecrackerAarch64) {
+    VmGuestImageResolved { image } => (image.firecracker as String) == "/opt/gunbc/vm/firecracker-v1.16.1-aarch64"
+      && (image.kernel as String) == "/opt/gunbc/vm/images/sha256/cb1291c66bca75bc11cb9c8357fcef9965bb1786dffcb42a60923c3e0e49f319"
+      && (image.rootfs as String) == "/opt/gunbc/vm/images/sha256/c61b6ff3b34cb3d393f9c7d8e274f11c356ca7346609532fcffa415bb7d62d70"
+    VmGuestImageUnavailable { arch: _, reason: _ } => false
+  }
+  let x86 = match vm_guest_image_for(arch: FirecrackerX86_64) { VmGuestImageUnavailable { arch: _, reason: _ } => true  VmGuestImageResolved { image: _ } => false }
+  aarch64 && x86
+}
+
+
+fn framed(attempt: String, exit: Int) -> String {
+  join([vm_result_magic_line, "\nattempt ", attempt, "\nexit ", to_string(value: exit), "\n"], "")
+}
+
+fn nul_pad(n: Int) -> String {
+  if n <= 0 { "" } else { concat("\u{0}", nul_pad(n: n - 1)) }
+}
+
+fn drive(text: String) -> String { concat(text, nul_pad(n: 64 - string_length(s: text))) }
+
+fn read(t: String) -> ResultDriveRead {
+  result_drive_frame(text: drive(text: t), staged_bytes: byte_size(count: 64), observed_bytes: byte_size(count: 64))
+}
+
+// THE GUEST ENDS ARE TOLD APART FROM WHAT THE HOST READ, and the refusals beside them: success; a failing command's
+// own exit; a VMM that ended with nothing for THIS attempt (a zeroed drive, or another attempt's frame); the kvm
+// probe's two exits; and a VMM that failed on its own.
+test fn the_readback_tells_success_failure_no_result_and_the_kvm_refusals_apart() -> Bool {
+  let a = "attempt-a" as NonEmptyStr
+  let ok = vm_readback_word(r: vm_readback(unit_exit: 0, console: "", drive: read(t: framed(attempt: "attempt-a", exit: 0)), attempt: a)) == "succeeded"
+  let failed = match vm_readback(unit_exit: 0, console: "", drive: read(t: framed(attempt: "attempt-a", exit: 3)), attempt: a) { VmCommandFailed { attempt: _, exit: e, console: _ } => e == 3  _ => false }
+  let none_written = vm_readback_word(r: vm_readback(unit_exit: 0, console: "", drive: read(t: ""), attempt: a)) == "no-result"
+  let another = vm_readback_word(r: vm_readback(unit_exit: 0, console: "", drive: read(t: framed(attempt: "attempt-b", exit: 0)), attempt: a)) == "no-result"
+  let denied = vm_readback_word(r: vm_readback(unit_exit: vm_kvm_denied_exit, console: "", drive: read(t: ""), attempt: a)) == "kvm-access-refused"
+  let absent = vm_readback_word(r: vm_readback(unit_exit: vm_kvm_absent_exit, console: "", drive: read(t: ""), attempt: a)) == "kvm-absent"
+  let vmm = vm_readback_word(r: vm_readback(unit_exit: 1, console: "", drive: read(t: ""), attempt: a)) == "vmm-failed"
+  ok && failed && none_written && another && denied && absent && vmm
+}
+
+// THE DRIVE READER refuses a readback of another size, bytes after the frame, and a drive the guest never wrote.
+test fn the_result_drive_reader_refuses_size_trailing_bytes_and_an_unwritten_drive() -> Bool {
+  let size = byte_size(count: 64)
+  let short = match result_drive_frame(text: "x", staged_bytes: size, observed_bytes: byte_size(count: 1)) { ResultDriveRefused { fault: ResultDriveSizeMismatch { staged: _, observed: _ } } => true  _ => false }
+  let trailing = match result_drive_frame(text: concat(concat("a", nul_pad(n: 10)), concat("b", nul_pad(n: 52))), staged_bytes: size, observed_bytes: size) { ResultDriveRefused { fault: ResultDriveTrailingBytes } => true  _ => false }
+  let unwritten = match result_drive_frame(text: nul_pad(n: 64), staged_bytes: size, observed_bytes: size) { ResultDriveRefused { fault: ResultDriveUnwritten } => true  _ => false }
+  let framed_ok = match result_drive_frame(text: drive(text: "abc\n"), staged_bytes: size, observed_bytes: size) { ResultDriveFramed { frame: f } => f == "abc\n"  _ => false }
+  short && trailing && unwritten && framed_ok
+}

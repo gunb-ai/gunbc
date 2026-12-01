@@ -64,6 +64,9 @@ libc = "0.2"
 # The recursive-Value-walker census in build.rs parses the crate's sources (a grep would be
 # satisfiable by a comment); syn is already in the lockfile through the derive crates.
 syn = { version = "2", features = ["full", "visit"] }
+# The build-slice identity (src/cli_run/build_slice_identity.rs) is hashed here and re-derived by
+# `gunbc test`; sha2 is the crate's own dependency, so the lockfile entry is shared.
+sha2 = "0.10"
 [[bin]]
 name = "gunbc"
 path = "src/main.rs"
@@ -71,14 +74,6 @@ path = "src/main.rs"
 [[bin]]
 name = "cssl_assemble"
 path = "src/bin/cssl_assemble.rs"
-
-# Batch claim executor: host transport for the v2.workflow.executor .dag. Reads
-# the executor-decided batches (List<List<ClaimRef>>) from a plan function and
-# runs the v2 claim suite batch-by-batch, claims-in-parallel. The .dag is the
-# batching authority; this bin consumes it (does not re-derive grouping/order).
-[[bin]]
-name = "claim_executor"
-path = "src/bin/claim_executor.rs"
 
 # Parse-only regression scanner for src/v1/*.dag (cheap half of full_dag_compiles,
 # which is #[ignore]; this lifts the v1 parse gate onto the CI floor non-ignored).

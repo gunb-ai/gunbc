@@ -12,7 +12,7 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import product.capacity.pool { Pool, pool_of, NoReplenishment, PoolReading, PoolRead, PoolReadingRefused, pool_reading_at }
 import product.capacity.event_chain { PartitionId }
 import product.capacity.pool_events { SeatRequest, pool_full_wire, PoolEvent, PoolAcquired, PoolSettled, PoolReleased, PoolLapsed, PoolUpstreamObserved, PoolResetObserved }
-import std.resource_release_law { QuiescenceRequired }
+import std.resource_release_law { ReleaseLaw, FencedResource, QuiescenceRequired }
 import product.capacity.lease { LeasePolicy, LeaseGrant }
 import gunbc.fabric.fabric_storage_client { FabricStorageBinding, FabricStorageLocalFiles }
 import gunbc.fabric.fabric_storage_file_store {
@@ -114,9 +114,12 @@ import gunbc.live_deploy.user_work_pool_slots { user_work_pool_slots, UserWorkPo
 // (declared residual: gunbc.recurring_failure_mode a_slot_store_is_built_over_a_literal_path_by_any_module);
 // what is sealed is that a consumer cannot be handed a subject over an instance the declaration did not
 // resolve, nor a ledger store around a directory its holder chose.
+// THE SUBJECT ALSO CARRIES ITS POOL'S RELEASE LAW (host_capacity_pool_release_law), so every fold, acquire and
+// release over the partition reads one law and no caller can pass the other.
 type ComputeCapacitySubject sole_constructor {
   home: HostCapacityHome
   partition: PartitionId
+  release_law: ReleaseLaw
 }
 
 // THE POOL IS A HOST'S, AND KEYING IT BY THE INSTANCE WAS A MIS-KEYING (side-chat review of
@@ -458,6 +461,38 @@ fn host_capacity_pool_partition(pool: HostCapacityPool, host: NonEmptyStr) -> Pa
   }
 }
 
+// WHAT AN EXPIRED CHARGE MEANS, PER POOL (std.resource_release_law).
+//
+// A COMPUTE BUILD SEAT IS FENCED BY ITS OWN UNIT (gunbc.design_ruling
+// compute_seat_is_a_termed_lease_evicted_at_expiry_2026_11_29). The charge expires at one instant fixed when the
+// seat is taken (gunbc.compute.compute_seat_term compute_seat_term, TermUntil above). The unit is rendered from that
+// instant at its launch: it checks its own start deadline at activation (ExecCondition=), runs under RuntimeMaxSec=
+// with KillMode=control-group, and its start and stop timeouts are inside the margin between its work deadline and
+// the expiry (gunbc.compute.unit_bounds compute_unit_lease_margin). So by the instant the charge expires, the manager
+// has stopped the unit and signalled every process the charge paid for, each has had at least the margin's two stop
+// timeouts to finish exiting, and a launch that came too late never started one: the resource itself has refused the
+// stale holder, which is what FencedResource means, and the fold frees the charge with no proof step. The manager's
+// own wait for the cgroup to empty is NOT part of this: systemd 255.4 can declare the unit failed with exiting tasks
+// still in it (gunbc.compute.unit_bounds, the stop-sequence annotation). The fence then holds by systemd's
+// procs-before-threads kill ordering and kernel exit semantics, and is NOT re-checked on the cgroup when this fold frees
+// the charge; it is exercised on one host's user manager by test.claim.compute.compute_seat_lease_unit_wet_witness
+// a_tree_on_the_threads_only_kill_path_is_gone_from_its_cgroup_by_the_ledger_expiry. A process that survives SIGKILL is the stated residue
+// (gunbc.compute.unit_bounds), bounded by its MemoryMax= and by the next admission's live MemAvailable read. This replaces a law under which a
+// dead holder's seat stayed charged until a census, a recovery door and an operator attestation proved it ended.
+//
+// AN AGENT SESSION SEAT IS NOT. Its unit runs with no wall bound, so its expiry is not its eviction, and the
+// session pool keeps QuiescenceRequired: a lapsed session charge stays held until the session is observed ended
+// (gunbc.roadmap.roadmap_session_placement).
+data compute_build_release_law: ReleaseLaw = FencedResource
+data agent_session_release_law: ReleaseLaw = QuiescenceRequired
+
+fn host_capacity_pool_release_law(pool: HostCapacityPool) -> ReleaseLaw {
+  match pool {
+    ComputeBuildPool => compute_build_release_law
+    AgentSessionPool { slots: _ } => agent_session_release_law
+  }
+}
+
 fn host_capacity_pool_slots(pool: HostCapacityPool) -> Nat {
   match pool {
     ComputeBuildPool => compute_pool_slots
@@ -747,6 +782,7 @@ fn host_capacity_subject_in(requesting: HostDashboardInstance, host_home: HostCa
     subject: ComputeCapacitySubject {
       home: host_home,
       partition: host_capacity_pool_partition(pool: pool, host: requesting.host_identity),
+      release_law: host_capacity_pool_release_law(pool: pool),
     },
     appropriation: host_capacity_pool_appropriation_carrier(home: host_home, pool: pool),
   }
@@ -890,14 +926,11 @@ fn compute_memory_ceiling(instance: HostDashboardInstance) -> Kibibyte {
   compute_memory_ceiling_carrier(home: host_capacity_carrier_of(instance: instance))
 }
 
-// A COMPUTE SEAT IS QUIESCENCE-REQUIRED AND THAT IS THE SAFE ARM, NOT A LIMITATION. A running cargo
-// cannot be told its lease lapsed -- there is no fence a compute unit honours -- so a term that runs
-// out frees nothing, and product.capacity.pool holds the encumbrance until the seat is RELEASED.
-// A worker that dies wedges its own share rather than silently handing it to the next arrival,
-// which is the only direction that cannot oversubscribe a machine. Recovering a wedged seat is an
-// explicit release naming why, which is the same entry completion and cancellation take.
-fn compute_lease_policy(term_seconds: Nat) -> LeasePolicy {
-  LeasePolicy { maximum_duration_seconds: term_seconds, release_law: QuiescenceRequired }
+// THE LEASE POLICY IS THE TERM AND THE SUBJECT'S LAW. The law is the pool's (host_capacity_pool_release_law), so
+// the policy an acquire declares and the root it folds against cannot disagree
+// (gunbc.fabric.fabric_event_log refuses a root and a policy that do).
+fn compute_lease_policy(term_seconds: Nat, release_law: ReleaseLaw) -> LeasePolicy {
+  LeasePolicy { maximum_duration_seconds: term_seconds, release_law: release_law }
 }
 
 // THE BACKING RELATION, AND IT IS THE WHOLE REASON THE TWO OBSERVATIONS ARE NOT INDEPENDENT CHECKS.
@@ -948,7 +981,7 @@ fn compute_memory_root_pool(subject: ComputeCapacitySubject, ceiling: Kibibyte) 
     identity: subject.partition as String as NonEmptyStr,
     ceiling: ceiling,
     replenishment: NoReplenishment,
-    release_law: QuiescenceRequired,
+    release_law: subject.release_law,
   )
 }
 
@@ -965,21 +998,40 @@ type ComputeReservation
   | ComputeReservationRefused { detail: String }
 
 data compute_seat_attempts: Nat = 3
+
+// THE SEAT'S TERM, AS ITS CALLER KNOWS IT. A session seat asks for a span; a build seat asks to expire at one
+// absolute instant (gunbc.compute.compute_seat_term compute_seat_term), so the span is derived from the clock read
+// the acquire itself makes (compute_reserve_against) and the grant's expires_at IS that instant -- no duration
+// computed from an earlier read is restarted from a later one. An instant already reached is no term.
+type ComputeSeatTermRequest
+  = TermSeconds { seconds: Nat }
+  | TermUntil { expires_at: EpochSecs }
+
+fn compute_seat_term_seconds_at(term: ComputeSeatTermRequest, now: EpochSecs) -> Nat? {
+  match term {
+    TermSeconds { seconds } => Present { value: seconds }
+    TermUntil { expires_at } =>
+      match checked_int_to_nat(n: expires_at - now) {
+        Absent => none
+        Present { value: left } => if left == 0 { none } else { Present { value: left } }
+      }
+  }
+}
 data compute_partition_read_budget: Nat = 4096
 
 // THE APPROPRIATION IS CHECKED AGAINST THE MACHINE BEFORE ANY SEAT IS TAKEN. A host too small for
 // the declared share is a configuration error that would otherwise present as an OOM kill during a
 // build, which is the same information arriving hours later and destructively.
-fn compute_reserve(instance: HostDashboardInstance, reference: NonEmptyStr, term_seconds: Nat, request: Kibibyte) -> ComputeReservation {
-  host_capacity_reserve(instance: instance, pool: ComputeBuildPool, reference: reference, term_seconds: term_seconds, request: request)
+fn compute_reserve(instance: HostDashboardInstance, reference: NonEmptyStr, term: ComputeSeatTermRequest, request: Kibibyte) -> ComputeReservation {
+  host_capacity_reserve(instance: instance, pool: ComputeBuildPool, reference: reference, term: term, request: request)
 }
 
-fn host_capacity_reserve(instance: HostDashboardInstance, pool: HostCapacityPool, reference: NonEmptyStr, term_seconds: Nat, request: Kibibyte) -> ComputeReservation {
+fn host_capacity_reserve(instance: HostDashboardInstance, pool: HostCapacityPool, reference: NonEmptyStr, term: ComputeSeatTermRequest, request: Kibibyte) -> ComputeReservation {
   match host_capacity_subject(instance: instance, pool: pool) {
     ComputeSubjectHostUnresolved { host: h } =>
       ComputeReservationRefused { detail: join(["no dashboard instance is declared for host ", h as String, ", so this host has no compute capacity authority to reserve against"], "") }
     ComputeSubjectResolved { subject: subject, appropriation: appropriation } =>
-      compute_reserve_on(subject: subject, appropriation: appropriation, request: request, reference: reference, term_seconds: term_seconds)
+      compute_reserve_on(subject: subject, appropriation: appropriation, request: request, reference: reference, term: term)
   }
 }
 
@@ -996,11 +1048,11 @@ fn host_capacity_reserve(instance: HostDashboardInstance, pool: HostCapacityPool
 // compute_reserve supplies the real one. gunbc.design_argument::witness_one_interface's pairing obligation is discharged by an
 // inhabitance claim that observe_host_memory really produces a well-formed reading of this machine,
 // and by the srv1 receipts, where the whole path runs for real.
-fn compute_reserve_on(subject: ComputeCapacitySubject, appropriation: Kibibyte, request: Kibibyte, reference: NonEmptyStr, term_seconds: Nat) -> ComputeReservation {
+fn compute_reserve_on(subject: ComputeCapacitySubject, appropriation: Kibibyte, request: Kibibyte, reference: NonEmptyStr, term: ComputeSeatTermRequest) -> ComputeReservation {
   match observe_host_memory() {
     HostMemoryUnobserved { detail: d } => ComputeReservationRefused { detail: join(["the host's memory could not be observed, so nothing was reserved: ", d], "") }
     HostMemoryObserved { total: total, available: available } =>
-      compute_reserve_against(subject: subject, appropriation: appropriation, request: request, reference: reference, term_seconds: term_seconds, total: total, available: available)
+      compute_reserve_against(subject: subject, appropriation: appropriation, request: request, reference: reference, term: term, total: total, available: available)
   }
 }
 
@@ -1009,7 +1061,7 @@ fn compute_reserve_against(
   appropriation: Kibibyte,
   request: Kibibyte,
   reference: NonEmptyStr,
-  term_seconds: Nat,
+  term: ComputeSeatTermRequest,
   total: Kibibyte,
   available: Kibibyte,
 ) -> ComputeReservation {
@@ -1031,7 +1083,7 @@ fn compute_reserve_against(
         ComputeCapacityStoreReady { store: store } =>
           match now_epoch_seconds() {
             Absent => ComputeReservationRefused { detail: "the clock could not be read as epoch seconds" }
-            Present { value: now } => compute_seat(subject: subject, store: store, request: request, reference: reference, now: now, term_seconds: term_seconds, ceiling: compute_backing_ceiling(appropriation: appropriation, available: available))
+            Present { value: now } => compute_seat(subject: subject, store: store, request: request, reference: reference, now: now, term: term, ceiling: compute_backing_ceiling(appropriation: appropriation, available: available))
           }
       }
     }
@@ -1043,14 +1095,21 @@ fn compute_reserve_against(
 // an operator looking for a busy host while srv1 had 400 GiB free (2026-09-21). The marker is read
 // from the authority that writes it (product.capacity.pool_events pool_full_wire), never re-spelled
 // here, and anything else is a ledger refusal with its text carried through.
-fn compute_seat(subject: ComputeCapacitySubject, store: FabricStorageBinding, request: Kibibyte, reference: NonEmptyStr, now: EpochSecs, term_seconds: Nat, ceiling: Kibibyte) -> ComputeReservation {
+fn compute_seat(subject: ComputeCapacitySubject, store: FabricStorageBinding, request: Kibibyte, reference: NonEmptyStr, now: EpochSecs, term: ComputeSeatTermRequest, ceiling: Kibibyte) -> ComputeReservation {
+  match compute_seat_term_seconds_at(term: term, now: now) {
+    Absent => ComputeReservationRefused { detail: join(["the seat's term ends at or before the acquire's own instant ", to_string(value: now), ", so no seat is taken"], "") }
+    Present { value: term_seconds } => compute_seat_for(subject: subject, store: store, request: request, reference: reference, now: now, term_seconds: term_seconds, ceiling: ceiling)
+  }
+}
+
+fn compute_seat_for(subject: ComputeCapacitySubject, store: FabricStorageBinding, request: Kibibyte, reference: NonEmptyStr, now: EpochSecs, term_seconds: Nat, ceiling: Kibibyte) -> ComputeReservation {
   match fabric_seat_acquire(
     store: store,
     partition: subject.partition,
     root: compute_memory_root_pool(subject: subject, ceiling: ceiling),
     actor: reference,
     request: SeatRequest { reference: reference, amount: request, at: now, term_seconds: term_seconds },
-    policy: compute_lease_policy(term_seconds: term_seconds),
+    policy: compute_lease_policy(term_seconds: term_seconds, release_law: subject.release_law),
     attempts: compute_seat_attempts,
     budget: compute_partition_read_budget,
   ) {
@@ -1094,13 +1153,15 @@ type ComputeRelease
   | ComputeNothingToRelease { detail: String }
   | ComputeReleaseRefused { detail: String }
 
+// THE BUILD POOL'S RELEASE of a reservation it granted (gunbc.compute.work_provider_local). The session pool
+// releases through compute_release_on with its own law (gunbc.roadmap.roadmap_session_placement).
 fn compute_release(reservation: ComputeReservation, reason: NonEmptyStr) -> ComputeRelease {
   match reservation {
     ComputeCapacityFull { wire: w } => ComputeNothingToRelease { detail: join(["nothing to release: ", w], "") }
     ComputeHostBelowFloor { requested: _, available: _ } => ComputeNothingToRelease { detail: "nothing to release: the host was below its live memory floor" }
     ComputeReservationRefused { detail: d } => ComputeNothingToRelease { detail: join(["nothing to release: ", d], "") }
     ComputeReserved { grant: g, partition: p, amount: _, store: store } =>
-      compute_release_on(store: store, partition: p, appropriation: kibibyte(count: 0), reference: g.reference, reason: reason)
+      compute_release_on(store: store, partition: p, appropriation: kibibyte(count: 0), release_law: compute_build_release_law, reference: g.reference, reason: reason)
   }
 }
 
@@ -1110,19 +1171,9 @@ fn compute_release(reservation: ComputeReservation, reason: NonEmptyStr) -> Comp
 // append; it would fail at every later READ, when the fold hits UnknownEncumbrance and refuses the
 // WHOLE partition.
 //
-// THE OPERATOR'S RECOVERY DOOR IS NOT HERE, AND IT IS NO LONGER ABSENT: it is one layer up, at
-// gunbc.compute.work_provider_local compute_recover_cli, and it comes back through THIS function
-// rather than growing a release path of its own. What had to exist before one could ship was named
-// in this annotation and by gunbc.recurring_failure_mode a_held_compute_seat_has_no_in_corpus_discharge
-// -- a termination decision bound to the unit, an attempt-to-unit binding that cannot release
-// another attempt's live reservation, and a settled state a retry consumes. All three are now
-// present, and the reason the door is up there rather than here is the same reason this fold takes
-// a store and a partition rather than an instance: the pool knows about encumbrances, and deciding
-// that a particular attempt is dead is not a fact about a pool.
-//
-// WHAT HAS NOT CHANGED is why a recovery may not simply free on doubt. Shipping one with any of
-// those three missing would FREE SEATS THAT SHOULD NOT BE FREED, which is worse than having none:
-// every failure here keeps the charge and the host merely under-admits.
+// CAPACITY ALSO COMES BACK WITHOUT THIS FUNCTION, for a pool whose law is FencedResource: the fold counts an
+// expired charge as free (product.capacity.pool entry_charge_at). This is the early return -- the provider's own,
+// when its wait returns -- and the only return for a QuiescenceRequired pool.
 //
 // THE APPROPRIATION PASSED HERE IS NOT LOAD-BEARING AND THE ZERO IS NOT A FABRICATED READING. product.capacity.pool
 // ruled that replay never adjudicates the ceiling, so a release is decided by whether the ledger
@@ -1134,6 +1185,7 @@ fn compute_release_on(
   store: FabricStorageBinding,
   partition: PartitionId,
   appropriation: Kibibyte,
+  release_law: ReleaseLaw,
   reference: NonEmptyStr,
   reason: NonEmptyStr,
 ) -> ComputeRelease {
@@ -1147,7 +1199,7 @@ fn compute_release_on(
           identity: partition as String as NonEmptyStr,
           ceiling: appropriation,
           replenishment: NoReplenishment,
-          release_law: QuiescenceRequired,
+          release_law: release_law,
         ),
         reference: reference,
         reason: reason,
@@ -1157,7 +1209,7 @@ fn compute_release_on(
       ) {
         SeatReleased { reference: r, id: _ } => ComputeReleased { partition: partition, reference: r, reason: reason }
         SeatNotHeld { reference: r, wire: w } =>
-          ComputeNothingToRelease { detail: join(["the pool is not holding ", r as String, ", so there is no seat to return: ", w, ". A double release reaches here -- recovery returning a seat the producer then releases again is the ordinary case -- and it is not a ledger failure"], "") }
+          ComputeNothingToRelease { detail: join(["the pool is not holding ", r as String, ", so there is no seat to return: ", w, ". A double release reaches here -- the provider releasing a seat whose term the fold already freed is the ordinary case -- and it is not a ledger failure"], "") }
         SeatReleaseContended { attempts: a } => ComputeReleaseRefused { detail: seat_release_wire(r: SeatReleaseContended { attempts: a }) }
         SeatReleaseRefused { step: st, reason: rs } => ComputeReleaseRefused { detail: seat_release_wire(r: SeatReleaseRefused { step: st, reason: rs }) }
       }
@@ -1192,7 +1244,7 @@ type ComputeSeatAcquisition
   | SeatAcquisitionNotHeld { reference: NonEmptyStr }
   | SeatAcquisitionRefused { detail: String }
 
-fn compute_seat_acquisition_at(store: FabricStorageBinding, partition: PartitionId, ceiling: Kibibyte, reference: NonEmptyStr) -> ComputeSeatAcquisition {
+fn compute_seat_acquisition_at(store: FabricStorageBinding, partition: PartitionId, ceiling: Kibibyte, release_law: ReleaseLaw, reference: NonEmptyStr) -> ComputeSeatAcquisition {
   match fabric_seat_acquisition_of(
     store: store,
     partition: partition,
@@ -1200,7 +1252,7 @@ fn compute_seat_acquisition_at(store: FabricStorageBinding, partition: Partition
       identity: partition as String as NonEmptyStr,
       ceiling: ceiling,
       replenishment: NoReplenishment,
-      release_law: QuiescenceRequired,
+      release_law: release_law,
     ),
     reference: reference,
     budget: compute_partition_read_budget,
@@ -1266,13 +1318,15 @@ type ChargeReturnCause
 // cause, a cause with no return. The tell that the shape was wrong was that answering it required inventing a
 // string for a case that cannot happen, which gunbc.design_argument::fail_closed forbids ("no plausible output is fabricated") and
 // answers more strongly by construction: the unmakeable states get no constructor.
-//   ScanOpen                     the acquisition is in the window and nothing has closed it
+//   ScanOpen                     the acquisition is in the window and nothing has closed it; it carries the
+//                                lease's own expiry (the acquire's term_seconds added to its instant), which
+//                                is when a FencedResource pool counts it free (compute_build_release_law)
 //   ScanReturned                 it closed, with the ledger row that closed it
 //   ScanReturnedUnacquired       the ledger shows the close and does not show the open (a settlement naming a
 //                                reference this history never shows acquired) - kept distinct, because the
 //                                reading must not claim an acquisition it did not see
 type SeatChargeScan
-  = ScanOpen { acquired_at: EpochSecs }
+  = ScanOpen { acquired_at: EpochSecs, expires_at: EpochSecs }
   | ScanReturned { acquired_at: EpochSecs, returned_at: EpochSecs, by: ChargeReturnCause }
   | ScanReturnedUnacquired { returned_at: EpochSecs, by: ChargeReturnCause }
 
@@ -1292,14 +1346,14 @@ fn seat_charge_scan_cleared() -> Map<String, SeatChargeScan> { empty_map() }
 fn seat_charge_scan_all_step(state: Map<String, SeatChargeScan>, wrapped: ChainEnvelope<PoolEvent>) -> Map<String, SeatChargeScan> {
   let event = wrapped.event
   match event.payload {
-    PoolAcquired { reference: r, amount: _, term_seconds: _ } =>
-      map_insert(m: state, key: r as String, value: ScanOpen { acquired_at: event.recorded_at })
+    PoolAcquired { reference: r, amount: _, term_seconds: t } =>
+      map_insert(m: state, key: r as String, value: ScanOpen { acquired_at: event.recorded_at, expires_at: event.recorded_at + t })
     PoolReleased { reference: r, reason: why } =>
       match map_lookup(m: state, key: r as String) {
         Absent => state
         Present { value: s } =>
           match s {
-            ScanOpen { acquired_at: at } =>
+            ScanOpen { acquired_at: at, expires_at: _ } =>
               map_insert(m: state, key: r as String, value: ScanReturned { acquired_at: at, returned_at: event.recorded_at, by: ReturnedByRelease { reason: why } })
             // A release naming a reference this scan has already closed is the ledger repeating a fact, not a
             // second closing of the charge: the first close keeps its own cause.
@@ -1315,7 +1369,7 @@ fn seat_charge_scan_all_step(state: Map<String, SeatChargeScan>, wrapped: ChainE
           map_insert(m: state, key: r as String, value: ScanReturnedUnacquired { returned_at: event.recorded_at, by: ReturnedBySettlement { actual: kibibyte(count: actual) } })
         Present { value: s } =>
           match s {
-            ScanOpen { acquired_at: at } =>
+            ScanOpen { acquired_at: at, expires_at: _ } =>
               map_insert(m: state, key: r as String, value: ScanReturned { acquired_at: at, returned_at: event.recorded_at, by: ReturnedBySettlement { actual: kibibyte(count: actual) } })
             _ => state
           }
@@ -1373,7 +1427,7 @@ fn seat_charge_of_scan(reading: SeatChargeReading, reference: NonEmptyStr) -> Co
         Absent => SeatChargeNeverAcquired { reference: reference }
         Present { value: scan } =>
           match scan {
-            ScanOpen { acquired_at: at } => SeatChargeStillHeld { reference: reference, acquired_at: at }
+            ScanOpen { acquired_at: at, expires_at: _ } => SeatChargeStillHeld { reference: reference, acquired_at: at }
             ScanReturned { acquired_at: at, returned_at: back, by: cause } =>
               SeatChargeReturned { reference: reference, acquired_at: at, returned_at: back, by: cause, generation: generation }
             ScanReturnedUnacquired { returned_at: _, by: _ } =>

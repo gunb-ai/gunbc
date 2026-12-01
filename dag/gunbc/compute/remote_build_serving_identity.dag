@@ -122,3 +122,12 @@ fn remote_build_serving_instance(host: HostIdentity) -> HostDashboardInstance {
     materialization_store_root: Present { value: PersistentInstanceWorkspace { scope: RemoteBuildServing } },
   }
 }
+
+// THE SERVING ACCOUNT'S GIT, read off the toolchain the instance's execution environment is built from.
+// dashboard_execution_environment_for_toolchain realizes GitWorkspaceCapability as exactly this
+// executable, so the front door, which answers the probe with the snapshots its checkout retains, runs
+// the same git the serving entry resolves through that capability, without importing the execution
+// contract into the door.
+fn remote_build_serving_git_program(host: HostIdentity) -> String {
+  remote_build_serving_instance(host: host).toolchain.git as String
+}

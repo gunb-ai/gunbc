@@ -39,7 +39,7 @@ import gunbc.ci.ci_run_step_target {
   gunbc_run_step_target,
   GunbcRunStepTarget,
 }
-import gunbc.claim_executor_cli { claim_executor_relative_path }
+import gunbc.cli_invoke { release_bin_rel_path, gunbc_bin_name }
 import v2.workflow.gunbc_invoke_step_emit {
   gunbc_run_step_script_for_target,
 }
@@ -139,7 +139,7 @@ data heal_round_base_mirror_env: String = "HEAL_BASE_MIRROR_COMMIT"
 // The committed bytes are the evidence, and the comparison belongs to the authority that owns generated
 // artifacts (dag/gunbc/instruments/tier_o_drift_check.dag, repaired by generated_artifact_gate.dag main_wet);
 // a claim holding a second copy of this file's text would only be another thing to keep equal.
-data heal_workflow_required_bins: List<String> = ["gunbc", "claim_executor"]
+data heal_workflow_required_bins: List<String> = [gunbc_bin_name]
 
 data heal_build_step_name: String = "Build the regenerator this job runs against its own checkout"
 
@@ -692,7 +692,7 @@ data gunbc_ci_heal_candidate_stage0_target: GunbcRunStepTarget = gunbc_run_step_
 // is the whole population, and a scope that cannot be computed refuses (operator decision 2026-11-10). Switched on only now that the base carries the scoped protocol (P2a):
 // round 1 re-execs into a seed built from the base commit's crate.
 fn gunbc_ci_stage0_round_invoke() -> String {
-  concat(claim_executor_relative_path(), " --regen-round-cost --base-mirror --regen-affected-scope --source-root dag --source-root src/v2")
+  concat(release_bin_rel_path(bin_name: gunbc_bin_name), " heal --wet --base-mirror --affected-scope --source-root dag --source-root src/v2")
 }
 
 fn gunbc_ci_heal_candidate_stage0_invoke() -> Outcome<String> {

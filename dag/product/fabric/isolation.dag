@@ -1,6 +1,7 @@
 module product.fabric.isolation
 
-import std.types { String, NonEmptyStr, Bool, List }
+import std.types { String, NonEmptyStr, Bool, List, Int }
+import std.algebra { list_sort_by_key, int_total_order }
 
 // WHAT A TENANT IS PROMISED ABOUT WHO ELSE CAN SEE ITS RUN.
 //
@@ -53,6 +54,59 @@ fn isolation_guarantee_label(g: IsolationGuarantee) -> String {
     DefaultDenyEgress => "default-deny-egress"
     DedicatedKernel => "dedicated-kernel"
     DedicatedDevice => "dedicated-device"
+  }
+}
+
+// THE DECLARED TOTAL ORDER ON THE GUARANTEES, AND IT IS THE DECLARATION ORDER. A profile is a SET of guarantees
+// carried as a list, so every fact derived from one -- the identity encoding first -- reads the list in this order
+// rather than the order an author happened to write it in: two profiles naming the same guarantees in different
+// orders are one requirement and must be one key. The rank is an exhaustive match, so a new guarantee does not
+// compile until it is given its place; ranking by declaration order keeps the encoding of every profile already
+// written in that order byte-identical, so the order costs no store a rekey.
+fn isolation_guarantee_rank(g: IsolationGuarantee) -> Int {
+  match g {
+    FreshWritableRoot => 0
+    PrivateProcessNamespace => 1
+    PrivateNetworkNamespace => 2
+    PrivateUserNamespace => 3
+    AttemptScopedSecrets => 4
+    DefaultDenyEgress => 5
+    DedicatedKernel => 6
+    DedicatedDevice => 7
+  }
+}
+
+fn isolation_guarantees_in_canonical_order(guarantees: List<IsolationGuarantee>) -> List<IsolationGuarantee> {
+  list_sort_by_key(xs: guarantees, key: isolation_guarantee_rank, order: int_total_order())
+}
+
+// A GUARANTEE LISTED TWICE IS REFUSED, NEVER COLLAPSED. The list is a set's carrier, so a repeat says nothing the
+// first occurrence did not; it is evidence the profile was authored wrong, and folding it away would hide that the
+// same way rounding an unknown word would. The scan is one pass over the canonical order, where a repeat is adjacent.
+type IsolationProfileCanonicity
+  = IsolationProfileCanonical { guarantees: List<IsolationGuarantee> }
+  | IsolationGuaranteeListedTwice { guarantee: IsolationGuarantee }
+
+type IsolationCanonicalScan
+  = IsolationScanStart
+  | IsolationScanAfter { rank: Int }
+  | IsolationScanRepeated { guarantee: IsolationGuarantee }
+
+fn isolation_canonical_scan_step(acc: IsolationCanonicalScan, g: IsolationGuarantee) -> IsolationCanonicalScan {
+  match acc {
+    IsolationScanStart => IsolationScanAfter { rank: isolation_guarantee_rank(g: g) }
+    IsolationScanAfter { rank } =>
+      if rank == isolation_guarantee_rank(g: g) { IsolationScanRepeated { guarantee: g } } else { IsolationScanAfter { rank: isolation_guarantee_rank(g: g) } }
+    IsolationScanRepeated { guarantee } => IsolationScanRepeated { guarantee: guarantee }
+  }
+}
+
+fn isolation_profile_canonicity(profile: IsolationProfile) -> IsolationProfileCanonicity {
+  let ordered = isolation_guarantees_in_canonical_order(guarantees: profile.guarantees)
+  match fold(ordered, init: IsolationScanStart, f: (acc, g) => isolation_canonical_scan_step(acc: acc, g: g)) {
+    IsolationScanRepeated { guarantee } => IsolationGuaranteeListedTwice { guarantee: guarantee }
+    IsolationScanAfter { rank: _ } => IsolationProfileCanonical { guarantees: ordered }
+    IsolationScanStart => IsolationProfileCanonical { guarantees: ordered }
   }
 }
 

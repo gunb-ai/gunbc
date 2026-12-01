@@ -528,8 +528,9 @@ pub fn run_required_regen_scoped(
             basenames: Rc::new(selected.iter().cloned().collect()),
         },
     });
+    let packages = emitted_tree_packages(&workspace)?;
     let (emitted, emitted_basenames, authority) =
-        match emit_generated_surface(&sources, &render_selection)? {
+        match emit_generated_surface(&sources, &render_selection, &packages)? {
             // EMIT PRODUCED NOTHING IS NOT A VERDICT ABOUT A TREE. A receipt here would name a
             // `candidate_artifact` no pass wrote -- the impersonation the receipt split ends, one field
             // over. `CandidateTreeUnproduced` in `v2.workflow.required_regen` is the modeled arm and
@@ -702,9 +703,9 @@ pub fn run_required_regen_scoped(
         bootstrap_products,
         seed_embedded_basenames,
         generated_product_roles,
-    ) = convergence_surface_roles(&workspace, &convergence_roots)?;
+    ) = convergence_surface_roles(&workspace, &convergence_roots, &packages)?;
     report_cgroup_memory_diagnostic("child.after_surface_roles");
-    let producer_seed_digest = current_exe_digest()?;
+    let producer_seed_digest = running_image_digest()?;
     let candidate_tree_id = format!("{candidate_dir_rel}:{candidate_digest}");
     // This is the writer's own exact artifact population, including non-Rust products such as
     // the crate manifest.  It is deliberately distinct from `selected_basenames`, whose authority
@@ -987,8 +988,9 @@ fn scope_selection(
 fn emit_generated_surface(
     sources: &[(String, String)],
     selection: &Rc<RustModuleRenderSelection>,
+    packages: &Rc<crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages>,
 ) -> Result<GeneratedSurfaceEmit, String> {
-    let (emitted, authority) = compile_stage0(sources, selection)?;
+    let (emitted, authority) = compile_stage0(sources, selection, packages)?;
     if emitted.is_empty() {
         return Ok(GeneratedSurfaceEmit::EmitRefused {
             reason: "refusal: emit produced zero files".to_string(),
@@ -1052,6 +1054,7 @@ fn measure_generated_surface(
     let (emitted, emitted_basenames, authority) = match emit_generated_surface(
         sources,
         &Rc::new(RustModuleRenderSelection::RenderEveryModule),
+        &emitted_tree_packages(&workspace_root())?,
     )? {
         GeneratedSurfaceEmit::EmitRefused { reason } => {
             return Ok(GeneratedSurfaceMeasured::Refused { reason })
@@ -1184,6 +1187,7 @@ fn is_declared_divergent(file_name: &str) -> bool {
 fn compile_stage0(
     sources: &[(String, String)],
     selection: &Rc<RustModuleRenderSelection>,
+    packages: &Rc<crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages>,
 ) -> Result<(HashMap<String, String>, MissingMirrorAuthority), String> {
     // This is the one emission whose population IS the stage0 seed, so the host shell's module
     // roster is read from its lib.rs and the package graph from the emitted tree's own partition.
@@ -1195,8 +1199,7 @@ fn compile_stage0(
     // names are read off them here so no later stage resolves the corpus again to ask. An empty
     // declaration is `DeclaredPartitionUnavailable` -- a partition that declares no module is not an
     // authority for anything, and there is no fallback to the copy compiled into this binary.
-    let packages = emitted_tree_packages(&workspace_root())?;
-    let names = declared_partition_module_names(&packages);
+    let names = declared_partition_module_names(packages);
     let authority = if names.is_empty() {
         MissingMirrorAuthority::DeclaredPartitionUnavailable {
             reason: "the partition this run resolved declares no module at all".to_string(),
@@ -1208,7 +1211,7 @@ fn compile_stage0(
         sources,
         selection,
         Rc::new(declared_shell_modules.into_iter().collect()),
-        packages,
+        Rc::clone(packages),
     )?;
     Ok((emitted, authority))
 }
@@ -1290,7 +1293,7 @@ fn compile_stage0_admitted(
 /// were wrong the same way one step apart. The rows COMPILED INTO THIS BINARY are the
 /// predecessor's, and so is the committed `data` of
 /// `gunbc.stage0.stage0_crate_partition_generated`: that carrier is a SNAPSHOT, refreshed by
-/// `claim_executor --emit-partition-crates --write` in the install step of the very run whose
+/// `gunbc stage0 emit-partition-crates --wet` in the install step of the very run whose
 /// admission has already refused. #12185 moved this reader off the compiled copy and left it on the
 /// snapshot, which is right exactly when the change needs no new row -- and is the whole of DEFECT 4
 /// of gunbc.recurring_failure_mode.adding_a_seed_module_refuses_convergence_on_an_unowned_lib_rs
@@ -1333,6 +1336,9 @@ fn emitted_tree_packages(
 {
     use crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages;
     use crate::v1_interpreter::{self, str_value, ExecutionMode};
+    const SHELL_NAME: &str = "generated_host_shell_package_name";
+    const SHELL_DEPS: &str = "generated_host_shell_partition_dependencies";
+    const DECLARED_PACKAGES: &str = "stage0_emitted_tree_packages_as_declared";
     let roots: Vec<String> = declared_partition_corpus_roots(workspace);
     let entry = roots
         .iter()
@@ -1357,8 +1363,12 @@ fn emitted_tree_packages(
     // the index" -- which is why the round peaked in a child while the orchestrator alone was
     // charged for the memory.
     report_cgroup_memory_diagnostic("parent.emitted_tree.resolve.begin");
-    let (graph, indices) = resolve_orchestrator_model(&roots, &entry.to_string_lossy(), &[])
-        .map_err(|e| format!("refusal: the emitted tree's package graph did not resolve: {e}"))?;
+    let (graph, indices) = resolve_orchestrator_model(
+        &roots,
+        &entry.to_string_lossy(),
+        &[SHELL_NAME, SHELL_DEPS, DECLARED_PACKAGES],
+    )
+    .map_err(|e| format!("refusal: the emitted tree's package graph did not resolve: {e}"))?;
     report_cgroup_memory_diagnostic("parent.emitted_tree.resolve.end");
     let ctx = super::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
     // DECODE IS NOT HAND-WRITTEN: `Value` -> `value_to_wire_json` -> `serde_json::from_value` into
@@ -1385,16 +1395,15 @@ fn emitted_tree_packages(
     ) -> Result<T, String> {
         decode_with_args(ctx, name, &[])
     }
-    let host_shell_package_name: String = decode(&ctx, "generated_host_shell_package_name")?;
-    let host_shell_dependencies: im::Vector<String> =
-        decode(&ctx, "generated_host_shell_partition_dependencies")?;
+    let host_shell_package_name: String = decode(&ctx, SHELL_NAME)?;
+    let host_shell_dependencies: im::Vector<String> = decode(&ctx, SHELL_DEPS)?;
     report_cgroup_memory_diagnostic("parent.emitted_tree.decode.shell");
     // THE PACKAGE GRAPH IS THE CHANGE'S OWN, NOT THE CARRIER'S SNAPSHOT.
     //
     // This call site used to decode `generated_partition_crate_rows` -- the committed `data` of
     // `gunbc.stage0.stage0_crate_partition_generated`. #12185 had already moved it off the rows
     // compiled into this binary, which broke #12171's deadlock for changes that needed no new row,
-    // but the carrier is a SNAPSHOT that `claim_executor --emit-partition-crates --write` refreshes
+    // but the carrier is a SNAPSHOT that `gunbc stage0 emit-partition-crates --wet` refreshes
     // in the install step of the same run. So the one change class that needs a new row was still
     // adjudicated against its predecessor: `ppy-16358` refused a generation-0 seed rebuild with
     // `Stage0EmittedEdgesNotCovered` naming `v1_compiler_rest_cause_text` on five endpoints while
@@ -1413,7 +1422,7 @@ fn emitted_tree_packages(
     let declared_dependencies: Vec<String> = host_shell_dependencies.iter().cloned().collect();
     let packages: Stage0EmittedTreePackages = decode_with_args(
         &ctx,
-        "stage0_emitted_tree_packages_as_declared",
+        DECLARED_PACKAGES,
         &[
             (
                 Some("host_shell_package_name".to_string()),
@@ -3844,7 +3853,7 @@ mod tests {
     /// `gunbc.stage0.stage0_crate_partition_generated`, and the partition crate plan and boundary
     /// emit used to read THAT when deciding which crates exist and which modules each `lib.rs`
     /// names. In a change that authors a partition row the rendering is the predecessor's -- it is
-    /// refreshed by `claim_executor --emit-partition-crates --write`, in the install step of the run
+    /// refreshed by `gunbc stage0 emit-partition-crates --wet`, in the install step of the run
     /// that has already refused -- so the crate a change declared was never written, and the emitter
     /// that calls into it died at E0432/E0433. That is DEFECT 4 of
     /// gunbc.recurring_failure_mode.adding_a_seed_module_refuses_convergence_on_an_unowned_lib_rs,
@@ -4102,7 +4111,7 @@ mod tests {
 }
 
 // ---------------------------------------------------------------------------------------------
-// ONE REGEN ROUND, PRICED — `claim_executor --regen-round-cost`.
+// ONE REGEN ROUND, PRICED — `gunbc heal --wet`.
 //
 // The round is the convergence recipe `gunbc.generated_artifact_merge_driver`
 // `generated_artifact_merge_driver_repair_steps` prints: build the seed, emit from it, install
@@ -4193,7 +4202,7 @@ const REGEN_ROUND_COST_BASE_MIRROR_ENV: &str = "HEAL_BASE_MIRROR_COMMIT";
 /// tip) does not erase the commit the seed was COMPUTED against. Carried for the log; the receipt's
 /// `base_mirror_commit` is always the fork point the round actually seeded.
 const REGEN_ROUND_COST_BASE_MIRROR_RESOLVED_FROM_ENV: &str = "HEAL_BASE_MIRROR_RESOLVED_FROM";
-const REGEN_ROUND_COST_PRODUCER: &str = "claim_executor --regen-round-cost";
+const REGEN_ROUND_COST_PRODUCER: &str = "gunbc heal --wet";
 const REGEN_ROUND_COST_ENTRY_UNDER_ROOT: &str = "gunbc/regen_round_cost.dag";
 
 /// THE ENVIRONMENT THE SEED RE-EXEC CHILD MUST HOLD so that its receipt names the seed it ACTUALLY
@@ -4240,6 +4249,7 @@ const STAGE0_SRC_REL: &str = "src/v1/stage0/src";
 const STAGE0_CRATE_REL: &str = "src/v1/stage0";
 
 struct CargoBuildObservation {
+    target: String,
     compiled_crates: u64,
     compiled_packages: Vec<String>,
     /// cargo's own fingerprint log lines for this build (`CARGO_LOG=cargo::core::compiler::
@@ -6382,8 +6392,25 @@ fn compose_seed_build_cost(
     Ok((this_image_crates + c.compiled_crates, marks))
 }
 
+use crate::gunbc_stage0_stage0_partition_package_graph::stage0_next_pass_executable_bin_name;
+
+fn stage0_argv(operation: &str) -> Vec<String> {
+    vec!["stage0".to_string(), operation.to_string()]
+}
+
+// Cargo may use a custom target directory, and the invoking gunbc may be installed elsewhere.
+static BUILT_SEED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+fn built_seed_path() -> Result<&'static Path, String> {
+    BUILT_SEED
+        .get()
+        .map(PathBuf::as_path)
+        .ok_or_else(|| "no seed build artifact observed".to_string())
+}
+
 fn seed_cargo_build(workspace: &Path, label: &str) -> Result<CargoBuildObservation, String> {
     v1_rt::trace_mark(format!("{label}.begin"));
+    let target = stage0_next_pass_executable_bin_name();
     let output = Command::new("cargo")
         // `--color never`: the compiled-crate count below parses cargo's `Compiling` lines, and an
         // inherited CARGO_TERM_COLOR=always (every workflow sets it) prefixes them with escape
@@ -6393,8 +6420,9 @@ fn seed_cargo_build(workspace: &Path, label: &str) -> Result<CargoBuildObservati
             "--release",
             "--color",
             "never",
+            "--message-format=json-render-diagnostics",
             "--bin",
-            "claim_executor",
+            target.as_str(),
         ])
         // Ask cargo WHY it rebuilt each unit. The guard below reads `Compiling` lines and can name
         // the packages a scoped rebuild touched, but a refusal that names only them leaves the
@@ -6436,23 +6464,30 @@ fn seed_cargo_build(workspace: &Path, label: &str) -> Result<CargoBuildObservati
         .filter(|line| line.contains("fingerprint"))
         .map(|line| line.trim().to_string())
         .collect();
+    let executable = output
+        .stdout
+        .split(|b| *b == b'\n')
+        .filter_map(|line| {
+            let message: serde_json::Value = serde_json::from_slice(line).ok()?;
+            if message["reason"] != "compiler-artifact" || message["target"]["name"] != target {
+                return None;
+            }
+            message["executable"].as_str().map(PathBuf::from)
+        })
+        .next_back()
+        .ok_or_else(|| format!("cargo build ({label}) reported no executable for {target}"))?;
+    if BUILT_SEED.get_or_init(|| executable.clone()) != &executable {
+        return Err(format!(
+            "cargo changed seed output path during regeneration: {}",
+            executable.display()
+        ));
+    }
     Ok(CargoBuildObservation {
+        target,
         compiled_crates,
         compiled_packages,
         fingerprint_reasons,
     })
-}
-
-/// The seed binary ON DISK at the path this process started from. After a cargo build replaces
-/// that file, Linux reports the running image as `<path> (deleted)`; digesting the path itself
-/// compares "installed there now" against "installed there before the build" -- the refusal's
-/// question.
-fn current_exe_on_disk() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
-    let shown = exe.to_string_lossy().into_owned();
-    Ok(PathBuf::from(
-        shown.strip_suffix(" (deleted)").unwrap_or(&shown),
-    ))
 }
 
 /// Open the path ONCE and digest the bytes read through that descriptor. The returned file is
@@ -6497,12 +6532,6 @@ fn running_image_digest() -> Result<String, String> {
     let mut file =
         fs::File::open("/proc/self/exe").map_err(|e| format!("open /proc/self/exe: {e}"))?;
     digest_open_file(&mut file)
-}
-
-fn current_exe_digest() -> Result<String, String> {
-    let on_disk = current_exe_on_disk()?;
-    let bytes = fs::read(&on_disk).map_err(|e| format!("read {}: {e}", on_disk.display()))?;
-    Ok(bytes_digest(&bytes))
 }
 
 /// HEAD, the digest of the uncommitted tracked diff, and path+content digests of untracked,
@@ -7108,7 +7137,7 @@ fn partition_move_explanation_child(
     source_roots: &[String],
     liveness: &SupervisedSubjectModel,
 ) -> Result<PartitionMoveExplanationReceipt, String> {
-    let mut mode = vec!["--regen-partition-move-explanation".to_string()];
+    let mut mode = stage0_argv("regen-partition-move-explanation");
     for root in source_roots {
         mode.push("--source-root".to_string());
         mode.push(root.clone());
@@ -7212,7 +7241,7 @@ fn emission_scope_in_child(
     source_roots: &[String],
     liveness: &SupervisedSubjectModel,
 ) -> Result<RegenEmissionScope, String> {
-    let mut mode = vec!["--regen-emission-scope".to_string()];
+    let mut mode = stage0_argv("regen-emission-scope");
     for root in source_roots {
         mode.push("--source-root".to_string());
         mode.push(root.clone());
@@ -7406,7 +7435,7 @@ fn checkpoint_subject_child(
 ) -> Result<RegenConvergenceCheckpointSubject, String> {
     match answer_in_child::<CheckpointSubjectReceipt>(
         workspace,
-        &["--regen-checkpoint-subject".to_string()],
+        &stage0_argv("regen-checkpoint-subject"),
         CHECKPOINT_SUBJECT_RECEIPT_REL,
         liveness,
     )? {
@@ -7526,9 +7555,9 @@ fn partition_move_rebuild(
 /// drifted population of the loop (another install and rebuild), never a terminal refusal. A
 /// producer that exits nonzero WITHOUT naming a drifted file did not observe, and refuses.
 fn built_seed_boundary_drift(workspace: &Path) -> Result<Vec<String>, String> {
-    let on_disk = current_exe_on_disk()?;
-    let output = Command::new(&on_disk)
-        .arg("--emit-partition-crates")
+    let on_disk = built_seed_path()?;
+    let output = Command::new(on_disk)
+        .args(stage0_argv("emit-partition-crates"))
         .current_dir(workspace)
         .output()
         .map_err(|e| {
@@ -7585,9 +7614,10 @@ fn install_built_seed_boundary(
         .map(|path| (path.clone(), workspace.join(path)))
         .collect::<Vec<_>>();
     journal_paths_for_subject(workspace, &entries, subject)?;
-    let on_disk = current_exe_on_disk()?;
-    let status = Command::new(&on_disk)
-        .args(["--emit-partition-crates", "--write"])
+    let on_disk = built_seed_path()?;
+    let status = Command::new(on_disk)
+        .args(stage0_argv("emit-partition-crates"))
+        .arg("--wet")
         .current_dir(workspace)
         .output()
         .map_err(|e| {
@@ -7660,9 +7690,9 @@ fn partitioned_rebuild_from_installed(
     Ok(observation)
 }
 
-fn next_pass_executable_digest(workspace: &Path) -> Result<String, String> {
-    let executable = workspace.join("target/release/claim_executor");
-    fs::read(&executable)
+fn built_seed_digest() -> Result<String, String> {
+    let executable = built_seed_path()?;
+    fs::read(executable)
         .map(|bytes| bytes_digest(&bytes))
         .map_err(|e| {
             format!(
@@ -7733,11 +7763,11 @@ fn run_built_seed_regen(
             )
         })?;
     }
-    let on_disk = current_exe_on_disk()?;
+    let on_disk = built_seed_path()?;
     // The admitted side carries the executable-digest spelling (`current_exe_digest`,
-    // `next_pass_executable_digest`); the tagged file digest (`path_digest`) spells the same
+    // `built_seed_digest`); the tagged file digest (`path_digest`) spells the same
     // bytes differently, and this gate compared them verbatim -- unpassable since #9771.
-    let observed_executable_digest = current_exe_digest()?;
+    let observed_executable_digest = built_seed_digest()?;
     if observed_executable_digest != admitted_executable_digest {
         return Err(format!(
             "CandidateGeneratedByDifferentSeed: stage admitted executable {} but next generation would run {} at {}",
@@ -7746,7 +7776,7 @@ fn run_built_seed_regen(
             on_disk.display()
         ));
     }
-    let mut argv: Vec<String> = vec!["--required-regen".to_string()];
+    let mut argv: Vec<String> = stage0_argv("check-generation");
     if affected_scope {
         argv.push("--regen-emission-scope-carried".to_string());
     }
@@ -8509,6 +8539,7 @@ fn report_cgroup_memory_diagnostic(phase: &str) {
 fn convergence_surface_roles(
     workspace: &Path,
     source_roots: &[String],
+    packages: &Rc<crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages>,
 ) -> Result<
     (
         HashMap<String, String>,
@@ -8564,22 +8595,8 @@ fn convergence_surface_roles(
     )?
     .into_iter()
     .collect::<BTreeSet<_>>();
-    // THE PARTITION AS THIS RUN DECLARES IT, never as this binary happens to have been compiled.
-    // The rows compiled into THIS binary are the predecessor's, and for the change this transaction
-    // exists to converge -- a PR that adds a seed module to a partition crate -- the predecessor's
-    // copy is missing that module BY CONSTRUCTION: the row is what the PR authors. Reading the
-    // compiled copy here therefore classified the new module's own mirror as neither an aggregate
-    // product with a declared row nor a seed-embedded member, and `regen_first_unresolved` refused
-    // the whole stage whose job was to install it
-    // (gunbc.recurring_failure_mode::adding_a_seed_module_refuses_convergence_on_an_unowned_lib_rs,
-    // defect 1). `emitted_tree_packages` is the route this file already uses to read the declared
-    // rows off the corpus for exactly this reason -- "the rows compiled into THIS binary are the
-    // predecessor's" (#12171's bootstrap deadlock, broken on #12185 by hand-seeding the mirror) --
-    // and the emitted crate-root render is threaded to the same read. Classification now asks that
-    // one authority rather than keeping a copy of its own; an unreadable or ill-shaped row set
-    // refuses with it, and there is no fallback to the compiled rows.
-    let partition_rows = emitted_tree_packages(workspace)?.rows.clone();
-    let seed_modules = assembled_seed_modules(seed_binary_modules, partition_rows.as_ref());
+    // Classify membership with the same authored partition that admitted this emission.
+    let seed_modules = assembled_seed_modules(seed_binary_modules, packages.rows.as_ref());
     let seed_embedded_basenames = seed_modules
         .into_iter()
         .map(|module| format!("{module}.rs"))
@@ -9015,11 +9032,14 @@ fn convergence_plan_from_model(
         (Some("changed".to_string()), changed_value),
         (
             Some("build_target".to_string()),
-            str_value("claim_executor"),
+            str_value(stage0_next_pass_executable_bin_name()),
         ),
         (
             Some("build_invocation".to_string()),
-            str_value("cargo build --release --bin claim_executor"),
+            str_value(format!(
+                "cargo build --release --bin {}",
+                stage0_next_pass_executable_bin_name()
+            )),
         ),
     ];
     let outcome = v1_interpreter::with_active_context(&ctx, || {
@@ -9196,7 +9216,7 @@ fn install_convergence_stage(
             }
             None => partitioned_rebuild_from_installed(workspace, &actuation),
         },
-        || next_pass_executable_digest(workspace),
+        built_seed_digest,
     )?;
     Ok((receipt, partition_move.is_some()))
 }
@@ -9368,8 +9388,8 @@ where
         surfaces,
         deferred_surfaces: Vec::new(),
         dependency_closure_id: dependency_closure_id.to_string(),
-        build_target: "claim_executor".to_string(),
-        build_invocation: "cargo build --release --bin claim_executor".to_string(),
+        build_invocation: format!("cargo build --release --bin {}", build.target),
+        build_target: build.target,
         build_terminal: RegenConvergenceBuildTerminalReceipt::Passed,
         build_compiled_crates: build.compiled_crates,
         build_packages: build.compiled_packages,
@@ -9872,6 +9892,20 @@ pub fn run_regen_round_cost(
     // reads the scope this image decided (`carried_emission_scope`), which a base older than P2a cannot
     // do. A pull-request run's base is main and carries it, but a manual dispatch names any base, so
     // the owning image refuses here, before recovery, bootstrap or re-exec.
+    if base_mirror && handoff_in.is_none() {
+        let base = std::env::var(REGEN_ROUND_COST_BASE_MIRROR_ENV)
+            .map_err(|_| format!("--base-mirror requires {REGEN_ROUND_COST_BASE_MIRROR_ENV}"))?;
+        let fork = fork_point_of_base(&workspace, base.trim())?;
+        scoped_round_git(
+            &workspace,
+            &[
+                "cat-file",
+                "-e",
+                &format!("{fork}:src/v1/stage0/src/cli_run/stage0_command.rs"),
+            ],
+        )
+        .map_err(|error| format!("base {fork} predates the gunbc heal command: {error}"))?;
+    }
     if affected_scope && base_mirror && handoff_in.is_none() {
         let base = std::env::var(REGEN_ROUND_COST_BASE_MIRROR_ENV).ok();
         scoped_round_base_admission(&workspace, base.as_deref(), SCOPED_ROUND_PROTOCOL_FLOOR)?;
@@ -9948,7 +9982,7 @@ pub fn run_regen_round_cost(
                 None
             };
             let rendered = format!(
-                "regen-round-cost: producer=claim_executor --regen-round-cost host={host}\n\
+                "regen-round-cost: producer=gunbc heal --wet host={host}\n\
                  regen-round-cost: scope={} selected=0 of committed={}\n\
                  regen-round-cost: NoAffectedMirrors -- the change reaches no committed mirror; \
                  nothing was emitted, installed or rebuilt, and the tree is untouched\n{}",
@@ -10066,7 +10100,7 @@ pub fn run_regen_round_cost(
         (Some(b), Some(a)) => Some(a.saturating_sub(b)),
         _ => None,
     };
-    let exe_after = current_exe_digest()?;
+    let exe_after = built_seed_digest()?;
     let seed_build_cost = SeedBuildCost {
         compiled_crates: seed_build.compiled_crates,
         wall_ms: seed_build_wall_ms,
@@ -10090,10 +10124,10 @@ pub fn run_regen_round_cost(
             // which composes it into the receipt exactly once.
             use std::os::fd::AsRawFd;
             use std::os::unix::process::CommandExt;
-            let on_disk = current_exe_on_disk()?;
+            let on_disk = built_seed_path()?;
             // `carry.built_exe` is the build-output digest; the descriptor we exec must match
             // it before the exec, and the carry is never re-identified from the open.
-            let (target, target_digest) = open_exec_target(&on_disk)?;
+            let (target, target_digest) = open_exec_target(on_disk)?;
             let carry =
                 admit_exec_target(carry, &target_digest).map_err(|cause| cause.to_string())?;
             // F1: carry the RESOLVED SEED AUTHORITY into the child in the form the child reads, so a
@@ -10101,7 +10135,7 @@ pub fn run_regen_round_cost(
             // than main's tip. See `seed_reexec_child_base_env`.
             let mut command = Command::new(format!("/proc/self/fd/{}", target.as_raw_fd()));
             command
-                .arg0(&on_disk)
+                .arg0(on_disk)
                 .args(std::env::args_os().skip(1))
                 .env(REGEN_ROUND_COST_REEXEC_ENV, carry.encode());
             if let Some(restored) = base_bootstrap.as_ref() {
@@ -10192,7 +10226,7 @@ pub fn run_regen_round_cost(
     // below -- is loaded BEFORE generation 0, so the orchestrator's footprint at generation 0 is
     // the baseline every later transition is held to.
     let convergence_model = RegenConvergenceModel::load(source_roots)?;
-    let initial_seed_digest = current_exe_digest()?;
+    let initial_seed_digest = built_seed_digest()?;
     let orchestrator_resident_at_first = admit_generation_begin(&convergence_model, 0, None)?;
     v1_rt::trace_mark("round.built_seed_regen.begin".to_string());
     report_cgroup_memory_diagnostic("parent.begin generation=0");
@@ -10274,7 +10308,7 @@ pub fn run_regen_round_cost(
             let rebuilt =
                 install_built_seed_boundary(&workspace, &boundary_drift, round_subject.as_ref())
                     .and_then(|()| seed_cargo_build(&workspace, "round.rebuild_from_boundary"))
-                    .and_then(|_| next_pass_executable_digest(&workspace));
+                    .and_then(|_| built_seed_digest());
             match rebuilt {
                 Ok(digest) => current_seed_digest = digest,
                 Err(failure) => {
@@ -12753,7 +12787,7 @@ mod regen_convergence_host_instrument_tests {
 // answer on every run (`lockstep` below): a disagreement is a refusal, never a preferred side.
 // ===========================================================================================
 
-const REGEN_AFFECTED_SET_PRODUCER: &str = "claim_executor --regen-affected-set";
+const REGEN_AFFECTED_SET_PRODUCER: &str = "gunbc stage0 regen-affected-set";
 const REGEN_AFFECTED_SET_ENTRY_UNDER_ROOT: &str = "gunbc/regen_affected_set.dag";
 /// The bound over a whole change (`gunbc.regen_affected_change`). A separate entry from the module
 /// bound above because its closure carries the seed-build artifact roster, which the orchestrator's
@@ -13833,7 +13867,7 @@ pub fn regen_emission_scope_for_diff(
     Ok(scope)
 }
 
-/// `claim_executor --regen-affected-set`: the edited population is the floor's own diff range
+/// `gunbc stage0 regen-affected-set`: the edited population is the floor's own diff range
 /// (the same "what changed" the required floor selects witnesses from), so the selection and the
 /// gate read one edit.
 pub fn run_regen_affected_set(source_roots: &[String]) -> Result<RegenAffectedSetOutcome, String> {

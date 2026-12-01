@@ -15,11 +15,11 @@ module test.claim.roadmap.roadmap_dispatch_from_simulated_execution_witness
 
 import std.types { Bool, Int, List, String }
 import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.roadmap.roadmap_model { RoadmapEdge }
+import gunbc.roadmap.roadmap_model { RoadmapEdge, roadmap_parent_index }
 import gunbc.roadmap.roadmap_authority { nid, declared_roadmap_nodes, declared_roadmap_edges, RoadmapNode }
 import gunbc.roadmap.roadmap_lineage { lineage_index, lineage_walk_in, LineageRooted }
 import gunbc.roadmap.roadmap_status { line_ticket }
-import gunbc.roadmap.roadmap_intention_binding { nodes_serving, serves, binding_on_a_path }
+import gunbc.roadmap.roadmap_intention_binding { nodes_serving, serves, binding_on_a_path, intention_reach }
 import gunbc.roadmap.roadmap_decomposition {
   decomposition_for, decomposition_has_node, decomposition_dependencies_well_formed,
   decomposition_waits_on_every_decomposed_parent, dependency_is_well_formed,
@@ -177,7 +177,8 @@ test fn every_unit_reaches_the_root_through_its_factory_parent() -> Bool {
 // AND EVERY UNIT IS ON A PATH TO A TERMINAL OF THAT PLAN, so a bound unit cannot dangle off the end of
 // the plan it claims to serve.
 test fn every_unit_reaches_a_terminal_of_the_plan() -> Bool {
-  all(units, id => binding_on_a_path(b: serves(node: id, module_path: "gunbc.plans.planning_consolidation", plan: "planning_consolidation_plan", layer: 0)))
+  let on_path = intention_reach(parents: roadmap_parent_index(edges: declared_roadmap_edges()), intention: plan_ref())
+  all(units, id => set_contains(on_path, nid(s: id)))
 }
 
 // THE LAYERS ARE THE EDGE DEPTH, the way gunbc.plans.v2_self_host derives its own: a unit sits strictly

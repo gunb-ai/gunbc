@@ -1,0 +1,120 @@
+module extdeps.git.bundle
+
+import std.types { String, NonEmptyStr, FilePath, List }
+import std.optional { Present, Absent }
+import std.algebra { trim, skip }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import extdeps.uri { Uri, Https }
+
+data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "git-scm.com/docs/git-bundle"
+  }
+}
+
+data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef {
+    declaration: DeclarationRef {
+      module_path: "extdeps.git.bundle",
+      decl_name: "GitBundleHead",
+      field: WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+// GIT'S OFFLINE TRANSPORT. This module covers git-bundle(1) (create, verify, list-heads), fetching from a
+// bundle file used as a remote, and the for-each-ref listing a sender reads to choose a bundle's
+// prerequisites. It is INTERFACE SHAPE ONLY: each function returns the argument vector after the `git`
+// program, and the consumer binds the program and the working directory. On the serving host that binding
+// is the instance's git capability; on a session it is the session's PATH git. Which refs a consumer
+// names, and what it does with an answer, are its own policy.
+//
+// IT IS A LEAF, AND THAT IS WHY IT IS NOT MORE ROWS IN extdeps.git. The remote-build front door answers
+// the probe from a closure that must not reach extdeps.git or extdeps.git.object_store (gunbc.compute.
+// remote_build_serve_front_door), and the probe now reports the snapshots a host retains. So the listing
+// it runs lives here, beside the bundle operations whose prerequisites that listing chooses, and nothing
+// here imports beyond std and the citation vocabulary. Object ids cross as the hex text git prints, and
+// the consumer types them.
+
+// git bundle create <file> <rev-list-args>. A bundle records REFS, and refuses a bare object id
+// ("Refusing to create empty bundle"), so the tips are ref names. The prerequisites are the `--not`
+// commits: the receiver must already have them, and `git bundle verify` there names any it lacks.
+//
+// WHAT A PREREQUISITE SAVES IS DECIDED BY ANCESTRY, NOT BY OBJECT REACHABILITY. Measured 2026-11-29 on
+// this corpus (git 2.43.0): a parentless commit C2 whose tree differs from a parentless C1 by one line in
+// one file bundles at 53,329,892 bytes with `C2 --not C1`, the same as with no prerequisite. A commit
+// parented on C1 with the same tree as C2 bundles at 635 bytes with `--not C1`. git packs a bundle by
+// walking from the included tips to their boundary, and only a boundary commit's tree is excluded, so a
+// prerequisite saves nothing unless an included commit has it as a parent.
+fn git_bundle_create_args(file: FilePath, tips: List<NonEmptyStr>, prerequisites: List<NonEmptyStr>) -> List<String> {
+  concat(
+    concat(["bundle", "create", "--quiet", file as String], map(tips, t => t as String)),
+    if count(prerequisites) == 0 { [] } else { concat(["--not"], map(prerequisites, p => p as String)) },
+  )
+}
+
+// git bundle verify <file>: the file is a bundle and its prerequisites are present in this repository.
+// A missing prerequisite or a malformed header exits non-zero, and stderr names the cause. The pack body's
+// object checksums are checked when the bundle is fetched, not here.
+fn git_bundle_verify_args(file: FilePath) -> List<String> {
+  ["bundle", "verify", "--quiet", file as String]
+}
+
+// git bundle list-heads <file>: one "<object id> <ref name>" line per ref the bundle records.
+fn git_bundle_list_heads_args(file: FilePath) -> List<String> {
+  ["bundle", "list-heads", file as String]
+}
+
+// git fetch from a bundle file used as a remote (git-bundle(1): "can be used as a remote"). The refspec
+// maps a ref the bundle records onto a local ref. No FETCH_HEAD is written and no tags follow. Fetching
+// indexes the pack, which checks every object's checksum, so a damaged pack body refuses here.
+fn git_bundle_fetch_args(file: FilePath, source_ref: NonEmptyStr, local_ref: NonEmptyStr) -> List<String> {
+  ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", file as String, join(["+", source_ref as String, ":", local_ref as String], "")]
+}
+
+type GitBundleHead {
+  object: NonEmptyStr
+  ref_name: NonEmptyStr
+}
+
+// ONE LIST-HEADS LINE, or Absent when the line is not the documented two words. Absent is the consumer's
+// to refuse; it is never read as "no head".
+fn git_bundle_head_of_line(line: String) -> GitBundleHead? {
+  let words = split(s: trim(s: line), delimiter: " ")
+  if count(words) != 2 {
+    none
+  } else {
+    match words |> first {
+      Absent => none
+      Present { value: object } =>
+        match words |> skip(n: 1) |> first {
+          Absent => none
+          Present { value: name } =>
+            if object == "" || name == "" { none } else { Present { value: GitBundleHead { object: object as NonEmptyStr, ref_name: name as NonEmptyStr } } }
+        }
+    }
+  }
+}
+
+// git for-each-ref listing each commit ref under `prefix` as "<commit> <tree>", newest committer date
+// first. `%(tree)` is the commit's tree id, which a sender compares against the tree it is about to send:
+// an equal tree means the receiver already holds that exact source.
+fn git_for_each_ref_commit_tree_args(prefix: NonEmptyStr) -> List<String> {
+  ["for-each-ref", "--sort=-committerdate", "--format=%(objectname) %(tree)", prefix as String]
+}
+
+// git for-each-ref listing ref NAMES under `prefix`, newest committer date first: what a retention pass
+// reads to decide which refs fall past its bound.
+fn git_for_each_ref_names_args(prefix: NonEmptyStr) -> List<String> {
+  ["for-each-ref", "--sort=-committerdate", "--format=%(refname)", prefix as String]
+}
+
+// git update-ref -d <ref>: delete one ref, unconditionally. A retention pass deletes only names it just
+// listed.
+fn git_delete_ref_args(ref_name: NonEmptyStr) -> List<String> {
+  ["update-ref", "-d", ref_name as String]
+}

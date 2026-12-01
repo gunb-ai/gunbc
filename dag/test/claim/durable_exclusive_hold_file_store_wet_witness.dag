@@ -3,7 +3,8 @@ module test.claim.durable_exclusive_hold_file_store_wet_witness
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
 import std.types { Bool, Int, NonEmptyStr, String }
-import std.algebra { string_contains, string_concat_join }
+import std.algebra { string_contains }
+import std.host_text { concat_separated }
 import std.optional { Present, Absent }
 import std.durable_compare_and_set { CasSlotObservation, cas_generation_count }
 import std.durable_exclusive_hold {
@@ -43,7 +44,7 @@ fn wh_owner(text: String) -> DurableHoldOwnerRef {
 
 // A holder the arrival shape-gate WILL decode: arrival/<host>/<run>, the exact form arrival_run mints.
 fn wh_arrival_owner(host: String, run: String) -> DurableHoldOwnerRef {
-  string_concat_join(fields: ["arrival/", host, "/", run], separator: "") as DurableHoldOwnerRef
+  concat_separated(fields: ["arrival/", host, "/", run], separator: "") as DurableHoldOwnerRef
 }
 
 // The acquire REQUIRES an explicit liveness reader (no default). On the fresh / self-holder / shape-gate rows

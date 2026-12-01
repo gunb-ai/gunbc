@@ -10,6 +10,7 @@ import std.retry_law {
   RetryHint,
 }
 import product.host_identity { HostIdentity }
+import gunbc.fleet.fleet_known_hosts_anchor { fleet_leg_wall_deadline, HostBuildLeg }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_wire_hex, git_object_id_eq }
 import extdeps.ssh.keys { SshPublicKey, Ed25519 }
 import extdeps.cloud.gcp.secret_ref { SecretRef, HashPending }
@@ -22,11 +23,11 @@ import gunbc.emitted_subject_build_gate {
 import extdeps.bazel.label { Label, render_label, parse_label, LabelParsed, LabelRefused }
 import gunbc.compute.work_request {
   WorkOperation, CompileEntry, RunClaims, TestGateSubject, work_default_build,
-  WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch,
+  WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch, WorkLeaseExpired,
   WorkInfrastructureRefusal, ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
   CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, ToolchainUnobserved, DependencyNotSucceeded,
   SubjectUnresolved, ClaimRequestSubjectUnnameable, ToolchainMismatchRefused, UnitMemoryGrantExceeded, UnitEndingUnclassifiable, UnitLaunchRefused,
-  SeatStopObservationUnrenderable,
+  SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused,
 }
 import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance, dashboard_instance_child, dashboard_execution_environment_for_toolchain,
@@ -45,14 +46,14 @@ import gunbc.compute.remote_build_wire {
   ServeRequestRefused, ServeHostFull, ServeWorkInFlight, ServeHostCannotServe, ServeReady,
   remote_build_serve_exit_code, remote_build_serve_ending_word,
   openssh_connection_failed_exit_code, remote_build_split_answer, remote_build_serve_cli_function,
-  remote_build_ending_of_answer,
+  remote_build_ending_of_answer, remote_build_held_snapshot_word,
 }
 import product.fabric.work {
   ExecutionRequirements, Shape, HardRequirements, CapacityClass, ControlPlaneCapacity,
   RevocationStanding, RevocationAccepted,
 }
 import product.fabric.envelope { ResourceEnvelope, CpuRequirement }
-import product.fabric.isolation { IsolationProfile, FreshWritableRoot }
+import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel, isolation_profile_contains }
 import std.measure {
   hardware_thread_count,
 }
@@ -126,13 +127,41 @@ fn remote_build_work_operation(op: RemoteBuildOperation) -> WorkOperation {
   }
 }
 
-// THE SOURCE TRAVELS THROUGH ORIGIN, NOT THROUGH THE SSH CHANNEL. The provider never fetches: it
-// resolves a commit that is already in its repo_root (gunbc.compute.work_provider_local
-// compute_resolve_subject). The requester pushes its snapshot commit to a hidden ref on origin,
-// refs/remote-build/<id>, and the serving host fetches that ref by name and admits it only if it
-// resolves to the commit the request names. gunb-ai/gunbc is a public repository, so the fetch needs no
-// credential on the serving host, and the SSH channel carries only words. Pushing the snapshot
-// publishes the worktree's tracked and unignored files exactly as pushing a branch does.
+// ── HOW THE SOURCE REACHES THE SERVING HOST ──────────────────────────────────────────────────────────
+//
+// The provider never fetches: it resolves a commit that is already in its repo_root
+// (gunbc.compute.work_provider_local compute_resolve_subject). Getting the commit there is SOURCE DELIVERY,
+// and it is one question with N handlers (gunbc.design_argument::single_authority: interface, realization
+// and policy are three facts). Every request names the handler that delivers its source, in its own word,
+// and the serving host answers by that handler alone. No handler stands in for another: a bundle that does
+// not verify refuses, and the request is never re-tried through GitHub.
+//
+//   bundle  THE DEFAULT. The request leg's stdin carries the base64 text of a git bundle, over the ssh
+//           channel the client already opens to the forced command. Nothing touches GitHub on either side.
+//   held    The serving host already retains the snapshot the words name (its ready probe listed it). No
+//           bytes cross, and the host refuses, typed, when it does not hold the commit after all.
+//   github  The client pushes the snapshot to a hidden ref on the public origin, refs/remote-build/<id>,
+//           the host fetches it anonymously and admits it only if it resolves to the named commit, and
+//           the client deletes the ref afterwards. A caller picks it explicitly; it is never a fallback.
+//
+// WHAT CROSSES IS EXACTLY WHAT THE HOST LACKS. The client snapshots its worktree to the commit S
+// (gunbc.compute.test_run snapshot_worktree) and mints from S's tree a PARENTLESS snapshot commit P: P's
+// identity carries the tree and nothing of the worktree's history, so the full bundle is one tree's
+// objects (measured 2026-11-29: 53,329,763 bytes, 9 s to create on this corpus), where a bundle of S with
+// its history is 374,464,598 bytes. The ready probe lists the snapshots the host retains with their trees
+// (gunbc.compute.remote_build_wire remote_build_held_snapshot_lines). If one has S's tree, the request
+// names THAT snapshot and delivers `held`. Otherwise, if the client also has a listed snapshot H, the
+// bundle carries P and an edge commit E (S's tree, parent H) with H as its prerequisite. git excludes from a
+// bundle only what the boundary commits reach, so E is what makes H's objects stay home (measured: a
+// one-line change bundles at 734 bytes this way, and at 53 MB with P alone `--not H`; extdeps.git.bundle
+// git_bundle_create_args). The host keeps P and lets E go unreferenced. With nothing in common the bundle
+// is P alone, which is the empty-set case of the same rule.
+//
+// THE SOURCE MANIFEST IS DERIVED FROM THE DELIVERED COMMIT, NOT COMPARED TO IT. A work subject is the
+// product.fabric.work SourceManifestRef the provider computes from the commit it materializes, which is a
+// sha256 manifest over declared roots and never a git tree id (gunbc.compute.work_request WorkSubject). A
+// commit id binds its tree by hash, so the serving host's one check is that the delivered snapshot ref
+// names the commit the words name (remote_build_admit_fetched_source), and the manifest follows from it.
 type RemoteBuildSourceRef sole_constructor { id: NonEmptyStr }
 
 data remote_build_source_ref_namespace: NonEmptyStr = "refs/remote-build/"
@@ -151,13 +180,155 @@ fn remote_build_source_ref_name(r: RemoteBuildSourceRef) -> NonEmptyStr {
   concat(remote_build_source_ref_namespace as String, r.id as String) as NonEmptyStr
 }
 
-// WHAT THE WORDS CARRY: the identity of the work to serve -- which commit, which source, which
-// operation. It names no machine and asks no question about one, and it is what the serving host
-// fetches and runs. This is the type the forced command's string decodes INTO, because a decode can
-// only produce what the words carry.
+// THE DELIVERY A REQUEST LEG NAMES. One word on the wire; the client chooses it per host from that host's
+// ready probe and the caller's handler (RemoteBuildSourceHandler), and the serving host runs exactly that
+// handler.
+type RemoteBuildSourceDelivery
+  = DeliverSourceBundle
+  | DeliverHeldSnapshot
+  | DeliverGithubRef
+
+data remote_build_delivery_bundle_word: NonEmptyStr = "bundle"
+data remote_build_delivery_held_word: NonEmptyStr = "held"
+data remote_build_delivery_github_word: NonEmptyStr = "github"
+
+fn remote_build_delivery_word(d: RemoteBuildSourceDelivery) -> NonEmptyStr {
+  match d {
+    DeliverSourceBundle => remote_build_delivery_bundle_word
+    DeliverHeldSnapshot => remote_build_delivery_held_word
+    DeliverGithubRef => remote_build_delivery_github_word
+  }
+}
+
+fn remote_build_delivery_of_word(word: String) -> RemoteBuildSourceDelivery? {
+  if word == (remote_build_delivery_bundle_word as String) {
+    Present { value: DeliverSourceBundle }
+  } else if word == (remote_build_delivery_held_word as String) {
+    Present { value: DeliverHeldSnapshot }
+  } else if word == (remote_build_delivery_github_word as String) {
+    Present { value: DeliverGithubRef }
+  } else {
+    none
+  }
+}
+
+// THE CALLER'S CHOICE OF HANDLER, made once per run. The bundle handler chooses bundle or held per host;
+// the GitHub handler always names github. Unknown text refuses before any effect.
+type RemoteBuildSourceHandler
+  = SourceOverSshBundle
+  | SourceThroughGithubRef
+
+fn remote_build_source_handler(text: String?) -> RemoteBuildSourceHandler? {
+  match text {
+    Absent => Present { value: SourceOverSshBundle }
+    Present { value: t } =>
+      if t == (remote_build_delivery_bundle_word as String) {
+        Present { value: SourceOverSshBundle }
+      } else if t == (remote_build_delivery_github_word as String) {
+        Present { value: SourceThroughGithubRef }
+      } else {
+        none
+      }
+  }
+}
+
+// THE TWO REFS A BUNDLE RECORDS, named from the request's source id so two runs sharing one repository
+// never share a name: the snapshot P at the source ref, and the edge commit beside it.
+fn remote_build_bundle_edge_ref_name(r: RemoteBuildSourceRef) -> NonEmptyStr {
+  concat(remote_build_source_ref_name(r: r) as String, ".edge") as NonEmptyStr
+}
+
+// ONE SNAPSHOT A SERVING HOST SAYS IT RETAINS, read from one ready-probe body line
+// ("snapshot <commit> <tree>", gunbc.compute.remote_build_wire remote_build_held_snapshot_lines).
+type RemoteBuildHeldSnapshot {
+  commit: GitObjectId
+  tree: GitObjectId
+}
+
+type RemoteBuildHeldReading
+  = HeldSnapshotsRead { held: List<RemoteBuildHeldSnapshot> }
+  | HeldSnapshotsUnreadable { line: String }
+
+fn remote_build_held_snapshot_of_line(line: String) -> RemoteBuildHeldSnapshot? {
+  let words = split(s: trim(line), delimiter: " ")
+  if count(words) != 3 || remote_build_word_at(words: words, i: 0) != (remote_build_held_snapshot_word as String) {
+    none
+  } else {
+    match git_object_id_from_untagged_hex(hex: remote_build_word_at(words: words, i: 1)) {
+      Absent => none
+      Present { value: commit } =>
+        match git_object_id_from_untagged_hex(hex: remote_build_word_at(words: words, i: 2)) {
+          Absent => none
+          Present { value: tree } => Present { value: RemoteBuildHeldSnapshot { commit: commit, tree: tree } }
+        }
+    }
+  }
+}
+
+// THE READY BODY'S SNAPSHOT LINES. Every line after the first that starts with the snapshot word must read
+// as one; a line that does not is a host speaking a listing the client cannot read, which refuses rather
+// than being skipped (a skipped line would turn a held snapshot into a full re-send).
+fn remote_build_held_snapshots_of_body(body: String) -> RemoteBuildHeldReading {
+  let lines = split(s: body, delimiter: "\n")
+    |> filter(l => starts_with(s: trim(l), prefix: concat(remote_build_held_snapshot_word as String, " ")))
+  let bad = lines |> filter(l => match remote_build_held_snapshot_of_line(line: l) { Absent => true  Present { value: _ } => false }) |> first
+  match bad {
+    Present { value: l } => HeldSnapshotsUnreadable { line: l }
+    Absent => HeldSnapshotsRead { held: lines |> flat_map(l => match remote_build_held_snapshot_of_line(line: l) { Present { value: h } => [h]  Absent => [] }) }
+  }
+}
+
+// THE ISOLATION A REQUEST NAMES, as one wire word projected from product.fabric.isolation's own profile.
+// There is no second isolation vocabulary here: the word is a spelling of exactly one IsolationProfile,
+// and the decode yields that profile, which rides into the work's ExecutionRequirements and so into its
+// identity frames (product.fabric.work isolation_material). A result produced under one profile is
+// therefore never attached to a request for the other.
+//   shared-os        = [FreshWritableRoot]                   -- the fresh worktree on the host's own OS
+//   dedicated-kernel = [FreshWritableRoot, DedicatedKernel]  -- the provider's microVM realization
+// WHICH OPERATIONS A HOST REALIZES UNDER WHICH PROFILE is the provider's fact, not a wire fact:
+// gunbc.compute.work_provider_local compute_select_realization, which the serve entry consults.
+// A profile with no word is not sent: the client refuses it before any effect rather than rounding it to
+// the nearest word.
+data remote_build_isolation_shared_os_word: NonEmptyStr = "shared-os"
+data remote_build_isolation_dedicated_kernel_word: NonEmptyStr = "dedicated-kernel"
+
+data remote_build_shared_os_isolation: IsolationProfile = IsolationProfile { guarantees: [FreshWritableRoot] }
+data remote_build_dedicated_kernel_isolation: IsolationProfile = IsolationProfile { guarantees: [FreshWritableRoot, DedicatedKernel] }
+
+fn remote_build_isolation_of_word(word: String) -> IsolationProfile? {
+  if word == (remote_build_isolation_shared_os_word as String) {
+    Present { value: remote_build_shared_os_isolation }
+  } else if word == (remote_build_isolation_dedicated_kernel_word as String) {
+    Present { value: remote_build_dedicated_kernel_isolation }
+  } else {
+    none
+  }
+}
+
+fn remote_build_isolation_profiles_equal(left: IsolationProfile, right: IsolationProfile) -> Bool {
+  count(left.guarantees) == count(right.guarantees)
+    && all(left.guarantees, g => isolation_profile_contains(profile: right, wanted: g))
+}
+
+fn remote_build_isolation_word(profile: IsolationProfile) -> NonEmptyStr? {
+  if remote_build_isolation_profiles_equal(left: profile, right: remote_build_shared_os_isolation) {
+    Present { value: remote_build_isolation_shared_os_word }
+  } else if remote_build_isolation_profiles_equal(left: profile, right: remote_build_dedicated_kernel_isolation) {
+    Present { value: remote_build_isolation_dedicated_kernel_word }
+  } else {
+    none
+  }
+}
+
+// WHAT THE WORDS CARRY: the identity of the work to serve -- which commit, which source, how the source
+// is delivered, which operation. It names no machine and asks no question about one, and it is what the
+// serving host admits and runs. This is the type the forced command's string decodes INTO, because a
+// decode can only produce what the words carry.
 type RemoteBuildWork {
   commit: GitObjectId
   source: RemoteBuildSourceRef
+  delivery: RemoteBuildSourceDelivery
+  isolation: IsolationProfile
   operation: RemoteBuildOperation
 }
 
@@ -168,7 +339,11 @@ type RemoteBuildWork {
 // the instruction set as an extdeps.toolchain.types::Architecture), and a second carrier here would be
 // a second place to be wrong about the same fact.
 //
-// THE REQUIREMENTS ARE NOT ON THE WIRE, AND THAT IS DELIBERATE. The serving side runs the account's
+// THE REQUIREMENTS ARE NOT ON THE WIRE -- EXCEPT ISOLATION -- AND THAT IS DELIBERATE. Isolation is the one
+// axis the serving host must itself realize rather than the client place by (a fresh worktree on the
+// shared OS and a dedicated kernel are different executions of the same words), so it crosses as one word
+// beside the delivery word, and the serve entry refuses a profile it does not realize. It joined the wire
+// in the same v2 bump as the delivery word, so no host was asked to read a word it predates. The serving side runs the account's
 // installed bin/gunbc (gunbc.compute.remote_build_serve::remote_build_serve_request), NOT a binary
 // built from the commit being fetched, so the words both sides speak are versioned by the account
 // install and not by the request. Adding a word would make every host whose install predates the
@@ -176,17 +351,28 @@ type RemoteBuildWork {
 // are read where they are decided -- the client, before it places the request -- by
 // gunbc.fabric.fabric_executor_class::admit_execution_class; what the serving host owes is its own
 // admission, which its install already carries.
+// THE COMMIT IS NOT HERE: which snapshot commit a leg names, and how it is delivered, is decided per host
+// from that host's ready probe (gunbc.compute.remote_build_client remote_build_try_host). The request
+// carries the run's snapshot -- the snapshot commit S, its tree, and the parentless P minted from that
+// tree -- and the caller's handler.
 type RemoteBuildRequest {
-  commit: GitObjectId
+  snapshot: RemoteBuildRunSnapshot
   source: RemoteBuildSourceRef
+  handler: RemoteBuildSourceHandler
   operation: RemoteBuildOperation
   requirements: ExecutionRequirements
 }
 
-// THE WORDS' PROJECTION OF A REQUEST. The requirements are dropped exactly because the protocol does
-// not carry them; nothing here may read the projection as the whole request.
-fn remote_build_request_work(r: RemoteBuildRequest) -> RemoteBuildWork {
-  RemoteBuildWork { commit: r.commit, source: r.source, operation: r.operation }
+type RemoteBuildRunSnapshot {
+  worktree_commit: GitObjectId
+  tree: GitObjectId
+  parentless: GitObjectId
+}
+
+// THE WORDS' PROJECTION OF A REQUEST, for one leg. The requirements are dropped exactly because the
+// protocol does not carry them; nothing here may read the projection as the whole request.
+fn remote_build_request_work(r: RemoteBuildRequest, commit: GitObjectId, delivery: RemoteBuildSourceDelivery) -> RemoteBuildWork {
+  RemoteBuildWork { commit: commit, source: r.source, delivery: delivery, isolation: r.requirements.isolation, operation: r.operation }
 }
 
 // WHAT A REMOTE BUILD REQUIRES, AUTHORED WHERE THE BUILD IS ASKED FOR.
@@ -218,6 +404,11 @@ fn remote_build_request_work(r: RemoteBuildRequest) -> RemoteBuildWork {
 // one host to run on another is exactly that -- passes the architecture; a caller whose artifact runs
 // where it was built passes Absent and any classified host may carry it.
 fn remote_build_execution_requirements(architecture: Architecture?) -> ExecutionRequirements {
+  remote_build_execution_requirements_isolated(architecture: architecture, isolation: remote_build_shared_os_isolation)
+}
+
+// THE SAME REQUIREMENTS UNDER A NAMED ISOLATION PROFILE. The default above is shared-os.
+fn remote_build_execution_requirements_isolated(architecture: Architecture?, isolation: IsolationProfile) -> ExecutionRequirements {
   ExecutionRequirements {
     capacity_class: ControlPlaneCapacity,
     shape: Shape {
@@ -232,7 +423,7 @@ fn remote_build_execution_requirements(architecture: Architecture?) -> Execution
     },
     capabilities: linux_rust_toolchain_capability,
     trust_domain: gunbc_internal_fleet_trust_domain,
-    isolation: IsolationProfile { guarantees: [FreshWritableRoot] },
+    isolation: isolation,
     revocation: RevocationAccepted,
   }
 }
@@ -246,9 +437,14 @@ fn remote_build_execution_requirements(architecture: Architecture?) -> Execution
 // the serving side never hands the string to a shell. Claim functions are separate words for the same
 // reason (',' is outside the portable set).
 //
-//   remote-build-v1 <commit hex> <source ref id> compile <entry>
-//   remote-build-v1 <commit hex> <source ref id> claims <entry> <function> [<function> ...]
-//   remote-build-v1 <commit hex> <source ref id> gate <label>
+//   remote-build-v2 <commit hex> <source ref id> <delivery> <isolation> compile <entry>
+//   remote-build-v2 <commit hex> <source ref id> <delivery> <isolation> claims <entry> <function> [<function> ...]
+//   remote-build-v2 <commit hex> <source ref id> <delivery> <isolation> gate <label>
+//
+// <delivery> is bundle, held or github (RemoteBuildSourceDelivery); <isolation> is shared-os or
+// dedicated-kernel (remote_build_isolation_of_word). The protocol word moved to v2 with them, so a v1
+// host refuses these words rather than reading either as an operation
+// (gunbc.compute.remote_build_wire remote_build_protocol_word).
 //
 // A gate label is ONE word: extdeps.bazel.label's grammar admits exactly the characters the portable
 // set admits, so the canonical rendering of a Label is always one portable word, and a label that
@@ -268,7 +464,14 @@ fn remote_build_operation_words(op: RemoteBuildOperation) -> List<String> {
 
 fn remote_build_request_words(r: RemoteBuildWork) -> List<String> {
   concat(
-    [remote_build_protocol_word as String, git_object_id_wire_hex(oid: r.commit) as String, r.source.id as String],
+    [
+      remote_build_protocol_word as String, git_object_id_wire_hex(oid: r.commit) as String, r.source.id as String,
+      remote_build_delivery_word(d: r.delivery) as String,
+      // A profile with no word never reaches here: the client refuses it before any effect
+      // (gunbc.compute.remote_build_client remote_build_run_pinned). The empty word it would render is
+      // refused by every decode as not portable.
+      match remote_build_isolation_word(profile: r.isolation) { Present { value: w } => w as String  Absent => "" },
+    ],
     remote_build_operation_words(op: r.operation),
   )
 }
@@ -283,6 +486,8 @@ type RemoteBuildRequestRefusal
   | RequestTooShort { word_count: Int }
   | RequestCommitNotAnObjectId { text: String }
   | RequestSourceRefInvalid { text: String }
+  | RequestDeliveryUnknown { word: String }
+  | RequestIsolationUnknown { word: String }
   | RequestOperationUnknown { word: String }
   | RequestEntryOutsideCorpus { entry: String }
   | RequestCompileTakesOneEntry { word_count: Int }
@@ -325,7 +530,7 @@ fn remote_build_decode_request(text: String) -> RemoteBuildRequestDecode {
   match remote_build_first_unportable_word(words: words) {
     Present { value: w } => RemoteBuildRequestRefused { cause: RequestWordNotPortable { word: w } }
     Absent =>
-      if count(words) < 5 {
+      if count(words) < 7 {
         RemoteBuildRequestRefused { cause: RequestTooShort { word_count: count(words) } }
       } else {
         remote_build_decode_words(words: words)
@@ -337,6 +542,8 @@ fn remote_build_decode_words(words: List<String>) -> RemoteBuildRequestDecode {
   let protocol = remote_build_word_at(words: words, i: 0)
   let commit_text = remote_build_word_at(words: words, i: 1)
   let source_text = remote_build_word_at(words: words, i: 2)
+  let delivery_text = remote_build_word_at(words: words, i: 3)
+  let isolation_text = remote_build_word_at(words: words, i: 4)
   if protocol != (remote_build_protocol_word as String) {
     RemoteBuildRequestRefused { cause: RequestNotThisProtocol { first_word: protocol } }
   } else {
@@ -346,10 +553,18 @@ fn remote_build_decode_words(words: List<String>) -> RemoteBuildRequestDecode {
         match remote_build_source_ref(id: source_text) {
           Absent => RemoteBuildRequestRefused { cause: RequestSourceRefInvalid { text: source_text } }
           Present { value: source } =>
-            match remote_build_decode_operation(words: words |> skip(n: 3)) {
-              RemoteBuildOperationRefused { cause } => RemoteBuildRequestRefused { cause: cause }
-              RemoteBuildOperationDecoded { operation } =>
-                RemoteBuildWorkDecoded { work: RemoteBuildWork { commit: commit, source: source, operation: operation } }
+            match remote_build_delivery_of_word(word: delivery_text) {
+              Absent => RemoteBuildRequestRefused { cause: RequestDeliveryUnknown { word: delivery_text } }
+              Present { value: delivery } =>
+                match remote_build_isolation_of_word(word: isolation_text) {
+                  Absent => RemoteBuildRequestRefused { cause: RequestIsolationUnknown { word: isolation_text } }
+                  Present { value: isolation } =>
+                    match remote_build_decode_operation(words: words |> skip(n: 5)) {
+                      RemoteBuildOperationRefused { cause } => RemoteBuildRequestRefused { cause: cause }
+                      RemoteBuildOperationDecoded { operation } =>
+                        RemoteBuildWorkDecoded { work: RemoteBuildWork { commit: commit, source: source, delivery: delivery, isolation: isolation, operation: operation } }
+                    }
+                }
             }
         }
     }
@@ -428,11 +643,13 @@ fn remote_build_gate_row_refusal(text: String, lookup: EmittedSubjectRowLookup) 
 
 fn remote_build_request_refusal_text(cause: RemoteBuildRequestRefusal) -> String {
   match cause {
-    RequestNotThisProtocol { first_word } => concat("not a remote-build-v1 request; first word: ", first_word)
+    RequestNotThisProtocol { first_word } => join(["not a ", remote_build_protocol_word as String, " request; first word: ", first_word], "")
     RequestWordNotPortable { word } => concat("a request word is outside the portable set [A-Za-z0-9._-/@:=]: ", word)
-    RequestTooShort { word_count } => concat("a request needs at least five words; saw ", to_string(value: word_count))
+    RequestTooShort { word_count } => concat("a request needs at least seven words; saw ", to_string(value: word_count))
     RequestCommitNotAnObjectId { text } => concat("the commit word is not a git object id: ", text)
     RequestSourceRefInvalid { text } => concat("the source ref id is not one portable word without '/': ", text)
+    RequestDeliveryUnknown { word } => concat("unknown source delivery (bundle, held or github): ", word)
+    RequestIsolationUnknown { word } => concat("unknown isolation (shared-os or dedicated-kernel): ", word)
     RequestOperationUnknown { word } => concat("unknown operation (compile, claims or gate): ", word)
     RequestEntryOutsideCorpus { entry } => concat("the entry is not a .dag file under dag/ without '.' or '..' segments: ", entry)
     RequestCompileTakesOneEntry { word_count } => concat("compile takes exactly one entry; operation words: ", to_string(value: word_count))
@@ -552,8 +769,9 @@ fn remote_build_pin_refusal(pin: String, roster: List<HostIdentity>) -> String {
 // What one host answered. A full pool, a host that cannot serve (its checkout, store or toolchain) and
 // an unreachable host send the request on; everything else is the answer. Unreachable and cannot-serve
 // are only ever concluded BEFORE work could have started (the probe, below); once a request has been
-// sent, a transport that cannot say what happened is HostOutcomeUnknown, which is final -- the first
-// host may still be producing, and a second host would be a second producer (side-chat review F2). A compile or claim FAILURE
+// sent, a transport that cannot say what happened is HostOutcomeUnknown, which is final FOR THE WALK -- the
+// first host may still be producing, and a second host would be a second producer (side-chat review F2); the
+// client re-sends to that same host inside its re-attach window (remote_build_reattach_opens). A compile or claim FAILURE
 // is the work's own result and is never retried elsewhere (the same work fails the same way); the same
 // work already in flight on a host is answered there, because starting it elsewhere would be a second
 // producer of one identity; and a refusal the request itself caused is final.
@@ -642,6 +860,62 @@ fn remote_build_next_step(candidates: List<RemoteBuildCandidate>, attempts: List
         Present { value: c } => RemoteBuildTryHost { candidate: c }
         Absent => RemoteBuildNoHostAvailable { attempts: attempts }
       }
+  }
+}
+
+// ── THE PRE-SEAT BUDGET, AND WHAT A RE-SEND IS WAITING FOR ───────────────────────────────────────────
+//
+// A REQUEST IS A FUNCTION CALL UNDER A LEASE (gunbc.design_ruling
+// remote_build_work_outlives_its_client_2026_11_30). Its work's term is the seat's own
+// (gunbc.compute.compute_seat_term compute_seat_term, asked with no request deadline), so the client's patience
+// bounds nothing on the host. What the host still bounds is the time BEFORE the first seat is taken: a request
+// that has not reached its seat within this budget of the front door's accept refuses to start
+// (gunbc.compute.remote_build_serve remote_build_start_admitted), which is what keeps a request held for hours
+// in a queue from launching work nobody can still attach to. The client adds the SAME quantity to its one wait
+// (gunbc.compute.remote_build_client remote_build_reattach_window), so the host's start-by bound and the
+// client's window are one budget read twice, never two figures that can drift.
+//
+// ITS VALUE IS THE REQUEST LEG'S OWN CEILING, and that is a declared bound, not a measurement: the measured
+// pre-seat overhead (gunbc.recurring_failure_mode request_path_pre_seat_overhead_is_unattributed) sits below
+// it, and the forced command already carries this ceiling as its word, so the bound reaches installed hosts
+// without a reconverge.
+fn remote_build_pre_seat_budget() -> Second {
+  fleet_leg_wall_deadline(kind: HostBuildLeg)
+}
+
+// A WALK THAT SETTLED ON A HOST WHERE THE WORK MAY STILL BE RUNNING OPENS A RE-ATTACH WINDOW AT THAT HOST.
+// Two answers say so: the request leg's answer was never read (HostOutcomeUnknown -- the host accepted the
+// request and may still be producing it), and the same identity is already in flight there
+// (HostWorkInFlight). Every other settled answer is the request's answer and is never re-sent. The walk itself
+// is unchanged: these answers still stop it, because a second host would be a second producer of one
+// identity; the re-send goes back to the SAME host, where the provider's identity-keyed attach
+// (gunbc.compute.work_provider_local compute_attach_under_lease) answers it from the stored success.
+fn remote_build_reattach_opens(a: RemoteBuildHostAnswer) -> Bool {
+  match a {
+    HostOutcomeUnknown { detail: _ } => true
+    HostWorkInFlight { receipt: _ } => true
+    _ => false
+  }
+}
+
+// WHAT ONE RE-SEND'S ANSWER MEANS INSIDE AN OPEN WINDOW. Still running (unknown or in flight) keeps waiting.
+// A CAPACITY-FULL answer keeps waiting too, but ONLY here, after a prior accept at this host: the front door
+// admits a hand-off against the seat ledger before the provider can see the producer lease, so on a host whose
+// pool is full with this request's own work a re-send is refused as full rather than answered in flight
+// (gunbc.recurring_failure_mode request_path_pre_seat_overhead_is_unattributed names the door fix). It is
+// counted separately so the receipt shows how often that happened; outside a window it keeps its meaning and
+// moves the walk on (remote_build_answer_moves_on). Anything else settles the request.
+type RemoteBuildReattachReading
+  = ReattachStillRunning
+  | ReattachBehindCapacity
+  | ReattachSettled
+
+fn remote_build_reattach_reading(a: RemoteBuildHostAnswer) -> RemoteBuildReattachReading {
+  match a {
+    HostOutcomeUnknown { detail: _ } => ReattachStillRunning
+    HostWorkInFlight { receipt: _ } => ReattachStillRunning
+    HostCapacityFull { detail: _, retry: _ } => ReattachBehindCapacity
+    _ => ReattachSettled
   }
 }
 
@@ -1017,6 +1291,10 @@ fn remote_build_ending_of_refusal(cause: WorkInfrastructureRefusal) -> RemoteBui
     ClaimRequestSubjectUnnameable { entry: _, function: _, reason: _ } => ServeRequestRefused
     UnitLaunchRefused { cause: _ } => ServeHostCannotServe
     SeatStopObservationUnrenderable { detail: _ } => ServeHostCannotServe
+    SeatLeaseUnrenderable { detail: _ } => ServeHostCannotServe
+    IsolationUnrealized { missing: _, reason: _ } => ServeHostCannotServe
+    IsolationRequirementDuplicated { guarantee: _ } => ServeRequestRefused
+    DedicatedKernelRefused { readback: _, detail: _ } => ServeHostCannotServe
     DependencyNotSucceeded { dependency_identity: _, ending: _ } => ServeHostCannotServe
     UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling: _ } => ServeWorkEndedUnsuccessfully
     UnitEndingUnclassifiable { exit_code: _, cause: _ } => ServeWorkEndedUnsuccessfully
@@ -1030,5 +1308,8 @@ fn remote_build_ending_of_outcome(o: WorkOutcome) -> RemoteBuildServeEnding {
     WorkRefusedByInfrastructure { identity: _, cause } => remote_build_ending_of_refusal(cause: cause)
     WorkCancelled { identity: _, detail: _ } => ServeWorkEndedUnsuccessfully
     WorkOutputMismatch { identity: _, detail: _ } => ServeWorkEndedUnsuccessfully
+    // The header says the work ended without serving; the provider's document beside it carries the ending
+    // lease_expired and its stage, so the client reads an expired lease as itself and not as a failing build.
+    WorkLeaseExpired { identity: _, stage: _, detail: _ } => ServeWorkEndedUnsuccessfully
   }
 }

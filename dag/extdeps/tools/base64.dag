@@ -100,3 +100,89 @@ fn base64_encode_file_via_shell(path: NonEmptyStr) -> Base64FileRead {
   let r = base64.Encode.File(path: path)
   base64_file_read(text: r.text, exit_code: r.exit_code, stderr: r.stderr)
 }
+
+// FILE TO FILE, BOTH DIRECTIONS: the bytes never cross a captured stdout. A captured stdout is held to the
+// seed's 8 MiB complete-capture ceiling (bounded_shell_host_drain DEFAULT_SHELL_STDOUT_MAX_BYTES), and a
+// decoded stream is binary, which a String capture cannot carry. So the encoder writes its one line of
+// text to `output`, and the decoder reads text from `input` and writes octets to `output`. coreutils
+// base64 has no output-file option, so the realization is one POSIX sh redirection around the cataloged
+// program, with both paths passed as positional parameters ($1, $2) and never spliced into the script
+// (the extdeps.entropy precedent). `exec` replaces the shell, so the exit status is base64's own:
+//   0  done
+//   1  base64 could not read the input or, decoding, met text that is not base64 ("invalid input")
+//   2  sh could not open `output` for writing (POSIX redirection failure on a non-interactive shell)
+// Anything else refuses as unrecognized (base64_file_transcode_read).
+// CONSUMER: gunbc.compute.remote_build_client (encode, before a bundle crosses the String-only stdin leg)
+// and gunbc.compute.remote_build_serve (decode, before git reads the bundle).
+service base64.Transcode {
+  operation EncodeFileToFile {
+    requires none
+    input { input: NonEmptyStr, output: NonEmptyStr }
+    output {
+      exit_code: Int from "exit_code"
+      stderr: String from "stderr"
+    }
+    transport shell { argv: ["sh", "-c", "exec base64 -w 0 -- \"$1\" > \"$2\"", "sh", "{input}", "{output}"] }
+    exit {
+      0 => Unit "the input's octets were written to the output as one base64 line"
+      nonzero => String "base64 or the output redirection failed; base64_file_transcode_read reads the status"
+    }
+    mock_response {
+      0 => { exit_code: 0, stderr: "" } "hermetic coreutils base64 encode to a file"
+    }
+  }
+
+  operation DecodeFileToFile {
+    requires none
+    input { input: NonEmptyStr, output: NonEmptyStr }
+    output {
+      exit_code: Int from "exit_code"
+      stderr: String from "stderr"
+    }
+    transport shell { argv: ["sh", "-c", "exec base64 -d -- \"$1\" > \"$2\"", "sh", "{input}", "{output}"] }
+    exit {
+      0 => Unit "the input's base64 text was written to the output as octets"
+      nonzero => String "base64 or the output redirection failed; base64_file_transcode_read reads the status"
+    }
+    mock_response {
+      0 => { exit_code: 0, stderr: "" } "hermetic coreutils base64 decode to a file"
+    }
+  }
+}
+
+type Base64FileTranscode
+  = Base64FileTranscoded
+  | Base64InputRefused { stderr: String }
+  | Base64OutputUnwritable { stderr: String }
+  | Base64TranscodeStatusUnrecognized { exit_code: Int, stderr: String }
+
+fn base64_file_transcode_read(exit_code: Int, stderr: String) -> Base64FileTranscode {
+  if exit_code == 0 {
+    Base64FileTranscoded
+  } else if exit_code == 1 {
+    Base64InputRefused { stderr: stderr }
+  } else if exit_code == 2 {
+    Base64OutputUnwritable { stderr: stderr }
+  } else {
+    Base64TranscodeStatusUnrecognized { exit_code: exit_code, stderr: stderr }
+  }
+}
+
+fn base64_encode_file_to_file(input: NonEmptyStr, output: NonEmptyStr) -> Base64FileTranscode {
+  let r = base64.Transcode.EncodeFileToFile(input: input, output: output)
+  base64_file_transcode_read(exit_code: r.exit_code, stderr: r.stderr)
+}
+
+fn base64_decode_file_to_file(input: NonEmptyStr, output: NonEmptyStr) -> Base64FileTranscode {
+  let r = base64.Transcode.DecodeFileToFile(input: input, output: output)
+  base64_file_transcode_read(exit_code: r.exit_code, stderr: r.stderr)
+}
+
+fn base64_file_transcode_refusal_text(t: Base64FileTranscode) -> String {
+  match t {
+    Base64FileTranscoded => ""
+    Base64InputRefused { stderr } => concat("base64 refused its input: ", stderr)
+    Base64OutputUnwritable { stderr } => concat("the output could not be opened for writing: ", stderr)
+    Base64TranscodeStatusUnrecognized { exit_code, stderr } => join(["base64 exited ", to_string(value: exit_code), ", a status with no row: ", stderr], "")
+  }
+}

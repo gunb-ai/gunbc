@@ -1,5 +1,6 @@
 module test.claim.runner.runner_attempt_launch_witness
 
+import gunbc.compute.vm { drive_text_utf8_size }
 import gunbc.runner.runner_jit_perform { JitMintDispatchAuthorized, JitMintDispatchRefused, dispatch_jit_mint, receive_jit_mint }
 import gunbc.runner.jit_registration_subject { microvm_registration_subject }
 import gunbc.runner.runner_microvm_attempt { bind_owned_attempt }
@@ -78,7 +79,7 @@ import gunbc.github_effect_perform {
   GenerateJitConfigStep,
 }
 import gunbc.runner.runner_microvm_attempt { runner_microvm_attempt_unit_name }
-import gunbc.runner.runner_microvm { jit_drive_content, jit_drive_utf8_size }
+import gunbc.runner.runner_microvm { jit_drive_content }
 import extdeps.github.actions_runner { actions_runner_jitconfig_env_name }
 import std.algebra { Cons, Empty }
 
@@ -264,7 +265,7 @@ test fn a_credential_at_the_ceiling_in_code_points_but_over_it_in_bytes_is_refus
           let wide = doubled(s: "\u{00e9}", k: 16)
           let plan = planned_with(pair: pair, account: pair.account, attempt: a, minted_for: a, encoded: wide, ground: GroundClear)
           string_length(wide) == 65536
-            && byte_size_count(b: jit_drive_utf8_size(text: wide)) == 131072
+            && byte_size_count(b: drive_text_utf8_size(text: wide)) == 131072
             && no_device_no_vmm(plan: plan)
             && match refusal_of(plan: plan) {
               Cons { head: JitCredentialAboveCeiling { bytes: n }, tail: _ } => byte_size_count(b: n) == 131072
@@ -478,7 +479,7 @@ test fn a_live_grant_stages_exactly_one_device_and_records_the_registration() ->
 // (the recovered init's format) fails both.
 fn staged_bytes_are_the_guest_contract(content: String, blob: String) -> Bool {
   let line = join([actions_runner_jitconfig_env_name(), "=", blob, "\n"], "")
-  let size = byte_size_count(b: jit_drive_utf8_size(text: content))
+  let size = byte_size_count(b: drive_text_utf8_size(text: content))
   content == jit_drive_content(encoded_jit_config: blob as NonEmptyStr)
     && starts_with(s: content, prefix: line)
     && size % 512 == 0
@@ -503,7 +504,7 @@ fn readback_refused(r: BootstrapDeviceStagingOutcome?) -> Bool {
 // produce is the only one that admits.
 test fn staging_readback_refuses_each_wrong_fact_and_admits_the_right_one() -> Bool {
   let content = jit_drive_content(encoded_jit_config: doubled(s: "A", k: 10) as NonEmptyStr)
-  let size = to_string(byte_size_count(b: jit_drive_utf8_size(text: content)))
+  let size = to_string(byte_size_count(b: drive_text_utf8_size(text: content)))
   readback_refused(r: bootstrap_device_readback(uid: StatFieldRead { value: "0" }, mode: StatFieldRead { value: "400" }, size: StatFieldRead { value: size }, content: content))
     && readback_refused(r: bootstrap_device_readback(uid: StatFieldRead { value: "1000" }, mode: StatFieldRead { value: "440" }, size: StatFieldRead { value: size }, content: content))
     && readback_refused(r: bootstrap_device_readback(uid: StatFieldRead { value: "1000" }, mode: StatFieldRead { value: "400" }, size: StatFieldRead { value: "65536" }, content: content))

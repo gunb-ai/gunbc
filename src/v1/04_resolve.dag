@@ -844,7 +844,7 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
           } else { resolved }
           let type_name = authored_name(env: env, node: n)
           let is_optional = n.return_cardinality == CardOptional
-          let final_resolved = if is_optional { with_optional_cardinality(n: structurally_resolved) } else { structurally_resolved }
+          let final_resolved = qualified_reference_with_declaration(n: if is_optional { with_optional_cardinality(n: structurally_resolved) } else { structurally_resolved }, type_name: type_name, env: env)
           let measure_refusal = if masked
             && type_ref_hit_ne_bind_measure_active()
             && is_kernel_type(name: type_name) == false
@@ -1373,6 +1373,21 @@ fn reference_with_declaration(n: Node, env: TypeEnv) -> Node {
     match lookup_type_for(env: env, node: n) {
       Present { value: bound } =>
         match declaration_ref_of_declaration_node(decl: bound, source_indices: env.source_indices, env: env) {
+          Present { value: d } => node_with_declaration(n: n, declaration: d)
+          Absent => n
+        }
+      Absent => n
+    }
+  }
+}
+
+fn qualified_reference_with_declaration(n: Node, type_name: String, env: TypeEnv) -> Node {
+  if n.declaration != none || qualified_last_segment(name: type_name) == type_name {
+    n
+  } else {
+    match symbol_index_lookup(index: env.symbol_index, qualified_name: type_name) {
+      Present { value: selected } =>
+        match declaration_ref_of_declaration_node(decl: selected, source_indices: env.source_indices, env: env) {
           Present { value: d } => node_with_declaration(n: n, declaration: d)
           Absent => n
         }

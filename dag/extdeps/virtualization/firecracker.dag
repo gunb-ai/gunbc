@@ -4,6 +4,8 @@ import extdeps.exec.program { uncataloged_program }
 
 import extdeps.exec.command { ArgvCommand, argv_command }
 import std.types { String, NonEmptyStr, Int, Bool, List, FilePath }
+import std.optional { Present, Absent }
+import extdeps.toolchain.types { Architecture, X86_64, Aarch64 }
 import std.disposition { Disposition, Terminal }
 import std.measure { ByteSize, byte_size, HardwareThreadCount, hardware_thread_count, hardware_thread_count_value }
 import std.filesystem { path_basename }
@@ -40,6 +42,12 @@ type FirecrackerRelease {
 data firecracker_release_aarch64: FirecrackerRelease = FirecrackerRelease {
   version: "v1.16.1",
   arch: "aarch64",
+}
+
+// The same upstream release for x86_64: firecracker-v1.16.1-x86_64.tgz on the v1.16.1 GitHub release page.
+data firecracker_release_x86_64: FirecrackerRelease = FirecrackerRelease {
+  version: "v1.16.1",
+  arch: "x86_64",
 }
 
 // THE vCPU RANGE THE PINNED RELEASE ACCEPTS, AS UPSTREAM STATES IT. Firecracker's machine
@@ -119,6 +127,10 @@ fn firecracker_release_jailer_path_in_tarball(rel: FirecrackerRelease) -> String
 
 data firecracker_release_aarch64_tarball_sha256: NonEmptyStr = "8d0e69f6d6f9a1724551f607f18504052c16c1828ee3d4d7b6e6c73380871e0e" as NonEmptyStr
 
+// The sha256 upstream publishes beside the x86_64 tarball, firecracker-v1.16.1-x86_64.tgz.sha256.txt on the
+// v1.16.1 release page, read 2026-11-29.
+data firecracker_release_x86_64_tarball_sha256: NonEmptyStr = "382a02a869e4d6d5cb14c40577f9545e8458021ea8b0b2d3fc10ec14d9c242e6" as NonEmptyStr
+
 // `firecracker --version` prints `Firecracker v<version>` on its first line; the readback compares
 // the modeled version against that line rather than trusting a path.
 fn firecracker_version_command(binary: String) -> ArgvCommand {
@@ -141,12 +153,29 @@ data firecracker_ci_smoke_kernel_url: String = "https://s3.amazonaws.com/spec.cc
 
 data firecracker_ci_smoke_rootfs_url: String = "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/v1.12/aarch64/ubuntu-24.04.squashfs"
 
+// The same two CI artifacts under the x86_64 prefix of the same v1.12 CI tree. Same standing as above: a
+// test artifact cited by URL, with no digest published beside it.
+data firecracker_ci_smoke_kernel_url_x86_64: String = "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/v1.12/x86_64/vmlinux-6.1.128"
+
+data firecracker_ci_smoke_rootfs_url_x86_64: String = "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/v1.12/x86_64/ubuntu-24.04.squashfs"
+
 // SUPPORTED GUEST ARCHITECTURES, AS A CLOSED SET. Upstream supports exactly x86_64 and aarch64;
 // an open string here would admit a target Firecracker cannot boot and defer the refusal to
 // runtime, which is the state-space conflation gunbc.design_argument::guarantee_ladder asks construction to close.
 type FirecrackerArch
   = FirecrackerX86_64
   | FirecrackerAarch64
+
+// THE GUEST ARCHITECTURE A HOST'S MACHINE ARCHITECTURE BOOTS, OR NONE. Firecracker runs a guest of the host's own
+// architecture under KVM, never another, so the host's architecture (extdeps.tools.uname, read on the host) is the
+// only input; every architecture outside the closed set above has no Firecracker build and is Absent.
+fn firecracker_arch_of(arch: Architecture) -> FirecrackerArch? {
+  match arch {
+    X86_64 => Present { value: FirecrackerX86_64 }
+    Aarch64 => Present { value: FirecrackerAarch64 }
+    _ => none
+  }
+}
 
 fn firecracker_arch_label(a: FirecrackerArch) -> String {
   match a {
@@ -155,14 +184,36 @@ fn firecracker_arch_label(a: FirecrackerArch) -> String {
   }
 }
 
-// THE PINNED RELEASE FOR AN ARCHITECTURE, OR NONE. Absent means no release row has been cited for that
-// architecture, not that upstream ships none: v1.16.1 publishes an x86_64 tarball, and its row lands here
-// with the digest read from the upstream release page. Until it does, a consumer refuses that arch rather
-// than spelling a binary name for it.
+// THE PINNED RELEASE FOR AN ARCHITECTURE, OR NONE. Absent would mean no release row has been cited for
+// that architecture; both upstream architectures now carry one, each with the digest read from the
+// upstream release page (firecracker_release_tarball_sha256_for).
 fn firecracker_release_for(arch: FirecrackerArch) -> FirecrackerRelease? {
   match arch {
     FirecrackerAarch64 => Present { value: firecracker_release_aarch64 }
-    FirecrackerX86_64 => none
+    FirecrackerX86_64 => Present { value: firecracker_release_x86_64 }
+  }
+}
+
+// The upstream-published sha256 of the release tarball for an architecture.
+fn firecracker_release_tarball_sha256_for(arch: FirecrackerArch) -> NonEmptyStr {
+  match arch {
+    FirecrackerAarch64 => firecracker_release_aarch64_tarball_sha256
+    FirecrackerX86_64 => firecracker_release_x86_64_tarball_sha256
+  }
+}
+
+// The CI smoke kernel and rootfs URLs for an architecture.
+fn firecracker_ci_smoke_kernel_url_for(arch: FirecrackerArch) -> String {
+  match arch {
+    FirecrackerAarch64 => firecracker_ci_smoke_kernel_url
+    FirecrackerX86_64 => firecracker_ci_smoke_kernel_url_x86_64
+  }
+}
+
+fn firecracker_ci_smoke_rootfs_url_for(arch: FirecrackerArch) -> String {
+  match arch {
+    FirecrackerAarch64 => firecracker_ci_smoke_rootfs_url
+    FirecrackerX86_64 => firecracker_ci_smoke_rootfs_url_x86_64
   }
 }
 

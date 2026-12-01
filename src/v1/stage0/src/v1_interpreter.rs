@@ -17238,8 +17238,9 @@ fn operation_input_binding_env(
 fn bind_argv_expr(
     node: &Rc<Node>,
     env: &HashMap<String, Value>,
-    source_indices: &Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+    declaration: &crate::cli_run::OperationArgvDeclaration,
 ) -> Result<Value, ArgvRefusalCause> {
+    let source_indices = &declaration.source_indices;
     value_depth_guarded(|| {
         match node.expr_data.as_ref() {
         ExprData::ExprLiteral { value } => match value.as_ref() {
@@ -17253,8 +17254,12 @@ fn bind_argv_expr(
             let name = expr_var_name_at(node.clone(), source_indices.clone());
             env.get(&name)
                 .cloned()
+                .or_else(|| declaration.static_argument(node).map(str_value))
                 .ok_or(ArgvRefusalCause::DeclaredInputUnbound(name))
         }
+        ExprData::ExprFieldAccess { .. } => declaration.static_argument(node).map(str_value).ok_or_else(|| {
+            ArgvRefusalCause::ArgvExpressionUnsupported("the field has no closed string value".to_string())
+        }),
         ExprData::ExprStringInterp => {
             let parts = extract_string_interp_parts(node.clone());
             let mut result = String::new();
@@ -17262,7 +17267,7 @@ fn bind_argv_expr(
                 match part.as_ref() {
                     StringPart::Text { value } => result.push_str(value),
                     StringPart::Interpolation { expr } => {
-                        let val = bind_argv_expr(expr, env, source_indices)?;
+                        let val = bind_argv_expr(expr, env, declaration)?;
                         match &val {
                             Value::List(_) => {
                                 return Err(ArgvRefusalCause::TokenListInStringPosition(
@@ -17319,7 +17324,7 @@ pub fn materialize_operation_argv(
 
     let mut argv: Vec<String> = Vec::new();
     for node in declaration.argv.iter() {
-        let val = bind_argv_expr(node, &env, &declaration.source_indices)?;
+        let val = bind_argv_expr(node, &env, &declaration)?;
         push_shell_argv_tokens(&mut argv, val).map_err(|e| {
             ArgvRefusalCause::ArgvExpressionUnsupported(format!("argv token flatten failed: {e:?}"))
         })?;

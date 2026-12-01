@@ -2104,11 +2104,16 @@ Rc::new(NodeResolveResult {
                                                     let is_optional =
                                                         (n.return_cardinality.clone()
                                                             == Cardinality::CardOptional);
-                                                    let final_resolved = if is_optional.clone() {
-                                                        crate::v1_std_core::with_optional_cardinality(structurally_resolved.clone())
-                                                    } else {
-                                                        structurally_resolved.clone()
-                                                    };
+                                                    let final_resolved =
+                                                        qualified_reference_with_declaration(
+                                                            if is_optional.clone() {
+                                                                crate::v1_std_core::with_optional_cardinality(structurally_resolved.clone())
+                                                            } else {
+                                                                structurally_resolved.clone()
+                                                            },
+                                                            type_name.clone(),
+                                                            env.clone(),
+                                                        );
                                                     let measure_refusal = if (((masked.clone() && v1_rt::type_ref_hit_ne_bind_measure_active()) && (crate::std_types::is_kernel_type(type_name.clone()) == false)) && (crate::std_types::is_kernel_type(crate::v1_std_core::qualified_last_segment(type_name.clone())) == false)) {
                                                         match crate::v1_compiler_infer_env::type_ref_measure_binding_authority(env.clone(), type_name.clone()) {
     TypeRefMeasureBinding::TypeRefMeasureBound => Rc::new(vec![]),
@@ -3940,6 +3945,35 @@ pub fn reference_with_declaration(n: Rc<Node>, env: Rc<TypeEnv>) -> Rc<Node> {
                 Some(d) => node_with_declaration(n.clone(), d.clone()),
                 std::option::Option::None => n.clone(),
             },
+            std::option::Option::None => n.clone(),
+        }
+    }
+}
+
+pub fn qualified_reference_with_declaration(
+    n: Rc<Node>,
+    type_name: String,
+    env: Rc<TypeEnv>,
+) -> Rc<Node> {
+    if ((n.declaration.clone() != std::option::Option::None)
+        || (crate::v1_std_core::qualified_last_segment(type_name.clone()) == type_name.clone()))
+    {
+        n.clone()
+    } else {
+        match crate::v1_compiler_infer_env::symbol_index_lookup(
+            env.symbol_index.clone(),
+            type_name.clone(),
+        ) {
+            Some(selected) => {
+                match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
+                    selected.clone(),
+                    env.source_indices.clone(),
+                    env.clone(),
+                ) {
+                    Some(d) => node_with_declaration(n.clone(), d.clone()),
+                    std::option::Option::None => n.clone(),
+                }
+            }
             std::option::Option::None => n.clone(),
         }
     }

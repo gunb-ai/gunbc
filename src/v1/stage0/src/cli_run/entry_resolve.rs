@@ -3249,6 +3249,7 @@ pub(crate) struct ParsedFileReferences {
     /// The names this module binds for itself (`module_self_bound_names`): a bare occurrence of
     /// one is bound by that declaration and is never a reference out.
     pub(crate) self_declared: BTreeSet<String>,
+    pub(crate) module_declared: BTreeSet<String>,
 }
 
 /// The authored type positions of a RAW parse (see `ParsedFileReferences::authored_types`),
@@ -3384,6 +3385,9 @@ pub(crate) fn parsed_file_references(
         authored_types,
         imports,
         self_declared: module_self_bound_names(&tree),
+        module_declared: super::collect_module_decl_names(&tree)
+            .into_iter()
+            .collect(),
     })
 }
 

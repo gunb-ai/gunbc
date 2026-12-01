@@ -3160,6 +3160,22 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       parent: in_project(project: "work-execution-redesign", contribution: "Carries the required check through the remote build as the admitted interim bridge the operator adopted, dissolving into work-exec-2 and work-exec-5."),
     ),
     roadmap_node(
+      identity: "rn_019ECBXJW902EVBFRDV9SM9HAM",
+      id: "serving-binary-built-through-the-compute-provider",
+      owner: "fleet",
+      carriers: carrier(path: "dag/gunbc/compute/remote_build_serving_converge.dag"),
+      line: ticket(t: fields(
+        headline: "The serving converge obtains its gunbc binary through the compute provider, so the binary it serves is a stored build every dependent attaches to",
+        boundary: "Operator ruling on gunbc#17335 (2026-11-30). A remote-build host holds two producers of the gunbc binary: gunbc.compute.remote_build_serving_converge converge_install_binary (a native cargo build in the persistent checkout_dir and build-target, or the pool's release upload) and the compute provider's BuildGunbcBinaries leaf (gunbc.compute.work_provider_local compute_provide_leaf, a fresh root under compute_dependency_build_isolation). gunbc#17335 keyed the provider's build on the build slice (gunbc.compute.work_request work_build_slice_source, derived from gunbc.seed_build_inputs) and declined to adopt the serving binary as that build: the adopted record would have claimed FreshWritableRoot for bytes not built in one, and it would have been a second producer beside the provider. The terminal is one producer: the converge asks the provider for the default build of the pinned revision under the same slice identity and installs that record's bytes, so the store already holds the FreshWritableRoot record the serving binary IS, and a dependent's build attaches by exact identity with no special path. Until this lands the cost is one cold dependency build per Rust slice per host, which the provider finishes and stores (gunbc#17333), after which every dag-only change attaches.",
+        displaced_cost: "One cold release build of the seed per Rust slice per serving host, paid by the first remote-build request after each converge, beside the converge's own build of the same slice.",
+        first_slice: "On one serving host, the converge's binary leg requests BuildGunbcBinaries for the pinned revision through the provider and installs the committed record's bytes with the sidecar naming that record; converge_install_binary's native-build arm is deleted.",
+        red_control: "After a converge, a remote-build CompileEntry for a dag-only change of the pinned revision attaches to the build record with no unit started; RED is today's tree, where the same request starts a cold cargo build.",
+        out_of_scope: "The pool-upload arm for hosts whose architecture matches the executor, and the sidecar format (gunbc.compute.remote_build_serve parse_serve_binary_identity).",
+        handback: "The converge receipt naming the build record it installed, and the attach receipt of the first dependent request after it.",
+      )),
+      parent: in_project(project: "work-execution-redesign", contribution: "Leaves one producer of the gunbc binary on a serving host, so reuse between the serving binary and a request's dependency is identity, not judgement."),
+    ),
+    roadmap_node(
       identity: "rn_HARNESS0RECURSIVE0ALIGN0A",
       id: "harness-recursive-alignment",
       owner: "harness",
@@ -9328,7 +9344,7 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
         Pointer { label: "authority", path: "dag/gunbc/compute/remote_build_wire.dag" },
         Pointer { label: "authority", path: "dag/gunbc/compute/remote_build_serve_front_door.dag" },
       ],
-      line: ticket(t: fields(
+      line: ticket(t: updated(t: fields(
         headline: "A request is wall-bounded on the host: a bound on how long it may wait to start, and one on how long it may run",
         boundary: "The plan's done-when 4. The leg's ceiling is carried in the wire words (gunbc.compute.remote_build_wire), and the front door's hand-off runs the child under it; a request whose start is delayed past its bound refuses instead of queueing. Both bounds are enforced host-side, so a client that gives up, or is merely old, cannot hold a seat for hours. And a request refused before it starts is a capacity-limited answer WITH a retry allowance -- std.retry_law's RetryHint, mapped to HTTP by gunbc.retry_http_hint -- never a final refusal (operator direction, 2026-11-26): the refusal is the front's capacity answer, and the allowance is what stops a capacity answer from becoming a dead end. The survey read exactly that on srv3: a request from srv2 held since 2026-11-25 12:46 with the TCP connection still established, and a claim-run unit running since 06:07.",
         displaced_cost: "a seat held by a request nobody is waiting for is bandwidth the fleet does not have, and srv3 is the one host currently serving.",
@@ -9336,9 +9352,43 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
         red_control: "Removing the bound reproduces a child that outlives its leg. A request refused before start that answers a final refusal where a capacity-limited answer with a retry allowance is owed.",
         out_of_scope: "the serving probe leg's ceiling figure, which is a host read (remote-build-serving-probe-ceiling-from-host-read); the operator's decision on the request held since 2026-11-25 (plan section 5); client-side timeouts, which are not enforcement.",
         handback: "A host that refuses an over-bound request with a typed cause, and a seat that returns without hand cleanup when a client gives up.",
-      )),
+      ), on: "2026-11-30", note: "THE RUN BOUND IS REVERSED; THE START BOUND STAYS (gunbc.design_ruling remote_build_work_outlives_its_client_2026_11_30). Run 1 of the srv2 -> srv4 end-to-end lost a cold dependency build to the run bound: the unit was stopped when its client's leg lapsed and nothing was stored. A remote build's work now runs under the seat's own term (compute_seat_term with no request deadline), so it outlives its client and a re-send of the same request attaches to its stored success; the wall survives only as the start-by bound at the request's first launch (gunbc.compute.remote_build_serve remote_build_start_admitted). The red control's first sentence is superseded: a unit that outlives its client is now the intended reading, and the red is a unit stopped before its term (test.claim.compute.remote_build_serve_witness a_remote_build_unit_whose_client_left_survives_until_its_term). The trade: an abandoned request holds its seat up to its term, fenced by the ledger expiry.")),
       dispatch: dispatchable(),
       parent: in_project(project: "remote-build-bandwidth", contribution: "A request cannot hold a seat past its wall bound, so a host stays available for the next one."),
+    ),
+    roadmap_node(
+      identity: "rn_Z0PWIFX28H4QDRSEI9V2UUD8P0",
+      id: "remote-build-operation-class-term",
+      owner: "fleet",
+      carriers: carrier(path: "dag/gunbc/compute/compute_seat_term.dag"),
+      line: ticket(t: fields(
+        headline: "A remote build's seat term is sized by what the operation is, not by one provider-wide cap",
+        boundary: "Since 2026-11-30 a remote build's work runs under compute_seat_term with no request deadline, which is compute_reservation_term_seconds (7200 s) for every operation. A CompileEntry that needs twenty minutes reserves two hours, so an abandoned compile holds its seat six times longer than its work could take. Give each operation class its own term from a declared authority, and have the seat term read it.",
+        displaced_cost: "Seat-hours held by abandoned requests whose work ended long before their term, on hosts whose pool is a handful of seats.",
+        first_slice: "Declare a term per remote-build operation class beside the seat term, sized from measured runs of that class, and pass it into the seat's grant in place of the cap. Target: gunbc.compute.compute_seat_term and the remote-build provide call.",
+        red_control: "A CompileEntry seat granted the provider-wide cap; a class term shorter than a measured run of that class.",
+        out_of_scope: "The cap itself, which stays the ceiling for work with no class; the client's re-attach window, which follows whatever term the seat is granted.",
+        handback: "A compile seat whose term is its class's, read back from the granted ledger expiry.",
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "remote-build-bandwidth", contribution: "An abandoned request holds a seat only as long as its kind of work could take."),
+    ),
+    roadmap_node(
+      identity: "rn_8MSOJLICN832MMXUB41Y2ZDY8Q",
+      id: "remote-build-door-admits-an-attachable-request",
+      owner: "fleet",
+      carriers: carrier(path: "dag/gunbc/compute/remote_build_serve_front_door.dag"),
+      line: ticket(t: fields(
+        headline: "The remote-build front door lets through a request that would attach to work the host already holds",
+        boundary: "The door checks the seat ledger before the provider runs, so a re-send of a request whose own work fills the pool is refused as capacity-full instead of reaching the provider's attach or in-flight answer. The client reads that answer as still waiting inside its re-attach window, counts it, and shows the count in its receipt. Pass a request that could attach through admission, so the provider gives the real answer.",
+        displaced_cost: "A client that cannot tell a host full of its own work from a host full of other work, and re-sends that learn nothing until the pool frees.",
+        first_slice: "Let the door admit a request whose execution identity already has a stored outcome or a producer lease on this host, without taking a seat. Target: gunbc.compute.remote_build_serve_front_door's admission.",
+        red_control: "A re-send of a request whose work holds the last seat answered capacity-full; a request with no held work admitted past a full pool.",
+        out_of_scope: "Re-attaching to a running attempt's live output, which needs the durable attempt controller; the walk's reading of capacity-full outside a window.",
+        handback: "A re-send to a full host answered served or in flight, and the receipt's capacity-full count at zero for it.",
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "remote-build-bandwidth", contribution: "A re-send learns whether its own work is done, even on a full host."),
     ),
     roadmap_node(
       identity: "rn_ACV3GXHZQIFGVBD3HLI4A2Y0OI",
@@ -9535,7 +9585,7 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       id: "remote-build-run-level-leg-budget",
       owner: "fleet",
       carriers: carrier(path: "dag/gunbc/compute/remote_build.dag"),
-      line: ticket(t: fields(
+      line: ticket(t: updated(t: fields(
         headline: "A run's summed leg ceilings are bounded against the step bound that carries it",
         boundary: "A probe overrun moves the walk on to the next host, but a request overrun answers HostOutcomeUnknown and stops the walk; with two rostered hosts, 2 x 1500 s already exceeds the 1800 s step bound, and no row models the run total. Design first, and stay inside the admitted budgets (gunbc.design_ruling::ci_job_budgets_closed_to_growth).",
         displaced_cost: "One host's overrun spends the whole step, and the run's verdict becomes the step timeout instead of a per-host answer.",
@@ -9543,7 +9593,7 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
         red_control: "A run whose summed leg ceilings exceed its step bound is admitted.",
         out_of_scope: "raising any budget; the per-leg ceilings themselves (ServingProbeLeg, HostBuildLeg at 900 s); remote-build-serving-probe-ceiling-from-host-read.",
         handback: "A run-level budget check the dispatcher reads, with the arithmetic in the refusal.",
-      )),
+      ), on: "2026-11-30", note: "THE RUN TOTAL GREW BY A RE-ATTACH WINDOW (gunbc.design_ruling remote_build_work_outlives_its_client_2026_11_30). A request whose walk settles outcome-unknown or in-flight now re-sends to the same host inside one deadline -- the seat term plus the pre-seat budget (gunbc.compute.remote_build_client remote_build_reattach_window), about two and a quarter hours -- instead of answering at once. That exceeds the 1800 s step bound by itself, so a bounded caller now declares its own bound (the client's wait_bound; gunbc.compute.remote_build_client remote_build_wait_deadline caps the window at it), the bound also gates each operation's first walk (gunbc.compute.remote_build_client remote_build_walk_refusal: one attempt per candidate must fit, else nothing is sent and the receipt says so), and a re-send is admitted against a whole attempt (remote_build_step_budget), not the request leg alone. The hosted-runner shadow gate splits its 30-minute job once among its steps (gunbc.witness.hosted_runner_shadow_gate_workflow: every step a timeout of its own, the shares summing to no more than the job's) and hands each remote step's client a bound from its own share. At 30 minutes a remote share cannot hold one attempt, so those steps now refuse up front, typed, instead of running a build that the job could kill with no receipt. What stays for this row: the run total itself -- how long a gate job must be to hold one attempt per remote step (about two hours with today's three remote steps and the build prelude) is the operator's CI budget decision, and no row here sets it.")),
       dispatch: dispatchable(),
       parent: in_project(project: "remote-build-bandwidth", contribution: "A run's leg ceilings are bounded against its step bound, so one host's overrun cannot spend the whole walk."),
     ),
@@ -9705,6 +9755,63 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       )),
       dispatch: dispatchable(),
       parent: in_project(project: "remote-build-bandwidth", contribution: "Stale seats on every host are released by the converge itself, so srv1 can rejoin the roster."),
+    ),
+    // RESIDUE OF THE PR-2 RULING (option A, operator-confirmed 2026-11-30), tracked here as well as in the drop roster
+    // so it is found from the roadmap: gunbc.rung_drop.dedicated_kernel_dependency_build_on_the_shared_os.
+    roadmap_node(
+      identity: "rn_KRJPB36D8MVG4AB50S60YJNX7P",
+      id: "dedicated-kernel-dependency-build-in-the-vm",
+      owner: "fleet",
+      carriers: carrier(path: "dag/gunbc/rung_drop/dedicated_kernel_dependency_build_on_the_shared_os.dag"),
+      line: ticket(t: fields(
+        headline: "The seed build a dedicated-kernel request depends on runs inside the VM, and the shared-OS build drop is retired",
+        boundary: "Since the VM route landed, a dedicated-kernel remote compile runs its operation in a microVM (gunbc.compute.work_provider_local compute_select_realization, compute_spawn_in_vm) while its BuildGunbcBinaries dependency is a separate request at the provider's fixed build profile, gunbc.compute.work_provider_local compute_dependency_build_isolation -- the shared OS -- so cargo runs build.rs and proc macros from the requested tree on the serving host's kernel. That is the declared drop gunbc.rung_drop.dedicated_kernel_dependency_build_on_the_shared_os, bounded to requests under admitted client keys (the operator's own tree). The constant is what keeps the operation's key complete (compute_provide_dependent says why), so the fix is not to read the build profile from the request: it is a build realization the dedicated kernel can run, after which the provider's build profile for a dedicated-kernel request is the dedicated-kernel profile, as a function of the operation's own isolation, and the operation's key derivation states that function.",
+        displaced_cost: "A request that names DedicatedKernel to keep a tree's code off the host still runs that tree's build scripts on the host, so the guarantee holds for the operation and not for the closure; the receipt says so, and the guarantee a tenant would buy is not yet sold.",
+        first_slice: "A toolchain guest -- a guest image that carries the rust toolchain and the vendored dependency set the build needs with no network -- and compute_vm_guest_words admitting BuildGunbcBinaries over it, with the build's outputs read back from a writable output drive rather than the guest scratch. Then compute_dependency_build_isolation becomes a function of the operation's isolation, and the drop's standing flips to Retired citing that change. Target: gunbc.compute.work_provider_local compute_vm_guest_words and compute_dependency_build_isolation; gunbc.compute.vm VmSpec inputs.",
+        red_control: "A dedicated-kernel compile whose served receipt names its dependency build as realized by shared-os, which is green on the head that lands the VM route and must be red here; and a shared-os request whose dependency build is keyed and served exactly as before.",
+        out_of_scope: "the jailer (its trigger is a guest whose input is not the operator's own tree); guest network; RunClaims in the guest, which waits on a workspace root supplied at spawn (guest-workspace-root-supplied-at-spawn).",
+        handback: "The merged change; a dedicated-kernel compile served by srv4 whose receipt's dependency_build reads realized_by dedicated-kernel with an isolation that carries dedicated-kernel; and gunbc.rung_drop.dedicated_kernel_dependency_build_on_the_shared_os standing Retired by its trigger.",
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "vm-service", contribution: "A dedicated kernel holds for the whole closure a request consumes, not only for its last step."),
+    ),
+    // RESIDUE OF THE PR-2 CANONICAL-ENCODING RULING (lead, 2026-11-30): the encoding is canonical and injective, a repeat
+    // is refused only at the compute provider's door, and this row makes it unconstructible instead.
+    roadmap_node(
+      identity: "rn_NEFTSTW6SP8H66PYGZTD1C80YQ",
+      id: "isolation-profile-is-a-canonical-set",
+      owner: "fleet",
+      carriers: carrier(path: "dag/product/fabric/isolation.dag"),
+      line: ticket(t: fields(
+        headline: "An isolation profile is a canonical set with one constructor, so no key is ever derived from a repeated guarantee",
+        boundary: "Since the VM route landed, product.fabric.work isolation_material renders a profile's guarantees in the declared total order (product.fabric.isolation isolation_guarantee_rank), so one requirement written in two orders is one key, and the encoding is injective over the list. But IsolationProfile is still a struct over List<IsolationGuarantee> that any literal can build with a repeat. The only wall is a scan at one door: gunbc.compute.work_provider_local compute_isolation_admission runs product.fabric.isolation isolation_profile_canonicity before compute_provide derives a key, and refuses IsolationRequirementDuplicated. Every other route -- product.fabric.work derive_work_key and its callers first -- derives a distinct key from a repeat rather than refusing. That costs a cache miss, not a collision, so it is an efficiency gap and not a safety one; but it is a mechanically preventable class (rung 2) whose ceiling is structural impossibility (rung 4).",
+        displaced_cost: "A profile with a repeat silently keys apart from its twin on every route but one, so the store and the fabric each hold a second record of one requirement, and the one wall that refuses it is a scan someone must remember to call at each new door.",
+        first_slice: "IsolationProfile becomes a canonical set whose sole constructor sorts by isolation_guarantee_rank and refuses a duplicate, typed; the corpus's profile literals go through it (shared_kernel_sandbox_profile, dedicated_kernel_sandbox_profile, the provider's compute_*_isolation rows, the witnesses); derive_work_key and isolation_material stay total over a type that cannot hold a repeat. Then compute_isolation_admission and the IsolationRequirementDuplicated refusal arm are deleted: the lower-rung scan this row retires. Target: product.fabric.isolation IsolationProfile; gunbc.compute.work_provider_local compute_isolation_admission.",
+        red_control: "A profile literal that lists a guarantee twice, handed to the compiler as a fixture: on this row's head it is refused at construction, and on the head that lands the VM route it is accepted and refused only at compute_provide. Positive control: one requirement in two orders keys alike (test.claim.compute.work_request_witness one_isolation_requirement_in_two_orders_keys_alike_and_a_repeated_guarantee_refuses keeps its first half).",
+        out_of_scope: "a general Set carrier in std beyond what this one type needs; changing any label or the declared order, which would rekey every store.",
+        handback: "The merged change; the duplicate-literal fixture refused at construction; compute_isolation_admission and IsolationRequirementDuplicated gone from the corpus; the reordered-profile key claim still green.",
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "vm-service", contribution: "What a request requires of its executor has one spelling per requirement, so one requirement is one key on every route."),
+    ),
+    // RESIDUE OF THE PR-2 RUNCLAIMS RULING (lead, 2026-11-30): the guest admits the build's binary but has no workspace
+    // root, so a claim run stays refused in the dedicated kernel until the root is a declared fact supplied at spawn.
+    roadmap_node(
+      identity: "rn_YH53ZHT1R9CJS4N0131TVHZYAG",
+      id: "guest-workspace-root-supplied-at-spawn",
+      owner: "fleet",
+      carriers: carrier(path: "dag/gunbc/compute/work_provider_local.dag"),
+      line: ticket(t: fields(
+        headline: "A claim run in the dedicated kernel reads a workspace root supplied at spawn, evidenced by the source image's digest",
+        boundary: "Since the VM route landed, gunbc.compute.work_provider_local compute_vm_guest_words refuses RunClaims in the guest. The binary is no longer the reason: since gunbc#17300 the seed admits the staged build binary on its stamped build-slice identity, and in the guest it prints its freshness line against the source drive. What stops the run is the next step of `gunbc test`, which resolves the process workspace root (v1_compiler.cli_run workspace_root_resolve). The source drive is the commit's archived tree (compute_vm_stage_inputs), with no repository on it, and the guest receives no root at spawn. The seed's one spawn-root contract (gunbc.cli_run_workspace_root_scaffold gunbc_workspace_root_env_name) is a RELEASE LOCUS root: it requires the release tree receipt (release_locus_tree_receipt_name), whose installed_digest names an installed release. Writing one onto a source drive would make that receipt name two things, so the guest needs a fact of its own. Measured on a local guest run: with a root supplied (an experiment that reused the locus contract, not landed), the claim ran to its own verdict.",
+        displaced_cost: "A request that needs a claim run kept off the shared OS cannot get one: dedicated-kernel admits a compile only, so the claims a tenant would most want isolated -- wet ones over a requested tree -- run on the host kernel or not at all.",
+        first_slice: "A declared 'workspace root supplied at spawn' fact with its own carrier: the root's path, plus the evidence that the tree there is the one requested -- the source image's digest, computed by the provider when it stages the drive and checked by the seed against the tree it reads. The seed admits that carrier as the workspace root without a walk, and refuses it on a digest mismatch, typed. compute_vm_guest_words then admits RunClaims over compute_claim_argv with the guest's relative roots, and the wet witness runs one claim that holds and one that does not through the provider's VM seat. Target: gunbc.compute.work_provider_local compute_vm_guest_words and compute_vm_stage_inputs; the seed's workspace_root_resolve.",
+        red_control: "A RunClaims request under dedicated-kernel that is refused here on the head that lands the VM route, and runs to the claim's own verdict on this row's head: a false claim read back WorkFailed with exit 1, never success. Plus a spawn-supplied root whose digest does not match the tree it names, refused by the seed and not walked around.",
+        out_of_scope: "claim runs that read an affected-set window, which need the window on a drive of their own; reusing the release-locus receipt for the guest, which this row exists to avoid.",
+        handback: "The merged change; a claim that holds and a claim that does not, each run in a local guest through compute_spawn_in_vm_on, with their freshness lines and verdicts in the log; and the RunClaims refusal arm gone from compute_vm_guest_words.",
+      )),
+      dispatch: dispatchable(),
+      parent: in_project(project: "vm-service", contribution: "A dedicated kernel can run the claims a request asks for, not only its compile."),
     ),
     // Layer 1: per host, each after the layer-0 rows its boundary names.
     roadmap_node(

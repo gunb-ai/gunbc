@@ -1,0 +1,47 @@
+module extdeps.tools.curl_options
+
+import std.types { NonEmptyStr }
+import std.decl_ref { decl_ref }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import extdeps.uri { Uri, Https }
+import extdeps.posix.utility_syntax { short_option_prefix, UtilityFlagSpelling, UtilityValueOptionSpelling }
+
+data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
+  uri: Uri { scheme: Https, locator: "curl.se/docs/manpage.html" }
+}
+
+data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef { declaration: decl_ref(module_path: "extdeps.tools.curl_options", decl_name: "curl_manual") },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [],
+}
+
+data curl_manual: ExternalAuthority = extdeps_external_authority_anchor
+
+// curl(1) permits grouping these four zero-argument options.
+data curl_fail_letter: NonEmptyStr = "f"
+data curl_silent_letter: NonEmptyStr = "s"
+data curl_show_error_letter: NonEmptyStr = "S"
+data curl_location_letter: NonEmptyStr = "L"
+
+data curl_fail_silent_location_flag: UtilityFlagSpelling = UtilityFlagSpelling {
+  spelling: "{short_option_prefix}{curl_fail_letter}{curl_silent_letter}{curl_location_letter}",
+  authority: curl_manual,
+}
+data curl_fail_silent_show_error_location_flag: UtilityFlagSpelling = UtilityFlagSpelling {
+  spelling: "{short_option_prefix}{curl_fail_letter}{curl_silent_letter}{curl_show_error_letter}{curl_location_letter}",
+  authority: curl_manual,
+}
+data curl_fail_location_flag: UtilityFlagSpelling = UtilityFlagSpelling {
+  spelling: "{short_option_prefix}{curl_fail_letter}{curl_location_letter}",
+  authority: curl_manual,
+}
+data curl_output_option: UtilityValueOptionSpelling = UtilityValueOptionSpelling {
+  spelling: "{short_option_prefix}o", authority: curl_manual,
+}
+data curl_retry_option: UtilityValueOptionSpelling = UtilityValueOptionSpelling {
+  spelling: "--retry", authority: curl_manual,
+}
+data curl_url_option: UtilityValueOptionSpelling = UtilityValueOptionSpelling {
+  spelling: "--url", authority: curl_manual,
+}
