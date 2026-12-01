@@ -355,16 +355,23 @@ fn compute_request_file_once(store: SpoolStore, worktree: String, commit: GitObj
                     LegSourceRefused { detail } => ComputeRequestFilingRefused { step: "source", detail: detail }
                     LegSourceReady { commit: named, delivery, prerequisite: _, payload } => {
                       let work = remote_build_request_work(r: request, commit: named, delivery: delivery)
-                      match compute_request_key(work: work, request_id: request_id) {
-                        SpoolKeyRefused { detail } => ComputeRequestFilingRefused { step: "key", detail: detail }
-                        SpoolKeyMinted { key } =>
-                          match compute_request_payload_written(store: store, key: key, payload: payload) {
-                            Present { value: detail } => ComputeRequestFilingRefused { step: "payload", detail: detail }
-                            Absent =>
-                              match spool_queue_enqueue_file(store: store, key: key, body: compute_request_envelope_text(e: ComputeRequestEnvelope { filed_at: filed_at, work: work })) {
-                                SpoolEnqueueRefused { detail } => ComputeRequestFilingRefused { step: "enqueue", detail: detail }
-                                SpoolEnqueueNotDone { assessment: _ } => ComputeRequestFilingRefused { step: "enqueue", detail: concat("a request with this key already stands: ", key.name as String) }
-                                SpoolEnqueued { into: _ } => ComputeRequestFiled { key: key, filed_at: filed_at }
+                      // THE FILED TEXT IS READ BY THE DRAIN'S OWN DECODER FIRST. An entry that decoder refuses could
+                      // only be answered as refused after a claim, so it is refused here and nothing is written.
+                      let envelope_text = compute_request_envelope_text(e: ComputeRequestEnvelope { filed_at: filed_at, work: work })
+                      match compute_request_envelope_decode(text: envelope_text) {
+                        ComputeRequestEnvelopeRefused { detail } => ComputeRequestFilingRefused { step: "request", detail: detail }
+                        ComputeRequestEnvelopeDecoded { envelope: _ } =>
+                          match compute_request_key(work: work, request_id: request_id) {
+                            SpoolKeyRefused { detail } => ComputeRequestFilingRefused { step: "key", detail: detail }
+                            SpoolKeyMinted { key } =>
+                              match compute_request_payload_written(store: store, key: key, payload: payload) {
+                                Present { value: detail } => ComputeRequestFilingRefused { step: "payload", detail: detail }
+                                Absent =>
+                                  match spool_queue_enqueue_file(store: store, key: key, body: envelope_text) {
+                                    SpoolEnqueueRefused { detail } => ComputeRequestFilingRefused { step: "enqueue", detail: detail }
+                                    SpoolEnqueueNotDone { assessment: _ } => ComputeRequestFilingRefused { step: "enqueue", detail: concat("a request with this key already stands: ", key.name as String) }
+                                    SpoolEnqueued { into: _ } => ComputeRequestFiled { key: key, filed_at: filed_at }
+                                  }
                               }
                           }
                       }
