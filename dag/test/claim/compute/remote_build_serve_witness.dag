@@ -36,7 +36,7 @@ import gunbc.compute.remote_build_serve {
   ServeBinaryIdentity, ServeIdentityAbsent, ServeIdentityObserved, ServeIdentityRefused,
   parse_serve_binary_identity, read_serve_binary_identity, serve_receipt_with_identity, ServeReceiptAugment, ReceiptAugmented, ReceiptRefused,
   remote_build_receipt_joined, remote_build_realization_join,
-  remote_build_start_admitted, remote_build_start_by, remote_build_requested_deadline, RemoteBuildWall, remote_build_wait_bound_refusal, remote_build_clock_unreadable_refusal, remote_build_forced_command_words,
+  remote_build_start_admitted, remote_build_start_by, RemoteBuildWall, remote_build_wait_bound_refusal, remote_build_clock_unreadable_refusal, remote_build_forced_command_words,
 }
 import gunbc.compute.unit_bounds { compute_unit_lease_margin, compute_grant_unit_properties, compute_unit_lease_bound_at, compute_unit_lease_properties, ComputeUnitLeasePropertiesRendered, ComputeUnitLeasePropertiesRefused }
 import gunbc.fleet.fleet_known_hosts_anchor { fleet_leg_wall_deadline, HostBuildLeg }
@@ -45,7 +45,7 @@ import extdeps.systemd.systemd_run { NamedUnitSetting, SystemdRunProperty }
 import extdeps.languages.json.emit { JsonString, JsonValue }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member, JsonMemberFound }
 import gunbc.compute.work_provider_local { ProvideAttached, ProvideFresh, HostRecordWritten, provide_result_document }
-import gunbc.compute.compute_seat_term { compute_seat_term, compute_seat_term_deadline, compute_reservation_term_seconds, SeatTermGranted, SeatTermSpent }
+import gunbc.compute.compute_seat_term { compute_seat_term, compute_seat_term_deadline, compute_reservation_term_seconds }
 import extdeps.ssh.keys { ssh_key_blob_sha256_fingerprint, authorized_key_entry_line }
 
 // HERMETIC CONTROLS for the serving side's contract: the exit table both ends read, the provider
@@ -580,27 +580,24 @@ test fn a_request_that_waited_past_its_pre_seat_budget_refuses_to_start() -> Boo
 }
 
 // A UNIT WHOSE CLIENT LEFT SURVIVES UNTIL ITS TERM (gunbc.design_ruling remote_build_work_outlives_its_client_2026_11_30).
-// The route's own requested deadline goes through the seat-term authority and back out to the unit's run bound:
-// the seat is granted the provider-wide cap, and the unit launched on it carries RuntimeMaxSec equal to that cap --
-// far past the client's whole pre-seat budget, so a client whose leg lapsed no longer takes the work with it.
-// RED CONTROL: make remote_build_requested_deadline return the wall's start-by instant (the reading this replaced:
-// accept + the leg ceiling) and the grant is the wall, not the cap, and the unit's RuntimeMaxSec is a few minutes:
-// every arm goes red. That is run 1 of the 2026-11-30 srv2 -> srv4 end-to-end, which lost a cold build to it.
+// The provider takes no deadline from the route, so a remote build's seat is granted the seat-term authority's own
+// instant, and the unit launched on it carries RuntimeMaxSec equal to the provider-wide cap -- far past the client's
+// whole pre-seat budget, so a client whose leg lapsed no longer takes the work with it. RED CONTROL: size the seat term
+// at the wall's start-by instant (the reading this replaced: accept + the leg ceiling) and the grant is the wall, not
+// the cap, and the unit's RuntimeMaxSec is a few minutes: every arm goes red. That is run 1 of the 2026-11-30
+// srv2 -> srv4 end-to-end, which lost a cold build to it.
 test fn a_remote_build_unit_whose_client_left_survives_until_its_term() -> Bool {
   let now: EpochSecs = 5000
   let wall = RemoteBuildWall { ceiling: remote_build_pre_seat_budget(), accepted_at: now - 100 }
-  match compute_seat_term(requested_deadline: remote_build_requested_deadline(), now: now) {
-    SeatTermSpent { deadline: _, now: _ } => false
-    SeatTermGranted { expires_at } =>
-      expires_at == now + compute_reservation_term_seconds + compute_unit_lease_margin()
-        && expires_at > remote_build_start_by(wall: wall) + compute_unit_lease_margin()
-        && match compute_seat_term_deadline(expires_at: expires_at) {
-          Absent => false
-          Present { value: work_deadline } =>
-            leased_properties_at(work_deadline: work_deadline, now: now)
-              |> any(p => match p { NamedUnitSetting { property: RuntimeMaxSecProperty, value: v } => v == nat_to_decimal_string(value: compute_reservation_term_seconds)  _ => false })
-        }
-  }
+  let expires_at = compute_seat_term(now: now)
+  expires_at == now + compute_reservation_term_seconds + compute_unit_lease_margin()
+    && expires_at > remote_build_start_by(wall: wall) + compute_unit_lease_margin()
+    && match compute_seat_term_deadline(expires_at: expires_at) {
+      Absent => false
+      Present { value: work_deadline } =>
+        leased_properties_at(work_deadline: work_deadline, now: now)
+          |> any(p => match p { NamedUnitSetting { property: RuntimeMaxSecProperty, value: v } => v == nat_to_decimal_string(value: compute_reservation_term_seconds)  _ => false })
+    }
 }
 
 // A RE-SEND ATTACHES TO ITS STORED SUCCESS. The provider answers a re-send of a request whose work already stored its
