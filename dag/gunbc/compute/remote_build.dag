@@ -10,6 +10,7 @@ import std.retry_law {
   RetryHint,
 }
 import product.host_identity { HostIdentity }
+import gunbc.fleet.fleet_known_hosts_anchor { fleet_leg_wall_deadline, HostBuildLeg }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_wire_hex, git_object_id_eq }
 import extdeps.ssh.keys { SshPublicKey, Ed25519 }
 import extdeps.cloud.gcp.secret_ref { SecretRef, HashPending }
@@ -768,8 +769,9 @@ fn remote_build_pin_refusal(pin: String, roster: List<HostIdentity>) -> String {
 // What one host answered. A full pool, a host that cannot serve (its checkout, store or toolchain) and
 // an unreachable host send the request on; everything else is the answer. Unreachable and cannot-serve
 // are only ever concluded BEFORE work could have started (the probe, below); once a request has been
-// sent, a transport that cannot say what happened is HostOutcomeUnknown, which is final -- the first
-// host may still be producing, and a second host would be a second producer (side-chat review F2). A compile or claim FAILURE
+// sent, a transport that cannot say what happened is HostOutcomeUnknown, which is final FOR THE WALK -- the
+// first host may still be producing, and a second host would be a second producer (side-chat review F2); the
+// client re-sends to that same host inside its re-attach window (remote_build_reattach_opens). A compile or claim FAILURE
 // is the work's own result and is never retried elsewhere (the same work fails the same way); the same
 // work already in flight on a host is answered there, because starting it elsewhere would be a second
 // producer of one identity; and a refusal the request itself caused is final.
@@ -858,6 +860,62 @@ fn remote_build_next_step(candidates: List<RemoteBuildCandidate>, attempts: List
         Present { value: c } => RemoteBuildTryHost { candidate: c }
         Absent => RemoteBuildNoHostAvailable { attempts: attempts }
       }
+  }
+}
+
+// ── THE PRE-SEAT BUDGET, AND WHAT A RE-SEND IS WAITING FOR ───────────────────────────────────────────
+//
+// A REQUEST IS A FUNCTION CALL UNDER A LEASE (gunbc.design_ruling
+// remote_build_work_outlives_its_client_2026_11_30). Its work's term is the seat's own
+// (gunbc.compute.compute_seat_term compute_seat_term, asked with no request deadline), so the client's patience
+// bounds nothing on the host. What the host still bounds is the time BEFORE the first seat is taken: a request
+// that has not reached its seat within this budget of the front door's accept refuses to start
+// (gunbc.compute.remote_build_serve remote_build_start_admitted), which is what keeps a request held for hours
+// in a queue from launching work nobody can still attach to. The client adds the SAME quantity to its one wait
+// (gunbc.compute.remote_build_client remote_build_reattach_window), so the host's start-by bound and the
+// client's window are one budget read twice, never two figures that can drift.
+//
+// ITS VALUE IS THE REQUEST LEG'S OWN CEILING, and that is a declared bound, not a measurement: the measured
+// pre-seat overhead (gunbc.recurring_failure_mode request_path_pre_seat_overhead_is_unattributed) sits below
+// it, and the forced command already carries this ceiling as its word, so the bound reaches installed hosts
+// without a reconverge.
+fn remote_build_pre_seat_budget() -> Second {
+  fleet_leg_wall_deadline(kind: HostBuildLeg)
+}
+
+// A WALK THAT SETTLED ON A HOST WHERE THE WORK MAY STILL BE RUNNING OPENS A RE-ATTACH WINDOW AT THAT HOST.
+// Two answers say so: the request leg's answer was never read (HostOutcomeUnknown -- the host accepted the
+// request and may still be producing it), and the same identity is already in flight there
+// (HostWorkInFlight). Every other settled answer is the request's answer and is never re-sent. The walk itself
+// is unchanged: these answers still stop it, because a second host would be a second producer of one
+// identity; the re-send goes back to the SAME host, where the provider's identity-keyed attach
+// (gunbc.compute.work_provider_local compute_attach_under_lease) answers it from the stored success.
+fn remote_build_reattach_opens(a: RemoteBuildHostAnswer) -> Bool {
+  match a {
+    HostOutcomeUnknown { detail: _ } => true
+    HostWorkInFlight { receipt: _ } => true
+    _ => false
+  }
+}
+
+// WHAT ONE RE-SEND'S ANSWER MEANS INSIDE AN OPEN WINDOW. Still running (unknown or in flight) keeps waiting.
+// A CAPACITY-FULL answer keeps waiting too, but ONLY here, after a prior accept at this host: the front door
+// admits a hand-off against the seat ledger before the provider can see the producer lease, so on a host whose
+// pool is full with this request's own work a re-send is refused as full rather than answered in flight
+// (gunbc.recurring_failure_mode request_path_pre_seat_overhead_is_unattributed names the door fix). It is
+// counted separately so the receipt shows how often that happened; outside a window it keeps its meaning and
+// moves the walk on (remote_build_answer_moves_on). Anything else settles the request.
+type RemoteBuildReattachReading
+  = ReattachStillRunning
+  | ReattachBehindCapacity
+  | ReattachSettled
+
+fn remote_build_reattach_reading(a: RemoteBuildHostAnswer) -> RemoteBuildReattachReading {
+  match a {
+    HostOutcomeUnknown { detail: _ } => ReattachStillRunning
+    HostWorkInFlight { receipt: _ } => ReattachStillRunning
+    HostCapacityFull { detail: _, retry: _ } => ReattachBehindCapacity
+    _ => ReattachSettled
   }
 }
 
