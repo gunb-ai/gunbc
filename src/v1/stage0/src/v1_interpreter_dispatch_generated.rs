@@ -94,10 +94,6 @@ pub enum EvalBuiltinArm {
     FreeCallExtdepsExternalAuthorityLiveCleanTreeHolds,
     FreeCallExtdepsExternalAuthorityLiveRosterModuleCount,
     FreeCallSeedRunnerBoolFalseFailureDetail,
-    FreeCallDocGraphOrphanCount,
-    FreeCallDocGraphAdmittedRootCount,
-    FreeCallDocGraphDanglingLinkCount,
-    FreeCallDocGraphDocCount,
     FreeCallFloorDiscoverySourceInventory,
     FreeCallParsedImportStatements,
     FreeCallNamespaceStructuralObservationAdmissions,
@@ -220,10 +216,6 @@ pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
         "extdeps_external_authority_live_clean_tree_holds" => Some(EvalBuiltinArm::FreeCallExtdepsExternalAuthorityLiveCleanTreeHolds),
         "extdeps_external_authority_live_roster_module_count" => Some(EvalBuiltinArm::FreeCallExtdepsExternalAuthorityLiveRosterModuleCount),
         "seed_runner_bool_false_failure_detail" => Some(EvalBuiltinArm::FreeCallSeedRunnerBoolFalseFailureDetail),
-        "doc_graph_orphan_count" => Some(EvalBuiltinArm::FreeCallDocGraphOrphanCount),
-        "doc_graph_admitted_root_count" => Some(EvalBuiltinArm::FreeCallDocGraphAdmittedRootCount),
-        "doc_graph_dangling_link_count" => Some(EvalBuiltinArm::FreeCallDocGraphDanglingLinkCount),
-        "doc_graph_doc_count" => Some(EvalBuiltinArm::FreeCallDocGraphDocCount),
         "floor_discovery_source_inventory" => Some(EvalBuiltinArm::FreeCallFloorDiscoverySourceInventory),
         "parsed_import_statements" => Some(EvalBuiltinArm::FreeCallParsedImportStatements),
         "namespace_structural_observation_admissions" => Some(EvalBuiltinArm::FreeCallNamespaceStructuralObservationAdmissions),
@@ -344,10 +336,6 @@ macro_rules! eval_builtin_inner_arm {
     ("free_call.extdeps_external_authority_live_clean_tree_holds") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallExtdepsExternalAuthorityLiveCleanTreeHolds };
     ("free_call.extdeps_external_authority_live_roster_module_count") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallExtdepsExternalAuthorityLiveRosterModuleCount };
     ("free_call.seed_runner_bool_false_failure_detail") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallSeedRunnerBoolFalseFailureDetail };
-    ("free_call.doc_graph_orphan_count") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDocGraphOrphanCount };
-    ("free_call.doc_graph_admitted_root_count") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDocGraphAdmittedRootCount };
-    ("free_call.doc_graph_dangling_link_count") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDocGraphDanglingLinkCount };
-    ("free_call.doc_graph_doc_count") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDocGraphDocCount };
     ("free_call.floor_discovery_source_inventory") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallFloorDiscoverySourceInventory };
     ("free_call.parsed_import_statements") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallParsedImportStatements };
     ("free_call.namespace_structural_observation_admissions") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallNamespaceStructuralObservationAdmissions };
