@@ -25972,17 +25972,6 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(list_value(items)))
             },
 
-            arm "free_call.extdeps_qualified_name_resolves_in_derived_module_set" { "extdeps_qualified_name_resolves_in_derived_module_set" } => {
-                let module = $positional.first().ok_or_else(|| InterpError::TypeError {
-                    msg:
-                        "extdeps_qualified_name_resolves_in_derived_module_set requires a QualifiedName"
-                            .to_string(),
-                })?;
-                Ok(Some(Value::Bool(
-                    crate::cli_run::qualified_name_resolves_in_derived_module_set(module),
-                )))
-            },
-
             arm "free_call.transport_script_position_facts_for_path" { "transport_script_position_facts_for_path" } => {
                 let path = expect_str(
                     $positional.first().copied(),
@@ -26006,100 +25995,6 @@ macro_rules! v1_builtin_arms {
                     });
                 }
                 Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.extdeps_shape_transport_policy_facts_for_qualified_name" { "extdeps_shape_transport_policy_facts_for_qualified_name" } => {
-                let qn = $positional.first().ok_or_else(|| InterpError::TypeError {
-                    msg: "extdeps_shape_transport_policy_facts_for_qualified_name requires a QualifiedName"
-                        .to_string(),
-                })?;
-                let module_path = crate::cli_run::free_monoid_symbol_value_to_dotted_string(qn);
-                let facts = crate::cli_run::extdeps_shape_transport_policy_module_facts(&module_path);
-                let argv_items: Vec<Value> = facts
-                    .argv_facts
-                    .iter()
-                    .map(|f| Value::Record {
-                        type_name: $ctx.sym("ExtdepsTransportArgvFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("argv_index"), Value::Int(f.argv_index)),
-                            ($ctx.sym("argv_token"), str_value(f.argv_token.clone())),
-                            ($ctx.sym("module"), (*qn).clone()),
-                            ($ctx.sym("operation"), str_value(f.operation.clone())),
-                            ($ctx.sym("service"), str_value(f.service.clone())),
-                            (
-                                $ctx.sym("transport_kind"),
-                                Value::Variant {
-                                    type_name: $ctx.sym("ExtdepsTransportKind"),
-                                    variant_name: $ctx.sym(f.transport_kind),
-                                    fields: Rc::new(vec![]),
-                                },
-                            ),
-                        ])),
-                    })
-                    .collect();
-                let fusion_items: Vec<Value> = facts
-                    .fusion_facts
-                    .iter()
-                    .map(|f| Value::Record {
-                        type_name: $ctx.sym("ExtdepsTransportFusionFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("endpoint_key"), str_value(f.endpoint_key.clone())),
-                            ($ctx.sym("module"), (*qn).clone()),
-                            ($ctx.sym("service_a"), str_value(f.service_a.clone())),
-                            ($ctx.sym("service_b"), str_value(f.service_b.clone())),
-                        ])),
-                    })
-                    .collect();
-                let input_items: Vec<Value> = facts
-                    .input_facts
-                    .iter()
-                    .map(|f| Value::Record {
-                        type_name: $ctx.sym("ExtdepsOperationInputFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("module"), (*qn).clone()),
-                            ($ctx.sym("operation"), str_value(f.operation.clone())),
-                            ($ctx.sym("param_name"), str_value(f.param_name.clone())),
-                            ($ctx.sym("service"), str_value(f.service.clone())),
-                        ])),
-                    })
-                    .collect();
-                let embedded_items: Vec<Value> = facts
-                    .embedded_facts
-                    .iter()
-                    .map(|f| Value::Record {
-                        type_name: $ctx.sym("ExtdepsEmbeddedPolicyLiteralFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("data_name"), str_value(f.data_name.clone())),
-                            ($ctx.sym("field_name"), str_value(f.field_name.clone())),
-                            (
-                                $ctx.sym("literal_value"), str_value(f.literal_value.clone()),
-                            ),
-                            ($ctx.sym("module"), (*qn).clone()),
-                        ])),
-                    })
-                    .collect();
-                let result = Value::Record {
-                    type_name: $ctx.sym("ExtdepsModuleFacts"),
-                    fields: Rc::new(sorted_fields(vec![
-                        ($ctx.sym("argv_facts"), list_value(argv_items)),
-                        ($ctx.sym("embedded_facts"), list_value(embedded_items)),
-                        ($ctx.sym("fusion_facts"), list_value(fusion_items)),
-                        (
-                            $ctx.sym("gist_create_declares_filename_input"),
-                            Value::Bool(facts.gist_create_declares_filename_input),
-                        ),
-                        (
-                            $ctx.sym("gist_create_files_keyed_by_filename"),
-                            Value::Bool(facts.gist_create_files_keyed_by_filename),
-                        ),
-                        ($ctx.sym("input_facts"), list_value(input_items)),
-                        (
-                            $ctx.sym("source_nickname_literal_count"),
-                            Value::Int(facts.source_nickname_literal_count),
-                        ),
-                    ])),
-                };
-                Ok(Some(result))
             },
 
             arm "free_call.seed_runner_bool_false_failure_detail" { "seed_runner_bool_false_failure_detail" } => {
