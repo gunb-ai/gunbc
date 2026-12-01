@@ -17,9 +17,10 @@ import gunbc.spool_queue {
   spool_role_path, spool_staging_dir, spool_answers_dir, spool_payloads_dir, spool_payload_path, SpoolFacePathReady, spool_queue_enqueue_file, SpoolEnqueued, SpoolEnqueueNotDone, SpoolEnqueueRefused,
   spool_queue_claim, SpoolClaimWon, spool_queue_read_body, SpoolBodyPresent, spool_answer_write, SpoolAnswerWritten, SpoolAnswerRefused,
   spool_queue_complete, SpoolOutcomeDone, SpoolCompleted, spool_queue_observe, EntryStanding, spool_entry_wire_name, spool_publish, spool_queue_list, spool_directory_listing, SpoolListed,
+  spool_answer_path, spool_answer_staging_suffix, spool_answer_read, spool_name_moved,
 }
 import gunbc.compute.remote_build {
-  RemoteBuildWork, RemoteCompileEntry, remote_build_source_ref, HostServed, HostRefusedRequest,
+  RemoteBuildWork, RemoteCompileEntry, remote_build_source_ref, HostServed, HostRefusedRequest, HostWorkInFlight,
   DeliverSourceBundle, DeliverHeldSnapshot, remote_build_shared_os_isolation,
 }
 import gunbc.compute.remote_build_wire { remote_build_serve_answer, ServeServed, remote_build_retained_snapshot_ref }
@@ -31,7 +32,7 @@ import gunbc.compute.compute_request_spool {
   compute_request_await, compute_request_outcome_of_wait, ComputeRequestAnswered, compute_request_budget,
   compute_request_file_once, ComputeRequestFiled, ComputeRequestFilingRefused,
 }
-import gunbc.compute.compute_request_drain { compute_request_drain_one, compute_request_publish_held, DrainAnswered }
+import gunbc.compute.compute_request_drain { compute_request_drain_one, compute_request_publish_held, compute_request_reconcile, DrainAnswered }
 
 // THE INHABITANCE PAIR of test.claim.compute.compute_request_spool_witness: the real filing, the real git, the real
 // serve admission, the real drain step, over directories made in a temporary root. It runs as ONE account, so the
@@ -270,8 +271,8 @@ test fn a_filed_request_is_claimed_answered_once_and_read_back_as_a_host_answer(
               }
               _ => false
             }
-            let answered = match spool_answer_write(store: store, key: key, body: w_bytes(r: remote_build_serve_answer(ending: ServeServed, text: "receipt-wet"))) { SpoolAnswerWritten { path: _ } => true  SpoolAnswerRefused { detail: _ } => false }
-            let second_answer = match spool_answer_write(store: store, key: key, body: "replaced") { SpoolAnswerRefused { detail: _ } => true  SpoolAnswerWritten { path: _ } => false }
+            let answered = match spool_answer_write(store: store, key: key, body: w_bytes(r: remote_build_serve_answer(ending: ServeServed, text: "receipt-wet"))) { SpoolAnswerWritten { path: _, residue: _ } => true  SpoolAnswerRefused { detail: _ } => false }
+            let second_answer = match spool_answer_write(store: store, key: key, body: "replaced") { SpoolAnswerRefused { detail: _ } => true  SpoolAnswerWritten { path: _, residue: _ } => false }
             let completed = match spool_queue_complete(store: store, key: key, outcome: SpoolOutcomeDone) { SpoolCompleted { into } => into == RoleDone  _ => false }
             let read = match compute_request_outcome_of_wait(key: key.name as String, wait: compute_request_await(store: store, key: key, remaining: second(count: 0), polls: 0), budget: compute_request_budget()) {
               ComputeRequestAnswered { key: _, answer, polls: _, refiled: _ } => match answer { HostServed { receipt } => trim(s: receipt) == "receipt-wet"  _ => false }
@@ -322,4 +323,106 @@ test fn the_drain_answers_a_request_without_its_payload_as_refused_and_completes
   }
   let removed = shell.Remove.RecursiveForce(path: root as FilePath)
   made && ok && removed.success
+}
+
+// ── A RESTART SETTLES A CLAIM TO EXACTLY ONE ANSWER (the drain's own reconcile, real files) ────────────────────
+
+type WClaimed
+  = WClaimedKey { key: SpoolEntryKey }
+  | WNotClaimed
+
+fn w_claimed(store: SpoolStore, id: String) -> WClaimed {
+  match git_object_id_from_untagged_hex(hex: "0123456789abcdef0123456789abcdef01234567") {
+    Absent => WNotClaimed
+    Present { value: oid } => match remote_build_source_ref(id: id) {
+      Absent => WNotClaimed
+      Present { value: r } => {
+        let work = RemoteBuildWork { commit: oid, source: r, delivery: DeliverHeldSnapshot, isolation: remote_build_shared_os_isolation, operation: RemoteCompileEntry { entry: "dag/a.dag" as FilePath } }
+        match compute_request_key(work: work, request_id: id) {
+          SpoolKeyRefused { detail: _ } => WNotClaimed
+          SpoolKeyMinted { key } => match spool_queue_enqueue_file(store: store, key: key, body: compute_request_envelope_text(e: ComputeRequestEnvelope { filed_at: 1796000000, work: work })) {
+            SpoolEnqueued { into: _ } => match spool_queue_claim(store: store, key: key) { SpoolClaimWon { from: _, into: _ } => WClaimedKey { key: key }  _ => WNotClaimed }
+            _ => WNotClaimed
+          }
+        }
+      }
+    }
+  }
+}
+
+fn w_answer_file(store: SpoolStore, key: SpoolEntryKey, suffix: String) -> String {
+  match spool_answer_path(store: store, key: key) { SpoolFacePathReady { path } => concat(path, suffix)  _ => "" }
+}
+
+// STOPPED AFTER THE CLAIM, part-way through writing an answer: the staged bytes are discarded, never published. The
+// one answer says the outcome is not known, the entry is done, and a second start changes nothing.
+test fn a_restart_after_a_claim_leaves_one_answer_that_says_its_outcome_is_not_known() -> Bool {
+  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_compute_request.XXXXXX").path as String
+  let store = compute_request_store_at(home: root)
+  let made = w_make_spool(store: store)
+  let ok = match w_claimed(store: store, id: "1796000000011") {
+    WNotClaimed => false
+    WClaimedKey { key } => {
+      let staging = w_answer_file(store: store, key: key, suffix: spool_answer_staging_suffix)
+      let torn = Filesystem.WriteCreateNew(path: staging, content: "half an ans").success
+      let settled = compute_request_reconcile(store: store)
+      let answer = match spool_answer_read(store: store, key: key) { SpoolBodyPresent { body } => body  _ => "" }
+      let in_flight = match compute_request_outcome_of_wait(key: key.name as String, wait: compute_request_await(store: store, key: key, remaining: second(count: 0), polls: 0), budget: compute_request_budget()) {
+        ComputeRequestAnswered { key: _, answer: a, polls: _, refiled: _ } => match a { HostWorkInFlight { receipt: _ } => true  _ => false }
+        _ => false
+      }
+      let done = spool_queue_observe(store: store, key: key) == EntryStanding { role: RoleDone }
+      let unstaged = !Filesystem.Read(path: staging).success
+      let again = compute_request_reconcile(store: store)
+      let unchanged = match spool_answer_read(store: store, key: key) { SpoolBodyPresent { body } => body == answer  _ => false }
+      torn && count(settled) == 1 && answer != "" && !string_contains(s: answer, pattern: "half an ans") && in_flight && done && unstaged && count(again) == 0 && unchanged
+    }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  made && ok && removed.success
+}
+
+// STOPPED AFTER THE ANSWER WAS PUBLISHED, before the entry completed (its staging name still beside it): the
+// published answer is kept byte for byte, the entry is done, and the staging name is gone.
+test fn a_restart_after_an_answer_keeps_that_answer_and_completes_its_entry() -> Bool {
+  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_compute_request.XXXXXX").path as String
+  let store = compute_request_store_at(home: root)
+  let made = w_make_spool(store: store)
+  let ok = match w_claimed(store: store, id: "1796000000012") {
+    WNotClaimed => false
+    WClaimedKey { key } => {
+      let staging = w_answer_file(store: store, key: key, suffix: spool_answer_staging_suffix)
+      let body = w_bytes(r: remote_build_serve_answer(ending: ServeServed, text: "receipt-before-restart"))
+      let published = Filesystem.WriteCreateNew(path: staging, content: body).success && Filesystem.LinkCreateNew(source: staging, path: w_answer_file(store: store, key: key, suffix: "")).success
+      let settled = compute_request_reconcile(store: store)
+      let kept = match spool_answer_read(store: store, key: key) { SpoolBodyPresent { body: b } => b == body  _ => false }
+      let done = spool_queue_observe(store: store, key: key) == EntryStanding { role: RoleDone }
+      let unstaged = !Filesystem.Read(path: staging).success
+      published && count(settled) == 1 && kept && done && unstaged
+    }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  made && ok && removed.success
+}
+
+// A PLANTED DESTINATION IS NEVER OVERWRITTEN, ENTERED OR FOLLOWED. A file, a directory, and a link to a directory each
+// refuse the move: the source stays, the file keeps its bytes, and nothing lands inside the directory or through the
+// link. The same move onto a name that does not exist succeeds.
+test fn a_spool_move_refuses_every_planted_destination_and_moves_onto_a_free_name() -> Bool {
+  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_compute_request.XXXXXX").path as String
+  let source = join([root, "/source"], "")
+  let file = join([root, "/planted-file"], "")
+  let dir = join([root, "/planted-dir"], "")
+  let target = join([root, "/link-target"], "")
+  let link = join([root, "/planted-link"], "")
+  let made = Filesystem.Write(path: source, content: "source bytes").success && Filesystem.Write(path: file, content: "planted bytes").success
+    && shell.Mkdir.Parents(path: dir as FilePath).success && shell.Mkdir.Parents(path: target as FilePath).success
+    && w_ok(e: compute_exec(program: "ln", args: ["-s", target, link], workdir: root))
+  let refused = !spool_name_moved(source: source, destination: file) && !spool_name_moved(source: source, destination: dir) && !spool_name_moved(source: source, destination: link)
+  let kept = Filesystem.Read(path: source).content == "source bytes" && Filesystem.Read(path: file).content == "planted bytes"
+  let empty = [dir, target] |> all(d => match spool_directory_listing(directory: d) { SpoolListed { names } => count(names) == 0  _ => false })
+  let free = join([root, "/free"], "")
+  let moved = spool_name_moved(source: source, destination: free) && Filesystem.Read(path: free).content == "source bytes" && !Filesystem.Read(path: source).success
+  let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+  made && refused && kept && empty && moved && removed.success
 }

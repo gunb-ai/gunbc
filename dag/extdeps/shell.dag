@@ -635,19 +635,21 @@ service shell.Move {
     }
   }
 
-  // A FILE MOVED BY NAME, NEVER INTO A DIRECTORY. `mv -T` treats the destination as a normal file name: when that
-  // name is a directory, or a symbolic link to one, mv refuses or renames over the link itself rather than moving
-  // the file INTO it (GNU coreutils mv, --no-target-directory). rename(2) never follows a symbolic link at either
-  // name. Plain `mv src dst` (File above) moves into a directory found at dst, so a caller whose destination
-  // directory a less-trusted principal can name entries in must use this one.
-  operation FileAsName {
+  // A NAME MOVED ONLY ONTO A NAME THAT DOES NOT EXIST. `mv -n -T` on one filesystem is one
+  // renameat2(RENAME_NOREPLACE): it never moves INTO a directory found at the destination, never follows a
+  // symbolic link at either name, and leaves an existing destination of any kind -- file, directory, dangling or
+  // resolving link -- exactly as it was (GNU coreutils 9.4 mv, --no-clobber --no-target-directory). It is a rename
+  // and not a link, so it also moves a file the caller does not own, which a hard link would refuse under
+  // fs.protected_hardlinks. A SKIPPED MOVE'S EXIT STATUS IS NOT STABLE ACROSS COREUTILS RELEASES (some skip with 0),
+  // so a caller reads the move as done only once the source name is gone.
+  operation NameNoReplace {
     requires none
     input { source: FilePath, destination: FilePath }
     output { success: Bool from "exit_success" }
-    transport shell { argv: ["mv", "-T", "--", "{source}", "{destination}"] }
+    transport shell { argv: ["mv", "-n", "-T", "--", "{source}", "{destination}"] }
     exit {
-      0 => Unit "File renamed onto the destination name; never moved into a directory found there"
-      nonzero => String "mv -T failed"
+      0 => Unit "mv returned; the move is done only if the source name is gone"
+      nonzero => String "mv did not move the name"
     }
   }
 

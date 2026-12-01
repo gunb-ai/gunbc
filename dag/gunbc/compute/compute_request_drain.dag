@@ -16,8 +16,8 @@ import gunbc.spool_queue {
   SpoolUntrustedRead, SpoolUntrustedReadOk, SpoolUntrustedAbsent, SpoolUntrustedRefused, spool_untrusted_read,
   spool_entry_path, SpoolEntryPathReady, SpoolEntryRoleUndeclared, SpoolEntryKindRefused,
   SpoolPayloadClaim, SpoolPayloadClaimed, SpoolPayloadClaimAbsent, SpoolPayloadClaimRefused, spool_payload_claim, spool_claimed_payload_path, spool_payload_wire_suffix,
-  SpoolAnswerWritten, SpoolAnswerRefused, spool_answer_write,
-  SpoolOutcomeDone, SpoolOutcomeRefused, SpoolCompleted, SpoolCompleteNotDone, SpoolCompleteUnmovable, spool_queue_complete,
+  SpoolAnswerWritten, SpoolAnswerRefused, spool_answer_write, spool_answer_staging_discard,
+  SpoolOutcomeDone, SpoolCompleted, SpoolCompleteNotDone, SpoolCompleteUnmovable, spool_queue_complete,
   SpoolForeignRefused, SpoolForeignIsAnEntry, SpoolForeignUnmovable, spool_queue_refuse_foreign,
 }
 import gunbc.compute.remote_build_hosts { remote_build_serving_candidate_hosts }
@@ -58,8 +58,8 @@ import extdeps.filesystem.filesystem_io { Filesystem, FilesystemEntryAbsent, Fil
 //      verified and listed by git in this account's own repository), the snapshot ref, the seed build when the
 //      operation needs it, the provider -- with the entry's payload file where the ssh route reads stdin, and
 //      reading nothing of the requester's environment and nothing from any third party;
-//   5. write the answer create-only, then complete the entry (done, or refused when the answer could not be
-//      written -- a request whose answer was lost is not called done), and remove the payload it consumed;
+//   5. write the answer create-only, then complete the entry as done and remove the payload it consumed; an answer
+//      that cannot be written leaves the entry claimed, and the next start settles it to one answer;
 //   6. publish what this checkout now retains (the probe's own listing), so the next filing can name a held
 //      snapshot or thin its bundle with an edge commit, exactly as an ssh client does after a ready probe.
 //
@@ -206,13 +206,11 @@ fn compute_request_finish_entry(store: SpoolStore, key: SpoolEntryKey, name: Str
   let bytes = compute_request_answer_bytes(r: answer)
   let header = match split(s: bytes, delimiter: "\n") |> first { Present { value: l } => l  Absent => "" }
   match spool_answer_write(store: store, key: key, body: bytes) {
-    SpoolAnswerWritten { path: _ } => compute_request_complete_answered(store: store, key: key, name: name, header: header)
-    SpoolAnswerRefused { detail } =>
-      match spool_queue_complete(store: store, key: key, outcome: SpoolOutcomeRefused { cause: detail }) {
-        SpoolCompleted { into: _ } => DrainStalled { name: name, why: concat("the answer could not be written, so the entry is refused: ", detail) }
-        SpoolCompleteNotDone { assessment: _ } => DrainStalled { name: name, why: concat("the answer could not be written and the entry could not be refused: ", detail) }
-        SpoolCompleteUnmovable { from: _, into: _, cause } => DrainStalled { name: name, why: join(["the answer could not be written (", detail, ") and the refusal rename failed: ", cause], "") }
-      }
+    SpoolAnswerWritten { path: _, residue } =>
+      compute_request_complete_answered(store: store, key: key, name: name, header: if residue == "" { header } else { join([header, " (", residue, ")"], "") })
+    // AN ANSWER THAT COULD NOT BE WRITTEN LEAVES THE ENTRY CLAIMED. Moving it to refused would end it with no answer
+    // at all; left claimed, the run stalls loudly and the next start settles it (compute_request_reconcile).
+    SpoolAnswerRefused { detail } => DrainStalled { name: name, why: concat("the answer could not be written; the entry stays claimed for the next start to settle: ", detail) }
   }
 }
 
@@ -278,8 +276,9 @@ fn compute_request_reconcile(store: SpoolStore) -> List<ComputeRequestDrainLine>
       names |> filter(n => !string_contains(s: n, pattern: spool_payload_wire_suffix)) |> map(n =>
         match spool_entry_key_of_wire_name(kind: store.kind, wire_name: n) {
           SpoolKeyRefused { detail } => DrainStalled { name: n, why: concat("a claimed name that is not an entry: ", detail) }
-          SpoolKeyMinted { key } =>
-            match spool_answer_read(store: store, key: key) {
+          SpoolKeyMinted { key } => match spool_answer_staging_discard(store: store, key: key) {
+            Present { value: detail } => DrainStalled { name: n, why: concat("an interrupted answer stands in its way: ", detail) }
+            Absent => match spool_answer_read(store: store, key: key) {
               SpoolBodyPresent { body } => {
                 let header = match split(s: body, delimiter: "\n") |> first { Present { value: l } => l  Absent => "" }
                 let line = compute_request_complete_answered(store: store, key: key, name: n, header: concat(header, " (completed after restart)"))
@@ -290,6 +289,7 @@ fn compute_request_reconcile(store: SpoolStore) -> List<ComputeRequestDrainLine>
               SpoolBodyAbsent { path: _ } =>
                 compute_request_finish(store: store, key: key, name: n, answer: remote_build_serve_answer(ending: ServeWorkInFlight, text: "compute-request: the drain stopped after claiming this request and before answering it; whether its work ran is not established"))
             }
+          }
         })
   }
 }

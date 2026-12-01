@@ -790,8 +790,9 @@ fn spool_queue_observe_admitted(store: SpoolStore, key: SpoolEntryKey) -> SpoolE
 }
 
 // THE ONE RENAME. A directory entry moves by NoReplaceDirectory (a destination that exists refuses); a file entry by
-// Move.FileAsName, which renames onto the destination NAME and never moves into a directory or a symbolic link to one
-// planted there: a spool move must not be steerable by a name a less-trusted principal can create.
+// spool_name_moved, which renames onto a destination NAME that does not exist and refuses any that does -- a file, a
+// directory or a symbolic link -- so a spool move is never steerable by a name a less-trusted principal can create
+// and never overwrites one.
 type SpoolMoveOutcome
   = SpoolMoved
   | SpoolMoveRefused { detail: String }
@@ -807,7 +808,7 @@ fn spool_move_between(store: SpoolStore, key: SpoolEntryKey, from: SpoolRole, in
         SpoolEntryPathReady { path: destination } => {
           let moved = match spool_declaration(kind: store.kind).entry_kind {
             SpoolEntryDirectory => shell.Move.NoReplaceDirectory(source: source as FilePath, destination: destination as FilePath).success
-            SpoolEntryFile => shell.Move.FileAsName(source: source as FilePath, destination: destination as FilePath).success
+            SpoolEntryFile => spool_name_moved(source: source, destination: destination)
           }
           if moved { SpoolMoved } else { SpoolMoveRefused { detail: join(["the rename ", source, " -> ", destination, " failed"], "") } }
         }
@@ -1015,10 +1016,18 @@ type SpoolForeignOutcome
 
 // A foreign name moves the way the spool's own entries move: a directory by the no-replace rename, a file by the
 // file rename. The entry kind is read from the declaration, never from the name.
+// ONE FILE NAME MOVED, NEVER REPLACING ANYTHING AND NEVER THROUGH A LINK (shell.Move.NameNoReplace). mv's exit
+// status alone does not distinguish a move from a skip, so the move is done only when the source name is gone; an
+// unreadable source presence is not a move.
+fn spool_name_moved(source: String, destination: String) -> Bool {
+  let moved = shell.Move.NameNoReplace(source: source as FilePath, destination: destination as FilePath)
+  moved.success && (match filesystem_entry_presence_of_path(path: source) { FilesystemEntryAbsent(_) => true  _ => false })
+}
+
 fn spool_move_foreign(kind: SpoolKind, source: String, destination: String) -> Bool {
   match spool_declaration(kind: kind).entry_kind {
     SpoolEntryDirectory => shell.Move.NoReplaceDirectory(source: source as FilePath, destination: destination as FilePath).success
-    SpoolEntryFile => shell.Move.FileAsName(source: source as FilePath, destination: destination as FilePath).success
+    SpoolEntryFile => spool_name_moved(source: source, destination: destination)
   }
 }
 
@@ -1149,8 +1158,8 @@ type SpoolPayloadClaim
   | SpoolPayloadClaimAbsent { path: String }
   | SpoolPayloadClaimRefused { detail: String }
 
-// TAKE THE PAYLOAD: rename it by name (Move.FileAsName, never into a directory or through a link planted at the
-// destination) from the payloads face into the claimed role. A payload already standing there (a drain that
+// TAKE THE PAYLOAD: rename it by name (spool_name_moved: never into a directory, through a link, or over a name
+// planted at the destination) from the payloads face into the claimed role. A payload already standing there (a drain that
 // stopped after taking it) is the claimed one; none at either name is Absent, for the caller to judge.
 fn spool_payload_claim(store: SpoolStore, key: SpoolEntryKey) -> SpoolPayloadClaim {
   match spool_payload_path(store: store, key: key) {
@@ -1167,7 +1176,7 @@ fn spool_payload_claim(store: SpoolStore, key: SpoolEntryKey) -> SpoolPayloadCla
                 FilesystemEntryPresenceIndeterminate { cause } => SpoolPayloadClaimRefused { detail: cause }
                 FilesystemEntrySubjectRefused { directory: _, name: _, cause } => SpoolPayloadClaimRefused { detail: cause }
                 FilesystemEntryListed { directory: _, name: _ } =>
-                  if shell.Move.FileAsName(source: from as FilePath, destination: into as FilePath).success {
+                  if spool_name_moved(source: from, destination: into) {
                     SpoolPayloadClaimed { path: into }
                   } else {
                     SpoolPayloadClaimRefused { detail: join(["the rename ", from, " -> ", into, " failed"], "") }
@@ -1295,7 +1304,7 @@ fn spool_answer_read(store: SpoolStore, key: SpoolEntryKey) -> SpoolBodyRead {
 // the first. A staging name left by an interrupted writer refuses the next write for that key, typed, rather than
 // being trusted or overwritten.
 type SpoolAnswerWrite
-  = SpoolAnswerWritten { path: String }
+  = SpoolAnswerWritten { path: String, residue: String }
   | SpoolAnswerRefused { detail: String }
 
 data spool_answer_staging_suffix: String = ".writing"
@@ -1314,10 +1323,10 @@ fn spool_answer_write(store: SpoolStore, key: SpoolEntryKey, body: String) -> Sp
           let unstaged = Filesystem.Delete(path: staging)
           if !linked.success {
             SpoolAnswerRefused { detail: join(["the answer could not be published at ", path, ": ", linked.error], "") }
-          } else if !unstaged.success {
-            SpoolAnswerRefused { detail: join(["the answer stands at ", path, " but its staging name ", staging, " could not be removed: ", unstaged.error], "") }
           } else {
-            SpoolAnswerWritten { path: path }
+            // THE LINK IS THE PUBLICATION. A staging name that could not be removed is residue beside an answer that
+            // stands, so it is reported with the answer and never turns a published answer into a refused one.
+            SpoolAnswerWritten { path: path, residue: if unstaged.success { "" } else { join([staging, " could not be removed: ", unstaged.error], "") } }
           }
         }
       }
@@ -1339,6 +1348,21 @@ type SpoolUntrustedRead
   = SpoolUntrustedReadOk { content: String }
   | SpoolUntrustedAbsent { path: String }
   | SpoolUntrustedRefused { detail: String }
+
+// DISCARD AN INTERRUPTED ANSWER'S STAGING NAME. Only the staging suffix is ever removed, never a published answer.
+// ONLY THE SPOOL'S SOLE WRITER MAY CALL THIS, AT ITS START: with a second writer live it could remove the bytes that
+// writer is about to publish, so spool_answer_write itself never discards and keeps refusing an occupied staging
+// name. Absent is done (nothing stood, or it was removed); Present is why it could not be.
+fn spool_answer_staging_discard(store: SpoolStore, key: SpoolEntryKey) -> String? {
+  match spool_answer_path(store: store, key: key) {
+    SpoolFacePathReady { path } => {
+      let staging = concat(path, spool_answer_staging_suffix)
+      let removed = Filesystem.Delete(path: staging)
+      if removed.success || removed.error_kind == "not_found" { none } else { Present { value: join([staging, " could not be removed: ", removed.error], "") } }
+    }
+    other => Present { value: spool_face_path_refusal(p: other) }
+  }
+}
 
 fn spool_untrusted_read(path: String, ceiling_bytes: Int) -> SpoolUntrustedRead {
   match filesystem_entry_presence_of_path(path: path) {
