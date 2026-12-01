@@ -5773,14 +5773,46 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       carriers: carrier(path: "dag/gunbc/plans/names_without_imports.dag"),
       line: ticket(t: fields(
         headline: "v1 reads each full path's one declaration directly",
-        boundary: "Serves gunbc.design_ruling::full_path_is_read_directly_2026_12_01 in v1; names-bind-to-the-unique-declaration owns the same rule in v2. Build one index of declarations by full path, and refuse a path with two providers before anything reads the index. A full-path reference reads its path once, then checks that the declaration is the right kind for where it is used. Found, missing and wrong kind are separate results. Local variables use the same index and read once their short name is expanded (declaration-identity-switchover). Each kernel name also has one exact identity.",
+        boundary: "Serves gunbc.design_ruling::full_path_is_read_directly_2026_12_01 in v1; names-bind-to-the-unique-declaration owns the same rule in v2. Build one index of declarations by full path, and refuse a path with two providers before anything reads the index. A full-path reference reads its path once, then checks that the declaration is the right kind for where it is used. Found, missing and wrong kind are separate results. This covers every v1 reference to a declaration written as a full path: types, functions, data, variants, and services and their members. declaration-identity-switchover owns local variables, type parameters and exact kernel names, as well as recording every reference's identity. Bare names for other declarations stay until the source rewrite (corpus-names-homed-and-collisions-discharged).",
         displaced_cost: "Several v1 lookups can give different answers for the same name, so a program can silently change meaning, and each search keeps choosing even when the full path already says which declaration is meant.",
         first_slice: "Read one kind of v1 declaration reference from the index, move everything that reads that result, and delete its old lookup in the same change. The kind of reference is chosen when this work is approved.",
-        red_control: "Two providers for one path refuse, naming both. A missing path refuses even if another declaration has the same last segment. A declaration of the wrong kind refuses. Moving a declaration to another file changes nothing. A local variable's short name and its full identity give the same result. A correct full path is accepted.",
-        out_of_scope: "v2 (names-bind-to-the-unique-declaration); expanding a local variable's short name (declaration-identity-switchover); loading declarations and finding dependencies (namespace-reference-derived-closure); the final check that every old lookup is gone (namespace-legacy-choice-retirement). Existing duplicate checks stay until the index refuses duplicates itself.",
-        handback: "The first slice uses the direct read in real v1 code, its old lookup is gone, every case above has been run, and the remaining old lookups are listed."
+        red_control: "Two providers for one path refuse, naming both. A missing path refuses even if another declaration has the same last segment. A declaration of the wrong kind refuses. Moving a declaration to another file doesn't change which declaration its path reads. Every kind of reference covered here has a correct full path that is accepted.",
+        out_of_scope: "v2 (names-bind-to-the-unique-declaration); local variables, type parameters, kernel names and recording identities (declaration-identity-switchover); checking types (v1-one-type-checker); loading declarations and finding dependencies (namespace-reference-derived-closure); the final check that every old lookup is gone (namespace-legacy-choice-retirement). Existing duplicate checks stay until the index refuses duplicates itself.",
+        handback: "Every kind of reference covered here uses the direct read in real v1 code, its old lookups are deleted, and every case above has been run for each kind. Listing old lookups that remain shows progress but doesn't complete this item."
       )),
       parent: in_project(project: "namespace-unique-on-chain", contribution: "In v1, each full path means one declaration, with no choosing between candidates."),
+    ),
+    roadmap_node(
+      identity: "rn_BAWAZN7VGX6SZFF3KX5ZFDKWK9",
+      id: "v1-one-type-checker",
+      owner: "namespace",
+      carriers: carrier(path: "dag/gunbc/plans/names_without_imports.dag"),
+      line: ticket(t: fields(
+        headline: "v1 checks every declared position with one type checker",
+        boundary: "v1 has one checker that infers a type or checks against an expected one, and one directed rule for whether a type fits. Returns, arguments, fields, annotations, data and defaults all use it. Expected types and the real type of every value are kept, including function values that pass through lets, blocks, branches and lambdas. The checker reads exact declaration references, and type parameters are substituted by the declaration that owns them, never by name. Inference may carry pending constraints, but a completed check establishes every required obligation in its supported scope. Code outside that scope refuses. An unresolved required obligation keeps the program out of normal emission and evaluation, and listing it never makes it pass. An exception is allowed only if it is already authorized, and the code cites its authority, scope and retirement condition. This item takes over the work in declared-conformance-grounding and declared-conformance-general-wall. They wait for it and close on its evidence. It also reuses their landed code and receipts, and the landed argument checks whose acceptance evidence argument-type-compatibility-grounding still owes. v2-shared-type-check describes the model to aim for. Its behavior is adopted only after comparing it with v1's representation and running valid and invalid cases.",
+        displaced_cost: "v1 decides types in several places from names, body types and per-position rules. When the actual type can't be established, a wrong program can be accepted, and each local repair adds another place that decides.",
+        first_slice: "Compare v1's recorded type facts with what one checker needs at one declared position. Then run a valid and an invalid program there through the normal compiler. Save v1's results and exact version first.",
+        red_control: "At every declared position, a valid program is accepted and its wrong-typed pair refuses. This includes types with the same name in different modules, written as full paths, anonymous records, generics, and functions that pass through lets, blocks, branches and lambdas. A required check that can't be decided refuses before emission and evaluation.",
+        out_of_scope: "v2's checker (v2-shared-type-check) and its declared type relationships (derived-type-argument-inhabitance-root); reading a path (full-path-direct-read); recording identities (declaration-identity-switchover); the four sealed phases (sealed-phases-and-the-checked-carrier); checking order (v1-checks-in-declaration-order).",
+        handback: "Every declared position uses the one checker in real v1 code, with all the cases above run. The name recovery, value-type reconstruction and per-position compatibility rules it replaces are deleted. No undecided required check is accepted. The evidence for each responsibility taken over from the conformance items is listed."
+      )),
+      parent: in_project(project: "namespace-unique-on-chain", contribution: "v1 decides what fits at a declared position once, from exact types, so full paths can't hide a type error."),
+    ),
+    roadmap_node(
+      identity: "rn_MH1M7K2WPY653X2P524JE4STRP",
+      id: "v1-checks-in-declaration-order",
+      owner: "namespace",
+      carriers: carrier(path: "dag/gunbc/plans/names_without_imports.dag"),
+      line: ticket(t: fields(
+        headline: "v1 checks declarations in dependency order, whatever file or module holds them",
+        boundary: "In v1, declarations and their dependencies decide the required checking order, including groups that depend on each other. Source modules and files no longer decide what a type means or whether a declaration is checked. Output packaging is chosen after those decisions. Generated Rust may still be grouped into files and crates, and this item sets no number of output files.",
+        displaced_cost: "v1 takes checking order, type environments and output groups from modules, so moving a declaration can change how it is checked. The module order also leaves out modules that import each other in a cycle.",
+        first_slice: "Check one group of declarations that depend on each other, split across two modules, in dependency order. Move everything that reads that order, and delete the module order it replaces in the same change.",
+        red_control: "Moving, splitting or reordering declarations keeps every identity, type judgment and observable behavior the same. Diagnostics still point to the right source. A wrong type in a group of declarations that depend on each other refuses, and its correct pair is accepted. Changing only the output grouping changes no type judgment.",
+        out_of_scope: "Finding and loading declarations (namespace-reference-derived-closure); v2's ingest step (universe-ingest-replaces-file-acquisition); removing imports and headers from the grammar (import-grammar-and-lines-deleted); how generated files are grouped, apart from keeping that separate from meaning.",
+        handback: "Real v1 code takes its checking order and coverage from declarations, with all the cases above run. Output is grouped afterwards, and the old module-based order and type environments are deleted."
+      )),
+      parent: in_project(project: "namespace-unique-on-chain", contribution: "v1 no longer uses modules or files to decide meaning, so headers can be deleted."),
     ),
     roadmap_node(
       identity: "rn_1ZM59ZX3RGYJX81YEJ6Z22Z2QG",
@@ -5789,12 +5821,12 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       carriers: carrier(path: "src/v2/compiler/resolve.dag"),
       line: ticket(t: updated(t: updated(t: updated(t: fields(
           headline: "Every name reference carries its declaration",
-          boundary: "Resolve records the exact identity (path and tagged member) on every reference to a declaration (v1 Node.declaration #12612; recursive types #12635; type parameters #12690; census #12592). Local variables get the same kind of identity, inside the declaration that owns them, and a short name is expanded to it once by one keyed read of its scope (gunbc.design_ruling::local_variables_are_sugar_over_namespaced_resolution_2026_12_01), and a type parameter is identified by the declaration that owns it, never by name. All consumers read the recorded identity and not the leaf name (#12506, #12766), under one declared-scope definition (gunbc.recurring_failure_mode name_canonicalisation_depends_on_the_co_compiled_graph). Absorbs namespace-canonical-binding and namespace-bound-only-consumers. Each change moves everything that writes or reads one fact and deletes the old way.",
+          boundary: "In both compilers, resolve records the exact identity (path and tagged member) on every reference to a declaration (v1 Node.declaration #12612; recursive types #12635; type parameters #12690; census #12592). Local variables get the same kind of identity, inside the declaration that owns them, and a short name is expanded to it once by one keyed read of its scope (gunbc.design_ruling::local_variables_are_sugar_over_namespaced_resolution_2026_12_01). That identity says which variable is meant. Its runtime value still depends on the call or closure it belongs to. A type parameter is identified by the declaration that owns it, never by name. All consumers read the recorded identity and not the leaf name (#12506, #12766), under one declared-scope definition (gunbc.recurring_failure_mode name_canonicalisation_depends_on_the_co_compiled_graph). Absorbs namespace-canonical-binding and namespace-bound-only-consumers. Each change moves everything that writes or reads one fact and deletes the old way.",
           displaced_cost: "Consumers matching leaf names can bind a different declaration than resolve chose.",
           first_slice: "Make kernel identity exact first: in resolved_reference_identity, matching only the last segment of a path never makes it a kernel name. Then reuse it and generated_reference_binding_entries for one remaining kind of reference, move everything that reads that result, and delete its old lookup.",
-          red_control: "A consumer reading a leaf where an identity exists turns the census red. A path such as other.m.String is never kernel String. A field and a variant with one name stay different, as do two declarations' parameters named T. Unresolved references, and duplicate paths found while building the index, stop before infer. Correct references are accepted.",
+          red_control: "A consumer reading a leaf where an identity exists turns the census red. A path such as other.m.String is never kernel String. A field and a variant with one name stay different, as do two declarations' parameters named T. A local variable's short name and its full identity give the same result. A captured outer variable keeps its meaning, same-named variables in separate match arms stay different, and separate calls and closures keep their own values. An inner name that shadows an outer one keeps today's meaning wherever shadowing is still accepted, and refuses where it is refused. Unresolved references, and duplicate paths found while building the index, stop before infer. Correct references are accepted.",
           out_of_scope: "The final check that every old lookup is gone (namespace-legacy-choice-retirement). Each change here still deletes the lookups it replaces.",
-          handback: "The census at zero leaf-matching consumers, with executed results for every kind of reference. Running that census needs separate operator approval."
+          handback: "The census at zero leaf-matching consumers in both compilers, with executed results for every kind of reference, including the local-variable cases above. Running that census needs separate operator approval."
         ), on: "2026-09-30", note: "Not yet centered: quiet-hawk-702 lane in flight."), on: "2026-11-19", note: "Source review at 398136026b345e087968a9db4ba42ec551c5ca4c (2026-11-19); source presence is not acceptance. v2.compiler.resolve::resolved_reference_identity and generated_reference_binding_entries exist; #12735 is in history. Reuse those carriers. Residual is checking downstream readers and all occurrence categories for re-resolution, then moving only the actual remaining consumers; the seven category labels are coverage cases, not seven fresh carrier implementations."), on: "2026-12-01", note: "Updated for gunbc.design_ruling::full_path_is_read_directly_2026_12_01. The XL-6 root cut is removed because that program ended. Source reading at f7f9a500e856267e35711036cc5bda25672b879e, not executed: resolved_reference_identity compares only the last segment for canonical and kernel names, so reuse it only after making that exact.")),
       parent: in_project(project: "namespace-unique-on-chain", contribution: "Every reference carries its declaration, with one definition of 'in scope'."),
     ),
@@ -10844,6 +10876,11 @@ fn declared_roadmap_edges() -> List<RoadmapEdge> {
     edge(child: "v2-namespace-dissolved", parent: "v2-extdeps-reconciled"),
     edge(child: "v2-namespace-dissolved", parent: "one-standard-library"),
     edge(child: "import-grammar-and-lines-deleted", parent: "names-bind-to-the-unique-declaration"),
+    edge(child: "import-grammar-and-lines-deleted", parent: "v1-checks-in-declaration-order"),
+    edge(child: "v1-checks-in-declaration-order", parent: "full-path-direct-read"),
+    edge(child: "v1-checks-in-declaration-order", parent: "v1-one-type-checker"),
+    edge(child: "corpus-names-homed-and-collisions-discharged", parent: "full-path-direct-read"),
+    edge(child: "corpus-names-homed-and-collisions-discharged", parent: "v1-one-type-checker"),
     edge(child: "import-grammar-and-lines-deleted", parent: "namespace-ambiguity-discharge"),
     edge(child: "native-production-admission", parent: "import-grammar-and-lines-deleted"),
     edge(child: "dogfood-g1-shared-computation-record", parent: "factory-attempt-execution-on-fabric-lease"),
@@ -12767,6 +12804,7 @@ fn guarantee_ladder_edges() -> List<RoadmapEdge> {
     edge(child: "compiler-declaration-floor", parent: "ladder-claims-carrier"),
     edge(child: "method-zero-resolution-general-wall", parent: "method-receiver-normalization"),
     edge(child: "method-call-shape-seam", parent: "method-established-surface-wall"),
+    edge(child: "declared-conformance-grounding", parent: "v1-one-type-checker"),
     edge(child: "declared-conformance-general-wall", parent: "declared-conformance-grounding"),
     edge(child: "floor-method-ambiguity-wall", parent: "primitive-identity-join"),
     edge(child: "floor-method-ambiguity-wall", parent: "method-zero-resolution-general-wall"),
