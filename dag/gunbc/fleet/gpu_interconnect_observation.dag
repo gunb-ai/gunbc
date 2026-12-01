@@ -30,7 +30,7 @@ import std.nat { Nat }
 import extdeps.units.iso8601_calendar { Iso8601UtcInstant, iso8601_utc_instant, iso8601_utc_instant_seconds_between }
 import std.measure { Second, measure_count, second }
 import std.types { Bool, List, NonEmptyStr }
-import std.algebra { string_concat_join }
+import std.host_text { concat_separated }
 import std.optional { Absent, Present }
 import std.measure { Bandwidth, ByteSize, Microsecond, bandwidth, byte_size, microsecond }
 import product.host_identity { HostIdentity, host_identity_eq }
@@ -407,7 +407,7 @@ data srv1_acs_redirection_readings: List<AcsRedirectionReading> = [
 // is recorded as a reading plus a hypothesis (`why NCCL_P2P_DISABLE=1 costs about half the bandwidth...`) rather
 // than as the last word.
 fn nccl_arm_instrument(arm: NonEmptyStr, port: NonEmptyStr, printed: NonEmptyStr) -> NonEmptyStr {
-  string_concat_join(
+  concat_separated(
     fields: [
       "docker run --rm --network host --ipc host --shm-size=2g --device nvidia.com/gpu=GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3 --device nvidia.com/gpu=GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750 -v /home/briansrls/lil:/lil:ro -e ARM=",
       arm as String,
@@ -667,7 +667,7 @@ data srv1_nccl_arm_p2p_disabled: NonEmptyStr = "NCCL_P2P_DISABLE=1" as NonEmptyS
 // them should see exactly one clause change and nothing else. The arm is named the same way the harness named
 // it (-e ARM=...), and the row-level env_arm field carries the shared arm label.
 fn nccl_unloaded_arm_instrument(arm: NonEmptyStr, port: NonEmptyStr, printed: NonEmptyStr) -> NonEmptyStr {
-  string_concat_join(
+  concat_separated(
     fields: [
       "docker run --rm --network host --ipc host --shm-size=2g --device nvidia.com/gpu=GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3 --device nvidia.com/gpu=GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750 -v /home/briansrls/lil:/lil:ro -e ARM=",
       arm as String,

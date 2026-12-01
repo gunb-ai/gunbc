@@ -1,7 +1,8 @@
 module gunbc.auth.github_deployment_environment
 
 import std.types { String, NonEmptyStr, List, Bool, Int }
-import std.algebra { string_concat_join, FreeSemigroup }
+import std.algebra { FreeSemigroup }
+import std.host_text { concat_separated }
 import std.decl_ref { DeclarationRef, declaration_ref_display_key }
 import gunbc.design_ruling { srv15_arrival_reviewer_selected_by_operator }
 import extdeps.github.github { GitHubUser, UserType, User }
@@ -172,7 +173,7 @@ data srv15_arrival_environment_protection: ArrivalEnvironmentProtection = Arriva
 
 data srv15_arrival_protection_standing: EnvironmentProtectionStanding = EnvironmentProtectionUnobserved {
   required: arrival_environment_protection_settings(protection: srv15_arrival_environment_protection),
-  read_obligation: string_concat_join(
+  read_obligation: concat_separated(
     fields: [
       "After creation, GET /repos/gunb-ai/gunbc/environments/", srv15_arrival_environment_name as String,
       " (and its deployment-branch-policy / required-reviewers) must show deployment_branch_policy { protected_branches: false, custom_branch_policies: true } with exactly one branch rule named main in GET .../deployment-branch-policies and a required_reviewers protection rule listing exactly the principal carried by gunbc.design_ruling srv15_arrival_reviewer_selected_by_operator (the operator-selected reviewer, cited there by GitHub user id -- login and numeric id read from that ruling's consumer, gunbc.auth.github_deployment_environment.srv15_arrival_reviewer_decision). The operator applies that in the GitHub environment UI or the API call reproduces it exactly; the workflow file cannot.",

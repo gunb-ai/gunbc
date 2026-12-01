@@ -1,6 +1,6 @@
 module test.claim.compute.remote_build_client_witness
 
-import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
+import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, EpochSecs }
 import std.optional { Present, Absent }
 import std.retry_law { RetryHintNone, retry_hint_from_delta }
 import extdeps.languages.json.emit { serialize_json }
@@ -19,6 +19,7 @@ import extdeps.ssh.session {
   SessionCompleted, SessionOverran, SessionWireInconsistent,
 }
 import std.nat { nat_to_decimal_string }
+import gunbc.compute.compute_seat_term { compute_reservation_term_seconds }
 
 import extdeps.ssh.known_hosts { known_hosts_host_field }
 import std.measure { second, second_count, measure_le }
@@ -29,6 +30,8 @@ import gunbc.compute.remote_build {
   RemoteBuildHeldSnapshot, DeliverHeldSnapshot, DeliverGithubRef, remote_build_execution_requirements,
   HostServed, HostWorkFailed, HostCapacityFull, RemoteBuildAnswered, RemoteBuildNoHostAvailable, RemoteBuildAttempt,
   HostLegOverran, HostOutcomeUnknown, remote_build_answer_moves_on,
+  HostWorkInFlight, HostRefusedRequest, remote_build_pre_seat_budget, remote_build_reattach_opens, remote_build_reattach_reading,
+  ReattachStillRunning, ReattachBehindCapacity, ReattachSettled,
   RemoteBuildHostPin, PinRostered, PinOffRoster, remote_build_host_pin, remote_build_pinned_candidates, remote_build_pin_refusal,
 }
 import gunbc.compute.remote_build_hosts {
@@ -38,7 +41,12 @@ import gunbc.compute.test_run {
   snapshot_commit_tree_args, compute_snapshot_author_name, compute_snapshot_author_email,
 }
 import gunbc.compute.remote_build_client {
-  remote_build_answer_word, remote_build_answer_text, remote_gate_step_outcome,
+  remote_build_answer_word, remote_build_answer_text, remote_gate_step_outcome, ReattachNotOpened,
+  ReattachSettledBy, ReattachWindowSpent, remote_build_reattach_json,
+  RemoteBuildAttachKey, WaitBoundBySeatTerm, WaitBoundByCaller, remote_build_wait_deadline, remote_build_next_resend_admitted,
+  remote_build_caller_deadline, CallerDeadlinePlaced, CallerDeadlineUnplaceable,
+  remote_build_cli_wait_bound, CliWaitUnbounded, CliWaitBounded, CliWaitBoundRefused,
+  remote_build_reattach_window, remote_build_reattach_deadline, remote_build_resend_admitted, remote_build_walk_refusal, ReattachNotSentWithinCallerBound, remote_build_reattach_interval, remote_build_reattach_rounds,
   remote_compile_cli, remote_test_cli, remote_gate_cli,
   GateNoHostAdmitted, GateVerdictOnCode,
   remote_build_probe_leg_kind, remote_build_work_leg_kind, remote_build_work_leg_overrun_detail,
@@ -223,9 +231,9 @@ fn w_run(results: List<RemoteBuildRequestResult>) -> RemoteBuildRun {
 // run that sent nothing is not.
 test fn a_run_is_served_only_when_every_request_was_served() -> Bool {
   let op = RemoteCompileEntry { entry: "dag/x.dag" as FilePath }
-  let served = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostServed { receipt: "{}" } }, deliveries: [] }
-  let failed = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostWorkFailed { receipt: "{}" } }, deliveries: [] }
-  let full = RemoteBuildRequestResult { operation: op, step: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: "srv1" as HostIdentity, answer: HostCapacityFull { detail: "full", retry: RetryHintNone } }] }, deliveries: [] }
+  let served = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostServed { receipt: "{}" } }, deliveries: [], reattach: ReattachNotOpened }
+  let failed = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostWorkFailed { receipt: "{}" } }, deliveries: [], reattach: ReattachNotOpened }
+  let full = RemoteBuildRequestResult { operation: op, step: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: "srv1" as HostIdentity, answer: HostCapacityFull { detail: "full", retry: RetryHintNone } }] }, deliveries: [], reattach: ReattachNotOpened }
   remote_build_run_served(r: w_run(results: [served, served]))
     && !remote_build_run_served(r: w_run(results: [served, failed]))
     && !remote_build_run_served(r: w_run(results: [full]))
@@ -251,7 +259,7 @@ test fn the_capacity_receipt_records_the_retry_allowance() -> Bool {
 // the mixed case that used to exit 0 with the unreadable module only in a note.
 test fn a_selected_module_that_could_not_be_sent_fails_the_run() -> Bool {
   let op = RemoteCompileEntry { entry: "dag/x.dag" as FilePath }
-  let served = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostServed { receipt: "{}" } }, deliveries: [] }
+  let served = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostServed { receipt: "{}" } }, deliveries: [], reattach: ReattachNotOpened }
   let unreadable = RemoteSelectionFailed { note: remote_not_sent_json(label: "//dag/y", reason: "git show could not read the file from the snapshot") }
   let declined = RemoteSelectionDeclined { note: remote_not_sent_json(label: "//dag/z", reason: "not a witness") }
   let sent = RemoteSelectionSent { operation: op }
@@ -624,4 +632,136 @@ test fn an_omitted_host_walks_the_roster_while_an_empty_one_refuses() -> Bool {
       Absent => false
       Present { value: _ } => false
     }
+}
+
+
+// ── THE RE-ATTACH WINDOW (gunbc.design_ruling remote_build_work_outlives_its_client_2026_11_30) ───────
+
+// THE CLIENT'S WHOLE WAIT IS ONE DEADLINE: the seat's term plus the same pre-seat budget the host's start-by bound
+// spends, and a re-send is admitted only while a whole attempt -- its probe leg and its request leg, the one budget
+// an attempt spends -- still fits before it. RED CONTROL: size the window at one request leg (the reading this
+// replaced, where the client's patience WAS the work's term) and the first arm goes red; admit a re-send when only
+// its request leg fits (the first cut of this window) and the last arm goes red -- that re-send's probe could carry
+// it past the deadline, past a bounded caller's timeout or past the lease.
+test fn the_client_waits_one_deadline_the_seat_term_plus_the_pre_seat_budget() -> Bool {
+  let window = second_count(s: remote_build_reattach_window())
+  let leg = second_count(s: remote_build_step_budget()) as Int
+  let deadline = remote_build_reattach_deadline(started: 1000)
+  window == compute_reservation_term_seconds + second_count(s: remote_build_pre_seat_budget())
+    && deadline == 1000 + (window as Int)
+    && remote_build_resend_admitted(now: deadline - leg, deadline: deadline)
+    && !remote_build_resend_admitted(now: deadline - leg + 1, deadline: deadline)
+}
+
+// THE PACE IS TWO COLD RESOLVES, DERIVED, AND THE LOOP IS VISIBLY FINITE. Each re-send costs the host a cold serving
+// resolve for its probe and another for its request, so re-sends are spaced by two of the measured cold answer reads;
+// the loop's bound is the number of such intervals the window holds. RED CONTROL: pace at one cold resolve, or at any
+// literal below two of them, and the first arm goes red; bound the loop by anything the window does not hold and the
+// second does.
+test fn the_resend_pace_is_two_cold_resolves_and_the_loop_is_bounded_by_the_window() -> Bool {
+  let interval = second_count(s: remote_build_reattach_interval())
+  interval == 2 * second_count(s: serving_probe_cold_answer_read)
+    && remote_build_reattach_rounds() * interval <= second_count(s: remote_build_reattach_window())
+    && remote_build_reattach_rounds() > 0
+}
+
+// THE WINDOW OPENS ONLY WHERE THE WORK MAY STILL BE RUNNING, AND IT NEVER CHANGES WHAT THE WALK DOES. An unread request
+// leg and an identity in flight open it; a served answer, a work failure and a refusal the request caused do not.
+// Inside the window a full pool is read as still waiting -- the door admits against the ledger before the provider can
+// see this request's own producer lease -- and counted; outside it a full pool still moves the walk on. RED CONTROL:
+// open the window on HostWorkFailed and a failure is re-sent until the deadline; read capacity-full as settled and
+// the first re-send behind this request's own work ends the wait; make capacity-full final for the walk and a full
+// first host stops the roster: each goes red.
+test fn the_window_opens_only_where_the_work_may_run_and_reads_capacity_full_as_waiting() -> Bool {
+  let full = HostCapacityFull { detail: "full", retry: RetryHintNone }
+  remote_build_reattach_opens(a: HostOutcomeUnknown { detail: "leg overran" })
+    && remote_build_reattach_opens(a: HostWorkInFlight { receipt: "{}" })
+    && !remote_build_reattach_opens(a: HostServed { receipt: "{}" })
+    && !remote_build_reattach_opens(a: HostWorkFailed { receipt: "{}" })
+    && !remote_build_reattach_opens(a: HostRefusedRequest { detail: "bad words" })
+    && !remote_build_reattach_opens(a: full)
+    && match remote_build_reattach_reading(a: full) { ReattachBehindCapacity => true  _ => false }
+    && match remote_build_reattach_reading(a: HostOutcomeUnknown { detail: "leg overran" }) { ReattachStillRunning => true  _ => false }
+    && match remote_build_reattach_reading(a: HostWorkFailed { receipt: "{}" }) { ReattachSettled => true  _ => false }
+    && remote_build_answer_moves_on(a: full)
+}
+
+// THE RECEIPT SHOWS HOW MANY RE-SENDS WERE MADE AND HOW MANY A FULL POOL ANSWERED, so a capacity-full answer read as
+// "still waiting" is never invisible. RED CONTROL: drop either count from the receipt and this goes red.
+test fn the_receipt_counts_resends_and_capacity_full_answers() -> Bool {
+  let settled = serialize_json(v: remote_build_reattach_json(r: ReattachSettledBy { resends: 3, capacity_full: 1 }))
+  let spent = serialize_json(v: remote_build_reattach_json(r: ReattachWindowSpent { resends: 2, capacity_full: 0, bound_by: WaitBoundBySeatTerm, attach: RemoteBuildAttachKey { tree: w_commit(), host: "srv4" as HostIdentity } }))
+  let none_opened = serialize_json(v: remote_build_reattach_json(r: ReattachNotOpened))
+  settled.contains("\"resends\": \"3\"") && settled.contains("\"capacity_full\": \"1\"") && settled.contains("\"window\": \"settled\"")
+    && spent.contains("\"window\": \"spent\"") && spent.contains("\"resends\": \"2\"")
+    && none_opened.contains("\"window\": \"not-opened\"")
+}
+
+// A BOUNDED CALLER ENDS AT ITS OWN BOUND, WITH A RECEIPT. A caller inside a timeout declares how long it may wait;
+// the wait ends at the earlier of that and the seat window, and a re-send is not even planned unless the pace and a
+// whole leg fit first -- so a walk that used its leg budget returns at once, not one pace later. The receipt says
+// the caller's bound ended it and names the tree and host a later call re-sends with. An unbounded caller keeps the
+// whole window, and a caller bound longer than the window does not lengthen it. RED CONTROL: drop the caller from
+// remote_build_wait_deadline (always the seat window) and the first arm goes red -- a bounded CI step would wait
+// past its job timeout and be killed with no receipt; plan the re-send after the pace instead of before and the
+// third arm goes red.
+test fn a_bounded_caller_ends_at_its_bound_with_a_receipt() -> Bool {
+  let started: EpochSecs = 1000
+  let window = second_count(s: remote_build_reattach_window()) as Int
+  let bounded = remote_build_wait_deadline(started: started, caller: Present { value: started + 1740 })
+  let unbounded = remote_build_wait_deadline(started: started, caller: none)
+  let longer = remote_build_wait_deadline(started: started, caller: Present { value: started + window + 1 })
+  let receipt = serialize_json(v: remote_build_reattach_json(r: ReattachWindowSpent { resends: 0, capacity_full: 0, bound_by: bounded.bound_by, attach: RemoteBuildAttachKey { tree: w_commit(), host: "srv3" as HostIdentity } }))
+  bounded.at == started + 1740 && match bounded.bound_by { WaitBoundByCaller => true  _ => false }
+    && unbounded.at == started + window && match unbounded.bound_by { WaitBoundBySeatTerm => true  _ => false }
+    && longer.at == started + window && match longer.bound_by { WaitBoundBySeatTerm => true  _ => false }
+    && !remote_build_next_resend_admitted(now: started + 1500, deadline: bounded.at)
+    && remote_build_next_resend_admitted(now: started + 1500, deadline: unbounded.at)
+    && receipt.contains("\"window\": \"spent\"") && receipt.contains("\"bound_by\": \"caller\"")
+    && receipt.contains(concat("\"attach_tree\": \"", w_commit_hex)) && receipt.contains("\"attach_host\": \"srv3\"")
+}
+
+// A BOUNDED CALLER'S BOUND COVERS THE FIRST SEND. Before an operation is sent at all, one attempt per candidate must
+// fit before the caller's deadline; a caller whose bound cannot hold that is sent nothing and receives a typed
+// receipt saying so, rather than a walk that runs past its bound and is killed. An unbounded caller is never refused
+// here, a bound that holds exactly one attempt per candidate is admitted, and two candidates need two attempts. RED
+// CONTROL: return Absent whenever a caller is present (the reading where the bound capped only the wait after the
+// walk) and the second arm goes red; size the need at one attempt regardless of candidates and the fifth arm does.
+test fn a_caller_bound_too_short_for_one_attempt_sends_nothing_and_says_so() -> Bool {
+  let attempt = second_count(s: remote_build_step_budget()) as Int
+  let unbounded = match remote_build_walk_refusal(now: Present { value: 1000 }, caller: none, candidates: 1) { Absent => true  Present { value: _ } => false }
+  let short = remote_build_walk_refusal(now: Present { value: 1000 }, caller: Present { value: 1000 + 30 }, candidates: 1)
+  let exact = match remote_build_walk_refusal(now: Present { value: 1000 }, caller: Present { value: 1000 + attempt }, candidates: 1) { Absent => true  Present { value: _ } => false }
+  let unclocked = match remote_build_walk_refusal(now: none, caller: Present { value: 5000 }, candidates: 1) { Absent => false  Present { value: _ } => true }
+  let two = match remote_build_walk_refusal(now: Present { value: 1000 }, caller: Present { value: 1000 + attempt }, candidates: 2) { Absent => false  Present { value: _ } => true }
+  match short {
+    Absent => false
+    Present { value: detail } => {
+      let receipt = serialize_json(v: remote_build_reattach_json(r: ReattachNotSentWithinCallerBound { detail: detail }))
+      unbounded
+        && receipt.contains("\"window\": \"not-sent-within-caller-bound\"") && detail.contains("nothing was sent")
+        && exact
+        && unclocked
+        && two
+    }
+  }
+}
+
+// THE CALLER'S BOUND IS NEVER DROPPED. A wait_bound that is not a positive whole number of seconds refuses before any
+// effect, and a declared bound the client cannot place on its clock refuses the run -- either read as "no bound"
+// would be the silent kill the bound exists to prevent. RED CONTROL: read an unparseable bound as unbounded, or an
+// unplaceable one as no deadline, and this goes red.
+test fn a_wait_bound_that_cannot_be_honoured_refuses_rather_than_being_dropped() -> Bool {
+  let refused_zero = match remote_build_cli_wait_bound(text: Present { value: "0" }) { CliWaitBoundRefused { text: _ } => true  _ => false }
+  let refused_word = match remote_build_cli_wait_bound(text: Present { value: "soon" }) { CliWaitBoundRefused { text: _ } => true  _ => false }
+  let refused_negative = match remote_build_cli_wait_bound(text: Present { value: "-60" }) { CliWaitBoundRefused { text: _ } => true  _ => false }
+  let bounded = match remote_build_cli_wait_bound(text: Present { value: "1740" }) { CliWaitBounded { bound } => second_count(s: bound) == 1740  _ => false }
+  let unbounded = match remote_build_cli_wait_bound(text: none) { CliWaitUnbounded => true  _ => false }
+  let unplaceable = match remote_build_caller_deadline(wait_bound: Present { value: second(count: 1740) }, started: none) { CallerDeadlineUnplaceable { detail: _ } => true  _ => false }
+  let placed = match remote_build_caller_deadline(wait_bound: Present { value: second(count: 1740) }, started: Present { value: 1000 }) {
+    CallerDeadlinePlaced { deadline: Present { value: d } } => d == 2740
+    _ => false
+  }
+  let none_declared = match remote_build_caller_deadline(started: none) { CallerDeadlinePlaced { deadline: Absent } => true  _ => false }
+  refused_zero && refused_word && refused_negative && bounded && unbounded && unplaceable && placed && none_declared
 }

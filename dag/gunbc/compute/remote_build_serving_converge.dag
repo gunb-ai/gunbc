@@ -37,8 +37,22 @@ import gunbc.compute.remote_build_serving_setup { serving_toolchain_line_names_c
   serving_passwd_uid, serving_gate_and, serving_account_presence_gate,
   slice_cap_reason_text, serving_deviation_text, serving_membership_groups,
   UserManagerCredential, UserManagerNotRunning, UserManagerRunning, UserManagerRestartStanding, RestartAdmissible,
-  PinnedFileObserved,
+  PinnedFileObserved, ToolchainGuestObserved, ToolchainGuestAbsent, ToolchainGuestDigestMismatch, ToolchainGuestSuperseded,
 }
+import gunbc.compute.toolchain_guest_image {
+  ToolchainGuestRecipeDeclared, ToolchainGuestRecipeUndeclared,
+  toolchain_guest_build_entry, toolchain_guest_build_function, toolchain_guest_build_root_argument,
+  toolchain_guest_built_image_path, toolchain_guest_build_receipt_path, toolchain_guest_receipt_text, toolchain_guest_receipt_of_text,
+  ToolchainGuestReceiptRead, ToolchainGuestReceiptAbsent, ToolchainGuestReceiptUnreadable,
+  toolchain_guest_disk_admission, ToolchainGuestDiskAdmitted, ToolchainGuestDiskShort, ToolchainGuestDiskUnread,
+}
+import gunbc.compute.vm_host_layout { vm_host_root, vm_toolchain_guest_root, vm_toolchain_guest_dir, vm_toolchain_guest_rootfs_path, vm_toolchain_guest_receipt_path }
+import gunbc.compute.vm_host_files { vm_root_owner, vm_mode }
+import gunbc.host.host_disk_observation { host_disk_free_space_argv, host_disk_observation_of_df, DiskObservationRefused }
+import gunbc.cli_invoke { gunbc_run_transport_argv_with_arguments, admit_named_argument, NamedArgumentAdmitted, NamedArgumentNameEmpty, NamedArgumentNameHoldsSeparator }
+import extdeps.tools.fakeroot { fakeroot_command }
+import extdeps.tools.gnu_coreutils { ls_one_per_line_command }
+import std.types { EpochSecs, checked_int_to_epoch_secs }
 import gunbc.fleet.fleet_posix_accounts { FleetOwnedGroup, HostOwnedGroup }
 import extdeps.linux.procfs { procfs_pid_file_path, procfs_status_supplementary_gids }
 import extdeps.linux.etc_group { etc_group_entries, etc_group_entry_named }
@@ -702,6 +716,247 @@ fn serving_leg_user_manager_groups(target: SshTarget, context: FleetSshExecution
   }
 }
 
+// THE TOOLCHAIN GUEST, READ (serving_toolchain_guest_judge). A host with no declared recipe reads nothing. Otherwise:
+// the declared recipe's receipt (a test, then a cat), its image's sha256 only under a present receipt, the recipe
+// directories under the toolchain root, and the host's own clock -- the clock that wrote every installed_at.
+fn serving_leg_toolchain_guest(elevation: ObservationAttempt<Bool, ServingLegFailure>, target: SshTarget, context: FleetSshExecutionContext, d: RemoteBuildServingDesired) -> ToolchainGuestObserved {
+  match d.toolchain_guest {
+    ToolchainGuestRecipeUndeclared { reason } => ToolchainGuestObserved {
+      receipt: ObservationEstablished { observed: none },
+      image_sha256: none,
+      recipes: ObservationEstablished { observed: [] },
+      now: ObservationRefused { cause: ServingLegFailure { item: "toolchain_guest.now", cause: concat("not read: no toolchain guest is declared for this host: ", reason) } },
+    }
+    ToolchainGuestRecipeDeclared { digest } => {
+      let recipe = digest as String
+      let item = concat("toolchain_guest:", recipe)
+      let receipt_path = vm_toolchain_guest_receipt_path(recipe: recipe) as String
+      let present = serving_leg_test(elevation: elevation, item: item, target: target, context: context, probe: test_regular_file_command(path: receipt_path))
+      let root = vm_toolchain_guest_root() as String
+      let root_present = serving_leg_test(elevation: elevation, item: "toolchain_guest.recipes", target: target, context: context, probe: test_directory_command(path: root))
+      ToolchainGuestObserved {
+        receipt: match present {
+          ObservationRefused { cause: c } => ObservationRefused { cause: c }
+          ObservationEstablished { observed: false } => ObservationEstablished { observed: none }
+          ObservationEstablished { observed: true } => match serving_leg_read(item: concat(item, ".receipt"), target: target, context: context, argv: argv_words(command: cat_command(path: receipt_path))) {
+            ObservationRefused { cause: c } => ObservationRefused { cause: c }
+            ObservationEstablished { observed: t } => ObservationEstablished { observed: Present { value: t } }
+          }
+        },
+        image_sha256: match present {
+          ObservationEstablished { observed: true } => Present { value: serving_leg_sha256(item: concat(item, ".sha256"), target: target, context: context, path: vm_toolchain_guest_rootfs_path(recipe: recipe) as String) }
+          _ => none
+        },
+        recipes: match root_present {
+          ObservationRefused { cause: c } => ObservationRefused { cause: c }
+          ObservationEstablished { observed: false } => ObservationEstablished { observed: [] }
+          ObservationEstablished { observed: true } => match serving_leg_read(item: "toolchain_guest.recipes", target: target, context: context, argv: argv_words(command: ls_one_per_line_command(path: root))) {
+            ObservationRefused { cause: c } => ObservationRefused { cause: c }
+            ObservationEstablished { observed: t } => ObservationEstablished { observed: filter(map(split(s: t, delimiter: "\n"), l => trim(s: l)), l => l != "") }
+          }
+        },
+        now: serving_leg_epoch(item: "toolchain_guest.now", target: target, context: context),
+      }
+    }
+  }
+}
+
+fn serving_leg_epoch(item: String, target: SshTarget, context: FleetSshExecutionContext) -> ObservationAttempt<EpochSecs, ServingLegFailure> {
+  match converge_host_epoch_seconds(target: target, context: context) {
+    Absent => ObservationRefused { cause: ServingLegFailure { item: item, cause: "the host clock did not answer epoch seconds" } }
+    Present { value: n } => match checked_int_to_epoch_secs(n: n) {
+      Absent => ObservationRefused { cause: ServingLegFailure { item: item, cause: concat("the host clock answered ", to_string(n)) } }
+      Present { value: e } => ObservationEstablished { observed: e }
+    }
+  }
+}
+
+// THE BUILD ROOT, under the serving account's own scratch root: the account writes it, and it is removed before the
+// build and after it on every outcome, so a failed or overrun build leaves no tree behind.
+fn converge_toolchain_guest_build_root(d: RemoteBuildServingDesired) -> String {
+  concat(d.scratch_root_dir, "/toolchain-guest-build")
+}
+
+// THE FREE SPACE, BEFORE ANYTHING IS FETCHED: the build root's filesystem and the install root's, each against the
+// declared peak (gunbc.compute.toolchain_guest_image toolchain_guest_build_peak). Absent is admitted.
+//
+// EACH ROOT IS READ BY THE PRINCIPAL THAT WRITES IT. The build root is under the serving account's own scratch root,
+// inside a home the converge's ssh principal may not traverse -- srv4's first converge stopped there,
+// `df: .../compute: Permission denied` -- and the build that fills it runs as the serving account
+// (converge_toolchain_guest_run), so its free space is read on that same route (converge_as_user_argv): a df that
+// cannot see the tree the build will write has not measured what the build needs. The install root is under
+// gunbc.compute.vm_host_layout vm_host_root, root-owned and world-traversable, and is written by the elevated install
+// (converge_toolchain_guest_install), so the ssh principal reads it as it reads the rest of that layout.
+type ToolchainGuestDiskRead {
+  path: String
+  argv: List<String>
+}
+
+fn converge_toolchain_guest_disk_reads(d: RemoteBuildServingDesired) -> List<ToolchainGuestDiskRead> {
+  [
+    ToolchainGuestDiskRead { path: d.scratch_root_dir, argv: converge_as_user_argv(account: d.account_name, argv: host_disk_free_space_argv(path: d.scratch_root_dir)) },
+    ToolchainGuestDiskRead { path: vm_host_root as String, argv: host_disk_free_space_argv(path: vm_host_root as String) },
+  ]
+}
+
+fn converge_toolchain_guest_disk(target: SshTarget, context: FleetSshExecutionContext, read: ToolchainGuestDiskRead) -> String? {
+  let path = read.path
+  let observed = match typed_argv_exec_over_fleet_ssh_posix(kind: ProbeLeg, target: target, context: context, argv: read.argv) {
+    TypedArgvExecRefused { reason: r } => DiskObservationRefused { detail: concat("df refused before exec: ", r) as NonEmptyStr }
+    TypedArgvExecOverran { deadline: dl } => DiskObservationRefused { detail: concat("df ", typed_argv_exec_overran_reason(leg_hint: "toolchain guest free space", deadline: dl)) as NonEmptyStr }
+    TypedArgvExecConverged { result: r } => host_disk_observation_of_df(exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr, observed_on: path as NonEmptyStr)
+  }
+  match toolchain_guest_disk_admission(path: path, observed: observed) {
+    ToolchainGuestDiskAdmitted => none
+    ToolchainGuestDiskShort { path: p, available, needed } => Present { value: join(["ToolchainGuestDiskShort: ", p, " has ", to_string(byte_size_count(b: available)), " bytes available, the build's declared peak is ", to_string(byte_size_count(b: needed))], "") }
+    ToolchainGuestDiskUnread { path: p, detail } => Present { value: join(["ToolchainGuestDiskUnread: ", p, ": ", detail], "") }
+  }
+}
+
+fn converge_as_user_step(target: SshTarget, context: FleetSshExecutionContext, d: RemoteBuildServingDesired, command: ArgvCommand) -> ConvergeStep {
+  converge_exec_step(outcome: converge_as_user_outcome(kind: ProvisioningLeg, target: target, context: context, account: d.account_name, argv: argv_words(command: command)))
+}
+
+// BUILD, INSTALL, RECEIPT, with the build root removed before and after. A failure to remove it after is reported
+// beside whatever the build did, never dropped.
+fn converge_build_toolchain_guest(target: SshTarget, context: FleetSshExecutionContext, d: RemoteBuildServingDesired, recipe: String) -> ConvergeStep {
+  let root = converge_toolchain_guest_build_root(d: d)
+  match converge_as_user_step(target: target, context: context, d: d, command: rm_recursive_force_command(path: root)) {
+    StepFailed { cause: c } => StepFailed { cause: concat("removing a previous toolchain guest build root: ", c) }
+    StepDone => {
+      let built = converge_toolchain_guest_admitted(target: target, context: context, d: d, recipe: recipe, root: root)
+      match converge_as_user_step(target: target, context: context, d: d, command: rm_recursive_force_command(path: root)) {
+        StepDone => built
+        StepFailed { cause: c } => match built {
+          StepDone => StepFailed { cause: join(["toolchain guest ", recipe, " installed, but removing its build root ", root, " failed: ", c], "") }
+          StepFailed { cause: b } => StepFailed { cause: join([b, "; and removing the build root ", root, " failed: ", c], "") }
+        }
+      }
+    }
+  }
+}
+
+fn converge_toolchain_guest_admitted(target: SshTarget, context: FleetSshExecutionContext, d: RemoteBuildServingDesired, recipe: String, root: String) -> ConvergeStep {
+  match fold(converge_toolchain_guest_disk_reads(d: d), init: none, f: (acc, read) => match acc {
+    Present { value: _ } => acc
+    Absent => converge_toolchain_guest_disk(target: target, context: context, read: read)
+  }) {
+    Present { value: c } => StepFailed { cause: c }
+    Absent => match admit_named_argument(name: toolchain_guest_build_root_argument, value: root) {
+      NamedArgumentNameEmpty => StepFailed { cause: "the build entry's root argument has an empty name" }
+      NamedArgumentNameHoldsSeparator { name: n } => StepFailed { cause: concat("the build entry's root argument name holds a separator: ", n) }
+      NamedArgumentAdmitted { argument } => match converge_toolchain_guest_run(target: target, context: context, d: d, run_argv: concat([d.serve_binary], gunbc_run_transport_argv_with_arguments(
+          source_roots: [concat(d.checkout_dir, "/dag"), concat(d.checkout_dir, "/src/v2")],
+          entry: join([d.checkout_dir, "/", toolchain_guest_build_entry], ""),
+          function: toolchain_guest_build_function,
+          arguments: [argument],
+        ))) {
+        StepFailed { cause: c } => StepFailed { cause: c }
+        StepDone => converge_toolchain_guest_install(target: target, context: context, d: d, recipe: recipe, root: root)
+      }
+    }
+  }
+}
+
+// The build as the serving account, under fakeroot, in its capped slice with its session bus, started in its checkout.
+fn converge_toolchain_guest_run(target: SshTarget, context: FleetSshExecutionContext, d: RemoteBuildServingDesired, run_argv: List<String>) -> ConvergeStep {
+  match converge_resolve_serving_session(target: target, context: context, d: d) {
+    ServingSessionAccountUnread { cause: c } => StepFailed { cause: concat("the serving account could not be re-read, so the toolchain guest build cannot be placed in its capped slice: ", c) }
+    ServingSessionUidUnknown => StepFailed { cause: "the serving account's uid is not in the re-read passwd, so the toolchain guest build cannot be placed in its user session" }
+    ServingSessionEstablished { runtime_dir } => match gunbc_user_work_scope_command(properties: [], command_argv: argv_words(command: fakeroot_command(command: run_argv))) {
+      SystemdRunCommandRefused { cause: c } => StepFailed { cause: concat("the toolchain guest build could not be wrapped into the capped slice: ", systemd_run_option_words_refused_cause_detail(cause: c)) }
+      SystemdRunCommandReady { command: scoped } => match converge_as_user_outcome(kind: ProvisioningLeg, target: target, context: context, account: d.account_name,
+          argv: argv_words(command: env_prefixed_command_in(directory: d.checkout_dir, bindings: user_session_launcher_env(runtime_dir: runtime_dir), command: scoped))) {
+        TypedArgvExecRefused { reason: r } => StepFailed { cause: concat("the toolchain guest build was refused before it executed: ", r) }
+        TypedArgvExecOverran { deadline: dl } => StepFailed { cause: concat("the toolchain guest build ", typed_argv_exec_overran_reason(leg_hint: "toolchain guest build", deadline: dl)) }
+        TypedArgvExecConverged { result: r } => if r.exit_code != 0 {
+          StepFailed { cause: join(["the toolchain guest build exited ", to_string(r.exit_code), ": ", trim(r.stderr)], "") }
+        } else { StepDone }
+      }
+    }
+  }
+}
+
+// INSTALL WHAT THE BUILD'S RECEIPT NAMES, and only if it names this recipe: the host computed the recipe from its own
+// checkout, so a receipt naming another one is a checkout that disagrees with the converge, refused before install.
+fn converge_toolchain_guest_install(target: SshTarget, context: FleetSshExecutionContext, d: RemoteBuildServingDesired, recipe: String, root: String) -> ConvergeStep {
+  match serving_leg_read(item: "toolchain_guest.build_receipt", target: target, context: context, argv: converge_as_user_argv(account: d.account_name, argv: argv_words(command: cat_command(path: toolchain_guest_build_receipt_path(root: root))))) {
+    ObservationRefused { cause: c } => StepFailed { cause: concat("the build's receipt could not be read: ", c.cause) }
+    ObservationEstablished { observed: text } => match toolchain_guest_receipt_of_text(text: text) {
+      ToolchainGuestReceiptAbsent => StepFailed { cause: "the build wrote no receipt" }
+      ToolchainGuestReceiptUnreadable { reason } => StepFailed { cause: concat("the build's receipt does not parse: ", reason) }
+      ToolchainGuestReceiptRead { receipt } =>
+        if receipt.recipe != recipe {
+          StepFailed { cause: join(["the host built recipe ", receipt.recipe, ", not the declared ", recipe, "; its checkout disagrees with the converge, so nothing is installed"], "") }
+        } else {
+          match vm_mode(octal: "0755") {
+            Absent => StepFailed { cause: "the declared 0755 mode does not parse" }
+            Present { value: m755 } => match vm_mode(octal: "0644") {
+              Absent => StepFailed { cause: "the declared 0644 mode does not parse" }
+              Present { value: m644 } => {
+                let dirs = fold([vm_toolchain_guest_root() as String, vm_toolchain_guest_dir(recipe: recipe) as String], init: StepDone, f: (step, dir) => match step {
+                  StepFailed { cause: c } => StepFailed { cause: c }
+                  StepDone => converge_sudo(kind: ProvisioningLeg, target: target, context: context, argv: sudo_elevate_argv(command: argv_words(command: install_directory_owned_argv_command(mode: m755, owner: vm_root_owner(), group: vm_root_owner(), path: dir))))
+                })
+                match dirs {
+                  StepFailed { cause: c } => StepFailed { cause: concat("toolchain guest directory: ", c) }
+                  StepDone => match converge_sudo(kind: ProvisioningLeg, target: target, context: context, argv: sudo_elevate_argv(command: coreutils_install_file_owned_argv(mode: file_mode_octal(mode: m644) as NonEmptyStr, owner: vm_root_owner(), group: vm_root_owner(), source: toolchain_guest_built_image_path(root: root), dest: vm_toolchain_guest_rootfs_path(recipe: recipe) as String))) {
+                    StepFailed { cause: c } => StepFailed { cause: concat("toolchain guest image install: ", c) }
+                    StepDone => match converge_pinned_digest_step(what: concat("toolchain guest ", recipe), read: serving_leg_sha256(item: concat("toolchain_guest:", recipe, ".sha256"), target: target, context: context, path: vm_toolchain_guest_rootfs_path(recipe: recipe) as String), want: receipt.sha256) {
+                      StepFailed { cause: c } => StepFailed { cause: c }
+                      StepDone => match serving_leg_epoch(item: "toolchain_guest.installed_at", target: target, context: context) {
+                        ObservationRefused { cause: c } => StepFailed { cause: concat("the install instant could not be read off the host: ", c.cause) }
+                        ObservationEstablished { observed: now } => converge_install_toolchain_guest_receipt(target: target, context: context, recipe: recipe, sha256: receipt.sha256, installed_at: now, mode: m644)
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+    }
+  }
+}
+
+// THE INSTALL RECEIPT, written last: the image is in place and verified before its receipt names it, so a receipt is
+// never provenance for bytes that did not land. Read back by the reader the observe uses.
+data converge_toolchain_guest_receipt_staging_local: String = "target/gunbc-toolchain-guest-receipt.upload"
+
+fn converge_install_toolchain_guest_receipt(target: SshTarget, context: FleetSshExecutionContext, recipe: String, sha256: String, installed_at: EpochSecs, mode: FileMode) -> ConvergeStep {
+  let content = toolchain_guest_receipt_text(recipe: recipe, sha256: sha256, installed_at: Present { value: installed_at })
+  let path = vm_toolchain_guest_receipt_path(recipe: recipe) as String
+  let local_write = Filesystem.Write(path: converge_toolchain_guest_receipt_staging_local, content: content)
+  if local_write.success == false {
+    StepFailed { cause: join(["local staging write of ", converge_toolchain_guest_receipt_staging_local, " failed: ", local_write.error], "") }
+  } else {
+    match converge_private_stage_dir(target: target, context: context) {
+      StageFailed { cause: c } => StepFailed { cause: c }
+      StageReady { dir: stage } => {
+        let remote_staging = concat(stage, "/receipt.upload")
+        let installed = match converge_upload(target: target, context: context, local_path: converge_toolchain_guest_receipt_staging_local as NonEmptyStr, remote_path: remote_staging as NonEmptyStr) {
+          StepFailed { cause: c } => StepFailed { cause: c }
+          StepDone => match converge_sudo(kind: ProvisioningLeg, target: target, context: context, argv: sudo_elevate_argv(command: coreutils_install_file_owned_argv(mode: file_mode_octal(mode: mode) as NonEmptyStr, owner: vm_root_owner(), group: vm_root_owner(), source: remote_staging, dest: path))) {
+            StepFailed { cause: c } => StepFailed { cause: concat("toolchain guest receipt install: ", c) }
+            StepDone => match serving_leg_read(item: "toolchain_guest.receipt", target: target, context: context, argv: argv_words(command: cat_command(path: path))) {
+              ObservationRefused { cause: c } => StepFailed { cause: concat("the installed receipt could not be read back: ", c.cause) }
+              ObservationEstablished { observed: t } => if t == content { StepDone } else { StepFailed { cause: "the installed receipt read back different from the receipt written" } }
+            }
+          }
+        }
+        let cleanup = converge_exec_step(outcome: typed_argv_exec_over_fleet_ssh_posix(kind: ProvisioningLeg, target: target, context: context, argv: argv_words(command: rm_recursive_force_command(path: stage))))
+        match installed {
+          StepFailed { cause: c } => StepFailed { cause: c }
+          StepDone => match cleanup {
+            StepDone => StepDone
+            StepFailed { cause: c } => StepFailed { cause: join(["the toolchain guest receipt installed, but removing its staging directory ", stage, " failed: ", c], "") }
+          }
+        }
+      }
+    }
+  }
+}
+
 // The pinned-file write for a deviation's path: the desired row at that path. Absent, wrong bytes and wrong
 // mode share one remedy, because the install rewrites bytes and mode together.
 fn converge_pinned_file_write(acc: ConvergeDraft, d: RemoteBuildServingDesired, path: FilePath) -> ConvergeDraft {
@@ -1025,6 +1280,7 @@ fn observe_host_reads(target: SshTarget, context: FleetSshExecutionContext, d: R
     target_arch: serving_leg_arch(item: "host.arch", target: target, context: context),
     ledger_rows: map(d.ledger_dirs, t => serving_ledger_row_read(target: target, context: context, t: t)),
     pinned_files: map(d.pinned_files, f => serving_leg_pinned_file(elevation: elevation, target: target, context: context, f: f)),
+    toolchain_guest: serving_leg_toolchain_guest(elevation: elevation, target: target, context: context, d: d),
   )
   ServingObservedView { desired: d, observed: o }
 }
@@ -1218,6 +1474,14 @@ type ConvergeAction =
   // the ONE host-architecture authority (the per-host Architecture row on gunbc.fabric.fabric_executor_class,
   // keyed on HostIdentity), never a flag on the host and never inferred from the host-read arch alone.
   | BuildServeBinary { checkout_dir: String, revision: String, package: String, bin: String, target_dir: String, install_path: String }
+  // THE COMPUTE TOOLCHAIN GUEST of a recipe (gunbc.compute.toolchain_guest_image), BUILT ON THE HOST from pinned
+  // inputs: the serve binary runs the build entry from the host's own checkout as the serving account, under fakeroot,
+  // in the capped slice, in a build root under its scratch root; the image is installed root-owned under the recipe's
+  // directory (gunbc.compute.vm_host_layout) with its receipt, which records the install instant. No CI run and no
+  // artifact store is consulted: every input is pinned upstream.
+  | BuildToolchainGuest { recipe: String }
+  // An older recipe's directory, removed once the lease law says nothing can reference it.
+  | RemoveToolchainGuest { recipe: String }
   | EnsureLedgerDirectory { path: String, owner_user: String, owner_group: String, mode: FileMode }
   // Put the serving account's user manager into its lingering state, immediately before the slice install:
   // the slice's cgroup only persists under a live user manager (an empty user slice under a non-lingering
@@ -1563,6 +1827,11 @@ fn converge_kind_rank(a: ConvergeAction) -> Int {
     // binary depends on); the executor's stop-at-first-failure means it is written only once the
     // binary itself has landed -- never provenance for a binary that failed to install.
     RecordServeIdentity { install_path: _, revision: _, sha256: _ } => 10
+    // The build runs the serve binary from the checkout in the capped slice, so it follows the checkout (5), the
+    // slice (8) and the binary (9, 10); the VM host root it installs under is the pinned files' (8).
+    BuildToolchainGuest { recipe: _ } => 11
+    // Removal follows the build: a pass that installs the declared recipe never removes before it lands.
+    RemoveToolchainGuest { recipe: _ } => 12
   }
 }
 
@@ -1586,6 +1855,8 @@ fn converge_action_key(a: ConvergeAction) -> String {
     // (native build XOR upload), and if both were ever drafted on one path the dedup collapses them.
     BuildServeBinary { checkout_dir: _, revision: _, package: _, bin: _, target_dir: _, install_path: i } => concat("binary:", i)
     RecordServeIdentity { install_path: i, revision: _, sha256: _ } => concat("identity:", i)
+    BuildToolchainGuest { recipe: r } => concat("toolchain_guest:", r)
+    RemoveToolchainGuest { recipe: r } => concat("toolchain_guest_remove:", r)
   }
 }
 
@@ -1654,6 +1925,9 @@ fn converge_step(acc: ConvergeDraft, d: RemoteBuildServingDesired, pin: ServingP
     PinnedFileAbsent { path } => converge_pinned_file_write(acc, d, path)
     PinnedFileDigestMismatch { path, observed: _ } => converge_pinned_file_write(acc, d, path)
     PinnedFileModeMismatch { path, declared: _, observed: _ } => converge_pinned_file_write(acc, d, path)
+    ToolchainGuestAbsent { recipe } => ConvergeDraft { writes: concat([BuildToolchainGuest { recipe: recipe }], acc.writes), unhandled: acc.unhandled }
+    ToolchainGuestDigestMismatch { recipe, observed: _ } => ConvergeDraft { writes: concat([BuildToolchainGuest { recipe: recipe }], acc.writes), unhandled: acc.unhandled }
+    ToolchainGuestSuperseded { recipe } => ConvergeDraft { writes: concat([RemoveToolchainGuest { recipe: recipe }], acc.writes), unhandled: acc.unhandled }
     GroupMembersUndeclared { group: _, members: _ } => converge_draft_unhandled(acc, serving_deviation_item(dev: dev))
     HostGroupAbsent { name: _ } => converge_draft_unhandled(acc, serving_deviation_item(dev: dev))
     KvmUnreachableFromWorkUnit { account_name: _ } => converge_draft_unhandled(acc, serving_deviation_text(dev: dev))
@@ -2448,6 +2722,8 @@ fn converge_run_write(target: SshTarget, context: FleetSshExecutionContext, d: R
     // The native-build leg: build the pinned revision on the host inside the capped slice, install the
     // produced binary, and record its identity from the sha read back off the host (not the executor pin).
     BuildServeBinary { checkout_dir: cd, revision: rev, package: pkg, bin: bn, target_dir: td, install_path: ip } => converge_build_serve_binary(target: target, context: context, d: d, owner: d.account_name, group: d.account_group_name, mode: d.serve_binary_mode, checkout_dir: cd, revision: rev, package: pkg, bin: bn, target_dir: td, install_path: ip)
+    BuildToolchainGuest { recipe: r } => converge_build_toolchain_guest(target: target, context: context, d: d, recipe: r)
+    RemoveToolchainGuest { recipe: r } => converge_sudo(kind: ProvisioningLeg, target: target, context: context, argv: sudo_elevate_argv(command: argv_words(command: rm_recursive_force_command(path: vm_toolchain_guest_dir(recipe: r) as String))))
     EnsureLedgerDirectory { path: p, owner_user: ou, owner_group: og, mode: mo } => converge_sudo(kind: ProvisioningLeg, target: target, context: context, argv: sudo_elevate_argv(command: argv_words(command: install_directory_owned_argv_command(mode: mo, owner: ou as NonEmptyStr, group: og as NonEmptyStr, path: p))))
   })
 }

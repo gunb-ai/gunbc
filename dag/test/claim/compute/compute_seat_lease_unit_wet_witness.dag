@@ -3,7 +3,13 @@ module test.claim.compute.compute_seat_lease_unit_wet_witness
 import extdeps.shell
 import std.types { Bool, Int, NonEmptyStr, String, FilePath, EpochSecs, List }
 import std.measure { Kibibyte, kibibyte, kibibyte_count, second, second_count }
-import std.algebra { trim }
+import std.algebra { trim, string_contains }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.systemd.journalctl { journalctl_user_unit_tail_argv }
+import gunbc.systemd_unit_names { compute_unit_name }
+import gunbc.target_invocation { ClaimDidNotHold, ClaimUnobserved, claim_route_verdict_exit }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import extdeps.linux.cgroup_v2 { cgroup_v2_mount_point, cgroup_v2_events_path, CgroupEventsDecoded, CgroupEventsUnparseable, decode_cgroup_events_populated }
 import std.optional { Present, Absent }
 import gunbc.deployment_risk { deployment_id }
 import gunbc.host.host_layout { srv1_host_layout }
@@ -95,6 +101,10 @@ type LeasedRun
   | LeasedRunNotSubmitted { why: String }
 
 fn submit_with_bound(root: String, identity: String, bound: ComputeUnitLeaseBound, argv: List<String>) -> LeasedRun {
+  submit_with_bound_granted(root: root, identity: identity, bound: bound, argv: argv, granted: kibibyte(count: 262144))
+}
+
+fn submit_with_bound_granted(root: String, identity: String, bound: ComputeUnitLeaseBound, argv: List<String>, granted: Kibibyte) -> LeasedRun {
   let instance = instance_at(root: root)
   match compute_launching_user_runtime_dir() {
     Absent => LeasedRunNotSubmitted { why: "no /run/user/<uid>" }
@@ -105,13 +115,13 @@ fn submit_with_bound(root: String, identity: String, bound: ComputeUnitLeaseBoun
           match compute_run_unit_submit(
             systemd_run: systemd_run_of(instance: instance), standing: standing_of(instance: instance, root: root),
             layout: layout_at(root: root, identity: identity), identity_hex: identity, argv: argv, env: [], launcher_env: [],
-            granted: kibibyte(count: 262144), user_runtime_dir: runtime_dir, path_virtualization: NoPathVirtualization,
+            granted: granted, user_runtime_dir: runtime_dir, path_virtualization: NoPathVirtualization,
             properties: properties, setenv: setenv, lease: Present { value: bound },
           ) {
             ComputeUnitRunExecuted { run } => match run.exec {
               ComputeExecOk { stdout: _, stderr: _ } => LeasedRunEnded { outcome: none, ran_ok: true }
               ComputeExecFailed { exit_code, stdout: _, stderr: _ } => LeasedRunEnded {
-                outcome: Present { value: compute_failed_unit_outcome(summary: run.summary, identity: identity, exit_code: exit_code, op: lease_op, granted: kibibyte(count: 262144), grant_was_ceiling: false, log_path: "", lease: run.lease, ended_at: run.ended_at) },
+                outcome: Present { value: compute_failed_unit_outcome(summary: run.summary, identity: identity, exit_code: exit_code, op: lease_op, granted: granted, grant_was_ceiling: false, log_path: "", lease: run.lease, ended_at: run.ended_at) },
                 ran_ok: false,
               }
             }
@@ -253,4 +263,199 @@ test fn a_unit_that_ignores_sigterm_is_gone_by_the_ledger_expiry_its_timeouts_gi
   }
   let removed = shell.Remove.RecursiveForce(path: root)
   ok && removed.success
+}
+
+// (4) A TREE ON THE THREADS-ONLY KILL PATH IS GONE FROM ITS CGROUP BY THE LEDGER EXPIRY. The fence the build pool's
+// FencedResource law rests on (gunbc.compute.host_capacity compute_build_release_law) is read here on the resource,
+// the unit's own cgroup, at the instant the ledger frees the charge -- not from the manager's account of the stop.
+//
+// THE PATH. On systemd 255.4 (Ubuntu noble; srv2 and srv4 at 2026-11-30) the manager's SIGKILL pass reads
+// cgroup.threads after cgroup.procs and pidfd_open() refuses a non-leader thread ID with EINVAL (Linux < 6.9), so the
+// unit is declared failed while tasks are still exiting in its cgroup (gunbc.compute.unit_bounds, the stop-sequence
+// annotation). The pass meets that state when cgroup.procs is empty but cgroup.threads is not: every process of the
+// unit has all its threads exiting, and a non-leader thread is still in exit teardown. The tree is built to be in
+// exactly that state when the manager's final passes run: the main process (cargo-shaped) dies on SIGTERM at once,
+// and each of its two children has already exited its thread-group leader (pthread_exit) and keeps a worker thread
+// holding a large touched heap, so on SIGTERM the child leaves cgroup.procs immediately and its worker stays in
+// cgroup.threads for the whole heap teardown.
+//
+// THE PATH IS FORCED BY A TIMING RATIO, NOT BY CONSTRUCTION, AND THE CLAIM SAYS SO RATHER THAN HIDING IT. The
+// children's teardown (two 640 MiB heaps; 120-430 ms in the srv2 reproduction for smaller and larger heaps) must
+// outlast the manager's reaction to the main process's exit (under a millisecond in the same runs). No unprivileged
+// construction holds a task in exit for a bounded, guaranteed time, so the route is ASSERTED, not assumed: the claim
+// requires the manager's own record of this unit's threads-pass refusal ("Failed to kill control group ...
+// Invalid argument") in the user journal. A run that misses the path is NO OBSERVATION (UNOBSERVED, exit 2): it
+// exercised a different stop and says nothing about this one, so it is neither a pass nor a red. On a systemd carrying 8783355fd984 (v256, v255.8, or an Ubuntu backport) the line disappears and this claim
+// goes red: that is the next-rung trigger of
+// gunbc.recurring_failure_mode.an_eviction_fence_is_asserted_from_the_managers_report_and_not_checked_on_the_resource
+// firing, and the claim is then rewritten to the ordinary stop, not deleted.
+//
+// THE THREE ANSWERS, so that a red means the fence broke and a miss reads as a miss:
+// - DID-NOT-HOLD (exit 1): the cgroup the tree recorded is still populated at the ledger expiry the unit's timeouts
+//   give. That is the fence broken on whatever route the stop took, so it is a red without asking which route.
+// - UNOBSERVED (exit 2): the fixture could not be set up (program write, clock, bound, the tree's cgroup record),
+//   or the cgroup was empty at the expiry but the run did not reach the subject -- the tree's shape was not built,
+//   the stop's reason was not expiry while running, or the manager's EINVAL record for this unit is absent.
+// - HELD (exit 0): the shape was built, the stop was the expiry while running, the manager took the threads-only
+//   path, and the cgroup was empty or removed at the expiry.
+// The fixture root's removal failing is also UNOBSERVED unless the fence already broke, which it does not mask.
+// The children's standard streams are /dev/null so that a child the stop leaves alive does not hold the launcher's
+// output open: with them inherited, a run under the RED below never returns from the launcher's wait and reaches no
+// verdict at all, which was observed and is a hang rather than a red.
+// RED (mutation, run against this head): gunbc.compute.unit_bounds compute_kill_mode_value answering
+// KillModeProcess -- the stop signals the main process alone, the children are never signalled, no kill pass runs
+// over the cgroup, and the cgroup is still populated at the expiry, which is DID-NOT-HOLD with no route asked
+// (the threads-only path cannot occur under that kill mode). A red run kills what it left with SIGKILL to each
+// PID in cgroup.procs: a write to cgroup.kill was observed on srv2 (Linux 6.8) to leave a python process whose leader
+// thread had exited still alive, while kill(2) to the same PID ended it; the cause is not established.
+data threads_only_tree_program: String = join([
+  "import ctypes, os, sys, threading, time, subprocess",
+  "root = sys.argv[1]",
+  "if len(sys.argv) > 2:",
+  "    def work():",
+  "        blob = bytes(range(256)) * 2621440",
+  "        open(os.path.join(root, 'ready-' + sys.argv[2]), 'w').close()",
+  "        while True: time.sleep(1)",
+  "    threading.Thread(target=work).start()",
+  "    time.sleep(0.3)",
+  "    ctypes.CDLL(None).pthread_exit(None)",
+  "open(os.path.join(root, 'cgroup.txt'), 'w').write(open('/proc/self/cgroup').read())",
+  "for i in range(2): subprocess.Popen([sys.executable, '-I', sys.argv[0], root, str(i)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)",
+  "while True: time.sleep(1)",
+  "",
+], "\n")
+
+// The grant the tree runs under: the two heaps plus three interpreters, with room.
+data threads_only_tree_grant: Kibibyte = kibibyte(count: 2097152)
+
+// The manager's own words for the threads-pass refusal, from systemd 255 src/core/unit.c unit_kill_context.
+data threads_only_kill_refusal_line: String = "Failed to kill control group"
+data threads_only_kill_refusal_errno: String = "Invalid argument"
+
+// The cgroup the tree recorded, as its path under the v2 mount: `0::<path>` is the unified-hierarchy line of
+// /proc/self/cgroup. Anything else is no recording.
+fn recorded_cgroup_dir(root: String) -> String? {
+  let read = Filesystem.Read(path: join([root, "/cgroup.txt"], ""))
+  let line = trim(s: read.content)
+  if read.success && starts_with(s: line, prefix: "0::/") {
+    Present { value: join([cgroup_v2_mount_point as String, substring(s: line, start: length("0::"), end: length(line))], "") }
+  } else { none }
+}
+
+// Empty means the kernel answers populated 0, or the directory is gone (the manager removes it only once empty).
+fn cgroup_dir_empty(dir: String) -> Bool {
+  let events = linux.CgroupV2.ReadEvents(events_path: cgroup_v2_events_path(cgroup_path: dir as NonEmptyStr))
+  if events.success {
+    match decode_cgroup_events_populated(body: events.value) {
+      CgroupEventsDecoded { populated: p } => !p
+      CgroupEventsUnparseable { cause: _ } => false
+    }
+  } else { !Filesystem.List(path: dir).success }
+}
+
+// A red run's sweep: SIGKILL to every PID the cgroup lists. Answers whether the kill could be sent.
+fn sweep_cgroup(root: String, dir: String) -> Bool {
+  let listed = Filesystem.Read(path: join([dir, "/cgroup.procs"], ""))
+  let pids = filter(split(s: trim(s: listed.content), delimiter: "\n"), p => p != "")
+  listed.success && match compute_exec(program: "/bin/kill", workdir: root, args: concat(["-KILL"], pids)) {
+    ComputeExecOk { stdout: _, stderr: _ } => true
+    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+  }
+}
+
+fn sleep_until(root: String, instant: EpochSecs) -> Bool {
+  match now_epoch_seconds() {
+    Absent => false
+    Present { value: now } => if now >= instant { true } else {
+      match compute_exec(program: "/bin/sleep", workdir: root, args: [to_string(value: instant - now)]) {
+        ComputeExecOk { stdout: _, stderr: _ } => true
+        ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+      }
+    }
+  }
+}
+
+// THE ROUTE, READ FROM THE MANAGER THAT TOOK IT: this unit's user-journal entries under this uid
+// (extdeps.systemd.journalctl journalctl_user_unit_tail_argv) carry the threads-pass refusal.
+fn unit_took_the_threads_only_path(root: String, identity: String) -> Bool {
+  match compute_exec(program: "/usr/bin/id", workdir: root, args: ["-u"]) {
+    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+    ComputeExecOk { stdout: uid_text, stderr: _ } => match parse_int(s: trim(s: uid_text)) {
+      Absent => false
+      Present { value: uid } => {
+        let argv = journalctl_user_unit_tail_argv(unit: compute_unit_name(identity_hex: identity), uid: uid, lines: 200)
+        match first(argv) {
+          Absent => false
+          Present { value: program } => match compute_exec(program: program, workdir: root, args: skip(xs: argv, n: 1)) {
+            ComputeExecOk { stdout: log, stderr: _ } =>
+              any(split(s: log, delimiter: "\n"), l => string_contains(s: l, pattern: threads_only_kill_refusal_line) && string_contains(s: l, pattern: threads_only_kill_refusal_errno))
+            ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+          }
+        }
+      }
+    }
+  }
+}
+
+fn threads_only_unobserved(reason: String) -> ProcessExit {
+  ExitFailure { code: claim_route_verdict_exit(v: ClaimUnobserved), reason: reason }
+}
+
+// The verdict once the tree ran: the fence first (a populated cgroup is a red on any route), then the route.
+fn threads_only_verdict(root: String, identity: String, ledger_expiry: EpochSecs, expired_while_running: Bool) -> ProcessExit {
+  let shaped = marker_exists(root: root, name: "ready-0") && marker_exists(root: root, name: "ready-1")
+  match recorded_cgroup_dir(root: root) {
+    Absent => threads_only_unobserved(reason: "the tree recorded no cgroup")
+    Present { value: dir } => if !sleep_until(root: root, instant: ledger_expiry + 1) {
+      threads_only_unobserved(reason: "could not wait for the ledger expiry")
+    } else if !cgroup_dir_empty(dir: dir) {
+      let swept = sweep_cgroup(root: root, dir: dir)
+      ExitFailure {
+        code: claim_route_verdict_exit(v: ClaimDidNotHold),
+        reason: join(["the cgroup ", dir, " is still populated at the ledger expiry", if swept { "; swept" } else { "; the sweep could not be sent" }], ""),
+      }
+    } else if !shaped {
+      threads_only_unobserved(reason: "the tree's children did not reach their worker")
+    } else if !expired_while_running {
+      threads_only_unobserved(reason: "the unit did not end by expiry while running")
+    } else if !unit_took_the_threads_only_path(root: root, identity: identity) {
+      threads_only_unobserved(reason: "the manager's journal has no threads-pass refusal for this unit: the stop took another route")
+    } else { ExitSuccess }
+  }
+}
+
+test fn a_tree_on_the_threads_only_kill_path_is_gone_from_its_cgroup_by_the_ledger_expiry() -> ProcessExit {
+  let root = fresh_root()
+  let program = join([root, "/tree.py"], "")
+  let verdict = if !Filesystem.Write(path: program, content: threads_only_tree_program).success {
+    threads_only_unobserved(reason: "the tree program could not be written")
+  } else {
+    match now_epoch_seconds() {
+      Absent => threads_only_unobserved(reason: "no clock reading")
+      Present { value: now } => {
+        let start_timeout = second(count: 5)
+        let stop_timeout = second(count: 2)
+        let w = now + 4
+        let ledger_expiry = w + compute_unit_lease_margin_of(start_timeout: start_timeout, stop_timeout: stop_timeout)
+        let identity = unit_identity(stem: "leasewetthreadsonly", now: now)
+        match compute_unit_lease_bound_with(work_deadline: w, now: now, start_timeout: start_timeout, stop_timeout: stop_timeout) {
+          Absent => threads_only_unobserved(reason: "no lease bound for the timeouts")
+          Present { value: b } => {
+            let ended = submit_with_bound_granted(root: root, identity: identity, bound: b, argv: ["/usr/bin/python3", "-I", program, root], granted: threads_only_tree_grant)
+            let expired_while_running = match ended {
+              LeasedRunEnded { outcome: Present { value: o }, ran_ok: false } =>
+                match o { WorkLeaseExpired { identity: _, stage, detail: _ } => match stage { ExpiredWhileRunning => true  _ => false }  _ => false }
+              _ => false
+            }
+            threads_only_verdict(root: root, identity: identity, ledger_expiry: ledger_expiry, expired_while_running: expired_while_running)
+          }
+        }
+      }
+    }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root)
+  match verdict {
+    ExitSuccess => if removed.success { ExitSuccess } else { threads_only_unobserved(reason: "the fixture root was not removed") }
+    ExitFailure { code: c, reason: r } => ExitFailure { code: c, reason: r }
+  }
 }
