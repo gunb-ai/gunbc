@@ -34,7 +34,7 @@ import gunbc.compute.remote_build {
 }
 import gunbc.compute.work_provider_local { work_class_memory_ceiling, compute_memory_ceiling, compute_operation_env }
 import gunbc.compute.remote_build_client {
-  RemoteGateOutcome, GateServedClean, GateVerdictOnCode, GateRequestRejected, GateNoHostAdmitted, GateRefLeftOnOrigin,
+  RemoteGateOutcome, GateServedClean, GateVerdictOnCode, GateRequestRejected, GateNoHostAdmitted, GateRefLeftOnOrigin, GatePayloadLeftOnDisk,
   remote_gate_run_outcome, remote_gate_exit_code,
   RemoteBuildRun, RemoteBuildRan, RemoteBuildRequestResult, ReattachNotOpened, RemoteBuildAnswered, RemoteBuildNoHostAvailable,
   RemoteBuildRefCleanup, RemoteBuildRefLeft, RemoteBuildRefDeleted,
@@ -355,5 +355,6 @@ test fn a_served_run_is_zero_and_a_leftover_ref_is_its_own_class() -> Bool {
   let clean = remote_gate_run_outcome(run: g_ran(results: [g_step(answer: HostServed { receipt: "{}" })], cleanup: RemoteBuildRefDeleted))
   let left = remote_gate_run_outcome(run: g_ran(results: [g_step(answer: HostServed { receipt: "{}" })], cleanup: RemoteBuildRefLeft { detail: "ssh failed" }))
   clean == (GateServedClean as RemoteGateOutcome) && remote_gate_exit_code(o: clean) == 0 &&
-    left == (GateRefLeftOnOrigin as RemoteGateOutcome) && remote_gate_exit_code(o: left) == 4
+    left == (GateRefLeftOnOrigin as RemoteGateOutcome) && remote_gate_exit_code(o: left) == 4 &&
+    remote_gate_exit_code(o: GatePayloadLeftOnDisk) == 5
 }

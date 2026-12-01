@@ -112,8 +112,8 @@ fn base64_encode_file_via_shell(path: NonEmptyStr) -> Base64FileRead {
 //   1  base64 could not read the input or, decoding, met text that is not base64 ("invalid input")
 //   2  sh could not open `output` for writing (POSIX redirection failure on a non-interactive shell)
 // Anything else refuses as unrecognized (base64_file_transcode_read).
-// CONSUMER: gunbc.compute.remote_build_client (encode, before a bundle crosses the String-only stdin leg)
-// and gunbc.compute.remote_build_serve (decode, before git reads the bundle).
+// A remote-build peer using the legacy request format needs file-to-file encoding on the client
+// and decoding at the receiver before Git reads the bundle.
 service base64.Transcode {
   operation EncodeFileToFile {
     requires none
