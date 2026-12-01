@@ -33,12 +33,12 @@ data nbd_install_actuator_boot_once_hard_codes_srv3: IntegrationConcern = Integr
       account: "The install actuator has no managed-host identity: os_install_actuator_steps is keyed on (arm, boot_control, export) only, its sole production callers are internal to gunbc.nbd_proxy_virtual_media_install, and network_boot_actuation/network_boot_arm_actuator_steps/ProvisioningArm carry boot_control+boot_target+arm shape with no host, so the boot-once controller is hard-coded to srv3_host in the realization. The host-generic managed-host boot-once derives the controller from the managed-host row and its BMC binding, never an address passed in, and gates its reset on a read-back before the boot. They serve different concerns (an OS-install sequence step vs a managed-fleet one-shot boot), which is why the deletion did not merge them here, but the srv3 hard-code is a defect either way: a second managed host cannot get a boot-once from its own rows over the install actuator.",
     },
     tail: [ConcernSighting {
-      revision: "766c23340ade7485aa4e510f4edf4db1576362b5" as CommitSha,
+      revision: "126e76138f28de40382c7f7e4e5b649c92ed5758" as CommitSha,
       evidence: FreeSemigroup {
         head: CitesDeclaration { declaration: decl_ref(module_path: "test.claim.nbd_proxy_virtual_media_install", decl_name: "boot_handoff_carries_the_admitted_controller_and_attempt_and_cannot_reset") },
         tail: [CitesDeclaration { declaration: decl_ref(module_path: "test.claim.nbd_proxy_virtual_media_install", decl_name: "another_controller_cannot_use_the_srv3_nbd_actuator_grant") }],
       },
-      account: "All 21 hermetic claims in nbd_proxy_virtual_media_install and os_install_actuator_selection held at this local revision. An admitted plan for either controller retains its target and intake attempt through the pending boot refusal. A second controller cannot acquire the srv3 NBD grant. A network-addressed plan preserves the firmware boot-order route. The initial actuator plan contains no reset.",
+      account: "Eight actuator selection claims held at this revision after the receipt join was qualified. The NBD controls passed at its parent. An admitted plan for either controller retains its target and intake attempt through the pending boot refusal. A second controller cannot acquire the srv3 NBD grant. A network-addressed plan preserves the firmware boot-order route. The initial actuator plan contains no reset.",
     }],
   },
   disposition: Triaged {
