@@ -1,0 +1,95 @@
+module test.claim.compute.build_slice_key_witness
+
+// THE BUILD IS KEYED ON THE BUILD SLICE. The claim drives production's own function with supplied values: the
+// declared-source paths and their digests go through gunbc.compute.work_provider_local compute_subject_manifests, the
+// capture's pure half, which compute_manifest_of_files calls on the digests sha256sum returned. What the supplied
+// values stand in for -- git's listing of a checkout and the digests of its files -- is that capture's own wet route,
+// which gunbc.instruments.compute_run_unit_cold drives through compute_resolve_subject and keys its build on the
+// resolved build_subject exactly as compute_provide_admitted does.
+
+import std.types { String, Bool, List, NonEmptyStr }
+import extdeps.crypto.hash { Digest, sha256_digest }
+import product.fabric.work { SourceManifestRef }
+import extdeps.git.object_store { git_null_sha1_object_id }
+import gunbc.compute.work_request { WorkSubject, GitTreeProvenance, work_default_build }
+import gunbc.compute.work_provider_local { compute_subject_manifests, SubjectManifests, SubjectManifestsIdentified, SubjectManifestsRefused }
+import test.claim.compute.work_request_witness { key_with, tc_default }
+
+// A file is its digest (ruling B): a distinct character stands for distinct bytes.
+fn hex(c: String) -> Digest {
+  sha256_digest(hex: match c {
+    "1" => "1111111111111111111111111111111111111111111111111111111111111111"
+    "2" => "2222222222222222222222222222222222222222222222222222222222222222"
+    "3" => "3333333333333333333333333333333333333333333333333333333333333333"
+    "4" => "4444444444444444444444444444444444444444444444444444444444444444"
+    "5" => "5555555555555555555555555555555555555555555555555555555555555555"
+    "6" => "6666666666666666666666666666666666666666666666666666666666666666"
+    "7" => "7777777777777777777777777777777777777777777777777777777777777777"
+    "8" => "8888888888888888888888888888888888888888888888888888888888888888"
+    "9" => "9999999999999999999999999999999999999999999999999999999999999999"
+    "a" => "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    "b" => "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    "c" => "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    "d" => "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    _ => "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  } as NonEmptyStr)
+}
+
+// One tree as declared-source paths and their digests, in listing order. Each member stands for one kind of path the
+// slice must classify: the workspace files, a cargo configuration, the seed's own source, a .dag module, and a v2 file
+// outside src/v1.
+data base_paths: List<String> = [
+  ".cargo/config.toml", "Cargo.lock", "Cargo.toml", "dag/gunbc/a.dag", "rust-toolchain.toml", "src/v1/stage0/src/lib.rs", "src/v2/std/b.dag",
+]
+
+fn digests(cargo_config: String, dag: String, v1: String, v2: String) -> List<Digest> {
+  [hex(c: cargo_config), hex(c: "2"), hex(c: "3"), hex(c: dag), hex(c: "5"), hex(c: v1), hex(c: v2)]
+}
+
+fn manifests(cargo_config: String, dag: String, v1: String, v2: String) -> SubjectManifests {
+  compute_subject_manifests(paths: base_paths, digests: digests(cargo_config: cargo_config, dag: dag, v1: v1, v2: v2))
+}
+
+fn subject_of(manifest: SourceManifestRef) -> WorkSubject {
+  WorkSubject { manifest: manifest, provenance: GitTreeProvenance { tree: git_null_sha1_object_id } }
+}
+
+// The build's key, as compute_provide_admitted derives it: the default build over the build manifest.
+fn build_key(m: SubjectManifests) -> String {
+  match m {
+    SubjectManifestsRefused { detail } => join(["refused: ", detail], "")
+    SubjectManifestsIdentified { manifest: _, build_manifest, files: _ } => key_with(subject: subject_of(manifest: build_manifest), op: work_default_build(), toolchain: tc_default(rustc: "rustc 1.93.0"))
+  }
+}
+
+// The key the build had before it was keyed on the slice: the default build over the whole declared source.
+fn tree_key(m: SubjectManifests) -> String {
+  match m {
+    SubjectManifestsRefused { detail } => join(["refused: ", detail], "")
+    SubjectManifestsIdentified { manifest, build_manifest: _, files: _ } => key_with(subject: subject_of(manifest: manifest), op: work_default_build(), toolchain: tc_default(rustc: "rustc 1.93.0"))
+  }
+}
+
+fn identified(m: SubjectManifests) -> Bool {
+  match m {
+    SubjectManifestsRefused { detail: _ } => false
+    SubjectManifestsIdentified { manifest: _, build_manifest: _, files } => files == 7
+  }
+}
+
+// A DAG-ONLY CHANGE REUSES THE BUILD; A src/v1 CHANGE REBUILDS IT. A change under dag/ or under src/v2 moves the
+// tree's key and leaves the build's key where it was, so the request attaches to the stored build. RED controls: a
+// change to the seed's own source, and to the cargo configuration, each move the build's key -- and the tree's key
+// moves too, which is what lets a dependent's key omit its build's (the slice is inside the declared source).
+test fn a_dag_only_change_reuses_the_build_and_a_seed_source_change_rebuilds_it() -> Bool {
+  let base = manifests(cargo_config: "1", dag: "4", v1: "6", v2: "7")
+  let dag_only = manifests(cargo_config: "1", dag: "a", v1: "6", v2: "7")
+  let v2_only = manifests(cargo_config: "1", dag: "4", v1: "6", v2: "b")
+  let seed_source = manifests(cargo_config: "1", dag: "4", v1: "c", v2: "7")
+  let cargo_config = manifests(cargo_config: "d", dag: "4", v1: "6", v2: "7")
+  identified(m: base) && identified(m: dag_only) && identified(m: seed_source)
+    && build_key(m: dag_only) == build_key(m: base) && tree_key(m: dag_only) != tree_key(m: base)
+    && build_key(m: v2_only) == build_key(m: base) && tree_key(m: v2_only) != tree_key(m: base)
+    && build_key(m: seed_source) != build_key(m: base) && tree_key(m: seed_source) != tree_key(m: base)
+    && build_key(m: cargo_config) != build_key(m: base) && tree_key(m: cargo_config) != tree_key(m: base)
+}

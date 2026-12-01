@@ -120,7 +120,7 @@ import gunbc.compute.remote_build {
 // remote_build_work_outlives_its_client_2026_11_30). A request that has not reached its first launch by accept +
 // ceiling refuses to start, which keeps the srv3 orphan class -- a request held 17h before its unit ran --
 // impossible at the one decision that launches the unit. Once launched, the work runs under the seat's own term
-// (gunbc.compute.compute_seat_term compute_seat_term, asked with no request deadline), not under this wall: a
+// (gunbc.compute.compute_seat_term compute_seat_term, which takes no request deadline), not under this wall: a
 // unit is no longer stopped when its client stops waiting, so its result is stored and a re-send attaches to
 // it. Until 2026-11-30 this wall also bounded the run, and run 1 of the srv2 -> srv4 end-to-end showed the cost:
 // a cold dependency build was killed at the instant its client's leg lapsed, and its result was lost.
@@ -585,8 +585,8 @@ fn remote_build_retain_snapshot_bound(git: RemoteBuildServingGit, delivered: Non
   }
 }
 
-// THE PROVIDER IS ASKED FOR NO DEADLINE. The work's term is the seat's own (compute_seat_term with no request
-// deadline: gunbc.compute.compute_seat_term compute_reservation_term_seconds from the seat's take), so a unit
+// THE PROVIDER IS ASKED FOR NO DEADLINE, because it takes none. The work's term is the seat's own
+// (gunbc.compute.compute_seat_term compute_seat_term: compute_reservation_term_seconds from the seat's take), so a unit
 // outlives the client that asked for it and is evicted by its lease, never by the client's patience
 // (gunbc.design_ruling remote_build_work_outlives_its_client_2026_11_30). The trade is stated there: an
 // abandoned request holds its seat up to its term, fenced by the ledger expiry, and in return its result is
@@ -599,16 +599,7 @@ fn remote_build_provide_on(instance: HostDashboardInstance, work: RemoteBuildWor
     op: op,
     target: TargetIsExecutingHost,
     isolation: isolation,
-    requested_deadline: remote_build_requested_deadline(),
   )
-}
-
-// THE DEADLINE A REMOTE BUILD ASKS ITS SEAT FOR: none. Named, rather than left to the parameter's default, so the
-// claim reads the route's own choice through gunbc.compute.compute_seat_term compute_seat_term instead of
-// restating it, and so the frontier that deletes the parameter (its trigger, gunbc#17324 merging, fired on
-// 2026-11-30) has one call site to cut.
-fn remote_build_requested_deadline() -> EpochSecs? {
-  none
 }
 
 // THE DEPENDENCY RULE DECIDES THE SHAPE OF THE RUN, and it is decided in gunbc.compute.remote_build,

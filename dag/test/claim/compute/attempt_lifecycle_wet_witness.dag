@@ -27,7 +27,7 @@ import gunbc.compute.work_provider_local {
   host_record_was_written,
   ProvideResult, ProvideFresh, ProvideAttached, compute_ceiling_retry_reference,
   compute_provide_leaf, compute_layout_in, compute_work_identity, HostRecordWritten, compute_settled_record,
-  compute_release_producer, ComputeSettlement,
+  compute_release_producer, ComputeSettlement, UnitAttemptCompleted,
 }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import gunbc.compute.host_capacity { ComputeReservationRefused }
@@ -714,7 +714,7 @@ fn target_lifetime_settle(root_path: String, write_log: Bool) -> ProvideResult {
   ], log_path: compute_work_log_path(records: layout.records) }
   compute_release_producer(layout: layout, settlement: compute_settled_record(
     materialization: ComputeMaterialization { store: reuse_store(root_path: root_path), request: ComputeWorkRequest { subject: fixture_subject(tree: reuse_tree()), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: compute_shared_os_isolation }, plan: ComputeMemoized },
-    layout: layout, identity: "fixture-identity", subject: fixture_subject(tree: reuse_tree()), op: work_default_build(), outcome: outcome)).settled
+    layout: layout, identity: "fixture-identity", subject: fixture_subject(tree: reuse_tree()), op: work_default_build(), outcome: outcome), termination: UnitAttemptCompleted { detail: "fixture: the unit ran to completion" }).settled
 }
 
 test fn a_settlement_that_landed_removes_the_owned_target() -> Bool {
@@ -767,7 +767,7 @@ fn fence_settle(root_path: String, who: String, blob: String) -> ProvideResult {
   let staged = Filesystem.WriteCreateNew(path: join([root_path, "/", who, ".gunbc"], ""), content: join(["gunbc-bytes-", who], ""))
   compute_release_producer(layout: layout, settlement: compute_settled_record(
     materialization: ComputeMaterialization { store: reuse_store(root_path: root_path), request: fence_request(), plan: ComputeMemoized },
-    layout: layout, identity: "fixture-identity", subject: fixture_subject(tree: reuse_tree()), op: work_default_build(), outcome: fence_outcome(layout: layout, blob: blob))).settled
+    layout: layout, identity: "fixture-identity", subject: fixture_subject(tree: reuse_tree()), op: work_default_build(), outcome: fence_outcome(layout: layout, blob: blob)), termination: UnitAttemptCompleted { detail: "fixture: the unit ran to completion" }).settled
 }
 
 fn fence_request() -> ComputeWorkRequest {
