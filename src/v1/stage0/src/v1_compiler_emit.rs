@@ -6285,13 +6285,22 @@ pub fn unmodeled_shell_transport_operation_diagnostics(
             let t = effective_operation_transport(op_node.clone(), fallback.clone());
 match crate::v1_std_core::classify_transport(t.clone(), si.clone()) {
     Some(TransportKind::ShellTransport) => {
-                let output_diags = if !target_is_rust(target.clone()) && crate::v1_std_core::transport_stdin_file(t.clone(), si.clone()).is_some() {
-Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TransportEmissionNotModeled { transport_kind: "shell".to_string(), service: service_name.clone(), operation: crate::v1_compiler_infer_env::authored_name(env.clone(), op_node.clone()), declaring_module: module_name.clone(), target: render_target_name(target.clone()), missing_realization_fact: "this target cannot supply a staged file as process stdin".to_string(), span: t.span.clone() }), module_name.clone())])
-} else { Rc::new({ let mut __result = Vec::new(); for ch in shell_output_channel_fields(op_node.clone()).iter().cloned() { __result.extend((*match shell_result_channel_of_key(shell_output_channel_of_field(ch.clone(), si.clone())) {
-    std::option::Option::None => if !shell_field_authors_from_key(ch.clone(), si.clone()) {
-                    Rc::new(vec![])
-                } else {
+                let output_diags = if (!target_is_rust(target.clone()) && (crate::v1_std_core::transport_stdin_file(t.clone(), si.clone()) != std::option::Option::None)) {
                     Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TransportEmissionNotModeled {
+    transport_kind: "shell".to_string(),
+    service: service_name.clone(),
+    operation: crate::v1_compiler_infer_env::authored_name(env.clone(), op_node.clone()),
+    declaring_module: module_name.clone(),
+    target: render_target_name(target.clone()),
+    missing_realization_fact: "this target cannot supply a staged file as process stdin".to_string(),
+    span: t.span.clone(),
+}), module_name.clone())])
+                } else {
+                    Rc::new({ let mut __result = Vec::new(); for ch in shell_output_channel_fields(op_node.clone()).iter().cloned() { __result.extend((*match shell_result_channel_of_key(shell_output_channel_of_field(ch.clone(), si.clone())) {
+    std::option::Option::None => if !shell_field_authors_from_key(ch.clone(), si.clone()) {
+                        Rc::new(vec![])
+                    } else {
+                        Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TransportEmissionNotModeled {
     transport_kind: "shell".to_string(),
     service: service_name.clone(),
     operation: crate::v1_compiler_infer_env::authored_name(env.clone(), op_node.clone()),
@@ -6302,9 +6311,9 @@ Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::Tra
 })),
     span: ch.span.clone(),
 }), module_name.clone())])
-                },
+                    },
     Some(c) => if ((shell_channel_is_capture_accounting(c.clone()) && target_is_rust(target.clone())) && !operation_declares_required_stderr_capture_policy(op_node.clone(), env.clone())) {
-                    Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TransportEmissionNotModeled {
+                        Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TransportEmissionNotModeled {
     transport_kind: "shell".to_string(),
     service: service_name.clone(),
     operation: crate::v1_compiler_infer_env::authored_name(env.clone(), op_node.clone()),
@@ -6315,11 +6324,11 @@ Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::Tra
 })),
     span: ch.span.clone(),
 }), module_name.clone())])
-                } else {
-                    if shell_channel_realized_by_target(c.clone(), target.clone()) {
-                        Rc::new(vec![])
                     } else {
-                        Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TransportEmissionNotModeled {
+                        if shell_channel_realized_by_target(c.clone(), target.clone()) {
+                            Rc::new(vec![])
+                        } else {
+                            Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TransportEmissionNotModeled {
     transport_kind: "shell".to_string(),
     service: service_name.clone(),
     operation: crate::v1_compiler_infer_env::authored_name(env.clone(), op_node.clone()),
@@ -6331,9 +6340,10 @@ Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::Tra
 })),
     span: ch.span.clone(),
 }), module_name.clone())])
-                    }
-                },
-}).iter().cloned()); } __result }) };
+                        }
+                    },
+}).iter().cloned()); } __result })
+                };
 v1_rt::concat(shell_argv_expression_diagnostics(t.clone(), op_node.clone(), env.clone(), module_name.clone(), service_name.clone(), target.clone()), output_diags.clone())
 },
     _ => Rc::new(vec![]),
