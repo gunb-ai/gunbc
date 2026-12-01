@@ -9,6 +9,7 @@ import gunbc.cli_wire { CliWireResponse, CliWirePrintable, CliWireUnprintable }
 import gunbc.output_policy { OutcomeIsData }
 import extdeps.shell
 import extdeps.gunbc
+import extdeps.transports.shell { ShellExited, ShellSpawnRefused }
 import product.host_identity { HostIdentity }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_serving }
 import gunbc.compute.remote_build_wire {
@@ -485,8 +486,15 @@ fn remote_build_serve_front_door_hand_off(hand_off: RemoteBuildHandOff, path: St
     input_file: path as FilePath,
     expect: OutcomeIsData,
   )
-  let code = child.exit_code
-  let receipts = remote_build_answer_body_is_a_receipt(stdout: child.stdout)
+  match child.outcome {
+    ShellSpawnRefused { program, cause } => remote_build_serve_answer(ending: ServeHostCannotServe,
+      text: join(["remote-build: could not start ", program as String, ": ", cause as String], ""))
+    ShellExited => remote_build_serving_child_answer(code: child.exit_code, stdout: child.stdout, stderr: child.stderr)
+  }
+}
+
+fn remote_build_serving_child_answer(code: Int, stdout: String, stderr: String) -> CliWireResponse {
+  let receipts = remote_build_answer_body_is_a_receipt(stdout: stdout)
   // WHEN THE CHILD DIES WITHOUT ANSWERING, THE DOOR RECORDS THE SLICE'S OWN ACCOUNT. A child that
   // exits with no header and a non-zero code gave the client nothing and left the host with no
   // account either -- which is how an in-slice OOM stayed invisible across two proof runs. The
@@ -495,16 +503,16 @@ fn remote_build_serve_front_door_hand_off(hand_off: RemoteBuildHandOff, path: St
   // and prepends it as evidence, not verdict:
   // the numbers say what the cgroup saw; naming the cause stays the observer's job. A read that
   // cannot be made says so; it never blocks the answer the child did produce.
-  let headerless = match remote_build_ending_of_answer(stdout: child.stdout) { Absent => true  Present { value: _ } => false }
+  let headerless = match remote_build_ending_of_answer(stdout: stdout) { Absent => true  Present { value: _ } => false }
   let diagnostic = if code == 0 || !headerless {
     ""
   } else {
     concat(remote_build_serve_front_door_slice_diagnostic(unit: serving_child_slice_unit_name), "\n")
   }
-  let bytes = if receipts || child.stderr == "" {
-    concat(diagnostic, child.stdout)
+  let bytes = if receipts || stderr == "" {
+    concat(diagnostic, stdout)
   } else {
-    join([concat(diagnostic, child.stdout), child.stderr], "\n")
+    join([concat(diagnostic, stdout), stderr], "\n")
   }
   CliWirePrintable {
     bytes: bytes,

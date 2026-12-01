@@ -3,6 +3,7 @@ module extdeps.gunbc
 import std.types { FilePath, Unit }
 import std.shell_stream_capture { WitnessStderrCapturePolicy, BoundedTail }
 import std.measure { byte_size }
+import extdeps.transports.shell { ShellOutcome }
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 import extdeps.uri { Uri, Https }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
@@ -140,6 +141,7 @@ service gunbc.WitnessBin {
       stderr_capture: WitnessStderrCapturePolicy = BoundedTail { bytes: byte_size(count: 16384) }
     }
     output {
+      outcome: ShellOutcome
       success: Bool from "exit_success"
       exit_code: Int from "exit_code"
       stdout: String from "stdout"

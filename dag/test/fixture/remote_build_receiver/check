@@ -2,6 +2,7 @@
 """Drive the SSH stdin/argv boundary locally. Both repositories belong to this test."""
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -65,5 +66,37 @@ def check():
         return int(retained != commit or Path(record.read_text()).parent.exists())
 
 
+def spawn_refused():
+    with tempfile.TemporaryDirectory(prefix="gunbc-spawn-refusal-") as directory:
+        root = Path(directory)
+        record = root / "allocated"
+        # mktemp records the exact allocation, rm is available, and the handoff launcher
+        # (env) is deliberately missing. No enumeration of shared /tmp is needed.
+        (root / "mktemp").write_text(
+            '#!/bin/sh\npath=$(/usr/bin/mktemp "$@") || exit 1\n'
+            'echo "$path" > "$RECEIVER_STAGE_RECORD"\necho "$path"\n'
+        )
+        (root / "mktemp").chmod(0o700)
+        (root / "rm").symlink_to(shutil.which("rm"))
+        command = "remote-build-bytes-v1 1 remote-build-v2"
+        answer = subprocess.run([
+            gunbc, "run", "--source-root", repo / "dag", "--source-root", repo / "src/v2",
+            "--entry", fixture / "door.dag", "--function", "receive", "--arg", f"command={command}",
+            "--arg", f"repo={repo}", "--arg", f"program={gunbc}", "--arg", "host=unused",
+        ], input=b"x", capture_output=True, env={**os.environ, "PATH": str(root), "RECEIVER_STAGE_RECORD": str(record)})
+        allocated = Path(record.read_text().strip()) if record.exists() else None
+        try:
+            if (answer.returncode == 5 and b"could not start env" in answer.stdout
+                    and allocated is not None and not allocated.exists()):
+                return 0
+            sys.stderr.buffer.write(answer.stdout + answer.stderr)
+            return 1
+        finally:
+            if allocated is not None and allocated.is_dir():
+                shutil.rmtree(allocated)
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["spawn-refused"]:
+        sys.exit(spawn_refused())
     sys.exit(child(sys.argv[1:]) if sys.argv[1:] else check())
