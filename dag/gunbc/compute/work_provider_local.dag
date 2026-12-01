@@ -2774,7 +2774,7 @@ fn compute_run_and_settle(
     instance: instance, gate: launched,
     verdict: AttemptWorkEnded { ending: work_outcome_ending_of(o: outcome) },
     detail: join([unit_termination_wire(t: termination), "; ", compute_release_wire(r: returned)], ""))
-  let released = compute_release_producer(layout: layout, settlement: settlement)
+  let released = compute_release_producer(layout: layout, settlement: settlement, termination: termination)
   let dropped = released.dropped
   let settled = released.settled
   let measured = compute_work_consumption_write(
@@ -2791,6 +2791,7 @@ fn compute_run_and_settle(
         LeaseNeverTaken => ""
         LeaseSuperseded { detail: d } => compute_superseded_lease_note(layout: layout, why: d)
         LeaseNotDropped { detail: d } => compute_stale_lease_note(layout: layout, error: d)
+        LeaseKeptForUnterminatedUnit { termination: t } => compute_kept_lease_note(layout: layout, termination: t)
       },
     ], ""))
   provide_result_with_host_record(
@@ -2839,6 +2840,7 @@ fn compute_with_lost_host_record(
       LeaseNeverTaken => "no producer lease was taken, so nothing else is outstanding"
       LeaseSuperseded { detail: d } => join(["the producer lease had passed to another producer (", d, "), which will drop it"], "")
       LeaseNotDropped { detail: d } => join(["THE PRODUCER LEASE AT ", compute_layout_lease_label(layout: layout), " IS ALSO STILL HELD (", d, ") AND NOTHING NOW RECORDS THAT IT IS STALE: an operator must remove the name before this identity can be produced again"], "")
+      LeaseKeptForUnterminatedUnit { termination: t } => join(["the producer lease at ", compute_layout_lease_label(layout: layout), " is kept because the unit is not established terminated (", t, "); it lapses at its term with the seat"], "")
     },
   ], "")
   provide_result_with_host_record(r: settled, carried: HostRecordLost { detail: detail })
@@ -2922,13 +2924,21 @@ fn compute_settled_record(
 // generation it was acquired at, and only then is the owned target removed -- when the settlement landed and the
 // drop was this producer's own (compute_settle_owned_target). One function, so every settling route takes the two
 // steps in the same order.
+//
+// THE DROP IS GATED ON THE SAME READING AS THE SEAT, because the two holds fence the same running unit. The seat is
+// returned only when unit_termination_frees_capacity establishes the unit ended (compute_run_and_settle); the lease
+// is the exclusion over the owned target that unit's cargo is still writing, so a drop on any other reading hands the
+// identity -- and that target -- to a successor while the first unit may still be in it. It used to be dropped
+// unconditionally: on srv4 (2026-11-30, gunbc-compute-833adac2...) the provider read the unit STILL POPULATED, kept
+// the seat, and dropped the lease 26 ms later. Kept, it ends where the seat does: at its term, which it carries
+// (gunbc.compute.compute_producer_lease compute_producer_lease_term_passed), so no operator removes it.
 type ComputeProducerRelease {
   settled: ProvideResult
   dropped: LeaseDrop
 }
 
-fn compute_release_producer(layout: ComputeLayout, settlement: ComputeSettlement) -> ComputeProducerRelease {
-  let dropped = compute_drop_producer_lease(layout: layout)
+fn compute_release_producer(layout: ComputeLayout, settlement: ComputeSettlement, termination: UnitTermination) -> ComputeProducerRelease {
+  let dropped = compute_drop_producer_lease_after(layout: layout, termination: termination)
   ComputeProducerRelease {
     settled: provide_result_with_host_record(r: settlement.result, carried: compute_settle_owned_target(layout: layout, owed: settlement.target_removal_owed, dropped: dropped)),
     dropped: dropped,
@@ -2946,6 +2956,7 @@ fn compute_settle_owned_target(layout: ComputeLayout, owed: Bool, dropped: Lease
       LeaseNeverTaken => compute_remove_owned_target(layout: layout)
       LeaseSuperseded { detail: _ } => HostRecordWritten
       LeaseNotDropped { detail: _ } => HostRecordWritten
+      LeaseKeptForUnterminatedUnit { termination: _ } => HostRecordWritten
     }
   }
 }
@@ -3074,11 +3085,15 @@ fn compute_attach_under_lease(materialization: ComputeMaterialization, layout: C
 // on -- this producer's term passed and a successor reclaimed it -- so the name is held by someone who will drop it,
 // and nothing is stale; but this producer owns nothing under that identity any more, and in particular not its target.
 // NeverTaken is a layout that took no lease (a fixture, or a refusal before the acquire): nothing to drop.
+// KeptForUnterminatedUnit is the fourth and is not a failure: the producer's unit was not established terminated, so
+// the lease was deliberately not offered for release (compute_drop_producer_lease_after); it is a termed hold and
+// lapses at its term, so nothing is stale and no operator acts on it.
 type LeaseDrop
   = LeaseDropped
   | LeaseNeverTaken
   | LeaseSuperseded { detail: String }
   | LeaseNotDropped { detail: String }
+  | LeaseKeptForUnterminatedUnit { termination: String }
 
 fn compute_drop_producer_lease(layout: ComputeLayout) -> LeaseDrop {
   match layout.producer_hold {
@@ -3095,6 +3110,27 @@ fn compute_drop_producer_lease(layout: ComputeLayout) -> LeaseDrop {
   }
 }
 
+// ONE AUTHORITY FOR "THE UNIT HAS TERMINATED": the reading that releases the seat (unit_termination_frees_capacity)
+// is the reading that releases the lease. Any other reading keeps a lease this layout holds; a layout that took none
+// has nothing to keep.
+fn compute_drop_producer_lease_after(layout: ComputeLayout, termination: UnitTermination) -> LeaseDrop {
+  if unit_termination_frees_capacity(t: termination) {
+    compute_drop_producer_lease(layout: layout)
+  } else {
+    match layout.producer_hold {
+      Absent => LeaseNeverTaken
+      Present { value: _ } => LeaseKeptForUnterminatedUnit { termination: unit_termination_wire(t: termination) }
+    }
+  }
+}
+
+fn compute_kept_lease_note(layout: ComputeLayout, termination: String) -> String {
+  join([
+    "PRODUCER LEASE KEPT: ", compute_layout_lease_label(layout: layout), " was not released because the unit is not established terminated (",
+    termination, "); the owned target at ", layout.target_dir, " is kept with it, and both lapse at the lease's term\n",
+  ], "")
+}
+
 // THE IDENTITY THE STALE-LEASE NOTE NAMES IS THE ONE THE HOLD WAS TAKEN UNDER, never re-derived from the layout.
 fn compute_layout_lease_label(layout: ComputeLayout) -> String {
   match layout.producer_hold {
@@ -3109,6 +3145,7 @@ fn compute_lease_drop_record(dropped: LeaseDrop, layout: ComputeLayout) -> HostR
     LeaseNeverTaken => HostRecordWritten
     LeaseSuperseded { detail: d } => HostRecordLost { detail: compute_superseded_lease_note(layout: layout, why: d) }
     LeaseNotDropped { detail: d } => HostRecordLost { detail: compute_stale_lease_note(layout: layout, error: d) }
+    LeaseKeptForUnterminatedUnit { termination: _ } => HostRecordWritten
   }
 }
 
