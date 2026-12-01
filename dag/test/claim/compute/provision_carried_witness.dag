@@ -1,0 +1,112 @@
+module test.claim.compute.provision_carried_witness
+
+// A PROVIDE CONSUMES THE PROVISION IT IS HANDED. gunbc.compute.work_provider_local compute_provide_under is the
+// per-provide half a request runs under its one resolved provision (gunbc.compute.remote_build_serve resolves it once
+// and carries it to the seed build and to the operation). The claims hand it a supplied refused provision whose cause
+// names a value no resolution could produce, so an implementation that resolved the commit again for itself, rather
+// than consuming what it was handed, answers with some other cause and the claim goes red. The supplied provision
+// stands in for compute_resolve_provision's own wet route, which compute_provide runs on every provide that is not
+// handed one (gunbc.compute.test_run drives it).
+
+import std.types { String, Bool, FilePath, NonEmptyStr }
+import std.optional { Present }
+import product.fabric.isolation { IsolationProfile, FreshWritableRoot }
+import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
+import gunbc.compute.attempt_lifecycle { DirectInvocation }
+import extdeps.git.object_store { git_null_sha1_object_id }
+import extdeps.crypto.hash { sha256_digest }
+import gunbc.compute.work_request {
+  WorkSubject, GitTreeProvenance, WorkOperation, CompileEntry, work_default_build,
+  WorkOutcome, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, SubjectUnresolved, ToolchainUnobserved, IsolationRequirementDuplicated,
+}
+import gunbc.compute.work_provider_local {
+  ComputeProvision, ProvisionRefused, compute_provide_under, ProvideResult, ProvideFresh, ProvideAttached,
+  compute_dependency_build_isolation, compute_shared_os_isolation, compute_subject_manifests, SubjectManifestsIdentified, SubjectManifestsRefused,
+}
+
+data carried_detail: String = "the request's one resolution, carried"
+
+fn provide(provision: ComputeProvision, op: WorkOperation, isolation: IsolationProfile) -> ProvideResult {
+  compute_provide_under(
+    provision: provision,
+    instance: srv1_live_dashboard_instance(),
+    owner: DirectInvocation { why: "provision_carried_witness" },
+    op: op,
+    isolation: isolation,
+  )
+}
+
+fn refusal_of(r: ProvideResult) -> WorkInfrastructureRefusal? {
+  match r {
+    ProvideFresh { outcome, document: _, host_record: _ } =>
+      match outcome {
+        WorkRefusedByInfrastructure { identity: _, cause } => Present { value: cause }
+        _ => none
+      }
+    ProvideAttached { identity: _, ending: _, document: _, host_record: _ } => none
+  }
+}
+
+fn carries_unresolved(r: ProvideResult) -> Bool {
+  match refusal_of(r: r) {
+    Present { value: cause } =>
+      match cause {
+        SubjectUnresolved { detail } => detail == carried_detail
+        _ => false
+      }
+    _ => false
+  }
+}
+
+fn carries_unobserved(r: ProvideResult) -> Bool {
+  match refusal_of(r: r) {
+    Present { value: cause } =>
+      match cause {
+        ToolchainUnobserved { detail } => detail == carried_detail
+        _ => false
+      }
+    _ => false
+  }
+}
+
+fn refused_as_duplicated(r: ProvideResult) -> Bool {
+  match refusal_of(r: r) {
+    Present { value: cause } =>
+      match cause {
+        IsolationRequirementDuplicated { guarantee: _ } => true
+        _ => false
+      }
+    _ => false
+  }
+}
+
+data compile_op: WorkOperation = CompileEntry { entry: "dag/gunbc/a.dag" as FilePath }
+
+// A subject the provision resolved before its refusal: its manifest from production's own capture half.
+fn a_subject() -> WorkSubject? {
+  match compute_subject_manifests(paths: ["Cargo.toml"], digests: [sha256_digest(hex: "1111111111111111111111111111111111111111111111111111111111111111" as NonEmptyStr)]) {
+    SubjectManifestsRefused { detail: _ } => none
+    SubjectManifestsIdentified { manifest, build_manifest: _, files: _ } => Present { value: WorkSubject { manifest: manifest, provenance: GitTreeProvenance { tree: git_null_sha1_object_id } } }
+  }
+}
+
+// Both provides of a request -- the seed build at the provider's build profile and the operation at its own -- answer
+// from the one provision: before a subject exists (the unresolved wire) and after one was resolved (rendered against
+// it). RED: a profile listing a guarantee twice is refused at the door BEFORE the provision is consulted, so its
+// answer is the duplicate, not the provision's cause.
+test fn both_provides_of_a_request_answer_from_its_one_provision() -> Bool {
+  let unresolved = ProvisionRefused { cause: SubjectUnresolved { detail: carried_detail }, subject: none }
+  let after_subject = ProvisionRefused { cause: ToolchainUnobserved { detail: carried_detail }, subject: a_subject() }
+  let resolved_subject = match a_subject() {
+    Present { value: _ } => true
+    _ => false
+  }
+  let doubled = IsolationProfile { guarantees: [FreshWritableRoot, FreshWritableRoot] }
+  resolved_subject
+    && carries_unresolved(r: provide(provision: unresolved, op: work_default_build(), isolation: compute_dependency_build_isolation))
+    && carries_unresolved(r: provide(provision: unresolved, op: compile_op, isolation: compute_shared_os_isolation))
+    && carries_unobserved(r: provide(provision: after_subject, op: work_default_build(), isolation: compute_dependency_build_isolation))
+    && carries_unobserved(r: provide(provision: after_subject, op: compile_op, isolation: compute_shared_os_isolation))
+    && refused_as_duplicated(r: provide(provision: unresolved, op: compile_op, isolation: doubled))
+    && !carries_unresolved(r: provide(provision: unresolved, op: compile_op, isolation: doubled))
+}
