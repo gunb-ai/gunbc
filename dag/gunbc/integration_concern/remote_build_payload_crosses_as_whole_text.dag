@@ -6,7 +6,9 @@ module gunbc.integration_concern.remote_build_payload_crosses_as_whole_text
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import std.types { CommitSha }
-import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementEstablished, SuspectedCapabilityGap }
+import std.optional { Present }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, Triaged, RequirementEstablished, SuspectedCapabilityGap }
 
 data remote_build_payload_crosses_as_whole_text: IntegrationConcern = IntegrationConcern {
   identity: "remote_build_payload_crosses_as_whole_text",
@@ -35,5 +37,20 @@ data remote_build_payload_crosses_as_whole_text: IntegrationConcern = Integratio
     },
     tail: [],
   },
-  disposition: Open,
+  disposition: Triaged {
+    home: ExistingHome { model: decl_ref(module_path: "extdeps.filesystem.filesystem_io", decl_name: "Filesystem") },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "gunbc.compute.remote_build_wire", decl_name: "remote_build_request_envelope"),
+        control: Present { value: decl_ref(module_path: "test.claim.compute.remote_build_payload_wire_witness", decl_name: "a_raw_envelope_requires_the_exact_capability_and_a_bounded_length") },
+        statement: "A capable peer can receive a bounded raw bundle. A legacy probe still selects its existing wire format.",
+      },
+      PreservedObligation {
+        holder: decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_leg_source"),
+        control: Present { value: decl_ref(module_path: "test.claim.compute.remote_build_payload_wet_witness", decl_name: "both_bundle_formats_deliver_the_named_git_ref_and_release_staging") },
+        statement: "Remote builds choose the source and verify its Git identity. File-backed transport carries the prepared bytes.",
+      },
+    ],
+    next: climbs_when(capability: "Record the carrying main revision, deployed receiver and client versions, and end-to-end cold-bundle bytes and memory. Exercise stalled channels and abandoned-stage recovery. Retire legacy text delivery after that rollout evidence."),
+  },
 }
