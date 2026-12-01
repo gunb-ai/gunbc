@@ -4,8 +4,9 @@ import std.types { String, Bool, List, FilePath }
 import std.optional { Present, Absent }
 import std.algebra { string_contains }
 import product.fabric.work { SourceManifestRef }
-import gunbc.compute.work_request { WorkOutcome, WorkCancelled, WorkRefusedByInfrastructure, CheckoutUnavailable, work_default_build }
+import gunbc.compute.work_request { WorkOutcome, WorkCancelled, WorkRefusedByInfrastructure, CheckoutUnavailable, TargetIsExecutingHost, ToolchainUnobserved, SubjectUnresolved, work_default_build }
 import gunbc.compute.compute_producer_lease { ComputeProducerLeasesReady, ComputeProducerLeasesUnready }
+import gunbc.compute.attempt_lifecycle { DirectInvocation }
 import std.measure { kibibyte }
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
@@ -13,6 +14,7 @@ import gunbc.compute.work_provider_local {
   compute_directory_manifest, SubjectManifestRefused, SubjectManifestRead, ComputeLayout, compute_layout,
   compute_run_leased, compute_run_ceiling_retry, NoComputeDependency, ComputeOnSharedOs, AttemptGateRefused,
   compute_prepare_subject, ComputeSubjectPrepared, ComputeSubjectPreparationRefused, compute_release_prepared_checkout,
+  compute_subject_parent, compute_provide_admitted, compute_shared_os_isolation, ProvideFresh,
   compute_move_prepared_checkout, compute_source_directory, compute_ensure_dir, HostRecordWritten, HostRecordLost,
   compute_layout_in, compute_layout_acquire, ComputeLayoutHeld, ComputeLayoutOccupied, compute_drop_producer_lease, LeaseDropped,
   compute_exec, ComputeExecOk, ComputeExecFailed, compute_program,
@@ -160,6 +162,41 @@ test fn a_contending_request_cleans_its_private_source_while_the_producer_uses_t
                 }
               }
           }
+      }
+    }
+    let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+    observed && removed.success
+  }
+}
+
+
+// An absent toolchain declaration ends a request after its real source preparation. Both
+// the registration and the unique parent must be gone when the provider returns its refusal.
+test fn an_admitted_request_releases_its_private_source_after_toolchain_refusal() -> Bool {
+  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_provider_release_XXXXXX").path as String
+  if root == "" { false } else {
+    let instance = witness_instance(temp_root: root)
+    let repo = instance.repo_root as String
+    let ready = fixture_repository(instance: instance, root: root, repo: repo)
+    let git = compute_program(instance: instance, cap: GitWorkspaceCapability)
+    let observed = if !ready { false } else {
+      match compute_exec(program: git, workdir: repo, args: ["worktree", "list", "--porcelain"]) {
+        ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+        ComputeExecOk { stdout: before, stderr: _ } => {
+          let result = compute_provide_admitted(instance: instance, owner: DirectInvocation { why: "source cleanup witness" },
+            commit: "HEAD", op: work_default_build(), target: TargetIsExecutingHost, isolation: compute_shared_os_isolation)
+          let refused = match result {
+            ProvideFresh { outcome: WorkRefusedByInfrastructure { identity: _, cause: SubjectUnresolved { detail } }, document: _, host_record: HostRecordWritten } =>
+              detail == "the subject carries no rust-toolchain.toml"
+            ProvideFresh { outcome: WorkRefusedByInfrastructure { identity: _, cause: ToolchainUnobserved { detail: _ } }, document: _, host_record: HostRecordWritten } => true
+            _ => false
+          }
+          let remaining = Filesystem.List(path: compute_subject_parent(instance: instance))
+          refused && remaining.success && remaining.entries == "" && match compute_exec(program: git, workdir: repo, args: ["worktree", "list", "--porcelain"]) {
+            ComputeExecOk { stdout: after, stderr: _ } => before == after
+            _ => false
+          }
+        }
       }
     }
     let removed = shell.Remove.RecursiveForce(path: root as FilePath)

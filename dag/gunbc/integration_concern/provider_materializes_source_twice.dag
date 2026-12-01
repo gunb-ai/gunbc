@@ -28,6 +28,11 @@ data provider_materializes_source_twice: IntegrationConcern = IntegrationConcern
     home: ExistingHome { model: decl_ref(module_path: "gunbc.fabric.fabric_source_snapshot", decl_name: "snapshot_manifest_identity") },
     preserve: [
       PreservedObligation {
+        holder: decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_provide_admitted"),
+        control: Present { value: decl_ref(module_path: "test.claim.compute.execution_checkout_wet_witness", decl_name: "an_admitted_request_releases_its_private_source_after_toolchain_refusal") },
+        statement: "After a prepared request refuses its toolchain, the admitted provider route removes both the Git registration and its private staging directory.",
+      },
+      PreservedObligation {
         holder: decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_move_prepared_checkout"),
         control: Present { value: decl_ref(module_path: "test.claim.compute.execution_checkout_wet_witness", decl_name: "a_contending_request_cleans_its_private_source_while_the_producer_uses_the_original_checkout") },
         statement: "The cold producer moves its original registered worktree into its leased directory. A contender cannot move into that occupied checkout and can release its private source.",
@@ -35,7 +40,7 @@ data provider_materializes_source_twice: IntegrationConcern = IntegrationConcern
       PreservedObligation {
         holder: decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_run_leased"),
         control: Present { value: decl_ref(module_path: "test.claim.compute.execution_checkout_wet_witness", decl_name: "retry_refuses_an_execution_checkout_changed_after_admission") },
-        statement: "The clean control reaches the attempt gate. Changing Cargo.toml in the execution checkout causes CheckoutUnavailable before the next launch.",
+        statement: "The clean control reaches the attempt gate. Tracked edits, ignored files, and a missing checkout cause CheckoutUnavailable on the ceiling retry.",
       },
       PreservedObligation {
         holder: decl_ref(module_path: "gunbc.fabric.fabric_source_snapshot", decl_name: "snapshot_manifest_identity"),
@@ -43,6 +48,6 @@ data provider_materializes_source_twice: IntegrationConcern = IntegrationConcern
         statement: "Clean and dirty adapters keep producing one identity for equal declared bytes.",
       },
     ],
-    next: climbs_when(capability: "Record the main revision carrying the provider handoff and its three controls. All three held in gunbc test --wet at 29827ecfb4dda84153a5374cc526d0f09988b2d6. The checkout controls reach the shared-OS launch gate. VM archive contents and fleet execution are outside their scope. A dependent build retains its own writable checkout, and the identity-only probe releases its private checkout."),
+    next: climbs_when(capability: "Record the main revision carrying the provider handoff and its three controls. The checkout controls reach the shared-OS launch gate. VM archive contents and fleet execution are outside their scope. A cold dependency takes the staged source before launch and its dependent acquires a distinct writable checkout. A process killed before handoff can leave its registered private source, and an interrupted leaf can leave an empty private parent."),
   },
 }

@@ -634,6 +634,12 @@ fn compute_prepare_in_scratch(instance: HostDashboardInstance, commit: String, t
   }
 }
 
+fn compute_remove_staged_tree(instance: HostDashboardInstance, checkout: ComputePreparedCheckout) -> ComputeExec {
+  let dir = compute_source_directory(parent: checkout.root)
+  compute_exec(program: compute_program(instance: instance, cap: GitWorkspaceCapability), workdir: instance.repo_root as String,
+    args: git_worktree_remove_force_command(repository_dir: instance.repo_root as String, path: dir).arguments)
+}
+
 // The private parent remains allocated across the hand-off. Even after Git moves src,
 // another mktemp cannot acquire that name until its original owner releases it.
 fn compute_release_prepared_checkout(instance: HostDashboardInstance, checkout: ComputePreparedCheckout) -> HostRecordStatus {
@@ -642,9 +648,7 @@ fn compute_release_prepared_checkout(instance: HostDashboardInstance, checkout: 
     HostRecordLost { detail: join(["could not list ", checkout.root, ": ", parent.error], "") }
   } else {
     let remove_tree = if filesystem_listing_names_entry(listing: parent.entries, name: compute_prepared_source_member) {
-      let dir = compute_source_directory(parent: checkout.root)
-      compute_exec(program: compute_program(instance: instance, cap: GitWorkspaceCapability), workdir: instance.repo_root as String,
-        args: git_worktree_remove_force_command(repository_dir: instance.repo_root as String, path: dir).arguments)
+      compute_remove_staged_tree(instance: instance, checkout: checkout)
     } else {
       ComputeExecOk { stdout: "", stderr: "" }
     }
@@ -4192,6 +4196,26 @@ fn compute_execution_checkout_ignored_refusal(instance: HostDashboardInstance, d
   }
 }
 
+// The first cold leaf takes the registered source. The build and its dependent each need
+// their own writable directory. Once Git has moved src, only the private parent remains.
+fn compute_establish_execution_checkout(instance: HostDashboardInstance, commit: String, layout: ComputeLayout, existing: Bool) -> ComputeExec {
+  match layout.prepared_checkout {
+    Present { value: staged } => {
+      let parent = Filesystem.List(path: staged.root)
+      if !parent.success { return ComputeExecFailed { exit_code: 1, stdout: "", stderr: parent.error } }
+      if filesystem_listing_names_entry(listing: parent.entries, name: compute_prepared_source_member) {
+        if existing { return compute_remove_staged_tree(instance: instance, checkout: staged) }
+        return compute_move_prepared_checkout(instance: instance, checkout: staged, parent: layout.work_dir)
+      }
+    }
+    Absent => {}
+  }
+  if existing { ComputeExecOk { stdout: "", stderr: "" } } else {
+    compute_exec(program: compute_program(instance: instance, cap: GitWorkspaceCapability), workdir: instance.repo_root as String,
+      args: shape_git_worktree_add_detached_argv(path: layout.checkout as FilePath, commit: commit as GitRef))
+  }
+}
+
 // A previous attempt can leave a writable checkout. Read the declared source from the directory
 // the next seat will use, on its first launch and on a ceiling retry.
 fn compute_prepare_execution_checkout(instance: HostDashboardInstance, commit: String, layout: ComputeLayout, expected: SourceManifestRef, op: WorkOperation, require_existing_checkout: Bool) -> String? {
@@ -4199,18 +4223,10 @@ fn compute_prepare_execution_checkout(instance: HostDashboardInstance, commit: S
   if require_existing_checkout && !existing.success {
     return Present { value: concat("the retry could not read its execution checkout: ", existing.error) }
   }
-  let checkout = if existing.success {
-    ComputeExecOk { stdout: "", stderr: "" }
-  } else {
-      match layout.prepared_checkout {
-        Absent => compute_exec(program: compute_program(instance: instance, cap: GitWorkspaceCapability), workdir: instance.repo_root as String,
-          args: shape_git_worktree_add_detached_argv(path: layout.checkout as FilePath, commit: commit as GitRef))
-        Present { value: staged } => compute_move_prepared_checkout(instance: instance, checkout: staged, parent: layout.work_dir)
-      }
-    }
+  let checkout = compute_establish_execution_checkout(instance: instance, commit: commit, layout: layout, existing: existing.success)
   match checkout {
     ComputeExecFailed { exit_code, stdout: _, stderr } =>
-      Present { value: join(["git worktree add exited ", to_string(value: exit_code), ": ", stderr], "") }
+      Present { value: join(["preparing the execution checkout exited ", to_string(value: exit_code), ": ", stderr], "") }
     ComputeExecOk { stdout: _, stderr: _ } =>
       match compute_directory_manifest(instance: instance, directory: layout.checkout) {
         SubjectManifestRefused { detail } => Present { value: detail }
@@ -4858,7 +4874,7 @@ fn compute_provide_prepared(instance: HostDashboardInstance, owner: AttemptOwner
 // requested tree, runs on the shared OS -- is the declared drop gunbc.rung_drop
 // dedicated_kernel_dependency_build_on_the_shared_os, retired by its trigger alone.
 fn compute_provide_dependent(store: ComputeStore, instance: HostDashboardInstance, owner: AttemptOwner, commit: String, subject: WorkSubject, build_subject: WorkSubject, op: WorkOperation, toolchain: AdmittedToolchain, isolation: IsolationProfile, prepared_checkout: ComputePreparedCheckout?) -> ProvideResult {
-  let build = compute_provide_leaf(store: store, instance: instance, owner: owner, commit: commit, subject: build_subject, op: work_default_build(), toolchain: toolchain, dependency: NoComputeDependency, isolation: compute_dependency_build_isolation)
+  let build = compute_provide_leaf(store: store, instance: instance, owner: owner, commit: commit, subject: build_subject, op: work_default_build(), toolchain: toolchain, dependency: NoComputeDependency, isolation: compute_dependency_build_isolation, prepared_checkout: prepared_checkout)
   if provide_result_succeeded(r: build) {
     let build_identity = provide_result_identity(r: build)
     let identity = compute_work_identity(subject: subject, op: op, toolchain: toolchain, isolation: isolation)
