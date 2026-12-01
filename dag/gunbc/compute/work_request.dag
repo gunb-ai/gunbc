@@ -124,14 +124,6 @@ data work_build_slice_source: SourceComposition = DeclaredRootsComposition {
   file_paths: flat_map(seed_build_input_members, m => work_build_slice_file(m: m)),
 }
 
-// The same members as repository paths, for a reader that compares two revisions over the slice by git's
-// own content addressing (gunbc.compute.work_provider_local compute_slice_comparison).
-data work_build_slice_paths: List<String> = seed_build_input_members |> map(m => match m {
-  ReadSetDir { path } => path
-  ReadSetFile { path } => path
-  ReadSetProbe { path } => path
-})
-
 // THE DECLARED SOURCE: which paths of a tree are the work's subject. A ROW, not a literal in either
 // adapter, so the clean-tree adapter and the dirty-worktree adapter cannot disagree about it and a
 // declared root is a fact of the identity (the roots are in the manifest body). It is dag/ and src/ PLUS
@@ -500,11 +492,6 @@ type WorkInfrastructureRefusal
   // the kvm device or failed, or the guest wrote no result. It is the realization's failure, never the work's, so it
   // is not WorkFailed; `readback` is the VM's own word (gunbc.compute.vm vm_readback_word, or `not-staged`).
   | DedicatedKernelRefused { readback: String, detail: String }
-  // THE SERVING BINARY CLAIMS TO BE THIS BUILD AND COULD NOT BE ADMITTED AS IT. The host records a serving binary
-  // (its `<serve_binary>.identity` sidecar) whose revision's build slice equals the requested one, or could not
-  // establish whether it does, and its identity or its bytes did not verify. It is refused rather than rebuilt:
-  // a cargo build beside a serving binary that disagrees with its own pinned identity would hide that disagreement.
-  | ServingBinaryUnadmitted { detail: String }
 
 fn work_outcome_identity(o: WorkOutcome) -> String {
   match o {
@@ -596,8 +583,6 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
       join(["the request's isolation profile lists ", guarantee, " more than once; a profile is a set of guarantees, so it is refused rather than read as the profile that lists it once"], "")
     DedicatedKernelRefused { readback, detail } =>
       join(["the dedicated kernel did not run the work (", readback, "): ", detail], "")
-    ServingBinaryUnadmitted { detail } =>
-      join(["the serving binary could not be admitted as this build: ", detail], "")
     UnitMemoryGrantExceeded { class, granted, peak_upper, grant_was_ceiling } =>
       join(["the unit was OOM-killed at its memory grant: class ", class, " was granted ", to_string(value: kibibyte_count(k: granted)),
         " KiB and its manager reported a peak of ", match peak_upper { Present { value: k } => join(["at most ", to_string(value: kibibyte_count(k: k)), " KiB"], "")  Absent => "NOTHING (no Memory peak line was reported)" },

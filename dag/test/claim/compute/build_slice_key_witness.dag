@@ -1,27 +1,18 @@
 module test.claim.compute.build_slice_key_witness
 
-// THE BUILD IS KEYED ON THE BUILD SLICE, AND THE SERVING BINARY IS THE BUILD ITS SLICE EQUALS. Both halves drive
-// production's own functions with supplied values: the manifests through gunbc.compute.work_provider_local
-// compute_subject_manifests (the capture's pure half, handed paths and digests), and the route through
-// compute_build_route_decide (handed its readings as continuations). The real readers -- git's listing, sha256sum,
-// the sidecar, `git diff` over the slice, the placed copy and its commit -- are exercised by
-// test.claim.compute.serving_binary_adoption_wet_witness, which owes this module's inhabitance.
+// THE BUILD IS KEYED ON THE BUILD SLICE. The claim drives production's own function with supplied values: the
+// declared-source paths and their digests go through gunbc.compute.work_provider_local compute_subject_manifests, the
+// capture's pure half, which compute_manifest_of_files calls on the digests sha256sum returned. What the supplied
+// values stand in for -- git's listing of a checkout and the digests of its files -- is that capture's own wet route,
+// which gunbc.instruments.compute_run_unit_cold drives through compute_resolve_subject and keys its build on the
+// resolved build_subject exactly as compute_provide_admitted does.
 
 import std.types { String, Bool, List, NonEmptyStr }
 import extdeps.crypto.hash { Digest, sha256_digest }
 import product.fabric.work { SourceManifestRef }
 import extdeps.git.object_store { git_null_sha1_object_id }
-import gunbc.compute.work_request {
-  WorkSubject, GitTreeProvenance, work_default_build, WorkOperation, BuildGunbcBinaries, CargoDebug, work_default_bins, CompileEntry,
-}
-import gunbc.compute.serve_binary_identity { ServeBinaryIdentity, ServeIdentityAbsent, ServeIdentityObserved, ServeIdentityRefused }
-import gunbc.compute.work_provider_local {
-  compute_subject_manifests, SubjectManifests, SubjectManifestsIdentified, SubjectManifestsRefused,
-  compute_build_route_decide, compute_build_is_the_serving_build, ComputeBuildRoute, BuildByCargo, AdoptServingBinary, BuildRouteRefused,
-  ComputeSliceComparison, SliceEqual, SliceDiffers, SliceComparisonUndecided,
-  ComputeServingBinaryDigest, ServingBinaryDigestRead, ServingBinaryDigestUnread,
-  ComputeOnSharedOs, ComputeInDedicatedKernel,
-}
+import gunbc.compute.work_request { WorkSubject, GitTreeProvenance, work_default_build }
+import gunbc.compute.work_provider_local { compute_subject_manifests, SubjectManifests, SubjectManifestsIdentified, SubjectManifestsRefused }
 import test.claim.compute.work_request_witness { key_with, tc_default }
 
 // A file is its digest (ruling B): a distinct character stands for distinct bytes.
@@ -86,7 +77,7 @@ fn identified(m: SubjectManifests) -> Bool {
   }
 }
 
-// (1) A DAG-ONLY CHANGE REUSES THE BUILD; A src/v1 CHANGE REBUILDS IT. A change under dag/ or under src/v2 moves the
+// A DAG-ONLY CHANGE REUSES THE BUILD; A src/v1 CHANGE REBUILDS IT. A change under dag/ or under src/v2 moves the
 // tree's key and leaves the build's key where it was, so the request attaches to the stored build. RED controls: a
 // change to the seed's own source, and to the cargo configuration, each move the build's key -- and the tree's key
 // moves too, which is what lets a dependent's key omit its build's (the slice is inside the declared source).
@@ -101,72 +92,4 @@ test fn a_dag_only_change_reuses_the_build_and_a_seed_source_change_rebuilds_it(
     && build_key(m: v2_only) == build_key(m: base) && tree_key(m: v2_only) != tree_key(m: base)
     && build_key(m: seed_source) != build_key(m: base) && tree_key(m: seed_source) != tree_key(m: base)
     && build_key(m: cargo_config) != build_key(m: base) && tree_key(m: cargo_config) != tree_key(m: base)
-}
-
-// ── the route ────────────────────────────────────────────────────────────────────────────────────
-
-data serve_revision: String = "a13b0a80bb2f98de97745376b280ff416536c4c6"
-data serve_sha: String = "f63b0c3d627f13b3a7af97c23b0cf24eb557dbebba01f5643367c9c560c3856f"
-
-fn observed() -> ServeBinaryIdentity {
-  ServeIdentityObserved { revision: serve_revision, sha256: serve_sha }
-}
-
-fn route(serving_build: Bool, identity: ServeBinaryIdentity, slice: ComputeSliceComparison, digest: ComputeServingBinaryDigest) -> ComputeBuildRoute {
-  compute_build_route_decide(serving_build: serving_build, identity_of: fn() { identity }, slice_of: fn(revision) { if revision == serve_revision { slice } else { SliceComparisonUndecided { detail: "the decision asked about a revision the identity does not name" } } }, digest_of: fn() { digest })
-}
-
-fn adopts(r: ComputeBuildRoute) -> Bool {
-  match r {
-    AdoptServingBinary { revision, sha256 } => revision == serve_revision && sha256 == serve_sha
-    BuildByCargo => false
-    BuildRouteRefused { detail: _ } => false
-  }
-}
-
-fn builds(r: ComputeBuildRoute) -> Bool {
-  match r {
-    BuildByCargo => true
-    AdoptServingBinary { revision: _, sha256: _ } => false
-    BuildRouteRefused { detail: _ } => false
-  }
-}
-
-fn refuses(r: ComputeBuildRoute) -> Bool {
-  match r {
-    BuildRouteRefused { detail: _ } => true
-    BuildByCargo => false
-    AdoptServingBinary { revision: _, sha256: _ } => false
-  }
-}
-
-// (2) A SLICE EQUAL TO THE SERVING BINARY'S MEANS NO BUILD: the route adopts it and never reaches the cargo arm, which
-// is the only arm that reserves a seat and starts a unit. RED controls: a differing slice builds; bytes that do not
-// hash to the recorded sha256 refuse rather than build. A reading an earlier arm made moot is never consulted: an
-// absent identity builds even when the slice reading would have refused, and a differing slice builds even when the
-// bytes would not have verified.
-test fn a_slice_equal_to_the_serving_binary_adopts_it_and_starts_no_build() -> Bool {
-  let undecided = SliceComparisonUndecided { detail: "must not be read" }
-  let unread = ServingBinaryDigestUnread { detail: "must not be read" }
-  adopts(r: route(serving_build: true, identity: observed(), slice: SliceEqual, digest: ServingBinaryDigestRead { sha256: serve_sha }))
-    && builds(r: route(serving_build: true, identity: observed(), slice: SliceDiffers, digest: unread))
-    && refuses(r: route(serving_build: true, identity: observed(), slice: SliceEqual, digest: ServingBinaryDigestRead { sha256: "0000000000000000000000000000000000000000000000000000000000000000" }))
-    && refuses(r: route(serving_build: true, identity: observed(), slice: SliceEqual, digest: unread))
-    && builds(r: route(serving_build: true, identity: ServeIdentityAbsent, slice: undecided, digest: unread))
-}
-
-// (3) WHAT CANNOT BE ESTABLISHED REFUSES, AND ONLY THE SERVING BINARY'S OWN DERIVATION IS ADOPTED. A damaged sidecar and
-// an undecidable slice comparison refuse; a request the serving binary is not the build of -- a debug build, a build in
-// the dedicated kernel, any operation that is not a build -- never reads the identity at all. RED control: the
-// default build on the shared OS is the serving build.
-test fn only_the_serving_builds_derivation_is_adopted_and_an_undecided_reading_refuses() -> Bool {
-  let unread = ServingBinaryDigestUnread { detail: "must not be read" }
-  refuses(r: route(serving_build: true, identity: ServeIdentityRefused { cause: "identity file carries no string `sha256`" }, slice: SliceEqual, digest: ServingBinaryDigestRead { sha256: serve_sha }))
-    && refuses(r: route(serving_build: true, identity: observed(), slice: SliceComparisonUndecided { detail: "bad revision" }, digest: unread))
-    && builds(r: route(serving_build: false, identity: ServeIdentityRefused { cause: "must not be read" }, slice: SliceEqual, digest: ServingBinaryDigestRead { sha256: serve_sha }))
-    && compute_build_is_the_serving_build(op: work_default_build(), realization: ComputeOnSharedOs)
-    && !compute_build_is_the_serving_build(op: work_default_build(), realization: ComputeInDedicatedKernel)
-    && !compute_build_is_the_serving_build(op: BuildGunbcBinaries { profile: CargoDebug, bins: work_default_bins }, realization: ComputeOnSharedOs)
-    && !compute_build_is_the_serving_build(op: BuildGunbcBinaries { profile: CargoDebug, bins: [] }, realization: ComputeOnSharedOs)
-    && !compute_build_is_the_serving_build(op: CompileEntry { entry: "dag/x.dag" }, realization: ComputeOnSharedOs)
 }

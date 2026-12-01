@@ -160,7 +160,6 @@ import gunbc.compute.host_capacity {
   ComputeCapacityStoreStanding, ComputeCapacityStoreReady, ComputeCapacityStoreUnready,
   ComputeSeatCharge, SeatChargeReturned, SeatChargeStillHeld, SeatChargeNeverAcquired, SeatChargeUnproven, compute_seat_charge_returned,
 }
-import gunbc.compute.serve_binary_identity { ServeBinaryIdentity, ServeIdentityAbsent, ServeIdentityObserved, ServeIdentityRefused, read_serve_binary_identity }
 import gunbc.compute.compute_work_records { ComputeWorkRecords, ComputeWorkRecordWritten, ComputeWorkRecordUnwritten, ComputeWorkRecordPresent, ComputeWorkRecordUnread, compute_work_root, compute_work_records, compute_work_dir, compute_work_consumption_write, compute_work_consumption_path, compute_work_log_read, compute_work_log_write, compute_work_log_path }
 import gunbc.compute.compute_producer_lease {
   ComputeProducerLeases, ComputeProducerLeasesReading, ComputeProducerLeasesReady, ComputeProducerLeasesUnready, compute_producer_leases, compute_producer_leases_reading_label, ComputeProducerLeaseAcquired, ComputeProducerLeaseOccupied, ComputeProducerLeaseRefused,
@@ -205,13 +204,13 @@ import std.fabric_blob { FabricBlobReading, fabric_blob_reading_path, fabric_blo
 import extdeps.rust.target_triple { parse_rust_target_triple, render_rust_target_triple }
 import gunbc.compute.work_request {
   work_refusal_detail, work_ending_decode, WorkEndedSucceeded,
-  WorkSubject, GitTreeProvenance, WorktreeProvenance, AdmittedToolchain, WorkToolchainRequirement, WorkTarget, TargetDeclared, TargetIsExecutingHost, work_target_triple, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, ToolchainMismatchRefused, toolchain_mismatch_field_wire, work_declared_source, work_build_slice_source, work_build_slice_paths, work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused, work_outcome_wire_unresolved, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, CargoProfile, CargoRelease, CargoDebug,
+  WorkSubject, GitTreeProvenance, WorktreeProvenance, AdmittedToolchain, WorkToolchainRequirement, WorkTarget, TargetDeclared, TargetIsExecutingHost, work_target_triple, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, ToolchainMismatchRefused, toolchain_mismatch_field_wire, work_declared_source, work_build_slice_source, work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused, work_outcome_wire_unresolved, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, CargoProfile, CargoRelease, CargoDebug,
   WorkToolchainIdentity, work_toolchain_observed, rustc_verbose_host_triple, work_default_build, work_default_bins,
   GunbcBinary, GunbcDriver, gunbc_binary_name, gunbc_cargo_package, work_binary_declared_path, work_declared_outputs,
   DeclaredOutput, WorkOutputRoot, CheckoutRoot, TargetRoot,
   WorkOutput, WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch, WorkLeaseExpired, WorkLeaseExpiryStage, ExpiredBeforeLaunch, ExpiredBeforeStart, ExpiredWhileRunning,
   WorkInfrastructureRefusal, ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
-  CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, UnitLaunchRefused, SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused, ServingBinaryUnadmitted,
+  CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, UnitLaunchRefused, SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused,
   ToolchainUnobserved, DependencyNotSucceeded, SubjectUnresolved, UnitMemoryGrantExceeded, UnitEndingUnclassifiable,
   work_outcome_wire, work_outcome_ending, work_outcome_ending_of, work_operation_canonical, work_outcome_identity, StoredOutcomeRead, StoredOutcomeFound, StoredOutcomeUnreadable, stored_outcome_decode, stored_outcome_is_success,
 }
@@ -2162,7 +2161,7 @@ fn compute_capture_verdict_continue(verdict: OutputsReturn, readings_of: fn() ->
 fn compute_capture_readings_of_output(instance: HostDashboardInstance, layout: ComputeLayout, d: DeclaredOutput) -> ComputeOutputCapturePair {
   let rel = d.path
   // The executions run IN the root the output is declared under, which exists whenever that output can: a target
-  // output is captured from the owned target whether or not a checkout was made (an adopted build makes none).
+  // output is captured from the owned target, and nothing about it requires a checkout to exist.
   let root = match d.root { CheckoutRoot => layout.checkout  TargetRoot => layout.target_dir }
   let src = join([root, "/", rel], "")
   let dst = compute_staged_path(layout: layout, declared: rel)
@@ -3691,216 +3690,8 @@ fn compute_produce_under_lease(
       compute_attach_under_lease(materialization: materialization, layout: layout, identity: identity, subject: subject, op: op, served: reread)
     ComputeStoreRefused { detail: _ } =>
       compute_attach_under_lease(materialization: materialization, layout: layout, identity: identity, subject: subject, op: op, served: reread)
-    ComputeStoreAbsent => compute_produce_absent(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, realization: realization, producer_deadline: producer_deadline)
-    ComputeStoreNotConsulted => compute_produce_absent(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, realization: realization, producer_deadline: producer_deadline)
-  }
-}
-
-// ── THE SERVING BINARY AS THIS BUILD'S PRODUCER ──────────────────────────────────────────────────────
-//
-// A host that serves requests already holds one build: the binary it runs, whose `<serve_binary>.identity` sidecar
-// (gunbc.compute.serve_binary_identity, written by gunbc.compute.remote_build_serving_converge converge_install_binary)
-// names the revision it is the release build of and its sha256. When the requested build slice equals that revision's
-// slice, the serving binary IS the requested build, so producing it again is redundant work. It is not served from a
-// side path: under the producer lease the provider already holds, it is placed where cargo would have written it, and
-// the production capture (compute_return_outputs), commit (compute_settled_record) and release run on it unchanged.
-// The record lands under the request's own key, so every later request -- and every dependent's
-// compute_dependency_read -- attaches to it through the store exactly as it would to a cargo-built record.
-//
-// WHAT EQUALITY IS READ FROM. Git compares the two revisions over work_build_slice_paths (gunbc.seed_build_inputs) by
-// its own content addressing, in the repository the serving binary was built from (the serving instance's repo_root
-// is the converge's checkout_dir). The bytes are then verified, on the placed copy, against the sidecar's sha256: a
-// sidecar that names a slice-equal revision and a binary whose bytes it does not describe is a refusal
-// (ServingBinaryUnadmitted), never a fallback to cargo, because a build beside it would hide that the host serves a
-// binary nothing pinned. An absent sidecar or a differing slice is no claim at all, and cargo builds.
-//
-// A STATED DIVERGENCE (conformance-realization). The record's key carries compute_dependency_build_isolation
-// ([FreshWritableRoot]); the serving binary was produced by the converge -- a native cargo build in the persistent
-// checkout_dir and build-target, or the pool's release upload -- not in a fresh compute root. What is equated is the
-// derivation, not the realization: both producers run `cargo build --release -p <gunbc package> --bin gunbc` over a
-// tree whose slice is this one, under the toolchain rust-toolchain.toml pins and this host admits. A request whose
-// isolation the shared OS does not give (ComputeInDedicatedKernel) is never adopted.
-type ComputeSliceComparison
-  = SliceEqual
-  | SliceDiffers
-  | SliceComparisonUndecided { detail: String }
-
-type ComputeServingBinaryDigest
-  = ServingBinaryDigestRead { sha256: String }
-  | ServingBinaryDigestUnread { detail: String }
-
-type ComputeBuildRoute
-  = BuildByCargo
-  | AdoptServingBinary { revision: String, sha256: String }
-  | BuildRouteRefused { detail: String }
-
-// Only the serving binary's own derivation can be adopted: a release build of the gunbc binaries on the shared OS.
-fn compute_build_is_the_serving_build(op: WorkOperation, realization: ComputeRealization) -> Bool {
-  match realization {
-    ComputeInDedicatedKernel => false
-    ComputeOnSharedOs =>
-      match op {
-        BuildGunbcBinaries { profile, bins } => count(bins) > 0 && match profile { CargoRelease => true  CargoDebug => false }
-        CompileEntry { entry: _ } => false
-        RunClaims { entry: _, functions: _, hermetic: _, window: _ } => false
-        TestGateSubject { label: _ } => false
-      }
-  }
-}
-
-// THE ONE DECISION, OVER READINGS IT ASKS FOR IN ORDER. Each reading is a continuation, so production hands it the
-// effectful readers and test.claim.compute.build_slice_key_witness hands it supplied ones: the same decision site
-// either way, and no reading is taken that an earlier arm made moot (the identity only for a serving build, the
-// slice only for a recorded identity, the bytes only for an equal slice).
-fn compute_build_route_decide(
-  serving_build: Bool,
-  identity_of: fn() -> ServeBinaryIdentity,
-  slice_of: fn(String) -> ComputeSliceComparison,
-  digest_of: fn() -> ComputeServingBinaryDigest,
-) -> ComputeBuildRoute {
-  if !serving_build { BuildByCargo } else {
-    match identity_of() {
-      ServeIdentityAbsent => BuildByCargo
-      ServeIdentityRefused { cause } =>
-        BuildRouteRefused { detail: join(["the serving binary's identity sidecar could not be read, so whether it is this build is undecided: ", cause], "") }
-      ServeIdentityObserved { revision, sha256 } =>
-        match slice_of(revision) {
-          SliceDiffers => BuildByCargo
-          SliceComparisonUndecided { detail } =>
-            BuildRouteRefused { detail: join(["whether the requested build slice equals the serving binary's (revision ", revision, ") could not be established: ", detail], "") }
-          SliceEqual =>
-            match digest_of() {
-              ServingBinaryDigestUnread { detail } =>
-                BuildRouteRefused { detail: join(["the serving binary (revision ", revision, ") is this build, and its bytes could not be read: ", detail], "") }
-              ServingBinaryDigestRead { sha256: seen } =>
-                if seen == sha256 { AdoptServingBinary { revision: revision, sha256: sha256 } } else {
-                  BuildRouteRefused { detail: join(["the serving binary's identity names revision ", revision, " (whose build slice is this one) and sha256 ", sha256, ", but its bytes hash to ", seen], "") }
-                }
-            }
-        }
-    }
-  }
-}
-
-fn compute_slice_comparison(instance: HostDashboardInstance, revision: String, commit: String) -> ComputeSliceComparison {
-  match compute_exec(program: compute_program(instance: instance, cap: GitWorkspaceCapability), workdir: instance.repo_root as String, args: concat(["diff", "--quiet", revision, commit, "--"], work_build_slice_paths)) {
-    ComputeExecOk { stdout: _, stderr: _ } => SliceEqual
-    ComputeExecFailed { exit_code, stdout: _, stderr } =>
-      if exit_code == 1 { SliceDiffers } else { SliceComparisonUndecided { detail: join(["git diff --quiet ", revision, " ", commit, " exited ", to_string(value: exit_code), ": ", stderr], "") } }
-  }
-}
-
-fn compute_parent_path(path: String) -> String {
-  let parts = path.split(sep: "/")
-  join(take_prefix(parts, count(parts) - 1), "/")
-}
-
-// ONE DECLARED OUTPUT, PLACED FROM THE SERVING BINARY WHERE CARGO WOULD HAVE WRITTEN IT, AND THE PLACED COPY HASHED.
-// The copy is what is verified and what the capture reads, so the bytes committed are the bytes verified.
-fn compute_place_serving_output(instance: HostDashboardInstance, layout: ComputeLayout, d: DeclaredOutput) -> ComputeServingBinaryDigest {
-  match d.root {
-    CheckoutRoot => ServingBinaryDigestUnread { detail: join(["declared output ", d.path, " is under the checkout, not the target, so no binary can stand for it"], "") }
-    TargetRoot => {
-      let env = env_absolute_program().invocation as String
-      let dst = join([layout.target_dir, "/", d.path], "")
-      match compute_exec(program: env, workdir: layout.work_dir, args: ["mkdir", "-p", compute_parent_path(path: dst)]) {
-        ComputeExecFailed { exit_code, stdout: _, stderr } => ServingBinaryDigestUnread { detail: join(["mkdir for ", dst, " exited ", to_string(value: exit_code), ": ", stderr], "") }
-        ComputeExecOk { stdout: _, stderr: _ } =>
-          match compute_exec(program: compute_program(instance: instance, cap: AttemptStateDirectoryCapability), workdir: layout.work_dir, args: ["-m", "0755", instance.serve_binary as String, dst]) {
-            ComputeExecFailed { exit_code, stdout: _, stderr } => ServingBinaryDigestUnread { detail: join(["placing ", instance.serve_binary as String, " at ", dst, " exited ", to_string(value: exit_code), ": ", stderr], "") }
-            ComputeExecOk { stdout: _, stderr: _ } =>
-              match compute_exec(program: env, workdir: layout.work_dir, args: ["sha256sum", "--", dst]) {
-                ComputeExecFailed { exit_code, stdout: _, stderr } => ServingBinaryDigestUnread { detail: join(["sha256sum of ", dst, " exited ", to_string(value: exit_code), ": ", stderr], "") }
-                ComputeExecOk { stdout, stderr: _ } =>
-                  match sha256sum_line_digest(line: stdout) {
-                    Absent => ServingBinaryDigestUnread { detail: join(["sha256sum printed no digest for ", dst], "") }
-                    Present { value: digest } => ServingBinaryDigestRead { sha256: digest.hex as String }
-                  }
-              }
-          }
-      }
-    }
-  }
-}
-
-// Every declared output is placed and hashed; they are one binary, so they must hash alike, and the first refusal or
-// disagreement is the reading.
-fn compute_place_serving_binary(instance: HostDashboardInstance, layout: ComputeLayout, op: WorkOperation) -> ComputeServingBinaryDigest {
-  fold(work_declared_outputs(op: op), init: ServingBinaryDigestRead { sha256: "" }, f: (acc, d) => match acc {
-    ServingBinaryDigestUnread { detail } => ServingBinaryDigestUnread { detail: detail }
-    ServingBinaryDigestRead { sha256: prior } =>
-      match compute_place_serving_output(instance: instance, layout: layout, d: d) {
-        ServingBinaryDigestUnread { detail } => ServingBinaryDigestUnread { detail: detail }
-        ServingBinaryDigestRead { sha256: placed } =>
-          if prior == "" || prior == placed { ServingBinaryDigestRead { sha256: placed } } else { ServingBinaryDigestUnread { detail: join(["two placed copies of the serving binary hash differently (", prior, ", ", placed, ")"], "") } }
-      }
-  })
-}
-
-// ESTABLISHED ABSENCE, UNDER THE LEASE: adopt the serving binary when it is this build, otherwise reserve and run.
-// A refusal after placement removes the owned target before the lease is dropped, as settlement would.
-fn compute_produce_absent(
-  instance: HostDashboardInstance,
-  owner: AttemptOwner,
-  materialization: ComputeMaterialization,
-  commit: String,
-  layout: ComputeLayout,
-  identity: String,
-  subject: WorkSubject,
-  op: WorkOperation,
-  dependency: ComputeDependency,
-  realization: ComputeRealization,
-  producer_deadline: EpochSecs,
-) -> ProvideResult {
-  let route = compute_build_route_decide(
-    serving_build: compute_build_is_the_serving_build(op: op, realization: realization),
-    identity_of: fn() { read_serve_binary_identity(serve_binary: instance.serve_binary as String) },
-    slice_of: fn(revision) { compute_slice_comparison(instance: instance, revision: revision, commit: commit) },
-    digest_of: fn() { compute_place_serving_binary(instance: instance, layout: layout, op: op) },
-  )
-  match route {
-    BuildByCargo => compute_reserve_and_run(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, realization: realization, requested_deadline: Present { value: producer_deadline })
-    BuildRouteRefused { detail } =>
-      compute_adoption_refused(instance: instance, layout: layout, identity: identity, subject: subject, op: op, cause: ServingBinaryUnadmitted { detail: detail })
-    AdoptServingBinary { revision, sha256 } =>
-      compute_adopt_serving_binary(instance: instance, materialization: materialization, layout: layout, identity: identity, subject: subject, op: op, revision: revision, sha256: sha256)
-  }
-}
-
-fn compute_adoption_refused(instance: HostDashboardInstance, layout: ComputeLayout, identity: String, subject: WorkSubject, op: WorkOperation, cause: WorkInfrastructureRefusal) -> ProvideResult {
-  let removed = compute_remove_owned_target(layout: layout)
-  provide_result_with_host_record(r: compute_refused_unreserved(instance: instance, identity: identity, subject: subject, op: op, layout: layout, cause: cause), carried: removed)
-}
-
-// THE ADOPTED BUILD'S SETTLEMENT IS PRODUCTION'S. Its log says what produced the record; the placed copy is captured
-// by compute_return_outputs and committed and released by compute_settled_record and compute_release_producer, the
-// functions a cargo build's settlement runs. No seat, reservation or unit is taken, because nothing runs.
-fn compute_adopt_serving_binary(
-  instance: HostDashboardInstance,
-  materialization: ComputeMaterialization,
-  layout: ComputeLayout,
-  identity: String,
-  subject: WorkSubject,
-  op: WorkOperation,
-  revision: String,
-  sha256: String,
-) -> ProvideResult {
-  let log = join([
-    "adopted the serving binary ", instance.serve_binary as String, " (revision ", revision, ", sha256 ", sha256, ") as this build: ",
-    "its build slice equals the requested one, so no cargo build ran\n",
-  ], "")
-  match compute_work_log_write(records: layout.records, content: log) {
-    ComputeWorkRecordUnwritten { error } =>
-      compute_adoption_refused(instance: instance, layout: layout, identity: identity, subject: subject, op: op, cause: StoreUnavailable { detail: join(["the adoption log could not be written: ", error], "") })
-    ComputeWorkRecordWritten =>
-      match compute_return_outputs(instance: instance, layout: layout, declared: work_declared_outputs(op: op)) {
-        OutputsMismatch { detail } =>
-          compute_adoption_refused(instance: instance, layout: layout, identity: identity, subject: subject, op: op, cause: ServingBinaryUnadmitted { detail: join(["the placed serving binary could not be captured: ", detail], "") })
-        OutputsReturned { outputs } => {
-          let outcome = WorkSucceeded { identity: identity, outputs: outputs, log_path: compute_work_log_path(records: layout.records) }
-          compute_release_producer(layout: layout, settlement: compute_settled_record(materialization: materialization, layout: layout, identity: identity, subject: subject, op: op, outcome: outcome)).settled
-        }
-      }
+    ComputeStoreAbsent => compute_reserve_and_run(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, realization: realization, requested_deadline: Present { value: producer_deadline })
+    ComputeStoreNotConsulted => compute_reserve_and_run(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, realization: realization, requested_deadline: Present { value: producer_deadline })
   }
 }
 
