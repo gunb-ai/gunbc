@@ -73,17 +73,20 @@ data shell_exit_nonzero_spelling: String = "nonzero"
 type ShellBindingField
   = ShellArgv
   | ShellStdin
+  | ShellStdinFile
 
 fn shell_binding_field_key(field: ShellBindingField) -> String {
   match field {
     ShellArgv => "argv"
     ShellStdin => "stdin"
+    ShellStdinFile => "stdin_file"
   }
 }
 
 fn shell_binding_field_of_key(key: String) -> ShellBindingField? {
   if key == "argv" { optional_present(value: ShellArgv) }
   else if key == "stdin" { optional_present(value: ShellStdin) }
+  else if key == "stdin_file" { optional_present(value: ShellStdinFile) }
   else { optional_absent() }
 }
 
@@ -92,10 +95,12 @@ fn shell_binding_field_of_key(key: String) -> ShellBindingField? {
 type ShellBindingFieldContract
   = ShellArgvContract
   | ShellStringTemplateContract
+  | ShellFileStdinContract
 
 fn shell_binding_field_contract(field: ShellBindingField) -> ShellBindingFieldContract {
   match field {
     ShellArgv => ShellArgvContract
     ShellStdin => ShellStringTemplateContract
+    ShellStdinFile => ShellFileStdinContract
   }
 }

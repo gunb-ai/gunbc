@@ -1,0 +1,32 @@
+module v1.tests.claim.staged_stdin_binding_test
+
+import extdeps.languages.dag.syntax { dag_parse_environment }
+import std.types { Bool, String }
+import v1.compiler.tokenize { tokenize }
+import v1.compiler.parse { parse_with_table }
+import v1.std.core { build_newline_index, empty_intern_table, ParseError }
+
+fn staged_stdin_binding_refusal(fields: String) -> String? {
+  let file = "stdin_source.dag"
+  let source = join(["module stdin_source\nservice test.Shell { operation Read { input { path: String } output { text: String } transport shell { argv: [\"cat\"] ", fields, " } } }\n"], "")
+  let parsed = parse_with_table(
+    tokens: tokenize(source: source, file: file, env: dag_parse_environment),
+    source_indices: map_insert(empty_map(), file, build_newline_index(file: file, source: source)),
+    intern_table: empty_intern_table(),
+  )
+  match parsed.result.error {
+    Absent => none
+    Present { value: e } => match e.diagnostic {
+      ParseError { message, span: _ } => Present { value: message }
+      _ => Present { value: "unexpected diagnostic" }
+    }
+  }
+}
+
+test fn a_shell_declares_one_child_input_source() -> Bool {
+  let refused = Present { value: "a shell transport declares at most one stdin or stdin_file source" }
+  staged_stdin_binding_refusal(fields: "stdin_file: path") == none
+    && staged_stdin_binding_refusal(fields: "stdin: path") == none
+    && staged_stdin_binding_refusal(fields: "stdin: path, stdin_file: path") == refused
+    && staged_stdin_binding_refusal(fields: "stdin_file: path, stdin: path") == refused
+}

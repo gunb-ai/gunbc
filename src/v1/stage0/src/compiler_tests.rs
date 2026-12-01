@@ -961,7 +961,7 @@ mod compiler_tests {
                         msg
                     ));
                 }
-                if !msg.contains("`argv`, `stdin` and `wall_deadline`") {
+                if !msg.contains("`argv`, `stdin`, `stdin_file` and `wall_deadline`") {
                     failures.push(format!("the refusal must list the declared ceiling among the declared fields, got: {}", msg));
                 }
             }

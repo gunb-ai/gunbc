@@ -67,3 +67,74 @@ pub fn gunbc_file_write_create_new(
 pub fn gunbc_file_link_create_new(source_path: &str, file_path: &str) -> std::io::Result<()> {
     std::fs::hard_link(source_path, file_path)
 }
+
+pub fn gunbc_stage_stdin(
+    path: &str,
+    limit: i64,
+    mut reader: impl std::io::Read,
+) -> std::io::Result<Option<i64>> {
+    use std::io::Read;
+
+    let limit = u64::try_from(limit).map_err(|_| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, "negative byte limit")
+    })?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut stage = options.open(path)?;
+    // The caller owns a private staging directory. Only a complete reading grants the file
+    // to the consumer. An occupied path was refused above and can never be unlinked here.
+    let received = (|| {
+        let bytes = std::io::copy(&mut (&mut reader).take(limit), &mut stage)?;
+        let mut extra = [0u8; 1];
+        if bytes == limit {
+            loop {
+                match reader.read(&mut extra) {
+                    Ok(0) => break,
+                    Ok(_) => return Ok(None),
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        Ok(Some(bytes as i64))
+    })();
+    drop(stage);
+    if !matches!(received, Ok(Some(_))) {
+        if let Err(error) = std::fs::remove_file(path) {
+            // A cleanup failure can accompany either a limit refusal or a read error.
+            // The receiver still needs the original result to classify the request.
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "could not remove incomplete stdin stage {}: {}",
+                path,
+                error
+            );
+        }
+    }
+    received
+}
+
+pub fn gunbc_stage_process_stdin(path: &str, limit: i64) -> std::io::Result<Option<i64>> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsFd;
+        // A StdinLock buffers ahead. Duplicate the descriptor so even the kernel-facing
+        // read stops at the limit plus one, including when sshd supplies a socket.
+        let input = std::io::stdin().as_fd().try_clone_to_owned()?;
+        gunbc_stage_stdin(path, limit, std::fs::File::from(input))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (path, limit);
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "private stdin staging requires Unix",
+        ))
+    }
+}

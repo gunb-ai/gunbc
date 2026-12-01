@@ -51,18 +51,24 @@ pub fn rust_file_create_new_canonical_block() -> String {
                 v1_rt::concat(
                     v1_rt::concat(
                         v1_rt::concat(
-                            rust_file_create_staging_candidate_attempt_limit_def(),
-                            "\n".to_string(),
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    rust_file_create_staging_candidate_attempt_limit_def(),
+                                    "\n".to_string(),
+                                ),
+                                "pub ".to_string(),
+                            ),
+                            rust_file_write_create_new_fn_def(),
                         ),
-                        "pub ".to_string(),
+                        "\n".to_string(),
                     ),
-                    rust_file_write_create_new_fn_def(),
+                    "pub ".to_string(),
                 ),
-                "\n".to_string(),
+                rust_file_link_create_new_fn_def(),
             ),
-            "pub ".to_string(),
+            "\n".to_string(),
         ),
-        rust_file_link_create_new_fn_def(),
+        rust_stage_stdin_fn_def(),
     )
 }
 
@@ -70,6 +76,15 @@ pub fn rust_file_link_create_new_fn_def() -> String {
     thread_local! {
         static CACHED: String = {
             "fn gunbc_file_link_create_new(source_path: &str, file_path: &str) -> std::io::Result<()> {\n    std::fs::hard_link(source_path, file_path)\n}\n".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn rust_stage_stdin_fn_def() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "pub fn gunbc_stage_stdin(\n    path: &str,\n    limit: i64,\n    mut reader: impl std::io::Read,\n) -> std::io::Result<Option<i64>> {\n    use std::io::Read;\n\n    let limit = u64::try_from(limit).map_err(|_| {\n        std::io::Error::new(std::io::ErrorKind::InvalidInput, \"negative byte limit\")\n    })?;\n    let mut options = std::fs::OpenOptions::new();\n    options.write(true).create_new(true);\n    #[cfg(unix)]\n    {\n        use std::os::unix::fs::OpenOptionsExt;\n        options.mode(0o600);\n    }\n    let mut stage = options.open(path)?;\n    // The caller owns a private staging directory. Only a complete reading grants the file\n    // to the consumer. An occupied path was refused above and can never be unlinked here.\n    let received = (|| {\n        let bytes = std::io::copy(&mut (&mut reader).take(limit), &mut stage)?;\n        let mut extra = [0u8; 1];\n        if bytes == limit {\n            loop {\n                match reader.read(&mut extra) {\n                    Ok(0) => break,\n                    Ok(_) => return Ok(None),\n                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,\n                    Err(e) => return Err(e),\n                }\n            }\n        }\n        Ok(Some(bytes as i64))\n    })();\n    drop(stage);\n    if !matches!(received, Ok(Some(_))) {\n        if let Err(error) = std::fs::remove_file(path) {\n            // A cleanup failure can accompany either a limit refusal or a read error.\n            // The receiver still needs the original result to classify the request.\n            use std::io::Write;\n            let _ = writeln!(\n                std::io::stderr().lock(),\n                \"could not remove incomplete stdin stage {}: {}\",\n                path,\n                error\n            );\n        }\n    }\n    received\n}\n\npub fn gunbc_stage_process_stdin(path: &str, limit: i64) -> std::io::Result<Option<i64>> {\n    #[cfg(unix)]\n    {\n        use std::os::fd::AsFd;\n        // A StdinLock buffers ahead. Duplicate the descriptor so even the kernel-facing\n        // read stops at the limit plus one, including when sshd supplies a socket.\n        let input = std::io::stdin().as_fd().try_clone_to_owned()?;\n        gunbc_stage_stdin(path, limit, std::fs::File::from(input))\n    }\n    #[cfg(not(unix))]\n    {\n        let _ = (path, limit);\n        Err(std::io::Error::new(\n            std::io::ErrorKind::Unsupported,\n            \"private stdin staging requires Unix\",\n        ))\n    }\n}\n".to_string()
         };
     }
     CACHED.with(|c: &String| c.clone())
