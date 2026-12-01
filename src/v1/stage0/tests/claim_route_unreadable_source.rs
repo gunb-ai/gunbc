@@ -261,8 +261,15 @@ fn unrelated_source_cannot_change_an_exact_claims_dependencies() {
     let module = format!("test.manual.{package}");
     let label = format!("//test/manual/{package}/chosen:selected_claim");
     fs::write(
+        fixture.0.join("support.dag"),
+        format!("module {module}.support\n\nfn holds() -> Bool {{ true }}\n"),
+    )
+    .expect("qualified claim dependency");
+    fs::write(
         fixture.0.join("chosen.dag"),
-        format!("module {module}.chosen\n\ntest fn selected_claim() -> Bool {{ true }}\n"),
+        format!(
+            "module {module}.chosen\n\ntest fn selected_claim() -> Bool {{ {module}.support.holds() }}\n"
+        ),
     )
     .expect("selected claim");
 
@@ -299,6 +306,7 @@ fn unrelated_source_cannot_change_an_exact_claims_dependencies() {
     let after = observe("after.reads");
     assert_eq!(before, after);
     assert!(after.contains(&format!("file {relative}/chosen.dag")));
+    assert!(after.contains(&format!("file {relative}/support.dag")));
     assert!(after.contains("file src/v2/workflow/floor_discovery_source_authority.dag"));
     assert!(
         after.contains(&format!("probe {relative}.dag")),

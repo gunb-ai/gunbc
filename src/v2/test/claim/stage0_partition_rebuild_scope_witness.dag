@@ -71,7 +71,7 @@ import gunbc.stage0_partition_rebuild_scope {
 fn witness_fixture_executable() -> PartitionAssembledExecutable {
   PartitionAssembledExecutable {
     package_name: "v1-stage0-emit-core",
-    bin_name: "claim_executor"
+    bin_name: "gunbc"
   }
 }
 
@@ -333,7 +333,7 @@ test fn witness_unreached_executable_package_refuses_holds() -> Bool {
     changed_mirrors: ["std_effects.rs"],
     unlocatable: [],
     rows: generated_partition_crate_rows,
-    executable: PartitionAssembledExecutable { package_name: "v1-stage0-runtime", bin_name: "claim_executor" }
+    executable: PartitionAssembledExecutable { package_name: "v1-stage0-runtime", bin_name: "gunbc" }
   ) {
     RebuildScopeRefused { cause: NoChangedMirrorsToRebuild } => false
     RebuildScopeRefused { cause: ExecutableAssemblyNotCovered { executable_package: p, detail: _ } } => p == "v1-stage0-runtime"
@@ -364,7 +364,7 @@ test fn witness_today_derives_scope_with_assembled_executable_holds() -> Bool {
         && witness_has(items: c, item: "v1-compiler")
         && (match assembly {
               PartitionAssembledExecutable { package_name: p, bin_name: b } =>
-                (p == "v1-compiler") && (b == "claim_executor")
+                (p == "v1-compiler") && (b == "gunbc")
               ExecutableAssemblyUnavailable { trigger: PartitionedClaimExecutorAssembly { capability: _ }, detail: _ } => false
             })
     WholeCompilerRebuildRequired { cause: _ } => false
@@ -406,7 +406,7 @@ test fn witness_assembled_executable_scope_is_actuatable_holds() -> Bool {
 test fn witness_next_pass_executable_assembly_is_assembled_holds() -> Bool {
   match stage0_next_pass_executable_assembly() {
     PartitionAssembledExecutable { package_name: p, bin_name: b } =>
-      (p == "v1-compiler") && (b == "claim_executor")
+      (p == "v1-compiler") && (b == "gunbc")
     ExecutableAssemblyUnavailable { trigger: PartitionedClaimExecutorAssembly { capability: _ }, detail: _ } => false
   }
 }
@@ -502,7 +502,7 @@ test fn witness_host_shell_mirrors_rebuild_only_the_shell_holds() -> Bool {
       host_shell_modules: ["v1_compiler_compile", "fixture_shell_module"]
     )) == concat(
       "partition-rebuild: PartitionRebuildScopeDerived changed_mirrors=[", name,
-      ".rs] owning_packages=[v1-compiler] package_closure=[v1-compiler] executable_assembly=assembled package=v1-compiler bin=claim_executor"
+      ".rs] owning_packages=[v1-compiler] package_closure=[v1-compiler] executable_assembly=assembled package=v1-compiler bin=gunbc"
     )
   )
 }

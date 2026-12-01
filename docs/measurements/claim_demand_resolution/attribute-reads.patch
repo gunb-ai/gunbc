@@ -1,19 +1,38 @@
 diff --git a/src/v1/stage0/src/cli_run.rs b/src/v1/stage0/src/cli_run.rs
-index bf3bb0dd068..70c60b657d6 100644
 --- a/src/v1/stage0/src/cli_run.rs
 +++ b/src/v1/stage0/src/cli_run.rs
-@@ -189 +189 @@ mod demand_acquire;
+@@ -188,7 +188,7 @@
+ // and a second acquisition of the corpus to answer a second question is the cost-shape defect
+ // gunbc.design_argument::how_to_work names.
+ mod demand_acquire;
 -use demand_acquire::DemandAcquisition;
 +use demand_acquire::{claim_read_phase, DemandAcquisition};
-@@ -20565,0 +20566 @@ fn resolve_workspace_entry(
+ pub(crate) mod keyed_module_lookup;
+ #[path = "namespace_baseline.rs"]
+ pub mod namespace_baseline;
+@@ -20692,6 +20692,7 @@
+     acquisition: &DemandAcquisition,
+     entry: WorkspaceRootRelativeEntry,
+ ) -> Result<demand_acquire::ResolvedEntry, EntryResolveRefusal> {
 +    let _phase = claim_read_phase("discovery");
-@@ -20950,0 +20952 @@ fn run_claims(
-+            let _phase = claim_read_phase("entry");
+     let anchored = process_workspace_root().join(entry.0);
+     acquisition.resolve_path(&anchored.to_string_lossy(), &FLOOR_DISCOVERY_FUNCTIONS)
+ }
+@@ -21077,6 +21078,7 @@
+     }
+     let mut members = Vec::new();
+     for (module_path, entry_source, functions) in groups {
++        let _phase = claim_read_phase("entry");
+         // Resolve this entry's reference closure ONCE, with the refusal kept TYPED. A resolve
+         // failure for ONE entry is a LOCATED outcome, not a fatal error: the claims discovery
+         // enrolled under it are known identities (from discovery's own rows, never invented here),
 diff --git a/src/v1/stage0/src/cli_run/demand_acquire.rs b/src/v1/stage0/src/cli_run/demand_acquire.rs
-index 77cbba7ab2f..052a5bef7ce 100644
 --- a/src/v1/stage0/src/cli_run/demand_acquire.rs
 +++ b/src/v1/stage0/src/cli_run/demand_acquire.rs
-@@ -44,0 +45,10 @@ thread_local! {
+@@ -42,6 +42,18 @@
+     static READ_SET_SEEN: std::cell::RefCell<HashSet<String>> = std::cell::RefCell::new(HashSet::new());
+ }
+
 +thread_local! {
 +    static CLAIM_READ_PHASE: std::cell::Cell<&'static str> = const { std::cell::Cell::new("unattributed") };
 +}
@@ -22,21 +41,61 @@ index 77cbba7ab2f..052a5bef7ce 100644
 +    ClaimReadPhase(CLAIM_READ_PHASE.with(|seen| seen.replace(phase)))
 +}
 +impl Drop for ClaimReadPhase {
-+    fn drop(&mut self) { CLAIM_READ_PHASE.with(|seen| seen.set(self.0)); }
++    fn drop(&mut self) {
++        CLAIM_READ_PHASE.with(|seen| seen.set(self.0));
++    }
 +}
-@@ -111,0 +122 @@ fn read_set_record_to(out: Option<String>, kind: &str, path: &str) {
+ pub(crate) fn read_set_record(kind: &str, path: &str) {
+     let Ok(out) = std::env::var("GUNBC_READ_SET_OUT") else {
+         return;
+@@ -109,6 +121,7 @@
+     let Some(out) = out.filter(|o| !o.is_empty()) else {
+         return;
+     };
 +    CLAIM_READ_PHASE.with(|phase| eprintln!("[claim-read]\t{}\t{kind}\t{path}", phase.get()));
-@@ -412,0 +424 @@ impl DemandAcquisition {
+     let line = format!("{kind} {path}");
+     let fresh = READ_SET_SEEN.with(|seen| seen.borrow_mut().insert(format!("{out}\t{line}")));
+     if !fresh {
+@@ -410,6 +423,7 @@
+     }
+
+     pub(crate) fn for_claims(roots: &[String]) -> Result<Self, String> {
 +        let _phase = claim_read_phase("selection");
-@@ -480,0 +493 @@ impl DemandAcquisition {
-+        let _phase = claim_read_phase("providers");
-@@ -490,0 +504 @@ impl DemandAcquisition {
-+        let _phase = claim_read_phase("providers");
-@@ -572,0 +587 @@ impl DemandAcquisition {
+         Self::new(
+             &super::claim_route_admitted_roots(roots)?,
+             CustomRootDuplicate::Refuse,
+@@ -478,6 +492,7 @@
+             .map_err(|e| format!("entry {module}: {e:?}"))?;
+         let providers = RefCell::new(Vec::new());
+         let pool = |name: &str| {
++            let _phase = claim_read_phase("providers");
+             if index.borrow().source_files.contains_key(name) {
+                 return PoolAnswer::Holds;
+             }
+@@ -488,6 +503,7 @@
+             }
+         };
+         let rebuild = |outside: &[String], previous: &[Rc<SourceFile>]| {
++            let _phase = claim_read_phase("providers");
+             let mut providers = providers.borrow_mut();
+             let before = providers.len();
+             for name in outside {
+@@ -570,6 +586,7 @@
+         scopes: &[super::ClaimSelectionScope],
+         module_selected: &dyn Fn(&str) -> bool,
+     ) -> Result<Vec<(String, Rc<SourceFile>)>, String> {
 +        let _phase = claim_read_phase("selection");
+         let mut candidates: std::collections::BTreeMap<
+             String,
+             Rc<v1_compiler_compile::SourceFile>,
 diff --git a/src/v1/stage0/src/target_invocation_host.rs b/src/v1/stage0/src/target_invocation_host.rs
-index e8cb6aef084..68ce43b68f8 100644
 --- a/src/v1/stage0/src/target_invocation_host.rs
 +++ b/src/v1/stage0/src/target_invocation_host.rs
-@@ -3684,0 +3685 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
+@@ -3682,6 +3682,7 @@
+             options.source_roots.clone()
+         };
+         let probe = || -> Result<_, String> {
 +            let _phase = cli_run::claim_read_phase("selection");
+             let acquisition = cli_run::DemandAcquisition::for_claims(&roots)?;
+             let mut held = std::collections::HashSet::new();
+             for label in &requested {

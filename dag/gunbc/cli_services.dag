@@ -2,7 +2,7 @@ module gunbc.cli_services
 
 import std.types { FilePath, Unit }
 import gunbc.cli_invoke {
-  claim_executor_verify_artifacts_transport_argv,
+  gunbc_verify_artifacts_transport_argv,
   gunbc_run_transport_argv
 }
 
@@ -41,9 +41,6 @@ service gunbc.Cli {
     }
   }
 
-}
-
-service claim_executor.Executor {
   operation VerifyBuildArtifacts {
     requires opaque
     input { workdir: FilePath, bin_path: FilePath, artifact_paths: List<String> }
@@ -59,12 +56,12 @@ service claim_executor.Executor {
         "-C",
         "{workdir}",
         "{bin_path}",
-        claim_executor_verify_artifacts_transport_argv(artifact_paths: artifact_paths)
+        gunbc_verify_artifacts_transport_argv(artifact_paths: artifact_paths)
       ]
     }
     exit {
       0 => Unit
-      nonzero => String "claim_executor build-artifact verification failed"
+      nonzero => String "gunbc stage0 build-artifact verification failed"
     }
   }
 }

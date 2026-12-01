@@ -25,7 +25,14 @@ import gunbc.witness.hosted_runner_shadow_gate_workflow {
   ShadowGateWorkflowGenerationOutcome,
   ShadowGateWorkflowGenerated,
   ShadowGateWorkflowGenerationRefused,
+  shadow_gate_timeout_minutes, shadow_gate_receipt_write_margin_seconds, shadow_gate_client_wait_bound_seconds,
+  shadow_gate_remote_step_share_minutes, shadow_gate_client_start_allowance_seconds, shadow_gate_job,
 }
+import extdeps.github.actions { Job, Step, RunStep, UsesStep }
+import std.optional { Present, Absent }
+import std.integer { int_to_decimal_string }
+import std.measure { second_count }
+import gunbc.compute.remote_build_client { remote_build_reattach_window }
 import extdeps.bazel.target_pattern { parse_target_pattern, target_pattern_matches, TargetPatternParsed, TargetPatternRefused }
 import gunbc.compute.test_selection { witness_label_of_path }
 
@@ -217,4 +224,61 @@ test fn the_job_holds_no_push_credential() -> Bool {
     && !(contains(haystack: rendered, needle: "GITHUB_TOKEN"))
     && !(contains(haystack: rendered, needle: "source_delivery=github"))
     && occurrences(s: rendered, pattern: "\n    env:") == 0
+}
+
+// A STEP'S OWN TIMEOUT, read off the emitted job value rather than the YAML text, and whether it runs the client.
+fn step_timeout_minutes(s: Step) -> Int? {
+  match s {
+    RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: t } => t
+    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: t } => t
+  }
+}
+
+fn step_runs_the_remote_client(s: Step) -> Bool {
+  match s {
+    RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => contains(haystack: r, needle: "remote_build_client.dag --function remote_")
+    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
+  }
+}
+
+// THE SPLIT IS EXHAUSTIVE AND FITS THE JOB. Every step of the remote-build job carries a timeout of its own (a step
+// with none could run into the next step's share), each share is at least a minute, and the shares sum to no more
+// than the job's timeout, so no step can be killed by the JOB's timeout before its own ends -- the remote steps'
+// clients end their waits inside their own shares and write their receipts. RED CONTROL: raise any share (the
+// remote step's to 4 makes 20 + 3 x 4 = 32 > 30), add a gate row without re-splitting, or drop a step's timeout.
+test fn the_shadow_gate_job_budget_is_split_among_its_steps_within_the_job_timeout() -> Bool {
+  let job = shadow_gate_job()
+  let shares = job.steps |> map(s => step_timeout_minutes(s: s))
+  let declared = shares |> filter(t => match t { Present { value: m } => m >= 1  Absent => false })
+  let total = fold(shares, init: 0, f: fn(acc, t) { match t { Present { value: m } => acc + m  Absent => acc } })
+  match job.timeout_minutes {
+    Absent => false
+    Present { value: job_minutes } =>
+      job_minutes == shadow_gate_timeout_minutes
+        && count(declared) == count(job.steps)
+        && count(job.steps) > 0
+        && total <= job_minutes
+  }
+}
+
+// EVERY REMOTE STEP CARRIES THE CLIENT'S WAIT BOUND, DERIVED FROM ITS OWN SHARE. The client's re-attach window
+// outlasts the job, so a step that passed no bound would be killed mid-wait and leave no receipt, where it used to
+// receive outcome-unknown. The bound is the remote step's own share less the declared start-up allowance and
+// receipt-write margin, so it depends on no earlier step's elapsed time; it is positive, it is shorter than the
+// client's own window (so it is the bound that binds), every remote step -- the plumbing proof and each gate row --
+// carries it, and every remote step's own timeout is that share. RED CONTROL: drop the argument from either step's
+// run text, render a literal that is not the derivation, or give a remote step a timeout other than its share.
+test fn every_remote_step_carries_the_wait_bound_its_own_share_derives() -> Bool {
+  let rendered = emitted_yaml_or_empty()
+  let bound = shadow_gate_client_wait_bound_seconds()
+  let needle = concat(" --arg wait_bound=", int_to_decimal_string(value: bound))
+  let remote = shadow_gate_job().steps |> filter(s => step_runs_the_remote_client(s: s))
+  let on_share = remote |> filter(s => match step_timeout_minutes(s: s) { Present { value: m } => m == shadow_gate_remote_step_share_minutes  Absent => false })
+  bound == shadow_gate_remote_step_share_minutes * 60 - shadow_gate_client_start_allowance_seconds - shadow_gate_receipt_write_margin_seconds
+    && bound > 0
+    && bound < (second_count(s: remote_build_reattach_window()) as Int)
+    && count(remote) >= 2
+    && count(on_share) == count(remote)
+    && occurrences(s: rendered, pattern: needle) == occurrences(s: rendered, pattern: "remote_build_client.dag --function remote_")
+    && occurrences(s: rendered, pattern: needle) >= 2
 }

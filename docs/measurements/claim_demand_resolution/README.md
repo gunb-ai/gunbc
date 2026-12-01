@@ -67,7 +67,7 @@ The two tab-separated receipts give the demand, observation kind and workspace-r
 The attribution patch labels the active call before the read recorder deduplicates observations. A cache hit reuses a previously recorded observation. To reproduce attribution, save the regular release receipts, then apply the patch in another checkout of this pull request. Rebuild the binary and repeat the module and provider measurements in that checkout.
 
 ```bash
-git apply --unidiff-zero docs/measurements/claim_demand_resolution/attribute-reads.patch
+git apply docs/measurements/claim_demand_resolution/attribute-reads.patch
 cargo build --release -p v1-compiler --bin gunbc
 ```
 

@@ -3216,3 +3216,92 @@ mod emit_check_read_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod qualified_type_reference_row_tests {
+    use crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition;
+    use crate::v1_compiler_emit_rust::{
+        build_module_index, qualified_type_reference_rows, reference_derived_row_diagnostics,
+    };
+    use crate::v1_compiler_infer_emit_info::{empty_emit_graph_info, EmitGraphInfo};
+    use crate::v1_compiler_infer_items::{ItemInfo, ItemKind};
+    use crate::v1_std_core::{diagnostic_to_message, no_span, LeafOwner};
+    use im::{HashMap, Vector};
+    use std::rc::Rc;
+
+    fn type_row(module: &str) -> Rc<ItemInfo> {
+        Rc::new(ItemInfo {
+            name: "Widget".to_string(),
+            module_name: module.to_string(),
+            kind: ItemKind::TypeItem,
+            service_names: Rc::new(Vector::new()),
+            resource_requirements: Rc::new(Vector::new()),
+            params: Rc::new(Vector::new()),
+            is_self_recursive: false,
+            has_non_tail_self_call: false,
+        })
+    }
+
+    fn rows_for(
+        name: &str,
+    ) -> Vector<(String, ReferenceDerivedCandidateDisposition, Vector<String>)> {
+        let mut registry: HashMap<String, Rc<ItemInfo>> = HashMap::new();
+        registry.insert("qai.owner_a.Widget".to_string(), type_row("qai.owner_a"));
+        registry.insert("qai.owner_b.Widget".to_string(), type_row("qai.owner_b"));
+        let registry = Rc::new(registry);
+        let mut owners: HashMap<String, Rc<LeafOwner>> = HashMap::new();
+        owners.insert("Widget".to_string(), Rc::new(LeafOwner::LeafAmbiguous));
+        let emit_info = Rc::new(EmitGraphInfo {
+            item_leaf_owner_modules: Rc::new(owners),
+            ..(*empty_emit_graph_info()).clone()
+        });
+        let mut exported: HashMap<String, bool> = HashMap::new();
+        exported.insert("Widget".to_string(), true);
+        let mut export_sets: HashMap<String, Rc<HashMap<String, bool>>> = HashMap::new();
+        export_sets.insert("qai.owner_a".to_string(), Rc::new(exported));
+        let rows = qualified_type_reference_rows(
+            Rc::new(Vector::unit(name.to_string())),
+            "qai.entry".to_string(),
+            emit_info,
+            registry.clone(),
+            Rc::new(export_sets),
+            Rc::new(Vector::new()),
+            Rc::new(HashMap::new()),
+            build_module_index(Rc::new(Vector::new()), Rc::new(HashMap::new())),
+        );
+        rows.iter()
+            .map(|r| {
+                let messages = reference_derived_row_diagnostics(
+                    Rc::new(Vector::unit(r.clone())),
+                    registry.clone(),
+                    no_span(),
+                )
+                .iter()
+                .map(|e| diagnostic_to_message(e.diagnostic.clone()))
+                .collect();
+                (r.name.clone(), (*r.disposition).clone(), messages)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_qualified_reference_whose_qualifier_declares_no_such_type_mints_no_ambiguity_row() {
+        let rows = rows_for("qai.shapes.Color.Widget");
+        assert!(
+            rows.is_empty(),
+            "a qualified reference is disambiguated by its qualifier, so the leaf's other owners raise no ambiguity: {rows:?}"
+        );
+        let declared = rows_for("qai.owner_a.Widget");
+        assert_eq!(
+            declared,
+            Vector::unit((
+                "qai.owner_a.Widget".to_string(),
+                ReferenceDerivedCandidateDisposition::CandidateSurvived {
+                    provider_module: "qai.owner_a".to_string()
+                },
+                Vector::new()
+            )),
+            "the qualifier that declares and exports the type survives"
+        );
+    }
+}
