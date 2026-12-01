@@ -112,9 +112,6 @@ pub enum EvalBuiltinArm {
     FreeCallInertCarrierNamesLive,
     FreeCallInertCarrierDeclaredCount,
     FreeCallWitnessDeferralFreezePopulationCensus,
-    FreeCallComplexityLinearitySyntacticFindingCount,
-    FreeCallComplexityLinearityWildcardFacts,
-    FreeCallComplexityLinearitySyntacticSiteFired,
     FreeCallCensusCorpusRootsFollowLayerAuthority,
 }
 
@@ -232,9 +229,6 @@ pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
         "inert_carrier_names_live" => Some(EvalBuiltinArm::FreeCallInertCarrierNamesLive),
         "inert_carrier_declared_count" => Some(EvalBuiltinArm::FreeCallInertCarrierDeclaredCount),
         "witness_deferral_freeze_population_census" => Some(EvalBuiltinArm::FreeCallWitnessDeferralFreezePopulationCensus),
-        "complexity_linearity_syntactic_finding_count" => Some(EvalBuiltinArm::FreeCallComplexityLinearitySyntacticFindingCount),
-        "complexity_linearity_wildcard_facts" => Some(EvalBuiltinArm::FreeCallComplexityLinearityWildcardFacts),
-        "complexity_linearity_syntactic_site_fired" => Some(EvalBuiltinArm::FreeCallComplexityLinearitySyntacticSiteFired),
         "census_corpus_roots_follow_layer_authority" => Some(EvalBuiltinArm::FreeCallCensusCorpusRootsFollowLayerAuthority),
         _ => None,
     }
@@ -350,9 +344,6 @@ macro_rules! eval_builtin_inner_arm {
     ("free_call.inert_carrier_names_live") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallInertCarrierNamesLive };
     ("free_call.inert_carrier_declared_count") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallInertCarrierDeclaredCount };
     ("free_call.witness_deferral_freeze_population_census") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallWitnessDeferralFreezePopulationCensus };
-    ("free_call.complexity_linearity_syntactic_finding_count") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallComplexityLinearitySyntacticFindingCount };
-    ("free_call.complexity_linearity_wildcard_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallComplexityLinearityWildcardFacts };
-    ("free_call.complexity_linearity_syntactic_site_fired") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallComplexityLinearitySyntacticSiteFired };
     ("free_call.census_corpus_roots_follow_layer_authority") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallCensusCorpusRootsFollowLayerAuthority };
 }
 #[rustfmt::skip]

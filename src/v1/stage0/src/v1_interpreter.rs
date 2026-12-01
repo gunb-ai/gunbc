@@ -26341,39 +26341,6 @@ macro_rules! v1_builtin_arms {
                 crate::cli_run::witness_deferral_freeze_population_census(),
             ))),
 
-            arm "free_call.complexity_linearity_syntactic_finding_count" { "complexity_linearity_syntactic_finding_count" } => Ok(Some(Value::Int(
-                crate::cli_run::complexity_linearity_syntactic_finding_count(),
-            ))),
-            arm "free_call.complexity_linearity_wildcard_facts" { "complexity_linearity_wildcard_facts" } => {
-                let facts = crate::cli_run::complexity_linearity_wildcard_facts()
-                    .map_err(|msg| InterpError::TypeError { msg })?;
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("ComplexityLinearityWildcardFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            (
-                                $ctx.sym("closed_coproduct_wildcard"),
-                                Value::Bool(f.closed_coproduct_wildcard),
-                            ),
-                            ($ctx.sym("fn_name"), str_value(f.fn_name.clone())),
-                            ($ctx.sym("rostered"), Value::Bool(f.rostered)),
-                            ($ctx.sym("site"), str_value(f.site.clone())),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.complexity_linearity_syntactic_site_fired" { "complexity_linearity_syntactic_site_fired" } => {
-                let site = expect_str(
-                    $positional.first().copied(),
-                    "complexity_linearity_syntactic_site_fired",
-                )?;
-                Ok(Some(Value::Bool(
-                    crate::cli_run::complexity_linearity_syntactic_site_fired(&site),
-                )))
-            },
             arm "free_call.census_corpus_roots_follow_layer_authority" { "census_corpus_roots_follow_layer_authority" } => Ok(Some(Value::Bool(
                 crate::cli_run::census_corpus_roots_follow_layer_authority(),
             ))),
