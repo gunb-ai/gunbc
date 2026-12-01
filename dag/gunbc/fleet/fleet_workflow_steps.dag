@@ -881,6 +881,15 @@ data gunbc_ci_gunbc_run_resolve_step_timeout_minutes: Duration = 15
 // media chains produces the measurement this stands in for -- replace it with that receipt, dated and cited.
 data gunbc_ci_site_pxe_edge_converge_step_timeout_minutes: Duration = 45
 
+// THE REMOTE-BUILD SERVING CONVERGE STEP'S OWN BUDGET. The step resolves its closure and then installs a host's serving
+// setup; when the host's architecture differs from the runner's, it can also build the serve binary there. Two
+// dispatches ended within a minute of the shared 15 (runs 46051801988 and 46555471707; neither was ended by the
+// limit). Only this step reads the value: the serving observe, which installs nothing, stays on the shared budget.
+// 30 is below the Spark serving step that gunbc_ci_fleet_job_backstop_timeout_minutes already budgets, so the
+// backstop is unchanged. It is a ceiling, not a measurement: a converge can still reach it. The operator's
+// answer is gunbc.design_ruling::remote_build_serving_converge_step_timeout_raised.
+data gunbc_ci_remote_build_serving_converge_step_timeout_minutes: Duration = 30
+
 data gunbc_ci_v1_compiler_tests_compile_gate_timeout_minutes: Duration = 15
 
 // v1-compiler-tests retained-kernel execution gate step budget. Originally a compile-contract gate
