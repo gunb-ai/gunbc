@@ -109,8 +109,6 @@ pub enum EvalBuiltinArm {
     FreeCallTestMigrationLegacyBehaviorIds,
     FreeCallTestMigrationWitnessBehaviorIds,
     FreeCallTestMigrationBehaviorDiscoveryHolds,
-    FreeCallInertCarrierNamesLive,
-    FreeCallInertCarrierDeclaredCount,
     FreeCallWitnessDeferralFreezePopulationCensus,
     FreeCallCensusCorpusRootsFollowLayerAuthority,
 }
@@ -226,8 +224,6 @@ pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
         "test_migration_legacy_behavior_ids" => Some(EvalBuiltinArm::FreeCallTestMigrationLegacyBehaviorIds),
         "test_migration_witness_behavior_ids" => Some(EvalBuiltinArm::FreeCallTestMigrationWitnessBehaviorIds),
         "test_migration_behavior_discovery_holds" => Some(EvalBuiltinArm::FreeCallTestMigrationBehaviorDiscoveryHolds),
-        "inert_carrier_names_live" => Some(EvalBuiltinArm::FreeCallInertCarrierNamesLive),
-        "inert_carrier_declared_count" => Some(EvalBuiltinArm::FreeCallInertCarrierDeclaredCount),
         "witness_deferral_freeze_population_census" => Some(EvalBuiltinArm::FreeCallWitnessDeferralFreezePopulationCensus),
         "census_corpus_roots_follow_layer_authority" => Some(EvalBuiltinArm::FreeCallCensusCorpusRootsFollowLayerAuthority),
         _ => None,
@@ -341,8 +337,6 @@ macro_rules! eval_builtin_inner_arm {
     ("free_call.test_migration_legacy_behavior_ids") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallTestMigrationLegacyBehaviorIds };
     ("free_call.test_migration_witness_behavior_ids") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallTestMigrationWitnessBehaviorIds };
     ("free_call.test_migration_behavior_discovery_holds") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallTestMigrationBehaviorDiscoveryHolds };
-    ("free_call.inert_carrier_names_live") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallInertCarrierNamesLive };
-    ("free_call.inert_carrier_declared_count") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallInertCarrierDeclaredCount };
     ("free_call.witness_deferral_freeze_population_census") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallWitnessDeferralFreezePopulationCensus };
     ("free_call.census_corpus_roots_follow_layer_authority") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallCensusCorpusRootsFollowLayerAuthority };
 }

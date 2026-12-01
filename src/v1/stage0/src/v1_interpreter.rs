@@ -26328,15 +26328,6 @@ macro_rules! v1_builtin_arms {
             arm "free_call.test_migration_behavior_discovery_holds" { "test_migration_behavior_discovery_holds" } => Ok(Some(Value::Bool(
                 crate::cli_run::test_migration_behavior_discovery_holds(),
             ))),
-            arm "free_call.inert_carrier_names_live" { "inert_carrier_names_live" } => {
-                let names = crate::cli_run::inert_carrier_names_live();
-                let items: Vec<Value> = names.into_iter().map(str_value).collect();
-                Ok(Some(list_value(items)))
-            },
-            arm "free_call.inert_carrier_declared_count" { "inert_carrier_declared_count" } => Ok(Some(Value::Int(
-                crate::cli_run::inert_carrier_declared_count_live(),
-            ))),
-
             arm "free_call.witness_deferral_freeze_population_census" { "witness_deferral_freeze_population_census" } => Ok(Some(str_value(
                 crate::cli_run::witness_deferral_freeze_population_census(),
             ))),

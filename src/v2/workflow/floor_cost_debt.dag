@@ -292,28 +292,6 @@ import std.algebra { Cons, Empty, list_flat_map, length }
 // a 0ms first-toucher row: a number that is real and is not the row's standing on the lane that
 // owns the contract.
 
-// NOT RELEASED, AND ITS TRIGGER NAMED SO THE ROW IS NOT RE-EXAMINED FROM SCRATCH.
-//
-// `v2.test.lens_inert_carrier.inert_carrier.inert_carrier_universe_is_nonempty` was examined
-// in the same pass, on the same reasoning, and STAYS. It presents identically -- 0-1ms on runs
-// 33141550579 and 33145062452, 1183ms `completed_over_budget` on 33191118450 -- and measures
-// 1270ms in isolation on this branch. But its artifact, `inert_carrier_data`, has NO preparation
-// warm: the block above already follows it across two runs by its `cache=inert_carrier_data
-// paid_by=...` line, and the payer is simply whichever inert-carrier claim runs first. Deleting
-// this line would not make the fill stop being paid; it would hand the 1.2s to a sibling that is
-// under the ceiling today, which is precisely the regeneration this file measured once before
-// (withholding 266 rows left 16 others tripping the same conjuncts, 9 of them under the ceiling
-// on main, one at 1ms).
-//
-// TRIGGER, and it is a CAPABILITY rather than an artifact, per gunbc.design_argument::guarantee_ladder (no silent regression): the row is
-// released when `inert_carrier_data` is built and adjudicated in preparation -- a
-// `FloorPreparationPhase` member warmed by calling its declared producer once before any claim
-// window opens, reporting its own `provenance=built-by-preparation` -- OR when the build is
-// bracketed by `record_shared_artifact_fill_cpu` so the marginal basis can net it. Either arm
-// makes the row's own marginal cost knowable; nothing short of one of them does, and a re-measure
-// on its own is not sufficient, because every figure the instrument can currently produce for
-// this row is either borrowed or over-attributed. That build is not this lane's work.
-
 // THE ROSTER CARRIES TWO POPULATIONS, ENROLLED FOR DIFFERENT REASONS AND NOT TO BE READ AS ONE.
 // The figures in the two paragraphs below (225 and 51) are the counts AT ENROLMENT, not present
 // sizes: each paragraph records what ONE measurement enrolled and why, so the number is part of
@@ -571,7 +549,8 @@ import std.algebra { Cons, Empty, list_flat_map, length }
 //                          cache=inert_carrier_data fill_ms=1160
 //                          paid_by=...inert_carrier_test.inert_carrier_universe_is_nonempty
 //
-// `inert_carrier_no_unrostered_or_stale` IS ENROLLED IN THIS ROSTER. It was withheld, and the
+// `inert_carrier_no_unrostered_or_stale` WAS ENROLLED IN THIS ROSTER until its lens was deleted on
+// 2026-12-01. Before it was enrolled it was withheld, and the
 // identical bill -- same cache, same magnitude -- landed on its sibling in the same module, whose
 // marginal cost went from 1ms on main to 1157ms here. Same artifact, same work, different payer,
 // and the new payer is one of the six rows that then breached the ceiling.
@@ -751,7 +730,7 @@ fn floor_cost_debt_proven_chunk_08() -> List<String> {
 // `corpus_data_decl_ratchet_holds` was a claim over v2.lens.languages_consumer_census, which was
 // deleted without a successor; the lens and its corpus claims left the tree together.
 fn floor_cost_debt_proven_chunk_09() -> List<String> {
-  Cons { head: "v2.test.claim.execution.emit_on_demand_classical_not_ingested_family_witness.emit_on_demand_classical_not_native_one_build_holds", tail: Cons { head: "v2.test.claim.execution.emit_on_demand_classical_not_ingested_family_witness.emit_on_demand_classical_not_materialize_share_on_hit_holds", tail: Cons { head: "v2.test.claim.execution.emit_on_demand_classical_not_ingested_family_witness.emit_on_demand_classical_not_schedule_refuses_unreadable_budget_holds", tail: Cons { head: "v2.test.claim.execution.emit_on_demand_family_crate_witness.emit_on_demand_family_crate_pr_native_agreement_holds", tail: Cons { head: "v2.test.lens_inert_carrier.inert_carrier.inert_carrier_no_unrostered_or_stale", tail: Cons { head: "v2.test.claim.manual.body_lowering_match.body_lowering_match_arms_found", tail: Cons { head: "v2.test.claim.manual.body_lowering_match.body_lowering_match_first_arm_wires", tail: Cons { head: "v2.test.claim.manual.body_lowering_match.body_lowering_match_lowers_to_match", tail: Cons { head: "v2.test.claim.manual.body_lowering_match.body_lowering_match_swapped_arms_normalize_accepts", tail: Cons { head: "v2.test.claim.manual.body_lowering_match.body_lowering_normalize_accepts_match_module", tail: Cons { head: "v2.test.claim.manual.body_lowering_match.body_lowering_normalized_module_has_match", tail: Cons { head: "v2.test.claim.manual.body_lowering_normalize_add.body_lowering_arrow_token_holds", tail: Cons { head: "v2.test.claim.manual.body_lowering_normalize_add.body_lowering_binary_infix_holds", tail: Cons { head: "v2.test.claim.manual.body_lowering_normalize_add.body_lowering_body_holds", tail: Cons { head: "v2.test.claim.manual.body_lowering_normalize_add.body_lowering_domain_holds", tail: Cons { head: "v2.test.claim.manual.body_lowering_normalize_add.body_lowering_domain_operand1_match", tail: Cons { head: "v2.test.claim.manual.body_lowering_normalize_add.body_lowering_domain_operand2_match", tail: Cons { head: "v2.test.claim.manual.body_lowering_normalize_add.body_lowering_expr_infix_holds", tail: Cons { head: "v2.test.claim.manual.body_lowering_normalize_add.body_lowering_fn_body_infix_holds", tail: Empty {} } } } } } } } } } } } } } } } } } } }
+  Cons { head: "v2.test.claim.execution.emit_on_demand_classical_not_ingested_family_witness.emit_on_demand_classical_not_native_one_build_holds", tail: Cons { head: "v2.test.claim.execution.emit_on_demand_classical_not_ingested_family_witness.emit_on_demand_classical_not_materialize_share_on_hit_holds", tail: Cons { head: "v2.test.claim.execution.emit_on_demand_classical_not_ingested_family_witness.emit_on_demand_classical_not_schedule_refuses_unreadable_budget_holds", tail: Cons { head: "v2.test.claim.execution.emit_on_demand_family_crate_witness.emit_on_demand_family_crate_pr_native_agreement_holds", tail: Cons { head: "v2.test.claim.manual.body_lowering_match.body_lowering_match_arms_found", tail: Cons { head: "v2.test.claim.manual.body_lowering_match.body_lowering_match_first_arm_wires", tail: Cons { head: "v2.test.claim.manual.body_lowering_match.body_lowering_match_lowers_to_match", tail: Cons { head: "v2.test.claim.manual.body_lowering_match.body_lowering_match_swapped_arms_normalize_accepts", tail: Cons { head: "v2.test.claim.manual.body_lowering_match.body_lowering_normalize_accepts_match_module", tail: Cons { head: "v2.test.claim.manual.body_lowering_match.body_lowering_normalized_module_has_match", tail: Cons { head: "v2.test.claim.manual.body_lowering_normalize_add.body_lowering_arrow_token_holds", tail: Cons { head: "v2.test.claim.manual.body_lowering_normalize_add.body_lowering_binary_infix_holds", tail: Cons { head: "v2.test.claim.manual.body_lowering_normalize_add.body_lowering_body_holds", tail: Cons { head: "v2.test.claim.manual.body_lowering_normalize_add.body_lowering_domain_holds", tail: Cons { head: "v2.test.claim.manual.body_lowering_normalize_add.body_lowering_domain_operand1_match", tail: Cons { head: "v2.test.claim.manual.body_lowering_normalize_add.body_lowering_domain_operand2_match", tail: Cons { head: "v2.test.claim.manual.body_lowering_normalize_add.body_lowering_expr_infix_holds", tail: Cons { head: "v2.test.claim.manual.body_lowering_normalize_add.body_lowering_fn_body_infix_holds", tail: Empty {} } } } } } } } } } } } } } } } } } }
 }
 
 fn floor_cost_debt_proven_chunk_10() -> List<String> {
@@ -759,7 +738,7 @@ fn floor_cost_debt_proven_chunk_10() -> List<String> {
 }
 
 fn floor_cost_debt_proven_chunk_11() -> List<String> {
-  Cons { head: "v2.test.claim.realization_vocabulary_containment.cli_vocabulary.rest_path_reaches_no_cli.widened_scans_actually_read_the_tree", tail: Cons { head: "test.claim.operation_argv_corpus_witness.operation_argv_corpus_every_row_is_materialized_or_counted", tail: Cons { head: "v2.test.lens_inert_carrier.inert_carrier.inert_carrier_universe_is_nonempty", tail: Cons { head: "test.claim.lifecycle_survivor_corpus_census.scan_denominator_is_a_real_corpus", tail: Empty {} } } } }
+  Cons { head: "v2.test.claim.realization_vocabulary_containment.cli_vocabulary.rest_path_reaches_no_cli.widened_scans_actually_read_the_tree", tail: Cons { head: "test.claim.operation_argv_corpus_witness.operation_argv_corpus_every_row_is_materialized_or_counted", tail: Cons { head: "test.claim.lifecycle_survivor_corpus_census.scan_denominator_is_a_real_corpus", tail: Empty {} } } }
 }
 
 fn floor_cost_debt_censored_chunk_00() -> List<String> {
