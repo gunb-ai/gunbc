@@ -9,16 +9,19 @@ import extdeps.crypto.hash { sha256_digest, sha512_digest }
 import std.algebra { string_contains }
 import std.types { String, Bool, NonEmptyStr, List }
 import std.optional { Optional, Present, Absent }
-import std.content_hash { ContentHash, Sha256Digest, Sha256Family, as_content_hash_structural, content_hash_atom, content_hash_family, sha256_digest_wire_form }
+import std.content_hash { ContentHash, Sha256Digest, Sha256Family, as_content_hash_structural, content_hash_atom, content_hash_family, sha256_digest_wire_form, sha256_hex_digest }
 import std.judgment_contract { IdentityComponent, IdentityDigest, IdentityText, IdentityUpstreamObject, identity_digest_component }
 import std.materialization_provider {
   ComputeWorkRequest, ComponentAdmitted, ComponentRefused, ComponentStructuralFingerprintRefused, EvaluationIdentityComponentRow,
   evaluation_identity_subject_ref, identity_component_persistent_standing, request_judgment_contract,
 }
 import extdeps.git.object_store { git_null_sha1_object_id }
+import extdeps.languages.json.emit { JsonString }
+import extdeps.languages.json.parse { json_object_unique_member, JsonMemberFound }
 import gunbc.compute.work_request {
   SourceProvenance, WorkSubject, GitTreeProvenance, WorktreeProvenance, work_default_build, work_declared_source, work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused,
   WorkToolchainRequirement, WorkToolchainIdentity, WorkTarget, TargetDeclared, TargetIsExecutingHost, work_target_triple, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, AdmittedToolchain,
+  WorkCancelled, work_outcome_json,
 }
 import gunbc.compute.work_provider_local { SourceDigested, SourceDigestRefused, compute_shared_os_isolation, compute_source_digest }
 import gunbc.fabric.fabric_source_snapshot { DeclaredRootsComposition, SnapshotSourceFile, SourceComposition }
@@ -275,6 +278,22 @@ test fn a_compute_requests_subject_is_a_sha256_digest_component() -> Bool {
       component_is_sha256_digest(component: component)
         && subject_component_admitted(component: component)
         && subject_component_refused_as_fingerprint(component: identity_digest_component(hash: fingerprint))
+    }
+  }
+}
+
+// (10) AN OUTCOME DOCUMENT NAMES ITS SUBJECT BY THE DIGEST'S WIRE TEXT, AGAINST A SUPPLIED ANSWER: the expected
+// text is written out here, not rendered. A missing, repeated or non-string member fails.
+test fn an_outcome_documents_subject_manifest_is_the_digests_wire_text() -> Bool {
+  match sha256_hex_digest(hex: "0123456789abcdeffedcba98765432100f1e2d3c4b5a69788796a5b4c3d2e1f0") {
+    Absent => false
+    Present { value: d } => {
+      let subject = WorkSubject { manifest: d, provenance: GitTreeProvenance { tree: git_null_sha1_object_id } }
+      let document = work_outcome_json(o: WorkCancelled { identity: "witness", detail: "witness" }, subject: subject, op: work_default_build())
+      match json_object_unique_member(v: document, key: "subject_manifest") {
+        JsonMemberFound { value: JsonString { value: s } } => s == "sha256:0123456789abcdeffedcba98765432100f1e2d3c4b5a69788796a5b4c3d2e1f0"
+        _ => false
+      }
     }
   }
 }
