@@ -11714,6 +11714,32 @@ fn shell_result_of_observation(
     }
 }
 
+/// A `v2.std.witness_evaluation` declaration the interpreter realizes in place of its body.
+#[derive(Clone, Copy)]
+enum WitnessFrameHandler {
+    FrameActive,
+    RenderedReason,
+    EvaluateInFrame,
+}
+
+/// The one selection of a witness-frame handler: the call dispatch executes it and the demand
+/// share's admission reads it. Every other declaration of the module runs its authored body.
+fn witness_frame_handler(ctx: &InterpContext, fn_node: &Rc<Node>) -> Option<WitnessFrameHandler> {
+    let owner = ctx
+        .indexes
+        .file_module_paths
+        .get(fn_node.span.file.as_str())?;
+    if owner != WITNESS_EVALUATION_MODULE {
+        return None;
+    }
+    match fn_node.name.as_str() {
+        "witness_evaluation_frame_active" => Some(WitnessFrameHandler::FrameActive),
+        "witness_diagnostic_rendered_reason" => Some(WitnessFrameHandler::RenderedReason),
+        "evaluate_in_witness_frame" => Some(WitnessFrameHandler::EvaluateInFrame),
+        _ => None,
+    }
+}
+
 fn try_witness_evaluation_dispatch(
     ctx: &InterpContext,
     call_node: &Rc<Node>,
@@ -11721,19 +11747,16 @@ fn try_witness_evaluation_dispatch(
     args: &[(Option<String>, Value)],
     env: &Rc<Env>,
 ) -> Option<InterpResult<Value>> {
-    let is_authority = ctx
-        .indexes
-        .file_module_paths
-        .get(fn_node.span.file.as_str())
-        .is_some_and(|owner| owner == WITNESS_EVALUATION_MODULE);
-    if !is_authority {
-        return None;
-    }
-    match fn_node.name.as_str() {
-        "witness_evaluation_frame_active" => Some(Ok(Value::Bool(
-            WITNESS_EVALUATION_FRAMES.with(|frames| !frames.borrow().is_empty()),
-        ))),
-        "witness_diagnostic_rendered_reason" => {
+    match witness_frame_handler(ctx, fn_node)? {
+        WitnessFrameHandler::FrameActive => {
+            // The answer depends on the frame stack, not on the arguments, so it is an observation:
+            // no memo may store a value computed from it.
+            note_effect_observation(ctx);
+            Some(Ok(Value::Bool(
+                WITNESS_EVALUATION_FRAMES.with(|frames| !frames.borrow().is_empty()),
+            )))
+        }
+        WitnessFrameHandler::RenderedReason => {
             let diagnostic = args.first().map(|(_, value)| value);
             let rendered = match diagnostic {
                 Some(Value::Record { fields, .. }) => ctx.field(fields, "reason").cloned(),
@@ -11743,7 +11766,7 @@ fn try_witness_evaluation_dispatch(
                 msg: "witness diagnostic is malformed".to_string(),
             }))
         }
-        "evaluate_in_witness_frame" => {
+        WitnessFrameHandler::EvaluateInFrame => {
             let argument = |name: &str, position: usize| {
                 args.iter()
                     .find(|(label, _)| label.as_deref() == Some(name))
@@ -11842,7 +11865,6 @@ fn try_witness_evaluation_dispatch(
                 ),
             }))
         }
-        _ => None,
     }
 }
 
@@ -12650,7 +12672,7 @@ fn executed_implementation(ctx: &InterpContext, fn_node: &Rc<Node>) -> ExecutedI
         .file_module_paths
         .get(fn_node.span.file.as_str())
         .cloned();
-    if owner.as_deref() == Some(WITNESS_EVALUATION_MODULE) {
+    if witness_frame_handler(ctx, fn_node).is_some() {
         return ExecutedImplementation::HostSeam(format!(
             "a {WITNESS_EVALUATION_MODULE} host operation"
         ));
@@ -33547,29 +33569,71 @@ mod demand_share_tests {
         });
     }
 
-    // THE EVIDENCE IS ABOUT WHAT RUNS. `witness_evaluation_frame_active` is authored as `false`, and
-    // the interpreter executes a read of the witness-frame stack instead, which advances no counter.
-    // Admission must see the supplied implementation: the predicate and a wrapper over it are
-    // withheld, so a read inside a frame is never served to a read after it.
+    // THE EVIDENCE IS ABOUT WHAT RUNS, THROUGH AN ORDINARY CALLER. `witness_evaluation_frame_active`
+    // is authored as `false` and executed as a read of the frame stack. `frame_now` lives outside
+    // the authority module, so only its call can withhold it. One root demands it inside a frame and
+    // again after the frame exits, with the evaluation memo on and off: true, then false.
+    // `unintercepted` is declared beside the handlers and runs its authored body, so it is pure.
     #[test]
-    fn an_interpreter_supplied_implementation_needs_its_own_evidence() {
-        let frame = "module v2.std.witness_evaluation\n\
+    fn a_wrapper_over_a_frame_read_is_withheld_and_never_outlives_its_frame() {
+        let authority = "module v2.std.witness_evaluation\n\
+            type WitnessEvaluationFrame { label: Int }\n\
+            type WitnessEvaluation<A> = WitnessReturned { value: A } | WitnessRefused { code: Int }\n\
+            fn unintercepted() -> Int { 7 }\n\
             fn witness_evaluation_frame_active() -> Bool { false }\n\
+            fn evaluate_in_witness_frame<A>(frame: WitnessEvaluationFrame, subject: fn(Bool) -> A) -> WitnessEvaluation<A> { WitnessRefused { code: 0 } }\n";
+        let consumer = "module frame_consumer\n\
+            import v2.std.witness_evaluation { WitnessEvaluationFrame, WitnessEvaluation, WitnessReturned, WitnessRefused, unintercepted, witness_evaluation_frame_active, evaluate_in_witness_frame }\n\
             fn frame_now() -> Bool { witness_evaluation_frame_active() }\n\
-            fn caller() -> Bool { frame_now() }\n";
-        with_ctx(&[("witness_evaluation.dag", frame)], |ctx| {
-            demand_share_key_module(ctx, "witness_evaluation.dag");
-            let share = ctx.demand_share.borrow();
-            assert_eq!(share.admitted, 0, "nothing admitted: {:?}", share.withheld);
-            assert!(
-                share
-                    .withheld
-                    .keys()
-                    .any(|r| r.contains("witness_evaluation_frame_active executes")),
-                "withheld for the supplied implementation: {:?}",
-                share.withheld
-            );
-        });
+            fn plain() -> Int { unintercepted() }\n\
+            fn inside() -> Bool {\n\
+              match evaluate_in_witness_frame(frame: WitnessEvaluationFrame { label: 1 }, subject: fn(_scope) { frame_now() }) {\n\
+                WitnessReturned { value: v } => v\n\
+                WitnessRefused { code: _ } => false\n\
+              }\n\
+            }\n\
+            fn inside_then_after() -> List<Bool> { [inside(), frame_now()] }\n";
+        with_ctx(
+            &[
+                ("witness_evaluation.dag", authority),
+                ("frame_consumer.dag", consumer),
+            ],
+            |ctx| {
+                for memo in [true, false] {
+                    ctx.eval_call_memo.borrow_mut().enabled = memo;
+                    let root = DemandShareRoot::enter(ctx, "inside_then_after");
+                    let value = run_in_context(ctx, "frame_consumer.inside_then_after", false)
+                        .expect("runs");
+                    drop(root);
+                    let Value::List(items) = &value else {
+                        panic!("not a list: {value:?}");
+                    };
+                    let read: Vec<bool> = items
+                        .iter()
+                        .map(|v| matches!(v, Value::Bool(true)))
+                        .collect();
+                    assert_eq!(read, vec![true, false], "inside, then after; memo {memo}");
+                    assert_eq!(
+                        demand_share_producer_counts(ctx, "frame_consumer.frame_now"),
+                        DemandShareProducerCounts::default(),
+                        "the wrapper is never shared"
+                    );
+                }
+                let pure_operations = demand_share_pure_operations();
+                let mut memo = std::collections::HashMap::new();
+                let mut reach =
+                    |identity: &str| demand_share_reach(ctx, identity, &pure_operations, &mut memo);
+                let reason = reach("frame_consumer.frame_now").expect("the wrapper is withheld");
+                assert!(
+                    reason.contains("witness_evaluation_frame_active executes"),
+                    "the wrapper's reason names the predicate underneath it: {reason}"
+                );
+                assert!(
+                    reach("frame_consumer.plain").is_none(),
+                    "a declaration dispatch does not intercept is judged by its body"
+                );
+            },
+        );
     }
 
     // POSITIVE CONTROL FOR THE REACH. A nullary declaration whose reach is source declarations and

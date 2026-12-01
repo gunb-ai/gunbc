@@ -440,6 +440,21 @@ test fn rest_replay_binding_does_not_escape_its_frame() -> Bool {
   }
 }
 
+// The same read through an ordinary caller: one wrapper, demanded inside the frame and after it exits.
+fn frame_now() -> Bool { witness_evaluation_frame_active() }
+
+test fn a_wrapped_frame_read_does_not_escape_its_frame() -> Bool {
+  let inside = evaluate_in_witness_frame(
+    frame: replay_frame(fixtures: []),
+    subject: fn(_scope) { frame_now() }
+  )
+  match inside {
+    WitnessReturned { value } => value && !frame_now()
+    WitnessRefused { diagnostic } => false
+    WitnessInterrupted { at: _, route: _, state: _ } => false
+  }
+}
+
 // TYPE-DIRECTED RESPONSE DECODE. A nullary coproduct field is decoded through its declared wire
 // contract (extdeps.github.workflow_runs_contracts), so the recorded spelling becomes the arm.
 data decoded_run_list_body: String = "{\"total_count\":1,\"workflow_runs\":[{\"id\":34853888826,\"name\":\"witnesses\",\"path\":\".github/workflows/witnesses.yml\",\"head_sha\":\"a8d4fdeb1c2c971fcf9b17614d80e75c63f07d50\",\"head_branch\":\"gh-readonly-queue/main/pr-11256-74627165a69024b49b4069f25ac285c9abdade5d\",\"event\":\"merge_group\",\"status\":\"completed\",\"conclusion\":\"success\",\"workflow_id\":335117115,\"run_number\":19305,\"run_attempt\":1,\"actor\":{\"login\":\"briansrls\",\"id\":11205878,\"type\":\"User\"},\"triggering_actor\":{\"login\":\"briansrls\",\"id\":11205878,\"type\":\"User\"},\"html_url\":\"https://github.com/gunb-ai/gunbc/actions/runs/34853888826\",\"created_at\":\"2026-09-14T14:10:32Z\",\"updated_at\":\"2026-09-14T15:00:21Z\",\"pull_requests\":[]}]}"
