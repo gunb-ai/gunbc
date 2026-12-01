@@ -1,14 +1,16 @@
 module test.claim.bmc.authenticated_script_retry_budget_witness
 
-import std.types { Bool }
+import std.types { Bool, String }
 import std.optional { Absent }
 import std.measure { second }
 import std.host_text { string_contains }
-import extdeps.bmc.ipmi { IpmiRetryBound, ipmi_retry_bound_or_seam }
+import extdeps.bmc.ipmi { IpmiRetryBound, ipmi_retry_bound_or_seam, ipmi_retry_bound_retries_word, ipmi_retry_bound_timeout_word }
 import extdeps.bmc.serial_console { sol_console_send_script }
 import gunbc.uefi_boot_config { srv4_uefi_install_boot }
-import gunbc.uefi_shell_over_sol { uefi_boot_config_sol_send_intent }
-import gunbc.machine_intake.sol_hold { sol_hold_activate_script }
+import gunbc.uefi_shell_over_sol { srv4_uefi_boot_config_sol_send_intent, uefi_boot_config_sol_send_intent }
+import gunbc.machine_intake.sol_hold { mtcollins1_sol_hold_activate_script, sol_hold_activate_script }
+import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound }
+import test.claim.fleet.mtcollins_firmware_converge_witness { dry, shape }
 import gunbc.fleet.mtcollins_firmware_converge { ipmitool_prefix }
 
 // Distinct, non-default words distinguish a checked caller-supplied budget from
@@ -30,4 +32,24 @@ test fn sol_hold_renders_the_selected_retry_budget() -> Bool {
 test fn firmware_argv_carries_the_selected_retry_budget() -> Bool {
   ipmitool_prefix(bmc_host: "192.0.2.1", username: "test", password_file: "fixture", cipher_suite: Absent, retry_bound: alternate)
     == ["ipmitool", "-I", "lanplus", "-R", "3", "-N", "5", "-H", "192.0.2.1", "-U", "test", "-f", "fixture"]
+}
+
+// Read the policy independently of the argv renderer. Changing the row must
+// reach all three production routes, including their choice of bound.
+fn policy_words() -> String {
+  let bound = bmc_ipmi_retry_bound()
+  join(["-R", ipmi_retry_bound_retries_word(bound: bound) as String, "-N", ipmi_retry_bound_timeout_word(bound: bound) as String], " ")
+}
+
+test fn srv4_serial_intent_supplies_the_policy_budget() -> Bool {
+  string_contains(s: sol_console_send_script(intent: srv4_uefi_boot_config_sol_send_intent), pattern: concat(policy_words(), " -H"))
+}
+
+test fn mtcollins_sol_hold_supplies_the_policy_budget() -> Bool {
+  string_contains(s: mtcollins1_sol_hold_activate_script, pattern: concat(policy_words(), " -U"))
+}
+
+test fn firmware_dry_run_supplies_the_policy_budget() -> Bool {
+  let lines = dry(w: shape(power_off: true), records: [], image: "/srv/fw/MtCollinsBmc0_45_3.hpm")
+  any(lines, line => string_contains(s: line, pattern: concat(policy_words(), " -H mtcollins1-bmc")) && string_contains(s: line, pattern: " hpm upgrade "))
 }
