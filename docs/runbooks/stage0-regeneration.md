@@ -28,6 +28,18 @@ A separate instrumented check at the #17308 revision passed in 38m39s, compared 
 
 On the same #17308 compiler, adding just a comment to `dag/std/measure.dag` and running the scoped check took 54m46s and peaked at 15.0 GiB RSS. The receipt reported `planned=176 executed=176 adjudicated=84`. The scope narrowed the final comparison, while the compiler emitted the entire population. The host's generation timer reported 34m25s. About 20m21s of command wall time fell outside that timer, including scope selection. Scope is particularly valuable when it can establish that zero mirrors are affected and skip emission.
 
+After the CLI cutover, a clean full `gunbc heal --dry-run` took 31m01s. It loaded the partition model once and reported `first_generation_equal=true planned=176 executed=176 adjudicated=176`. This was a different revision and machine load from the #17308 benchmark. The trace directly verifies the avoided model load.
+
+A CI-shaped local wet run on the cutover detected the same two stale mirrors as the dry check. The partition-move check then stalled under shared-host memory pressure. After 2h30m the supervisor reported `MemoryStallRefusedPageThrash`, the checkpoint was restored and `git status --porcelain` was empty. With the same checkout and base, the isolated partition-move check subsequently returned `explained` in 13m18s. For a memory-stall refusal, keep the diagnostic and compare it with the host and slot memory observations before scheduling another full run.
+
+The emission-scope child and the partition-move child each load dependency information. Their decisions use different inputs. The scope can include the generator delta at the PR base, while the partition-move proof reads the floor diff. A cross-process cache could reuse a content-identified dependency index. Reusing one child's verdict as the other's would require proving that both observed the same inputs.
+
+A second wet run reached the next-generation memory guard after rebuilding the seed. The parent had grown by 3.47 GiB from its generation-zero baseline, above the 3 GiB bound. The candidate partition reader only consumes three model declarations. Asking the resolver for those declarations and what they reach reduced its typechecked items from 14,405 to 107. On the same checkout, the standalone partition comparison matched all 14 files in both runs. Its elapsed time fell from 6m45s to 1m23s and peak RSS from 2.65 GiB to 1.54 GiB.
+
+With the narrower partition lookup, a full dry run took 26m25s. It emitted and compared all 176 mirrors and reported `first_generation_equal=true`.
+
+A local run of the CI repair command with the narrower lookup took 2h27m44s from launch through verification. The fixture started with two stale Rust mirrors and seven stale generated crate headers. The first emission found the mirror drift. After installation and rebuild, the second emission reproduced all 176 mirrors, and the crate-boundary check found the seven headers. The repair installed the headers and rebuilt once more. The third emission reproduced all 176 mirrors, the transaction recorded `fixed_point_verdict=Reached`, and all nine repaired files matched the independently checked cutover tree byte for byte.
+
 ## Where the process lives
 
 - [CLI schema](../../dag/gunbc/cli_dispatch_surface.dag) declares the commands and flags.
