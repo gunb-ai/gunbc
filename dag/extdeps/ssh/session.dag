@@ -203,33 +203,6 @@ service ssh.Session {
     }
   }
 
-  // The process transport opens the file before starting SSH. Its diagnostics and the
-  // leg deadline follow the same path as a request with textual or empty stdin.
-  operation ExecPortableWordsFromFile {
-    requires Network
-    input { client_args: List<String>, input_file: FilePath, wall_deadline: Optional<Second> }
-    output {
-      exit_code: Int from "exit_code"
-      success: Bool from "exit_success"
-      stdout: String from "stdout"
-      stderr: String from "stderr"
-      overran: Bool from "overran"
-      wall_deadline_seconds: Optional<Second> from "wall_deadline_seconds"
-    }
-    transport shell {
-      argv: ["ssh", client_args]
-      stdin_file: input_file
-      wall_deadline: wall_deadline
-    }
-    exit {
-      0 => Unit
-      nonzero => String "ssh portable-words exec with staged stdin failed"
-    }
-    mock_response {
-      0 => { exit_code: 0, success: true, stdout: "", stderr: "", overran: false } "hermetic staged file SSH"
-    }
-  }
-
   operation ExecScript {
     requires Network
     input { host: NonEmptyStr, script: String }
@@ -319,14 +292,6 @@ fn ssh_session_exec_portable_words_with_stdin(client_args: List<String>, stdin_p
     stderr: result.stderr,
     overran: result.overran,
     wall_deadline_seconds: result.wall_deadline_seconds,
-  )
-}
-
-fn ssh_session_exec_portable_words_from_file(client_args: List<String>, input_file: FilePath, wall_deadline: Optional<Second>) -> SshSessionExecResult {
-  let result = ssh.Session.ExecPortableWordsFromFile(client_args: client_args, input_file: input_file, wall_deadline: wall_deadline)
-  ssh_session_exec_result_from_service(
-    exit_code: result.exit_code, success: result.success, stdout: result.stdout, stderr: result.stderr,
-    overran: result.overran, wall_deadline_seconds: result.wall_deadline_seconds,
   )
 }
 
