@@ -18,11 +18,11 @@ import gunbc.roadmap.roadmap_attempt_key { dispatch_attempt_key, dispatch_first_
 
 // THE OPERATOR ORDER: the one reviewed permission a paused instance honours for starting work. It is a
 // SOURCE ROW (gunbc.roadmap.roadmap_operator_order_rows operator_order_rows), so it exists only through a
-// reviewed change, and it names exactly one instance, one node and one purpose with an expiry. It is an
+// reviewed change, and it names exactly one instance, one node and its first dispatch, with an expiry. It is an
 // operator grant (std.scoped_authorization OperatorGrant): operator_order_grant derives the grant from the
 // row, and operator_order_authorize decides it through authorize_granted, the one grant decision -- the
 // escalation is the order id, the attempt is the node's FIRST dispatch attempt (dispatch_attempt_key at
-// ordinal 1), the intent hash binds the (instance, node, purpose) triple and the scope is Execute on the
+// ordinal 1), the intent hash binds the instance, the node and the one action and the scope is Execute on the
 // belt's dispatch position for that instance and node.
 //
 // SINGLE USE IS NOT std.scoped_authorization's claim CAS here, and that divergence is stated: the order
@@ -31,14 +31,10 @@ import gunbc.roadmap.roadmap_attempt_key { dispatch_attempt_key, dispatch_first_
 // (gunbc.roadmap.roadmap_attempt_identity_store_root attempt_identity_claim_first_for_order) and the slot
 // owner text names the order. That slot is already a create-only, one-winner, never-released record, so a
 // second claim record beside it would be a second authority for "used".
-type OperatorOrderPurpose
-  = FirstDispatch
-
 type OperatorOrder {
   order_id: NonEmptyStr
   instance_id: NonEmptyStr
   node_id: RoadmapNodeId
-  purpose: OperatorOrderPurpose
   granted_by: NonEmptyStr
   granted_at: Rfc3339Timestamp
   expires_at: Rfc3339Timestamp
@@ -49,19 +45,17 @@ type OperatorOrderSubject {
   node_id: RoadmapNodeId
 }
 
-fn operator_order_purpose_label(p: OperatorOrderPurpose) -> NonEmptyStr {
-  match p {
-    FirstDispatch => "first-dispatch" as NonEmptyStr
-  }
-}
+// An order permits one thing, its node's first dispatch, so the action is one declared word and the order
+// carries no purpose field: a second kind of order is a new action here and a new gate arm, not a value.
+data operator_order_first_dispatch_action: String = "first-dispatch"
 
 data operator_order_dispatch_service: String = "roadmap-belt-dispatch"
 
-fn operator_order_scope(subject: OperatorOrderSubject, purpose: OperatorOrderPurpose) -> AuthorizationScope {
+fn operator_order_scope(subject: OperatorOrderSubject) -> AuthorizationScope {
   AuthorizationScope {
     verb: Execute,
     resource: NamespacePosition { tree: ServiceOpTree { service: operator_order_dispatch_service }, path: [subject.instance_id as String, subject.node_id as String] },
-    action: operator_order_purpose_label(p: purpose) as String as AuthorizedAction,
+    action: operator_order_first_dispatch_action as AuthorizedAction,
   }
 }
 
@@ -70,8 +64,8 @@ fn operator_order_attempt_key(node_id: RoadmapNodeId) -> String {
   dispatch_attempt_key(node_id: node_id, ordinal: dispatch_first_attempt_ordinal)
 }
 
-fn operator_order_intent(subject: OperatorOrderSubject, purpose: OperatorOrderPurpose) -> NonEmptyStr {
-  join(["roadmap-operator-order/v1\ninstance:", subject.instance_id as String, "\nnode:", subject.node_id as String, "\npurpose:", operator_order_purpose_label(p: purpose) as String], "") as NonEmptyStr
+fn operator_order_intent(subject: OperatorOrderSubject) -> NonEmptyStr {
+  join(["roadmap-operator-order/v1\ninstance:", subject.instance_id as String, "\nnode:", subject.node_id as String, "\naction:", operator_order_first_dispatch_action], "") as NonEmptyStr
 }
 
 fn operator_order_purpose_text(subject: OperatorOrderSubject) -> NonEmptyStr {
@@ -82,11 +76,11 @@ fn operator_order_grant(order: OperatorOrder) -> OperatorGrant<OperatorOrderSubj
   let subject = OperatorOrderSubject { instance_id: order.instance_id, node_id: order.node_id }
   OperatorGrant {
     escalation_id: order.order_id,
-    scopes: [operator_order_scope(subject: subject, purpose: order.purpose)],
+    scopes: [operator_order_scope(subject: subject)],
     subject: subject,
     purpose: operator_order_purpose_text(subject: subject),
     attempt: operator_order_attempt_key(node_id: order.node_id) as NonEmptyStr as AttemptIdentity,
-    intent_hash: content_hash_of_value(value: operator_order_intent(subject: subject, purpose: order.purpose)),
+    intent_hash: content_hash_of_value(value: operator_order_intent(subject: subject)),
     granted_by: order.granted_by,
     granted_at: order.granted_at as String,
     expires_at: order.expires_at as String,
@@ -97,11 +91,11 @@ fn operator_order_grant(order: OperatorOrder) -> OperatorGrant<OperatorOrderSubj
 fn operator_order_request(order_id: NonEmptyStr, subject: OperatorOrderSubject) -> AuthorizationRequest<OperatorOrderSubject> {
   AuthorizationRequest {
     escalation_id: order_id,
-    scopes: [operator_order_scope(subject: subject, purpose: FirstDispatch)],
+    scopes: [operator_order_scope(subject: subject)],
     subject: subject,
     purpose: operator_order_purpose_text(subject: subject),
     attempt: operator_order_attempt_key(node_id: subject.node_id) as NonEmptyStr as AttemptIdentity,
-    intent_hash: content_hash_of_value(value: operator_order_intent(subject: subject, purpose: FirstDispatch)),
+    intent_hash: content_hash_of_value(value: operator_order_intent(subject: subject)),
     destructive: false,
   }
 }
