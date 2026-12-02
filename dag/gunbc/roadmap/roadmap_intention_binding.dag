@@ -43,7 +43,6 @@ data planning_consolidation_intention: String = "gunbc.plans.planning_consolidat
 data fabric_market_intention: String = "gunbc.plans.fabric_market"
 data desired_state_follows_the_machine_intention: String = "gunbc.plans.desired_state_follows_the_machine"
 data one_source_tree_intention: String = "gunbc.plans.one_source_tree"
-data read_set_convergence_intention: String = "gunbc.plans.read_set_convergence"
 data claim_execution_consolidation_intention: String = "gunbc.plans.claim_execution_consolidation"
 data new_server_bringup_intention: String = "gunbc.plans.new_server_bringup"
 data gunbhub_source_of_truth_intention: String = "gunbc.plans.gunbhub_source_of_truth"
@@ -313,19 +312,21 @@ data roadmap_intention_bindings: List<IntentionBinding> = [
   serves(node: "derived-type-argument-inhabitance-root", module_path: derived_types_keep_their_name_intention, plan: "derived_types_keep_their_name_plan", layer: 0),
   serves(node: "nonempty-str-becomes-a-checked-nominal", module_path: derived_types_keep_their_name_intention, plan: "derived_types_keep_their_name_plan", layer: 0),
   serves(node: "brands-reached-by-checked-constructors", module_path: derived_types_keep_their_name_intention, plan: "derived_types_keep_their_name_plan", layer: 0),
-  // gunbc.plans.read_set_convergence: heal's regeneration round (2026-11-22). Layer is edge depth.
-  serves(node: "heal-scope-relation-without-typecheck", module_path: read_set_convergence_intention, plan: "read_set_convergence_plan", layer: 0),
-  serves(node: "heal-scope-population-evidence", module_path: read_set_convergence_intention, plan: "read_set_convergence_plan", layer: 0),
-  serves(node: "heal-seed-build-artifacts-scoped", module_path: read_set_convergence_intention, plan: "read_set_convergence_plan", layer: 0),
-  serves(node: "heal-noop-before-regenerator-build", module_path: read_set_convergence_intention, plan: "read_set_convergence_plan", layer: 1),
-  serves(node: "heal-planning-only-in-a-minute", module_path: read_set_convergence_intention, plan: "read_set_convergence_plan", layer: 2),
-  serves(node: "heal-observation-reuse-by-subject", module_path: read_set_convergence_intention, plan: "read_set_convergence_plan", layer: 0),
-  serves(node: "heal-bootstrap-seed-reuse", module_path: read_set_convergence_intention, plan: "read_set_convergence_plan", layer: 0),
-  serves(node: "heal-terminal-emission-elision", module_path: read_set_convergence_intention, plan: "read_set_convergence_plan", layer: 0),
+  // Heal's regeneration round (2026-11-22), first bound to gunbc.plans.read_set_convergence and since 2026-12-01 to
+  // gunbc.plans.demand_engine_program, which subsumes it. Layer is edge depth.
+  serves(node: "heal-scope-relation-without-typecheck", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 0),
+  serves(node: "heal-scope-population-evidence", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 0),
+  serves(node: "heal-seed-build-artifacts-scoped", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 0),
+  serves(node: "heal-noop-before-regenerator-build", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 1),
+  serves(node: "heal-planning-only-in-a-minute", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 2),
+  serves(node: "heal-observation-reuse-by-subject", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 0),
+  serves(node: "heal-bootstrap-seed-reuse", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 0),
+  serves(node: "heal-terminal-emission-elision", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 0),
   // gunbc.plans.demand_engine_program, replanned as an intention 2026-11-23. Layer is edge depth.
   serves(node: "compiler-identity-from-sources", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 0),
   serves(node: "consumers-on-canonical-dependencies", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 0),
   serves(node: "native-artifact-reuse-through-request-key", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 1),
+  serves(node: "module-verdicts-served-by-content", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 1),
   serves(node: "schedulers-on-the-engine", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 1),
   serves(node: "reuse-decided-by-measurement", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 2),
   serves(node: "a-change-pays-only-for-what-it-invalidates", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 3),
@@ -403,13 +404,13 @@ data intention_terminals: List<IntentionTerminals> = [
   // A blanket alias retirement is not this intention's goal, and the equals form's existing behavior
   // does not settle reference syntax. The governing choice is cited by the plan, not invented here.
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.derived_types_keep_their_name", decl_name: "derived_types_keep_their_name_plan"), terminals: [nid(s: "brands-reached-by-checked-constructors")] },
-  // read_set_convergence's terminals here are the sinks of heal's lines of work: the P7 milestone and the three
-  // separately accepted affected-round items. The plan's other consumers (A1 to A3) join as their items are filed.
   // demand_engine_program: the one-file bar is the intention's first done-when and the sink of its work items;
   // demand identity's one production per key, its cross-root decision, and the deletion of what it replaces are done-when (5), with no edge to the one-file bar.
-  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.demand_engine_program", decl_name: "demand_engine_program_plan"), terminals: [nid(s: "a-change-pays-only-for-what-it-invalidates"), nid(s: "input-keyed-memos-are-deleted"), nid(s: "cross-root-repeated-key-is-discharged-by-the-ladder"), nid(s: "hand-authored-computation-demand-facts-deleted")] },
+  // Since 2026-12-01 (gunbc.design_ruling::ci_reuse_is_planned_in_the_demand_engine_program_2026_12_01) heal's lines of work,
+  // once bound to gunbc.plans.read_set_convergence, serve this intention, so their sinks are its terminals too: the P7
+  // milestone and the three separately accepted affected-round items. The required check's module verdicts are done-when (6).
+  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.demand_engine_program", decl_name: "demand_engine_program_plan"), terminals: [nid(s: "a-change-pays-only-for-what-it-invalidates"), nid(s: "input-keyed-memos-are-deleted"), nid(s: "cross-root-repeated-key-is-discharged-by-the-ladder"), nid(s: "hand-authored-computation-demand-facts-deleted"), nid(s: "heal-planning-only-in-a-minute"), nid(s: "heal-observation-reuse-by-subject"), nid(s: "heal-bootstrap-seed-reuse"), nid(s: "heal-terminal-emission-elision"), nid(s: "module-verdicts-served-by-content")] },
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.diagnostics_carry_their_fix", decl_name: "diagnostics_carry_their_fix_plan"), terminals: [nid(s: "reach-repair-correction-runs-through-the-dry-run")] },
-  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.read_set_convergence", decl_name: "read_set_convergence_plan"), terminals: [nid(s: "heal-planning-only-in-a-minute"), nid(s: "heal-observation-reuse-by-subject"), nid(s: "heal-bootstrap-seed-reuse"), nid(s: "heal-terminal-emission-elision")] },
   // new_server_bringup's terminals: the first milestone, bobo onboarded end to end, and the end of each line of work
   // the plan keeps off bobo's path (later platform routes and generalizations); each such row is its own line's end.
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.new_server_bringup", decl_name: "new_server_bringup_plan"), terminals: [nid(s: "bobo-onboarding-end-to-end"), nid(s: "redfish-boot-once-live-route"), nid(s: "bmc-generic-protocol-family"), nid(s: "bmc-located-from-site-network"), nid(s: "bmc-secure-live-rotation"), nid(s: "boot-nic-from-observation"), nid(s: "install-method-selection-consumed"), nid(s: "fleet-admission-hand-lists-fold"), nid(s: "install-chain-selected-by-content"), nid(s: "install-adoption-of-installed-units"), nid(s: "edge-concurrent-install-offers")] },
