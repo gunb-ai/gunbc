@@ -8,7 +8,6 @@ import gunbc.managed_directory { declared_directory_mode, DeclaredDirectoryMode,
 import extdeps.tools.env { env_path_resolved_program }
 import std.types { String, NonEmptyStr, Int, Bool, List, FilePath, GitRef }
 import std.optional { Present }
-import std.content_hash { content_hash_atom }
 import std.upsert_decision {
   ObservationVerdict,
   Converged,
@@ -206,7 +205,8 @@ import gunbc.worker_lifecycle {
 }
 import std.disposition { Disposition, Scaffold, RealizationDispatch }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.roadmap.roadmap_attempt_identity_store_root { AttemptIdentityStore, AttemptIdentityClaimed, AttemptIdentityClaimRefused, attempt_identity_claim }
+import gunbc.roadmap.roadmap_attempt_identity_store_root { AttemptIdentityStore, AttemptIdentityClaimed, AttemptIdentityClaimRefused, attempt_identity_claim, attempt_identity_claim_first_for_order }
+import gunbc.roadmap.roadmap_attempt_key { dispatch_attempt_key }
 import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance,
   srv1_dashboard_lab_id,
@@ -1250,9 +1250,6 @@ fn dispatch_tmux_session_name(node_id: RoadmapNodeId) -> String {
 // refusal still refuses the spawn (step attempt-clock), never an unknown-stamped attempt, and a
 // mint the host refuses refuses the spawn (step attempt-identity).
 
-fn dispatch_attempt_key(node_id: RoadmapNodeId, ordinal: Int) -> String {
-  content_hash_atom(value: join([node_id as String, "\nordinal:", to_string(value: ordinal)], "") as NonEmptyStr).digest as String
-}
 
 type DispatchAttemptIdentity
   = DispatchAttemptMinted { attempt_key: String, ordinal: Int }
@@ -1262,6 +1259,20 @@ type DispatchAttemptIdentity
 // per (node, ordinal), the next ordinal on an occupied one, a typed refusal on any other outcome.
 fn dispatch_attempt_identity_mint(store: AttemptIdentityStore, node_id: RoadmapNodeId, minted_at: String) -> DispatchAttemptIdentity {
   match attempt_identity_claim(store: store, node_id: node_id as String, minted_at: minted_at, ordinal: 1) {
+    AttemptIdentityClaimed { ordinal } => DispatchAttemptMinted { attempt_key: dispatch_attempt_key(node_id: node_id, ordinal: ordinal), ordinal: ordinal }
+    AttemptIdentityClaimRefused { detail } => DispatchAttemptIdentityRefused { detail: detail }
+  }
+}
+
+// THE ORDER'S MINT (gunbc.roadmap.roadmap_attempt_identity_store_root attempt_identity_claim_first_for_order):
+// ordinal 1 only, no advance, the order named in the slot's owner text. Reachable only from the belt's
+// order spawn, which runs it only for a StartInitial decision under an OperatorOrder cause.
+fn dispatch_attempt_identity_mint_for_order(store: AttemptIdentityStore, node_id: RoadmapNodeId, minted_at: String, order_id: NonEmptyStr) -> DispatchAttemptIdentity
+  admit_callers: [
+    decl_ref(module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "belt_dispatch_attempt_identity_mint_for_order"),
+  ]
+{
+  match attempt_identity_claim_first_for_order(store: store, node_id: node_id as String, minted_at: minted_at, order_id: order_id) {
     AttemptIdentityClaimed { ordinal } => DispatchAttemptMinted { attempt_key: dispatch_attempt_key(node_id: node_id, ordinal: ordinal), ordinal: ordinal }
     AttemptIdentityClaimRefused { detail } => DispatchAttemptIdentityRefused { detail: detail }
   }

@@ -1,0 +1,28 @@
+module gunbc.roadmap.roadmap_operator_order_rows
+
+import std.types { String, List, NonEmptyStr }
+import std.optional { Present, Absent }
+import extdeps.time.rfc3339 { Rfc3339Timestamp }
+import gunbc.clock_read { clock_now_probed_at }
+import gunbc.roadmap.roadmap_operator_order { OperatorOrder, OperatorOrderEvidence, WorkGateClock, GateClockRead, GateClockUnreadable }
+
+// THE REVIEWED OPERATOR ORDER ROWS (gunbc.roadmap.roadmap_operator_order OperatorOrder). An order exists
+// only as a row here, so it is authored, reviewed and deployed like every other source change, and no
+// web, agent-door or worker request has a write route to it. Each row names one instance, one node, the
+// purpose FirstDispatch and an expiry written when the row is authored; an unused order that expired is
+// replaced by a new row, and a used one does nothing (its node's first attempt slot already exists).
+// A paused instance honours at most one unexpired order. Empty until a reviewed change adds one.
+data operator_order_rows: List<OperatorOrder> = []
+
+// THE ORDER EVIDENCE AT THIS MOMENT: the compiled rows and one clock read. A clock that cannot be read
+// is carried as a value that refuses every check needing time.
+fn operator_order_evidence_now() -> OperatorOrderEvidence {
+  OperatorOrderEvidence { orders: operator_order_rows, clock: operator_order_clock_now() }
+}
+
+fn operator_order_clock_now() -> WorkGateClock {
+  match clock_now_probed_at() {
+    Present { value: at } => GateClockRead { at: at as Rfc3339Timestamp }
+    Absent => GateClockUnreadable { detail: "the host clock returned no reading" as NonEmptyStr }
+  }
+}

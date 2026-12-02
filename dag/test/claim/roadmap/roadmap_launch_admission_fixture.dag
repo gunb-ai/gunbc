@@ -14,11 +14,11 @@ import gunbc.roadmap.roadmap_launch_admission { LaunchCensusRow }
 import gunbc.roadmap.roadmap_belt { BeltCapacity }
 import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, ManualReady }
 import gunbc.roadmap.roadmap_launch_admission {
-  LaunchHostStanding, LaunchHostObserved, LaunchHostUnobserved,
-  LaunchSessionsStanding, LaunchSessionsObserved, LaunchSessionsUnobserved, LaunchSessionsPending,
-  LaunchCause, LaunchIdentity,
-  launch_host_halt_transition, launch_host_stage_revision, HostRevisionHalted, HostRevisionObserved,
+  LaunchHostStanding, LaunchHostObserved, LaunchHostUnobserved, LaunchSessionsStanding, LaunchSessionsObserved, LaunchSessionsUnobserved, LaunchSessionsPending, LaunchIdentity, launch_host_halt_transition, launch_host_stage_revision, HostRevisionHalted, HostRevisionObserved,
 }
+import gunbc.roadmap.roadmap_spawn_mode { LaunchCause }
+import gunbc.roadmap.roadmap_operator_order { OperatorOrder, OperatorOrderEvidence, WorkGateClock, GateClockRead, FirstDispatch }
+import extdeps.time.rfc3339 { Rfc3339Timestamp }
 
 // Synthetic HOST facts for the launch-admission witnesses (RLM-1). The admission is pure over
 // LaunchHostStanding, so a witness fabricates exactly the host it wants -- an actuating instance, a
@@ -60,6 +60,40 @@ fn launch_fixture_standing(
     sessions: LaunchSessionsObserved { live: live },
     capacity: BeltCapacity { max_concurrent: max_concurrent },
     mode: mode,
+    orders: launch_fixture_no_orders(),
+  }
+}
+
+// THE ORDER EVIDENCE a fixture standing carries: no order rows unless a witness supplies its own, and a
+// fixed clock, so an order's expiry is decided against a supplied instant and never the host's.
+data launch_fixture_clock_at: String = "2026-12-02T12:00:00Z"
+
+fn launch_fixture_no_orders() -> OperatorOrderEvidence {
+  OperatorOrderEvidence { orders: [], clock: GateClockRead { at: launch_fixture_clock_at as NonEmptyStr as Rfc3339Timestamp } }
+}
+
+fn launch_fixture_order(order_id: String, instance_id: String, node_id: String, expires_at: String) -> OperatorOrder {
+  OperatorOrder {
+    order_id: order_id as NonEmptyStr,
+    instance_id: instance_id as NonEmptyStr,
+    node_id: node_id as NonEmptyStr as RoadmapNodeId,
+    purpose: FirstDispatch,
+    granted_by: "fixture-operator" as NonEmptyStr,
+    granted_at: "2026-12-02T00:00:00Z" as NonEmptyStr as Rfc3339Timestamp,
+    expires_at: expires_at as NonEmptyStr as Rfc3339Timestamp,
+  }
+}
+
+fn launch_fixture_standing_with_orders(mode: SpawnMode, orders: OperatorOrderEvidence) -> LaunchHostStanding {
+  LaunchHostObserved {
+    instance_id: launch_fixture_instance_id(),
+    actuation: DashboardActuating,
+    transition: ActuationAdmitted,
+    revision: launch_fixture_revision_observed(),
+    sessions: LaunchSessionsObserved { live: [] },
+    capacity: BeltCapacity { max_concurrent: 3 },
+    mode: mode,
+    orders: orders,
   }
 }
 
@@ -76,6 +110,7 @@ fn launch_fixture_standing_observe_only() -> LaunchHostStanding {
     sessions: LaunchSessionsObserved { live: [] },
     capacity: BeltCapacity { max_concurrent: 3 },
     mode: ManualReady,
+    orders: launch_fixture_no_orders(),
   }
 }
 
@@ -88,6 +123,7 @@ fn launch_fixture_standing_transition_inhibited() -> LaunchHostStanding {
     sessions: LaunchSessionsObserved { live: [] },
     capacity: BeltCapacity { max_concurrent: 3 },
     mode: ManualReady,
+    orders: launch_fixture_no_orders(),
   }
 }
 
@@ -161,6 +197,7 @@ fn launch_fixture_standing_sessions_unobserved(mode: SpawnMode) -> LaunchHostSta
     sessions: LaunchSessionsUnobserved { reason: "fixture: tmux ls refused" },
     capacity: BeltCapacity { max_concurrent: 3 },
     mode: mode,
+    orders: launch_fixture_no_orders(),
   }
 }
 
@@ -187,6 +224,7 @@ fn launch_fixture_standing_pending(mode: SpawnMode) -> LaunchHostStanding {
     sessions: LaunchSessionsPending,
     capacity: BeltCapacity { max_concurrent: 3 },
     mode: mode,
+    orders: launch_fixture_no_orders(),
   }
 }
 

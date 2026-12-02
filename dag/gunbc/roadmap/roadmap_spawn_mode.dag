@@ -1,11 +1,20 @@
 module gunbc.roadmap.roadmap_spawn_mode
 
-import std.types { String }
+import std.types { String, Int, NonEmptyStr }
+import std.optional { Present, Absent }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_operator_order {
+  OperatorOrder, OperatorOrderEvidence, FirstAttemptStanding,
+  OrderHonoured, OrderRefused, OperatorOrderRefusal, OrderClockUnreadable, OrderInstantUnorderable,
+  operator_order_authorize, operator_order_of_first_attempt, operator_order_attempt_key, operator_order_refusal_text,
+  operator_order_expiry_at, OrderUnexpired, OrderExpired, OrderExpiryUnorderable,
+  GateClockRead, GateClockUnreadable,
+}
 
 // RLM-1 (docs/plans/roadmap-launch-mvp-plan.md (deleted 2026-11-08) section 3): the belt's run state and the launch
 // admission's spawn mode were ONE concept, migrated at the root (gunbc.design_argument::replacement_migration replacement migration) --
-// BeltRunState = Running | Paused is gone and SpawnMode stands where it stood. Paused: no cause may
-// start work and the reconciler emits nothing. ManualReady (the default): the operator may start a
+// BeltRunState = Running | Paused is gone and SpawnMode stands where it stood. Paused: no work starts
+// except what one reviewed operator order admits (work_gate below). ManualReady (the default): the operator may start a
 // Ready node through the shared launch admission; the timer may not start new work, while its
 // reconciliation (teardown of departed members), verification, publication and cleanup continue --
 // so the reconciler still runs and only the launch admission (gunbc.roadmap.roadmap_launch_admission
@@ -34,11 +43,267 @@ fn spawn_mode_of_label(label: String) -> SpawnMode? {
   }
 }
 
+// WHO ASKS A LAUNCH. Operator and Timer are the two ordinary causes; OperatorOrder is a start under one
+// reviewed operator order row (gunbc.roadmap.roadmap_operator_order OperatorOrder), and it is the only
+// launch a Paused instance admits. The cause lives here, beside the mode, because the work gate below
+// decides every cause in every mode and the launch admission (gunbc.roadmap.roadmap_launch_admission)
+// consumes it.
+type LaunchCause
+  = Operator
+  | Timer
+  | OperatorOrder { order_id: NonEmptyStr }
+
+data launch_cause_order_prefix: String = "operator_order:"
+
+fn launch_cause_label(c: LaunchCause) -> String {
+  match c {
+    Operator => "operator"
+    Timer => "timer"
+    OperatorOrder { order_id } => join([launch_cause_order_prefix, order_id as String], "")
+  }
+}
+
+// The cause's KIND, without the order id: what the admission contract enumerates.
+fn launch_cause_kind_label(c: LaunchCause) -> String {
+  match c {
+    Operator => "operator"
+    Timer => "timer"
+    OperatorOrder { order_id: _ } => "operator_order"
+  }
+}
+
+fn launch_cause_of_label(label: String) -> LaunchCause? {
+  match label {
+    "operator" => Present { value: Operator }
+    "timer" => Present { value: Timer }
+    _ =>
+      if starts_with(s: label, prefix: launch_cause_order_prefix) && string_length(s: label) > string_length(s: launch_cause_order_prefix) {
+        Present { value: OperatorOrder { order_id: substring(s: label, start: string_length(s: launch_cause_order_prefix), end: string_length(s: label)) as NonEmptyStr } }
+      } else {
+        none
+      }
+  }
+}
+
+// ── THE WORK GATE ───────────────────────────────────────────────────────────────────────────────
+//
+// THE ONE ANSWER TO "MAY THIS WORK START NOW ON THIS INSTANCE?" for every kind of work the belt, root's
+// attempt-unit drain and the publication path start. Each start site asks it WHEN IT STARTS, with the
+// evidence it read then; nothing reuses a verdict from queue time. The launch admission's cause gate
+// (gunbc.roadmap.roadmap_launch_admission launch_gate_cause) is its launch arm, so there is one policy.
+//
+// Paused means what the mode says: no work starts, except the four starts one operator order admits --
+// the order's own launch, operator-started steps on the attempt it minted, the root start of that
+// attempt's worker unit, and that attempt's publication request. ManualReady and AutomaticReady keep
+// their existing launch rules and admit every other kind; an OperatorOrder launch needs a valid order
+// in every mode. The decision is pure: reading the evidence is the caller's effect, and evidence that
+// could not be read arrives as a value that refuses.
+type OperatorStepKind
+  = StepCapture
+  | StepVerify
+  | StepReview
+  | StepAudit
+  | StepIntegrate
+  | StepPublish
+
+fn operator_step_kind_label(k: OperatorStepKind) -> String {
+  match k {
+    StepCapture => "capture"
+    StepVerify => "verify"
+    StepReview => "review"
+    StepAudit => "audit"
+    StepIntegrate => "integrate"
+    StepPublish => "publish"
+  }
+}
+
+fn operator_step_kind_of_label(label: String) -> OperatorStepKind? {
+  match label {
+    "capture" => Present { value: StepCapture }
+    "verify" => Present { value: StepVerify }
+    "review" => Present { value: StepReview }
+    "audit" => Present { value: StepAudit }
+    "integrate" => Present { value: StepIntegrate }
+    "publish" => Present { value: StepPublish }
+    _ => none
+  }
+}
+
+type WorkStart
+  = LaunchPass
+  | Launch { node_id: RoadmapNodeId, cause: LaunchCause }
+  | AutomaticAttemptWork { node_id: NonEmptyStr, attempt_key: NonEmptyStr }
+  | OperatorStep { node_id: NonEmptyStr, attempt_key: NonEmptyStr, step: OperatorStepKind, expected_head: NonEmptyStr }
+  | InstanceWork { kind: NonEmptyStr }
+  | Discovery
+  | PublicationAnswerDrain
+  | WorkerUnitStart { node_id: NonEmptyStr, attempt_key: NonEmptyStr, ordinal: Int }
+  | PublicationRequest { node_id: NonEmptyStr, attempt_key: NonEmptyStr }
+
+fn work_start_label(w: WorkStart) -> String {
+  match w {
+    LaunchPass => "launch pass"
+    Launch { node_id, cause } => join(["launch of ", node_id as String, " (", launch_cause_label(c: cause), ")"], "")
+    AutomaticAttemptWork { node_id, attempt_key } => join(["attempt work on ", node_id as String, "+", attempt_key as String], "")
+    OperatorStep { node_id, attempt_key, step, expected_head } => join(["operator step ", operator_step_kind_label(k: step), " on ", node_id as String, "+", attempt_key as String, " at ", expected_head as String], "")
+    InstanceWork { kind } => join(["instance work ", kind as String], "")
+    Discovery => "discovery"
+    PublicationAnswerDrain => "publication answer drain"
+    WorkerUnitStart { node_id, attempt_key, ordinal } => join(["worker unit start ", node_id as String, "+", attempt_key as String, " ordinal ", to_string(value: ordinal)], "")
+    PublicationRequest { node_id, attempt_key } => join(["publication request for ", node_id as String, "+", attempt_key as String], "")
+  }
+}
+
+// The durable evidence the gate decides over, read by the caller: the instance it runs on, the order rows
+// and the clock, and the first attempt slot of the node the work names (FirstAttemptNotObserved for work
+// that names no node, or whose check does not read it).
+type WorkGateStanding {
+  instance_id: NonEmptyStr
+  orders: OperatorOrderEvidence
+  first_attempt: FirstAttemptStanding
+}
+
+type WorkWithheldCause
+  = WithheldByMode { mode: SpawnMode }
+  | WithheldOrderRefused { refusal: OperatorOrderRefusal }
+  | WithheldNotTheOrdersAttempt { attempt_key: NonEmptyStr, order_attempt_key: NonEmptyStr }
+  | WithheldNotTheFirstUnit { ordinal: Int }
+  | WithheldOrderExpired { order_id: NonEmptyStr }
+
+type WorkWithheld {
+  work: WorkStart
+  cause: WorkWithheldCause
+}
+
+type WorkGateVerdict
+  = WorkPassed
+  | WorkWithheldBy { withheld: WorkWithheld }
+
+fn work_withheld_cause_text(c: WorkWithheldCause) -> String {
+  match c {
+    WithheldByMode { mode } => join(["spawn mode ", spawn_mode_label(m: mode), " admits no such work"], "")
+    WithheldOrderRefused { refusal } => operator_order_refusal_text(r: refusal)
+    WithheldNotTheOrdersAttempt { attempt_key, order_attempt_key } => join(["attempt ", attempt_key as String, " is not the operator order's attempt ", order_attempt_key as String], "")
+    WithheldNotTheFirstUnit { ordinal } => join(["unit ordinal ", to_string(value: ordinal), " is not the order's first worker unit"], "")
+    WithheldOrderExpired { order_id } => join(["operator order ", order_id as String, " has expired, so its worker may no longer start"], "")
+  }
+}
+
+fn work_withheld_text(w: WorkWithheld) -> String {
+  join(["withheld: ", work_start_label(w: w.work), ": ", work_withheld_cause_text(c: w.cause)], "")
+}
+
+fn work_withhold(work: WorkStart, cause: WorkWithheldCause) -> WorkGateVerdict {
+  WorkWithheldBy { withheld: WorkWithheld { work: work, cause: cause } }
+}
+
+// An order launch: the order must be honoured for this instance and node, in every mode.
+fn work_gate_order_launch(work: WorkStart, order_id: NonEmptyStr, node_id: RoadmapNodeId, standing: WorkGateStanding) -> WorkGateVerdict {
+  match operator_order_authorize(order_id: order_id, instance_id: standing.instance_id, node_id: node_id, evidence: standing.orders) {
+    OrderHonoured { order: _ } => WorkPassed
+    OrderRefused { refusal } => work_withhold(work: work, cause: WithheldOrderRefused { refusal: refusal })
+  }
+}
+
+// Work on the attempt an order minted: the node's first attempt slot names an order row for this instance
+// and node, and the work's attempt is that order's attempt.
+fn work_gate_order_attempt(work: WorkStart, node_id: NonEmptyStr, attempt_key: NonEmptyStr, standing: WorkGateStanding) -> WorkGateVerdict {
+  match operator_order_of_first_attempt(instance_id: standing.instance_id, node_id: node_id as RoadmapNodeId, first_attempt: standing.first_attempt, orders: standing.orders.orders) {
+    OrderRefused { refusal } => work_withhold(work: work, cause: WithheldOrderRefused { refusal: refusal })
+    OrderHonoured { order } => work_gate_is_orders_attempt(work: work, attempt_key: attempt_key, order: order)
+  }
+}
+
+fn work_gate_is_orders_attempt(work: WorkStart, attempt_key: NonEmptyStr, order: OperatorOrder) -> WorkGateVerdict {
+  let order_key = operator_order_attempt_key(node_id: order.node_id)
+  if (attempt_key as String) != order_key {
+    work_withhold(work: work, cause: WithheldNotTheOrdersAttempt { attempt_key: attempt_key, order_attempt_key: order_key as NonEmptyStr })
+  } else {
+    WorkPassed
+  }
+}
+
+// The order's worker unit: its attempt, ordinal 0, and the order still unexpired at the clock -- a request
+// that waited past the order's expiry (a crash, a boot drain) does not start a worker nobody is watching.
+fn work_gate_order_unit(work: WorkStart, node_id: NonEmptyStr, attempt_key: NonEmptyStr, ordinal: Int, standing: WorkGateStanding) -> WorkGateVerdict {
+  if ordinal != 0 {
+    work_withhold(work: work, cause: WithheldNotTheFirstUnit { ordinal: ordinal })
+  } else {
+    match operator_order_of_first_attempt(instance_id: standing.instance_id, node_id: node_id as RoadmapNodeId, first_attempt: standing.first_attempt, orders: standing.orders.orders) {
+      OrderRefused { refusal } => work_withhold(work: work, cause: WithheldOrderRefused { refusal: refusal })
+      OrderHonoured { order } =>
+        match work_gate_is_orders_attempt(work: work, attempt_key: attempt_key, order: order) {
+          WorkWithheldBy { withheld } => WorkWithheldBy { withheld: withheld }
+          WorkPassed =>
+            match standing.orders.clock {
+              GateClockUnreadable { detail } => work_withhold(work: work, cause: WithheldOrderRefused { refusal: OrderClockUnreadable { detail: detail } })
+              GateClockRead { at } =>
+                match operator_order_expiry_at(order: order, at: at) {
+                  OrderUnexpired => WorkPassed
+                  OrderExpired => work_withhold(work: work, cause: WithheldOrderExpired { order_id: order.order_id })
+                  OrderExpiryUnorderable { detail } => work_withhold(work: work, cause: WithheldOrderRefused { refusal: OrderInstantUnorderable { detail: detail } })
+                }
+            }
+        }
+    }
+  }
+}
+
+// The ordinary launch rule, unchanged: AutomaticReady admits both causes, ManualReady only the operator,
+// Paused neither.
+fn work_gate_ordinary_launch(work: WorkStart, cause: LaunchCause, mode: SpawnMode) -> WorkGateVerdict {
+  match mode {
+    Paused => work_withhold(work: work, cause: WithheldByMode { mode: mode })
+    AutomaticReady => WorkPassed
+    ManualReady =>
+      match cause {
+        Timer => work_withhold(work: work, cause: WithheldByMode { mode: mode })
+        Operator => WorkPassed
+        OperatorOrder { order_id: _ } => WorkPassed
+      }
+  }
+}
+
+fn work_gate(mode: SpawnMode, work: WorkStart, standing: WorkGateStanding) -> WorkGateVerdict {
+  match work {
+    Launch { node_id, cause } =>
+      match cause {
+        OperatorOrder { order_id } => work_gate_order_launch(work: work, order_id: order_id, node_id: node_id, standing: standing)
+        Operator => work_gate_ordinary_launch(work: work, cause: cause, mode: mode)
+        Timer => work_gate_ordinary_launch(work: work, cause: cause, mode: mode)
+      }
+    OperatorStep { node_id, attempt_key, step: _, expected_head: _ } =>
+      match mode {
+        Paused => work_gate_order_attempt(work: work, node_id: node_id, attempt_key: attempt_key, standing: standing)
+        ManualReady => WorkPassed
+        AutomaticReady => WorkPassed
+      }
+    WorkerUnitStart { node_id, attempt_key, ordinal } =>
+      match mode {
+        Paused => work_gate_order_unit(work: work, node_id: node_id, attempt_key: attempt_key, ordinal: ordinal, standing: standing)
+        ManualReady => WorkPassed
+        AutomaticReady => WorkPassed
+      }
+    PublicationRequest { node_id, attempt_key } =>
+      match mode {
+        Paused => work_gate_order_attempt(work: work, node_id: node_id, attempt_key: attempt_key, standing: standing)
+        ManualReady => WorkPassed
+        AutomaticReady => WorkPassed
+      }
+    _ =>
+      match mode {
+        Paused => work_withhold(work: work, cause: WithheldByMode { mode: mode })
+        ManualReady => WorkPassed
+        AutomaticReady => WorkPassed
+      }
+  }
+}
+
 // THE DEFAULT AN INSTANCE CARRIES UNLESS IT DECLARES OTHERWISE. Spawn mode is a per-instance fact read
 // through the instance (gunbc.roadmap.roadmap_dashboard_instance HostDashboardInstance.belt_spawn_mode),
 // exactly as belt concurrency is (gunbc.design_ruling belt_concurrency_is_a_per_instance_fact); this row is
 // the value every instance that does not override carries. The srv1 lab overrides it
-// (gunbc.design_ruling lab_launches_ready_nodes_automatically_2026_11_28). It lives in this leaf module,
+// (gunbc.design_ruling lab_is_paused_under_one_operator_order_2026_12_02). It lives in this leaf module,
 // not in gunbc.roadmap.roadmap_belt, because the instance record must name the type and roadmap_belt
 // already imports the instance module (an import cycle the other way).
 data roadmap_belt_production_spawn_mode: SpawnMode = ManualReady

@@ -1,0 +1,18 @@
+module gunbc.roadmap.roadmap_attempt_key
+
+import std.types { String, Int, NonEmptyStr }
+import std.content_hash { content_hash_atom }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+
+// THE DISPATCH ATTEMPT KEY OF (node, ordinal). The ordinal is minted by the attempt identity store
+// (gunbc.roadmap.roadmap_attempt_identity_store_root attempt_identity_claim); the key is a pure function of
+// the node and that ordinal, so the attempt a first-dispatch order binds -- ordinal 1 -- is known before
+// anything is minted. It lives in this leaf, below the work gate (gunbc.roadmap.roadmap_spawn_mode work_gate),
+// because the gate, the belt's spawn route and root's attempt-unit drain all compare against it, and the
+// actuator that used to hold it imports the instance module the gate sits under.
+fn dispatch_attempt_key(node_id: RoadmapNodeId, ordinal: Int) -> String {
+  content_hash_atom(value: join([node_id as String, "\nordinal:", to_string(value: ordinal)], "") as NonEmptyStr).digest as String
+}
+
+// The ordinal a first-dispatch order binds, and the only ordinal its no-advance mint claims.
+data dispatch_first_attempt_ordinal: Int = 1

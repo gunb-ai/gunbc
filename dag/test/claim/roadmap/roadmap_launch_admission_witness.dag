@@ -32,28 +32,9 @@ import gunbc.roadmap.roadmap_presentation {
   OpenLifecycle, DoneLifecycle, dispatch_action,
 }
 import gunbc.roadmap.roadmap_launch_admission {
-  LaunchCause, Operator, Timer,
-  LaunchRefusal,
-  LaunchNoActuatingInstance, LaunchInstanceActuationRefused, LaunchTransitionInhibited, LaunchRevisionUnobserved,
-  LaunchAuthorityUnobserved, LaunchNodeUnknown, LaunchNotReady, LaunchSessionsUnobservable,
-  LaunchAlreadyLive, LaunchStaleSession, LaunchLivenessUnobserved, LaunchSessionMultiplicityConflict,
-  LaunchNoCapacity, LaunchCauseNotPermitted, LaunchGateNotEvaluated,
-  LaunchAdmission, LaunchAdmitted, LaunchRefused, LaunchIdentity, launch_cause_label,
-  LaunchHostStanding, LaunchHostObserveOnly, LaunchHostHalted, HostTransitionGate, HostRevisionGate,
-  launch_host_refusal,
-  LaunchStagedAdmission, LaunchStageDecided, LaunchStageNeedsSessions, launch_admission_staged,
-  LaunchSessionsObserved, launch_host_with_sessions,
-  LaunchGraphStanding, launch_graph_of_document, LaunchGraphUnobserved,
-  LaunchGateVerdict, GatePassed, GateRefused, GateNotReached,
-  LaunchGateLedger, LaunchDecisionFacts, launch_decision_facts, launch_admission_of_facts,
-  launch_identity_node_id_text, launch_identity_revision_hex,
-  LaunchIdentityStanding, LaunchIdentityBound, LaunchIdentityWithheld,
-  LaunchIdentityDecode, LaunchIdentityDecoded, LaunchIdentityUnreadable, launch_identity_of_json,
-  launch_admission, launch_admission_label, launch_admission_reason, launch_refusal_label, launch_refusal_reason,
-  launch_refusal_exemplars, launch_host_unobserved_static_render,
-  launch_gate_names, launch_admission_contract_text, launch_admission_contract_digest_hex,
-  LaunchGateRow, LaunchGateStage, PreSessionGate, SessionGate, launch_gate_template, launch_contract_text_of_rows,
+  LaunchRefusal, LaunchNoActuatingInstance, LaunchInstanceActuationRefused, LaunchTransitionInhibited, LaunchRevisionUnobserved, LaunchAuthorityUnobserved, LaunchNodeUnknown, LaunchNotReady, LaunchSessionsUnobservable, LaunchAlreadyLive, LaunchStaleSession, LaunchLivenessUnobserved, LaunchSessionMultiplicityConflict, LaunchNoCapacity, LaunchCauseNotPermitted, LaunchGateNotEvaluated, LaunchAdmission, LaunchAdmitted, LaunchRefused, LaunchIdentity, LaunchHostStanding, LaunchHostObserveOnly, LaunchHostHalted, HostTransitionGate, HostRevisionGate, launch_host_refusal, LaunchStagedAdmission, LaunchStageDecided, LaunchStageNeedsSessions, launch_admission_staged, LaunchSessionsObserved, launch_host_with_sessions, LaunchGraphStanding, launch_graph_of_document, LaunchGraphUnobserved, LaunchGateVerdict, GatePassed, GateRefused, GateNotReached, LaunchGateLedger, LaunchDecisionFacts, launch_decision_facts, launch_admission_of_facts, launch_identity_node_id_text, launch_identity_revision_hex, LaunchIdentityStanding, LaunchIdentityBound, LaunchIdentityWithheld, LaunchIdentityDecode, LaunchIdentityDecoded, LaunchIdentityUnreadable, launch_identity_of_json, launch_admission, launch_admission_label, launch_admission_reason, launch_refusal_label, launch_refusal_reason, launch_refusal_exemplars, launch_host_unobserved_static_render, launch_gate_names, launch_admission_contract_text, launch_admission_contract_digest_hex, LaunchGateRow, LaunchGateStage, PreSessionGate, SessionGate, launch_gate_template, launch_contract_text_of_rows,
 }
+import gunbc.roadmap.roadmap_spawn_mode { LaunchCause, Operator, Timer, launch_cause_label }
 import gunbc.roadmap.roadmap_launch_canary {
   roadmap_launch_canary_child_identity,
   roadmap_launch_canary_parent_node_id, roadmap_launch_canary_child_node_id,
@@ -438,23 +419,29 @@ test fn witness_launch_admission_refuses_the_lab_at_its_own_ceiling() -> Bool {
     && belt_free_slots_int(cap: lab_cap, occupied_count: nat_to_int(n: belt_max_concurrent_default)) > 0
 }
 
-// THE SRV1 LAB'S BELT STARTS READY NODES ITSELF; SRV1-LIVE'S DOES NOT (gunbc.design_ruling
-// lab_launches_ready_nodes_automatically_2026_11_28). The same Timer-caused launch of the same ready node,
-// decided through the shared admission with each instance's OWN declared spawn mode
-// (HostDashboardInstance.belt_spawn_mode): the lab admits it, srv1-live refuses it with
-// LaunchCauseNotPermitted. RED sensor: with the mode still one shared ManualReady constant both would refuse,
-// and with a shared AutomaticReady both would admit -- only a per-instance mode satisfies both legs.
-test fn witness_timer_launch_admitted_on_the_lab_and_refused_on_live() -> Bool {
+// THE SRV1 LAB IS PAUSED; SRV1-LIVE KEEPS MANUAL READY (gunbc.design_ruling
+// lab_is_paused_under_one_operator_order_2026_12_02). The same ready node, decided through the shared
+// admission with each instance's OWN declared spawn mode (HostDashboardInstance.belt_spawn_mode): the lab
+// refuses both the timer and an ordinary operator launch, srv1-live admits the operator and refuses the
+// timer. RED sensor: with the lab still AutomaticReady its legs would admit, and with a shared Paused the
+// live operator leg would refuse -- only the per-instance modes satisfy every leg.
+fn refused_cause_not_permitted_in(a: LaunchAdmission, mode_label: String) -> Bool {
+  match a {
+    LaunchRefused { refusal } => match refusal { LaunchCauseNotPermitted { cause: _, mode } => spawn_mode_label(m: mode) == mode_label _ => false }
+    LaunchAdmitted { identity: _ } => false
+  }
+}
+
+test fn witness_the_lab_is_paused_and_live_admits_only_the_operator() -> Bool {
   let lab = srv1_lab_dashboard_instance()
   let live = srv1_live_dashboard_instance()
-  let on_lab = decide(cause: Timer, standing: launch_fixture_standing(mode: lab.belt_spawn_mode, revision: launch_fixture_revision_observed(), live: [], max_concurrent: 3), g: graph(), node_id: parent_id())
-  let on_live = decide(cause: Timer, standing: launch_fixture_standing(mode: live.belt_spawn_mode, revision: launch_fixture_revision_observed(), live: [], max_concurrent: 3), g: graph(), node_id: parent_id())
-  (match on_lab { LaunchAdmitted { identity: _ } => true LaunchRefused { refusal: _ } => false })
-    && (match on_live {
-      LaunchRefused { refusal } => match refusal { LaunchCauseNotPermitted { cause: _, mode: _ } => true _ => false }
-      LaunchAdmitted { identity: _ } => false
-    })
-    && spawn_mode_label(m: lab.belt_spawn_mode) == "automatic_ready"
+  let lab_standing = launch_fixture_standing(mode: lab.belt_spawn_mode, revision: launch_fixture_revision_observed(), live: [], max_concurrent: 3)
+  let live_standing = launch_fixture_standing(mode: live.belt_spawn_mode, revision: launch_fixture_revision_observed(), live: [], max_concurrent: 3)
+  refused_cause_not_permitted_in(a: decide(cause: Timer, standing: lab_standing, g: graph(), node_id: parent_id()), mode_label: "paused")
+    && refused_cause_not_permitted_in(a: decide(cause: Operator, standing: lab_standing, g: graph(), node_id: parent_id()), mode_label: "paused")
+    && refused_cause_not_permitted_in(a: decide(cause: Timer, standing: live_standing, g: graph(), node_id: parent_id()), mode_label: "manual_ready")
+    && (match decide(cause: Operator, standing: live_standing, g: graph(), node_id: parent_id()) { LaunchAdmitted { identity: _ } => true LaunchRefused { refusal: _ } => false })
+    && spawn_mode_label(m: lab.belt_spawn_mode) == "paused"
     && spawn_mode_label(m: live.belt_spawn_mode) == spawn_mode_label(m: roadmap_belt_production_spawn_mode)
 }
 
@@ -552,10 +539,10 @@ fn labels_distinct(labels: List<String>) -> Bool {
 
 // THE PIN COUNTS THE EXEMPLAR ROSTER, one per LaunchRefusal arm: 15 -> 16 WITH LaunchNoPlacementGrant
 // (G5, #13074), 16 -> 17 WITH LaunchRevisionNotLanded (#13703), and 17 -> 18 WITH LaunchNodeRetired
-// (node_retired), none of which moved it.
+// (node_retired), and 18 -> 19 WITH LaunchOrderRefused (operator_order_refused), none of which moved it.
 test fn witness_refusal_labels_are_distinct_and_total() -> Bool {
   let labels = map(launch_refusal_exemplars(), r => launch_refusal_label(r: r))
-  count(labels) == 18 && labels_distinct(labels: labels)
+  count(labels) == 19 && labels_distinct(labels: labels)
 }
 
 test fn witness_contract_text_carries_gate_order_and_digest_is_hex16() -> Bool {
