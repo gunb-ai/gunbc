@@ -150,18 +150,13 @@ pub(super) fn assemble_key(i: AxisInputs) -> ProductKey {
     ProductKey { digest, axes }
 }
 
-/// Derive the key for `entry` over `source_roots`. Loads the SAME shared index and closure the
-/// emission will use (process-shared, so the emission reuses them rather than re-reading).
+/// Hash the same immutable source snapshots the prepared emission consumes.
 pub(super) fn derive_key(
-    source_roots: &[String],
+    sources: &[std::rc::Rc<crate::v1_compiler_compile::SourceFile>],
     entry: &str,
     workspace: &Path,
 ) -> Result<ProductKey, String> {
-    let index = super::try_process_shared_index_for_pool(source_roots, true)
-        .map_err(|c| format!("NativeProductKeyUnreadable — source discovery: {c}"))?;
-    let closure = super::load_sources_for_entry_with_pool(&index, entry)
-        .map_err(|c| format!("NativeProductKeyUnreadable — closure load: {c}"))?;
-    let source_closure = sources_axis(&closure);
+    let source_closure = sources_axis(sources);
     let toolchain = super::emitted_closure_compile_host::probe_toolchain_identity_for_key()?;
     let build_configuration =
         hex(super::emitted_closure_compile_host::probe_build_configuration_for_key().as_bytes());
@@ -466,6 +461,75 @@ mod tests {
         let _ = std::fs::remove_dir_all(&p);
         std::fs::create_dir_all(&p).unwrap();
         p
+    }
+
+    #[test]
+    fn native_product_keys_the_generated_provider_that_emission_uses() {
+        use crate::cli_run::{emission, process_workspace_root, CompileRequest, IndexResidency};
+        use crate::v1_compiler_artifact::RenderTarget;
+        use std::fs;
+
+        let workspace = process_workspace_root();
+        let fixture = workspace
+            .join("target")
+            .join(format!("native-product-inputs-{}", std::process::id()));
+        fs::create_dir_all(&fixture).unwrap();
+        let override_file = fixture.join("coercion.dag");
+        let original = fs::read_to_string(workspace.join("dag/std/coercion.dag")).unwrap();
+        fs::write(&override_file, &original).unwrap();
+        let roots = [
+            fixture.to_string_lossy().into_owned(),
+            workspace.join("dag").to_string_lossy().into_owned(),
+            workspace.join("src/v2").to_string_lossy().into_owned(),
+        ];
+        let entry = "dag/test/claim/host_text_crossing_entry_witness.dag";
+        let request = CompileRequest::entry(&roots, entry, true, RenderTarget::Rust);
+        let prepare = || {
+            emission::prepare(&request, IndexResidency::SharedProcessPool)
+                .unwrap_or_else(|failure| panic!("{}: {}", failure.phase, failure.cause))
+        };
+        let first = prepare();
+        let provider = first
+            .sources
+            .iter()
+            .find(|s| s.path.ends_with("coercion.dag"))
+            .unwrap();
+        assert!(
+            override_file.ends_with(&provider.path),
+            "first root should own std.coercion: {}",
+            provider.path
+        );
+        let key = |sources: &[_]| derive_key(sources, entry, &workspace).unwrap();
+        let before = key(&first.sources);
+
+        fs::write(
+            fixture.join("elsewhere.dag"),
+            "module unrelated.native_key\nfn elsewhere() -> Int { 7 }\n",
+        )
+        .unwrap();
+        assert_eq!(before.digest, key(&prepare().sources).digest);
+        fs::write(
+            &override_file,
+            format!("{original}\n// changed provider snapshot\n"),
+        )
+        .unwrap();
+        let after = key(&prepare().sources);
+        assert_eq!(before.digest, key(&first.sources).digest);
+        let emission = first.emit();
+        fs::remove_dir_all(&fixture).unwrap();
+        assert!(
+            emission.disposition.is_completed(),
+            "{:?}",
+            emission.disposition
+        );
+        let changed: Vec<_> = before
+            .axes
+            .iter()
+            .zip(&after.axes)
+            .filter_map(|((name, a), (_, b))| (a != b).then_some(*name))
+            .collect();
+        assert_eq!(changed, ["source_closure"]);
+        assert_ne!(before.digest, after.digest);
     }
 
     // A committed product is a hit under the same key and a miss under any other key: a changed

@@ -4,7 +4,7 @@ This inventory follows cold calls after claim discovery and selected functions m
 
 | Caller | Question it answers | Disposition |
 | --- | --- | --- |
-| `compile_emission_over_inner`, whole-root and population subjects | What does the chosen primary population emit? | Retain primary enumeration. Include dependency-root sources as the primary subject reaches them. The explicit-entry arm already uses demand acquisition. |
+| `emission::prepare`, whole-root and population subjects | What does the chosen primary population emit? | Retain primary enumeration. Include dependency-root sources as the primary subject reaches them. The explicit-entry arm already uses demand acquisition. |
 | `run_required_bare_reference_admission` | Does every source in the pool have a bare-reference admission verdict? | Retain complete enumeration for floor coverage. Parse sweeps and layout conformance also require their declared populations. |
 | `heads_reading_differential` | Do the full parser and the declaration-head reader agree on every indexed module? | Retain enumeration. A smaller sample changes the meaning of the differential. |
 | `bare_reference_channel_readings` | For the named entries, which providers did the legacy bare-reference channel pull? | Keep the legacy index while this instrument measures that channel. Retire this measurement with the channel or compare both producers during migration. |
@@ -12,7 +12,6 @@ This inventory follows cold calls after claim discovery and selected functions m
 | `regen_input_sources_over_roots` | What feeds the seed's self-compile? | Enumerate the seed entry root. Acquire its dependencies on their admitted roots, preserving qualified and bare references and sorted repo-relative paths. |
 | `build_v1_attribution_multi_entry_index` | Which v1 modules belong to the affected set? | Retain the primary-precedence population, including the extra `src/v1` root. |
 | `regen_generation_role_population`, `render_affected_set_bound`, `render_scope_selection`, `regen_scope_worktree_admitted` | Which roles, affected set, scope or admission does a named function derive from its supplied data? | Demand each function's authority entry. Its inputs can still include the corpus-wide edges collected above. |
-| `native_product_cache::derive_key` | Which source bytes determine one native entry's product? | Key on emission's settled closure, including generated providers. Preserve first-root-wins and the other cache-key fields. Today this single-entry caller reaches `try_process_shared_index_for_pool(..., true)` directly. |
 | `reach_base_standings`, `ci_floor_commit_witness_claim_pairs`, `witness_gates::{commit_witness_claim_pair_resolvable, commit_witness_claim_roster_defects}` | Which named claims does the schedule require and what standing or resolvability does each have? | Demand the schedule, then each named entry on the supplied worktree roots. Preserve file-level test markers and located refusals. |
 | `scratch_index_for_fixture_closure_extension`, `import_closure_dag_files`, `resolve_seeded_compile_closure`, `policy_entry_closure_sources` | What enters this fixture, seeded entry or policy closure? | Demand the seed closure. Preserve virtual source overrides, root-specific duplicate policy and fixture cache isolation. A fixture can have imports as well as qualified and bare references. |
 | `load_sources_for_entry`, `load_sources_for_entry_with_pool_index`, `resolve_entry_graph` | Which sources or graph belong to one entry? | Move entry-scoped production uses to the shared demand resolver. Account for public callers, strict and primary-precedence semantics, and differential tests before retiring these wrappers. |
@@ -36,4 +35,4 @@ git grep -nE '(try_process_shared_index(_for_pool)?|process_shared_index_or_refu
 git grep -nE 'tree_census_nodes|closure_name_census|tree_symbol_index_memo|primary_root_subject_closure' -- ':(glob)src/v1/stage0/src/**/*.rs'
 ```
 
-The claim command resolves unknown exact labels by module layout, resolves discovery on its own closure, and resolves each selected entry on its settled closure. The pool remains a concrete cost in the native product key even when measurements of a warm process show no new walk.
+The claim command resolves unknown exact labels by module layout, resolves discovery on its own closure, and resolves each selected entry on its settled closure. For a native entry, `native_product_cache::derive_key` hashes the source snapshots held by the prepared emission, including generated providers.

@@ -127,16 +127,37 @@ fn step_outcome(step: Rc<ProviderAcquisitionStep>) -> ClosureProviderStep {
 }
 
 /// The parse of one snapshot, in the symbol and occurrence namespace of this batch.
-struct ParsedSource {
+pub(super) struct ParsedSource {
     source: Rc<SourceFile>,
     result: Rc<compile::ParseResult>,
     module: Option<Rc<compile::ModuleOccurrenceInput>>,
-    lines: Rc<NewlineIndex>,
+    pub(super) lines: Rc<NewlineIndex>,
 }
 
+impl ParsedSource {
+    pub(super) fn tree(&self) -> Result<Rc<crate::v1_std_core::Node>, String> {
+        super::entry_resolve::located_module(&self.result, &self.lines)
+    }
+
+    pub(super) fn references(
+        &self,
+        module: &str,
+        names: &std::collections::HashSet<String>,
+    ) -> Result<super::entry_resolve::ParsedFileReferences, String> {
+        super::entry_resolve::parsed_file_references_in_tree(
+            module,
+            names,
+            &self.tree()?,
+            &self.lines,
+        )
+    }
+}
+
+pub(super) type ParsedSources = std::collections::HashMap<String, Rc<ParsedSource>>;
+
 pub(super) struct BatchFrontend {
-    files: std::collections::HashMap<String, ParsedSource>,
-    symbols: Rc<crate::v1_std_core::InternTable>,
+    files: ParsedSources,
+    pub(super) symbols: Rc<crate::v1_std_core::InternTable>,
     occurrences: compile::OccurrenceIdAllocator,
 }
 
@@ -151,53 +172,37 @@ impl Default for BatchFrontend {
 }
 
 impl BatchFrontend {
+    pub(super) fn parse(&mut self, source: &Rc<SourceFile>) -> Rc<ParsedSource> {
+        if let Some(row) = self.files.get(&source.path) {
+            if Rc::ptr_eq(source, &row.source) || source.content == row.source.content {
+                return row.clone();
+            }
+        }
+        let parsed = compile::parse_frontend_files(
+            Rc::new(im::vector![source.clone()]),
+            self.symbols.clone(),
+            self.occurrences.clone(),
+        );
+        self.symbols = parsed.intern_table.clone();
+        self.occurrences = parsed.occurrence_allocator.clone();
+        let row = Rc::new(ParsedSource {
+            source: source.clone(),
+            result: parsed.parse_results[0].clone(),
+            module: parsed.module_inputs.front().cloned(),
+            lines: parsed.newline_indices[0].clone(),
+        });
+        self.files.insert(source.path.clone(), row.clone());
+        row
+    }
+
     pub(super) fn compile(
         &mut self,
         sources: &[Rc<SourceFile>],
         options: Rc<CompilePipelineOptions>,
     ) -> Rc<ResolvedPipelineResult> {
         crate::v1_rt::trace_mark("compile.frontend.begin".to_string());
-        let fresh: Vec<_> = sources
-            .iter()
-            .filter(|source| {
-                self.files
-                    .get(&source.path)
-                    .is_none_or(|row| row.source.content != source.content)
-            })
-            .cloned()
-            .collect();
-        if !fresh.is_empty() {
-            let parsed = compile::parse_frontend_files(
-                Rc::new(fresh.iter().cloned().collect()),
-                self.symbols.clone(),
-                self.occurrences.clone(),
-            );
-            self.symbols = parsed.intern_table.clone();
-            self.occurrences = parsed.occurrence_allocator.clone();
-            // The parser emits one result and newline index per file and one occurrence input
-            // per result with a module. A refused parse keeps its diagnostic and location.
-            let mut modules = parsed.module_inputs.iter();
-            for ((source, result), lines) in fresh
-                .into_iter()
-                .zip(parsed.parse_results.iter())
-                .zip(parsed.newline_indices.iter())
-            {
-                let module = result.module.as_ref().map(|_| {
-                    modules
-                        .next()
-                        .expect("parsed module occurrence input")
-                        .clone()
-                });
-                self.files.insert(
-                    source.path.clone(),
-                    ParsedSource {
-                        source,
-                        result: result.clone(),
-                        module,
-                        lines: lines.clone(),
-                    },
-                );
-            }
+        for source in sources {
+            self.parse(source);
         }
         let rows = sources.iter().map(|s| &self.files[&s.path]);
         let parsed = compile::FrontendAccum {

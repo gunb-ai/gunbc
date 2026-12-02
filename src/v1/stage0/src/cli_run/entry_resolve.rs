@@ -1533,17 +1533,22 @@ pub(crate) fn new_multi_entry_index_shell(
 }
 
 #[track_caller]
-pub(crate) fn new_multi_entry_index_acquired(
+pub(super) fn new_multi_entry_index_acquired(
     source_files: ModuleSourceIndex,
     source_roots: &[String],
     facts: ModuleGraphFactsLive,
+    syntax: super::provider_acquire::ParsedSources,
+    symbols: Rc<InternTable>,
 ) -> MultiEntryIndex {
     record_multi_entry_index_site(
         std::panic::Location::caller(),
         &source_files,
         MultiEntryIndexBuildKind::NameSetIndex,
     );
-    multi_entry_index_shell_body(source_files, source_roots, Some(facts))
+    let mut index = multi_entry_index_shell_body(source_files, source_roots, Some(facts));
+    index.acquired_syntax = syntax;
+    *index.intern_table.get_mut() = seed_kernel_intern_names(symbols);
+    index
 }
 
 fn multi_entry_index_shell_body(
@@ -1583,6 +1588,7 @@ fn multi_entry_index_shell_body(
         bare_reference_admission: RefCell::new(HashMap::new()),
         pool_module_names: std::cell::OnceCell::new(),
         pool_path_lookup: std::cell::OnceCell::new(),
+        acquired_syntax: Default::default(),
         reference_reading_parses: std::cell::Cell::new(0),
         parsed_references: RefCell::new(HashMap::new()),
         live_read_manifest: RefCell::new(None),
@@ -2850,20 +2856,20 @@ pub(crate) fn parse_module_node_located(
     // One acquisition, not one per walk -- see `cli_run::pool_acquire`.
     let tokens = super::pool_acquire::tokens_for(&filename, content);
     let source_index = super::pool_acquire::newline_index_for(&filename, content);
-    let mut source_indices = HashMap::new();
-    source_indices.insert(filename.clone(), source_index.clone());
-    // ONE map, shared by pointer: the parser consumes an Rc clone of it, and the refusal below
-    // renders through the authority with the same index the parse actually used -- not a rebuild,
-    // which would put two indexers in charge of the coordinates.
-    let source_indices = std::rc::Rc::new(source_indices);
-    let result = crate::v1_compiler_parse::parse(tokens, source_indices.clone());
+    let source_indices = Rc::new(im::hashmap! {filename => source_index.clone()});
+    let result = crate::v1_compiler_parse::parse(tokens, source_indices);
+    located_module(&result, &source_index)
+}
+
+pub(super) fn located_module(
+    result: &crate::v1_compiler_parse::ParseResult,
+    lines: &Rc<NewlineIndex>,
+) -> Result<Rc<crate::v1_std_core::Node>, String> {
+    let rel = &lines.file;
     if let Some(error) = &result.error {
         let span = crate::v1_std_core::diagnostic_to_span(error.diagnostic.clone());
         let message = crate::v1_std_core::diagnostic_to_message(error.diagnostic.clone());
-        // Same authority, same reason: this refusal's whole point (its own scaffold note records
-        // hours lost to a positionless `parse-failed`) is that the LOCATION is trustworthy, so the
-        // location must come from the one place that computes it -- including the honest "no
-        // position" arms this hand format could never express.
+        let source_indices = Rc::new(im::hashmap! {rel.clone() => lines.clone()});
         return Err(format!(
             "parse-failed at {}: {message}",
             crate::v1_std_core::render_span_location(span.clone(), source_indices.clone())
@@ -3278,7 +3284,8 @@ pub(crate) fn parsed_file_references(
     module_names: &HashSet<String>,
 ) -> Result<ParsedFileReferences, String> {
     let tree = parse_module_node_located(rel, content)?;
-    parsed_file_references_in_tree(rel, content, self_module, module_names, &tree)
+    let lines = super::pool_acquire::newline_index_for(rel, content);
+    parsed_file_references_in_tree(self_module, module_names, &tree, &lines)
 }
 
 pub(crate) fn parsed_import_paths(tree: &Rc<crate::v1_std_core::Node>) -> Vec<String> {
@@ -3289,24 +3296,18 @@ pub(crate) fn parsed_import_paths(tree: &Rc<crate::v1_std_core::Node>) -> Vec<St
         .collect()
 }
 
-pub(crate) fn parsed_file_references_in_tree(
-    rel: &str,
-    content: &str,
+pub(super) fn parsed_file_references_in_tree(
     self_module: &str,
     module_names: &HashSet<String>,
     tree: &Rc<crate::v1_std_core::Node>,
+    lines: &Rc<NewlineIndex>,
 ) -> Result<ParsedFileReferences, String> {
     let mut bare: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut chains: Vec<Vec<String>> = Vec::new();
     // `collect_node_refs` recovers a lambda parameter's name from its authored span, so the
     // file's newline index rides beside the tree; a missing index would leave those names unbound
     // and let them resolve as references.
-    let mut file_indices: HashMap<String, Rc<NewlineIndex>> = HashMap::new();
-    file_indices.insert(
-        rel.to_string(),
-        super::pool_acquire::newline_index_for(rel, content),
-    );
-    let file_indices = Rc::new(file_indices);
+    let file_indices = Rc::new(im::hashmap! {lines.file.clone() => lines.clone()});
     // THIS PRODUCER ANSWERS BEFORE ANY SUBJECT IS PREPARED, so it has no declaration index to
     // classify against and cannot decide DeclaredElsewhere / NamesNothingKnown: every unbound
     // name classifies as a reference, and the consumer's census decides what it names.

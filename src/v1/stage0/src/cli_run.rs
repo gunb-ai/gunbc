@@ -91,6 +91,7 @@ mod claim_execution;
 #[path = "declaration_index.rs"]
 pub mod declaration_index;
 pub mod derived_row_roster;
+mod emission;
 mod emitted_crate_workspace_host;
 mod materialization_shadow;
 mod native_lane_runner;
@@ -6865,6 +6866,21 @@ pub struct RootDemandDeclaration {
 }
 
 impl CompileRequest {
+    fn entry(
+        source_roots: &[String],
+        entry_path: &str,
+        primary_precedence: bool,
+        render_target: crate::v1_compiler_artifact::RenderTarget,
+    ) -> Self {
+        CompileRequest {
+            subject: CompileSubject::Entry(entry_path.to_string()),
+            root_demand: RootDemandDeclaration::default(),
+            source_roots: source_roots.to_vec(),
+            primary_precedence,
+            render_targets: vec![render_target],
+        }
+    }
+
     /// A REQUEST NAMING NO TARGET CANNOT EXECUTE, and this is the refusal rather than a
     /// vacuous completion.
     fn names_at_least_one_target(&self) -> Result<(), String> {
@@ -6996,13 +7012,12 @@ pub fn compile_entry_emission(
     primary_precedence: bool,
     render_target: crate::v1_compiler_artifact::RenderTarget,
 ) -> CompileRun {
-    compile_emission(&CompileRequest {
-        subject: CompileSubject::Entry(entry_path.to_string()),
-        root_demand: RootDemandDeclaration::default(),
-        source_roots: source_roots.to_vec(),
+    compile_emission(&CompileRequest::entry(
+        source_roots,
+        entry_path,
         primary_precedence,
-        render_targets: vec![render_target],
-    })
+        render_target,
+    ))
 }
 
 /// THE ONE COMPILATION TRANSACTION, parameterized by subject.
@@ -7037,432 +7052,9 @@ pub enum IndexResidency {
 /// caller materializes output and renders diagnostics after this returns, so the process rows
 /// staged here (printed at exit by `pre_entry_phase`) carry what falls outside even this.
 pub fn compile_emission_over(request: &CompileRequest, residency: IndexResidency) -> CompileRun {
-    let transaction_started = std::time::Instant::now();
-    let run = compile_emission_over_inner(request, residency);
-    crate::cli_run::pre_entry_phase::print_compile_transaction_receipt(
-        &request.subject.label(),
-        transaction_started,
-    );
-    run
-}
-
-fn compile_emission_over_inner(request: &CompileRequest, residency: IndexResidency) -> CompileRun {
-    let source_roots: &[String] = &request.source_roots;
-    let primary_precedence = request.primary_precedence;
-    let subject_label = request.subject.label();
-    let started = std::time::Instant::now();
-    if let Err(cause) = request.names_at_least_one_target() {
-        return compile_not_executed(&request.subject, started, "target-admission", cause);
-    }
-    if let Err(cause) = request.names_each_target_at_most_once() {
-        return compile_not_executed(&request.subject, started, "target-admission", cause);
-    }
-    if let Err(cause) = request.primary_root_agrees_with_precedence() {
-        return compile_not_executed(&request.subject, started, "subject-admission", cause);
-    }
-    // ADMISSION FOR A WHOLE-ROOT SUBJECT, ASKED BEFORE ANYTHING IS INDEXED. The host budget
-    // was readable here and joined to nothing: a whole-tree run started a resolve it could not
-    // hold and was SIGKILLed -- exit 137, no diagnostic, and a harness grepping the captured
-    // output reads a fabricated zero rather than a failure. Nothing about the corpus is an
-    // input to the decision, so the cheapest correct place is the earliest one. Deliberately
-    // NOT asked of `Entry`: see `CompileSubject`. Authority: gunbc.whole_corpus_compile_admission.
-    if let CompileSubject::PrimaryRoot(root) = &request.subject {
-        // The demand is a fact of THE ROOT COMPILED: its identity is the declared repository, the
-        // primary root and the ordered dependency pools, joined against the repository's own
-        // projection. An undeclared repository cannot be joined, so it refuses here rather than
-        // borrowing any identity.
-        let Some(repository) = &request.root_demand.repository else {
-            return compile_not_executed(
-                &request.subject,
-                started,
-                "admission",
-                format!(
-                    "WholeCorpusCompileRepositoryUndeclared: a whole-root compile of {root} is \
-                     admitted on its repository's measured demand, and no --repository was \
-                     declared, so the root has no identity to join. Remedy: pass \
-                     --repository <id> with --measured-root-demands <projection>."
-                ),
-            );
-        };
-        let identity = crate::memory_governor::WholeCorpusCompileRootIdentity {
-            repository: repository.clone(),
-            primary_root: root.clone(),
-            dependency_pools: source_roots.iter().skip(1).cloned().collect(),
-        };
-        let read = crate::memory_governor::read_whole_corpus_compile_demands(
-            request.root_demand.measured_root_demands.as_deref(),
-        );
-        let budget = crate::memory_governor::read_host_budget_resolution();
-        let admission =
-            crate::memory_governor::whole_corpus_compile_admission(&budget, &identity, &read);
-        if let Some(diagnostic) =
-            crate::memory_governor::whole_corpus_compile_refusal_diagnostic(&admission)
-        {
-            return compile_not_executed(&request.subject, started, "admission", diagnostic);
-        }
-    }
-    // A PRIMARY ROOT OUTSIDE THE WORKSPACE REFUSES HERE, for the same reason and by the same
-    // predicate as the entry arm below. Measured while exercising the new subject:
-    // `--source-root /tmp/emptyroot` reached `repo_relative_path_normalized` four frames down
-    // and PANICKED -- `rc=101`, no phase, no located cause. The entry arm had carried this
-    // guard since review 55344 and the root arm inherited the panic instead, which is what a
-    // second open-coded pipeline costs: one arm's repair does not reach its twin. Now that both
-    // subjects are arms of one transaction, they share the guard rather than agreeing by
-    // inspection. A root under the workspace that simply holds no module is a DIFFERENT state
-    // and refuses at `subject-discovery` below -- outside-the-repository and empty-of-modules
-    // have different remedies and are not collapsed.
-    if let Some(root) = request.subject.population_root() {
-        let root_abs = if std::path::Path::new(root).is_absolute() {
-            std::path::PathBuf::from(root)
-        } else {
-            process_workspace_root().join(root)
-        };
-        if repo_relative_path(&root_abs).is_err() {
-            return compile_not_executed(
-                &request.subject,
-                started,
-                "root-admission",
-                format!(
-                    "primary source root is outside the workspace root: {} is not under {} \
-                     (--source-root names a path inside the repository; a tree written \
-                     elsewhere cannot be keyed into the module graph)",
-                    root_abs.display(),
-                    process_workspace_root().display()
-                ),
-            );
-        }
-    }
-    let entry_path: &str = match &request.subject {
-        CompileSubject::Entry(path) => path.as_str(),
-        CompileSubject::PrimaryRoot(root) => root.as_str(),
-    };
-    if let CompileSubject::Entry(_) = &request.subject {
-        // The entry is a FILE, so it is anchored against the workspace root directly rather
-        // than through `anchor_source_root`, which asserts a directory and panics on a path.
-        let entry_abs = if std::path::Path::new(entry_path).is_absolute() {
-            std::path::PathBuf::from(entry_path)
-        } else {
-            process_workspace_root().join(entry_path)
-        };
-        if !entry_abs.is_file() {
-            return compile_not_executed(
-            &request.subject,
-            started,
-            "entry-read",
-            format!(
-                "entry file does not exist: {entry_path} (--entry names a repo path, not a module path)"
-            ),
-        );
-        }
-        // AN ENTRY OUTSIDE THE WORKSPACE ROOT REFUSES HERE, WHERE THE PATH IS STILL A CLI
-        // ARGUMENT, instead of panicking four frames down in module-graph keying.
-        //
-        // THE PREDICATE IS `repo_relative_path`, NOT `try_repo_relative_path_normalized`, and the
-        // difference is load-bearing (review 55344). The `try_` helper has a third arm that strips
-        // the COMPILE-TIME `workspace_root()`, which exists so sccache-embedded absolute spellings
-        // from another runner checkout still key correctly -- an internal concern about paths the
-        // compiler produced. Reused for a USER-SUPPLIED path it becomes a widening fallback: on a
-        // host where the build checkout still exists, `--entry /that/other/checkout/x.dag` would be
-        // admitted and keyed as though it belonged to THIS tree, silently mixing two trees. That is
-        // the gunbc.design_argument::fail_closed failure arm that widens instead of refusing, inside the guard added to stop a
-        // different gunbc.design_argument::fail_closed failure. `repo_relative_path` anchors against the PROCESS root only and is
-        // already fail-closed by its own contract.
-        //
-        // HAND-RUST RECEIPT: this adds NO new path predicate. It consumes the existing gate, whose
-        // authority is `gunbc.cli_run_repo_grant` `cli_run_repo_path_admissible` and whose
-        // Rust/authority equivalence is pinned by
-        // `dag/test/claim/cli_run_repo_grant_hand_rust_equivalence_witness.dag` together with
-        // this file's `cli_run_repo_grant_equivalence_tests`. Its dissolve-on is that module's:
-        // cli_run.rs Chunk F (docs/plans/cli-run-reconcile-defork.md), when the refusal becomes the
-        // located `std.access.AccessDecision::Deny` from the single grant policy. Routing a second
-        // hand-rolled containment check beside it would have been the gunbc.design_argument::single_authority fork this receipt exists
-        // to prevent.
-        //
-        // `repo_relative_path_normalized` panics for a path it cannot anchor, and that is the
-        // right shape THERE: by the time a path reaches module-index keying, being unanchorable
-        // is a broken invariant and not an input. But `--entry` is an INPUT, and an existing
-        // file outside the repository is an ordinary thing to hand it -- a scratch fixture in
-        // `/tmp` is what anyone probing this compiler writes first. The existence check above
-        // passes for such a file, so it used to reach the keying panic: `rc=101`, no phase, no
-        // located cause, and a caller reading only stdout sees an empty result indistinguishable
-        // from a clean compile (measured 2026-08-24 while validating an annotation-grain probe).
-        //
-        // A panic is loud and fabricates nothing, so this is not silent wrongness -- it is an
-        // untyped, unlocated failure where gunbc.design_argument::fail_closed asks for a typed located diagnostic. The refusal
-        // names both the path and the root, because "not under the workspace root" is unactionable
-        // without saying which root the process resolved.
-        if repo_relative_path(&entry_abs).is_err() {
-            return compile_not_executed(
-                &request.subject,
-                started,
-                "entry-admission",
-                format!(
-                    "entry file is outside the workspace root: {} is not under {} \
-                 (--entry names a path inside the repository; a fixture written elsewhere, \
-                 such as /tmp, cannot be keyed into the module graph -- write it under a \
-                 source root and delete it afterwards)",
-                    entry_abs.display(),
-                    process_workspace_root().display()
-                ),
-            );
-        }
-    }
-
-    // ONE INDEX BUILD, NOT TWO. The closure loader and the remaining pool-derived terms
-    // share the module index; calling `load_sources_for_entry_with_pool_index` and then
-    // building a second index parsed ~3,800 modules twice per invocation (review 55167).
-    // Building it here and handing the SAME index to both also removes the possibility
-    // that the closure and those terms are computed against different populations, which
-    // is a correctness property and not only a cost one.
-    // SOURCE DISCOVERY IS FALLIBLE ON THIS PATH AND ONLY ON THIS PATH. A missing root, a
-    // file where a directory was named, an unreadable directory, a non-UTF-8 source, or a
-    // module-path collision are ORDINARY USER-CAUSED conditions -- they owe a typed located
-    // refusal, not a panic four frames down in the index walk (gunbc.design_argument::fail_closed, fail-closed).
-    //
-    // FOUND BY EXECUTION, NOT BY READING: the atomicity test in #9242 panicked with
-    // `source root does not exist: fixtures/atomic_materialization` because its fixture was
-    // not yet committed -- an ordinary authoring mistake that produced `rc=101`, no phase and
-    // no located cause. Review had independently claimed this site; the panic is the receipt.
-    //
-    // THE PANICKING WRAPPERS SURVIVE for callers whose inputs are already
-    // invariant-established; this is the one route that takes a path straight from a CLI
-    // argument, so it is the one that must refuse instead.
-    //
-    // BOTH ARMS NOW ROUTE THROUGH THE PROCESS-SHARED INDEX, one slot per pool semantics.
-    // The primary arm previously built a fresh index per call and discarded it, so every cache
-    // it owns -- parse, typed-module, pool census, intern table -- was per-call, and a run
-    // compiling N entries reconciled the shared prefix N times over closures that overlap almost
-    // entirely. See `try_process_shared_index_for_pool` for why that is a gunbc.design_argument::minimize_redundancy cost-shape defect
-    // rather than a budget fact, and for what is NOT changed by the routing.
-    // AN ENTRY COMPILE RESOLVES OVER THE ENTRY'S DEMAND-ACQUIRED CLOSURE, as `gunbc run` does
-    // (`demand_acquire`), not over a whole-tree index: one workflow under every subcommand
-    // (operator, 2026-11-04), and a tree-scale pool is memory the closure never reads (receipt:
-    // gunbc PR "compile --entry resolves over the demand-acquired closure"). A whole-root subject
-    // still indexes its root: that subject IS the tree.
-    let options = v1_compiler_compile::default_compile_pipeline_options();
-    let mut entry_resolved: Option<(
-        Vec<Rc<v1_compiler_compile::SourceFile>>,
-        Rc<v1_compiler_compile::ResolvedPipelineResult>,
-    )> = None;
-    let index: Option<Rc<MultiEntryIndex>> = if let CompileSubject::Entry(path) = &request.subject {
-        if let Some(cause) = source_roots.iter().find_map(|r| admit_source_root(r).err()) {
-            return compile_not_executed(&request.subject, started, "source-discovery", cause);
-        }
-        let duplicates = if primary_precedence {
-            demand_acquire::CustomRootDuplicate::FirstRootWins
-        } else {
-            demand_acquire::CustomRootDuplicate::Refuse
-        };
-        // Generated providers the entry demands join the closure exactly as `gunbc run` acquires
-        // them, and the `.dag` compile that settles the closure is the resolution emission uses.
-        match demand_acquire::demand_acquired_entry_resolved(
-            source_roots,
-            path,
-            duplicates,
-            options.clone(),
-        ) {
-            Ok(settled) => entry_resolved = Some(settled),
-            Err(cause) => {
-                return compile_not_executed(&request.subject, started, "demand-acquire", cause)
-            }
-        }
-        None
-    } else if residency == IndexResidency::OwnedByThisCompile {
-        let built = if primary_precedence {
-            try_build_module_index_primary_precedence(source_roots)
-        } else {
-            try_build_module_index(source_roots)
-        };
-        match built {
-            Ok(module_index) => Some(Rc::new(new_multi_entry_index_shell(
-                module_index,
-                source_roots,
-            ))),
-            Err(cause) => {
-                return compile_not_executed(&request.subject, started, "source-discovery", cause)
-            }
-        }
-    } else if primary_precedence {
-        match try_process_shared_index_for_pool(source_roots, true) {
-            Ok(idx) => Some(idx),
-            Err(cause) => {
-                return compile_not_executed(&request.subject, started, "source-discovery", cause)
-            }
-        }
-    } else {
-        // Strict routes through the process-shared index, so a second `--entry` compile in
-        // one process is a cache hit rather than a rebuild.
-        match try_process_shared_index(source_roots) {
-            Ok(idx) => Some(idx),
-            Err(cause) => {
-                return compile_not_executed(&request.subject, started, "source-discovery", cause)
-            }
-        }
-    };
-    let mut settled_resolution = None;
-    let closure = match &request.subject {
-        CompileSubject::Entry(_) => {
-            let (sources, resolved) =
-                entry_resolved.expect("the entry arm computed its closure above");
-            settled_resolution = Some(resolved);
-            sources
-        }
-        // EVERY MODULE UNDER THE PRIMARY ROOT IS AN ENTRY, so the closure is those modules
-        // plus their transitive IMPORT edges -- the walk `main.rs` performed before this
-        // transaction absorbed it. Reference derivation IS used here, and an earlier revision
-        // of this comment said the opposite -- it read "reference derivation is not used here
-        // and that is not an oversight", which was written before the fixpoint expansion landed
-        // a few lines below and was left standing beside the call that falsifies it. The reason
-        // it is needed: the import walk pulls from the dependency POOL through import edges,
-        // and an import edge is strictly weaker than a reference in this flat namespace, so the
-        // walk under-pulls across the pool boundary. What is true of the ROOT is that every
-        // module under it is already in the subject, so no derivation is needed for those.
-        //
-        // A ROOT THAT MATCHES NO MODULE REFUSES rather than compiling nothing. Zero modules
-        // is not a clean empty compile, it is the transaction failing to reach any subject,
-        // and reporting it as `Completed { emitted_count: 0 }` is the empty-observation
-        // narrow DESIGN names -- the exact shape that makes a ratchet read zero errors from
-        // a run that compiled nothing.
-        // EVERY MODULE UNDER THE PRIMARY ROOT IS AN ENTRY. The derivation of that subject --
-        // root-prefix filter, the module-less-`.dag` visibility step, the empty-root refusal,
-        // the import walk and the reference-closure fixpoint -- is ONE function,
-        // `primary_root_subject_closure`, because the XL-1 live tap (emit_host.rs
-        // `compile_xl1_primary_root_tap`) derives the same subject for the same question and a
-        // second copy had already drifted: it lacked the module-less step, so a `.dag` under the
-        // root with no `module` header would have left its closure silently (review 66847 on
-        // gunbc#11461; gunbc.design_argument::minimize_redundancy, gunbc.design_argument::how_to_work forked logic). Each refusal names its phase so this arm maps it
-        // onto compile_not_executed and the tap onto its own refusal, from one derivation.
-        CompileSubject::PrimaryRoot(_) => {
-            let root = request
-                .subject
-                .population_root()
-                .expect("the population arm names a root");
-            let index = index
-                .as_ref()
-                .expect("a population subject builds its index above");
-            match primary_root_subject_closure(index, root) {
-                Ok(closure) => closure,
-                Err(PrimaryRootSubjectRefusal { phase, cause }) => {
-                    return compile_not_executed(&request.subject, started, phase, cause);
-                }
-            }
-        }
-    };
-    // RESOLVE ONCE, EMIT N TIMES. `compile_sources_with_options` is literally
-    // `emit_resolved_for_target ∘ compile_to_resolved_with_options`, so the single-target
-    // path through this pair is the same computation it was before multi-target routing --
-    // not an equivalent-looking substitute (checked against that function's body, which is
-    // exactly that composition).
-    // An entry subject arrives with the resolution that settled its closure; a population subject
-    // resolves its closure here, once.
-    let resolved = settled_resolution.unwrap_or_else(|| {
-        v1_compiler_compile::compile_to_resolved_with_options(
-            Rc::new(closure.clone().into()),
-            options,
-        )
-    });
-    let emissions: Vec<TargetEmission> = request
-        .render_targets
-        .iter()
-        .map(|target| TargetEmission {
-            target_name: render_target_name(target),
-            result: v1_compiler_compile::emit_resolved_for_target(resolved.clone(), target.clone()),
-        })
-        .collect();
-
-    // THE REFUSAL IS OVER EVERY TARGET, NOT THE FIRST. Emission is per target, so a target
-    // that emits nothing or emits a blocking diagnostic must stop the line even when an
-    // earlier target completed -- citing target 1 while target 2 is silent is the
-    // strongest-path inflation gunbc.design_argument::guarantee_ladder (rung honesty) forbids. The FIRST refusing target is reported,
-    // named, so the message says which one.
-    let target_refusal = emissions.iter().find_map(|emission| {
-        v1_compiler_compile::stage0_self_compile_refusal_message(
-            format!("compile of {subject_label} [{}]", emission.target_name),
-            emission.result.clone(),
-        )
-    });
-
-    // ONE REFUSAL AUTHORITY, NOT A SECOND ONE SPELLED HERE. `stage0_self_compile_refusal_message`
-    // is what `gunbc compile` itself stops on; restating "blocking, or zero files" would be
-    // a second representation of one rule (gunbc.design_argument::minimize_redundancy, gunbc.design_argument::single_authority), free to drift.
-    let refusal = target_refusal;
-    // COUNTED OVER EVERY TARGET's diagnostics, deduplicated by nothing: a diagnostic produced
-    // by the shared resolution appears once per target, which is what a per-target ledger
-    // means. A single-target run -- every required caller -- is unaffected.
-    let blocking: usize = emissions
-        .iter()
-        .map(|emission| {
-            // THE 1-ARG NAME IS GONE, so this counted caller uses the located renderer too. It only
-            // takes `.len()` -- the count is identical either way, since the located renderer emits
-            // one line per blocking diagnostic -- but it must still pass an index rather than a
-            // fabricated one, and `PipelineResult` carries the indices the compile actually built.
-            // Each `NewlineIndex` names its OWN file, so the keys are read from the index itself.
-            let mut source_indices: HashMap<String, Rc<NewlineIndex>> = HashMap::new();
-            for index in emission.result.newline_indices.iter() {
-                source_indices.insert(index.file.clone(), index.clone());
-            }
-            v1_compiler_compile::interpreter_blocking_diagnostic_messages_with_source_indices(
-                emission.result.diagnostics.clone(),
-                Rc::new(source_indices),
-            )
-            .len()
-        })
-        .sum();
-    let total_diagnostics: usize = emissions
-        .iter()
-        .map(|emission| emission.result.diagnostics.len())
-        .sum();
-    // THE SILENT-PICK GATE THAT STOOD HERE IS DELETED, AND ITS REMOVAL IS A CORRECTION RATHER
-    // THAN A RUNG DROP. It refused when `fn_parent_first_hits` was non-empty, and that vector
-    // cannot be non-empty on this path: its only producer is `v1.compiler.infer_sigs`
-    // `lookup_resolved_sig_with_telemetry`, called solely from the `else` of
-    // `name_resolution_policy_is_namespace_only()` in `lookup_resolved_sig` -- the legacy
-    // ImportScoped arm. That policy is a thread-local defaulting to TRUE whose only setters are
-    // two Rust tests, so no production compile takes the arm and the gate was structurally
-    // unable to fire. The same holds for `global_bare_lcp_picks`/`_ties`, whose producer
-    // `v1.compiler.infer_env` `record_global_bare_ambiguous_silent_pick` sits in the matching
-    // `else` of `global_bare_lookup` -- which is why REPAIRING the gate to read those vectors
-    // instead would have been a decoration rather than a wider wall.
-    //
-    // SO NOTHING IS LOST AND NO `gunbc.rung_drop` ROW IS OWED: a permanently-green gate held no
-    // rung to drop. What ends is a FALSE CLAIM OF COVERAGE -- a fail-closed `Refused` arm a
-    // reader finds and concludes the class is walled, which gunbc.design_argument::guarantee_ladder rates worse than an absent
-    // check. The class it appeared to cover is
-    // `gunbc.recurring_failure_mode` `binding_chosen_by_pool_membership_rather_than_by_the_declared_rule`,
-    // and THAT CLASS HAS NO EXECUTING INSTRUMENT IN THIS TREE, which is what its row says and
-    // is why the sentence is written this way rather than pointing somewhere reassuring. Its
-    // evidence today is a manual reproduction over `fixtures/if_join_pool_binding`, which is
-    // committed but which nothing runs. A required-floor witness over those same four modules is
-    // enrolled in gunbc#10740 and had not landed when this was written; citing it here as though
-    // it resolved would have replaced one false claim of coverage with another, in the paragraph
-    // that deletes the first.
-    let disposition = match refusal {
-        Some(cause) => CompileDisposition::Refused {
-            phase: "emit".to_string(),
-            cause,
-        },
-        None => CompileDisposition::Completed {
-            emitted_count: emissions
-                .iter()
-                .map(|emission| emission.result.files.len())
-                .sum(),
-        },
-    };
-
-    CompileRun {
-        subject: request.subject.clone(),
-        closure_modules: closure.len(),
-        closure_source_bytes: closure
-            .iter()
-            .map(|source| source.content.len() as u64)
-            .sum(),
-        blocking_diagnostics: blocking,
-        // Derived from one population rather than scanned twice, so the two counts cannot
-        // disagree with the total.
-        advisory_diagnostics: total_diagnostics.saturating_sub(blocking),
-        wall_ms: started.elapsed().as_millis(),
-        disposition,
-        emissions,
+    match emission::prepare(request, residency) {
+        Ok(prepared) => prepared.emit(),
+        Err(stopped) => stopped.into_run(),
     }
 }
 
@@ -7691,12 +7283,15 @@ fn parsed_file_references_of(
     }
     let module_names = pool_module_names(index);
     let self_module = extract_module_path(&sf.content).unwrap_or_default();
-    index
-        .reference_reading_parses
-        .set(index.reference_reading_parses.get() + 1);
-    let reading =
+    let reading = if let Some(parsed) = index.acquired_syntax.get(&sf.path) {
+        parsed.references(&self_module, &module_names)
+    } else {
+        index
+            .reference_reading_parses
+            .set(index.reference_reading_parses.get() + 1);
         entry_resolve::parsed_file_references(&sf.path, &sf.content, &self_module, &module_names)
-            .map(Rc::new);
+    }
+    .map(Rc::new);
     index
         .parsed_references
         .borrow_mut()
@@ -7712,7 +7307,12 @@ pub(crate) fn reference_reading_parse_control(
 ) -> Result<(usize, usize), String> {
     let files = index.parsed_references.borrow().len();
     let parses = index.reference_reading_parses.get();
-    if parses != files {
+    let expected = if index.acquired_syntax.is_empty() {
+        files
+    } else {
+        0
+    };
+    if parses != expected {
         return Err(format!(
             "ReferenceReadingReparsed: {parses} full parses for {files} files on index generation {} \
              -- a file's reference reading was parsed more than once",
@@ -11928,8 +11528,9 @@ pub struct MultiEntryIndex {
     /// Workspace-relative and as-indexed path → source, over `source_files`. Derived once, for
     /// the same reason as `pool_module_names`: every closure walk looks pulled paths up in it.
     pool_path_lookup: std::cell::OnceCell<Rc<HashMap<String, Rc<v1_compiler_compile::SourceFile>>>>,
-    /// Full parses `parsed_file_references_of` performed on this index. Every one lands in
-    /// `parsed_references`, so this equals that map's size exactly when no file was parsed twice.
+    /// Demand acquisition has already parsed these files in the batch's shared symbol namespace.
+    acquired_syntax: provider_acquire::ParsedSources,
+    /// Full parses performed while deriving reference rows. An acquired index reuses its syntax.
     reference_reading_parses: Cell<usize>,
     /// Each demanded file's full-parse reference reading (`parsed_file_references_of`), refusals
     /// included, keyed by workspace-relative path. Both halves of a file's closure row -- its
@@ -14301,6 +13902,12 @@ fn parse_module_heads_for_pool_census(
     source: Rc<v1_compiler_compile::SourceFile>,
 ) -> Result<(Rc<Node>, Rc<NewlineIndex>), String> {
     note_source_hash(index, &source);
+    if let Some(parsed) = index.acquired_syntax.get(&source.path) {
+        return Ok((
+            v1_compiler_compile::census_heads_module_node(parsed.tree()?),
+            parsed.lines.clone(),
+        ));
+    }
     // One acquisition, not one per walk -- see `cli_run::pool_acquire`.
     let nl_index = pool_acquire::newline_index_for(&source.path, &source.content);
     let current_table = index.intern_table.borrow().clone();
@@ -21048,7 +20655,7 @@ fn run_claims(
             discovery.source_indices,
             v1_interpreter::ExecutionMode::Wet,
         );
-        floor_discovery_rows_over_sources(&frame, selected.iter().map(|(_, sf)| sf.as_ref()))
+        floor_discovery_rows_over_sources(&frame, &acquisition, selected.iter().map(|(_, sf)| sf))
             .map_err(|refusal| refusal.rendered())?
     };
     let mut groups: Vec<(&String, &Rc<v1_compiler_compile::SourceFile>, Vec<String>)> = Vec::new();

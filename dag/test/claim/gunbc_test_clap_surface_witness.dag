@@ -116,6 +116,49 @@ test fn overlapping_operands_select_the_shared_claim_once() -> Bool {
     string_contains(s: result.stderr, pattern: "1 claim(s): 1 held")
 }
 
+// [HELD, MISSING] THROUGH THE PUBLIC VERB: two exact labels in one readable module, the second naming a claim the
+// module does not declare. Discovery finds one member, so before the fold located unmatched operands this batch
+// exited 0 as a one-member success. The missing operand must get its own located line and the batch must exit 2
+// -- no observation was taken for it -- while the held claim still reports HELD beside it.
+test fn a_held_claim_cannot_hide_a_label_that_names_no_claim() -> Bool {
+  let missing = "//test/claim/run_verdict_exit_status_fixture:no_such_claim"
+  let command = gunbc_test_batch_command(
+    operands: [clap_fixture_label(), missing],
+    mode: HermeticBatch {},
+    source_roots: ["dag", "src/v2"]
+  )
+  let toplevel = git.Inspect.Toplevel()
+  let result = gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: concat(cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
+    args: command.arguments
+  )
+  result.exit_code == 2 &&
+    string_contains(s: result.stdout, pattern: clap_held_line(label: clap_fixture_label())) &&
+    string_contains(s: result.stdout, pattern: concat(missing, " UNOBSERVED outcome=OperandSelectedNothing")) &&
+    string_contains(s: result.stderr, pattern: "1 claim(s): 1 held")
+}
+
+// [HELD, HELD]: the overlap half of the same repair. One operand named twice selects its claim once, runs it once
+// and reports success -- the unmatched-operand join must not turn a repeated operand into a missing one.
+test fn a_repeated_held_label_runs_its_claim_once() -> Bool {
+  let command = gunbc_test_batch_command(
+    operands: [clap_fixture_label(), clap_fixture_label()],
+    mode: HermeticBatch {},
+    source_roots: ["dag", "src/v2"]
+  )
+  let toplevel = git.Inspect.Toplevel()
+  let result = gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: concat(cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
+    args: command.arguments
+  )
+  result.exit_code == 0 &&
+    string_contains(s: result.stdout, pattern: clap_held_line(label: clap_fixture_label())) &&
+    string_contains(s: result.stderr, pattern: "1 claim(s): 1 held") &&
+    !string_contains(s: result.stdout, pattern: "OperandSelectedNothing")
+}
+
 // THE RED: a named corpus does not license a subject outside the claims. The production module
 // exists in the roots given; the route must refuse rather than evaluate it as a claim.
 test fn a_source_root_does_not_license_a_non_claim_operand() -> Bool {

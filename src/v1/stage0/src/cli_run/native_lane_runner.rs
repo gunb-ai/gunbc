@@ -409,6 +409,15 @@ impl From<PreparationRefusal> for String {
     }
 }
 
+impl PreparationRefusal {
+    fn emission(phase: &str, cause: &str) -> Self {
+        Self {
+            cause: PreparationCause::EmissionRefused,
+            message: format!("V2-NATIVE REFUSAL cause=EmissionRefused stage={phase} — {cause}"),
+        }
+    }
+}
+
 fn prepare_emitted_compiler_for_entry(
     source_roots: &[String],
     entry: &str,
@@ -424,7 +433,7 @@ fn prepare_emitted_compiler_for_entry(
         probe_root.display()
     );
     // PRODUCT REUSE (`native_product_cache`): the key is derived from the effective inputs before
-    // anything is emitted. A verified hit stands in for reconcile + emit + build + the red that
+    // anything is emitted. A verified hit stands in for emit + build + the red that
     // admitted the entry; the caller's door and refusal controls then run against the reused
     // executable exactly as they would against a fresh one.
     //
@@ -450,16 +459,21 @@ fn prepare_emitted_compiler_for_entry(
     } else {
         super::native_product_cache::store_root()
     };
-    // Under `fresh` NO key is derived: `derive_key` re-ingests the corpus index and reloads the
-    // closure only to hash it, which the emission below does again -- the same work twice (
-    // gunbc.design_argument::minimize_redundancy) for a receipt that can be written from what this run already computes.
-    let product_key = match &store {
-        Some(_) => Some(
-            super::native_product_cache::derive_key(source_roots, entry, &workspace)
-                .map_err(|cause| format!("V2-NATIVE REFUSAL cause={cause}"))?,
-        ),
-        None => None,
-    };
+    let request = super::CompileRequest::entry(
+        source_roots,
+        entry,
+        true,
+        crate::v1_compiler_artifact::RenderTarget::Rust,
+    );
+    let prepared = super::emission::prepare(&request, super::IndexResidency::SharedProcessPool)
+        .map_err(|stopped| PreparationRefusal::emission(stopped.phase, &stopped.cause))?;
+    let product_key = store
+        .as_ref()
+        .map(|_| {
+            super::native_product_cache::derive_key(&prepared.sources, entry, &workspace)
+                .map_err(|cause| format!("V2-NATIVE REFUSAL cause={cause}"))
+        })
+        .transpose()?;
     if let (Some(root), Some(key)) = (&store, &product_key) {
         let mut looked = super::native_product_cache::lookup(root, key);
         let mut restore_miss: Option<&'static str> = None;
@@ -585,30 +599,15 @@ fn prepare_emitted_compiler_for_entry(
         }
     }
     eprintln!("v2-native-route: emitting {entry} (seed, in-process)");
-    let run = super::compile_entry_emission(
-        source_roots,
-        entry,
-        true,
-        crate::v1_compiler_artifact::RenderTarget::Rust,
-    );
+    let run = prepared.emit();
     match &run.disposition {
         super::CompileDisposition::Completed { .. } => {}
-        super::CompileDisposition::Refused { phase, cause } => {
-            return Err(PreparationRefusal {
-                cause: PreparationCause::EmissionRefused,
-                message: format!("V2-NATIVE REFUSAL cause=EmissionRefused stage={phase} — {cause}"),
-            })
-        }
-        super::CompileDisposition::NotExecuted {
-            earlier_phase,
+        super::CompileDisposition::Refused { phase, cause }
+        | super::CompileDisposition::NotExecuted {
+            earlier_phase: phase,
             cause,
         } => {
-            return Err(PreparationRefusal {
-                cause: PreparationCause::EmissionRefused,
-                message: format!(
-                    "V2-NATIVE REFUSAL cause=EmissionRefused stage={earlier_phase} — {cause}"
-                ),
-            })
+            return Err(PreparationRefusal::emission(phase, cause));
         }
     }
     let emitted = super::emitted_closure_compile_host::write_probe_crate(&run, &probe_root, entry)
@@ -617,7 +616,7 @@ fn prepare_emitted_compiler_for_entry(
     let written = emitted.files.len();
     let closure_identity = emitted_closure_identity(&emitted)?;
     // THE BUILD'S PEAK MUST NOT STACK ON THE EMISSION'S RETAINED ARENA. The emission's resolved
-    // graph died inside `compile_entry_emission` and the emitted file texts die with `run` here,
+    // graph died when `prepared.emit()` consumed it and the emitted file texts die with `run` here,
     // but glibc retains the freed arena — and the cargo build below needs gigabytes beside this
     // process. Measured: the lane's first run held ~15GiB RSS into the build and was SIGKILLed
     // (rc=137, no diagnostic). Drop, trim, and report in the same motion — the floor runner's

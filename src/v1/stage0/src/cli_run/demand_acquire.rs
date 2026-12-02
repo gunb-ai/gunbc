@@ -8,10 +8,11 @@
 //! `run_demand_acquire_seed_growth_justification`.
 
 use super::entry_resolve::{
-    new_multi_entry_index_acquired, parse_module_node_located, parsed_file_references_in_tree,
-    parsed_import_paths, EntryResolveRefusal, ReferenceSelectionTier, ResolveFailure,
+    new_multi_entry_index_acquired, parsed_import_paths, EntryResolveRefusal,
+    ReferenceSelectionTier, ResolveFailure,
 };
 use super::format_error_node;
+use super::provider_acquire::{BatchFrontend, ParsedSource, ParsedSources};
 use super::source_layout_lookup::module_storage_relative;
 use super::{
     extract_module_path, workspace_relative_repo_path, workspace_root, ImportResolutionFactRaw,
@@ -26,7 +27,7 @@ use crate::v1_std_core::{
 };
 use im::HashMap;
 use std::cell::RefCell;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -336,6 +337,7 @@ type LayoutRead<'a> =
 
 /// The parsed imports of the source snapshots that supplied this index.
 struct AcquiredLayoutClosure {
+    syntax: ParsedSources,
     sources: ModuleSourceIndex,
     imports: Vec<(String, String)>,
 }
@@ -344,15 +346,18 @@ fn close_over_layout(
     mut index: ModuleSourceIndex,
     mut queue: VecDeque<String>,
     read: LayoutRead,
+    frontend: &mut BatchFrontend,
 ) -> Result<AcquiredLayoutClosure, ResolveFailure> {
+    let mut syntax = ParsedSources::new();
     let mut imports = Vec::new();
     let mut known: HashSet<String> = index.keys().cloned().collect();
     while let Some(module) = queue.pop_front() {
         let Some(source) = index.get(&module).cloned() else {
             continue;
         };
-        let (demanded, parsed_imports) =
-            demanded_module_names(&source.path, &source.content, &module, &known, read)?;
+        let parsed = frontend.parse(&source);
+        let (demanded, parsed_imports) = demanded_module_names(&parsed, &module, &known, read)?;
+        syntax.insert(source.path.clone(), parsed);
         imports.extend(
             parsed_imports
                 .into_iter()
@@ -371,6 +376,7 @@ fn close_over_layout(
         }
     }
     Ok(AcquiredLayoutClosure {
+        syntax,
         sources: index,
         imports,
     })
@@ -382,7 +388,7 @@ pub(crate) struct DemandAcquisition {
     duplicates: CustomRootDuplicate,
     custom: std::collections::HashMap<String, Rc<SourceFile>>,
     reads: RefCell<std::collections::HashMap<String, LayoutReadAnswer>>,
-    frontend: RefCell<super::provider_acquire::BatchFrontend>,
+    frontend: RefCell<BatchFrontend>,
 }
 
 type LayoutReadAnswer = Result<Option<Rc<SourceFile>>, String>;
@@ -452,7 +458,12 @@ impl DemandAcquisition {
                         queue.push_back(provider.clone());
                     }
                 }
-                close_over_layout(index, queue, &|name| self.read(name))
+                close_over_layout(
+                    index,
+                    queue,
+                    &|name| self.read(name),
+                    &mut self.frontend.borrow_mut(),
+                )
             },
         )?;
         super::pre_entry_phase::record_demand_acquired_modules(closure.sources.len());
@@ -462,6 +473,8 @@ impl DemandAcquisition {
             closure.sources,
             &self.source_roots,
             facts,
+            closure.syntax,
+            self.frontend.borrow().symbols.clone(),
         )))
     }
 
@@ -563,6 +576,24 @@ impl DemandAcquisition {
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
         let (module, source) = read_entry(path)?;
         self.resolve(&module, &source, functions)
+    }
+
+    pub(super) fn marked_decls(
+        &self,
+        source: &Rc<SourceFile>,
+        repo_path: &str,
+    ) -> Result<Vec<super::test_marker::TestMarkedDecl>, String> {
+        let parsed = self.frontend.borrow_mut().parse(source);
+        match parsed.tree() {
+            Ok(tree) => Ok(super::test_marker::marked_decls_in_tree(
+                &tree,
+                parsed.lines.clone(),
+                source.content.len(),
+            )),
+            // A malformed body can still have a readable test head. Discover that identity
+            // so its cached full-parse diagnostic reaches the member's outcome.
+            Err(_) => super::test_marker::test_marked_decls(&source.content, repo_path),
+        }
     }
 
     pub(super) fn select(
@@ -704,22 +735,19 @@ fn layout_modules_beneath(
 }
 
 fn demanded_module_names(
-    path: &str,
-    content: &str,
+    parsed: &ParsedSource,
     self_module: &str,
     known: &HashSet<String>,
     read: LayoutRead,
-) -> Result<(HashSet<String>, Vec<String>), ResolveFailure> {
-    let tree = parse_module_node_located(path, content).map_err(ResolveFailure::Diagnostics)?;
-    let mut names = HashSet::new();
+) -> Result<(BTreeSet<String>, Vec<String>), ResolveFailure> {
+    let tree = parsed.tree().map_err(ResolveFailure::Diagnostics)?;
+    let mut names = BTreeSet::new();
     // Bare references may bind at any proper ancestor of the declared module.
     // An absent intermediate module does not cut off its own ancestors.
     for (dot, _) in self_module.match_indices('.') {
         names.insert(self_module[..dot].to_string());
     }
-    let imports = if let Ok(refs) =
-        parsed_file_references_in_tree(path, content, self_module, known, &tree)
-    {
+    let imports = if let Ok(refs) = parsed.references(self_module, known) {
         // A refused prefix still owns the name. Acquisition returns its cached, located refusal.
         names.extend(super::qualified_reference_module_paths(&refs, |name| {
             !matches!(read(name), Ok(None))
@@ -1538,6 +1566,45 @@ mod tests {
             );
             fs::remove_dir_all(dir).unwrap();
         }
+    }
+
+    #[test]
+    fn a_bad_test_body_still_has_a_discoverable_head() {
+        let acquisition = DemandAcquisition::for_entry(&[], CustomRootDuplicate::Refuse).unwrap();
+        let source = Rc::new(v1_compiler_compile::SourceFile {
+            path: "bad_body.dag".to_owned(),
+            content: "module fx.bad_body\n\ntest fn observed() -> Bool { true + }\n".to_owned(),
+        });
+        assert!(acquisition
+            .frontend
+            .borrow_mut()
+            .parse(&source)
+            .tree()
+            .is_err());
+        let marked = acquisition.marked_decls(&source, &source.path).unwrap();
+        assert_eq!(marked.len(), 1);
+        assert_eq!(marked[0].name, "observed");
+    }
+
+    #[test]
+    fn acquired_reference_rows_reuse_the_layout_parse() {
+        let dir = fixture_dir();
+        let (root, entry) = write_identity_fixture(&dir);
+        let acquisition =
+            DemandAcquisition::for_entry(&[root], CustomRootDuplicate::Refuse).unwrap();
+        let (module, source) = super::read_entry(&entry).unwrap();
+        let index = acquisition
+            .build_demand_acquired_index(&module, &source, &[])
+            .unwrap();
+        let closure = crate::cli_run::entry_resolve::provider_closure_of(&index, &module).unwrap();
+        let (readings, fresh_parses) =
+            crate::cli_run::reference_reading_parse_control(&index).unwrap();
+        fs::remove_dir_all(dir).unwrap();
+        assert!(
+            closure.len() >= 2 && readings >= 2,
+            "the imported module must be read"
+        );
+        assert_eq!(fresh_parses, 0, "{readings} acquired reference rows");
     }
 
     #[test]
