@@ -1587,8 +1587,32 @@ data local_variables_are_sugar_over_namespaced_resolution_2026_12_01: DesignRuli
   provenance: "Operator, 2026-12-01, directly in the names-without-imports planning session, on how local variable scope relates to full-path lookup. Operator words, verbatim: \"i would try to align that stuff as much as possible - meaning, local variables are just sugar over a namespaced resolution - we won't force the user to spell out the true name every time, but they shouldn't be special cases\". RULED, in those words: a local variable's short name is sugar over namespaced resolution and local variables are not a special case; users keep writing the short name. PROPOSED TO THE OPERATOR, who answered \"yes, sounds good\": a local variable's full identity is its owning declaration, each scope inside it, then the variable, so one name in two match arms names two variables; each scope maps short names to full identities, so a short name is expanded by one keyed read without searching outer scopes or other declarations, and is handled like any other name after that; parameters, type parameters, lets, match variables and lambda parameters all work this way. OPEN: how scopes are numbered without depending on load order or unrelated code."
 }
 
+data v1_changes_are_planned_and_make_it_safer_2026_12_02: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "v1_changes_are_planned_and_make_it_safer_2026_12_02"),
+  decided: "2026-12-02",
+  governs: decl_ref(module_path: "gunbc.v1.v1_maintenance_standing", decl_name: "v1_seed_standing"),
+  provenance: "Operator, directly in the names-without-imports planning session. On 2026-12-01, verbatim: \"i think v1 is still headed towards retirement ultimately - its long term role is to support the repo in any way we need it to until it gets deprecated\". Asked on 2026-12-02 whether v1's admission rule should widen from changes that serve v2 self-host to changes the repo needs, verbatim: \"I would make it so it has to be a planned change - usually in the spirit of improving v1/making it safer, not adding features unless its specifically signed off on by operator\". RULED, in those words: v1 is still headed for retirement and supports the repo until then; a v1 change must be planned, is usually one that improves v1 or makes it safer, and adds a feature only with the operator's specific sign-off. INTERPRETATION, NOT OPERATOR WORDS: planned means named in a roadmap item or plan before the work starts; making v1 refuse what an approved rule forbids, such as bare declaration names, is a safety improvement, not a feature. v1_seed_standing's purpose test (serves the v2 self-host program) is older and is not yet rewritten to this rule; that rewrite is its own planned change."
+}
+
+data transparent_reference_is_spelled_alias_2026_12_02: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "transparent_reference_is_spelled_alias_2026_12_02"),
+  decided: "2026-12-02",
+  governs: decl_ref(module_path: "gunbc.plans.derived_types_keep_their_name", decl_name: "derived_types_keep_their_name_plan"),
+  provenance: "Operator, directly in the names-without-imports planning session, 2026-12-02. Asked how a transparent reference is written, the operator recalled type_relationships_are_declared_and_transparent_reference_is_explicit_2026_11_23, verbatim: \"basically IIRC we wanted to make it like symlink/hardlink or reference/by value in other languages\". That ruling settled the meaning and left the spelling open. Shown a comparison (today type A = B is the reference, type A = B where brand(..) a separate type with the same data, type A = B where <predicate> a narrower type; Swift and Kotlin write typealias A = B, C++ using A = B, Rust, TypeScript and Haskell type A = B, and Go marks a new type by dropping the equals sign), the operator chose the option `alias A = B`. RULED, BY THAT CHOICE: a transparent reference is written alias A = B, read like a symlink: A points to B and B stays the declaration. PART OF THE CHOSEN OPTION'S DESCRIPTION: the existing alias keyword is extended from module paths to types, and plain type A = B used only to rename is refused later, in a separate change. INTERPRETATION, NOT OPERATOR WORDS: alias A = B denotes the whole target expression, including type arguments and constraints, and adds nothing; type A = B where brand(..) stays the separate-type form; existing renames are rewritten to alias by a generated change that keeps today's meaning."
+}
+
+data never_needs_absurd_and_function_types_match_exactly_2026_12_02: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "never_needs_absurd_and_function_types_match_exactly_2026_12_02"),
+  decided: "2026-12-02",
+  governs: decl_ref(module_path: "gunbc.plans.names_without_imports", decl_name: "names_without_imports_plan"),
+  provenance: "Operator, directly in the names-without-imports planning session, 2026-12-02, choosing the option \"absurd + exact\", described as: keep absurd(...) and require exact function-type matches for now (strict first, loosen later); a lambda wrapper covers the rare case. RULED, BY THAT CHOICE: a value of type Never fits only Never, and is used at another type through std.error_primitives absurd; a function value fits a function type only when its inputs and result match exactly, so a function that is safe but not exact, accepting wider inputs or returning a narrower result, is refused for now. INTERPRETATION, NOT OPERATOR WORDS: exact is judged on resolved declarations after transparent references are unfolded; it applies to both checkers; loosening later needs its own ruling."
+}
+
 fn design_rulings() -> List<DesignRuling> {
   [
+    v1_changes_are_planned_and_make_it_safer_2026_12_02,
+    transparent_reference_is_spelled_alias_2026_12_02,
+    never_needs_absurd_and_function_types_match_exactly_2026_12_02,
     full_path_is_read_directly_2026_12_01,
     local_variables_are_sugar_over_namespaced_resolution_2026_12_01,
     global_minimum_is_always_preferred_2026_11_29,
