@@ -979,6 +979,11 @@ fn filesystem_established_absence_path(absence: FilesystemEstablishedAbsence) ->
 // permission-bit value of a modeled extdeps.access.posix FileMode (file_mode_bits), never a
 // literal; a value outside 0..=0o7777 refuses before anything is created.
 service Filesystem {
+  // Allocation checks reservations in this pool under the effective account's current
+  // TMPDIR. Recovery waits for the allocating process and every child still holding
+  // the file as stdin. A subsequent allocation reclaims matching directory identities.
+  // The account-private pool remains after release. Other mounts and legacy temporary
+  // directories have no reservation here. The backing filesystem must support locks.
   operation AcquireProcessStage {
     requires none
     input { pool: NonEmptyStr }

@@ -389,7 +389,11 @@ type RemoteBuildDoorPayload
 
 fn remote_build_front_door_payload_admission(stage: FilesystemStdinStage, required: Int?) -> RemoteBuildDoorPayload {
   match stage {
-    StdinDeadlineExceeded => DoorPayloadRefused { ending: ServeHostFull, detail: remote_build_capacity_body(retry_after: remote_build_capacity_retry_floor, detail: "remote-build: the pre-seat deadline expired while receiving the payload; no seat is taken") }
+    StdinDeadlineExceeded => DoorPayloadRefused {
+      ending: ServeHostFull,
+      detail: remote_build_capacity_body(retry_after: remote_build_capacity_retry_floor,
+        detail: "remote-build: the pre-seat deadline expired while receiving the payload; no seat is taken"),
+    }
     StdinLimitExceeded => DoorPayloadRefused { ending: ServeRequestRefused, detail: "remote-build: the payload exceeds its declared byte limit" }
     StdinStageFailed { error } => DoorPayloadRefused { ending: ServeHostCannotServe, detail: concat("remote-build: cannot stage the input: ", error) }
     StdinStaged { byte_count } => match required {
@@ -454,13 +458,14 @@ fn remote_build_serve_front_door_cli(host: String, serve_binary: String, repo_ro
     ClockUnixMillisRefused { detail } =>
       remote_build_serve_answer(ending: ServeHostCannotServe, text: concat("remote-build: the front door cannot read its clock to bound the request: ", detail))
     ClockUnixMillisObserved { millis: accepted } => {
+      let accepted_at = int_to_decimal_string(value: epoch_secs_of_millis(millis: accepted))
       let command = shell.Env.Get(name: remote_build_ssh_command_variable).value
       match remote_build_serve_front_door_turn(
         host: host,
         serve_binary: serve_binary,
         repo_root: repo_root,
         leg_ceiling: leg_ceiling,
-        accept_instant: int_to_decimal_string(value: epoch_secs_of_millis(millis: accepted)),
+        accept_instant: accepted_at,
         raw_command: command,
         principal: remote_build_serve_probe_principal(),
         ask_admission: h => remote_build_serve_front_door_admission(host: h),
@@ -469,7 +474,7 @@ fn remote_build_serve_front_door_cli(host: String, serve_binary: String, repo_ro
         FrontDoorAnswer { ending, detail } => remote_build_serve_answer(ending: ending, text: detail)
         FrontDoorHandOffToChild { hand_off } =>
           match command {
-            Present { value: raw } => match remote_build_wall_of_arguments(leg_ceiling: leg_ceiling, accept_instant: int_to_decimal_string(value: epoch_secs_of_millis(millis: accepted))) {
+            Present { value: raw } => match remote_build_wall_of_arguments(leg_ceiling: leg_ceiling, accept_instant: accepted_at) {
               Present { value: wall } => remote_build_front_door_read_payload(hand_off: hand_off, command: raw, deadline_epoch_s: remote_build_start_by(wall: wall) as Int)
               Absent => remote_build_serve_answer(ending: ServeHostCannotServe, text: "remote-build: invalid host pre-seat deadline")
             }
