@@ -1,30 +1,22 @@
 module test.claim.live_deploy.publication_access_rows_witness
 
-// THE PUBLICATION HELPER'S ACCESS, AS ROWS: the confined view its unit renders, and the named read grants on the
-// object and ref stores, rendered as setfacl words and read back by getfacl. The grant claims run the apply's own
-// set-and-read-back leg against a temporary directory owned by the claim's principal; nothing touches a live
-// instance, a repository the deploy owns, or a credential.
+// THE PUBLICATION HELPER'S ACCESS, AS ROWS: the confined view its unit renders, the named read grants on the
+// object and ref stores and the door's connect grant, and where the apply plans place them. Every claim here is
+// pure; the grant leg's real execution is test.claim.live_deploy.publication_access_grant_wet_witness.
 
 import std.logic { Bool }
 import std.types { String, NonEmptyStr, FilePath, List, Int }
 import std.optional { Present, Absent }
 import std.algebra { string_contains, starts_with }
-import extdeps.shell
-import extdeps.shell.exec { ProcessRan, ProcessNotSpawned }
-import extdeps.exec.command { ArgvCommand, LocalExec, argv_words }
+import extdeps.exec.command { argv_words }
 import extdeps.access.posix { PosixUser, PermissionBits, LoginShellUnobserved }
 import extdeps.access.posix_acl {
   PosixAclUserGrant, posix_acl_user_grant_holds_in_text, posix_acl_user_grant_entry_text, setfacl_modify_user_grant_command,
 }
-import extdeps.tools.chmod { chmod_set_mode_command, chmod_binary_path }
 import extdeps.systemd.unit_file { systemd_unit_file_lines }
-import gunbc.command_runner { run_shell_command_observe_outcome }
 import gunbc.owned_directory {
   DirectoryAclGrant, DirectoryAclGranted, DirectoryAclUnresolved, directory_acl_grant_for, directory_acl_grant_set_words,
   directory_acl_grant_readback_refusal,
-}
-import gunbc.host.host_effect_realize {
-  deploy_apply_acl_grant_failure, RunArgvTransportOutcome, RunArgvTransportObserved, RunArgvTransportRefused, ShellExecObserved,
 }
 import gunbc.host.host_layout { publication_spool_root }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_publication_user_on, fleet_posix_srv1_publication_user, fleet_posix_publication_principal_label }
@@ -176,52 +168,6 @@ test fn a_listing_holds_the_grant_only_at_its_id_perms_and_mask() -> Bool {
     && !posix_acl_user_grant_holds_in_text(text: "user::rwx\ngroup::rwx\nother::---\n", grant: g)
     && !posix_acl_user_grant_holds_in_text(text: "user::rwx\nuser:4242:r-x\nuser:4242:r-x\ngroup::rwx\nmask::rwx\nother::---\n", grant: g)
     && !posix_acl_user_grant_holds_in_text(text: "", grant: g)
-}
-
-// ── The apply's leg, by real execution ─────────────────────────────────────────────────────
-
-fn local_port(c: ArgvCommand) -> RunArgvTransportOutcome {
-  match run_shell_command_observe_outcome(command: c, transport: LocalExec) {
-    ProcessRan { observation: o } => RunArgvTransportObserved { observed: ShellExecObserved { exit_code: o.exit_code, success: o.exit_code == 0, stdout: o.stdout, stderr: o.stderr } }
-    ProcessNotSpawned { program: _, cause } => RunArgvTransportRefused { reason: cause as String }
-  }
-}
-
-// The unprivileged account every host carries, so the grant names a real account without touching any account
-// the deploy owns.
-fn nobody(uid: Int) -> PosixUser {
-  PosixUser { name: "nobody" as NonEmptyStr, uid: uid, gid: 65534, shell: LoginShellUnobserved }
-}
-
-fn leg_holds(path: String, user: PosixUser) -> Bool {
-  match deploy_apply_acl_grant_failure(grant: DirectoryAclGranted { path: path as NonEmptyStr, grant: PosixAclUserGrant { user: user, perms: read_execute() } }, command: c => local_port(c: c)) {
-    Absent => true
-    Present { value: _ } => false
-  }
-}
-
-// The apply's grant leg sets the entry as the directory's owner and reads it back: the account's real ID holds,
-// and a row declaring another ID for the same name refuses at the readback. After a mode change narrows the mask
-// below the entry, a readback refuses; there the set is answered without running, so the narrowed mask is what
-// the leg reads. RED if the leg trusts the set's exit status instead of the readback.
-test fn the_grant_leg_sets_and_reads_back_and_a_mismatch_refuses_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let path = dir.path as String
-  let held = leg_holds(path: path, user: nobody(uid: 65534))
-  let wrong_id = leg_holds(path: path, user: nobody(uid: 65533))
-  let narrowed = match run_shell_command_observe_outcome(command: chmod_set_mode_command(chmod_program: chmod_binary_path, mode: "700", path: path), transport: LocalExec) {
-    ProcessRan { observation: o } => o.exit_code == 0
-    ProcessNotSpawned { program: _, cause: _ } => false
-  }
-  let after_narrowing = match deploy_apply_acl_grant_failure(
-    grant: DirectoryAclGranted { path: path as NonEmptyStr, grant: PosixAclUserGrant { user: nobody(uid: 65534), perms: read_execute() } },
-    command: c => if any(argv_words(command: c), w => string_contains(s: w, pattern: "setfacl")) { RunArgvTransportObserved { observed: ShellExecObserved { exit_code: 0, success: true, stdout: "", stderr: "" } } } else { local_port(c: c) },
-  ) {
-    Present { value: why } => string_contains(s: why, pattern: "not effective")
-    Absent => false
-  }
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
-  dir.success && held && !wrong_id && narrowed && after_narrowing && cleaned.success
 }
 
 // ── The grants in the apply plans ──────────────────────────────────────────────────────────

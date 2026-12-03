@@ -9,7 +9,7 @@ module test.claim.roadmap.roadmap_publication_helper_access_witness
 import std.logic { Bool }
 import std.types { String, NonEmptyStr, FilePath, List, CommitSha, GitRef }
 import std.optional { Present, Absent }
-import std.algebra { trim, string_contains, substring, length }
+import std.algebra { trim, string_contains }
 import std.host_text { replace }
 import extdeps.shell
 import extdeps.git
@@ -198,7 +198,7 @@ fn head_of(repo: FilePath) -> String {
 // its instance's repository whatever the document says.
 fn request_naming_a_source(subject: RoadmapPublicationSubject, source: String) -> String {
   let doc = publication_request_json(subject: subject)
-  join(["{\"worktree\":\"", source, "\",", substring(s: doc, start: 1, end: length(doc))], "")
+  replace(s: doc, from: "{\"schema\":", to: join(["{\"worktree\":\"", source, "\",\"schema\":"], ""))
 }
 
 fn prepared_admitted(p: PublicationHelperPrepared) -> Bool {
@@ -233,7 +233,8 @@ test fn the_helper_stages_from_the_declared_repository_and_not_from_a_source_the
   let staged_inside = publication_helper_prepare_entry(instance: instance, orders: [], entry: entry_of(subject: inside))
   let staged_outside = publication_helper_prepare_entry(instance: instance, orders: [], entry: entry_of(subject: outside))
   let source = (publication_helper_source_git_dir(instance: instance) as String) == join([repo as String, "/.git"], "")
-  let observed = ready && placed && source
+  let names_it = string_contains(s: request_naming_a_source(subject: outside, source: other_git_dir), pattern: join(["\"worktree\":\"", other_git_dir], ""))
+  let observed = ready && placed && source && names_it
     && prepared_admitted(p: staged_inside)
     && !prepared_admitted(p: staged_outside)
   removed(instance: instance) && observed
@@ -248,14 +249,14 @@ test fn a_request_under_the_retired_schema_is_refused_and_the_current_one_decode
   let current = publication_request_json(subject: subject)
   let retired_doc = replace(s: request_naming_a_source(subject: subject, source: "/tmp/wt"), from: "roadmap-publication-request/v3", to: "roadmap-publication-request/v2")
   let refused = match publication_request_decode(request: retired_doc) {
-    RequestUndecodable { reason } => string_contains(s: reason, pattern: "roadmap-publication-request/v2") || string_contains(s: reason, pattern: "schema")
+    RequestUndecodable { reason } => string_contains(s: reason, pattern: "roadmap-publication-request/v2")
     RequestDecoded { subject: _ } => false
   }
   let decoded = match publication_request_decode(request: current) {
     RequestDecoded { subject: s } => s.node_id == "n1"
     RequestUndecodable { reason: _ } => false
   }
-  refused && decoded
+  string_contains(s: retired_doc, pattern: "\"worktree\":\"/tmp/wt\"") && refused && decoded
 }
 
 // ── The pause's publication hold ───────────────────────────────────────────────────────────
