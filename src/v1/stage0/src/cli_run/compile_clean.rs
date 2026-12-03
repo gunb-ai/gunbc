@@ -129,51 +129,6 @@ fn compile_clean_policy_blocks_at(roots: &[String], entry: &str) -> Result<bool,
     }
 }
 
-#[cfg(test)]
-mod diagnostic_policy_tests {
-    use super::*;
-
-    #[test]
-    fn the_policy_reads_its_reference_only_provider_and_checks_every_body() {
-        let dir = process_workspace_root()
-            .join("target")
-            .join(format!("diagnostic-policy-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let roots = [dir.to_string_lossy().into_owned()];
-        let entry = dir.join("policy.dag");
-        let provider = dir.join("setting.dag");
-        let policy = "module probe.policy\nfn compile_clean_unlisted_import_use_blocks() -> Bool { probe.setting.blocks() }\n";
-        assert!(extract_import_paths(policy).is_empty());
-        std::fs::write(&entry, policy).unwrap();
-        for blocks in [false, true] {
-            std::fs::write(
-                &provider,
-                format!("module probe.setting\nfn blocks() -> Bool {{ {blocks} }}\n"),
-            )
-            .unwrap();
-            assert_eq!(
-                compile_clean_policy_blocks_at(&roots, &entry.to_string_lossy()),
-                Ok(blocks)
-            );
-        }
-
-        std::fs::write(
-            &entry,
-            format!("{policy}fn uncalled() -> Bool {{ missing_policy_value() }}\n"),
-        )
-        .unwrap();
-        let refusal = compile_clean_policy_blocks_at(&roots, &entry.to_string_lossy()).unwrap_err();
-        assert!(
-            refusal.contains("missing_policy_value") && refusal.contains("policy.dag"),
-            "{refusal}"
-        );
-        std::fs::remove_file(&entry).unwrap();
-        let missing = compile_clean_policy_blocks_at(&roots, &entry.to_string_lossy()).unwrap_err();
-        assert!(missing.contains("policy.dag"), "{missing}");
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-}
-
 pub(crate) fn compile_clean_unlisted_import_use_blocks_cached() -> Result<bool, String> {
     thread_local! {
         static CACHED: RefCell<Option<Result<bool, String>>> = const { RefCell::new(None) };
@@ -861,4 +816,49 @@ pub(crate) fn compile_clean_broad_stop_line_blocks_skip(
     [COMPILE_CLEAN_SHARD_A_VALIDATING_ENTRY]
         .iter()
         .any(|check| workspace_relative_repo_path(check) == entry_rel)
+}
+
+#[cfg(test)]
+mod diagnostic_policy_tests {
+    use super::*;
+
+    #[test]
+    fn the_policy_reads_its_reference_only_provider_and_checks_every_body() {
+        let dir = process_workspace_root()
+            .join("target")
+            .join(format!("diagnostic-policy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let roots = [dir.to_string_lossy().into_owned()];
+        let entry = dir.join("policy.dag");
+        let provider = dir.join("setting.dag");
+        let policy = "module probe.policy\nfn compile_clean_unlisted_import_use_blocks() -> Bool { probe.setting.blocks() }\n";
+        assert!(extract_import_paths(policy).is_empty());
+        std::fs::write(&entry, policy).unwrap();
+        for blocks in [false, true] {
+            std::fs::write(
+                &provider,
+                format!("module probe.setting\nfn blocks() -> Bool {{ {blocks} }}\n"),
+            )
+            .unwrap();
+            assert_eq!(
+                compile_clean_policy_blocks_at(&roots, &entry.to_string_lossy()),
+                Ok(blocks)
+            );
+        }
+
+        std::fs::write(
+            &entry,
+            format!("{policy}fn uncalled() -> Bool {{ missing_policy_value() }}\n"),
+        )
+        .unwrap();
+        let refusal = compile_clean_policy_blocks_at(&roots, &entry.to_string_lossy()).unwrap_err();
+        assert!(
+            refusal.contains("missing_policy_value") && refusal.contains("policy.dag"),
+            "{refusal}"
+        );
+        std::fs::remove_file(&entry).unwrap();
+        let missing = compile_clean_policy_blocks_at(&roots, &entry.to_string_lossy()).unwrap_err();
+        assert!(missing.contains("policy.dag"), "{missing}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
