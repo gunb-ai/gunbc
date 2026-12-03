@@ -1,5 +1,6 @@
 module test.claim.fabric.fabric_storage_file_store_wet_witness
 
+import gunbc.fabric.fabric_storage_placement { FabricDoorLocalWriter, DoorWritesEveryHead }
 import extdeps.shell
 import std.algebra { trim }
 import extdeps.access.posix { FileMode, PermissionBits, file_mode_octal }
@@ -46,7 +47,7 @@ data fixture_writer: NonEmptyStr = "writer@example.ts.net" as NonEmptyStr
 data fixture_local_writer: NonEmptyStr = "ghrunner" as NonEmptyStr
 
 fn fixture_rosters() -> FabricDoorRosters {
-  FabricDoorRosters { logins: [fixture_writer], locals: [fixture_local_writer] }
+  FabricDoorRosters { logins: [fixture_writer], locals: [FabricDoorLocalWriter { account: fixture_local_writer, grant: DoorWritesEveryHead }] }
 }
 
 fn event(body: NonEmptyStr, parent: FabricObject?) -> FabricObject {

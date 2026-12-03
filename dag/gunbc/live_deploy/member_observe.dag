@@ -91,7 +91,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   dashboard_instance_for_id, DashboardInstanceForId, DashboardInstanceIdUnknown,
   dashboard_git_worker_directory_children, dashboard_git_worker_subtree_path,
   dashboard_git_worker_subtree_confined_children, dashboard_git_worker_subtree_walk_depth,
-  dashboard_git_subtree_readback_is_granted, dashboard_git_worker_subtree_acl_grants,
+  dashboard_git_subtree_readback_is_granted, dashboard_git_worker_subtree_acl_grants, dashboard_git_worker_publication_reader,
   dashboard_git_worker_posture_readback_keys, DashboardGitConfigPosturePair,
   dashboard_git_shared_repository_posture_document, dashboard_git_shared_repository_posture_desired_document,
   dashboard_git_maintenance_service_unit_path, dashboard_git_maintenance_timer_unit_path,
@@ -833,7 +833,7 @@ fn observe_git_worker_subtree(arm: ObservationArm, instance: HostDashboardInstan
       } else {
         // THE SUBTREE'S ACCESS-CONTROL GRANTS ARE PART OF ITS GRANT: a top whose modes hold and whose declared
         // named entry does not is not converged, and the regroup it is planned into sets and reads the entry back.
-        match subtree_acl_read(arm: arm, grants: dashboard_git_worker_subtree_acl_grants(instance: instance, child: child)) {
+        match subtree_acl_read(arm: arm, grants: dashboard_git_worker_subtree_acl_grants(instance: instance, child: child, reader: dashboard_git_worker_publication_reader(instance: instance))) {
           SubtreeAclUnobservable { cause } => MemberUnobservable { member: member, cause: cause }
           SubtreeAclMissing { note } =>
             MemberObserved { identity: GitWorkerSubtreeAt { path: path as NonEmptyStr, child: child, standing: SubtreeNeedsRegroup { observed: note } } }

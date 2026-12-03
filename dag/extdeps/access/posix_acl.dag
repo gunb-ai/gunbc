@@ -101,8 +101,8 @@ fn posix_acl_user_grant_entry_text(grant: PosixAclUserGrant) -> String {
 }
 
 // setfacl(1): "-m, --modify" adds or modifies entries; "-P, --physical  Physical walk, do not follow symbolic
-// links to directories. This also skips symbolic link arguments." -- so a path that is a symbolic link is not
-// followed to some other inode, and the readback (which uses the same option) then finds no grant and refuses.
+// links to directories. This also skips symbolic link arguments." The readback passes the same option, so what is
+// set and what is read back are the same inode.
 // "--  End of command line options." The mask is recalculated by default ("-n, --no-mask  Do not recalculate the
 // effective rights mask" is NOT passed), so the mask grows to admit the named entry.
 fn setfacl_modify_user_grant_command(path: NonEmptyStr, grant: PosixAclUserGrant) -> ArgvCommand {
@@ -206,7 +206,7 @@ fn posix_acl_perms_cover(outer: PermissionBits, inner: PermissionBits) -> Bool {
 // THE GRANT HOLDS when the reading carries exactly one ACL_USER entry whose qualifier is the declared user's ID,
 // its permissions equal the grant's (not merely cover them: a wider named entry is drift, not a grant), and a
 // mask is present that admits them (acl(5), access check: the named entry is effective only through the mask).
-// An empty reading -- a path that is a symbolic link, skipped by -P -- holds nothing.
+// An empty reading holds nothing.
 fn posix_acl_user_grant_holds(reading: PosixAclReading, grant: PosixAclUserGrant) -> Bool {
   let named = filter(xs: reading.named_users, f: n => n.qualifier == to_string(value: grant.user.uid))
   count(named) == 1

@@ -6411,8 +6411,8 @@ fn deploy_apply_digest_failure(path: String, digest: Digest, outcome: RunArgvTra
 }
 
 // AN ACCESS-CONTROL GRANT, SET THEN READ BACK. The set runs as the applying principal; the readback is getfacl's
-// numeric listing judged by the grant, so a set that exited zero and left no effective entry -- a path that is a
-// symbolic link, which both tools skip, or an account whose ID is not the declared one -- refuses here.
+// numeric listing judged by the grant, so a set that exited zero and left no effective entry -- an account whose
+// ID is not the declared one, or a mask that excludes the entry -- refuses here.
 fn deploy_apply_acl_grant_failure(grant: DirectoryAclGrant, command: fn(ArgvCommand) -> RunArgvTransportOutcome) -> Optional<String> {
   match directory_acl_grant_set_command(g: grant) {
     Absent => match directory_acl_grant_readback_refusal(g: grant, receipt: "") {

@@ -31,7 +31,7 @@ import gunbc.roadmap.roadmap_attempt_state_move_rows { attempt_state_move_rows }
 import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, roadmap_belt_production_spawn_mode }
 import std.algebra { trim }
 import extdeps.access.posix {
-  FileMode, PermissionBits, file_mode_octal, file_mode_of_octal_text,
+  FileMode, PermissionBits, PosixUser, file_mode_octal, file_mode_of_octal_text,
 }
 import std.measure { ByteSize, byte_size, gibibyte, gibibyte_to_byte_size }
 import std.materialization_store_grant {
@@ -2716,14 +2716,12 @@ fn dashboard_git_worker_subtree_path(instance: HostDashboardInstance, child: Non
   dashboard_instance_child(root: instance.repo_root, child: child as String) as String
 }
 
-// THE PUBLICATION PRINCIPAL READS THE OBJECT AND REF STORES, and nothing else of the repository it does not
-// already read. The publication helper stages a candidate by fetching its commit from the instance's declared
-// repository (gunbc.roadmap.roadmap_publication_helper publication_helper_source_git_dir), and git's upload-pack
-// reads objects and refs to serve it. Those two tops are the subtrees whose mode denies every class outside the
-// owner and the attempt group; everything a fetch reads beneath them, and the repository's own config, HEAD and
-// packed-refs, is readable by the other class already. So each of the two tops carries one named-user entry,
-// read and traverse, set by the directory's owner and read back by numeric ID. logs/ carries none: a fetch does
-// not read reflogs. The principal is the host's reading of the account (gunbc.fleet.fleet_posix_accounts
+// THE PUBLICATION PRINCIPAL READS THE OBJECT AND REF STORES. The publication helper stages a candidate by fetching
+// its commit from the instance's declared repository (gunbc.roadmap.roadmap_publication_helper
+// publication_helper_source_git_dir), and a fetch reads the object and ref stores to serve it. Those two tops are
+// subtrees whose mode admits only the owner and the attempt group, so each carries one named-user entry, read and
+// traverse, set by the directory's owner and read back by numeric ID. logs/ carries none: a fetch does not read
+// reflogs. The principal is the host's reading of the account (gunbc.fleet.fleet_posix_accounts
 // fleet_posix_publication_user_on); a host with no reading yields an unresolved grant, which every route refuses.
 data dashboard_git_worker_publication_read_children: List<NonEmptyStr> = [
   dashboard_git_worker_objects_child, dashboard_git_worker_refs_child,
@@ -2731,12 +2729,19 @@ data dashboard_git_worker_publication_read_children: List<NonEmptyStr> = [
 
 data dashboard_git_worker_publication_read_perms: PermissionBits = PermissionBits { read: true, write: false, execute: true }
 
-fn dashboard_git_worker_subtree_acl_grants(instance: HostDashboardInstance, child: NonEmptyStr) -> List<DirectoryAclGrant> {
+// THE READER IS A HOST FACT THE CALLER OWNS, carried like the group: production binds the declared publication
+// principal's reading on the instance's host (dashboard_git_worker_publication_reader); a witness on a host with
+// no such account supplies one it can resolve. An absent reader is an unresolved grant, which refuses.
+fn dashboard_git_worker_publication_reader(instance: HostDashboardInstance) -> PosixUser? {
+  fleet_posix_publication_user_on(host: instance.host_identity)
+}
+
+fn dashboard_git_worker_subtree_acl_grants(instance: HostDashboardInstance, child: NonEmptyStr, reader: PosixUser?) -> List<DirectoryAclGrant> {
   if any(xs: dashboard_git_worker_publication_read_children, predicate: c => (c as String) == (child as String)) {
     [
       directory_acl_grant_for(
         path: dashboard_git_worker_subtree_path(instance: instance, child: child) as NonEmptyStr,
-        user: fleet_posix_publication_user_on(host: instance.host_identity),
+        user: reader,
         perms: dashboard_git_worker_publication_read_perms,
         principal: fleet_posix_publication_principal_label,
         host: instance.host_identity,
@@ -2749,10 +2754,10 @@ fn dashboard_git_worker_subtree_acl_grants(instance: HostDashboardInstance, chil
 
 // THE GRANTS OF EVERY SUBTREE OF A DEDICATED-WORKER INSTANCE, in children order; none on an instance whose worker
 // is the service user, which has no subtree demands at all.
-fn dashboard_instance_worker_git_subtree_acl_grants(instance: HostDashboardInstance) -> List<DirectoryAclGrant> {
+fn dashboard_instance_worker_git_subtree_acl_grants(instance: HostDashboardInstance, reader: PosixUser?) -> List<DirectoryAclGrant> {
   match instance.worker {
     WorkerIsServiceUser => []
-    WorkerDedicatedAccount => flat_map(dashboard_git_worker_directory_children, child => dashboard_git_worker_subtree_acl_grants(instance: instance, child: child))
+    WorkerDedicatedAccount => flat_map(dashboard_git_worker_directory_children, child => dashboard_git_worker_subtree_acl_grants(instance: instance, child: child, reader: reader))
   }
 }
 
@@ -2801,6 +2806,7 @@ fn dashboard_git_worker_subtree_child_migration(
 fn dashboard_instance_worker_git_subtree_migration(
   instance: HostDashboardInstance,
   group: NonEmptyStr,
+  reader: PosixUser?,
 ) -> List<ArgvCommand> {
   match instance.worker {
     WorkerIsServiceUser => []
@@ -2832,7 +2838,7 @@ fn dashboard_instance_worker_git_subtree_migration(
           owner: instance.directory_owner.user as String,
         ),
       ),
-    ), flat_map(dashboard_instance_worker_git_subtree_acl_grants(instance: instance), g => match directory_acl_grant_set_command(g: g) {
+    ), flat_map(dashboard_instance_worker_git_subtree_acl_grants(instance: instance, reader: reader), g => match directory_acl_grant_set_command(g: g) {
       Present { value: c } => [c]
       Absent => [] as List<ArgvCommand>
     }))
@@ -3773,6 +3779,9 @@ type DashboardInstanceProvisionOp
       // -- the plan through to the argv -- names the declared group, so the supplied value is never the
       // only route that executes (gunbc.design_argument::single_authority pairing).
       group: NonEmptyStr,
+      // THE READER THE STORE TOPS' GRANTS NAME, carried for the same reason as the group: the arm sets the grant
+      // and reads it back with one value. The production plan site binds dashboard_git_worker_publication_reader.
+      reader: PosixUser?,
     }
   // THE ONE-TIME MOVE OF A STORE'S FLAT ENTRIES OUT OF THE SHARED DISPATCH ATTEMPT-STATE ROOT INTO THE
   // MEMBER THE STORE NOW OWNS (gunbc.roadmap.roadmap_attempt_state_layout_move). The same op for every
@@ -3832,6 +3841,7 @@ fn dashboard_instance_provision_plan(instance: HostDashboardInstance) -> List<Da
       DashboardMigrateGitWorkerSubtree {
         repo: instance.repo_root,
         group: fleet_posix_worker_shared_group_name,
+        reader: dashboard_git_worker_publication_reader(instance: instance),
       },
     ]
   }

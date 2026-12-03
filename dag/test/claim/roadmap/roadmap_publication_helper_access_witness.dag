@@ -1,0 +1,365 @@
+module test.claim.roadmap.roadmap_publication_helper_access_witness
+
+// THE PUBLICATION HELPER STAGES FROM ITS INSTANCE'S DECLARED REPOSITORY, AND A PAUSED INSTANCE PUBLISHES ONLY
+// ITS ORDER'S ATTEMPT. Every claim runs the helper's real admission and staging over a temporary instance rooted
+// in a fresh directory, with a repository made there; nothing reads a live host, a credential or the network.
+// Each refusal is paired with the request that passes, so removing a check turns a refusal into a pass and the
+// claim red.
+
+import std.logic { Bool }
+import std.types { String, NonEmptyStr, FilePath, List, CommitSha, GitRef }
+import std.optional { Present, Absent }
+import std.algebra { trim, string_contains, substring, length }
+import std.host_text { replace }
+import extdeps.shell
+import extdeps.git
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.time.rfc3339 { Rfc3339Timestamp }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.repository { gunbc_repository }
+import gunbc.host.host_layout { srv1_host_layout, publication_bare_mirror_path, publication_started_dir, publication_answer_dir }
+import gunbc.roadmap.roadmap_dashboard_instance {
+  HostDashboardInstance, isolated_dashboard_instance_admitting, DashboardActuating, DashboardGitBundle,
+  dashboard_instance_child, dashboard_inbox_under, fleet_admitted_revision_source, WorkerIsServiceUser,
+  dashboard_home_provision_parent_root, belt_max_concurrent_default, dispatch_worker_memory_ceiling,
+}
+import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady }
+import gunbc.roadmap.roadmap_operator_order { OperatorOrderRow, operator_order_attempt_key }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_publish { RoadmapPublicationSubject }
+import gunbc.spool_queue { RolePending, RoleRefused }
+import gunbc.roadmap.roadmap_publication_helper {
+  publication_request_json, publication_request_decode, RequestDecoded, RequestUndecodable,
+  publication_spool_key, publication_spool_entry_name, publication_role_dir,
+  publication_helper_admit_entry, publication_helper_prepare_entry, publication_helper_source_git_dir,
+  PublicationHelperAdmitted, AdmittedOutcome, AdmittedToStage,
+  PublicationHelperPrepared, PreparedOutcome, PreparedAdmitted,
+  PublicationHelperOutcome, HelperPublicationWithheld, publication_helper_outcome_key,
+  PublicationHoldCause, HoldNoOrderForNode, HoldOrderAmbiguous, HoldNotTheOrdersAttempt, HoldOrderAlreadyStarted, HoldStartUnrecorded,
+  publication_started_path_for,
+}
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// ── The temporary instance ───────────────────────────────────────────────────────────────────
+
+fn helper_instance(tag: String, mode: SpawnMode) -> HostDashboardInstance {
+  let root = shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_publication_access_", tag, ".XXXXXX"], "")).path as FilePath
+  let layout = srv1_host_layout()
+  isolated_dashboard_instance_admitting(
+    deployment: deployment_id(name: join(["publication-access-", tag], "") as NonEmptyStr),
+    instance_id: join(["publication-access-", tag], "") as NonEmptyStr,
+    layout: layout,
+    root: root,
+    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+    listen_port: 18151,
+    source_seed: DashboardGitBundle {
+      controller_repo: layout.controller_repo,
+      staged_bundle: dashboard_instance_child(root: dashboard_inbox_under(root: root), child: "source.bundle"),
+      anchor_ref: "refs/heads/main" as NonEmptyStr,
+      history_remote: "origin" as NonEmptyStr,
+    },
+    actuation: DashboardActuating,
+    actuator_host: layout.host_identity,
+    admitted_revision: fleet_admitted_revision_source,
+    dispatch_base_ref: "origin/main" as NonEmptyStr,
+    publication_base_branch: "main" as NonEmptyStr,
+    worker: WorkerIsServiceUser,
+    provision_parent_root: dashboard_home_provision_parent_root,
+    belt_max_concurrent: belt_max_concurrent_default,
+    belt_spawn_mode: mode,
+    dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
+  )
+}
+
+fn root_of(instance: HostDashboardInstance) -> String { instance.instance_root as String }
+
+fn role_dir(instance: HostDashboardInstance, refused: Bool) -> String {
+  match publication_role_dir(instance_root: root_of(instance: instance), role: if refused { RoleRefused } else { RolePending }) {
+    Present { value: d } => d
+    Absent => ""
+  }
+}
+
+// The spool's pending, refused and answer directories, and -- when asked -- the started directory.
+fn spool_made(instance: HostDashboardInstance, started: Bool) -> Bool {
+  let r = root_of(instance: instance)
+  role_dir(instance: instance, refused: false) != ""
+    && shell.Mkdir.Parents(path: role_dir(instance: instance, refused: false) as FilePath).success
+    && shell.Mkdir.Parents(path: role_dir(instance: instance, refused: true) as FilePath).success
+    && shell.Mkdir.Parents(path: publication_answer_dir(instance_root: r) as String as FilePath).success
+    && (!started || shell.Mkdir.Parents(path: publication_started_dir(instance_root: r) as String as FilePath).success)
+}
+
+fn removed(instance: HostDashboardInstance) -> Bool {
+  shell.Remove.RecursiveForce(path: instance.instance_root).success
+}
+
+fn subject_at(node_id: String, attempt_key: String, head: String) -> RoadmapPublicationSubject {
+  RoadmapPublicationSubject {
+    node_id: node_id,
+    attempt_key: attempt_key,
+    repository: gunbc_repository,
+    branch: join(["session/", node_id], "") as NonEmptyStr,
+    expected_base: gunbc_repository.default_branch as NonEmptyStr,
+    expected_head: head as CommitSha,
+  }
+}
+
+fn entry_of(subject: RoadmapPublicationSubject) -> String {
+  publication_spool_entry_name(key: publication_spool_key(subject: subject))
+}
+
+fn enqueued(instance: HostDashboardInstance, subject: RoadmapPublicationSubject, text: String) -> Bool {
+  Filesystem.Write(path: join([role_dir(instance: instance, refused: false), "/", entry_of(subject: subject)], ""), content: text).success
+}
+
+fn order_for(instance: HostDashboardInstance, order_id: String, node_id: String) -> OperatorOrderRow {
+  OperatorOrderRow {
+    order_id: order_id as NonEmptyStr,
+    instance_id: instance.instance_id,
+    node_id: node_id as NonEmptyStr as RoadmapNodeId,
+    granted_by: "fixture-operator" as NonEmptyStr,
+    granted_at: "2026-12-02T00:00:00Z" as NonEmptyStr as Rfc3339Timestamp,
+    expires_at: "2026-12-04T00:00:00Z" as NonEmptyStr as Rfc3339Timestamp,
+  }
+}
+
+fn order_attempt(node_id: String) -> String {
+  operator_order_attempt_key(node_id: node_id as NonEmptyStr as RoadmapNodeId)
+}
+
+fn is_dir(path: String) -> Bool { Filesystem.List(path: path).success }
+
+fn is_file(path: String) -> Bool { Filesystem.Read(path: path).success }
+
+fn in_refused(instance: HostDashboardInstance, subject: RoadmapPublicationSubject) -> Bool {
+  is_file(path: join([role_dir(instance: instance, refused: true), "/", entry_of(subject: subject)], ""))
+    && !is_file(path: join([role_dir(instance: instance, refused: false), "/", entry_of(subject: subject)], ""))
+}
+
+fn nothing_staged(instance: HostDashboardInstance) -> Bool {
+  !is_dir(path: publication_bare_mirror_path(instance_root: root_of(instance: instance)) as String)
+}
+
+fn withheld_cause(admitted: PublicationHelperAdmitted) -> PublicationHoldCause? {
+  match admitted {
+    AdmittedOutcome { outcome } => match outcome {
+      HelperPublicationWithheld { entry: _, cause } => Present { value: cause }
+      _ => none
+    }
+    AdmittedToStage { entry: _, subject: _ } => none
+  }
+}
+
+fn prepared_withheld_cause(prepared: PublicationHelperPrepared) -> PublicationHoldCause? {
+  match prepared {
+    PreparedOutcome { outcome } => match outcome {
+      HelperPublicationWithheld { entry: _, cause } => Present { value: cause }
+      _ => none
+    }
+    PreparedAdmitted { entry: _, subject: _ } => none
+  }
+}
+
+// THE STAGING STEP'S INPUT. An admitted request reaches staging as exactly this value, so a claim about which
+// request reaches staging reads it here without running a fetch.
+fn reaches_staging_with(admitted: PublicationHelperAdmitted, subject: RoadmapPublicationSubject) -> Bool {
+  match admitted {
+    AdmittedToStage { entry: _, subject: s } =>
+      s.node_id == subject.node_id && s.attempt_key == subject.attempt_key && (s.expected_head as String) == (subject.expected_head as String)
+    AdmittedOutcome { outcome: _ } => false
+  }
+}
+
+// ── A repository with a commit on a linked worktree ─────────────────────────────────────────
+
+fn committed_in(repo: FilePath, file: String, content: String) -> Bool {
+  Filesystem.Write(path: join([repo as String, "/", file], ""), content: content).success
+    && git.Core.AddAllInRepo(repo: repo).exit_code == 0
+    && git.Core.CommitInRepo(repo: repo, message: file).exit_code == 0
+}
+
+fn repository_seeded(repo: FilePath) -> Bool {
+  shell.Mkdir.Parents(path: repo).success
+    && git.Core.InitInRepo(repo: repo).success
+    && git.Core.ConfigLocalSetInRepo(repo: repo, key: "user.email", value: "witness@gunbc.invalid").success
+    && git.Core.ConfigLocalSetInRepo(repo: repo, key: "user.name", value: "gunbc publication access witness").success
+    && committed_in(repo: repo, file: "base.txt", content: "base\n")
+}
+
+fn head_of(repo: FilePath) -> String {
+  trim(s: git.Core.RevParseInRepo(repo: repo, target: "HEAD" as GitRef).revision)
+}
+
+// A REQUEST DOCUMENT THAT ALSO NAMES A SOURCE. The v3 request carries no such member, and the decoder reads only
+// the schema and the subject, so a document that adds one decodes to the same subject; the helper must stage from
+// its instance's repository whatever the document says.
+fn request_naming_a_source(subject: RoadmapPublicationSubject, source: String) -> String {
+  let doc = publication_request_json(subject: subject)
+  join(["{\"worktree\":\"", source, "\",", substring(s: doc, start: 1, end: length(doc))], "")
+}
+
+fn prepared_admitted(p: PublicationHelperPrepared) -> Bool {
+  match p {
+    PreparedAdmitted { entry: _, subject: _ } => true
+    PreparedOutcome { outcome: _ } => false
+  }
+}
+
+// ── Staging reads the declared repository ───────────────────────────────────────────────────
+
+// A commit made on a linked worktree of the instance's repository stages; a commit that exists only in another
+// repository the request names does not, because the fetch is from the instance's own repository. RED if staging
+// reads the source a request names (the second request would stage), and if it reads no repository at all (the
+// first would not).
+test fn the_helper_stages_from_the_declared_repository_and_not_from_a_source_the_request_names() -> Bool {
+  let instance = helper_instance(tag: "stage", mode: ManualReady)
+  let repo = instance.repo_root
+  let linked = dashboard_instance_child(root: instance.instance_root, child: "attempt")
+  let other = dashboard_instance_child(root: instance.instance_root, child: "other")
+  let ready = spool_made(instance: instance, started: false)
+    && repository_seeded(repo: repo)
+    && git.Core.WorktreeAddInRepo(repo: repo, path: linked, start_point: "HEAD").exit_code == 0
+    && committed_in(repo: linked, file: "candidate.txt", content: "candidate\n")
+    && repository_seeded(repo: other)
+    && committed_in(repo: other, file: "elsewhere.txt", content: "elsewhere\n")
+  let inside = subject_at(node_id: "n-inside", attempt_key: "a1", head: head_of(repo: linked))
+  let outside = subject_at(node_id: "n-outside", attempt_key: "a1", head: head_of(repo: other))
+  let other_git_dir = join([other as String, "/.git"], "")
+  let placed = enqueued(instance: instance, subject: inside, text: request_naming_a_source(subject: inside, source: other_git_dir))
+    && enqueued(instance: instance, subject: outside, text: request_naming_a_source(subject: outside, source: other_git_dir))
+  let staged_inside = publication_helper_prepare_entry(instance: instance, orders: [], entry: entry_of(subject: inside))
+  let staged_outside = publication_helper_prepare_entry(instance: instance, orders: [], entry: entry_of(subject: outside))
+  let source = (publication_helper_source_git_dir(instance: instance) as String) == join([repo as String, "/.git"], "")
+  let observed = ready && placed && source
+    && prepared_admitted(p: staged_inside)
+    && !prepared_admitted(p: staged_outside)
+  removed(instance: instance) && observed
+}
+
+// ── The retired request shape is refused ───────────────────────────────────────────────────
+
+// A document under the schema that carried a source location is refused by the schema wall; the same subject under
+// the current schema decodes. RED if the wall admits the retired schema.
+test fn a_request_under_the_retired_schema_is_refused_and_the_current_one_decodes() -> Bool {
+  let subject = subject_at(node_id: "n1", attempt_key: "a1", head: "1111111111111111111111111111111111111111")
+  let current = publication_request_json(subject: subject)
+  let retired_doc = replace(s: request_naming_a_source(subject: subject, source: "/tmp/wt"), from: "roadmap-publication-request/v3", to: "roadmap-publication-request/v2")
+  let refused = match publication_request_decode(request: retired_doc) {
+    RequestUndecodable { reason } => string_contains(s: reason, pattern: "roadmap-publication-request/v2") || string_contains(s: reason, pattern: "schema")
+    RequestDecoded { subject: _ } => false
+  }
+  let decoded = match publication_request_decode(request: current) {
+    RequestDecoded { subject: s } => s.node_id == "n1"
+    RequestUndecodable { reason: _ } => false
+  }
+  refused && decoded
+}
+
+// ── The pause's publication hold ───────────────────────────────────────────────────────────
+
+// A paused instance refuses a request for a node no order names, and a request for the order's node under another
+// attempt, before anything is staged: the mirror is never created, each request is moved to refused/ with the
+// hold's cause, and no start is recorded. The same node-without-an-order request on an unpaused instance reaches
+// staging. RED if the hold is removed (the paused requests would stage) or applied regardless of mode (the
+// unpaused control would be withheld).
+test fn a_paused_instance_refuses_a_request_outside_its_order_before_staging() -> Bool {
+  let paused = helper_instance(tag: "hold", mode: Paused)
+  let ordered = "n-ordered"
+  let orders = [order_for(instance: paused, order_id: "order-1", node_id: ordered)]
+  let unordered = subject_at(node_id: "n-unordered", attempt_key: order_attempt(node_id: "n-unordered"), head: "1111111111111111111111111111111111111111")
+  let other_attempt = subject_at(node_id: ordered, attempt_key: "not-the-order", head: "2222222222222222222222222222222222222222")
+  let ready = spool_made(instance: paused, started: true)
+    && enqueued(instance: paused, subject: unordered, text: publication_request_json(subject: unordered))
+    && enqueued(instance: paused, subject: other_attempt, text: publication_request_json(subject: other_attempt))
+  let first = publication_helper_prepare_entry(instance: paused, orders: orders, entry: entry_of(subject: unordered))
+  let second = publication_helper_prepare_entry(instance: paused, orders: orders, entry: entry_of(subject: other_attempt))
+  let first_held = match prepared_withheld_cause(prepared: first) {
+    Present { value: c } => match c { HoldNoOrderForNode { instance_id: _, node_id: n } => n == "n-unordered"  _ => false }
+    Absent => false
+  }
+  let second_held = match prepared_withheld_cause(prepared: second) {
+    Present { value: c } => match c { HoldNotTheOrdersAttempt { attempt_key: a, order_attempt_key: o } => a == "not-the-order" && o == order_attempt(node_id: ordered)  _ => false }
+    Absent => false
+  }
+  let paused_observed = ready && first_held && second_held
+    && nothing_staged(instance: paused)
+    && in_refused(instance: paused, subject: unordered) && in_refused(instance: paused, subject: other_attempt)
+    && !is_file(path: publication_started_path_for(instance_root: root_of(instance: paused), order_id: "order-1" as NonEmptyStr))
+    && match first { PreparedOutcome { outcome: o } => publication_helper_outcome_key(o: o) == "publication-withheld"  PreparedAdmitted { entry: _, subject: _ } => false }
+  let unpaused = helper_instance(tag: "nohold", mode: ManualReady)
+  let control = spool_made(instance: unpaused, started: true)
+    && enqueued(instance: unpaused, subject: unordered, text: publication_request_json(subject: unordered))
+    && reaches_staging_with(admitted: publication_helper_admit_entry(instance: unpaused, orders: orders, entry: entry_of(subject: unordered)), subject: unordered)
+  removed(instance: paused) && removed(instance: unpaused) && paused_observed && control
+}
+
+// The order's own request -- its node under the attempt the order mints -- reaches the staging step, and its start
+// is recorded create-only with the request it admitted. A second request under the same order is then refused as
+// already started and moved to refused/, without reaching staging. RED if the start is not recorded (the second
+// would pass), or if the hold refuses the order's own attempt (the first would not pass).
+test fn the_orders_own_request_reaches_staging_once_and_a_second_start_is_refused() -> Bool {
+  let instance = helper_instance(tag: "order", mode: Paused)
+  let node = "n-ordered"
+  let orders = [order_for(instance: instance, order_id: "order-1", node_id: node)]
+  let own = subject_at(node_id: node, attempt_key: order_attempt(node_id: node), head: "1111111111111111111111111111111111111111")
+  let again = subject_at(node_id: node, attempt_key: order_attempt(node_id: node), head: "2222222222222222222222222222222222222222")
+  let ready = spool_made(instance: instance, started: true)
+    && enqueued(instance: instance, subject: own, text: publication_request_json(subject: own))
+    && enqueued(instance: instance, subject: again, text: publication_request_json(subject: again))
+  let started_path = publication_started_path_for(instance_root: root_of(instance: instance), order_id: "order-1" as NonEmptyStr)
+  let first = publication_helper_admit_entry(instance: instance, orders: orders, entry: entry_of(subject: own))
+  let recorded = Filesystem.Read(path: started_path)
+  let second = publication_helper_admit_entry(instance: instance, orders: orders, entry: entry_of(subject: again))
+  let observed = ready
+    && reaches_staging_with(admitted: first, subject: own)
+    && recorded.success && recorded.content == publication_request_json(subject: own)
+    && match withheld_cause(admitted: second) {
+      Present { value: c } => match c { HoldOrderAlreadyStarted { order_id: o, path: p } => (o as String) == "order-1" && p == started_path  _ => false }
+      Absent => false
+    }
+    && in_refused(instance: instance, subject: again)
+    && nothing_staged(instance: instance)
+  removed(instance: instance) && observed
+}
+
+// A start that cannot be recorded is not started: with the started directory absent, the order's own request is
+// refused as unrecorded and moved to refused/, and nothing is staged. RED if an unrecordable start is passed on.
+test fn an_order_start_that_cannot_be_recorded_is_refused_before_staging() -> Bool {
+  let instance = helper_instance(tag: "unrecorded", mode: Paused)
+  let node = "n-ordered"
+  let orders = [order_for(instance: instance, order_id: "order-1", node_id: node)]
+  let own = subject_at(node_id: node, attempt_key: order_attempt(node_id: node), head: "1111111111111111111111111111111111111111")
+  let ready = spool_made(instance: instance, started: false)
+    && enqueued(instance: instance, subject: own, text: publication_request_json(subject: own))
+  let prepared = publication_helper_prepare_entry(instance: instance, orders: orders, entry: entry_of(subject: own))
+  let observed = ready
+    && match prepared_withheld_cause(prepared: prepared) {
+      Present { value: c } => match c { HoldStartUnrecorded { order_id: o, path: _, detail: _ } => (o as String) == "order-1"  _ => false }
+      Absent => false
+    }
+    && in_refused(instance: instance, subject: own)
+    && nothing_staged(instance: instance)
+  removed(instance: instance) && observed
+}
+
+// Two order rows naming one node leave the order undecided: the request is refused as ambiguous, never matched to
+// the first row. RED if the helper picks a row.
+test fn two_orders_for_one_node_refuse_rather_than_pick_one() -> Bool {
+  let instance = helper_instance(tag: "ambiguous", mode: Paused)
+  let node = "n-ordered"
+  let orders = [order_for(instance: instance, order_id: "order-1", node_id: node), order_for(instance: instance, order_id: "order-2", node_id: node)]
+  let own = subject_at(node_id: node, attempt_key: order_attempt(node_id: node), head: "1111111111111111111111111111111111111111")
+  let ready = spool_made(instance: instance, started: true)
+    && enqueued(instance: instance, subject: own, text: publication_request_json(subject: own))
+  let admitted = publication_helper_admit_entry(instance: instance, orders: orders, entry: entry_of(subject: own))
+  let observed = ready
+    && match withheld_cause(admitted: admitted) {
+      Present { value: c } => match c { HoldOrderAmbiguous { instance_id: _, node_id: n, rows: r } => n == node && r == 2  _ => false }
+      Absent => false
+    }
+    && in_refused(instance: instance, subject: own)
+  removed(instance: instance) && observed
+}

@@ -33,7 +33,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   WorkerDedicatedAccount, WorkerIsServiceUser,
   dashboard_git_worker_directory_children, dashboard_git_worker_directory_member,
   is_dashboard_git_worker_directory_demand, dashboard_git_worker_subtree_path,
-  dashboard_git_worker_subtree_child_migration, dashboard_git_worker_subtree_acl_grants, dashboard_ensure_git_shared_repository_posture,
+  dashboard_git_worker_subtree_child_migration, dashboard_git_worker_subtree_acl_grants, dashboard_git_worker_publication_reader, dashboard_ensure_git_shared_repository_posture,
   dashboard_git_maintenance_service_unit_file, dashboard_git_maintenance_timer_unit_file,
   dashboard_git_maintenance_service_unit_path, dashboard_git_maintenance_timer_unit_path,
   dashboard_git_maintenance_service_unit_name, dashboard_git_maintenance_timer_unit_name,
@@ -486,7 +486,7 @@ fn git_worker_subtree_sweep_legs(plan: ReleaseEffectPlan, instance: HostDashboar
             ),
             // The child's access-control grants after its modes, each set and read back by the owner.
             right: map(
-              dashboard_git_worker_subtree_acl_grants(instance: instance, child: child),
+              dashboard_git_worker_subtree_acl_grants(instance: instance, child: child, reader: dashboard_git_worker_publication_reader(instance: instance)),
               g => ApplyLegAclGrant { step: join(["git-worker-subtree-acl-", child as String], ""), grant: g },
             ),
           ),

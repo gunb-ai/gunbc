@@ -1,0 +1,138 @@
+module test.claim.fabric.fabric_door_partition_writer_witness
+
+// THE DOOR'S TWO ROSTERS: may connect and may write. Every existing local writer keeps writing every head; the
+// publication principal connects through a named grant and writes only the GitHub quota partition's head. The
+// admission claims supply the production roster as a value; one claim drives the real handler over a store in a
+// temporary directory, so the partition rule is shown on the route a request takes.
+
+import std.logic { Bool }
+import std.types { String, NonEmptyStr, List }
+import std.optional { Present, Absent }
+import std.process { ProcessExit }
+import std.fabric_storage {
+  FabricObject, fabric_object_ref_of, fabric_object_ref_wire, fabric_object_preimage,
+  FabricObjectStored, FabricPutRefused, FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused,
+  FabricHeadAbsent, FabricHeadAt, FabricHeadObserved, FabricHeadReadRefused,
+  FabricWriterRefused, WriterPeerOutsidePartition, WriterPeerUnrostered, FabricHeadAdvance, FabricPut,
+}
+import extdeps.github.rate_limits { github_core_rate_limit }
+import product.capacity.quota { quota_partition }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_operator_user, fleet_posix_ci_runner_user, fleet_posix_publication_principal_label }
+import gunbc.fabric.fabric_storage_placement {
+  FabricDoorLocalWriter, DoorWritesEveryHead, DoorWritesOnlyHead,
+  fabric_storage_door_local_writers, fabric_storage_door_connectors, fabric_storage_door_dependents,
+}
+import gunbc.fabric.fabric_writer_admission {
+  fabric_door_write_admission_over, fabric_door_whole_door_locals, FabricDoorWrite, DoorWritePut, DoorWriteAdvance,
+  FabricDoorWriterAdmission, FabricDoorWriterAdmitted, FabricDoorWriterRefused,
+}
+import gunbc.fabric.fabric_storage_wire { DoorLocalPeer, fabric_storage_unwire_advance, fabric_storage_unwire_put }
+import gunbc.fabric.fabric_storage_client { served_reply_from, ServedAnswered, ServedFault }
+import gunbc.fabric.fabric_storage_file_store { fabric_storage_file_head }
+import gunbc.fabric.fabric_storage_serve { FabricDoorRosters }
+import test.claim.fabric.fabric_storage_fixture { FabricFixture, fabric_fixture_run, fabric_fixture_served }
+
+fn quota_head() -> String { quota_partition(limit: github_core_rate_limit) as String }
+
+fn publication() -> String { fleet_posix_publication_principal_label as String }
+
+fn admitted(a: FabricDoorWriterAdmission) -> Bool {
+  match a {
+    FabricDoorWriterAdmitted { principal: _ } => true
+    FabricDoorWriterRefused { refusal: _ } => false
+  }
+}
+
+fn local_write(account: String, write: FabricDoorWrite) -> FabricDoorWriterAdmission {
+  fabric_door_write_admission_over(logins: [], locals: fabric_storage_door_local_writers(), principal: DoorLocalPeer { user: account as NonEmptyStr }, write: write)
+}
+
+fn writes_every_head(w: FabricDoorLocalWriter) -> Bool {
+  match w.grant {
+    DoorWritesEveryHead => true
+    DoorWritesOnlyHead { head: _ } => false
+  }
+}
+
+// EXISTING MEMBERS ARE UNCHANGED. Every door dependent is a local writer of every head, the whole-door writers are
+// exactly the dependents, and the publication principal is a connector and a writer of one head only. RED if a
+// dependent loses a head, if the publication principal writes every head, or if it cannot connect.
+test fn the_door_dependents_keep_every_head_and_the_publication_principal_writes_one() -> Bool {
+  let writers = fabric_storage_door_local_writers()
+  let dependents = map(fabric_storage_door_dependents(), d => d.who.name as String)
+  let whole = map(fabric_door_whole_door_locals(locals: writers), n => n as String)
+  let pub = filter(writers, w => (w.account as String) == publication())
+  count(whole) == count(dependents)
+    && all(dependents, d => any(whole, w => w == d))
+    && all(filter(writers, w => any(dependents, d => d == (w.account as String))), w => writes_every_head(w: w))
+    && count(pub) == 1
+    && all(pub, w => match w.grant { DoorWritesOnlyHead { head: h } => (h as String) == quota_head()  DoorWritesEveryHead => false })
+    && any(fabric_storage_door_connectors(), c => (c as String) == publication())
+    && all(writers, w => any(fabric_storage_door_connectors(), c => (c as String) == (w.account as String)))
+}
+
+// CONNECT WITHOUT WRITE, AND THE PARTITION. The publication principal may put (an inert object) and advance the
+// quota head; an advance of any other head refuses as outside its partition, naming the head. The operator and the
+// CI runner advance any head as before, and an account in neither roster is refused as unrostered. RED if the
+// partition is not enforced, or if it is enforced on a whole-door writer.
+test fn a_partition_writer_advances_only_its_head() -> Bool {
+  let other = "attempt-identity"
+  admitted(a: local_write(account: publication(), write: DoorWritePut))
+    && admitted(a: local_write(account: publication(), write: DoorWriteAdvance { head: quota_head() as NonEmptyStr }))
+    && match local_write(account: publication(), write: DoorWriteAdvance { head: other as NonEmptyStr }) {
+      FabricDoorWriterRefused { refusal: r } => match r { WriterPeerOutsidePartition { account: a, head: h } => (a as String) == publication() && (h as String) == other  _ => false }
+      FabricDoorWriterAdmitted { principal: _ } => false
+    }
+    && admitted(a: local_write(account: fleet_posix_operator_user.name as String, write: DoorWriteAdvance { head: other as NonEmptyStr }))
+    && admitted(a: local_write(account: fleet_posix_ci_runner_user.name as String, write: DoorWriteAdvance { head: other as NonEmptyStr }))
+    && match local_write(account: "fabric-outsider", write: DoorWritePut) {
+      FabricDoorWriterRefused { refusal: r } => match r { WriterPeerUnrostered { account: _ } => true  _ => false }
+      FabricDoorWriterAdmitted { principal: _ } => false
+    }
+}
+
+// ── The real handler ─────────────────────────────────────────────────────────────────────────
+
+fn served_put(f: FabricFixture, peer: String, o: FabricObject) -> FabricPut {
+  let reply = fabric_fixture_served(f: f, rosters: FabricDoorRosters { logins: [], locals: fabric_storage_door_local_writers() }, path: "/fabric-storage/put", body: fabric_object_preimage(object: o) as String, login: "", peer: peer)
+  match served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], ""), stderr: "") {
+    ServedFault { fault: x } => FabricPutRefused { fault: x }
+    ServedAnswered { body: text } => fabric_storage_unwire_put(text: text)
+  }
+}
+
+fn served_advance(f: FabricFixture, peer: String, head: String, o: FabricObject) -> FabricHeadAdvance {
+  let reply = fabric_fixture_served(f: f, rosters: FabricDoorRosters { logins: [], locals: fabric_storage_door_local_writers() }, path: "/fabric-storage/advance", body: join([head, " absent ", fabric_object_ref_wire(object: fabric_object_ref_of(object: o)) as String], ""), login: "", peer: peer)
+  match served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], ""), stderr: "") {
+    ServedFault { fault: x } => FabricHeadAdvanceRefused { fault: x }
+    ServedAnswered { body: text } => fabric_storage_unwire_advance(text: text)
+  }
+}
+
+fn head_absent(f: FabricFixture, head: String) -> Bool {
+  match fabric_storage_file_head(root: f.store.ops, name: head as NonEmptyStr) {
+    FabricHeadObserved { reading: r } => match r { FabricHeadAbsent => true  FabricHeadAt { object: _, generation: _ } => false }
+    FabricHeadReadRefused { fault: _ } => false
+  }
+}
+
+// Through the served handler with the production roster: the publication principal's put is stored and its
+// advance of the quota head moves it; its advance of another head comes back as the typed partition refusal and
+// leaves that head absent; the CI runner advances that other head. RED if the handler admits by account alone.
+test fn the_served_door_enforces_the_partition_by_real_execution() -> ProcessExit {
+  fabric_fixture_run(claim: "the_served_door_enforces_the_partition_by_real_execution", body: fn(f) {
+    let o = FabricObject { links: [], body: "quota-event" as NonEmptyStr }
+    let stored = match served_put(f: f, peer: publication(), o: o) { FabricObjectStored { object: _ } => true  _ => false }
+    let quota = match served_advance(f: f, peer: publication(), head: quota_head(), o: o) { FabricHeadAdvanced { object: _, generation: _ } => true  _ => false }
+    let outside = match served_advance(f: f, peer: publication(), head: "p", o: o) {
+      FabricHeadAdvanceRefused { fault: x } => match x {
+        FabricWriterRefused { refusal: r } => match r { WriterPeerOutsidePartition { account: _, head: h } => (h as String) == "p"  _ => false }
+        _ => false
+      }
+      _ => false
+    }
+    let untouched = head_absent(f: f, head: "p")
+    let runner = match served_advance(f: f, peer: fleet_posix_ci_runner_user.name as String, head: "p", o: o) { FabricHeadAdvanced { object: _, generation: _ } => true  _ => false }
+    stored && quota && outside && untouched && runner
+  })
+}
