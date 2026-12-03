@@ -76,34 +76,59 @@ def check():
 def spawn_refused():
     with tempfile.TemporaryDirectory(prefix="gunbc-spawn-refusal-") as directory:
         root = Path(directory)
-        record = root / "allocated"
-        # mktemp records the exact allocation, rm is available, and the handoff launcher
-        # (env) is deliberately missing. No enumeration of shared /tmp is needed.
-        (root / "mktemp").write_text(
-            '#!/bin/sh\npath=$(/usr/bin/mktemp "$@") || exit 1\n'
-            'echo "$path" > "$RECEIVER_STAGE_RECORD"\necho "$path"\n'
-        )
-        (root / "mktemp").chmod(0o700)
-        (root / "rm").symlink_to(shutil.which("rm"))
+        # An isolated TMPDIR owns this process's entire payload pool. Supply date for
+        # the host clock, while omitting the child launcher (env) from PATH.
+        (root / "date").symlink_to(shutil.which("date"))
         command = "remote-build-bytes-v1 1 remote-build-v2"
         answer = subprocess.run([
             gunbc, "run", "--source-root", repo / "dag", "--source-root", repo / "src/v2",
             "--entry", fixture / "door.dag", "--function", "receive", "--arg", f"command={command}",
             "--arg", f"repo={repo}", "--arg", f"program={gunbc}", "--arg", "host=unused",
-        ], input=b"x", capture_output=True, env={**os.environ, "PATH": str(root), "RECEIVER_STAGE_RECORD": str(record)})
-        allocated = Path(record.read_text().strip()) if record.exists() else None
-        try:
-            if (answer.returncode == 5 and b"could not start env" in answer.stdout
-                    and allocated is not None and not allocated.exists()):
-                return 0
-            sys.stderr.buffer.write(answer.stdout + answer.stderr)
+        ], input=b"x", capture_output=True, env={**os.environ, "PATH": str(root), "TMPDIR": str(root)})
+        [pool] = root.glob("gunbc-remote-build-payload-*")
+        if answer.returncode == 5 and b"could not start env" in answer.stdout and not any(pool.iterdir()):
+            return 0
+        sys.stderr.buffer.write(answer.stdout + answer.stderr)
+        return 1
+
+
+def incomplete():
+    with tempfile.TemporaryDirectory(prefix="gunbc-incomplete-transfer-") as directory:
+        root = Path(directory)
+        command = "remote-build-bytes-v1 2 remote-build-v2"
+        argv = [
+            gunbc, "run", "--source-root", repo / "dag", "--source-root", repo / "src/v2",
+            "--entry", fixture / "door.dag", "--function", "receive", "--arg", f"command={command}",
+            "--arg", f"repo={repo}", "--arg", f"program={__file__}", "--arg", "host=unused",
+            "--arg", "budget_seconds=2",
+        ]
+        env = {**fixture_environment(), "TMPDIR": directory}
+        # A disconnect with too few bytes refuses the request immediately. A peer
+        # holding the channel open after exactly two bytes expires during lookahead.
+        early = subprocess.run(argv, env=env, input=b"x", capture_output=True)
+        if b"payload ended before its declared byte count" not in early.stdout:
+            sys.stderr.buffer.write(early.stdout + early.stderr)
             return 1
-        finally:
-            if allocated is not None and allocated.is_dir():
-                shutil.rmtree(allocated)
+        with subprocess.Popen(argv, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as stalled:
+            stalled.stdin.write(b"xy")
+            stalled.stdin.flush()
+            try:
+                stalled.wait(timeout=180)
+            except subprocess.TimeoutExpired:
+                stalled.kill()
+                raise
+            out, err = stalled.communicate()
+        [pool] = root.glob("gunbc-remote-build-payload-*")
+        if stalled.returncode == 3 and b"pre-seat deadline expired while receiving" in out and not any(pool.iterdir()):
+            return 0
+        sys.stderr.buffer.write(out + err)
+        return 1
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["incomplete"]:
+        sys.exit(incomplete())
     if sys.argv[1:] == ["spawn-refused"]:
         sys.exit(spawn_refused())
     sys.exit(child(sys.argv[1:]) if sys.argv[1:] else check())

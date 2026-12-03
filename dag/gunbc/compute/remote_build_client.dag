@@ -64,7 +64,8 @@ import gunbc.compute.test_run {
 import gunbc.compute.test_selection {
   SelectedFile, select_witness_files, classify_witness_module, WitnessModuleSelected, WitnessModuleNotAWitness,
 }
-import gunbc.compute.remote_build_wire { remote_build_probe_text, remote_build_split_answer, remote_build_request_payload_byte_limit, remote_build_probe_accepts_raw_payload, remote_build_raw_payload_byte_limit, remote_build_raw_payload_words }
+import gunbc.compute.remote_build_wire {
+  remote_build_payload_stage_pool, remote_build_probe_text, remote_build_split_answer, remote_build_request_payload_byte_limit, remote_build_probe_accepts_raw_payload, remote_build_raw_payload_byte_limit, remote_build_raw_payload_words }
 import gunbc.compute.remote_build {
   RemoteBuildOperation, RemoteCompileEntry, RemoteRunClaims, RemoteGateSubject, RemoteBuildRequest, RemoteBuildWork, RemoteBuildSourceRef,
   remote_build_source_ref, remote_build_source_ref_name, remote_build_request_work, remote_build_request_words, remote_build_entry_admitted,
@@ -530,11 +531,11 @@ fn remote_build_bundle_payload(worktree: String, request: RemoteBuildRequest, pr
 }
 
 fn remote_build_bundle_payload_with(worktree: String, request: RemoteBuildRequest, prerequisite: GitObjectId?, edge: GitObjectId?, encoding: RemoteBuildBundleEncoding) -> RemoteBuildLegSource {
-  let stage = shell.Mktemp.Dir()
-  if stage.success == false || trim(s: stage.path as String) == "" {
-    LegSourceRefused { detail: "could not create a private staging directory for the source bundle" }
+  let stage = Filesystem.AcquireProcessStage(pool: remote_build_payload_stage_pool)
+  if !stage.success {
+    LegSourceRefused { detail: concat("could not create a private staging directory for the source bundle: ", stage.error) }
   } else {
-    let dir = stage.path
+    let dir = stage.directory as FilePath
     let bundle = concat(dir as String, "/source.bundle") as FilePath
     let snapshot = request.snapshot.parentless
     let tips = concat(
@@ -625,12 +626,8 @@ fn remote_build_bundle_text(dir: FilePath, bundle: FilePath, snapshot: GitObject
 }
 
 fn remote_build_release_payload(dir: FilePath) -> String? {
-  let raw = Filesystem.Delete(path: concat(dir as String, "/source.bundle"))
-  let text = Filesystem.Delete(path: concat(dir as String, "/source.b64"))
-  let removed = shell.Remove.EmptyDirectory(path: dir)
-  if (raw.success || raw.error_kind == "not_found") && (text.success || text.error_kind == "not_found") && removed.success {
-    none
-  } else { Present { value: concat("could not clean up staged payload at ", dir as String) } }
+  let removed = Filesystem.ReleaseProcessStage(directory: dir)
+  if removed.success { none } else { Present { value: join(["could not clean up staged payload at ", dir as String, ": ", removed.error], "") } }
 }
 
 // The roster is walked by remote_build_next_step and nothing else: each round asks it what to do with

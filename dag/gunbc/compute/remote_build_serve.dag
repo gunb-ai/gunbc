@@ -1,12 +1,11 @@
 module gunbc.compute.remote_build_serve
 
-import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, EpochSecs, checked_int_to_epoch_secs }
+import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, EpochSecs }
 import std.optional { Present, Absent }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.algebra { trim, skip }
-import std.measure { Second, second, second_count }
+import std.measure { second_count }
 import std.nat { nat_to_decimal_string }
-import std.checked_arithmetic { checked_int_to_nat }
 import extdeps.clock { clock_unix_millis_read, epoch_secs_of_millis, ClockUnixMillisObserved, ClockUnixMillisRefused }
 import extdeps.shell
 import extdeps.ssh.keys {
@@ -54,6 +53,7 @@ import gunbc.compute.work_provider_local {
   provide_result_host_record, host_record_was_written, host_record_wire, provide_result_succeeded,
 }
 import gunbc.compute.remote_build_wire {
+  RemoteBuildWall, remote_build_start_by, remote_build_wall_of_arguments,
   remote_build_capacity_body, remote_build_capacity_retry_floor,
   RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull,
   ServeWorkInFlight, ServeHostCannotServe, ServeReady, remote_build_serve_exit_code,
@@ -111,59 +111,6 @@ import gunbc.compute.remote_build {
 // instead let one host answer twice -- the subject at the host home under the host's service root, the
 // principal from an instance row that need not exist -- so srv3 and srv4, serving hosts with no dashboard
 // instance of their own, refused the ledger they were writing.
-// THE HOST-SIDE START-BY BOUND, carried from the front door. The ceiling is the request's pre-seat budget
-// (gunbc.compute.remote_build remote_build_pre_seat_budget), carried as the std.measure Second it is minted in
-// and projected to a count only in the forced command's word; the accept instant is the door's own host-clock
-// reading at the moment it accepted, carried as std.types EpochSecs -- a host-clock instant is never a bare Int
-// (gunbc.spark.awaited_incarnation, review 76436). Both are host-local (no cross-host skew).
-//
-// IT BOUNDS THE WAIT BEFORE THE FIRST SEAT, AND NOTHING AFTER IT (gunbc.design_ruling
-// remote_build_work_outlives_its_client_2026_11_30). A request that has not reached its first launch by accept +
-// ceiling refuses to start, which keeps the srv3 orphan class -- a request held 17h before its unit ran --
-// impossible at the one decision that launches the unit. Once launched, the work runs under the seat's own term
-// (gunbc.compute.compute_seat_term compute_seat_term, which takes no request deadline), not under this wall: a
-// unit is no longer stopped when its client stops waiting, so its result is stored and a re-send attaches to
-// it. Until 2026-11-30 this wall also bounded the run, and run 1 of the srv2 -> srv4 end-to-end showed the cost:
-// a cold dependency build was killed at the instant its client's leg lapsed, and its result was lost.
-type RemoteBuildWall {
-  ceiling: Second
-  accepted_at: EpochSecs
-}
-
-// THE BOUND IS PARSED, NOT ASSUMED. A ceiling or accept instant that does not parse, a non-positive
-// ceiling, or a pre-epoch accept instant is no bound at all: the entry refuses rather than running a
-// request it cannot stop. The typed carriers are minted by their sanctioned checked crossings
-// (checked_int_to_nat for the duration, checked_int_to_epoch_secs for the instant), never by a cast.
-fn remote_build_wall_of_arguments(leg_ceiling: String, accept_instant: String) -> RemoteBuildWall? {
-  match parse_int(s: trim(s: leg_ceiling)) {
-    Absent => none
-    Present { value: ceiling } =>
-      if ceiling <= 0 {
-        none
-      } else {
-        match checked_int_to_nat(n: ceiling) {
-          Absent => none
-          Present { value: ceiling_n } =>
-            match parse_int(s: trim(s: accept_instant)) {
-              Absent => none
-              Present { value: accepted } =>
-                match checked_int_to_epoch_secs(n: accepted) {
-                  Absent => none
-                  Present { value: accepted_at } =>
-                    Present { value: RemoteBuildWall { ceiling: second(count: ceiling_n), accepted_at: accepted_at } }
-                }
-            }
-        }
-      }
-  }
-}
-
-// THE START-BY INSTANT: accept + the pre-seat budget (EpochSecs + a Second projected to a count, the
-// retry-law instant+duration shape), derived once from the wall.
-fn remote_build_start_by(wall: RemoteBuildWall) -> EpochSecs {
-  wall.accepted_at + (second_count(s: wall.ceiling) as Int)
-}
-
 // WHETHER THE REQUEST'S FIRST UNIT MAY LAUNCH NOW. Strictly before the start-by instant; at or past it the
 // request refuses to start (remote_build_wait_bound_refusal). It is asked once, at the first launch: the
 // operation a dependency build precedes launches when that build returns, under its own seat term, because

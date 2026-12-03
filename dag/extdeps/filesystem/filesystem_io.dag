@@ -54,12 +54,14 @@ fn filesystem_read_outcome(
 
 type FilesystemStdinStage
   = StdinStaged { byte_count: Int }
+  | StdinDeadlineExceeded
   | StdinLimitExceeded
   | StdinStageFailed { error: String }
 
-fn filesystem_stage_stdin(path: FilePath, limit: Int) -> FilesystemStdinStage {
-  let stage = Filesystem.StageStdin(path: path, limit: limit)
+fn filesystem_stage_stdin(path: FilePath, limit: Int, deadline_epoch_s: Int) -> FilesystemStdinStage {
+  let stage = Filesystem.StageStdin(path: path, limit: limit, deadline_epoch_s: deadline_epoch_s)
   if stage.success { StdinStaged { byte_count: stage.byte_count } }
+  else if stage.error_kind == "timed_out" { StdinDeadlineExceeded }
   else if stage.error_kind == "limit_exceeded" { StdinLimitExceeded }
   else { StdinStageFailed { error: stage.error } }
 }
@@ -977,11 +979,25 @@ fn filesystem_established_absence_path(absence: FilesystemEstablishedAbsence) ->
 // permission-bit value of a modeled extdeps.access.posix FileMode (file_mode_bits), never a
 // literal; a value outside 0..=0o7777 refuses before anything is created.
 service Filesystem {
+  operation AcquireProcessStage {
+    requires none
+    input { pool: NonEmptyStr }
+    output { success: Bool from "success", directory: String from "content", error: String from "error" }
+    transport file { path: "{pool}", verb: "acquire_stage" }
+  }
+
+  operation ReleaseProcessStage {
+    requires none
+    input { directory: FilePath }
+    output { success: Bool from "success", error: String from "error" }
+    transport file { path: "{directory}", verb: "release_stage" }
+  }
+
   // Only a successful reading exposes the attempt-owned stage to the consuming child.
   // Read at most limit bytes and one lookahead byte. Refuse an occupied path before reading.
   operation StageStdin {
     requires none
-    input { path: FilePath, limit: Int }
+    input { path: FilePath, limit: Int, deadline_epoch_s: Int }
     output {
       success: Bool from "success"
       byte_count: Int from "byte_count"

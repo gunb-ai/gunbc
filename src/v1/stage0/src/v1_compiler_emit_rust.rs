@@ -105,7 +105,7 @@ use crate::v1_compiler_artifact::RustModuleRenderSelection::{RenderEveryModule, 
 use crate::v1_compiler_emit::BoundOperation::{RestBound, ShellBound, UnboundOperation, FileBound, BindingRefused};
 use crate::v1_compiler_emit::EmitterOutcome::{Emitted, Refused};
 use crate::v1_compiler_emit::FileResultChannel::{FileChanSuccess, FileChanByteCount, FileChanPath, FileChanError, FileChanErrorKind, FileChanContent};
-use crate::v1_compiler_emit::FileVerb::{FileStageStdin, FileRead, FileWrite, FileWriteBytes, FileWriteOwnerOnly, FileWriteCreateNew, FileWriteCreateNewWithMode, FileLinkCreateNew, FileDelete, FileList};
+use crate::v1_compiler_emit::FileVerb::{FileAcquireStage, FileReleaseStage, FileStageStdin, FileRead, FileWrite, FileWriteBytes, FileWriteOwnerOnly, FileWriteCreateNew, FileWriteCreateNewWithMode, FileLinkCreateNew, FileDelete, FileList};
 use crate::v1_compiler_emit::NativeEffectContract::{NativeServiceEffect, NativeResourceEffect};
 use crate::v1_compiler_emit::NativeEffectHandler::{NativeTransportHandler, NativeCapabilityToken};
 use crate::v1_compiler_emit::NativeEffectRealizationAdmission::{NativeEffectHandlerBound, NativeEffectOutsideProductionDenominator, NativeEffectRealizationUnavailable};
@@ -43780,7 +43780,8 @@ pub fn emit_shell_call(
         ) {
             Some(expr) => v1_rt::concat(
                 v1_rt::concat(
-                    "    .stdin(std::process::Stdio::from(std::fs::File::open(".to_string(),
+                    "    .stdin(std::process::Stdio::from(v1_rt::gunbc_open_child_stdin("
+                        .to_string(),
                     emit_shell_argv_element(
                         expr.clone(),
                         optional_params.clone(),
@@ -44677,6 +44678,8 @@ pub fn emit_file_call(
 
 pub fn file_verb_action_expr(verb: FileVerb) -> String {
     match verb.clone() {
+        FileVerb::FileAcquireStage => file_process_stage_expr(true),
+        FileVerb::FileReleaseStage => file_process_stage_expr(false),
         FileVerb::FileStageStdin => file_stage_stdin_expr(),
         FileVerb::FileRead => file_read_match_expr(),
         FileVerb::FileWrite => file_write_expr(),
@@ -44883,10 +44886,14 @@ pub fn file_write_expr() -> String {
     CACHED.with(|c: &String| c.clone())
 }
 
+pub fn file_process_stage_expr(allocate: bool) -> String {
+    ["match v1_rt::gunbc_process_stage(&file_path, ", if allocate { "true" } else { "false" }, ") {\n    Ok(path) => (true, path, String::new(), 0i64, String::new()),\n    Err(e) => (false, String::new(), e.to_string(), 0i64, file_io_error_kind(&e)),\n};"].concat()
+}
+
 pub fn file_stage_stdin_expr() -> String {
     thread_local! {
         static CACHED: String = {
-            "match v1_rt::gunbc_stage_process_stdin(&file_path, limit) {\n    Ok(Some(bytes)) => (true, String::new(), String::new(), bytes, String::new()),\n    Ok(None) => (false, String::new(), String::from(\"stdin exceeds the byte limit\"), 0i64, String::from(\"limit_exceeded\")),\n    Err(e) => (false, String::new(), e.to_string(), 0i64, file_io_error_kind(&e)),\n};".to_string()
+            "match v1_rt::gunbc_stage_process_stdin(&file_path, limit, deadline_epoch_s) {\n    Ok(Some(bytes)) => (true, String::new(), String::new(), bytes, String::new()),\n    Ok(None) => (false, String::new(), String::from(\"stdin exceeds the byte limit\"), 0i64, String::from(\"limit_exceeded\")),\n    Err(e) if e.kind() == std::io::ErrorKind::TimedOut => (false, String::new(), e.to_string(), 0i64, String::from(\"timed_out\")),\n    Err(e) => (false, String::new(), e.to_string(), 0i64, file_io_error_kind(&e)),\n};".to_string()
         };
     }
     CACHED.with(|c: &String| c.clone())
