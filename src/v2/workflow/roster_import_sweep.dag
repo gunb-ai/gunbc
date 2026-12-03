@@ -3098,6 +3098,96 @@ fn roster_control_sides_read(prepared: PreparedGrammar, lex: PreparedLexRules) -
   roster_home_sides_read(asks: roster_control_asks(), prepared: prepared, lex: lex)
 }
 
+// === CLOSURE DRY-RUN HEAD CLASSIFICATION (node native-seven-names-homed, stage-0 report) ===
+// THE SWEEP'S OWN DRY-RUN PRODUCES THE ANSWER (no separate census: gunbc.design_ruling::bad_process_is_worse_than_no_process).
+// The plan already classifies the free heads it touches (roster_any_unclassified_head), but that walk is ROW-DRIVEN: it visits
+// only heads the row table names. The dry-run walks the COLLECTOR's own free-head occurrences over a set of modules -- value-
+// position sites whose head the collector reports HeadLexicallyUnbound and whose spelling is a single segment: the bare, non-
+// lexical value heads exactly as the resolver sees them, never a bound parameter/local (HeadBoundInFrame), a method/field
+// spelling or a qualified mention -- and groups each distinct spelling against the SWEEP'S OWN row table (roster_head_rows):
+// exactly one row -> HOME (the row records the declaration home); no row -> NO_HOME (the ambient census never covers it, so a
+// stage-3 QualifyHead row or the kernel-name bridge #17374 owes it); more than one -> AMBIGUOUS (the sweep must not auto-bind).
+// The home verdict is the sweep's own consumer (the stage-3 rows), NOT a v2.std.decl_index whole-pool join; that is why the dry-
+// run is cheap enough to run on the seed interpreter. An uncovered head's separate "does a declaration exist elsewhere?" is left
+// to decl_facts and reported as owed, never spelled into existence (gunbc.design_ruling::declaration_references_are_fully_qualified).
+
+fn roster_head_row_matches_in(table: List<RosterHeadRow>, spelling: String) -> Int {
+  fold_list(xs: table, empty: 0, cons: fn(n, row) { if row.call == spelling { n + 1 } else { n } })
+}
+
+fn roster_head_row_home_in(table: List<RosterHeadRow>, spelling: String) -> String {
+  fold_list(xs: table, empty: "", cons: fn(acc, row) {
+    if acc == "" && row.call == spelling { roster_qn_text(qn: row.home) + "." + row.import_name } else { acc }
+  })
+}
+
+fn roster_dry_run_group_report_in(table: List<RosterHeadRow>, bare: List<String>) -> String {
+  let heads = roster_dedupe(base: [], more: bare)
+  let home_body = fold_list(xs: heads, empty: "", cons: fn(acc, s) { if roster_head_row_matches_in(table: table, spelling: s) == 1 { acc + "  HOME " + s + " -> " + roster_head_row_home_in(table: table, spelling: s) + "\n" } else { acc } })
+  let none_body = fold_list(xs: heads, empty: "", cons: fn(acc, s) { if roster_head_row_matches_in(table: table, spelling: s) == 0 { acc + "  NO_HOME " + s + "\n" } else { acc } })
+  let ambig_body = fold_list(xs: heads, empty: "", cons: fn(acc, s) { if roster_head_row_matches_in(table: table, spelling: s) > 1 { acc + "  AMBIGUOUS " + s + " rows=" + int_to_decimal_string(value: roster_head_row_matches_in(table: table, spelling: s)) + "\n" } else { acc } })
+  let home_count = fold_list(xs: heads, empty: 0, cons: fn(n, s) { if roster_head_row_matches_in(table: table, spelling: s) == 1 { n + 1 } else { n } })
+  let none_count = fold_list(xs: heads, empty: 0, cons: fn(n, s) { if roster_head_row_matches_in(table: table, spelling: s) == 0 { n + 1 } else { n } })
+  let ambig_count = fold_list(xs: heads, empty: 0, cons: fn(n, s) { if roster_head_row_matches_in(table: table, spelling: s) > 1 { n + 1 } else { n } })
+  int_to_decimal_string(value: length(xs: heads)) + " free heads: home=" + int_to_decimal_string(value: home_count) + " no_home=" + int_to_decimal_string(value: none_count) + " ambiguous=" + int_to_decimal_string(value: ambig_count) + "\n" + home_body + none_body + ambig_body
+}
+
+fn roster_free_head_spellings(text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> List<String> {
+  match roster_kind_sites(text: text, prepared: prepared, lex: lex) {
+    Absent => []
+    Present { value: sites } => fold_list(xs: sites, empty: [], cons: fn(acc, st) {
+      match st.position {
+        ValuePosition =>
+          match st.head {
+            HeadLexicallyUnbound =>
+              let spelling = roster_qn_text(qn: st.site.spelling)
+              if length(xs: split(s: spelling, delimiter: ".")) == 1 { list_snoc_item(xs: acc, item: spelling) } else { acc }
+            _ => acc
+          }
+        _ => acc
+      }
+    })
+  }
+}
+
+
+// CONTROL: the dry-run groups the collector's free heads three ways over a SMALL FIXTURE closure (never the 161 modules).
+// HOME: a row-covered head carries its declaration home; NO_HOME: an uncovered head is not a HOME; AMBIGUOUS: two rows on one
+// spelling is never auto-bound. The fixture is inline text, so the control runs on the seed interpreter with no corpus walk.
+fn roster_control_dry_run_grouping(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
+  // Single expression-statement bodies (a two-statement body is not a valid fn body here): each head gets its own fn, and the
+  // two modules together are the small fixture closure. count/map_get carry rows (HOME); string_length/char_at have no row
+  // (NO_HOME) -- exactly the N7 first-stop spellings the baseline named; not_a_real_builtin_zzz is a pure negative.
+  let fixtures = [
+    "module c.dry_home\n\nfn a(xs: List<String>) -> Int {\n  count(xs: xs)\n}\n\nfn b(m: Int) -> Int {\n  map_get(m: empty_map(), key: 1)\n}\n",
+    "module c.dry_none\n\nfn h(s: String) -> Int {\n  string_length(s: s)\n}\n\nfn i(s: String) -> Int {\n  char_at(s: s, index: 0)\n}\n\nfn j(s: String) -> Int {\n  not_a_real_builtin_zzz(x: s)\n}\n"
+  ]
+  let bare = fold_list(xs: fixtures, empty: [], cons: fn(acc, text) { roster_dedupe(base: acc, more: roster_free_head_spellings(text: text, prepared: prepared, lex: lex)) })
+  let report = roster_dry_run_group_report_in(table: roster_head_rows(), bare: bare)
+  let dup_table = [
+    RosterHeadRow { call: "dup_head", key: "dup_head", import_name: "shape_a", home: qualified_name_from_dotted_string(dotted: "std.algebra"), labels: [], head: KeepHead },
+    RosterHeadRow { call: "dup_head", key: "dup_head_b", import_name: "shape_b", home: qualified_name_from_dotted_string(dotted: "std.types"), labels: [], head: KeepHead }
+  ]
+  let ambig_report = roster_dry_run_group_report_in(table: dup_table, bare: ["dup_head"])
+  if !string_contains(s: report, pattern: "HOME map_get -> std.algebra.map_lookup") {
+    "CONTROL-FAIL dry-run-grouping: row-covered head map_get not grouped as HOME with its declaration home\n"
+  } else if !string_contains(s: report, pattern: "HOME count -> std.algebra.collection_count_shape") {
+    "CONTROL-FAIL dry-run-grouping: row-covered head count not grouped as HOME with its declaration home\n"
+  } else if !string_contains(s: report, pattern: "NO_HOME not_a_real_builtin_zzz") {
+    "CONTROL-FAIL dry-run-grouping: uncovered head not grouped as NO_HOME\n"
+  } else if !string_contains(s: report, pattern: "NO_HOME string_length") {
+    "CONTROL-FAIL dry-run-grouping: the N7 first-stop spelling string_length not grouped as NO_HOME\n"
+  } else if !string_contains(s: report, pattern: "NO_HOME char_at") {
+    "CONTROL-FAIL dry-run-grouping: the N7 first-stop spelling char_at not grouped as NO_HOME\n"
+  } else if !string_contains(s: report, pattern: "NO_HOME empty_map") {
+    "CONTROL-FAIL dry-run-grouping: the rowless spelling empty_map not grouped as NO_HOME\n"
+  } else if !string_contains(s: ambig_report, pattern: "AMBIGUOUS dup_head rows=2") {
+    "CONTROL-FAIL dry-run-grouping: two rows on one spelling not reported AMBIGUOUS\n"
+  } else {
+    ""
+  }
+}
+
 fn roster_controls_report() -> String {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => "CONTROL-FAIL grammar-unprepared\n"
@@ -3133,6 +3223,7 @@ fn roster_controls_report() -> String {
         + roster_kind_controls(sides: sides, prepared: prepared, lex: dag_prepared_lex())
         + roster_rename_controls_counted(sides: sides, prepared: prepared, lex: dag_prepared_lex())
         + roster_qualify_controls_counted(sides: sides, prepared: prepared, lex: dag_prepared_lex())
+        + roster_control_dry_run_grouping(prepared: prepared, lex: dag_prepared_lex())
         + roster_control_positional_past_unreadable()
         + roster_control_edit_splices()
         + roster_control_status_names()
