@@ -1520,7 +1520,7 @@ fn module_name_for_file(layout: SourceStorageLayout, file: ModuleFileRef) -> Mod
   if !file.relative_path.ends_with(suffix: ".dag") {
     ModuleFileNotNamed { file: file, cause: "a module file ends in .dag" }
   } else {
-    let stem = substring(s: file.relative_path, start: 0, end: string_length(s: file.relative_path) - 4)
+    let stem = std.host_text.substring(text: file.relative_path, start: 0, end: std.host_text.string_length(text: file.relative_path) - 4)
     let dotted = replace(s: stem, from: "/", to: ".")
     let elided = filter(xs: layout.namespace_roots, predicate: fn(r) {
       r.elides_namespace && source_root_ref_label(tree: r.tree) == source_root_ref_label(tree: file.tree)
@@ -1596,7 +1596,7 @@ fn derived_roster_sibling_of(layout: SourceStorageLayout, module: String) -> Opt
     let prefix = concat(r.row_namespace, ".")
     module.starts_with(prefix: prefix)
       && module != derived_roster_module(roster: r)
-      && length(xs: split(s: substring(s: module, start: string_length(s: prefix), end: string_length(s: module)), delimiter: ".")) == 1
+      && length(xs: split(s: std.host_text.substring(text: module, start: std.host_text.string_length(text: prefix), end: std.host_text.string_length(text: module)), delimiter: ".")) == 1
   })
 }
 
@@ -1616,7 +1616,7 @@ fn derived_roster_line_row(line: String, row_type: String) -> Optional<String> {
   if !line.starts_with(prefix: "data ") {
     optional_absent()
   } else {
-    let rest = substring(s: line, start: 5, end: string_length(s: line))
+    let rest = std.host_text.substring(text: line, start: 5, end: std.host_text.string_length(text: line))
     let at_colon = split(s: rest, delimiter: ":")
     match list_head(xs: at_colon) {
       Absent => optional_absent()
@@ -1624,7 +1624,7 @@ fn derived_roster_line_row(line: String, row_type: String) -> Optional<String> {
         match list_head(xs: split(s: join(skip(xs: at_colon, n: 1), ":"), delimiter: "=")) {
           Absent => optional_absent()
           Present { value: declared_type } =>
-            if trim(s: declared_type) == row_type && string_length(s: trim(s: name)) > 0 {
+            if trim(s: declared_type) == row_type && std.host_text.string_length(text: trim(s: name)) > 0 {
               optional_present(value: trim(s: name))
             } else {
               optional_absent()
@@ -1716,10 +1716,10 @@ fn derived_roster_text(roster: StorageDerivedRoster, members: List<String>) -> S
 // filesystem. Only ASCII letters fold: a non-ASCII byte string compares as itself, so two names
 // that differ only in a non-ASCII case are not claimed to collide.
 fn ascii_case_fold_from(s: String, at: Int, acc: List<String>) -> List<String> {
-  if at >= string_length(s: s) {
+  if at >= std.host_text.string_length(text: s) {
     acc
   } else {
-    let ch = substring(s: s, start: at, end: at + 1)
+    let ch = std.host_text.substring(text: s, start: at, end: at + 1)
     ascii_case_fold_from(
       s: s,
       at: at + 1,
