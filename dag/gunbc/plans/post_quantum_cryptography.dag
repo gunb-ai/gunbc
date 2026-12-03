@@ -1,0 +1,77 @@
+module gunbc.plans.post_quantum_cryptography
+
+import std.dissolution { unbound_dissolution }
+import gunbc.plan { Plan, PlanRetiresWhen, PlanIsAuthorityOnly }
+import std.markdown { MarkdownBlock }
+import gunbc.markdown_helpers { h2, p, li, ul, quote }
+
+fn post_quantum_cryptography_body() -> List<MarkdownBlock> {
+  [
+    quote(blocks: [
+      p(text: "**This plan is written as an intention** (`gunbc.design_argument::plans_are_intentions`): what the repository should become, why, and done-when. How it is realized is downstream and not authored here; its work items name this intention and are not listed."),
+      p(text: "**Grounding:** `gunbc.design_ruling::cryptography_is_post_quantum_going_forward_2026_12_03` (the operator's direction), `gunbc.design_argument::external_upstreams`, `gunbc.design_argument::consumption` (a dependency is admitted by its consumer; what cannot be switched off is named residue), `gunbc.design_argument::guarantee_ladder`, `gunbc.design_argument::replacement_migration`, `gunbc.design_argument::epistemic_humility`, `gunbc.design_argument::single_authority`."),
+    ]),
+    h2(text: "1. Intention"),
+    p(text: "**What:** no secret the fleet protects and no decision it authenticates rests only on an assumption a large quantum computer breaks (integer factoring or a discrete logarithm), wherever the choice of algorithm is ours. Where an upstream fixes the algorithm, that standing is stated per upstream with the trigger that lifts it, and never presented as migrated. From 2026-12-03 this is also the admission rule for new cryptography."),
+    p(text: "**Why (operator, 2026-12-03):** the operator read the joint statement of 2026-12-02 in which Amazon, Anthropic, Apple, Cloudflare, Google, Microsoft, OpenAI and Oracle support the U.S. government guidance to move to the NIST post-quantum standards as soon as possible, asked what this repository uses, and ruled that the move is planned and is a requirement going forward. Two costs are removed. Traffic recorded today can be decrypted later, so a classical key exchange already leaks every long-lived secret that crosses it; that cost grows with each day of delay and cannot be paid back afterwards. A signature scheme that becomes forgeable makes every approval, token and host identity it carries worthless on one day, and replacing enrolled keys and verifiers is slow work that has to be finished before that day, not started on it."),
+    p(text: "**Done when** (each is assessed against the tree unless marked otherwise; a live reading names its producer):"),
+    ul(items: [
+      li(text: "**One typed standing per algorithm.** Every arm of the closed suite rosters this repository owns (`extdeps.crypto.signature::SignatureSuite`, `extdeps.crypto.mac::MacSuite`, `extdeps.auth.jws::JwsAlgorithm`, `extdeps.ssh.keys::SshKeyAlgorithm`, `extdeps.crypto.hash::HashAlgorithm`, `extdeps.bmc.ipmi::ipmi_cipher_suite_table`) carries its quantum standing as a typed fact cited to its authority (FIPS 203, 204 and 205 and NIST IR 8547 for the asymmetric arms). The standing is defined once and read by every roster; it is not a note beside each."),
+      li(text: "**The forward requirement refuses.** A new cryptographic use whose security rests only on a quantum-vulnerable assumption is not admitted unless it declares the upstream that forces the algorithm and the trigger that lifts it. A fixture adding a classical-only suite with no such declaration goes red on the real acceptance path, beside an accepted control (`gunbc.design_argument::guarantee_ladder`, rung honesty). Until that red exists the requirement is review-enforced and is reported as such."),
+      li(text: "**Device approval decisions are unforgeable by a quantum adversary.** The one asymmetric protocol where both ends are ours (the approve-ios device key and `gunbc.auth.approval_device_redemption`) verifies decisions under ML-DSA (FIPS 204), on the production verify route, with a discriminating red for a forged or classical-only decision. After the cutover a device enrolled with only a P-256 key cannot authorize anything: the old authority ends at its root and the new verifier does not fall back to it (`gunbc.design_argument::replacement_migration`)."),
+      li(text: "**Every fleet SSH session uses a post-quantum hybrid key exchange, and refuses otherwise.** The client options the fleet routes render and the sshd configuration every install route writes admit only hybrid key exchanges, so a downgrade is a refused connection rather than a silent classical session. Observed, not assumed: a live read of the negotiated key exchange on each host class is the evidence."),
+      li(text: "**Fleet SSH user and host keys have a post-quantum signature, or a named trigger.** `gunbc.fleet.fleet_ssh_access` keys move to a hybrid signature algorithm once every fleet OpenSSH offers one; until then the roster states the installed releases and the release that lifts it."),
+      li(text: "**Outbound TLS negotiates a hybrid ML-KEM key exchange where the peer offers one.** For each outbound HTTPS peer the fleet calls (Google, GitHub, Cloudflare, Apple), the negotiated key exchange group is read on each host class, and a host class whose TLS library cannot offer the hybrid group is a named gap with the library release that closes it."),
+      li(text: "**The tailnet is not relied on for long-term secrecy.** Every route that carries a secret across the Tailscale WireGuard tunnel is inside a post-quantum hybrid session of its own (SSH or TLS as above) or is listed as residue with its trigger."),
+      li(text: "**Upstream-fixed algorithms are stated, not migrated.** Each use where an upstream fixes a quantum-vulnerable algorithm has a row in the consuming layer naming the upstream, what it offers today and the trigger: GitHub App JWTs (RS256), the APNs provider token (ES256), Google OIDC ID tokens (RS256), the App Attest certificate chain (P-384), apt archive signatures (OpenPGP) and BMC sessions (IPMI RAKP). Nothing about them is recorded inside the upstream's own extdeps module as coverage state (`gunbc.design_argument::external_upstreams`)."),
+      li(text: "**Operator's judgement:** what cryptography the fleet uses, the quantum standing of each use and what is still owed can be read from one projection."),
+    ]),
+    h2(text: "2. Observation, 2026-12-03 (gunbc at 868d6d4, gunbc-private at ee0a53d)"),
+    p(text: "Read by bounded `git grep -ilE` over algorithm names (ed25519, ecdsa, RS256, ES256, x25519, aes, chacha20, ml-kem, kyber, ml-dsa, post-quantum, hmac, sha-1/256/384/512, argon2, bcrypt, wireguard, luks, gpg) in both repositories, excluding `docs/measurements` and `artifacts`, then source inspection of the modules named below. A negative match is not a semantic absence proof; what was not inspected is named at the end."),
+    ul(items: [
+      li(text: "**Nothing post-quantum is modeled or used.** The only matches for kyber are the Linux I/O scheduler in boot logs."),
+      li(text: "**Signatures we choose:** `extdeps.crypto.signature::SignatureSuite` has one arm, `EcdsaP256Sha256`, for device approval decisions; the verifiers are authored `.dag` folds (`extdeps.crypto.nist_prime_curve`, `extdeps.crypto.sha2`). `extdeps.ssh.keys::SshKeyAlgorithm` has one arm, `Ed25519`, used by every key in `gunbc.fleet.fleet_ssh_access`."),
+      li(text: "**Signatures an upstream chooses:** `extdeps.auth.jws::JwsAlgorithm` is RS256 (GitHub App JWTs) and ES256 (APNs provider token); `gunbc.auth.oidc_id_token_verification` verifies Google ID tokens under RS256 through openssl; `extdeps.crypto.nist_p384` exists for the App Attest chain; `extdeps.gnupg.gpgv` verifies apt archives."),
+      li(text: "**Symmetric and hash:** `extdeps.crypto.mac::MacSuite` is HMAC-SHA-256 only; `std.content_hash::HashFamily` is SHA-256, SHA-512, SHA-1 (git object ids, cited as an identity function and not a security primitive) and FNV-1a; `extdeps.libxcrypt.crypt_scheme` is sha512crypt. None of these rests on factoring or a discrete logarithm. `extdeps.bmc.ipmi::ipmi_cipher_suite_table` models suites built on HMAC-SHA1 and AES-CBC-128."),
+      li(text: "**We encrypt nothing ourselves.** The one AES use, `extdeps.crypto.seeded_filler`, is a reproducible byte generator. Confidentiality comes from transports configured by nobody here: no `KexAlgorithms`, TLS version, group or cipher setting matched in `dag` or `src`. Secrets are held in Google Secret Manager."),
+      li(text: "**Installed releases, as the tree records them:** `test.claim.fleet.posix_quoted_remote_word_witness` holds `OpenSSH_9.6p1, OpenSSL 3.0.13` for an Ubuntu noble server and `OpenSSH_10.0p2, OpenSSL 3.5.7` for a Debian 13 executor; `extdeps.ssh.client_options` says runners and operator positions read 10.0p2. These are rows written at other dates, not a live read of the fleet."),
+      li(text: "**The private repository has no cryptography of its own;** its matches are strategy documents and Tailscale mentions."),
+      li(text: "**Not inspected:** the live OpenSSH, OpenSSL, curl and Tailscale releases on each host; the key exchange any live session actually negotiates; the approve-ios Swift sources beyond the modules that name them; which long-lived secrets have crossed a classical-only channel."),
+    ]),
+    h2(text: "3. What the upstreams offer (read from the web on 2026-12-03; bets until cited in extdeps)"),
+    p(text: "Each line is a reading from a web search on that date, not a fact modeled in `extdeps`. A done-when that depends on one of them consumes the cited extdeps row, once written, and not this paragraph (`gunbc.design_argument::epistemic_humility`)."),
+    ul(items: [
+      li(text: "**The statement** (openai.com, anthropic.com, 2026-12-02): eight signers, no named algorithm and no deadline beyond as soon as possible. Cloudflare's post of the same statement lists SpaceX as a ninth signer; the signers' own pages list eight."),
+      li(text: "**NIST:** FIPS 203 (ML-KEM), FIPS 204 (ML-DSA) and FIPS 205 (SLH-DSA) are the standards; NIST IR 8547 is the transition timeline. Recalled, not re-read on this date: it deprecates the quantum-vulnerable public-key algorithms after 2030 and disallows them after 2035."),
+      li(text: "**OpenSSH:** a hybrid key exchange has been the default since 9.0 (`sntrup761x25519-sha512`) and `mlkem768x25519-sha256` since 10.0, so both releases in section 2 can negotiate one. A hybrid signature algorithm, `ssh-mldsa44-ed25519`, is reported experimental in 10.4 and enabled in 10.6; the reports do not say whether it covers host keys."),
+      li(text: "**TLS:** OpenSSL 3.5 offers the hybrid group X25519MLKEM768; 3.0 does not. So the noble hosts cannot negotiate it with the system library."),
+      li(text: "**Tailscale:** its documentation says its WireGuard is not post-quantum secure and that pre-shared keys cannot be configured; an automatic pre-shared-key scheme is stated as intended, with no date."),
+      li(text: "**Apple:** CryptoKit on iOS 26 offers ML-KEM-768 and -1024 and ML-DSA-65 and -87. Whether the Secure Enclave holds ML-DSA keys, and whether App Attest will attest one, was not confirmed by the search."),
+      li(text: "**No post-quantum option was found** for GitHub App JWTs, APNs provider tokens, Google OIDC ID tokens, apt archive signatures or IPMI. That is an empty search, not a statement by those upstreams."),
+    ]),
+    h2(text: "4. How this relates to existing claims"),
+    ul(items: [
+      li(text: "The closed suite rosters already refuse algorithm confusion by having one arm; this intention adds a fact to each arm and a rule for adding an arm, and introduces no second roster of algorithms."),
+      li(text: "`gunbc.auth.approval_device_redemption::ecdsa_verification_realization_frontier` records that the interpreted ECDSA verifiers are too costly to serve and gates the routes on a native realization. An ML-DSA verifier meets the same frontier, so its realization is selected there and not beside it."),
+      li(text: "`gunbc.design_ruling::fleet_authorized_keys_on_every_install_route` makes `gunbc.fleet.fleet_ssh_access` the one roster every install route seeds from; an SSH key algorithm change is one change to that roster reaching every route, and a route that hand-spells a key is already a defect."),
+      li(text: "The symmetric and hash uses need no migration under the NIST standards. Whether the fleet also adopts the stricter CNSA 2.0 profile, which would retire AES-128 and SHA-256-sized choices, is an open question below and not assumed."),
+    ]),
+    h2(text: "5. Open questions (the operator's)"),
+    ul(items: [
+      li(text: "**Hybrid or pure.** Proposed: hybrid wherever the upstream offers it (a classical algorithm combined with a post-quantum one, so a flaw in the newer scheme cannot make a session weaker than today), pure ML-DSA only where no hybrid form exists."),
+      li(text: "**Which profile.** Proposed: the NIST standards at their default parameter sets (ML-KEM-768, ML-DSA-65), not CNSA 2.0, which is written for national security systems and would also force AES-256 and SHA-384 everywhere."),
+      li(text: "**What forces an upstream exception.** Proposed: only an algorithm the peer fixes and we cannot negotiate (the six in section 1). A missing library release on our own host is a gap to close, not an exception."),
+      li(text: "**Rotation after the fact.** Whether long-lived secrets that crossed a classical-only channel (fleet SSH private keys, HMAC keyring keys, GitHub App keys read from Secret Manager over the noble hosts' TLS) are rotated once their channel is hybrid. Proposed: yes for keys whose disclosure lets an attacker mint authority; the population is not yet enumerated."),
+      li(text: "**The device key's custody.** If the Secure Enclave cannot hold an ML-DSA key, the device decision either stays P-256 as an upstream-forced exception or moves to a software-held key, which trades hardware custody for quantum resistance. Not proposed either way until Apple's documentation is read."),
+      li(text: "**The noble hosts' TLS.** Whether they move to a release whose system OpenSSL offers the hybrid group or get a newer library for the fleet's own outbound calls."),
+    ]),
+  ]
+}
+
+data post_quantum_cryptography_plan: Plan = Plan {
+  projection: PlanIsAuthorityOnly,
+  slug: "post-quantum-cryptography",
+  title: "Post-quantum cryptography: no secret or decision rests only on a quantum-breakable assumption where the choice is ours",
+  body: post_quantum_cryptography_body(),
+  retirement: PlanRetiresWhen { condition: unbound_dissolution(description: "Section 1 is achieved: every done-when condition holds on the tree and the live readings it names, and the operator has accepted the judgement condition. The forward requirement outlives this plan in gunbc.design_ruling::cryptography_is_post_quantum_going_forward_2026_12_03.") },
+}
