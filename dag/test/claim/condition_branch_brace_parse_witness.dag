@@ -1,5 +1,8 @@
 module test.claim.condition_branch_brace_parse_witness
 
+import std.process { ProcessExit }
+import gunbc.compile_census_probe { total_blocking_census, census_verdict, census_verdict_all }
+
 fn compiles(source: String, path: String) -> Bool {
   compile_dag_rust_emit_check(source, path, [], [])
 }
@@ -32,9 +35,8 @@ test fn w_literal_branch_after_a_variant_condition_still_parses_test() -> Bool {
   )
 }
 
-test fn w_malformed_record_literal_condition_still_refuses_test() -> Bool {
-  !compiles(
-    "module malformed_record_condition\ntype Box {\n  v: Int\n}\nfn pick(b: Box) -> Int {\n  if b == Box { v: } { 1 } else { 0 }\n}\n",
-    "src/malformed_record_condition.rs"
-  )
+test fn w_malformed_record_literal_condition_still_refuses() -> ProcessExit {
+  census_verdict_all(verdicts: [
+    census_verdict(census: total_blocking_census(source: "module malformed_record_condition\ntype Box {\n  v: Int\n}\nfn pick(b: Box) -> Int {\n  if b == Box { v: } { 1 } else { 0 }\n}\n"), holds: fn(n) { n >= 1 }),
+  ])
 }
