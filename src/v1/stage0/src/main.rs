@@ -634,8 +634,14 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         wet: bool,
         candidate_dir: Option<String>,
         receipt: Option<String>,
+        #[cfg(stage0_dispatch_has_lane)] lane: Option<String>,
         carried_scope: bool,
     ) -> ! {
+        #[cfg(stage0_dispatch_has_lane)]
+        if lane.is_some() {
+            eprintln!("the stage0 --required-lane option has been retired");
+            std::process::exit(2);
+        }
         stage0_command::finish(stage0_command::stage0(
             self.dry_run,
             stage0_command::Stage0Request {
