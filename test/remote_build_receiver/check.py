@@ -148,16 +148,21 @@ def incomplete():
                     owner.kill()
                 release.touch()
         wait_for_file(release.with_suffix(".done"))
-        with subprocess.Popen([*argv, "--arg", "budget_seconds=2"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE) as stalled:
-            stalled.stdin.write(b"xy")
-            stalled.stdin.flush()
-            try:
-                stalled.wait(timeout=180)
-            except subprocess.TimeoutExpired:
-                stalled.kill()
-                raise
-            out, err = stalled.communicate()
+        # Keep the peer open while waiting for its reply. Spool both output
+        # channels so slow/full diagnostic pipes cannot masquerade as a stalled read.
+        with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+            with subprocess.Popen([*argv, "--arg", "budget_seconds=2"], env=env,
+                                  stdin=subprocess.PIPE, stdout=stdout, stderr=stderr) as stalled:
+                stalled.stdin.write(b"xy")
+                stalled.stdin.flush()
+                try:
+                    stalled.wait(timeout=180)
+                except subprocess.TimeoutExpired:
+                    stalled.kill()
+                    raise
+            stdout.seek(0)
+            stderr.seek(0)
+            out, err = stdout.read(), stderr.read()
         [pool] = root.glob("gunbc-remote-build-payload-*")
         if stalled.returncode == 3 and b"pre-seat deadline expired while receiving" in out and not any(pool.iterdir()):
             return 0
