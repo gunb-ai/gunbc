@@ -13,9 +13,13 @@
 //!
 //! Seed-growth receipt: `gunbc.generated_provider_acquire_seed_growth`.
 
+use super::entry_resolve::ResolveFailure;
 use crate::std_generated_provider::{
     group_provider_demands, stalled_acquisition_step, GeneratedProviderDemand,
     ProviderAcquisitionStep, ProviderModuleFact, ProviderPoolObservation,
+};
+use crate::v1_compiler_compile::{
+    self as compile, CompilePipelineOptions, ResolvedPipelineResult, SourceFile,
 };
 use crate::v1_compiler_infer;
 use crate::v1_compiler_infer_items::TypedModule;
@@ -122,6 +126,99 @@ fn step_outcome(step: Rc<ProviderAcquisitionStep>) -> ClosureProviderStep {
     }
 }
 
+/// The parse of one snapshot, in the symbol and occurrence namespace of this batch.
+pub(super) struct ParsedSource {
+    source: Rc<SourceFile>,
+    result: Rc<compile::ParseResult>,
+    module: Option<Rc<compile::ModuleOccurrenceInput>>,
+    pub(super) lines: Rc<NewlineIndex>,
+}
+
+impl ParsedSource {
+    pub(super) fn tree(&self) -> Result<Rc<crate::v1_std_core::Node>, String> {
+        super::entry_resolve::located_module(&self.result, &self.lines)
+    }
+
+    pub(super) fn references(
+        &self,
+        module: &str,
+        names: &std::collections::HashSet<String>,
+    ) -> Result<super::entry_resolve::ParsedFileReferences, String> {
+        super::entry_resolve::parsed_file_references_in_tree(
+            module,
+            names,
+            &self.tree()?,
+            &self.lines,
+        )
+    }
+}
+
+pub(super) type ParsedSources = std::collections::HashMap<String, Rc<ParsedSource>>;
+
+pub(super) struct BatchFrontend {
+    files: ParsedSources,
+    pub(super) symbols: Rc<crate::v1_std_core::InternTable>,
+    occurrences: compile::OccurrenceIdAllocator,
+}
+
+impl Default for BatchFrontend {
+    fn default() -> Self {
+        Self {
+            files: Default::default(),
+            symbols: crate::v1_std_core::empty_intern_table(),
+            occurrences: compile::occurrence_id_allocator_initial(),
+        }
+    }
+}
+
+impl BatchFrontend {
+    pub(super) fn parse(&mut self, source: &Rc<SourceFile>) -> Rc<ParsedSource> {
+        if let Some(row) = self.files.get(&source.path) {
+            if Rc::ptr_eq(source, &row.source) || source.content == row.source.content {
+                return row.clone();
+            }
+        }
+        let parsed = compile::parse_frontend_files(
+            Rc::new(im::vector![source.clone()]),
+            self.symbols.clone(),
+            self.occurrences.clone(),
+        );
+        self.symbols = parsed.intern_table.clone();
+        self.occurrences = parsed.occurrence_allocator.clone();
+        let row = Rc::new(ParsedSource {
+            source: source.clone(),
+            result: parsed.parse_results[0].clone(),
+            module: parsed.module_inputs.front().cloned(),
+            lines: parsed.newline_indices[0].clone(),
+        });
+        self.files.insert(source.path.clone(), row.clone());
+        row
+    }
+
+    pub(super) fn compile(
+        &mut self,
+        sources: &[Rc<SourceFile>],
+        options: Rc<CompilePipelineOptions>,
+    ) -> Rc<ResolvedPipelineResult> {
+        crate::v1_rt::trace_mark("compile.frontend.begin".to_string());
+        for source in sources {
+            self.parse(source);
+        }
+        let rows = sources.iter().map(|s| &self.files[&s.path]);
+        let parsed = compile::FrontendAccum {
+            parse_results: Rc::new(rows.clone().map(|r| r.result.clone()).collect()),
+            module_inputs: Rc::new(rows.clone().filter_map(|r| r.module.clone()).collect()),
+            newline_indices: Rc::new(rows.map(|r| r.lines.clone()).collect()),
+            intern_table: self.symbols.clone(),
+            occurrence_allocator: self.occurrences.clone(),
+        };
+        compile::compile_frontend_with_options(
+            compile::front_end_from_parsed(Rc::new(parsed)),
+            options,
+        )
+    }
+}
+
 /// THE SAME LOOP FOR THE `.dag` COMPILE PIPELINE (emit-check, the hermetic fixture). The builder
 /// supplies its pool as two answers: whether it holds a module path, and that module's own closure.
 /// A refusal is not a second channel: its `GeneratedProviderUnavailable` diagnostics join the
@@ -138,7 +235,7 @@ pub(crate) fn compile_to_provider_fixed_point(
 ) -> Result<Rc<crate::v1_compiler_compile::ResolvedPipelineResult>, String> {
     compile_to_provider_fixed_point_with(
         sources,
-        crate::v1_compiler_compile::default_compile_pipeline_options(),
+        |sources| compile::compile_to_resolved(Rc::new(sources.iter().cloned().collect())),
         pool,
         closure_of,
         // Emit-check and the hermetic fixture hold their whole pool, so their closure step never
@@ -146,10 +243,12 @@ pub(crate) fn compile_to_provider_fixed_point(
         &|outside, _sources| {
             Err(format!(
                 "generated providers {outside:?} are outside a pool this builder holds whole"
-            ))
+            )
+            .into())
         },
     )
     .map(|(_, resolved)| resolved)
+    .map_err(ResolveFailure::into_message)
 }
 
 /// What a builder does with providers its pool holds but its index does not: it rebuilds the whole
@@ -158,14 +257,14 @@ pub(crate) type OutsideIndexRebuild<'a> =
     &'a dyn Fn(
         &[String],
         &[Rc<crate::v1_compiler_compile::SourceFile>],
-    ) -> Result<Vec<Rc<crate::v1_compiler_compile::SourceFile>>, String>;
+    ) -> Result<Vec<Rc<crate::v1_compiler_compile::SourceFile>>, ResolveFailure>;
 
 /// THE LOOP, WITH THE CALLER'S COMPILE OPTIONS AND ITS OWN ANSWER FOR A PROVIDER OUTSIDE ITS INDEX.
 /// Every iteration is a complete `.dag` compile over a closure that only grows; the result returned
 /// is the last iteration's, so the settled closure is resolved once and emission starts from it.
 pub(crate) fn compile_to_provider_fixed_point_with(
     sources: Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
-    options: Rc<crate::v1_compiler_compile::CompilePipelineOptions>,
+    mut resolve: impl FnMut(&[Rc<SourceFile>]) -> Rc<ResolvedPipelineResult>,
     pool: &dyn Fn(&str) -> PoolAnswer,
     closure_of: &dyn Fn(
         &str,
@@ -177,15 +276,12 @@ pub(crate) fn compile_to_provider_fixed_point_with(
         Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
         Rc<crate::v1_compiler_compile::ResolvedPipelineResult>,
     ),
-    String,
+    ResolveFailure,
 > {
     let mut sources = sources;
     loop {
         let shadow = super::materialization_shadow::begin(&sources)?;
-        let resolved = crate::v1_compiler_compile::compile_to_resolved_with_options(
-            Rc::new(sources.clone().into()),
-            options.clone(),
-        );
+        let resolved = resolve(&sources);
         if let Some(shadow) = shadow {
             super::materialization_shadow::observe(
                 shadow,
@@ -345,6 +441,49 @@ mod tests {
     use crate::std_generated_provider::{GeneratedProviderCause, GeneratedProviderSite};
     use crate::v1_compiler_compile::{ResolvedPipelineResult, SourceFile};
     use crate::v1_std_core::CompilerDiagnostic;
+
+    #[test]
+    fn batch_parses_shared_files_once_and_resolves_only_the_current_sources() {
+        let file = |name: &str, body: &str| {
+            Rc::new(SourceFile {
+                path: format!("{name}.dag"),
+                content: format!("module fx.{name}\n\n{body}\n"),
+            })
+        };
+        let shared = file("shared", "fn shared_value() -> Int { 1 }");
+        let broken = file("broken", "fn broken(");
+        let mut batch = BatchFrontend::default();
+        let options = compile::default_compile_pipeline_options();
+        let first = batch.compile(&[broken, shared.clone()], options.clone());
+        assert!(first
+            .diagnostics
+            .iter()
+            .any(|d| crate::v1_std_core::is_error_diagnostic(d.diagnostic.clone())));
+        let parsed = batch.files[&shared.path].result.clone();
+
+        let entry = file(
+            "entry",
+            "import fx.shared { shared_value }\nfn entry() -> Int { shared_value() }",
+        );
+        let sources = [shared.clone(), entry];
+        let next = batch.compile(&sources, options.clone());
+        assert!(Rc::ptr_eq(&parsed, &batch.files[&shared.path].result));
+        assert_eq!(
+            next.graph.as_ref().expect("entry resolves").modules.len(),
+            2
+        );
+        assert!(!next.source_indices.contains_key("broken.dag"));
+        let cold = compile::compile_to_resolved(Rc::new(sources.iter().cloned().collect()));
+        assert_eq!(next.diagnostics, cold.diagnostics);
+
+        let rewrite = file("shared", "fn shared_value() -> Int { \"wrong\" }");
+        let changed = batch.compile(&[rewrite], options);
+        assert!(!Rc::ptr_eq(&parsed, &batch.files[&shared.path].result));
+        assert!(changed
+            .diagnostics
+            .iter()
+            .any(|d| crate::v1_std_core::is_error_diagnostic(d.diagnostic.clone())));
+    }
 
     fn supplied(module_path: &str, decl_name: &str) -> ProviderDemands {
         let site = Rc::new(GeneratedProviderSite {

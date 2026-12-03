@@ -897,7 +897,7 @@ fn dry(w: WorldShape, records: List<FlashStepRecord>, image: NonEmptyStr) -> Lis
 
 test fn dry_bmc_step_renders_the_vendor_block_size() -> Bool {
   let lines = dry(w: shape(power_off: true), records: [], image: "/srv/fw/MtCollinsBmc0_45_3.hpm")
-  any(lines, l => l == "ipmitool -I lanplus -H mtcollins1-bmc -U admin -f /run/bmc.pw -z 30000 hpm upgrade /srv/fw/MtCollinsBmc0_45_3.hpm force")
+  any(lines, l => l == "ipmitool -I lanplus -R 1 -N 1 -H mtcollins1-bmc -U admin -f /run/bmc.pw -z 30000 hpm upgrade /srv/fw/MtCollinsBmc0_45_3.hpm force")
     && !any(lines, l => contains(l, "raw 0x3c"))
 }
 
@@ -906,7 +906,7 @@ test fn dry_bmc_step_renders_the_vendor_block_size() -> Bool {
 test fn dry_scp_step_renders_no_bank_select() -> Bool {
   let lines = dry(w: shape(power_off: true), records: [bmc_good(), step_good(t: HostBios, r: mt_collins_bios_0acod014_hpm)], image: "/srv/fw/altra_scp_signed_2.10.20230126.hpm")
   length(lines) == 2
-    && any(lines, l => l == "ipmitool -I lanplus -H mtcollins1-bmc -U admin -f /run/bmc.pw -z 8196 hpm upgrade /srv/fw/altra_scp_signed_2.10.20230126.hpm force")
+    && any(lines, l => l == "ipmitool -I lanplus -R 1 -N 1 -H mtcollins1-bmc -U admin -f /run/bmc.pw -z 8196 hpm upgrade /srv/fw/altra_scp_signed_2.10.20230126.hpm force")
     && !any(lines, l => contains(l, "hpm check"))
     && !any(lines, l => contains(l, "raw 0x3c"))
 }
@@ -914,7 +914,7 @@ test fn dry_scp_step_renders_no_bank_select() -> Bool {
 // The MB CPLD step renders its observed (downstream) 30000-byte block.
 test fn dry_cpld_step_renders_the_observed_block_size() -> Bool {
   let lines = dry(w: shape(power_off: true), records: [bmc_good(), step_good(t: HostBios, r: mt_collins_bios_0acod014_hpm), step_good(t: ScpFirmware, r: mt_collins_scp_2_10_hpm)], image: "/srv/fw/cpld.hpm")
-  any(lines, l => l == "ipmitool -I lanplus -H mtcollins1-bmc -U admin -f /run/bmc.pw -z 30000 hpm upgrade /srv/fw/cpld.hpm force")
+  any(lines, l => l == "ipmitool -I lanplus -R 1 -N 1 -H mtcollins1-bmc -U admin -f /run/bmc.pw -z 30000 hpm upgrade /srv/fw/cpld.hpm force")
 }
 
 test fn dry_realization_renders_nothing_when_refused() -> Bool {

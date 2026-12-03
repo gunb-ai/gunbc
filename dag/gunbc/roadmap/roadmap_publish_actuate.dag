@@ -5,15 +5,11 @@ import std.algebra { trim }
 import extdeps.git
 import extdeps.git {
   git_dir_fetch_source_grant, git_local_fetch_upload_pack_command, git_isolated_home_netrc_path,
-  git_dir_path_from_gitfile, resolve_git_dir_pointer, git_non_bare_git_dir_name,
 }
 import extdeps.git.plumbing { GitWorktreeAt, GitDirectoryAt }
 import extdeps.github.pulls
 import extdeps.github.github { github_https_host, github_installation_token_git_login }
 import extdeps.shell
-import extdeps.filesystem.filesystem_io {
-  Filesystem, filesystem_read_outcome, FilesystemReadSucceeded, FilesystemReadRefused,
-}
 import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestRefusal, RestStatusRefused, RestTransportRefused, RestCredentialRefused, rest_credential_refusal_cause, RestBodyUndecodable }
 import gunbc.roadmap.roadmap_publish { PublicationReceiptOutcome, ReceiptBound }
 import gunbc.auth.netrc_binding {
@@ -55,10 +51,6 @@ type CapturedShaPush
 type CapturedShaStage
   = CapturedShaStaged
   | CapturedShaStageRefused { exit_code: Int, stderr: String }
-
-type PublicationGitDir
-  = PublicationGitDirResolved { git_dir: NonEmptyStr }
-  | PublicationGitDirRefused { stderr: String }
 
 fn attempt_branch_refspec(branch: NonEmptyStr) -> String {
   join([branch as String, ":refs/heads/", branch as String], "")
@@ -123,27 +115,6 @@ fn refuse_captured_push_after_home_cleanup(home: FilePath, exit_code: Int, stder
   )
 }
 
-fn publication_source_git_dir(source_worktree: FilePath) -> PublicationGitDir {
-  let marker = join([source_worktree as String, "/", git_non_bare_git_dir_name], "") as FilePath
-  if shell.Test.IsDirectory(path: marker).is_directory {
-    PublicationGitDirResolved { git_dir: marker as String as NonEmptyStr }
-  } else if !shell.Test.IsFile(path: marker).is_file {
-    PublicationGitDirRefused { stderr: "the worktree has neither a .git directory nor a gitdir file" }
-  } else {
-    let read = Filesystem.Read(path: marker)
-    match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-      FilesystemReadRefused { error } =>
-        PublicationGitDirRefused { stderr: join(["the worktree .git file could not be read: ", error], "") }
-      FilesystemReadSucceeded { content } =>
-        match git_dir_path_from_gitfile(contents: content) {
-          Absent => PublicationGitDirRefused { stderr: "the worktree .git file is not a gitdir pointer" }
-          Present { value: pointer } =>
-            PublicationGitDirResolved { git_dir: resolve_git_dir_pointer(worktree: source_worktree, pointer: pointer) }
-        }
-    }
-  }
-}
-
 fn ensure_publication_bare_mirror(mirror: FilePath) -> CapturedShaStage {
   let init = git.Plumbing.InitBareAt(address: GitWorktreeAt { path: mirror }, path: mirror)
   if init.exit_code != 0 {
@@ -153,36 +124,37 @@ fn ensure_publication_bare_mirror(mirror: FilePath) -> CapturedShaStage {
   }
 }
 
+// THE SOURCE IS A GIT DIRECTORY THE CALLER DERIVED, never a path a request named. The publication helper
+// stages from its own instance's declared repository (gunbc.roadmap.roadmap_publication_helper
+// publication_helper_source_git_dir); an attempt's or integration's branch lives in that repository's common
+// object and ref stores, so the candidate is fetched by its SHA from there. Git protocol v2's upload-pack
+// serves any object the repository holds, so no ref need point at it.
 fn stage_captured_candidate_sha(
-  source_worktree: FilePath,
+  source_git_dir: NonEmptyStr,
   mirror: FilePath,
   expected_head: CommitSha,
 ) -> CapturedShaStage {
-  match publication_source_git_dir(source_worktree: source_worktree) {
-    PublicationGitDirRefused { stderr } => CapturedShaStageRefused { exit_code: 128, stderr: stderr }
-    PublicationGitDirResolved { git_dir } =>
-      match ensure_publication_bare_mirror(mirror: mirror) {
-        CapturedShaStageRefused { exit_code, stderr } => CapturedShaStageRefused { exit_code: exit_code, stderr: stderr }
-        CapturedShaStaged =>
-          let fetched = git.Core.FetchForcedRefInRepoTrustingSource(
-            repo: mirror,
-            remote: git_dir as String,
-            refspec: expected_head as String,
-            upload_pack: git_local_fetch_upload_pack_command(grant: git_dir_fetch_source_grant(git_dir: git_dir)),
-          )
-          if fetched.exit_code != 0 {
-            CapturedShaStageRefused { exit_code: fetched.exit_code, stderr: fetched.stderr }
-          } else {
-            let present = git.Plumbing.CatFileExists(
-              address: GitDirectoryAt { path: mirror, run_in: mirror },
-              object: expected_head as String,
-            )
-            if present.exit_code != 0 {
-              CapturedShaStageRefused { exit_code: present.exit_code, stderr: present.stderr }
-            } else {
-              CapturedShaStaged
-            }
-          }
+  match ensure_publication_bare_mirror(mirror: mirror) {
+    CapturedShaStageRefused { exit_code, stderr } => CapturedShaStageRefused { exit_code: exit_code, stderr: stderr }
+    CapturedShaStaged =>
+      let fetched = git.Core.FetchForcedRefInRepoTrustingSource(
+        repo: mirror,
+        remote: source_git_dir as String,
+        refspec: expected_head as String,
+        upload_pack: git_local_fetch_upload_pack_command(grant: git_dir_fetch_source_grant(git_dir: source_git_dir)),
+      )
+      if fetched.exit_code != 0 {
+        CapturedShaStageRefused { exit_code: fetched.exit_code, stderr: fetched.stderr }
+      } else {
+        let present = git.Plumbing.CatFileExists(
+          address: GitDirectoryAt { path: mirror, run_in: mirror },
+          object: expected_head as String,
+        )
+        if present.exit_code != 0 {
+          CapturedShaStageRefused { exit_code: present.exit_code, stderr: present.stderr }
+        } else {
+          CapturedShaStaged
+        }
       }
   }
 }

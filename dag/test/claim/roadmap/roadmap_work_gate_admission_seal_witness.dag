@@ -1,0 +1,33 @@
+module test.claim.roadmap.roadmap_work_gate_admission_seal_witness
+
+import std.types { Bool, Int, String }
+import gunbc.compile_census_probe { blocking_subject_census, total_blocking_census, census_verdict, census_delta_verdict, census_exit }
+import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
+import std.process { ProcessExit }
+
+// THE SEALED ADMISSION (gunbc.roadmap.roadmap_work_gate_read AdmittedAttemptStep, sole_constructor). Every attempt
+// step requires one, and only the gate's own module constructs one after work_gate passed, so a step cannot be
+// reached without the gate having been asked. The RED hands the compiler a module outside the defining file that
+// spells the record literal and asserts exactly one SoleConstructorViolation on it; the GREEN is the lawful route,
+// a module over the same imports that asks the gate for an admission, which draws no violation on the seal. The
+// pair is also judged as a pair: the forged module's blocking total exceeds the lawful one's by exactly that one
+// violation, so the literal is the only difference the compiler refuses (the closure's own standing cancels).
+
+data lawful_admission_source: String = "module probe_work_gate_admission_lawful\nimport std.types { NonEmptyStr, String, Bool }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.roadmap.roadmap_spawn_mode { WorkStart, Discovery }\nimport gunbc.roadmap.roadmap_work_gate_read { AdmittedAttemptStep, AttemptStepAdmission, AttemptStepAdmitted, AttemptStepWithheld, work_gate_admit_automatic_step }\nfn f(i: HostDashboardInstance) -> Bool {\n  match work_gate_admit_automatic_step(instance: i, node_id: \"n\", attempt_key: \"k\") {\n    AttemptStepAdmitted { admitted: _ } => true\n    AttemptStepWithheld { withheld: _ } => false\n  }\n}\n"
+data forged_admission_source: String = "module probe_work_gate_admission_forged\nimport std.types { NonEmptyStr, String, Bool }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.roadmap.roadmap_spawn_mode { WorkStart, Discovery }\nimport gunbc.roadmap.roadmap_work_gate_read { AdmittedAttemptStep, AttemptStepAdmission, AttemptStepAdmitted, AttemptStepWithheld, work_gate_admit_automatic_step }\nfn f() -> AdmittedAttemptStep {\n  AdmittedAttemptStep { instance_id: \"i\" as NonEmptyStr, node_id: \"n\" as NonEmptyStr, attempt_key: \"k\" as NonEmptyStr, work: Discovery }\n}\n"
+
+fn seal_violations(source: String) -> CompileDiagnosticCensus {
+  blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: "AdmittedAttemptStep")
+}
+
+test fn an_admission_asked_of_the_gate_draws_no_seal_violation() -> ProcessExit {
+  census_exit(census_verdict(census: seal_violations(source: lawful_admission_source), holds: fn(n) { n == 0 }))
+}
+
+test fn the_forged_literal_is_the_only_blocking_difference() -> ProcessExit {
+  census_exit(census_delta_verdict(red: total_blocking_census(source: forged_admission_source), control: total_blocking_census(source: lawful_admission_source), holds: fn(n) { n == 1 }))
+}
+
+test fn a_forged_admission_literal_is_refused_at_compile() -> ProcessExit {
+  census_exit(census_verdict(census: seal_violations(source: forged_admission_source), holds: fn(n) { n == 1 }))
+}

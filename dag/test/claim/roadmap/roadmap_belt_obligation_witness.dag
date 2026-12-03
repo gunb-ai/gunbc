@@ -1,7 +1,7 @@
 module test.claim.roadmap.roadmap_belt_obligation_witness
 
 import std.optional { Present, Absent }
-import std.types { Bool, String, List, NonEmptyStr }
+import std.types { Bool, String, List, NonEmptyStr, Int }
 import gunbc.roadmap.roadmap_workflow_stage {
   WorkflowSegment, WorkflowSegmentKind, WorkflowSegmentState,
   SubmissionWorkflowSegment, VerificationWorkflowSegment, PublicationWorkflowSegment, ReviewWorkflowSegment, GoalAuditWorkflowSegment,
@@ -17,7 +17,16 @@ import gunbc.roadmap.roadmap_belt_obligation {
 }
 import gunbc.roadmap.roadmap_belt_actuate {
   belt_obligation_hold_decision, BeltObligationMayStart, BeltObligationIsHeld, BeltObligationHoldUnread,
+  belt_prior_attempt_recovery_from_exact,
 }
+import gunbc.roadmap.roadmap_provider_events { parse_codex_jsonl, provider_execution_state }
+import gunbc.roadmap.roadmap_workflow_progress { provider_execution_with_session_standing }
+import gunbc.worker_lifecycle { WorkerProcessExited }
+import gunbc.harness.harness_session_recovery {
+  session_event_request_pending, session_event_request_redelivered, PendingUpstreamBusy, SessionValidated, session_recovery_of_stream,
+  SessionRecovery, SessionRecoveryNone, SessionRecoveryRequestPending,
+}
+import extdeps.filesystem.filesystem_io { FilesystemExactPathRead }
 import gunbc.roadmap.roadmap_dispatch_actuator { AttemptUnitActive, AttemptUnitAbsent, AttemptUnitFinished, AttemptUnitUnreadable }
 import gunbc.live_deploy.emit { live_deploy_belt_exit_path_unit_file, live_deploy_belt_exit_drain_service_unit_file }
 import gunbc.live_deploy.spec { deployment_belt_exit_drain_service_unit_name, deployment_owned_steps, DeploymentArtifactStep }
@@ -150,4 +159,61 @@ fn spool_witness_dir(kind: SpoolKind, instance_root: String, role: SpoolRole) ->
     Present { value: d } => d
     Absent => "<the spool declares no directory for this role>"
   }
+}
+
+// A RE-DELIVERED ROUND THAT COMPLETED OWES ITS CAPTURE, AND THE CONTINUATION DOES NOT RESUME IT AGAIN
+// (srv1 lab, 2026-11-30: four workers hit a 429, were re-delivered by #17305 + #17320, completed with exit
+// 0, and every attempt obligation then recorded `steps: []`). The route asserted is the production one:
+// the stream's text through parse_codex_jsonl and provider_execution_state, reconciled with the exited
+// worker process exactly as the workflow progress reads it, into belt_attempt_outstanding; and the same
+// text through belt_prior_attempt_recovery_from_exact, the reader the continuation decides on. The lines
+// come from the real harness writers in the lab stream's order (started, work, request_pending at round
+// 46, request_redelivered, work, completed). RED before the provider reader admitted every
+// session-lifecycle type: the stream refused at turn.request_pending, so the provider never read terminal
+// and capture was not owed.
+fn lab_redelivered_stream_lines(completed: Bool) -> List<String> {
+  let opened = [
+    "{\"type\":\"turn.started\"}",
+    "{\"type\":\"item.started\",\"item\":{\"type\":\"command_execution\"}}",
+    "{\"type\":\"item.completed\",\"item\":{\"type\":\"command_execution\"}}",
+    session_event_request_pending(round: 46, cause: PendingUpstreamBusy, since: 1795993189, validation: SessionValidated),
+    session_event_request_redelivered(ordinal: 1, round: 46, at: 1796041279),
+    "{\"type\":\"item.started\",\"item\":{\"type\":\"command_execution\"}}",
+    "{\"type\":\"item.completed\",\"item\":{\"type\":\"command_execution\"}}",
+  ]
+  if completed { concat(opened, ["{\"type\":\"turn.completed\"}"]) } else { opened }
+}
+
+fn lab_stream_text(completed: Bool) -> String {
+  concat(join(lab_redelivered_stream_lines(completed: completed), "\n"), "\n")
+}
+
+fn lab_stream_outstanding(completed: Bool, exit_code: Int) -> String {
+  let text = lab_stream_text(completed: completed)
+  let provider = provider_execution_with_session_standing(
+    parsed: provider_execution_state(parsed: parse_codex_jsonl(text: text)),
+    recovery: session_recovery_of_stream(content: text),
+    process: WorkerProcessExited { exit_code: exit_code, last_command: "" },
+  )
+  keys(kinds: belt_attempt_outstanding(provider: provider, segments: segments(submission: WorkflowSegmentPending, verification: WorkflowSegmentPending, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
+}
+
+test fn a_redelivered_round_that_completed_owes_its_capture_and_is_not_resumed() -> Bool {
+  let recovery = belt_prior_attempt_recovery_from_exact(exact: FilesystemExactPathRead { path: "provider-events.jsonl", content: lab_stream_text(completed: true) })
+  lab_stream_outstanding(completed: true, exit_code: 0) == "capture" && (match recovery {
+    SessionRecoveryNone => true
+    _ => false
+  })
+}
+
+// THE CONTROL: the same stream without its terminal event still stands pending (the continuation re-delivers
+// it) and owes no capture, whether the worker took its refusal exit (1, as the lab's pending workers did:
+// ...+worker+71564acc...+exit-code+exited+1) or exited 0. RED once the lifecycle lines became readable and
+// the exit was read alone: exit 1 over a non-terminal stream read ProviderFailed, which owes capture.
+test fn a_pending_round_without_a_completion_owes_nothing_and_stays_pending() -> Bool {
+  let recovery = belt_prior_attempt_recovery_from_exact(exact: FilesystemExactPathRead { path: "provider-events.jsonl", content: lab_stream_text(completed: false) })
+  lab_stream_outstanding(completed: false, exit_code: 1) == "" && lab_stream_outstanding(completed: false, exit_code: 0) == "" && (match recovery {
+    SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: n, wakes_made: _, last_delivery_at: _, resumable: r, interrupted_calls: _, resume_round: round } => n == 1 && r && round == 46
+    _ => false
+  })
 }

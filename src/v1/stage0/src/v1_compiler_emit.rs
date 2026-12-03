@@ -178,12 +178,13 @@ pub use crate::v1_std_core::{
     match_arm_nodes, match_scrutinee, method_arg_nodes, method_receiver, module_imports,
     module_items, operation_modifier_name, param_node_default_value, param_node_name_at,
     param_node_type_expr, qualified_last_segment, record_lit_type_name_at, return_value,
-    slice_base, slice_end, slice_start, transport_base_path, transport_has_auth, transport_verb,
-    tuple_type_name, unaryop_operand, undeclared_transport_node, with_required_cardinality,
-    CallSemantics, CallTargetIdentity, Cardinality, CompilerDiagnostic, Connective,
-    DeclaredCallableIdentity, DeclaredFuncSig, ErrorNode, ExprData, FieldAccessStyle, FieldSummary,
-    InferredNode, MatchPattern, MethodSemantics, NewlineIndex, Node, ParsedModuleItemKind,
-    StringPart, TextFile, TransportKind, UnaryOpKind, VarBindingKind,
+    slice_base, slice_end, slice_start, transport_base_path, transport_has_auth,
+    transport_stdin_file, transport_verb, tuple_type_name, unaryop_operand,
+    undeclared_transport_node, with_required_cardinality, CallSemantics, CallTargetIdentity,
+    Cardinality, CompilerDiagnostic, Connective, DeclaredCallableIdentity, DeclaredFuncSig,
+    ErrorNode, ExprData, FieldAccessStyle, FieldSummary, InferredNode, MatchPattern,
+    MethodSemantics, NewlineIndex, Node, ParsedModuleItemKind, StringPart, TextFile, TransportKind,
+    UnaryOpKind, VarBindingKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -2525,6 +2526,9 @@ pub enum FileVerb {
     FileRead,
     FileWrite,
     FileWriteBytes,
+    FileStageStdin,
+    FileAcquireStage,
+    FileReleaseStage,
     FileWriteOwnerOnly,
     FileWriteCreateNew,
     FileWriteCreateNewWithMode,
@@ -2633,25 +2637,39 @@ pub fn bind_file_verb(
 ) -> FileVerb {
     match file_transport_declared_verb(t, source_indices.clone()) {
         Some(v) => {
-            if (v.clone() == file_transport_verb_delete()) {
-                FileVerb::FileDelete
+            if (v.clone() == file_transport_verb_acquire_stage()) {
+                FileVerb::FileAcquireStage
             } else {
-                if (v.clone() == file_transport_verb_list()) {
-                    FileVerb::FileList
+                if (v.clone() == file_transport_verb_release_stage()) {
+                    FileVerb::FileReleaseStage
                 } else {
-                    if (v.clone() == file_transport_verb_write_create_new()) {
-                        FileVerb::FileWriteCreateNew
+                    if (v.clone() == file_transport_verb_stage_stdin()) {
+                        FileVerb::FileStageStdin
                     } else {
-                        if (v.clone() == file_transport_verb_write_create_new_with_mode()) {
-                            FileVerb::FileWriteCreateNewWithMode
+                        if (v.clone() == file_transport_verb_delete()) {
+                            FileVerb::FileDelete
                         } else {
-                            if (v.clone() == file_transport_verb_link_create_new()) {
-                                FileVerb::FileLinkCreateNew
+                            if (v.clone() == file_transport_verb_list()) {
+                                FileVerb::FileList
                             } else {
-                                if (v.clone() == file_transport_verb_write_bytes()) {
-                                    FileVerb::FileWriteBytes
+                                if (v.clone() == file_transport_verb_write_create_new()) {
+                                    FileVerb::FileWriteCreateNew
                                 } else {
-                                    FileVerb::FileWriteOwnerOnly
+                                    if (v.clone()
+                                        == file_transport_verb_write_create_new_with_mode())
+                                    {
+                                        FileVerb::FileWriteCreateNewWithMode
+                                    } else {
+                                        if (v.clone() == file_transport_verb_link_create_new()) {
+                                            FileVerb::FileLinkCreateNew
+                                        } else {
+                                            if (v.clone() == file_transport_verb_write_bytes()) {
+                                                FileVerb::FileWriteBytes
+                                            } else {
+                                                FileVerb::FileWriteOwnerOnly
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -5652,6 +5670,7 @@ pub enum FileEmissionRefusal {
     FileWriteMissingContentInput { verb: String },
     FileWriteMissingModeInput { verb: String },
     FileLinkMissingSourceInput { verb: String },
+    FileStageMissingBounds,
     FileOutputKeyNotModeled { key: String },
     FileOutputShapeNotModeled,
 }
@@ -5663,10 +5682,38 @@ pub fn file_emission_refusal_fact(refusal: Rc<FileEmissionRefusal>) -> String {
     FileEmissionRefusal::FilePathNotStaticallyRenderable => "the file transport `path:` must be a string literal or a string interpolation over the operation inputs; no other expression shape has a rendering".to_string(),
     FileEmissionRefusal::FileWriteMissingContentInput { verb: v, .. } => v1_rt::concat(v1_rt::concat("file transport verb '".to_string(), v.clone()), "' writes a payload, and the operation declares no `content` input to write -- the payload is an input to the operation, never a value the emitter may invent".to_string()),
     FileEmissionRefusal::FileWriteMissingModeInput { verb: v, .. } => v1_rt::concat(v1_rt::concat("file transport verb '".to_string(), v.clone()), "' publishes with a declared mode, and the operation declares no `mode` input -- the mode is the caller's modeled fact, never a value the emitter may invent".to_string()),
+    FileEmissionRefusal::FileStageMissingBounds => "bounded stdin staging requires a byte limit and an absolute host deadline in seconds".to_string(),
     FileEmissionRefusal::FileLinkMissingSourceInput { verb: v, .. } => v1_rt::concat(v1_rt::concat("file transport verb '".to_string(), v.clone()), "' links an existing file under a new name, and the operation declares no `source` input -- the file being linked is an input to the operation, never a path the emitter may invent".to_string()),
     FileEmissionRefusal::FileOutputKeyNotModeled { key: k, .. } => v1_rt::concat(v1_rt::concat("file transport output key '".to_string(), k.clone()), "' has no modeled channel -- the modeled channels are write_success, read_success, delete_success, list_success, success, bytes_written, bytes, byte_count, path, error, content and entries".to_string()),
     FileEmissionRefusal::FileOutputShapeNotModeled => "the file transport operation's declared output must be a product of named fields; the emitted realization answers per FIELD, so a return shape with no fields to answer for has no rendering".to_string(),
 }
+}
+
+pub fn file_transport_verb_acquire_stage() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "acquire_stage".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn file_transport_verb_release_stage() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "release_stage".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn file_transport_verb_stage_stdin() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "stage_stdin".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
 }
 
 pub fn file_transport_verb_delete() -> String {
@@ -5910,8 +5957,10 @@ pub fn file_emission_verb_refusal(
 ) -> Option<Rc<FileEmissionRefusal>> {
     match verb.clone() {
         Some(v) => {
-            if ((v.clone() == file_transport_verb_delete())
+            if ((((v.clone() == file_transport_verb_delete())
                 || (v.clone() == file_transport_verb_list()))
+                || (v.clone() == file_transport_verb_acquire_stage()))
+                || (v.clone() == file_transport_verb_release_stage()))
             {
                 std::option::Option::None
             } else {
@@ -5927,44 +5976,64 @@ pub fn file_emission_verb_refusal(
                         }))
                     }
                 } else {
-                    if (v.clone() == file_transport_verb_link_create_new()) {
-                        if file_operation_has_input(
+                    if (v.clone() == file_transport_verb_stage_stdin()) {
+                        if (file_operation_has_input(
                             op_node.clone(),
-                            "source".to_string(),
+                            "limit".to_string(),
                             source_indices.clone(),
-                        ) {
+                        ) && file_operation_has_input(
+                            op_node.clone(),
+                            "deadline_epoch_s".to_string(),
+                            source_indices.clone(),
+                        )) {
                             std::option::Option::None
                         } else {
-                            Some(Rc::new(FileEmissionRefusal::FileLinkMissingSourceInput {
-                                verb: v.clone(),
-                            }))
+                            Some(Rc::new(FileEmissionRefusal::FileStageMissingBounds))
                         }
                     } else {
-                        if (v.clone() == file_transport_verb_write_create_new_with_mode()) {
-                            if !file_operation_has_content_input(
+                        if (v.clone() == file_transport_verb_link_create_new()) {
+                            if file_operation_has_input(
                                 op_node.clone(),
+                                "source".to_string(),
                                 source_indices.clone(),
                             ) {
-                                Some(Rc::new(FileEmissionRefusal::FileWriteMissingContentInput {
+                                std::option::Option::None
+                            } else {
+                                Some(Rc::new(FileEmissionRefusal::FileLinkMissingSourceInput {
                                     verb: v.clone(),
                                 }))
-                            } else {
-                                if !file_operation_has_input(
-                                    op_node.clone(),
-                                    "mode".to_string(),
-                                    source_indices.clone(),
-                                ) {
-                                    Some(Rc::new(FileEmissionRefusal::FileWriteMissingModeInput {
-                                        verb: v.clone(),
-                                    }))
-                                } else {
-                                    std::option::Option::None
-                                }
                             }
                         } else {
-                            Some(Rc::new(FileEmissionRefusal::FileVerbNotModeled {
-                                verb: v.clone(),
-                            }))
+                            if (v.clone() == file_transport_verb_write_create_new_with_mode()) {
+                                if !file_operation_has_content_input(
+                                    op_node.clone(),
+                                    source_indices.clone(),
+                                ) {
+                                    Some(Rc::new(
+                                        FileEmissionRefusal::FileWriteMissingContentInput {
+                                            verb: v.clone(),
+                                        },
+                                    ))
+                                } else {
+                                    if !file_operation_has_input(
+                                        op_node.clone(),
+                                        "mode".to_string(),
+                                        source_indices.clone(),
+                                    ) {
+                                        Some(Rc::new(
+                                            FileEmissionRefusal::FileWriteMissingModeInput {
+                                                verb: v.clone(),
+                                            },
+                                        ))
+                                    } else {
+                                        std::option::Option::None
+                                    }
+                                }
+                            } else {
+                                Some(Rc::new(FileEmissionRefusal::FileVerbNotModeled {
+                                    verb: v.clone(),
+                                }))
+                            }
                         }
                     }
                 }
@@ -6252,11 +6321,22 @@ pub fn unmodeled_shell_transport_operation_diagnostics(
             let t = effective_operation_transport(op_node.clone(), fallback.clone());
 match crate::v1_std_core::classify_transport(t.clone(), si.clone()) {
     Some(TransportKind::ShellTransport) => {
-                let output_diags = Rc::new({ let mut __result = Vec::new(); for ch in shell_output_channel_fields(op_node.clone()).iter().cloned() { __result.extend((*match shell_result_channel_of_key(shell_output_channel_of_field(ch.clone(), si.clone())) {
-    std::option::Option::None => if !shell_field_authors_from_key(ch.clone(), si.clone()) {
-                    Rc::new(vec![])
-                } else {
+                let output_diags = if (!target_is_rust(target.clone()) && (crate::v1_std_core::transport_stdin_file(t.clone(), si.clone()) != std::option::Option::None)) {
                     Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TransportEmissionNotModeled {
+    transport_kind: "shell".to_string(),
+    service: service_name.clone(),
+    operation: crate::v1_compiler_infer_env::authored_name(env.clone(), op_node.clone()),
+    declaring_module: module_name.clone(),
+    target: render_target_name(target.clone()),
+    missing_realization_fact: "this target cannot supply a staged file as process stdin".to_string(),
+    span: t.span.clone(),
+}), module_name.clone())])
+                } else {
+                    Rc::new({ let mut __result = Vec::new(); for ch in shell_output_channel_fields(op_node.clone()).iter().cloned() { __result.extend((*match shell_result_channel_of_key(shell_output_channel_of_field(ch.clone(), si.clone())) {
+    std::option::Option::None => if !shell_field_authors_from_key(ch.clone(), si.clone()) {
+                        Rc::new(vec![])
+                    } else {
+                        Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TransportEmissionNotModeled {
     transport_kind: "shell".to_string(),
     service: service_name.clone(),
     operation: crate::v1_compiler_infer_env::authored_name(env.clone(), op_node.clone()),
@@ -6267,9 +6347,9 @@ match crate::v1_std_core::classify_transport(t.clone(), si.clone()) {
 })),
     span: ch.span.clone(),
 }), module_name.clone())])
-                },
+                    },
     Some(c) => if ((shell_channel_is_capture_accounting(c.clone()) && target_is_rust(target.clone())) && !operation_declares_required_stderr_capture_policy(op_node.clone(), env.clone())) {
-                    Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TransportEmissionNotModeled {
+                        Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TransportEmissionNotModeled {
     transport_kind: "shell".to_string(),
     service: service_name.clone(),
     operation: crate::v1_compiler_infer_env::authored_name(env.clone(), op_node.clone()),
@@ -6280,11 +6360,11 @@ match crate::v1_std_core::classify_transport(t.clone(), si.clone()) {
 })),
     span: ch.span.clone(),
 }), module_name.clone())])
-                } else {
-                    if shell_channel_realized_by_target(c.clone(), target.clone()) {
-                        Rc::new(vec![])
                     } else {
-                        Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TransportEmissionNotModeled {
+                        if shell_channel_realized_by_target(c.clone(), target.clone()) {
+                            Rc::new(vec![])
+                        } else {
+                            Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TransportEmissionNotModeled {
     transport_kind: "shell".to_string(),
     service: service_name.clone(),
     operation: crate::v1_compiler_infer_env::authored_name(env.clone(), op_node.clone()),
@@ -6296,9 +6376,10 @@ match crate::v1_std_core::classify_transport(t.clone(), si.clone()) {
 })),
     span: ch.span.clone(),
 }), module_name.clone())])
-                    }
-                },
-}).iter().cloned()); } __result });
+                        }
+                    },
+}).iter().cloned()); } __result })
+                };
 v1_rt::concat(shell_argv_expression_diagnostics(t.clone(), op_node.clone(), env.clone(), module_name.clone(), service_name.clone(), target.clone()), output_diags.clone())
 },
     _ => Rc::new(vec![]),
@@ -9504,6 +9585,12 @@ pub struct FileRead;
 pub struct FileWrite;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FileWriteBytes;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FileStageStdin;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FileAcquireStage;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FileReleaseStage;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FileWriteOwnerOnly;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

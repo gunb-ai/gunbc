@@ -1,0 +1,24 @@
+module test.claim.srv3.srv3_nbd_boot_override_witness
+
+import std.types { Bool, String }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.process { ExitFailure }
+import gunbc.srv3.srv3_nbd_boot_override { srv3_nbd_boot_from_approval }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+fn input_refuses(approval_id: String, deadline: String, expected: String) -> Bool {
+  match srv3_nbd_boot_from_approval(approval_id: approval_id, approval_deadline: deadline) {
+    ExitFailure { reason } => reason == expected
+    _ => false
+  }
+}
+
+test fn the_controller_override_refuses_an_unsafe_approval_id_before_lookup() -> Bool {
+  input_refuses(approval_id: "../other", deadline: "2026-12-03T00:00:00Z", expected: "the approval identity must be a single unreserved request segment")
+    && input_refuses(approval_id: "record?other", deadline: "2026-12-03T00:00:00Z", expected: "the approval identity must be a single unreserved request segment")
+}
+
+test fn the_controller_override_refuses_an_invalid_approval_deadline_before_lookup() -> Bool {
+  input_refuses(approval_id: "fixture", deadline: "tomorrow", expected: "the approval deadline must be a canonical UTC instant")
+}

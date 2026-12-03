@@ -5,19 +5,26 @@ module test.claim.compute.work_source_identity_witness
 // the provider's git listing (ls-files --cached --others --exclude-standard) yields the file set; that
 // route is the provider's wet run. The pure half is the identity rule both adapters share.
 
-import extdeps.crypto.hash { sha256_digest }
+import extdeps.crypto.hash { sha256_digest, sha512_digest }
 import std.algebra { string_contains }
 import std.types { String, Bool, NonEmptyStr, List }
 import std.optional { Optional, Present, Absent }
-import product.fabric.work { SourceManifestRef }
+import std.content_hash { ContentHash, Sha256Digest, Sha256Family, as_content_hash_structural, content_hash_atom, content_hash_family, sha256_digest_wire_form, sha256_hex_digest }
+import std.judgment_contract { IdentityComponent, IdentityDigest, IdentityText, IdentityUpstreamObject, identity_digest_component }
+import std.materialization_provider {
+  ComputeWorkRequest, ComponentAdmitted, ComponentRefused, ComponentStructuralFingerprintRefused, EvaluationIdentityComponentRow,
+  evaluation_identity_subject_ref, identity_component_persistent_standing, request_judgment_contract,
+}
 import extdeps.git.object_store { git_null_sha1_object_id }
+import extdeps.languages.json.emit { JsonString }
+import extdeps.languages.json.parse { json_object_unique_member, JsonMemberFound }
 import gunbc.compute.work_request {
-  WorkSubject, GitTreeProvenance, WorktreeProvenance, work_default_build, work_declared_source, work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused,
+  SourceProvenance, WorkSubject, GitTreeProvenance, WorktreeProvenance, work_default_build, work_declared_source, work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused,
   WorkToolchainRequirement, WorkToolchainIdentity, WorkTarget, TargetDeclared, TargetIsExecutingHost, work_target_triple, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, AdmittedToolchain,
+  WorkCancelled, work_outcome_json,
 }
-import gunbc.fabric.fabric_source_snapshot {
-  SnapshotSourceFile, SnapshotIdentity, SnapshotIdentified, SnapshotIdentityRefused, snapshot_manifest_identity, source_manifest_ref,
-}
+import gunbc.compute.work_provider_local { SourceDigested, SourceDigestRefused, compute_shared_os_isolation, compute_source_digest }
+import gunbc.fabric.fabric_source_snapshot { DeclaredRootsComposition, SnapshotSourceFile, SourceComposition }
 import test.claim.compute.work_request_witness { key_with, tc_default, tc }
 
 // A file is its digest: the 64-hex digest is supplied, standing for the sha256 of the file's bytes.
@@ -44,23 +51,38 @@ fn clean_files() -> List<SnapshotSourceFile> {
   [file(directory: "dag", name: "a.dag", content: "module a"), file(directory: "src", name: "main.rs", content: "fn main() {}"), file(directory: ".", name: "Cargo.toml", content: "[package]")]
 }
 
-fn manifest_of(files: List<SnapshotSourceFile>) -> String {
-  match snapshot_manifest_identity(composition: work_declared_source, files: files) {
-    SnapshotIdentified { manifest: m, files: _, composition: _ } => source_manifest_ref(manifest: m) as String
-    SnapshotIdentityRefused { cause: _ } => "refused"
+fn source_digest_under(composition: SourceComposition, files: List<SnapshotSourceFile>) -> Sha256Digest? {
+  match compute_source_digest(composition: composition, files: files) {
+    SourceDigested { digest, files: _ } => Present { value: digest }
+    SourceDigestRefused { detail: _ } => none
   }
 }
 
-fn git_subject(manifest: String) -> WorkSubject {
-  WorkSubject { manifest: manifest as SourceManifestRef, provenance: GitTreeProvenance { tree: git_null_sha1_object_id } }
+fn manifest_under(composition: SourceComposition, files: List<SnapshotSourceFile>) -> String {
+  match source_digest_under(composition: composition, files: files) {
+    Present { value: d } => sha256_digest_wire_form(digest: d) as String
+    Absent => "refused"
+  }
 }
 
-fn worktree_subject(manifest: String) -> WorkSubject {
-  WorkSubject { manifest: manifest as SourceManifestRef, provenance: WorktreeProvenance { path: "/work/dirty" } }
+fn manifest_of(files: List<SnapshotSourceFile>) -> String {
+  manifest_under(composition: work_declared_source, files: files)
 }
 
-fn identity_key(s: WorkSubject) -> String {
-  key_with(subject: s, op: work_default_build(), toolchain: tc_default(rustc: "rustc 1.93.0"))
+// The key of the default build over a file list, or "refused" when the list has no digest.
+fn identity_key(files: List<SnapshotSourceFile>, provenance: SourceProvenance, rustc: String) -> String {
+  match source_digest_under(composition: work_declared_source, files: files) {
+    Present { value: d } => key_with(subject: WorkSubject { manifest: d, provenance: provenance }, op: work_default_build(), toolchain: tc_default(rustc: rustc))
+    Absent => "refused"
+  }
+}
+
+fn git_key(files: List<SnapshotSourceFile>) -> String {
+  identity_key(files: files, provenance: GitTreeProvenance { tree: git_null_sha1_object_id }, rustc: "rustc 1.93.0")
+}
+
+fn worktree_key(files: List<SnapshotSourceFile>) -> String {
+  identity_key(files: files, provenance: WorktreeProvenance { path: "/work/dirty" }, rustc: "rustc 1.93.0")
 }
 
 // (1) Equal bytes, different representation (listing order; clean tree vs dirty worktree provenance) are
@@ -69,19 +91,17 @@ test fn clean_and_dirty_representations_of_equal_bytes_share_one_identity() -> B
   let files = clean_files()
   let reordered = [file(directory: ".", name: "Cargo.toml", content: "[package]"), file(directory: "src", name: "main.rs", content: "fn main() {}"), file(directory: "dag", name: "a.dag", content: "module a")]
   let m = manifest_of(files: files)
-  let changed = manifest_of(files: [file(directory: "dag", name: "a.dag", content: "module b"), file(directory: "src", name: "main.rs", content: "fn main() {}"), file(directory: ".", name: "Cargo.toml", content: "[package]")])
+  let changed = [file(directory: "dag", name: "a.dag", content: "module b"), file(directory: "src", name: "main.rs", content: "fn main() {}"), file(directory: ".", name: "Cargo.toml", content: "[package]")]
   m != "refused" && m == manifest_of(files: reordered)
-    && identity_key(s: git_subject(manifest: m)) == identity_key(s: worktree_subject(manifest: m))
-    && m != changed && identity_key(s: git_subject(manifest: m)) != identity_key(s: git_subject(manifest: changed))
+    && git_key(files: files) == worktree_key(files: reordered)
+    && m != manifest_of(files: changed) && git_key(files: files) != git_key(files: changed)
 }
 
 // (2) A changed declared input changes the identity: operation, and a declared root.
 test fn a_changed_declared_input_changes_the_identity() -> Bool {
-  let m = manifest_of(files: clean_files())
-  let s = git_subject(manifest: m)
-  let base = identity_key(s: s)
-  base == identity_key(s: s)
-    && base != key_with(subject: s, op: work_default_build(), toolchain: tc_default(rustc: "rustc 1.93.1"))
+  let base = git_key(files: clean_files())
+  base != "refused"
+    && base != identity_key(files: clean_files(), provenance: GitTreeProvenance { tree: git_null_sha1_object_id }, rustc: "rustc 1.93.1")
     && manifest_of(files: clean_files()) != manifest_of(files: concat(clean_files(), [file(directory: ".", name: "rust-toolchain.toml", content: "x")]))
 }
 
@@ -151,9 +171,9 @@ test fn binary_and_empty_files_are_digest_members_of_the_identity() -> Bool {
   let flipped = concat(clean_files(), [file(directory: "dag", name: "blob.bin", content: "binary flipped"), file(directory: "dag", name: "empty.dag", content: "empty")])
   let m = manifest_of(files: with_binary)
   m != "refused" && m != manifest_of(files: clean_files())
-    && identity_key(s: git_subject(manifest: m)) == identity_key(s: worktree_subject(manifest: m))
+    && git_key(files: with_binary) == worktree_key(files: with_binary)
     && m != manifest_of(files: flipped)
-    && identity_key(s: git_subject(manifest: m)) != identity_key(s: git_subject(manifest: manifest_of(files: flipped)))
+    && git_key(files: with_binary) != git_key(files: flipped)
 }
 
 fn toolchain_refusal_cause_has(file: String?, pattern: String) -> Bool {
@@ -182,4 +202,98 @@ test fn the_toolchain_file_channel_is_read_by_exact_key_in_its_table() -> Bool {
     && toolchain_file_names_requirement("toolchain.channel = \"1.93.0\"\n")
     && !toolchain_file_names_requirement("[foo]\ntoolchain.channel = \"nightly\"\n") && !toolchain_file_names_requirement("[toolchain]\nchannel = \"nightly\n")
     && toolchain_refusal_cause_has(file: Present { value: "[toolchain]\nchannel = \"nightly\n" }, pattern: "unterminated")
+}
+
+fn small_source(directory_roots: List<NonEmptyStr>) -> SourceComposition {
+  DeclaredRootsComposition { directory_roots: directory_roots, file_paths: ["Cargo.toml" as NonEmptyStr] }
+}
+
+fn small_files() -> List<SnapshotSourceFile> {
+  [file(directory: "dag", name: "a.dag", content: "module a"), file(directory: ".", name: "Cargo.toml", content: "[package]")]
+}
+
+// (7) THE ENCODING, AGAINST A SUPPLIED ANSWER. The expected digest was computed outside this program, from
+// the encoding written at compute_source_digest over this fixed composition and these two files: each field
+// as <length>#<field>, files in path order. The files are supplied out of path order.
+test fn the_source_digest_is_the_sha256_of_the_documented_encoding() -> Bool {
+  manifest_under(composition: small_source(directory_roots: ["dag" as NonEmptyStr]), files: small_files()) == "sha256:f517bbfbc63c8232d4e78de6e8f50af60b9b31852b9fd3512a81d8d979b23bae"
+}
+
+// (8) EACH FIELD OF THE LIST MOVES THE DIGEST AND THE KEY, and listing order moves neither: a file's path (its
+// name and its directory), its hash, its hash algorithm, the set of files, and the composition's own name over
+// an unchanged file list. A path listed twice, or outside the composition, has no digest.
+test fn every_field_of_the_source_list_moves_the_digest_and_order_does_not() -> Bool {
+  let dag_only = small_source(directory_roots: ["dag" as NonEmptyStr])
+  let cargo = file(directory: ".", name: "Cargo.toml", content: "[package]")
+  let base = manifest_under(composition: dag_only, files: small_files())
+  let hash = digest_of(content: "module a") as NonEmptyStr
+  base != "refused"
+    && base == manifest_under(composition: dag_only, files: [cargo, file(directory: "dag", name: "a.dag", content: "module a")])
+    && base != manifest_under(composition: dag_only, files: [cargo, file(directory: "dag", name: "b.dag", content: "module a")])
+    && base != manifest_under(composition: dag_only, files: [cargo, file(directory: "dag/x", name: "a.dag", content: "module a")])
+    && base != manifest_under(composition: dag_only, files: [cargo, file(directory: "dag", name: "a.dag", content: "module b")])
+    && base != manifest_under(composition: dag_only, files: [cargo, SnapshotSourceFile { directory: "dag" as NonEmptyStr, name: "a.dag" as NonEmptyStr, digest: sha512_digest(hex: hash) }])
+    && base != manifest_under(composition: dag_only, files: [cargo])
+    && base != manifest_under(composition: small_source(directory_roots: ["dag" as NonEmptyStr, "src" as NonEmptyStr]), files: small_files())
+    && manifest_under(composition: dag_only, files: concat(small_files(), [cargo])) == "refused"
+    && manifest_under(composition: dag_only, files: concat(small_files(), [file(directory: "src", name: "main.rs", content: "fn main() {}")])) == "refused"
+    && git_key(files: small_files()) != "refused"
+    && git_key(files: small_files()) == git_key(files: [cargo, file(directory: "dag", name: "a.dag", content: "module a")])
+    && git_key(files: small_files()) != git_key(files: [cargo, file(directory: "dag", name: "b.dag", content: "module a")])
+}
+
+fn component_is_sha256_digest(component: IdentityComponent) -> Bool {
+  match component {
+    IdentityDigest { hash } => match content_hash_family(hash: hash) { Sha256Family => true  _ => false }
+    IdentityText { content: _ } => false
+    IdentityUpstreamObject { relation: _, hash: _ } => false
+  }
+}
+
+fn subject_component_admitted(component: IdentityComponent) -> Bool {
+  match identity_component_persistent_standing(row: EvaluationIdentityComponentRow { ref: evaluation_identity_subject_ref, component: component }, git_rows: []) {
+    ComponentAdmitted { admission: _ } => true
+    ComponentRefused { cause: _ } => false
+  }
+}
+
+fn subject_component_refused_as_fingerprint(component: IdentityComponent) -> Bool {
+  match identity_component_persistent_standing(row: EvaluationIdentityComponentRow { ref: evaluation_identity_subject_ref, component: component }, git_rows: []) {
+    ComponentAdmitted { admission: _ } => false
+    ComponentRefused { cause } => match cause { ComponentStructuralFingerprintRefused => true  _ => false }
+  }
+}
+
+// (9) A COMPUTE REQUEST CARRIES ITS SOURCE AS A TYPED SHA-256 DIGEST, and the store's digest check admits it.
+// RED controls: a subject component of any other form fails the first conjunct, and the check refuses a
+// structural fingerprint in the subject's position by that cause.
+test fn a_compute_requests_subject_is_a_sha256_digest_component() -> Bool {
+  match source_digest_under(composition: work_declared_source, files: clean_files()) {
+    Absent => false
+    Present { value: d } => {
+      let subject = WorkSubject { manifest: d, provenance: GitTreeProvenance { tree: git_null_sha1_object_id } }
+      let request = ComputeWorkRequest { subject: subject, operation: work_default_build(), toolchain: tc_default(rustc: "rustc 1.93.0"), isolation: compute_shared_os_isolation }
+      let component = request_judgment_contract(req: request).demand_identity.subject
+      let fingerprint: ContentHash = as_content_hash_structural(structural: content_hash_atom(value: "a-fingerprint"))
+      component_is_sha256_digest(component: component)
+        && subject_component_admitted(component: component)
+        && subject_component_refused_as_fingerprint(component: identity_digest_component(hash: fingerprint))
+    }
+  }
+}
+
+// (10) AN OUTCOME DOCUMENT NAMES ITS SUBJECT BY THE DIGEST'S WIRE TEXT, AGAINST A SUPPLIED ANSWER: the expected
+// text is written out here, not rendered. A missing, repeated or non-string member fails.
+test fn an_outcome_documents_subject_manifest_is_the_digests_wire_text() -> Bool {
+  match sha256_hex_digest(hex: "0123456789abcdeffedcba98765432100f1e2d3c4b5a69788796a5b4c3d2e1f0") {
+    Absent => false
+    Present { value: d } => {
+      let subject = WorkSubject { manifest: d, provenance: GitTreeProvenance { tree: git_null_sha1_object_id } }
+      let document = work_outcome_json(o: WorkCancelled { identity: "witness", detail: "witness" }, subject: subject, op: work_default_build())
+      match json_object_unique_member(v: document, key: "subject_manifest") {
+        JsonMemberFound { value: JsonString { value: s } } => s == "sha256:0123456789abcdeffedcba98765432100f1e2d3c4b5a69788796a5b4c3d2e1f0"
+        _ => false
+      }
+    }
+  }
 }

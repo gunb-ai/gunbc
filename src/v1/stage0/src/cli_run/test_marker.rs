@@ -21,9 +21,8 @@
 use crate::cli_run::pool_acquire;
 use crate::v1_std_core::{
     authored_name_at, byte_to_line_col, diagnostic_to_message, diagnostic_to_span, module_items,
-    CompilerDiagnostic, DeclarationMarker,
+    CompilerDiagnostic, DeclarationMarker, NewlineIndex, Node,
 };
-use im::HashMap;
 use std::rc::Rc;
 
 /// One declaration carrying the authored `test` marker: its authored name and its byte extent in
@@ -73,19 +72,24 @@ pub(crate) fn test_marked_decls(source: &str, file: &str) -> Result<Vec<TestMark
             "{file}: the parse produced no module, so its test-marked declarations cannot be read"
         ));
     };
-    let source_indices = Rc::new({
-        let mut m = HashMap::new();
-        m.insert(
-            file.to_string(),
-            pool_acquire::newline_index_for(file, source),
-        );
-        m
-    });
+    Ok(marked_decls_in_tree(
+        module,
+        pool_acquire::newline_index_for(file, source),
+        source.len(),
+    ))
+}
+
+pub(super) fn marked_decls_in_tree(
+    module: &Rc<Node>,
+    lines: Rc<NewlineIndex>,
+    source_len: usize,
+) -> Vec<TestMarkedDecl> {
+    let source_indices = Rc::new(im::hashmap! {lines.file.clone() => lines});
     let items = module_items(module.clone());
     let mut heads: Vec<i64> = items.iter().map(|item| item.span.start).collect();
     heads.sort_unstable();
-    let source_end = source.len() as i64;
-    Ok(items
+    let source_end = source_len as i64;
+    items
         .iter()
         .filter(|item| item.declaration_marker == DeclarationMarker::TestMarked)
         .map(|item| TestMarkedDecl {
@@ -96,7 +100,7 @@ pub(crate) fn test_marked_decls(source: &str, file: &str) -> Result<Vec<TestMark
                 .copied()
                 .unwrap_or(source_end),
         })
-        .collect())
+        .collect()
 }
 
 /// The authored names of the test-marked declarations of `source`: the `names` projection of

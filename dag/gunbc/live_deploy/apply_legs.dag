@@ -12,7 +12,7 @@ import extdeps.exec.command { ArgvCommand }
 import extdeps.tools.findutils { find_owned_regular_files_exec_command }
 import extdeps.tools.chmod { chmod_binary_path }
 import extdeps.tailscale.serve { ScopedRemovalSupported, ScopedRemovalUnsupported, ScopedRemovalUnobserved }
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, OwnedDirectoryManaged, owned_directory_install_plan_of }
+import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, OwnedDirectoryManaged, owned_directory_install_plan_of, owned_directory_path, DirectoryAclGrant }
 import gunbc.ensure { EnsurePlanAvailable, EnsurePlanUnavailable }
 import gunbc.managed_directory {
   managed_directory_admit, ManagedDirectoryAdmitted, ManagedDirectoryRefused,
@@ -33,7 +33,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   WorkerDedicatedAccount, WorkerIsServiceUser,
   dashboard_git_worker_directory_children, dashboard_git_worker_directory_member,
   is_dashboard_git_worker_directory_demand, dashboard_git_worker_subtree_path,
-  dashboard_git_worker_subtree_child_migration, dashboard_ensure_git_shared_repository_posture,
+  dashboard_git_worker_subtree_child_migration, dashboard_git_worker_subtree_acl_grants, dashboard_git_worker_publication_reader, dashboard_ensure_git_shared_repository_posture,
   dashboard_git_maintenance_service_unit_file, dashboard_git_maintenance_timer_unit_file,
   dashboard_git_maintenance_service_unit_path, dashboard_git_maintenance_timer_unit_path,
   dashboard_git_maintenance_service_unit_name, dashboard_git_maintenance_timer_unit_name,
@@ -42,7 +42,7 @@ import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_shared_group_name }
 import extdeps.git { git_absolute_git_dir_premise_argv }
 import extdeps.tools.stat { stat_default_report_command }
 import gunbc.live_deploy.emit { deployment_apply_plan, owned_directory_will_install }
-import gunbc.live_deploy.spec { DeploymentSpec, deployment_directory_demands, deployment_owns_the_host_approval_broker }
+import gunbc.live_deploy.spec { DeploymentSpec, deployment_directory_demands, deployment_directory_acl_grants_at, deployment_owns_the_host_approval_broker }
 import extdeps.sudo.elevation { sudo_elevate_command }
 import extdeps.tools.gnu_coreutils { coreutils_install_file_owned_argv, mktemp_directory_command, install_file_mode_command, rm_force_command, rmdir_command }
 import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worker_credentials }
@@ -62,6 +62,8 @@ import gunbc.gunbc_cli_command { gunbc_installed_run_with_named_arguments_comman
 import gunbc.cli_invoke { NamedArgumentRequest }
 import std.types { NonEmptyStr }
 import std.optional { Absent, Present }
+import extdeps.tools { CliTool }
+import gunbc.host.host_cli_dependency { HostCliDependencyAbsence, host_dependency_absent_wire, posix_acl_grant_host_cli_requirements }
 import gunbc.live_deploy.member_identity { plan_publishes_tree, plan_installs_executable }
 import gunbc.live_deploy.emit {
   install_d_shared_mode, install_executable_shared_mode, release_executable_install_source, path_parent_dir,
@@ -162,7 +164,7 @@ import gunbc.live_deploy.spec {
   deployment_belt_credential_recovery_timer_unit_name, deployment_belt_credential_recovery_timer_unit_path,
   deployment_belt_standings_refresh_unit_path, deployment_belt_standings_refresh_timer_unit_name,
   deployment_belt_standings_refresh_timer_unit_path,
-  deployment_pair_delivery_unit_path, deployment_pair_delivery_timer_unit_name, deployment_pair_delivery_timer_unit_path,
+  deployment_pair_delivery_unit_name, deployment_pair_delivery_unit_path, deployment_pair_delivery_timer_unit_name, deployment_pair_delivery_timer_unit_path,
   PairDelivered, NotPairDelivered,
   deployment_belt_exit_drain_service_unit_path, deployment_belt_answer_path_unit_path, deployment_belt_discovery_service_unit_path,
   deployment_publication_service_unit_path, deployment_publication_path_unit_name,
@@ -180,7 +182,7 @@ import gunbc.live_deploy.emit {
   publication_spool_answer_mode,
 }
 import gunbc.host.host_layout {
-  publication_spool_root, publication_answer_dir, publication_bare_mirror_path,
+  publication_spool_root, publication_answer_dir, publication_bare_mirror_path, publication_started_dir,
   attempt_exit_spool_root,
 }
 import extdeps.tailscale.serve { TailscaleServeEndpoint, tailscale_program, tailscale_serve_enable_argv, tailscale_serve_route_member_path }
@@ -249,6 +251,11 @@ type DeployApplyLeg
   | ApplyLegDependency { dep: DeploymentDependencyStep }
   | ApplyLegDigestEnvFile { step: String, binary: String, env_name: String, dest: String, owner: NonEmptyStr }
   | ApplyLegCredstoreCopy { step: String, source: NonEmptyStr, dest: NonEmptyStr, file_name: NonEmptyStr }
+  // AN ACCESS-CONTROL GRANT ON A DIRECTORY (gunbc.owned_directory DirectoryAclGrant), SET AND READ BACK IN ONE LEG:
+  // setfacl as the applying principal, then getfacl's numeric listing judged by the grant. An unresolved grant, a
+  // set that fails and a readback that does not show the grant each stop the fold at this leg. It runs as the
+  // applying principal, never through sudo: the directories granted are the service user's own.
+  | ApplyLegAclGrant { step: String, grant: DirectoryAclGrant }
 
 // A root-owned release snapshot is installed before the units that name it and its superseded siblings are
 // retired after them, so the two halves are separate legs of one effect.
@@ -265,6 +272,38 @@ type HelperSnapshotAction
 type DeployApplyPlan
   = ApplyPlanReady { legs: List<DeployApplyLeg> }
   | ApplyPlanRefused { step: String, reason: String }
+
+// THE HOST TOOLS A READY PLAN NEEDS BEFORE ITS FIRST LEG RUNS, derived from the legs themselves rather than
+// declared beside them, so a plan that gains or loses a leg kind gains or loses its requirement in the same
+// edit. A plan carrying an access-control grant needs the grant roster (gunbc.host.host_cli_dependency
+// posix_acl_grant_host_cli_requirements); a plan without one needs nothing from it.
+fn deploy_apply_host_cli_requirements(legs: List<DeployApplyLeg>) -> List<CliTool> {
+  match first_where(xs: legs, keep: fn(l) {
+    match l {
+      ApplyLegAclGrant { step: _, grant: _ } => true
+      _ => false
+    }
+  }) {
+    Present { value: _ } => posix_acl_grant_host_cli_requirements
+    Absent => []
+  }
+}
+
+// THE REQUIREMENTS CHECK, OVER THE READING. A ready plan whose host lacks a required tool is REFUSED at the
+// requirements step, so the apply stops before its preamble and before any leg; the reason is the typed
+// absence's wire, which names the tool and how to install it. A refused plan stays refused, and a plan whose
+// requirements were all present is unchanged.
+fn deploy_apply_plan_after_host_cli_requirements(plan: DeployApplyPlan, absence: HostCliDependencyAbsence?) -> DeployApplyPlan {
+  match plan {
+    ApplyPlanRefused { step: s, reason: r } => ApplyPlanRefused { step: s, reason: r }
+    ApplyPlanReady { legs: legs } =>
+      match absence {
+        Absent => ApplyPlanReady { legs: legs }
+        Present { value: a } =>
+          ApplyPlanRefused { step: "host-cli-requirements", reason: host_dependency_absent_wire(tool: a.tool, hint: a.hint) }
+      }
+  }
+}
 
 fn deploy_apply_leg_step(leg: DeployApplyLeg) -> String {
   match leg {
@@ -290,6 +329,7 @@ fn deploy_apply_leg_step(leg: DeployApplyLeg) -> String {
     ApplyLegDependency { dep: _ } => "dependency"
     ApplyLegDigestEnvFile { step: st, binary: _, env_name: _, dest: _, owner: _ } => st
     ApplyLegCredstoreCopy { step: st, source: _, dest: _, file_name: _ } => st
+    ApplyLegAclGrant { step: st, grant: _ } => st
   }
 }
 
@@ -337,6 +377,7 @@ fn leg_installed_paths(leg: DeployApplyLeg, broker_base_root: String) -> List<Ow
     ApplyLegDependency { dep: _ } => []
     ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: dest, owner: _ } => [OwnedArtifact { path: dest, kind: FileContent }]
     ApplyLegCredstoreCopy { step: _, source: _, dest: dest, file_name: _ } => [OwnedArtifact { path: dest, kind: FileContent }]
+    ApplyLegAclGrant { step: _, grant: _ } => []
   }
 }
 
@@ -392,13 +433,22 @@ fn deploy_apply_directory_target_plan(t: OwnedDirectoryTarget) -> DeployApplyPla
   }
 }
 
-fn deploy_apply_directories_plan_from(targets: List<OwnedDirectoryTarget>, legs: List<DeployApplyLeg>) -> DeployApplyPlan {
+// Each target's legs, then the named grants declared at its path (gunbc.live_deploy.spec
+// deployment_directory_acl_grants), each set and read back by the owner after the directory stands.
+fn deploy_apply_directories_plan_from(spec: DeploymentSpec, targets: List<OwnedDirectoryTarget>, legs: List<DeployApplyLeg>) -> DeployApplyPlan {
   match targets {
     Empty => ApplyPlanReady { legs: legs }
     Cons { head: t, tail: rest } =>
       match deploy_apply_directory_target_plan(t: t) {
         ApplyPlanRefused { step: s, reason: r } => ApplyPlanRefused { step: s, reason: r }
-        ApplyPlanReady { legs: more } => deploy_apply_directories_plan_from(targets: rest, legs: list_append(left: legs, right: more))
+        ApplyPlanReady { legs: more } => deploy_apply_directories_plan_from(
+          spec: spec,
+          targets: rest,
+          legs: list_append(left: list_append(left: legs, right: more), right: map(
+            deployment_directory_acl_grants_at(spec: spec, path: owned_directory_path(t: t) as String),
+            g => ApplyLegAclGrant { step: "owned-directory-acl", grant: g },
+          )),
+        )
       }
   }
 }
@@ -431,6 +481,7 @@ fn deploy_apply_directories_plan(spec: DeploymentSpec, plan: ReleaseEffectPlan) 
   deploy_apply_directories_plan_from(
     targets: filter(xs: deployment_directory_demands(spec: spec), predicate: t =>
       owned_directory_will_install(spec: spec, plan: plan, t: t) && !git_worker_subtree_demand_claimed(spec: spec, plan: plan, t: t)),
+    spec: spec,
     legs: [],
   )
 }
@@ -460,10 +511,17 @@ fn git_worker_subtree_sweep_legs(plan: ReleaseEffectPlan, instance: HostDashboar
           instance: instance,
           remaining: rest,
           legs: list_append(
-            left: legs,
+            left: list_append(
+              left: legs,
+              right: map(
+                dashboard_git_worker_subtree_child_migration(instance: instance, child: child, group: fleet_posix_worker_shared_group_name),
+                argv => ApplyLegCommand { step: join(["git-worker-subtree-regroup-", child as String], ""), command: argv },
+              ),
+            ),
+            // The child's access-control grants after its modes, each set and read back by the owner.
             right: map(
-              dashboard_git_worker_subtree_child_migration(instance: instance, child: child, group: fleet_posix_worker_shared_group_name),
-              argv => ApplyLegCommand { step: join(["git-worker-subtree-regroup-", child as String], ""), command: argv },
+              dashboard_git_worker_subtree_acl_grants(instance: instance, child: child, reader: dashboard_git_worker_publication_reader(instance: instance)),
+              g => ApplyLegAclGrant { step: join(["git-worker-subtree-acl-", child as String], ""), grant: g },
             ),
           ),
         )
@@ -546,6 +604,7 @@ fn deploy_apply_git_worker_subtree_group(spec: DeploymentSpec, plan: ReleaseEffe
     diagnosis: stat_default_report_command(path: join([repo as String, "/.git"], "")),
   }
   let install_plan = deploy_apply_directories_plan_from(
+    spec: spec,
     targets: filter(xs: deployment_directory_demands(spec: spec), predicate: t => git_worker_subtree_demand_claimed(spec: spec, plan: plan, t: t)),
     legs: [premise_leg],
   )
@@ -1412,6 +1471,7 @@ fn deploy_apply_publication_legs(spec: DeploymentSpec, path: NonEmptyStr) -> Lis
     concat(
       [
         apply_install_directory_leg(step: "publication-bare-mirror", mode: declared_directory_mode(m: DirectoryOwnerOnly), owner: pub, group: pub, path: publication_bare_mirror_path(instance_root: instance_root)),
+        apply_install_directory_leg(step: "publication-started", mode: declared_directory_mode(m: DirectoryOwnerOnly), owner: pub, group: pub, path: publication_started_dir(instance_root: instance_root)),
         apply_staged_leg(step: "publication-service-unit", dest: deployment_publication_service_unit_path(names: spec.names) as String, payload: render(doc: emit_publication_service_unit_doc(spec: spec), proto: live_deploy_protocol)),
         apply_staged_leg(step: "publication-path-unit", dest: path as String, payload: render(doc: emit_publication_path_unit_doc(spec: spec), proto: live_deploy_protocol)),
       ],
@@ -1437,9 +1497,20 @@ fn deploy_apply_belt_legs(spec: DeploymentSpec, path: NonEmptyStr) -> List<Deplo
     ]
     NotPairDelivered => []
   }
-  let pair_enable_legs = match spec.service.pair_delivery {
+  // THE DECLARED PAIR-DELIVERY ROW IS THE SWITCH, BOTH WAYS. PairDelivered installs the pair service and timer and
+  // enables and restarts the timer; NotPairDelivered retires both, through the same leftover-unit legs the
+  // retired belt and publication timers use (disable if loaded, remove the file, reload, read back that the unit
+  // is gone), timer first so it cannot start the service while the service is retired. Without the retirement a
+  // pair timer installed while the row said PairDelivered would keep running after the row says otherwise, now
+  // executing whatever code the apply installed, so the row would no longer decide whether the pair is delivered.
+  // On an instance that never had the units the legs are no-ops (not loaded, nothing to remove, gone).
+  let pair_switch_legs = match spec.service.pair_delivery {
     PairDelivered { base_root: _ } => apply_enable_restart_legs(step: "belt-pair-delivery-timer", unit: deployment_pair_delivery_timer_unit_name(names: n))
-    NotPairDelivered => []
+    NotPairDelivered =>
+      concat(
+        apply_leftover_timer_legs(step: "belt-pair-delivery-timer-retire", unit: deployment_pair_delivery_timer_unit_name(names: n), path: deployment_pair_delivery_timer_unit_path(names: n)),
+        apply_leftover_timer_legs(step: "belt-pair-delivery-service-retire", unit: deployment_pair_delivery_unit_name(names: n), path: deployment_pair_delivery_unit_path(names: n)),
+      )
   }
   concat(
     concat(
@@ -1474,7 +1545,7 @@ fn deploy_apply_belt_legs(spec: DeploymentSpec, path: NonEmptyStr) -> List<Deplo
           apply_enable_restart_legs(step: "belt-answer-path", unit: deployment_belt_answer_path_unit_name(names: n)),
           apply_enable_restart_legs(step: "belt-credential-recovery-timer", unit: deployment_belt_credential_recovery_timer_unit_name(names: n)),
           apply_enable_restart_legs(step: "belt-standings-refresh-timer", unit: deployment_belt_standings_refresh_timer_unit_name(names: n)),
-          pair_enable_legs,
+          pair_switch_legs,
         ),
       ),
       apply_leftover_timer_legs(step: "belt-retired-timer-retire", unit: deployment_retired_belt_timer_unit_name(names: n), path: deployment_retired_belt_timer_unit_path(names: n)),

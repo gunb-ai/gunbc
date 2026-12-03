@@ -1,0 +1,246 @@
+module test.claim.compute.execution_checkout_wet_witness
+
+import std.types { String, Bool, List, FilePath, NonEmptyStr }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import std.content_hash { Sha256Digest }
+import gunbc.compute.work_request { WorkOutcome, WorkCancelled, WorkRefusedByInfrastructure, CheckoutUnavailable, TargetIsExecutingHost, ToolchainUnobserved, SubjectUnresolved, ComputeCapacityLedgerUnavailable, WorkSubject, GitTreeProvenance, work_default_build }
+import test.claim.compute.attempt_discharge_wet_witness { fresh_root, subject_at, witness_appropriation, witness_request, supplied_host, record_of, dispatch_owner }
+import test.claim.compute.attempt_lifecycle_wet_witness { fixture_toolchain, reuse_store, reuse_tree }
+import gunbc.compute.host_capacity { compute_reserve_against, ComputeReserved, TermSeconds }
+import gunbc.compute.compute_producer_lease { ComputeProducerLeasesReady, ComputeProducerLeasesUnready }
+import gunbc.compute.attempt_lifecycle { AttemptReserved, DirectInvocation }
+import gunbc.compute.work_class_grant { GrantAtCeiling, work_class_of, ClassRetryAfterGrantExceeded }
+import std.materialization_provider { ComputeWorkRequest }
+import std.durable_compare_and_set { cas_generation_first }
+import std.measure { kibibyte }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.compute.work_provider_local {
+  compute_directory_manifest, SubjectManifestRefused, SubjectManifestRead, ComputeLayout, compute_layout,
+  ProvideFresh, compute_shared_os_isolation, ComputeMaterialization, ComputeRecomputed, AttemptGateReady,
+  compute_run_leased, compute_run_ceiling_retry, NoComputeDependency, ComputeOnSharedOs, AttemptGateRefused,
+  compute_prepare_subject, ComputeSubjectPrepared, ComputeSubjectPreparationRefused, compute_release_prepared_checkout,
+  compute_subject_parent, compute_provide_admitted,
+  compute_move_prepared_checkout, compute_source_directory, compute_ensure_dir, HostRecordWritten, HostRecordLost,
+  compute_layout_in, compute_layout_acquire, ComputeLayoutHeld, ComputeLayoutOccupied, compute_drop_producer_lease, LeaseDropped,
+  compute_exec, ComputeExecOk, ComputeExecFailed, compute_program,
+}
+import test.claim.compute.output_capture_absence_wet_witness { witness_instance, compute_ensure_dir_from }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
+import gunbc.roadmap.roadmap_execution_contract { GitWorkspaceCapability }
+
+fn fixture_git(instance: HostDashboardInstance, args: List<String>) -> Bool {
+  match compute_exec(program: compute_program(instance: instance, cap: GitWorkspaceCapability), workdir: instance.repo_root as String, args: args) {
+    ComputeExecOk { stdout: _, stderr: _ } => true
+    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+  }
+}
+
+fn fixture_repository(instance: HostDashboardInstance, root: String, repo: String) -> Bool {
+  compute_ensure_dir_from(instance: instance, root: root, path: repo)
+    && fixture_git(instance: instance, args: ["init"])
+    && Filesystem.Write(path: concat(repo, "/Cargo.toml"), content: "[workspace]\n").success
+    && Filesystem.Write(path: concat(repo, "/.gitignore"), content: "/ignored-binary\n").success
+    && fixture_git(instance: instance, args: ["add", "Cargo.toml", ".gitignore"])
+    && fixture_git(instance: instance, args: ["-c", "user.name=Witness", "-c", "user.email=witness@localhost", "-c", "commit.gpgsign=false", "commit", "-m", "fixture"])
+}
+
+// Stop the clean control at the launch gate. A matching checkout reaches that gate, while
+// changed bytes must refuse earlier and preserve the declared identity on the outcome.
+fn checkout_attempt(instance: HostDashboardInstance, layout: ComputeLayout, expected: Sha256Digest) -> WorkOutcome {
+  let attempt = compute_run_leased(instance: instance, commit: "HEAD", layout: layout, identity: "checkout-witness",
+    expected: expected, op: work_default_build(), dependency: NoComputeDependency, realization: ComputeOnSharedOs,
+    granted: kibibyte(count: 1), grant_was_ceiling: true, opened: AttemptGateRefused { detail: "fixture launch gate" }, expires_at: 1)
+  attempt.outcome
+}
+
+// An unopened fixture slot stops even a broken checkout check before it can launch. A real
+// scratch reservation exercises the retry's settlement on both sides of the checkout check.
+fn retry_refusal(instance: HostDashboardInstance, layout: ComputeLayout, expected: Sha256Digest, reason: String) -> Bool {
+  let root = fresh_root()
+  if root == "" { false } else {
+    let ref = "checkout-retry-witness" as NonEmptyStr
+    let charge = compute_reserve_against(subject: subject_at(root: root), appropriation: witness_appropriation(),
+      request: witness_request(), reference: ref, term: TermSeconds { seconds: 60 }, total: supplied_host, available: supplied_host)
+    let actual = match charge {
+      ComputeReserved { grant: lease, partition: _, amount, store: _ } => {
+        let subject = WorkSubject { manifest: expected, provenance: GitTreeProvenance { tree: reuse_tree() } }
+        let op = work_default_build()
+        let request = ComputeWorkRequest { subject: subject, operation: op, toolchain: fixture_toolchain(rustc: "witness"), isolation: compute_shared_os_isolation }
+        let retry = compute_run_ceiling_retry(instance: instance,
+          materialization: ComputeMaterialization { store: reuse_store(root_path: root), request: request, plan: ComputeRecomputed { verdict: "witness" } },
+          commit: "HEAD", layout: layout, identity: "checkout-witness", subject: subject, op: op,
+          dependency: NoComputeDependency, realization: ComputeOnSharedOs,
+          grant: GrantAtCeiling { class: work_class_of(op: op), amount: amount, reason: ClassRetryAfterGrantExceeded { exceeded: kibibyte(count: 1) } },
+          reference: ref, reservation: charge, opened: AttemptGateReady {
+            record: record_of(reference: ref as String, state: AttemptReserved, owner: dispatch_owner()), generation: cas_generation_first() }, expires_at: lease.expires_at)
+        match retry {
+          ProvideFresh { outcome: WorkRefusedByInfrastructure { identity, cause: CheckoutUnavailable { detail } }, document: _, host_record: _ } =>
+            identity == "checkout-witness" && string_contains(s: detail, pattern: reason)
+          ProvideFresh { outcome: WorkRefusedByInfrastructure { identity, cause: ComputeCapacityLedgerUnavailable { detail } }, document: _, host_record: _ } =>
+            identity == "checkout-witness" && string_contains(s: detail, pattern: "checkout unavailable: ") && string_contains(s: detail, pattern: reason)
+          _ => false
+        }
+      }
+      _ => false
+    }
+    let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+    actual && removed.success
+  }
+}
+
+fn checkout_pair(instance: HostDashboardInstance, layout: ComputeLayout, manifest: Sha256Digest) -> Bool {
+  match checkout_attempt(instance: instance, layout: layout, expected: manifest) {
+    WorkCancelled { identity: _, detail } => {
+      let cargo = concat(layout.checkout, "/Cargo.toml")
+      let ignored = concat(layout.checkout, "/ignored-binary")
+      detail == "fixture launch gate"
+        && Filesystem.Write(path: ignored, content: "previous attempt bytes").success
+        && retry_refusal(instance: instance, layout: layout, expected: manifest, reason: "ignored inputs: ? ignored-binary")
+        && Filesystem.Delete(path: ignored).success
+        && Filesystem.Write(path: cargo, content: "[changed]\n").success
+        && retry_refusal(instance: instance, layout: layout, expected: manifest, reason: "differs from requested")
+        && fixture_git(instance: instance, args: ["worktree", "remove", "--force", layout.checkout])
+        && retry_refusal(instance: instance, layout: layout, expected: manifest, reason: "the retry could not read its execution checkout")
+        && !Filesystem.List(path: layout.checkout).success
+    }
+    _ => false
+  }
+}
+
+test fn retry_refuses_an_execution_checkout_changed_after_admission() -> Bool {
+  let temp = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_execution_checkout_XXXXXX")
+  let root = temp.path as String
+  if root == "" { false } else {
+    let instance = witness_instance(temp_root: root)
+    let repo = instance.repo_root as String
+    let initialized = fixture_repository(instance: instance, root: root, repo: repo)
+    let witnessed = if initialized {
+      match compute_directory_manifest(instance: instance, directory: repo) {
+        SubjectManifestRefused { detail: _ } => false
+        SubjectManifestRead { manifest: _, build_manifest, files: _, toolchain_file: _ } =>
+          match compute_layout(instance: instance, identity_hex: "checkout-witness") {
+            Absent => false
+            Present { value: layout } => checkout_pair(instance: instance, layout: layout, manifest: build_manifest)
+          }
+      }
+    } else { false }
+    let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+    witnessed && removed.success
+  }
+}
+
+// Two concurrent requests for one commit own different staged names. The winning producer
+// receives the same Git worktree (its .git registration is preserved by the move).
+// Releasing either request must leave the winner's execution checkout available.
+test fn a_contending_request_cleans_its_private_source_while_the_producer_uses_the_original_checkout() -> Bool {
+  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_prepared_checkout_XXXXXX").path as String
+  if root == "" { false } else {
+    let instance = witness_instance(temp_root: root)
+    let ready = fixture_repository(instance: instance, root: root, repo: instance.repo_root as String)
+    let observed = if !ready { false } else {
+      match compute_prepare_subject(instance: instance, commit: "HEAD") {
+        ComputeSubjectPreparationRefused { detail: _ } => false
+        ComputeSubjectPrepared { checkout: first, subject, build_subject, toolchain_file: _ } =>
+          match compute_prepare_subject(instance: instance, commit: "HEAD") {
+            ComputeSubjectPreparationRefused { detail: _ } => false
+            ComputeSubjectPrepared { checkout: second, subject: second_subject, build_subject: _, toolchain_file: _ } =>
+              match instance.materialization_store_root {
+                Absent => false
+                Present { value: store } => {
+                  let identity = "4444444444444444444444444444444444444444444444444444444444444444"
+                  let layout = compute_layout_in(instance: instance, store_root: store, identity_hex: identity, prepared_checkout: Present { value: first })
+                  let first_git = Filesystem.Read(path: concat(compute_source_directory(parent: first.root), "/.git"))
+                  match layout.leases {
+                    ComputeProducerLeasesUnready { detail: _ } => false
+                    ComputeProducerLeasesReady { leases } => {
+                      let made = compute_ensure_dir(instance: instance, path: layout.work_dir) && compute_ensure_dir(instance: instance, path: leases.root as String)
+                      made && match compute_layout_acquire(layout: layout, leases: leases, identity: identity, owner: "first", now: 1) {
+                        ComputeLayoutHeld { layout: held } => {
+                          let contender = compute_layout_in(instance: instance, store_root: store, identity_hex: identity, prepared_checkout: Present { value: second })
+                          let occupied = match compute_layout_acquire(layout: contender, leases: leases, identity: identity, owner: "second", now: 2) {
+                            ComputeLayoutOccupied { holder } => holder == "first"
+                            _ => false
+                          }
+                          let moved = match checkout_attempt(instance: instance, layout: held, expected: build_subject.manifest) {
+                            WorkCancelled { identity: _, detail } => detail == "fixture launch gate"
+                            _ => false
+                          }
+                          // The build consumed this private source. The next cold leaf opens a
+                          // different writable checkout while the original registration stays put.
+                          let next = compute_layout_in(instance: instance, store_root: store, identity_hex: "5555555555555555555555555555555555555555555555555555555555555555", prepared_checkout: Present { value: first })
+                          let separate = compute_ensure_dir(instance: instance, path: next.work_dir) && match checkout_attempt(instance: instance, layout: next, expected: build_subject.manifest) {
+                            WorkCancelled { identity: _, detail } => {
+                              let next_git = Filesystem.Read(path: concat(next.checkout, "/.git"))
+                              detail == "fixture launch gate" && next_git.success && next_git.content != first_git.content
+                            }
+                            _ => false
+                          }
+                          let competing_move_refused = match compute_move_prepared_checkout(instance: instance, checkout: second, parent: held.work_dir) {
+                            ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => Filesystem.Read(path: concat(compute_source_directory(parent: second.root), "/.git")).success
+                            ComputeExecOk { stdout: _, stderr: _ } => false
+                          }
+                          let released_second = match compute_release_prepared_checkout(instance: instance, checkout: second) {
+                            HostRecordWritten => true
+                            HostRecordLost { detail: _ } => false
+                          }
+                          let released_first = match compute_release_prepared_checkout(instance: instance, checkout: first) {
+                            HostRecordWritten => true
+                            HostRecordLost { detail: _ } => false
+                          }
+                          let execution_git = Filesystem.Read(path: concat(held.checkout, "/.git"))
+                          let dropped = match compute_drop_producer_lease(layout: held) { LeaseDropped => true  _ => false }
+                          first.root != second.root && subject.manifest == second_subject.manifest
+                            && occupied && moved && separate && competing_move_refused && released_first && released_second && dropped
+                            && first_git.success && execution_git.success && execution_git.content == first_git.content
+                            && !Filesystem.List(path: first.root).success && !Filesystem.List(path: second.root).success
+                        }
+                        _ => false
+                      }
+                    }
+                  }
+                }
+              }
+          }
+      }
+    }
+    let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+    observed && removed.success
+  }
+}
+
+
+// An absent toolchain declaration ends a request after its real source preparation. Both
+// the registration and the unique parent must be gone when the provider returns its refusal.
+test fn an_admitted_request_releases_its_private_source_after_toolchain_refusal() -> Bool {
+  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_provider_release_XXXXXX").path as String
+  if root == "" { false } else {
+    let instance = witness_instance(temp_root: root)
+    let repo = instance.repo_root as String
+    let ready = fixture_repository(instance: instance, root: root, repo: repo)
+    let git = compute_program(instance: instance, cap: GitWorkspaceCapability)
+    let observed = if !ready { false } else {
+      match compute_exec(program: git, workdir: repo, args: ["worktree", "list", "--porcelain"]) {
+        ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+        ComputeExecOk { stdout: before, stderr: _ } => {
+          let result = compute_provide_admitted(instance: instance, owner: DirectInvocation { why: "source cleanup witness" },
+            commit: "HEAD", op: work_default_build(), target: TargetIsExecutingHost, isolation: compute_shared_os_isolation)
+          let refused = match result {
+            ProvideFresh { outcome: WorkRefusedByInfrastructure { identity: _, cause: SubjectUnresolved { detail } }, document: _, host_record: HostRecordWritten } =>
+              detail == "the subject carries no rust-toolchain.toml"
+            ProvideFresh { outcome: WorkRefusedByInfrastructure { identity: _, cause: ToolchainUnobserved { detail: _ } }, document: _, host_record: HostRecordWritten } => true
+            _ => false
+          }
+          let remaining = Filesystem.List(path: compute_subject_parent(instance: instance))
+          refused && remaining.success && remaining.entries == "" && match compute_exec(program: git, workdir: repo, args: ["worktree", "list", "--porcelain"]) {
+            ComputeExecOk { stdout: after, stderr: _ } => before == after
+            _ => false
+          }
+        }
+      }
+    }
+    let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+    observed && removed.success
+  }
+}

@@ -54,7 +54,7 @@ import gunbc.compute.remote_build_client {
   remote_build_client_target, remote_build_step_served, remote_build_run_served, remote_build_run_clean, remote_build_attempt_json,
   RemoteBuildRun, RemoteBuildRan, RemoteBuildNotSent, RemoteBuildRequestResult, RemoteBuildRefDeleted, RemoteBuildNoRefPublished,
   remote_build_source_publication, PublishNothing, PublishGithubRef,
-  remote_build_leg_source, LegSourceReady, LegSourceRefused, remote_build_snapshot_commit_args,
+  RawGitBundle, RemoteBuildPayload, remote_build_bundle_encoding, remote_build_payload_words, remote_build_leg_source, LegSourceReady, LegSourceRefused, remote_build_snapshot_commit_args,
   RemoteSelectionSent, RemoteSelectionDeclined, RemoteSelectionFailed,
   remote_selection_operation, remote_selection_declined, remote_selection_failed, remote_not_sent_json,
   RemoteBuildClientJobRoot, JobRootReady, JobRootRefused, remote_build_client_job_root_decision,
@@ -155,11 +155,21 @@ fn w_request(handler: RemoteBuildSourceHandler) -> RemoteBuildRequest? {
   }
 }
 
+test fn the_ready_receivers_capability_selects_the_bundle_wire() -> Bool {
+  let legacy = remote_build_bundle_encoding(body: "snapshot one two")
+  let raw = remote_build_bundle_encoding(body: "capability remote-build-bytes-v1")
+  let words = ["remote-build-v2", "work"]
+  remote_build_payload_words(payload: Present { value: RemoteBuildPayload { dir: "/stage", path: "/stage/bundle", size: 4, encoding: raw } }, request_words: words)
+    == ["remote-build-bytes-v1", "4", "remote-build-v2", "work"]
+    && remote_build_payload_words(payload: Present { value: RemoteBuildPayload { dir: "/stage", path: "/stage/text", size: 8, encoding: legacy } }, request_words: words) == words
+    && remote_build_payload_words(payload: none, request_words: words) == words
+}
+
 test fn a_host_holding_the_tree_is_sent_nothing_and_named_its_own_commit() -> Bool {
   match w_request(handler: SourceOverSshBundle) {
     Absent => false
     Present { value: req } =>
-      match remote_build_leg_source(worktree: "/nonexistent", request: req, held: [
+      match remote_build_leg_source(worktree: "/nonexistent", request: req, encoding: RawGitBundle, held: [
         RemoteBuildHeldSnapshot { commit: w_oid(hex: w_held_hex), tree: w_oid(hex: w_tree_hex) },
       ]) {
         LegSourceReady { commit, delivery, prerequisite, payload } =>
@@ -176,7 +186,7 @@ test fn the_github_handler_names_the_parentless_snapshot_and_sends_no_payload() 
   match w_request(handler: SourceThroughGithubRef) {
     Absent => false
     Present { value: req } =>
-      match remote_build_leg_source(worktree: "/nonexistent", request: req, held: [
+      match remote_build_leg_source(worktree: "/nonexistent", request: req, encoding: RawGitBundle, held: [
         RemoteBuildHeldSnapshot { commit: w_oid(hex: w_held_hex), tree: w_oid(hex: w_tree_hex) },
       ]) {
         LegSourceReady { commit, delivery, prerequisite: _, payload } =>

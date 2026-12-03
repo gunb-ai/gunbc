@@ -8,7 +8,7 @@ module test.claim.live_deploy.live_deploy_apply_plan_witness
 
 import std.types { Bool, String, Int, NonEmptyStr, List }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.algebra { Cons, Empty, fold_list, list_append, list_map }
+import std.algebra { Cons, Empty, fold_list, list_append, list_map, non_empty_to_list }
 import std.optional { Optional, Present, Absent }
 import std.realization_reconcile { Converged, NotConverged }
 import std.content_hash { content_hash_atom }
@@ -18,7 +18,9 @@ import test.claim.live_deploy.apply_emission_projection { claim_oidc_now_for }
 import gunbc.host.host_effect { HostEffectIntent, HostOs, SshShell, EmitArtifactThenThinRun, BootstrapFragment, ThinInvocation, LiveDeployRetract, host_effect_identity_evidence }
 import gunbc.fleet.fleet_intent { srv1_host }
 import gunbc.host.host_effect_realize { realize_live_deploy_apply_on_host, deploy_apply_ports_on_host, deploy_apply_run_legs, DeployApplyPorts, ApplyRunOk, ApplyRunFailed }
-import gunbc.live_deploy.apply_legs {
+import gunbc.owned_directory { directory_acl_grant_set_words }
+import gunbc.live_deploy.apply_legs { ApplyLegAclGrant,
+  deploy_apply_belt_legs,
   DeployApplyLeg, DeployApplyPlan, ApplyPlanReady, ApplyPlanRefused,
   ApplyLegCommand, ApplyLegInstallFile, FileSource, Payload, Staged, ApplyLegReport, ApplyLegEnsureDirectory, ApplyLegRepairDirectoryEntries,
   ApplyLegBrokerStateDirectories, ApplyLegObjectSource, ApplyLegDigestVerify, ApplyLegDiagnosedCommand,
@@ -32,7 +34,11 @@ import gunbc.live_deploy.apply_legs {
   deploy_apply_git_worker_subtree_plan, deploy_apply_directories_plan, deploy_apply_chain,
 }
 import gunbc.live_deploy.desired { deployment_spec_srv1, srv1_lab_desired_deployment, srv2_deploy_desired_deployment, selected_deployment_spec, DesiredDeployment }
-import gunbc.live_deploy.spec { NotPairDelivered }
+import gunbc.live_deploy.spec {
+  NotPairDelivered, PairDelivered, PairDelivery,
+  deployment_pair_delivery_unit_name, deployment_pair_delivery_unit_path,
+  deployment_pair_delivery_timer_unit_name, deployment_pair_delivery_timer_unit_path,
+}
 import gunbc.live_deploy.spec { DeploymentSpec, DeploymentArtifactStep, ArtifactStep, ComposeOwned, FleetConvergeTimerUnit, deployment_owns_the_host_approval_broker, Dependency, UpsertOwned, GunbcSourceTree, deployment_systemd_unit_path, gunbc_user_work_slice_unit_path, gunbc_service_uid, FabricStorageServeUnit, gunbc_approval_broker_unit_name, gunbc_device_crypto_sidecar_unit_name, deployment_spec_for, deployment_srv1_target, srv1_live_deployment_names, deployment_tree_remote_unit_name, deployment_fabric_storage_unit_name }
 import gunbc.live_deploy.member_identity { ReleaseEffectPlan, uniform_release_plan, KeepMember, InstallExecutable, RestartService, Executable, ServiceProcess, converged_effect_plan, ConvergedMember, PublishTree, WriteUnit, DaemonReload, CreateRoot, WriteOidcConfig, RegroupGitWorkerSubtree, AssertRepositorySharedPosture, UnitFile, OidcConfigFile, DirectoryRoot, TreePublication, UnitManager, GitWorkerSubtree, RepositorySharedPosture }
 import gunbc.live_deploy.spec { deployment_attempt_unit_drain_path_unit_path, tailscale_default_https_port }
@@ -52,7 +58,7 @@ import gunbc.roadmap.attempt_system_unit_launch { attempt_system_unit_launcher_h
 import gunbc.host.host_layout { belt_spawn_workdir_env_var }
 import extdeps.systemd.systemctl { systemctl_user_daemon_reload_argv }
 import extdeps.tailscale.serve { tailscale_serve_enable_argv }
-import gunbc.live_deploy.retract_legs { RetractDisableIfLoaded }
+import gunbc.live_deploy.retract_legs { RetractDisableIfLoaded, RetractRemoveForce, RetractDaemonReload, RetractUnitGoneReadback, DeployRetractLeg }
 import gunbc.live_deploy.srv1_serving_engine_unit { srv1_serving_engine_unit_name }
 import gunbc.live_deploy.srv1_gpu_power_cap_unit { srv1_gpu_power_cap_unit_name }
 import gunbc.serving.gpu_power_state_policy { GpuCapAdmission, GpuCapDevicePending }
@@ -458,6 +464,7 @@ fn leg_within_grants(leg: DeployApplyLeg) -> Bool {
     ApplyLegDependency { dep: _ } => true
     ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => true
     ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => true
+    ApplyLegAclGrant { step: _, grant: _ } => true
   }
 }
 
@@ -632,6 +639,7 @@ fn env_binary(legs: List<DeployApplyLeg>) -> String {
       match h {
         ApplyLegDigestEnvFile { step: _, binary: b, env_name: _, dest: _, owner: _ } => b
         ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => env_binary(legs: rest)
+        ApplyLegAclGrant { step: _, grant: _ } => env_binary(legs: rest)
         ApplyLegCommand { step: _, command: _ } => env_binary(legs: rest)
         ApplyLegInstallFile { step: _, command: _, dest: _, source: _ } => env_binary(legs: rest)
         ApplyLegDiagnosedCommand { step: _, command: _, diagnosis: _ } => env_binary(legs: rest)
@@ -932,6 +940,7 @@ fn leg_argv_words(leg: DeployApplyLeg) -> List<String> {
     ApplyLegDependency { dep: _ } => []
     ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => []
     ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => []
+    ApplyLegAclGrant { step: _, grant: g } => directory_acl_grant_set_words(g: g)
   }
 }
 
@@ -955,6 +964,7 @@ fn leg_payload(leg: DeployApplyLeg) -> String {
     ApplyLegDependency { dep: _ } => ""
     ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => ""
     ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => ""
+    ApplyLegAclGrant { step: _, grant: _ } => ""
   }
 }
 
@@ -1262,6 +1272,7 @@ fn launcher_snapshot_owner(legs: List<DeployApplyLeg>) -> String {
         ApplyLegDependency { dep: _ } => launcher_snapshot_owner(legs: rest)
         ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => launcher_snapshot_owner(legs: rest)
         ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => launcher_snapshot_owner(legs: rest)
+        ApplyLegAclGrant { step: _, grant: _ } => launcher_snapshot_owner(legs: rest)
       }
   }
 }
@@ -1398,12 +1409,17 @@ test fn a_pending_card_is_a_report_leg_and_srv1_now_has_none() -> Bool {
     }
 }
 
-// THE RELEASE-PAIR APPLY-LEGS REGISTRATION (node://lab-converges-release-pair). The lab declares a release pair
-// (spec.dag::PairDelivered), so apply installs the pair-delivery service+timer beside the slice and serve unit,
-// with the slice leg ordered BEFORE the serve and pair-delivery units start (condition (i) of the deploy gate).
-// A non-pair instance gains NEITHER leg (the red control), and removing the lab's declaration drops the legs.
+// THE RELEASE-PAIR APPLY LEGS: THE DECLARED ROW IS THE SWITCH (gunbc.design_ruling::lab_pair_delivery_is_off_2026_12_02).
+// A PairDelivered instance installs the pair-delivery service and timer beside the slice and serve unit, with the
+// slice leg ordered BEFORE the serve and pair-delivery units start (condition (i) of the deploy gate), and retires
+// nothing. A NotPairDelivered instance installs and enables neither, and retires both: for each unit, disable if
+// loaded, remove its file, reload, read back that it is gone -- the timer before the service, so the timer cannot
+// start the service while it is being retired. The lab declares NotPairDelivered; the paired control is the same
+// lab row with only its declaration changed, so the two plans differ in the switch and nothing else.
 
-fn lab_spec_unpaired() -> DeploymentSpec {
+data pair_fixture_base_root: NonEmptyStr = "/srv/pair-fixture/releases"
+
+fn lab_spec_with(pair: PairDelivery) -> DeploymentSpec {
   let lab = srv1_lab_desired_deployment()
   selected_deployment_spec(row: DesiredDeployment {
     instance: lab.instance,
@@ -1411,39 +1427,94 @@ fn lab_spec_unpaired() -> DeploymentSpec {
     names: lab.names,
     selected_identity: lab.selected_identity,
     admitted_branch: lab.admitted_branch,
-    pair_delivery: NotPairDelivered,
+    pair_delivery: pair,
   })
 }
 
-test fn the_lab_apply_legs_install_the_release_pair_with_slice_and_serve() -> Bool {
-  let legs = full_legs(spec: lab_spec())
+fn retire_legs_at(legs: List<DeployApplyLeg>, step: String) -> List<DeployRetractLeg> {
+  match legs {
+    Empty => []
+    Cons { head: h, tail: rest } => match h {
+      ApplyLegRetract { step: st, leg: l } =>
+        if st == step { list_append(left: [l], right: retire_legs_at(legs: rest, step: step)) } else { retire_legs_at(legs: rest, step: step) }
+      _ => retire_legs_at(legs: rest, step: step)
+    }
+  }
+}
+
+fn retire_leg_text(leg: DeployRetractLeg) -> String {
+  match leg {
+    RetractDisableIfLoaded { unit: u } => join(["disable-if-loaded ", u as String], "")
+    RetractRemoveForce { paths: ps } => join(["remove-files ", join(list_map(xs: non_empty_to_list(xs: ps), f: p => p as String), " ")], "")
+    RetractDaemonReload => "daemon-reload"
+    RetractUnitGoneReadback { unit: u } => join(["unit-gone-readback ", u as String], "")
+    _ => "other"
+  }
+}
+
+fn retires_exactly(legs: List<DeployApplyLeg>, step: String, unit: NonEmptyStr, path: NonEmptyStr) -> Bool {
+  list_map(xs: retire_legs_at(legs: legs, step: step), f: l => retire_leg_text(leg: l)) == [
+    join(["disable-if-loaded ", unit as String], ""),
+    join(["remove-files ", path as String], ""),
+    "daemon-reload",
+    join(["unit-gone-readback ", unit as String], ""),
+  ]
+}
+
+fn installs_no_pair(legs: List<DeployApplyLeg>) -> Bool {
+  !has_step(legs: legs, step: "belt-pair-delivery-service")
+    && !has_step(legs: legs, step: "belt-pair-delivery-timer")
+    && !has_step(legs: legs, step: "belt-pair-delivery-timer-enable")
+    && !has_step(legs: legs, step: "belt-pair-delivery-timer-restart")
+}
+
+fn retires_the_pair(spec: DeploymentSpec, legs: List<DeployApplyLeg>) -> Bool {
+  let n = spec.names
+  retires_exactly(legs: legs, step: "belt-pair-delivery-timer-retire",
+    unit: deployment_pair_delivery_timer_unit_name(names: n), path: deployment_pair_delivery_timer_unit_path(names: n))
+    && retires_exactly(legs: legs, step: "belt-pair-delivery-service-retire",
+      unit: deployment_pair_delivery_unit_name(names: n), path: deployment_pair_delivery_unit_path(names: n))
+    && step_index(legs: legs, step: "belt-pair-delivery-timer-retire") < step_index(legs: legs, step: "belt-pair-delivery-service-retire")
+}
+
+test fn the_lab_plan_installs_no_pair_delivery_and_retires_both_units() -> Bool {
+  let spec = lab_spec()
+  let legs = full_legs(spec: spec)
+  match srv1_lab_desired_deployment().pair_delivery {
+    NotPairDelivered => true
+    PairDelivered { base_root: _ } => false
+  }
+    && installs_no_pair(legs: legs)
+    && retires_the_pair(spec: spec, legs: legs)
+    && has_step(legs: legs, step: "instance-slice")
+    && has_step(legs: legs, step: "serve-unit")
+}
+
+test fn a_pair_delivered_instance_installs_and_enables_the_pair_and_retires_nothing() -> Bool {
+  let legs = full_legs(spec: lab_spec_with(pair: PairDelivered { base_root: pair_fixture_base_root }))
   has_step(legs: legs, step: "instance-slice")
     && has_step(legs: legs, step: "serve-unit")
     && has_step(legs: legs, step: "belt-pair-delivery-service")
     && has_step(legs: legs, step: "belt-pair-delivery-timer")
     && has_step(legs: legs, step: "belt-pair-delivery-timer-enable")
+    && has_step(legs: legs, step: "belt-pair-delivery-timer-restart")
     && step_index(legs: legs, step: "instance-slice") < step_index(legs: legs, step: "serve-restart")
     && step_index(legs: legs, step: "instance-slice") < step_index(legs: legs, step: "belt-pair-delivery-timer-restart")
+    && count(retire_legs_at(legs: legs, step: "belt-pair-delivery-timer-retire")) == 0
+    && count(retire_legs_at(legs: legs, step: "belt-pair-delivery-service-retire")) == 0
 }
 
 test fn a_non_pair_instance_gains_no_pair_delivery_leg() -> Bool {
-  let legs = full_legs(spec: deployment_spec_srv1())
-  !has_step(legs: legs, step: "belt-pair-delivery-service")
-    && !has_step(legs: legs, step: "belt-pair-delivery-timer")
-    && has_step(legs: legs, step: "serve-unit")
+  let spec = deployment_spec_srv1()
+  let legs = full_legs(spec: spec)
+  installs_no_pair(legs: legs) && retires_the_pair(spec: spec, legs: legs) && has_step(legs: legs, step: "serve-unit")
 }
 
+// srv2's full install plan refuses at its lab plan (no host plan is modeled for it), so its full legs are empty and
+// say nothing about the pair; the belt legs it would apply are read directly, at a supplied belt path.
 test fn srv2_deploy_gains_no_pair_delivery_leg() -> Bool {
-  let legs = full_legs(spec: selected_deployment_spec(row: srv2_deploy_desired_deployment()))
-  !has_step(legs: legs, step: "belt-pair-delivery-service")
-    && !has_step(legs: legs, step: "belt-pair-delivery-timer")
-}
-
-test fn removing_the_declaration_from_the_lab_drops_the_pair_legs() -> Bool {
-  let legs = full_legs(spec: lab_spec_unpaired())
-  !has_step(legs: legs, step: "belt-pair-delivery-service")
-    && !has_step(legs: legs, step: "belt-pair-delivery-timer")
-    && has_step(legs: legs, step: "instance-slice")
-    && has_step(legs: legs, step: "serve-unit")
+  let spec = selected_deployment_spec(row: srv2_deploy_desired_deployment())
+  let legs = deploy_apply_belt_legs(spec: spec, path: "/srv/belt-fixture/belt.path" as NonEmptyStr)
+  count(legs) > 0 && installs_no_pair(legs: legs) && retires_the_pair(spec: spec, legs: legs)
 }
 

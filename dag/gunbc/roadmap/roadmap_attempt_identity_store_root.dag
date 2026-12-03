@@ -1,14 +1,19 @@
 module gunbc.roadmap.roadmap_attempt_identity_store_root
 
 import std.types { String, NonEmptyStr, FilePath, Int }
-import std.durable_exclusive_hold { DurableHoldOwnerRef }
+import std.optional { Present, Absent }
+import std.decl_ref { decl_ref }
+import std.durable_exclusive_hold {
+  DurableHoldOwnerRef,
+  HoldSlotAbsent, HoldSlotFree, HoldSlotHeld, HoldSlotUndecodable, HoldObservationUnavailable,
+}
 import extdeps.filesystem.filesystem_io {
   Filesystem,
   FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused,
   filesystem_listing_observation,
 }
 import gunbc.durable_exclusive_hold_file_store {
-  file_hold_acquire,
+  file_hold_acquire, observe_file_hold,
   FileHoldAcquired, FileHoldOccupied, FileHoldAcquireLost,
   FileHoldAcquireStoreUnavailable, FileHoldSlotUndecodable, FileHoldKeyNotSlotAddressable,
 }
@@ -16,6 +21,11 @@ import gunbc.roadmap.roadmap_attempt_state_layout_move { move_row_legacy_names }
 import gunbc.roadmap.roadmap_attempt_identity_slots { attempt_identity_slots }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, dashboard_instance_dispatch_attempt_state_root }
 import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, ForeignOwnershipRefuses }
+import gunbc.roadmap.roadmap_attempt_key { dispatch_first_attempt_ordinal }
+import gunbc.roadmap.roadmap_operator_order {
+  FirstAttemptStanding, FirstAttemptUnminted, FirstAttemptUnreadable,
+  attempt_identity_owner_text, first_attempt_of_owner_text,
+}
 
 
 // THE DISPATCH ATTEMPT IDENTITY ORDINALS. An ordinal is claimed by acquiring a hold slot keyed by
@@ -95,7 +105,7 @@ fn attempt_identity_claim(store: AttemptIdentityStore, node_id: String, minted_a
     AttemptIdentityClaimRefused { detail: join(["every ordinal up to ", to_string(value: attempt_identity_ordinal_limit), " is already claimed for node ", node_id], "") }
   } else {
     let key = attempt_identity_slot_key(node_id: node_id, ordinal: ordinal)
-    match file_hold_acquire(root: store.root, slot_key: key, requested_owner: join(["minted_at: ", minted_at], "") as DurableHoldOwnerRef) {
+    match file_hold_acquire(root: store.root, slot_key: key, requested_owner: attempt_identity_owner_text(minted_at: minted_at, order_id: none) as String as DurableHoldOwnerRef) {
       FileHoldAcquired { slot_key: _, owner: _, generation: _ } => AttemptIdentityClaimed { ordinal: ordinal }
       FileHoldOccupied { slot_key: _, holder: _, generation: _ } => attempt_identity_claim(store: store, node_id: node_id, minted_at: minted_at, ordinal: ordinal + 1)
       FileHoldAcquireLost { slot_key: _ } => attempt_identity_claim(store: store, node_id: node_id, minted_at: minted_at, ordinal: ordinal + 1)
@@ -106,6 +116,59 @@ fn attempt_identity_claim(store: AttemptIdentityStore, node_id: String, minted_a
       FileHoldKeyNotSlotAddressable { slot_key: _ } =>
         AttemptIdentityClaimRefused { detail: join(["the attempt identity key ", key as String, " is not slot addressable"], "") }
     }
+  }
+}
+
+// THE ORDER'S MINT: the node's FIRST ordinal and nothing else. An operator order permits exactly one
+// first dispatch, and its use IS this slot (gunbc.roadmap.roadmap_operator_order): the slot is one
+// create-only write, so of two racing dispatches one acquires it and the other writes nothing. There is
+// no advance -- an occupied or lost slot refuses rather than minting ordinal 2, because a second attempt
+// is exactly what the order does not permit. The owner text names the order, so every later reader (the
+// gate's operator steps, root's worker-unit start, the policy report) can tell this attempt from a first
+// attempt minted any other way. Only the order's dispatch reaches it.
+fn attempt_identity_claim_first_for_order(store: AttemptIdentityStore, node_id: String, minted_at: String, order_id: NonEmptyStr) -> AttemptIdentityClaim
+  admit_callers: [
+    decl_ref(module_path: "gunbc.roadmap.roadmap_dispatch_actuator", decl_name: "dispatch_attempt_identity_mint_for_order"),
+  ]
+{
+  let key = attempt_identity_slot_key(node_id: node_id, ordinal: dispatch_first_attempt_ordinal)
+  match file_hold_acquire(root: store.root, slot_key: key, requested_owner: attempt_identity_owner_text(minted_at: minted_at, order_id: Present { value: order_id }) as String as DurableHoldOwnerRef) {
+    FileHoldAcquired { slot_key: _, owner: _, generation: _ } => AttemptIdentityClaimed { ordinal: dispatch_first_attempt_ordinal }
+    FileHoldOccupied { slot_key: _, holder: _, generation: _ } =>
+      AttemptIdentityClaimRefused { detail: join(["node ", node_id, " already has a first attempt (", key as String, "), so operator order ", order_id as String, " is used and mints nothing"], "") }
+    FileHoldAcquireLost { slot_key: _ } =>
+      AttemptIdentityClaimRefused { detail: join(["another dispatch claimed ", key as String, " first, so operator order ", order_id as String, " mints nothing"], "") }
+    FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } =>
+      AttemptIdentityClaimRefused { detail: join(["the attempt identity store at ", store.root as String, " refused the claim of ", key as String], "") }
+    FileHoldSlotUndecodable { slot_key: _, generation: _, detail: d } =>
+      AttemptIdentityClaimRefused { detail: join(["the attempt identity slot ", key as String, " is undecodable: ", d as String], "") }
+    FileHoldKeyNotSlotAddressable { slot_key: _ } =>
+      AttemptIdentityClaimRefused { detail: join(["the attempt identity key ", key as String, " is not slot addressable"], "") }
+  }
+}
+
+// THE NODE'S FIRST ATTEMPT SLOT, READ: absent, or held with an owner text that does or does not name an
+// order. A slot that is free (no code releases one), undecodable or unobservable is unreadable, and every
+// gate check that needs it refuses on that.
+fn attempt_identity_first_standing(store: AttemptIdentityStore, node_id: String) -> FirstAttemptStanding {
+  let key = attempt_identity_slot_key(node_id: node_id, ordinal: dispatch_first_attempt_ordinal)
+  match observe_file_hold(root: store.root, key: key) {
+    HoldSlotAbsent => FirstAttemptUnminted
+    HoldSlotHeld { generation: _, owner } => first_attempt_of_owner_text(owner: owner as String)
+    HoldSlotFree { generation: _, released_by: _ } =>
+      FirstAttemptUnreadable { detail: join(["the first attempt slot ", key as String, " is free, and no attempt identity is ever released"], "") as NonEmptyStr }
+    HoldSlotUndecodable { generation: _, detail } =>
+      FirstAttemptUnreadable { detail: join(["the first attempt slot ", key as String, " is undecodable: ", detail as String], "") as NonEmptyStr }
+    HoldObservationUnavailable { cause: _ } =>
+      FirstAttemptUnreadable { detail: join(["the first attempt slot ", key as String, " could not be observed"], "") as NonEmptyStr }
+  }
+}
+
+// The same read for an instance: an identity store that is not ready makes the slot unreadable.
+fn attempt_identity_first_standing_for_instance(instance: HostDashboardInstance, node_id: String) -> FirstAttemptStanding {
+  match attempt_identity_store(instance: instance) {
+    AttemptIdentityStoreUnready { detail } => FirstAttemptUnreadable { detail: join(["the attempt identity store is not ready: ", detail], "") as NonEmptyStr }
+    AttemptIdentityStoreReady { store } => attempt_identity_first_standing(store: store, node_id: node_id)
   }
 }
 

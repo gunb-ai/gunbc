@@ -1,0 +1,39 @@
+module gunbc.recurring_failure_mode.a_reading_taken_before_a_build_keys_the_result_stored_after_it
+
+import std.types { NonEmptyStr }
+import std.decl_ref { decl_ref }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data a_reading_taken_before_a_build_keys_the_result_stored_after_it: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_reading_taken_before_a_build_keys_the_result_stored_after_it" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundBelowTheLadder,
+    standing: BelowCeiling {
+      current: FoundBelowTheLadder,
+      ceiling: StructurallyGuaranteed,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "a production whose environment inputs are bound to its execution -- each program it runs is named by content, and its key names those same programs -- SUFFICIENT FOR no stored result to carry a key that names a program its production did not run. Reading the environment again before the commit and comparing is not sufficient: it misses a change that was reverted in between.",
+    },
+  },
+
+  receipts: [
+    "**a reading taken before a build is used in the key of a result stored after it** (INVALID STATE: a mutable environment fact is read, production then runs for long enough for that fact to change, and the result is stored under the earlier reading. Nothing relates the reading to the programs that ran. HARM: if the fact changed in between, the record names an input that did not produce it, and every later request with that key is served it. The key has every field it should, so nothing refuses.)",
+    "INSTANCE, found by reading the source at c7b7babc901 (gunbc#17340 review, 2026-12-01); no occurrence has been observed. gunbc.compute.work_provider_local compute_provide calls compute_observe_toolchain once (rustc -vV, cargo --version, the sccache version, and git rev-parse HEAD:dag/gunbc/compute). For CompileEntry and RunClaims it passes that reading to compute_provide_dependent, which uses it for the dependency build's request and then, after the build, for the operation's own request. compute_store_commit stores a succeeded outcome under its materialization's request. That module runs the observation's rustc probe only in compute_observe_toolchain, so nothing there compares the reading with what ran.",
+    "WHERE A CHANGE WOULD ENTER. The build runs the host's cargo by path, so a toolchain replaced after the reading and before or during cargo's run is the case that puts a wrong build under the key. A compile runs the gunbc binary of that build from the store rather than cargo, so its record inherits the wrong build instead of making a second error. The same window, without the build in it, precedes every operation that runs cargo itself (BuildGunbcBinaries, TestGateSubject). Whether a host's toolchain can be replaced while a request is in flight was not measured, and neither was the length of the window.",
+    "WHAT WOULD WIDEN IT: carrying one toolchain reading across two provides of one request. gunbc#17340 did this in its first design and was sent back. Reading again for each provide keeps the earlier provide's build out of the later provide's window; it does not close the window inside either one.",
+    "DISTINGUISHING FACTS: [[cache_impurity]] is the general rule that a key must name the content its result depends on. [[a_derivation_key_that_does_not_pin_bytes_across_build_hosts]] leaves an input out of the key, and [[a_hand_bumped_builder_revision_keys_a_derivation]] authors one instead of deriving it. Here the input is in the key and was really read, but at a time that nothing ties to the execution. [[identity_hashed_from_a_shared_mutable_path]] reads the wrong object; this reads the right one too early. [[verdict_stale_at_the_merge_instant]] is about a verdict's base at landing, not about a storage key.",
+    "RECOGNITION RULE: for each field of a stored result's key, find where it was read and where the thing it names was used. If it can change, and neither a content-bound name nor a hold ties the two together, the key is this class. A control supplies one reading before production and has production run a different toolchain; it is red if the result is stored under the first reading.",
+    "RUNG FOUND AT: below the ladder, because the result is silent. CEILING: structurally guaranteed for programs the provider can name by content. A host that changes a file in place under such a name stays outside the guarantee. Not fixed in the change that files this row (lead ruling, 2026-12-01).",
+    "CONSUMPTION: the derived gunbc.recurring_failure_mode.roster recurring_failure_mode_roster includes this record.",
+  ],
+
+  evidence: [
+    decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_observe_toolchain"),
+    decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_provide"),
+    decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_provide_dependent"),
+    decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_store_commit"),
+  ],
+}

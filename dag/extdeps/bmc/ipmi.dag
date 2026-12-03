@@ -396,6 +396,14 @@ fn ipmi_retry_bound_timeout_word(bound: IpmiRetryBound) -> NonEmptyStr {
 }
 
 
+// Authenticated script builders use the same checked timing words as the declared operations.
+fn ipmi_authenticated_lanplus_options(suite: IpmiCipherSuite?, bound: IpmiRetryBound) -> List<String> {
+  concat(ipmi_cipher_suite_argv(suite: suite), [
+    "-R", ipmi_retry_bound_retries_word(bound: bound) as String,
+    "-N", ipmi_retry_bound_timeout_word(bound: bound) as String,
+  ])
+}
+
 service diagnostic.ipmi.Tool {
   operation SensorList {
     requires Network

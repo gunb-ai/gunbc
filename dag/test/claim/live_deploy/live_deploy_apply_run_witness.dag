@@ -11,6 +11,9 @@ module test.claim.live_deploy.live_deploy_apply_run_witness
 import std.types { Bool, String, Int, NonEmptyStr, List }
 import std.algebra { Cons, Empty, skip }
 import std.optional { Optional, Present, Absent }
+import gunbc.host.host_cli_dependency { HostCliDependencyAbsence }
+import extdeps.access.posix_acl { setfacl_cli_tool }
+import extdeps.tools { install_hint }
 import std.realization_reconcile { Reconciliation, Converged, NotConverged }
 import gunbc.host.host_effect { HostEffectEvidence, HostEffectIntent, HostOs, SshShell, LiveDeployRetract, host_effect_identity_evidence }
 import gunbc.fleet.fleet_intent { srv1_host }
@@ -27,7 +30,8 @@ import gunbc.live_deploy.spec { PublicationHelperPathUnit, deployment_publicatio
 import extdeps.exec.command { argv_words, ArgvCommand }
 import gunbc.owned_directory { OwnedDirectoryEnsureOutcome, OwnedDirectoryEnsureRefused }
 import extdeps.sudo.elevation { sudo_elevate_command }
-import gunbc.live_deploy.apply_legs {
+import gunbc.owned_directory { directory_acl_grant_set_words }
+import gunbc.live_deploy.apply_legs { ApplyLegAclGrant, deploy_apply_plan_after_host_cli_requirements,
   DeployApplyLeg, DeployApplyPlan, ApplyPlanReady, ApplyPlanRefused,
   ApplyLegCommand, ApplyLegInstallFile, ApplyLegReport, ApplyLegEnsureDirectory, ApplyLegBrokerStateDirectories, ApplyLegObjectSource, ApplyLegDigestVerify, ApplyLegDiagnosedCommand,
   ApplyLegSystemctl, ApplyLegDiagnosedSystemctl, systemctl_leg_render_command,
@@ -231,6 +235,33 @@ test fn a_preamble_refusal_dispatches_no_leg() -> Bool {
   }
 }
 
+fn setfacl_absent() -> HostCliDependencyAbsence {
+  HostCliDependencyAbsence { tool: setfacl_cli_tool.program.invocation, hint: install_hint(sources: setfacl_cli_tool.installable_via) }
+}
+
+// A HOST MISSING A REQUIRED TOOL STOPS THE APPLY AT THE REQUIREMENTS STEP, before the preamble and before any
+// leg: with every port and the preamble succeeding, the only refusal is the one the reading produced, and it
+// names the tool and its package. The same plan over a host with every tool converges. RED if the absence is
+// dropped (the apply converges), or if the refusal moves past the preamble or into a leg.
+test fn a_host_missing_an_acl_tool_refuses_the_apply_before_any_leg() -> Bool {
+  let missing = deploy_apply_plan_after_host_cli_requirements(plan: supplied_plan(), absence: Present { value: setfacl_absent() })
+  let present = deploy_apply_plan_after_host_cli_requirements(plan: supplied_plan(), absence: none)
+  match orchestrate(preamble: preamble_converged, plan: missing, p: ports(command_code: 0, stdin_code: 0), locus: none) {
+    NotConverged { reason: r, applied: _ } =>
+      string_contains(s: r, pattern: "refused at step host-cli-requirements: HostDependencyAbsent\{tool=setfacl,")
+        && string_contains(s: r, pattern: "acl")
+    Converged { evidence: _, applied: _ } => false
+  }
+    && match orchestrate(preamble: preamble_converged, plan: present, p: ports(command_code: 0, stdin_code: 0), locus: none) {
+      Converged { evidence: _, applied: _ } => true
+      NotConverged { reason: _, applied: _ } => false
+    }
+    && match deploy_apply_plan_after_host_cli_requirements(plan: ApplyPlanRefused { step: "memory-cap", reason: "r" }, absence: Present { value: setfacl_absent() }) {
+      ApplyPlanRefused { step: s, reason: _ } => s == "memory-cap"
+      ApplyPlanReady { legs: _ } => false
+    }
+}
+
 test fn a_plan_refusal_precedes_the_preamble_and_every_leg() -> Bool {
   match orchestrate(preamble: preamble_converged, plan: ApplyPlanRefused { step: "memory-cap", reason: "r" }, p: ports(command_code: 0, stdin_code: 0), locus: none) {
     NotConverged { reason: r, applied: _ } => string_contains(s: r, pattern: "refused at step memory-cap: r")
@@ -358,6 +389,7 @@ test fn the_executable_plan_verifies_the_source_before_and_the_install_after() -
         ApplyLegDependency { dep: _ } => false
         ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => false
         ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => false
+        ApplyLegAclGrant { step: _, grant: _ } => false
         ApplyLegDiagnosedCommand { step: _, command: _, diagnosis: _ } => false
         ApplyLegSystemctl { step: _, action: _, unit: _ } => false
         ApplyLegDiagnosedSystemctl { step: _, action: _, unit: _ } => false
@@ -515,6 +547,7 @@ fn leg_words(leg: DeployApplyLeg) -> List<String> {
     ApplyLegDependency { dep: _ } => []
     ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => []
     ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => []
+    ApplyLegAclGrant { step: _, grant: g } => directory_acl_grant_set_words(g: g)
     // systemctl legs name themselves through the typed pair; their words are the rendered command
     // (systemctl_leg_render_command), so what a leg NAMES is exactly what it would RUN (review 96024).
     ApplyLegSystemctl { step: _, action: a, unit: u } => systemctl_leg_render_command(action: a, unit: u).arguments

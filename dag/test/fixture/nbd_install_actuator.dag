@@ -1,0 +1,31 @@
+module test.fixture.nbd_install_actuator
+
+import extdeps.bmc.webui.nbd_proxy { VmSlotIndexEndpoint, bmcweb_nbd_proxy_ws_path }
+import extdeps.bmc.endpoint { BmcControllerEndpoint }
+import extdeps.bmc.virtual_media { NbdProxyWebsocatParams }
+import extdeps.bmc.webui.nbd_proxy_serve { bmcweb_session_token_env_ref, srv3_nbd_proxy_local_port }
+import gunbc.machine_intake.access { BootDeliveryTarget, ControllerAddressedTarget }
+import gunbc.os_install_actuator_selection { srv3_install_target_bmc_address }
+import test.fixture.boot_delivery_plans { intake_subject, removable_media_plan }
+import gunbc.boot_artifact_delivery { BootDeliveryPlan, BootDeliveryEligibilityProvenance, OpenBmcNbdProxyWebsocket, SelectedFromProfileIntersection }
+import extdeps.bmc.access_profile { SurfaceOemNbdWebsocket }
+
+data nbd_fixture_recipient: BootDeliveryTarget = ControllerAddressedTarget {
+  subject: intake_subject, endpoint: BmcControllerEndpoint { host: srv3_install_target_bmc_address },
+}
+
+data nbd_fixture_params: NbdProxyWebsocatParams = NbdProxyWebsocatParams {
+  session_token: bmcweb_session_token_env_ref, ws_path: bmcweb_nbd_proxy_ws_path(variant: VmSlotIndexEndpoint, slot: 0, index: 0), local_nbd_port: srv3_nbd_proxy_local_port,
+}
+
+fn nbd_plan_for(recipient: BootDeliveryTarget) -> BootDeliveryPlan {
+  let base = removable_media_plan
+  BootDeliveryPlan {
+    target: recipient, artifact: base.artifact, boot_control: base.boot_control, boot_control_route: base.boot_control_route,
+    delivery: OpenBmcNbdProxyWebsocket { params: nbd_fixture_params },
+    eligibility: BootDeliveryEligibilityProvenance {
+      profile_provenance: base.eligibility.profile_provenance, evidence_manifest: base.eligibility.evidence_manifest,
+      selected: SelectedFromProfileIntersection { surface: SurfaceOemNbdWebsocket }, considered: base.eligibility.considered,
+    },
+  }
+}

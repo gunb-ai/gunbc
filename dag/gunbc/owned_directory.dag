@@ -5,7 +5,12 @@ import std.algebra { trim, list_at_optional }
 import std.filesystem { path_basename }
 import std.optional { Optional, Present, Absent }
 
-import extdeps.access.posix { FileMode, file_mode_octal, file_mode_of_octal_text }
+import extdeps.access.posix { FileMode, file_mode_octal, file_mode_of_octal_text, PermissionBits, PosixUser }
+import extdeps.access.posix_acl {
+  PosixAclUserGrant, setfacl_modify_user_grant_command, getfacl_numeric_command,
+  posix_acl_user_grant_holds_in_text, posix_acl_user_grant_entry_text,
+}
+import extdeps.exec.command { ArgvCommand, argv_words }
 import extdeps.posix.identity { PosixOwnerNames, posix_owner_names_text }
 import extdeps.tools.gnu_coreutils { coreutils_install_directory_owned_argv }
 import gunbc.managed_directory {
@@ -678,5 +683,82 @@ fn owned_directory_outcome_detail(o: OwnedDirectoryEnsureOutcome) -> String {
       join(["owned directory ", owned_directory_path(t: target) as String, " converged"], "")
     OwnedDirectoryEnsureRefused { target, reason } =>
       join(["owned directory ", owned_directory_path(t: target) as String, " refused: ", reason], "")
+  }
+}
+
+// ── ACCESS-CONTROL GRANTS ON A DIRECTORY ─────────────────────────────────────────────────────────
+//
+// ONE PRINCIPAL'S ACCESS TO ONE DIRECTORY, beside its mode rather than inside it. A directory's owner, group and
+// other classes stay the mode's (OwnedDirectoryTarget); a grant adds a named-user entry (extdeps.access.posix_acl
+// PosixAclUserGrant) for a principal that is in neither the owner nor the group class, without widening the
+// other class. A grant whose principal has no reading on the directory's host is UNRESOLVED and carries why: it
+// has nothing to set and nothing to compare, and every consumer refuses it rather than skipping it.
+//
+// THE PRINCIPAL THAT SETS A GRANT IS THE DIRECTORY'S OWNER, never root: setfacl changes an inode's ACL only for
+// its owner or a privileged process, and the directories granted here are owned by the instance's service user,
+// which is the principal the applying legs already run as.
+type DirectoryAclGrant
+  = DirectoryAclGranted { path: NonEmptyStr, grant: PosixAclUserGrant }
+  | DirectoryAclUnresolved { path: NonEmptyStr, reason: NonEmptyStr }
+
+fn directory_acl_grant_for(path: NonEmptyStr, user: PosixUser?, perms: PermissionBits, principal: NonEmptyStr, host: NonEmptyStr) -> DirectoryAclGrant {
+  match user {
+    Present { value: u } => DirectoryAclGranted { path: path, grant: PosixAclUserGrant { user: u, perms: perms } }
+    Absent => DirectoryAclUnresolved {
+      path: path,
+      reason: join(["the grant to ", principal as String, " on ", path as String, " has no reading of that principal on host ", host as String, ", so there is no account to grant to or to read back"], "") as NonEmptyStr,
+    }
+  }
+}
+
+fn directory_acl_grant_path(g: DirectoryAclGrant) -> NonEmptyStr {
+  match g {
+    DirectoryAclGranted { path, grant: _ } => path
+    DirectoryAclUnresolved { path, reason: _ } => path
+  }
+}
+
+// The argv that sets the grant; Absent for an unresolved grant, which has nothing to set.
+fn directory_acl_grant_set_command(g: DirectoryAclGrant) -> ArgvCommand? {
+  match g {
+    DirectoryAclGranted { path, grant } => Present { value: setfacl_modify_user_grant_command(path: path, grant: grant) }
+    DirectoryAclUnresolved { path: _, reason: _ } => none
+  }
+}
+
+fn directory_acl_grant_readback_command(g: DirectoryAclGrant) -> ArgvCommand {
+  getfacl_numeric_command(path: directory_acl_grant_path(g: g))
+}
+
+// WHY A READBACK DOES NOT SHOW THE GRANT, or Absent when it does. The receipt is getfacl's numeric listing of the
+// directory (directory_acl_grant_readback_command); an unresolved grant refuses with its own reason whatever the
+// receipt says.
+fn directory_acl_grant_readback_refusal(g: DirectoryAclGrant, receipt: String) -> NonEmptyStr? {
+  match g {
+    DirectoryAclUnresolved { path: _, reason } => Present { value: reason }
+    DirectoryAclGranted { path, grant } =>
+      if posix_acl_user_grant_holds_in_text(text: receipt, grant: grant) {
+        none
+      } else {
+        Present { value: join([
+          "the access-control entry ", posix_acl_user_grant_entry_text(grant: grant), " (uid ", to_string(value: grant.user.uid),
+          ") is not effective on ", path as String, ": the numeric listing read back was [", trim(s: receipt), "]",
+        ], "") as NonEmptyStr }
+      }
+  }
+}
+
+fn directory_acl_grant_holds(g: DirectoryAclGrant, receipt: String) -> Bool {
+  match directory_acl_grant_readback_refusal(g: g, receipt: receipt) {
+    Present { value: _ } => false
+    Absent => true
+  }
+}
+
+// THE WORDS THE GRANT'S SET RUNS, for a reader that names what a leg would run; none for an unresolved grant.
+fn directory_acl_grant_set_words(g: DirectoryAclGrant) -> List<String> {
+  match directory_acl_grant_set_command(g: g) {
+    Present { value: c } => argv_words(command: c)
+    Absent => []
   }
 }

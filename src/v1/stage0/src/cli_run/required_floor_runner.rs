@@ -143,6 +143,12 @@ impl FloorDiscoveryFoldRefusal {
     }
 }
 
+const DISCOVER_SOURCE: &str =
+    "v2.workflow.floor_discovery_source_authority.discover_floor_rows_for_source";
+const FINALIZE_DISCOVERY: &str =
+    "v2.workflow.floor_discovery_source_authority.floor_discovery_finalize_source_outcomes";
+pub(super) const FLOOR_DISCOVERY_FUNCTIONS: [&str; 2] = [DISCOVER_SOURCE, FINALIZE_DISCOVERY];
+
 /// THE FLOOR'S DISCOVERY, AS ONE FOLD OVER WHATEVER SOURCES THE CALLER HOLDS.
 ///
 /// `v2.workflow.floor_discovery_source_authority` `discover_floor_rows_for_source` per source, then
@@ -154,50 +160,49 @@ impl FloorDiscoveryFoldRefusal {
 ///
 /// THE MARKER FACT IS SUPPLIED, NOT SCANNED FOR. The authority neither parses nor resolves the
 /// files it enumerates, so each source's `marked` argument is the names of the declarations
-/// carrying the authored `test` marker, read once by `test_marker::test_marked_decl_names` (the
-/// seed's single consumer of the grammar's mark). A source that does not parse refuses here
-/// (`Unparseable`); no text scan stands in for the missing fact.
+/// carrying the authored `test` marker. The claim route shares its parse with entry resolution.
 pub(crate) fn floor_discovery_rows_over_sources<'a>(
     frame: &v1_interpreter::InterpContext,
-    sources: impl IntoIterator<Item = &'a v1_compiler_compile::SourceFile>,
+    acquisition: &DemandAcquisition,
+    sources: impl IntoIterator<Item = &'a Rc<v1_compiler_compile::SourceFile>>,
 ) -> Result<Vec<DiscoveryRow>, FloorDiscoveryFoldRefusal> {
     let mut outcomes: Vec<v1_interpreter::Value> = Vec::new();
     for source in sources {
         let repo_path = source.path.replace('\\', "/");
-        let marked =
-            test_marker::test_marked_decl_names(&source.content, &repo_path).map_err(|cause| {
-                FloorDiscoveryFoldRefusal::Unparseable {
-                    source: repo_path.clone(),
-                    cause,
-                }
+        let marked = acquisition
+            .marked_decls(source, &repo_path)
+            .map_err(|cause| FloorDiscoveryFoldRefusal::Unparseable {
+                source: repo_path.clone(),
+                cause,
             })?;
         let args = [
             (Some("repo_path".to_string()), str_value(repo_path.clone())),
             (
                 Some("marked".to_string()),
-                list_value_from_vec(marked.into_iter().map(str_value).collect()),
+                list_value_from_vec(
+                    marked
+                        .into_iter()
+                        .map(|decl| str_value(decl.name))
+                        .collect(),
+                ),
             ),
             (
                 Some("content".to_string()),
                 str_value(source.content.clone()),
             ),
         ];
-        let outcome = v1_interpreter::run_in_context_with_args(
-            frame,
-            "v2.workflow.floor_discovery_source_authority.discover_floor_rows_for_source",
-            &args,
-            false,
-        )
-        .map_err(|e| FloorDiscoveryFoldRefusal::Unevaluable {
-            source: Some(repo_path),
-            function: "discover_floor_rows_for_source",
-            error: e.to_string(),
-        })?;
+        let outcome =
+            v1_interpreter::run_in_context_with_args(frame, DISCOVER_SOURCE, &args, false)
+                .map_err(|e| FloorDiscoveryFoldRefusal::Unevaluable {
+                    source: Some(repo_path),
+                    function: "discover_floor_rows_for_source",
+                    error: e.to_string(),
+                })?;
         outcomes.push(outcome);
     }
     let finalized = v1_interpreter::run_in_context_with_args(
         frame,
-        "v2.workflow.floor_discovery_source_authority.floor_discovery_finalize_source_outcomes",
+        FINALIZE_DISCOVERY,
         &[(Some("outcomes".to_string()), list_value_from_vec(outcomes))],
         false,
     )

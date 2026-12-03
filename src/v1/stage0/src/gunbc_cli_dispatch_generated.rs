@@ -98,9 +98,6 @@ pub enum Commands {
         /// Receipt path for the generation child.
         #[arg(long = "regen-receipt")]
         receipt: Option<String>,
-        /// CI lane for the admitted-module reading.
-        #[arg(long = "required-lane")]
-        lane: Option<String>,
         /// Use the selection already decided by the repair process.
         #[arg(long = "regen-emission-scope-carried")]
         carried_scope: bool,
@@ -212,7 +209,6 @@ pub trait CliDispatchHost {
         wet: bool,
         candidate_dir: Option<String>,
         receipt: Option<String>,
-        lane: Option<String>,
         carried_scope: bool,
     ) -> !;
     fn invoke_bound_target_producer(
@@ -279,7 +275,6 @@ pub fn dispatch<H: CliDispatchHost>(
                 wet,
                 candidate_dir,
                 receipt,
-                lane,
                 carried_scope,
             },
             _,
@@ -289,7 +284,6 @@ pub fn dispatch<H: CliDispatchHost>(
             wet,
             candidate_dir,
             receipt,
-            lane,
             carried_scope,
         ),
         (Commands::Build { .. }, true) => {

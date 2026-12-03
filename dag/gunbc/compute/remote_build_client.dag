@@ -5,7 +5,7 @@ import std.optional { Present, Absent }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.algebra { trim }
 import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadSucceeded, FilesystemReadRefused, filesystem_read_outcome }
+import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused, clock_unix_millis_read, epoch_secs_of_millis }
 import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
 import gunbc.compute.compute_seat_term { compute_reservation_term_seconds }
@@ -14,6 +14,7 @@ import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, 
 import extdeps.git.plumbing
 import extdeps.git.plumbing { GitRepositoryAddress, GitWorktreeAt }
 import extdeps.git.bundle { git_bundle_create_args }
+import extdeps.tools.coreutils_stat
 import extdeps.tools.base64 {
   base64_encode_file_to_file, Base64FileTranscoded, Base64InputRefused, Base64OutputUnwritable, Base64TranscodeStatusUnrecognized,
 }
@@ -26,7 +27,7 @@ import extdeps.ssh.session {
 import std.measure { Second, second, second_count }
 import std.retry_law { RetryHint, RetryHintNone, RetryHintDelay, RetryHintUnresolved }
 import std.nat { Nat, nat_to_decimal_string }
-import std.integer { nat_to_int, int_to_decimal_string }
+import std.integer { int_to_decimal_string }
 import std.checked_arithmetic { checked_int_to_nat }
 import extdeps.bazel.label { render_label }
 import extdeps.bazel.target_pattern {
@@ -46,7 +47,7 @@ import gunbc.fleet.fleet_known_hosts_anchor {
   FleetLegKind, FleetBareWordLeg, fleet_ssh_exec_key_leg, ServingProbeLeg, HostBuildLeg,
   remote_build_step_budget, serving_probe_cold_answer_read,
   OwnerOnlyDirectoryUnreadable, OwnerOnlyDirectoryObserved, create_or_adopt_owner_only_directory,
-  fleet_ssh_exec_key_leg_with_stdin,
+  fleet_ssh_exec_key_leg_from_file,
 }
 import gunbc.fleet.fleet_ssh_locus {
   FleetSshContextPreparation, FleetSshContextReady, FleetSshContextRefused, ssh_context_from_verified_binding_under,
@@ -63,7 +64,8 @@ import gunbc.compute.test_run {
 import gunbc.compute.test_selection {
   SelectedFile, select_witness_files, classify_witness_module, WitnessModuleSelected, WitnessModuleNotAWitness,
 }
-import gunbc.compute.remote_build_wire { remote_build_probe_text, remote_build_split_answer, remote_build_request_payload_byte_limit }
+import gunbc.compute.remote_build_wire {
+  remote_build_payload_stage_pool, remote_build_probe_text, remote_build_split_answer, remote_build_request_payload_byte_limit, remote_build_probe_accepts_raw_payload, remote_build_raw_payload_byte_limit, remote_build_raw_payload_words }
 import gunbc.compute.remote_build {
   RemoteBuildOperation, RemoteCompileEntry, RemoteRunClaims, RemoteGateSubject, RemoteBuildRequest, RemoteBuildWork, RemoteBuildSourceRef,
   remote_build_source_ref, remote_build_source_ref_name, remote_build_request_work, remote_build_request_words, remote_build_entry_admitted,
@@ -288,9 +290,8 @@ fn remote_build_client_leg(kind: FleetLegKind, context: FleetSshExecutionContext
   remote_build_client_leg_carrying(kind: kind, context: context, host: host, words: words, payload: none)
 }
 
-// THE SAME LEG, WITH THE REQUEST PAYLOAD ON ITS STDIN when there is one. The payload is text (the base64 of
-// a bundle), because a declared stdin is a String; a leg with none sends no stdin at all.
-fn remote_build_client_leg_carrying(kind: FleetLegKind, context: FleetSshExecutionContext, host: HostIdentity, words: List<String>, payload: String?) -> RemoteBuildLeg {
+// A staged file remains private to the attempt until the SSH process returns.
+fn remote_build_client_leg_carrying(kind: FleetLegKind, context: FleetSshExecutionContext, host: HostIdentity, words: List<String>, payload: RemoteBuildPayload?) -> RemoteBuildLeg {
   match remote_build_client_target(host: host) {
     SshTargetRefused { endpoint, refusal } => RemoteBuildLegNotSent { detail: ssh_target_refusal_text(endpoint: endpoint, refusal: refusal) }
     SshTargetResolved { target } =>
@@ -305,8 +306,8 @@ fn remote_build_client_leg_carrying(kind: FleetLegKind, context: FleetSshExecuti
             Absent => fleet_ssh_exec_key_leg(
               context: context, leg: FleetBareWordLeg { target: target, words: w, kind: kind },
             )
-            Present { value: bytes } => fleet_ssh_exec_key_leg_with_stdin(
-              context: context, leg: FleetBareWordLeg { target: target, words: w, kind: kind }, stdin_payload: bytes,
+            Present { value: file } => fleet_ssh_exec_key_leg_from_file(
+              context: context, leg: FleetBareWordLeg { target: target, words: w, kind: kind }, input_file: file.path,
             )
           },
         }
@@ -332,13 +333,15 @@ type RemoteBuildHostTry {
 }
 
 // WHAT ONE REQUEST LEG DELIVERED, for the receipt: the snapshot commit the words named, how, the
-// prerequisite a bundle was thinned against, and the payload's size in bytes of base64 text.
+// prerequisite a bundle was thinned against, the representation sent and its staged wire size.
 type RemoteBuildDeliveryRecord {
   host: HostIdentity
   commit: GitObjectId
   delivery: RemoteBuildSourceDelivery
   prerequisite: GitObjectId?
   payload_bytes: Int
+  encoding: RemoteBuildBundleEncoding?
+  staging_cleanup: String?
 }
 
 fn remote_build_try_host(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, candidate: RemoteBuildCandidate) -> RemoteBuildHostTry {
@@ -365,16 +368,22 @@ fn remote_build_try_host(context: FleetSshExecutionContext, worktree: String, re
                 HeldSnapshotsUnreadable { line } =>
                   RemoteBuildHostTry { answer: HostCannotServe { detail: concat("the ready probe listed a snapshot line the client cannot read: ", line) }, delivery: none }
                 HeldSnapshotsRead { held } =>
-                  match remote_build_leg_source(worktree: worktree, request: request, held: held) {
+                  match remote_build_leg_source(worktree: worktree, request: request, held: held, encoding: remote_build_bundle_encoding(body: remote_build_split_answer(stdout: o).body)) {
                     LegSourceRefused { detail } => RemoteBuildHostTry { answer: HostRefusedRequest { detail: detail }, delivery: none }
-                    LegSourceReady { commit, delivery, prerequisite, payload } =>
+                    LegSourceReady { commit, delivery, prerequisite, payload } => {
+                      let request_words = remote_build_request_words(r: remote_build_request_work(r: request, commit: commit, delivery: delivery))
+                      let answer = remote_build_send_request(context: context, host: candidate.host, words: remote_build_payload_words(payload: payload, request_words: request_words), payload: payload)
+                      let cleanup = match payload { Absent => none  Present { value: file } => remote_build_release_payload(dir: file.dir) }
                       RemoteBuildHostTry {
-                        answer: remote_build_send_request(context: context, host: candidate.host, words: remote_build_request_words(r: remote_build_request_work(r: request, commit: commit, delivery: delivery)), payload: payload),
+                        answer: answer,
                         delivery: Present { value: RemoteBuildDeliveryRecord {
                           host: candidate.host, commit: commit, delivery: delivery, prerequisite: prerequisite,
-                          payload_bytes: match payload { Absent => 0  Present { value: p } => nat_to_int(n: p.length()) },
+                          payload_bytes: match payload { Absent => 0  Present { value: file } => file.size },
+                          encoding: match payload { Absent => none  Present { value: file } => Present { value: file.encoding } },
+                          staging_cleanup: cleanup,
                         } },
                       }
+                    }
                   }
               }
           }
@@ -383,7 +392,7 @@ fn remote_build_try_host(context: FleetSshExecutionContext, worktree: String, re
 }
 
 // THE REQUEST LEG, after a ready probe and a prepared source.
-fn remote_build_send_request(context: FleetSshExecutionContext, host: HostIdentity, words: List<String>, payload: String?) -> RemoteBuildHostAnswer {
+fn remote_build_send_request(context: FleetSshExecutionContext, host: HostIdentity, words: List<String>, payload: RemoteBuildPayload?) -> RemoteBuildHostAnswer {
   match remote_build_client_leg_carrying(kind: remote_build_work_leg_kind(), context: context, host: host, words: words, payload: payload) {
     RemoteBuildLegNotSent { detail } => HostRefusedRequest { detail: detail }
     RemoteBuildLegRan { target: _, outcome: sent } =>
@@ -414,11 +423,34 @@ fn remote_build_send_request(context: FleetSshExecutionContext, host: HostIdenti
 //   * otherwise: bundle P alone.
 // The choice among listed snapshots is the host's order (newest first), so it is deterministic for one
 // listing. A missing prerequisite on the host refuses there, typed; this client never re-sends fuller.
+type RemoteBuildBundleEncoding = RawGitBundle | Base64GitBundle
+
+fn remote_build_bundle_encoding(body: String) -> RemoteBuildBundleEncoding {
+  if remote_build_probe_accepts_raw_payload(body: body) { RawGitBundle } else { Base64GitBundle }
+}
+
+type RemoteBuildPayload {
+  dir: FilePath
+  path: FilePath
+  size: Int
+  encoding: RemoteBuildBundleEncoding
+}
+
+fn remote_build_payload_words(payload: RemoteBuildPayload?, request_words: List<String>) -> List<String> {
+  match payload {
+    Absent => request_words
+    Present { value: file } => match file.encoding {
+      RawGitBundle => remote_build_raw_payload_words(byte_count: file.size, request_words: request_words)
+      Base64GitBundle => request_words
+    }
+  }
+}
+
 type RemoteBuildLegSource
-  = LegSourceReady { commit: GitObjectId, delivery: RemoteBuildSourceDelivery, prerequisite: GitObjectId?, payload: String? }
+  = LegSourceReady { commit: GitObjectId, delivery: RemoteBuildSourceDelivery, prerequisite: GitObjectId?, payload: RemoteBuildPayload? }
   | LegSourceRefused { detail: String }
 
-fn remote_build_leg_source(worktree: String, request: RemoteBuildRequest, held: List<RemoteBuildHeldSnapshot>) -> RemoteBuildLegSource {
+fn remote_build_leg_source(worktree: String, request: RemoteBuildRequest, held: List<RemoteBuildHeldSnapshot>, encoding: RemoteBuildBundleEncoding) -> RemoteBuildLegSource {
   match request.handler {
     SourceThroughGithubRef =>
       LegSourceReady { commit: request.snapshot.parentless, delivery: DeliverGithubRef, prerequisite: none, payload: none }
@@ -428,7 +460,7 @@ fn remote_build_leg_source(worktree: String, request: RemoteBuildRequest, held: 
         Absent =>
           remote_build_bundle_payload(
             worktree: worktree,
-            request: request,
+            request: request, encoding: encoding,
             prerequisite: held |> filter(h => remote_build_client_has_commit(worktree: worktree, commit: h.commit)) |> map(h => h.commit) |> first,
           )
       }
@@ -486,40 +518,42 @@ fn remote_build_mint_run_snapshot(worktree: String, commit: GitObjectId) -> Remo
   }
 }
 
-// THE BUNDLE FOR ONE HOST, built in this worktree's git directory and read back as text. The refs a bundle
-// records exist only while it is created: they are named from the request's source id
-// (gunbc.compute.remote_build remote_build_bundle_edge_ref_name), created if absent, and deleted at the
-// value they were created with, whatever the bundle answered. Every scratch file is deleted before the
-// payload is returned, and a payload above the declared ceiling is refused here, before the request leg.
-fn remote_build_bundle_payload(worktree: String, request: RemoteBuildRequest, prerequisite: GitObjectId?) -> RemoteBuildLegSource {
+// The bundle refs are temporary Git state. The prepared file has its own lifetime across SSH.
+fn remote_build_bundle_payload(worktree: String, request: RemoteBuildRequest, prerequisite: GitObjectId?, encoding: RemoteBuildBundleEncoding) -> RemoteBuildLegSource {
   match prerequisite {
-    Absent => remote_build_bundle_payload_with(worktree: worktree, request: request, prerequisite: none, edge: none)
+    Absent => remote_build_bundle_payload_with(worktree: worktree, request: request, prerequisite: none, edge: none, encoding: encoding)
     Present { value: h } =>
       match remote_build_client_commit_tree(worktree: worktree, tree: request.snapshot.tree, parents: [h], message: "gunbc remote-build delivery edge") {
         Absent => LegSourceRefused { detail: "git commit-tree printed no commit id for the bundle's edge commit" }
-        Present { value: e } => remote_build_bundle_payload_with(worktree: worktree, request: request, prerequisite: Present { value: h }, edge: Present { value: e })
+        Present { value: e } => remote_build_bundle_payload_with(worktree: worktree, request: request, prerequisite: Present { value: h }, edge: Present { value: e }, encoding: encoding)
       }
   }
 }
 
-fn remote_build_bundle_payload_with(worktree: String, request: RemoteBuildRequest, prerequisite: GitObjectId?, edge: GitObjectId?) -> RemoteBuildLegSource {
-  let snapshot = request.snapshot.parentless
-  match remote_build_client_git(worktree: worktree, args: ["rev-parse", "--absolute-git-dir"]) {
-    ComputeExecFailed { exit_code, stdout: _, stderr } =>
-      LegSourceRefused { detail: join(["git rev-parse --absolute-git-dir exited ", to_string(value: exit_code), ": ", stderr], "") }
-    ComputeExecOk { stdout: git_dir, stderr: _ } => {
-      let base = join([trim(s: git_dir), "/remote-build-", request.source.id as String], "")
-      let tips = concat(
-        [RemoteBuildBundleTip { name: remote_build_source_ref_name(r: request.source), commit: snapshot }],
-        match edge { Absent => []  Present { value: e } => [RemoteBuildBundleTip { name: remote_build_bundle_edge_ref_name(r: request.source), commit: e }] },
-      )
-      let read = match remote_build_bundle_file(worktree: worktree, file: concat(base, ".bundle"), tips: tips, prerequisite: prerequisite) {
-        Present { value: detail } => LegSourceRefused { detail: detail }
-        Absent => remote_build_bundle_text(bundle: concat(base, ".bundle"), text: concat(base, ".b64"), snapshot: snapshot, prerequisite: prerequisite)
+fn remote_build_bundle_payload_with(worktree: String, request: RemoteBuildRequest, prerequisite: GitObjectId?, edge: GitObjectId?, encoding: RemoteBuildBundleEncoding) -> RemoteBuildLegSource {
+  let stage = Filesystem.AcquireProcessStage(pool: remote_build_payload_stage_pool)
+  if !stage.success {
+    LegSourceRefused { detail: concat("could not create a private staging directory for the source bundle: ", stage.error) }
+  } else {
+    let dir = stage.directory as FilePath
+    let bundle = concat(dir as String, "/source.bundle") as FilePath
+    let snapshot = request.snapshot.parentless
+    let tips = concat(
+      [RemoteBuildBundleTip { name: remote_build_source_ref_name(r: request.source), commit: snapshot }],
+      match edge { Absent => []  Present { value: e } => [RemoteBuildBundleTip { name: remote_build_bundle_edge_ref_name(r: request.source), commit: e }] },
+    )
+    let prepared = match remote_build_bundle_file(worktree: worktree, file: bundle as String, tips: tips, prerequisite: prerequisite) {
+      Present { value: detail } => LegSourceRefused { detail: detail }
+      Absent => match encoding {
+        RawGitBundle => remote_build_payload_of_file(dir: dir, path: bundle, encoding: encoding, snapshot: snapshot, prerequisite: prerequisite)
+        Base64GitBundle => remote_build_bundle_text(dir: dir, bundle: bundle, snapshot: snapshot, prerequisite: prerequisite)
       }
-      match remote_build_client_scratch_cleanup(paths: [concat(base, ".bundle"), concat(base, ".b64")]) {
-        Absent => read
-        Present { value: left } => LegSourceRefused { detail: match read { LegSourceRefused { detail } => join([detail, "; and ", left], "")  LegSourceReady { commit: _, delivery: _, prerequisite: _, payload: _ } => left } }
+    }
+    match prepared {
+      LegSourceReady { commit: _, delivery: _, prerequisite: _, payload: _ } => prepared
+      LegSourceRefused { detail } => match remote_build_release_payload(dir: dir) {
+        Absent => prepared
+        Present { value: left } => LegSourceRefused { detail: join([detail, "; ", left], "") }
       }
     }
   }
@@ -530,15 +564,18 @@ type RemoteBuildBundleTip {
   commit: GitObjectId
 }
 
+type RemoteBuildBundleTipCreation = BundleTipCreated { tip: RemoteBuildBundleTip } | BundleTipRefused { detail: String }
+
 // CREATE THE TIP REFS, BUNDLE THEM, DELETE THEM. Absent is success; Present carries the refusal.
 fn remote_build_bundle_file(worktree: String, file: String, tips: List<RemoteBuildBundleTip>, prerequisite: GitObjectId?) -> String? {
   let address = remote_build_client_address(worktree: worktree)
-  let created = tips |> flat_map(t => {
+  let creations = tips |> map(t => {
     let r = git.Plumbing.CreateRefIfAbsent(address: address, ref_name: t.name as String, new: git_object_id_wire_hex(oid: t.commit) as String)
-    if r.exit_code == 0 { [] } else { [join([t.name as String, ": ", r.stderr], "")] }
+    if r.exit_code == 0 { BundleTipCreated { tip: t } } else { BundleTipRefused { detail: join([t.name as String, ": ", r.stderr], "") } }
   })
-  let bundled = if count(created) != 0 {
-    Present { value: concat("the bundle's refs could not be created: ", join(created, "; ")) }
+  let failures = creations |> flat_map(c => match c { BundleTipCreated { tip: _ } => []  BundleTipRefused { detail } => [detail] })
+  let bundled = if count(failures) != 0 {
+    Present { value: concat("the bundle's refs could not be created: ", join(failures, "; ")) }
   } else {
     match remote_build_client_git(worktree: worktree, args: git_bundle_create_args(
       file: file as FilePath,
@@ -549,7 +586,8 @@ fn remote_build_bundle_file(worktree: String, file: String, tips: List<RemoteBui
       ComputeExecOk { stdout: _, stderr: _ } => none
     }
   }
-  let deleted = tips |> flat_map(t => {
+  let owned = creations |> flat_map(c => match c { BundleTipCreated { tip } => [tip]  BundleTipRefused { detail: _ } => [] })
+  let deleted = owned |> flat_map(t => {
     let r = git.Plumbing.DeleteRefIfExpected(address: address, ref_name: t.name as String, expected_old: git_object_id_wire_hex(oid: t.commit) as String)
     if r.exit_code == 0 { [] } else { [join([t.name as String, ": ", r.stderr], "")] }
   })
@@ -560,32 +598,36 @@ fn remote_build_bundle_file(worktree: String, file: String, tips: List<RemoteBui
   }
 }
 
-fn remote_build_bundle_text(bundle: String, text: String, snapshot: GitObjectId, prerequisite: GitObjectId?) -> RemoteBuildLegSource {
-  match base64_encode_file_to_file(input: bundle as NonEmptyStr, output: text as NonEmptyStr) {
-    Base64FileTranscoded => {
-      let read = Filesystem.Read(path: text)
-      match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-        FilesystemReadRefused { error } => LegSourceRefused { detail: join(["the encoded bundle could not be read back from ", text, ": ", error], "") }
-        FilesystemReadSucceeded { content } =>
-          if nat_to_int(n: content.length()) > remote_build_request_payload_byte_limit {
-            LegSourceRefused { detail: join(["the bundle's text is ", nat_to_decimal_string(value: content.length()), " bytes, above the declared ceiling of ", to_string(value: remote_build_request_payload_byte_limit), " bytes"], "") }
-          } else {
-            LegSourceReady { commit: snapshot, delivery: DeliverSourceBundle, prerequisite: prerequisite, payload: Present { value: content } }
-          }
+fn remote_build_payload_of_file(dir: FilePath, path: FilePath, encoding: RemoteBuildBundleEncoding, snapshot: GitObjectId, prerequisite: GitObjectId?) -> RemoteBuildLegSource {
+  let limit = match encoding { RawGitBundle => remote_build_raw_payload_byte_limit  Base64GitBundle => remote_build_request_payload_byte_limit }
+  let measured = coreutils.Stat.PathSize(path: path as NonEmptyStr)
+  if measured.success == false {
+    LegSourceRefused { detail: concat("could not measure the staged bundle at ", path as String) }
+  } else {
+    match parse_int(s: trim(s: measured.size_text)) {
+      Absent => LegSourceRefused { detail: "stat printed no bundle byte count" }
+      Present { value: size } => if size <= 0 || size > limit {
+        LegSourceRefused { detail: join(["bundle payload size ", to_string(value: size), " is outside the admitted range of 1 to ", to_string(value: limit), " bytes"], "") }
+      } else {
+        LegSourceReady { commit: snapshot, delivery: DeliverSourceBundle, prerequisite: prerequisite, payload: Present { value: RemoteBuildPayload { dir: dir, path: path, size: size, encoding: encoding } } }
       }
     }
+  }
+}
+
+fn remote_build_bundle_text(dir: FilePath, bundle: FilePath, snapshot: GitObjectId, prerequisite: GitObjectId?) -> RemoteBuildLegSource {
+  let text = concat(dir as String, "/source.b64") as FilePath
+  match base64_encode_file_to_file(input: bundle as NonEmptyStr, output: text as NonEmptyStr) {
+    Base64FileTranscoded => remote_build_payload_of_file(dir: dir, path: text, encoding: Base64GitBundle, snapshot: snapshot, prerequisite: prerequisite)
     Base64InputRefused { stderr } => LegSourceRefused { detail: concat("the bundle could not be read to encode it: ", stderr) }
     Base64OutputUnwritable { stderr } => LegSourceRefused { detail: concat("the bundle's text file could not be written: ", stderr) }
     Base64TranscodeStatusUnrecognized { exit_code, stderr } => LegSourceRefused { detail: join(["base64 exited ", to_string(value: exit_code), ", a status with no row: ", stderr], "") }
   }
 }
 
-fn remote_build_client_scratch_cleanup(paths: List<String>) -> String? {
-  let left = paths |> flat_map(p => {
-    let d = Filesystem.Delete(path: p)
-    if d.success || d.error_kind == "not_found" { [] } else { [join([p, " (", d.error, ")"], "")] }
-  })
-  if count(left) == 0 { none } else { Present { value: concat("the bundle's scratch files could not be deleted: ", join(left, ", ")) } }
+fn remote_build_release_payload(dir: FilePath) -> String? {
+  let removed = Filesystem.ReleaseProcessStage(directory: dir)
+  if removed.success { none } else { Present { value: join(["could not clean up staged payload at ", dir as String, ": ", removed.error], "") } }
 }
 
 // The roster is walked by remote_build_next_step and nothing else: each round asks it what to do with
@@ -1125,8 +1167,15 @@ fn remote_build_run_served(r: RemoteBuildRun) -> Bool {
 }
 
 // The run is clean only when every sent request was served AND nothing selected failed to be sent.
+fn remote_build_payloads_released(results: List<RemoteBuildRequestResult>) -> Bool {
+  all(results, r => all(r.deliveries, d => match d.staging_cleanup { Absent => true  Present { value: _ } => false }))
+}
+
 fn remote_build_run_clean(run: RemoteBuildRun, failed: List<JsonValue>) -> Bool {
-  remote_build_run_served(r: run) && count(failed) == 0
+  remote_build_run_served(r: run) && count(failed) == 0 && match run {
+    RemoteBuildNotSent { step: _, detail: _ } => false
+    RemoteBuildRan { commit: _, snapshot: _, handler: _, source_ref: _, results, cleanup: _ } => remote_build_payloads_released(results: results)
+  }
 }
 
 // ── THE RECEIPT ──────────────────────────────────────────────────────────────────────────────────────
@@ -1232,6 +1281,8 @@ fn remote_build_delivery_json(d: RemoteBuildDeliveryRecord) -> JsonValue {
     json_kv(key: "commit", value: json_string(s: git_object_id_wire_hex(oid: d.commit) as String)),
     json_kv(key: "delivery", value: json_string(s: remote_build_delivery_word(d: d.delivery) as String)),
     json_kv(key: "prerequisite", value: json_string(s: match d.prerequisite { Absent => ""  Present { value: h } => git_object_id_wire_hex(oid: h) as String })),
+    json_kv(key: "payload_encoding", value: json_string(s: match d.encoding { Absent => "none"  Present { value: format } => match format { RawGitBundle => "raw"  Base64GitBundle => "base64" } })),
+    json_kv(key: "staging_cleanup", value: json_string(s: match d.staging_cleanup { Absent => ""  Present { value: detail } => detail })),
     json_kv(key: "payload_bytes", value: json_string(s: to_string(value: d.payload_bytes))),
   ])
 }
@@ -1408,6 +1459,7 @@ fn remote_compile_cli_bounded(worktree: String, entry: String, receipt_path: Str
 //      about the code, and CI must not mark the commit failed on it.
 //   4  the run was answered but the hidden ref was left on origin -- an unfinished cleanup, again not a
 //      verdict on the code
+//   5  the staged client payload was left on disk after the run
 // The typed attempts (host, answer word) are in the receipt for every one of these, and reading the
 // receipt is how a human finds out WHICH host said what; the code only says which class to route to.
 type RemoteGateOutcome
@@ -1416,6 +1468,7 @@ type RemoteGateOutcome
   | GateRequestRejected
   | GateNoHostAdmitted
   | GateRefLeftOnOrigin
+  | GatePayloadLeftOnDisk
 
 // WHICH CLASS ONE SETTLED STEP BELONGS TO. A refusal the request itself caused is a request defect, not
 // a capacity fact; everything else that kept the work from running -- a full pool, a host that cannot
@@ -1464,6 +1517,8 @@ fn remote_gate_run_outcome(run: RemoteBuildRun) -> RemoteGateOutcome {
       } else if any(outcomes, o => match o { GateServedClean => true  _ => false }) &&
               match cleanup { RemoteBuildRefLeft { detail: _ } => true  RemoteBuildRefDeleted => false  RemoteBuildNoRefPublished => false } {
         GateRefLeftOnOrigin
+      } else if remote_build_payloads_released(results: results) == false {
+        GatePayloadLeftOnDisk
       } else {
         GateServedClean
       }
@@ -1477,6 +1532,7 @@ fn remote_gate_exit_code(o: RemoteGateOutcome) -> Int {
     GateRequestRejected => 2
     GateNoHostAdmitted => 3
     GateRefLeftOnOrigin => 4
+    GatePayloadLeftOnDisk => 5
   }
 }
 
