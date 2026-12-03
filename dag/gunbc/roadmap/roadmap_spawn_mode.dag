@@ -8,7 +8,7 @@ import gunbc.roadmap.roadmap_operator_order {
   OrderHonoured, OrderRefused, OperatorOrderRefusal, OrderClockUnreadable, OrderInstantUnorderable,
   operator_order_authorize, operator_order_of_first_attempt, operator_order_attempt_key, operator_order_refusal_text,
   operator_order_expiry_at, OrderUnexpired, OrderExpired, OrderExpiryUnorderable,
-  GateClockRead, GateClockUnreadable,
+  GateClockRead, GateClockUnreadable, GateClockNotRead, gate_clock_not_read_detail,
 }
 
 // RLM-1 (docs/plans/roadmap-launch-mvp-plan.md (deleted 2026-11-08) section 3): the belt's run state and the launch
@@ -237,6 +237,7 @@ fn work_gate_order_unit(work: WorkStart, node_id: NonEmptyStr, attempt_key: NonE
           WorkPassed =>
             match standing.orders.clock {
               GateClockUnreadable { detail } => work_withhold(work: work, cause: WithheldOrderRefused { refusal: OrderClockUnreadable { detail: detail } })
+              GateClockNotRead => work_withhold(work: work, cause: WithheldOrderRefused { refusal: OrderClockUnreadable { detail: gate_clock_not_read_detail as NonEmptyStr } })
               GateClockRead { at } =>
                 match operator_order_expiry_at(order: order, at: at) {
                   OrderUnexpired => WorkPassed
@@ -261,6 +262,39 @@ fn work_gate_ordinary_launch(work: WorkStart, cause: LaunchCause, mode: SpawnMod
         Operator => WorkPassed
         OperatorOrder { order_id: _ } => WorkPassed
       }
+  }
+}
+
+// WHAT THE GATE CONSULTS for one start, beside the gate so the two cannot drift: the readers
+// (gunbc.roadmap.roadmap_work_gate_read) read the clock and the node's first attempt slot only where this says
+// the gate decides over them. An order's launch consults the order at the clock in any mode; an order's attempt
+// work on a Paused instance consults the order at the clock and the node's first attempt; every other start
+// consults neither, so it depends on no clock and no store.
+type WorkGateConsultation
+  = ConsultsNoOrder
+  | ConsultsOrderAtClock
+  | ConsultsOrderAndFirstAttempt { node_id: NonEmptyStr }
+
+fn work_gate_consultation(mode: SpawnMode, work: WorkStart) -> WorkGateConsultation {
+  match work {
+    Launch { node_id: _, cause } =>
+      match cause {
+        OperatorOrder { order_id: _ } => ConsultsOrderAtClock
+        Operator => ConsultsNoOrder
+        Timer => ConsultsNoOrder
+      }
+    OperatorStep { node_id, attempt_key: _, step: _, expected_head: _ } => work_gate_paused_attempt_consultation(mode: mode, node_id: node_id)
+    WorkerUnitStart { node_id, attempt_key: _, ordinal: _ } => work_gate_paused_attempt_consultation(mode: mode, node_id: node_id)
+    PublicationRequest { node_id, attempt_key: _ } => work_gate_paused_attempt_consultation(mode: mode, node_id: node_id)
+    _ => ConsultsNoOrder
+  }
+}
+
+fn work_gate_paused_attempt_consultation(mode: SpawnMode, node_id: NonEmptyStr) -> WorkGateConsultation {
+  match mode {
+    Paused => ConsultsOrderAndFirstAttempt { node_id: node_id }
+    ManualReady => ConsultsNoOrder
+    AutomaticReady => ConsultsNoOrder
   }
 }
 

@@ -113,7 +113,7 @@ import gunbc.roadmap.roadmap_spawn_mode { LaunchCause, Operator, Timer, Operator
 import gunbc.roadmap.roadmap_spawn_mode { WorkStart, LaunchPass, AutomaticAttemptWork, InstanceWork, Discovery, PublicationRequest, WorkGateVerdict, WorkPassed, WorkWithheldBy, WorkWithheld, work_withheld_text }
 import gunbc.roadmap.roadmap_spawn_mode { OperatorStepKind, StepCapture, StepVerify, StepReview, StepAudit, StepIntegrate, StepPublish, OperatorStep, operator_step_kind_label }
 import gunbc.roadmap.roadmap_operator_order {
-  OperatorOrderRow, WorkGateClock, GateClockRead, GateClockUnreadable, operator_order_named, OrderRefused, OrderHonoured, operator_order_refusal_text,
+  OperatorOrderRow, WorkGateClock, GateClockRead, GateClockUnreadable, GateClockNotRead, operator_order_named, OrderRefused, OrderHonoured, operator_order_refusal_text,
   operator_order_expiry_at, OrderUnexpired, OrderExpired, OrderExpiryUnorderable, first_attempt_standing_label,
 }
 import gunbc.roadmap.roadmap_work_gate_read { work_gate_admit_operator_step }
@@ -17669,12 +17669,14 @@ fn belt_operator_policy_clock_text(clock: WorkGateClock) -> String {
   match clock {
     GateClockRead { at } => at as String
     GateClockUnreadable { detail } => join(["unreadable: ", detail as String], "")
+    GateClockNotRead => "not read"
   }
 }
 
 fn belt_operator_policy_expiry_text(order: OperatorOrderRow, clock: WorkGateClock) -> String {
   match clock {
     GateClockUnreadable { detail: _ } => "undecided: the clock is unreadable"
+    GateClockNotRead => "undecided: the clock was not read"
     GateClockRead { at } =>
       match operator_order_expiry_at(order: order, at: at) {
         OrderUnexpired => "unexpired"

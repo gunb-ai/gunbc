@@ -102,10 +102,14 @@ fn operator_order_request(order_id: NonEmptyStr, subject: OperatorOrderSubject) 
 
 // ── THE CLOCK THE GATE IS GIVEN ─────────────────────────────────────────────────────────────────
 // A clock reading is supplied evidence: the caller reads it, and an unreadable clock is a value that
-// refuses every check that needs time.
+// refuses every check that needs time. NotRead: the work being decided consults no order, so the caller read
+// no clock (a start that never needs time does not depend on one); a check that does need time refuses on it.
 type WorkGateClock
   = GateClockRead { at: Rfc3339Timestamp }
   | GateClockUnreadable { detail: NonEmptyStr }
+  | GateClockNotRead
+
+data gate_clock_not_read_detail: String = "no clock was read for this work, because the gate consults no order for it"
 
 // The orders an instance's gate decides over, and the clock it decides at. The rows are compiled source,
 // so they cannot be missing at run time; tests supply their own.
@@ -250,6 +254,7 @@ fn operator_order_named(order_id: NonEmptyStr, orders: List<OperatorOrderRow>) -
 fn operator_order_authorize(order_id: NonEmptyStr, instance_id: NonEmptyStr, node_id: RoadmapNodeId, evidence: OperatorOrderEvidence) -> OperatorOrderDecision {
   match evidence.clock {
     GateClockUnreadable { detail } => OrderRefused { refusal: OrderClockUnreadable { detail: detail } }
+    GateClockNotRead => OrderRefused { refusal: OrderClockUnreadable { detail: gate_clock_not_read_detail as NonEmptyStr } }
     GateClockRead { at } =>
       match operator_order_named(order_id: order_id, orders: evidence.orders) {
         OrderRefused { refusal } => OrderRefused { refusal: refusal }

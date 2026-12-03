@@ -58,6 +58,8 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_operator_order_dispatch_for_instance, BeltOperatorOrderDispatch, OrderDispatchRefused, OrderDispatched,
   belt_operator_policy_report_json,
 }
+import gunbc.roadmap.roadmap_belt_tick_cli { belt_attempt_obligations_pass }
+import gunbc.spool_queue { SpoolKind, SpoolRole, SpoolAttemptExit, RoleHandedOff, RoleClaimed, spool_open, spool_role_path, spool_queue_list, SpoolListed, SpoolListingUnreadable }
 import gunbc.roadmap.attempt_system_unit_launch {
   attempt_system_unit_process_claimed, AttemptUnitHandled, AttemptUnitAnswered, AttemptUnitAnswerUnwritten,
   attempt_system_unit_encode_start, AttemptSystemUnitStartEncoded, AttemptSystemUnitStartUnencodable,
@@ -129,6 +131,38 @@ test fn a_paused_instance_withholds_every_obligation_enqueue() -> Bool {
   enqueue_withheld(e: belt_attempt_obligations_enqueue(instance: i, node_id: paused_node, attempt_key: paused_attempt))
     && enqueue_withheld(e: belt_instance_obligation_enqueue(instance: i, kind: LaunchObligation))
     && enqueue_withheld(e: belt_instance_obligation_enqueue(instance: i, kind: ServedObservationObligation))
+}
+
+// ── G3a ────────────────────────────────────────────────────────────────────────────────────────
+// An attempt obligation unit queued before the hold, run on a paused instance, claims no exit record: the
+// queued record stays queued, nothing is claimed, and the pass reports the withholding as its one line.
+fn spool_dir(root: String, role: SpoolRole) -> String {
+  match spool_role_path(store: spool_open(kind: SpoolAttemptExit, instance_root: root), role: role) {
+    Present { value: d } => d
+    Absent => "<the spool declares no directory for this role>"
+  }
+}
+
+fn spool_names(root: String, role: SpoolRole) -> List<String> {
+  match spool_queue_list(store: spool_open(kind: SpoolAttemptExit, instance_root: root), role: role) {
+    SpoolListed { names } => names
+    SpoolListingUnreadable { reason: _ } => ["<unreadable>"]
+  }
+}
+
+data queued_exit: String = "paused-wet-node+paused-wet-node-k1+worker+0123456789abcdef0123456789abcdef+success+exited+0"
+
+test fn a_paused_attempt_unit_claims_no_exit_record_and_runs_no_step() -> Bool {
+  let i = instance_in_mode(tag: "g3a", mode: Paused)
+  let root = i.instance_root as String
+  let seeded = shell.Mkdir.Parents(path: join([spool_dir(root: root, role: RoleHandedOff), "/", queued_exit], "") as FilePath).success
+    && shell.Mkdir.Parents(path: spool_dir(root: root, role: RoleClaimed) as FilePath).success
+  let lines = belt_attempt_obligations_pass(instance: i, node_id: paused_node, attempt_key: paused_attempt, passes_left: 1)
+  seeded
+    && count(lines) == 1
+    && all(lines, l => says_withheld(text: l))
+    && spool_names(root: root, role: RoleHandedOff) == [queued_exit]
+    && count(spool_names(root: root, role: RoleClaimed)) == 0
 }
 
 // ── G3d / G3c ───────────────────────────────────────────────────────────────────────────────────
