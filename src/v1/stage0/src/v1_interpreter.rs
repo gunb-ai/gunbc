@@ -25972,31 +25972,6 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(list_value(items)))
             },
 
-            arm "free_call.transport_script_position_facts_for_path" { "transport_script_position_facts_for_path" } => {
-                let path = expect_str(
-                    $positional.first().copied(),
-                    "transport_script_position_facts_for_path",
-                )?;
-                let facts = crate::cli_run::transport_script_position_facts_for_path(path);
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    let shape = Value::Variant {
-                        type_name: $ctx.sym("TransportScriptArgShape"),
-                        variant_name: $ctx.sym(f.shape),
-                        fields: Rc::new(vec![]),
-                    };
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("TransportScriptPositionFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("function"), str_value(f.function)),
-                            ($ctx.sym("path"), str_value(f.path)),
-                            ($ctx.sym("shape"), shape),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
             arm "free_call.seed_runner_bool_false_failure_detail" { "seed_runner_bool_false_failure_detail" } => {
                 let witness = expect_str($positional.first().copied(), $name)?;
                 Ok(Some(str_value(crate::cli_run::seed_runner_bool_false_failure_detail(

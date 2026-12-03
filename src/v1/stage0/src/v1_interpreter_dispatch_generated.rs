@@ -86,7 +86,6 @@ pub enum EvalBuiltinArm {
     FreeCallModuleDeclarationFactsAt,
     FreeCallShellMaterializeOperationArgv,
     FreeCallShellTransportOperationRows,
-    FreeCallTransportScriptPositionFactsForPath,
     FreeCallSeedRunnerBoolFalseFailureDetail,
     FreeCallFloorDiscoverySourceInventory,
     FreeCallParsedImportStatements,
@@ -191,7 +190,6 @@ pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
         "module_declaration_facts_at" => Some(EvalBuiltinArm::FreeCallModuleDeclarationFactsAt),
         "shell_materialize_operation_argv" => Some(EvalBuiltinArm::FreeCallShellMaterializeOperationArgv),
         "shell_transport_operation_rows" => Some(EvalBuiltinArm::FreeCallShellTransportOperationRows),
-        "transport_script_position_facts_for_path" => Some(EvalBuiltinArm::FreeCallTransportScriptPositionFactsForPath),
         "seed_runner_bool_false_failure_detail" => Some(EvalBuiltinArm::FreeCallSeedRunnerBoolFalseFailureDetail),
         "floor_discovery_source_inventory" => Some(EvalBuiltinArm::FreeCallFloorDiscoverySourceInventory),
         "parsed_import_statements" => Some(EvalBuiltinArm::FreeCallParsedImportStatements),
@@ -294,7 +292,6 @@ macro_rules! eval_builtin_inner_arm {
     ("free_call.module_declaration_facts_at") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallModuleDeclarationFactsAt };
     ("free_call.shell_materialize_operation_argv") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallShellMaterializeOperationArgv };
     ("free_call.shell_transport_operation_rows") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallShellTransportOperationRows };
-    ("free_call.transport_script_position_facts_for_path") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallTransportScriptPositionFactsForPath };
     ("free_call.seed_runner_bool_false_failure_detail") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallSeedRunnerBoolFalseFailureDetail };
     ("free_call.floor_discovery_source_inventory") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallFloorDiscoverySourceInventory };
     ("free_call.parsed_import_statements") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallParsedImportStatements };
