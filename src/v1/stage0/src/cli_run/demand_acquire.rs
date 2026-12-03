@@ -484,6 +484,17 @@ impl DemandAcquisition {
         source: &Rc<SourceFile>,
         options: Rc<CompilePipelineOptions>,
     ) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
+        self.settle_with(module, source, |sources| {
+            self.frontend.borrow_mut().compile(sources, options.clone())
+        })
+    }
+
+    fn settle_with(
+        &self,
+        module: &str,
+        source: &Rc<SourceFile>,
+        resolve: impl FnMut(&[Rc<SourceFile>]) -> Rc<ResolvedPipelineResult>,
+    ) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
         use super::entry_resolve::provider_closure_of;
         use super::provider_acquire::PoolAnswer;
         let index = RefCell::new(self.build_demand_acquired_index(module, source, &[])?);
@@ -534,7 +545,7 @@ impl DemandAcquisition {
         };
         super::provider_acquire::compile_to_provider_fixed_point_with(
             sources,
-            |sources| self.frontend.borrow_mut().compile(sources, options.clone()),
+            resolve,
             &pool,
             &|name| provider_closure_of(&index.borrow(), name),
             &rebuild,
@@ -752,7 +763,7 @@ fn demanded_module_names(
         names.extend(super::qualified_reference_module_paths(&refs, |name| {
             !matches!(read(name), Ok(None))
         }));
-        refs.imports
+        refs.imports.clone()
     } else {
         // The reference walker could not classify a binder. The parser still supplied
         // the module's imports, independently of the qualified-reference walk.
@@ -1912,6 +1923,76 @@ mod tests {
             Rc::ptr_eq(&index.source_files["probe_provider"], &provider_source),
             "the rebuild must hold the snapshot's bytes"
         );
+    }
+
+    #[test]
+    fn two_provider_steps_recheck_the_visible_names_and_match_a_fresh_compile() {
+        use crate::cli_run::provider_acquire::tests::supplied;
+        use crate::v1_compiler_artifact::RenderTarget;
+        let dir = fixture_dir();
+        for (module, body) in [
+            ("probe", "type Cell { value: Int }\ndata late: Cell = Cell { value: 7 }\nfn pick() -> Int { late.value }"),
+            ("first", "fn first_route() -> Int { 11 }"),
+            ("late", "fn late_route() -> Int { 13 }\ndata value: Int = 29"),
+        ] {
+            fs::write(dir.join(format!("{module}.dag")), format!("module {module}\n{body}\n")).unwrap();
+        }
+        let roots = [dir.to_string_lossy().into_owned()];
+        let session = DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+        let source = session.read("probe").unwrap().unwrap();
+        let options = v1_compiler_compile::default_compile_pipeline_options();
+        let mut rounds = Vec::new();
+        // Inference currently generates one conversion provider. Supply two typed demands at its
+        // result boundary and let the ordinary acquisition loop judge and satisfy each one.
+        let (sources, settled) = session
+            .settle_with("probe", &source, |files| {
+                let names: Vec<_> = files
+                    .iter()
+                    .map(|f| super::extract_module_path(&f.content).unwrap())
+                    .collect();
+                let resolved = session
+                    .frontend
+                    .borrow_mut()
+                    .compile(files, options.clone());
+                let demands = if names.iter().any(|n| n == "first") {
+                    supplied("late", "late_route")
+                } else {
+                    supplied("first", "first_route")
+                };
+                rounds.push(names);
+                Rc::new(v1_compiler_compile::ResolvedPipelineResult {
+                    provider_demands: demands,
+                    ..(*resolved).clone()
+                })
+            })
+            .unwrap();
+        assert_eq!(
+            rounds,
+            [
+                ["probe"].as_slice(),
+                &["probe", "first"],
+                &["probe", "first", "late"]
+            ]
+        );
+        let fresh =
+            v1_compiler_compile::compile_to_resolved(Rc::new(sources.iter().cloned().collect()));
+        assert_eq!(settled.diagnostics, fresh.diagnostics);
+        for result in [&settled, &fresh] {
+            let entry = super::resolved_entry(sources.clone(), (*result).clone()).unwrap();
+            let ctx = crate::cli_run::make_eval_context(
+                &entry.graph,
+                entry.source_indices,
+                crate::v1_interpreter::ExecutionMode::Hermetic,
+            );
+            let value = crate::v1_interpreter::run_in_context(&ctx, "pick", true).unwrap();
+            assert_eq!(ctx.format_value(&value), "7");
+        }
+        let actual = v1_compiler_compile::emit_resolved_for_target(settled, RenderTarget::Rust);
+        let expected = v1_compiler_compile::emit_resolved_for_target(fresh, RenderTarget::Rust);
+        assert_eq!(actual.diagnostics, expected.diagnostics);
+        assert!(!actual.files.is_empty());
+        assert_eq!(actual.files, expected.files);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     /// CONTROL FOR THE COMPILE PROVIDER LOOP: `host_text_crossing_entry_witness` imports only

@@ -5249,214 +5249,6 @@ fn longest_module_prefix(chain: &[String], holds: &impl Fn(&str) -> bool) -> Opt
         .find(|name| holds(name))
 }
 
-const COMPILE_CLEAN_DIAGNOSTIC_POLICY_ENTRY: &str = "dag/gunbc/compile_clean_diagnostic_policy.dag";
-
-/// Whether `UnlistedImportUse` blocks compile-clean per the single policy row
-/// (`compile_clean_unlisted_import_use_enforcement` in `gunbc.compile_clean_diagnostic_policy`).
-/// Both the floor receipt path and the CLI transport must read this — never restate the predicate.
-/// The policy entry's OWN import closure, as an explicit source set.
-///
-/// Why not a whole-tree resolve: reading one nullary `Bool` used to cost a full
-/// resolve+typecheck over `default_source_roots()` — oversized (the policy module has three
-/// imports) and, worse, answering a question about the CALLER's world by consulting a DIFFERENT
-/// one. Measured, same probe, only the caller's roots varied: 216ms when they matched the
-/// whole-tree key, 44886ms when they did not and the resolve paid a cold whole-tree load.
-/// THE METHOD DOCUMENT FOR THOSE FIGURES IS NOT IN THIS TREE AND NEVER WAS: authored in #9044,
-/// whose squash produced an EMPTY COMMIT because the code had landed via #9025 minutes earlier,
-/// so the former citation named a path no reader could follow. The figures above are the
-/// surviving in-tree record; the full four-ordering method is at refs/pull/9044/head. Not
-/// restored deliberately: docs/probes was bankrupted 2026-08-24 (d3bebd0072f, every
-/// transcription deleted), and re-landing a probe document there would re-open that corpus.
-///
-/// Compile-subject closure of a policy entry: compile and evaluate that module, so membership
-/// is everything the entry depends on — the one closure authority, not an import-line BFS.
-///
-/// FAIL-CLOSED: an unreadable entry or a refused closure is `Err` naming the policy module.
-/// Contrast the previous body, which walked `extract_import_paths` only. That was sound only
-/// while `gunbc.compile_clean_diagnostic_policy` happened to be import-complete. Measured:
-/// `dag/gunbc/output_policy.dag` through the same walker broke on `dag/std/observation.dag`
-/// reaching `fold_list` with no import.
-fn policy_entry_closure_sources(
-    roots: &[String],
-    entry_rel: &str,
-    policy_module: &str,
-) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-    let ws = process_workspace_root();
-    let abs = if Path::new(entry_rel).is_absolute() {
-        PathBuf::from(entry_rel)
-    } else {
-        ws.join(entry_rel)
-    };
-    let entry_content = std::fs::read_to_string(&abs).map_err(|e| {
-        format!(
-            "{policy_module} closure: cannot read `{}` ({e})",
-            abs.display()
-        )
-    })?;
-    let seed_path = workspace_relative_repo_path(&abs.to_string_lossy());
-    let seed = Rc::new(v1_compiler_compile::SourceFile {
-        path: seed_path,
-        content: entry_content,
-    });
-    let index = try_index_for_run_or_owned_pool(roots)
-        .map_err(|e| format!("{policy_module} closure: cannot index source roots: {e}"))?;
-    extend_sources_to_both_closure_fixpoint(vec![seed], index.as_ref())
-        .map_err(|e| format!("{policy_module} closure: {e}"))
-}
-
-#[cfg(test)]
-mod policy_entry_closure_sources_controls {
-    use super::*;
-    use std::collections::HashSet;
-
-    const ENTRY: &str = "entry.dag";
-    const PROVIDER: &str = "provider.dag";
-    const BROKEN: &str = "broken.dag";
-
-    const ENTRY_SRC: &str = "module policy.closure.entry\n\
-fn use_provider() -> policy.closure.provider.ProviderToken {\n\
-  policy.closure.provider.ProviderToken { n: 1 }\n\
-}\n";
-
-    const PROVIDER_SRC: &str = "module policy.closure.provider\n\
-type ProviderToken {\n\
-  n: Int\n\
-}\n";
-
-    const BROKEN_SRC: &str = "module policy.closure.broken\n\
-fn broken() -> policy.closure.provider.ProviderToken {\n\
-  no_such_function_anywhere()\n\
-}\n";
-
-    fn fixture_tree() -> &'static Path {
-        static DIR: OnceLock<PathBuf> = OnceLock::new();
-        DIR.get_or_init(|| {
-            let dir = process_workspace_root()
-                .join("target")
-                .join(format!("policy_entry_closure_{}", std::process::id()));
-            std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(dir.join(ENTRY), ENTRY_SRC).unwrap();
-            std::fs::write(dir.join(PROVIDER), PROVIDER_SRC).unwrap();
-            std::fs::write(dir.join(BROKEN), BROKEN_SRC).unwrap();
-            dir
-        })
-        .as_path()
-    }
-
-    fn provider_path(dir: &Path) -> String {
-        workspace_relative_repo_path(&dir.join(PROVIDER).to_string_lossy())
-    }
-
-    fn entry_rel(dir: &Path, file: &str) -> String {
-        workspace_relative_repo_path(&dir.join(file).to_string_lossy())
-    }
-
-    fn roots(dir: &Path) -> Vec<String> {
-        vec![dir.to_string_lossy().into_owned()]
-    }
-
-    /// Import-line BFS the production helper used to run. THE MUTANT.
-    fn import_only_policy_entry_closure_sources(
-        roots: &[String],
-        entry_rel: &str,
-    ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-        let ws = process_workspace_root();
-        let module_index = build_module_path_index(roots);
-        let read = |rel: &str| -> Result<String, String> {
-            let abs = ws.join(rel);
-            std::fs::read_to_string(&abs).map_err(|e| format!("mutant read {}: {e}", abs.display()))
-        };
-        let entry_content = read(entry_rel)?;
-        let mut seen: HashMap<String, Rc<v1_compiler_compile::SourceFile>> = HashMap::new();
-        let mut queue: Vec<String> = vec![entry_content.clone()];
-        while let Some(content) = queue.pop() {
-            for module_path in extract_import_paths(&content) {
-                let Some(rel_path) = module_index.get(&module_path) else {
-                    return Err(format!(
-                        "mutant closure: import `{module_path}` \
-                         (reached from `{entry_rel}`) names no module in the source roots"
-                    ));
-                };
-                if same_canonical_file(rel_path, entry_rel) || seen.contains_key(rel_path) {
-                    continue;
-                }
-                let file_content = read(rel_path)?;
-                seen.insert(
-                    rel_path.clone(),
-                    Rc::new(v1_compiler_compile::SourceFile {
-                        path: rel_path.clone(),
-                        content: file_content.clone(),
-                    }),
-                );
-                queue.push(file_content);
-            }
-        }
-        let mut sources: Vec<Rc<v1_compiler_compile::SourceFile>> =
-            seen.into_iter().map(|(_, v)| v).collect();
-        sources.push(Rc::new(v1_compiler_compile::SourceFile {
-            path: entry_rel.to_string(),
-            content: entry_content,
-        }));
-        Ok(sources)
-    }
-
-    fn paths(sources: &[Rc<v1_compiler_compile::SourceFile>]) -> HashSet<String> {
-        sources
-            .iter()
-            .map(|s| workspace_relative_repo_path(&s.path))
-            .collect()
-    }
-
-    #[test]
-    fn a_provider_reached_only_by_reference_is_closed() {
-        let dir = fixture_tree();
-        let closed =
-            policy_entry_closure_sources(&roots(&dir), &entry_rel(&dir, ENTRY), "policy.closure")
-                .expect("closure");
-        let provider = provider_path(&dir);
-        assert!(
-            paths(&closed).contains(&provider),
-            "provider {provider} missing from {:?}",
-            paths(&closed)
-        );
-    }
-
-    #[test]
-    fn import_only_mutant_omits_the_reference_only_provider() {
-        let dir = fixture_tree();
-        let mutant =
-            import_only_policy_entry_closure_sources(&roots(&dir), &entry_rel(&dir, ENTRY))
-                .expect("mutant");
-        let provider = provider_path(&dir);
-        assert!(
-            !paths(&mutant).contains(&provider),
-            "the import-only mutant must omit {provider}; got {:?}",
-            paths(&mutant)
-        );
-    }
-
-    #[test]
-    fn a_real_error_in_the_entry_closure_still_refuses() {
-        let dir = fixture_tree();
-        let closed =
-            policy_entry_closure_sources(&roots(&dir), &entry_rel(&dir, BROKEN), "policy.closure")
-                .expect("closure");
-        let provider = provider_path(&dir);
-        assert!(
-            paths(&closed).contains(&provider),
-            "the broken entry must still close the reference-only provider"
-        );
-        let refusal = resolved_graph_from_sources(closed)
-            .expect_err("a call to a function nothing declares must refuse");
-        assert!(
-            refusal.contains("no_such_function_anywhere")
-                || refusal.contains("not found")
-                || refusal.contains("blocking_diagnostics"),
-            "refusal must name the real error, got: {refusal}"
-        );
-    }
-}
-
 fn format_compile_clean_hard_diagnostic_line(d: &Rc<ErrorNode>) -> String {
     let span = diagnostic_to_span(d.diagnostic.clone());
     let msg = diagnostic_to_message(d.diagnostic.clone());
@@ -7290,8 +7082,8 @@ fn parsed_file_references_of(
             .reference_reading_parses
             .set(index.reference_reading_parses.get() + 1);
         entry_resolve::parsed_file_references(&sf.path, &sf.content, &self_module, &module_names)
-    }
-    .map(Rc::new);
+            .map(Rc::new)
+    };
     index
         .parsed_references
         .borrow_mut()
@@ -15795,7 +15587,7 @@ fn refuse_output_policy_install(refusal: OutputPolicyInstallRefusal) -> ! {
 ///
 /// THE SILENT ARM WAS HIDING A LIVE DEFECT, WHICH IS THE WHOLE ARGUMENT FOR gunbc.design_argument::fail_closed IN ONE RECEIPT.
 /// A change landed here that resolved the policy through its own IMPORT closure
-/// (`policy_entry_closure_sources`) instead of `resolve_entry_graph_shared`, to stop this
+/// instead of `resolve_entry_graph_shared`, to stop this
 /// five-decision read from being the accidental first toucher of the bare-reference edge index.
 /// The intent was right and the mechanism cannot work: that helper walks `extract_import_paths`,
 /// i.e. explicit import edges only, while this corpus resolves BARE references through the tree
@@ -15804,8 +15596,6 @@ fn refuse_output_policy_install(refusal: OutputPolicyInstallRefusal) -> ! {
 /// closure typechecked to `function 'fold_list' not found in scope` and this function returned
 /// silently. Measured: `OUTPUT-POLICY REFUSAL cause=PolicyResolveFailed ... observation.dag:1231:3`,
 /// surfaced the moment the arm was made to refuse, having been invisible before it.
-/// `compile_clean_diagnostic_policy` survives that helper only because its closure happens to be
-/// import-complete; import-completeness is not a property this corpus guarantees.
 ///
 /// So the resolve is back on `resolve_entry_graph_shared`, which runs the both-closure fixpoint and
 /// resolves bare references. The first-toucher concern it was trying to answer is answered instead
@@ -23921,7 +23711,7 @@ struct ExprVarClassification<'a> {
     decl_index: Option<&'a HashMap<String, std::collections::BTreeSet<String>>>,
     /// THE DECLARED MODULE NAMES, so a dotted chain can be asked whether its prefix IS a module
     /// path. `None` where the caller holds no module set (the binder fixtures below).
-    module_names: Option<&'a std::collections::HashSet<String>>,
+    module_exists: Option<&'a mut dyn FnMut(&str) -> bool>,
     /// The head `ExprVar` of every dotted chain whose prefix names a declared module, marked when
     /// the chain is recorded. Such a head is the ROOT SEGMENT OF A MODULE PATH -- `v2` in
     /// `v2.std.node.Node` -- and never a reference to a declaration that happens to share its
@@ -24195,8 +23985,8 @@ fn collect_node_refs_inner(
     let mut receiver_spine = false;
     if let ExprData::ExprFieldAccess { .. } = &*node.expr_data {
         if let Some(chain) = ref_field_chain(node) {
-            if let Some(module_names) = classify.module_names {
-                if longest_declared_module_prefix(&chain, module_names).is_some() {
+            if let Some(exists) = classify.module_exists.as_deref_mut() {
+                if longest_declared_module_prefix(&chain, exists).is_some() {
                     if let Some(head) = ref_field_chain_head(node) {
                         classify.module_path_heads.insert(Rc::as_ptr(&head));
                     }
@@ -24496,17 +24286,12 @@ fn pick_importless_bare<'a>(
 /// Longest module-path prefix of a qualified chain that names a declared module.
 fn longest_declared_module_prefix(
     chain: &[String],
-    module_names: &std::collections::HashSet<String>,
+    mut module_exists: impl FnMut(&str) -> bool,
 ) -> Option<String> {
-    let mut k = chain.len();
-    while k >= 1 {
-        let candidate = chain[..k].join(".");
-        if module_names.contains(&candidate) {
-            return Some(candidate);
-        }
-        k -= 1;
-    }
-    None
+    (1..=chain.len())
+        .rev()
+        .map(|len| chain[..len].join("."))
+        .find(|name| module_exists(name))
 }
 
 thread_local! {
@@ -31325,7 +31110,7 @@ pub(crate) fn build_reference_closure_index(
     let mut unclassified: Vec<String> = Vec::new();
     let mut classify = ExprVarClassification {
         decl_index: Some(&decl_index),
-        module_names: Some(&module_names),
+        module_exists: Some(&mut |name| module_names.contains(name)),
         module_path_heads: std::collections::HashSet::new(),
         dotted_head_nodes: std::collections::HashSet::new(),
         tally: &mut class_tally,
@@ -31452,7 +31237,9 @@ pub fn reference_targets_of(index: &ReferenceClosureIndex, module: &str) -> Vec<
     for r in refs.iter() {
         if let Some(chain) = r.strip_prefix('\u{1f}') {
             let segs: Vec<String> = chain.split('.').map(|s| s.to_string()).collect();
-            if let Some(m) = longest_declared_module_prefix(&segs, &index.module_names) {
+            if let Some(m) =
+                longest_declared_module_prefix(&segs, |name| index.module_names.contains(name))
+            {
                 if m != module {
                     out.insert(m);
                 }
@@ -32420,7 +32207,7 @@ mod reference_collector_binder_fixtures {
         let mut unclassified: Vec<String> = Vec::new();
         let mut classify = ExprVarClassification {
             decl_index,
-            module_names: None,
+            module_exists: None,
             module_path_heads: std::collections::HashSet::new(),
             dotted_head_nodes: std::collections::HashSet::new(),
             tally: &mut tally,

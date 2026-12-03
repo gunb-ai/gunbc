@@ -3285,7 +3285,12 @@ pub(crate) fn parsed_file_references(
 ) -> Result<ParsedFileReferences, String> {
     let tree = parse_module_node_located(rel, content)?;
     let lines = super::pool_acquire::newline_index_for(rel, content);
-    parsed_file_references_in_tree(self_module, module_names, &tree, &lines)
+    parsed_file_references_in_tree(
+        self_module,
+        &mut |name| module_names.contains(name),
+        &tree,
+        &lines,
+    )
 }
 
 pub(crate) fn parsed_import_paths(tree: &Rc<crate::v1_std_core::Node>) -> Vec<String> {
@@ -3298,7 +3303,7 @@ pub(crate) fn parsed_import_paths(tree: &Rc<crate::v1_std_core::Node>) -> Vec<St
 
 pub(super) fn parsed_file_references_in_tree(
     self_module: &str,
-    module_names: &HashSet<String>,
+    module_exists: &mut dyn FnMut(&str) -> bool,
     tree: &Rc<crate::v1_std_core::Node>,
     lines: &Rc<NewlineIndex>,
 ) -> Result<ParsedFileReferences, String> {
@@ -3315,7 +3320,7 @@ pub(super) fn parsed_file_references_in_tree(
     let mut scratch_unclassified: Vec<String> = Vec::new();
     let mut classify = ExprVarClassification {
         decl_index: None,
-        module_names: Some(module_names),
+        module_exists: Some(module_exists),
         module_path_heads: std::collections::HashSet::new(),
         dotted_head_nodes: std::collections::HashSet::new(),
         tally: &mut scratch_tally,
@@ -3409,7 +3414,9 @@ pub(crate) fn reference_edges_for_file_on_demand<
         }
     };
     for chain in &chains {
-        if let Some(m) = longest_declared_module_prefix(chain, &names.module_names) {
+        if let Some(m) =
+            longest_declared_module_prefix(chain, |name| names.module_names.contains(name))
+        {
             if m != self_module {
                 upgrade(m, RefEdgeResolution::Qualified);
             }
