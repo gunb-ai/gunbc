@@ -37,7 +37,7 @@ import std.primitive_projection {
   primitive_concept_decl_facts, primitive_concept_decl_facts_live,
   primitive_symbol_lexeme, primitive_symbol_intern_lexeme,
   primitive_data_init_decl_facts_live, primitive_bytes_octets, primitive_utf8_encode_bytes, primitive_utf8_decode_bytes, primitive_octets_bytes, primitive_pure_dag_seam_unreachable, primitive_to_string,
-  primitive_list_push, primitive_chars, primitive_text_of_chars, primitive_string_length, primitive_substring, primitive_char_at, primitive_text_split, primitive_trim, primitive_string_contains, primitive_machine_word_native_operate,
+  primitive_list_push, primitive_chars, primitive_text_of_chars, primitive_string_length, primitive_substring, primitive_char_at, primitive_char_at_optional, primitive_text_split, primitive_trim, primitive_string_contains, primitive_machine_word_native_operate,
   primitive_sha256_hex_of_text, primitive_compile_dag_diagnostic_census,
 }
 
@@ -1272,6 +1272,7 @@ data primitive_projection_target_canonical_names: List<String> = [
   "string_length",
   "substring",
   "char_at",
+  "char_at_optional",
   "text_split",
   "machine_word_native_operate",
   "sha256_hex_of_text",
@@ -1733,6 +1734,11 @@ data primitive_substring_traversal: PrimitiveTraversalOrderFact = PrimitiveTrave
 
 data primitive_char_at_traversal: PrimitiveTraversalOrderFact = PrimitiveTraversalOrderFact { primitive: primitive_char_at, order: OrderFreeResult }
 
+// std.host_text.char_at projects to its OWN identity (Optional<HostText>, a different contract
+// from the ambient char_at String leaf); it is order-free like char_at: a single value or absent,
+// the traversal question belongs to whatever later traverses the unfolded slice, not here.
+data primitive_char_at_optional_traversal: PrimitiveTraversalOrderFact = PrimitiveTraversalOrderFact { primitive: primitive_char_at_optional, order: OrderFreeResult }
+
 data primitive_text_split_traversal: PrimitiveTraversalOrderFact = PrimitiveTraversalOrderFact { primitive: primitive_text_split, order: SourcePreservingOrder }
 
 data primitive_list_push_traversal: PrimitiveTraversalOrderFact = PrimitiveTraversalOrderFact { primitive: primitive_list_push, order: SourcePreservingOrder }
@@ -1787,6 +1793,7 @@ data primitive_projection_traversal_facts: List<PrimitiveTraversalOrderFact> = [
   primitive_string_length_traversal,
   primitive_substring_traversal,
   primitive_char_at_traversal,
+  primitive_char_at_optional_traversal,
   primitive_text_split_traversal,
   primitive_list_push_traversal,
   primitive_sha256_hex_of_text_traversal,
