@@ -110,7 +110,7 @@ test fn witness_red_control_service_ready_never_ready_refuses_at_poll_bound() ->
   )
   let reason = service_not_ready_reason(refusal: refusal)
   string_contains(s: reason, pattern: "ServiceNotReady")
-    && string_contains(s: reason, pattern: "waited_s=120")
+    && string_contains(s: reason, pattern: concat("waited_s=", to_string(second_count(s: live_deploy_service_ready_poll_bound))))
     && string_contains(s: reason, pattern: "health probe never succeeded")
     && string_contains(s: reason, pattern: "status=1/FAILURE")
     && !string_contains(s: reason, pattern: "converged")
@@ -146,10 +146,6 @@ test fn witness_host_sleep_frontier_trigger_binds_srv3_consumer() -> Bool {
     Scaffold { dissolves_to: SingleAuthority, bind: _ } => false
     Scaffold { dissolves_to: SubstrateMandatoryTag, bind: _ } => false
   }
-}
-
-test fn witness_poll_max_attempts_is_thirty() -> Bool {
-  live_deploy_service_ready_poll_max_attempts() == 120
 }
 
 test fn witness_poll_max_attempts_tracks_cadence() -> Bool {

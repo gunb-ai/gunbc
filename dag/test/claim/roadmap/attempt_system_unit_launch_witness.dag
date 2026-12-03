@@ -1024,6 +1024,7 @@ fn leg_source_text(src: FileSource) -> String {
 fn leg_install_payload(leg: DeployApplyLeg) -> String {
   match leg {
     ApplyLegInstallFile { step: _, command: _, dest: _, source: src } => leg_source_text(src)
+    ApplyLegHostProvision { fact: _, leg: inner } => leg_install_payload(leg: inner)
     _ => ""
   }
 }
@@ -1031,6 +1032,7 @@ fn leg_install_payload(leg: DeployApplyLeg) -> String {
 fn leg_install_dest(leg: DeployApplyLeg) -> String {
   match leg {
     ApplyLegInstallFile { step: _, command: _, dest: d, source: _ } => d
+    ApplyLegHostProvision { fact: _, leg: inner } => leg_install_dest(leg: inner)
     _ => ""
   }
 }
