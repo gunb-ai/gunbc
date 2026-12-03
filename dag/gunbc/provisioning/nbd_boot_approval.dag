@@ -2,6 +2,7 @@ module gunbc.provisioning.nbd_boot_approval
 
 import std.types { String, NonEmptyStr, Timestamp }
 import std.optional { Present, Absent }
+import std.decl_ref { decl_ref }
 import std.process { ProcessExit, exit_failure }
 import std.effect_grant { NamespacePosition, ServiceOpTree, Write }
 import std.content_hash { sha256_hex_digest, sha256_hex_of_text, as_content_hash_cryptographic, serialize_content_hash }
@@ -53,15 +54,19 @@ fn nbd_boot_approval_request(plan: BootDeliveryPlan, locator: NonEmptyStr, seede
 // the override. An interrupted invocation leaves the claim held.
 fn with_nbd_boot_approval(
   request: AuthorizationRequest<String>, expires_at: Timestamp, use: fn(Timestamp, Timestamp) -> ProcessExit,
-) -> ProcessExit {
+) -> ProcessExit admit_callers: [
+  decl_ref(module_path: "gunbc.srv3.srv3_nbd_boot_override", decl_name: "srv3_nbd_boot_from_approval"),
+] {
   match approval_standing_read(escalation_id: request.escalation_id, expires_at: expires_at) {
     StandingClockUnreadable => exit_failure(reason: "cannot establish the boot approval time")
     StandingReadAt { standing, observed_at } => match approval_gate_from_poll(poll: standing, request: request, observed_at: observed_at) {
       GateRefused { cause } => exit_failure(reason: approval_refusal_text(cause: cause))
-      GateAdmitted { authorization: AuthorizationGranted { grant } } =>
+      GateAdmitted { authorization: AuthorizationGranted { grant } } => {
+        let deadline = if expires_at < grant.expires_at { expires_at } else { grant.expires_at }
+        if deadline < observed_at { return exit_failure(reason: "the requested NBD override window has closed") }
         match claim_authorization_slot(escalation_id: request.escalation_id, attempt: request.attempt, at: observed_at) {
           ClaimHeld { generation } => {
-            let outcome = use(observed_at, grant.expires_at)
+            let outcome = use(observed_at, deadline)
             match approval_instant_now() {
               Present { value: now } => settle_authorization_claim(label: "NBD boot once", outcome: outcome, escalation_id: request.escalation_id, attempt: request.attempt, held_at: generation, at: now)
               Absent => exit_failure(reason: "the NBD boot approval remains claimed: no terminal clock reading")
@@ -70,6 +75,7 @@ fn with_nbd_boot_approval(
           ClaimLost {} => exit_failure(reason: "the NBD boot approval has already been claimed")
           ClaimUndecided { reason: why } => exit_failure(reason: why as String)
         }
+      }
       _ => exit_failure(reason: "the broker returned no NBD boot grant")
     }
   }
