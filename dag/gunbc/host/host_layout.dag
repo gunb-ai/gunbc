@@ -485,6 +485,14 @@ fn publication_bare_mirror_path(instance_root: String) -> FilePath {
   join([publication_spool_root(instance_root: instance_root), "/mirror.git"], "") as FilePath
 }
 
+// THE HELPER'S RECORD OF WHICH OPERATOR ORDERS HAVE STARTED THEIR ONE PUBLICATION, one create-only file per
+// order (gunbc.roadmap.roadmap_publication_helper publication_helper_record_start). It sits beside the spool's
+// other helper-owned directories and is installed owned by the publication principal at owner-only mode: the
+// service principal can neither create a record nor remove one.
+fn publication_started_dir(instance_root: String) -> NonEmptyStr {
+  join([publication_spool_root(instance_root: instance_root), "/started"], "") as NonEmptyStr
+}
+
 // srv1 observation (2026-08-13, parent eager-koi-458): directory already briansrls-owned;
 // EACCES was a root-owned STALE FILE from the pre-b1 unit user, not the directory.
 // Publication authority is atomic rename in gunbc.fleet.fleet_converge_cli — NOT live_deploy
