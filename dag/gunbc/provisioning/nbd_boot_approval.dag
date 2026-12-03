@@ -17,12 +17,12 @@ import gunbc.machine_intake.subject { BoardUnitKey }
 // The broker joins a decision to the request revision. Include the override, its readback, the controller resource, the image and the complete physical
 // intake subject in that revision. An account-write or PXE approval cannot
 // be read as approval to change the next boot to removable media.
-fn nbd_boot_approval_request(plan: BootDeliveryPlan, locator: NonEmptyStr, seeded_image: NonEmptyStr, escalation_id: NonEmptyStr) -> AuthorizationRequest<String>? {
+fn nbd_boot_approval_request(plan: BootDeliveryPlan, locator: NonEmptyStr, seeded_image: NonEmptyStr, account: NonEmptyStr, secret_id: NonEmptyStr, escalation_id: NonEmptyStr) -> AuthorizationRequest<String>? {
   match plan.target {
     ControllerAddressedTarget { subject, endpoint } => match subject.subject.unit_key.kind {
       BoardUnitKey => {
         let identity = serialize_json_array(elements: map([
-          "redfish-nbd-boot-once", endpoint.host as String, locator as String, nbd_boot_override_body(),
+          "redfish-nbd-boot-once", endpoint.host as String, locator as String, account as String, secret_id as String, nbd_boot_override_body(),
           subject.subject.unit_key.value as String, subject.attempt_id as String,
           serialize_content_hash(hash: subject.subject.assembly_manifest_digest) as String,
           serialize_content_hash(hash: subject.subject.firmware_manifest_digest) as String,

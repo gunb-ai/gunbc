@@ -10,13 +10,12 @@ import gunbc.machine_intake.subject { MachineIntakeSubject, IntakeAttemptId }
 import extdeps.bmc.endpoint { BmcControllerEndpoint }
 import test.fixture.nbd_install_actuator { nbd_plan_for, nbd_fixture_recipient }
 
-// Redriving the same controller against another image or intake attempt
-// requires its own broker revision. Only the prepared bytes are varied here.
+// Changing a physical input or the custodied account invalidates the prior broker revision.
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-fn request_matches(recipient: BootDeliveryTarget, locator: NonEmptyStr, seeded_image: NonEmptyStr) -> Bool {
-  match nbd_boot_approval_request(plan: nbd_plan_for(recipient: nbd_fixture_recipient), locator: "/redfish/v1/Systems/1", seeded_image: "image-a", escalation_id: "nbd-test") {
-    Present { value: first } => match nbd_boot_approval_request(plan: nbd_plan_for(recipient: recipient), locator: locator, seeded_image: seeded_image, escalation_id: "nbd-test") {
+fn request_matches(recipient: BootDeliveryTarget, locator: NonEmptyStr, seeded_image: NonEmptyStr, account: NonEmptyStr = "fixture", secret_id: NonEmptyStr = "fixture-custody") -> Bool {
+  match nbd_boot_approval_request(plan: nbd_plan_for(recipient: nbd_fixture_recipient), locator: "/redfish/v1/Systems/1", seeded_image: "image-a", account: "fixture", secret_id: "fixture-custody", escalation_id: "nbd-test") {
+    Present { value: first } => match nbd_boot_approval_request(plan: nbd_plan_for(recipient: recipient), locator: locator, seeded_image: seeded_image, account: account, secret_id: secret_id, escalation_id: "nbd-test") {
       Present { value: candidate } => content_hash_equal(left: first.intent_hash, right: candidate.intent_hash)
       Absent => false
     }
@@ -32,6 +31,8 @@ test fn override_approval_names_the_controller_system_attempt_and_image() -> Boo
       request_matches(recipient: nbd_fixture_recipient, locator: "/redfish/v1/Systems/1", seeded_image: "image-a")
         && !request_matches(recipient: nbd_fixture_recipient, locator: "/redfish/v1/Systems/1", seeded_image: "image-b")
         && !request_matches(recipient: nbd_fixture_recipient, locator: "/redfish/v1/Systems/2", seeded_image: "image-a")
+        && !request_matches(recipient: nbd_fixture_recipient, locator: "/redfish/v1/Systems/1", seeded_image: "image-a", account: "another")
+        && !request_matches(recipient: nbd_fixture_recipient, locator: "/redfish/v1/Systems/1", seeded_image: "image-a", secret_id: "another")
         && !request_matches(recipient: other_controller, locator: "/redfish/v1/Systems/1", seeded_image: "image-a")
         && !request_matches(recipient: other_attempt, locator: "/redfish/v1/Systems/1", seeded_image: "image-a")
     }

@@ -5,7 +5,8 @@ import std.optional { Present, Absent }
 import std.decl_ref { decl_ref }
 import std.algebra { list_head, skip }
 import extdeps.uri.percent_encoding { uri_component_is_unreserved }
-import extdeps.bmc.http
+import extdeps.bmc.http { bmc_positive_seconds_of, bmc_positive_seconds_words }
+import std.measure { Second, second }
 import extdeps.tools.curl { curl_http_code_write_out_format }
 import gunbc.tools.bmc_onboard { boot_override_body }
 import gunbc.host.managed_host_boot_once { BootOnceSetting, boot_once_intended_setting, boot_once_setting_matches }
@@ -121,6 +122,8 @@ fn nbd_boot_override_body() -> String {
   )
 }
 
+data nbd_boot_request_budget: Second = second(count: 15)
+
 fn nbd_post_set_reading(
   recipient: BootDeliveryTarget, locator: NonEmptyStr, credential: NetrcBinding,
 ) -> NbdPostSetReading? admit_callers: [
@@ -129,14 +132,18 @@ fn nbd_post_set_reading(
   match recipient {
     ControllerAddressedTarget { endpoint } =>
       if nbd_system_locator_admitted(locator: locator) && nbd_authority_admitted(host: endpoint.host) {
+        let timeout = match bmc_positive_seconds_of(value: nbd_boot_request_budget) {
+          Present { value: bound } => bmc_positive_seconds_words(duration: bound)
+          Absent => return none
+        }
         let netrc = netrc_binding_path(binding: credential) as NonEmptyStr
         written = redfish.Http.SetOneShotUefiCd(
           bmc_host: endpoint.host, system_locator: locator, netrc_file: netrc,
-          body: nbd_boot_override_body(), write_out: curl_http_code_write_out_format as NonEmptyStr,
+          body: nbd_boot_override_body(), write_out: curl_http_code_write_out_format as NonEmptyStr, max_seconds: timeout,
         )
         if written.success && (written.status == "200" || written.status == "204") {
           reading = redfish.Http.ReadOneShotSystem(
-            bmc_host: endpoint.host, system_locator: locator, netrc_file: netrc, write_out: concat("%\{stderr\}", curl_http_code_write_out_format) as NonEmptyStr,
+            bmc_host: endpoint.host, system_locator: locator, netrc_file: netrc, write_out: concat("%\{stderr\}", curl_http_code_write_out_format) as NonEmptyStr, max_seconds: timeout,
           )
           if reading.success && reading.status == "200" {
             Present { value: NbdPostSetReading { recipient: recipient, system_locator: locator, body: reading.body } }
