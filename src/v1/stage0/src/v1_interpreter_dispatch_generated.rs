@@ -536,6 +536,9 @@ pub enum EvalCallBridgeStdHostTextArm {
     V4BridgeHostTextTextOfChars,
     V4BridgeHostTextCharAt,
     V4BridgeHostTextTextSplit,
+    V4BridgeHostTextStringLength,
+    V4BridgeHostTextSubstring,
+    V4BridgeHostTextCodePoint,
 }
 
 #[rustfmt::skip]
@@ -545,6 +548,9 @@ pub fn lookup_eval_call_bridge_std_host_text(spelling: &str) -> Option<EvalCallB
         "text_of_chars" => Some(EvalCallBridgeStdHostTextArm::V4BridgeHostTextTextOfChars),
         "char_at" => Some(EvalCallBridgeStdHostTextArm::V4BridgeHostTextCharAt),
         "text_split" => Some(EvalCallBridgeStdHostTextArm::V4BridgeHostTextTextSplit),
+        "string_length" => Some(EvalCallBridgeStdHostTextArm::V4BridgeHostTextStringLength),
+        "substring" => Some(EvalCallBridgeStdHostTextArm::V4BridgeHostTextSubstring),
+        "code_point" => Some(EvalCallBridgeStdHostTextArm::V4BridgeHostTextCodePoint),
         _ => None,
     }
 }
@@ -555,6 +561,9 @@ macro_rules! eval_call_bridge__std_host_text_arm {
     ("v4_bridge.host_text_text_of_chars") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdHostTextArm::V4BridgeHostTextTextOfChars };
     ("v4_bridge.host_text_char_at") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdHostTextArm::V4BridgeHostTextCharAt };
     ("v4_bridge.host_text_text_split") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdHostTextArm::V4BridgeHostTextTextSplit };
+    ("v4_bridge.host_text_string_length") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdHostTextArm::V4BridgeHostTextStringLength };
+    ("v4_bridge.host_text_substring") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdHostTextArm::V4BridgeHostTextSubstring };
+    ("v4_bridge.host_text_code_point") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdHostTextArm::V4BridgeHostTextCodePoint };
 }
 #[rustfmt::skip]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

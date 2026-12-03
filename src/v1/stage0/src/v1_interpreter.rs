@@ -11846,6 +11846,20 @@ macro_rules! v1_bridge_family_arms {
                     eval_host_text_char_at(&$args, $ctx),
                 arm "v4_bridge.host_text_text_split" { "text_split" } =>
                     eval_host_text_split(&$args),
+                // std.host_text string_length / substring / code_point: by-declaration
+                // HostRealizedSeams for the native-seven lexer crossing site
+                // (v2.extdeps.languages.dag dag_string_framed_body_optional), added under
+                // v1_seed_standing (same family as text_split #17389 / char_at #15507). They serve
+                // the self-host program and are realizations of EXISTING declarations (each has a
+                // HostRealizedSeam primitive_projection row), not a new authority. Each arm calls the
+                // SAME carrier realization the matching ambient free_call arm uses, so the operation
+                // has one seed realization; see the helper doc comments below.
+                arm "v4_bridge.host_text_string_length" { "string_length" } =>
+                    eval_host_text_string_length(&$args),
+                arm "v4_bridge.host_text_substring" { "substring" } =>
+                    eval_host_text_substring(&$args),
+                arm "v4_bridge.host_text_code_point" { "code_point" } =>
+                    eval_host_text_code_point(&$args),
             }
             // std.machine_word machine_word_native_operate: a HostRealizedSeam reached by DECLARATION
             // (same admission as std.host_text above). The operator rows are v1_rt's, the same table the
@@ -11951,6 +11965,42 @@ fn eval_host_text_split(args: &[(Option<String>, Value)]) -> InterpResult<Value>
         .map(|piece| str_value(piece.to_string()))
         .collect();
     Ok(list_value(items))
+}
+
+/// THE ONE FIRST-SCALAR CODE-POINT RULE, factored out so the ambient `free_call.code_point` arm and
+/// the by-declaration `std.host_text.code_point` realization share a single seed realization (this
+/// logic was previously inline in the free_call arm; condition: do not copy it, factor it). It is the
+/// first Unicode scalar's value, or 0 on empty text -- the same answer both routes must give.
+fn first_scalar_code_point(s: &str) -> i64 {
+    s.chars().next().map(|c| c as i64).unwrap_or(0)
+}
+
+/// std.host_text string_length: the Unicode scalar count of the host text, as the `Nat` it is
+/// declared to return (the seed grounds Nat to integer form). It calls the SAME carrier count the
+/// ambient `free_call.string_length` arm uses (`RcStr::string_length`, ASCII fast path / char count),
+/// so the operation has ONE seed realization shared by both routes.
+fn eval_host_text_string_length(args: &[(Option<String>, Value)]) -> InterpResult<Value> {
+    let s = expect_value_str(args.first().map(|(_, value)| value), "string_length")?;
+    Ok(Value::Int(s.string_length()))
+}
+
+/// std.host_text substring: the host text's `[start, end)` span as the `HostText` it is declared to
+/// return, through the SAME `RcStr::substring` carrier the ambient `free_call.substring` arm uses
+/// (identical clamping), so the operation has ONE seed realization.
+fn eval_host_text_substring(args: &[(Option<String>, Value)]) -> InterpResult<Value> {
+    let s = expect_value_str(args.first().map(|(_, value)| value), "substring")?;
+    let start = expect_int(args.get(1).map(|(_, value)| value), "substring start")?;
+    let end = expect_int(args.get(2).map(|(_, value)| value), "substring end")?;
+    Ok(str_value(s.substring(start, end)))
+}
+
+/// std.host_text code_point: the first Unicode scalar's code point as the `Int` it is declared to
+/// return, through the shared `first_scalar_code_point` helper (one realization with the ambient
+/// `free_call.code_point` arm). Reaching it on the seed must NOT refuse: the arm answers, so the
+/// `pure_dag_seam_unreachable_int()` body is never executed for a realized declaration.
+fn eval_host_text_code_point(args: &[(Option<String>, Value)]) -> InterpResult<Value> {
+    let s = expect_str_free_monoid(args.first().map(|(_, value)| value), "code_point")?;
+    Ok(Value::Int(first_scalar_code_point(&s)))
 }
 
 /// std.machine_word machine_word_native_operate: one operator row applied to residues; an operand or
@@ -25353,8 +25403,7 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.code_point" { "code_point" } => {
                 let s = expect_str($positional.first().copied(), "code_point")?;
-                let cp = s.chars().next().map(|c| c as i64).unwrap_or(0);
-                Ok(Some(Value::Int(cp)))
+                Ok(Some(Value::Int(first_scalar_code_point(&s))))
             },
 
             arm "free_call.is_xid_start" { "is_xid_start" } => {

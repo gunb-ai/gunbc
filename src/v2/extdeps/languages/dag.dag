@@ -5795,13 +5795,40 @@ fn dag_string_decode_step(state: DagStringDecode, c: Int) -> DagStringDecode {
 // substring index scalars on the non-ASCII path (v1_rt.rs), so the three reads agree on the scalar
 // measure the framing judgment is stated in, and the O(1) slice replaces the O(n) rebuild.
 fn dag_string_framed_body_optional(lexeme: String, open: Int, close: Int) -> Optional<String> {
-  let n = string_length(s: lexeme)
+  // Option B (operator ruling 2026-12-03, relayed by quiet-bear-113). `lexeme` is the structural
+  // v2.std.text String (FreeMonoid<Char>). Cross it to the host carrier ONCE through the ONE
+  // declared Unicode-scalar route (std.coercion.unicode_scalar_fold = std.host_text.text_of_chars,
+  // host-realized and linear), read length/framing/slice on the host text through std.host_text, and
+  // read the slice with std.host_text.substring. The sliced body is NOT unfolded here: the ONE
+  // host->structural crossing belongs to the consumer (dag_string_text_decoded unfolds the body with
+  // unicode_scalar_unfold/chars exactly as it always did for the ambient builtins these calls replace),
+  // so returning the host slice keeps a single crossing and preserves the ambient return shape. Both
+  // the fold and the host slice are host-realized and linear, so the O(1)-slice intent above is kept:
+  // no per-Cons rebuild, no fold over the lexeme. All references are fully qualified; no import is
+  // added and no declaration is minted to match a spelling
+  // (gunbc.design_ruling::declaration_references_are_fully_qualified,
+  //  gunbc.design_ruling::text_crossings_go_through_the_unfold). char_at's Optional is matched, not
+  // unwrapped: absent on a position the length guard makes unreachable is a refusal, not a silent
+  // pass. The 10^5-scalar control (see the lexer's overflow note above) is the witness that the
+  // crossings stay linear on the seed.
+  let text = std.coercion.unicode_scalar_fold(xs: lexeme)
+  let n = std.host_text.string_length(text: text)
   if n < 2 {
     optional_absent()
-  } else if (code_point(c: char_at(s: lexeme, pos: 0)) == open) && (code_point(c: char_at(s: lexeme, pos: n - 1)) == close) {
-    optional_present(value: substring(s: lexeme, start: 1, end: n - 1))
   } else {
-    optional_absent()
+    match std.host_text.char_at(text: text, pos: 0) {
+      Absent => optional_absent()
+      Present { value: first } =>
+        match std.host_text.char_at(text: text, pos: n - 1) {
+          Absent => optional_absent()
+          Present { value: last } =>
+            if (std.host_text.code_point(c: first) == open) && (std.host_text.code_point(c: last) == close) {
+              optional_present(value: std.host_text.substring(text: text, start: 1, end: n - 1))
+            } else {
+              optional_absent()
+            }
+        }
+    }
   }
 }
 
