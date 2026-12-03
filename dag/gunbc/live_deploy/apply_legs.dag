@@ -162,7 +162,7 @@ import gunbc.live_deploy.spec {
   deployment_belt_credential_recovery_timer_unit_name, deployment_belt_credential_recovery_timer_unit_path,
   deployment_belt_standings_refresh_unit_path, deployment_belt_standings_refresh_timer_unit_name,
   deployment_belt_standings_refresh_timer_unit_path,
-  deployment_pair_delivery_unit_path, deployment_pair_delivery_timer_unit_name, deployment_pair_delivery_timer_unit_path,
+  deployment_pair_delivery_unit_name, deployment_pair_delivery_unit_path, deployment_pair_delivery_timer_unit_name, deployment_pair_delivery_timer_unit_path,
   PairDelivered, NotPairDelivered,
   deployment_belt_exit_drain_service_unit_path, deployment_belt_answer_path_unit_path, deployment_belt_discovery_service_unit_path,
   deployment_publication_service_unit_path, deployment_publication_path_unit_name,
@@ -1437,9 +1437,20 @@ fn deploy_apply_belt_legs(spec: DeploymentSpec, path: NonEmptyStr) -> List<Deplo
     ]
     NotPairDelivered => []
   }
-  let pair_enable_legs = match spec.service.pair_delivery {
+  // THE DECLARED PAIR-DELIVERY ROW IS THE SWITCH, BOTH WAYS. PairDelivered installs the pair service and timer and
+  // enables and restarts the timer; NotPairDelivered retires both, through the same leftover-unit legs the
+  // retired belt and publication timers use (disable if loaded, remove the file, reload, read back that the unit
+  // is gone), timer first so it cannot start the service while the service is retired. Without the retirement a
+  // pair timer installed while the row said PairDelivered would keep running after the row says otherwise, now
+  // executing whatever code the apply installed, so the row would no longer decide whether the pair is delivered.
+  // On an instance that never had the units the legs are no-ops (not loaded, nothing to remove, gone).
+  let pair_switch_legs = match spec.service.pair_delivery {
     PairDelivered { base_root: _ } => apply_enable_restart_legs(step: "belt-pair-delivery-timer", unit: deployment_pair_delivery_timer_unit_name(names: n))
-    NotPairDelivered => []
+    NotPairDelivered =>
+      concat(
+        apply_leftover_timer_legs(step: "belt-pair-delivery-timer-retire", unit: deployment_pair_delivery_timer_unit_name(names: n), path: deployment_pair_delivery_timer_unit_path(names: n)),
+        apply_leftover_timer_legs(step: "belt-pair-delivery-service-retire", unit: deployment_pair_delivery_unit_name(names: n), path: deployment_pair_delivery_unit_path(names: n)),
+      )
   }
   concat(
     concat(
@@ -1474,7 +1485,7 @@ fn deploy_apply_belt_legs(spec: DeploymentSpec, path: NonEmptyStr) -> List<Deplo
           apply_enable_restart_legs(step: "belt-answer-path", unit: deployment_belt_answer_path_unit_name(names: n)),
           apply_enable_restart_legs(step: "belt-credential-recovery-timer", unit: deployment_belt_credential_recovery_timer_unit_name(names: n)),
           apply_enable_restart_legs(step: "belt-standings-refresh-timer", unit: deployment_belt_standings_refresh_timer_unit_name(names: n)),
-          pair_enable_legs,
+          pair_switch_legs,
         ),
       ),
       apply_leftover_timer_legs(step: "belt-retired-timer-retire", unit: deployment_retired_belt_timer_unit_name(names: n), path: deployment_retired_belt_timer_unit_path(names: n)),
