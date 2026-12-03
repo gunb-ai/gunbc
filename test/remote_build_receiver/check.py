@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 repo = Path(__file__).resolve().parents[2]
 fixture = repo / "dag/test/fixture/remote_build_receiver"
@@ -26,6 +27,13 @@ def run(*args, **kwargs):
 def child(argv):
     path = Path(next(arg.split("=", 1)[1] for arg in argv if arg.startswith("staged_payload=")))
     Path(os.environ["RECEIVER_STAGE_RECORD"]).write_text(str(path))
+    if "RECEIVER_RELEASE" in os.environ:
+        # A real handoff child holding its staged stdin may outlive a killed door.
+        release = Path(os.environ["RECEIVER_RELEASE"])
+        wait_for_file(release)
+        os.close(0)
+        release.with_suffix(".done").touch()
+        return 0
     # First bind the exact arguments against the production entry. An unknown host must
     # return its typed refusal before that entry can read any local principal or ledger.
     production = subprocess.run([gunbc, *argv], capture_output=True)
@@ -92,6 +100,16 @@ def spawn_refused():
         return 1
 
 
+def wait_for_file(path, process=None):
+    deadline = time.monotonic() + 180
+    while not path.exists():
+        if process is not None and process.poll() is not None:
+            raise RuntimeError(f"receiver exited before publishing {path.name}")
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"waiting for {path.name}")
+        time.sleep(0.05)
+
+
 def incomplete():
     with tempfile.TemporaryDirectory(prefix="gunbc-incomplete-transfer-") as directory:
         root = Path(directory)
@@ -105,10 +123,29 @@ def incomplete():
         env = {**fixture_environment(), "TMPDIR": directory}
         # A disconnect with too few bytes refuses the request immediately. A peer
         # holding the channel open after exactly two bytes expires during lookahead.
-        early = subprocess.run(argv, env=env, input=b"x", capture_output=True)
-        if b"payload ended before its declared byte count" not in early.stdout:
-            sys.stderr.buffer.write(early.stdout + early.stderr)
-            return 1
+        record = root / "stage-path"
+        release = root / "release"
+        with subprocess.Popen(argv, env={**env, "RECEIVER_STAGE_RECORD": str(record),
+                              "RECEIVER_RELEASE": str(release)}, stdin=subprocess.PIPE,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as owner:
+            try:
+                owner.stdin.write(b"xy")
+                owner.stdin.close()
+                wait_for_file(record, owner)
+                borrowed = Path(record.read_text())
+                owner.kill()
+                owner.wait(timeout=10)
+                early = subprocess.run(argv, env=env, input=b"x", capture_output=True, timeout=180)
+                if b"payload ended before its declared byte count" not in early.stdout:
+                    sys.stderr.buffer.write(early.stdout + early.stderr)
+                    return 1
+                if borrowed.read_bytes() != b"xy":
+                    raise RuntimeError("another allocation removed the orphan child's live stage")
+            finally:
+                if owner.poll() is None:
+                    owner.kill()
+                release.touch()
+        wait_for_file(release.with_suffix(".done"))
         with subprocess.Popen(argv, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE) as stalled:
             stalled.stdin.write(b"xy")
