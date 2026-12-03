@@ -1031,41 +1031,6 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
     })]),
         returns: list_of_type_variable("ordinary_compile_structural_admission_elem".to_string()),
     }));
-                __m.insert("extdeps_shape_transport_policy_facts_for_qualified_name".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "module".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "v2.std.qualified_name.QualifiedName".to_string(),
-    }),
-    })]),
-        returns: crate::v1_compiler_infer_types::nominal_type_ref("v2.lens.extdeps_shape_transport_policy.ExtdepsModuleFacts".to_string()),
-    }));
-                __m.insert("extdeps_qualified_name_resolves_in_derived_module_set".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "module".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "v2.std.qualified_name.QualifiedName".to_string(),
-    }),
-    })]),
-        returns: bool_type(),
-    }));
-                __m.insert("extdeps_external_authority_facts_for_qualified_name".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "module".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "v2.std.qualified_name.QualifiedName".to_string(),
-    }),
-    })]),
-        returns: crate::v1_compiler_infer_types::nominal_type_ref("v2.lens.mandatory_tag.corpus_scan.ExtdepsExternalAuthorityModuleFacts".to_string()),
-    }));
-                __m.insert("extdeps_external_authority_live_clean_tree_holds".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![]),
-        returns: bool_type(),
-    }));
-                __m.insert("extdeps_external_authority_live_roster_module_count".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![]),
-        returns: int_type(),
-    }));
                 __m.insert("seed_runner_bool_false_failure_detail".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
         name: "witness".to_string(),
@@ -1074,42 +1039,6 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
     }),
     })]),
         returns: string_type(),
-    }));
-                __m.insert("doc_graph_orphan_count".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "roots".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }),
-    })]),
-        returns: int_type(),
-    }));
-                __m.insert("doc_graph_admitted_root_count".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "roots".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }),
-    })]),
-        returns: int_type(),
-    }));
-                __m.insert("doc_graph_dangling_link_count".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![]),
-        returns: int_type(),
-    }));
-                __m.insert("doc_graph_doc_count".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![]),
-        returns: int_type(),
     }));
                 __m.insert("compile_dag_rust_emit_check".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -1262,30 +1191,6 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         params: Rc::new(vec![]),
         returns: crate::v1_compiler_infer_types::nominal_type_ref("gunbc.ci.ci_gate.GateReceipt".to_string()),
     }));
-                __m.insert("test_migration_debt_module_names".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![]),
-        returns: list_of_type_variable("test_migration_debt_module_name_elem".to_string()),
-    }));
-                __m.insert("test_migration_legacy_behavior_ids".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![]),
-        returns: list_of_type_variable("test_migration_legacy_behavior_id_elem".to_string()),
-    }));
-                __m.insert("test_migration_witness_behavior_ids".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![]),
-        returns: list_of_type_variable("test_migration_witness_behavior_id_elem".to_string()),
-    }));
-                __m.insert("test_migration_behavior_discovery_holds".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![]),
-        returns: bool_type(),
-    }));
-                __m.insert("inert_carrier_names_live".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![]),
-        returns: list_of_type_variable("inert_carrier_name_elem".to_string()),
-    }));
-                __m.insert("inert_carrier_declared_count".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![]),
-        returns: int_type(),
-    }));
                 __m.insert("parse_stage0_cargo_manifest_bins".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
         name: "manifest".to_string(),
@@ -1308,77 +1213,9 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         params: Rc::new(vec![]),
         returns: string_type(),
     }));
-                __m.insert("commit_witness_claim_roster_unresolvable_count".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![]),
-        returns: int_type(),
-    }));
-                __m.insert("commit_witness_claim_pair_resolvable".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "entry".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "function".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
-        returns: bool_type(),
-    }));
-                __m.insert("complexity_linearity_syntactic_finding_count".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![]),
-        returns: int_type(),
-    }));
-                __m.insert("complexity_linearity_wildcard_facts".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![]),
-        returns: list_of_type_variable("complexity_linearity_wildcard_fact_elem".to_string()),
-    }));
-                __m.insert("complexity_linearity_syntactic_site_fired".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "site".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
-        returns: bool_type(),
-    }));
                 __m.insert("census_corpus_roots_follow_layer_authority".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![]),
         returns: bool_type(),
-    }));
-                __m.insert("transport_script_position_facts_for_path".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "path".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
-        returns: list_of_type_variable("transport_script_position_fact_elem".to_string()),
-    }));
-                __m.insert("layer_import_facts".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "std_roots".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "extdeps_roots".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }),
-    })]),
-        returns: list_of_type_variable("layer_import_fact_elem".to_string()),
     }));
                 __m.insert("import_resolution_facts".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -1510,20 +1347,6 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
     }),
     })]),
         returns: list_of_type_variable("module_dependency_edge_elem".to_string()),
-    }));
-                __m.insert("floor_discovery_source_inventory".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "pool_roots".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }),
-    })]),
-        returns: crate::v1_compiler_infer_types::nominal_type_ref("v2.workflow.floor_discovery_producer.FloorDiscoverySourceInventory".to_string()),
     }));
                 __m.insert("module_declaration_facts".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -1661,10 +1484,6 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
     }),
     })]),
         returns: list_of_type_variable("extdeps_subject_ref_fact_elem".to_string()),
-    }));
-                __m.insert("fact_cardinality_decl_facts".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![]),
-        returns: list_of_type_variable("fact_cardinality_decl_fact_elem".to_string()),
     }));
                 __m.insert("is_xid_start".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
