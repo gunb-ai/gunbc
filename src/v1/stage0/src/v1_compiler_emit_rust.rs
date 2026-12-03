@@ -22459,24 +22459,33 @@ pub fn emit_func_params(
         let resource_strs = Rc::new({
             let mut __result = Vec::new();
             for u in uses.iter().cloned() {
-                __result.push(v1_rt::concat(
-                    v1_rt::concat(
-                        crate::v1_compiler_emit::emit_ident(
-                            crate::v1_std_core::resource_use_name_at(
-                                u.clone(),
-                                source_indices.clone(),
-                            ),
-                            RenderTarget::Rust,
-                        ),
-                        ": &".to_string(),
-                    ),
-                    render_rust_type(
-                        crate::v1_std_core::resource_use_resource(u.clone()),
+                __result.push({
+                    let resource = crate::v1_std_core::resource_use_resource(u.clone());
+                    let rendered = render_rust_type(
+                        resource.clone(),
                         shared_types.clone(),
                         source_indices.clone(),
                         crate::v1_compiler_infer_emit_info::empty_emit_graph_info(),
-                    ),
-                ));
+                    );
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            crate::v1_compiler_emit::emit_ident(
+                                crate::v1_std_core::resource_use_name_at(
+                                    u.clone(),
+                                    source_indices.clone(),
+                                ),
+                                RenderTarget::Rust,
+                            ),
+                            ": &".to_string(),
+                        ),
+                        rust_qualified_type_reference_spelling(
+                            resource.clone(),
+                            rendered.clone(),
+                            source_indices.clone(),
+                            env.clone(),
+                        ),
+                    )
+                });
             }
             __result
         });
