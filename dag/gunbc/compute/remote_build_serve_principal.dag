@@ -6,9 +6,10 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.linux.etc_group { etc_group_entries, etc_group_entry_named }
 import gunbc.fleet.fleet_job_principal { job_principal_reading, JobPrincipalAdmitted, JobPrincipalRefused }
 import gunbc.fleet.fleet_posix_accounts {
-  fleet_posix_remote_build_user, fleet_posix_remote_build_supplementary_groups,
   fleet_posix_compute_ledger_group_name, fleet_posix_compute_ledger_group_gid,
 }
+import product.host_identity { HostIdentity }
+import gunbc.compute.remote_build_hosts { RemoteBuildServingAccount, remote_build_serving_account }
 
 // THE SERVING PRINCIPAL, READ BACK.
 //
@@ -44,15 +45,18 @@ type RemoteBuildServePrincipal
   | RemoteBuildServePrincipalRefused { reason: String }
 
 // THE ACCOUNT HALF: this process against the fleet's declared rows, nothing else. Admitted only when
-// every one of the three holds; each refusal names the row it tripped on.
-fn remote_build_serve_principal_account_of(status: String, group_file: String) -> RemoteBuildServePrincipal {
+// every one of the three holds; each refusal names the row it tripped on. WHICH account is the host's
+// fact (gunbc.compute.remote_build_hosts remote_build_serving_account): a restricted compile host is
+// served by the restricted compile account and every other serving host by the remote-build account, so
+// the same judgment refuses the old account on a restricted host and the new one everywhere else.
+fn remote_build_serve_principal_account_of(account: RemoteBuildServingAccount, status: String, group_file: String) -> RemoteBuildServePrincipal {
   match job_principal_reading(status: status, group_file: group_file) {
     JobPrincipalRefused { reason } => RemoteBuildServePrincipalRefused { reason: reason }
     JobPrincipalAdmitted { effective_uid, gids, groups } =>
-      if effective_uid != fleet_posix_remote_build_user.uid {
-        RemoteBuildServePrincipalRefused { reason: join(["effective uid ", to_string(value: effective_uid), " is not ", fleet_posix_remote_build_user.name as String, " (uid ", to_string(value: fleet_posix_remote_build_user.uid), ")"], "") }
+      if effective_uid != account.user.uid {
+        RemoteBuildServePrincipalRefused { reason: join(["effective uid ", to_string(value: effective_uid), " is not ", account.user.name as String, " (uid ", to_string(value: account.user.uid), ")"], "") }
       } else {
-        let missing = fleet_posix_remote_build_supplementary_groups |> filter(g => !(groups |> any(n => n as String == g.name as String)))
+        let missing = account.groups |> filter(g => !(groups |> any(n => n as String == g.name as String)))
         if count(missing) > 0 {
           RemoteBuildServePrincipalRefused { reason: concat("the account does not hold its declared group(s): ", join(map(missing, g => g.name as String), ",")) }
         } else if !(gids |> any(g => g == fleet_posix_compute_ledger_group_gid)) {
@@ -78,8 +82,8 @@ fn remote_build_ledger_group_lists(group_file: String, service_user: NonEmptyStr
 }
 
 // THE FULL GATE, as the request leg's serving entry admits it: account half, then ledger half.
-fn remote_build_serve_principal_of(status: String, group_file: String, service_user: NonEmptyStr) -> RemoteBuildServePrincipal {
-  match remote_build_serve_principal_account_of(status: status, group_file: group_file) {
+fn remote_build_serve_principal_of(account: RemoteBuildServingAccount, status: String, group_file: String, service_user: NonEmptyStr) -> RemoteBuildServePrincipal {
+  match remote_build_serve_principal_account_of(account: account, status: status, group_file: group_file) {
     RemoteBuildServePrincipalRefused { reason } => RemoteBuildServePrincipalRefused { reason: reason }
     RemoteBuildServePrincipalAdmitted => remote_build_ledger_group_lists(group_file: group_file, service_user: service_user)
   }
@@ -87,19 +91,19 @@ fn remote_build_serve_principal_of(status: String, group_file: String, service_u
 
 // THE PROBE'S GATE: the account half alone, read from this process. It establishes that a
 // remote-build principal is speaking the contract, and it claims nothing about the ledger.
-fn remote_build_serve_probe_principal() -> RemoteBuildServePrincipal {
+fn remote_build_serve_probe_principal(host: HostIdentity) -> RemoteBuildServePrincipal {
   match remote_build_serve_principal_reads() {
     RemoteBuildPrincipalReadsRead { status, group_file } =>
-      remote_build_serve_principal_account_of(status: status, group_file: group_file)
+      remote_build_serve_principal_account_of(account: remote_build_serving_account(host: host), status: status, group_file: group_file)
     RemoteBuildPrincipalReadsRefused { cause } => RemoteBuildServePrincipalRefused { reason: cause }
   }
 }
 
 // THE FULL GATE, reading this process. The request leg's serving entry calls this.
-fn remote_build_serve_principal(service_user: NonEmptyStr) -> RemoteBuildServePrincipal {
+fn remote_build_serve_principal(host: HostIdentity, service_user: NonEmptyStr) -> RemoteBuildServePrincipal {
   match remote_build_serve_principal_reads() {
     RemoteBuildPrincipalReadsRead { status, group_file } =>
-      remote_build_serve_principal_of(status: status, group_file: group_file, service_user: service_user)
+      remote_build_serve_principal_of(account: remote_build_serving_account(host: host), status: status, group_file: group_file, service_user: service_user)
     RemoteBuildPrincipalReadsRefused { cause } => RemoteBuildServePrincipalRefused { reason: cause }
   }
 }

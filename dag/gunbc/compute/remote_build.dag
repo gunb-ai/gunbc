@@ -27,7 +27,7 @@ import gunbc.compute.work_request {
   WorkInfrastructureRefusal, ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
   CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, ToolchainUnobserved, DependencyNotSucceeded,
   SubjectUnresolved, ClaimRequestSubjectUnnameable, ToolchainMismatchRefused, UnitMemoryGrantExceeded, UnitEndingUnclassifiable, UnitLaunchRefused,
-  SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused,
+  SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused, ProviderClosedOnRestrictedHost,
 }
 import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance, dashboard_instance_child, dashboard_execution_environment_for_toolchain,
@@ -47,6 +47,8 @@ import gunbc.compute.remote_build_wire {
   remote_build_serve_exit_code, remote_build_serve_ending_word,
   openssh_connection_failed_exit_code, remote_build_split_answer, remote_build_serve_cli_function,
   remote_build_ending_of_answer, remote_build_held_snapshot_word,
+  remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_compile_word,
+  remote_build_entry_admitted,
 }
 import product.fabric.work {
   ExecutionRequirements, Shape, HardRequirements, CapacityClass, ControlPlaneCapacity,
@@ -188,7 +190,6 @@ type RemoteBuildSourceDelivery
   | DeliverHeldSnapshot
   | DeliverGithubRef
 
-data remote_build_delivery_bundle_word: NonEmptyStr = "bundle"
 data remote_build_delivery_held_word: NonEmptyStr = "held"
 data remote_build_delivery_github_word: NonEmptyStr = "github"
 
@@ -289,7 +290,6 @@ fn remote_build_held_snapshots_of_body(body: String) -> RemoteBuildHeldReading {
 // gunbc.compute.work_provider_local compute_select_realization, which the serve entry consults.
 // A profile with no word is not sent: the client refuses it before any effect rather than rounding it to
 // the nearest word.
-data remote_build_isolation_shared_os_word: NonEmptyStr = "shared-os"
 data remote_build_isolation_dedicated_kernel_word: NonEmptyStr = "dedicated-kernel"
 
 data remote_build_shared_os_isolation: IsolationProfile = IsolationProfile { guarantees: [FreshWritableRoot] }
@@ -450,7 +450,6 @@ fn remote_build_execution_requirements_isolated(architecture: Architecture?, iso
 // set admits, so the canonical rendering of a Label is always one portable word, and a label that
 // needs quoting was never a label.
 
-data remote_build_compile_word: NonEmptyStr = "compile"
 data remote_build_claims_word: NonEmptyStr = "claims"
 data remote_build_gate_word: NonEmptyStr = "gate"
 
@@ -510,15 +509,6 @@ fn remote_build_word_at(words: List<String>, i: Int) -> String {
     Present { value: w } => w
     Absent => ""
   }
-}
-
-// AN ENTRY IS A .dag FILE UNDER THE CORPUS ROOT, named relative to the repository, with no '..'
-// segment: the serving side resolves it inside a worktree of the fetched commit and must not be able
-// to name anything outside it.
-fn remote_build_entry_admitted(entry: String) -> Bool {
-  starts_with(s: entry, prefix: "dag/")
-    && ends_with(s: entry, suffix: ".dag")
-    && !(split(s: entry, delimiter: "/") |> any(seg => seg == ".." || seg == "." || seg == ""))
 }
 
 fn remote_build_first_unportable_word(words: List<String>) -> String? {
@@ -1295,6 +1285,7 @@ fn remote_build_ending_of_refusal(cause: WorkInfrastructureRefusal) -> RemoteBui
     IsolationUnrealized { missing: _, reason: _ } => ServeHostCannotServe
     IsolationRequirementDuplicated { guarantee: _ } => ServeRequestRefused
     DedicatedKernelRefused { readback: _, detail: _ } => ServeHostCannotServe
+    ProviderClosedOnRestrictedHost { host: _ } => ServeHostCannotServe
     DependencyNotSucceeded { dependency_identity: _, ending: _ } => ServeHostCannotServe
     UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling: _ } => ServeWorkEndedUnsuccessfully
     UnitEndingUnclassifiable { exit_code: _, cause: _ } => ServeWorkEndedUnsuccessfully

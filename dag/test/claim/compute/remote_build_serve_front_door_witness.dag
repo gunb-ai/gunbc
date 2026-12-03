@@ -10,23 +10,23 @@ import extdeps.systemd { systemd_slice_cgroup_path, SliceCgroupPath, SliceNameNo
 import gunbc.live_deploy.serving_child_observations { serving_child_slice_unit_name }
 import gunbc.cli_wire { CliWirePrintable }
 import gunbc.fleet.fleet_posix_accounts {
-  fleet_posix_remote_build_user, fleet_posix_compute_ledger_group_name, fleet_posix_operator_user,
+  fleet_posix_remote_build_user, fleet_posix_remote_build_supplementary_groups, fleet_posix_remote_build_home, fleet_posix_compute_ledger_group_name, fleet_posix_operator_user,
 }
-import gunbc.compute.remote_build_hosts { remote_build_serving_hosts }
+import gunbc.compute.remote_build_hosts { remote_build_serving_hosts, RemoteBuildServingAccount }
 import gunbc.compute.remote_build_wire {
   RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull,
   ServeWorkInFlight, ServeHostCannotServe, ServeReady, remote_build_serve_exit_code,
   remote_build_serve_header, remote_build_serve_answer,
   remote_build_probe_text, remote_build_protocol_word, remote_build_leg_is_probe,
-  remote_build_ending_of_answer, remote_build_serve_run_words, remote_build_serve_hand_off,
-  remote_build_serve_front_door_run_words,
+  remote_build_ending_of_answer, remote_build_serve_run_words, remote_build_serve_hand_off, HandOffToRequestEntry,
+  remote_build_serve_front_door_run_words, remote_build_raw_payload_capability,
 }
 import gunbc.compute.remote_build_serve_principal {
   RemoteBuildServePrincipal, RemoteBuildServePrincipalAdmitted, RemoteBuildServePrincipalRefused,
   remote_build_serve_principal_account_of, remote_build_serve_principal_of,
 }
 import gunbc.compute.remote_build_serve_front_door {
-  RemoteBuildFrontDoorTurn, FrontDoorAnswer, FrontDoorHandOffToChild,
+  RemoteBuildFrontDoorTurn, FrontDoorAnswer, FrontDoorHandOffToChild, DoorSharedServingRoute, DoorRestrictedCompileRoute,
   remote_build_serve_front_door_turn, remote_build_serve_front_door_probe_answer,
   remote_build_answer_body_is_a_receipt,
   RemoteBuildDoorAdmission, DoorAdmitted, DoorPoolFull, DoorLedgerUnreadable, DoorSubjectUnresolved, DoorAdmissionHeld,
@@ -113,8 +113,7 @@ fn w_serving_host() -> String {
 
 fn w_principal_admitted() -> RemoteBuildServePrincipal {
   // The declared uid and the declared group ids, read from the fleet's own rows rather than invented here.
-  remote_build_serve_principal_account_of(
-    status: w_status(uid: fleet_posix_remote_build_user.uid, groups: join([to_string(value: fleet_posix_remote_build_user.uid), " ", to_string(value: fleet_posix_compute_ledger_group_gid), " 993"], "")),
+  remote_build_serve_principal_account_of(account: w_remote_build_account, status: w_status(uid: fleet_posix_remote_build_user.uid, groups: join([to_string(value: fleet_posix_remote_build_user.uid), " ", to_string(value: fleet_posix_compute_ledger_group_gid), " 993"], "")),
     group_file: w_group_file,
   )
 }
@@ -127,8 +126,7 @@ fn w_principal_refused() -> RemoteBuildServePrincipal {
 // supplementary groups. Fabricating a reason string here would witness the door's mapping only; this
 // asks the one judgment that makes the refusal.
 fn remote_build_serve_principal_refused_for_a_group_the_account_does_not_hold() -> RemoteBuildServePrincipal {
-  remote_build_serve_principal_account_of(
-    status: w_status(uid: fleet_posix_remote_build_user.uid, groups: to_string(value: fleet_posix_remote_build_user.uid)),
+  remote_build_serve_principal_account_of(account: w_remote_build_account, status: w_status(uid: fleet_posix_remote_build_user.uid, groups: to_string(value: fleet_posix_remote_build_user.uid)),
     group_file: w_group_file,
   )
 }
@@ -148,7 +146,7 @@ fn w_held_listed_none() -> RemoteBuildDoorHeldListing {
 
 fn w_turn(raw: String?, principal: RemoteBuildServePrincipal) -> RemoteBuildFrontDoorTurn {
   remote_build_serve_front_door_turn(
-    host: w_serving_host(),
+    host: w_serving_host(), route: DoorSharedServingRoute,
     serve_binary: w_bin,
     repo_root: w_repo,
     leg_ceiling: w_leg_ceiling,
@@ -163,7 +161,7 @@ fn w_turn(raw: String?, principal: RemoteBuildServePrincipal) -> RemoteBuildFron
 // A WORK REQUEST AT THE DOOR, under a supplied ledger standing -- the arm the admission gate guards.
 fn w_request_turn(admission: RemoteBuildDoorAdmission) -> RemoteBuildFrontDoorTurn {
   remote_build_serve_front_door_turn(
-    host: w_serving_host(),
+    host: w_serving_host(), route: DoorSharedServingRoute,
     serve_binary: w_bin,
     repo_root: w_repo,
     leg_ceiling: w_leg_ceiling,
@@ -223,9 +221,8 @@ test fn a_refused_principal_moves_the_request_on_and_never_stops_the_walk() -> B
 // that moves the walk on, not the one that stops it.
 test fn the_ledger_membership_the_probe_no_longer_checks_still_refuses_the_request() -> Bool {
   let status = w_status(uid: fleet_posix_remote_build_user.uid, groups: join([to_string(value: fleet_posix_remote_build_user.uid), " ", to_string(value: fleet_posix_compute_ledger_group_gid), " 993"], ""))
-  w_admitted(p: remote_build_serve_principal_account_of(status: status, group_file: w_group_file_without_ledger_member))
-    && !w_admitted(p: remote_build_serve_principal_of(
-         status: status,
+  w_admitted(p: remote_build_serve_principal_account_of(account: w_remote_build_account, status: status, group_file: w_group_file_without_ledger_member))
+    && !w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: status,
          group_file: w_group_file_without_ledger_member,
          service_user: fleet_posix_operator_user.name,
        ))
@@ -240,8 +237,8 @@ test fn the_ledger_membership_the_probe_no_longer_checks_still_refuses_the_reque
 // file: put the membership back and the request path's gate admits too.
 test fn the_ledger_membership_the_request_path_still_checks_admits_when_it_is_there() -> Bool {
   let status = w_status(uid: fleet_posix_remote_build_user.uid, groups: join([to_string(value: fleet_posix_remote_build_user.uid), " ", to_string(value: fleet_posix_compute_ledger_group_gid), " 993"], ""))
-  w_admitted(p: remote_build_serve_principal_of(status: status, group_file: w_group_file, service_user: fleet_posix_operator_user.name))
-    && !w_admitted(p: remote_build_serve_principal_account_of(status: w_status(uid: fleet_posix_operator_user.uid, groups: "1000 1006"), group_file: w_group_file))
+  w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: status, group_file: w_group_file, service_user: fleet_posix_operator_user.name))
+    && !w_admitted(p: remote_build_serve_principal_account_of(account: w_remote_build_account, status: w_status(uid: fleet_posix_operator_user.uid, groups: "1000 1006"), group_file: w_group_file))
 }
 
 // THE PROBE IS RECOGNIZED BY ITS WHOLE TEXT, and only by it. The client sends these exact words
@@ -310,6 +307,7 @@ test fn the_hand_off_and_the_request_legs_words_are_one_rendering() -> Bool {
     host: w_serving_host(),
     leg_ceiling: w_leg_ceiling as NonEmptyStr,
     accept_instant: w_accept_instant as NonEmptyStr,
+    target: HandOffToRequestEntry,
   )
   let serve_words = map(remote_build_serve_run_words(serve_binary: w_bin as NonEmptyStr, repo_root: w_repo as NonEmptyStr, host: w_serving_host()), w => w as String)
   let door_words = map(remote_build_serve_front_door_run_words(serve_binary: w_bin as NonEmptyStr, repo_root: w_repo as NonEmptyStr, host: w_serving_host(), leg_ceiling: w_leg_ceiling as NonEmptyStr), w => w as String)
@@ -357,7 +355,7 @@ test fn words_that_do_not_name_the_contract_are_refused_with_a_header() -> Bool 
 // ending is the one that moves the walk on.
 test fn a_host_off_the_serving_row_is_refused_at_the_door() -> Bool {
   match remote_build_serve_front_door_turn(
-    host: "not-a-serving-host",
+    host: "not-a-serving-host", route: DoorSharedServingRoute,
     serve_binary: w_bin,
     repo_root: w_repo,
     leg_ceiling: w_leg_ceiling,
@@ -383,11 +381,11 @@ test fn a_door_rendered_without_a_binary_or_a_checkout_runs_nothing() -> Bool {
     FrontDoorHandOffToChild { hand_off: _ } => true
     _ => false
   }
-    && match remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: "", repo_root: w_repo, leg_ceiling: w_leg_ceiling, accept_instant: w_accept_instant, raw_command: Present { value: remote_build_protocol_word as String }, principal: w_principal_admitted(), ask_admission: _ => w_admission_admitted(), ask_held: _ => w_held_listed_none()) {
+    && match remote_build_serve_front_door_turn(host: w_serving_host(), route: DoorSharedServingRoute, serve_binary: "", repo_root: w_repo, leg_ceiling: w_leg_ceiling, accept_instant: w_accept_instant, raw_command: Present { value: remote_build_protocol_word as String }, principal: w_principal_admitted(), ask_admission: _ => w_admission_admitted(), ask_held: _ => w_held_listed_none()) {
          FrontDoorAnswer { ending: ServeHostCannotServe, detail: _ } => true
          _ => false
        }
-    && match remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: "gunbc", repo_root: w_repo, leg_ceiling: w_leg_ceiling, accept_instant: w_accept_instant, raw_command: Present { value: remote_build_protocol_word as String }, principal: w_principal_admitted(), ask_admission: _ => w_admission_admitted(), ask_held: _ => w_held_listed_none()) {
+    && match remote_build_serve_front_door_turn(host: w_serving_host(), route: DoorSharedServingRoute, serve_binary: "gunbc", repo_root: w_repo, leg_ceiling: w_leg_ceiling, accept_instant: w_accept_instant, raw_command: Present { value: remote_build_protocol_word as String }, principal: w_principal_admitted(), ask_admission: _ => w_admission_admitted(), ask_held: _ => w_held_listed_none()) {
          FrontDoorAnswer { ending: ServeHostCannotServe, detail: _ } => true
          _ => false
        }
@@ -505,7 +503,7 @@ test fn an_admission_hold_lapses_at_its_expiry_and_an_unreadable_one_holds() -> 
 // red. (gunbc.design_argument::demand_before_materialization -- the probe pays for the probe.)
 test fn a_probe_never_asks_the_ledger() -> Bool {
   match remote_build_serve_front_door_turn(
-    host: w_serving_host(), serve_binary: w_bin, repo_root: w_repo, leg_ceiling: w_leg_ceiling,
+    host: w_serving_host(), route: DoorSharedServingRoute, serve_binary: w_bin, repo_root: w_repo, leg_ceiling: w_leg_ceiling,
     accept_instant: w_accept_instant,
     raw_command: Present { value: remote_build_probe_text as String },
     principal: w_principal_admitted(),
@@ -528,7 +526,7 @@ data w_held_tree_hex: String = "89abcdef0123456789abcdef0123456789abcdef"
 // listing the client misread would make it send a full bundle to a host that already held the tree.
 test fn the_ready_probe_lists_what_the_checkout_retains_and_the_client_reads_it_back() -> Bool {
   match remote_build_serve_front_door_turn(
-    host: w_serving_host(), serve_binary: w_bin, repo_root: w_repo, leg_ceiling: w_leg_ceiling,
+    host: w_serving_host(), route: DoorSharedServingRoute, serve_binary: w_bin, repo_root: w_repo, leg_ceiling: w_leg_ceiling,
     accept_instant: w_accept_instant,
     raw_command: Present { value: remote_build_probe_text as String },
     principal: w_principal_admitted(),
@@ -557,7 +555,7 @@ test fn the_ready_probe_lists_what_the_checkout_retains_and_the_client_reads_it_
 // hidden failure; the ending moves the walk on instead.
 test fn a_listing_the_door_cannot_read_is_not_ready() -> Bool {
   match remote_build_serve_front_door_turn(
-    host: w_serving_host(), serve_binary: w_bin, repo_root: w_repo, leg_ceiling: w_leg_ceiling,
+    host: w_serving_host(), route: DoorSharedServingRoute, serve_binary: w_bin, repo_root: w_repo, leg_ceiling: w_leg_ceiling,
     accept_instant: w_accept_instant,
     raw_command: Present { value: remote_build_probe_text as String },
     principal: w_principal_admitted(),
@@ -859,5 +857,63 @@ fn run_remote_build_serve_front_door_witness() -> ProcessExit {
     ExitSuccess {}
   } else {
     ExitFailure { code: 1, reason: concat("remote_build_serve_front_door_witness claims red: ", red) }
+  }
+}
+
+// THE REMOTE-BUILD ACCOUNT, as remote_build_serving_account answers it for every host off the restricted
+// compile row: these claims are about that account's judgment.
+data w_remote_build_account: RemoteBuildServingAccount = RemoteBuildServingAccount {
+  user: fleet_posix_remote_build_user,
+  home: fleet_posix_remote_build_home(),
+  groups: fleet_posix_remote_build_supplementary_groups,
+}
+
+// ── THE RESTRICTED COMPILE ROUTE AT THE DOOR ────────────────────────────────────────────────────────
+
+// A restricted request under a supplied ledger standing. The ledger answers FULL here on purpose: a
+// request outside the restricted shape must be refused as the request's fault BEFORE the ledger is
+// asked, so a full ledger can never be what a refused shape reports.
+fn w_restricted_turn(raw: String) -> RemoteBuildFrontDoorTurn {
+  remote_build_serve_front_door_turn(
+    host: w_serving_host(), route: DoorRestrictedCompileRoute,
+    serve_binary: w_bin,
+    repo_root: w_repo,
+    leg_ceiling: w_leg_ceiling,
+    accept_instant: w_accept_instant,
+    raw_command: Present { value: raw },
+    principal: w_principal_admitted(),
+    ask_admission: _ => DoorPoolFull { held: 1, seats: 1 },
+    ask_held: _ => w_held_listed_none(),
+  )
+}
+
+fn w_restricted_raw(request: String) -> String {
+  join(["remote-build-bytes-v1 4096 ", request], "")
+}
+
+fn w_restricted_ends(raw: String, ending: RemoteBuildServeEnding) -> Bool {
+  match w_restricted_turn(raw: raw) {
+    FrontDoorAnswer { ending: e, detail: _ } => e == ending
+    FrontDoorHandOffToChild { hand_off: _ } => false
+  }
+}
+
+test fn the_restricted_door_checks_the_shape_before_capacity() -> Bool {
+  // POSITIVE: the one admitted shape reaches the ledger, which answers full.
+  w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os compile dag/x.dag"), ending: ServeHostFull)
+    // RED: every other shape is refused before the ledger is asked -- held, github, a dedicated kernel,
+    // a claim run, a path outside dag/, the legacy envelope.
+    && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 held shared-os compile dag/x.dag"), ending: ServeRequestRefused)
+    && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 github shared-os compile dag/x.dag"), ending: ServeRequestRefused)
+    && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 bundle dedicated-kernel compile dag/x.dag"), ending: ServeRequestRefused)
+    && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os claims dag/x.dag f"), ending: ServeRequestRefused)
+    && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os compile src/x.dag"), ending: ServeRequestRefused)
+    && w_restricted_ends(raw: "remote-build-v2 abc src1 bundle shared-os compile dag/x.dag", ending: ServeRequestRefused)
+}
+
+test fn the_restricted_probe_offers_no_held_snapshot() -> Bool {
+  match w_restricted_turn(raw: remote_build_probe_text as String) {
+    FrontDoorAnswer { ending: ServeReady, detail } => detail == join([concat("remote-build: the front door is ready on ", w_serving_host()), remote_build_raw_payload_capability()], "\n")
+    _ => false
   }
 }

@@ -33,7 +33,7 @@ import gunbc.compute.host_capacity {
   compute_capacity_root,
 }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7, operator_host_srv14 }
-import gunbc.compute.remote_build_hosts { remote_build_serving_hosts, remote_build_host_is_serving, remote_build_host_is_serving_candidate }
+import gunbc.compute.remote_build_hosts { remote_build_serving_hosts, remote_build_host_is_serving, remote_build_host_is_serving_candidate, RemoteBuildServingAccount }
 import gunbc.runner.runner_slot_desired { gunbc_runner_slot_memory_max }
 import gunbc.compute.remote_build_serving_identity {
   remote_build_serving_instance,
@@ -90,44 +90,44 @@ fn w_admitted(p: RemoteBuildServePrincipal) -> Bool {
 }
 
 test fn the_account_in_its_own_and_the_ledger_group_is_admitted() -> Bool {
-  w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 1006 993 "), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
+  w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: 1005, groups: "1005 1006 993 "), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
 }
 
 // A key installed in the operator's authorized_keys serves nothing.
 test fn the_operator_is_not_admitted() -> Bool {
-  !w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: fleet_posix_operator_user.uid, groups: "1000 1006 "), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
+  !w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: fleet_posix_operator_user.uid, groups: "1000 1006 "), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
 }
 
 test fn the_account_in_a_root_equivalent_group_is_not_admitted() -> Bool {
-  !w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 1006 993 998 "), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
+  !w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: 1005, groups: "1005 1006 993 998 "), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
 }
 
 // The hand step can miss each half of the ledger share, and each miss refuses at the principal check
 // rather than at the first reservation (review 95574).
 test fn the_account_outside_the_ledger_group_is_not_admitted() -> Bool {
-  !w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 "), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
+  !w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: 1005, groups: "1005 "), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
 }
 
 // kvm is a declared group like the ledger group: an account that does not hold it cannot open /dev/kvm
 // for the build microVM, and the serving entry refuses it rather than failing at the first launch.
 test fn the_account_outside_kvm_is_not_admitted() -> Bool {
-  !w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 1006 "), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
+  !w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: 1005, groups: "1005 1006 "), group_file: w_group_file, service_user: fleet_posix_operator_user.name))
 }
 
 test fn a_ledger_group_at_another_gid_is_not_admitted() -> Bool {
   let moved = "briansrls:x:1000:\ngunbc-build:x:1005:\nkvm:x:993:gunbc-build\ngunbc-compute:x:1007:briansrls,gunbc-build\n"
-  !w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 1007 993 "), group_file: moved, service_user: fleet_posix_operator_user.name))
+  !w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: 1005, groups: "1005 1007 993 "), group_file: moved, service_user: fleet_posix_operator_user.name))
 }
 
 // The declared gid held under another name is not the declared group: only the by-name check sees it.
 test fn the_ledger_gid_under_another_name_is_not_admitted() -> Bool {
   let renamed = "briansrls:x:1000:\ngunbc-build:x:1005:\nkvm:x:993:gunbc-build\nbuilders:x:1006:briansrls,gunbc-build\ngunbc-compute:x:1007:briansrls\n"
-  !w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 1006 993 "), group_file: renamed, service_user: fleet_posix_operator_user.name))
+  !w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: 1005, groups: "1005 1006 993 "), group_file: renamed, service_user: fleet_posix_operator_user.name))
 }
 
 test fn a_ledger_group_without_the_service_user_is_not_admitted() -> Bool {
   let without = "briansrls:x:1000:\ngunbc-build:x:1005:\nkvm:x:993:gunbc-build\ngunbc-compute:x:1006:gunbc-build\n"
-  !w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 1006 993 "), group_file: without, service_user: fleet_posix_operator_user.name))
+  !w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: 1005, groups: "1005 1006 993 "), group_file: without, service_user: fleet_posix_operator_user.name))
 }
 
 // ── whose ledger the serving entry authorizes ──────────────────────────────────────────────────────
@@ -167,7 +167,7 @@ test fn a_serving_host_with_no_dashboard_instance_names_its_host_home_owner() ->
           ServeLedgerOwnerUndeclared { host: _ } => false
           ServeLedgerOwnerDeclared { service_user: owner } =>
             (owner as String) == (home.directory_owner.user as String)
-              && w_admitted(p: remote_build_serve_principal_of(status: w_status(uid: 1005, groups: "1005 1006 993 "), group_file: w_group_file, service_user: owner))
+              && w_admitted(p: remote_build_serve_principal_of(account: w_remote_build_account, status: w_status(uid: 1005, groups: "1005 1006 993 "), group_file: w_group_file, service_user: owner))
         }
       }
     }
@@ -509,4 +509,12 @@ fn run_remote_build_account_witness() -> ProcessExit {
   } else {
     ExitFailure { code: 1, reason: concat("run_remote_build_account_witness claims red: ", red) }
   }
+}
+
+// THE REMOTE-BUILD ACCOUNT, as remote_build_serving_account answers it for every host off the restricted
+// compile row: these claims are about that account's judgment.
+data w_remote_build_account: RemoteBuildServingAccount = RemoteBuildServingAccount {
+  user: fleet_posix_remote_build_user,
+  home: fleet_posix_remote_build_home(),
+  groups: fleet_posix_remote_build_supplementary_groups,
 }

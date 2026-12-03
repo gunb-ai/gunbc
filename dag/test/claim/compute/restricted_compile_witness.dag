@@ -1,0 +1,317 @@
+module test.claim.compute.restricted_compile_witness
+
+import std.types { String, Bool, Int, List, NonEmptyStr }
+import std.optional { Present, Absent }
+import std.algebra { string_contains, skip }
+import std.bytes { utf8_encode_bytes }
+import std.measure { byte_size, byte_size_count, hardware_thread_count, hardware_thread_count_value }
+import std.content_hash { Sha256Digest, sha256_hex_digest }
+import std.checked_arithmetic { checked_int_to_nat }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.durable_cas_file_store { cas_file_slot_path }
+import extdeps.git.object_store { GitObjectFormatSha1, GitObjectId, git_object_id_from_untagged_hex }
+import product.host_identity { HostIdentity }
+import gunbc.compute.work_request {
+  WorkToolchainIdentity, WorkToolchainRequirement, work_toolchain_observed_restricted, work_toolchain_observed,
+  work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, AdmittedToolchain, WorkSubject, GitTreeProvenance, CompileEntry,
+}
+import gunbc.compute.work_provider_local { compute_work_identity, compute_shared_os_isolation, ComputeExecOk, ComputeExecFailed }
+import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_host }
+import gunbc.compute.restricted_compile_units {
+  RestrictedCompileBundle, RestrictedCompileLimits, restricted_compile_limit_maximums, restricted_compile_limits_within_maximums,
+  restricted_compile_unit_texts, RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText,
+  restricted_compile_command_line, restricted_compile_check_commands, restricted_compile_service_template_name, restricted_compile_socket_unit_name,
+}
+import gunbc.compute.restricted_compile_source {
+  restricted_compile_tree_admission, RestrictedCompileTreeAdmitted, RestrictedCompileTreeRefused,
+  restricted_compile_archive_check, RestrictedCompileArchiveMatches, RestrictedCompileArchiveMismatch,
+}
+import gunbc.compute.restricted_compile_serve {
+  restricted_compile_answer_reading, RestrictedCompileAnswered, RestrictedCompileNoResult, restricted_compile_answer_succeeded,
+  restricted_compile_consumption_write, RestrictedCompileRecordWritten, RestrictedCompileRecordUnwritten,
+  restricted_compile_build_end_decide, RestrictedCompileBuildOver, RestrictedCompileBuildUnconfirmed,
+}
+import gunbc.compute.remote_build {
+  RemoteBuildWork, RemoteBuildSourceDelivery, DeliverSourceBundle, DeliverHeldSnapshot, RemoteCompileEntry, RemoteRunClaims,
+  remote_build_request_words, remote_build_source_ref, remote_build_shared_os_isolation,
+}
+import gunbc.compute.remote_build_wire { remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedShapeRefused, remote_build_raw_payload_words }
+import gunbc.compute.restricted_compile_setup { restricted_compile_standing, RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_standing_of }
+
+// THE RESTRICTED COMPILE ROUTE'S PURE WITNESSES. Each claim has a discriminating red beside its positive
+// control. What these cannot show -- the units' behaviour under a real systemd, the socket, the sandbox,
+// the transfer and the store on a real host -- is the plan's test-machine and host work, not this file's.
+
+data w_bundle: RestrictedCompileBundle = RestrictedCompileBundle { version: "fixture-1" }
+
+fn w_units(limits: RestrictedCompileLimits) -> List<RestrictedCompileUnitText> {
+  match restricted_compile_unit_texts(bundle: w_bundle, limits: limits) {
+    RestrictedCompileUnitsRendered { units } => units
+    RestrictedCompileUnitsRefused { reason: _ } => []
+  }
+}
+
+fn w_unit_text(units: List<RestrictedCompileUnitText>, name: NonEmptyStr) -> String {
+  match units |> filter(u => u.name == name) |> first {
+    Present { value: u } => u.text
+    Absent => ""
+  }
+}
+
+// ── THE ROUTE IS OFF ON MAIN ────────────────────────────────────────────────────────────────────────
+
+test fn the_restricted_route_is_off_until_the_cutover() -> Bool {
+  count(remote_build_restricted_compile_hosts()) == 0
+    && !remote_build_host_is_restricted_compile(host: remote_build_restricted_compile_intended_host())
+    && match restricted_compile_standing() { RestrictedCompileUnapproved { reason: _ } => true  RestrictedCompileApproved { bundle: _, limits: _ } => false }
+}
+
+test fn approval_needs_the_bundle_and_limits_within_maximums() -> Bool {
+  let max = restricted_compile_limit_maximums()
+  let over = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks + 1, command_seconds: max.command_seconds, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes }
+  (match restricted_compile_standing_of(bundle: Present { value: w_bundle }, limits: Present { value: max }) { RestrictedCompileApproved { bundle: _, limits: _ } => true  _ => false })
+    && (match restricted_compile_standing_of(bundle: Absent, limits: Present { value: max }) { RestrictedCompileUnapproved { reason: _ } => true  _ => false })
+    && (match restricted_compile_standing_of(bundle: Present { value: w_bundle }, limits: Absent) { RestrictedCompileUnapproved { reason: _ } => true  _ => false })
+    && (match restricted_compile_standing_of(bundle: Present { value: w_bundle }, limits: Present { value: over }) { RestrictedCompileUnapproved { reason: _ } => true  _ => false })
+}
+
+// ── THE REQUEST THE CLIENT REALLY SENDS ─────────────────────────────────────────────────────────────
+//
+// THE PAIRING FOR THE DOOR'S SUPPLIED REQUESTS (remote_build_serve_front_door_witness supplies the words
+// it checks): the client's own request builder, through the client's own raw envelope, yields the one
+// shape a restricted host admits for a bundle-delivered shared-os compile -- and the same builder's held
+// snapshot and claim-run requests do not.
+fn w_client_shape(delivery: RemoteBuildSourceDelivery, compile: Bool) -> Bool {
+  match w_oid() {
+    Absent => false
+    Present { value: commit } =>
+      match remote_build_source_ref(id: "probe.1") {
+        Absent => false
+        Present { value: source } => {
+          let work = RemoteBuildWork {
+            commit: commit, source: source, delivery: delivery, isolation: remote_build_shared_os_isolation,
+            operation: if compile { RemoteCompileEntry { entry: "dag/x.dag" } } else { RemoteRunClaims { entry: "dag/x.dag", functions: ["f"] } },
+          }
+          match remote_build_restricted_request_shape(command: join(remote_build_raw_payload_words(byte_count: 4096, request_words: remote_build_request_words(r: work)), " ")) {
+            RestrictedCompileShape { commit_word: _, source_word: _, entry, byte_count } => entry == "dag/x.dag" && byte_count == 4096
+            RestrictedShapeRefused { reason: _ } => false
+          }
+        }
+      }
+  }
+}
+
+test fn the_clients_own_compile_request_is_the_admitted_shape() -> Bool {
+  w_client_shape(delivery: DeliverSourceBundle, compile: true)
+    // RED: the same builder's held snapshot request, and its claim run
+    && !w_client_shape(delivery: DeliverHeldSnapshot, compile: true)
+    && !w_client_shape(delivery: DeliverSourceBundle, compile: false)
+}
+
+// ── THE UNITS ───────────────────────────────────────────────────────────────────────────────────────
+
+data w_sandbox_lines: List<String> = [
+  "Type=oneshot", "DynamicUser=yes", "PrivateNetwork=yes", "RestrictAddressFamilies=none", "SystemCallArchitectures=native",
+  "SystemCallFilter=~io_uring_setup io_uring_enter io_uring_register", "TemporaryFileSystem=/:ro", "MountAPIVFS=yes",
+  "PrivateDevices=yes", "InaccessiblePaths=/dev/shm", "PrivateIPC=yes", "ProtectProc=invisible", "RestrictNamespaces=yes",
+  "CapabilityBoundingSet=", "ProtectKernelTunables=yes", "ProtectControlGroups=yes", "LimitCORE=0", "StandardInput=socket",
+  "KillMode=control-group", "Slice=gunbcbuild.slice", "MemorySwapMax=0", "CollectMode=inactive-or-failed",
+]
+
+fn w_has_line(text: String, line: String) -> Bool {
+  any(split(s: text, delimiter: "\n"), l => l == line)
+}
+
+test fn w_sandbox_settings_all_rendered() -> Bool {
+  let units = w_units(limits: restricted_compile_limit_maximums())
+  let service = w_unit_text(units: units, name: restricted_compile_service_template_name)
+  let socket = w_unit_text(units: units, name: restricted_compile_socket_unit_name)
+  count(units) == 3
+    && all(w_sandbox_lines, l => w_has_line(text: service, line: l))
+    && w_has_line(text: socket, line: "Accept=yes") && w_has_line(text: socket, line: "MaxConnections=1") && w_has_line(text: socket, line: "SocketMode=0600")
+    && !string_contains(s: socket, pattern: "[Install]") && !string_contains(s: service, pattern: "[Install]")
+}
+
+// RED: a command word systemd would reinterpret refuses to render rather than being quoted.
+test fn a_command_word_systemd_would_reinterpret_refuses() -> Bool {
+  (match restricted_compile_command_line(words: ["/usr/bin/printenv", "INVOCATION_ID"]) { Present { value: _ } => true  Absent => false })
+    && (match restricted_compile_command_line(words: ["/usr/bin/printenv", "$HOME"]) { Present { value: _ } => false  Absent => true })
+    && (match restricted_compile_command_line(words: ["/usr/bin/test", "a b"]) { Present { value: _ } => false  Absent => true })
+    && (match restricted_compile_command_line(words: ["/usr/bin/test", "50%"]) { Present { value: _ } => false  Absent => true })
+}
+
+test fn w_unit_start_checks_read_slice_limits() -> Bool {
+  let max = restricted_compile_limit_maximums()
+  let lower = RestrictedCompileLimits { memory: byte_size(count: 1073741824), cpu: max.cpu, tasks: 100, command_seconds: max.command_seconds, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes }
+  let service = w_unit_text(units: w_units(limits: lower), name: restricted_compile_service_template_name)
+  let around_unpack = split(s: service, delimiter: "\nExecStart=/usr/bin/tar")
+  let before = match around_unpack |> first { Present { value: b } => b  Absent => "" }
+  let after = join(around_unpack |> skip(n: 1), "")
+  w_has_line(text: service, line: "ExecStartPre=/usr/bin/grep -q -x -E 1073741824 /sys/fs/cgroup/gunbcbuild.slice/memory.max")
+    && w_has_line(text: service, line: "ExecStartPre=/usr/bin/grep -q -x -E 100 /sys/fs/cgroup/gunbcbuild.slice/pids.max")
+    && w_has_line(text: service, line: "ExecStartPre=/usr/bin/test ! -e /proc/1")
+    && count(around_unpack) == 2 && string_contains(s: before, pattern: "ExecStartPre=") && !string_contains(s: after, pattern: "ExecStartPre=")
+    // RED: the maximum's memory check is not the lowered limit's
+    && !w_has_line(text: w_unit_text(units: w_units(limits: max), name: restricted_compile_service_template_name), line: "ExecStartPre=/usr/bin/grep -q -x -E 1073741824 /sys/fs/cgroup/gunbcbuild.slice/memory.max")
+}
+
+test fn w_limits_above_maximum_refuse() -> Bool {
+  let max = restricted_compile_limit_maximums()
+  let more_memory = RestrictedCompileLimits { memory: byte_size(count: byte_size_count(b: max.memory) + 1), cpu: max.cpu, tasks: max.tasks, command_seconds: max.command_seconds, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes }
+  let no_time = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks, command_seconds: 0, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes }
+  restricted_compile_limits_within_maximums(limits: max)
+    && max.command_seconds == 2320 && max.stop_seconds == 90 && hardware_thread_count_value(t: max.cpu) == 72
+    && !restricted_compile_limits_within_maximums(limits: more_memory)
+    && !restricted_compile_limits_within_maximums(limits: no_time)
+    && match restricted_compile_unit_texts(bundle: w_bundle, limits: more_memory) { RestrictedCompileUnitsRefused { reason: _ } => true  RestrictedCompileUnitsRendered { units: _ } => false }
+}
+
+// ── THE SOURCE ──────────────────────────────────────────────────────────────────────────────────────
+
+data w_blob: String = "0123456789abcdef0123456789abcdef01234567"
+data w_link_blob: String = "7d9f0c87032be4e834ab4ad1ac88cd47e42542fb"
+
+fn w_row(mode: String, kind: String, oid: String, path: String) -> String {
+  join([mode, "\u{0}", kind, "\u{0}", oid, "\u{0}", path, "\u{0}"], "")
+}
+
+fn w_admitted_count(listing: String) -> Int {
+  match restricted_compile_tree_admission(listing: utf8_encode_bytes(s: listing), format: GitObjectFormatSha1) {
+    RestrictedCompileTreeAdmitted { files } => count(files)
+    RestrictedCompileTreeRefused { reason: _ } => -1
+  }
+}
+
+data w_good_tree: String = "100644\u{0}blob\u{0}0123456789abcdef0123456789abcdef01234567\u{0}Cargo.lock\u{0}120000\u{0}blob\u{0}7d9f0c87032be4e834ab4ad1ac88cd47e42542fb\u{0}CLAUDE.md\u{0}100755\u{0}blob\u{0}0123456789abcdef0123456789abcdef01234567\u{0}dag/x.dag\u{0}"
+
+test fn w_source_refuses_links_and_gitlinks() -> Bool {
+  w_admitted_count(listing: w_good_tree) == 2
+    // RED: any other link, a gitlink, the excepted name with another blob, a reserved path, an unsupported byte, nothing at all
+    && w_admitted_count(listing: concat(w_good_tree, w_row(mode: "120000", kind: "blob", oid: w_link_blob, path: "docs/link.md"))) == -1
+    && w_admitted_count(listing: concat(w_good_tree, w_row(mode: "160000", kind: "commit", oid: w_blob, path: "vendor/sub"))) == -1
+    && w_admitted_count(listing: w_row(mode: "120000", kind: "blob", oid: w_blob, path: "README.md")) == -1
+    && w_admitted_count(listing: concat(w_good_tree, w_row(mode: "100644", kind: "blob", oid: w_blob, path: ".remote-compile/identity"))) == -1
+    && w_admitted_count(listing: concat(w_good_tree, w_row(mode: "100644", kind: "blob", oid: w_blob, path: "a b.dag"))) == -1
+    && w_admitted_count(listing: concat(w_good_tree, w_row(mode: "100644", kind: "tree", oid: w_blob, path: "c.dag"))) == -1
+    && w_admitted_count(listing: "") == -1
+}
+
+fn line(name: String) -> String {
+  concat("-rw-r--r-- 0/0 12 1970-01-01 00:00:00 ", name)
+}
+
+test fn the_archive_readback_must_be_the_keyed_list() -> Bool {
+  let members = ["Cargo.lock", "dag/x.dag"]
+  (match restricted_compile_archive_check(listing: join([line(name: "Cargo.lock"), line(name: "dag/x.dag"), ""], "\n"), members: members) { RestrictedCompileArchiveMatches => true  _ => false })
+    // RED: an executable mode, a link member, a missing member, another order
+    && (match restricted_compile_archive_check(listing: join(["-rwxr-xr-x 0/0 12 1970-01-01 00:00:00 Cargo.lock", line(name: "dag/x.dag")], "\n"), members: members) { RestrictedCompileArchiveMismatch { reason: _ } => true  _ => false })
+    && (match restricted_compile_archive_check(listing: join([line(name: "Cargo.lock"), "lrwxrwxrwx 0/0 0 1970-01-01 00:00:00 dag/x.dag -> /etc/passwd"], "\n"), members: members) { RestrictedCompileArchiveMismatch { reason: _ } => true  _ => false })
+    && (match restricted_compile_archive_check(listing: line(name: "Cargo.lock"), members: members) { RestrictedCompileArchiveMismatch { reason: _ } => true  _ => false })
+    && (match restricted_compile_archive_check(listing: join([line(name: "dag/x.dag"), line(name: "Cargo.lock")], "\n"), members: members) { RestrictedCompileArchiveMismatch { reason: _ } => true  _ => false })
+}
+
+// ── THE ANSWER ──────────────────────────────────────────────────────────────────────────────────────
+
+data w_invocation: String = "0123456789abcdef0123456789abcdef"
+
+fn w_answer(text: String) -> Bool {
+  restricted_compile_answer_succeeded(a: restricted_compile_answer_reading(text: text, size_bytes: string_length(s: text), limits: restricted_compile_limit_maximums()))
+}
+
+fn w_no_result(text: String, size: Int) -> Bool {
+  match restricted_compile_answer_reading(text: text, size_bytes: size, limits: restricted_compile_limit_maximums()) {
+    RestrictedCompileNoResult { reason: _ } => true
+    RestrictedCompileAnswered { invocation: _, body: _, service_result: _, exit_code: _, exit_status: _ } => false
+  }
+}
+
+test fn w_answer_requires_both_markers() -> Bool {
+  let good = join([w_invocation, "compiled: 1 files emitted", "success", "exited", "0", ""], "\n")
+  let failed = join([w_invocation, "error", "exit-code", "exited", "101", ""], "\n")
+  w_answer(text: good)
+    && !w_answer(text: failed) && !w_no_result(text: failed, size: string_length(s: failed))
+    // RED: no start marker, a cut-off end, an answer at the output bound
+    && w_no_result(text: join(["compiled", "success", "exited", "0", ""], "\n"), size: 30)
+    && w_no_result(text: join([w_invocation, "compiled", "success", "exited", "0"], "\n"), size: 60)
+    && w_no_result(text: good, size: restricted_compile_limit_maximums().output_bytes)
+}
+
+// ── RELEASE ─────────────────────────────────────────────────────────────────────────────────────────
+
+test fn release_needs_all_three_conditions() -> Bool {
+  let none_listed = ComputeExecOk { stdout: "", stderr: "" }
+  (match restricted_compile_build_end_decide(transfer_returned: true, instances: none_listed, slice_events: Absent) { RestrictedCompileBuildOver => true  _ => false })
+    && (match restricted_compile_build_end_decide(transfer_returned: true, instances: none_listed, slice_events: Present { value: "populated 0\nfrozen 0\n" }) { RestrictedCompileBuildOver => true  _ => false })
+    // RED: the transfer did not return, an instance is listed, listing failed, the slice is populated or unreadable
+    && (match restricted_compile_build_end_decide(transfer_returned: false, instances: none_listed, slice_events: Absent) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
+    && (match restricted_compile_build_end_decide(transfer_returned: true, instances: ComputeExecOk { stdout: "gunbc-compile@1.service loaded active running", stderr: "" }, slice_events: Absent) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
+    && (match restricted_compile_build_end_decide(transfer_returned: true, instances: ComputeExecFailed { exit_code: 1, stdout: "", stderr: "x" }, slice_events: Absent) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
+    && (match restricted_compile_build_end_decide(transfer_returned: true, instances: none_listed, slice_events: Present { value: "populated 1\n" }) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
+    && (match restricted_compile_build_end_decide(transfer_returned: true, instances: none_listed, slice_events: Present { value: "unreadable" }) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
+}
+
+// ── THE KEY ─────────────────────────────────────────────────────────────────────────────────────────
+
+data w_triple: String = "aarch64-unknown-linux-gnu"
+data w_rustc: String = "rustc 1.93.0 (fixture)\nhost: aarch64-unknown-linux-gnu\nrelease: 1.93.0"
+data w_tree_hex: String = "89abcdef0123456789abcdef0123456789abcdef"
+
+fn w_oid() -> GitObjectId? {
+  git_object_id_from_untagged_hex(hex: w_tree_hex)
+}
+
+fn w_digest(hex: String) -> Sha256Digest? { sha256_hex_digest(hex: hex) }
+
+fn w_restricted_toolchain(tree: GitObjectId, environment: Sha256Digest) -> WorkToolchainIdentity {
+  work_toolchain_observed_restricted(rustc_verbose: w_rustc as NonEmptyStr, target_triple: w_triple as NonEmptyStr, cargo_version: "cargo 1.93.0" as NonEmptyStr, service_tree: tree, environment: environment)
+}
+
+fn w_identity(tree: GitObjectId, observed: WorkToolchainIdentity, manifest: Sha256Digest) -> String {
+  match work_toolchain_admit(requirement: WorkToolchainRequirement { target_triple: w_triple as NonEmptyStr, rustc_release_prefix: "1.93" as NonEmptyStr }, observed: observed) {
+    ToolchainMismatch { field: _, declared: _, observed: _ } => ""
+    ToolchainAdmitted { admitted } =>
+      compute_work_identity(subject: WorkSubject { manifest: manifest, provenance: GitTreeProvenance { tree: tree } }, op: CompileEntry { entry: "dag/x.dag" }, toolchain: admitted, isolation: compute_shared_os_isolation)
+  }
+}
+
+test fn w_restricted_key_names_environment() -> Bool {
+  match w_oid() {
+    Absent => false
+    Present { value: tree } => w_restricted_key_names_environment_at(tree: tree)
+  }
+}
+
+fn w_restricted_key_names_environment_at(tree: GitObjectId) -> Bool {
+  match w_digest(hex: "1111111111111111111111111111111111111111111111111111111111111111") {
+    Absent => false
+    Present { value: env_a } =>
+      match w_digest(hex: "2222222222222222222222222222222222222222222222222222222222222222") {
+        Absent => false
+        Present { value: env_b } => {
+          let a = w_identity(tree: tree, observed: w_restricted_toolchain(tree: tree, environment: env_a), manifest: env_a)
+          let a_again = w_identity(tree: tree, observed: w_restricted_toolchain(tree: tree, environment: env_a), manifest: env_a)
+          let b = w_identity(tree: tree, observed: w_restricted_toolchain(tree: tree, environment: env_b), manifest: env_a)
+          // RED: the shared route's identity -- a compiler cache release and no environment -- is another key
+          let shared = w_identity(tree: tree, observed: work_toolchain_observed(rustc_verbose: w_rustc as NonEmptyStr, target_triple: w_triple as NonEmptyStr, cargo_version: "cargo 1.93.0" as NonEmptyStr, cache_release: "sccache 0.10.0" as NonEmptyStr, provider_revision: tree), manifest: env_a)
+          a != "" && a == a_again && a != b && shared != "" && a != shared
+        }
+      }
+  }
+}
+
+// ── THE CONSUMPTION RECORD (wet: a real compare-and-set store in a fresh temporary directory) ───────
+
+test fn w_consumption_written_by_compare_and_set() -> Bool {
+  let root = shell.Mktemp.Dir().path as String
+  let first = restricted_compile_consumption_write(root: root as NonEmptyStr, identity: "work-a" as NonEmptyStr, content: "first" as NonEmptyStr)
+  let second = restricted_compile_consumption_write(root: root as NonEmptyStr, identity: "work-a" as NonEmptyStr, content: "second" as NonEmptyStr)
+  let v1 = Filesystem.Read(path: cas_file_slot_path(root: root as NonEmptyStr, key: "work-a", generation: 1))
+  let v2 = Filesystem.Read(path: cas_file_slot_path(root: root as NonEmptyStr, key: "work-a", generation: 2))
+  // RED: a key that does not address a slot is refused, never written somewhere else
+  let refused = restricted_compile_consumption_write(root: root as NonEmptyStr, identity: "a/b" as NonEmptyStr, content: "x" as NonEmptyStr)
+  (match first { RestrictedCompileRecordWritten => true  _ => false })
+    && (match second { RestrictedCompileRecordWritten => true  _ => false })
+    && v1.success && v1.content == "first" && v2.success && v2.content == "second"
+    && (match refused { RestrictedCompileRecordUnwritten { reason: _ } => true  _ => false })
+}
