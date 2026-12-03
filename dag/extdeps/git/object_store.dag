@@ -2249,9 +2249,10 @@ type GitLsTreeRecursiveZDecodeOutcome
   = GitLsTreeRecursiveZDecoded { entries: List<GitTreePathEntry> }
   | GitLsTreeRecursiveZRefused { cause: GitLsTreeRecursiveZRefusal }
 
-// The format the decoder reads: NUL between every field and after every row, so no field is ever split
-// on a space or a tab a path may contain (git-ls-tree(1), "--format" and "-z").
-data git_ls_tree_recursive_z_format: NonEmptyStr = "--format=%(objectmode)%x00%(objecttype)%x00%(objectname)%x00%(path)"
+// THE RECORDS git ls-tree -r -z PRINTS (extdeps.git git_ls_tree_recursive_z_args): the same NUL-terminated
+// "<mode> SP <type> SP <object> TAB <path>" record git_decode_ls_tree_z reads, framed by the same
+// git_decode_nul_quartets, except that the path is a full path with "/" between components, so it is
+// decoded as a GitPath (git_decode_path_octets) rather than as one tree entry name.
 
 fn git_ls_tree_recursive_z_row_step(
   state: GitLsTreeRecursiveZDecodeOutcome,

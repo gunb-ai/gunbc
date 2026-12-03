@@ -1236,13 +1236,13 @@ fn git_ls_files_args(repository_dir: String, pathspec: String) -> List<String> {
   ["-C", repository_dir, "ls-files", "--", pathspec]
 }
 
-// THE WHOLE TREE OF ONE COMMIT, RECURSIVELY, NUL-FRAMED: -r descends into subtrees and lists only their
-// non-tree entries (blobs, symlinks, gitlinks) by full path; -z with the NUL --format (the format is the
-// decoder's own row, extdeps.git.object_store git_ls_tree_recursive_z_format, passed in because that module
-// imports this one) frames every field, and core.quotePath=false keeps git from quoting a path the decoder
-// reads as octets. The arguments only: the caller runs them under its own git program and options.
-fn git_ls_tree_recursive_z_args(tree_ish: NonEmptyStr, format_argument: NonEmptyStr) -> List<String> {
-  ["-c", "core.quotePath=false", "ls-tree", "-r", "-z", format_argument as String, tree_ish as String]
+// THE WHOLE TREE OF ONE COMMIT, RECURSIVELY, NUL-TERMINATED: -r descends into subtrees and lists only
+// their non-tree entries (blobs, symlinks, gitlinks) by full path, in git's default record
+// "<mode> SP <type> SP <object> TAB <path>"; -z ends each record with NUL and writes the path verbatim,
+// never quoted (git-ls-tree(1), "-z" and "OUTPUT FORMAT"). The decoder is extdeps.git.object_store
+// git_decode_ls_tree_recursive_z. The arguments only: the caller runs them under its own git program.
+fn git_ls_tree_recursive_z_args(tree_ish: NonEmptyStr) -> List<String> {
+  ["ls-tree", "-r", "-z", tree_ish as String]
 }
 
 fn git_ls_files_command(repository_dir: String, pathspec: String) -> ArgvCommand {

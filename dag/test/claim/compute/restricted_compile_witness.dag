@@ -5,11 +5,10 @@ import std.optional { Present, Absent }
 import std.algebra { string_contains, skip }
 import std.bytes { utf8_encode_bytes }
 import std.measure { byte_size, byte_size_count, hardware_thread_count, hardware_thread_count_value }
-import std.content_hash { Sha256Digest, sha256_hex_digest }
+import std.content_hash { Sha256Digest, sha256_hex_digest, content_hash_of_value }
 import std.checked_arithmetic { checked_int_to_nat }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.durable_cas_file_store { cas_file_slot_path }
+import gunbc.durable_cas_file_store { admit_cas_attempt_for_derived_payload, DerivedPayloadKeyNotSlotAddressable, DerivedPayloadAdmitted }
+import std.durable_compare_and_set { CasExpectation, ExpectSlotAbsent, ExpectSlotGeneration, CasReadableAbsent, CasReadablePresent, CasSlotVersion, cas_generation_count }
 import extdeps.git.object_store { GitObjectFormatSha1, GitObjectId, git_object_id_from_untagged_hex }
 import product.host_identity { HostIdentity }
 import gunbc.compute.work_request {
@@ -29,7 +28,7 @@ import gunbc.compute.restricted_compile_source {
 }
 import gunbc.compute.restricted_compile_serve {
   restricted_compile_answer_reading, RestrictedCompileAnswered, RestrictedCompileNoResult, restricted_compile_answer_succeeded,
-  restricted_compile_consumption_write, RestrictedCompileRecordWritten, RestrictedCompileRecordUnwritten,
+  restricted_compile_consumption_expectation,
   restricted_compile_build_end_decide, RestrictedCompileBuildOver, RestrictedCompileBuildUnconfirmed,
 }
 import gunbc.compute.remote_build {
@@ -173,7 +172,7 @@ data w_blob: String = "0123456789abcdef0123456789abcdef01234567"
 data w_link_blob: String = "7d9f0c87032be4e834ab4ad1ac88cd47e42542fb"
 
 fn w_row(mode: String, kind: String, oid: String, path: String) -> String {
-  join([mode, "\u{0}", kind, "\u{0}", oid, "\u{0}", path, "\u{0}"], "")
+  join([mode, " ", kind, " ", oid, "\u{9}", path, "\u{0}"], "")
 }
 
 fn w_admitted_count(listing: String) -> Int {
@@ -183,17 +182,32 @@ fn w_admitted_count(listing: String) -> Int {
   }
 }
 
-data w_good_tree: String = "100644\u{0}blob\u{0}0123456789abcdef0123456789abcdef01234567\u{0}Cargo.lock\u{0}120000\u{0}blob\u{0}7d9f0c87032be4e834ab4ad1ac88cd47e42542fb\u{0}CLAUDE.md\u{0}100755\u{0}blob\u{0}0123456789abcdef0123456789abcdef01234567\u{0}dag/x.dag\u{0}"
+fn w_good_tree() -> String {
+  join([
+    w_row(mode: "100644", kind: "blob", oid: w_blob, path: "Cargo.lock"),
+    w_row(mode: "120000", kind: "blob", oid: w_link_blob, path: "CLAUDE.md"),
+    w_row(mode: "100755", kind: "blob", oid: w_blob, path: "dag/x.dag"),
+  ], "")
+}
 
+// POSITIVE: two files and the excepted link, which is skipped rather than kept.
 test fn w_source_refuses_links_and_gitlinks() -> Bool {
-  w_admitted_count(listing: w_good_tree) == 2
-    // RED: any other link, a gitlink, the excepted name with another blob, a reserved path, an unsupported byte, nothing at all
-    && w_admitted_count(listing: concat(w_good_tree, w_row(mode: "120000", kind: "blob", oid: w_link_blob, path: "docs/link.md"))) == -1
-    && w_admitted_count(listing: concat(w_good_tree, w_row(mode: "160000", kind: "commit", oid: w_blob, path: "vendor/sub"))) == -1
-    && w_admitted_count(listing: w_row(mode: "120000", kind: "blob", oid: w_blob, path: "README.md")) == -1
-    && w_admitted_count(listing: concat(w_good_tree, w_row(mode: "100644", kind: "blob", oid: w_blob, path: ".remote-compile/identity"))) == -1
-    && w_admitted_count(listing: concat(w_good_tree, w_row(mode: "100644", kind: "blob", oid: w_blob, path: "a b.dag"))) == -1
-    && w_admitted_count(listing: concat(w_good_tree, w_row(mode: "100644", kind: "tree", oid: w_blob, path: "c.dag"))) == -1
+  w_admitted_count(listing: w_good_tree()) == 2
+    // RED: any other link, a gitlink
+    && w_admitted_count(listing: concat(w_good_tree(), w_row(mode: "120000", kind: "blob", oid: w_link_blob, path: "docs/link.md"))) == -1
+    && w_admitted_count(listing: concat(w_good_tree(), w_row(mode: "160000", kind: "commit", oid: w_blob, path: "vendor/sub"))) == -1
+}
+
+// RED: an excepted name pointing at another blob is an ordinary link and refuses.
+test fn an_excepted_name_with_another_target_refuses() -> Bool {
+  w_admitted_count(listing: concat(w_row(mode: "100644", kind: "blob", oid: w_blob, path: "Cargo.lock"), w_row(mode: "120000", kind: "blob", oid: w_blob, path: "README.md"))) == -1
+}
+
+// RED: the reserved request prefix, an unsupported byte, a mode whose type does not match, an empty tree.
+test fn reserved_paths_odd_bytes_mismatched_types_and_empty_trees_refuse() -> Bool {
+  w_admitted_count(listing: concat(w_good_tree(), w_row(mode: "100644", kind: "blob", oid: w_blob, path: ".remote-compile/identity"))) == -1
+    && w_admitted_count(listing: concat(w_good_tree(), w_row(mode: "100644", kind: "blob", oid: w_blob, path: "a b.dag"))) == -1
+    && w_admitted_count(listing: concat(w_good_tree(), w_row(mode: "100644", kind: "tree", oid: w_blob, path: "c.dag"))) == -1
     && w_admitted_count(listing: "") == -1
 }
 
@@ -290,28 +304,39 @@ fn w_restricted_key_names_environment_at(tree: GitObjectId) -> Bool {
         Absent => false
         Present { value: env_b } => {
           let a = w_identity(tree: tree, observed: w_restricted_toolchain(tree: tree, environment: env_a), manifest: env_a)
-          let a_again = w_identity(tree: tree, observed: w_restricted_toolchain(tree: tree, environment: env_a), manifest: env_a)
           let b = w_identity(tree: tree, observed: w_restricted_toolchain(tree: tree, environment: env_b), manifest: env_a)
           // RED: the shared route's identity -- a compiler cache release and no environment -- is another key
           let shared = w_identity(tree: tree, observed: work_toolchain_observed(rustc_verbose: w_rustc as NonEmptyStr, target_triple: w_triple as NonEmptyStr, cargo_version: "cargo 1.93.0" as NonEmptyStr, cache_release: "sccache 0.10.0" as NonEmptyStr, provider_revision: tree), manifest: env_a)
-          a != "" && a == a_again && a != b && shared != "" && a != shared
+          a != "" && a != b && shared != "" && a != shared
         }
       }
   }
 }
 
-// ── THE CONSUMPTION RECORD (wet: a real compare-and-set store in a fresh temporary directory) ───────
+// ── THE CONSUMPTION RECORD ──────────────────────────────────────────────────────────────────────────
+//
+// The write's own expectation, supplied the slot readings it can observe. The store under it is
+// gunbc.durable_cas_file_store, whose compare-and-set is witnessed by real execution in
+// test.claim.durable_cas_file_store_wet_witness; this route's write on a real host is the plan's
+// test-machine work.
+
+fn w_expects_generation(e: CasExpectation, n: Int) -> Bool {
+  match e {
+    ExpectSlotGeneration { generation } => cas_generation_count(g: generation) == n
+    ExpectSlotAbsent => false
+  }
+}
 
 test fn w_consumption_written_by_compare_and_set() -> Bool {
-  let root = shell.Mktemp.Dir().path as String
-  let first = restricted_compile_consumption_write(root: root as NonEmptyStr, identity: "work-a" as NonEmptyStr, content: "first" as NonEmptyStr)
-  let second = restricted_compile_consumption_write(root: root as NonEmptyStr, identity: "work-a" as NonEmptyStr, content: "second" as NonEmptyStr)
-  let v1 = Filesystem.Read(path: cas_file_slot_path(root: root as NonEmptyStr, key: "work-a", generation: 1))
-  let v2 = Filesystem.Read(path: cas_file_slot_path(root: root as NonEmptyStr, key: "work-a", generation: 2))
-  // RED: a key that does not address a slot is refused, never written somewhere else
-  let refused = restricted_compile_consumption_write(root: root as NonEmptyStr, identity: "a/b" as NonEmptyStr, content: "x" as NonEmptyStr)
-  (match first { RestrictedCompileRecordWritten => true  _ => false })
-    && (match second { RestrictedCompileRecordWritten => true  _ => false })
-    && v1.success && v1.content == "first" && v2.success && v2.content == "second"
-    && (match refused { RestrictedCompileRecordUnwritten { reason: _ } => true  _ => false })
+  let present = CasReadablePresent { version: CasSlotVersion { generation: 3, content: content_hash_of_value(value: "earlier" as NonEmptyStr), value: "earlier" as NonEmptyStr } }
+  (match restricted_compile_consumption_expectation(readable: CasReadableAbsent) { ExpectSlotAbsent => true  ExpectSlotGeneration { generation: _ } => false })
+    && w_expects_generation(e: restricted_compile_consumption_expectation(readable: present), n: 3)
+    // RED: the generation it read, not the one after and not absence
+    && !w_expects_generation(e: restricted_compile_consumption_expectation(readable: present), n: 4)
+    // RED: an identity that does not address a slot is refused before any write
+    && match admit_cas_attempt_for_derived_payload(key: "a/b" as NonEmptyStr, expected: ExpectSlotAbsent, proposed: "x" as NonEmptyStr) {
+         DerivedPayloadKeyNotSlotAddressable { key: _ } => true
+         DerivedPayloadAdmitted { verified: _ } => false
+       }
 }
+

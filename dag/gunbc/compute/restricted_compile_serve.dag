@@ -5,17 +5,17 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.shell
 import std.optional { Present, Absent }
 import std.algebra { trim, skip, take_prefix, zip_map }
-import std.content_hash { Sha256Digest, sha256_hex_digest, sha256_hex_of_text, content_hash_of_value }
+import std.content_hash { content_hash_validate_lower_hex_length, Sha256Digest, sha256_hex_digest, sha256_hex_of_text, content_hash_of_value }
 import std.judgment_contract { output_compute_work_outcome, output_compute_work_log, output_compute_work_outputs, length_prefixed_encode }
 import std.measure { kibibyte_from_byte_size_floor }
 import std.nat { Nat }
 import std.checked_arithmetic { checked_int_to_nat }
 import std.bytes { utf8_encode_bytes, bytes_octets }
-import std.durable_compare_and_set { ExpectSlotAbsent, ExpectSlotGeneration, CasObservedReadable, CasObservedUnreadable, CasReadableAbsent, CasReadablePresent, CasCommitted, CasPreconditionFailed, CasStoreRefused }
+import std.durable_compare_and_set { CasExpectation, CasReadableSlot, ExpectSlotAbsent, ExpectSlotGeneration, CasObservedReadable, CasObservedUnreadable, CasReadableAbsent, CasReadablePresent, CasCommitted, CasPreconditionFailed, CasStoreRefused }
 import gunbc.durable_cas_file_store { OwnerOnlyCreateOnly, admit_cas_attempt_for_derived_payload, DerivedPayloadAdmitted, DerivedPayloadKeyNotSlotAddressable, file_compare_and_set, observe_cas_slot_state }
 import extdeps.crypto.hash { Digest }
 import extdeps.exec.command { argv_words }
-import extdeps.git.object_store { GitObjectFormatSha1, GitObjectId, git_object_id_from_untagged_hex, git_object_id_wire_hex, git_ls_tree_recursive_z_format }
+import extdeps.git.object_store { GitObjectFormatSha1, GitObjectId, git_object_id_from_untagged_hex, git_object_id_wire_hex }
 import extdeps.git { git_ls_tree_recursive_z_args, git_rev_parse_tree_args, git_status_porcelain_unignored_args }
 import extdeps.package_managers.dpkg { dpkg_query_show_all_versions_args }
 import extdeps.tools.env { env_absolute_program, env_ignore_environment_flag }
@@ -103,7 +103,7 @@ type RestrictedCompileAnswer
   | RestrictedCompileNoResult { reason: String }
 
 fn restricted_compile_is_invocation_id(s: String) -> Bool {
-  string_length(s: s) == 32 && all(chars(s: s), c => (c >= "0" && c <= "9") || (c >= "a" && c <= "f"))
+  content_hash_validate_lower_hex_length(text: s, expected_hex_digits: 32)
 }
 
 fn restricted_compile_line_at(lines: List<String>, i: Int) -> String {
@@ -276,15 +276,20 @@ fn restricted_compile_records_root(instance: HostDashboardInstance) -> String {
   concat(instance.instance_root as String, "/restricted-compile-consumption")
 }
 
+// PURE: the version a write expects is the one it read -- absence, or the generation it saw -- so a write
+// that loses a race or finds a newer version is refused by the store rather than landing over it.
+fn restricted_compile_consumption_expectation(readable: CasReadableSlot<NonEmptyStr>) -> CasExpectation {
+  match readable {
+    CasReadableAbsent => ExpectSlotAbsent
+    CasReadablePresent { version } => ExpectSlotGeneration { generation: version.generation }
+  }
+}
+
 fn restricted_compile_consumption_write(root: NonEmptyStr, identity: NonEmptyStr, content: NonEmptyStr) -> RestrictedCompileRecordWrite {
   match observe_cas_slot_state(root: root, key: identity) {
     CasObservedUnreadable { cause: _ } => RestrictedCompileRecordUnwritten { reason: "the consumption slot could not be read" }
-    CasObservedReadable { readable } => {
-      let expected = match readable {
-        CasReadableAbsent => ExpectSlotAbsent
-        CasReadablePresent { version } => ExpectSlotGeneration { generation: version.generation }
-      }
-      match admit_cas_attempt_for_derived_payload(key: identity, expected: expected, proposed: content) {
+    CasObservedReadable { readable } =>
+      match admit_cas_attempt_for_derived_payload(key: identity, expected: restricted_compile_consumption_expectation(readable: readable), proposed: content) {
         DerivedPayloadKeyNotSlotAddressable { key: _ } => RestrictedCompileRecordUnwritten { reason: "the request identity does not address a slot" }
         DerivedPayloadAdmitted { verified } =>
           match file_compare_and_set(root: root, publication: OwnerOnlyCreateOnly, verified: verified) {
@@ -293,7 +298,6 @@ fn restricted_compile_consumption_write(root: NonEmptyStr, identity: NonEmptyStr
             CasStoreRefused { cause: _ } => RestrictedCompileRecordUnwritten { reason: "the consumption slot's store refused the write" }
           }
       }
-    }
   }
 }
 
@@ -471,7 +475,7 @@ fn restricted_compile_in_repository(instance: HostDashboardInstance, work: Remot
       match remote_build_verified_bundle_import(git: git, work: work, bundle_path: bundle_path) {
         SourceDeliveryRefused { ending, detail } => remote_build_serve_answer(ending: ending, text: detail)
         SourceDelivered =>
-          match remote_build_serving_git_exec(git: git, args: git_ls_tree_recursive_z_args(tree_ish: commit_hex as NonEmptyStr, format_argument: git_ls_tree_recursive_z_format)) {
+          match remote_build_serving_git_exec(git: git, args: git_ls_tree_recursive_z_args(tree_ish: commit_hex as NonEmptyStr)) {
             ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_cannot_serve(text: concat("the submitted tree could not be listed: ", stderr))
             ComputeExecOk { stdout: listing, stderr: _ } =>
               match restricted_compile_tree_admission(listing: utf8_encode_bytes(s: listing), format: GitObjectFormatSha1) {
