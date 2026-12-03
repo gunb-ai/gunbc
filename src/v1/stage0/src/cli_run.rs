@@ -2499,7 +2499,7 @@ fn repo_relative_path(path: &Path) -> Result<String, String> {
 /// [`process_workspace_root`] first, then compile-time [`workspace_root`] when sccache embedded
 /// the latter in absolute spellings from another runner checkout. A relative spelling is
 /// accepted as already the key ONLY when it names a real file or directory under the process
-/// root (verified, not trusted): walks over relative source roots (`layer_import_facts`) emit
+/// root (verified, not trusted): walks over relative source roots emit
 /// exactly these spellings; a relative path anchored anywhere else stays a refusal, never a
 /// fabricated key.
 fn repo_relative_path_normalized(path: &Path) -> String {
@@ -2941,14 +2941,6 @@ mod process_workspace_root_tests {
     }
 
     #[test]
-    fn layer_prefix_from_dotted_module_scaffold_marker_is_declared() {
-        assert_eq!(
-            super::CLI_RUN_LAYER_PREFIX_FROM_DOTTED_MODULE_SCAFFOLD_MARKER,
-            "cli_run_layer_prefix_from_dotted_module_scaffold"
-        );
-    }
-
-    #[test]
     fn witness_admission_source_scan_scaffold_marker_is_declared() {
         assert_eq!(
             super::CLI_RUN_WITNESS_ADMISSION_SOURCE_SCAN_SCAFFOLD_MARKER,
@@ -2997,7 +2989,7 @@ mod process_workspace_root_tests {
     }
 
     /// The 2026-07-11 main-red regression (#6459 -> runs 29161502622/29161935015/29162102862):
-    /// `layer_import_facts` walks relative source roots ("dag", "src/v2") and feeds the
+    /// `layer_import_facts` (since deleted) walked relative source roots ("dag", "src/v2") and fed the
     /// resulting relative spellings here; they ARE the repo-relative keys and must pass
     /// through once verified against the process root, never strip-prefix-panic.
     #[test]
@@ -23083,204 +23075,11 @@ mod discovery_summary_merge_tests {
     }
 }
 
-pub struct LayerImportFactRaw {
-    pub layer: &'static str,
-    pub path: String,
-    pub import_module: String,
-}
-
-const LAYER_STD: &str = "LayerPrefixStd";
-const LAYER_EXTDEPS: &str = "LayerPrefixExtdeps";
-const LAYER_COMPILER: &str = "LayerPrefixCompiler";
-const LAYER_WORKFLOW: &str = "LayerPrefixWorkflow";
-
-// SCAFFOLD (gunbc.design_argument::self_hosting HAND-RUST — authority: `v2.std.layer.layer_prefix_from_dotted_qualified_name`).
-// Host `layer_import_facts` must stamp `LayerImportFact.layer` on every emitted row; the builtin
-// seam cannot call the `.dag` classifier without an interpreter round-trip per file. This mirror
-// is byte-synced to that authority and carries an explicit dissolution trigger — not a second
-// permanent taxonomy.
-// 🟡 dissolve-on: `layer_import_facts` host builtin routes `layer` through interpreter eval of
-// `layer_prefix_from_dotted_qualified_name` (or a shared host projection registered beside
-// `reference_resolution_facts`), deleting this Rust copy when namespace terminal step Phase 3 lands.
-pub(crate) const CLI_RUN_LAYER_PREFIX_FROM_DOTTED_MODULE_SCAFFOLD_MARKER: &str =
-    "cli_run_layer_prefix_from_dotted_module_scaffold";
-
-/// Rust mirror of `v2.std.layer.layer_prefix_from_dotted_qualified_name`.
-/// See `CLI_RUN_LAYER_PREFIX_FROM_DOTTED_MODULE_SCAFFOLD_MARKER`.
-fn layer_prefix_from_dotted_module(module: &str) -> &'static str {
-    let parts: Vec<&str> = module.split('.').filter(|p| !p.is_empty()).collect();
-    if parts.is_empty() {
-        return LAYER_STD;
-    }
-    match parts[0] {
-        "v2" => match parts.get(1) {
-            None => LAYER_STD,
-            Some(&"std") => LAYER_STD,
-            Some(&"extdeps") => LAYER_EXTDEPS,
-            Some(&"compiler") => LAYER_COMPILER,
-            Some(&"workflow") => LAYER_WORKFLOW,
-            Some(&"lens") | Some(&"test") => LAYER_COMPILER,
-            Some(_) => LAYER_COMPILER,
-        },
-        "extdeps" => LAYER_EXTDEPS,
-        "std" => LAYER_STD,
-        "compiler" | "lens" | "test" => LAYER_COMPILER,
-        "workflow" | "gunbc" | "tools" => LAYER_WORKFLOW,
-        _ => LAYER_STD,
-    }
-}
-
 fn rel_path_for_layer_import(path: &Path) -> String {
     if path.is_relative() {
         return path.to_string_lossy().replace('\\', "/");
     }
     repo_relative_path_normalized(path)
-}
-
-fn collect_layer_import_scoped_paths(roots: &[String]) -> HashSet<String> {
-    let mut scoped = HashSet::new();
-    for root in roots {
-        let Some(abs_root) = try_anchor_source_root(root) else {
-            continue;
-        };
-        let root_path = Path::new(&abs_root);
-        if !root_path.is_dir() {
-            continue;
-        }
-        let mut dag_files = Vec::new();
-        collect_dag_files_tolerant(root_path, &mut dag_files)
-            .unwrap_or_else(|cause| panic!("layer-import scope over {root}: {cause}"));
-        for file in dag_files {
-            scoped.insert(rel_path_for_layer_import(file.path()));
-        }
-    }
-    scoped
-}
-
-/// Cheap preflight: the reference arm parses the witness-layer pool and is reserved for
-/// import-less files only (transitional producer §3.1). When every scoped file still carries
-/// `import` lines, import-syntax facts are complete and the reference pass is skipped.
-fn importer_roots_have_importless_dag_files(roots: &[String]) -> bool {
-    for root in roots {
-        let Some(abs_root) = try_anchor_source_root(root) else {
-            continue;
-        };
-        let root_path = Path::new(&abs_root);
-        if !root_path.is_dir() {
-            continue;
-        }
-        let mut dag_files = Vec::new();
-        collect_dag_files_tolerant(root_path, &mut dag_files)
-            .unwrap_or_else(|cause| panic!("importless preflight over {root}: {cause}"));
-        for file in dag_files {
-            let content = match file.read() {
-                Ok(c) => c,
-                Err(_) => continue,
-            };
-            if extract_module_path(&content).is_some() && extract_import_paths(&content).is_empty()
-            {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-fn project_layer_import_syntax_facts(
-    root: &str,
-    out: &mut Vec<LayerImportFactRaw>,
-    seen: &mut HashSet<(String, String)>,
-) {
-    let Some(abs_root) = try_anchor_source_root(root) else {
-        eprintln!(
-            "[layer-import] declared root {root} absent on disk — skipped, no import-syntax facts projected"
-        );
-        return;
-    };
-    let root_path = Path::new(&abs_root);
-    if !root_path.is_dir() {
-        return;
-    }
-    let mut dag_files = Vec::new();
-    collect_dag_files_tolerant(root_path, &mut dag_files)
-        .unwrap_or_else(|cause| panic!("[layer-import] declared root {root}: {cause}"));
-    dag_files.sort();
-    for file in dag_files {
-        let content = match file.read() {
-            Ok(c) => c,
-            Err(_) => continue,
-        };
-        if extract_import_paths(&content).is_empty() {
-            continue;
-        }
-        let rel = rel_path_for_layer_import(file.path());
-        let importer = extract_module_path(&content).unwrap_or_default();
-        let layer = layer_prefix_from_dotted_module(&importer);
-        for import_module in extract_import_paths(&content) {
-            if seen.insert((rel.clone(), import_module.clone())) {
-                out.push(LayerImportFactRaw {
-                    layer,
-                    path: rel.clone(),
-                    import_module,
-                });
-            }
-        }
-    }
-}
-
-/// Layer-scoped dependency edges for `v2.std.layer` (`LayerImportFact`) and sibling consumers.
-///
-/// Transitional producer consumed by `v2.std.layer_import_scan.layer_import_facts_live`:
-/// import-syntax facts for import-bearing files, plus `reference_edges_as_import_facts(..., strict=true)`
-/// for import-less files in the scan roots. Import-syntax wins on `(path, target_module)` collision.
-pub fn layer_import_facts(
-    std_roots: &[String],
-    extdeps_roots: &[String],
-) -> Vec<LayerImportFactRaw> {
-    let mut out = Vec::new();
-    let mut seen: HashSet<(String, String)> = HashSet::new();
-    for root in std_roots {
-        project_layer_import_syntax_facts(root, &mut out, &mut seen);
-    }
-    for root in extdeps_roots {
-        project_layer_import_syntax_facts(root, &mut out, &mut seen);
-    }
-
-    let importer_roots: Vec<String> = std_roots
-        .iter()
-        .chain(extdeps_roots.iter())
-        .cloned()
-        .collect();
-    if importer_roots_have_importless_dag_files(&importer_roots) {
-        // Qualified references (e.g. `v2.compiler.tokenize`) resolve against the full witness-layer
-        // module census, not the std/extdeps scan roots alone — same pool/importer split as
-        // `build_module_graph_facts_live` selection adjacency.
-        let pool_roots = witness_layer_roots();
-        let scoped_paths = collect_layer_import_scoped_paths(&importer_roots);
-        for edge in reference_edges_as_import_facts(
-            &reference_resolution_facts(&pool_roots, &importer_roots, &[]),
-            true,
-        ) {
-            let rel = edge.path.replace('\\', "/");
-            if !scoped_paths.contains(&rel) {
-                continue;
-            }
-            if !seen.insert((rel.clone(), edge.import_module.clone())) {
-                continue;
-            }
-            let importer = std::fs::read_to_string(workspace_root().join(&rel))
-                .ok()
-                .and_then(|content| extract_module_path(&content))
-                .unwrap_or_default();
-            let layer = layer_prefix_from_dotted_module(&importer);
-            out.push(LayerImportFactRaw {
-                layer,
-                path: rel,
-                import_module: edge.import_module,
-            });
-        }
-    }
-    out
 }
 
 const TOP_LEVEL_DECL_KEYWORDS: [&str; 8] = [

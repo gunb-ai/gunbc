@@ -71,7 +71,6 @@ pub enum EvalBuiltinArm {
     FreeCallEmitHostNativeCacheEvict,
     FreeCallContiguousLoopElementwiseKernel,
     FreeCallContiguousLoopElementwiseFloatKernel,
-    FreeCallLayerImportFacts,
     FreeCallImportResolutionFacts,
     FreeCallReferenceResolutionFacts,
     FreeCallDependencyResolutionFacts,
@@ -175,7 +174,6 @@ pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
         "emit_host_native_cache_evict" => Some(EvalBuiltinArm::FreeCallEmitHostNativeCacheEvict),
         "contiguous_loop_elementwise_kernel" => Some(EvalBuiltinArm::FreeCallContiguousLoopElementwiseKernel),
         "contiguous_loop_elementwise_float_kernel" => Some(EvalBuiltinArm::FreeCallContiguousLoopElementwiseFloatKernel),
-        "layer_import_facts" => Some(EvalBuiltinArm::FreeCallLayerImportFacts),
         "import_resolution_facts" => Some(EvalBuiltinArm::FreeCallImportResolutionFacts),
         "reference_resolution_facts" => Some(EvalBuiltinArm::FreeCallReferenceResolutionFacts),
         "dependency_resolution_facts" => Some(EvalBuiltinArm::FreeCallDependencyResolutionFacts),
@@ -277,7 +275,6 @@ macro_rules! eval_builtin_inner_arm {
     ("free_call.emit_host_native_cache_evict") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallEmitHostNativeCacheEvict };
     ("free_call.contiguous_loop_elementwise_kernel") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallContiguousLoopElementwiseKernel };
     ("free_call.contiguous_loop_elementwise_float_kernel") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallContiguousLoopElementwiseFloatKernel };
-    ("free_call.layer_import_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallLayerImportFacts };
     ("free_call.import_resolution_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallImportResolutionFacts };
     ("free_call.reference_resolution_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallReferenceResolutionFacts };
     ("free_call.dependency_resolution_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDependencyResolutionFacts };

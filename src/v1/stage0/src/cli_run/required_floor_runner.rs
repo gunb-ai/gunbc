@@ -837,7 +837,6 @@ pub fn floor_prepared_subject_exclusions() -> Vec<String> {
         // seed still prints (as `TouchedEntryExcludedFromPreparation`, a typed row rather than a
         // vanished seed), and `ExclusionOrphansImporter` refuses the day anything imports one.
         "test/probe/".to_string(),
-        "test/fixture/meta_exec_confinement_scan/".to_string(),
         // THE FLEET HEALTH FORBIDDEN PROGRAM. test.fixture.health_read_only.mutation_probe is the
         // program the no-mutation witness derives its findings from, consumed PARSE-ONLY: its
         // callees are undeclared spellings by design, so it must never resolve. Nothing imports it,

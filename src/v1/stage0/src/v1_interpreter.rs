@@ -25660,29 +25660,6 @@ macro_rules! v1_builtin_arms {
                 )))
             },
 
-            arm "free_call.layer_import_facts" { "layer_import_facts" } => {
-                let std_roots = expect_str_list($positional.first().copied(), "layer_import_facts")?;
-                let extdeps_roots = expect_str_list($positional.get(1).copied(), "layer_import_facts")?;
-                let facts = crate::cli_run::layer_import_facts(&std_roots, &extdeps_roots);
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    let layer = Value::Variant {
-                        type_name: $ctx.sym("LayerPrefix"),
-                        variant_name: $ctx.sym(f.layer),
-                        fields: Rc::new(vec![]),
-                    };
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("LayerImportFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("import_module"), str_value(f.import_module)),
-                            ($ctx.sym("layer"), layer),
-                            ($ctx.sym("path"), str_value(f.path)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
             arm "free_call.import_resolution_facts" { "import_resolution_facts" } => {
                 let pool_roots =
                     expect_str_list($positional.first().copied(), "import_resolution_facts")?;
