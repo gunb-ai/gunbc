@@ -34,7 +34,7 @@ import gunbc.roadmap.roadmap_presentation {
 import gunbc.roadmap.roadmap_launch_admission {
   LaunchRefusal, LaunchNoActuatingInstance, LaunchInstanceActuationRefused, LaunchTransitionInhibited, LaunchRevisionUnobserved, LaunchAuthorityUnobserved, LaunchNodeUnknown, LaunchNotReady, LaunchSessionsUnobservable, LaunchAlreadyLive, LaunchStaleSession, LaunchLivenessUnobserved, LaunchSessionMultiplicityConflict, LaunchNoCapacity, LaunchCauseNotPermitted, LaunchGateNotEvaluated, LaunchAdmission, LaunchAdmitted, LaunchRefused, LaunchIdentity, LaunchHostStanding, LaunchHostObserveOnly, LaunchHostHalted, HostTransitionGate, HostRevisionGate, launch_host_refusal, LaunchStagedAdmission, LaunchStageDecided, LaunchStageNeedsSessions, launch_admission_staged, LaunchSessionsObserved, launch_host_with_sessions, LaunchGraphStanding, launch_graph_of_document, LaunchGraphUnobserved, LaunchGateVerdict, GatePassed, GateRefused, GateNotReached, LaunchGateLedger, LaunchDecisionFacts, launch_decision_facts, launch_admission_of_facts, launch_identity_node_id_text, launch_identity_revision_hex, LaunchIdentityStanding, LaunchIdentityBound, LaunchIdentityWithheld, LaunchIdentityDecode, LaunchIdentityDecoded, LaunchIdentityUnreadable, launch_identity_of_json, launch_admission, launch_admission_label, launch_admission_reason, launch_refusal_label, launch_refusal_reason, launch_refusal_exemplars, launch_host_unobserved_static_render, launch_gate_names, launch_admission_contract_text, launch_admission_contract_digest_hex, LaunchGateRow, LaunchGateStage, PreSessionGate, SessionGate, launch_gate_template, launch_contract_text_of_rows,
 }
-import gunbc.roadmap.roadmap_spawn_mode { LaunchCause, Operator, Timer, launch_cause_label }
+import gunbc.roadmap.roadmap_spawn_mode { LaunchCause, Operator, Timer, OperatorOrder, launch_cause_label }
 import gunbc.roadmap.roadmap_launch_canary {
   roadmap_launch_canary_child_identity,
   roadmap_launch_canary_parent_node_id, roadmap_launch_canary_child_node_id,
@@ -126,7 +126,7 @@ test fn witness_operator_admitted_for_ready_parent() -> Bool {
   match decide(cause: Operator, standing: launch_fixture_standing_clear(mode: ManualReady), g: graph(), node_id: parent_id()) {
     LaunchAdmitted { identity } =>
       launch_identity_node_id_text(id: identity) == parent_id()
-        && (match identity.cause { Operator => true Timer => false })
+        && (match identity.cause { Operator => true Timer => false OperatorOrder { order_id: _ } => false })
         && identity.instance_id == launch_fixture_instance_id()
         && launch_identity_revision_hex(id: identity) == launch_fixture_desired_hex
         && spawn_mode_label(m: identity.mode) == "manual_ready"
@@ -237,7 +237,7 @@ test fn witness_timer_in_manual_ready_refused_cause_not_permitted() -> Bool {
     LaunchRefused { refusal } =>
       match refusal {
         LaunchCauseNotPermitted { cause, mode } =>
-          (match cause { Timer => true Operator => false }) && spawn_mode_label(m: mode) == "manual_ready"
+          (match cause { Timer => true Operator => false OperatorOrder { order_id: _ } => false }) && spawn_mode_label(m: mode) == "manual_ready"
         _ => false
       }
     LaunchAdmitted { identity: _ } => false
@@ -261,7 +261,7 @@ test fn witness_timer_fold_in_manual_ready_starts_nothing() -> Bool {
 // The positive control for (b): the same node under AutomaticReady is admitted to the timer.
 test fn witness_timer_in_automatic_ready_is_admitted() -> Bool {
   match decide(cause: Timer, standing: launch_fixture_standing_clear(mode: AutomaticReady), g: graph(), node_id: parent_id()) {
-    LaunchAdmitted { identity } => (match identity.cause { Timer => true Operator => false })
+    LaunchAdmitted { identity } => (match identity.cause { Timer => true Operator => false OperatorOrder { order_id: _ } => false })
     LaunchRefused { refusal: _ } => false
   }
 }

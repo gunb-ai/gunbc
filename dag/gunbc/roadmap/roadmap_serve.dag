@@ -135,7 +135,7 @@ import gunbc.roadmap.roadmap_launch_admission {
   LaunchNoActuatingInstance, LaunchInstanceActuationRefused, LaunchTransitionInhibited, LaunchRevisionUnobserved, LaunchRevisionNotLanded,
   LaunchAuthorityUnobserved, LaunchNodeUnknown, LaunchNotReady, LaunchSessionsUnobservable,
   LaunchAlreadyLive, LaunchStaleSession, LaunchLivenessUnobserved, LaunchSessionMultiplicityConflict,
-  LaunchNoCapacity, LaunchCauseNotPermitted, LaunchGateNotEvaluated, LaunchNoPlacementGrant,
+  LaunchNoCapacity, LaunchCauseNotPermitted, LaunchOrderRefused, LaunchGateNotEvaluated, LaunchNoPlacementGrant,
   launch_refusal_label, launch_refusal_reason,
 }
 import gunbc.roadmap.roadmap_page { issue_detail_not_found_page,
@@ -553,6 +553,7 @@ fn launch_refusal_http_status(r: LaunchRefusal) -> HttpStatus {
     LaunchNotReady { missing: _ } => 409
     LaunchNoCapacity { occupied: _, max_concurrent: _ } => 409
     LaunchCauseNotPermitted { cause: _, mode: _ } => 409
+    LaunchOrderRefused { cause: _ } => 409
     LaunchStaleSession { session_name: _, detail: _ } => 409
     LaunchTransitionInhibited { reason: _ } => 409
     LaunchSessionMultiplicityConflict { session_names: _, session_count: _ } => 409

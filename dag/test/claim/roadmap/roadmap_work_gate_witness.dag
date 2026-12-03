@@ -13,7 +13,7 @@ import gunbc.roadmap.roadmap_spawn_mode {
   work_gate,
 }
 import gunbc.roadmap.roadmap_operator_order {
-  OperatorOrder, OperatorOrderEvidence, GateClockRead, GateClockUnreadable,
+  OperatorOrderRow, OperatorOrderEvidence, GateClockRead, GateClockUnreadable,
   FirstAttemptStanding, FirstAttemptUnminted, FirstAttemptOrdered, FirstAttemptUnordered, FirstAttemptNotObserved,
   OperatorOrderRefusal, OrderAbsent, OrderRowDuplicated, OrderAmbiguous, OrderForOtherInstance, OrderForOtherNode, OrderNotAuthorized, OrderClockUnreadable, OrderFirstAttemptNotOrdered,
   operator_order_attempt_key,
@@ -32,19 +32,19 @@ fn gate_order_key() -> NonEmptyStr {
   operator_order_attempt_key(node_id: gate_node as NonEmptyStr as RoadmapNodeId) as NonEmptyStr
 }
 
-fn gate_orders(orders: List<OperatorOrder>) -> OperatorOrderEvidence {
+fn gate_orders(orders: List<OperatorOrderRow>) -> OperatorOrderEvidence {
   OperatorOrderEvidence { orders: orders, clock: GateClockRead { at: launch_fixture_clock_at as NonEmptyStr as Rfc3339Timestamp } }
 }
 
-fn unexpired_order() -> OperatorOrder {
+fn unexpired_order() -> OperatorOrderRow {
   launch_fixture_order(order_id: gate_order, instance_id: launch_fixture_instance_id() as String, node_id: gate_node, expires_at: "2026-12-03T00:00:00Z")
 }
 
-fn expired_order() -> OperatorOrder {
+fn expired_order() -> OperatorOrderRow {
   launch_fixture_order(order_id: gate_order, instance_id: launch_fixture_instance_id() as String, node_id: gate_node, expires_at: "2026-12-02T06:00:00Z")
 }
 
-fn standing(orders: List<OperatorOrder>, first: FirstAttemptStanding) -> WorkGateStanding {
+fn standing(orders: List<OperatorOrderRow>, first: FirstAttemptStanding) -> WorkGateStanding {
   WorkGateStanding { instance_id: launch_fixture_instance_id(), orders: gate_orders(orders: orders), first_attempt: first }
 }
 

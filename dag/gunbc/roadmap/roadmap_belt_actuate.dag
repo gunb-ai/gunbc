@@ -113,7 +113,7 @@ import gunbc.roadmap.roadmap_spawn_mode { LaunchCause, Operator, Timer, Operator
 import gunbc.roadmap.roadmap_spawn_mode { WorkStart, LaunchPass, AutomaticAttemptWork, InstanceWork, Discovery, PublicationRequest, WorkGateVerdict, WorkPassed, WorkWithheldBy, WorkWithheld, work_withheld_text }
 import gunbc.roadmap.roadmap_spawn_mode { OperatorStepKind, StepCapture, StepVerify, StepReview, StepAudit, StepIntegrate, StepPublish, OperatorStep, operator_step_kind_label }
 import gunbc.roadmap.roadmap_operator_order {
-  OperatorOrder, WorkGateClock, GateClockRead, GateClockUnreadable, operator_order_named, OrderRefused, OrderHonoured, operator_order_refusal_text,
+  OperatorOrderRow, WorkGateClock, GateClockRead, GateClockUnreadable, operator_order_named, OrderRefused, OrderHonoured, operator_order_refusal_text,
   operator_order_expiry_at, OrderUnexpired, OrderExpired, OrderExpiryUnorderable, first_attempt_standing_label,
 }
 import gunbc.roadmap.roadmap_work_gate_read { work_gate_admit_operator_step }
@@ -4964,6 +4964,8 @@ fn belt_spawn_tally(outcomes: List<BeltSpawnOutcome>) -> BeltSpawnTally {
         LaunchSessionMultiplicityConflict { session_names: _, session_count: _ } =>
           BeltSpawnTally { spawned: acc.spawned, failed: acc.failed, not_admitted: acc.not_admitted + 1, deferred: acc.deferred, pending: acc.pending }
         LaunchCauseNotPermitted { cause: _, mode: _ } =>
+          BeltSpawnTally { spawned: acc.spawned, failed: acc.failed, not_admitted: acc.not_admitted + 1, deferred: acc.deferred, pending: acc.pending }
+        LaunchOrderRefused { cause: _ } =>
           BeltSpawnTally { spawned: acc.spawned, failed: acc.failed, not_admitted: acc.not_admitted + 1, deferred: acc.deferred, pending: acc.pending }
         LaunchGateNotEvaluated { gate: _ } =>
           BeltSpawnTally { spawned: acc.spawned, failed: acc.failed, not_admitted: acc.not_admitted + 1, deferred: acc.deferred, pending: acc.pending }
@@ -11860,6 +11862,7 @@ fn launch_refusal_band(r: LaunchRefusal) -> DispatchBand {
     LaunchNotReady { missing: _ } => BandFail
     LaunchNoCapacity { occupied: _, max_concurrent: _ } => BandFail
     LaunchCauseNotPermitted { cause: _, mode: _ } => BandFail
+    LaunchOrderRefused { cause: _ } => BandFail
     LaunchTransitionInhibited { reason: _ } => BandLoud
     LaunchNodeRetired { by: _, reason: _ } => BandLoud
     LaunchRevisionUnobserved { cause: _ } => BandLoud
@@ -17669,7 +17672,7 @@ fn belt_operator_policy_clock_text(clock: WorkGateClock) -> String {
   }
 }
 
-fn belt_operator_policy_expiry_text(order: OperatorOrder, clock: WorkGateClock) -> String {
+fn belt_operator_policy_expiry_text(order: OperatorOrderRow, clock: WorkGateClock) -> String {
   match clock {
     GateClockUnreadable { detail: _ } => "undecided: the clock is unreadable"
     GateClockRead { at } =>

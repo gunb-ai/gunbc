@@ -115,9 +115,10 @@ fn enqueue_withheld(e: BeltObligationEnqueue) -> Bool {
   }
 }
 
-fn listing_count(path: String) -> Int {
+// A directory that lists and holds nothing. An unlistable one is not empty: it answers false.
+fn root_is_empty(path: String) -> Bool {
   let l = Filesystem.List(path: path)
-  if l.success { count(l.entries) } else { 0 - 1 }
+  l.success && count(l.entries) == 0
 }
 
 // ── G2 ──────────────────────────────────────────────────────────────────────────────────────────
@@ -134,13 +135,13 @@ test fn a_paused_instance_withholds_every_obligation_enqueue() -> Bool {
 // Discovery and the launch tick refuse before any read: the instance root holds nothing afterwards.
 test fn a_paused_instance_discovers_nothing_and_reads_no_ledger() -> Bool {
   let i = instance_in_mode(tag: "g3d", mode: Paused)
-  let before = listing_count(path: i.instance_root as String)
+  let before = root_is_empty(path: i.instance_root as String)
   let withheld = match belt_discover_for_instance(instance: i) {
     BeltDiscoveryWithheld { withheld: _ } => true
     BeltDiscovered { owed: _, enqueues: _ } => false
     BeltDiscoveryRefused { reason: _ } => false
   }
-  withheld && before == 0 && listing_count(path: i.instance_root as String) == 0
+  withheld && before && root_is_empty(path: i.instance_root as String)
 }
 
 test fn a_paused_launch_tick_reads_writes_and_starts_nothing() -> Bool {
@@ -149,7 +150,7 @@ test fn a_paused_launch_tick_reads_writes_and_starts_nothing() -> Bool {
     BeltTickGated { withheld: _ } => true
     BeltTickRan { result: _ } => false
   }
-  gated && listing_count(path: i.instance_root as String) == 0
+  gated && root_is_empty(path: i.instance_root as String)
 }
 
 // ── G4 ──────────────────────────────────────────────────────────────────────────────────────────
@@ -165,7 +166,7 @@ test fn a_paused_instance_refuses_direct_verify_and_resume_routes() -> Bool {
     BeltReviewResumeRefused { node_id: _, attempt_key: _, reason } => says_withheld(text: reason)
     BeltReviewResumed { node_id: _, attempt_key: _, round: _, report: _ } => false
   }
-  verify && resume && listing_count(path: i.instance_root as String) == 0
+  verify && resume && root_is_empty(path: i.instance_root as String)
 }
 
 // An admission is for ONE instance and attempt: handed to a step for another attempt, the step refuses with
@@ -275,7 +276,7 @@ test fn an_order_dispatch_naming_no_order_is_refused_before_any_read() -> Bool {
     OrderDispatchRefused { reason } => string_contains(s: reason, pattern: "no-such-order")
     OrderDispatched { outcome: _ } => false
   }
-  refused && listing_count(path: i.instance_root as String) == 0
+  refused && root_is_empty(path: i.instance_root as String)
 }
 
 // ── P5: THE ROOT'S START OF A CLAIMED REQUEST ───────────────────────────────────────────────────
@@ -310,5 +311,5 @@ test fn a_paused_instance_answers_a_claimed_unit_request_refused() -> Bool {
 test fn the_policy_report_names_the_mode_and_writes_nothing() -> Bool {
   let i = instance_in_mode(tag: "report", mode: Paused)
   let text = serialize_json(v: belt_operator_policy_report_json(instance: i))
-  string_contains(s: text, pattern: "\"spawn_mode\": \"paused\"") && listing_count(path: i.instance_root as String) == 0
+  string_contains(s: text, pattern: "\"spawn_mode\": \"paused\"") && root_is_empty(path: i.instance_root as String)
 }

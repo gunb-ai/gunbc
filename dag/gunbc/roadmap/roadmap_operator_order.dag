@@ -31,7 +31,7 @@ import gunbc.roadmap.roadmap_attempt_key { dispatch_attempt_key, dispatch_first_
 // (gunbc.roadmap.roadmap_attempt_identity_store_root attempt_identity_claim_first_for_order) and the slot
 // owner text names the order. That slot is already a create-only, one-winner, never-released record, so a
 // second claim record beside it would be a second authority for "used".
-type OperatorOrder {
+type OperatorOrderRow {
   order_id: NonEmptyStr
   instance_id: NonEmptyStr
   node_id: RoadmapNodeId
@@ -72,7 +72,7 @@ fn operator_order_purpose_text(subject: OperatorOrderSubject) -> NonEmptyStr {
   join(["start the first dispatch attempt of ", subject.node_id as String, " on the paused instance ", subject.instance_id as String], "") as NonEmptyStr
 }
 
-fn operator_order_grant(order: OperatorOrder) -> OperatorGrant<OperatorOrderSubject> {
+fn operator_order_grant(order: OperatorOrderRow) -> OperatorGrant<OperatorOrderSubject> {
   let subject = OperatorOrderSubject { instance_id: order.instance_id, node_id: order.node_id }
   OperatorGrant {
     escalation_id: order.order_id,
@@ -110,7 +110,7 @@ type WorkGateClock
 // The orders an instance's gate decides over, and the clock it decides at. The rows are compiled source,
 // so they cannot be missing at run time; tests supply their own.
 type OperatorOrderEvidence {
-  orders: List<OperatorOrder>
+  orders: List<OperatorOrderRow>
   clock: WorkGateClock
 }
 
@@ -179,7 +179,7 @@ type OperatorOrderRefusal
   | OrderFirstAttemptNotOrdered { node_id: NonEmptyStr, standing: FirstAttemptStanding }
 
 type OperatorOrderDecision
-  = OrderHonoured { order: OperatorOrder }
+  = OrderHonoured { order: OperatorOrderRow }
   | OrderRefused { refusal: OperatorOrderRefusal }
 
 fn operator_order_refusal_text(r: OperatorOrderRefusal) -> String {
@@ -203,7 +203,7 @@ type OrderExpiryReading
   | OrderExpired
   | OrderExpiryUnorderable { detail: NonEmptyStr }
 
-fn operator_order_expiry_at(order: OperatorOrder, at: Rfc3339Timestamp) -> OrderExpiryReading {
+fn operator_order_expiry_at(order: OperatorOrderRow, at: Rfc3339Timestamp) -> OrderExpiryReading {
   match rfc3339_compare(left: at, right: order.expires_at) {
     Rfc3339Precedes => OrderUnexpired
     Rfc3339Simultaneous => OrderUnexpired
@@ -216,7 +216,7 @@ type OrderUnexpiredCount
   = OrderUnexpiredCounted { count: Int }
   | OrderUnexpiredUncountable { detail: NonEmptyStr }
 
-fn operator_orders_unexpired_for(instance_id: NonEmptyStr, orders: List<OperatorOrder>, at: Rfc3339Timestamp) -> OrderUnexpiredCount {
+fn operator_orders_unexpired_for(instance_id: NonEmptyStr, orders: List<OperatorOrderRow>, at: Rfc3339Timestamp) -> OrderUnexpiredCount {
   fold(orders |> filter(o => o.instance_id == instance_id), init: OrderUnexpiredCounted { count: 0 }, f: fn(acc, o) {
     match acc {
       OrderUnexpiredUncountable { detail: _ } => acc
@@ -230,7 +230,7 @@ fn operator_orders_unexpired_for(instance_id: NonEmptyStr, orders: List<Operator
   })
 }
 
-fn operator_order_named(order_id: NonEmptyStr, orders: List<OperatorOrder>) -> OperatorOrderDecision {
+fn operator_order_named(order_id: NonEmptyStr, orders: List<OperatorOrderRow>) -> OperatorOrderDecision {
   let named = orders |> filter(o => o.order_id == order_id)
   if count(named) == 0 {
     OrderRefused { refusal: OrderAbsent { order_id: order_id } }
@@ -292,7 +292,7 @@ fn operator_order_authorize(order_id: NonEmptyStr, instance_id: NonEmptyStr, nod
 // and name this instance and node. Expiry is not consulted -- the attempt it minted outlives the order --
 // so the operator steps and the attempt's one publication are bound to the order that started it, and
 // only to that one.
-fn operator_order_of_first_attempt(instance_id: NonEmptyStr, node_id: RoadmapNodeId, first_attempt: FirstAttemptStanding, orders: List<OperatorOrder>) -> OperatorOrderDecision {
+fn operator_order_of_first_attempt(instance_id: NonEmptyStr, node_id: RoadmapNodeId, first_attempt: FirstAttemptStanding, orders: List<OperatorOrderRow>) -> OperatorOrderDecision {
   match first_attempt {
     FirstAttemptOrdered { order_id } =>
       match operator_order_named(order_id: order_id, orders: orders) {

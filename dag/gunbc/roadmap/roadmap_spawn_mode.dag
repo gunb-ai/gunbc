@@ -4,7 +4,7 @@ import std.types { String, Int, NonEmptyStr }
 import std.optional { Present, Absent }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.roadmap.roadmap_operator_order {
-  OperatorOrder, OperatorOrderEvidence, FirstAttemptStanding,
+  OperatorOrderRow, OperatorOrderEvidence, FirstAttemptStanding,
   OrderHonoured, OrderRefused, OperatorOrderRefusal, OrderClockUnreadable, OrderInstantUnorderable,
   operator_order_authorize, operator_order_of_first_attempt, operator_order_attempt_key, operator_order_refusal_text,
   operator_order_expiry_at, OrderUnexpired, OrderExpired, OrderExpiryUnorderable,
@@ -214,7 +214,7 @@ fn work_gate_order_attempt(work: WorkStart, node_id: NonEmptyStr, attempt_key: N
   }
 }
 
-fn work_gate_is_orders_attempt(work: WorkStart, attempt_key: NonEmptyStr, order: OperatorOrder) -> WorkGateVerdict {
+fn work_gate_is_orders_attempt(work: WorkStart, attempt_key: NonEmptyStr, order: OperatorOrderRow) -> WorkGateVerdict {
   let order_key = operator_order_attempt_key(node_id: order.node_id)
   if (attempt_key as String) != order_key {
     work_withhold(work: work, cause: WithheldNotTheOrdersAttempt { attempt_key: attempt_key, order_attempt_key: order_key as NonEmptyStr })
