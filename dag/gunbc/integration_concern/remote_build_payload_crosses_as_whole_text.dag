@@ -25,7 +25,7 @@ data remote_build_payload_crosses_as_whole_text: IntegrationConcern = Integratio
       decl_ref(module_path: "gunbc.compute.remote_build_wire", decl_name: "remote_build_request_payload_byte_limit"),
     ],
   },
-  question: "When does the seed gain a bounded, binary-safe stdin read and a streaming child stdin, so the bundle crosses as bytes and the door's ceiling bounds the read itself rather than what was already read?",
+  question: "When can the operator, session and hosted-CI clients and every admitted serving peer use bounded raw delivery without the base64 compatibility path?",
   sightings: FreeSemigroup {
     head: ConcernSighting {
       revision: "1059ed492e433f62247930e6ec2169c5fab499b8" as CommitSha,
@@ -35,7 +35,17 @@ data remote_build_payload_crosses_as_whole_text: IntegrationConcern = Integratio
       },
       account: "Measured 2026-11-29 on this corpus (git 2.43.0): the whole-corpus one-commit bundle is 53,329,763 bytes and its base64 71,106,352 bytes, a 1.33x inflation paid because a declared stdin is a String (UTF-8) and the bundle is binary. Filesystem.Read reads to end of file and has no bounded form, so the front door's 128 MiB ceiling (remote_build_request_payload_byte_limit) is applied after the read: it bounds what crosses to the serving entry, not the door's own peak. The door holds one copy of the payload String and the child's stdin buffer, about 2 x 71 MB for the full case, under the forced command's memory scope; the serving entry then holds its own copy, writes it to a scratch file and decodes it file to file (base64 DecodeFileToFile), and the client likewise encodes file to file and reads the text back once. The thin case -- a bundle of the run's snapshot plus an edge commit parented on a snapshot the host already retains -- measured 734 bytes, so the cost bites only on a host's first delivery or after its retained snapshots age past their bound. Next-rung trigger, naming the capability: a seed stdin primitive that reads at most N bytes and refuses above them, and a shell transport whose stdin is a byte stream rather than a String; with both, the base64 encode and decode steps are deleted and the payload crosses as the bundle itself.",
     },
-    tail: [],
+    tail: [ConcernSighting {
+      revision: "51d6693f553f11a03c0bd0a5eb6a00f25b87f5ad" as CommitSha,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.compute.remote_build_hosts", decl_name: "remote_build_serving_hosts") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "gunbc.compute.remote_build", decl_name: "remote_build_admitted_client_keys") },
+          CitesDeclaration { declaration: decl_ref(module_path: "gunbc.compute.remote_build_wire", decl_name: "remote_build_probe_accepts_raw_payload") },
+        ],
+      },
+      account: "Main carries the negotiated raw sender and receiver from 3206be9ce5e551e7e9754ed7c1b0407e29515cf2. On 2026-12-03 at 01:04 UTC the operator-side probe from srv2 used this revision's roster, pinned host keys and the protocol's no-work command. All four TCP connections timed out before SSH could receive a capability answer. The srv2 tailnet reported the four peers offline, with last-seen times on 2026-12-01 of 14:11 UTC for srv3 and srv4 and 13:46 UTC for ken and butch. Read-only fleet observations from srv1 also timed out on port 22 and returned indeterminate: srv3 run 47006610673, srv4 run 47006615702, ken run 47006620397 and butch run 47006624757. Their checkout revisions and binary identities were unread. Hosted-CI run 47006755343 built and invoked this source revision. Its receipt records zero deliveries: the 30-second caller budget did not admit the 1500-second attempt. The three admitted key roles identify callers; possession of a key supplies no client version.",
+    }],
   },
   disposition: Triaged {
     home: ExistingHome { model: decl_ref(module_path: "extdeps.filesystem.filesystem_io", decl_name: "Filesystem") },
@@ -56,6 +66,6 @@ data remote_build_payload_crosses_as_whole_text: IntegrationConcern = Integratio
         statement: "Remote builds choose the source and verify its Git identity. File-backed transport carries the prepared bytes.",
       },
     ],
-    next: climbs_when(capability: "Record the carrying main revision, deployed receiver and client versions, and end-to-end cold-bundle bytes, staging mount type, and peak charged cgroup memory including tmpfs staging. Exercise stalled channels and abandoned-stage recovery. Retire legacy text delivery after that rollout evidence."),
+    next: climbs_when(capability: "Read the checkout and installed binary identities on the serving roster, and observe the raw capability on the deployed door. Establish the sending versions for the operator, session and hosted-CI paths. Use the cold-bundle byte and charged-memory measurements (including tmpfs) and stalled-channel and abandoned-stage controls to judge the operating envelope before removing the legacy sender and receiver together."),
   },
 }
