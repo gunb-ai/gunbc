@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Drive the SSH stdin/argv boundary locally. Both repositories belong to this test."""
+import base64
 import os
 from pathlib import Path
 import shutil
@@ -25,11 +26,15 @@ def run(*args, **kwargs):
 
 
 def child(argv):
-    path = Path(next(arg.split("=", 1)[1] for arg in argv if arg.startswith("staged_payload=")))
+    staged = [arg.split("=", 1)[1] for arg in argv if arg.startswith("staged_payload=")]
     record = Path(os.environ["RECEIVER_STAGE_RECORD"])
-    ready = record.with_suffix(".writing")
-    ready.write_text(str(path))
-    ready.replace(record)
+    expects_stage = os.environ.get("RECEIVER_LEGACY") != "1"
+    if len(staged) != int(expects_stage):
+        raise RuntimeError(f"unexpected staged file arguments: {staged}")
+    if staged:
+        ready = record.with_suffix(".writing")
+        ready.write_text(staged[0])
+        ready.replace(record)
     if "RECEIVER_RELEASE" in os.environ:
         # A real handoff child holding its staged stdin may outlive a killed door.
         release = Path(os.environ["RECEIVER_RELEASE"])
@@ -51,7 +56,7 @@ def child(argv):
     os.execv(gunbc, [str(gunbc), *argv])
 
 
-def check():
+def check(legacy=False):
     with tempfile.TemporaryDirectory(prefix="gunbc-raw-receiver-") as directory:
         root = Path(directory)
         origin = root / "origin"
@@ -65,23 +70,28 @@ def check():
         run("git", "-C", origin, "update-ref", source_ref, commit)
         bundle = root / "input.bundle"
         run("git", "-C", origin, "bundle", "create", bundle, source_ref)
-        request = f"remote-build-bytes-v1 {bundle.stat().st_size} remote-build-v2 {commit} fixture bundle shared-os compile dag/x.dag"
+        request = f"remote-build-v2 {commit} fixture bundle shared-os compile dag/x.dag"
+        payload = bundle.read_bytes()
+        if legacy:
+            payload = base64.b64encode(payload)
+        else:
+            request = f"remote-build-bytes-v1 {len(payload)} {request}"
         record = root / "stage-path"
-        with bundle.open("rb") as stream:
-            answer = subprocess.run([
-                gunbc, "run", "--source-root", repo / "dag", "--source-root", repo / "src/v2",
-                "--entry", fixture / "door.dag", "--function", "receive",
-                "--arg", f"command={request}", "--arg", f"repo={repo}", "--arg", f"program={__file__}",
-                "--arg", f"host={root}",
-            ], stdin=stream, capture_output=True, env={**fixture_environment(), "SSH_ORIGINAL_COMMAND": request,
-                                                       "RECEIVER_STAGE_RECORD": str(record)})
+        answer = subprocess.run([
+            gunbc, "run", "--source-root", repo / "dag", "--source-root", repo / "src/v2",
+            "--entry", fixture / "door.dag", "--function", "receive",
+            "--arg", f"command={request}", "--arg", f"repo={repo}", "--arg", f"program={__file__}",
+            "--arg", f"host={root}",
+        ], input=payload, capture_output=True, env={**fixture_environment(), "SSH_ORIGINAL_COMMAND": request,
+                                                   "RECEIVER_LEGACY": "1" if legacy else "0",
+                                                   "RECEIVER_STAGE_RECORD": str(record)})
         if (answer.returncode != 3 or not answer.stdout.startswith(b"remote-build-v2 ending=host-full\n")
                 or b"no seat is taken" not in answer.stdout):
             sys.stderr.buffer.write(answer.stdout + answer.stderr)
             return 1
         retained = run("git", "-C", receiver, "rev-parse", f"refs/remote-build/snapshots/{commit}",
                        capture_output=True, text=True).stdout.strip()
-        return int(retained != commit or Path(record.read_text()).parent.exists())
+        return int(retained != commit or (record.exists() if legacy else Path(record.read_text()).parent.exists()))
 
 
 def spawn_refused():
@@ -171,6 +181,8 @@ def incomplete():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["legacy"]:
+        sys.exit(check(legacy=True))
     if sys.argv[1:] == ["incomplete"]:
         sys.exit(incomplete())
     if sys.argv[1:] == ["spawn-refused"]:
