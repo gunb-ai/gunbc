@@ -36,9 +36,6 @@ pub mod extdeps_currency_currency;
 #[path = "../../stage0/src/std_decl_ref.rs"]
 pub mod std_decl_ref;
 #[rustfmt::skip]
-#[path = "../../stage0/src/std_kernel_spelling.rs"]
-pub mod std_kernel_spelling;
-#[rustfmt::skip]
 #[path = "../../stage0/src/std_keyed_row.rs"]
 pub mod std_keyed_row;
 #[rustfmt::skip]
