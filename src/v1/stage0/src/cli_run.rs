@@ -175,8 +175,6 @@ mod compile_clean;
 pub use compile_clean::compile_clean_diagnostic_is_hard;
 pub(crate) use compile_clean::*;
 mod test_marker;
-mod test_migration;
-pub(crate) use test_migration::*;
 // THE BASELINE RECONSTRUCTION RIDES THE SAME SWEEP the index above is built by, which is why it
 // is registered here rather than beside it: `run_dag_parse_sweep` is the one parse both consume,
 // and a second acquisition of the corpus to answer a second question is the cost-shape defect
@@ -4861,24 +4859,6 @@ pub(crate) fn repo_rel(path: &Path) -> String {
     // caller-supplied roots (temp fixture trees, other checkouts), whose files key
     // by their absolute spelling; relative-not-under-root stays a refusal.
     module_index_path_key(path)
-}
-
-pub(crate) fn corpus_dag_files() -> Vec<(String, String)> {
-    let mut paths = Vec::new();
-    for root in witness_layer_roots() {
-        collect_dag_files_tolerant(&Path::new(&anchor_source_root(&root)), &mut paths)
-            .unwrap_or_else(|cause| panic!("corpus walk over {root}: {cause}"));
-    }
-    let mut out = Vec::new();
-    for p in paths {
-        let rel = repo_rel(p.path());
-        if let Ok(content) = p.read() {
-            out.push((rel, content));
-        }
-    }
-    out.sort();
-    out.dedup();
-    out
 }
 
 pub(crate) fn strip_line_comment(line: &str) -> String {
@@ -25000,133 +24980,6 @@ mod nfr_tests {
 }
 
 const LANGUAGES_AUTHORITY_REL: &str = "dag/std/languages.dag";
-
-// Live derivation of seed-shrink-census (plan doc deleted 2026-08-28) §5B ("T2 coverage debt"): that table was a
-// hand-maintained snapshot of v1 test modules with no floor test-marked equivalent. This walks
-// `src/v1/tests/src/*.rs` (modules containing `#[test]`) and `corpus_dag_files()` (the same
-// witness-layer-roots roster the floor uses) and diffs them by stem, so the debt roster tracks
-// the live tree instead of drifting the moment either side changes.
-struct TestMigrationDebtEntry {
-    module: String,
-    loc: i64,
-    test_fn_count: i64,
-}
-
-pub(crate) struct TestMigrationDebtReport {
-    entries: Vec<TestMigrationDebtEntry>,
-}
-
-pub(crate) struct TestMigrationBehaviorDiscoveryReport {
-    legacy_behavior_ids: Vec<String>,
-    witness_behavior_ids: Vec<String>,
-    errors: Vec<String>,
-}
-
-fn build_test_migration_behavior_discovery_report() -> TestMigrationBehaviorDiscoveryReport {
-    let dir = test_migration_debt_v1_test_dir();
-    let mut legacy_behavior_ids = Vec::new();
-    let mut witness_behavior_ids = Vec::new();
-    let mut errors = Vec::new();
-
-    match std::fs::read_dir(&dir) {
-        Ok(read_dir) => {
-            let mut paths: Vec<PathBuf> = read_dir
-                .filter_map(|entry| match entry {
-                    Ok(entry) => Some(entry.path()),
-                    Err(err) => {
-                        errors.push(format!("read legacy test directory entry: {err}"));
-                        None
-                    }
-                })
-                .filter(|path| path.extension().is_some_and(|extension| extension == "rs"))
-                .collect();
-            paths.sort();
-            for path in paths {
-                let repo_path = path
-                    .strip_prefix(workspace_root())
-                    .unwrap_or(&path)
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                match std::fs::read_to_string(&path) {
-                    Ok(content) => match test_migration_rust_test_fn_names(&content) {
-                        Ok(names) => legacy_behavior_ids
-                            .extend(names.into_iter().map(|name| format!("{repo_path}::{name}"))),
-                        Err(err) => errors.push(format!("{repo_path}: {err}")),
-                    },
-                    Err(err) => errors.push(format!("read {repo_path}: {err}")),
-                }
-            }
-        }
-        Err(err) => errors.push(format!("read {}: {err}", dir.display())),
-    }
-
-    for (path, content) in corpus_dag_files() {
-        match test_marker::test_marked_decl_names(&content, &path) {
-            Ok(names) => witness_behavior_ids.extend(
-                names
-                    .into_iter()
-                    .map(|name| format!("{}::{name}", normalize_repo_path(&path))),
-            ),
-            Err(err) => errors.push(err),
-        }
-    }
-
-    legacy_behavior_ids.sort();
-    legacy_behavior_ids.dedup();
-    witness_behavior_ids.sort();
-    witness_behavior_ids.dedup();
-    TestMigrationBehaviorDiscoveryReport {
-        legacy_behavior_ids,
-        witness_behavior_ids,
-        errors,
-    }
-}
-
-fn build_test_migration_debt_report() -> TestMigrationDebtReport {
-    let dir = test_migration_debt_v1_test_dir();
-    let floor_stems = test_migration_debt_exclude_stems();
-    let mut entries = Vec::new();
-    let read_dir = match std::fs::read_dir(&dir) {
-        Ok(rd) => rd,
-        Err(_) => return TestMigrationDebtReport { entries },
-    };
-    let mut paths: Vec<std::path::PathBuf> = read_dir
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.extension().map(|e| e == "rs").unwrap_or(false))
-        .collect();
-    paths.sort();
-    for path in paths {
-        let content = match std::fs::read_to_string(&path) {
-            Ok(c) => c,
-            Err(_) => continue,
-        };
-        // Line-anchored so `#[test]` mentioned in a comment/string/doc example doesn't inflate
-        // the count (a `content.matches` substring scan would).
-        let test_fn_count = content
-            .lines()
-            .filter(|line| line.trim() == "#[test]")
-            .count() as i64;
-        if test_fn_count == 0 {
-            continue;
-        }
-        let file_name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or_default()
-            .to_string();
-        let stem = test_migration_debt_stem(&file_name);
-        if test_migration_debt_stem_covered(&stem, &floor_stems) {
-            continue;
-        }
-        entries.push(TestMigrationDebtEntry {
-            module: file_name,
-            loc: content.lines().count() as i64,
-            test_fn_count,
-        });
-    }
-    TestMigrationDebtReport { entries }
-}
 
 #[cfg(test)]
 mod witness_layer_roots_compile_clean_tests {

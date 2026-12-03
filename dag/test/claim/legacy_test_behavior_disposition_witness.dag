@@ -8,16 +8,15 @@ import gunbc.legacy_test_behavior_disposition {
   LegacyTestBehaviorFamily,
   RetainedNonMigratableBehavior,
   TestBehaviorWitness,
-  legacy_test_behavior_declared_slice_holds,
   legacy_test_behavior_disposition_graph_holds,
   legacy_test_behavior_family_complete,
   legacy_test_behavior_id,
   test_behavior_witness_id,
 }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.dissolution { unbound_dissolution }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data fixture_covered_behavior: LegacyTestBehavior = LegacyTestBehavior {
   source_file: "fixture/legacy.rs" as FilePath,
@@ -59,10 +58,6 @@ fn fixture_discovered_witnesses() -> List<String> {
 
 fn fixture_complete_dispositions() -> List<LegacyTestBehaviorDisposition> {
   [fixture_covered_disposition, fixture_retained_disposition]
-}
-
-test fn legacy_test_behavior_live_discovery_and_first_file_mapping_hold() -> Bool {
-  legacy_test_behavior_declared_slice_holds()
 }
 
 test fn legacy_test_behavior_complete_fixture_is_admitted() -> Bool {

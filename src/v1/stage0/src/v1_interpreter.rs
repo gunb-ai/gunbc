@@ -26148,24 +26148,6 @@ macro_rules! v1_builtin_arms {
                 $ctx,
             ))),
 
-            arm "free_call.test_migration_debt_module_names" { "test_migration_debt_module_names" } => {
-                let names = crate::cli_run::test_migration_debt_module_names();
-                let items: Vec<Value> = names.into_iter().map(str_value).collect();
-                Ok(Some(list_value(items)))
-            },
-            arm "free_call.test_migration_legacy_behavior_ids" { "test_migration_legacy_behavior_ids" } => {
-                let ids = crate::cli_run::test_migration_legacy_behavior_ids();
-                let items: Vec<Value> = ids.into_iter().map(str_value).collect();
-                Ok(Some(list_value(items)))
-            },
-            arm "free_call.test_migration_witness_behavior_ids" { "test_migration_witness_behavior_ids" } => {
-                let ids = crate::cli_run::test_migration_witness_behavior_ids();
-                let items: Vec<Value> = ids.into_iter().map(str_value).collect();
-                Ok(Some(list_value(items)))
-            },
-            arm "free_call.test_migration_behavior_discovery_holds" { "test_migration_behavior_discovery_holds" } => Ok(Some(Value::Bool(
-                crate::cli_run::test_migration_behavior_discovery_holds(),
-            ))),
             arm "free_call.witness_deferral_freeze_population_census" { "witness_deferral_freeze_population_census" } => Ok(Some(str_value(
                 crate::cli_run::witness_deferral_freeze_population_census(),
             ))),
