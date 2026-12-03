@@ -1,0 +1,76 @@
+module gunbc.provisioning.nbd_boot_approval
+
+import std.types { String, NonEmptyStr, Timestamp }
+import std.optional { Present, Absent }
+import std.process { ProcessExit, exit_failure }
+import std.effect_grant { NamespacePosition, ServiceOpTree, Write }
+import std.content_hash { sha256_hex_digest, sha256_hex_of_text, as_content_hash_cryptographic, serialize_content_hash }
+import std.scoped_authorization { AuthorizationRequest, AuthorizationScope, AuthorizedAction, AttemptIdentity, AuthorizationGranted, ClaimHeld, ClaimLost, ClaimUndecided }
+import extdeps.languages.json.emit { serialize_json_array, json_string }
+import gunbc.auth.approval_gate { approval_standing_read, StandingReadAt, StandingClockUnreadable, approval_gate_from_poll, GateAdmitted, GateRefused, approval_refusal_text, approval_instant_now }
+import gunbc.authorization_claim_slot { claim_authorization_slot, settle_authorization_claim }
+import gunbc.provisioning.nbd_boot_readback { nbd_boot_override_body }
+import gunbc.boot_artifact_delivery { BootDeliveryPlan }
+import gunbc.machine_intake.access { ControllerAddressedTarget }
+import gunbc.machine_intake.subject { BoardUnitKey }
+
+// The broker joins a decision to the request revision. Include the override, its readback, the controller resource, the image and the complete physical
+// intake subject in that revision. An account-write or PXE approval cannot
+// be read as approval to change the next boot to removable media.
+fn nbd_boot_approval_request(plan: BootDeliveryPlan, locator: NonEmptyStr, seeded_image: NonEmptyStr, escalation_id: NonEmptyStr) -> AuthorizationRequest<String>? {
+  match plan.target {
+    ControllerAddressedTarget { subject, endpoint } => match subject.subject.unit_key.kind {
+      BoardUnitKey => {
+        let identity = serialize_json_array(elements: map([
+          "redfish-nbd-boot-once", endpoint.host as String, locator as String, nbd_boot_override_body(),
+          subject.subject.unit_key.value as String, subject.attempt_id as String,
+          serialize_content_hash(hash: subject.subject.assembly_manifest_digest) as String,
+          serialize_content_hash(hash: subject.subject.firmware_manifest_digest) as String,
+          serialize_content_hash(hash: plan.artifact.digest) as String, seeded_image as String,
+        ], part => json_string(s: part)))
+        let resource = [endpoint.host as String, locator as String]
+        match sha256_hex_digest(hex: sha256_hex_of_text(text: identity)) {
+          Present { value: digest } => Present { value: AuthorizationRequest {
+            escalation_id: escalation_id,
+            subject: identity,
+            intent_hash: as_content_hash_cryptographic(digest: digest),
+            attempt: (subject.attempt_id as String) as AttemptIdentity, destructive: true,
+            purpose: concat("Set and verify the next UEFI boot to CD for the NBD install image: ", identity) as NonEmptyStr,
+            scopes: [
+              AuthorizationScope { verb: Write, resource: NamespacePosition { tree: ServiceOpTree { service: "redfish" }, path: concat(resource, ["Boot"]) }, action: "redfish.boot-source-override" as AuthorizedAction },
+            ],
+          } }
+          Absent => none
+        }
+      }
+      _ => none
+    }
+    _ => none
+  }
+}
+
+// Only a fresh broker decision can enter the callback. Claim it once before
+// the override. An interrupted invocation leaves the claim held.
+fn with_nbd_boot_approval(
+  request: AuthorizationRequest<String>, expires_at: Timestamp, use: fn(Timestamp, Timestamp) -> ProcessExit,
+) -> ProcessExit {
+  match approval_standing_read(escalation_id: request.escalation_id, expires_at: expires_at) {
+    StandingClockUnreadable => exit_failure(reason: "cannot establish the boot approval time")
+    StandingReadAt { standing, observed_at } => match approval_gate_from_poll(poll: standing, request: request, observed_at: observed_at) {
+      GateRefused { cause } => exit_failure(reason: approval_refusal_text(cause: cause))
+      GateAdmitted { authorization: AuthorizationGranted { grant } } =>
+        match claim_authorization_slot(escalation_id: request.escalation_id, attempt: request.attempt, at: observed_at) {
+          ClaimHeld { generation } => {
+            let outcome = use(observed_at, grant.expires_at)
+            match approval_instant_now() {
+              Present { value: now } => settle_authorization_claim(label: "NBD boot once", outcome: outcome, escalation_id: request.escalation_id, attempt: request.attempt, held_at: generation, at: now)
+              Absent => exit_failure(reason: "the NBD boot approval remains claimed: no terminal clock reading")
+            }
+          }
+          ClaimLost {} => exit_failure(reason: "the NBD boot approval has already been claimed")
+          ClaimUndecided { reason: why } => exit_failure(reason: why as String)
+        }
+      _ => exit_failure(reason: "the broker returned no NBD boot grant")
+    }
+  }
+}

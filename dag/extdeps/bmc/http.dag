@@ -382,6 +382,34 @@ service redfish.Http {
     }
   }
 
+  // A confirmed synchronous PATCH and the following GET use one ComputerSystem.
+  // curl reports the status separately from the document. A redirect, task
+  // acceptance, or certificate failure cannot stand in for an applied write.
+  operation SetOneShotUefiCd {
+    requires Network
+    input { bmc_host: NonEmptyStr, netrc_file: NonEmptyStr, system_locator: NonEmptyStr, body: String, write_out: NonEmptyStr }
+    output { status: String from "stdout", success: Bool from "exit_success" }
+    transport shell {
+      argv: ["curl", "--disable", "--globoff", "--silent", "--proto", "=https", "--noproxy", "*", "--max-time", "15", "--netrc-file", "{netrc_file}", "--request", "PATCH", "--header", "Content-Type: application/json", "--data-binary", "{body}", "--output", "/dev/null", "--write-out", "{write_out}", "https://{bmc_host}{system_locator}"]
+    }
+    exit { 0 => Unit
+      nonzero => String "Redfish one-shot boot PATCH failed"
+    }
+  }
+
+  operation ReadOneShotSystem {
+    requires Network
+    input { bmc_host: NonEmptyStr, netrc_file: NonEmptyStr, system_locator: NonEmptyStr, write_out: NonEmptyStr }
+    output { body: String from "stdout", status: String from "stderr", success: Bool from "exit_success" }
+    readonly
+    transport shell {
+      argv: ["curl", "--disable", "--globoff", "--silent", "--proto", "=https", "--noproxy", "*", "--max-time", "15", "--netrc-file", "{netrc_file}", "--write-out", "{write_out}", "https://{bmc_host}{system_locator}"]
+    }
+    exit { 0 => Unit
+      nonzero => String "Redfish one-shot boot GET failed"
+    }
+  }
+
   operation SetBootSourceOverride {
     requires Network
     input { bmc_host: NonEmptyStr, netrc_file: NonEmptyStr, system_id: NonEmptyStr, request_body_file: NonEmptyStr }
