@@ -86,7 +86,6 @@ pub enum EvalBuiltinArm {
     FreeCallShellMaterializeOperationArgv,
     FreeCallShellTransportOperationRows,
     FreeCallSeedRunnerBoolFalseFailureDetail,
-    FreeCallFloorDiscoverySourceInventory,
     FreeCallParsedImportStatements,
     FreeCallNamespaceStructuralObservationAdmissions,
     FreeCallCompileDagRustEmitCheck,
@@ -189,7 +188,6 @@ pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
         "shell_materialize_operation_argv" => Some(EvalBuiltinArm::FreeCallShellMaterializeOperationArgv),
         "shell_transport_operation_rows" => Some(EvalBuiltinArm::FreeCallShellTransportOperationRows),
         "seed_runner_bool_false_failure_detail" => Some(EvalBuiltinArm::FreeCallSeedRunnerBoolFalseFailureDetail),
-        "floor_discovery_source_inventory" => Some(EvalBuiltinArm::FreeCallFloorDiscoverySourceInventory),
         "parsed_import_statements" => Some(EvalBuiltinArm::FreeCallParsedImportStatements),
         "namespace_structural_observation_admissions" => Some(EvalBuiltinArm::FreeCallNamespaceStructuralObservationAdmissions),
         "compile_dag_rust_emit_check" => Some(EvalBuiltinArm::FreeCallCompileDagRustEmitCheck),
@@ -290,7 +288,6 @@ macro_rules! eval_builtin_inner_arm {
     ("free_call.shell_materialize_operation_argv") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallShellMaterializeOperationArgv };
     ("free_call.shell_transport_operation_rows") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallShellTransportOperationRows };
     ("free_call.seed_runner_bool_false_failure_detail") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallSeedRunnerBoolFalseFailureDetail };
-    ("free_call.floor_discovery_source_inventory") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallFloorDiscoverySourceInventory };
     ("free_call.parsed_import_statements") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallParsedImportStatements };
     ("free_call.namespace_structural_observation_admissions") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallNamespaceStructuralObservationAdmissions };
     ("free_call.compile_dag_rust_emit_check") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallCompileDagRustEmitCheck };

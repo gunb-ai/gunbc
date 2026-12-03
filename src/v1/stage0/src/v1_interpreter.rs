@@ -25956,33 +25956,6 @@ macro_rules! v1_builtin_arms {
                 ))))
             },
 
-            arm "free_call.floor_discovery_source_inventory" { "floor_discovery_source_inventory" } => {
-                let roots = expect_str_list($positional.first().copied(), $name)?;
-                let outcome = match crate::cli_run::floor_discovery_source_inventory(&roots) {
-                    Ok(sources) => Value::Variant {
-                        type_name: $ctx.sym("FloorDiscoverySourceInventory"),
-                        variant_name: $ctx.sym("FloorDiscoverySourcesObserved"),
-                        fields: Rc::new(sorted_fields(vec![(
-                            $ctx.sym("sources"),
-                            list_value(sources.into_iter().map(|source| Value::Record {
-                                type_name: $ctx.sym("FloorDiscoverySource"),
-                                fields: Rc::new(sorted_fields(vec![
-                                    ($ctx.sym("module_path"), str_value(source.module_path)),
-                                    ($ctx.sym("repo_path"), str_value(source.source.path.clone())),
-                                    ($ctx.sym("content"), str_value(source.source.content.clone())),
-                                ])),
-                            }).collect::<Vec<_>>()),
-                        )])),
-                    },
-                    Err(reason) => Value::Variant {
-                        type_name: $ctx.sym("FloorDiscoverySourceInventory"),
-                        variant_name: $ctx.sym("FloorDiscoverySourcesRefused"),
-                        fields: Rc::new(sorted_fields(vec![($ctx.sym("reason"), str_value(reason))])),
-                    },
-                };
-                Ok(Some(outcome))
-            },
-
             arm "free_call.parsed_import_statements" { "parsed_import_statements" } => {
                 let file = expect_str($positional.first().copied(), $name)?;
                 let source = expect_str($positional.get(1).copied(), $name)?;

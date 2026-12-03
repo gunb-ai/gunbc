@@ -27984,16 +27984,6 @@ fn floor_source_inventory(index: &ModuleSourceIndex) -> Vec<PreparedSourceView> 
         .collect()
 }
 
-/// The same source ingress that feeds required-floor discovery, before closure selection.
-pub(crate) fn floor_discovery_source_inventory(
-    source_roots: &[String],
-) -> Result<Vec<PreparedSourceView>, String> {
-    if source_roots.is_empty() {
-        return Err("floor source ingress requires declared source roots".to_string());
-    }
-    try_build_module_index(source_roots).map(|index| floor_source_inventory(&index))
-}
-
 /// THE PROCESS CACHES ARE RELEASED TO THE OPERATING SYSTEM AT EXIT, NOT FREED NODE BY NODE.
 ///
 /// WHY THIS EXISTS. `claim_executor`'s `main` returns an `ExitCode`, so after the verdict every
