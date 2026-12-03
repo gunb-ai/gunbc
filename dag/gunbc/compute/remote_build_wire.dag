@@ -1,7 +1,8 @@
 module gunbc.compute.remote_build_wire
 
-import std.types { String, Int, List, NonEmptyStr }
+import std.types { String, Bool, Int, List, NonEmptyStr, EpochSecs, checked_int_to_epoch_secs }
 import std.measure { Second, second, second_count }
+import std.integer { int_to_decimal_string }
 import std.nat { nat_to_decimal_string }
 import std.checked_arithmetic { checked_int_to_nat }
 import std.retry_law { RetryHint, retry_no_hint, retry_hint_from_delta, retry_hint_unresolved }
@@ -140,8 +141,51 @@ data remote_build_probe_text: NonEmptyStr = "remote-build-v2 probe"
 // refuses to hand off above it. Both read this one row.
 data remote_build_request_payload_byte_limit: Int = 134217728
 
-// WHERE A SERVING PROCESS READS THE PAYLOAD: its own standard input. The front door's is the ssh channel
-// (sshd connects it), and the serving entry's is the door's hand-off (extdeps.gunbc WitnessBin.RunWithStdin).
+data remote_build_raw_payload_word: NonEmptyStr = "remote-build-bytes-v1"
+// Four base64 characters carry three bytes. Preserve the admitted payload size across encodings.
+data remote_build_raw_payload_byte_limit: Int = (remote_build_request_payload_byte_limit / 4) * 3
+
+fn remote_build_raw_payload_capability() -> String {
+  concat("capability ", remote_build_raw_payload_word as String)
+}
+
+fn remote_build_probe_accepts_raw_payload(body: String) -> Bool {
+  count(split(s: body, delimiter: "\n") |> filter(line => line == remote_build_raw_payload_capability())) == 1
+}
+
+fn remote_build_raw_payload_words(byte_count: Int, request_words: List<String>) -> List<String> {
+  concat([remote_build_raw_payload_word as String, int_to_decimal_string(value: byte_count)], request_words)
+}
+
+type RemoteBuildRequestEnvelope
+  = RemoteBuildLegacyEnvelope { request: String }
+  | RemoteBuildRawEnvelope { request: String, byte_count: Int }
+  | RemoteBuildEnvelopeRefused
+
+fn remote_build_request_envelope(command: String) -> RemoteBuildRequestEnvelope {
+  let words = split(s: trim(s: command), delimiter: " ")
+  match first(words) {
+    Present { value: tag } =>
+      // Legacy admission accepted this prefix and left the inner request parser to judge the words.
+      if starts_with(s: tag, prefix: remote_build_protocol_word as String) {
+        RemoteBuildLegacyEnvelope { request: command }
+      } else if tag == (remote_build_raw_payload_word as String) {
+        let request_words = skip(xs: words, n: 2)
+        let request_tag = match first(request_words) { Present { value: t } => t  Absent => "" }
+        let count_word = match first(skip(xs: words, n: 1)) { Present { value: w } => w  Absent => "" }
+        match parse_int(s: count_word) {
+          Present { value: n } => if n > 0 && n <= remote_build_raw_payload_byte_limit
+              && count_word == int_to_decimal_string(value: n) && request_tag == (remote_build_protocol_word as String) {
+            RemoteBuildRawEnvelope { request: join(request_words, " "), byte_count: n }
+          } else { RemoteBuildEnvelopeRefused }
+          Absent => RemoteBuildEnvelopeRefused
+        }
+      } else { RemoteBuildEnvelopeRefused }
+    Absent => RemoteBuildEnvelopeRefused
+  }
+}
+
+// A legacy front door forwards text on the serving entry's stdin.
 data remote_build_request_payload_path: String = "/dev/stdin"
 
 // ── THE SNAPSHOTS A SERVING HOST RETAINS ─────────────────────────────────────────────────────────────
@@ -251,6 +295,9 @@ fn remote_build_serve_front_door_run_words(serve_binary: NonEmptyStr, repo_root:
   )
 }
 
+// Both endpoints allocate transfer files under one private pool for the effective account.
+data remote_build_payload_stage_pool: NonEmptyStr = "gunbc-remote-build-payload"
+
 // WHERE THE REQUEST ARRIVES. sshd replaces whatever the client asked to run with the forced command and
 // leaves the client's own command in this variable (OpenSSH's sshd(8), FORCED COMMANDS); it is the only
 // channel a client has, and the only one either serving entry reads.
@@ -274,6 +321,59 @@ fn remote_build_leg_is_probe(raw: String) -> Bool {
 // path asks for would be dangling (gunbc.design_argument::consumption).
 fn remote_build_ending_of_answer(stdout: String) -> RemoteBuildServeEnding? {
   remote_build_serve_ending_of_header(line: (remote_build_split_answer(stdout: stdout)).header)
+}
+
+// THE HOST-SIDE START-BY BOUND, carried from the front door. The ceiling is the request's pre-seat budget
+// (gunbc.compute.remote_build remote_build_pre_seat_budget), carried as the std.measure Second it is minted in
+// and projected to a count only in the forced command's word; the accept instant is the door's own host-clock
+// reading at the moment it accepted, carried as std.types EpochSecs -- a host-clock instant is never a bare Int
+// (gunbc.spark.awaited_incarnation, review 76436). Both are host-local (no cross-host skew).
+//
+// IT BOUNDS THE WAIT BEFORE THE FIRST SEAT, AND NOTHING AFTER IT (gunbc.design_ruling
+// remote_build_work_outlives_its_client_2026_11_30). A request that has not reached its first launch by accept +
+// ceiling refuses to start, which keeps the srv3 orphan class -- a request held 17h before its unit ran --
+// impossible at the one decision that launches the unit. Once launched, the work runs under the seat's own term
+// (gunbc.compute.compute_seat_term compute_seat_term, which takes no request deadline), not under this wall: a
+// unit is no longer stopped when its client stops waiting, so its result is stored and a re-send attaches to
+// it. Until 2026-11-30 this wall also bounded the run, and run 1 of the srv2 -> srv4 end-to-end showed the cost:
+// a cold dependency build was killed at the instant its client's leg lapsed, and its result was lost.
+type RemoteBuildWall {
+  ceiling: Second
+  accepted_at: EpochSecs
+}
+
+// THE BOUND IS PARSED, NOT ASSUMED. A ceiling or accept instant that does not parse, a non-positive
+// ceiling, or a pre-epoch accept instant is no bound at all: the entry refuses rather than running a
+// request it cannot stop. The typed carriers are minted by their sanctioned checked crossings
+// (checked_int_to_nat for the duration, checked_int_to_epoch_secs for the instant), never by a cast.
+fn remote_build_wall_of_arguments(leg_ceiling: String, accept_instant: String) -> RemoteBuildWall? {
+  match parse_int(s: trim(s: leg_ceiling)) {
+    Absent => none
+    Present { value: ceiling } =>
+      if ceiling <= 0 {
+        none
+      } else {
+        match checked_int_to_nat(n: ceiling) {
+          Absent => none
+          Present { value: ceiling_n } =>
+            match parse_int(s: trim(s: accept_instant)) {
+              Absent => none
+              Present { value: accepted } =>
+                match checked_int_to_epoch_secs(n: accepted) {
+                  Absent => none
+                  Present { value: accepted_at } =>
+                    Present { value: RemoteBuildWall { ceiling: second(count: ceiling_n), accepted_at: accepted_at } }
+                }
+            }
+        }
+      }
+  }
+}
+
+// THE START-BY INSTANT: accept + the pre-seat budget (EpochSecs + a Second projected to a count, the
+// retry-law instant+duration shape), derived once from the wall.
+fn remote_build_start_by(wall: RemoteBuildWall) -> EpochSecs {
+  wall.accepted_at + (second_count(s: wall.ceiling) as Int)
 }
 
 // THE HAND-OFF: what the front door runs for anything that is not the probe -- the request entry, with
@@ -309,6 +409,11 @@ fn remote_build_serve_hand_off(serve_binary: NonEmptyStr, repo_root: NonEmptyStr
       // because the alternative is a fabricated program.
       RemoteBuildHandOff { program: serve_binary, workdir: repo_root, arguments: bound_arguments }
   }
+}
+
+// The staging path becomes known after the request has been accepted and read.
+fn remote_build_staged_hand_off_arguments(hand_off: RemoteBuildHandOff, path: String) -> List<String> {
+  concat(hand_off.arguments, ["--arg", concat("staged_payload=", path)])
 }
 
 // THE CAPACITY-LIMITED ANSWER'S RETRY VOCABULARY, AT THE LEAF. The front door's pre-hand-off

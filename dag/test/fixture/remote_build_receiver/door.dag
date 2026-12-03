@@ -1,0 +1,19 @@
+module test.fixture.remote_build_receiver.door
+
+import std.types { String, Int, NonEmptyStr }
+import std.optional { Present }
+import extdeps.clock { clock_unix_millis_read, epoch_secs_of_millis, ClockUnixMillisObserved, ClockUnixMillisRefused }
+import gunbc.cli_wire { CliWireResponse }
+import gunbc.compute.remote_build_wire { remote_build_serve_hand_off }
+import gunbc.compute.remote_build_serve_front_door { remote_build_front_door_read_payload }
+
+// Begin just after local admission. The real door stages stdin and renders its child's invocation.
+fn receive(command: String, repo: String, program: String, host: String, budget_seconds: Int = 60) -> CliWireResponse {
+  let child = remote_build_serve_hand_off(serve_binary: program as NonEmptyStr, repo_root: repo as NonEmptyStr,
+    host: host, leg_ceiling: "1" as NonEmptyStr, accept_instant: "1" as NonEmptyStr)
+  let deadline = match clock_unix_millis_read() {
+    ClockUnixMillisObserved { millis } => (epoch_secs_of_millis(millis: millis) as Int) + budget_seconds
+    ClockUnixMillisRefused { detail: _ } => 0
+  }
+  remote_build_front_door_read_payload(hand_off: child, command: command, deadline_epoch_s: Present { value: deadline })
+}

@@ -4,7 +4,7 @@ import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.algebra { skip, trim, string_contains }
 import std.optional { Present, Absent }
 import std.list { first_where }
-import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadSucceeded, FilesystemReadRefused }
+import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadSucceeded, FilesystemReadRefused, StdinStaged, StdinLimitExceeded, StdinStageFailed }
 import extdeps.linux.cgroup_v2 { cgroup_v2_mount_point }
 import extdeps.systemd { systemd_slice_cgroup_path, SliceCgroupPath, SliceNameNotASlice }
 import gunbc.live_deploy.serving_child_observations { serving_child_slice_unit_name }
@@ -31,7 +31,8 @@ import gunbc.compute.remote_build_serve_front_door {
   remote_build_answer_body_is_a_receipt,
   RemoteBuildDoorAdmission, DoorAdmitted, DoorPoolFull, DoorLedgerUnreadable, DoorSubjectUnresolved, DoorAdmissionHeld,
   RemoteBuildDoorHeldListing, DoorHeldListed, DoorHeldUnreadable,
-  remote_build_front_door_payload_admission, DoorPayloadAdmitted, DoorPayloadRefused,
+  remote_build_front_door_legacy_payload_admission, DoorLegacyPayloadRefused, DoorLegacyPayloadAdmitted,
+  remote_build_front_door_settle_stage, remote_build_front_door_payload_admission, DoorPayloadAdmitted, DoorPayloadRefused,
 }
 import gunbc.compute.remote_build_admission_hold { admission_hold_text, admission_hold_of_text, admission_hold_admits, AdmissionHoldActive, AdmissionHoldLapsed, AdmissionHoldUnreadable }
 import gunbc.compute.remote_build_wire {
@@ -572,16 +573,44 @@ test fn a_listing_the_door_cannot_read_is_not_ready() -> Bool {
 // THE PAYLOAD CEILING. Above it the door refuses as the request's fault and hands nothing on; an unreadable
 // stdin is this host's; at or under it the bytes are handed on unchanged.
 test fn the_door_holds_the_payload_to_its_ceiling() -> Bool {
-  match remote_build_front_door_payload_admission(read: FilesystemReadSucceeded { content: "abcdefghi" }, limit: 8) {
-    DoorPayloadRefused { ending: ServeRequestRefused, detail } => contains(haystack: detail, needle: "is 9 bytes, above the declared ceiling of 8 bytes")
+  match remote_build_front_door_payload_admission(stage: StdinLimitExceeded, required: none) {
+    DoorPayloadRefused { ending: ServeRequestRefused, detail: _ } => true
     _ => false
   }
-    && match remote_build_front_door_payload_admission(read: FilesystemReadSucceeded { content: "abcdefgh" }, limit: 8) {
-      DoorPayloadAdmitted { payload } => payload == "abcdefgh"
+    && remote_build_front_door_payload_admission(stage: StdinStaged { byte_count: 8 }, required: Present { value: 8 }) == DoorPayloadAdmitted
+    && match remote_build_front_door_payload_admission(stage: StdinStaged { byte_count: 7 }, required: Present { value: 8 }) {
+      DoorPayloadRefused { ending: ServeRequestRefused, detail: _ } => true
       _ => false
     }
-    && match remote_build_front_door_payload_admission(read: FilesystemReadRefused { error: "EIO" }, limit: 8) {
+    && match remote_build_front_door_payload_admission(stage: StdinStageFailed { error: "EIO" }, required: none) {
       DoorPayloadRefused { ending: ServeHostCannotServe, detail: _ } => true
+      _ => false
+    }
+}
+
+test fn the_legacy_door_holds_the_payload_to_its_ceiling() -> Bool {
+  match remote_build_front_door_legacy_payload_admission(read: FilesystemReadSucceeded { content: "abcdefghi" }, limit: 8) {
+    DoorLegacyPayloadRefused { ending: ServeRequestRefused, detail } => contains(haystack: detail, needle: "is 9 bytes, above the declared ceiling of 8 bytes")
+    _ => false
+  }
+    && match remote_build_front_door_legacy_payload_admission(read: FilesystemReadSucceeded { content: "abcdefgh" }, limit: 8) {
+      DoorLegacyPayloadAdmitted { payload } => payload == "abcdefgh"
+      _ => false
+    }
+    && match remote_build_front_door_legacy_payload_admission(read: FilesystemReadRefused { error: "EIO" }, limit: 8) {
+      DoorLegacyPayloadRefused { ending: ServeHostCannotServe, detail: _ } => true
+      _ => false
+    }
+}
+
+test fn cleanup_failure_preserves_the_receipt_and_the_childs_exit() -> Bool {
+  let served = remote_build_serve_answer(ending: ServeServed, text: "receipt")
+  let refused = remote_build_serve_answer(ending: ServeRequestRefused, text: "damaged bundle")
+  remote_build_front_door_settle_stage(answer: served, root: "/private/stage", removed: false) == served
+    && match remote_build_front_door_settle_stage(answer: refused, root: "/private/stage", removed: false) {
+      CliWirePrintable { bytes, exit } =>
+        contains(haystack: bytes, needle: "damaged bundle") && contains(haystack: bytes, needle: "/private/stage")
+          && match refused { CliWirePrintable { bytes: _, exit: original } => exit == original  _ => false }
       _ => false
     }
 }
@@ -838,6 +867,7 @@ fn run_remote_build_serve_front_door_witness() -> ProcessExit {
     check_or_name(name: "the_probe_entry_imports_none_of_the_request_path", held: the_probe_entry_imports_none_of_the_request_path()),
     check_or_name(name: "the_ready_probe_lists_what_the_checkout_retains_and_the_client_reads_it_back", held: the_ready_probe_lists_what_the_checkout_retains_and_the_client_reads_it_back()),
     check_or_name(name: "a_listing_the_door_cannot_read_is_not_ready", held: a_listing_the_door_cannot_read_is_not_ready()),
+    check_or_name(name: "the_legacy_door_holds_the_payload_to_its_ceiling", held: the_legacy_door_holds_the_payload_to_its_ceiling()),
     check_or_name(name: "the_door_holds_the_payload_to_its_ceiling", held: the_door_holds_the_payload_to_its_ceiling()),
     check_or_name(name: "the_declared_ceiling_holds_the_measured_full_bundle", held: the_declared_ceiling_holds_the_measured_full_bundle()),
     check_or_name(name: "the_request_entry_never_mints_ready", held: the_request_entry_never_mints_ready()),

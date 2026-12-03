@@ -67,3 +67,425 @@ pub fn gunbc_file_write_create_new(
 pub fn gunbc_file_link_create_new(source_path: &str, file_path: &str) -> std::io::Result<()> {
     std::fs::hard_link(source_path, file_path)
 }
+
+pub fn gunbc_stage_stdin(
+    path: &str,
+    limit: i64,
+    mut reader: impl std::io::Read,
+) -> std::io::Result<Option<i64>> {
+    use std::io::Read;
+
+    let limit = u64::try_from(limit).map_err(|_| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, "negative byte limit")
+    })?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut stage = options.open(path)?;
+    // The caller owns a private staging directory. Only a complete reading grants the file
+    // to the consumer. An occupied path was refused above and can never be unlinked here.
+    let received = (|| {
+        let bytes = std::io::copy(&mut (&mut reader).take(limit), &mut stage)?;
+        let mut extra = [0u8; 1];
+        if bytes == limit {
+            loop {
+                match reader.read(&mut extra) {
+                    Ok(0) => break,
+                    Ok(_) => return Ok(None),
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        Ok(Some(bytes as i64))
+    })();
+    drop(stage);
+    if !matches!(received, Ok(Some(_))) {
+        if let Err(error) = std::fs::remove_file(path) {
+            // A cleanup failure can accompany either a limit refusal or a read error.
+            // The receiver still needs the original result to classify the request.
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "could not remove incomplete stdin stage {}: {}",
+                path,
+                error
+            );
+        }
+    }
+    received
+}
+
+// Bound every wait, including the EOF lookahead when exactly the limit arrived. Convert
+// the caller's absolute host deadline once so wall-clock changes cannot extend a read.
+pub fn gunbc_stage_process_stdin(
+    path: &str,
+    limit: i64,
+    deadline_epoch_s: i64,
+) -> std::io::Result<Option<i64>> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::io::{Error, ErrorKind, Read};
+        use std::os::fd::{AsFd, AsRawFd};
+        use std::time::{Duration, Instant, SystemTime};
+
+        #[repr(C)]
+        struct PollFd {
+            fd: i32,
+            events: i16,
+            revents: i16,
+        }
+        unsafe extern "C" {
+            fn poll(fds: *mut PollFd, count: usize, timeout_ms: i32) -> i32;
+        }
+        struct DeadlineInput {
+            file: std::fs::File,
+            deadline: Instant,
+        }
+        impl Read for DeadlineInput {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                loop {
+                    let remaining = self.deadline.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        return Err(Error::new(
+                            ErrorKind::TimedOut,
+                            "stdin staging deadline expired",
+                        ));
+                    }
+                    let millis = remaining
+                        .as_nanos()
+                        .div_ceil(1_000_000)
+                        .min(i32::MAX as u128) as i32;
+                    let mut descriptor = PollFd {
+                        fd: self.file.as_raw_fd(),
+                        events: 1,
+                        revents: 0,
+                    };
+                    // poll(2), one valid descriptor. HUP and ERR also wake the reader so
+                    // a peer that closes after a partial write yields its actual EOF.
+                    let ready = unsafe { poll(&mut descriptor, 1, millis) };
+                    if ready > 0 {
+                        return self.file.read(buf);
+                    }
+                    if ready < 0 {
+                        let error = Error::last_os_error();
+                        if error.kind() != ErrorKind::Interrupted {
+                            return Err(error);
+                        }
+                    }
+                }
+            }
+        }
+        let deadline = u64::try_from(deadline_epoch_s)
+            .ok()
+            .and_then(|seconds| SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(seconds)))
+            .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "invalid stdin staging deadline"))?;
+        let remaining = deadline
+            .duration_since(SystemTime::now())
+            .unwrap_or_default();
+        let deadline = Instant::now().checked_add(remaining).ok_or_else(|| {
+            Error::new(
+                ErrorKind::InvalidInput,
+                "stdin staging deadline out of range",
+            )
+        })?;
+        let file = std::fs::File::from(std::io::stdin().as_fd().try_clone_to_owned()?);
+        gunbc_stage_stdin(path, limit, DeadlineInput { file, deadline })
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (path, limit, deadline_epoch_s);
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "deadline-bounded stdin staging requires Linux",
+        ))
+    }
+}
+
+// A process can die at any byte of an input or while a child is using it. The owner locks a private
+// reservation. A consumer gets a separate shared lock on the actual file installed
+// as stdin. Both locks follow open file descriptions and expire with their owners.
+#[cfg(target_os = "linux")]
+mod gunbc_process_stages {
+    use std::collections::HashMap;
+    use std::fs::{self, File};
+    use std::io::{Error, ErrorKind, Result, Write};
+    use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt};
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, OnceLock};
+
+    static ACTIVE: OnceLock<Mutex<HashMap<PathBuf, File>>> = OnceLock::new();
+    unsafe extern "C" {
+        fn geteuid() -> u32;
+    }
+
+    fn private_dir(path: &Path, uid: u32) -> Result<()> {
+        let m = fs::symlink_metadata(path)?;
+        if !m.is_dir() || m.uid() != uid || m.mode() & 0o7777 != 0o700 {
+            return Err(Error::new(
+                ErrorKind::PermissionDenied,
+                "unexpected staging directory owner or mode",
+            ));
+        }
+        Ok(())
+    }
+
+    // The reservation precedes mkdir. Its identity is written before the path is
+    // given to a producer. A replaced directory or an unrelated mount can never
+    // supply the recorded inode. No recursive removal crosses a child mount.
+    fn cleanup_reserved(stage: &Path, marker: &File) -> Result<bool> {
+        let size = marker.metadata()?.len();
+        if size > 48 {
+            return Ok(false);
+        }
+        match fs::symlink_metadata(stage) {
+            Ok(m) if m.is_dir() => {
+                if size == 0 {
+                    // An owner killed between mkdir and recording its identity
+                    // could not have published the path or written a payload.
+                    match fs::remove_dir(stage) {
+                        Ok(()) => (),
+                        Err(e) if e.kind() == ErrorKind::DirectoryNotEmpty => return Ok(false),
+                        Err(e) => return Err(e),
+                    }
+                } else {
+                    let expected = format!("{}:{}\n", m.dev(), m.ino());
+                    let mut identity = [0u8; 48];
+                    let n = marker.read_at(&mut identity, 0)?;
+                    if n as u64 != size
+                        || &identity[..n] != expected.as_bytes()
+                        || has_reader(stage)?
+                    {
+                        return Ok(false);
+                    }
+                    for item in fs::read_dir(stage)? {
+                        fs::remove_file(item?.path())?;
+                    }
+                    fs::remove_dir(stage)?;
+                }
+            }
+            Ok(_) => return Ok(false),
+            Err(e) if e.kind() == ErrorKind::NotFound => (),
+            Err(e) => return Err(e),
+        }
+        fs::remove_file(stage.with_extension("owner"))?;
+        Ok(true)
+    }
+
+    fn slot_name(name: &std::ffi::OsStr) -> bool {
+        let Some((pid, serial)) = name
+            .to_str()
+            .and_then(|n| n.strip_prefix("stage-"))
+            .and_then(|n| n.split_once('-'))
+        else {
+            return false;
+        };
+        pid.parse::<u32>().is_ok() && serial.parse::<u64>().is_ok()
+    }
+
+    fn has_reader(stage: &Path) -> Result<bool> {
+        let entries = match fs::read_dir(stage) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(e),
+        };
+        for entry in entries {
+            let entry = entry?;
+            if entry.file_type()?.is_file() {
+                match File::open(entry.path())?.try_lock() {
+                    Ok(()) => (),
+                    Err(std::fs::TryLockError::WouldBlock) => return Ok(true),
+                    Err(std::fs::TryLockError::Error(e)) => return Err(e),
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    pub(super) fn open_input(path: &Path) -> Result<File> {
+        let active = ACTIVE
+            .get_or_init(Default::default)
+            .lock()
+            .map_err(|_| Error::other("stage owner table poisoned"))?;
+        if !path
+            .parent()
+            .is_some_and(|stage| active.contains_key(stage))
+        {
+            drop(active);
+            return File::open(path);
+        }
+        let file = File::open(path)?;
+        file.try_lock_shared().map_err(std::io::Error::from)?;
+        Ok(file)
+    }
+
+    fn reap(root: &Path, uid: u32) -> Result<()> {
+        for item in fs::read_dir(root)? {
+            let item = item?;
+            let marker = item.path();
+            if marker.extension() != Some(std::ffi::OsStr::new("owner")) {
+                continue;
+            }
+            let stage = marker.with_extension("");
+            if !stage.file_name().is_some_and(slot_name) {
+                continue;
+            }
+            let m = fs::symlink_metadata(&marker)?;
+            if !m.is_file() || m.uid() != uid || m.mode() & 0o7777 != 0o600 || m.nlink() != 1 {
+                continue;
+            }
+            let lock = File::open(marker)?;
+            match lock.try_lock() {
+                Ok(()) => {
+                    cleanup_reserved(&stage, &lock)?;
+                }
+                Err(std::fs::TryLockError::WouldBlock) => (),
+                Err(std::fs::TryLockError::Error(e)) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn acquire(pool: &str) -> Result<String> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SERIAL: AtomicU64 = AtomicU64::new(0);
+        if pool.is_empty() || !pool.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                "invalid staging pool name",
+            ));
+        }
+        let uid = unsafe { geteuid() };
+        let tmp = std::env::temp_dir().canonicalize()?;
+        let parent = fs::metadata(&tmp)?;
+        if (parent.uid() != 0 && parent.uid() != uid)
+            || (parent.mode() & 0o022 != 0 && parent.mode() & 0o1000 == 0)
+        {
+            return Err(Error::new(
+                ErrorKind::PermissionDenied,
+                "unsafe staging parent",
+            ));
+        }
+        let root = tmp.join(format!("{pool}-{uid}"));
+        let mut builder = fs::DirBuilder::new();
+        builder.mode(0o700);
+        match builder.create(&root) {
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
+            result => result?,
+        }
+        private_dir(&root, uid)?;
+        let gate = File::open(&root)?;
+        gate.lock()?;
+        reap(&root, uid)?;
+        loop {
+            let name = format!(
+                "stage-{}-{}",
+                std::process::id(),
+                SERIAL.fetch_add(1, Ordering::Relaxed)
+            );
+            let stage = root.join(name);
+            let path = stage
+                .to_str()
+                .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "staging path is not UTF-8"))?
+                .to_owned();
+            // Reserve an absent name under the root gate. An interrupted allocation
+            // has an attributable marker even if the owner died before mkdir. A
+            // directory with no reservation is never eligible for recovery.
+            match fs::symlink_metadata(&stage) {
+                Ok(_) => continue,
+                Err(e) if e.kind() == ErrorKind::NotFound => (),
+                Err(e) => return Err(e),
+            }
+            let mut marker = match File::options()
+                .write(true)
+                .read(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(stage.with_extension("owner"))
+            {
+                Ok(file) => file,
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            };
+            marker.lock()?;
+            builder.create(&stage)?;
+            let owned = fs::metadata(&stage)?;
+            writeln!(marker, "{}:{}", owned.dev(), owned.ino())?;
+            drop(gate);
+            ACTIVE
+                .get_or_init(Default::default)
+                .lock()
+                .map_err(|_| Error::other("stage owner table poisoned"))?
+                .insert(stage, marker);
+            return Ok(path);
+        }
+    }
+
+    pub(super) fn release(path: &str) -> Result<()> {
+        let stage = Path::new(path);
+        let mut active = ACTIVE
+            .get_or_init(Default::default)
+            .lock()
+            .map_err(|_| Error::other("stage owner table poisoned"))?;
+        let Some(marker) = active.get(stage) else {
+            return Err(Error::new(
+                ErrorKind::PermissionDenied,
+                "stage is not owned by this process",
+            ));
+        };
+        let gate = File::open(
+            stage
+                .parent()
+                .ok_or_else(|| Error::other("missing stage parent"))?,
+        )?;
+        gate.lock()?;
+        // Relinquish the process reference even when a borrower remains or an
+        // unlink fails. A later allocation can retry from this reservation.
+        let result = match cleanup_reserved(stage, marker) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(Error::new(
+                ErrorKind::WouldBlock,
+                "stage is still borrowed or its identity changed",
+            )),
+            Err(error) => Err(error),
+        };
+        active.remove(stage);
+        result
+    }
+}
+
+pub fn gunbc_process_stage(path: &str, allocate: bool) -> std::io::Result<String> {
+    #[cfg(target_os = "linux")]
+    {
+        if allocate {
+            gunbc_process_stages::acquire(path)
+        } else {
+            gunbc_process_stages::release(path).map(|()| String::new())
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (path, allocate);
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "process-owned staging requires Linux",
+        ))
+    }
+}
+
+// The kernel releases the borrowing reference when the child closes its stdin. A
+// command using an ordinary input file and an unrelated descendant inherit no lease.
+pub fn gunbc_open_child_stdin(path: impl AsRef<std::path::Path>) -> std::io::Result<std::fs::File> {
+    #[cfg(target_os = "linux")]
+    {
+        gunbc_process_stages::open_input(path.as_ref())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        std::fs::File::open(path)
+    }
+}

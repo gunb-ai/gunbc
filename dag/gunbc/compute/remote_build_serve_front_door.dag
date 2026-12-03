@@ -5,21 +5,23 @@ import std.algebra { trim }
 import std.nat { nat_to_decimal_string }
 import std.optional { Present, Absent }
 import std.process { ExitSuccess, ExitFailure }
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
+import gunbc.cli_wire { CliWireResponse, CliWirePrintable, CliWireUnprintable }
 import gunbc.output_policy { OutcomeIsData }
 import extdeps.shell
 import extdeps.gunbc
+import extdeps.transports.shell { ShellExited, ShellSpawnRefused }
 import product.host_identity { HostIdentity }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_serving }
 import gunbc.compute.remote_build_wire {
   RemoteBuildServeEnding, ServeReady, ServeRequestRefused, ServeHostCannotServe, ServeHostFull,
   ServeServed, ServeWorkEndedUnsuccessfully, ServeWorkInFlight,
-  remote_build_protocol_word, remote_build_leg_is_probe, remote_build_serve_answer,
+  remote_build_leg_is_probe, remote_build_serve_answer,
   remote_build_ending_of_answer,
-  RemoteBuildHandOff, remote_build_serve_hand_off, remote_build_ssh_command_variable,
+  remote_build_payload_stage_pool, RemoteBuildHandOff, remote_build_serve_hand_off, remote_build_staged_hand_off_arguments, remote_build_ssh_command_variable,
   remote_build_capacity_body, remote_build_capacity_retry_floor,
   remote_build_retained_snapshot_namespace, remote_build_held_snapshot_lines, remote_build_request_payload_byte_limit,
-  remote_build_request_payload_path,
+  remote_build_raw_payload_capability, remote_build_request_envelope,
+  remote_build_request_payload_path, RemoteBuildLegacyEnvelope, RemoteBuildRawEnvelope, RemoteBuildEnvelopeRefused, remote_build_wall_of_arguments, remote_build_start_by,
 }
 import extdeps.git.bundle { git_for_each_ref_commit_tree_args }
 import extdeps.clock { clock_unix_millis_read, epoch_secs_of_millis, ClockUnixMillisObserved, ClockUnixMillisRefused }
@@ -38,7 +40,7 @@ import gunbc.compute.host_capacity {
   HostCapacityPool, ComputeBuildPool,
 }
 import extdeps.filesystem.filesystem_io {
-  Filesystem, FilesystemReadOutcome, FilesystemReadSucceeded, FilesystemReadRefused, filesystem_read_outcome,
+  Filesystem, FilesystemReadOutcome, FilesystemReadSucceeded, FilesystemReadRefused, filesystem_read_outcome, filesystem_stage_stdin, FilesystemStdinStage, StdinStaged, StdinDeadlineExceeded, StdinLimitExceeded, StdinStageFailed,
   filesystem_exact_read, FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized,
 }
 import gunbc.compute.remote_build_admission_hold { remote_build_admission_hold_path, admission_hold_of_text, AdmissionHoldActive, AdmissionHoldLapsed, AdmissionHoldUnreadable }
@@ -164,7 +166,7 @@ fn remote_build_serve_front_door_turn(
       Present { value: raw } =>
         if remote_build_leg_is_probe(raw: raw) {
           remote_build_serve_front_door_probe_answer(host: host, principal: principal, ask_held: ask_held)
-        } else if !starts_with(s: trim(s: raw), prefix: remote_build_protocol_word as String) {
+        } else if remote_build_request_envelope(command: raw) == (RemoteBuildEnvelopeRefused) {
           // Words that do not even name the contract never reach the build binary. The client sends
           // the protocol word first (gunbc.compute.remote_build remote_build_request_words); anything
           // else is somebody else's command, and the refusal is the request's own fault, which is
@@ -254,7 +256,7 @@ fn remote_build_serve_front_door_probe_answer(host: String, principal: RemoteBui
           // the snapshot refs its checkout retains, one line each (gunbc.compute.remote_build_wire
           // remote_build_held_snapshot_lines). It names no instance, capacity home or ledger: it read
           // none of them.
-          detail: join(concat([concat("remote-build: the front door is ready on ", host)], remote_build_held_snapshot_lines(listing: listing)), "\n"),
+          detail: join(concat([concat("remote-build: the front door is ready on ", host), remote_build_raw_payload_capability()], remote_build_held_snapshot_lines(listing: listing)), "\n"),
         }
       }
   }
@@ -380,48 +382,108 @@ fn remote_build_serve_front_door_ledger_admission(host: String) -> RemoteBuildDo
 
 // ── THE REQUEST PAYLOAD ─────────────────────────────────────────────────────────────────────────────
 //
-// THE SSH CHANNEL'S STDIN IS THE REQUEST'S PAYLOAD, AND ONLY THIS PROCESS HOLDS IT. sshd connects the
-// forced command's stdin to the channel; every child this door starts gets the stdin its operation
-// declares and no other. So the door reads its own stdin once, after admission and only for a hand-off
-// (a probe never reads it), and hands the bytes to the serving entry as that child's declared stdin
-// (extdeps.gunbc WitnessBin.RunWithStdin). The door never interprets the payload: whether it is a bundle,
-// and whether that bundle is the commit the words name, is the serving entry's question
-// (gunbc.compute.remote_build_serve). A request that carries none arrives here as the empty string.
-//
-// THE READ IS /dev/stdin THROUGH Filesystem.Read, WHICH READS TO END OF FILE AND REQUIRES TEXT. The seed
-// has no bounded read, so the ceiling is applied to what was read: above it the door refuses and hands
-// nothing on. That bounds what crosses to the child; it does not bound this process's own peak, which is
-// one copy of the payload String plus the child's stdin buffer (about 2 x 71 MB for the measured full
-// corpus bundle), held under the forced command's own memory scope. A text payload is the base64 of a
-// bundle, a measured 1.33x inflation, because a declared stdin is a String. Both costs are recorded as
-// gunbc.integration_concern.remote_build_payload_crosses_as_whole_text.
-type RemoteBuildDoorPayload
-  = DoorPayloadAdmitted { payload: String }
-  | DoorPayloadRefused { ending: RemoteBuildServeEnding, detail: String }
+type RemoteBuildDoorLegacyPayload
+  = DoorLegacyPayloadAdmitted { payload: String }
+  | DoorLegacyPayloadRefused { ending: RemoteBuildServeEnding, detail: String }
 
 // THE PURE ADMISSION OF A READ PAYLOAD, against the ceiling it is given (the door gives it
 // remote_build_request_payload_byte_limit; a witness gives it a small one rather than build a 128 MiB string). An unreadable stdin is the host failing to read its own channel,
 // so the walk moves on; a payload above the declared ceiling is the request's own fault, and every host
 // would refuse the same bytes, so it is final.
-fn remote_build_front_door_payload_admission(read: FilesystemReadOutcome, limit: Int) -> RemoteBuildDoorPayload {
+fn remote_build_front_door_legacy_payload_admission(read: FilesystemReadOutcome, limit: Int) -> RemoteBuildDoorLegacyPayload {
   match read {
     FilesystemReadRefused { error } =>
-      DoorPayloadRefused { ending: ServeHostCannotServe, detail: concat("remote-build: the front door cannot read the request payload on its stdin: ", error) }
+      DoorLegacyPayloadRefused { ending: ServeHostCannotServe, detail: concat("remote-build: the front door cannot read the request payload on its stdin: ", error) }
     FilesystemReadSucceeded { content } =>
       if nat_to_int(n: content.length()) > limit {
-        DoorPayloadRefused {
+        DoorLegacyPayloadRefused {
           ending: ServeRequestRefused,
           detail: join(["remote-build: the request payload is ", nat_to_decimal_string(value: content.length()), " bytes, above the declared ceiling of ", int_to_decimal_string(value: limit), " bytes"], ""),
         }
       } else {
-        DoorPayloadAdmitted { payload: content }
+        DoorLegacyPayloadAdmitted { payload: content }
       }
   }
 }
 
-fn remote_build_front_door_read_payload() -> RemoteBuildDoorPayload {
+fn remote_build_front_door_read_legacy_payload() -> RemoteBuildDoorLegacyPayload {
   let read = Filesystem.Read(path: remote_build_request_payload_path)
-  remote_build_front_door_payload_admission(read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error), limit: remote_build_request_payload_byte_limit)
+  remote_build_front_door_legacy_payload_admission(read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error), limit: remote_build_request_payload_byte_limit)
+}
+
+fn remote_build_front_door_legacy_hand_off(hand_off: RemoteBuildHandOff) -> CliWireResponse {
+  match remote_build_front_door_read_legacy_payload() {
+    DoorLegacyPayloadRefused { ending, detail } => remote_build_serve_answer(ending: ending, text: detail)
+    DoorLegacyPayloadAdmitted { payload } => {
+      let child = gunbc.WitnessBin.RunWithStdin(
+        workdir: hand_off.workdir as FilePath, bin_path: hand_off.program as FilePath,
+        args: hand_off.arguments, stdin_payload: payload, expect: OutcomeIsData,
+      )
+      remote_build_serving_child_answer(code: child.exit_code, stdout: child.stdout, stderr: child.stderr)
+    }
+  }
+}
+
+// Admit raw length before starting work. StageStdin reads at most the limit and one excess byte.
+type RemoteBuildDoorPayload
+  = DoorPayloadAdmitted
+  | DoorPayloadRefused { ending: RemoteBuildServeEnding, detail: String }
+
+fn remote_build_front_door_payload_admission(stage: FilesystemStdinStage, required: Int?) -> RemoteBuildDoorPayload {
+  match stage {
+    StdinDeadlineExceeded => DoorPayloadRefused {
+      ending: ServeHostFull,
+      detail: remote_build_capacity_body(retry_after: remote_build_capacity_retry_floor,
+        detail: "remote-build: the pre-seat deadline expired while receiving the payload; no seat is taken"),
+    }
+    StdinLimitExceeded => DoorPayloadRefused { ending: ServeRequestRefused, detail: "remote-build: the payload exceeds its declared byte limit" }
+    StdinStageFailed { error } => DoorPayloadRefused { ending: ServeHostCannotServe, detail: concat("remote-build: cannot stage the input: ", error) }
+    StdinStaged { byte_count } => match required {
+      Present { value: n } => if byte_count == n { DoorPayloadAdmitted } else {
+        DoorPayloadRefused { ending: ServeRequestRefused, detail: "remote-build: the payload ended before its declared byte count" }
+      }
+      Absent => DoorPayloadAdmitted
+    }
+  }
+}
+
+fn remote_build_front_door_read_payload(hand_off: RemoteBuildHandOff, command: String, deadline_epoch_s: Int?) -> CliWireResponse {
+  match remote_build_request_envelope(command: command) {
+    RemoteBuildLegacyEnvelope { request: _ } => remote_build_front_door_legacy_hand_off(hand_off: hand_off)
+    RemoteBuildEnvelopeRefused => remote_build_serve_answer(ending: ServeRequestRefused, text: "remote-build: invalid payload envelope")
+    RemoteBuildRawEnvelope { request: _, byte_count } => match deadline_epoch_s {
+      Present { value: deadline } => remote_build_front_door_receive_raw(hand_off: hand_off, limit: byte_count, deadline_epoch_s: deadline)
+      Absent => remote_build_serve_answer(ending: ServeHostCannotServe, text: "remote-build: invalid host pre-seat deadline")
+    }
+  }
+}
+
+fn remote_build_front_door_receive_raw(hand_off: RemoteBuildHandOff, limit: Int, deadline_epoch_s: Int) -> CliWireResponse {
+  let dir = Filesystem.AcquireProcessStage(pool: remote_build_payload_stage_pool)
+  let root = dir.directory
+  if !dir.success || root == "" {
+    return remote_build_serve_answer(ending: ServeHostCannotServe, text: concat("remote-build: cannot allocate private payload staging: ", dir.error))
+  }
+  let path = concat(root, "/request")
+  let staged = filesystem_stage_stdin(path: path as FilePath, limit: limit, deadline_epoch_s: deadline_epoch_s)
+  let answer = match remote_build_front_door_payload_admission(stage: staged, required: Present { value: limit }) {
+    DoorPayloadRefused { ending, detail } => remote_build_serve_answer(ending: ending, text: detail)
+    DoorPayloadAdmitted => remote_build_serve_front_door_hand_off(hand_off: hand_off, path: path)
+  }
+  let cleanup = Filesystem.ReleaseProcessStage(directory: root as FilePath)
+  remote_build_front_door_settle_stage(answer: answer, root: root, removed: cleanup.success)
+}
+
+fn remote_build_front_door_settle_stage(answer: CliWireResponse, root: String, removed: Bool) -> CliWireResponse {
+  if removed { return answer }
+  // The failed Remove operation reports its path on the host. Preserve machine-readable receipts
+  // byte-for-byte. Other printable answers can carry a diagnostic without changing their outcome.
+  match answer {
+    CliWirePrintable { bytes, exit } => if remote_build_answer_body_is_a_receipt(stdout: bytes) { answer } else {
+      CliWirePrintable { bytes: join([bytes, "\nremote-build: could not remove payload staging ", root, "\n"], ""), exit: exit }
+    }
+    CliWireUnprintable { cause: _ } => answer
+  }
 }
 
 // ── THE ENTRY SSHD RUNS ─────────────────────────────────────────────────────────────────────────────
@@ -442,40 +504,56 @@ fn remote_build_serve_front_door_cli(host: String, serve_binary: String, repo_ro
   match clock_unix_millis_read() {
     ClockUnixMillisRefused { detail } =>
       remote_build_serve_answer(ending: ServeHostCannotServe, text: concat("remote-build: the front door cannot read its clock to bound the request: ", detail))
-    ClockUnixMillisObserved { millis: accepted } =>
+    ClockUnixMillisObserved { millis: accepted } => {
+      let accepted_at = int_to_decimal_string(value: epoch_secs_of_millis(millis: accepted))
+      let command = shell.Env.Get(name: remote_build_ssh_command_variable).value
       match remote_build_serve_front_door_turn(
         host: host,
         serve_binary: serve_binary,
         repo_root: repo_root,
         leg_ceiling: leg_ceiling,
-        accept_instant: int_to_decimal_string(value: epoch_secs_of_millis(millis: accepted)),
-        raw_command: shell.Env.Get(name: remote_build_ssh_command_variable).value,
+        accept_instant: accepted_at,
+        raw_command: command,
         principal: remote_build_serve_probe_principal(),
         ask_admission: h => remote_build_serve_front_door_admission(host: h),
         ask_held: h => remote_build_serve_front_door_held(host: h, repo_root: repo_root),
       ) {
         FrontDoorAnswer { ending, detail } => remote_build_serve_answer(ending: ending, text: detail)
         FrontDoorHandOffToChild { hand_off } =>
-          match remote_build_front_door_read_payload() {
-            DoorPayloadRefused { ending, detail } => remote_build_serve_answer(ending: ending, text: detail)
-            DoorPayloadAdmitted { payload } => remote_build_serve_front_door_hand_off(hand_off: hand_off, payload: payload)
+          match command {
+            Present { value: raw } => {
+              let deadline = match remote_build_wall_of_arguments(leg_ceiling: leg_ceiling, accept_instant: accepted_at) {
+                Present { value: wall } => Present { value: remote_build_start_by(wall: wall) as Int }
+                Absent => none
+              }
+              remote_build_front_door_read_payload(hand_off: hand_off, command: raw, deadline_epoch_s: deadline)
+            }
+            Absent => remote_build_serve_answer(ending: ServeRequestRefused, text: "remote-build: missing request")
           }
       }
+    }
   }
 }
 
 // RUN THE SERVING ENTRY AND GET OUT OF THE WAY. The child's stdout is the answer; its exit code is
 // this process's exit code; its stderr travels only where it is evidence (see the note above).
-fn remote_build_serve_front_door_hand_off(hand_off: RemoteBuildHandOff, payload: String) -> CliWireResponse {
-  let child = gunbc.WitnessBin.RunWithStdin(
+fn remote_build_serve_front_door_hand_off(hand_off: RemoteBuildHandOff, path: String) -> CliWireResponse {
+  let child = gunbc.WitnessBin.RunFromFile(
     workdir: hand_off.workdir as FilePath,
     bin_path: hand_off.program as FilePath,
-    args: hand_off.arguments,
-    stdin_payload: payload,
+    args: remote_build_staged_hand_off_arguments(hand_off: hand_off, path: path),
+    input_file: path as FilePath,
     expect: OutcomeIsData,
   )
-  let code = child.exit_code
-  let receipts = remote_build_answer_body_is_a_receipt(stdout: child.stdout)
+  match child.outcome {
+    ShellSpawnRefused { program, cause } => remote_build_serve_answer(ending: ServeHostCannotServe,
+      text: join(["remote-build: could not start ", program as String, ": ", cause as String], ""))
+    ShellExited => remote_build_serving_child_answer(code: child.exit_code, stdout: child.stdout, stderr: child.stderr)
+  }
+}
+
+fn remote_build_serving_child_answer(code: Int, stdout: String, stderr: String) -> CliWireResponse {
+  let receipts = remote_build_answer_body_is_a_receipt(stdout: stdout)
   // WHEN THE CHILD DIES WITHOUT ANSWERING, THE DOOR RECORDS THE SLICE'S OWN ACCOUNT. A child that
   // exits with no header and a non-zero code gave the client nothing and left the host with no
   // account either -- which is how an in-slice OOM stayed invisible across two proof runs. The
@@ -484,16 +562,16 @@ fn remote_build_serve_front_door_hand_off(hand_off: RemoteBuildHandOff, payload:
   // and prepends it as evidence, not verdict:
   // the numbers say what the cgroup saw; naming the cause stays the observer's job. A read that
   // cannot be made says so; it never blocks the answer the child did produce.
-  let headerless = match remote_build_ending_of_answer(stdout: child.stdout) { Absent => true  Present { value: _ } => false }
+  let headerless = match remote_build_ending_of_answer(stdout: stdout) { Absent => true  Present { value: _ } => false }
   let diagnostic = if code == 0 || !headerless {
     ""
   } else {
     concat(remote_build_serve_front_door_slice_diagnostic(unit: serving_child_slice_unit_name), "\n")
   }
-  let bytes = if receipts || child.stderr == "" {
-    concat(diagnostic, child.stdout)
+  let bytes = if receipts || stderr == "" {
+    concat(diagnostic, stdout)
   } else {
-    join([concat(diagnostic, child.stdout), child.stderr], "\n")
+    join([concat(diagnostic, stdout), stderr], "\n")
   }
   CliWirePrintable {
     bytes: bytes,

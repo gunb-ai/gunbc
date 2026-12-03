@@ -3,6 +3,7 @@ module extdeps.gunbc
 import std.types { FilePath, Unit }
 import std.shell_stream_capture { WitnessStderrCapturePolicy, BoundedTail }
 import std.measure { byte_size }
+import extdeps.transports.shell { ShellOutcome }
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 import extdeps.uri { Uri, Https }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
@@ -129,10 +130,37 @@ service gunbc.WitnessBin {
     }
   }
 
-  // Run with a payload on the child's stdin: the same argv as Run, plus a declared stdin. Run's child gets
-  // an empty stdin, and a parent that has to hand its own input on (the remote-build front door, which
-  // receives the request payload on the ssh channel and hands the request to the serving entry) has no
-  // other channel. The payload is text, as every declared stdin is.
+  // The parent opens the staged file before spawn and the child inherits its descriptor.
+  operation RunFromFile {
+    requires opaque
+    input {
+      workdir: FilePath
+      bin_path: FilePath
+      args: List<String> = []
+      input_file: FilePath
+      stderr_capture: WitnessStderrCapturePolicy = BoundedTail { bytes: byte_size(count: 16384) }
+    }
+    output {
+      outcome: ShellOutcome
+      success: Bool from "exit_success"
+      exit_code: Int from "exit_code"
+      stdout: String from "stdout"
+      stderr: String from "stderr"
+      stderr_truncated: Bool from "stderr_truncated"
+      stderr_total_bytes: Int from "stderr_total_bytes"
+      stderr_retained_bytes: Int from "stderr_retained_bytes"
+    }
+    transport shell {
+      argv: ["env", "-C", "{workdir}", "{bin_path}", args]
+      stdin_file: input_file
+    }
+    exit {
+      0 => Unit
+      nonzero => String "Witness binary exited nonzero"
+    }
+  }
+
+  // Legacy text requests cross to the serving child on its declared stdin.
   operation RunWithStdin {
     requires opaque
     input {
