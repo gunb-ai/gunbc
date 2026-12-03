@@ -37,11 +37,13 @@ test fn a_trailing_delimiter_yields_a_trailing_empty_segment_holds() -> Bool {
   join(text_split(s: "a.", delimiter: "."), "|") == "a|"
 }
 
-// THE EMPTY DELIMITER IS THE PRESERVED HOST BEHAVIOUR (Rust str::split on "" cuts between scalars), not a
-// refusal -- the arm keeps the ambient builtin's defined semantics exactly, as the substring/char_at arms
-// keep theirs; this case pins that preserved behaviour so a later cut cannot silently change it.
+// THE EMPTY DELIMITER IS THE PRESERVED HOST BEHAVIOUR (Rust str::split on "" cuts at EVERY boundary, so
+// it emits a leading AND a trailing empty segment: "abc" -> ["", "a", "b", "c", ""]), not a refusal -- the
+// arm keeps the ambient builtin's defined semantics exactly, as the substring/char_at arms keep theirs;
+// this case pins that preserved behaviour so a later cut cannot silently change it.
 test fn the_empty_delimiter_splits_between_scalars_holds() -> Bool {
-  join(text_split(s: "abc", delimiter: ""), "|") == "a|b|c"
+  join(text_split(s: "abc", delimiter: ""), "|") == "|a|b|c|"
+    && join(text_split(s: "", delimiter: ""), "|") == "|"
 }
 
 test fn an_astral_delimiter_is_one_scalar_never_bytes_holds() -> Bool {
