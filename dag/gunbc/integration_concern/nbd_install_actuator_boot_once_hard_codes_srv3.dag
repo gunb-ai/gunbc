@@ -19,7 +19,7 @@ data nbd_install_actuator_boot_once_hard_codes_srv3: IntegrationConcern = Integr
       decl_ref(module_path: "gunbc.provisioning.provisioning_arm", decl_name: "provisioning_arm_derive"),
     ],
   },
-  question: "Which executing controller route can complete the target-bound one-shot boot requested by the install plan and establish its readback before power?",
+  question: "Which controller observation identifies the mounted NBD image and its install attempt before a separately authorized reset?",
   sightings: FreeSemigroup {
     head: ConcernSighting {
       revision: nbd_boot_once_sighting_revision,
@@ -49,10 +49,27 @@ data nbd_install_actuator_boot_once_hard_codes_srv3: IntegrationConcern = Integr
         ],
       },
       account: "All 15 NBD install claims held. With the recipient checks removed and the session, port and path comparison bypassed, exactly these three assertions failed. The other 12 held. Both runs observed every claim. The handoff still withholds reset pending a same-controller, same-attempt boot readback.",
+    }, ConcernSighting {
+      revision: "6d857fa84ed578ae834c816e77ba6d4976cb143d" as CommitSha,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "test.claim.nbd_boot_controller_wet_witness", decl_name: "controller_and_attempt_bind_the_real_install_boot_readback") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "gunbc.nbd_proxy_virtual_media_install", decl_name: "os_install_actuator_boot_step_reading") },
+          CitesDeclaration { declaration: decl_ref(module_path: "gunbc.provisioning.nbd_boot_readback", decl_name: "nbd_boot_readback_verdict") },
+        ],
+      },
+      account: "The install boot step's HTTPS PATCH and its subsequent GET used the same ComputerSystem on each of two loopback controllers. Twelve cases exercised controller, attempt, resource, device, persistence, mode, failed write and failed read. Removing the recipient comparison made the third case accept the other controller and the wet witness failed. A matching readback verifies only the override.",
+    }, ConcernSighting {
+      revision: "9d89d91b767c4d871f9e48bc5dc56e1021ec7806" as CommitSha,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.srv3.srv3_nbd_boot_override", decl_name: "srv3_nbd_boot_from_approval") },
+        tail: [CitesDeclaration { declaration: decl_ref(module_path: "test.claim.nbd_override_approval", decl_name: "override_approval_names_the_controller_system_attempt_and_image") }],
+      },
+      account: "The production command took an approval identifier and UTC deadline, then returned the fleet's unbound access refusal. Its subsequent write entry requires the committed controller row, scoped broker decision and shared install hold before acquiring the custodied account. The approval revision distinguishes system, account, image and intake attempt. No srv3 NBD controller write or reset grant was added.",
     }],
   },
   disposition: Triaged {
-    home: HomeUnresolved { question: "The install actuator carries the admitted subject, attempt, control and route into the pending boot. Which executing controller operation will supply the same-attempt post-set observation? The fleet roadmap owns this in boot-once-one-judgment and redfish-boot-once-live-route." },
+    home: HomeUnresolved { question: "The Redfish install actuator observes its own one-shot setting. The NBD session lease observes a service unit; the boot route has no controller observation identifying the mounted image for this attempt. Which fleet install authority can supply it alongside purpose-specific power consent?" },
     preserve: [
       PreservedObligation {
         holder: decl_ref(module_path: "gunbc.nbd_proxy_virtual_media_install", decl_name: "os_install_actuator_steps"),
@@ -60,6 +77,6 @@ data nbd_install_actuator_boot_once_hard_codes_srv3: IntegrationConcern = Integr
         statement: "the install actuator's other steps (nbd proxy serve, media insert, PXE staging, firmware) and their refusals are not the boot-once and must keep working when the boot-once step is generalized",
       },
     ],
-    next: climbs_when(capability: "An executing install boot route sets the requested one-shot setting and reads it back on the admitted controller within that attempt. Wrong host, wrong attempt, missing and mismatching readings refuse power. The IPMI route already reads its own parameter 5 before power; a Redfish route must supply its own post-set observation."),
+    next: climbs_when(capability: "The controller confirms the mounted NBD image identity for this install attempt. Its one-shot override still matches at handoff, and the operator has authorized power for this board, image and attempt. Missing media evidence or a refused power grant leaves reset unavailable."),
   },
 }

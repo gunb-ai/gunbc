@@ -12,7 +12,7 @@ import gunbc.boot_artifact_delivery { BootControlByFirmwareBootOrder, BootDelive
 import gunbc.fleet.fleet_boot_delivery_solution { srv3_boot_delivery_solution }
 import gunbc.fleet.fleet_intent { srv1_host }
 import gunbc.host.host_effect { Srv3NbdProxyServe }
-import gunbc.nbd_proxy_virtual_media_install { ActuatorArmNbdProxy, ActuatorBootDeliveryPlanIncoherent, OsInstallActuatorArm, os_install_actuator_plan_standing_for, ActuatorArmPxe, ActuatorBootOnce, ActuatorFirmwareUpdate, ActuatorNbdProxyServe, ActuatorPlanReady, ActuatorPlanRealized, ActuatorPlanRefused, ActuatorPlanUnrealized, ActuatorPxeNetworkBootStaging, ActuatorRedfishInsertMedia, ActuatorStepsUnrealized, ActuatorStepActuatorHostUnsatisfiable, ActuatorStepImageUnresolved, ActuatorStepReady, ActuatorStepRealizationAbsent, ActuatorStepRefused, OsInstallActuatorStep, ActuatorStepRealization, actuator_plan_realization, actuator_step_realization, actuator_step_realization_under, os_install_actuator_steps, srv3_nbd_proxy_export_dissolution_trigger, srv3_nbd_proxy_export_placeholder, srv3_os_install_actuator_plan_standing }
+import gunbc.nbd_proxy_virtual_media_install { ActuatorArmNbdProxy, ActuatorBootDeliveryPlanIncoherent, OsInstallActuatorArm, os_install_actuator_plan_standing_for, ActuatorArmPxe, ActuatorBootOnce, ActuatorFirmwareUpdate, ActuatorNbdProxyServe, ActuatorBootOverrideVerified, ActuatorPlanReady, ActuatorPlanRealized, ActuatorPlanRefused, ActuatorPlanUnrealized, ActuatorPxeNetworkBootStaging, ActuatorRedfishInsertMedia, ActuatorStepsUnrealized, ActuatorStepActuatorHostUnsatisfiable, ActuatorStepImageUnresolved, ActuatorStepReady, ActuatorStepRealizationAbsent, ActuatorStepRefused, OsInstallActuatorStep, ActuatorStepRealization, actuator_plan_realization, actuator_step_realization, actuator_step_realization_under, os_install_actuator_steps, srv3_nbd_proxy_export_dissolution_trigger, srv3_nbd_proxy_export_placeholder, srv3_os_install_actuator_plan_standing }
 import gunbc.os_install_actuator_selection { srv3_install_target_bmc_address, ActuatorSelected, ActuatorUnsatisfiable, OsInstallActuatorSelection, srv3_os_install_actuator_selection }
 import gunbc.provisioning.seeded_install_media_publish { SeededImageNotBuilt, SeededImageRecordDiverged, SeededImageRecordedImageAbsent, SeededImageResolution, SeededImageResolved, SeededImageUnobservable }
 import gunbc.srv3.srv3_seeded_install_media_artifact { srv3_seeded_install_media_input_for }
@@ -86,6 +86,7 @@ test fn srv3_actuator_plan_is_solve_driven_and_follows_the_refusal() -> Bool {
   match srv3_os_install_actuator_plan_standing(image: srv3_resolved_image_fixture) {
     ActuatorPlanRefused { cause: _ } => true
     ActuatorPlanReady { plan: _ } => false
+    ActuatorBootOverrideVerified {} => false
   }
 }
 
@@ -246,21 +247,15 @@ test fn nbd_proxy_placeholder_scaffolds_carry_dissolve_on_markers() -> Bool {
 test fn unrealized_actuator_steps_refuse_rather_than_reporting_absent() -> Bool {
   match actuator_step_realization(step: ActuatorRedfishInsertMedia, image: srv3_resolved_image_fixture) {
     ActuatorStepRefused { cause: ActuatorStepRealizationAbsent { step: _ } } => true
-    ActuatorStepRefused { cause: ActuatorStepActuatorHostUnsatisfiable { step: _, reason: _ } } => false
-    ActuatorStepRefused { cause: ActuatorStepImageUnresolved { step: _, reason: _ } } => false
-    ActuatorStepReady { intent: _ } => false
+    _ => false
   }
     && match actuator_step_realization(step: ActuatorPxeNetworkBootStaging, image: srv3_resolved_image_fixture) {
          ActuatorStepRefused { cause: ActuatorStepRealizationAbsent { step: _ } } => true
-         ActuatorStepRefused { cause: ActuatorStepActuatorHostUnsatisfiable { step: _, reason: _ } } => false
-         ActuatorStepRefused { cause: ActuatorStepImageUnresolved { step: _, reason: _ } } => false
-         ActuatorStepReady { intent: _ } => false
+         _ => false
        }
     && match actuator_step_realization(step: ActuatorFirmwareUpdate, image: srv3_resolved_image_fixture) {
          ActuatorStepRefused { cause: ActuatorStepRealizationAbsent { step: _ } } => true
-         ActuatorStepRefused { cause: ActuatorStepActuatorHostUnsatisfiable { step: _, reason: _ } } => false
-         ActuatorStepRefused { cause: ActuatorStepImageUnresolved { step: _, reason: _ } } => false
-         ActuatorStepReady { intent: _ } => false
+         _ => false
        }
 }
 

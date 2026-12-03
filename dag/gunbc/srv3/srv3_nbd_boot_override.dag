@@ -1,0 +1,162 @@
+module gunbc.srv3.srv3_nbd_boot_override
+
+import gunbc.nbd_proxy_virtual_media_install {
+  actuator_image_unresolved_reason, os_install_actuator_boot_pending, srv3_os_install_actuator_plan_standing,
+  os_install_actuator_observe_nbd_boot, ActuatorBootOnce, ActuatorBootOverrideVerified, srv3_nbd_proxy_export_placeholder,
+}
+import extdeps.bmc.access_profile { RedfishRoute }
+import gunbc.machine_intake.access { ControllerAddressedTarget }
+import gunbc.machine_intake.bmc_write_controller { select_bmc_write_controller, ByPerWriteApproval, BmcWriteControllerSelected }
+import gunbc.boot_artifact_delivery { BootDeliveryPlanned, BootControlRouteOnController, OpenBmcNbdProxyWebsocket }
+import gunbc.fleet.fleet_boot_delivery_solution { srv3_boot_delivery_solution }
+import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
+import gunbc.fleet.fleet_intent { srv3_baseboard }
+import gunbc.ci.ci_deploy_target_host { deploy_target_host_observed_hostname }
+import gunbc.hostname_allocation { observed_host_selector_join, ObservedHostSelectorAgreed }
+import gunbc.auth.netrc_binding { NetrcBinding, with_private_netrc_binding }
+import gunbc.auth.private_secret_file { PrivateSecretFileCompleted, PrivateSecretFileNotEntered }
+import gunbc.auth.approval_capability { utc_instant_is_canonical }
+import gunbc.auth.access_token_source { resolve_access_token, AccessTokenReady, AccessTokenEnsureRefused, AccessTokenUpsertRequired, access_token_upsert_required_reason }
+import gunbc.bmc.bmc_custody_read { bmc_custody_credential, CustodyCredentialHeld, CustodyCredentialAbsent, CustodyCredentialUnreadable }
+import gunbc.bmc.bmc_onboarding { srv3_onboarding_plan }
+import extdeps.uri.percent_encoding { uri_component_is_unreserved }
+import std.types { Secret, path_segment_is_safe }
+import gunbc.auth.approval_gate { approval_instant_now }
+import gunbc.provisioning.nbd_boot_approval { nbd_boot_approval_request, with_nbd_boot_approval }
+import gunbc.host.network_install { NetworkInstallHoldRequest, HoldFree }
+import gunbc.host.network_install_store { network_install_store, network_install_hold_slot_key, network_install_store_hold_acquire, network_install_store_hold_release }
+import std.scoped_authorization { grant_not_expired_at, grant_reached_at }
+import std.types { Timestamp }
+import std.decl_ref { decl_ref }
+import std.optional { Present, Absent }
+import std.process { ProcessExit, ExitSuccess, exit_failure }
+import std.types { NonEmptyStr, String }
+import gunbc.provisioning.seeded_install_media_publish { SeededImageResolution, SeededImageResolved }
+import gunbc.srv3.srv3_seeded_install_media_artifact { srv3_seeded_install_media_resolve }
+import gunbc.os_install_actuator_selection { ActuatorSelected, srv3_os_install_actuator_selection }
+import extdeps.bmc.endpoint { BmcControllerEndpoint }
+
+// Stage and verify the one-shot override under the existing controller registry
+// and approval broker. A fresh request and successful readback never issue power:
+// the media lease currently observes the service unit without reading its image.
+fn srv3_nbd_boot_from_approval(approval_id: String, approval_deadline: String) -> ProcessExit {
+  if !path_segment_is_safe(raw: approval_id) || !all(approval_id.chars(), c => uri_component_is_unreserved(cp: c)) {
+    return exit_failure(reason: "the approval identity must be a single unreserved request segment")
+  }
+  let escalation_id = approval_id as NonEmptyStr
+  let expires_at = approval_deadline as Timestamp
+  if !utc_instant_is_canonical(t: expires_at) { return exit_failure(reason: "the approval deadline must be a canonical UTC instant") }
+  let solution = srv3_boot_delivery_solution
+  let plan = match solution {
+    BootDeliveryPlanned { plan: p } => p
+    _ => return exit_failure(reason: "no bound controller access for this install")
+  }
+  match plan.delivery {
+    OpenBmcNbdProxyWebsocket {} => {}
+    _ => return exit_failure(reason: "this install did not select an NBD session")
+  }
+  match srv3_os_install_actuator_selection {
+    ActuatorSelected { host } => match observed_host_selector_join(expected: host.identity as String, observed: deploy_target_host_observed_hostname()) {
+      ObservedHostSelectorAgreed {} => {}
+      _ => return exit_failure(reason: "the NBD actuator, image and installation hold must be on the selected host")
+    }
+    _ => return exit_failure(reason: "no host was selected to stage this NBD override")
+  }
+  let image = srv3_seeded_install_media_resolve()
+  let digest = match image {
+    SeededImageResolved { built } => built.output_digest
+    _ => return exit_failure(reason: actuator_image_unresolved_reason(image: image))
+  }
+  let standing = srv3_os_install_actuator_plan_standing(image: image)
+  match os_install_actuator_boot_pending(standing: standing) {
+    Present { value: ActuatorBootOnce {} } => {}
+    _ => return exit_failure(reason: "the NBD actuator did not admit the media and boot steps")
+  }
+  let controller = match plan.target {
+    ControllerAddressedTarget { endpoint } => endpoint
+    _ => return exit_failure(reason: "the NBD boot override has no admitted controller")
+  }
+  let locator = match plan.boot_control_route {
+    BootControlRouteOnController { observation: o } => match o.route {
+      RedfishRoute { system_locator } => system_locator
+      _ => return exit_failure(reason: "the admitted control route has no Redfish System")
+    }
+    _ => return exit_failure(reason: "the admitted boot control has no observed route")
+  }
+  match select_bmc_write_controller(host: operator_host_srv3, target: controller, board: Present { value: srv3_baseboard.catalog.model }, route: ByPerWriteApproval, qualification: none) {
+    BmcWriteControllerSelected {} => {}
+    _ => return exit_failure(reason: "this board has no current write-controller admission")
+  }
+  if srv3_onboarding_plan.bmc.host != controller.host { return exit_failure(reason: "the custodied account belongs to another controller") }
+  let id = match srv3_onboarding_plan.secret_name {
+    Present { value: name } => name
+    Absent => return exit_failure(reason: "the selected controller has no custody record name")
+  }
+  let stage = Srv3NbdOverrideStage { controller: controller, account: srv3_onboarding_plan.factory_login.username, secret_id: id, image: image }
+  match nbd_boot_approval_request(plan: plan, locator: locator, seeded_image: digest, account: stage.account, secret_id: stage.secret_id, escalation_id: escalation_id) {
+    Present { value: request } => with_nbd_boot_approval(request: request, expires_at: expires_at, use: fn(started, deadline) {
+      srv3_nbd_boot_while_claimed(stage: stage, escalation_id: escalation_id, started: started, deadline: deadline)
+    })
+    Absent => exit_failure(reason: "the NBD boot override request has no physical board identity")
+  }
+}
+
+type Srv3NbdOverrideStage sole_constructor {
+  controller: BmcControllerEndpoint
+  account: NonEmptyStr
+  secret_id: NonEmptyStr
+  image: SeededImageResolution
+}
+
+fn srv3_nbd_boot_while_claimed(stage: Srv3NbdOverrideStage, escalation_id: NonEmptyStr, started: Timestamp, deadline: Timestamp) -> ProcessExit admit_callers: [
+  decl_ref(module_path: "gunbc.srv3.srv3_nbd_boot_override", decl_name: "srv3_nbd_boot_from_approval"),
+] {
+  let store = network_install_store()
+  let slot = network_install_hold_slot_key(subject_wire: operator_host_srv3 as NonEmptyStr)
+  let owner = concat("nbd-override/", escalation_id as String) as NonEmptyStr
+  match network_install_store_hold_acquire(store: store, request: NetworkInstallHoldRequest { host: operator_host_srv3, owner: owner }, slot: slot) {
+    HoldFree => {}
+    _ => return exit_failure(reason: "cannot acquire the shared install hold for this board")
+  }
+  let result = srv3_nbd_boot_under_hold(stage: stage, started: started, deadline: deadline)
+  if network_install_store_hold_release(store: store, slot: slot, owner: owner) { result }
+  else { exit_failure(reason: "cannot release the NBD boot override install hold") }
+}
+
+fn srv3_nbd_boot_under_hold(stage: Srv3NbdOverrideStage, started: Timestamp, deadline: Timestamp) -> ProcessExit admit_callers: [
+  decl_ref(module_path: "gunbc.srv3.srv3_nbd_boot_override", decl_name: "srv3_nbd_boot_while_claimed"),
+] {
+  let token = match resolve_access_token() {
+    AccessTokenUpsertRequired { plan: needed } => return exit_failure(reason: access_token_upsert_required_reason(plan: needed))
+    AccessTokenEnsureRefused { reason: why } => return exit_failure(reason: why as String)
+    AccessTokenReady { token } => token
+  }
+  let password = match bmc_custody_credential(secret_id: stage.secret_id, token: token) {
+    CustodyCredentialAbsent => return exit_failure(reason: "the selected controller has no custodied credential")
+    CustodyCredentialUnreadable { cause: why } => return exit_failure(reason: why)
+    CustodyCredentialHeld { password } => password
+  }
+  match with_private_netrc_binding(machine: stage.controller.host, login: stage.account, password: password as Secret, use: fn(credential) {
+    srv3_nbd_boot_with_netrc(stage: stage, credential: credential, started: started, deadline: deadline)
+  }) {
+    PrivateSecretFileCompleted { value: outcome } => outcome
+    PrivateSecretFileNotEntered { cause } => exit_failure(reason: cause as String)
+    _ => exit_failure(reason: "the NBD boot credential bracket requires local cleanup")
+  }
+}
+
+fn srv3_nbd_boot_with_netrc(stage: Srv3NbdOverrideStage, credential: NetrcBinding, started: Timestamp, deadline: Timestamp) -> ProcessExit admit_callers: [
+  decl_ref(module_path: "gunbc.srv3.srv3_nbd_boot_override", decl_name: "srv3_nbd_boot_under_hold"),
+] {
+  let now = match approval_instant_now() {
+    Present { value: instant } => instant
+    Absent => return exit_failure(reason: "the NBD boot override approval clock could not be read")
+  }
+  if !grant_reached_at(observed_at: now, granted_at: started) || !grant_not_expired_at(observed_at: now, expires_at: deadline) {
+    return exit_failure(reason: "the time is outside the NBD boot override approval window")
+  }
+  match os_install_actuator_observe_nbd_boot(solution: srv3_boot_delivery_solution, image: stage.image, export: srv3_nbd_proxy_export_placeholder, credential: credential) {
+    ActuatorBootOverrideVerified {} => ExitSuccess
+    _ => exit_failure(reason: "the controller did not verify the requested NBD boot override")
+  }
+}
