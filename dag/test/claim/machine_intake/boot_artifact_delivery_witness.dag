@@ -1257,7 +1257,7 @@ fn actuator_arm_is_redfish(solution: BootDeliverySolution) -> Bool {
     BootDeliveryPlanned { plan: p } =>
       match os_install_actuator_arm_of(delivery: p.delivery) {
         ActuatorArmRealizable { arm: ActuatorArmRedfishVirtualMedia } => true
-        ActuatorArmRealizable { arm: ActuatorArmNbdProxy } => false
+        ActuatorArmRealizable { arm: ActuatorArmNbdProxy { params: _ } } => false
         ActuatorArmRealizable { arm: ActuatorArmPxe } => false
         ActuatorArmNotRealizable { delivery: _ } => false
       }
@@ -1302,7 +1302,7 @@ test fn install_consumers_realize_only_the_arms_they_can_stage() -> Bool {
       }
         && match os_install_actuator_arm_of(delivery: p.delivery) {
           ActuatorArmRealizable { arm: ActuatorArmPxe } => true
-          ActuatorArmRealizable { arm: ActuatorArmNbdProxy } => false
+          ActuatorArmRealizable { arm: ActuatorArmNbdProxy { params: _ } } => false
           ActuatorArmRealizable { arm: ActuatorArmRedfishVirtualMedia } => false
           ActuatorArmNotRealizable { delivery: _ } => false
         }

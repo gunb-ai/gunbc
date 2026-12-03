@@ -2362,6 +2362,12 @@ struct ClaimRouteFold {
     lines: Vec<String>,
     verdicts: Vec<ClaimRouteVerdict>,
     duplicate: Option<String>,
+    /// The operands (rendered) that selected no discovered claim, each already carrying its own located
+    /// line in `lines`. `gunbc.target_invocation` `claim_route_unmatched_operands`, mirrored: they are not
+    /// claims, so they are not counted among `verdicts`, and each folds into the exit as one unobserved
+    /// result (`claim_route_batch_termination`), so a member another operand selected cannot stand in for
+    /// an operand that selected nothing.
+    unmatched: Vec<String>,
 }
 
 impl ClaimRouteFold {
@@ -2376,7 +2382,17 @@ impl ClaimRouteFold {
     /// the subject unreached, but it never overrides a definite failure (which still exits 1) and
     /// never softens an unobserved/empty result (which already exits 2).
     fn termination(&self) -> Termination {
-        let base = claim_route_termination(&self.verdicts);
+        let batch: Vec<ClaimRouteVerdict> = self
+            .verdicts
+            .iter()
+            .copied()
+            .chain(
+                self.unmatched
+                    .iter()
+                    .map(|_| ClaimRouteVerdict::ClaimUnobserved),
+            )
+            .collect();
+        let base = claim_route_termination(&batch);
         if self.duplicate.is_some() && base == Termination::ObservationHeld {
             Termination::SubjectUnreached
         } else {
@@ -2385,16 +2401,45 @@ impl ClaimRouteFold {
     }
 }
 
-fn claim_route_fold(members: &[cli_run::ClaimRouteMember]) -> ClaimRouteFold {
+/// The label a member carries: its module path as package segments and its function as the target.
+fn claim_route_member_label(m: &cli_run::ClaimRouteMember) -> Label {
+    Label {
+        package_segments: m.module_path.split('.').map(str::to_string).collect(),
+        target: m.function.clone(),
+    }
+}
+
+/// `gunbc.target_invocation` `claim_route_unmatched_operands`, mirrored: the operands no member's label lies
+/// within. Selection is driven by the discovered corpus, so an exact label naming a claim that does not
+/// exist -- or a set form over a package with no claims -- selects no member and would otherwise leave no
+/// trace in the fold at all.
+fn claim_route_unmatched_operands<'a>(
+    patterns: &'a [TargetPattern],
+    members: &[cli_run::ClaimRouteMember],
+) -> Vec<&'a TargetPattern> {
+    patterns
+        .iter()
+        .filter(|pattern| {
+            !members.iter().any(|m| {
+                target_pattern_within(
+                    &TargetPattern::SingleTarget(claim_route_member_label(m)),
+                    pattern,
+                )
+            })
+        })
+        .collect()
+}
+
+fn claim_route_fold(
+    patterns: &[TargetPattern],
+    members: &[cli_run::ClaimRouteMember],
+) -> ClaimRouteFold {
     let mut lines = Vec::with_capacity(members.len());
     let mut verdicts = Vec::with_capacity(members.len());
     let mut seen: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
     let mut duplicate = None;
     for m in members {
-        let label = render_label(&Label {
-            package_segments: m.module_path.split('.').map(str::to_string).collect(),
-            target: m.function.clone(),
-        });
+        let label = render_label(&claim_route_member_label(m));
         if !seen.insert((m.module_path.clone(), m.function.clone())) {
             // This identity already carries an outcome. Keep the first printed line; refuse to
             // let the duplicate fold, so it cannot satisfy the contract in another claim's place.
@@ -2418,7 +2463,7 @@ fn claim_route_fold(members: &[cli_run::ClaimRouteMember]) -> ClaimRouteFold {
         // raise path records a byte offset, not a line/col; a panic carries no location), so it stays
         // absent rather than fabricated. Populating it once a source location is carried on the
         // outcome is the deferred trigger, not this item.
-        use cli_run::{ClaimMemberOutcome as M, ClaimOutcome as O, EntryResolveRefusal as R};
+        use cli_run::{ClaimMemberOutcome as M, ClaimOutcome as O};
         let (kind, cause, code, detail): (&str, Option<String>, Option<i32>, Option<String>) =
             match &m.outcome {
                 M::Evaluated(o) => {
@@ -2445,14 +2490,7 @@ fn claim_route_fold(members: &[cli_run::ClaimRouteMember]) -> ClaimRouteFold {
                     };
                     (cli_run::claim_outcome_kind(o), cause, code, detail)
                 }
-                M::Unresolved(r) => {
-                    let kind = match r {
-                        R::EntryMissing { .. } => "EntryMissing",
-                        R::ClosureDiagnostics { .. } => "ClosureDiagnostics",
-                        R::ResolveInfrastructure { .. } => "ResolveInfrastructure",
-                    };
-                    (kind, None, None, Some(r.message().to_string()))
-                }
+                M::Unresolved(r) => (r.kind(), None, None, Some(r.message().to_string())),
             };
         let mut line = format!("{label} {word} outcome={kind}");
         if let Some(cause) = &cause {
@@ -2468,10 +2506,23 @@ fn claim_route_fold(members: &[cli_run::ClaimRouteMember]) -> ClaimRouteFold {
         lines.push(line);
         verdicts.push(verdict);
     }
+    // EVERY OPERAND THAT SELECTED NOTHING IS LOCATED, after the members: the operand is the key (it is not a
+    // claim identity, and none is invented for it), the verdict is UNOBSERVED because no observation was
+    // taken, and `OperandSelectedNothing` is its closed kind.
+    let mut unmatched = Vec::new();
+    for pattern in claim_route_unmatched_operands(patterns, members) {
+        let rendered = render_target_pattern(pattern);
+        lines.push(format!(
+            "{rendered} UNOBSERVED outcome=OperandSelectedNothing detail={} eval_steps=0 cpu_ms=0",
+            quote_detail("the operand selected no discovered claim")
+        ));
+        unmatched.push(rendered);
+    }
     ClaimRouteFold {
         lines,
         verdicts,
         duplicate,
+        unmatched,
     }
 }
 
@@ -2528,7 +2579,7 @@ fn claim_selection_scopes(patterns: &[TargetPattern]) -> Vec<cli_run::ClaimSelec
 
 fn run_claim_selection(
     patterns: &[TargetPattern],
-    roots: &[String],
+    acquisition: Result<cli_run::DemandAcquisition, String>,
     execution_mode: crate::v1_interpreter::ExecutionMode,
     fixture_store: Option<std::rc::Rc<crate::recorded_fixture::RecordedFixtureStore>>,
 ) -> InvocationOutcome {
@@ -2556,14 +2607,16 @@ fn run_claim_selection(
         })
     };
     let scopes = claim_selection_scopes(patterns);
-    let members = match cli_run::run_claim_route(
-        roots,
-        &scopes,
-        &module_selected,
-        &claim_selected,
-        execution_mode,
-        fixture_store,
-    ) {
+    let members = match acquisition.and_then(|acquisition| {
+        cli_run::run_claims(
+            acquisition,
+            &scopes,
+            &module_selected,
+            &claim_selected,
+            execution_mode,
+            fixture_store,
+        )
+    }) {
         Ok(members) => members,
         Err(cause) => {
             return InvocationOutcome {
@@ -2573,7 +2626,7 @@ fn run_claim_selection(
         }
     };
     // Both the printed lines and the exit status come from the ONE fold over this collection.
-    let fold = claim_route_fold(&members);
+    let fold = claim_route_fold(patterns, &members);
     for line in &fold.lines {
         println!("{line}");
     }
@@ -2602,11 +2655,18 @@ fn run_claim_selection(
             ),
         };
     }
-    let note = if fold.verdicts.is_empty() {
+    let mut note = if fold.verdicts.is_empty() {
         claim_route_empty_selection_note(patterns)
     } else {
         String::new()
     };
+    if !fold.unmatched.is_empty() {
+        note.push_str(&format!(
+            " — {} operand(s) selected no discovered claim: {}",
+            fold.unmatched.len(),
+            fold.unmatched.join(", ")
+        ));
+    }
     InvocationOutcome {
         termination: fold.termination(),
         message: format!(
@@ -3673,36 +3733,39 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
     };
     // AN EXACT CLAIM OUTSIDE `//test/claim/...` (a pinned oracle under dag/test/manual, a parse control
     // under src/v1/tests/claim) is admitted by its module resolving in the roots the batch would read.
-    // The corpus is indexed only when some exact label is unbound, so an instrument run pays nothing,
-    // and the index it fills is the process-shared one the claim route reads next.
-    let classes = if classes
+    // Probe only the unbound labels. Selection and evaluation reuse the layout answers.
+    let mut prepared = None;
+    let requested: Vec<_> = classes
         .exact
         .iter()
-        .any(|label| !instrument_registry_binds(label))
-    {
+        .filter(|label| !instrument_registry_binds(label))
+        .collect();
+    let classes = if !requested.is_empty() {
         let roots = if options.source_roots.is_empty() {
             cli_run::witness_layer_roots()
         } else {
             options.source_roots.clone()
         };
-        // A CORPUS THAT CANNOT BE INDEXED LEAVES THE QUESTION UNANSWERED, AND THAT IS WHAT IS REPORTED:
-        // whether an unbound label names a claim is unknown, so the run is the subject unreached with
-        // the index's own cause -- never `TargetIsUnknown`, which would name a real label a typo
-        // (gunbc.design_argument::fail_closed: every degradation typed and located).
-        let modules = match cli_run::claim_route_module_paths(&roots) {
+        let probe = || -> Result<_, String> {
+            let acquisition = cli_run::DemandAcquisition::for_claims(&roots)?;
+            let mut held = std::collections::HashSet::new();
+            for label in &requested {
+                let name = label.package_segments.join(".");
+                if acquisition.read(&name)?.is_some() {
+                    held.insert(name);
+                }
+            }
+            Ok((acquisition, held))
+        };
+        let (acquisition, modules) = match probe() {
             Ok(modules) => modules,
             Err(cause) => {
-                let unbound: Vec<String> = classes
-                    .exact
-                    .iter()
-                    .filter(|label| !instrument_registry_binds(label))
-                    .map(render_label)
-                    .collect();
+                let unbound: Vec<_> = requested.into_iter().map(render_label).collect();
                 return InvocationOutcome {
                     termination: Termination::SubjectUnreached,
                     message: format!(
                         "gunbc test: {} is bound to no instrument, and whether it names a claim \
-                         could not be decided because the claim corpus ({}) did not index — no \
+                         could not be decided because module lookup in ({}) failed — no \
                          observation\n  cause: {cause}",
                         unbound.join(", "),
                         roots.join(", ")
@@ -3710,6 +3773,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
                 };
             }
         };
+        prepared = Some(acquisition);
         admit_resolvable_exact_targets(classes, &instrument_registry_binds, &|label: &Label| {
             modules.contains(&label.package_segments.join("."))
         })
@@ -3759,7 +3823,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
         };
         return run_claim_selection(
             &claim,
-            &roots,
+            prepared.map_or_else(|| cli_run::DemandAcquisition::for_claims(&roots), Ok),
             execution_mode,
             cli_run::claim_fixture_store_rc(&options.fixture_store_path()),
         );
@@ -4131,7 +4195,7 @@ mod claim_route_result_contract_tests {
     /// (printed lines, exit status, fold) for one collection -- the only place the route turns
     /// outcomes into a result.
     fn route_fold(members: &[ClaimRouteMember]) -> (Vec<String>, i32, ClaimRouteFold) {
-        let fold = claim_route_fold(members);
+        let fold = claim_route_fold(&[], members);
         let status = invocation_exit_status(fold.termination());
         (fold.lines.clone(), status, fold)
     }
@@ -4489,6 +4553,50 @@ mod claim_route_result_contract_tests {
         assert_eq!(fold.count(ClaimRouteVerdict::ClaimUnobserved), 1);
     }
 
+    // ---- an operand that selected nothing is located, and a held claim cannot hide it -------
+    #[test]
+    fn an_operand_that_selected_no_claim_is_located_and_blocks_success() {
+        let held = TargetPattern::SingleTarget(Label {
+            package_segments: vec!["test".into(), "claim".into(), "zz".into()],
+            target: "a".into(),
+        });
+        let missing = TargetPattern::SingleTarget(Label {
+            package_segments: vec!["test".into(), "claim".into(), "zz".into()],
+            target: "b".into(),
+        });
+        let members = [member("test.claim.zz", "a", O::Pass)];
+        let fold = claim_route_fold(&[held.clone(), missing.clone()], &members);
+        assert_eq!(
+            invocation_exit_status(fold.termination()),
+            2,
+            "A held and B selected nothing: the batch has no observation for B"
+        );
+        assert_eq!(
+            fold.verdicts.len(),
+            1,
+            "no claim identity is invented for B"
+        );
+        assert_eq!(fold.unmatched, vec!["//test/claim/zz:b".to_string()]);
+        assert!(
+            fold.lines
+                .iter()
+                .any(|l| l
+                    .starts_with("//test/claim/zz:b UNOBSERVED outcome=OperandSelectedNothing")),
+            "B is located on its own line: {:?}",
+            fold.lines
+        );
+        // A definite failure still dominates the missing operand (exit 1, not 2).
+        let failed = claim_route_fold(
+            &[held.clone(), missing],
+            &[member("test.claim.zz", "a", O::Fail)],
+        );
+        assert_eq!(invocation_exit_status(failed.termination()), 1);
+        // The discriminating control: the same member under the operand that selects it alone holds.
+        let alone = claim_route_fold(&[held], &members);
+        assert_eq!(invocation_exit_status(alone.termination()), 0);
+        assert!(alone.unmatched.is_empty());
+    }
+
     // ---- a duplicated outcome for A cannot satisfy B ------------------------------------
     #[test]
     fn a_duplicated_outcome_for_one_identity_cannot_satisfy_a_missing_one() {
@@ -4555,17 +4663,14 @@ mod claim_route_result_contract_tests {
     // at the workspace root, a cargo test at the crate), so each run pins it to the workspace root
     // -- the value the seed's own `run_claim_route` sets it to anyway.
     //
-    // They are `#[ignore]`d because they index the whole `.dag` corpus. Run them with `--release`
-    // (a debug interpreter is far too slow to finish the corpus index walk; the release walk is on
-    // the order of minutes), one at a time, so each command and its output stand alone as evidence.
-    // Never by required CI (gunbc.design_ruling::no_ci_claim_execution_until_native_frontier_clears):
+    // The live execution controls run explicitly on a local or fleet worker under release.
     //     cargo test -p v1-compiler --release --lib claim_route_result_contract_tests::<name> -- --ignored --test-threads=1
     //
     // ONE scratch corpus carries every scenario; a single route run selects them all and returns the
     // ONE collection every assertion below is drawn from -- so the contract is checked over the very
     // collection the route produced, not a hand-assembled one.
     #[test]
-    #[ignore = "indexes the whole .dag corpus; run with --release (see the module comment)"]
+    #[ignore = "executes live claims; run explicitly with --release"]
     fn the_real_route_gives_each_selected_identity_one_located_outcome() {
         let members = real_route(&[
             // A and C: resolvable entries, both hold.
@@ -4665,7 +4770,7 @@ mod claim_route_result_contract_tests {
 
     // ---- an empty selection through the real route is the subject unreached ---------------
     #[test]
-    #[ignore = "indexes the whole .dag corpus; run with --release (see the module comment)"]
+    #[ignore = "executes live claims; run explicitly with --release"]
     fn an_empty_selection_through_the_real_route_is_the_subject_unreached() {
         let members = real_route_named(
             "zz_ac.dag",
@@ -5739,10 +5844,9 @@ mod test_batch_admission_controls {
         );
     }
 
-    /// Review 98733: a corpus that does not index leaves "is this label a claim?" unanswered, so the
-    /// run is the subject unreached carrying the index's cause -- never `TargetIsUnknown`.
+    /// A lookup failure leaves the exact label undecided and carries the located source error.
     #[test]
-    fn an_unindexable_corpus_is_the_subject_unreached_not_an_unknown_target() {
+    fn a_failed_module_lookup_leaves_the_subject_unreached() {
         let root = scratch_claim_root(
             "unindexable_exact_label",
             &[("headerless.dag", "fn not_a_module() -> Bool { true }\n")],
@@ -5756,7 +5860,7 @@ mod test_batch_admission_controls {
             "{}",
             out.message
         );
-        assert!(out.message.contains("did not index"), "{}", out.message);
+        assert!(out.message.contains("module lookup"), "{}", out.message);
         assert!(!out.message.contains("unknown"), "{}", out.message);
     }
 
@@ -6153,6 +6257,66 @@ mod test_batch_admission_controls {
         assert!(!admitted(&["//test/claim/x:y", "//test/claim/x:y"]).selected_is_empty());
     }
 
+    /// [HELD, MISSING] AND [HELD, HELD] THROUGH THE VERB, ON ONE READABLE MODULE. The missing label's module
+    /// resolves and is discovered; only the claim it names does not exist, so the route discovers exactly one
+    /// member. Before the fold located unmatched operands this batch exited 0 as a one-member success. The
+    /// overlap half is the control that the repair did not cost the shared-member rule: one operand repeated
+    /// selects, runs and reports its claim once.
+    #[test]
+    fn a_held_claim_cannot_hide_an_operand_that_selected_nothing() {
+        std::env::set_current_dir(cli_run::workspace_root()).expect("enter workspace");
+        let scratch = scratch_claim_root(
+            "unmatched_operand",
+            &[(
+                "zz_unmatched.dag",
+                "module test.claim.zz_unmatched_scratch\n\ntest fn zz_held() -> Bool {\n  true\n}\n",
+            )],
+        );
+        let mut roots = vec![scratch];
+        roots.extend(cli_run::witness_layer_roots());
+        let held = "//test/claim/zz_unmatched_scratch:zz_held";
+        let missing = "//test/claim/zz_unmatched_scratch:zz_no_such_claim";
+
+        let mut both = request(&[held, missing]);
+        both.source_roots = roots.clone();
+        let out = test_verb(&both);
+        assert_eq!(
+            out.termination,
+            Termination::SubjectUnreached,
+            "{}",
+            out.message
+        );
+        assert!(
+            out.message.contains("1 claim(s): 1 held")
+                && out
+                    .message
+                    .contains("1 operand(s) selected no discovered claim")
+                && out.message.contains(missing),
+            "{}",
+            out.message
+        );
+
+        let mut twice = request(&[held, held]);
+        twice.source_roots = roots;
+        let out = test_verb(&twice);
+        assert_eq!(
+            out.termination,
+            Termination::ObservationHeld,
+            "{}",
+            out.message
+        );
+        assert!(
+            out.message.contains("1 claim(s): 1 held"),
+            "{}",
+            out.message
+        );
+        assert!(
+            !out.message.contains("selected no discovered claim"),
+            "{}",
+            out.message
+        );
+    }
+
     /// THE BATCH AT THE ROUTE, ON A SCRATCH CORPUS: three claims under one subtree plus one exact label
     /// INSIDE that subtree, named together in one batch, produce one result per claim with the FULL LABEL as
     /// its key, and no claim twice. Selection is driven by the discovered corpus -- claims are enumerated
@@ -6227,7 +6391,7 @@ mod test_batch_admission_controls {
             Ok(members) => members,
             Err(cause) => panic!("the scratch corpus must resolve, not refuse: {cause}"),
         };
-        let fold = claim_route_fold(&members);
+        let fold = claim_route_fold(&patterns, &members);
         assert!(
             fold.duplicate.is_none(),
             "one identity carried more than one outcome"

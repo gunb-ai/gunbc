@@ -14,6 +14,10 @@ import gunbc.harness.harness_session_recovery {
   session_event_request_pending, session_event_request_redelivered, session_request_pending_since_of, session_request_redeliveries_of,
   harness_unexplained_refusal, session_messages_validation, session_conversation_from_request, session_conversation_messages,
   session_event_recovery_needed, session_event_resumed, session_recovery_of_events, session_resume_bound,
+  SessionLifecycleEventType, LifecycleRecoveryNeeded, LifecycleResumed, LifecycleRequestPending, LifecycleRequestRedelivered,
+  session_lifecycle_event_types, session_lifecycle_event_type_word, session_lifecycle_event_type_spelled,
+  SessionRecoveryEvent, RecoveryEventNeeded, RecoveryEventResumed, RecoveryEventRequestPending, RecoveryEventRequestRedelivered,
+  session_recovery_event_of_line,
 }
 import gunbc.harness.harness_hosted_route { BackendAdmittedBySeat, BackendAdmittedByOperatorEndpoint }
 import gunbc.roadmap.roadmap_attempt_continuation {
@@ -26,6 +30,7 @@ import gunbc.roadmap.roadmap_workflow_progress {
   AttemptWorktreePresent,
 }
 import gunbc.roadmap.roadmap_submission { CaptureAbsent }
+import gunbc.roadmap.roadmap_provider_events { classify_provider_event_line, ProviderEventObserved, ProviderEventLineRefused, HarnessSessionRecoveryNotice }
 import gunbc.roadmap.roadmap_session_placement { SessionWorkerOrdinals, SessionWorkerOrdinalReading, SessionWorkerOrdinalsUnobservable, session_unit_wire }
 import gunbc.roadmap.roadmap_refused_retry { RefusedRetryOperatorOnly }
 
@@ -658,4 +663,61 @@ test fn legacy_claim_request_pending_round_number_is_not_read_as_capacity_status
       request_pending_cause_wire(c: cause) != "upstream_busy"
     _ => false
   })
+}
+
+// EVERY LIFECYCLE VARIANT LISTED HERE IS WRITTEN AND THEN READ BY BOTH READERS. Each variant's line comes
+// from its real writer. The recovery reader (session_recovery_event_of_line) must read it as that variant's
+// own event, and the provider reader must classify it as HarnessSessionRecoveryNotice. The control is an
+// unfamiliar turn.* type: the provider reader refuses it and the shared decoder returns Absent.
+// WHAT THIS HOLDS: witness_lifecycle_variants is authored, so this claim fails when
+// gunbc.harness.harness_session_recovery session_lifecycle_event_types omits a variant ONLY IF this list
+// names that variant and someone runs the claim. A variant missing from both lists passes here. CI does not
+// run this claim.
+fn witness_lifecycle_line(t: SessionLifecycleEventType) -> String {
+  match t {
+    LifecycleRecoveryNeeded => needed_line(round: 3)
+    LifecycleResumed => session_event_resumed(ordinal: 1, round: 3, cause: "engine refused")
+    LifecycleRequestPending => session_event_request_pending(round: 46, cause: PendingUpstreamBusy, since: 1795993189, validation: SessionValidated)
+    LifecycleRequestRedelivered => session_event_request_redelivered(ordinal: 1, round: 46, at: 1796041279)
+  }
+}
+
+data witness_lifecycle_variants: List<SessionLifecycleEventType> = [LifecycleRecoveryNeeded, LifecycleResumed, LifecycleRequestPending, LifecycleRequestRedelivered]
+
+fn lifecycle_words(ts: List<SessionLifecycleEventType>) -> String {
+  join(ts |> map(t => session_lifecycle_event_type_word(t: t)), ",")
+}
+
+fn witness_lifecycle_event_word(event: SessionRecoveryEvent) -> String {
+  match event {
+    RecoveryEventNeeded { cause: _, round: _, interrupted_calls: _ } => session_lifecycle_event_type_word(t: LifecycleRecoveryNeeded)
+    RecoveryEventResumed => session_lifecycle_event_type_word(t: LifecycleResumed)
+    RecoveryEventRequestPending { cause: _, round: _, interrupted_calls: _, since: _, resumable: _ } => session_lifecycle_event_type_word(t: LifecycleRequestPending)
+    RecoveryEventRequestRedelivered { round: _, at: _ } => session_lifecycle_event_type_word(t: LifecycleRequestRedelivered)
+    _ => "not a lifecycle event"
+  }
+}
+
+fn lifecycle_variant_is_read(t: SessionLifecycleEventType) -> Bool {
+  let line = witness_lifecycle_line(t: t)
+  let classified = match classify_provider_event_line(raw: line) {
+    ProviderEventObserved { kind: HarnessSessionRecoveryNotice } => true
+    _ => false
+  }
+  classified && witness_lifecycle_event_word(event: session_recovery_event_of_line(line: line)) == session_lifecycle_event_type_word(t: t)
+}
+
+test fn every_listed_lifecycle_variant_is_written_and_read_through_the_one_decoder() -> Bool {
+  let unfamiliar_refuses = match classify_provider_event_line(raw: "{\"type\":\"turn.request_parked\",\"round\":46}") {
+    ProviderEventLineRefused { reason: _ } => true
+    _ => false
+  }
+  let unfamiliar_undecoded = match session_lifecycle_event_type_spelled(spelled: w => w == "turn.request_parked") {
+    Present { value: _ } => false
+    Absent => true
+  }
+  lifecycle_words(ts: witness_lifecycle_variants) == lifecycle_words(ts: session_lifecycle_event_types)
+    && count(witness_lifecycle_variants |> filter(t => !lifecycle_variant_is_read(t: t))) == 0
+    && unfamiliar_refuses
+    && unfamiliar_undecoded
 }

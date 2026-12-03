@@ -525,6 +525,26 @@ fn claim_route_termination(verdicts: List<ClaimRouteVerdict>) -> InvocationTermi
   }
 }
 
+// AN OPERAND THAT SELECTED NO DISCOVERED CLAIM IS ITS OWN LOCATED RESULT, AND IT BLOCKS SUCCESS.
+//
+// Selection is driven by the discovered corpus: each discovered claim is kept when ANY operand contains it, so
+// the member verdicts alone cannot see an operand that contained nothing -- an exact label naming a claim that
+// does not exist, beside one that held, would fold to a one-member success. `claim_route_unmatched_operands` is
+// the join from the operand side: the operands no selected member's label lies within. It is not a claim, so no
+// claim identity is invented for it; `claim_route_batch_termination` folds each one as an unobserved result
+// beside the members, so a definite failure still dominates and a held member never stands in for it. A shared
+// member two operands both contain still runs once, because it is one member whichever operands contain it.
+fn claim_route_unmatched_operands(operands: List<TargetPattern>, members: List<Label>) -> List<TargetPattern> {
+  filter(operands, p => !any(members, l => target_pattern_within(inner: SingleTarget { label: l }, outer: p)))
+}
+
+fn claim_route_batch_termination(
+  members: List<ClaimRouteVerdict>,
+  unmatched_operands: List<TargetPattern>
+) -> InvocationTermination {
+  claim_route_termination(verdicts: fold(unmatched_operands, init: members, f: (acc, p) => append(acc, ClaimUnobserved)))
+}
+
 // A REFUSED OPERAND TERMINATES AS REFUSED, AND THE RENDERING NAMES THE AUTHORITY'S CAUSE. The
 // inner text is `target_pattern_refusal_text` -- the pattern authority's own renderer -- rather
 // than a paraphrase here, for the same reason `label_canonicality_cause_rendered` declines to

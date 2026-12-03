@@ -1,7 +1,8 @@
 module gunbc.compute.remote_build_wire
 
-import std.types { String, Int, List, NonEmptyStr }
+import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.measure { Second, second, second_count }
+import std.integer { int_to_decimal_string }
 import std.nat { nat_to_decimal_string }
 import std.checked_arithmetic { checked_int_to_nat }
 import std.retry_law { RetryHint, retry_no_hint, retry_hint_from_delta, retry_hint_unresolved }
@@ -140,8 +141,50 @@ data remote_build_probe_text: NonEmptyStr = "remote-build-v2 probe"
 // refuses to hand off above it. Both read this one row.
 data remote_build_request_payload_byte_limit: Int = 134217728
 
-// WHERE A SERVING PROCESS READS THE PAYLOAD: its own standard input. The front door's is the ssh channel
-// (sshd connects it), and the serving entry's is the door's hand-off (extdeps.gunbc WitnessBin.RunWithStdin).
+data remote_build_raw_payload_word: NonEmptyStr = "remote-build-bytes-v1"
+// Four base64 characters carry three bytes. Preserve the admitted payload size across encodings.
+data remote_build_raw_payload_byte_limit: Int = (remote_build_request_payload_byte_limit / 4) * 3
+
+fn remote_build_raw_payload_capability() -> String {
+  concat("capability ", remote_build_raw_payload_word as String)
+}
+
+fn remote_build_probe_accepts_raw_payload(body: String) -> Bool {
+  count(split(s: body, delimiter: "\n") |> filter(line => line == remote_build_raw_payload_capability())) == 1
+}
+
+fn remote_build_raw_payload_words(byte_count: Int, request_words: List<String>) -> List<String> {
+  concat([remote_build_raw_payload_word as String, int_to_decimal_string(value: byte_count)], request_words)
+}
+
+type RemoteBuildRequestEnvelope
+  = RemoteBuildLegacyEnvelope { request: String }
+  | RemoteBuildRawEnvelope { request: String, byte_count: Int }
+  | RemoteBuildEnvelopeRefused
+
+fn remote_build_request_envelope(command: String) -> RemoteBuildRequestEnvelope {
+  let words = split(s: trim(s: command), delimiter: " ")
+  match first(words) {
+    Present { value: tag } =>
+      if tag == (remote_build_protocol_word as String) {
+        RemoteBuildLegacyEnvelope { request: command }
+      } else if tag == (remote_build_raw_payload_word as String) {
+        let request_words = skip(xs: words, n: 2)
+        let request_tag = match first(request_words) { Present { value: t } => t  Absent => "" }
+        let count_word = match first(skip(xs: words, n: 1)) { Present { value: w } => w  Absent => "" }
+        match parse_int(s: count_word) {
+          Present { value: n } => if n > 0 && n <= remote_build_raw_payload_byte_limit
+              && count_word == int_to_decimal_string(value: n) && request_tag == (remote_build_protocol_word as String) {
+            RemoteBuildRawEnvelope { request: join(request_words, " "), byte_count: n }
+          } else { RemoteBuildEnvelopeRefused }
+          Absent => RemoteBuildEnvelopeRefused
+        }
+      } else { RemoteBuildEnvelopeRefused }
+    Absent => RemoteBuildEnvelopeRefused
+  }
+}
+
+// A legacy front door forwards text on the serving entry's stdin.
 data remote_build_request_payload_path: String = "/dev/stdin"
 
 // ── THE SNAPSHOTS A SERVING HOST RETAINS ─────────────────────────────────────────────────────────────
@@ -309,6 +352,11 @@ fn remote_build_serve_hand_off(serve_binary: NonEmptyStr, repo_root: NonEmptyStr
       // because the alternative is a fabricated program.
       RemoteBuildHandOff { program: serve_binary, workdir: repo_root, arguments: bound_arguments }
   }
+}
+
+// The staging path becomes known after the request has been accepted and read.
+fn remote_build_staged_hand_off_arguments(hand_off: RemoteBuildHandOff, path: String) -> List<String> {
+  concat(hand_off.arguments, ["--arg", concat("staged_payload=", path)])
 }
 
 // THE CAPACITY-LIMITED ANSWER'S RETRY VOCABULARY, AT THE LEAF. The front door's pre-hand-off

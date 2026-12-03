@@ -18978,8 +18978,23 @@ fn dispatch_shell(
             use std::process::Stdio;
             let wall_start = std::time::Instant::now();
             let mut cmd = std::process::Command::new(&argv[0]);
+            let input = if let Some(node) =
+                crate::v1_std_core::transport_stdin_file(transport.clone(), ctx.si())
+            {
+                let Value::Str(ref path) = eval_expr(&node, param_env, ctx)? else {
+                    return Err(InterpError::TypeError {
+                        msg: "stdin_file requires a file path".into(),
+                    });
+                };
+                let path = std::path::Path::new(path.as_str());
+                let file = std::fs::File::open(path)
+                    .map_err(|err| InterpError::host_io("open child stdin", path, &err))?;
+                Stdio::from(file)
+            } else {
+                Stdio::null()
+            };
             cmd.args(&argv[1..])
-                .stdin(Stdio::null())
+                .stdin(input)
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
             configure_shell_process_group_for_wall_kill(&mut cmd, ctx, leg_deadline);
@@ -20421,6 +20436,22 @@ fn dispatch_file(
 
     if let Some(verb) = verb.as_deref() {
         match verb {
+            "stage_stdin" => {
+                let Some(Value::Int(limit)) = param_env.lookup(ctx.sym("limit")) else {
+                    return Err(InterpError::TypeError {
+                        msg: "stage_stdin requires an integer byte limit".to_string(),
+                    });
+                };
+                let read = crate::gunbc_file_transport_generated::gunbc_stage_process_stdin(
+                    &path, *limit,
+                );
+                let (success, byte_count, error_kind, error) = match read {
+                    Ok(Some(bytes)) => (true, bytes, String::new(), String::new()),
+                    Ok(None) => (false, 0, "limit_exceeded".to_string(), "stdin exceeds the byte limit".to_string()),
+                    Err(e) => (false, 0, io_error_kind_name(&e), e.to_string()),
+                };
+                return Ok(FileResult { success, byte_count, path, error_kind, error, content: String::new() });
+            }
             "delete" => {
                 trace_emit(
                     OutputChannel::ShellTrace,
@@ -30271,6 +30302,56 @@ mod argv_arg_limit_test {
     /// fits never blocks the writer, so an unbounded join looks harmless.
     fn stdin_payload_node(bytes: usize) -> Rc<Node> {
         make_text_part_node(synthetic_occ(), "x".repeat(bytes), no_span())
+    }
+
+    #[test]
+    fn dispatch_shell_file_stdin_distinguishes_open_errors_child_exits_and_deadlines() {
+        let ctx = argv_limit_test_context();
+        let run = |path: &str, script: &str| {
+            let (ceiling, env) = bound_leg_ceiling(&ctx, 1);
+            let property = crate::v1_std_core::make_field_init_node(
+                synthetic_occ(),
+                crate::v1_std_core::transport_stdin_file_key(),
+                make_text_part_node(synthetic_occ(), path.to_string(), no_span()),
+                no_span(),
+                no_span(),
+            );
+            let transport = shell_transport_node(
+                synthetic_occ(),
+                leg_argv("sh", "-c", script),
+                Rc::new(im_vec![property]),
+                None,
+                Some(ceiling),
+                no_span(),
+            );
+            dispatch_shell(
+                &transport,
+                &env,
+                &ctx,
+                "file-backed leg",
+                ExpectedOutcome::ExpectSuccess,
+            )
+        };
+        let scratch =
+            std::env::temp_dir().join(format!("gunbc-file-input-leg-{}", std::process::id()));
+        std::fs::create_dir(&scratch).unwrap();
+        let stage = scratch.join("stage");
+        let path = stage.to_str().unwrap();
+        assert!(matches!(
+            run(path, "exit 3"),
+            Err(InterpError::HostIoFailed { .. })
+        ));
+        std::fs::write(&stage, [0, 255]).unwrap();
+        assert_eq!(run(path, "exit 3").unwrap().exit_code, 3);
+        let started = std::time::Instant::now();
+        assert!(matches!(
+            run(path, "exec sleep 30").unwrap().leg_exec,
+            super::ShellLegExec::Overran { .. }
+        ));
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        assert_eq!(std::fs::read(&stage).unwrap(), [0, 255]);
+        std::fs::remove_file(stage).unwrap();
+        std::fs::remove_dir(scratch).unwrap();
     }
 
     #[test]

@@ -1231,7 +1231,16 @@ fn floor_route_gap_expectation_chunk_12() -> List<FloorRouteGapExpectation> {
     head: FloorRouteGapExpectation { identity: "test.claim.filesystem_link_create_new_wet_witness.a_missing_source_refuses_as_not_found_by_real_execution", operation: "DirWithTemplate", ground: NoMockResponse {} },
     tail: Cons {
     head: FloorRouteGapExpectation { identity: "test.claim.filesystem_link_create_new_wet_witness.a_link_across_filesystems_refuses_as_cross_device_by_real_execution", operation: "DirWithTemplate", ground: NoMockResponse {} },
+    tail: Cons {
+    head: FloorRouteGapExpectation { identity: "test.claim.staged_stdin_wet_witness.a_binary_staged_file_reaches_the_child_exactly", operation: "RunFromFile", ground: NoMockResponse {} },
+    tail: Cons {
+    head: FloorRouteGapExpectation { identity: "test.claim.staged_stdin_wet_witness.the_front_door_hands_a_raw_bundle_to_the_serving_entry", operation: "Run", ground: NoMockResponse {} },
+    tail: Cons {
+    head: FloorRouteGapExpectation { identity: "test.claim.staged_stdin_wet_witness.a_child_spawn_refusal_releases_the_staging_directory", operation: "Run", ground: NoMockResponse {} },
     tail: Empty {}
+    }
+    }
+    }
     }
     }
     }
@@ -2297,7 +2306,13 @@ fn floor_route_gap_expectation_chunk_45() -> List<FloorRouteGapExpectation> {
     head: FloorRouteGapExpectation { identity: "test.claim.compute.output_capture_absence_wet_witness.the_wet_route_refuses_an_absent_output_with_gits_own_exit_and_stderr", operation: "DirWithTemplate", ground: NoMockResponse {} },
     tail: Cons {
     head: FloorRouteGapExpectation { identity: "test.claim.compute.output_capture_absence_wet_witness.the_wet_route_stops_at_the_first_absent_output_and_stages_nothing_after_it", operation: "DirWithTemplate", ground: NoMockResponse {} },
-    tail: Empty {} } } }
+    tail: Cons {
+    head: FloorRouteGapExpectation { identity: "test.claim.compute.execution_checkout_wet_witness.retry_refuses_an_execution_checkout_changed_after_admission", operation: "DirWithTemplate", ground: NoMockResponse {} },
+    tail: Cons {
+    head: FloorRouteGapExpectation { identity: "test.claim.compute.execution_checkout_wet_witness.a_contending_request_cleans_its_private_source_while_the_producer_uses_the_original_checkout", operation: "DirWithTemplate", ground: NoMockResponse {} },
+    tail: Cons {
+    head: FloorRouteGapExpectation { identity: "test.claim.compute.execution_checkout_wet_witness.an_admitted_request_releases_its_private_source_after_toolchain_refusal", operation: "DirWithTemplate", ground: NoMockResponse {} },
+    tail: Empty {} } } } } } }
 }
 
 // THE TEN test.claim.machine_intake.fan_observe_local_wet IDENTITIES: the mtcollins1 fan step's emitted
@@ -2361,8 +2376,16 @@ fn floor_route_gap_expectation_chunk_47() -> List<FloorRouteGapExpectation> {
     tail: Empty {} } } } } } } }
 }
 
+// The first effect of the bundle round trip is the real Git fixture's private directory.
+fn remote_build_payload_floor_route_gaps() -> List<FloorRouteGapExpectation> {
+  Cons {
+    head: FloorRouteGapExpectation { identity: "test.claim.compute.remote_build_payload_wet_witness.both_bundle_formats_deliver_the_named_git_ref_and_release_staging", operation: "Dir", ground: NoMockResponse {} },
+    tail: Empty {},
+  }
+}
+
 fn floor_route_gap_expectations() -> List<FloorRouteGapExpectation> {
-  list_flat_map(xs: floor_route_gap_expectation_chunks(), f: fn(chunk) { chunk })
+  list_flat_map(xs: Cons { head: remote_build_payload_floor_route_gaps(), tail: floor_route_gap_expectation_chunks() }, f: fn(chunk) { chunk })
 }
 
 // This bucket originally held sixteen shell.Exec.Run refusals, measured by floor

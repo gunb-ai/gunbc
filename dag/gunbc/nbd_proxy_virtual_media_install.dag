@@ -3,40 +3,15 @@ module gunbc.nbd_proxy_virtual_media_install
 import std.disposition { Disposition, Scaffold, SingleAuthority }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-import std.types { List, Int, NonEmptyStr, String }
-import std.measure { ByteSize, byte_size }
-import extdeps.bmc.types {
-  RedfishBootSourceOverrideTarget,
-  RedfishBootSourceOverrideEnabled,
-  BootOverrideOnce,
-  RedfishResetType,
-  ResetForceRestart,
-  RedfishSystemAction,
-  SetBootSourceOverride,
-  ResetSystem,
-}
-import extdeps.bmc.webui.nbd_proxy {
-  NbdProxyServeInterface,
-  BmcwebNbdProxyEndpointVariant,
-  bmcweb_nbd_proxy_ws_path,
-}
-import extdeps.boards.asrock_rack {
-  asrock_altrad8ud_openbmc_2_07_00_nbd_proxy_primary_endpoint,
-  asrock_srv3_live_bmc_host,
-}
-import extdeps.bmc.webui.nbd_proxy_serve {
-  nbd_proxy_serve_transport_intent,
-  bmcweb_session_token_env_ref,
-  srv3_nbd_proxy_local_port,
-}
-import extdeps.bmc.os_install_actuator_toolchain {
-  srv3_os_install_actuator_toolchain_grant,
-}
+import std.types { List, Int, String }
+import std.measure { byte_size }
+import extdeps.bmc.virtual_media { NbdProxyWebsocatParams }
+import extdeps.bmc.webui.nbd_proxy { NbdProxyServeInterface }
 import gunbc.os_install_actuator_selection {
-  srv3_os_install_actuator_selection, OsInstallActuatorSelection,
+  srv3_install_target_bmc_address, srv3_os_install_actuator_selection, OsInstallActuatorSelection,
   ActuatorSelected, ActuatorUnsatisfiable,
 }
-import gunbc.fleet.fleet_intent { srv3_host, ComputeHost }
+import gunbc.machine_intake.access { BootDeliveryTarget, ControllerAddressedTarget, NetworkAddressedTarget }
 import gunbc.provisioning.seeded_install_media_publish {
   SeededImageResolution,
   SeededImageResolved,
@@ -54,7 +29,7 @@ import gunbc.boot_artifact_delivery {
   BootDeliveryRefusalCause,
   BootDeliveryRefused,
   BootDeliverySolution,
-  BootControlTarget,
+  BootControlTarget, BootControlRouteBasis, BootDeliveryPlan,
   MegaRacRestRemoteMedia,
   OpenBmcConfigfsUsbGadget,
   OpenBmcNbdProxyWebsocket,
@@ -62,7 +37,6 @@ import gunbc.boot_artifact_delivery {
   RedfishVirtualMediaPull,
   UefiHttpBoot,
   admit_boot_delivery_plan,
-  redfish_boot_target_of_control,
 }
 import gunbc.os_install_arm {
   OsInstallArmNetworkBoot,
@@ -72,38 +46,31 @@ import gunbc.os_install_arm {
 }
 import gunbc.fleet.fleet_boot_delivery_solution { srv3_boot_delivery_solution }
 import gunbc.host.host_effect {
-  RedfishAction,
-  BmcController,
   HostOs,
   Srv3NbdProxyServe,
   host_effect_identity_evidence,
   HostEffectIntent,
   LocalShell,
 }
-import gunbc.srv3.srv3_nbd_proxy_serve_intent { srv3_nbd_proxy_lease_key }
+import gunbc.srv3.srv3_nbd_proxy_serve_intent { srv3_nbd_proxy_lease_key, srv3_nbd_proxy_serve_transport_intent }
 
 type OsInstallActuatorStep
   = ActuatorNbdProxyServe {
-      endpoint: BmcwebNbdProxyEndpointVariant
-      slot: Int
-      index: Int
+      recipient: BootDeliveryTarget
+      params: NbdProxyWebsocatParams
       export: NbdProxyServeInterface
     }
   | ActuatorRedfishInsertMedia
   | ActuatorPxeNetworkBootStaging
   | ActuatorFirmwareUpdate
-  | ActuatorBootOnce {
-      target: RedfishBootSourceOverrideTarget
-      enabled: RedfishBootSourceOverrideEnabled
-    }
-  | ActuatorForceRestart { reset_type: RedfishResetType }
+  | ActuatorBootOnce { recipient: BootDeliveryTarget, control: BootControlTarget, route: BootControlRouteBasis }
 
 // The arms THIS actuator can sequence. The route authority plans six; the Redfish pull, the nbd-proxy and
 // the PXE chain have step sequences here, and the rest (MegaRAC REST, configfs USB gadget, UEFI HTTP) are
 // refused by os_install_actuator_arm_of rather than mapped onto a neighbour.
 type OsInstallActuatorArm
   = ActuatorArmRedfishVirtualMedia
-  | ActuatorArmNbdProxy
+  | ActuatorArmNbdProxy { params: NbdProxyWebsocatParams }
   | ActuatorArmPxe
 
 type OsInstallActuatorArmStanding
@@ -117,7 +84,7 @@ fn os_install_actuator_arm_of(delivery: BootArtifactDelivery) -> OsInstallActuat
     OsInstallArmVirtualMediaIso =>
       match delivery {
         RedfishVirtualMediaPull { params: _ } => ActuatorArmRealizable { arm: ActuatorArmRedfishVirtualMedia }
-        OpenBmcNbdProxyWebsocket { params: _ } => ActuatorArmRealizable { arm: ActuatorArmNbdProxy }
+        OpenBmcNbdProxyWebsocket { params } => ActuatorArmRealizable { arm: ActuatorArmNbdProxy { params: params } }
         PxeChainBoot { evidence: _ } => ActuatorArmNotRealizable { delivery: delivery }
         MegaRacRestRemoteMedia { params: _ } => ActuatorArmNotRealizable { delivery: delivery }
         OpenBmcConfigfsUsbGadget { params: _ } => ActuatorArmNotRealizable { delivery: delivery }
@@ -133,60 +100,40 @@ type OsInstallActuatorPlan {
   steps: List<OsInstallActuatorStep>
 }
 
-fn boot_once_step(target: RedfishBootSourceOverrideTarget) -> OsInstallActuatorStep {
-  ActuatorBootOnce {
-    target: target,
-    enabled: BootOverrideOnce,
-  }
+// The intake subject in the recipient also identifies this attempt. The set and its subsequent
+// controller read belong to one handoff. A reset has no representation in the initial plan.
+fn boot_once_step(plan: BootDeliveryPlan) -> OsInstallActuatorStep {
+  ActuatorBootOnce { recipient: plan.target, control: plan.boot_control, route: plan.boot_control_route }
 }
 
-fn force_restart_step() -> OsInstallActuatorStep {
-  ActuatorForceRestart { reset_type: ResetForceRestart }
-}
-
-fn nbd_proxy_serve_step(export: NbdProxyServeInterface) -> OsInstallActuatorStep {
+fn nbd_proxy_serve_step(recipient: BootDeliveryTarget, params: NbdProxyWebsocatParams, export: NbdProxyServeInterface) -> OsInstallActuatorStep {
   ActuatorNbdProxyServe {
-    endpoint: asrock_altrad8ud_openbmc_2_07_00_nbd_proxy_primary_endpoint,
-    slot: 0,
-    index: 0,
+    recipient: recipient,
+    params: params,
     export: export,
   }
 }
 
-// arm and boot_control are two facts of ONE admitted plan, so they are never supplied independently: the only
-// production caller derives both from the plan it admitted (os_install_actuator_plan_standing_for), and the
-// witness fixture is the supplied-values boundary for the step-shape claims.
-fn os_install_actuator_steps(arm: OsInstallActuatorArm, boot_control: BootControlTarget, export: NbdProxyServeInterface) -> List<OsInstallActuatorStep> admit_callers: [
+// The production entry derives recipient, delivery arm and boot control together from the admitted plan.
+fn os_install_actuator_steps(plan: BootDeliveryPlan, arm: OsInstallActuatorArm, export: NbdProxyServeInterface) -> List<OsInstallActuatorStep> admit_callers: [
   decl_ref(module_path: "gunbc.nbd_proxy_virtual_media_install", decl_name: "os_install_actuator_plan"),
   decl_ref(module_path: "test.claim.nbd_proxy_virtual_media_install", decl_name: "actuator_steps_fixture"),
   decl_ref(module_path: "test.claim.os_install_actuator_selection", decl_name: "actuator_steps_fixture"),
 ] {
-  let boot_target = redfish_boot_target_of_control(control: boot_control)
-  match arm {
-    ActuatorArmRedfishVirtualMedia => [
-      ActuatorRedfishInsertMedia,
-      boot_once_step(target: boot_target),
-      force_restart_step(),
-    ]
-    ActuatorArmNbdProxy => [
-      nbd_proxy_serve_step(export: export),
-      boot_once_step(target: boot_target),
-      force_restart_step(),
-    ]
-    ActuatorArmPxe => [
-      ActuatorPxeNetworkBootStaging,
-      boot_once_step(target: boot_target),
-      force_restart_step(),
-    ]
+  let delivery = match arm {
+    ActuatorArmRedfishVirtualMedia => ActuatorRedfishInsertMedia
+    ActuatorArmNbdProxy { params } => nbd_proxy_serve_step(recipient: plan.target, params: params, export: export)
+    ActuatorArmPxe => ActuatorPxeNetworkBootStaging
   }
+  [delivery, boot_once_step(plan: plan)]
 }
 
-fn os_install_actuator_plan(arm: OsInstallActuatorArm, boot_control: BootControlTarget, export: NbdProxyServeInterface) -> OsInstallActuatorPlan admit_callers: [
+fn os_install_actuator_plan(plan: BootDeliveryPlan, arm: OsInstallActuatorArm, export: NbdProxyServeInterface) -> OsInstallActuatorPlan admit_callers: [
   decl_ref(module_path: "gunbc.nbd_proxy_virtual_media_install", decl_name: "os_install_actuator_plan_standing_for")
 ] {
   OsInstallActuatorPlan {
     arm: arm,
-    steps: os_install_actuator_steps(arm: arm, boot_control: boot_control, export: export),
+    steps: os_install_actuator_steps(plan: plan, arm: arm, export: export),
   }
 }
 
@@ -228,7 +175,7 @@ fn os_install_actuator_plan_standing_for(
         BootDeliveryPlanAdmitted { plan: bp } =>
           match os_install_actuator_arm_of(delivery: bp.delivery) {
             ActuatorArmRealizable { arm: a } =>
-              match os_install_actuator_plan(arm: a, boot_control: bp.boot_control, export: export) {
+              match os_install_actuator_plan(plan: bp, arm: a, export: export) {
                 p =>
                   match actuator_plan_realization(steps: p.steps, image: image) {
                     ActuatorPlanRealized { intents: xs } => ActuatorPlanReady { plan: p, intents: xs }
@@ -316,14 +263,44 @@ fn actuator_image_unresolved_reason(image: SeededImageResolution) -> String {
   }
 }
 
-fn actuator_nbd_serve_image_refused(
+// Only the installed srv3 session has an actuator selection and lease. Compare the complete
+// admitted endpoint and transport parameters to that session before giving it the seeded image.
+fn actuator_nbd_serve_for_target(
   step: OsInstallActuatorStep,
+  recipient: BootDeliveryTarget,
+  params: NbdProxyWebsocatParams,
+  selection: OsInstallActuatorSelection,
   image: SeededImageResolution,
 ) -> ActuatorStepRealization {
-  ActuatorStepRefused {
-    cause: ActuatorStepImageUnresolved {
-      step: step,
-      reason: actuator_image_unresolved_reason(image: image),
+  match recipient {
+    NetworkAddressedTarget { subject: _, mac: _ } =>
+      return ActuatorStepRefused { cause: ActuatorStepRealizationAbsent { step: step } }
+    ControllerAddressedTarget { subject: _, endpoint: controller } =>
+      if controller.host != srv3_install_target_bmc_address {
+        return ActuatorStepRefused { cause: ActuatorStepActuatorHostUnsatisfiable {
+          step: step, reason: "the installed NBD proxy selection and session lease cover only the srv3 controller",
+        } }
+      }
+  }
+  match selection {
+    ActuatorUnsatisfiable { reason } =>
+      ActuatorStepRefused { cause: ActuatorStepActuatorHostUnsatisfiable { step: step, reason: reason } }
+    ActuatorSelected { host: actuator_host } => match image {
+      SeededImageResolved { built: _, path } => {
+        let transport = srv3_nbd_proxy_serve_transport_intent(iso_path: path)
+        if params.local_nbd_port != transport.local_nbd_port || params.session_token != transport.session_token || params.ws_path != transport.ws_path {
+          ActuatorStepRefused { cause: ActuatorStepActuatorHostUnsatisfiable {
+            step: step, reason: "the selected NBD session, port or websocket path is outside the actuator grant",
+          } }
+        } else {
+          ActuatorStepReady { intent: HostEffectIntent {
+            target: HostOs { node: actuator_host },
+            effect: Srv3NbdProxyServe { intent: transport, lease_key: srv3_nbd_proxy_lease_key },
+            evidence: host_effect_identity_evidence, transport: LocalShell, privilege_denial: none,
+          } }
+        }
+      }
+      _ => ActuatorStepRefused { cause: ActuatorStepImageUnresolved { step: step, reason: actuator_image_unresolved_reason(image: image) } }
     }
   }
 }
@@ -334,70 +311,11 @@ fn actuator_step_realization_under(
   image: SeededImageResolution,
 ) -> ActuatorStepRealization {
   match step {
-    ActuatorBootOnce { target: t, enabled: e } =>
-      ActuatorStepReady {
-        intent: HostEffectIntent {
-          target: BmcController { node: srv3_host },
-          effect: RedfishAction {
-            action: SetBootSourceOverride { target: t, enabled: e }
-          },
-          evidence: host_effect_identity_evidence,
-          transport: LocalShell,
-          privilege_denial: none,
-        }
-      }
-    ActuatorForceRestart { reset_type: r } =>
-      ActuatorStepReady {
-        intent: HostEffectIntent {
-          target: BmcController { node: srv3_host },
-          effect: RedfishAction {
-            action: ResetSystem { reset_type: r }
-          },
-          evidence: host_effect_identity_evidence,
-          transport: LocalShell,
-          privilege_denial: none,
-        }
-      }
-    ActuatorNbdProxyServe { endpoint: ep, slot: s, index: i, export: exp } =>
-      match selection {
-        ActuatorUnsatisfiable { reason: why } =>
-          ActuatorStepRefused {
-            cause: ActuatorStepActuatorHostUnsatisfiable {
-              step: ActuatorNbdProxyServe { endpoint: ep, slot: s, index: i, export: exp },
-              reason: why,
-            }
-          }
-        ActuatorSelected { host: actuator_host } =>
-          match image {
-            SeededImageResolved { built: _, path: iso_path } =>
-              ActuatorStepReady {
-                intent: HostEffectIntent {
-                  target: HostOs { node: actuator_host },
-                  effect: Srv3NbdProxyServe {
-                    intent: nbd_proxy_serve_transport_intent(
-                      bmc_host: asrock_srv3_live_bmc_host,
-                      session_token: bmcweb_session_token_env_ref,
-                      ws_path: bmcweb_nbd_proxy_ws_path(variant: ep, slot: s, index: i),
-                      iso_path: iso_path,
-                      local_nbd_port: srv3_nbd_proxy_local_port,
-                    ),
-                    lease_key: srv3_nbd_proxy_lease_key,
-                  },
-                  evidence: host_effect_identity_evidence,
-                  transport: LocalShell,
-                  privilege_denial: none,
-                }
-              }
-            SeededImageNotBuilt { record_path: _ } =>
-              actuator_nbd_serve_image_refused(step: ActuatorNbdProxyServe { endpoint: ep, slot: s, index: i, export: exp }, image: image)
-            SeededImageRecordedImageAbsent { path: _, recorded: _ } =>
-              actuator_nbd_serve_image_refused(step: ActuatorNbdProxyServe { endpoint: ep, slot: s, index: i, export: exp }, image: image)
-            SeededImageRecordDiverged { path: _, recorded: _, observed: _ } =>
-              actuator_nbd_serve_image_refused(step: ActuatorNbdProxyServe { endpoint: ep, slot: s, index: i, export: exp }, image: image)
-            SeededImageUnobservable { reason: _ } =>
-              actuator_nbd_serve_image_refused(step: ActuatorNbdProxyServe { endpoint: ep, slot: s, index: i, export: exp }, image: image)
-          }
-      }
+    ActuatorBootOnce { recipient: _, control: _, route: _ } =>
+      // This actuator has no observation of the requested one-shot setting on this attempt.
+      ActuatorStepRefused { cause: ActuatorStepRealizationAbsent { step: step } }
+    ActuatorNbdProxyServe { recipient, params, export: _ } =>
+      actuator_nbd_serve_for_target(step: step, recipient: recipient, params: params, selection: selection, image: image)
     ActuatorRedfishInsertMedia =>
       ActuatorStepRefused { cause: ActuatorStepRealizationAbsent { step: ActuatorRedfishInsertMedia } }
     ActuatorPxeNetworkBootStaging =>

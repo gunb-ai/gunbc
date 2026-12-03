@@ -67,7 +67,7 @@ import v1.std.core { Unmarked, expr_literal_int_optional,
   UnlistedImportUse, ReferenceDerivedImportProviderUnknown, ReferenceDerivedImportExportUnproven, NativeEffectRealizationRefused, NativeIngressProgramRefused, AmbiguousAnonymousRecordLiteral, EffectfulSelfRecursionUnrealized, AmbiguousReference, SourceSpan, resource_use_resource, UnaryOpKind, Not, Neg, unaryop_operand, StringPart, Text,
   Interpolation, transport_base_url, transport_has_auth, transport_auth_token,
   transport_auth_header_name, transport_headers, transport_env, transport_method,
-  transport_path_template, transport_query, transport_request_body, transport_stdin,
+  transport_path_template, transport_query, transport_request_body, transport_stdin, transport_stdin_file,
   transport_response_format, transport_auth_basic, transport_tls_posture, service_config_auth,
   service_config_auth_input, service_config_auth_source, service_config_endpoint,
   expr_has_self_call, expr_has_non_tail_self_call, field_access_base, foreach_variable_at,
@@ -295,7 +295,7 @@ import v1.compiler.emit {
   NativeEffectRealizationAdmission, NativeEffectHandlerBound, NativeEffectOutsideProductionDenominator, NativeEffectRealizationUnavailable,
   NativeServiceEffect, NativeResourceEffect, NativeTransportHandler, NativeCapabilityToken, NativeEffectDeclSite, native_effect_resolution,
   admit_native_service_effect, admit_native_resource_effect, native_effect_admission_refusal,
-  FileVerb, FileRead, FileWrite, FileWriteBytes, FileWriteOwnerOnly, FileWriteCreateNew, FileWriteCreateNewWithMode, FileLinkCreateNew, FileDelete, FileList,
+  FileVerb, FileStageStdin, FileRead, FileWrite, FileWriteBytes, FileWriteOwnerOnly, FileWriteCreateNew, FileWriteCreateNewWithMode, FileLinkCreateNew, FileDelete, FileList,
   FileResultField, FileResultChannel, FileChanSuccess, FileChanByteCount,
   FileChanPath, FileChanError, FileChanErrorKind, FileChanContent
 }
@@ -19496,6 +19496,10 @@ fn emit_shell_call(op_name: String, transport: Node, registry: Map<String, ItemI
     Present { value: _ } => true
     Absent => false
   }
+  let file_input = match transport_stdin_file(t: transport, source_indices: source_indices) {
+    Present { value: expr } => concat("    .stdin(std::process::Stdio::from(std::fs::File::open(", emit_shell_argv_element(arg: expr, optional_params: optional_params, registry: registry, scope: argv_scope, depth: depth, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info), ")?))")
+    Absent => ""
+  }
   let needs_capture = shell_needs_capture_accounting(result_fields: result_fields)
   let let_kw = if has_stdin || needs_capture { "let mut output" } else { "let output" }
   let cmd_line = if argv |> count > 0 {
@@ -19528,7 +19532,8 @@ fn emit_shell_call(op_name: String, transport: Node, registry: Map<String, ItemI
   let return_line = emit_exit_code_handling(op_node: op_node, result_fields: result_fields, source_indices: source_indices)
   if needs_capture {
     let policy_bind = emit_shell_stderr_policy_binding(op_node: op_node, env: env)
-    let spawn_line = "    .stdin(std::process::Stdio::piped())\n    .stdout(std::process::Stdio::piped())\n    .stderr(std::process::Stdio::piped())"
+    let input_line = if file_input == "" { "    .stdin(std::process::Stdio::piped())" } else { file_input }
+    let spawn_line = concat(input_line, "\n    .stdout(std::process::Stdio::piped())\n    .stderr(std::process::Stdio::piped())")
     let spawn_exec = "    .spawn()?;"
     let stdin_thread = if has_stdin {
       let stdin_expr = transport_stdin(t: transport, source_indices: source_indices).value
@@ -19555,7 +19560,7 @@ fn emit_shell_call(op_name: String, transport: Node, registry: Map<String, ItemI
     let check_line = "let stdout = String::from_utf8_lossy(&output.stdout).to_string();"
     concat([cmd_line], arg_lines, env_lines, [wd_line, spawn_line, spawn_exec, write_block, wait_line, check_line, return_line]) |> join(separator: "\n")
   } else {
-    let output_line = "    .output()?;"
+    let output_line = if file_input == "" { "    .output()?;" } else { concat(file_input, "\n    .output()?;") }
     let check_line = "let stdout = String::from_utf8_lossy(&output.stdout).to_string();"
     concat([cmd_line], arg_lines, env_lines, [wd_line, output_line, check_line, return_line]) |> join(separator: "\n")
   }
@@ -19913,6 +19918,7 @@ fn emit_file_call(verb: FileVerb, path_template: Node, result_fields: List<FileR
 // because an unmodeled verb can no longer be represented at this point.
 fn file_verb_action_expr(verb: FileVerb) -> String {
   match verb {
+    FileStageStdin     => file_stage_stdin_expr
     FileRead           => file_read_match_expr
     FileWrite          => file_write_expr
     FileWriteBytes     => file_write_bytes_expr
@@ -20015,6 +20021,8 @@ data file_write_expr: String = "{\n    let payload_bytes = content.len() as i64;
 // policy -- a stringified error and a byte count -- and the realization deliberately does not
 // return it, because doing so would stringify std::io::Error inside the realization and discard
 // the host's structured failure before any consumer asked for that loss.
+data file_stage_stdin_expr: String = "match v1_rt::gunbc_stage_process_stdin(&file_path, limit) {\n    Ok(Some(bytes)) => (true, String::new(), String::new(), bytes, String::new()),\n    Ok(None) => (false, String::new(), String::from(\"stdin exceeds the byte limit\"), 0i64, String::from(\"limit_exceeded\")),\n    Err(e) => (false, String::new(), e.to_string(), 0i64, file_io_error_kind(&e)),\n};"
+
 data file_write_create_new_expr: String = "{\n    let payload_bytes = content.len() as i64;\n    match v1_rt::gunbc_file_write_create_new(&file_path, content.as_bytes(), None) {\n        Ok(()) => (true, String::new(), String::new(), payload_bytes, String::new()),\n        Err(create_new_err) => (false, String::new(), format!(\"{}\", create_new_err), 0i64, file_io_error_kind(&create_new_err)),\n    }\n};"
 
 // The create-only link reads its `source` input by name, as the writes read `content`.

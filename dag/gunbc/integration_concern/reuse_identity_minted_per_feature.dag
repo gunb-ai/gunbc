@@ -1,0 +1,58 @@
+module gunbc.integration_concern.reuse_identity_minted_per_feature
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import std.optional { Absent }
+import std.types { CommitSha }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, SuspectedFork, Triaged, reuse_identity_minted_per_feature_authorities }
+
+data reuse_identity_minted_per_feature: IntegrationConcern = IntegrationConcern {
+  identity: "reuse_identity_minted_per_feature",
+  kind: SuspectedFork {
+    authorities: reuse_identity_minted_per_feature_authorities,
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "std.materialization_provider", decl_name: "request_key"),
+    tail: [
+      decl_ref(module_path: "v1_compiler.cli_run.native_product_cache", decl_name: "assemble_key"),
+      decl_ref(module_path: "gunbc.native_product_shared_store", decl_name: "native_product_store_access"),
+      decl_ref(module_path: "gunbc.emitted_subject_build_gate", decl_name: "emitted_subject_execution_contract"),
+      decl_ref(module_path: "gunbc.read_set_restore", decl_name: "fast_lane_decide"),
+      decl_ref(module_path: "gunbc.parse_verdict_schema", decl_name: "parse_verdict_standing"),
+      decl_ref(module_path: "v2.cli.parse_verdict_reuse", decl_name: "parse_verdict_base_read"),
+    ],
+  },
+  question: "Which declaration decides that a result saved by an earlier run answers the question this run asks -- what identifies it, where it is kept, and when it is still valid -- for the compiler products, the fast-lane unit, the parse verdicts and the other per-feature reuse paths?",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "f7f9a500e856267e35711036cc5bda25672b879e" as CommitSha,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "std.materialization_provider", decl_name: "request_key") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.cli_run.native_product_cache", decl_name: "assemble_key") },
+          CitesDeclaration { declaration: decl_ref(module_path: "gunbc.read_set_restore", decl_name: "fast_lane_decide") },
+          CitesDeclaration { declaration: decl_ref(module_path: "gunbc.parse_verdict_schema", decl_name: "parse_verdict_standing") },
+        ],
+      },
+      account: "Read 2026-12-01 by commit titles on main since 2026-11-01 and the bodies of six open pull requests; a candidate set, not a census. The program's identity is request_key over ArtifactRequest (gunbc.plans.demand_engine_program sections 2.3 and 2.8). Beside it, each with its own key, store or validity rule: the seed's native product key, assemble_key, a fold of SHA-256 axes kept in R2 and turned off in the required job by the fresh-build requirement; the fast-lane unit, found by a commit on main through a thirty-step ancestor lookback in the Actions cache and all-or-nothing for the job; the parse-verdict receipts, keyed on parse-compiler identity plus a commit on main, published only by the daily audit, which reused 0 of about 10,750 modules on every pull request after main's parser identity changed on 2026-11-30; heal's scoped mirror round over its own dependency walk (gunbc.regen_affected_set); the release-bins cache with its own key and newest-16 retention; and, in flight at this reading, gunbc#17306's v1.compiler.infer_demand_key (one call per claim), gunbc#17292's change to the native key's inputs, gunbc#17340's per-request provision without its tree-id manifest store, and gunbc#17352's heal generations carried between runs as bot commits. The symbol census cache was retired in gunbc#17216 after measuring recomputation cheaper, the materialization ladder working as written. The conformance row that would refuse these is a declared frontier: gunbc.design_argument conformance_domains lists demand identity and the dependency read set as entering when the program's identity work lands, and its two work items (compiler-identity-from-sources, native-artifact-reuse-through-request-key) carry no claim or acceptance.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: ExistingHome { model: decl_ref(module_path: "std.materialization_provider", decl_name: "request_key") },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "gunbc.native_product_shared_store", decl_name: "native_product_store_access"),
+        control: Absent,
+        statement: "only the merge queue writes the shared store, a same-repository pull request reads it, and a fork's pull request reads nothing",
+      },
+      PreservedObligation {
+        holder: decl_ref(module_path: "gunbc.read_set_restore", decl_name: "fast_lane_decide"),
+        control: Absent,
+        statement: "a result whose validity cannot be established is never served: the run computes it, and the cause is typed",
+      },
+    ],
+    next: climbs_when(capability: "After compiler-identity-from-sources and native-artifact-reuse-through-request-key land, each authority above is moved onto request_key and the shared store, or kept with a stated reason, and the ancestor lookbacks are deleted (gunbc.design_ruling::reuse_is_keyed_by_content_never_by_commit_2026_12_01). A new per-feature key added before then is a sighting here (gunbc.design_ruling::ci_reuse_is_planned_in_the_demand_engine_program_2026_12_01)."),
+  },
+}

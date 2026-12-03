@@ -1,12 +1,15 @@
 module gunbc.compute.work_provider_local
 
+import std.decl_ref { decl_ref }
+import std.filesystem { path_parent_directory }
+
 import gunbc.durable_create_once { create_once_record, CreateOnceRecording, CreateOnceRecorded, CreateOnceAlreadyRecorded, CreateOnceRefused, directory_admission, DirectoryAdmitted, DirectoryNotAdmitted }
 import gunbc.compute.compute_attempt_slots_root {
   compute_attempt_slots, ComputeSeat, ComputeFlatSeat, compute_seat_of, compute_seat_directory, compute_seat_holder_line,
   ComputeSeatStore, compute_seat_store, ComputeSeatStoreReady, ComputeSeatStoreUnready,
 }
 import gunbc.owned_directory { owned_directory_path }
-import extdeps.tools.gnu_coreutils { coreutils_install_directories_arguments, cp_command }
+import extdeps.tools.gnu_coreutils { coreutils_install_directories_arguments, cp_command, rmdir_command }
 import extdeps.tools.tar { tar_extract_command, TarOverwriteDir }
 import extdeps.tools.e2fsprogs { mke2fs_populate_command, Ext4 }
 import extdeps.tools.uname { uname_machine_command, uname_linux_machine_architecture }
@@ -35,7 +38,7 @@ import gunbc.git_diff_change_window { gunbc_diff_window_path_env }
 import extdeps.languages.json.emit { json_object, json_kv, json_string, json_array, serialize_json }
 import extdeps.gunbc
 import extdeps.shell
-import extdeps.git { shape_git_worktree_add_detached_argv, git_archive_tar_command }
+import extdeps.git { shape_git_worktree_add_detached_argv, git_worktree_move_into_workdir_args, git_worktree_remove_force_command, git_archive_tar_command }
 import extdeps.crypto.hash { Digest, sha256sum_line_digest }
 import gunbc.fabric.fabric_source_snapshot {
   SnapshotSourceFile, SnapshotIdentityRefused, SnapshotIdentified, snapshot_manifest_identity, source_manifest_ref,
@@ -60,9 +63,8 @@ import extdeps.systemd.systemd_run {
 import extdeps.systemd.systemctl
 import gunbc.compute.unit_bounds { compute_grant_unit_properties, compute_kill_mode_property, compute_kill_mode_value, gunbc_user_work_wait_command, ComputeUnitLeaseBound }
 import gunbc.compute.compute_seat_term {
-  ComputeSeatTerm, SeatTermGranted, SeatTermSpent, compute_seat_term,
+  compute_seat_term, compute_seat_term_open_at,
   ComputeUnitLeaseReading, ComputeUnitNotLeased, ComputeUnitLeaseLaunchable, ComputeUnitLeaseSpent, ComputeUnitLeaseUnlaunchable, compute_unit_lease_reading,
-  compute_seat_term_deadline,
 }
 import extdeps.transports.shell { ShellOutcome, ShellExited, ShellSpawnRefused }
 import extdeps.linux.cgroup_v2 {
@@ -226,20 +228,24 @@ import gunbc.systemd_unit_names { compute_unit_name, compute_unit_identity_from_
 // nothing (compute-deduplication-and-admission's first slice: two callers, one build). Placement
 // across the fabric is the next slice; this provider's boundary is the host.
 
-// THE RESERVATION, TAKEN TO EXPIRE AT THE TERM'S INSTANT.
-fn compute_reserve_termed(instance: HostDashboardInstance, reference: NonEmptyStr, requested_deadline: EpochSecs?, request: Kibibyte) -> ComputeReservation {
+// THE RESERVATION, TAKEN TO EXPIRE AT THE PRODUCER'S TERM INSTANT. The instant was fixed once, when the producer took
+// its lease (compute_provide_produce, gunbc.compute.compute_seat_term compute_seat_term), and is handed here as the
+// instant itself, so this reservation and any ceiling retry expire exactly when the lease does. A reservation asked
+// for at or after that term's work deadline -- a retry that came after the work ran out its term -- takes no seat.
+fn compute_reserve_termed(instance: HostDashboardInstance, reference: NonEmptyStr, term_expires_at: EpochSecs, request: Kibibyte) -> ComputeReservation {
   match now_epoch_seconds() {
     Absent => ComputeReservationRefused { detail: "the host clock could not be read as epoch seconds, so no lease term can be derived" }
     Present { value: now } =>
-      match compute_seat_term(requested_deadline: requested_deadline, now: now) {
-        SeatTermSpent { deadline: d, now: n } =>
-          ComputeReservationRefused { detail: join(["the request's deadline ", to_string(value: d), " has passed (now ", to_string(value: n), "), so no seat is taken for it"], "") }
-        SeatTermGranted { expires_at: e } => compute_reserve(instance: instance, reference: reference, term: TermUntil { expires_at: e }, request: request)
+      if !compute_seat_term_open_at(expires_at: term_expires_at, now: now) {
+        ComputeReservationRefused { detail: join(["the work deadline of the producer's term, which expires at ", to_string(value: term_expires_at), ", has passed (now ", to_string(value: now), "), so no seat is taken for it"], "") }
+      } else {
+        compute_reserve(instance: instance, reference: reference, term: TermUntil { expires_at: term_expires_at }, request: request)
       }
   }
 }
 
 type ComputeLayout {
+  prepared_checkout: ComputePreparedCheckout? = none
   root: String
   work_dir: String
   checkout: String
@@ -265,15 +271,16 @@ fn compute_layout(instance: HostDashboardInstance, identity_hex: String) -> Comp
   }
 }
 
-fn compute_layout_in(instance: HostDashboardInstance, store_root: MaterializationStoreRoot, identity_hex: String) -> ComputeLayout {
+fn compute_layout_in(instance: HostDashboardInstance, store_root: MaterializationStoreRoot, identity_hex: String, prepared_checkout: ComputePreparedCheckout? = none) -> ComputeLayout {
   let root = compute_root(instance: instance) as String
   let work_root = compute_work_root(instance: instance)
   let records = compute_work_records(instance: instance, identity: identity_hex)
   let work_dir = compute_work_dir(records: records)
   ComputeLayout {
     root: root,
+    prepared_checkout: prepared_checkout,
     work_dir: work_dir,
-    checkout: join([work_dir, "/src"], ""),
+    checkout: compute_source_directory(parent: work_dir),
     out_dir: join([work_dir, "/out"], ""),
     leases: compute_producer_leases(instance: instance),
     producer_hold: none,
@@ -553,23 +560,35 @@ fn compute_resolve_worktree_subject(instance: HostDashboardInstance, worktree: S
   }
 }
 
-// THE CLEAN-TREE ADAPTER (option A of the PR 2 ruling): the commit is checked out detached into a
-// throwaway directory unique to the call (named for its tree, made by mktemp -d), that directory is hashed by the same capture, and the
-// directory is removed. The identity-keyed checkout the run uses later comes from the same commit, so
-// the bytes hashed are the bytes that run. KNOWN DUPLICATE MATERIALIZATION: the provider checks the
-// commit out twice. Its dissolution trigger is PR 5's executor extraction, which computes identity
-// from the executor's own single materialization (recorded on
-// gunbc.plans.durable_work_program_boundaries).
-fn compute_resolve_subject(instance: HostDashboardInstance, commit: String) -> SubjectResolution {
+// A request owns the staged checkout until an executing producer moves it under its lease.
+type ComputePreparedCheckout sole_constructor {
+  root: String
+}
+
+data compute_prepared_source_member: String = "src"
+
+fn compute_source_directory(parent: String) -> String {
+  join([parent, "/", compute_prepared_source_member], "")
+}
+
+type ComputeSubjectPreparation
+  = ComputeSubjectPrepared { checkout: ComputePreparedCheckout, subject: WorkSubject, build_subject: WorkSubject, toolchain_file: String? }
+  | ComputeSubjectPreparationRefused { detail: String }
+
+fn compute_subject_parent(instance: HostDashboardInstance) -> String {
+  concat(compute_root(instance: instance) as String, "/subject")
+}
+
+fn compute_prepare_subject(instance: HostDashboardInstance, commit: String) -> ComputeSubjectPreparation {
   let git = compute_program(instance: instance, cap: GitWorkspaceCapability)
   match compute_exec(program: git, workdir: instance.repo_root as String, args: ["show", "-s", "--format=%T", commit]) {
-    ComputeExecFailed { exit_code, stdout: _, stderr } => SubjectResolutionRefused { detail: join(["git show ", commit, " exited ", to_string(value: exit_code), ": ", stderr], "") }
+    ComputeExecFailed { exit_code, stdout: _, stderr } => ComputeSubjectPreparationRefused { detail: join(["git show ", commit, " exited ", to_string(value: exit_code), ": ", stderr], "") }
     ComputeExecOk { stdout, stderr: _ } =>
       match git_object_id_from_untagged_hex(hex: trim(s: stdout)) {
-        Absent => SubjectResolutionRefused { detail: join(["git show printed no tree object id for ", commit, ": ", trim(s: stdout)], "") }
+        Absent => ComputeSubjectPreparationRefused { detail: join(["git show printed no tree object id for ", commit, ": ", trim(s: stdout)], "") }
         Present { value: tree } => {
           let env = env_absolute_program().invocation as String
-          let parent = join([compute_root(instance: instance) as String, "/subject"], "")
+          let parent = compute_subject_parent(instance: instance)
           // A UNIQUE scratch per call (mktemp -d), never keyed by the tree: two callers holding one commit
           // must not share a checkout, and a crashed call leaves a directory no later call collides with.
           let made = match compute_exec(program: env, workdir: instance.repo_root as String, args: ["mkdir", "-p", parent]) {
@@ -577,35 +596,82 @@ fn compute_resolve_subject(instance: HostDashboardInstance, commit: String) -> S
             ComputeExecOk { stdout: _, stderr: _ } => compute_exec(program: env, workdir: instance.repo_root as String, args: ["mktemp", "-d", join([parent, "/", git_object_id_wire_hex(oid: tree) as String, ".XXXXXX"], "")])
           }
           match made {
-            ComputeExecFailed { exit_code, stdout: _, stderr } => SubjectResolutionRefused { detail: join(["subject scratch directory could not be made (exit ", to_string(value: exit_code), "): ", stderr], "") }
-            ComputeExecOk { stdout: made_path, stderr: _ } => compute_resolve_in_scratch(instance: instance, commit: commit, tree: tree, scratch: trim(s: made_path))
+            ComputeExecFailed { exit_code, stdout: _, stderr } => ComputeSubjectPreparationRefused { detail: join(["subject scratch directory could not be made (exit ", to_string(value: exit_code), "): ", stderr], "") }
+            ComputeExecOk { stdout: made_path, stderr: _ } => {
+              let scratch = trim(s: made_path)
+              if path_parent_directory(path: scratch) != parent || !starts_with(s: compute_basename(path: scratch), prefix: concat(git_object_id_wire_hex(oid: tree) as String, ".")) {
+                ComputeSubjectPreparationRefused { detail: "mktemp did not report the requested subject scratch path" }
+              } else {
+                compute_prepare_in_scratch(instance: instance, commit: commit, tree: tree, scratch: scratch)
+              }
+            }
           }
         }
       }
   }
 }
 
-fn compute_resolve_in_scratch(instance: HostDashboardInstance, commit: String, tree: GitObjectId, scratch: String) -> SubjectResolution {
+fn compute_prepare_in_scratch(instance: HostDashboardInstance, commit: String, tree: GitObjectId, scratch: String) -> ComputeSubjectPreparation
+  admit_callers: [decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_prepare_subject")]
+{
   let git = compute_program(instance: instance, cap: GitWorkspaceCapability)
-  let added = compute_exec(program: git, workdir: instance.repo_root as String, args: shape_git_worktree_add_detached_argv(path: scratch as FilePath, commit: commit as GitRef))
-          match added {
-            ComputeExecFailed { exit_code, stdout: _, stderr } => SubjectResolutionRefused { detail: join(["git worktree add (subject scratch) exited ", to_string(value: exit_code), ": ", stderr], "") }
-            ComputeExecOk { stdout: _, stderr: _ } => {
-              let reading = compute_directory_manifest(instance: instance, directory: scratch)
-              let removed = compute_exec(program: git, workdir: instance.repo_root as String, args: ["worktree", "remove", "--force", scratch])
-              match reading {
-                SubjectManifestRefused { detail } => SubjectResolutionRefused { detail: detail }
-                SubjectManifestRead { manifest, build_manifest, files: _, toolchain_file } =>
-                  match removed {
-                    ComputeExecFailed { exit_code, stdout: _, stderr } => SubjectResolutionRefused { detail: join(["the subject scratch checkout could not be removed (git worktree remove exited ", to_string(value: exit_code), "): ", stderr], "") }
-                    ComputeExecOk { stdout: _, stderr: _ } => SubjectResolved {
-                      subject: WorkSubject { manifest: manifest, provenance: GitTreeProvenance { tree: tree } },
-                      build_subject: WorkSubject { manifest: build_manifest, provenance: GitTreeProvenance { tree: tree } },
-                      toolchain_file: toolchain_file,
-                    }
-                  }
-              }
-            }
+  let checkout = ComputePreparedCheckout { root: scratch }
+  let directory = compute_source_directory(parent: checkout.root)
+  let added = compute_exec(program: git, workdir: instance.repo_root as String, args: shape_git_worktree_add_detached_argv(path: directory as FilePath, commit: commit as GitRef))
+  match added {
+    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+      ComputeSubjectPreparationRefused { detail: join(["git worktree add exited ", to_string(value: exit_code), ": ", stderr, host_record_wire(h: compute_release_prepared_checkout(instance: instance, checkout: checkout))], "") }
+    ComputeExecOk { stdout: _, stderr: _ } =>
+      match compute_directory_manifest(instance: instance, directory: directory) {
+        SubjectManifestRefused { detail } => ComputeSubjectPreparationRefused { detail: concat(detail, host_record_wire(h: compute_release_prepared_checkout(instance: instance, checkout: checkout))) }
+        SubjectManifestRead { manifest, build_manifest, files: _, toolchain_file } => ComputeSubjectPrepared {
+          checkout: checkout,
+          subject: WorkSubject { manifest: manifest, provenance: GitTreeProvenance { tree: tree } },
+          build_subject: WorkSubject { manifest: build_manifest, provenance: GitTreeProvenance { tree: tree } },
+          toolchain_file: toolchain_file,
+        }
+      }
+  }
+}
+
+fn compute_remove_staged_tree(instance: HostDashboardInstance, checkout: ComputePreparedCheckout) -> ComputeExec {
+  let dir = compute_source_directory(parent: checkout.root)
+  compute_exec(program: compute_program(instance: instance, cap: GitWorkspaceCapability), workdir: instance.repo_root as String,
+    args: git_worktree_remove_force_command(repository_dir: instance.repo_root as String, path: dir).arguments)
+}
+
+// The private parent remains allocated across the hand-off. Even after Git moves src,
+// another mktemp cannot acquire that name until its original owner releases it.
+fn compute_release_prepared_checkout(instance: HostDashboardInstance, checkout: ComputePreparedCheckout) -> HostRecordStatus {
+  let parent = Filesystem.List(path: checkout.root)
+  if !parent.success {
+    HostRecordLost { detail: join(["could not list ", checkout.root, ": ", parent.error], "") }
+  } else {
+    let remove_tree = if filesystem_listing_names_entry(listing: parent.entries, name: compute_prepared_source_member) {
+      compute_remove_staged_tree(instance: instance, checkout: checkout)
+    } else {
+      ComputeExecOk { stdout: "", stderr: "" }
+    }
+    match remove_tree {
+      ComputeExecFailed { exit_code, stdout: _, stderr } => HostRecordLost { detail: join(["could not remove staged worktree under ", checkout.root, " (exit ", to_string(value: exit_code), "): ", stderr], "") }
+      ComputeExecOk { stdout: _, stderr: _ } =>
+        match compute_exec(program: env_absolute_program().invocation as String, workdir: instance.repo_root as String, args: argv_words(command: rmdir_command(path: checkout.root))) {
+          ComputeExecOk { stdout: _, stderr: _ } => HostRecordWritten
+          ComputeExecFailed { exit_code: _, stdout: _, stderr } => HostRecordLost { detail: join(["could not remove ", checkout.root, ": ", stderr], "") }
+        }
+    }
+  }
+}
+
+// The cold-run instrument only needs the identity. Release its private checkout here.
+fn compute_resolve_subject(instance: HostDashboardInstance, commit: String) -> SubjectResolution {
+  match compute_prepare_subject(instance: instance, commit: commit) {
+    ComputeSubjectPreparationRefused { detail } => SubjectResolutionRefused { detail: detail }
+    ComputeSubjectPrepared { checkout, subject, build_subject, toolchain_file } =>
+      match compute_release_prepared_checkout(instance: instance, checkout: checkout) {
+        HostRecordLost { detail } => SubjectResolutionRefused { detail: detail }
+        HostRecordWritten => SubjectResolved { subject: subject, build_subject: build_subject, toolchain_file: toolchain_file }
+      }
   }
 }
 
@@ -2537,10 +2603,10 @@ fn compute_run_opened(
   reservation: ComputeReservation,
   opened: AttemptGate,
   expires_at: EpochSecs,
-  requested_deadline: EpochSecs? = none,
+  term_expires_at: EpochSecs,
 ) -> ProvideResult {
   let granted = work_class_grant_amount(g: grant)
-  let attempt = compute_run_leased(instance: instance, commit: commit, layout: layout, identity: identity, op: op, dependency: dependency, realization: realization, granted: granted, grant_was_ceiling: work_class_grant_is_ceiling(g: grant), opened: opened, expires_at: expires_at)
+  let attempt = compute_run_leased(instance: instance, commit: commit, layout: layout, identity: identity, expected: subject.manifest, op: op, dependency: dependency, realization: realization, granted: granted, grant_was_ceiling: work_class_grant_is_ceiling(g: grant), opened: opened, expires_at: expires_at)
   if !compute_attempt_retries_at_ceiling(grant: grant, attempt: attempt) {
     compute_run_and_settle(instance: instance, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, grant: grant, attempt: attempt, reference: reference, reservation: reservation)
   } else {
@@ -2580,7 +2646,7 @@ fn compute_run_opened(
             compute_refused_unreserved(instance: instance, identity: identity, subject: subject, op: op, layout: layout, cause: StoreUnavailable { detail: join(["the retry's attempt slot could not be opened, so nothing was reserved: ", d], "") })
           AttemptGateReady { record: rec, generation: g } => {
             let retry_opened = AttemptGateReady { record: rec, generation: g }
-            let retry_reservation = compute_reserve_termed(instance: instance, reference: retry_reference, requested_deadline: requested_deadline, request: ceiling)
+            let retry_reservation = compute_reserve_termed(instance: instance, reference: retry_reference, term_expires_at: term_expires_at, request: ceiling)
             match retry_reservation {
               ComputeCapacityFull { wire: w } =>
                 compute_refused_after_open(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: retry_opened, cause: HostComputeCapacityFull { wire: w })
@@ -2624,8 +2690,8 @@ fn compute_run_ceiling_retry(
       compute_refused_before_launch(identity: identity, subject: subject, op: op, layout: layout, reservation: reservation, detail: d)
     AttemptGateReady { record: rec, generation: g } => {
       let retry = compute_run_leased(
-        instance: instance, commit: commit, layout: layout, identity: identity, op: op, dependency: dependency, realization: realization,
-        granted: work_class_grant_amount(g: grant), grant_was_ceiling: true, opened: AttemptGateReady { record: rec, generation: g }, expires_at: expires_at)
+        instance: instance, commit: commit, layout: layout, identity: identity, expected: subject.manifest, op: op, dependency: dependency, realization: realization,
+        granted: work_class_grant_amount(g: grant), grant_was_ceiling: true, opened: AttemptGateReady { record: rec, generation: g }, expires_at: expires_at, require_existing_checkout: true)
       compute_run_and_settle(instance: instance, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, grant: grant, attempt: retry, reference: reference, reservation: reservation)
     }
   }
@@ -2995,6 +3061,7 @@ fn compute_unreleased_record(
       "the seat for ", reference as String, " is STILL CHARGED and this provider has no way to discharge it: ",
       unit_termination_wire(t: termination), ". ", compute_release_wire(r: returned),
       ". The work itself ended ", work_outcome_ending(o: outcome),
+      match outcome { WorkRefusedByInfrastructure { identity: _, cause } => concat(": ", work_refusal_detail(r: cause))  _ => "" },
       " and any declared outputs are in the store. ", compute_stuck_reservation_remedy,
     ], ""),
   }
@@ -3575,7 +3642,7 @@ fn compute_provide_leaf(
   toolchain: AdmittedToolchain,
   dependency: ComputeDependency,
   isolation: IsolationProfile,
-  requested_deadline: EpochSecs? = none,
+  prepared_checkout: ComputePreparedCheckout? = none,
 ) -> ProvideResult {
   let request = ComputeWorkRequest { subject: subject, operation: op, toolchain: toolchain, isolation: isolation }
   let identity = compute_work_identity(subject: subject, op: op, toolchain: toolchain, isolation: isolation)
@@ -3583,7 +3650,7 @@ fn compute_provide_leaf(
     ComputeMaterializationRefused { detail } =>
       compute_fresh(outcome: WorkRefusedByInfrastructure { identity: identity, cause: StoreUnavailable { detail: detail } }, subject: subject, op: op)
     ComputeMaterializationPlanned { plan } => {
-      let layout = compute_layout_in(instance: instance, store_root: store.root, identity_hex: compute_execution_identity(identity: identity, plan: plan, occurrence: clock_now_probed_at_or_unknown() as String))
+      let layout = compute_layout_in(instance: instance, store_root: store.root, identity_hex: compute_execution_identity(identity: identity, plan: plan, occurrence: clock_now_probed_at_or_unknown() as String), prepared_checkout: prepared_checkout)
       let materialization = ComputeMaterialization { store: store, request: request, plan: plan }
       match compute_read_stored_outcome(materialization: materialization) {
         ComputeStoreServed { ending, identity: stored_identity, document } =>
@@ -3593,8 +3660,8 @@ fn compute_provide_leaf(
         // THE REALIZATION IS SELECTED ONLY WHERE A PRODUCTION IS OWED. A stored record is served whichever host holds
         // it, because its key already names the isolation it was produced under; a host that cannot realize the
         // request's profile refuses here, before any lease or seat, and never produces it under a weaker one.
-        ComputeStoreAbsent => compute_provide_realized(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, isolation: isolation, requested_deadline: requested_deadline)
-        ComputeStoreNotConsulted => compute_provide_realized(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, isolation: isolation, requested_deadline: requested_deadline)
+        ComputeStoreAbsent => compute_provide_realized(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, isolation: isolation)
+        ComputeStoreNotConsulted => compute_provide_realized(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, isolation: isolation)
       }
     }
   }
@@ -3611,7 +3678,6 @@ fn compute_provide_realized(
   op: WorkOperation,
   dependency: ComputeDependency,
   isolation: IsolationProfile,
-  requested_deadline: EpochSecs? = none,
 ) -> ProvideResult {
   match compute_select_realization(op: op, required: isolation) {
     ComputeIsolationUnrealized { missing, reason } =>
@@ -3619,7 +3685,7 @@ fn compute_provide_realized(
         missing: join(missing |> map(g => isolation_guarantee_label(g: g)), ","), reason: reason,
       } }, subject: subject, op: op)
     ComputeRealizationSelected { realization } =>
-      compute_provide_produce(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, realization: realization, requested_deadline: requested_deadline)
+      compute_provide_produce(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, realization: realization)
   }
 }
 
@@ -3637,7 +3703,6 @@ fn compute_provide_produce(
   op: WorkOperation,
   dependency: ComputeDependency,
   realization: ComputeRealization,
-  requested_deadline: EpochSecs? = none,
 ) -> ProvideResult {
   match layout.leases {
     ComputeProducerLeasesUnready { detail: d } =>
@@ -3650,18 +3715,11 @@ fn compute_provide_produce(
       Absent =>
         compute_fresh(outcome: WorkRefusedByInfrastructure { identity: identity, cause: StoreUnavailable { detail: "the host clock could not be read as epoch seconds, so no producer term can be derived" } }, subject: subject, op: op)
       Present { value: now } =>
-        match compute_seat_term(requested_deadline: requested_deadline, now: now) {
-          SeatTermSpent { deadline: d, now: n } =>
-            compute_fresh(outcome: WorkCancelled { identity: identity, detail: join(["the request's deadline ", to_string(value: d), " has passed (now ", to_string(value: n), "), so no producer lease is taken for it"], "") }, subject: subject, op: op)
-          SeatTermGranted { expires_at: term_expires } =>
-            // THE PRODUCER'S TERM IS THE SEAT'S TERM, FIXED HERE ONCE. Its expires_at goes into the lease's owner, and
-            // the request is handed on with that instant's work deadline (compute_seat_term_deadline), so the
-            // reservation below and any ceiling retry are granted to expire at the same instant: an absolute deadline
-            // short of the cap yields deadline + margin wherever it is read.
-            match compute_seat_term_deadline(expires_at: term_expires) {
-              Absent =>
-                compute_fresh(outcome: WorkRefusedByInfrastructure { identity: identity, cause: StoreUnavailable { detail: "the producer term's expiry is shorter than the lease margin" } }, subject: subject, op: op)
-              Present { value: producer_deadline } => {
+        {
+            // THE PRODUCER'S TERM IS THE SEAT'S TERM, FIXED HERE ONCE. Its instant goes into the lease's owner and is
+            // handed on as that instant (term_expires_at), so the reservation below and any ceiling retry are granted
+            // to expire exactly when the lease does.
+            let term_expires = compute_seat_term(now: now)
             let lease_owner = compute_producer_lease_owner(holder_line: compute_seat_holder_line(instance: instance, seat: compute_seat_of(owner: owner)), term_expires_at: term_expires, detail: join([commit, " ", clock_now_probed_at_or_unknown() as String, "\n"], ""))
             match compute_layout_acquire(layout: layout, leases: leases, identity: identity, owner: lease_owner, now: now) {
               ComputeLayoutOccupied { holder: _ } =>
@@ -3669,9 +3727,7 @@ fn compute_provide_produce(
               ComputeLayoutLeaseRefused { detail: d } =>
                 compute_fresh(outcome: WorkRefusedByInfrastructure { identity: identity, cause: StoreUnavailable { detail: d } }, subject: subject, op: op)
               ComputeLayoutHeld { layout: held } =>
-                compute_produce_under_lease(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: held, identity: identity, subject: subject, op: op, dependency: dependency, realization: realization, producer_deadline: producer_deadline)
-            }
-              }
+                compute_produce_under_lease(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: held, identity: identity, subject: subject, op: op, dependency: dependency, realization: realization, term_expires_at: term_expires)
             }
         }
     }
@@ -3693,7 +3749,7 @@ type ComputeLayoutAcquire
 
 fn compute_layout_holding(layout: ComputeLayout, hold: ComputeProducerHold) -> ComputeLayout {
   ComputeLayout {
-    root: layout.root, work_dir: layout.work_dir, checkout: layout.checkout, out_dir: layout.out_dir,
+    root: layout.root, work_dir: layout.work_dir, checkout: layout.checkout, out_dir: layout.out_dir, prepared_checkout: layout.prepared_checkout,
     leases: layout.leases, producer_hold: Present { value: hold }, identity_hex: layout.identity_hex,
     staging_dir: layout.staging_dir, target_dir: layout.target_dir, records: layout.records,
   }
@@ -3719,7 +3775,7 @@ fn compute_produce_under_lease(
   op: WorkOperation,
   dependency: ComputeDependency,
   realization: ComputeRealization,
-  producer_deadline: EpochSecs,
+  term_expires_at: EpochSecs,
 ) -> ProvideResult {
   let reread = compute_read_stored_outcome(materialization: materialization)
   match reread {
@@ -3727,8 +3783,8 @@ fn compute_produce_under_lease(
       compute_attach_under_lease(materialization: materialization, layout: layout, identity: identity, subject: subject, op: op, served: reread)
     ComputeStoreRefused { detail: _ } =>
       compute_attach_under_lease(materialization: materialization, layout: layout, identity: identity, subject: subject, op: op, served: reread)
-    ComputeStoreAbsent => compute_reserve_and_run(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, realization: realization, requested_deadline: Present { value: producer_deadline })
-    ComputeStoreNotConsulted => compute_reserve_and_run(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, realization: realization, requested_deadline: Present { value: producer_deadline })
+    ComputeStoreAbsent => compute_reserve_and_run(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, realization: realization, term_expires_at: term_expires_at)
+    ComputeStoreNotConsulted => compute_reserve_and_run(instance: instance, owner: owner, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op, dependency: dependency, realization: realization, term_expires_at: term_expires_at)
   }
 }
 
@@ -3765,7 +3821,7 @@ fn compute_reserve_and_run(
   op: WorkOperation,
   dependency: ComputeDependency,
   realization: ComputeRealization,
-  requested_deadline: EpochSecs? = none,
+  term_expires_at: EpochSecs,
 ) -> ProvideResult {
   let grant = work_class_grant(class: work_class_of(op: op), rows: work_class_grant_rows, ceiling: work_class_memory_ceiling(instance: instance, op: op))
   if !compute_ensure_seat_dir(instance: instance, seat: compute_seat_of(owner: owner)) {
@@ -3777,7 +3833,7 @@ fn compute_reserve_and_run(
     AttemptGateReady { record: rec, generation: g } =>
       compute_reserve_opened(
         instance: instance, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op,
-        dependency: dependency, realization: realization, grant: grant, reference: rec.reference as NonEmptyStr, opened: AttemptGateReady { record: rec, generation: g }, requested_deadline: requested_deadline)
+        dependency: dependency, realization: realization, grant: grant, reference: rec.reference as NonEmptyStr, opened: AttemptGateReady { record: rec, generation: g }, term_expires_at: term_expires_at)
   }
   }
 }
@@ -3796,9 +3852,9 @@ fn compute_reserve_opened(
   grant: WorkClassGrant,
   reference: NonEmptyStr,
   opened: AttemptGate,
-  requested_deadline: EpochSecs? = none,
+  term_expires_at: EpochSecs,
 ) -> ProvideResult {
-  let reservation = compute_reserve_termed(instance: instance, reference: reference, requested_deadline: requested_deadline, request: work_class_grant_amount(g: grant))
+  let reservation = compute_reserve_termed(instance: instance, reference: reference, term_expires_at: term_expires_at, request: work_class_grant_amount(g: grant))
   match reservation {
     ComputeCapacityFull { wire: w } =>
       compute_refused_after_open(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: opened, cause: HostComputeCapacityFull { wire: w })
@@ -3809,7 +3865,7 @@ fn compute_reserve_opened(
     ComputeReserved { grant: lease, partition: _, amount: _, store: _ } =>
       compute_run_opened(
         instance: instance, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op,
-        dependency: dependency, realization: realization, grant: grant, reference: reference, reservation: reservation, opened: opened, expires_at: lease.expires_at, requested_deadline: requested_deadline)
+        dependency: dependency, realization: realization, grant: grant, reference: reference, reservation: reservation, opened: opened, expires_at: lease.expires_at, term_expires_at: term_expires_at)
   }
 }
 
@@ -4159,11 +4215,76 @@ fn compute_peak_sample_wire(instance: HostDashboardInstance, identity: String, o
   ], "")
 }
 
+// Direct each move at an already-open parent. Passing the intended child as Git's
+// destination would nest src inside a competing directory that appeared before the move.
+fn compute_move_prepared_checkout(instance: HostDashboardInstance, checkout: ComputePreparedCheckout, parent: String) -> ComputeExec {
+  compute_exec(program: compute_program(instance: instance, cap: GitWorkspaceCapability), workdir: parent,
+    args: git_worktree_move_into_workdir_args(repository: instance.repo_root as String, source: compute_source_directory(parent: checkout.root)))
+}
+
+// The manifest deliberately excludes ignored files. A private execution checkout must also
+// be free of ignored inputs left by an earlier invocation (including ignored build outputs).
+// Git's -t prefix makes even a whitespace-only name visible on the text transport.
+fn compute_execution_checkout_ignored_refusal(instance: HostDashboardInstance, directory: String) -> String? {
+  match compute_exec(program: compute_program(instance: instance, cap: GitWorkspaceCapability), workdir: directory,
+    args: ["ls-files", "-t", "--others", "--ignored", "--exclude-standard", "--directory"]) {
+    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+      Present { value: join(["git could not inspect ignored execution inputs (exit ", to_string(value: exit_code), "): ", stderr], "") }
+    ComputeExecOk { stdout, stderr: _ } =>
+      if stdout == "" { none } else { Present { value: concat("execution checkout contains ignored inputs: ", stdout) } }
+  }
+}
+
+// The first cold leaf takes the registered source. The build and its dependent each need
+// their own writable directory. Once Git has moved src, only the private parent remains.
+fn compute_establish_execution_checkout(instance: HostDashboardInstance, commit: String, layout: ComputeLayout, existing: Bool) -> ComputeExec {
+  match layout.prepared_checkout {
+    Present { value: staged } => {
+      let parent = Filesystem.List(path: staged.root)
+      if !parent.success { return ComputeExecFailed { exit_code: 1, stdout: "", stderr: parent.error } }
+      if filesystem_listing_names_entry(listing: parent.entries, name: compute_prepared_source_member) {
+        if existing { return compute_remove_staged_tree(instance: instance, checkout: staged) }
+        return compute_move_prepared_checkout(instance: instance, checkout: staged, parent: layout.work_dir)
+      }
+    }
+    Absent => {}
+  }
+  if existing { ComputeExecOk { stdout: "", stderr: "" } } else {
+    compute_exec(program: compute_program(instance: instance, cap: GitWorkspaceCapability), workdir: instance.repo_root as String,
+      args: shape_git_worktree_add_detached_argv(path: layout.checkout as FilePath, commit: commit as GitRef))
+  }
+}
+
+// A previous attempt can leave a writable checkout. Read the declared source from the directory
+// the next seat will use, on its first launch and on a ceiling retry.
+fn compute_prepare_execution_checkout(instance: HostDashboardInstance, commit: String, layout: ComputeLayout, expected: SourceManifestRef, op: WorkOperation, require_existing_checkout: Bool) -> String? {
+  let existing = Filesystem.List(path: layout.checkout)
+  if require_existing_checkout && !existing.success {
+    return Present { value: concat("the retry could not read its execution checkout: ", existing.error) }
+  }
+  let checkout = compute_establish_execution_checkout(instance: instance, commit: commit, layout: layout, existing: existing.success)
+  match checkout {
+    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+      Present { value: join(["preparing the execution checkout exited ", to_string(value: exit_code), ": ", stderr], "") }
+    ComputeExecOk { stdout: _, stderr: _ } =>
+      match compute_directory_manifest(instance: instance, directory: layout.checkout) {
+        SubjectManifestRefused { detail } => Present { value: detail }
+        SubjectManifestRead { manifest, build_manifest, files: _, toolchain_file: _ } => {
+          let observed = match op { BuildGunbcBinaries { profile: _, bins: _ } => build_manifest  _ => manifest }
+          if observed == expected { compute_execution_checkout_ignored_refusal(instance: instance, directory: layout.checkout) } else {
+            Present { value: join(["execution checkout manifest ", observed as String, " differs from requested ", expected as String], "") }
+          }
+        }
+    }
+  }
+}
+
 fn compute_run_leased(
   instance: HostDashboardInstance,
   commit: String,
   layout: ComputeLayout,
   identity: String,
+  expected: SourceManifestRef,
   op: WorkOperation,
   dependency: ComputeDependency,
   realization: ComputeRealization,
@@ -4171,25 +4292,16 @@ fn compute_run_leased(
   grant_was_ceiling: Bool,
   opened: AttemptGate,
   expires_at: EpochSecs,
+  require_existing_checkout: Bool = false,
 ) -> ComputeAttempt {
-  let existing = Filesystem.List(path: layout.checkout)
-  let checkout = if existing.success {
-    ComputeExecOk { stdout: "", stderr: "" }
-  } else {
-    compute_exec(
-      program: compute_program(instance: instance, cap: GitWorkspaceCapability),
-      workdir: instance.repo_root as String,
-      args: shape_git_worktree_add_detached_argv(path: layout.checkout as FilePath, commit: commit as GitRef),
-    )
-  }
-  match checkout {
-    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+  match compute_prepare_execution_checkout(instance: instance, commit: commit, layout: layout, expected: expected, op: op, require_existing_checkout: require_existing_checkout) {
+    Present { value: detail } =>
       ComputeAttempt {
-        outcome: WorkRefusedByInfrastructure { identity: identity, cause: CheckoutUnavailable { detail: join(["git worktree add exited ", to_string(value: exit_code), ": ", stderr], "") } },
+        outcome: WorkRefusedByInfrastructure { identity: identity, cause: CheckoutUnavailable { detail: detail } },
         summary: compute_unspawned_summary(),
         gate: opened,
       }
-    ComputeExecOk { stdout: _, stderr: _ } =>
+    Absent =>
       match compute_begin_launch(instance: instance, gate: opened) {
         AttemptGateRefused { detail: d } =>
           ComputeAttempt { outcome: WorkCancelled { identity: identity, detail: d }, summary: compute_unspawned_summary(), gate: AttemptGateRefused { detail: d } }
@@ -4709,10 +4821,10 @@ fn compute_unspawned_summary() -> SystemdRunWaitSummary {
 // THE ISOLATION IS THE CALLER'S REQUIREMENT AND HAS NO DEFAULT. It is a declared input of the request's key
 // (std.materialization_provider compute_work_judgment_contract) and it selects the realization that produces it
 // (compute_select_realization), so a caller that did not say which profile it needs would be choosing one by omission.
-fn compute_provide(instance: HostDashboardInstance, owner: AttemptOwner, commit: String, op: WorkOperation, target: WorkTarget, isolation: IsolationProfile, requested_deadline: EpochSecs? = none) -> ProvideResult {
+fn compute_provide(instance: HostDashboardInstance, owner: AttemptOwner, commit: String, op: WorkOperation, target: WorkTarget, isolation: IsolationProfile) -> ProvideResult {
   match compute_isolation_admission(isolation: isolation) {
     Present { value: cause } => compute_refuse_unresolved(cause: cause, op: op)
-    Absent => compute_provide_admitted(instance: instance, owner: owner, commit: commit, op: op, target: target, isolation: isolation, requested_deadline: requested_deadline)
+    Absent => compute_provide_admitted(instance: instance, owner: owner, commit: commit, op: op, target: target, isolation: isolation)
   }
 }
 
@@ -4735,41 +4847,48 @@ fn compute_refuse_unresolved(cause: WorkInfrastructureRefusal, op: WorkOperation
 
 // The subject is resolved FIRST because the declared release is read from the subject's own
 // rust-toolchain.toml; the observed toolchain is then admitted against that requirement.
-fn compute_provide_admitted(instance: HostDashboardInstance, owner: AttemptOwner, commit: String, op: WorkOperation, target: WorkTarget, isolation: IsolationProfile, requested_deadline: EpochSecs? = none) -> ProvideResult {
-  match compute_resolve_subject(instance: instance, commit: commit) {
-    SubjectResolutionRefused { detail } => compute_refuse_unresolved(cause: SubjectUnresolved { detail: detail }, op: op)
-    SubjectResolved { subject, build_subject, toolchain_file } =>
-          match compute_observe_toolchain(instance: instance) {
-            ToolchainObservationRefused { detail } =>
-              compute_fresh(outcome: WorkRefusedByInfrastructure { identity: "", cause: ToolchainUnobserved { detail: detail } }, subject: subject, op: op)
-            ToolchainObserved { toolchain: observed } =>
+fn compute_provide_admitted(instance: HostDashboardInstance, owner: AttemptOwner, commit: String, op: WorkOperation, target: WorkTarget, isolation: IsolationProfile) -> ProvideResult {
+  match compute_prepare_subject(instance: instance, commit: commit) {
+    ComputeSubjectPreparationRefused { detail } => compute_refuse_unresolved(cause: SubjectUnresolved { detail: detail }, op: op)
+    ComputeSubjectPrepared { checkout, subject, build_subject, toolchain_file } => {
+      let result = compute_provide_prepared(instance: instance, owner: owner, commit: commit, op: op, target: target, isolation: isolation,
+        checkout: checkout, subject: subject, build_subject: build_subject, toolchain_file: toolchain_file)
+      provide_result_with_host_record(r: result, carried: compute_release_prepared_checkout(instance: instance, checkout: checkout))
+    }
+  }
+}
+
+fn compute_provide_prepared(instance: HostDashboardInstance, owner: AttemptOwner, commit: String, op: WorkOperation, target: WorkTarget,
+  isolation: IsolationProfile, checkout: ComputePreparedCheckout, subject: WorkSubject, build_subject: WorkSubject, toolchain_file: String?) -> ProvideResult {
+  match compute_observe_toolchain(instance: instance) {
+    ToolchainObservationRefused { detail } =>
+      compute_fresh(outcome: WorkRefusedByInfrastructure { identity: "", cause: ToolchainUnobserved { detail: detail } }, subject: subject, op: op)
+    ToolchainObserved { toolchain: observed } =>
       match work_toolchain_requirement(toolchain_file: toolchain_file, target_triple: work_target_triple(target: target, observed: observed)) {
         ToolchainRequirementRefused { cause } => compute_fresh(outcome: WorkRefusedByInfrastructure { identity: "", cause: SubjectUnresolved { detail: cause } }, subject: subject, op: op)
         ToolchainRequired { requirement } =>
-              match work_toolchain_admit(requirement: requirement, observed: observed) {
-                ToolchainMismatch { field, declared, observed: seen } =>
-                  compute_fresh(outcome: WorkRefusedByInfrastructure { identity: "", cause: ToolchainMismatchRefused { field: toolchain_mismatch_field_wire(field: field), declared: declared as String, observed: seen as String } }, subject: subject, op: op)
-                ToolchainAdmitted { admitted: toolchain } =>
-                  match compute_store(instance: instance) {
-                    Absent =>
-                      compute_fresh(outcome: WorkRefusedByInfrastructure { identity: "", cause: MaterializationStoreUndeclared { instance_id: instance.instance_id as String } }, subject: subject, op: op)
-                    Present { value: store } =>
-                      match op {
-                        // A BUILD IS KEYED ON THE BUILD SLICE (build_subject), so a request whose tree differs from a
-                        // stored build's only outside gunbc.seed_build_inputs attaches to that build.
-                        BuildGunbcBinaries { profile: _, bins: _ } =>
-                          compute_provide_leaf(store: store, instance: instance, owner: owner, commit: commit, subject: build_subject, op: op, toolchain: toolchain, dependency: NoComputeDependency, isolation: isolation, requested_deadline: requested_deadline)
-                        CompileEntry { entry: _ } => compute_provide_dependent(store: store, instance: instance, owner: owner, commit: commit, subject: subject, build_subject: build_subject, op: op, toolchain: toolchain, isolation: isolation, requested_deadline: requested_deadline)
-                        RunClaims { entry: _, functions: _, hermetic: _, window: _ } => compute_provide_dependent(store: store, instance: instance, owner: owner, commit: commit, subject: subject, build_subject: build_subject, op: op, toolchain: toolchain, isolation: isolation, requested_deadline: requested_deadline)
-                        // A LEAF, deliberately: the gate subject carries its own seed build inside its
-                        // argv (compute_operation_argv's arm), because the dependent route hands the
-                        // operation the build's binary as a store blob and `gunbc test` cannot judge one
-                        // it did not build in the checkout it stands in. It also never holds two
-                        // reservations at once, which the dependent route would: the build's charge plus
-                        // the gate profile's, and on a carved host those do not both fit.
-                        TestGateSubject { label: _ } =>
-                          compute_provide_leaf(store: store, instance: instance, owner: owner, commit: commit, subject: subject, op: op, toolchain: toolchain, dependency: NoComputeDependency, isolation: isolation, requested_deadline: requested_deadline)
-                      }
+          match work_toolchain_admit(requirement: requirement, observed: observed) {
+            ToolchainMismatch { field, declared, observed: seen } =>
+              compute_fresh(outcome: WorkRefusedByInfrastructure { identity: "", cause: ToolchainMismatchRefused { field: toolchain_mismatch_field_wire(field: field), declared: declared as String, observed: seen as String } }, subject: subject, op: op)
+            ToolchainAdmitted { admitted: toolchain } =>
+              match compute_store(instance: instance) {
+                Absent =>
+                  compute_fresh(outcome: WorkRefusedByInfrastructure { identity: "", cause: MaterializationStoreUndeclared { instance_id: instance.instance_id as String } }, subject: subject, op: op)
+                Present { value: store } =>
+                  match op {
+                    // Build keys use the subset of the checkout consumed by the seed build.
+                    BuildGunbcBinaries { profile: _, bins: _ } =>
+                      compute_provide_leaf(store: store, instance: instance, owner: owner, commit: commit, subject: build_subject, op: op, toolchain: toolchain, dependency: NoComputeDependency, isolation: isolation, prepared_checkout: Present { value: checkout })
+                    CompileEntry { entry: _ } => compute_provide_dependent(store: store, instance: instance, owner: owner, commit: commit, subject: subject, build_subject: build_subject, op: op, toolchain: toolchain, isolation: isolation, prepared_checkout: Present { value: checkout })
+                    RunClaims { entry: _, functions: _, hermetic: _, window: _ } => compute_provide_dependent(store: store, instance: instance, owner: owner, commit: commit, subject: subject, build_subject: build_subject, op: op, toolchain: toolchain, isolation: isolation, prepared_checkout: Present { value: checkout })
+                    // A LEAF, deliberately: the gate subject carries its own seed build inside its
+                    // argv (compute_operation_argv's arm), because the dependent route hands the
+                    // operation the build's binary as a store blob and `gunbc test` cannot judge one
+                    // it did not build in the checkout it stands in. It also never holds two
+                    // reservations at once, which the dependent route would: the build's charge plus
+                    // the gate profile's, and on a carved host those do not both fit.
+                    TestGateSubject { label: _ } =>
+                      compute_provide_leaf(store: store, instance: instance, owner: owner, commit: commit, subject: subject, op: op, toolchain: toolchain, dependency: NoComputeDependency, isolation: isolation, prepared_checkout: Present { value: checkout })
                   }
               }
           }
@@ -4793,8 +4912,8 @@ fn compute_provide_admitted(instance: HostDashboardInstance, owner: AttemptOwner
 // key does not name. What this withholds from a dedicated-kernel operation -- the build, and so build.rs from the
 // requested tree, runs on the shared OS -- is the declared drop gunbc.rung_drop
 // dedicated_kernel_dependency_build_on_the_shared_os, retired by its trigger alone.
-fn compute_provide_dependent(store: ComputeStore, instance: HostDashboardInstance, owner: AttemptOwner, commit: String, subject: WorkSubject, build_subject: WorkSubject, op: WorkOperation, toolchain: AdmittedToolchain, isolation: IsolationProfile, requested_deadline: EpochSecs? = none) -> ProvideResult {
-  let build = compute_provide_leaf(store: store, instance: instance, owner: owner, commit: commit, subject: build_subject, op: work_default_build(), toolchain: toolchain, dependency: NoComputeDependency, isolation: compute_dependency_build_isolation, requested_deadline: requested_deadline)
+fn compute_provide_dependent(store: ComputeStore, instance: HostDashboardInstance, owner: AttemptOwner, commit: String, subject: WorkSubject, build_subject: WorkSubject, op: WorkOperation, toolchain: AdmittedToolchain, isolation: IsolationProfile, prepared_checkout: ComputePreparedCheckout?) -> ProvideResult {
+  let build = compute_provide_leaf(store: store, instance: instance, owner: owner, commit: commit, subject: build_subject, op: work_default_build(), toolchain: toolchain, dependency: NoComputeDependency, isolation: compute_dependency_build_isolation, prepared_checkout: prepared_checkout)
   if provide_result_succeeded(r: build) {
     let build_identity = provide_result_identity(r: build)
     let identity = compute_work_identity(subject: subject, op: op, toolchain: toolchain, isolation: isolation)
@@ -4805,7 +4924,7 @@ fn compute_provide_dependent(store: ComputeStore, instance: HostDashboardInstanc
           carried: provide_result_host_record(r: build))
       ComputeDependencyResolved { dependency } =>
         provide_result_with_host_record(
-          r: compute_provide_leaf(store: store, instance: instance, owner: owner, commit: commit, subject: subject, op: op, toolchain: toolchain, dependency: dependency, isolation: isolation, requested_deadline: requested_deadline),
+          r: compute_provide_leaf(store: store, instance: instance, owner: owner, commit: commit, subject: subject, op: op, toolchain: toolchain, dependency: dependency, isolation: isolation, prepared_checkout: prepared_checkout),
           carried: provide_result_host_record(r: build))
     }
   } else {

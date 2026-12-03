@@ -7,7 +7,7 @@ import extdeps.posix.test_utility { test_regular_file_command }
 import gunbc.compute.remote_build_admission_hold { remote_build_admission_hold_path, admission_hold_text }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import gunbc.command_runner { run_shell_command_capture }
-import extdeps.exec.command { ArgvCommand, LocalExec }
+import extdeps.exec.command { ArgvCommand, argv_words, LocalExec }
 import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import extdeps.crypto.hash { sha256sum_file_command }
 import extdeps.tools.gnu_coreutils { cat_command }
@@ -34,12 +34,12 @@ import gunbc.live_deploy.slice_bounds { user_work_slice_memory_swap_max, user_wo
 import gunbc.live_deploy.spec { gunbc_user_work_slice_unit_path }
 import std.measure { byte_size_count, byte_size, ByteSize }
 import extdeps.linux.cgroup_v2_memory { CgroupMemoryLimitValue, CgroupMemoryLimited, CgroupMemoryUnlimited }
-import std.algebra { string_contains, non_empty_to_list }
+import std.algebra { string_contains, non_empty_to_list, trim }
 import extdeps.systemd.systemctl { systemctl_user_machine_connector }
 import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused }
 import std.list { first_duplicate_by_key, first_where, list_member }
 import gunbc.compute.remote_build_serving_converge { ToolchainGuestDiskRead, converge_toolchain_guest_disk_reads, converge_as_user_argv }
-import gunbc.compute.vm_host_layout { vm_host_root }
+import gunbc.compute.vm_host_layout { vm_host_root, vm_toolchain_guest_receipt_path }
 import gunbc.host.host_disk_observation { host_disk_free_space_argv }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_e2d4b7, HostIdentity }
 // RB-M3: ServingPlanInput.executor_arch is now an Architecture (projected from uname -m by the producer).
@@ -63,7 +63,7 @@ import gunbc.compute.remote_build_serving_setup {
 import extdeps.access.posix { file_mode_octal }
 import extdeps.rust.rustup { rustup_init_release, rustup_init_url }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_compute_ledger_group_name, fleet_posix_compute_ledger_group_gid }
-import gunbc.compute.remote_build_serving_converge { BuildToolchainGuest, RemoveToolchainGuest, serving_rustup_init_version, serving_receipt_body, serving_assessment_receipt_text, converge_plan, ConvergeAction, ConvergeDecision, ConvergePlan, EnsureUserManagerLinger, InstallUserWorkSlice, ConvergeSettled, ConvergeUnhandled, ConvergeRefused, converge_kind_rank, converge_action_key, converge_order, converge_dedupe, converge_checkout_step, ConvergeStep, StepDone, StepFailed, converge_execute_with, ConvergeExecuted, ConvergeWriteOutcome, WriteSettled, WriteFailed, ConvergeWriteFailure, converge_apply_receipt_lines, ConvergeApplyTerminal, ApplySettled, ApplyRefused, ApplyUnhandled, ApplyStillNeedsWrites, user_work_slice_install_command_argv, serve_identity_document, serving_slice_cap_of_show, serving_slice_cap_unreachable_manager, serving_slice_cap_account_absent, serving_slice_cap_refused, serving_slice_leg_choice, ServingSliceLegChoice, SliceLegProvenAbsentCap, SliceLegReadSystemd, serving_slice_cap_of_exec, serving_slice_control_read, user_work_slice_show_command_argv, converge_install_binary, converge_draft, RestartUserManager, EnsureGroupMembership, EnsureAccount, EnsurePinnedFile, converge_pinned_digest_step, serving_leg_test_argv, serving_sha256_argv, serving_manager_main_pid_argv, serving_manager_status_argv, serving_manager_work_units_argv, serving_account_sessions_argv, serving_host_clock_argv, serving_manager_work_units_of_listing, converge_pinned_extract_argv, converge_readback_step, converge_bytes_readback_step, serving_local_first_token }
+import gunbc.compute.remote_build_serving_converge { BuildToolchainGuest, RemoveToolchainGuest, serving_rustup_init_version, serving_receipt_body, serving_assessment_receipt_text, converge_plan, ConvergeAction, ConvergeDecision, ConvergePlan, EnsureUserManagerLinger, InstallUserWorkSlice, ConvergeSettled, ConvergeUnhandled, ConvergeRefused, converge_kind_rank, converge_action_key, converge_order, converge_dedupe, converge_checkout_step, ConvergeStep, StepDone, StepFailed, converge_execute_with, ConvergeExecuted, ConvergeWriteOutcome, WriteSettled, WriteFailed, ConvergeWriteFailure, converge_apply_receipt_lines, ConvergeApplyTerminal, ApplySettled, ApplyRefused, ApplyUnhandled, ApplyStillNeedsWrites, user_work_slice_install_command_argv, serve_identity_document, serving_slice_cap_of_show, serving_slice_cap_unreachable_manager, serving_slice_cap_account_absent, serving_slice_cap_refused, serving_slice_leg_choice, ServingSliceLegChoice, SliceLegProvenAbsentCap, SliceLegReadSystemd, serving_slice_cap_of_exec, serving_slice_control_read, user_work_slice_show_command_argv, converge_install_binary, converge_draft, RestartUserManager, EnsureGroupMembership, EnsureAccount, EnsurePinnedFile, converge_pinned_digest_step, serving_leg_test_argv, serving_sha256_argv, serving_manager_main_pid_argv, serving_manager_status_argv, serving_manager_work_units_argv, serving_account_sessions_argv, serving_host_clock_argv, serving_manager_work_units_of_listing, converge_pinned_extract_argv, converge_readback_step, converge_bytes_readback_step, converge_toolchain_guest_receipt_readback, converge_toolchain_guest_receipt_readback_command, serving_local_first_token }
 import gunbc.compute.unit_bounds { user_work_slice_cgroup_admission, SliceCapped, SliceUncapped, SliceUnknown }
 import extdeps.languages.json.emit { JsonString }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member, JsonMemberFound }
@@ -1744,6 +1744,7 @@ fn plain_route_leg_argvs(d: RemoteBuildServingDesired) -> List<List<String>> {
       serving_manager_work_units_argv(uid: d.account_uid),
       serving_account_sessions_argv(account: d.account_name as NonEmptyStr),
       serving_sha256_argv(path: hold),
+      argv_words(command: converge_toolchain_guest_receipt_readback_command(installed: vm_toolchain_guest_receipt_path(recipe: "503c1dfd34b0a7cc") as String)),
       serving_leg_test_argv(probe: test_regular_file_command(path: hold)),
       serving_sha256_argv(path: concat(stage, "/fetched")),
       serving_sha256_argv(path: concat(stage, "/release-v1.16.1-aarch64/firecracker-v1.16.1-aarch64")),
@@ -1761,7 +1762,7 @@ test fn every_plain_route_leg_of_the_manager_hold_and_pinned_files_sends_portabl
     Absent => false
     Present { value: d } => {
       let argvs = plain_route_leg_argvs(d: d)
-      length(argvs) == 8 + 2 * length(d.pinned_files) && length(d.pinned_files) == 3 && all(argvs, a => plain_route_admits(argv: a))
+      length(argvs) == 9 + 2 * length(d.pinned_files) && length(d.pinned_files) == 3 && all(argvs, a => plain_route_admits(argv: a))
     }
   }
 }
@@ -1866,6 +1867,69 @@ test fn the_hold_read_back_by_cat_through_the_shell_sink_loses_its_newline() -> 
       StepFailed { cause: c } => c == "admission hold read back different from the installed value"
     }
   }
+}
+
+// ── THE TOOLCHAIN GUEST'S INSTALL RECEIPT, THE SAME SINK (fleet-converge run 46555471707) ──
+// The receipt's real text (toolchain_guest_receipt_text, which ends in a newline) is staged with the call the write
+// uses, the given bytes stand as the installed file, and the converge's own readback
+// (converge_toolchain_guest_receipt_readback: its command and its comparison) runs over them, with a local run
+// through the same sink in place of the ssh leg. What this cannot run is the ssh leg itself (no host in a claim).
+fn receipt_claim_staged_path() -> String { "target/test-claim-toolchain-guest-receipt.staged" }
+fn receipt_claim_installed_path() -> String { "target/test-claim-toolchain-guest-receipt.installed" }
+
+fn receipt_claim_text(sha256: String) -> String {
+  toolchain_guest_receipt_text(recipe: "503c1dfd34b0a7cc", sha256: sha256, installed_at: Present { value: 1796088000 })
+}
+
+fn receipt_claim_content() -> String { receipt_claim_text(sha256: "a000") }
+
+fn receipt_claim_readback(installed: String) -> ConvergeStep {
+  let staged = Filesystem.Write(path: receipt_claim_staged_path(), content: receipt_claim_content())
+  let put = Filesystem.Write(path: receipt_claim_installed_path(), content: installed)
+  if staged.success == false || put.success == false {
+    StepFailed { cause: "the claim could not write its local files" }
+  } else {
+    converge_toolchain_guest_receipt_readback(staged_local: receipt_claim_staged_path(), installed: receipt_claim_installed_path(), run: command => hold_claim_local_read(argv: command))
+  }
+}
+
+// The two files as `cat` through the sink reads them: equal exactly when they differ only in trailing whitespace.
+fn receipt_claim_cat_reads_equal() -> Bool {
+  match hold_claim_local_read(argv: cat_command(path: receipt_claim_staged_path())) {
+    ObservationRefused { cause: _ } => false
+    ObservationEstablished { observed: a } => match hold_claim_local_read(argv: cat_command(path: receipt_claim_installed_path())) {
+      ObservationRefused { cause: _ } => false
+      ObservationEstablished { observed: b } => a == b
+    }
+  }
+}
+
+fn receipt_claim_refused_as_different(step: ConvergeStep) -> Bool {
+  match step {
+    StepDone => false
+    StepFailed { cause: c } => c == "toolchain guest receipt sha256 read back different from the installed value"
+  }
+}
+
+// GREEN: a newline-terminated receipt installed as written holds. RED: compare `cat` text to the written text again.
+test fn a_newline_terminated_toolchain_guest_receipt_reads_back_equal() -> Bool {
+  match receipt_claim_readback(installed: receipt_claim_content()) {
+    StepDone => string_contains(s: receipt_claim_content(), pattern: "installed_at=1796088000\n")
+    StepFailed { cause: _ } => false
+  }
+}
+
+// One changed byte is refused, and it is a difference in the visible text: `cat` sees it too.
+test fn a_toolchain_guest_receipt_with_one_changed_byte_reads_back_different() -> Bool {
+  receipt_claim_refused_as_different(step: receipt_claim_readback(installed: receipt_claim_text(sha256: "b000")))
+    && !receipt_claim_cat_reads_equal()
+}
+
+// A missing final newline is refused, and only the byte comparison can see it: `cat` through the sink reads the two
+// files equal, so a readback that trimmed the written text to match would pass this file.
+test fn a_toolchain_guest_receipt_missing_its_newline_reads_back_different() -> Bool {
+  receipt_claim_refused_as_different(step: receipt_claim_readback(installed: trim(s: receipt_claim_content())))
+    && receipt_claim_cat_reads_equal()
 }
 
 // THE PROBE'S READING IS ON THE LEDGER whatever the plan acts on: a stale manager whose probe answered false
@@ -3746,6 +3810,9 @@ fn run_remote_build_serving_converge_witness() -> ProcessExit {
     check_or_name(name: "the_admission_hold_reads_back_equal_through_the_sha_route", held: the_admission_hold_reads_back_equal_through_the_sha_route()),
     check_or_name(name: "a_hold_missing_its_newline_reads_back_different_through_the_sha_route", held: a_hold_missing_its_newline_reads_back_different_through_the_sha_route()),
     check_or_name(name: "the_hold_read_back_by_cat_through_the_shell_sink_loses_its_newline", held: the_hold_read_back_by_cat_through_the_shell_sink_loses_its_newline()),
+    check_or_name(name: "a_newline_terminated_toolchain_guest_receipt_reads_back_equal", held: a_newline_terminated_toolchain_guest_receipt_reads_back_equal()),
+    check_or_name(name: "a_toolchain_guest_receipt_with_one_changed_byte_reads_back_different", held: a_toolchain_guest_receipt_with_one_changed_byte_reads_back_different()),
+    check_or_name(name: "a_toolchain_guest_receipt_missing_its_newline_reads_back_different", held: a_toolchain_guest_receipt_missing_its_newline_reads_back_different()),
     check_or_name(name: "a_work_unit_that_cannot_open_kvm_refuses_the_host", held: a_work_unit_that_cannot_open_kvm_refuses_the_host()),
     check_or_name(name: "an_unread_kvm_probe_refuses", held: an_unread_kvm_probe_refuses()),
     check_or_name(name: "the_account_sessions_reading_never_reads_a_failure_as_idle", held: the_account_sessions_reading_never_reads_a_failure_as_idle()),
