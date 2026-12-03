@@ -448,11 +448,11 @@ fn pin_at_head(rev: String, sha: String) -> ServingPlanInput {
 }
 
 fn settled_rev() -> String { "1111111111111111111111111111111111111111" }
-fn settled_sha() -> String { "2222222222222222222222222222222222222222" }
+fn settled_sha() -> String { "2222222222222222222222222222222222222222222222222222222222222222" }
 fn newer_head_rev() -> String { "3333333333333333333333333333333333333333" }
-fn newer_head_sha() -> String { "4444444444444444444444444444444444444444" }
+fn newer_head_sha() -> String { "4444444444444444444444444444444444444444444444444444444444444444" }
 fn drifted_checkout_rev() -> String { "9999999999999999999999999999999999999999" }
-fn tampered_binary_sha() -> String { "5555555555555555555555555555555555555555" }
+fn tampered_binary_sha() -> String { "5555555555555555555555555555555555555555555555555555555555555555" }
 
 // THE RED CONTROL (the row, verbatim): a just-converged host — its checkout at the revision its sidecar
 // records and its running binary at the sha its sidecar records — observed from a NEWER, different head,
@@ -488,12 +488,12 @@ test fn a_checkout_moved_off_its_settled_revision_still_drifts_under_readiness()
       match d.forced_command_line {
         Absent => false
         Present { value: line } => {
-          let o = settled_host_reads(dline: line, d: d, checkout_head: drifted_checkout_rev(), binary_sha: pin_sha(), sidecar: SidecarRecorded { revision: settled_rev(), sha256: pin_sha() })
+          let o = settled_host_reads(dline: line, d: d, checkout_head: drifted_checkout_rev(), binary_sha: settled_sha(), sidecar: SidecarRecorded { revision: settled_rev(), sha256: settled_sha() })
           let a = serving_assess_readiness(d: d, o: o, pin: pin_ok())
           let receipt = serving_diagnostic_ledger_text(host_name: "srv1", d: d, o: o, a: a)
           string_contains(s: receipt, pattern: concat("checkout.revision=", drifted_checkout_rev()))
-          && string_contains(s: receipt, pattern: concat("serve_binary.sha256=", pin_sha()))
-          && string_contains(s: receipt, pattern: join(["serve_binary.identity=revision=", settled_rev(), " sha256=", pin_sha()], ""))
+          && string_contains(s: receipt, pattern: concat("serve_binary.sha256=", settled_sha()))
+          && string_contains(s: receipt, pattern: join(["serve_binary.identity=revision=", settled_rev(), " sha256=", settled_sha()], ""))
           && is_diverged(a) && has_deviation(a: a, item: "serve.binary.identity") && serving_assessment_runnable(a: a) && serving_assessment_settled(a: a) == false
         }
       }
@@ -513,7 +513,10 @@ test fn a_binary_that_no_longer_matches_its_sidecar_still_drifts_under_readiness
         Present { value: line } => {
           let o = settled_host_reads(dline: line, d: d, checkout_head: settled_rev(), binary_sha: tampered_binary_sha(), sidecar: SidecarRecorded { revision: settled_rev(), sha256: settled_sha() })
           let a = serving_assess_readiness(d: d, o: o, pin: pin_ok())
-          is_diverged(a) && has_deviation(a: a, item: "serve.binary.identity") && serving_assessment_settled(a: a) == false
+          let receipt = serving_diagnostic_ledger_text(host_name: "srv1", d: d, o: o, a: a)
+          string_contains(s: receipt, pattern: concat("serve_binary.sha256=", tampered_binary_sha()))
+          && string_contains(s: receipt, pattern: join(["serve_binary.identity=revision=", settled_rev(), " sha256=", settled_sha()], ""))
+          && is_diverged(a) && has_deviation(a: a, item: "serve.binary.identity") && serving_assessment_settled(a: a) == false
         }
       }
     }
