@@ -26,7 +26,10 @@ def run(*args, **kwargs):
 
 def child(argv):
     path = Path(next(arg.split("=", 1)[1] for arg in argv if arg.startswith("staged_payload=")))
-    Path(os.environ["RECEIVER_STAGE_RECORD"]).write_text(str(path))
+    record = Path(os.environ["RECEIVER_STAGE_RECORD"])
+    ready = record.with_suffix(".writing")
+    ready.write_text(str(path))
+    ready.replace(record)
     if "RECEIVER_RELEASE" in os.environ:
         # A real handoff child holding its staged stdin may outlive a killed door.
         release = Path(os.environ["RECEIVER_RELEASE"])
@@ -118,7 +121,6 @@ def incomplete():
             gunbc, "run", "--source-root", repo / "dag", "--source-root", repo / "src/v2",
             "--entry", fixture / "door.dag", "--function", "receive", "--arg", f"command={command}",
             "--arg", f"repo={repo}", "--arg", f"program={__file__}", "--arg", "host=unused",
-            "--arg", "budget_seconds=2",
         ]
         env = {**fixture_environment(), "TMPDIR": directory}
         # A disconnect with too few bytes refuses the request immediately. A peer
@@ -146,7 +148,7 @@ def incomplete():
                     owner.kill()
                 release.touch()
         wait_for_file(release.with_suffix(".done"))
-        with subprocess.Popen(argv, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        with subprocess.Popen([*argv, "--arg", "budget_seconds=2"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE) as stalled:
             stalled.stdin.write(b"xy")
             stalled.stdin.flush()
