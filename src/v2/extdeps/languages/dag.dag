@@ -5794,7 +5794,7 @@ fn dag_string_decode_step(state: DagStringDecode, c: Int) -> DagStringDecode {
 // a 10^5-scalar literal overflowed the seed interpreter. string_length counts scalars, char_at and
 // substring index scalars on the non-ASCII path (v1_rt.rs), so the three reads agree on the scalar
 // measure the framing judgment is stated in, and the O(1) slice replaces the O(n) rebuild.
-fn dag_string_framed_body_optional(lexeme: String, open: Int, close: Int) -> Optional<String> {
+fn dag_string_framed_body_optional(lexeme: String, open: Int, close: Int) -> Optional<std.host_text.HostText> {
   // Option B (operator ruling 2026-12-03, relayed by quiet-bear-113). `lexeme` is the structural
   // v2.std.text String (FreeMonoid<Char>). Cross it to the host carrier ONCE through the ONE
   // declared Unicode-scalar route (std.coercion.unicode_scalar_fold = std.host_text.text_of_chars,
@@ -5832,7 +5832,7 @@ fn dag_string_framed_body_optional(lexeme: String, open: Int, close: Int) -> Opt
   }
 }
 
-fn dag_string_literal_body_optional(lexeme: String) -> Optional<String> {
+fn dag_string_literal_body_optional(lexeme: String) -> Optional<std.host_text.HostText> {
   dag_string_framed_body_optional(lexeme: lexeme, open: 34, close: 34)
 }
 
@@ -5871,7 +5871,7 @@ fn dag_string_literal_decoded_text(lexeme: String, occurrence_id: NodeOccurrence
   dag_string_text_decoded(token_class: ^dag_token_string_literal, body: dag_string_literal_body_optional(lexeme: lexeme), occurrence_id: occurrence_id)
 }
 
-fn dag_string_text_decoded(token_class: Symbol, body: Optional<String>, occurrence_id: NodeOccurrenceIdentity) -> Outcome<String> {
+fn dag_string_text_decoded(token_class: Symbol, body: Optional<std.host_text.HostText>, occurrence_id: NodeOccurrenceIdentity) -> Outcome<String> {
   let escape_refusal = dag_string_text_refusal(token_class: token_class, reason: ^dag_string_literal_escape_malformed, occurrence_id: occurrence_id)
   match body {
     Absent => dag_string_text_refusal(token_class: token_class, reason: ^dag_string_literal_lexeme_unframed, occurrence_id: occurrence_id)
