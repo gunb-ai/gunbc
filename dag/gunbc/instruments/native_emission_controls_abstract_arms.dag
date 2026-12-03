@@ -1,0 +1,35 @@
+module gunbc.instruments.native_emission_controls_abstract_arms
+
+import std.types { Bool }
+import gunbc.instruments.native_emission_controls_abstract { ControlAbstractRegister, ControlAbstractConvention }
+
+// THE INHABITANTS OF ControlAbstractRegister, for gunbc.instruments.native_emission_controls. An
+// abstract type inhabited by closed variants is realized as a sum over its declared inhabitants
+// (v1.compiler.emit_rust emit_open_sum_carrier_struct, gunbc#17194). Each binding declares one
+// inhabitant, in the module that declares the inhabiting type and imports the abstract one, as
+// extdeps.runtime.abi.aapcs64 does for extdeps.abi ArchitecturalRegister. The phantom struct this
+// replaced refused every binding E0308; had it compiled, every value would have compared equal,
+// which the two `differ` reads ask about.
+type ControlRegisterA = ControlA0 | ControlA1
+type ControlRegisterB = ControlB0 | ControlB1
+
+data control_abstract_a0: ControlAbstractRegister = ControlA0
+data control_abstract_a1: ControlAbstractRegister = ControlA1
+data control_abstract_b0: ControlAbstractRegister = ControlB0
+data control_abstract_convention: ControlAbstractConvention = { argument: control_abstract_a1, result: control_abstract_b0 }
+
+fn abstract_inhabitant_holds_its_variant() -> Bool {
+  control_abstract_a0 == ControlA0 && control_abstract_b0 == ControlB0
+}
+
+fn abstract_inhabitant_variants_of_one_inhabitant_differ() -> Bool {
+  control_abstract_a0 != control_abstract_a1 && control_abstract_a0 != ControlA1
+}
+
+fn abstract_inhabitant_inhabitants_differ() -> Bool {
+  control_abstract_a0 != control_abstract_b0
+}
+
+fn abstract_inhabitant_reads_back_through_a_record_field() -> Bool {
+  control_abstract_convention.argument == control_abstract_a1 && control_abstract_convention.result == ControlB0
+}

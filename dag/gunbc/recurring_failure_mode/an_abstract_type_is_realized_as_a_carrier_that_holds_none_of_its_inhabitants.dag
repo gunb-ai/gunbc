@@ -1,0 +1,29 @@
+module gunbc.recurring_failure_mode.an_abstract_type_is_realized_as_a_carrier_that_holds_none_of_its_inhabitants
+
+import std.types { NonEmptyStr }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { MechanicallyPreventable, StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data an_abstract_type_is_realized_as_a_carrier_that_holds_none_of_its_inhabitants: RecurringFailureMode = RecurringFailureMode {
+  identity: "an_abstract_type_is_realized_as_a_carrier_that_holds_none_of_its_inhabitants" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundOnRung { rung: MechanicallyPreventable },
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: MechanicallyPreventable },
+      ceiling: StructurallyGuaranteed,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "the checker judging, at each binding whose declared type is an abstract type, that the value's type is a declared type bound in its own declaring module, SUFFICIENT FOR every inhabitant the source admits to have an emitted arm and every other one to refuse in source rather than in rustc",
+    },
+  },
+
+  receipts: [
+    "**the source admits a value into a type that the target realizes with no room for it.** An abstract type (a declaration with no constructor) accepts a closed variant's value at a binding, so the binding declares that variant an inhabitant; the emitter realized every such type as one phantom marker, which holds no value at all. INVALID STATE: a realized carrier that cannot represent the values its source type admits. HARM: the emitted crate does not build, so every program whose closure reaches the type is unrunnable; had it built, every value would have been the same marker and compared equal, so two different registers would have read as one.",
+    "SPECIMEN, gunbc#17194 (2026-11): extdeps.abi ArchitecturalRegister is inhabited by extdeps.runtime.abi.aapcs64 Aarch64Gpr and extdeps.runtime.abi.sysv_amd64's registers through `data aarch64_inhabitant_x0: ArchitecturalRegister = X0` and its siblings. v1.compiler.emit_rust emit_zero_param_phantom_opaque_struct rendered ArchitecturalRegister as `struct ArchitecturalRegister(PhantomData<()>)`, and every binding refused E0308 in rustc. gunbc.instruments.router_proxy_falsifier reaches the type, so its crate had not built on any head, and the only route that executes the router's Lua ran nowhere.",
+    "REPAIR (operator ruling 2026-11-28: a sum over the declared inhabitants): a declaration some binding in the closure inhabits is realized as v1_rt OpenSum, tagged by the arm's Rust type (emit_open_sum_carrier_struct, closure_open_sum_type_identities); the binding's value enters through the arm's From impl, and the arm's From and both PartialEq impls are written in the inhabiting type's module (emit_module_open_sum_arm_impls). A closed enum in the abstract type's module was not admissible: it is an emitted edge from the abstract type to every inhabitant, which gunbc.crate_partition refuses as EmitterReverseEdge, and it would make that module's bytes depend on the closure. A declaration nothing inhabits keeps the phantom marker. Controls: gunbc.instruments.native_emission_controls abstract_inhabitant_* over native_emission_controls_abstract and native_emission_controls_abstract_arms, including two reds that a phantom realization would fail by comparing equal.",
+    "RUNG NOW: mechanically preventable. A binding whose inhabitant is declared outside the binding's module is an emitter refusal (compile_error!) and one whose value has no declared type still refuses only in rustc; both are loud, neither is refused in source. CEILING: structurally guaranteed once the checker judges the binding.",
+  ],
+
+  evidence: [],
+}
