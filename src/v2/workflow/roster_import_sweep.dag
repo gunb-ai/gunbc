@@ -591,6 +591,15 @@ fn roster_head_rows() -> List<RosterHeadRow> {
     RosterHeadRow { call: "flat_map", key: "flat_map", import_name: "list_flat_map", home: qualified_name_from_dotted_string(dotted: "std.algebra"), labels: [], head: RenameHead { to: "list_flat_map", positional: ["xs", "f"], appended: [] } },
     // `last` had no body; std.algebra list_last is list_head's mirror (Empty => Absent).
     RosterHeadRow { call: "last", key: "last", import_name: "list_last", home: qualified_name_from_dotted_string(dotted: "std.algebra"), labels: [], head: RenameHead { to: "list_last", positional: ["xs"], appended: [] } },
+    // N7 names-homed (native-seven-names-homed, stage 0): the host-text reads the source_authority roster parser makes on
+    // kernel String. string_length and substring are declared in std.host_text over HostText; kernel String and HostText are
+    // ONE kernel value type on main (the roster's ForeignDeclarationBinds), so each reference MOVES to that declaration -- not
+    // a second spelling of it -- with the label rename s -> text (the fold_list init/f precedent). QualifyHead spells the
+    // callee by its WHOLE path, so the reference binds at the qualified door with NO import line and NO new declaration
+    // (declaration_references_are_fully_qualified). Only the non-entangled sites are migrated in this slice; the sites whose
+    // result feeds a bare split (1599, 1619) move with the split home, once split's HostRealizedSeam targets a realization.
+    RosterHeadRow { call: "string_length", key: "string_length", import_name: "string_length", home: qualified_name_from_dotted_string(dotted: "std.host_text"), labels: [RosterLabelRename { from: "s", to: "text" }], head: QualifyHead { to: "std.host_text.string_length", positional: ["text"], appended: [] } },
+    RosterHeadRow { call: "substring", key: "substring", import_name: "substring", home: qualified_name_from_dotted_string(dotted: "std.host_text"), labels: [RosterLabelRename { from: "s", to: "text" }], head: QualifyHead { to: "std.host_text.substring", positional: ["text", "start", "end"], appended: [] } },
   ]
 }
 
@@ -3183,7 +3192,7 @@ fn roster_control_dry_run_grouping(prepared: PreparedGrammar, lex: PreparedLexRu
   // refusal -- exercised as the unparseable case -- and must NOT be smuggled through as zero heads. A fn body that is a bare
   // literal is a LEGITIMATE zero-free-head file (parses, no free value heads) and must NOT be refused.
   let ok_home_text = "module c.dry_home\n\nfn a(xs: List<String>) -> Int {\n  count(xs: xs)\n}\n\nfn b(m: Int) -> Int {\n  map_get(m: empty_map(), key: 1)\n}\n"
-  let ok_none_text = "module c.dry_none\n\nfn h(s: String) -> Int {\n  string_length(s: s)\n}\n\nfn i(s: String) -> Int {\n  char_at(s: s, index: 0)\n}\n\nfn j(s: String) -> Int {\n  not_a_real_builtin_zzz(x: s)\n}\n"
+  let ok_none_text = "module c.dry_none\n\nfn h(s: String) -> Int {\n  string_length(s: s)\n}\n\nfn i(s: String) -> Int {\n  char_at(s: s, index: 0)\n}\n\nfn j(s: String) -> Int {\n  not_a_real_builtin_zzz(x: s)\n}\n\nfn k2(s: String) -> String {\n  substring(s: s, start: 0, end: 1)\n}\n"
   let bad_text = "module c.dry_bad\n\nfn k(s: String) -> Int {\n  string_length(s: s)\n  char_at(s: s, index: 0)\n}\n"
   let empty_text = "module c.dry_empty\n\nfn l() -> Int {\n  1\n}\n"
   let ok_home = roster_dry_run_verdict_of_text(path: "control/dry_home.dag", text: ok_home_text, prepared: prepared, lex: lex)
@@ -3206,10 +3215,12 @@ fn roster_control_dry_run_grouping(prepared: PreparedGrammar, lex: PreparedLexRu
     "CONTROL-FAIL dry-run-grouping: row-covered head count not grouped as HOME with its declaration home\n"
   } else if !string_contains(s: report, pattern: "NO_HOME not_a_real_builtin_zzz") {
     "CONTROL-FAIL dry-run-grouping: uncovered head not grouped as NO_HOME\n"
-  } else if !string_contains(s: report, pattern: "NO_HOME string_length") {
-    "CONTROL-FAIL dry-run-grouping: the N7 first-stop spelling string_length not grouped as NO_HOME\n"
+  } else if !string_contains(s: report, pattern: "HOME string_length -> std.host_text.string_length") {
+    "CONTROL-FAIL dry-run-grouping: string_length (row-covered by the std.host_text home, label rename s -> text) not grouped as HOME with its declaration home\n"
   } else if !string_contains(s: report, pattern: "NO_HOME char_at") {
     "CONTROL-FAIL dry-run-grouping: the N7 first-stop spelling char_at not grouped as NO_HOME\n"
+  } else if !string_contains(s: report, pattern: "HOME substring -> std.host_text.substring") {
+    "CONTROL-FAIL dry-run-grouping: substring (row-covered by the std.host_text home, label rename s -> text) not grouped as HOME with its declaration home\n"
   } else if !string_contains(s: report, pattern: "NO_HOME empty_map") {
     "CONTROL-FAIL dry-run-grouping: the rowless spelling empty_map not grouped as NO_HOME\n"
   } else if !string_contains(s: ambig_report, pattern: "AMBIGUOUS dup_head rows=2") {
