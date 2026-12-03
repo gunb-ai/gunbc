@@ -4,7 +4,7 @@ module gunbc.live_deploy.plan_serve_entry_verdict
 //
 // WHY THIS MODULE EXISTS AS ITS OWN. The producer needs TWO authorities at once: the apply route's
 // own selection (gunbc.live_deploy.apply live_deploy_desired_apply_selection, the fold
-// live_deploy_apply_desired_wet_from_ci itself uses to pick its deployment) and the verdict product
+// the local route gunbc.live_deploy.local_deploy itself uses to pick its deployment) and the verdict product
 // (gunbc.live_deploy.pre_swap_admission). apply.dag already imports pre_swap_admission for the
 // pre-swap admission, so the producer cannot live in pre_swap_admission without a cycle, and it
 // cannot live in apply.dag without making the apply route the author of a plan-job artifact. It is
@@ -59,6 +59,7 @@ import gunbc.live_deploy.apply {
   DesiredApplyRefused,
 }
 import gunbc.ci.ci_deploy_access { ci_deploy_srv1_access, DeployAccess }
+import gunbc.fleet.fleet_plan_artifact_location { fleet_converge_plan_artifact_dir }
 import gunbc.live_deploy.pre_swap_admission {
   ServeEntryCompileVerdict,
   ServeEntryCompileAdmitted,
@@ -364,18 +365,47 @@ fn plan_serve_entry_compile_refusal_text(record: ServeEntryVerdictRecord) -> Str
 // belongs -- the deploy chain then never starts, and the run-pointer admission names the refused
 // plan run. The destination is admitted BEFORE any witness runs (pull/16891#issuecomment-7103879443).
 fn record_plan_serve_entry_compile_verdict() -> ProcessExit {
-  match probe_serve_entry_verdict_dir() {
+  record_plan_serve_entry_verdict_into(
+    verdict_dir: fleet_converge_plan_artifact_dir,
+    covered: plan_covered_roster_rows(access: ci_deploy_srv1_access),
+    summary: fn(block) { plan_serve_entry_summary_to_step(block: block) },
+  )
+}
+
+// THE ONE PRODUCER, OVER A SUPPLIED DIRECTORY, ROW SET AND REPORT SINK. The CI plan job passes the plan
+// artifact directory, the roster rows its deploy access selects and the step summary; the local plan
+// (gunbc.live_deploy.local_deploy live_deploy_local_plan) passes its instance's receipt directory, its one
+// selected row and a report file beside the verdict. The document, its identity keys, the one-compile
+// budget and the refusals are the same code on both routes -- two directories, not two producers.
+fn record_plan_serve_entry_verdict_into(
+  verdict_dir: String,
+  covered: PlanCoveredRosterRows,
+  summary: fn(String) -> Optional<String>,
+) -> ProcessExit {
+  match probe_serve_entry_verdict_dir(verdict_dir: verdict_dir) {
     ServeEntryVerdictDirRefused { dir, reason } =>
       exit_failure(reason: serve_entry_verdict_dir_refusal_text(dir: dir, reason: reason))
-    ServeEntryVerdictDirWritable => record_plan_serve_entry_verdict_after_dir_admitted()
+    ServeEntryVerdictDirWritable => record_plan_serve_entry_verdict_after_dir_admitted(verdict_dir: verdict_dir, covered: covered, summary: summary)
   }
 }
 
-fn record_plan_serve_entry_verdict_after_dir_admitted() -> ProcessExit {
-  let covered = plan_covered_roster_rows(access: ci_deploy_srv1_access)
+// THE CI REPORT SINK: the step summary. A write that fails is reported to the caller, which discards it
+// exactly as the step always has -- the report precedes the spend and is not the verdict's receipt.
+fn plan_serve_entry_summary_to_step(block: String) -> Optional<String> {
+  match actions_step_summary_append(block: block) {
+    ActionsStepSummaryAppended { path: _ } => Absent
+    ActionsStepSummaryNotWritten { reason } => Present { value: reason }
+  }
+}
+
+fn record_plan_serve_entry_verdict_after_dir_admitted(
+  verdict_dir: String,
+  covered: PlanCoveredRosterRows,
+  summary: fn(String) -> Optional<String>,
+) -> ProcessExit {
   if covered.rows.length() == 0 {
     exit_failure(reason: join([
-      "live_deploy: record_plan_serve_entry_compile_verdict — the desired roster yielded no row the CI apply selection accepts, so the serve-entry verdict has no subject; selection refusals: ",
+      "live_deploy: record_plan_serve_entry_compile_verdict — the covered row set is empty, so the serve-entry verdict has no subject; selection refusals: ",
       join(covered.refusals, " | "),
     ], ""))
   } else {
@@ -391,7 +421,7 @@ fn record_plan_serve_entry_verdict_after_dir_admitted() -> ProcessExit {
         // THE PRINT COMES BEFORE THE FIRST COMPILE: the log carries what the plan is about to spend
         // before it spends it, so an unexpected row set is visible without waiting ~22 minutes.
         let demands = plan_serve_entry_compile_demands(rows: covered.rows, source_revision: source_revision, compiler_bin_sha256_hex: bin_hex)
-        let _ = actions_step_summary_append(block: plan_serve_entry_compile_report(covered: covered, demands: demands, source_revision: source_revision, compiler_bin_sha256_hex: bin_hex))
+        let _ = summary(plan_serve_entry_compile_report(covered: covered, demands: demands, source_revision: source_revision, compiler_bin_sha256_hex: bin_hex))
         match plan_serve_entry_compile_budget_refusal(demands: demands) {
           Present { value: budget_refusal } => exit_failure(reason: budget_refusal)
           Absent => {
@@ -405,7 +435,7 @@ fn record_plan_serve_entry_verdict_after_dir_admitted() -> ProcessExit {
               roots: deployment_serve_source_roots,
               spec: selected_deployment_spec(row: d.row),
               release_revision: source_revision,
-              stderr_sink: join([serve_entry_verdict_path(), ".", instance_id_text(id: d.row.instance.instance_id), ".child-stderr"], ""),
+              stderr_sink: join([serve_entry_verdict_path(verdict_dir: verdict_dir), ".", instance_id_text(id: d.row.instance.instance_id), ".child-stderr"], ""),
             ),
           },
         )
@@ -415,7 +445,7 @@ fn record_plan_serve_entry_verdict_after_dir_admitted() -> ProcessExit {
           source_revision: source_revision,
           compiler_bin_sha256_hex: bin_hex,
         )
-        let path = serve_entry_verdict_path()
+        let path = serve_entry_verdict_path(verdict_dir: verdict_dir)
         let write = Filesystem.Write(path: path, content: serialize_json(v: serve_entry_verdict_document_json(rows: records)))
         if !write.success {
           exit_failure(reason: join(["live_deploy: record_plan_serve_entry_compile_verdict — could not write ", path, ": ", write.error], ""))

@@ -6,14 +6,14 @@
 // removes the last execution of production's entry.
 module test.claim.live_deploy.live_deploy_apply_plan_witness
 
+import gunbc.live_deploy.apply_warrant { RouteHoldsApproval }
 import std.types { Bool, String, Int, NonEmptyStr, List }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import std.algebra { Cons, Empty, fold_list, list_append, list_map, non_empty_to_list }
 import std.optional { Optional, Present, Absent }
 import std.realization_reconcile { Converged, NotConverged }
 import std.content_hash { content_hash_atom }
-import gunbc.auth.tracker_web_oauth_client { tracker_web_test_console_readback_observed_at_epoch, tracker_web_test_console_readback_valid_until_epoch, tracker_web_test_oidc_config_host_path, tracker_web_test_oauth_client_secret_host_path }
-import gunbc.host.host_layout { srv1_gunbc_oidc_config_root }
+import gunbc.auth.tracker_web_oauth_client { tracker_web_test_console_readback_observed_at_epoch, tracker_web_test_console_readback_valid_until_epoch, tracker_web_test_oidc_config_file_name, tracker_web_oidc_config_path, tracker_web_test_oauth_client_secret_host_path }
 import test.claim.live_deploy.apply_emission_projection { claim_oidc_now_for }
 import gunbc.host.host_effect { HostEffectIntent, HostOs, SshShell, EmitArtifactThenThinRun, BootstrapFragment, ThinInvocation, LiveDeployRetract, host_effect_identity_evidence }
 import gunbc.fleet.fleet_intent { srv1_host }
@@ -26,7 +26,7 @@ import gunbc.live_deploy.apply_legs { ApplyLegAclGrant,
   ApplyLegBrokerStateDirectories, ApplyLegObjectSource, ApplyLegDigestVerify, ApplyLegDiagnosedCommand,
   ApplyLegSystemctl, ApplyLegDiagnosedSystemctl, apply_systemctl_leg, systemctl_action_argv,
   systemctl_leg_render_command, systemctl_leg_render_diagnosis, ApplyLegInstallDirectory,
-  ApplyLegRootHelperSnapshot, HelperSnapshotInstall, ApplyLegBrokerTree, ApplyLegRetract, ApplyLegDependency, ApplyLegDigestEnvFile,
+  ApplyLegRootHelperSnapshot, HelperSnapshotInstall, ApplyLegBrokerTree, ApplyLegRetract, ApplyLegDependency, ApplyLegDigestEnvFile, ApplyLegHostProvision, ApplyLegProvisionedReadback,
   deploy_apply_plan_legs, deploy_apply_unit_plan, deploy_apply_leg_step, deploy_apply_oidc_plan, deploy_apply_step_plan,
   deploy_artifact_closure_gate,
   SystemctlAction, Restart, Enable, Reload,
@@ -130,6 +130,7 @@ test fn the_real_apply_route_refuses_a_remote_locus_typed() -> Bool {
       expected_surface_identity: content_hash_atom(value: "surface" as NonEmptyStr),
     },
     plan: deploy_witness_full_install_plan(spec: spec),
+    approval: RouteHoldsApproval { route: "plan witness", approval: "none needed: the locus refuses first" },
     transport: SshShell { ssh_host: "srv-x" },
     intent: the_intent(),
     access: ci_deploy_srv1_access,
@@ -465,6 +466,8 @@ fn leg_within_grants(leg: DeployApplyLeg) -> Bool {
     ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => true
     ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => true
     ApplyLegAclGrant { step: _, grant: _ } => true
+    ApplyLegHostProvision { fact: _, leg: inner } => leg_within_grants(leg: inner)
+    ApplyLegProvisionedReadback { step: _, fact: _ } => true
   }
 }
 
@@ -640,6 +643,8 @@ fn env_binary(legs: List<DeployApplyLeg>) -> String {
         ApplyLegDigestEnvFile { step: _, binary: b, env_name: _, dest: _, owner: _ } => b
         ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => env_binary(legs: rest)
         ApplyLegAclGrant { step: _, grant: _ } => env_binary(legs: rest)
+        ApplyLegHostProvision { fact: _, leg: inner } => env_binary(legs: Cons { head: inner, tail: rest })
+        ApplyLegProvisionedReadback { step: _, fact: _ } => env_binary(legs: rest)
         ApplyLegCommand { step: _, command: _ } => env_binary(legs: rest)
         ApplyLegInstallFile { step: _, command: _, dest: _, source: _ } => env_binary(legs: rest)
         ApplyLegDiagnosedCommand { step: _, command: _, diagnosis: _ } => env_binary(legs: rest)
@@ -941,6 +946,8 @@ fn leg_argv_words(leg: DeployApplyLeg) -> List<String> {
     ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => []
     ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => []
     ApplyLegAclGrant { step: _, grant: g } => directory_acl_grant_set_words(g: g)
+    ApplyLegHostProvision { fact: _, leg: inner } => leg_argv_words(leg: inner)
+    ApplyLegProvisionedReadback { step: _, fact: _ } => []
   }
 }
 
@@ -965,6 +972,8 @@ fn leg_payload(leg: DeployApplyLeg) -> String {
     ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => ""
     ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => ""
     ApplyLegAclGrant { step: _, grant: _ } => ""
+    ApplyLegHostProvision { fact: _, leg: inner } => leg_payload(leg: inner)
+    ApplyLegProvisionedReadback { step: _, fact: _ } => ""
   }
 }
 
@@ -1147,11 +1156,11 @@ test fn the_lab_apply_writes_the_oidc_config_document_world_readable_at_its_depl
   match deploy_apply_oidc_plan(spec: lab_spec(), plan: deploy_witness_full_install_plan(spec: lab_spec()), oidc_now: tracker_web_test_console_readback_observed_at_epoch) {
     ApplyPlanReady { legs: ls } =>
       let words = words_at(legs: ls, step: "oidc-config")
-      let path = tracker_web_test_oidc_config_host_path as String
+      let path = tracker_web_oidc_config_path(instance_root: lab_spec().service.instance_root as String, file_name: tracker_web_test_oidc_config_file_name) as String
       has_word(words: words, w: install_file_shared_mode as String)
         && !has_word(words: words, w: install_file_owner_only_mode as String)
         && has_word(words: words, w: path)
-        && string_contains(s: path, pattern: srv1_gunbc_oidc_config_root as String)
+        && starts_with(s: path, prefix: join([lab_spec().service.instance_root as String, "/"], ""))
         && !string_contains(s: path, pattern: "/etc/gunbc-oidc")
     ApplyPlanRefused { step: _, reason: _ } => false
   }
@@ -1181,7 +1190,7 @@ test fn no_oidc_apply_leg_names_the_operator_only_directory() -> Bool {
 // composed document lives on the deploy side, and the two never collapse into one path.
 test fn the_oidc_secret_stays_in_the_operator_only_directory_separate_from_the_document() -> Bool {
   let secret = tracker_web_test_oauth_client_secret_host_path as String
-  let document = tracker_web_test_oidc_config_host_path as String
+  let document = tracker_web_oidc_config_path(instance_root: lab_spec().service.instance_root as String, file_name: tracker_web_test_oidc_config_file_name) as String
   string_contains(s: secret, pattern: "/etc/gunbc-oidc")
     && !string_contains(s: document, pattern: "/etc/gunbc-oidc")
     && secret != document
@@ -1273,6 +1282,8 @@ fn launcher_snapshot_owner(legs: List<DeployApplyLeg>) -> String {
         ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => launcher_snapshot_owner(legs: rest)
         ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => launcher_snapshot_owner(legs: rest)
         ApplyLegAclGrant { step: _, grant: _ } => launcher_snapshot_owner(legs: rest)
+        ApplyLegHostProvision { fact: _, leg: inner } => launcher_snapshot_owner(legs: Cons { head: inner, tail: rest })
+        ApplyLegProvisionedReadback { step: _, fact: _ } => launcher_snapshot_owner(legs: rest)
       }
   }
 }

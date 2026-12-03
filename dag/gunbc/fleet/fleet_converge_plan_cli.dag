@@ -231,9 +231,9 @@ import gunbc.fleet.fleet_converge_plan {
   fleet_converge_plan_content_hash_path
 }
 import extdeps.git
-import gunbc.live_deploy.apply { live_deploy_apply_prod_role_operator_local_wet }
+import gunbc.live_deploy.local_deploy { live_deploy_local_apply }
 import gunbc.live_deploy.spec { deployment_plan_host_identity }
-import gunbc.live_deploy.desired { prod_role_desired_deployment, ProdRoleDeploymentSelected, ProdRoleDeploymentRefused, ProdRoleDeploymentRosterRefused, ProdRoleDeploymentHolderRowMismatch, desired_roster_refusal_detail, prod_role_deployment_mismatch_detail, selected_deployment_spec }
+import gunbc.live_deploy.desired { prod_role_desired_deployment, ProdRoleDeploymentSelected, ProdRoleDeploymentRefused, ProdRoleDeploymentRosterRefused, ProdRoleDeploymentHolderRowMismatch, desired_roster_refusal_detail, prod_role_deployment_mismatch_detail, selected_deployment_spec, instance_id_text }
 import gunbc.live_deploy.pre_swap_admission { observe_checkout_branch }
 import gunbc.roadmap.roadmap_dashboard_instance { prod_role_realization_refusal_detail }
 import gunbc.output_policy { ExpectSuccess }
@@ -1520,6 +1520,8 @@ fn fleet_converge_operator_cli_dispatch(
             exit_failure(reason: join(["gunbc converge: DeployHolderRefused — ", desired_roster_refusal_detail(refusal: refusal)], ""))
           ProdRoleDeploymentHolderRowMismatch { holder: holder, rostered: rostered } =>
             exit_failure(reason: join(["gunbc converge: DeployHolderRefused — ", prod_role_deployment_mismatch_detail(holder: holder, rostered: rostered)], ""))
+          // The prod-role holder is ProdRisk, so the local route refuses it by the one witness decision
+          // (gunbc.live_deploy.local_deploy live_deploy_local_route_gate) and names the approved route.
           ProdRoleDeploymentSelected { deployment: deployment } =>
             let deploy_host = deployment_plan_host_identity(spec: selected_deployment_spec(row: deployment))
             if trim(s: host) != deploy_host {
@@ -1529,7 +1531,7 @@ fn fleet_converge_operator_cli_dispatch(
               if !fleet_converge_deploy_branch_admits(observed: branch, required: candidate_branch) {
                 exit_failure(reason: join(["gunbc converge: DeployBranchRefused — the checkout is on '", branch, "' and --candidate-branch requires '", trim(s: candidate_branch), "'; the candidate is HEAD of this checkout, so switch branches or name this one explicitly"], ""))
               } else {
-                live_deploy_apply_prod_role_operator_local_wet()
+                live_deploy_local_apply(instance_id: instance_id_text(id: deployment.instance.instance_id))
               }
             }
         }
