@@ -3,7 +3,7 @@ module gunbc.roadmap.roadmap_belt_actuate
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptAlignmentBinding, AttemptAuditVerdict, AttemptCommitOutcomeLast, AttemptDiffWindow, AttemptDirectoryPublication, AttemptDirectoryReview, AttemptEnvironmentAdmission, AttemptKeyRecord, AttemptLaunchIdentity, AttemptOracleIdentity, AttemptOraclePinRefused, AttemptOracleRevision, AttemptProcessFingerprint, AttemptPublicationReceipt, AttemptReviewVerdict, AttemptSpawnFailure, AttemptSpawnOrigin, AttemptStateListingRead, AttemptStateListingUnreadable, AttemptStateMember, AttemptStateReady, AttemptStateUnready, AttemptValidationReceipt, AttemptVerificationReceipt, AttemptVerificationSelection, AttemptWorkerEvents, attempt_state_directory_presence, attempt_state_external_directory, attempt_log_member_path, attempt_log_member_text, attempt_state_list, attempt_state_observe, attempt_state_observe_at, attempt_state_observe_current, attempt_state_open, attempt_state_open_current, attempt_state_presence_at, attempt_state_presence_current, attempt_state_provision, attempt_state_provision_path, attempt_state_read_at, attempt_state_read_current, attempt_state_verification_receipt_read_at, attempt_state_verification_selection_observe_at, attempt_state_write, attempt_state_write_at, attempt_append_log_host_create, AttemptAppendLogCreateRefused, AttemptAppendLogHostUnready, AttemptAppendLogHostLegacyRefused, AttemptAppendLogCreated, AttemptAppendLogAlreadyExists, attempt_state_external_path, AttemptDirectoryVerification, AttemptVerificationRetryEntry, AttemptReviewRound }
 import gunbc.durable_append_log_store { LegacyFramingMismatch, LegacyDuplicateClaim }
 import gunbc.roadmap.dispatch_worker_unit_confinement { ClaudeCodeProvider, CodexDispatchProvider, CursorDispatchProvider, ReplayDispatchProvider, DispatchCliProvider, dispatch_attempt_private_git_dir, dispatch_worker_git_pointer_files, dispatch_worker_unit_properties_for_plan, dispatch_worktree_path_for_instance, session_process_bounds }
-import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection }
+import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection, roadmap_plan_projection_for_instance }
 import gunbc.roadmap.roadmap_attempt_request_binding {
   AttemptLaunchRequest, LaunchForClaim, LaunchAutonomous,
   attempt_request_binding_commit_for_instance, RequestBindingCommitted, RequestBindingCommitRefused,
@@ -17605,7 +17605,9 @@ fn belt_operator_step_start_for_instance(instance: HostDashboardInstance, node_i
 // THE ORDER'S DISPATCH: the order row names its node, and the dispatch is the operator's own launch route with
 // the order as its cause, so the admission, the first-attempt mint with no advance (belt_spawn_order_key) and
 // the placement binding (belt_spawn_order_binding) all decide on it. An order id that names no row is refused
-// here, before any read of the host.
+// here, before any read of the host. The node is resolved in THIS instance's plan, read from its own carrier
+// (roadmap_plan_projection_for_instance), exactly as the served operator dispatch resolves it, so a derived
+// closing-contract task resolves when, and only when, that instance's plan derives it.
 type BeltOperatorOrderDispatch
   = OrderDispatchRefused { reason: String }
   | OrderDispatched { outcome: BeltSpawnOutcome }
@@ -17620,7 +17622,7 @@ fn belt_operator_order_dispatch_for_instance(instance: HostDashboardInstance, or
         OrderDispatched {
           outcome: belt_dispatch_node_for_instance_over(
             instance: instance,
-            plan: fn() { roadmap_plan_projection() },
+            plan: fn() { roadmap_plan_projection_for_instance(instance: instance) },
             node_id: order.node_id as String,
             request: LaunchAutonomous,
             executor: ExecutorDefault,
