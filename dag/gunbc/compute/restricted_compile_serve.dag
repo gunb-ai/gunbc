@@ -426,16 +426,18 @@ fn restricted_compile_serve_request(instance: HostDashboardInstance, wall: Remot
 }
 
 // THE FRESH REPOSITORY'S GIT: env -i, so no inherited variable reaches it; no system or global
-// configuration; hooks pointed at nothing; every transport refused except git's "file" transport, which
-// git requires for reading a bundle file (git 2.43 refuses `fetch <bundle>` under protocol.allow=never
-// with "transport 'file' not allowed", measured locally); and no submodule fetch. The only fetch this
-// route runs names the staged bundle file, so the one transport left reaches nothing else.
+// configuration; hooks pointed at nothing; and EVERY transport refused (protocol.allow=never). The bundle
+// needs none: it is imported with `git bundle verify` and `git bundle unbundle`, which read the staged
+// file directly, and the ref is set from unbundle's own report (gunbc.compute.remote_build_serve
+// remote_build_bundle_unbundled). Measured on git 2.43.0 under exactly this configuration: verify and
+// unbundle succeed, and a missing, empty or non-bundle file refuses with exit 1 before any object is
+// written. No fetch runs, so nothing here configures one.
 fn restricted_compile_git(repo: String) -> RemoteBuildServingGit {
   RemoteBuildServingGit {
     program: env_absolute_program().invocation as String,
     preamble: [
       env_ignore_environment_flag as String, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "HOME=/nonexistent", "LC_ALL=C",
-      "/usr/bin/git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never", "-c", "protocol.file.allow=always", "-c", "fetch.recurseSubmodules=false", "-c", "core.autocrlf=false",
+      "/usr/bin/git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never", "-c", "core.autocrlf=false",
     ],
     repo: repo,
   }
