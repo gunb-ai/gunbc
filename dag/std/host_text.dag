@@ -197,6 +197,16 @@ fn split_sep_is_empty(xs: List<Char>) -> Bool {
 // string_length avoided by not spelling itself `length` ("its own operation, not a spelling of free-monoid
 // length: its subject is HostText"). This is the text-prefixed sibling of text_of_chars above: an
 // operation on host text. The structural split / string_split / method .split are untouched.
+//
+// CONTRACT (what an empty delimiter does; quiet-bear-113, 2026-12-03): text_split(s, "") cuts s between
+// every Unicode scalar -- one segment per scalar, each a one-scalar HostText -- e.g. text_split("ab", "")
+// == ["a", "b"], and text_split("", "") == [""]. This is NOT an accident of the fold: it is the ambient
+// builtin's meaning (Rust `str::split` on an empty pattern) carried over unchanged so the migration
+// preserves behaviour (a refusal is inexpressible in the List<String> return -- no absence channel). The
+// fold's empty-delimiter branch and the std.host_text bridge arm agree on this, and
+// test.claim.host_text_text_split_scalars (empty_delimiter_splits_between_scalars) pins it on both so they
+// cannot drift. A non-empty delimiter is matched on whole scalar sequences; a partial leading match flushes
+// as literal text rather than cutting (a delimiter spanning a segment boundary never matches on its own).
 fn text_split(s: String, delimiter: String) -> List<String> {
   let source = chars(text: s)
   let sep = chars(text: delimiter)
