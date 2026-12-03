@@ -1,8 +1,6 @@
 module test.claim.qualified_uses_resource_witness
 
 import std.types { Bool, String }
-import std.process { ProcessExit }
-import gunbc.compile_census_probe { total_blocking_census, census_verdict, census_verdict_all }
 
 fn qualified_uses_resource_probe_source(with_rival_import: Bool) -> String {
   "module probe_qualified_uses_resource\n"
@@ -11,9 +9,10 @@ fn qualified_uses_resource_probe_source(with_rival_import: Bool) -> String {
     + (if with_rival_import { "fn probe_unix_read() -> ClockUnixMillisRead {\n  clock_unix_millis_read()\n}\n" } else { "" })
 }
 
-test fn w_a_qualified_uses_resource_beside_a_same_named_import_compiles() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(census: total_blocking_census(source: qualified_uses_resource_probe_source(with_rival_import: true)), holds: fn(n) { n == 0 }),
-    census_verdict(census: total_blocking_census(source: qualified_uses_resource_probe_source(with_rival_import: false)), holds: fn(n) { n == 0 }),
-  ])
+fn qualified_uses_resource_emits(with_rival_import: Bool) -> Bool {
+  compile_dag_rust_emit_check(qualified_uses_resource_probe_source(with_rival_import: with_rival_import), "src/probe_qualified_uses_resource.rs", [], [])
+}
+
+test fn w_a_qualified_uses_resource_beside_a_same_named_import_compiles() -> Bool {
+  qualified_uses_resource_emits(with_rival_import: true) && qualified_uses_resource_emits(with_rival_import: false)
 }
