@@ -345,7 +345,11 @@ type SystemdServiceDirective
   | ServiceGroup { name: NonEmptyStr }
   // The capability-posture pair. systemd.exec(5) names them; a unit that must drop uid
   // without being root gets them, and nothing else does. Their absence is the ordinary case.
-  | ServiceCapabilityBoundingSet { capabilities: NonEmptyStr }
+  // CapabilityBoundingSet= is a list of capability names, and the EMPTY list is a value of its own:
+  // systemd.exec(5) (v255), "If the empty string is assigned to this option, the bounding set is reset to
+  // the empty capability set" -- no process of the unit can ever hold a capability. So the bounding set
+  // is carried as the list and [] renders `CapabilityBoundingSet=`; the setting has this one spelling.
+  | ServiceCapabilityBoundingSet { capabilities: List<NonEmptyStr> }
   | ServiceAmbientCapabilities { capabilities: NonEmptyStr }
   | ServiceSlice { name: NonEmptyStr }
   | ServiceNice { priority: Int }
@@ -382,9 +386,10 @@ type SystemdServiceDirective
   // processes and mounts private /tmp/ and /var/tmp/ directories inside it that are not shared by processes
   // outside of the namespace."
   | PrivateTmp { private: Bool }
-  // systemd.exec(5) (v255): the execution-environment settings a sandboxed unit needs, as ONE arm over a
-  // closed set (SystemdExecSetting) so a consumer that classifies service directives adds one arm, not
-  // one per setting.
+  // systemd.exec(5) (v255): the execution-environment settings a sandboxed unit needs that no arm above
+  // models, as ONE arm over a closed set (SystemdExecSetting) so a consumer that classifies service
+  // directives adds one arm, not one per setting. A setting an arm above already spells (the tmpfs and
+  // bind mounts, PrivateTmp, the capability bounding set) is never repeated there.
   | ServiceExecSetting { setting: SystemdExecSetting }
 
 
@@ -403,16 +408,11 @@ type SystemdServiceDirective
 //   ExecRestrictAllAddressFamilies  RestrictAddressFamilies=none: socket(2) refuses every family
 //   ExecNativeSystemCallArchitecture SystemCallArchitectures=native
 //   ExecSystemCallDeny           SystemCallFilter=~<calls>: the listed calls fail
-//   ExecTemporaryFileSystemReadOnly TemporaryFileSystem=<path>:ro: an empty read-only tmpfs over <path>
-//   ExecBindReadOnlyPaths        BindReadOnlyPaths=<paths>: each path bound read-only at itself
 //   ExecInaccessiblePaths        InaccessiblePaths=<paths>
 //   ExecProtectProcInvisible     ProtectProc=invisible: other users' processes are hidden in /proc
 //   ExecLimitCore                LimitCORE=<bytes>
-//   ExecLimitFileSize            LimitFSIZE=<bytes>
 //   ExecStandardInputSocket      StandardInput=socket: the accepted connection is stdin (a socket-
 //                                activated service; with Accept=yes each connection is one instance)
-//   ExecEmptyCapabilityBoundingSet CapabilityBoundingSet= with no value: the bounding set is emptied,
-//                                so no process of the unit can ever hold a capability
 type SystemdExecSetting
   = ExecDynamicUser
   | ExecPrivateNetwork
@@ -425,14 +425,10 @@ type SystemdExecSetting
   | ExecRestrictAllAddressFamilies
   | ExecNativeSystemCallArchitecture
   | ExecSystemCallDeny { calls: List<NonEmptyStr> }
-  | ExecTemporaryFileSystemReadOnly { path: NonEmptyStr }
-  | ExecBindReadOnlyPaths { paths: List<NonEmptyStr> }
   | ExecInaccessiblePaths { paths: List<NonEmptyStr> }
   | ExecProtectProcInvisible
   | ExecLimitCore { bytes: Int }
-  | ExecLimitFileSize { bytes: Int }
   | ExecStandardInputSocket
-  | ExecEmptyCapabilityBoundingSet
 
 fn systemd_exec_setting_line(setting: SystemdExecSetting) -> String {
   match setting {
@@ -447,14 +443,10 @@ fn systemd_exec_setting_line(setting: SystemdExecSetting) -> String {
     ExecRestrictAllAddressFamilies => "RestrictAddressFamilies=none"
     ExecNativeSystemCallArchitecture => "SystemCallArchitectures=native"
     ExecSystemCallDeny { calls: cs } => join(["SystemCallFilter=~", join(map(cs, c => c as String), " ")], "")
-    ExecTemporaryFileSystemReadOnly { path: p } => join(["TemporaryFileSystem=", p as String, ":ro"], "")
-    ExecBindReadOnlyPaths { paths: ps } => join(["BindReadOnlyPaths=", join(map(ps, x => x as String), " ")], "")
     ExecInaccessiblePaths { paths: ps } => join(["InaccessiblePaths=", join(map(ps, x => x as String), " ")], "")
     ExecProtectProcInvisible => "ProtectProc=invisible"
     ExecLimitCore { bytes: n } => join(["LimitCORE=", to_string(n)], "")
-    ExecLimitFileSize { bytes: n } => join(["LimitFSIZE=", to_string(n)], "")
     ExecStandardInputSocket => "StandardInput=socket"
-    ExecEmptyCapabilityBoundingSet => "CapabilityBoundingSet="
   }
 }
 
@@ -953,7 +945,7 @@ fn systemd_service_directive_line(directive: SystemdServiceDirective) -> String 
     WorkingDirectory { path: v } => join(["WorkingDirectory=", v as String], "")
     ServiceUser { name: v } => join(["User=", v as String], "")
     ServiceGroup { name: v } => join(["Group=", v as String], "")
-    ServiceCapabilityBoundingSet { capabilities: v } => join(["CapabilityBoundingSet=", v as String], "")
+    ServiceCapabilityBoundingSet { capabilities: cs } => join(["CapabilityBoundingSet=", join(map(cs, c => c as String), " ")], "")
     ServiceAmbientCapabilities { capabilities: v } => join(["AmbientCapabilities=", v as String], "")
     ServiceSlice { name: v } => join(["Slice=", v as String], "")
     ServiceNice { priority: v } => join(["Nice=", to_string(v)], "")

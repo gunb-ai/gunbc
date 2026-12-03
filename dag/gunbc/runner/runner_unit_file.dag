@@ -220,7 +220,8 @@ data runner_unit_restart_delay: Second = second(5)
 // cleared) through the wrapper's setpriv --clear-caps drop: the job's teardown path uses the
 // sudoers grants, which are setuid-root binaries, and an empty bounding set would leave a setuid
 // root stripped of privileges (the parent's ruling: clear-caps only, bounding retained).
-data runner_depriv_capability_roster: String = "CAP_SETUID CAP_SETGID"
+data runner_depriv_capabilities: List<NonEmptyStr> = ["CAP_SETUID", "CAP_SETGID"]
+data runner_depriv_capability_roster: String = join(map(runner_depriv_capabilities, c => c as String), " ")
 
 // THE ADVERTISED LABELS ARE THE SELECTOR THE WORKFLOWS PIN AGAINST, SO THEY ARE THE SAME VALUE READ
 // ONCE, NOT TWO LISTS THAT AGREE TODAY.
@@ -530,7 +531,7 @@ fn runner_unit_depriv_directives(
       let cap_pair =
         if runner_jit_wrapper_applies(unit_user: deploy.unit_user) {
           [
-            ServiceCapabilityBoundingSet { capabilities: runner_depriv_capability_roster as NonEmptyStr },
+            ServiceCapabilityBoundingSet { capabilities: runner_depriv_capabilities },
             ServiceAmbientCapabilities { capabilities: runner_depriv_capability_roster as NonEmptyStr },
           ]
         } else {

@@ -24,11 +24,11 @@ import extdeps.systemd.unit_file {
   ServiceStandardOutput, ServiceStandardError, OutputInherit, Environment, WorkingDirectory, ServiceSlice,
   TimeoutStartSec, TimeoutStopSec, ServiceKillMode, KillModeControlGroup, ServiceTasksMax,
   ServiceResourceControl, service_memory_max, service_memory_swap_max, service_cpu_quota,
-  ServiceExecSetting, SystemdExecSetting,
+  ServiceExecSetting, SystemdExecSetting, TemporaryFileSystem, BindReadOnlyPaths, ServiceCapabilityBoundingSet,
   ExecDynamicUser, ExecPrivateNetwork, ExecPrivateDevices, ExecPrivateIpc, ExecProtectKernelTunables,
   ExecProtectControlGroups, ExecRestrictNamespaces, ExecMountApiVfs, ExecRestrictAllAddressFamilies,
-  ExecNativeSystemCallArchitecture, ExecSystemCallDeny, ExecTemporaryFileSystemReadOnly, ExecBindReadOnlyPaths,
-  ExecInaccessiblePaths, ExecProtectProcInvisible, ExecLimitCore, ExecStandardInputSocket, ExecEmptyCapabilityBoundingSet,
+  ExecNativeSystemCallArchitecture, ExecSystemCallDeny,
+  ExecInaccessiblePaths, ExecProtectProcInvisible, ExecLimitCore, ExecStandardInputSocket,
   SystemdSocketDirective, ListenStream, SocketUser, SocketMode, SocketAccept, SocketMaxConnections,
   slice_memory_max, slice_memory_swap_max, slice_cpu_quota, slice_tasks_max,
   serialize_systemd_unit_file,
@@ -298,33 +298,49 @@ fn restricted_compile_slice_unit(limits: RestrictedCompileLimits) -> SystemdUnit
   }
 }
 
-// THE SANDBOX, each setting named by the risk it limits in the plan's own table.
-fn restricted_compile_sandbox(bundle: RestrictedCompileBundle) -> List<SystemdExecSetting> {
+// THE PATHS BOUND READ-ONLY BACK ONTO THE EMPTY ROOT: the system's programs and libraries, the approved
+// bundle, the approved copies the start checks compare against, and the slice's own cgroup.
+fn restricted_compile_read_only_binds(bundle: RestrictedCompileBundle) -> List<NonEmptyStr> {
   [
-    ExecDynamicUser,
-    ExecPrivateNetwork,
-    ExecRestrictAllAddressFamilies,
-    ExecNativeSystemCallArchitecture,
-    ExecSystemCallDeny { calls: ["io_uring_setup", "io_uring_enter", "io_uring_register"] },
-    ExecTemporaryFileSystemReadOnly { path: "/" },
-    ExecBindReadOnlyPaths { paths: [
-      "/usr", "/lib",
-      restricted_compile_bundle_root(bundle: bundle) as NonEmptyStr,
-      restricted_compile_approved_dir() as NonEmptyStr,
-      join(["/sys/fs/cgroup/", restricted_compile_slice_unit_name as String], "") as NonEmptyStr,
-    ] },
-    ExecMountApiVfs,
-    ExecPrivateDevices,
-    ExecInaccessiblePaths { paths: ["/dev/shm"] },
-    ExecPrivateIpc,
-    ExecProtectProcInvisible,
-    ExecRestrictNamespaces,
-    ExecEmptyCapabilityBoundingSet,
-    ExecProtectKernelTunables,
-    ExecProtectControlGroups,
-    ExecLimitCore { bytes: 0 },
-    ExecStandardInputSocket,
+    "/usr", "/lib",
+    restricted_compile_bundle_root(bundle: bundle) as NonEmptyStr,
+    restricted_compile_approved_dir() as NonEmptyStr,
+    join(["/sys/fs/cgroup/", restricted_compile_slice_unit_name as String], "") as NonEmptyStr,
   ]
+}
+
+fn rc_exec(setting: SystemdExecSetting) -> SystemdServiceDirective {
+  ServiceExecSetting { setting: setting }
+}
+
+// THE SANDBOX, each setting named by the risk it limits in the plan's own table. The empty read-only root,
+// its binds and the empty capability bounding set are the service directives that already spell those
+// settings (extdeps.systemd.unit_file TemporaryFileSystem, BindReadOnlyPaths, ServiceCapabilityBoundingSet);
+// every other setting is one of the closed exec settings no directive spells.
+fn restricted_compile_sandbox(bundle: RestrictedCompileBundle) -> List<SystemdServiceDirective> {
+  concat(concat(
+    [
+      rc_exec(setting: ExecDynamicUser),
+      rc_exec(setting: ExecPrivateNetwork),
+      rc_exec(setting: ExecRestrictAllAddressFamilies),
+      rc_exec(setting: ExecNativeSystemCallArchitecture),
+      rc_exec(setting: ExecSystemCallDeny { calls: ["io_uring_setup", "io_uring_enter", "io_uring_register"] }),
+      TemporaryFileSystem { mount_point: "/", read_only: true },
+    ],
+    map(restricted_compile_read_only_binds(bundle: bundle), p => BindReadOnlyPaths { source: p }),
+  ), [
+    rc_exec(setting: ExecMountApiVfs),
+    rc_exec(setting: ExecPrivateDevices),
+    rc_exec(setting: ExecInaccessiblePaths { paths: ["/dev/shm"] }),
+    rc_exec(setting: ExecPrivateIpc),
+    rc_exec(setting: ExecProtectProcInvisible),
+    rc_exec(setting: ExecRestrictNamespaces),
+    ServiceCapabilityBoundingSet { capabilities: [] },
+    rc_exec(setting: ExecProtectKernelTunables),
+    rc_exec(setting: ExecProtectControlGroups),
+    rc_exec(setting: ExecLimitCore { bytes: 0 }),
+    rc_exec(setting: ExecStandardInputSocket),
+  ])
 }
 
 fn restricted_compile_environment_assignments(bundle: RestrictedCompileBundle) -> List<String> {
@@ -369,7 +385,7 @@ fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, limits: Rest
         ],
         service: concat(concat(concat(
           [ServiceType { mode: OneshotMode }],
-          map(restricted_compile_sandbox(bundle: bundle), x => ServiceExecSetting { setting: x }),
+          restricted_compile_sandbox(bundle: bundle),
         ), concat(
           [
             ServiceStandardOutput { stream: OutputInherit },
