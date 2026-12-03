@@ -1,16 +1,15 @@
 module v2.test.claim.compile_door_ledger_ownership
 
 import v2.workflow.compile_door_cause_ownership {
-  cause_ownership_lookup, known_frontier_causes, ThisLaneCalibration, SharedSelfHostCriticalPath, MigrationOwned
+  cause_is_attributed, cause_ownership_lookup, known_frontier_causes, ThisLaneCalibration, SharedSelfHostCriticalPath, MigrationOwned
 }
 import std.algebra { length }
 
-// Fast pure receipt (no door, no live tree) for the flip-trigger table: every frontier cause the
-// histogram receipts pin is attributed to its owning lane, and an unknown cause is fail-closed
+// Fast pure receipt (no door, no live tree) for the flip-trigger table: every pinned frontier
+// cause is attributed to its owning lane, and an unknown cause is fail-closed
 // UNATTRIBUTED (not silently bucketed). This is the gunbc.design_argument::fail_closed tell that the burn-down table stays
 // honest — a new frontier cause appearing over an affected set surfaces as cause_is_attributed =
-// false, forcing an ownership decision rather than absorbing it. Pairs with the slow histogram
-// witness in v2.test.claim.long.compile_door_ledger, which pins the counts; this pins the ATTRIBUTION.
+// false, forcing an ownership decision rather than absorbing it.
 
 fn lane_ok_this_lane(cause: Symbol) -> Bool {
   match cause_ownership_lookup(cause: cause) {

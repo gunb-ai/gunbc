@@ -154,50 +154,6 @@ pub(crate) fn frozen_path_deferral_additions_in(
         .collect()
 }
 
-pub fn complexity_linearity_audit_corpus_over_decl_facts(
-    roots: &[String],
-) -> ComplexityLinearityAuditSummary {
-    let walk = decl_facts_corpus_walk(roots);
-    let mut summary = ComplexityLinearityAuditSummary::default();
-    summary.files_scanned = walk.files_scanned;
-    summary.files_parsed = walk.files_parsed;
-
-    for fact in &walk.facts {
-        if !matches!(fact.kind, ItemKind::FnItem) {
-            continue;
-        }
-        summary.fns_scanned += 1;
-        summary
-            .findings
-            .extend(cla_audit_decl_fact(fact, &fact.source_indices));
-    }
-    summary.findings.sort();
-    summary
-}
-
-pub fn complexity_linearity_audit_corpus_parse_only(
-    roots: &[String],
-) -> ComplexityLinearityAuditSummary {
-    complexity_linearity_audit_corpus_over_decl_facts(roots)
-}
-
-pub fn complexity_linearity_audit_corpus_default_roots() -> ComplexityLinearityAuditSummary {
-    complexity_linearity_audit_corpus_parse_only(&witness_layer_roots())
-}
-
-pub fn complexity_linearity_syntactic_finding_count() -> i64 {
-    cla_cached_builtin_cache().finding_count
-}
-
-pub fn complexity_linearity_syntactic_site_fired(site: &str) -> bool {
-    cla_cached_builtin_cache().sites.contains(site)
-}
-
-pub fn complexity_linearity_wildcard_facts(
-) -> Result<&'static [ComplexityLinearityWildcardFactRaw], String> {
-    Ok(&cla_cached_wildcard_facts()?.facts)
-}
-
 // --- Fallback-arm census (W2, fallback-arm-census (plan doc deleted 2026-08-28)) ---
 // Per-arm structural wildcard walk over decl_facts. Classifies each MatchPattern::Wildcard
 // arm into exactly one of: refuses | completes_closed_total | declared_interim |

@@ -104,7 +104,7 @@ data primitive_to_string: PrimitiveIdentity = primitive_identity_slug(name: "to_
 // v2.compiler.primitive_execution_semantics's slug roster, which keyed by the bare primitive name and so
 // never joined a module-qualified declaration path). Their declarations are the self-call fns at
 // v2.std.live_read filesystem_read, v2.lens.module_graph module_declaration_facts / import_resolution_facts /
-// reference_resolution_facts / dependency_resolution_facts, and v2.std.layer_import_scan layer_import_facts;
+// reference_resolution_facts / dependency_resolution_facts;
 // each pairs to the interpreter builtin arm src/v1/stage0/src/v1_interpreter_dispatch_generated.rs carries for
 // the name, exactly the decl_facts pattern. The row is what says they are host-realized: never a seam without
 // one (the symbol_lexeme note records what the silence emitted).
@@ -113,7 +113,6 @@ data primitive_module_declaration_facts: PrimitiveIdentity = primitive_identity_
 data primitive_import_resolution_facts: PrimitiveIdentity = primitive_identity_slug(name: "import_resolution_facts")
 data primitive_reference_resolution_facts: PrimitiveIdentity = primitive_identity_slug(name: "reference_resolution_facts")
 data primitive_dependency_resolution_facts: PrimitiveIdentity = primitive_identity_slug(name: "dependency_resolution_facts")
-data primitive_layer_import_facts: PrimitiveIdentity = primitive_identity_slug(name: "layer_import_facts")
 
 // THE DECLARATION IDENTITY of std.error_primitives Never / absurd. Emit, v1 exhaustiveness and
 // v2 match coproduct-read consume these refs; they do not restate the module or name as string
@@ -159,29 +158,6 @@ data primitive_trace_mark: PrimitiveIdentity = primitive_identity_slug(name: "tr
 data primitive_discriminant: PrimitiveIdentity = primitive_identity_slug(name: "discriminant")
 data primitive_contiguous_loop_elementwise_kernel: PrimitiveIdentity = primitive_identity_slug(name: "contiguous_loop_elementwise_kernel")
 data primitive_contiguous_loop_elementwise_float_kernel: PrimitiveIdentity = primitive_identity_slug(name: "contiguous_loop_elementwise_float_kernel")
-data primitive_fact_cardinality_decl_facts: PrimitiveIdentity = primitive_identity_slug(name: "fact_cardinality_decl_facts")
-data primitive_doc_graph_orphan_count: PrimitiveIdentity = primitive_identity_slug(name: "doc_graph_orphan_count")
-data primitive_doc_graph_admitted_root_count: PrimitiveIdentity = primitive_identity_slug(name: "doc_graph_admitted_root_count")
-data primitive_doc_graph_dangling_link_count: PrimitiveIdentity = primitive_identity_slug(name: "doc_graph_dangling_link_count")
-data primitive_doc_graph_doc_count: PrimitiveIdentity = primitive_identity_slug(name: "doc_graph_doc_count")
-data primitive_test_migration_debt_module_names: PrimitiveIdentity = primitive_identity_slug(name: "test_migration_debt_module_names")
-data primitive_test_migration_legacy_behavior_ids: PrimitiveIdentity = primitive_identity_slug(name: "test_migration_legacy_behavior_ids")
-data primitive_test_migration_witness_behavior_ids: PrimitiveIdentity = primitive_identity_slug(name: "test_migration_witness_behavior_ids")
-data primitive_test_migration_behavior_discovery_holds: PrimitiveIdentity = primitive_identity_slug(name: "test_migration_behavior_discovery_holds")
-data primitive_inert_carrier_names_live: PrimitiveIdentity = primitive_identity_slug(name: "inert_carrier_names_live")
-data primitive_inert_carrier_declared_count: PrimitiveIdentity = primitive_identity_slug(name: "inert_carrier_declared_count")
-data primitive_complexity_linearity_syntactic_finding_count: PrimitiveIdentity = primitive_identity_slug(name: "complexity_linearity_syntactic_finding_count")
-data primitive_complexity_linearity_wildcard_facts: PrimitiveIdentity = primitive_identity_slug(name: "complexity_linearity_wildcard_facts")
-data primitive_complexity_linearity_syntactic_site_fired: PrimitiveIdentity = primitive_identity_slug(name: "complexity_linearity_syntactic_site_fired")
-data primitive_extdeps_external_authority_facts_for_qualified_name: PrimitiveIdentity = primitive_identity_slug(name: "extdeps_external_authority_facts_for_qualified_name")
-data primitive_extdeps_external_authority_live_clean_tree_holds: PrimitiveIdentity = primitive_identity_slug(name: "extdeps_external_authority_live_clean_tree_holds")
-data primitive_extdeps_external_authority_live_roster_module_count: PrimitiveIdentity = primitive_identity_slug(name: "extdeps_external_authority_live_roster_module_count")
-data primitive_extdeps_shape_transport_policy_facts_for_qualified_name: PrimitiveIdentity = primitive_identity_slug(name: "extdeps_shape_transport_policy_facts_for_qualified_name")
-data primitive_extdeps_qualified_name_resolves_in_derived_module_set: PrimitiveIdentity = primitive_identity_slug(name: "extdeps_qualified_name_resolves_in_derived_module_set")
-data primitive_transport_script_position_facts_for_path: PrimitiveIdentity = primitive_identity_slug(name: "transport_script_position_facts_for_path")
-data primitive_commit_witness_claim_roster_unresolvable_count: PrimitiveIdentity = primitive_identity_slug(name: "commit_witness_claim_roster_unresolvable_count")
-data primitive_commit_witness_claim_pair_resolvable: PrimitiveIdentity = primitive_identity_slug(name: "commit_witness_claim_pair_resolvable")
-data primitive_floor_discovery_source_inventory: PrimitiveIdentity = primitive_identity_slug(name: "floor_discovery_source_inventory")
 data primitive_toolchain_home_interference_probe: PrimitiveIdentity = primitive_identity_slug(name: "toolchain_home_interference_probe")
 data primitive_emit_host_native_cache_evict: PrimitiveIdentity = primitive_identity_slug(name: "emit_host_native_cache_evict")
 data primitive_record_generated_artifact_drift_gate_failure_detail: PrimitiveIdentity = primitive_identity_slug(name: "record_generated_artifact_drift_gate_failure_detail")
@@ -267,7 +243,6 @@ fn primitive_projection_roster() -> List<PrimitiveProjection> {
     primitive_projection_row(primitive: primitive_import_resolution_facts, module_path: "v2.lens.module_graph", decl_name: "import_resolution_facts", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_reference_resolution_facts, module_path: "v2.lens.module_graph", decl_name: "reference_resolution_facts", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_dependency_resolution_facts, module_path: "v2.lens.module_graph", decl_name: "dependency_resolution_facts", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_layer_import_facts, module_path: "v2.std.layer_import_scan", decl_name: "layer_import_facts", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_compile_dag_diagnostic_census, module_path: "gunbc.compile_diagnostic_census", decl_name: "compile_dag_diagnostic_census", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_replace, module_path: "std.host_text", decl_name: "replace", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_code_point, module_path: "std.host_text", decl_name: "code_point", fidelity: HostRealizedSeam),
@@ -282,29 +257,6 @@ fn primitive_projection_roster() -> List<PrimitiveProjection> {
     primitive_projection_row(primitive: primitive_discriminant, module_path: "std.reflection", decl_name: "discriminant", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_contiguous_loop_elementwise_kernel, module_path: "extdeps.languages.simd.kernel", decl_name: "contiguous_loop_elementwise_kernel", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_contiguous_loop_elementwise_float_kernel, module_path: "extdeps.languages.simd.kernel", decl_name: "contiguous_loop_elementwise_float_kernel", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_fact_cardinality_decl_facts, module_path: "v2.lens.fact_cardinality", decl_name: "fact_cardinality_decl_facts", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_doc_graph_orphan_count, module_path: "v2.lens.doc_reachability", decl_name: "doc_graph_orphan_count", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_doc_graph_admitted_root_count, module_path: "v2.lens.doc_reachability", decl_name: "doc_graph_admitted_root_count", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_doc_graph_dangling_link_count, module_path: "v2.lens.doc_reachability", decl_name: "doc_graph_dangling_link_count", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_doc_graph_doc_count, module_path: "v2.lens.doc_reachability", decl_name: "doc_graph_doc_count", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_test_migration_debt_module_names, module_path: "v2.lens.test_migration_debt", decl_name: "test_migration_debt_module_names", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_test_migration_legacy_behavior_ids, module_path: "v2.lens.test_migration_debt", decl_name: "test_migration_legacy_behavior_ids", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_test_migration_witness_behavior_ids, module_path: "v2.lens.test_migration_debt", decl_name: "test_migration_witness_behavior_ids", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_test_migration_behavior_discovery_holds, module_path: "v2.lens.test_migration_debt", decl_name: "test_migration_behavior_discovery_holds", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_inert_carrier_names_live, module_path: "v2.lens.inert_carrier", decl_name: "inert_carrier_names_live", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_inert_carrier_declared_count, module_path: "v2.lens.inert_carrier", decl_name: "inert_carrier_declared_count", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_complexity_linearity_syntactic_finding_count, module_path: "v2.lens.complexity_linearity_audit", decl_name: "complexity_linearity_syntactic_finding_count", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_complexity_linearity_wildcard_facts, module_path: "v2.lens.complexity_linearity_audit", decl_name: "complexity_linearity_wildcard_facts", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_complexity_linearity_syntactic_site_fired, module_path: "v2.lens.complexity_linearity_audit", decl_name: "complexity_linearity_syntactic_site_fired", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_extdeps_external_authority_facts_for_qualified_name, module_path: "v2.lens.mandatory_tag.corpus_scan", decl_name: "extdeps_external_authority_facts_for_qualified_name", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_extdeps_external_authority_live_clean_tree_holds, module_path: "v2.lens.mandatory_tag.corpus_scan", decl_name: "extdeps_external_authority_live_clean_tree_holds", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_extdeps_external_authority_live_roster_module_count, module_path: "v2.lens.mandatory_tag.corpus_scan", decl_name: "extdeps_external_authority_live_roster_module_count", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_extdeps_shape_transport_policy_facts_for_qualified_name, module_path: "v2.lens.extdeps_shape_transport_policy", decl_name: "extdeps_shape_transport_policy_facts_for_qualified_name", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_extdeps_qualified_name_resolves_in_derived_module_set, module_path: "v2.lens.extdeps_shape_transport_policy", decl_name: "extdeps_qualified_name_resolves_in_derived_module_set", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_transport_script_position_facts_for_path, module_path: "v2.lens.host_language_transport_script", decl_name: "transport_script_position_facts_for_path", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_commit_witness_claim_roster_unresolvable_count, module_path: "v2.workflow.commit_witness_claim_roster", decl_name: "commit_witness_claim_roster_unresolvable_count", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_commit_witness_claim_pair_resolvable, module_path: "v2.workflow.commit_witness_claim_roster", decl_name: "commit_witness_claim_pair_resolvable", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_floor_discovery_source_inventory, module_path: "v2.workflow.floor_discovery_producer", decl_name: "floor_discovery_source_inventory", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_toolchain_home_interference_probe, module_path: "v2.extdeps.toolchain_interference", decl_name: "toolchain_home_interference_probe", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_emit_host_native_cache_evict, module_path: "extdeps.realization.emit_on_demand_host", decl_name: "emit_host_native_cache_evict", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_record_generated_artifact_drift_gate_failure_detail, module_path: "gunbc.instruments.generated_artifact_gate", decl_name: "record_generated_artifact_drift_gate_failure_detail", fidelity: HostRealizedSeam),

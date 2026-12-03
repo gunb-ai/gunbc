@@ -25705,29 +25705,6 @@ macro_rules! v1_builtin_arms {
                 )))
             },
 
-            arm "free_call.layer_import_facts" { "layer_import_facts" } => {
-                let std_roots = expect_str_list($positional.first().copied(), "layer_import_facts")?;
-                let extdeps_roots = expect_str_list($positional.get(1).copied(), "layer_import_facts")?;
-                let facts = crate::cli_run::layer_import_facts(&std_roots, &extdeps_roots);
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    let layer = Value::Variant {
-                        type_name: $ctx.sym("LayerPrefix"),
-                        variant_name: $ctx.sym(f.layer),
-                        fields: Rc::new(vec![]),
-                    };
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("LayerImportFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("import_module"), str_value(f.import_module)),
-                            ($ctx.sym("layer"), layer),
-                            ($ctx.sym("path"), str_value(f.path)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
             arm "free_call.import_resolution_facts" { "import_resolution_facts" } => {
                 let pool_roots =
                     expect_str_list($positional.first().copied(), "import_resolution_facts")?;
@@ -25950,35 +25927,6 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(list_value(items)))
             },
 
-            arm "free_call.fact_cardinality_decl_facts" { "fact_cardinality_decl_facts" } => {
-                let facts = crate::cli_run::fact_cardinality_decl_facts();
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    let tree = match f.tree.as_str() {
-                        "dag" => "Dag",
-                        "v2" => "V2",
-                        other => panic!("fact_cardinality_decl_facts: unknown tree {other:?}"),
-                    };
-                    let tree_value = Value::Variant {
-                        type_name: $ctx.sym("FactCardinalityTree"),
-                        variant_name: $ctx.sym(tree),
-                        fields: Rc::new(vec![]),
-                    };
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("FactCardinalityDeclFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            (
-                                $ctx.sym("rel_path_decl_key"),
-                                str_value(f.rel_path_decl_key),
-                            ),
-                            ($ctx.sym("tree"), tree_value),
-                            ($ctx.sym("content_hash"), str_value(f.content_hash)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
             arm "free_call.shell_materialize_operation_argv" { "shell_materialize_operation_argv" } => {
                 let path = expect_str(
                     $positional.first().copied(),
@@ -26046,213 +25994,11 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(list_value(items)))
             },
 
-            arm "free_call.extdeps_qualified_name_resolves_in_derived_module_set" { "extdeps_qualified_name_resolves_in_derived_module_set" } => {
-                let module = $positional.first().ok_or_else(|| InterpError::TypeError {
-                    msg:
-                        "extdeps_qualified_name_resolves_in_derived_module_set requires a QualifiedName"
-                            .to_string(),
-                })?;
-                Ok(Some(Value::Bool(
-                    crate::cli_run::qualified_name_resolves_in_derived_module_set(module),
-                )))
-            },
-
-            arm "free_call.transport_script_position_facts_for_path" { "transport_script_position_facts_for_path" } => {
-                let path = expect_str(
-                    $positional.first().copied(),
-                    "transport_script_position_facts_for_path",
-                )?;
-                let facts = crate::cli_run::transport_script_position_facts_for_path(path);
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    let shape = Value::Variant {
-                        type_name: $ctx.sym("TransportScriptArgShape"),
-                        variant_name: $ctx.sym(f.shape),
-                        fields: Rc::new(vec![]),
-                    };
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("TransportScriptPositionFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("function"), str_value(f.function)),
-                            ($ctx.sym("path"), str_value(f.path)),
-                            ($ctx.sym("shape"), shape),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.extdeps_shape_transport_policy_facts_for_qualified_name" { "extdeps_shape_transport_policy_facts_for_qualified_name" } => {
-                let qn = $positional.first().ok_or_else(|| InterpError::TypeError {
-                    msg: "extdeps_shape_transport_policy_facts_for_qualified_name requires a QualifiedName"
-                        .to_string(),
-                })?;
-                let module_path = crate::cli_run::free_monoid_symbol_value_to_dotted_string(qn);
-                let facts = crate::cli_run::extdeps_shape_transport_policy_module_facts(&module_path);
-                let argv_items: Vec<Value> = facts
-                    .argv_facts
-                    .iter()
-                    .map(|f| Value::Record {
-                        type_name: $ctx.sym("ExtdepsTransportArgvFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("argv_index"), Value::Int(f.argv_index)),
-                            ($ctx.sym("argv_token"), str_value(f.argv_token.clone())),
-                            ($ctx.sym("module"), (*qn).clone()),
-                            ($ctx.sym("operation"), str_value(f.operation.clone())),
-                            ($ctx.sym("service"), str_value(f.service.clone())),
-                            (
-                                $ctx.sym("transport_kind"),
-                                Value::Variant {
-                                    type_name: $ctx.sym("ExtdepsTransportKind"),
-                                    variant_name: $ctx.sym(f.transport_kind),
-                                    fields: Rc::new(vec![]),
-                                },
-                            ),
-                        ])),
-                    })
-                    .collect();
-                let fusion_items: Vec<Value> = facts
-                    .fusion_facts
-                    .iter()
-                    .map(|f| Value::Record {
-                        type_name: $ctx.sym("ExtdepsTransportFusionFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("endpoint_key"), str_value(f.endpoint_key.clone())),
-                            ($ctx.sym("module"), (*qn).clone()),
-                            ($ctx.sym("service_a"), str_value(f.service_a.clone())),
-                            ($ctx.sym("service_b"), str_value(f.service_b.clone())),
-                        ])),
-                    })
-                    .collect();
-                let input_items: Vec<Value> = facts
-                    .input_facts
-                    .iter()
-                    .map(|f| Value::Record {
-                        type_name: $ctx.sym("ExtdepsOperationInputFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("module"), (*qn).clone()),
-                            ($ctx.sym("operation"), str_value(f.operation.clone())),
-                            ($ctx.sym("param_name"), str_value(f.param_name.clone())),
-                            ($ctx.sym("service"), str_value(f.service.clone())),
-                        ])),
-                    })
-                    .collect();
-                let embedded_items: Vec<Value> = facts
-                    .embedded_facts
-                    .iter()
-                    .map(|f| Value::Record {
-                        type_name: $ctx.sym("ExtdepsEmbeddedPolicyLiteralFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("data_name"), str_value(f.data_name.clone())),
-                            ($ctx.sym("field_name"), str_value(f.field_name.clone())),
-                            (
-                                $ctx.sym("literal_value"), str_value(f.literal_value.clone()),
-                            ),
-                            ($ctx.sym("module"), (*qn).clone()),
-                        ])),
-                    })
-                    .collect();
-                let result = Value::Record {
-                    type_name: $ctx.sym("ExtdepsModuleFacts"),
-                    fields: Rc::new(sorted_fields(vec![
-                        ($ctx.sym("argv_facts"), list_value(argv_items)),
-                        ($ctx.sym("embedded_facts"), list_value(embedded_items)),
-                        ($ctx.sym("fusion_facts"), list_value(fusion_items)),
-                        (
-                            $ctx.sym("gist_create_declares_filename_input"),
-                            Value::Bool(facts.gist_create_declares_filename_input),
-                        ),
-                        (
-                            $ctx.sym("gist_create_files_keyed_by_filename"),
-                            Value::Bool(facts.gist_create_files_keyed_by_filename),
-                        ),
-                        ($ctx.sym("input_facts"), list_value(input_items)),
-                        (
-                            $ctx.sym("source_nickname_literal_count"),
-                            Value::Int(facts.source_nickname_literal_count),
-                        ),
-                    ])),
-                };
-                Ok(Some(result))
-            },
-
-            arm "free_call.extdeps_external_authority_facts_for_qualified_name" { "extdeps_external_authority_facts_for_qualified_name" } => {
-                let qn = $positional.first().ok_or_else(|| InterpError::TypeError {
-                    msg: "extdeps_external_authority_facts_for_qualified_name requires a QualifiedName"
-                        .to_string(),
-                })?;
-                let module_path = crate::cli_run::free_monoid_symbol_value_to_dotted_string(qn);
-                let facts = crate::cli_run::extdeps_external_authority_module_facts(&module_path);
-                let result = Value::Record {
-                    type_name: $ctx.sym("ExtdepsExternalAuthorityModuleFacts"),
-                    fields: Rc::new(sorted_fields(vec![
-                        ($ctx.sym("anchor_kind"), str_value(facts.anchor_kind)),
-                        (
-                            $ctx.sym("scheme_identity"),
-                            str_value(facts.scheme_identity),
-                        ),
-                        ($ctx.sym("locator"), str_value(facts.locator)),
-                    ])),
-                };
-                Ok(Some(result))
-            },
-
-            arm "free_call.extdeps_external_authority_live_clean_tree_holds" { "extdeps_external_authority_live_clean_tree_holds" } => Ok(Some(Value::Bool(
-                crate::cli_run::extdeps_external_authority_live_clean_tree_holds(),
-            ))),
-            arm "free_call.extdeps_external_authority_live_roster_module_count" { "extdeps_external_authority_live_roster_module_count" } => Ok(Some(Value::Int(
-                crate::cli_run::extdeps_external_authority_live_roster_module_count(),
-            ))),
-
             arm "free_call.seed_runner_bool_false_failure_detail" { "seed_runner_bool_false_failure_detail" } => {
                 let witness = expect_str($positional.first().copied(), $name)?;
                 Ok(Some(str_value(crate::cli_run::seed_runner_bool_false_failure_detail(
                     $ctx, &witness,
                 ))))
-            },
-
-            arm "free_call.doc_graph_orphan_count" { "doc_graph_orphan_count" } => {
-                let extra_roots = expect_str_list($positional.first().copied(), $name)?;
-                Ok(Some(Value::Int(crate::cli_run::doc_graph_orphan_count(
-                    extra_roots,
-                ))))
-            },
-            arm "free_call.doc_graph_admitted_root_count" { "doc_graph_admitted_root_count" } => {
-                let extra_roots = expect_str_list($positional.first().copied(), $name)?;
-                Ok(Some(Value::Int(
-                    crate::cli_run::doc_graph_admitted_root_count(extra_roots),
-                )))
-            },
-            arm "free_call.doc_graph_dangling_link_count" { "doc_graph_dangling_link_count" } => Ok(Some(Value::Int(
-                crate::cli_run::doc_graph_dangling_link_count(),
-            ))),
-            arm "free_call.doc_graph_doc_count" { "doc_graph_doc_count" } => Ok(Some(Value::Int(crate::cli_run::doc_graph_doc_count()))),
-
-            arm "free_call.floor_discovery_source_inventory" { "floor_discovery_source_inventory" } => {
-                let roots = expect_str_list($positional.first().copied(), $name)?;
-                let outcome = match crate::cli_run::floor_discovery_source_inventory(&roots) {
-                    Ok(sources) => Value::Variant {
-                        type_name: $ctx.sym("FloorDiscoverySourceInventory"),
-                        variant_name: $ctx.sym("FloorDiscoverySourcesObserved"),
-                        fields: Rc::new(sorted_fields(vec![(
-                            $ctx.sym("sources"),
-                            list_value(sources.into_iter().map(|source| Value::Record {
-                                type_name: $ctx.sym("FloorDiscoverySource"),
-                                fields: Rc::new(sorted_fields(vec![
-                                    ($ctx.sym("module_path"), str_value(source.module_path)),
-                                    ($ctx.sym("repo_path"), str_value(source.source.path.clone())),
-                                    ($ctx.sym("content"), str_value(source.source.content.clone())),
-                                ])),
-                            }).collect::<Vec<_>>()),
-                        )])),
-                    },
-                    Err(reason) => Value::Variant {
-                        type_name: $ctx.sym("FloorDiscoverySourceInventory"),
-                        variant_name: $ctx.sym("FloorDiscoverySourcesRefused"),
-                        fields: Rc::new(sorted_fields(vec![($ctx.sym("reason"), str_value(reason))])),
-                    },
-                };
-                Ok(Some(outcome))
             },
 
             arm "free_call.parsed_import_statements" { "parsed_import_statements" } => {
@@ -26372,86 +26118,10 @@ macro_rules! v1_builtin_arms {
                 $ctx,
             ))),
 
-            arm "free_call.test_migration_debt_module_names" { "test_migration_debt_module_names" } => {
-                let names = crate::cli_run::test_migration_debt_module_names();
-                let items: Vec<Value> = names.into_iter().map(str_value).collect();
-                Ok(Some(list_value(items)))
-            },
-            arm "free_call.test_migration_legacy_behavior_ids" { "test_migration_legacy_behavior_ids" } => {
-                let ids = crate::cli_run::test_migration_legacy_behavior_ids();
-                let items: Vec<Value> = ids.into_iter().map(str_value).collect();
-                Ok(Some(list_value(items)))
-            },
-            arm "free_call.test_migration_witness_behavior_ids" { "test_migration_witness_behavior_ids" } => {
-                let ids = crate::cli_run::test_migration_witness_behavior_ids();
-                let items: Vec<Value> = ids.into_iter().map(str_value).collect();
-                Ok(Some(list_value(items)))
-            },
-            arm "free_call.test_migration_behavior_discovery_holds" { "test_migration_behavior_discovery_holds" } => Ok(Some(Value::Bool(
-                crate::cli_run::test_migration_behavior_discovery_holds(),
-            ))),
-            arm "free_call.inert_carrier_names_live" { "inert_carrier_names_live" } => {
-                let names = crate::cli_run::inert_carrier_names_live();
-                let items: Vec<Value> = names.into_iter().map(str_value).collect();
-                Ok(Some(list_value(items)))
-            },
-            arm "free_call.inert_carrier_declared_count" { "inert_carrier_declared_count" } => Ok(Some(Value::Int(
-                crate::cli_run::inert_carrier_declared_count_live(),
-            ))),
-
             arm "free_call.witness_deferral_freeze_population_census" { "witness_deferral_freeze_population_census" } => Ok(Some(str_value(
                 crate::cli_run::witness_deferral_freeze_population_census(),
             ))),
-            arm "free_call.commit_witness_claim_roster_unresolvable_count" { "commit_witness_claim_roster_unresolvable_count" } => Ok(Some(Value::Int(
-                crate::cli_run::commit_witness_claim_roster_unresolvable_count(),
-            ))),
-            arm "free_call.commit_witness_claim_pair_resolvable" { "commit_witness_claim_pair_resolvable" } => {
-                let entry = expect_str(
-                    $positional.first().copied(),
-                    "commit_witness_claim_pair_resolvable entry",
-                )?;
-                let function = expect_str(
-                    $positional.get(1).copied(),
-                    "commit_witness_claim_pair_resolvable function",
-                )?;
-                Ok(Some(Value::Bool(
-                    crate::cli_run::commit_witness_claim_pair_resolvable(&entry, &function),
-                )))
-            },
 
-            arm "free_call.complexity_linearity_syntactic_finding_count" { "complexity_linearity_syntactic_finding_count" } => Ok(Some(Value::Int(
-                crate::cli_run::complexity_linearity_syntactic_finding_count(),
-            ))),
-            arm "free_call.complexity_linearity_wildcard_facts" { "complexity_linearity_wildcard_facts" } => {
-                let facts = crate::cli_run::complexity_linearity_wildcard_facts()
-                    .map_err(|msg| InterpError::TypeError { msg })?;
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("ComplexityLinearityWildcardFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            (
-                                $ctx.sym("closed_coproduct_wildcard"),
-                                Value::Bool(f.closed_coproduct_wildcard),
-                            ),
-                            ($ctx.sym("fn_name"), str_value(f.fn_name.clone())),
-                            ($ctx.sym("rostered"), Value::Bool(f.rostered)),
-                            ($ctx.sym("site"), str_value(f.site.clone())),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.complexity_linearity_syntactic_site_fired" { "complexity_linearity_syntactic_site_fired" } => {
-                let site = expect_str(
-                    $positional.first().copied(),
-                    "complexity_linearity_syntactic_site_fired",
-                )?;
-                Ok(Some(Value::Bool(
-                    crate::cli_run::complexity_linearity_syntactic_site_fired(&site),
-                )))
-            },
             arm "free_call.census_corpus_roots_follow_layer_authority" { "census_corpus_roots_follow_layer_authority" } => Ok(Some(Value::Bool(
                 crate::cli_run::census_corpus_roots_follow_layer_authority(),
             ))),

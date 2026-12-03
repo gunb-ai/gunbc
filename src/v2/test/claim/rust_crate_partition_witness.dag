@@ -1,13 +1,18 @@
 module v2.test.claim.rust_crate_partition_witness
 
 import gunbc.crate_partition {
+  DerivedDepPackagesOk,
+  DerivedDepPackagesUnitHasNoRow,
+  EmittedEdgesRefused,
+  derived_dep_packages,
+  merge_emitted_edges,
+  resolve_partition_over,
   crate_partition_declared_core_target,
   AssignmentNamesModuleOutsideDag,
   AssignmentOmitsModule,
   ByValueTypeCycle,
   CompilationUnitId,
   EmittedEdgeEndpointOutsideDag,
-  EmitterReverseEdge,
   ExplicitPartition,
   ExplicitPartitionParam,
   HandExplicit,
@@ -29,41 +34,6 @@ import gunbc.crate_partition {
   Stage0LayeredCoreCrate,
   Stage0PartitionCrateRow,
   UnitDepEdge,
-  UnitGraphCycle,
-  partition_provenance_hand_explicit,
-  partition_provenance_policy_derived,
-  stage0_module_id
-}
-
-import gunbc.crate_partition {
-  AssignmentNamesModuleOutsideDag,
-  AssignmentOmitsModule,
-  ExplicitPartition,
-  ExplicitPartitionParam,
-  PartitionParameter,
-  PartitionRustAdmissibilityRefused,
-  PartitionEmittedEdgeRefused,
-  PolicyPartitionParam,
-  PolicyTargetCountNotPositive,
-  PartitionPolicy,
-  ResolvePartitionOutcome,
-  ResolvePartitionRefused,
-  ResolvePartitionOk,
-  EmitterReverseEdge,
-  EmittedEdgeEndpointOutsideDag,
-  Stage0PartitionCrateRow,
-  Stage0LayeredCoreCrate,
-  UnitDepEdge,
-  stage0_module_id,
-  CompilationUnitId,
-  HandExplicit,
-  ModuleDagEdge,
-  ModuleId,
-  PolicyDerived,
-  ByValueTypeCycle,
-  PartitionInputRejected,
-  LinkageCycle,
-  SccSplit,
   UnitGraphCycle,
   partition_provenance_hand_explicit,
   partition_provenance_policy_derived
@@ -81,78 +51,28 @@ import gunbc.crate_partition {
 
 import gunbc.repo.repo_self_build { repo_self_build_partition_crate_packages }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.perturbation { ForwardSameInSameOut, perturbation_consistent }
+
 import std.types { NonEmptyStr }
 import std.optional { Absent, Present }
 import std.algebra { empty_map, map_insert }
 import v2.std.witness { map_get_checked }
 import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.compilers.compilation_unit { ModuleDag, partition_provenance_eq, partition_unit_by_id }
-import v2.lens.module_graph { ModuleDeclarationFact, ModuleDependencyEdge }
+import v2.std.compilers.compilation_unit { ModuleDag, partition_provenance_eq }
+
 import gunbc.rust_emitted_edge {
   EmittedEdge,
   EmittedModuleTarget,
-  RuntimePrelude,
-  rust_runtime_prelude_module
+  RuntimePrelude
 }
 import v2.workflow.rust_crate_partition {
   stage0_partition_crate_rows,
-  resolve_partition_outcome,
   rust_crate_partition_module_bearing_unit_target,
-  stage0_interim_explicit_assignment,
-  stage0_source_module_dag,
-  stage0_source_module_dag_over,
-  stage0_module_dag_merge_over,
-  Stage0SourceModuleDagDerived,
-  Stage0SourceModuleDagRefused,
-  Stage0PartitionedModuleUndeclared,
-  Stage0PartitionedModuleAmbiguous,
-  Stage0PartitionedDependencyUnresolved,
-  Stage0PartitionedDependencyOutsidePartition,
-  stage0_resolve_partition_outcome,
-  Stage0PartitionResolved,
-  Stage0PartitionResolveRefused,
-  Stage0PartitionSourceRefused,
-  module_dag_with_emitted_edges,
-  module_dag_runtime_prelude_edges,
-  ModuleDagEmittedMerge,
-  ModuleDagEmittedMerged,
-  ModuleDagEmittedRefused,
-  ReexportDisagreementScanOk,
-  ReexportDisagreementScanUnitHasNoRow,
-  Stage0ReexportDisagreementsDerived,
-  Stage0ReexportDisagreementsUnavailable,
-  reexport_derivation_disagreements_over,
-  stage0_reexport_derivation_disagreements,
-  stage0_reexport_derivation_known_divergent_packages,
-  stage0_reexport_derivation_repaired_divergences,
-  stage0_module_dag_interface_grounding,
-  InterfaceGroundingCapability,
-  Stage0ModuleDagInterfaceSourceGrounded,
-  Stage0ModuleDagInterfaceUngrounded,
-  stage0_module_dag_interface_grounding_is_debt,
-  stage0_module_interface_grounding_target,
   stage0_module_bearing_unit_count,
-  stage0_v1_infer_modules,
-  stage0_partition_fold_ok,
-  stage0_partition_member_coverage_consistent,
-  Stage0PartitionReceiptFoldRefused,
-  Stage0PartitionReceiptOk,
-  Stage0PartitionReceiptResolveRefused,
-  Stage0PartitionReceiptSourceRefused,
-  stage0_partition_receipt_outcome,
   stage0_physical_crate_count,
-  stage0_partition_row_lookups_resolved,
-  stage0_single_crate_fold_outcome,
-  stage0_partition_parameter,
-  stage0_partition_provenance,
-  stage0_partition_r4_valid,
-  stage0_unit_runtime,
-  stage0_unit_v1_infer,
-  stage0_unit_v1_artifact
+  stage0_partition_row_lookups_resolved
 }
 
-// Every red control below runs through resolve_partition_outcome itself, the one entry an
+// Every red control below runs through resolve_partition_over itself, the one entry an
 // assignment passes before anything may realize it: an SCC divided between units, a unit graph
 // with a cycle, a module left unowned, a module the DAG does not carry, and a non-positive policy
 // target each refuse with their own cause. The policy positives assert the ROUTE -- PolicyDerived
@@ -193,6 +113,10 @@ fn witness_explicit(assignment: Map<ModuleId, CompilationUnitId>) -> PartitionPa
   ExplicitPartitionParam { partition: ExplicitPartition { assignment: assignment } }
 }
 
+fn witness_resolve(parameter: PartitionParameter, module_dag: ModuleDag) -> ResolvePartitionOutcome {
+  resolve_partition_over(parameter: parameter, modules: module_dag.modules, edges: module_dag.edges)
+}
+
 fn witness_refused_by_rust_rule(outcome: ResolvePartitionOutcome) -> String {
   match outcome {
     ResolvePartitionRefused { cause: PartitionRustAdmissibilityRefused { cause: SccSplit { detail: _ } } } => "scc-split"
@@ -209,7 +133,7 @@ fn witness_refused_by_rust_rule(outcome: ResolvePartitionOutcome) -> String {
 }
 
 test fn witness_r4_refuses_forced_scc_split_holds() -> Bool {
-  witness_refused_by_rust_rule(outcome: resolve_partition_outcome(
+  witness_refused_by_rust_rule(outcome: witness_resolve(
     parameter: witness_explicit(assignment: witness_forced_scc_split_assignment()),
     module_dag: witness_triangle_scc_dag()
   )) == "scc-split"
@@ -240,14 +164,14 @@ fn witness_crossing_unit_assignment() -> Map<ModuleId, CompilationUnitId> {
 }
 
 test fn witness_r4_refuses_unit_graph_cycle_holds() -> Bool {
-  witness_refused_by_rust_rule(outcome: resolve_partition_outcome(
+  witness_refused_by_rust_rule(outcome: witness_resolve(
     parameter: witness_explicit(assignment: witness_crossing_unit_assignment()),
     module_dag: witness_crossing_module_dag()
   )) == "unit-graph-cycle"
 }
 
 test fn explicit_assignment_leaving_a_module_unowned_refuses() -> Bool {
-  witness_refused_by_rust_rule(outcome: resolve_partition_outcome(
+  witness_refused_by_rust_rule(outcome: witness_resolve(
     parameter: witness_explicit(assignment: empty_map()
       |> map_insert(witness_mod_p, witness_unit_p)
       |> map_insert(witness_mod_q, witness_unit_q)
@@ -257,14 +181,14 @@ test fn explicit_assignment_leaving_a_module_unowned_refuses() -> Bool {
 }
 
 test fn explicit_assignment_naming_a_module_outside_the_dag_refuses() -> Bool {
-  witness_refused_by_rust_rule(outcome: resolve_partition_outcome(
+  witness_refused_by_rust_rule(outcome: witness_resolve(
     parameter: witness_explicit(assignment: witness_forced_scc_split_assignment() |> map_insert(witness_mod_p, witness_unit_x)),
     module_dag: witness_triangle_scc_dag()
   )) == "outside-dag"
 }
 
 test fn policy_target_below_one_refuses() -> Bool {
-  witness_refused_by_rust_rule(outcome: resolve_partition_outcome(
+  witness_refused_by_rust_rule(outcome: witness_resolve(
     parameter: PolicyPartitionParam { policy: PartitionPolicy { target_crate_count: 0 } },
     module_dag: witness_crossing_module_dag()
   )) == "target-not-positive"
@@ -313,7 +237,7 @@ fn witness_owner(assignment: Map<ModuleId, CompilationUnitId>, module_id: Module
 // dependency end of the chain in the first unit. Five modules over two units is a quota of three:
 // a, then {b, c}, fill the first unit; d and e open the second.
 test fn policy_partition_admits_a_balanced_acyclic_assignment() -> Bool {
-  match resolve_partition_outcome(parameter: witness_policy_two(), module_dag: witness_chain_dag(edges: witness_chain_edges())) {
+  match witness_resolve(parameter: witness_policy_two(), module_dag: witness_chain_dag(edges: witness_chain_edges())) {
     ResolvePartitionOk { assignment: assignment, provenance: PolicyDerived { policy: policy } } =>
       (policy.module_path as String) == "gunbc.crate_partition" && (policy.decl_name as String) == "policy_partition_assignment_over"
         && witness_owner(assignment: assignment, module_id: witness_chain_a) == "policy-unit-0"
@@ -333,23 +257,12 @@ test fn policy_partition_admits_a_balanced_acyclic_assignment() -> Bool {
 // fail here.
 test fn a_mutated_import_edge_moves_the_policy_assignment() -> Bool {
   let mutated = witness_chain_edges() |> list_push(ModuleDagEdge { from: witness_chain_a, to: witness_chain_e })
-  match resolve_partition_outcome(parameter: witness_policy_two(), module_dag: witness_chain_dag(edges: mutated)) {
+  match witness_resolve(parameter: witness_policy_two(), module_dag: witness_chain_dag(edges: mutated)) {
     ResolvePartitionOk { assignment: assignment, provenance: _ } =>
       witness_owner(assignment: assignment, module_id: witness_chain_a) == witness_owner(assignment: assignment, module_id: witness_chain_e)
         && witness_owner(assignment: assignment, module_id: witness_chain_b) == witness_owner(assignment: assignment, module_id: witness_chain_e)
     ResolvePartitionRefused { cause: _ } => false
   }
-}
-
-test fn witness_partition_perturbation_member_coverage_holds() -> Bool {
-  let coverage_same = stage0_partition_member_coverage_consistent(
-    left: stage0_single_crate_fold_outcome(),
-    right: stage0_partition_receipt_outcome
-  )
-  perturbation_consistent(
-    reading: ForwardSameInSameOut,
-    output_responded: !coverage_same
-  )
 }
 
 test fn witness_interim_physical_crate_count_holds() -> Bool {
@@ -360,172 +273,22 @@ test fn witness_interim_module_bearing_unit_count_holds() -> Bool {
   stage0_module_bearing_unit_count() == rust_crate_partition_module_bearing_unit_target
 }
 
-test fn witness_interim_provenance_is_hand_explicit_holds() -> Bool {
-  match stage0_partition_provenance() {
-    HandExplicit => true
-    PolicyDerived { policy: _ } => false
-  }
-}
-
 test fn witness_provenance_distinct_from_policy_derived_holds() -> Bool {
   let explicit = partition_provenance_hand_explicit()
   let derived = partition_provenance_policy_derived(
     policy: DeclarationRef {
-      module_path: "v2.workflow.rust_crate_partition" as NonEmptyStr,
-      decl_name: "resolve_partition_outcome" as NonEmptyStr,
+      module_path: "gunbc.crate_partition" as NonEmptyStr,
+      decl_name: "policy_partition_assignment_over" as NonEmptyStr,
       field: WholeDeclaration,
     }
   )
   !partition_provenance_eq(left: explicit, right: derived)
 }
 
-test fn witness_runtime_unit_members_holds() -> Bool {
-  match stage0_partition_receipt_outcome {
-    Stage0PartitionReceiptOk { units: units } =>
-      match partition_unit_by_id(units: units, unit_id: stage0_unit_runtime) {
-        Present { value: unit } =>
-          (unit.members |> count) == 1
-        Absent => false
-      }
-    Stage0PartitionReceiptResolveRefused { cause: _ } => false
-    Stage0PartitionReceiptSourceRefused { cause: _ } => false
-    Stage0PartitionReceiptFoldRefused { cause: _ } => false
-  }
-}
-
-// THIS WAS `== 9` AND THE 9 WAS THE WHOLE ASSERTION, which is why it is not `== 10` now.
-// #9689 added three modules to stage0 and the v1-infer roster gained one of them
-// (gunbc_rust_source_type_bindings), so the literal went stale the moment the roster it
-// measures changed -- and the only available repair for a literal is to retype it, which
-// gunbc.design_argument::fail_closed names exactly: if automating the update collapses the assertion to
-// measure() == measure(), the manual update was the test's entire content.
-//
-// The join below is not that collapse, and the reason is which side each half comes from.
-// stage0_v1_infer_modules() is the DECLARED roster, a list in the partition authority.
-// unit.members is what came back through stage0_assign_modules_to_unit and then through
-// partition_fold_outcome -- the assignment map keyed by ModuleId, folded and grouped. So
-// this asserts the fold routed exactly the declared modules to this unit and invented,
-// dropped and misfiled none, which is a property of the plumbing rather than of the list.
-// It is honest about its blind spot: an error in the ROSTER ITSELF is invisible here, as it
-// was to the count, because both sides then move together. That class is the required build
-// lane's (gunbc.repo.repo_self_build repo_self_build_partition_crates_command), where rustc is
-// the oracle.
-//
-// The sibling unit witnesses still carry count literals with the same defect. They are left
-// alone deliberately: this one is converted because this change broke it, and converting the
-// rest is a separate diff rather than a rider on an unbreak.
-test fn witness_v1_infer_unit_members_holds() -> Bool {
-  match stage0_partition_receipt_outcome {
-    Stage0PartitionReceiptOk { units: units } =>
-      match partition_unit_by_id(units: units, unit_id: stage0_unit_v1_infer) {
-        Present { value: unit } => {
-          let declared = stage0_v1_infer_modules()
-            |> map(basename => stage0_module_id(basename: basename))
-          (unit.members |> count) == (declared |> count)
-            && declared |> all(d => unit.members |> any(m => m == d))
-            && unit.members |> all(m => declared |> any(d => d == m))
-        }
-        Absent => false
-      }
-    Stage0PartitionReceiptResolveRefused { cause: _ } => false
-    Stage0PartitionReceiptSourceRefused { cause: _ } => false
-    Stage0PartitionReceiptFoldRefused { cause: _ } => false
-  }
-}
-
-test fn witness_v1_artifact_unit_members_holds() -> Bool {
-  match stage0_partition_receipt_outcome {
-    Stage0PartitionReceiptOk { units: units } =>
-      match partition_unit_by_id(units: units, unit_id: stage0_unit_v1_artifact) {
-        Present { value: unit } =>
-          (unit.members |> count) == 2
-        Absent => false
-      }
-    Stage0PartitionReceiptResolveRefused { cause: _ } => false
-    Stage0PartitionReceiptSourceRefused { cause: _ } => false
-    Stage0PartitionReceiptFoldRefused { cause: _ } => false
-  }
-}
-
-test fn witness_partition_fold_unit_count_holds() -> Bool {
-  stage0_partition_fold_ok()
-}
-
-test fn witness_partition_r4_valid_on_interim_holds() -> Bool {
-  stage0_partition_r4_valid()
-}
-
-test fn witness_resolve_partition_explicit_returns_assignment_holds() -> Bool {
-  match stage0_resolve_partition_outcome {
-    Stage0PartitionResolved { module_dag: _, assignment: resolved } => {
-      let expected = stage0_interim_explicit_assignment()
-      (resolved |> count) == (expected |> count)
-    }
-    Stage0PartitionResolveRefused { cause: _ } => false
-    Stage0PartitionSourceRefused { cause: _ } => false
-  }
-}
-
 test fn witness_stage0_partition_row_lookups_resolved_holds() -> Bool {
   stage0_partition_row_lookups_resolved()
 }
 
-
-test fn witness_stage0_module_dag_interface_grounding_debt_declared_holds() -> Bool {
-  stage0_module_dag_interface_grounding_is_debt()
-}
-
-// ── THE TWO AUTHORITIES FOR "WHAT DOES THIS CRATE DEPEND ON", AND WHY THE BOUND IS AN EQUALITY ──
-//
-// rust_crate_partition_dissolve_on declares stage0's edges authored rather than derived. The size
-// of that gap is DERIVED by stage0_reexport_derivation_disagreements rather than transcribed into
-// prose (gunbc.design_argument::how_to_work), and this pins its population at IDENTITY grain rather than by count: a count
-// equality would stay green if one unit were repaired while another began to diverge.
-//
-// EQUALITY AGAINST THE LEDGER, IN BOTH DIRECTIONS, plus the repaired roster. A one-way subset --
-// which this claim used to be -- catches a NEW divergence and nothing else: once
-// v1-stage0-v1-artifact is repaired the derived set empties, the subset still holds, and the ledger
-// keeps naming a unit that no longer diverges. A stale entry then silently re-admits that unit to
-// diverge again with this claim green, which is the regression gunbc.design_argument::guarantee_ladder (no silent regression) forbids.
-//
-// The objection to equality does not apply, because this is equality against the LEDGER rather than
-// against the derived set: it cannot stop a lane over debt the ledger already declares, and it reds
-// in exactly one situation -- the ledger disagreeing with reality.
-//
-// Three arms, each with its own red. no_new_divergence: a unit outside the ledger started
-// diverging. no_stale_ledger_entry: a ledger unit stopped diverging and nobody recorded it, which
-// is what forces the removal edit and its typed disposition (gunbc.design_argument::fail_closed). And
-// no_repaired_divergence_returned: something recorded as repaired came back -- the gunbc.design_argument::guarantee_ladder (dissolution on climb) regression
-// control, which keeps the climb real rather than retiring with it.
-test fn stage0_reexport_derivation_disagreements_are_bounded_to_the_known_unit() -> Bool {
-  match stage0_reexport_derivation_disagreements() {
-    Stage0ReexportDisagreementsUnavailable { cause: _ } => false
-    Stage0ReexportDisagreementsDerived { packages: packages } => {
-      let no_new_divergence = packages |> fold(init: true, f: fn(ok, pkg) {
-        ok && (stage0_reexport_derivation_known_divergent_packages |> any(known => known == pkg))
-      })
-      let no_stale_ledger_entry = stage0_reexport_derivation_known_divergent_packages
-        |> fold(init: true, f: fn(ok, known) {
-          ok && (packages |> any(pkg => pkg == known))
-        })
-      let no_repaired_divergence_returned = stage0_reexport_derivation_repaired_divergences
-        |> fold(init: true, f: fn(ok, repaired) {
-          ok && !(packages |> any(pkg => pkg == repaired.package_name))
-        })
-      no_new_divergence && no_stale_ledger_entry && no_repaired_divergence_returned
-    }
-  }
-}
-
-// THE VACUOUS-GREEN GUARD, and it is the claim that keeps the one above honest. Subset-of-known-bad
-// is green when the disagreement set is EMPTY and equally green when the detector is BROKEN and
-// finds nothing -- the same observation from two different worlds. v1-stage0-v1-artifact used to
-// inhabit the set and mask that; the set emptied when the edge list was derived, and the mask went
-// with it, leaving a permanently green assertion with no evidence it can still see anything, which
-// is the inert lens gunbc.design_argument::fail_closed names. So the detector is run over SUPPLIED units and rows
-// carrying a PLANTED disagreement: "probe-diverging" authors a dependency the unit graph does not
-// give it, "probe-agreeing" authors exactly what it derives. Removing the comparison from
-// reexport_derivation_disagreements_over reds this and leaves the OTHER two claims untouched.
 fn probe_edge(from: String, to: String) -> UnitDepEdge {
   UnitDepEdge { from: from as CompilationUnitId, to: to as CompilationUnitId }
 }
@@ -542,251 +305,27 @@ fn probe_row(package: String, unit: String, reexports: List<String>) -> Stage0Pa
   }
 }
 
-test fn the_disagreement_detector_finds_a_planted_divergence() -> Bool {
-  let edges = [probe_edge(from: "u-agree", to: "u-base")]
-  let rows = [
-    probe_row(package: "probe-base", unit: "u-base", reexports: []),
-    probe_row(package: "probe-agreeing", unit: "u-agree", reexports: ["probe-base"]),
-    probe_row(package: "probe-diverging", unit: "u-diverge", reexports: ["probe-base"]),
-  ]
-  match reexport_derivation_disagreements_over(edges: edges, rows: rows) {
-    ReexportDisagreementScanUnitHasNoRow { unit_id: _ } => false
-    ReexportDisagreementScanOk { packages: found } =>
-      (found |> any(p => p == "probe-diverging"))
-        && !(found |> any(p => p == "probe-agreeing"))
-        && !(found |> any(p => p == "probe-base"))
-  }
-}
-
-// THE DISCRIMINATOR FOR THE FALSE GREEN, and it is the input the detector used to certify.
-// A FOUNDATION row authors reexport_packages: [] and has a derived edge to a unit that NO package
-// row covers. The old fold dropped that edge, leaving derived [] against authored [], and reported
-// AGREEMENT from a projection it could not complete -- the exact shape this declaration exists to
-// make impossible, reached through the arm rather than through the comparison.
-//
-// It must REFUSE. Restoring `Absent => acc` inside derived_dep_packages reds this claim and leaves
-// the planted-divergence guard above green, because that fixture pairs every edge destination with
-// a row and so never reaches the arm -- which is why this case needed its own claim rather than a
-// wider fixture.
 test fn a_dep_edge_to_a_unit_with_no_package_row_refuses() -> Bool {
   let edges = [probe_edge(from: "u-foundation", to: "u-unrostered")]
   let rows = [probe_row(package: "probe-foundation", unit: "u-foundation", reexports: [])]
-  match reexport_derivation_disagreements_over(edges: edges, rows: rows) {
-    ReexportDisagreementScanUnitHasNoRow { unit_id: unit_id } => (unit_id as String) == "u-unrostered"
-    ReexportDisagreementScanOk { packages: _ } => false
-  }
-}
-// The debt row's trigger has now been repointed twice, and BOTH previous targets named an
-// authority that could not carry the fact -- a roster row and then a module-to-location index.
-// This pins the current one: the dissolve target must name the module ACQUIRER, whose per-module
-// contents are the capability, and not a carrier that merely sits near it. Repointing it back at
-// ModuleStorageIndex, or at any other declaration, reds this claim -- which is the whole point,
-// because nothing else in the corpus re-reads a dissolve target once it is written.
-test fn witness_interface_grounding_target_names_the_module_acquirer_holds() -> Bool {
-  let target = stage0_module_interface_grounding_target()
-  ((target.module_path as String) == "v2.compiler.module_acquisition")
-    && ((target.decl_name as String) == "acquire_closure_of")
-}
-
-// A DECLARATION REF NAMES A DECLARATION AND NOTHING ELSE, so the claim above pins only the supply.
-// gunbc.design_argument::guarantee_ladder (no silent regression) wants the trigger to name the CAPABILITY and what the artifact must be SUFFICIENT
-// FOR. Both debt carriers must hold the same typed capability: the acquirer as the contents supply,
-// and the emitted-closure derivation as the population. Pointing either at another declaration, or
-// letting the two maps disagree, reds this claim.
-//
-// STATED AT ITS STRENGTH: this pins which declarations the trigger names. It does NOT evaluate
-// whether the supply carries declaration contents -- no program can yet, which is the debt.
-test fn witness_interface_grounding_trigger_states_both_capability_halves_holds() -> Bool {
-  match stage0_module_dag_interface_grounding() {
-    Stage0ModuleDagInterfaceSourceGrounded => false
-    Stage0ModuleDagInterfaceUngrounded { exports_map: exports_map, type_definitions_map: type_definitions_map } =>
-      interface_grounding_capability_is_the_declared_one(capability: exports_map.capability)
-        && interface_grounding_capability_is_the_declared_one(capability: type_definitions_map.capability)
+  match derived_dep_packages(edges: edges, rows: rows, row: probe_row(package: "probe-foundation", unit: "u-foundation", reexports: [])) {
+    DerivedDepPackagesUnitHasNoRow { unit_id: unit_id } => (unit_id as String) == "u-unrostered"
+    DerivedDepPackagesOk { packages: _ } => false
   }
 }
 
-fn interface_grounding_capability_is_the_declared_one(capability: InterfaceGroundingCapability) -> Bool {
-  ((capability.contents_supply.module_path as String) == "v2.compiler.module_acquisition")
-    && ((capability.contents_supply.decl_name as String) == "acquire_closure_of")
-    && ((capability.population.module_path as String) == "v2.workflow.emitted_closure_crate_partition")
-    && ((capability.population.decl_name as String) == "module_dag_from_dependency_facts")
-}
-
-
-
-// ── THE STAGE0 SOURCE EDGES ARE DERIVED ────────────────────────────────────────────────────
-//
-// POSITIVE CONTROL, ON THE LIVE TREE, ASSERTING THE ROUTE. v1_compiler_languages importing
-// extdeps.languages.dag.emit is an edge the old hand list never carried, and its absence was what
-// made v1-stage0-v1-artifact derive only the runtime as a dependency. It is present here only if the
-// DAG is read from the dependency facts: re-authoring a hand list without it reds this claim.
-test fn stage0_source_edges_are_read_from_the_dependency_facts() -> Bool {
-  match stage0_source_module_dag {
-    Stage0SourceModuleDagRefused { cause: _ } => false
-    Stage0SourceModuleDagDerived { module_dag: source } =>
-      source.edges |> any(edge =>
-        (edge.from as String) == "v1_compiler_languages" && (edge.to as String) == "extdeps_languages_dag_emit")
-  }
-}
-
-// The derivation over SUPPLIED facts, so each arm is reached by an input built to reach it. Two
-// partitioned modules, p_low and p_high; p_high is declared at "f/high.dag".
-fn witness_source_decls() -> List<ModuleDeclarationFact> {
-  [
-    ModuleDeclarationFact { module: "p.low", path: "f/low.dag" },
-    ModuleDeclarationFact { module: "p.high", path: "f/high.dag" },
-    ModuleDeclarationFact { module: "p.elsewhere", path: "f/elsewhere.dag" },
-  ]
-}
-
-fn witness_source_dep(path: String, target: String, declared: Bool) -> ModuleDependencyEdge {
-  ModuleDependencyEdge { path: path, target_module: target, target_declared: declared }
-}
-
-// The clean arm: an import and a reference joining one pair are ONE edge, a self dependency is no
-// edge, and a dependency of a module the partition does not own is not inspected at all.
-test fn stage0_source_derivation_records_each_dependency_once() -> Bool {
-  match stage0_source_module_dag_over(
-    basenames: ["p_low", "p_high"],
-    declarations: witness_source_decls(),
-    dependencies: [
-      witness_source_dep(path: "f/high.dag", target: "p.low", declared: true),
-      witness_source_dep(path: "f/high.dag", target: "p.low", declared: true),
-      witness_source_dep(path: "f/high.dag", target: "p.high", declared: true),
-      witness_source_dep(path: "f/elsewhere.dag", target: "not.declared", declared: false),
-    ]
-  ) {
-    Stage0SourceModuleDagRefused { cause: _ } => false
-    Stage0SourceModuleDagDerived { module_dag: dag } =>
-      (dag.edges |> count) == 1
-        && dag.edges |> all(edge => (edge.from as String) == "p_high" && (edge.to as String) == "p_low")
-        && (dag.modules |> count) == 2
-  }
-}
-
-// RED: a partitioned module that depends on a module the partition does not own would be a
-// crate:: path into a crate it cannot reach. Dropping that edge is what the hand list did silently.
-test fn stage0_source_dependency_outside_the_partition_refuses() -> Bool {
-  match stage0_source_module_dag_over(
-    basenames: ["p_low", "p_high"],
-    declarations: witness_source_decls(),
-    dependencies: [witness_source_dep(path: "f/high.dag", target: "p.elsewhere", declared: true)]
-  ) {
-    Stage0SourceModuleDagRefused { cause: Stage0PartitionedDependencyOutsidePartition { importer: importer, target: target } } =>
-      importer == "p_high" && target == "p_elsewhere"
-    _ => false
-  }
-}
-
-// RED: an unresolved dependency of a partitioned module refuses with its importer and target,
-// never dropping out of a graph that would then read as complete.
-test fn stage0_source_unresolved_dependency_refuses() -> Bool {
-  match stage0_source_module_dag_over(
-    basenames: ["p_low", "p_high"],
-    declarations: witness_source_decls(),
-    dependencies: [witness_source_dep(path: "f/low.dag", target: "p.missing", declared: false)]
-  ) {
-    Stage0SourceModuleDagRefused { cause: Stage0PartitionedDependencyUnresolved { importer_path: path, target_module: target } } =>
-      path == "f/low.dag" && target == "p.missing"
-    _ => false
-  }
-}
-
-// RED: a roster basename no declared module projects to has no edges to read, and a module with
-// no edges is exactly what a silently incomplete graph looks like. The runtime alone is exempt.
-test fn stage0_source_undeclared_partitioned_module_refuses() -> Bool {
-  match stage0_source_module_dag_over(
-    basenames: [rust_runtime_prelude_module, "p_low", "p_ghost"],
-    declarations: witness_source_decls(),
-    dependencies: []
-  ) {
-    Stage0SourceModuleDagRefused { cause: Stage0PartitionedModuleUndeclared { basename: basename } } =>
-      basename == "p_ghost"
-    _ => false
-  }
-}
-
-// RED: two declared modules projecting onto one basename would make the importer of every edge a
-// guess; the derivation names both instead of picking one.
-test fn stage0_source_ambiguous_partitioned_module_refuses() -> Bool {
-  match stage0_source_module_dag_over(
-    basenames: ["p_low"],
-    declarations: witness_source_decls() |> list_push(ModuleDeclarationFact { module: "p_low", path: "f/flat.dag" }),
-    dependencies: []
-  ) {
-    Stage0SourceModuleDagRefused { cause: Stage0PartitionedModuleAmbiguous { basename: basename, modules: modules } } =>
-      basename == "p_low" && (modules |> count) == 2
-    _ => false
-  }
-}
-
-// THE EMITTED RUNTIME EDGES REACH THE PARTITION FROM THE EMITTER'S OWN ROW PRODUCER. Positive
-// control: over the stage0 source DAG, the prelude rows merge, and every emitted member other than
-// the runtime module gains exactly one edge to it -- the hand-listed runtime edges are gone from
-// the source list, so every one of these was derived. If the merge stopped reading the rows, or
-// the rows stopped naming the runtime module, the count moves and this reds.
-test fn witness_stage0_runtime_edges_are_derived_from_the_emitter_rows_holds() -> Bool {
-  match stage0_source_module_dag {
-    Stage0SourceModuleDagRefused { cause: _ } => false
-    Stage0SourceModuleDagDerived { module_dag: source } => {
-      let source_runtime_edges = source.edges
-        |> filter(edge => (edge.to as String) == rust_runtime_prelude_module)
-        |> count
-      match stage0_module_dag_merge_over(source: source) {
-        ModuleDagEmittedRefused { cause: _ } => false
-        ModuleDagEmittedMerged { module_dag: merged } =>
-          source_runtime_edges == 0
-            && (merged.edges |> filter(edge => (edge.to as String) == rust_runtime_prelude_module) |> count)
-              == ((source.modules |> count) - 1)
-            && (merged.edges |> count) == (source.edges |> count) + ((source.modules |> count) - 1)
-      }
-    }
-  }
-}
-
-// DISCRIMINATING RED: an emitted edge that reverses a source dependency is refused BY NAME, with
-// the provenance that produced it, not merged into a DAG whose R4 verdict would report an anonymous
-// cycle. v1_std_core imports std_algebra in the source edges, so an emitter-written
-// std_algebra -> v1_std_core path closes a cycle the source does not have.
-test fn witness_emitter_reverse_edge_is_refused_by_name_holds() -> Bool {
-  let reverse = EmittedEdge {
-    from: "std_algebra",
-    to: EmittedModuleTarget { module: "v1_std_core" },
-    provenance: RuntimePrelude
-  }
-  match stage0_source_module_dag {
-    Stage0SourceModuleDagRefused { cause: _ } => false
-    Stage0SourceModuleDagDerived { module_dag: source } =>
-      match module_dag_with_emitted_edges(
-        module_dag: source,
-        emitted: module_dag_runtime_prelude_edges(module_dag: source) |> list_push(reverse)
-      ) {
-        ModuleDagEmittedRefused { cause: EmitterReverseEdge { from: from, to: to, provenance: RuntimePrelude } } =>
-          (from as String) == "std_algebra" && (to as String) == "v1_std_core"
-        _ => false
-      }
-  }
-}
-
-// An emitted edge to a module the DAG does not declare is refused, never dropped: dropping it
-// answers for a smaller graph than the emitted code carries.
-test fn witness_emitted_edge_outside_dag_is_refused_holds() -> Bool {
+test fn an_emitted_edge_outside_the_graph_refuses() -> Bool {
   let stranger = EmittedEdge {
-    from: "v1_std_core",
-    to: EmittedModuleTarget { module: "not_a_stage0_module" },
+    from: "witness.scc.a",
+    to: EmittedModuleTarget { module: "not_a_declared_module" },
     provenance: RuntimePrelude
   }
-  match stage0_source_module_dag {
-    Stage0SourceModuleDagRefused { cause: _ } => false
-    Stage0SourceModuleDagDerived { module_dag: source } =>
-      match module_dag_with_emitted_edges(module_dag: source, emitted: [stranger]) {
-        ModuleDagEmittedRefused { cause: EmittedEdgeEndpointOutsideDag { from: from, to: to } } =>
-          from == "v1_std_core" && to == "not_a_stage0_module"
-        _ => false
-      }
+  match merge_emitted_edges(modules: [witness_mod_a], edges: [], emitted: [stranger]) {
+    EmittedEdgesRefused { cause: EmittedEdgeEndpointOutsideDag { from: from, to: to } } =>
+      from == "witness.scc.a" && to == "not_a_declared_module"
+    _ => false
   }
 }
-
 
 // ── THE CONSUMERS FOLLOW THE PARTITION, NOT THE PARTITION'S SNAPSHOT ──────────────────────────
 //

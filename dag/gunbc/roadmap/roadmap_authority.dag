@@ -369,11 +369,6 @@ fn v1_interpreter_primitive_dispatch_authority_execution_contract() -> WorkItemE
 // changes. startable_nodes_missing_closing_contract() computes the same set from the nodes
 // themselves, so read it there and delete nothing by hand. What stays here is the RULE, which does
 // not change when the roster does.
-//
-// v1-test-migration records both sides of that rule: its false-green deletion-guard contract was
-// removed, then a behavior-grain validation that can fail on zero progress was authored and bound.
-// See v1_test_migration_binding_history_note for that history and v1_test_migration_contract_note
-// for the current completion authority.
 
 fn v2_emitter_producer_provenance_execution_contract() -> WorkItemExecutionContract {
   gunbc_claim_execution_contract(
@@ -450,52 +445,6 @@ fn v1_seed_honesty_decision_execution_contract() -> WorkItemExecutionContract {
 // self-reproducing defect; rollback is not fix-forward). Routing the realized artifacts through
 // this check belongs to the generation-admission program, which is unbuilt. The full independent
 // rebuild remains out of scope here.
-
-// v1-test-migration WAS DELIBERATELY UNBOUND after its former binding to
-// test_migration_delete_guard_holds was removed: that binding produced a false green, as reading
-// what the guard actually computes showed.
-//
-// The guard is DIFF-SCOPED. cli_run.rs test_migration_delete_guard_uncovered_deletes_inner resolves
-// a (base, head) pair, returns an empty violation list when base_rev == head_rev, returns an empty
-// list again when neither rev resolves and GUNBC_CI_DIFF_BASE is unset, and otherwise inspects only
-// the v1 test paths DELETED between those revs. Violations are empty whenever a change deletes no
-// uncovered legacy test file, so the guard answers true. Measured on the tree that carried it: the
-// guard passes today while test_migration_debt_live_module_count() is 81, so a dispatched agent
-// could do no migration work at all and Verify would still go green. A validation that cannot fail
-// on zero progress cannot close a node (gunbc.design_argument::fail_closed — a wrong answer must be loud, and 'done' asserted
-// over undone work is exactly the silent wrong answer).
-//
-// The guard was KEPT at the time this note was written, as a per-change deletion wall. IT IS NOW
-// DELETED (2026-08-12, V1-CONSUMER-DRAIN-1): test_migration_delete_guard_holds,
-// test_migration_delete_guard_uncovered_deletes and the whole guard body are gone from cli_run.rs,
-// from the primitive registry, from the interpreter dispatch surface and from the v1 type env. The
-// reason is not that the analysis above was wrong — it was right, and it is why the node was
-// unbound — but that the guard's SUBJECT stopped existing: it authorized deletions by checking a
-// stem against _retired.dag / _retained.dag carriers, and gunbc#8146 deleted every such carrier
-// when the authority inverted from classifying departures to declaring residents. A per-change wall
-// over an empty authorize-set refuses nothing. The deletion wall it provided is SUPERSEDED, not
-// dropped: an undeclared or stale module now reds through the identity join in
-// v2.lens.test_migration_debt retained_rust_kernel_wall_holds, which does not depend on anyone
-// remembering to classify a departure. The paragraphs above are retained as the reasoning that
-// unbound the node, not as a description of live code.
-//
-// The node's own bar — 'the per-file coverage mapping with nothing unmatched' — required a closing
-// validation at the grain of legacy test BEHAVIOR, not modules: an admitted typed disposition for
-// every discovered legacy test function, with unclassified as the derived set difference reaching
-// zero. The module count is a trend metric that overstates debt by construction, because
-// classification is exact-stem filename matching (chosen fail-closed after fuzzy matching wrongly
-// reported an unrelated witness as covering `pipeline`), so a real witness under a different name
-// still reads as debt. That missing graph once made the node honestly ClosingContractMissing in
-// startable_nodes_missing_closing_contract. It now exists and the node is bound to it by
-// v1_test_migration_execution_contract; v1_test_migration_contract_note records why that
-// validation, rather than the deletion guard, is the completion authority.
-
-fn v1_test_migration_execution_contract() -> WorkItemExecutionContract {
-  gunbc_claim_execution_contract(
-    entry: "dag/test/claim/manual_test_migration_debt.dag" as FilePath,
-    function: "retained_rust_kernel_wall_holds_against_live_tree" as NonEmptyStr,
-  )
-}
 
 // THE CLOSING CHECK FOR roadmap-receipt-continuity. Acceptance history is the ROADMAP EVENT LOG:
 // one chain per node, appended only through gunbc.roadmap.roadmap_issue_command, and
@@ -635,21 +584,6 @@ fn shell_dag_live_deploy_restart_tailscale_execution_contract() -> WorkItemExecu
     ],
   )
 }
-
-// THE RETENTION-KERNEL CLOSING DISCRIMINATOR. REBOUND 2026-08-11 (gunbc#8146, review 51209) from
-// legacy_test_behavior_unclassified_frontier_is_zero, which bound this node to the BEHAVIOR-grain
-// disposition graph. That model is retired: the cutover inverted the authority from classifying
-// departures to declaring residents (test.retirement.model retained_legacy_rust_test_modules), and
-// legacy_test_behavior_dispositions() is now empty, so the old contract could never green under the
-// model that replaced it. Leaving it bound would have left TWO authorities for one population
-// (gunbc.design_argument::single_authority) and pointed downstream work at a completion criterion that no longer exists.
-// The node now binds retained_rust_kernel_wall_holds_against_live_tree: a two-direction identity
-// join between the live src/v1/tests/src discovery scan and the declared retained roster, plus the
-// execution check (no #[ignore] / #[should_panic] in a retained module, default libtest harness).
-// It does NOT bind the diff-scoped delete guard, which was deleted with the ratchets it served.
-// Rung, stated rather than implied: the identity join is a construction wall (an undeclared module
-// or a stale row is unwritable-and-green), the execution half is mechanically preventive text
-// scanning with its false-negative class named at the lens.
 
 // THE ONE NODE CONSTRUCTOR, roadmap_node (operator ruling, 2026-09-30). Every declared row goes
 // through it, and the dispatch facts are its optional parameters, each defaulting to none: dispatch
@@ -2276,7 +2210,6 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
         handback: "The per-file coverage mapping with nothing unmatched."
       ), on: "2026-09-30", note: "Not yet centered: test-migration population not bounded yet."), on: "2026-11-19", note: "Source review at 398136026b345e087968a9db4ba42ec551c5ca4c (2026-11-19); source presence is not acceptance. Reuse existing replacement witnesses and map each retired seed test to the behavior it covered. File counts do not measure the number of missing behaviors. This review did not execute the full seed/replacement suite, so no zero-unmatched or acceptance claim is made."), on: "2026-11-23", note: "Red control rewritten to the executable wall form (warm-fox-517): the wall claim is a bare Bool and prints no module names.")),
       dispatch: dispatchable(),
-      execution: bound(contract: v1_test_migration_execution_contract()),
       parent: in_project(project: "v1-deletion-program", contribution: "Matching every deleted old test to coverage that would actually catch its bug keeps deletion from silently dropping the protection the old tests existed for."),
     ),
     roadmap_node(
@@ -3492,7 +3425,7 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
           headline: "The seed's claim route loads a claim's closure by its references and the layout rule, and the whole-tree name census is deleted",
           boundary: "Serves gunbc.plans.names_without_imports layer 0 (the seed loads by the same demands), a step short of names-bind-to-the-unique-declaration. run_claim_route acquires through demand_acquire build_demand_acquired_index, which gunbc run already uses, locating each module by gunbc.source_layout (source_layout_lookup module_storage_relative) instead of the whole-tree module path index. The bare-provider channel and its census are deleted (visit_bare_reference_providers, closure_name_census, tree_census_nodes, pool_census_for_name, run_required_bare_reference_admission), and the typechecker's tree_bare_census_for_root fill is confined to the closure.",
           displaced_cost: "Every claim process parses every module in the tree before the claim's own closure is touched, and an unrelated file anywhere can change what a bare name binds. Reading of 2026-11-26 (srv1, pre-#16872 claim_batch process-partition lines over 50 src/v2 claim modules): the whole-tree index and the bare-reference edge index were over 40 percent of each process, claim evaluation about 2 percent. The survey found every .dag file under dag and src/v2 stored at its layout path, and only 3 of the 445 import-less files with an ancestor declarer the census could lawfully supply.",
-          first_slice: "Done in gunbc#17167: run_claim_route selects by layout (a module stored off its layout path refuses with ModuleOffLayoutPath), acquires the union closure of the selected entries through demand acquisition into one index, and the bare-name census reads only that closure. Next: delete the census functions, which gunbc compile and the floor still reach through the whole-tree index; attribute the front-end time that remains outside typecheck; and qualify the three import-less files with an ancestor declarer (dag/std/filesystem/types.dag, src/v2/lens/extdeps_shape_transport_policy/module_refs.dag, src/v2/compiler/self_host/stage0_boundary_add_probe.dag) if a claim needs them.",
+          first_slice: "Done in gunbc#17167: run_claim_route selects by layout (a module stored off its layout path refuses with ModuleOffLayoutPath), acquires the union closure of the selected entries through demand acquisition into one index, and the bare-name census reads only that closure. Next: delete the census functions, which gunbc compile and the floor still reach through the whole-tree index; attribute the front-end time that remains outside typecheck; and qualify the two import-less files with an ancestor declarer (dag/std/filesystem/types.dag, src/v2/compiler/self_host/stage0_boundary_add_probe.dag) if a claim needs them.",
           red_control: "A module stored off its layout path refuses naming both paths; a bare reference only the census could answer refuses as unbound, located; a claim run reads no source file outside its closure. Positive control: the native-seven claim modules give the same verdicts on the new route as on the old.",
           out_of_scope: "Rewriting references or deleting the import grammar corpus-wide (names-bind-to-the-unique-declaration, import-grammar-and-lines-deleted); the v2 loader; pattern selection beyond walking the named package's directory.",
           handback: "run_claim_route on demand acquisition, the census functions deleted, the REDs enrolled, and a claim run's pre-entry cost scaling with its closure rather than the tree."
@@ -5244,14 +5177,14 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       carriers: carrier(path: "src/v2/workflow/rust_crate_partition.dag"),
       line: ticket(t: fields(
         headline: "The stage0 partition's module roster and crate placement are derived from the dependency facts, not hand-kept lists",
-        boundary: "Parked 2026-11-28 by the operator after an executed heal run. v2.workflow.rust_crate_partition still authors the stage0_*_modules lists by hand; #17123 already derives the edges between those modules from the dependency facts. This row deletes the lists. The roster becomes the dependency closure of a few declared source roots plus the emitter runtime. Each strongly connected component goes into the later of two units: the floor unit of its members' namespaces (most specific whole-segment prefix), or the unit of any dependency. A tree the derivation cannot place arrives at every reader, the heal host included, as a typed refusal and never as an empty list. A working implementation is pushed on branch session/still-crab-337-partition-2b (commit b84135e6ccc62510bfaf8808d8c223b4287a5c9f, closed PR #17199). On that branch the derivation places all 100 modules where main has them, and 39 partition claims pass. Two things must land before it can merge. (1) Heal round 1 compiles the base revision's src/v1/stage0 host, so the heal host's decode of gunbc.stage0.stage0_crate_partition_emit stage0_emitted_tree_packages_as_declared cannot change shape in the same pull request that changes the .dag. Heal run 45966054543 refused with 'missing field rows'. So first land a pull request that adds the rows-or-refusal declaration and switches the host to it, with today's literal rows still behind it; the derivation follows in a later pull request. (2) Cost. Resolving the emit entry went from about 26 modules to 195 modules and 9,694 items, about 5 minutes per heal process that reads the rows. The cause is the live dependency-fact readers the derivation imports. On the cached seed, one keyed dependency_resolution_facts_at read pays about 260 s building the whole pool's reference-name index. Heal's round 1 had already run 49 minutes when it refused, against heal's 90-minute cap. Pick this row up only once a keyed dependency read for a bounded module set costs what that set costs, not the whole pool (compare heal-scope-relation-without-typecheck, which owns the same whole-pool cost for heal's scope).",
+        boundary: "SUPERSEDED 2026-12-01, held from dispatch: the operator called the v1 layout fairly stable and asked for the simplest replacement that deletes the host graph analysis, verbatim \"i think the v1 layout is fairly stable, i wo uld just do the simplest/best replacement so we can delete this + ban the prqactice\". The stage0 source graph was deleted: the crate rows were already authored and never read it. Retiring this row in the event log is the operator's act. Earlier state follows. Parked 2026-11-28 by the operator after an executed heal run. v2.workflow.rust_crate_partition still authors the stage0_*_modules lists by hand; #17123 already derives the edges between those modules from the dependency facts. This row deletes the lists. The roster becomes the dependency closure of a few declared source roots plus the emitter runtime. Each strongly connected component goes into the later of two units: the floor unit of its members' namespaces (most specific whole-segment prefix), or the unit of any dependency. A tree the derivation cannot place arrives at every reader, the heal host included, as a typed refusal and never as an empty list. A working implementation is pushed on branch session/still-crab-337-partition-2b (commit b84135e6ccc62510bfaf8808d8c223b4287a5c9f, closed PR #17199). On that branch the derivation places all 100 modules where main has them, and 39 partition claims pass. Two things must land before it can merge. (1) Heal round 1 compiles the base revision's src/v1/stage0 host, so the heal host's decode of gunbc.stage0.stage0_crate_partition_emit stage0_emitted_tree_packages_as_declared cannot change shape in the same pull request that changes the .dag. Heal run 45966054543 refused with 'missing field rows'. So first land a pull request that adds the rows-or-refusal declaration and switches the host to it, with today's literal rows still behind it; the derivation follows in a later pull request. (2) Cost. Resolving the emit entry went from about 26 modules to 195 modules and 9,694 items, about 5 minutes per heal process that reads the rows. The cause is the live dependency-fact readers the derivation imports. On the cached seed, one keyed dependency_resolution_facts_at read pays about 260 s building the whole pool's reference-name index. Heal's round 1 had already run 49 minutes when it refused, against heal's 90-minute cap. Pick this row up only once a keyed dependency read for a bounded module set costs what that set costs, not the whole pool (compare heal-scope-relation-without-typecheck, which owns the same whole-pool cost for heal's scope).",
         displaced_cost: "Adding or removing an import that moves a module between stage0 crates means hand-editing a partition list. A forgotten edit shows up as an uncovered emitted edge or a misplaced crate:: path, and is found only later, in heal.",
         first_slice: "The host contract pull request alone: Stage0EmittedTreePackagesDeclaration, its mirror, and required_regen_host emitted_tree_packages decoding it, with the rows still literal. Heal converges in one round.",
         red_control: "On branch session/still-crab-337-partition-2b, test.claim.rust_crate_partition_witness has supplied-fact legs that discriminate the rule: one_added_import_brings_a_module_in_and_raises_its_importer, removing_the_last_import_drops_a_non_root_module, a_mixed_floor_cycle_lands_in_one_unit_in_either_input_order, and the refusal legs stage0_source_undeclared_root_refuses, stage0_source_unresolved_dependency_refuses, stage0_source_ambiguous_basename_refuses, stage0_source_module_without_a_floor_refuses and stage0_source_floor_naming_an_unordered_unit_refuses. A hand-kept list surviving next to the derivation keeps this red, and so does a refusal read as an empty partition.",
         out_of_scope: "Raising heal's time or memory budget. A second authored roster kept as a fallback. Reconcile deduplication.",
         handback: "The host contract pull request and the derivation pull request, each with a heal run that converges inside the existing cap, the per-process emitted-tree resolve time before and after, and the partition claims passing."
       )),
-      dispatch: dispatchable(),
+      dispatch: Present { value: NotDispatchable },
       parent: in_project(project: "demand-engine", contribution: "The partition becomes a fold over the source dependency relation, so moving a module between crates is invalidated by the edit that moves it rather than by a hand-kept list."),
     ),
     roadmap_node(
