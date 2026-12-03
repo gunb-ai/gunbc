@@ -46,6 +46,7 @@ import gunbc.compute.restricted_compile_setup {
 import gunbc.auth.authorization_pattern_selection {
   PrivilegedEffect, select_authorization_pattern, AuthorizationPatternSelection, PatternSelected, ManualStepRequired, NoAdmissiblePattern,
   PatternSelectionNeedsEvidence, PatternSelectionNeedsPolicy, PatternSelectionRefused, OperatorApprovedCapability,
+  ApprovedRuleGrant, NoWitnessDischarge,
 }
 import std.human_intervention { EveryOperatorRequest }
 
@@ -86,14 +87,23 @@ test fn approval_needs_the_bundle_and_limits_within_maximums() -> Bool {
     && (match restricted_compile_standing_of(bundle: Present { value: w_bundle }, limits: Present { value: over }) { RestrictedCompileUnapproved { reason: _ } => true  _ => false })
 }
 
-// THE PER-BUILD START HAS NO ADMISSIBLE AUTHORIZATION PATTERN (the plan's B1), derived by running the
-// selection over the start's characteristics, and the route is off. The plan keeps the route off until
-// an approved pattern covers this start; when one lands, this claim goes red and is rewritten to the
-// pattern it selects. The control is the same start asked once per operator request: the fold selects
-// the operator-approved capability there, so it is not refusing everything.
-test fn the_per_build_start_selects_no_pattern_and_the_route_is_off() -> Bool {
+// THE PER-BUILD START (the plan's B1) SELECTS THE APPROVED-RULE GRANT, derived by running the selection
+// over the start's characteristics, which name the operator's approval of the start rule (operator ruling
+// 2026-12-03: an approved rule counts). The route is still off: the bundle, the limits and the host row
+// are separate approvals. The red is the same start naming no rule, which has no admissible pattern --
+// so it is the named rule, not the other characteristics, that admits it. The control is the same start
+// asked once per operator request: the fold keeps the operator-approved capability there.
+test fn the_per_build_start_selects_the_approved_rule_grant_and_the_route_is_off() -> Bool {
   let e = restricted_compile_start_privileged_effect()
-  let none_admissible = match restricted_compile_start_authorization() {
+  let under_rule = match restricted_compile_start_authorization() {
+    PatternSelected { pattern: ApprovedRuleGrant, receipt: _ } => true
+    _ => false
+  }
+  let no_rule = PrivilegedEffect {
+    subject: e.subject, frequency: e.frequency, reversibility: e.reversibility, surface: e.surface,
+    workload_identity: e.workload_identity, minted_reach: e.minted_reach, billing: e.billing, witness_discharge: NoWitnessDischarge,
+  }
+  let none_admissible = match select_authorization_pattern(e: no_rule) {
     NoAdmissiblePattern { causes, scope: _ } => count(causes) > 0
     PatternSelected { pattern: _, receipt: _ } => false
     ManualStepRequired { step: _, receipt: _ } => false
@@ -113,7 +123,7 @@ test fn the_per_build_start_selects_no_pattern_and_the_route_is_off() -> Bool {
     RestrictedCompileUnapproved { reason: _ } => true
     RestrictedCompileApproved { bundle: _, limits: _ } => false
   }
-  none_admissible && control && off
+  under_rule && none_admissible && control && off
 }
 
 // ── THE REQUEST THE CLIENT REALLY SENDS ─────────────────────────────────────────────────────────────

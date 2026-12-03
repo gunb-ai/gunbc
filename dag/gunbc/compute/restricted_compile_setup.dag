@@ -3,9 +3,11 @@ module gunbc.compute.restricted_compile_setup
 import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.human_intervention { EveryProvision }
 import gunbc.auth.authorization_pattern_selection {
-  PrivilegedEffect, ApiSurface, WorkloadIdentityUnbindable, MintsNoCredential, ReversibleByReapply, NoBillingConsequence, NoWitnessDischarge,
+  PrivilegedEffect, ApiSurface, WorkloadIdentityUnbindable, MintsNoCredential, ReversibleByReapply, NoBillingConsequence, UnderApprovedRule,
   AuthorizationPatternSelection, select_authorization_pattern,
 }
+import gunbc.auth.approved_rule { restricted_compile_start_approved_rule }
+import gunbc.design_ruling { restricted_compile_start_rule_operator_approved_2026_12_01 }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import std.optional { Optional, Present, Absent }
 import std.algebra { zip_map }
@@ -77,17 +79,19 @@ fn restricted_compile_standing() -> RestrictedCompileStanding {
 // select_authorization_pattern over the characteristics below and returns whatever it derives. The
 // characteristics are the plan's B1 inputs: every request (EveryProvision), undone by stopping the unit
 // (ReversibleByReapply), no human-only step, no federated identity for a host-local start, no credential
-// minted, nothing billed, no witness discharge.
+// minted, nothing billed. Its consent is the operator's approval of the start rule word for word
+// (gunbc.design_ruling restricted_compile_start_rule_operator_approved_2026_12_01), which gunbc.auth.approved_rule
+// transcribes as an approved rule; the subject is that row's, so the two cannot name different effects.
 fn restricted_compile_start_privileged_effect() -> PrivilegedEffect {
   PrivilegedEffect {
-    subject: "on a restricted compile host, as the compile service account: open the root-owned local socket, which starts one fixed compile unit under a temporary account for one SSH-delivered request; the service supplies only the source, its SHA-256 and the entry path, and chooses no command, account, permission or limit" as NonEmptyStr,
+    subject: restricted_compile_start_approved_rule.effect_subject,
     frequency: EveryProvision,
     reversibility: ReversibleByReapply,
     surface: ApiSurface,
     workload_identity: WorkloadIdentityUnbindable { cause: "a host-local start from the service account to a temporary account: no federated provider admits it" as NonEmptyStr },
     minted_reach: MintsNoCredential,
     billing: NoBillingConsequence,
-    witness_discharge: NoWitnessDischarge,
+    witness_discharge: UnderApprovedRule { ruling: restricted_compile_start_rule_operator_approved_2026_12_01.reference },
   }
 }
 
