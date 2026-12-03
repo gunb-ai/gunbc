@@ -2637,32 +2637,38 @@ pub fn bind_file_verb(
 ) -> FileVerb {
     match file_transport_declared_verb(t, source_indices.clone()) {
         Some(v) => {
-            if v.clone() == file_transport_verb_acquire_stage() {
+            if (v.clone() == file_transport_verb_acquire_stage()) {
                 FileVerb::FileAcquireStage
-            } else if v.clone() == file_transport_verb_release_stage() {
-                FileVerb::FileReleaseStage
-            } else if (v.clone() == file_transport_verb_stage_stdin()) {
-                FileVerb::FileStageStdin
             } else {
-                if (v.clone() == file_transport_verb_delete()) {
-                    FileVerb::FileDelete
+                if (v.clone() == file_transport_verb_release_stage()) {
+                    FileVerb::FileReleaseStage
                 } else {
-                    if (v.clone() == file_transport_verb_list()) {
-                        FileVerb::FileList
+                    if (v.clone() == file_transport_verb_stage_stdin()) {
+                        FileVerb::FileStageStdin
                     } else {
-                        if (v.clone() == file_transport_verb_write_create_new()) {
-                            FileVerb::FileWriteCreateNew
+                        if (v.clone() == file_transport_verb_delete()) {
+                            FileVerb::FileDelete
                         } else {
-                            if (v.clone() == file_transport_verb_write_create_new_with_mode()) {
-                                FileVerb::FileWriteCreateNewWithMode
+                            if (v.clone() == file_transport_verb_list()) {
+                                FileVerb::FileList
                             } else {
-                                if (v.clone() == file_transport_verb_link_create_new()) {
-                                    FileVerb::FileLinkCreateNew
+                                if (v.clone() == file_transport_verb_write_create_new()) {
+                                    FileVerb::FileWriteCreateNew
                                 } else {
-                                    if (v.clone() == file_transport_verb_write_bytes()) {
-                                        FileVerb::FileWriteBytes
+                                    if (v.clone()
+                                        == file_transport_verb_write_create_new_with_mode())
+                                    {
+                                        FileVerb::FileWriteCreateNewWithMode
                                     } else {
-                                        FileVerb::FileWriteOwnerOnly
+                                        if (v.clone() == file_transport_verb_link_create_new()) {
+                                            FileVerb::FileLinkCreateNew
+                                        } else {
+                                            if (v.clone() == file_transport_verb_write_bytes()) {
+                                                FileVerb::FileWriteBytes
+                                            } else {
+                                                FileVerb::FileWriteOwnerOnly
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -5684,11 +5690,23 @@ pub fn file_emission_refusal_fact(refusal: Rc<FileEmissionRefusal>) -> String {
 }
 
 pub fn file_transport_verb_acquire_stage() -> String {
-    "acquire_stage".to_string()
+    thread_local! {
+        static CACHED: String = {
+            "acquire_stage".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
 }
+
 pub fn file_transport_verb_release_stage() -> String {
-    "release_stage".to_string()
+    thread_local! {
+        static CACHED: String = {
+            "release_stage".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
 }
+
 pub fn file_transport_verb_stage_stdin() -> String {
     thread_local! {
         static CACHED: String = {
@@ -5939,10 +5957,10 @@ pub fn file_emission_verb_refusal(
 ) -> Option<Rc<FileEmissionRefusal>> {
     match verb.clone() {
         Some(v) => {
-            if ((v.clone() == file_transport_verb_delete())
-                || (v.clone() == file_transport_verb_list())
-                || v.clone() == file_transport_verb_acquire_stage()
-                || v.clone() == file_transport_verb_release_stage())
+            if ((((v.clone() == file_transport_verb_delete())
+                || (v.clone() == file_transport_verb_list()))
+                || (v.clone() == file_transport_verb_acquire_stage()))
+                || (v.clone() == file_transport_verb_release_stage()))
             {
                 std::option::Option::None
             } else {
@@ -5959,7 +5977,7 @@ pub fn file_emission_verb_refusal(
                     }
                 } else {
                     if (v.clone() == file_transport_verb_stage_stdin()) {
-                        if file_operation_has_input(
+                        if (file_operation_has_input(
                             op_node.clone(),
                             "limit".to_string(),
                             source_indices.clone(),
@@ -5967,7 +5985,7 @@ pub fn file_emission_verb_refusal(
                             op_node.clone(),
                             "deadline_epoch_s".to_string(),
                             source_indices.clone(),
-                        ) {
+                        )) {
                             std::option::Option::None
                         } else {
                             Some(Rc::new(FileEmissionRefusal::FileStageMissingBounds))
@@ -9569,7 +9587,9 @@ pub struct FileWrite;
 pub struct FileWriteBytes;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FileStageStdin;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FileAcquireStage;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FileReleaseStage;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FileWriteOwnerOnly;

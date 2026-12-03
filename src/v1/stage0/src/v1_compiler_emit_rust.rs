@@ -105,7 +105,7 @@ use crate::v1_compiler_artifact::RustModuleRenderSelection::{RenderEveryModule, 
 use crate::v1_compiler_emit::BoundOperation::{RestBound, ShellBound, UnboundOperation, FileBound, BindingRefused};
 use crate::v1_compiler_emit::EmitterOutcome::{Emitted, Refused};
 use crate::v1_compiler_emit::FileResultChannel::{FileChanSuccess, FileChanByteCount, FileChanPath, FileChanError, FileChanErrorKind, FileChanContent};
-use crate::v1_compiler_emit::FileVerb::{FileAcquireStage, FileReleaseStage, FileStageStdin, FileRead, FileWrite, FileWriteBytes, FileWriteOwnerOnly, FileWriteCreateNew, FileWriteCreateNewWithMode, FileLinkCreateNew, FileDelete, FileList};
+use crate::v1_compiler_emit::FileVerb::{FileStageStdin, FileAcquireStage, FileReleaseStage, FileRead, FileWrite, FileWriteBytes, FileWriteOwnerOnly, FileWriteCreateNew, FileWriteCreateNewWithMode, FileLinkCreateNew, FileDelete, FileList};
 use crate::v1_compiler_emit::NativeEffectContract::{NativeServiceEffect, NativeResourceEffect};
 use crate::v1_compiler_emit::NativeEffectHandler::{NativeTransportHandler, NativeCapabilityToken};
 use crate::v1_compiler_emit::NativeEffectRealizationAdmission::{NativeEffectHandlerBound, NativeEffectOutsideProductionDenominator, NativeEffectRealizationUnavailable};
@@ -44887,7 +44887,11 @@ pub fn file_write_expr() -> String {
 }
 
 pub fn file_process_stage_expr(allocate: bool) -> String {
-    ["match v1_rt::gunbc_process_stage(&file_path, ", if allocate { "true" } else { "false" }, ") {\n    Ok(path) => (true, path, String::new(), 0i64, String::new()),\n    Err(e) => (false, String::new(), e.to_string(), 0i64, file_io_error_kind(&e)),\n};"].concat()
+    v1_rt::concat(v1_rt::concat("match v1_rt::gunbc_process_stage(&file_path, ".to_string(), if allocate.clone() {
+        "true".to_string()
+    } else {
+        "false".to_string()
+    }), ") {\n    Ok(path) => (true, path, String::new(), 0i64, String::new()),\n    Err(e) => (false, String::new(), e.to_string(), 0i64, file_io_error_kind(&e)),\n};".to_string())
 }
 
 pub fn file_stage_stdin_expr() -> String {
