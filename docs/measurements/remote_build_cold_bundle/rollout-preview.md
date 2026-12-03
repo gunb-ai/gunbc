@@ -22,15 +22,15 @@ The receiver changes come from mainline PRs [#17349](https://github.com/gunb-ai/
 | srv4 candidate | Value |
 |---|---|
 | Installed base | `a8c9ae79d62a71b363a7215404472e333ff96454` |
-| Proposed checkout and executable’s embedded revision | `5950d42033bc633396bf4de1d90dd5062e17b7ec` |
-| Proposed Git tree | `059feded4f7474bae8308e1bd423ae73d2934d40` |
-| Proposed AArch64 executable | 41,744,408 bytes, SHA-256 `b72f368b01e5c6511e82116bbb0aabfbd4c6bf0c5a8d08023f93756c09b51840` |
-| Review | [Complete receiver backport against the installed revision](https://github.com/gunb-ai/gunbc/compare/a8c9ae79d62a71b363a7215404472e333ff96454...5950d42033bc633396bf4de1d90dd5062e17b7ec) |
+| Proposed checkout and executable’s embedded revision | `fd759b1236e7b64655bafb7d2db75b937daaab53` |
+| Proposed Git tree | `a475c597f6253d2f2c0d22751bdf5f385a2c1fb5` |
+| Proposed AArch64 executable | 41,744,408 bytes, SHA-256 `119184413650192b2ed82024d0530a8e9ccc0f1d541bd733d7d73a16ccb20bfa` |
+| Review | [Complete receiver backport against the installed revision](https://github.com/gunb-ai/gunbc/compare/a8c9ae79d62a71b363a7215404472e333ff96454...fd759b1236e7b64655bafb7d2db75b937daaab53) |
 
 The candidate binary was built on AArch64 with glibc 2.39. Check the target loader and required symbol versions before activation and verify the SHA-256 again after copying. An independent rebuild with different bytes requires a new digest and review. The proposed `gunbc.identity` contents are this JSON object followed by a newline.
 
 ```json
-{"revision":"5950d42033bc633396bf4de1d90dd5062e17b7ec","sha256":"b72f368b01e5c6511e82116bbb0aabfbd4c6bf0c5a8d08023f93756c09b51840"}
+{"revision":"fd759b1236e7b64655bafb7d2db75b937daaab53","sha256":"119184413650192b2ed82024d0530a8e9ccc0f1d541bd733d7d73a16ccb20bfa"}
 ```
 
 The read-only memory observation reported 498,552,942,592 bytes available on srv4 at 05:09:44 UTC. The top-level user-work slice reported an unlimited memory maximum. Its current usage and event counters were unreadable. The receipt provides host context. The deployed receiving process’s effective ancestor cgroup limits, staging mount and free bytes must be read before a cold payload canary. [Host memory observation](https://github.com/gunb-ai/gunbc/actions/runs/47039359078) · [Local cold-bundle measurements](RESULTS.md)
@@ -43,7 +43,7 @@ Only these active paths are proposed for a host:
 | `/home/gunbc-build/.local/share/gunbc-remote-build/bin/gunbc` | Replace with the verified architecture-matched candidate using a same-filesystem atomic rename. | Restore and hash the captured old executable bytes and compare original ownership, mode and relevant extended attributes. |
 | `/home/gunbc-build/.local/share/gunbc-remote-build/bin/gunbc.identity` | Publish the target `revision` and `sha256` using the same identity format as serving convergence. | Restore the exact captured sidecar bytes and metadata; parse both fields and compare to the restored checkout and measured binary. |
 
-Stage the candidate and rollback bytes in `/var/tmp/gunbc-transport-srv4-5950d42033bc633396bf4de1d90dd5062e17b7ec` (new, root-owned, mode 0700). Use a same-filesystem temporary for each final rename. Include fetched Git objects and refs in the checkout changes. Capture old checkout state, executable, identity file, modes, ownership and extended attributes. Verify a restore in a disposable location before touching the live files. Check free space and reject unexpected mounts, symlinks, submodules or dirty, ignored or untracked checkout files. The standard full-fleet converge also repairs host policy and VM assets, which have their own operational impact. [Serving convergence](https://github.com/gunb-ai/gunbc/blob/51092fb7374a99f38b1442184fbdb6d8ed06f1b8/dag/gunbc/compute/remote_build_serving_converge.dag#L1660)
+Stage the candidate and rollback bytes in `/var/tmp/gunbc-transport-srv4-fd759b1236e7b64655bafb7d2db75b937daaab53` (new, root-owned, mode 0700). Use a same-filesystem temporary for each final rename. Include fetched Git objects and refs in the checkout changes. Capture old checkout state, executable, identity file, modes, ownership and extended attributes. Verify a restore in a disposable location before touching the live files. Check free space and reject unexpected mounts, symlinks, submodules or dirty, ignored or untracked checkout files. The standard full-fleet converge also repairs host policy and VM assets, which have their own operational impact. [Serving convergence](https://github.com/gunb-ai/gunbc/blob/51092fb7374a99f38b1442184fbdb6d8ed06f1b8/dag/gunbc/compute/remote_build_serving_converge.dag#L1660)
 
 ## Temporary interruption on srv4
 
