@@ -6,11 +6,13 @@ import gunbc.seed_growth { SeedGrowthJustification }
 
 data staged_stdin_seed_growth_justification: SeedGrowthJustification = SeedGrowthJustification {
   hand_authored_declarations: [
+    DeclarationRef { module_path: "v1_compiler.v1_rt", decl_name: "gunbc_open_child_stdin", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.v1_rt", decl_name: "gunbc_process_stage", field: WholeDeclaration },
     DeclarationRef { module_path: "v1_compiler.v1_rt", decl_name: "gunbc_stage_process_stdin", field: WholeDeclaration },
     DeclarationRef { module_path: "v1_compiler.v1_rt", decl_name: "gunbc_stage_stdin", field: WholeDeclaration },
   ],
-  reason: "The SSH receiver needs a bounded binary read from an inherited descriptor. The sender and receiver child need the same file-backed subprocess input. The file verb calls extdeps.filesystem.rust_realization’s canonical staging function. The shell binding opens a descriptor before spawn and uses the existing process deadline and capture.",
+  reason: "The SSH receiver needs a binary read bounded by byte count and pre-seat deadline. Both transfer endpoints need private scratch that survives owner death while a consumer holds the kernel lock and becomes reclaimable after its last holder exits. The sender and receiver child need the same file-backed subprocess input. The file verb calls extdeps.filesystem.rust_realization’s canonical staging function. The shell binding opens a descriptor before spawn and uses the existing process deadline and capture.",
   owning_dissolution_lane: "v1-hand-queue-drain" as RoadmapNodeId,
   trigger: "Remove the dispatch arms once modeled file and shell realizations bind the inherited reader and the child descriptor for both interpreter and emitted programs.",
-  current_boundary: "Filesystem.StageStdin reaches gunbc_stage_process_stdin through dispatch_file. transport shell stdin_file reaches the child’s inherited descriptor through dispatch_shell."
+  current_boundary: "Filesystem.AcquireProcessStage and ReleaseProcessStage use the common filesystem realization. Filesystem.StageStdin reaches gunbc_stage_process_stdin through dispatch_file. transport shell stdin_file reaches the child’s inherited descriptor through dispatch_shell."
 }

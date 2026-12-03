@@ -18987,7 +18987,7 @@ fn dispatch_shell(
                     });
                 };
                 let path = std::path::Path::new(path.as_str());
-                let file = std::fs::File::open(path)
+                let file = crate::gunbc_file_transport_generated::gunbc_open_child_stdin(path)
                     .map_err(|err| InterpError::host_io("open child stdin", path, &err))?;
                 Stdio::from(file)
             } else {
@@ -20436,18 +20436,32 @@ fn dispatch_file(
 
     if let Some(verb) = verb.as_deref() {
         match verb {
+            "acquire_stage" | "release_stage" => {
+                let result = crate::gunbc_file_transport_generated::gunbc_process_stage(&path, verb == "acquire_stage");
+                let (success, content, error, error_kind) = match result {
+                    Ok(value) => (true, value, String::new(), String::new()),
+                    Err(e) => (false, String::new(), e.to_string(), io_error_kind_name(&e)),
+                };
+                return Ok(FileResult { success, byte_count: 0, path, error_kind, error, content });
+            }
             "stage_stdin" => {
                 let Some(Value::Int(limit)) = param_env.lookup(ctx.sym("limit")) else {
                     return Err(InterpError::TypeError {
                         msg: "stage_stdin requires an integer byte limit".to_string(),
                     });
                 };
+                let Some(Value::Int(deadline)) = param_env.lookup(ctx.sym("deadline_epoch_s")) else {
+                    return Err(InterpError::TypeError {
+                        msg: "stage_stdin requires a host deadline".to_string(),
+                    });
+                };
                 let read = crate::gunbc_file_transport_generated::gunbc_stage_process_stdin(
-                    &path, *limit,
+                    &path, *limit, *deadline,
                 );
                 let (success, byte_count, error_kind, error) = match read {
                     Ok(Some(bytes)) => (true, bytes, String::new(), String::new()),
                     Ok(None) => (false, 0, "limit_exceeded".to_string(), "stdin exceeds the byte limit".to_string()),
+                    Err(e) if e.kind() == std::io::ErrorKind::TimedOut => (false, 0, "timed_out".to_string(), e.to_string()),
                     Err(e) => (false, 0, io_error_kind_name(&e), e.to_string()),
                 };
                 return Ok(FileResult { success, byte_count, path, error_kind, error, content: String::new() });
