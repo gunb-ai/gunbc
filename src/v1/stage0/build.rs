@@ -297,6 +297,21 @@ fn main() {
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")
         .expect("gunbc build: Cargo did not supply CARGO_MANIFEST_DIR to the build script");
     watch_and_stamp_build_slice(Path::new(&manifest_dir));
+    // The fork-point seed emits its own dispatch signature for the first heal candidate.
+    // Remove this bridge once the fork point itself emits the lane-free signature.
+    let dispatch_path = Path::new(&manifest_dir).join("src/gunbc_cli_dispatch_generated.rs");
+    let dispatch = std::fs::read_to_string(dispatch_path).expect("read generated dispatch trait");
+    let (_, method) = dispatch
+        .split_once("fn stage0_verb(")
+        .expect("stage0 dispatch method");
+    let (parameters, _) = method.split_once(')').expect("stage0 dispatch parameters");
+    println!("cargo:rustc-check-cfg=cfg(stage0_dispatch_has_lane)");
+    if parameters
+        .lines()
+        .any(|line| line.trim() == "lane: Option<String>,")
+    {
+        println!("cargo:rustc-cfg=stage0_dispatch_has_lane");
+    }
     let unguarded = unguarded_recursive_value_walkers(&Path::new(&manifest_dir).join("src"));
     assert!(
         unguarded.is_empty(),

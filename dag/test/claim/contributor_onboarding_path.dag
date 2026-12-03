@@ -38,8 +38,8 @@ import gunbc.contributor_onboarding_path {
   expected_contributor_onboarding_md
 }
 import gunbc.repo.repo_self_build { repo_self_build_command }
-import gunbc.witness.witness_floor_workflow { witness_floor_required_bins }
-import std.optional { Absent }
+import gunbc.cli_invoke { gunbc_bin_name }
+import std.optional { Absent, Present }
 import std.types { String, List, NonEmptyStr }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
@@ -109,7 +109,7 @@ test fn the_roster_carries_obstacles_the_error_text_does_not_explain() -> Bool {
 // here while every arm above stays green.
 test fn the_rendered_page_carries_the_authority_build_argv() -> Bool {
   let md = expected_contributor_onboarding_md()
-  let argv = repo_self_build_command(bins: witness_floor_required_bins)
+  let argv = repo_self_build_command(bins: [gunbc_bin_name])
   string_contains_marker(haystack: md, marker: argv)
 }
 
@@ -177,4 +177,14 @@ test fn the_rendered_reading_order_names_design_by_symbol() -> Bool {
   all(onboarding_design_reading, r => string_contains(s: md, pattern: design_reading_label(r: r)))
     && string_contains(s: md, pattern: "`gunbc.design_argument::single_authority`")
     && !string_contains(s: md, pattern: "reasoned serially")
+}
+
+test fn onboarding_exercises_claims_and_checks_the_mirrors() -> Bool {
+  let commands = map(onboarding_steps, step => match step.command {
+    Present { value } => value as String
+    Absent => ""
+  })
+  any(commands, cmd => string_contains(s: cmd, pattern: "//test/claim/list_last_optional_witness:empty_list_last_is_absent"))
+    && any(commands, cmd => cmd == "target/release/gunbc heal --dry-run")
+    && !any(commands, cmd => string_contains(s: cmd, pattern: "--required-lane"))
 }
