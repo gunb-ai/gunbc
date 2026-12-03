@@ -1,6 +1,6 @@
 module v2.compiler.source_authority
 
-import std.types { Bool, Char, Int, List, NonEmptyStr, Map }
+import std.types { Bool, Int, List, NonEmptyStr, Map }
 import v2.std.language_model { LanguageModel }
 import v2.compiler.module_header { ModuleHeaderAbsent, ModuleHeaderDeclared, ModuleHeaderRead, ModuleHeaderReader, ModuleHeaderRefused, module_header_read }
 import v2.compiler.normalize { normalize }
@@ -12,7 +12,7 @@ import std.unicode.scalar { ascii_lowercase }
 import v2.compiler.tokenize { char_in_class, tokenize }
 import v2.extdeps.languages.dag { dag_language_model, qualified_name_from_module_node }
 import v2.std.compilers.lexing { IdentContinueChar, IdentStartChar, TokenStream }
-import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, list_snoc_item, trim, fold_list, is_empty, length, list_find_first, list_head, list_map, list_reverse, skip, take_prefix, empty_map, map_insert, map_lookup, collection_concat_shape, collection_count_shape, collection_join_shape }
+import std.algebra { Cons, Empty, FreeMonoid, list_snoc_item, trim, fold_list, is_empty, length, list_find_first, list_head, list_map, list_reverse, skip, empty_map, map_insert, map_lookup, collection_concat_shape, collection_count_shape, collection_join_shape }
 import v2.std.artifact { Artifact, NodeArtifactProvenance, SourceFile }
 import v2.std.diagnostic { Accepted, Diagnostic, ExternalContractUnknown, NonEmptyDiagnostics, Outcome, Rejected, Unavailable, bind_outcome, diagnostics_singleton, outcome_accepted, outcome_rejected, invariant_port_locus, textual_whole_file_diagnostic }
 import v2.std.grammar { ParseTree }
@@ -27,15 +27,7 @@ import extdeps.communication.fidelity_carriers { medium_section_equal }
 import extdeps.communication.medium { DecodeFidelity, Lossless, Medium }
 import std.content_hash { ContentHash, ContentHashComparison, ContentHashEqual, Fnv1a64Structural, HashFamily, Sha1Hash, Sha256Hash, Sha512Hash, as_content_hash_structural, compare_content_hash, content_hash_atom, content_hash_combine_structural, content_hash_family, content_hash_of_value, serialize_content_hash, Fnv1a64 }
 import v2.compiler.target_serialize { target_serialize_source_from_model }
-import v2.std.text { CharAbsent, CharFound, String, string_head, string_is_empty, string_split }
-
-// THE split BINDING DELIMITERS (native-seven-names-homed). Bare `split(s:, delimiter:)` resolves to
-// its structural home v2.std.text.string_split(source: String, delimiter: FreeSemigroup<Char>); the
-// one-char delimiter is written as a FreeSemigroup singleton whose head is the scalar code point, the
-// Char being Int where unicode_scalar, brand("Char") (std.types). Mirrors src/v2/cli/parse_verdict_reuse.dag.
-data split_delimiter_dot: Char = 46      // "."
-data split_delimiter_colon: Char = 58    // ":"
-data split_delimiter_equals: Char = 61   // "="
+import v2.std.text { CharAbsent, CharFound, String, string_head, string_is_empty }
 import v2.std.witness { Holds, Violates, Witness }
 
 
@@ -1487,7 +1479,7 @@ fn segment_count(segments: List<String>) -> Int {
 // anything else is refused with its cause, before any path is derived. The namespace a layout elides is a directory that does
 // not exist, so a name made of only that namespace has no file.
 fn module_file(layout: SourceStorageLayout, name: String) -> ModuleFileDerivation {
-  let segments = string_split(source: name, delimiter: FreeSemigroup { head: split_delimiter_dot, tail: Empty })
+  let segments = split(s: name, delimiter: ".")
   if name == "" || module_name_has_non_identifier_segment(segments: segments) {
     ModuleNameUnderivable { name: name, cause: "a module name is a nonempty dotted sequence of identifier segments (letters, digits and underscore, not starting with a digit)" }
   } else {
@@ -1578,7 +1570,7 @@ fn derived_roster_module(roster: StorageDerivedRoster) -> String {
 }
 
 fn derived_roster_namespace_leaf(roster: StorageDerivedRoster) -> String {
-  match list_head(xs: list_reverse(xs: string_split(source: roster.row_namespace, delimiter: FreeSemigroup { head: split_delimiter_dot, tail: Empty }))) {
+  match list_head(xs: list_reverse(xs: split(s: roster.row_namespace, delimiter: "."))) {
     Present { value: leaf } => leaf
     Absent => roster.row_namespace
   }
@@ -1604,7 +1596,7 @@ fn derived_roster_sibling_of(layout: SourceStorageLayout, module: String) -> Opt
     let prefix = concat(r.row_namespace, ".")
     module.starts_with(prefix: prefix)
       && module != derived_roster_module(roster: r)
-      && length(xs: string_split(source: take_prefix(xs: skip(xs: module, n: length(xs: prefix)), n: length(xs: module) - length(xs: prefix)), delimiter: FreeSemigroup { head: split_delimiter_dot, tail: Empty })) == 1
+      && length(xs: split(s: substring(s: module, start: string_length(s: prefix), end: string_length(s: module)), delimiter: ".")) == 1
   })
 }
 
@@ -1625,11 +1617,11 @@ fn derived_roster_line_row(line: String, row_type: String) -> Optional<String> {
     optional_absent()
   } else {
     let rest = substring(s: line, start: 5, end: string_length(s: line))
-    let at_colon = string_split(source: rest, delimiter: FreeSemigroup { head: split_delimiter_colon, tail: Empty })
+    let at_colon = split(s: rest, delimiter: ":")
     match list_head(xs: at_colon) {
       Absent => optional_absent()
       Present { value: name } =>
-        match list_head(xs: string_split(source: join(skip(xs: at_colon, n: 1), ":"), delimiter: FreeSemigroup { head: split_delimiter_equals, tail: Empty })) {
+        match list_head(xs: split(s: join(skip(xs: at_colon, n: 1), ":"), delimiter: "=")) {
           Absent => optional_absent()
           Present { value: declared_type } =>
             if trim(s: declared_type) == row_type && string_length(s: trim(s: name)) > 0 {
