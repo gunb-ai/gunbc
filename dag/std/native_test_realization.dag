@@ -272,3 +272,87 @@ type NativeModuleVerdictManifest {
   bindings: List<PerTestEvaluationResultBinding>
   preparation_diagnostics: ContentHash
 }
+
+// ---------------------------------------------------------------------------
+// THE REALIZATION-GRAIN ROSTER: WHICH EMITTED #[test] fn CARRIES WHICH TEST (D15(b),(d),(f)).
+//
+// The verdict manifest above binds a test identity to its RESULT CONTENT -- the semantic grain, the
+// typed endpoint's fact. What the EXECUTING endpoint needs is a different binding, kept distinct and
+// never counted as the other: for each test the closure reaches, the name of the Rust `#[test] fn` the
+// v2 emitter wrote into the Cargo test target that runs it. `cargo test` reports one result per emitted
+// fn; the adapter generated from this roster (D15(f)) normalizes each such result back to its test's
+// EvaluationIdentity. This roster is not the semantic unit and carries no verdict: renaming an emitted
+// fn rekeys this roster and leaves every test's EvaluationIdentity and result binding exactly as they
+// were (witnessed in test.claim.native_test_realization_witness). D15(b) keeps the semantic evaluation
+// identity and the realization identity apart; collapsing the emitted-fn name into the evaluation would
+// be the executing endpoint counted as the typed one.
+//
+// WHY THE ROSTER IS SEALED AND ITS ROWS INJECTIVE. `cargo test` names a result by its function name, so
+// a roster that bound two tests to one fn -- or one test to two fns -- would let a single cargo line be
+// attributed to two verdicts, or one verdict claimed twice: the red_control that forbids two handlers'
+// results under one semantic identity disagreeing without a conflict, reached here by mislabelled
+// functions instead of by two handlers. A row with a blank test or a blank fn name would silently drop a
+// test from the run with no refusal. Only the mint enforces these, so it is the sole way to form a
+// roster: a caller cannot write the record directly. DECLARED FRONTIER (DESIGN 3c): the mint's
+// production caller is the native verdict route's realization step (roadmap node
+// native-test-verdict-realization, B3 and B4), which writes the Cargo test target and its fn roster
+// together. TRIGGER: that step lands and joins the mint's admit_callers; until then only the witness may
+// mint, mirroring admit_composition_independence_evidence.
+type PerTestEmittedFnBinding {
+  test: NonEmptyStr
+  emitted_fn: NonEmptyStr
+}
+
+type NativeModuleEmittedFnManifest sole_constructor {
+  module: ContentHash
+  rows: List<PerTestEmittedFnBinding>
+}
+
+type EmittedFnManifestRefusal =
+  | EmptyTestName
+  | EmptyEmittedFnName
+  | DuplicateTestBinding
+  | DuplicateEmittedFn
+
+type EmittedFnManifestAdmission
+  = EmittedFnManifestAdmitted { manifest: NativeModuleEmittedFnManifest }
+  | EmittedFnManifestRefused { cause: EmittedFnManifestRefusal }
+
+// Every row carries a non-blank test name.
+fn emitted_fn_rows_have_tests(rows: List<PerTestEmittedFnBinding>) -> Bool {
+  rows |> all(r => (r.test as String) != "")
+}
+
+// Every row carries a non-blank emitted fn name; a blank would silently drop a test from the run.
+fn emitted_fn_rows_have_fns(rows: List<PerTestEmittedFnBinding>) -> Bool {
+  rows |> all(r => (r.emitted_fn as String) != "")
+}
+
+// Each test appears in exactly one row, so one test has exactly one emitted fn.
+fn emitted_fn_rows_bind_each_test_once(rows: List<PerTestEmittedFnBinding>) -> Bool {
+  rows |> all(r => length(xs: filter(xs: rows, predicate: fn(s) { (s.test as String) == (r.test as String) })) == 1)
+}
+
+// Each emitted fn is named by exactly one row, so one cargo line resolves to exactly one test.
+fn emitted_fn_rows_name_each_fn_once(rows: List<PerTestEmittedFnBinding>) -> Bool {
+  rows |> all(r => length(xs: filter(xs: rows, predicate: fn(s) { (s.emitted_fn as String) == (r.emitted_fn as String) })) == 1)
+}
+
+fn mint_native_module_emitted_fn_manifest(
+  module: ContentHash,
+  rows: List<PerTestEmittedFnBinding>
+) -> EmittedFnManifestAdmission admit_callers: [
+  decl_ref(module_path: "test.claim.native_test_realization_witness", decl_name: "ntr_emitted_fn_manifest")
+] {
+  if !(emitted_fn_rows_have_tests(rows: rows)) {
+    EmittedFnManifestRefused { cause: EmptyTestName }
+  } else if !(emitted_fn_rows_have_fns(rows: rows)) {
+    EmittedFnManifestRefused { cause: EmptyEmittedFnName }
+  } else if !(emitted_fn_rows_bind_each_test_once(rows: rows)) {
+    EmittedFnManifestRefused { cause: DuplicateTestBinding }
+  } else if !(emitted_fn_rows_name_each_fn_once(rows: rows)) {
+    EmittedFnManifestRefused { cause: DuplicateEmittedFn }
+  } else {
+    EmittedFnManifestAdmitted { manifest: NativeModuleEmittedFnManifest { module: module, rows: rows } }
+  }
+}

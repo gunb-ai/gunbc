@@ -1,7 +1,7 @@
 module test.claim.native_test_realization_witness
 
 import std.types { Bool, List, String, NonEmptyStr }
-import std.algebra { contains }
+import std.algebra { contains, string_contains }
 import std.content_hash { ContentHash, as_content_hash_structural, content_hash_atom }
 import std.materialization_provider {
   EvaluationIdentity,
@@ -37,13 +37,25 @@ import std.native_test_realization {
   ReceiptsJudgeDifferentEvaluations,
   PerTestEvaluationResultBinding,
   NativeModuleVerdictManifest,
+  PerTestEmittedFnBinding,
+  NativeModuleEmittedFnManifest,
+  EmittedFnManifestAdmission,
+  EmittedFnManifestAdmitted,
+  EmittedFnManifestRefused,
+  EmptyTestName,
+  EmptyEmittedFnName,
+  DuplicateTestBinding,
+  DuplicateEmittedFn,
   admit_composition_independence_evidence,
   native_test_evaluation_identity,
   form_realization_product,
   realization_product_identity_canonical,
   verdict_lookup_key,
   verdict_lookup_key_canonical,
-  join_native_test_verdict_receipts
+  join_native_test_verdict_receipts,
+  mint_native_module_emitted_fn_manifest,
+  emitted_fn_rows_bind_each_test_once,
+  emitted_fn_rows_name_each_fn_once
 }
 
 // Supplied identities at the std.native_test_realization interface (gunbc.design_argument::single_authority: a witness
@@ -114,6 +126,16 @@ fn ntr_evidence(realization: RustNativeRealization, decls: List<String>, control
 
 fn ntr_receipt(e: EvaluationIdentity, p: RealizationProductIdentity, result: String) -> NativeTestVerdictReceipt {
   NativeTestVerdictReceipt { evaluation: e, product: p, result: ntr_result(text: result) }
+}
+
+// A realization-grain roster row: one test to one emitted #[test] fn name.
+fn ntr_fn_row(test: String, emitted_fn: String) -> PerTestEmittedFnBinding {
+  PerTestEmittedFnBinding { test: test as NonEmptyStr, emitted_fn: emitted_fn as NonEmptyStr }
+}
+
+// THE ONE ADMITTED CALLER of the sealed roster mint (its admit_callers names this exact declaration).
+fn ntr_emitted_fn_manifest(module: String, rows: List<PerTestEmittedFnBinding>) -> EmittedFnManifestAdmission {
+  mint_native_module_emitted_fn_manifest(module: ntr_hash(v: module), rows: rows)
 }
 
 // (1) REALIZATION FACTS KEY THE PRODUCT, NEVER THE EVALUATION. A different generator, toolchain or
@@ -274,4 +296,66 @@ test fn evidence_without_adversarial_controls_or_population_is_refused() -> Bool
     CompositionEvidenceAdmitted { evidence: _ } => false
   }
   no_controls && no_population
+}
+
+// (9) THE REALIZATION-GRAIN ROSTER BINDS EACH TEST TO ITS OWN EMITTED FN. A lawful roster over two
+// tests admits, and both injectivity judgments hold over the formed manifest.
+test fn emitted_fn_roster_binds_each_test_to_its_own_fn() -> Bool {
+  match ntr_emitted_fn_manifest(module: "m", rows: [ntr_fn_row(test: "t1", emitted_fn: "test_t1"), ntr_fn_row(test: "t2", emitted_fn: "test_t2")]) {
+    EmittedFnManifestAdmitted { manifest: mm } =>
+      length(xs: mm.rows) == 2
+        && emitted_fn_rows_bind_each_test_once(rows: mm.rows)
+        && emitted_fn_rows_name_each_fn_once(rows: mm.rows)
+    EmittedFnManifestRefused { cause: _ } => false
+  }
+}
+
+// (10) RED: TWO TESTS ON ONE EMITTED FN REFUSE. One cargo line could then answer for two verdicts, the
+// disagreement-without-a-conflict red reached through mislabelled functions rather than two handlers.
+test fn two_tests_on_one_emitted_fn_refuse() -> Bool {
+  match ntr_emitted_fn_manifest(module: "m", rows: [ntr_fn_row(test: "t1", emitted_fn: "same"), ntr_fn_row(test: "t2", emitted_fn: "same")]) {
+    EmittedFnManifestAdmitted { manifest: _ } => false
+    EmittedFnManifestRefused { cause: DuplicateEmittedFn } => true
+    EmittedFnManifestRefused { cause: _ } => false
+  }
+}
+
+// (11) RED: ONE TEST ON TWO EMITTED FNS REFUSES. One verdict would be claimed twice, and only one of
+// the two cargo lines is its answer.
+test fn one_test_on_two_emitted_fns_refuses() -> Bool {
+  match ntr_emitted_fn_manifest(module: "m", rows: [ntr_fn_row(test: "t1", emitted_fn: "fn_a"), ntr_fn_row(test: "t1", emitted_fn: "fn_b")]) {
+    EmittedFnManifestAdmitted { manifest: _ } => false
+    EmittedFnManifestRefused { cause: DuplicateTestBinding } => true
+    EmittedFnManifestRefused { cause: _ } => false
+  }
+}
+
+// (12) RED: A BLANK NAME REFUSES -- a blank test and a blank fn name each drop a test from the run
+// without a refusal if admitted, so both must be refused.
+test fn an_unnamed_row_refuses() -> Bool {
+  let blank_fn = match ntr_emitted_fn_manifest(module: "m", rows: [ntr_fn_row(test: "t1", emitted_fn: "")]) {
+    EmittedFnManifestAdmitted { manifest: _ } => false
+    EmittedFnManifestRefused { cause: EmptyEmittedFnName } => true
+    EmittedFnManifestRefused { cause: _ } => false
+  }
+  let blank_test = match ntr_emitted_fn_manifest(module: "m", rows: [ntr_fn_row(test: "", emitted_fn: "test_t1")]) {
+    EmittedFnManifestAdmitted { manifest: _ } => false
+    EmittedFnManifestRefused { cause: EmptyTestName } => true
+    EmittedFnManifestRefused { cause: _ } => false
+  }
+  blank_fn && blank_test
+}
+
+// (13) THE EMITTED FN NEVER ENTERS THE TEST EVALUATION IDENTITY. The executing endpoint and the typed
+// endpoint are distinct grains: the roster carries the fn name and the test's EvaluationIdentity does
+// not, so the realization naming cannot leak into the semantic key. A mutation that folded the emitted
+// fn name into the evaluation identity turns this red.
+test fn the_emitted_fn_never_enters_the_test_evaluation_identity() -> Bool {
+  let fn_name = "test_t1_zzz"
+  let e_text = ntr_canon(e: ntr_eval(test: "t1", reached: "decls-a")) as String
+  let roster_carries_the_fn = match ntr_emitted_fn_manifest(module: "m", rows: [ntr_fn_row(test: "t1", emitted_fn: fn_name)]) {
+    EmittedFnManifestAdmitted { manifest: mm } => length(xs: mm.rows) == 1
+    EmittedFnManifestRefused { cause: _ } => false
+  }
+  roster_carries_the_fn && !(string_contains(s: e_text, pattern: fn_name))
 }

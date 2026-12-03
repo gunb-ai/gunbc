@@ -60,3 +60,23 @@ test fn ntr_RED_a_hand_written_product_identity_literal_refuses() -> Bool {
 test fn ntr_naming_and_matching_the_sealed_records_from_a_foreign_module_is_admitted() -> Bool {
   blocking_total(source: lawful_source) == 0
 }
+
+// THE REALIZATION-GRAIN ROSTER IS SEALED THE SAME WAY. `cargo test` names a result by its function
+// name, so a roster a caller could write by hand could bind two tests to one fn (or one test to two)
+// and misattribute a verdict without ever calling the injectivity-enforcing mint. Its forgery is the
+// hand-written literal; naming the record and matching its admission from a foreign module stays clean,
+// so the red below is the forgery and not an import failure.
+
+data forged_emitted_fn_manifest_literal_source: String = "module probe_ntr_forged_emitted_fn_manifest\nimport std.native_test_realization { NativeModuleEmittedFnManifest, PerTestEmittedFnBinding }\nimport std.content_hash { ContentHash }\nimport std.types { NonEmptyStr }\nfn forged(h: ContentHash) -> NativeModuleEmittedFnManifest {\n  NativeModuleEmittedFnManifest { module: h, rows: [PerTestEmittedFnBinding { test: \"t1\" as NonEmptyStr, emitted_fn: \"test_t1\" as NonEmptyStr }] }\n}\n"
+
+data lawful_emitted_fn_manifest_source: String = "module probe_ntr_lawful_emitted_fn_manifest\nimport std.native_test_realization { EmittedFnManifestAdmission, EmittedFnManifestAdmitted, EmittedFnManifestRefused, NativeModuleEmittedFnManifest }\nfn passes(a: EmittedFnManifestAdmission) -> Bool {\n  match a {\n    EmittedFnManifestAdmitted { manifest: _ } => true\n    EmittedFnManifestRefused { cause: _ } => false\n  }\n}\nfn keeps(m: NativeModuleEmittedFnManifest) -> NativeModuleEmittedFnManifest { m }\n"
+
+test fn ntr_RED_a_hand_written_emitted_fn_manifest_literal_refuses() -> Bool {
+  blocking_of_class(source: forged_emitted_fn_manifest_literal_source, class: "SoleConstructorViolation") >= 1
+}
+
+// The positive control for the roster: a foreign module names the sealed record and matches its
+// admission -- naming and matching must refuse nothing, so the red above is the forgery.
+test fn ntr_naming_and_matching_the_emitted_fn_manifest_from_a_foreign_module_is_admitted() -> Bool {
+  blocking_total(source: lawful_emitted_fn_manifest_source) == 0
+}
