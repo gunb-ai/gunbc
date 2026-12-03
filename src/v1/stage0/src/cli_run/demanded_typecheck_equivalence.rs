@@ -2043,3 +2043,156 @@ fn scoped_equality_realizes_coproducts_named_only_by_their_variants() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// THE WITNESS FRAME'S HOST READS. The interpreter's frame realization calls eight .dag
+// declarations from host code by full path (`v1_interpreter::witness_frame_host_read`). Since the
+// claim route moved to demanded resolution (#17317), a run that loads a frame claim realized none
+// of them, and 48 of 55 frame claims in two modules read DID-NOT-HOLD on `NoSuchFunction` rather
+// than running. The set is declared once in .dag (`v2.std.witness_evaluation
+// witness_frame_host_reads`) and seeded by the `witness_frame_host_reads` registry instance.
+
+fn witness_frame_host_reads_row() -> std::collections::BTreeSet<String> {
+    let text = std::fs::read_to_string(corpus_root().join("src/v2/std/witness_evaluation.dag"))
+        .expect("the frame module must exist");
+    let start = text
+        .find("data witness_frame_host_reads: List<String> = [")
+        .expect("the frame module must declare its host reads");
+    let end = start + text[start..].find(']').expect("the row must close");
+    text[start..end]
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_string)
+        .collect()
+}
+
+/// The host's call sites and the declared row are one set: a host read the row does not list is a
+/// declaration no run is obliged to load, and a listed path the host never reads is a stale seed.
+#[test]
+fn witness_frame_host_reads_match_the_declared_row() {
+    let row = witness_frame_host_reads_row();
+    let host: std::collections::BTreeSet<String> =
+        crate::v1_interpreter::witness_frame_host_read::ALL
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+    assert_eq!(
+        host.len(),
+        crate::v1_interpreter::witness_frame_host_read::ALL.len()
+    );
+    assert_eq!(
+        row, host,
+        "the declared row and the host's full-path reads must be one set"
+    );
+}
+
+/// A demanded run that loads a frame claim realizes the row and every declaration it lists, read
+/// from the row, never transcribed. RED before the registry instance: none of the helpers is
+/// realized from this seed, which is the `NoSuchFunction` the frame claims failed on.
+#[test]
+fn a_frame_claim_realizes_the_witness_frame_host_reads() {
+    std::thread::Builder::new()
+        .stack_size(512 << 20)
+        .spawn(|| {
+            let row = witness_frame_host_reads_row();
+            assert_eq!(row.len(), 8, "the row lists the frame's host reads: {row:?}");
+            let (_sources, _intern, si, modules, _graph) = graph_from_scoped(
+                "dag/test/claim/rest_exchange_replay.dag",
+                &["dag".to_string(), "src/v2".to_string()],
+            );
+            let demand = grain_demand(&modules, &["rest_success_reaches_the_answered_arm"], &si);
+            let realization = match &*demand {
+                DeclarationDemand::OnlyDeclarations { realization, .. } => realization.clone(),
+                DeclarationDemand::AllDeclarations => panic!("scoped demand expected"),
+            };
+            let mut missing: Vec<String> = row
+                .iter()
+                .filter(|path| {
+                    let declaration = path.rsplit('.').next().unwrap_or(path);
+                    !realization.realized.contains_key(declaration)
+                })
+                .cloned()
+                .collect();
+            if !realization.realized.contains_key("witness_frame_host_reads") {
+                missing.push("witness_frame_host_reads".to_string());
+            }
+            assert!(
+                missing.is_empty(),
+                "a frame claim's demanded run must realize the frame's host-read row and every declaration it lists: missing {missing:?}"
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+/// A full path in a declared-key row designates one declaration, so a path that names none refuses
+/// as an unresolved qualified reference; a path that does resolve, under the same reader, is silent.
+/// The audit previously skipped any name no module declared, so a misspelled path would have seeded
+/// nothing and refused nothing.
+#[test]
+fn a_host_read_path_that_names_no_declaration_refuses() {
+    std::thread::Builder::new()
+        .stack_size(512 << 20)
+        .spawn(|| {
+            let (_sources, _intern, si, modules, _graph) = graph_from_scoped(
+                "dag/test/claim/rest_exchange_replay.dag",
+                &["dag".to_string(), "src/v2".to_string()],
+            );
+            let seeds: Rc<im::Vector<String>> = Rc::new(im::vector![
+                "rest_success_reaches_the_answered_arm".to_string()
+            ]);
+            let census = infer::build_symbol_index_census(modules.clone(), si.clone());
+            let realization = infer::realization_of(modules.clone(), seeds, census, si.clone());
+            let edge = |name: &str| {
+                Rc::new(infer::RealizationEdge {
+                    reader: "witness_frame_host_reads".to_string(),
+                    name: name.to_string(),
+                    span: Rc::new(crate::v1_std_core::SourceSpan {
+                        file: "test.dag".to_string(),
+                        start: 0,
+                        end: 1,
+                    }),
+                })
+            };
+            let audit = |names: &[&str]| -> Vec<String> {
+                infer::realization_audit(
+                    realization.clone(),
+                    Rc::new(names.iter().map(|n| edge(n)).collect()),
+                    "v2.std.witness_evaluation".to_string(),
+                )
+                .iter()
+                .map(|d| crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone()))
+                .collect()
+            };
+            let resolved = audit(&["v2.std.operation_realization.operation_realization_duplicate"]);
+            assert!(
+                resolved.is_empty(),
+                "a resolving path is silent: {resolved:?}"
+            );
+            let misspelled =
+                audit(&["v2.std.operation_realization.operation_realization_duplicat"]);
+            assert_eq!(
+                misspelled.len(),
+                1,
+                "a path naming nothing refuses once: {misspelled:?}"
+            );
+            assert!(
+                misspelled[0].contains("unresolved qualified reference")
+                    && misspelled[0].contains("operation_realization_duplicat'"),
+                "the refusal names the path: {}",
+                misspelled[0]
+            );
+            let wrong_module =
+                audit(&["v2.std.witness_evaluation.operation_realization_duplicate"]);
+            assert_eq!(
+                wrong_module.len(),
+                1,
+                "a path whose declaration lives in another module refuses: {wrong_module:?}"
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

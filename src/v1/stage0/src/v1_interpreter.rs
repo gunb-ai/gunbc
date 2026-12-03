@@ -10557,6 +10557,38 @@ fn apply_modeled_handler(
     apply_closure(closure, args, env, ctx)
 }
 
+/// The declarations the witness frame realization calls from host code, each by its full path. The
+/// set is declared once in .dag, as `v2.std.witness_evaluation witness_frame_host_reads`; the
+/// compiler's `runtime_key_readers` seeds that row into every demanded run that loads the frame
+/// module, and `witness_frame_host_reads_match_the_declared_row` holds this list to the row.
+pub(crate) mod witness_frame_host_read {
+    pub(crate) const MODELED_REALIZATION_ADMITTED_IN: &str =
+        "v2.std.operation_realization.modeled_realization_admitted_in";
+    pub(crate) const OPERATION_REALIZATION_DUPLICATE: &str =
+        "v2.std.operation_realization.operation_realization_duplicate";
+    pub(crate) const OPERATION_REALIZATION_INDEX: &str =
+        "v2.std.operation_realization.operation_realization_index";
+    pub(crate) const OPERATION_HANDLER_SELECTION: &str =
+        "v2.std.operation_realization.operation_handler_selection";
+    pub(crate) const VIRTUAL_CLOCK_AFTER: &str = "v2.std.operation_realization.virtual_clock_after";
+    pub(crate) const FILE_OBSERVATION_BYTE_COUNT: &str =
+        "extdeps.transports.file.file_observation_byte_count";
+    pub(crate) const FILESYSTEM_FAILURE_KIND_NAME: &str =
+        "extdeps.filesystem.filesystem_io.filesystem_failure_kind_name";
+    pub(crate) const REST_EXCHANGE_RESOLUTION: &str =
+        "extdeps.transports.rest.rest_exchange_resolution";
+    pub(crate) const ALL: [&str; 8] = [
+        MODELED_REALIZATION_ADMITTED_IN,
+        OPERATION_REALIZATION_DUPLICATE,
+        OPERATION_REALIZATION_INDEX,
+        OPERATION_HANDLER_SELECTION,
+        VIRTUAL_CLOCK_AFTER,
+        FILE_OBSERVATION_BYTE_COUNT,
+        FILESYSTEM_FAILURE_KIND_NAME,
+        REST_EXCHANGE_RESOLUTION,
+    ];
+}
+
 fn modeled_refused(operation: &str, cause: impl Into<String>) -> InterpError {
     InterpError::ModeledOperationRefused {
         operation: operation.to_string(),
@@ -10661,7 +10693,7 @@ fn admit_modeled_realization(
     );
     let admitted = run_in_context_with_args(
         ctx,
-        "modeled_realization_admitted_in",
+        witness_frame_host_read::MODELED_REALIZATION_ADMITTED_IN,
         &[(Some("mode".to_string()), mode)],
         false,
     )?;
@@ -10688,7 +10720,7 @@ fn admit_modeled_realization(
     };
     let duplicate = run_in_context_with_args(
         ctx,
-        "operation_realization_duplicate",
+        witness_frame_host_read::OPERATION_REALIZATION_DUPLICATE,
         &[(Some("realization".to_string()), realization.clone())],
         false,
     )?;
@@ -10748,7 +10780,7 @@ fn admit_modeled_realization(
     let state = apply_modeled_handler(&advance, &[initial, now.clone()], env, ctx)?;
     let index = run_in_context_with_args(
         ctx,
-        "operation_realization_index",
+        witness_frame_host_read::OPERATION_REALIZATION_INDEX,
         &[(Some("realization".to_string()), realization.clone())],
         false,
     )?;
@@ -10924,7 +10956,7 @@ fn dispatch_modeled_operation(
         None => {
             let decided = run_in_context_with_args(
                 ctx,
-                "operation_handler_selection",
+                witness_frame_host_read::OPERATION_HANDLER_SELECTION,
                 &[
                     (Some("env".to_string()), envelope),
                     (Some("realization".to_string()), realization.clone()),
@@ -11046,7 +11078,7 @@ fn dispatch_modeled_operation(
             })?;
             let completed = run_in_context_with_args(
                 ctx,
-                "virtual_clock_after",
+                witness_frame_host_read::VIRTUAL_CLOCK_AFTER,
                 &[
                     (Some("now".to_string()), now.clone()),
                     (Some("elapsed".to_string()), elapsed),
@@ -11077,7 +11109,11 @@ fn dispatch_modeled_operation(
                 // dispatch resolves it; one that is missing or empty refuses, never an empty path the
                 // projection would report as if the operation had named one.
                 match file_transport_path(transport, param_env, ctx) {
-                    Ok(p) => file_result_of_observation(&observation, &p, ctx),
+                    Ok(p) => match file_result_of_observation(&observation, &p, ctx) {
+                        Ok(file) => Ok(file),
+                        Err(FileProjectionFault::Malformed(reason)) => Err(reason),
+                        Err(FileProjectionFault::Unloaded(error)) => return Err(error),
+                    },
                     Err(e) => Err(format!(
                         "a file operation's transport path did not resolve: {e}"
                     )),
@@ -11132,6 +11168,26 @@ fn dispatch_modeled_operation(
     }
 }
 
+/// Why a modeled file observation did not project onto a file result: the observation itself is
+/// malformed (a harness fault the dispatcher reports), or one of the frame's declared host reads is
+/// not in this run's loaded index, which is no observation of the subject and propagates unchanged.
+enum FileProjectionFault {
+    Malformed(String),
+    Unloaded(InterpError),
+}
+
+impl From<&str> for FileProjectionFault {
+    fn from(reason: &str) -> Self {
+        FileProjectionFault::Malformed(reason.to_string())
+    }
+}
+
+impl From<String> for FileProjectionFault {
+    fn from(reason: String) -> Self {
+        FileProjectionFault::Malformed(reason)
+    }
+}
+
 /// A modeled FileExchangeObservation as the file transport result the real dispatcher produces.
 /// The failure kind is named by its closed .dag authority (`filesystem_failure_kind_name`), the same
 /// channel a host `io::Error` is projected onto, so a consumer's kind admission reads it unchanged.
@@ -11139,12 +11195,13 @@ fn file_result_of_observation(
     observation: &Value,
     path: &str,
     ctx: &InterpContext,
-) -> Result<FileResult, String> {
+) -> Result<FileResult, FileProjectionFault> {
     let (arm, fields) = variant_parts(ctx, observation).ok_or("the observation is malformed")?;
     if arm != "FileObserved" {
         return Err(format!(
             "a file operation was answered with a {arm} observation; a file operation needs FileObserved"
-        ));
+        )
+        .into());
     }
     let file = ctx
         .field(&fields, "observation")
@@ -11163,12 +11220,15 @@ fn file_result_of_observation(
                 .ok_or("the file observation carries no byte_count")?;
             let byte_count = match run_in_context_with_args(
                 ctx,
-                "file_observation_byte_count",
+                witness_frame_host_read::FILE_OBSERVATION_BYTE_COUNT,
                 &[(Some("bytes".to_string()), bytes)],
                 false,
             ) {
                 Ok(Value::Int(n)) => n,
-                _ => return Err("the file observation's byte_count is not a byte size".to_string()),
+                Err(error @ InterpError::NoSuchFunction { .. }) => {
+                    return Err(FileProjectionFault::Unloaded(error))
+                }
+                _ => return Err("the file observation's byte_count is not a byte size".into()),
             };
             Ok(FileResult {
                 success: true,
@@ -11186,12 +11246,15 @@ fn file_result_of_observation(
                 .ok_or("the file observation carries no kind")?;
             let kind_name = match run_in_context_with_args(
                 ctx,
-                "filesystem_failure_kind_name",
+                witness_frame_host_read::FILESYSTEM_FAILURE_KIND_NAME,
                 &[(Some("kind".to_string()), kind)],
                 false,
             ) {
                 Ok(Value::Str(ref s)) => s.to_string(),
-                _ => return Err("the file observation's kind has no name".to_string()),
+                Err(error @ InterpError::NoSuchFunction { .. }) => {
+                    return Err(FileProjectionFault::Unloaded(error))
+                }
+                _ => return Err("the file observation's kind has no name".into()),
             };
             Ok(FileResult {
                 success: false,
@@ -11202,7 +11265,7 @@ fn file_result_of_observation(
                 content: String::new(),
             })
         }
-        other => Err(format!("unrecognized file observation {other}")),
+        other => Err(format!("unrecognized file observation {other}").into()),
     }
 }
 
@@ -11302,9 +11365,14 @@ fn try_witness_evaluation_dispatch(
             };
             let empty_route = || list_value(Vec::<Value>::new());
             let absent_state = || variant_value(ctx, "Optional", "Absent", vec![]);
+            // A route gap, or a declaration the run did not load, is no observation of the subject:
+            // either leaves the frame as the error, never as a `WitnessRefused` verdict value.
             let admitted = match admit_modeled_realization(&frame, env, ctx) {
                 Ok(slot) => slot,
-                Err(error @ InterpError::HostEffectRefused { .. }) => return Some(Err(error)),
+                Err(
+                    error @ (InterpError::HostEffectRefused { .. }
+                    | InterpError::NoSuchFunction { .. }),
+                ) => return Some(Err(error)),
                 Err(error) => {
                     return Some(Ok(variant_value(
                         ctx,
@@ -11330,9 +11398,13 @@ fn try_witness_evaluation_dispatch(
                     .with(|slots| slots.borrow_mut().last_mut().and_then(|s| s.take()));
                 (evaluated, slot)
             };
-            // A route gap raised inside the subject is no observation either, so it leaves the
-            // frame as the error and never as a `WitnessRefused` verdict value.
-            if let Err(error @ InterpError::HostEffectRefused { .. }) = evaluated {
+            // A route gap or an unloaded declaration raised inside the subject is no observation
+            // either, so it leaves the frame as the error and never as a `WitnessRefused` value.
+            if let Err(
+                error
+                @ (InterpError::HostEffectRefused { .. } | InterpError::NoSuchFunction { .. }),
+            ) = evaluated
+            {
                 return Some(Err(error));
             }
             let (route, state, interrupted, clock) = match slot {
@@ -21290,7 +21362,7 @@ fn rest_exchange_selection(
         })?;
     let resolution = run_in_context_with_args(
         ctx,
-        "rest_exchange_resolution",
+        witness_frame_host_read::REST_EXCHANGE_RESOLUTION,
         &[
             (Some("env".to_string()), envelope),
             (Some("fixtures".to_string()), fixtures),

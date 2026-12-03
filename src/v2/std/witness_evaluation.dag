@@ -1,6 +1,6 @@
 module v2.std.witness_evaluation
 
-import std.types { Bool, List }
+import std.types { Bool, List, String }
 import std.effect_grant { Envelope }
 import extdeps.transports.rest { RestExchangeFixture }
 import v2.std.diagnostic { Diagnostic, Textual, WholeFile, Unavailable, AmbiguousIntent }
@@ -26,6 +26,21 @@ type WitnessEvaluationFrame<S> {
   rest_fixtures: List<RestExchangeFixture>
   realization: OperationRealization<S>?
 }
+
+// The interpreter's frame realization calls these declarations from host code by full path, so no
+// .dag reference names them and a demanded run would leave them out. v1.compiler.infer
+// runtime_key_readers seeds this row and every path it lists whenever this module is loaded; a path
+// that names no declaration is refused at compile time.
+data witness_frame_host_reads: List<String> = [
+  "v2.std.operation_realization.modeled_realization_admitted_in",
+  "v2.std.operation_realization.operation_realization_duplicate",
+  "v2.std.operation_realization.operation_realization_index",
+  "v2.std.operation_realization.operation_handler_selection",
+  "v2.std.operation_realization.virtual_clock_after",
+  "extdeps.transports.file.file_observation_byte_count",
+  "extdeps.filesystem.filesystem_io.filesystem_failure_kind_name",
+  "extdeps.transports.rest.rest_exchange_resolution",
+]
 
 type WitnessEvaluation<A, S>
   = WitnessReturned { value: A, route: List<DispatchRecord>, state: S? }
