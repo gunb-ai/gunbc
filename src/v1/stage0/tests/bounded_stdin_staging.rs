@@ -235,7 +235,8 @@ fn abandoned_stages_are_recovered_after_the_last_consumer_exits() {
                     .unwrap(),
             );
         }
-        println!("STAGE={path}");
+        // Serial libtest leaves its progress prefix on the current line.
+        println!("\nSTAGE={path}");
         for mut child in children {
             child.wait().unwrap();
         }
