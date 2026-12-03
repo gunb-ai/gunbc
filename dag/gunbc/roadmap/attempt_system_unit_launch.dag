@@ -107,6 +107,8 @@ import gunbc.roadmap.roadmap_dashboard_instance {
 }
 import extdeps.exec.command { ArgvCommand }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_spawn_mode { Paused, ManualReady, AutomaticReady, WorkerUnitStart, WorkPassed, WorkWithheldBy, work_withheld_text }
+import gunbc.roadmap.roadmap_work_gate_read { work_gate_for_instance }
 import gunbc.roadmap.roadmap_attempt_occurrence { UnitLaunchManagerRoute, UnitRunOnSystemManager }
 import gunbc.roadmap.roadmap_attempt_exit_spool {
   attempt_exit_hook, AttemptExitHookRendered, AttemptExitHookRefused, AttemptWorkerRole,
@@ -1159,11 +1161,19 @@ fn attempt_system_unit_process_claimed(instance: HostDashboardInstance, entry: S
         if attempt_system_unit_request_entry_name(node_id: request.node_id, attempt_key: request.attempt_key, ordinal: request.ordinal) != entry {
           attempt_system_unit_refuse_request(instance_root: root, entry: entry, body: content, why: "request body identity does not match the entry name")
         } else {
-          match attempt_system_unit_cli_start(instance: instance, verb: verb, request: request) {
-            ExitSuccess =>
-              attempt_system_unit_answer_request(instance_root: root, entry: entry, body: content, answer: AttemptSystemUnitStarted, refusal: Absent)
-            ExitFailure { code: _, reason: why } =>
-              attempt_system_unit_refuse_request(instance_root: root, entry: entry, body: content, why: why)
+          // P5, THE WORK GATE AT THE START, asked after the claim and the identity check and before anything is
+          // started. The entry is already in the claimed stage, so a withheld request is answered refused and can
+          // never start later. Under Paused only the order's attempt, ordinal 0, with the order unexpired passes.
+          match work_gate_for_instance(instance: instance, work: WorkerUnitStart { node_id: request.node_id as NonEmptyStr, attempt_key: request.attempt_key as NonEmptyStr, ordinal: request.ordinal }) {
+            WorkWithheldBy { withheld } =>
+              attempt_system_unit_refuse_request(instance_root: root, entry: entry, body: content, why: work_withheld_text(w: withheld))
+            WorkPassed =>
+              match attempt_system_unit_cli_start(instance: instance, verb: verb, request: request) {
+                ExitSuccess =>
+                  attempt_system_unit_answer_request(instance_root: root, entry: entry, body: content, answer: AttemptSystemUnitStarted, refusal: Absent)
+                ExitFailure { code: _, reason: why } =>
+                  attempt_system_unit_refuse_request(instance_root: root, entry: entry, body: content, why: why)
+              }
           }
         }
     }
@@ -1300,8 +1310,13 @@ fn attempt_unit_pass_of(outcomes: List<AttemptUnitEntryOutcome>) -> AttemptUnitD
 // A REQUEST THE SLICE'S BYTE BOUND CANNOT ADMIT YET WAITS UNCLAIMED in requests/: not a failure, not unmovable, not
 // retired, never launched (gunbc.roadmap.attempt_worker_byte_admission). Only a bound that says Waits defers; an
 // unreadable in-flight cap falls through to the claim, where attempt_system_unit_cli_start refuses it fail-closed.
+//
+// P4: UNDER THE HOLD NOTHING WAITS. A paused instance never defers: every request is claimed and reaches the gate
+// at P5, so one that does not fit is refused then, not started later when memory frees with nobody deciding.
 fn attempt_unit_entry_outcome(instance_root: String, instance: HostDashboardInstance?, entry: String) -> AttemptUnitEntryOutcome {
-  if attempt_system_unit_byte_bound_waits(instance: instance) {
+  if attempt_system_unit_instance_is_paused(instance: instance) {
+    attempt_unit_entry_outcome_claimed(instance_root: instance_root, instance: instance, entry: entry)
+  } else if attempt_system_unit_byte_bound_waits(instance: instance) {
     attempt_system_unit_defer_entry(instance_root: instance_root, entry: entry)
   } else {
     attempt_unit_entry_outcome_claimed(instance_root: instance_root, instance: instance, entry: entry)
@@ -1371,9 +1386,25 @@ fn attempt_unit_entry_outcome_claimed(instance_root: String, instance: HostDashb
   }
 }
 
+// THE HOLD AS ROOT READS IT: the instance's compiled spawn mode. An instance root that names no declared instance
+// is not paused here; its requests are refused by name at the claim (attempt_system_unit_handle_claimed).
+fn attempt_system_unit_instance_is_paused(instance: HostDashboardInstance?) -> Bool {
+  match instance {
+    Absent => false
+    Present { value: inst } =>
+      match inst.belt_spawn_mode {
+        Paused => true
+        ManualReady => false
+        AutomaticReady => false
+      }
+  }
+}
+
+// P4, BEFORE THE REQUEUE: under the hold a deferred request stays in its unwatched parked stage. Moving it back to the
+// watched stage would put it in front of the gate as if newly asked; it waits for a separate reviewed disposition.
 fn attempt_system_unit_drain_pass(instance_root: String) -> AttemptUnitDrainPass {
   let instance = attempt_system_unit_instance_for_root(instance_root: instance_root)
-  let still_deferred = attempt_system_unit_requeue_deferred(instance_root: instance_root)
+  let still_deferred = if attempt_system_unit_instance_is_paused(instance: instance) { [] as List<AttemptUnitEntryOutcome> } else { attempt_system_unit_requeue_deferred(instance_root: instance_root) }
   match attempt_system_unit_list_request_entries(instance_root: instance_root) {
     AttemptSystemUnitRequestListRefused { reason } =>
       attempt_unit_pass_of(outcomes: [AttemptUnitEntryUnmovable { entry: "requests", step: SpoolStallListRequests, cause: reason }])

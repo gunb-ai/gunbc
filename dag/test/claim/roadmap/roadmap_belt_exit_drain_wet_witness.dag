@@ -11,7 +11,7 @@ import gunbc.roadmap.roadmap_attempt_exit_spool {
 import gunbc.roadmap.roadmap_belt_obligation { BeltObligationEnqueue, BeltObligationStarted, BeltObligationHeld, belt_instance_obligation_unit_name, LaunchObligation }
 import gunbc.roadmap.spool_stall { SpoolStallStep, SpoolStallMove, SpoolStallClaim, SpoolStallListRequests, spool_stall_step_text, spool_stall_step_of_text, SpoolStallRead, spool_stall_read_at, SpoolStallNone, SpoolStallHeld, spool_stall_record_at, SpoolStallEntry, SpoolStallUnreadable }
 import gunbc.roadmap.roadmap_belt_actuate {
-  belt_exit_drain_at, belt_exit_drain_moving_at, belt_exit_entry_move_at, BeltExitDrain, BeltExitDrained, BeltExitDrainRefused, BeltExitEntryHanded, BeltExitEntryRefused, BeltExitEntryUnmovable, BeltExitEntryClaimed, belt_exit_drain_failures,
+  belt_exit_drain_at, belt_exit_drain_moving_at, belt_exit_entry_move_at, BeltExitDrain, BeltExitDrained, BeltExitDrainRefused, BeltExitEntryHanded, BeltExitEntryRefused, BeltExitEntryUnmovable, BeltExitEntryClaimed, BeltExitEntryWithheld, belt_exit_drain_failures,
   belt_exit_stall_failures, belt_exit_stall_release_at, belt_exit_stall_analyze_at, BeltExitStallObserved, BeltExitStallUnobserved, BeltExitStallReleased, BeltExitStallStillUnmovable, BeltExitStallNotHeld,
   belt_exit_stall_clear_target, belt_exit_stall_clear_admission, belt_exit_stall_clear_at, BeltExitClearTarget, BeltExitClearAdmission, BeltExitClearTargeted, BeltExitClearTargetRefused, BeltExitClearAdmitted, BeltExitClearRefused, BeltExitCleared, BeltExitClearFailed, BeltExitClearOutcome, belt_exit_stall_whoami,
   belt_exit_entries_settle_at, belt_exit_entries_claim_at, BeltExitClaimed, BeltExitClaimRefused, belt_exec, ExecOk, ExecFailed, ExecRefused,
@@ -22,6 +22,7 @@ import gunbc.roadmap.roadmap_dispatch_actuator {
 import gunbc.roadmap.roadmap_dashboard_instance { srv1_lab_dashboard_instance }
 import gunbc.worker_lifecycle { WorkerProcessExited }
 import gunbc.systemd_unit_names { belt_attempt_obligation_unit_name }
+import gunbc.roadmap.roadmap_spawn_mode { WorkGateVerdict, WorkPassed, WorkWithheldBy, WorkWithheld, AutomaticAttemptWork, WithheldByMode, Paused }
 
 // THE EXIT DRAIN AND THE COLLECTED-WORKER READ, RUN OVER A REAL SPOOL. Each control makes a spool under
 // a fresh temp directory with the deployment's stage layout (gunbc.host.host_layout), writes exit records
@@ -30,11 +31,11 @@ import gunbc.systemd_unit_names { belt_attempt_obligation_unit_name }
 // decodes and every move are the real ones; only starting a unit in a user manager is supplied, by a
 // hand-off that answers Started and names the unit it would have started. Enrolled on the required
 // floor's local-repo wet lane with the temp-directory write named in gunbc.ci.ci_layer_roots.
-import gunbc.spool_queue { SpoolAttemptExit, SpoolRole, RolePending, RoleHandedOff, RoleClaimed, RoleDone, RoleRefused, SpoolListed, SpoolListingUnreadable, spool_open, spool_role_path, spool_queue_list, SpoolKind }
+import gunbc.spool_queue { SpoolAttemptExit, SpoolRole, RolePending, RoleHandedOff, RoleClaimed, RoleDone, RoleRefused, RoleWithheld, SpoolListed, SpoolListingUnreadable, spool_open, spool_role_path, spool_queue_list, SpoolKind }
 
 fn fresh_spool(tag: String) -> String {
   let root = shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_exit_spool_", tag, ".XXXXXX"], "")).path
-  let made = belt_exec(cmd: host_exec_argv(program: "mkdir", args: ["-p", spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RolePending), spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RoleHandedOff), spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RoleClaimed), spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RoleDone), spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RoleRefused)]), workdir: "/")
+  let made = belt_exec(cmd: host_exec_argv(program: "mkdir", args: ["-p", spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RolePending), spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RoleHandedOff), spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RoleClaimed), spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RoleDone), spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RoleRefused), spool_witness_dir(kind: SpoolAttemptExit, instance_root: root, role: RoleWithheld)]), workdir: "/")
   root
 }
 
@@ -92,6 +93,32 @@ fn sweep_started_for_attempt(drained: BeltExitDrain) -> Bool {
   }
 }
 
+fn passed() -> WorkGateVerdict {
+  WorkPassed
+}
+
+// The gate's answer on a paused instance for the attempt work a record would start: a supplied value; the
+// decision itself is witnessed over its own inputs in test.claim.roadmap.roadmap_work_gate_witness.
+fn paused(node_id: String, attempt_key: String) -> WorkGateVerdict {
+  WorkWithheldBy { withheld: WorkWithheld { work: AutomaticAttemptWork { node_id: node_id as NonEmptyStr, attempt_key: attempt_key as NonEmptyStr }, cause: WithheldByMode { mode: Paused } } }
+}
+
+fn withheld_entries(drained: BeltExitDrain) -> List<String> {
+  match drained {
+    BeltExitDrained { entries, launch: _ } => entries |> flat_map(e => match e { BeltExitEntryWithheld { entry, reason: _ } => [entry] _ => [] as List<String> })
+    BeltExitDrainRefused { reason: _ } => ["<refused>"]
+  }
+}
+
+fn drained_nothing_else(drained: BeltExitDrain) -> Bool {
+  match drained {
+    BeltExitDrained { entries, launch } =>
+      (match launch { Absent => true _ => false })
+        && !any(entries, e => match e { BeltExitEntryWithheld { entry: _, reason: _ } => false _ => true })
+    BeltExitDrainRefused { reason: _ } => false
+  }
+}
+
 fn gone() -> AttemptUnitObservation {
   AttemptUnitAbsent
 }
@@ -116,7 +143,7 @@ data reviewer_exit: String = "wet-node+feedfacefeedface+review.conformance-leasi
 test fn a_recorded_worker_exit_is_handed_to_its_attempt_and_leaves_the_inbox() -> Bool {
   let root = fresh_spool(tag: "worker")
   let wrote = record(root: root, name: worker_exit)
-  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone())
+  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let handed_to_attempt = match drained {
     BeltExitDrained { entries, launch } =>
       count(entries) == 2
@@ -137,7 +164,7 @@ test fn a_recorded_worker_exit_is_handed_to_its_attempt_and_leaves_the_inbox() -
 test fn a_reviewer_exit_queues_no_launch_and_a_malformed_entry_is_refused() -> Bool {
   let root = fresh_spool(tag: "reviewer")
   let wrote = record(root: root, name: reviewer_exit) && record(root: root, name: "not-a-record")
-  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone())
+  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let shape = match drained {
     BeltExitDrained { entries, launch } =>
       (match launch { Absent => true _ => false })
@@ -155,7 +182,7 @@ test fn a_reviewer_exit_queues_no_launch_and_a_malformed_entry_is_refused() -> B
 test fn a_collected_workers_exit_is_read_from_the_spool_alone() -> Bool {
   let root = fresh_spool(tag: "collected")
   let wrote = record(root: root, name: worker_exit)
-  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone())
+  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let unsettled = belt_exit_entries_settle_at(root: root, claimed: claimed_of(root: root))
   let unit = "gunbc-attempt-wet-node-feedfacefeedface.service" as NonEmptyStr
   let verdict = worker_process_from_attempt_unit(
@@ -178,10 +205,10 @@ test fn a_collected_workers_exit_is_read_from_the_spool_alone() -> Bool {
 test fn an_exit_after_the_final_observation_stays_queued_until_a_later_runs_claim_settles_it() -> Bool {
   let root = fresh_spool(tag: "cut-a")
   let first = record(root: root, name: worker_exit)
-  let d1 = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone())
+  let d1 = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let claim = claimed_of(root: root)
   let second = record(root: root, name: reviewer_exit)
-  let d2 = belt_exit_drain_at(root: root, enqueue: (n, k) => held(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => live())
+  let d2 = belt_exit_drain_at(root: root, enqueue: (n, k) => held(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => live(), attempt_gate: (n, k) => passed())
   let unsettled = belt_exit_entries_settle_at(root: root, claimed: claim)
   let after_first_run = claim == [worker_exit]
     && names_at(root: root, stage: RoleDone) == [worker_exit]
@@ -200,12 +227,12 @@ test fn an_exit_after_the_final_observation_stays_queued_until_a_later_runs_clai
 test fn an_exit_after_settlement_is_swept_to_a_new_run_once_the_unit_is_gone() -> Bool {
   let root = fresh_spool(tag: "cut-b")
   let first = record(root: root, name: worker_exit)
-  let d1 = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone())
+  let d1 = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let unsettled = belt_exit_entries_settle_at(root: root, claimed: claimed_of(root: root))
   let late = record(root: root, name: reviewer_exit)
-  let while_held = belt_exit_drain_at(root: root, enqueue: (n, k) => held(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone())
+  let while_held = belt_exit_drain_at(root: root, enqueue: (n, k) => held(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let still_queued = names_at(root: root, stage: RoleHandedOff) == [reviewer_exit] && !(names_at(root: root, stage: RoleDone) == [worker_exit, reviewer_exit])
-  let unit_gone = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone())
+  let unit_gone = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let new_run_claim = claimed_of(root: root)
   let settled = belt_exit_entries_settle_at(root: root, claimed: new_run_claim)
   first && late && count(unsettled) == 0 && still_queued && sweep_started_for_attempt(drained: unit_gone)
@@ -219,8 +246,8 @@ test fn an_exit_after_settlement_is_swept_to_a_new_run_once_the_unit_is_gone() -
 test fn a_queued_exit_needs_no_new_event_to_reach_done_under_a_runs_claim() -> Bool {
   let root = fresh_spool(tag: "cut-c")
   let first = record(root: root, name: worker_exit)
-  let handed_once = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone())
-  let sweep_only = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone())
+  let handed_once = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let sweep_only = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let adopted = claimed_of(root: root)
   let settled = belt_exit_entries_settle_at(root: root, claimed: adopted)
   first && sweep_started_for_attempt(drained: sweep_only) && adopted == [worker_exit]
@@ -234,11 +261,11 @@ test fn a_queued_exit_needs_no_new_event_to_reach_done_under_a_runs_claim() -> B
 test fn a_lone_orphaned_claim_is_recovered_by_the_drain_alone() -> Bool {
   let root = fresh_spool(tag: "orphan-a")
   let first = record(root: root, name: worker_exit)
-  let handed_once = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone())
+  let handed_once = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let dead_run_claim = claimed_of(root: root)
   let planted = plant_previous_boot(root: root, name: worker_exit)
   let stranded = names_at(root: root, stage: RoleClaimed) == [worker_exit] && count(names_at(root: root, stage: RolePending)) == 0 && count(names_at(root: root, stage: RoleHandedOff)) == 0
-  let boot = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone())
+  let boot = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let adopted = claimed_of(root: root)
   let settled = belt_exit_entries_settle_at(root: root, claimed: adopted)
   first && planted && dead_run_claim == [worker_exit] && stranded && sweep_started_for_attempt(drained: boot) && adopted == [worker_exit]
@@ -249,9 +276,9 @@ test fn a_lone_orphaned_claim_is_recovered_by_the_drain_alone() -> Bool {
 test fn a_claim_held_by_a_live_unit_is_not_reclaimed() -> Bool {
   let root = fresh_spool(tag: "orphan-live")
   let first = record(root: root, name: worker_exit)
-  let handed_once = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone())
+  let handed_once = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let claimed = claimed_of(root: root)
-  let again = belt_exit_drain_at(root: root, enqueue: (n, k) => held(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => live())
+  let again = belt_exit_drain_at(root: root, enqueue: (n, k) => held(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => live(), attempt_gate: (n, k) => passed())
   first && claimed == [worker_exit] && names_at(root: root, stage: RoleClaimed) == [worker_exit] && count(names_at(root: root, stage: RoleHandedOff)) == 0
 }
 
@@ -270,13 +297,13 @@ test fn a_claimant_killed_at_its_run_bound_is_rescued_by_its_stop_hook_entry() -
     AttemptExitHookRefused { reason: _ } => false
   }
   let first = record(root: root, name: worker_exit)
-  let handed_once = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone())
+  let handed_once = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let dead_run_claim = claimed_of(root: root)
   let planted = plant_previous_boot(root: root, name: worker_exit)
   let hook = record(root: root, name: obligation_exit)
-  let while_stopping = belt_exit_drain_at(root: root, enqueue: (n, k) => held(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => live())
+  let while_stopping = belt_exit_drain_at(root: root, enqueue: (n, k) => held(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => live(), attempt_gate: (n, k) => passed())
   let kept = names_at(root: root, stage: RolePending) == [obligation_exit] && names_at(root: root, stage: RoleClaimed) == [worker_exit]
-  let after_exit = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone())
+  let after_exit = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let adopted = claimed_of(root: root)
   let settled = belt_exit_entries_settle_at(root: root, claimed: adopted)
   hook_renders && first && planted && hook && dead_run_claim == [worker_exit] && kept && sweep_started_for_attempt(drained: after_exit) && adopted == [worker_exit]
@@ -289,7 +316,7 @@ test fn a_claimant_killed_at_its_run_bound_is_rescued_by_its_stop_hook_entry() -
 test fn a_settled_runs_hook_entry_is_consumed_and_starts_nothing() -> Bool {
   let root = fresh_spool(tag: "orphan-settled")
   let hook = record(root: root, name: settled_obligation_exit)
-  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone())
+  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let quiet = match drained {
     BeltExitDrained { entries, launch } => count(entries) == 0 && launch == none
     BeltExitDrainRefused { reason: _ } => false
@@ -302,7 +329,7 @@ test fn a_settled_runs_hook_entry_is_consumed_and_starts_nothing() -> Bool {
 test fn a_killed_obligations_consumed_exit_owes_the_launch() -> Bool {
   let root = fresh_spool(tag: "orphan-killed")
   let hook = record(root: root, name: obligation_exit)
-  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone())
+  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
   let owed = match drained {
     BeltExitDrained { entries, launch } => count(entries) == 1 && launch != none
     BeltExitDrainRefused { reason: _ } => false
@@ -336,6 +363,7 @@ fn unmovable_pass(root: String) -> BeltExitDrain {
     enqueue: (n, k) => counting_enqueue(root: root, node_id: n, attempt_key: k),
     launch: fn() { counting_launch(root: root) },
     observe: (n, k) => gone(),
+    attempt_gate: (n, k) => passed(),
     move: (r, e, from, to) => refusing_move_of(entry: worker_exit, root: r, name: e, from: from, to: to),
   )
 }
@@ -408,6 +436,7 @@ test fn a_pass_that_claimed_something_or_nothing_unmovable_records_no_stall() ->
     enqueue: (n, k) => counting_enqueue(root: clean_root, node_id: n, attempt_key: k),
     launch: fn() { counting_launch(root: clean_root) },
     observe: (n, k) => gone(),
+    attempt_gate: (n, k) => passed(),
     move: (r, e, from, to) => belt_exit_entry_move_at(root: r, entry: e, from: from, to: to),
   )
   wrote && clean_wrote
@@ -585,4 +614,65 @@ fn spool_witness_dir(kind: SpoolKind, instance_root: String, role: SpoolRole) ->
     Present { value: d } => d
     Absent => "<the spool declares no directory for this role>"
   }
+}
+
+// UNDER THE HOLD THE DRAIN STARTS NOTHING AND RECORDS EVERYTHING. A worker's and a reviewer's exit in the inbox both
+// leave it -- the watched stage empties, so the path unit does not re-fire -- for the unwatched `withheld` stage:
+// no hand-off (the enqueue would answer Started if asked), no launch, nothing in `done`, nothing in `queued`.
+test fn a_withheld_drain_moves_the_inbox_to_withheld_and_starts_nothing() -> Bool {
+  let root = fresh_spool(tag: "withheld_inbox")
+  let wrote = record(root: root, name: worker_exit) && record(root: root, name: reviewer_exit)
+  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => paused(node_id: n, attempt_key: k))
+  wrote
+    && count(withheld_entries(drained: drained)) == 2
+    && drained_nothing_else(drained: drained)
+    && count(names_at(root: root, stage: RolePending)) == 0
+    && count(names_at(root: root, stage: RoleHandedOff)) == 0
+    && count(names_at(root: root, stage: RoleDone)) == 0
+    && count(names_at(root: root, stage: RoleWithheld)) == 2
+}
+
+// AN OLD `queued` RECORD IS WITHHELD BY THE SWEEP, not handed: a record the passing drain claimed and could not
+// hand (its unit held) is found in `queued` by the next, paused, pass and leaves it for `withheld`.
+test fn a_withheld_sweep_moves_an_old_queued_record_to_withheld() -> Bool {
+  let root = fresh_spool(tag: "withheld_queued")
+  let wrote = record(root: root, name: reviewer_exit)
+  let first = belt_exit_drain_at(root: root, enqueue: (n, k) => held(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let was_queued = names_at(root: root, stage: RoleHandedOff) == [reviewer_exit]
+  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => paused(node_id: n, attempt_key: k))
+  wrote && was_queued
+    && withheld_entries(drained: drained) == [reviewer_exit]
+    && drained_nothing_else(drained: drained)
+    && count(names_at(root: root, stage: RoleHandedOff)) == 0
+    && names_at(root: root, stage: RoleWithheld) == [reviewer_exit]
+}
+
+// AN ORPHANED CLAIM IS WITHHELD, NEVER REQUEUED. The planted previous-boot claim that the passing drain returns to
+// the inbox is moved by the paused drain to `withheld`: the inbox stays empty, so no new run adopts it.
+test fn a_withheld_drain_moves_an_orphaned_claim_to_withheld_not_the_inbox() -> Bool {
+  let root = fresh_spool(tag: "withheld_running")
+  let wrote = record(root: root, name: worker_exit)
+  let handed_once = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let dead_run_claim = claimed_of(root: root)
+  let planted = plant_previous_boot(root: root, name: worker_exit)
+  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => paused(node_id: n, attempt_key: k))
+  wrote && dead_run_claim == [worker_exit] && planted
+    && withheld_entries(drained: drained) == [worker_exit]
+    && drained_nothing_else(drained: drained)
+    && count(names_at(root: root, stage: RoleClaimed)) == 0
+    && count(names_at(root: root, stage: RolePending)) == 0
+    && names_at(root: root, stage: RoleWithheld) == [worker_exit]
+}
+
+// A LIVE CLAIMANT KEEPS ITS CLAIM UNDER THE HOLD: the paused drain withholds only what no live unit owns.
+test fn a_withheld_drain_leaves_a_live_claim_where_it_is() -> Bool {
+  let root = fresh_spool(tag: "withheld_live")
+  let wrote = record(root: root, name: worker_exit)
+  let handed_once = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => gone(), attempt_gate: (n, k) => passed())
+  let claim = claimed_of(root: root)
+  let drained = belt_exit_drain_at(root: root, enqueue: (n, k) => handed(node_id: n, attempt_key: k), launch: fn() { launched() }, observe: (n, k) => live(), attempt_gate: (n, k) => paused(node_id: n, attempt_key: k))
+  wrote && claim == [worker_exit]
+    && count(withheld_entries(drained: drained)) == 0
+    && names_at(root: root, stage: RoleClaimed) == [worker_exit]
+    && count(names_at(root: root, stage: RoleWithheld)) == 0
 }

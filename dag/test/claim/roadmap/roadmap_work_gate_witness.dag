@@ -1,0 +1,204 @@
+module test.claim.roadmap.roadmap_work_gate_witness
+
+import std.types { String, Bool, Int, List, NonEmptyStr }
+import extdeps.time.rfc3339 { Rfc3339Timestamp }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_spawn_mode {
+  SpawnMode, Paused, ManualReady, AutomaticReady,
+  LaunchCause, Operator, Timer, OperatorOrder,
+  WorkStart, LaunchPass, Launch, AutomaticAttemptWork, OperatorStep, InstanceWork, Discovery, PublicationAnswerDrain, WorkerUnitStart, PublicationRequest,
+  StepCapture,
+  WorkGateStanding, WorkGateVerdict, WorkPassed, WorkWithheldBy, WorkWithheldCause,
+  WithheldByMode, WithheldOrderRefused, WithheldNotTheOrdersAttempt, WithheldNotTheFirstUnit, WithheldOrderExpired,
+  work_gate, work_gate_consultation, WorkGateConsultation, ConsultsNoOrder, ConsultsOrderAtClock, ConsultsOrderAndFirstAttempt,
+}
+import gunbc.roadmap.roadmap_operator_order {
+  OperatorOrderRow, OperatorOrderEvidence, GateClockRead, GateClockUnreadable, GateClockNotRead,
+  FirstAttemptStanding, FirstAttemptUnminted, FirstAttemptOrdered, FirstAttemptUnordered, FirstAttemptNotObserved,
+  OperatorOrderRefusal, OrderAbsent, OrderRowDuplicated, OrderAmbiguous, OrderForOtherInstance, OrderForOtherNode, OrderNotAuthorized, OrderClockUnreadable, OrderFirstAttemptNotOrdered,
+  operator_order_attempt_key,
+}
+import test.claim.roadmap.roadmap_launch_admission_fixture { launch_fixture_order, launch_fixture_instance_id, launch_fixture_clock_at }
+
+// THE WORK GATE, DECIDED OVER SUPPLIED STANDINGS (gunbc.roadmap.roadmap_spawn_mode work_gate). Every claim here is
+// the pure decision: the orders, the clock and the node's first-attempt standing are supplied values, so no claim
+// reads a host, a store or the compiled order rows. Each refusal claim is paired with a passing control over the
+// same input but for the one fact the refusal is about.
+
+data gate_node: String = "gate-node"
+data gate_order: String = "order-1"
+
+fn gate_order_key() -> NonEmptyStr {
+  operator_order_attempt_key(node_id: gate_node as NonEmptyStr as RoadmapNodeId) as NonEmptyStr
+}
+
+fn gate_orders(orders: List<OperatorOrderRow>) -> OperatorOrderEvidence {
+  OperatorOrderEvidence { orders: orders, clock: GateClockRead { at: launch_fixture_clock_at as NonEmptyStr as Rfc3339Timestamp } }
+}
+
+fn unexpired_order() -> OperatorOrderRow {
+  launch_fixture_order(order_id: gate_order, instance_id: launch_fixture_instance_id() as String, node_id: gate_node, expires_at: "2026-12-03T00:00:00Z")
+}
+
+fn expired_order() -> OperatorOrderRow {
+  launch_fixture_order(order_id: gate_order, instance_id: launch_fixture_instance_id() as String, node_id: gate_node, expires_at: "2026-12-02T06:00:00Z")
+}
+
+fn standing(orders: List<OperatorOrderRow>, first: FirstAttemptStanding) -> WorkGateStanding {
+  WorkGateStanding { instance_id: launch_fixture_instance_id(), orders: gate_orders(orders: orders), first_attempt: first }
+}
+
+fn ordered() -> FirstAttemptStanding {
+  FirstAttemptOrdered { order_id: gate_order as NonEmptyStr }
+}
+
+fn passed(v: WorkGateVerdict) -> Bool {
+  match v {
+    WorkPassed => true
+    WorkWithheldBy { withheld: _ } => false
+  }
+}
+
+fn withheld_by_mode(v: WorkGateVerdict) -> Bool {
+  match v {
+    WorkWithheldBy { withheld } => match withheld.cause { WithheldByMode { mode: Paused } => true _ => false }
+    WorkPassed => false
+  }
+}
+
+fn order_refused(v: WorkGateVerdict, pick: fn(OperatorOrderRefusal) -> Bool) -> Bool {
+  match v {
+    WorkWithheldBy { withheld } => match withheld.cause { WithheldOrderRefused { refusal } => pick(refusal) _ => false }
+    WorkPassed => false
+  }
+}
+
+fn order_launch() -> WorkStart {
+  Launch { node_id: gate_node as NonEmptyStr as RoadmapNodeId, cause: OperatorOrder { order_id: gate_order as NonEmptyStr } }
+}
+
+fn step(attempt_key: NonEmptyStr) -> WorkStart {
+  OperatorStep { node_id: gate_node as NonEmptyStr, attempt_key: attempt_key, step: StepCapture, expected_head: "0123456789abcdef0123456789abcdef01234567" as NonEmptyStr }
+}
+
+fn unit(attempt_key: NonEmptyStr, ordinal: Int) -> WorkStart {
+  WorkerUnitStart { node_id: gate_node as NonEmptyStr, attempt_key: attempt_key, ordinal: ordinal }
+}
+
+fn publication(attempt_key: NonEmptyStr) -> WorkStart {
+  PublicationRequest { node_id: gate_node as NonEmptyStr, attempt_key: attempt_key }
+}
+
+// PAUSED WITHHOLDS ALL AUTOMATIC WORK BY MODE, even with a valid order on the instance; the same work passes on a
+// ManualReady instance (the control), so the refusal is the mode's and nothing else's.
+test fn a_paused_instance_withholds_all_automatic_work_by_mode() -> Bool {
+  let s = standing(orders: [unexpired_order()], first: FirstAttemptNotObserved)
+  let works = [
+    LaunchPass,
+    Launch { node_id: gate_node as NonEmptyStr as RoadmapNodeId, cause: Operator },
+    Launch { node_id: gate_node as NonEmptyStr as RoadmapNodeId, cause: Timer },
+    AutomaticAttemptWork { node_id: gate_node as NonEmptyStr, attempt_key: gate_order_key() },
+    InstanceWork { kind: "metering" as NonEmptyStr },
+    Discovery,
+    PublicationAnswerDrain,
+  ]
+  all(works, w => withheld_by_mode(v: work_gate(mode: Paused, work: w, standing: s)))
+    && all(works |> filter(w => match w { Launch { node_id: _, cause: Timer } => false _ => true }), w => passed(v: work_gate(mode: ManualReady, work: w, standing: s)))
+    && passed(v: work_gate(mode: AutomaticReady, work: Launch { node_id: gate_node as NonEmptyStr as RoadmapNodeId, cause: Timer }, standing: s))
+    && !passed(v: work_gate(mode: ManualReady, work: Launch { node_id: gate_node as NonEmptyStr as RoadmapNodeId, cause: Timer }, standing: s))
+}
+
+// THE ORDER LAUNCH passes under Paused only with a valid order for this instance and node.
+test fn an_order_launch_passes_a_paused_instance_only_with_a_valid_order() -> Bool {
+  let honoured = passed(v: work_gate(mode: Paused, work: order_launch(), standing: standing(orders: [unexpired_order()], first: FirstAttemptNotObserved)))
+  let absent = order_refused(v: work_gate(mode: Paused, work: order_launch(), standing: standing(orders: [], first: FirstAttemptNotObserved)), pick: r => match r { OrderAbsent { order_id: _ } => true _ => false })
+  let duplicated = order_refused(v: work_gate(mode: Paused, work: order_launch(), standing: standing(orders: [unexpired_order(), unexpired_order()], first: FirstAttemptNotObserved)), pick: r => match r { OrderRowDuplicated { order_id: _, rows: 2 } => true _ => false })
+  let other_instance = order_refused(v: work_gate(mode: Paused, work: order_launch(), standing: standing(orders: [launch_fixture_order(order_id: gate_order, instance_id: "another-instance", node_id: gate_node, expires_at: "2026-12-03T00:00:00Z")], first: FirstAttemptNotObserved)), pick: r => match r { OrderForOtherInstance { order_id: _, instance_id: _ } => true _ => false })
+  let other_node = order_refused(v: work_gate(mode: Paused, work: order_launch(), standing: standing(orders: [launch_fixture_order(order_id: gate_order, instance_id: launch_fixture_instance_id() as String, node_id: "another-node", expires_at: "2026-12-03T00:00:00Z")], first: FirstAttemptNotObserved)), pick: r => match r { OrderForOtherNode { order_id: _, node_id: _ } => true _ => false })
+  let ambiguous = order_refused(v: work_gate(mode: Paused, work: order_launch(), standing: standing(orders: [unexpired_order(), launch_fixture_order(order_id: "order-2", instance_id: launch_fixture_instance_id() as String, node_id: "another-node", expires_at: "2026-12-03T00:00:00Z")], first: FirstAttemptNotObserved)), pick: r => match r { OrderAmbiguous { instance_id: _, unexpired: 2 } => true _ => false })
+  let expired = order_refused(v: work_gate(mode: Paused, work: order_launch(), standing: standing(orders: [expired_order()], first: FirstAttemptNotObserved)), pick: r => match r { OrderNotAuthorized { order_id: _, cause: _ } => true _ => false })
+  let clockless = order_refused(
+    v: work_gate(mode: Paused, work: order_launch(), standing: WorkGateStanding { instance_id: launch_fixture_instance_id(), orders: OperatorOrderEvidence { orders: [unexpired_order()], clock: GateClockUnreadable { detail: "fixture: no clock" as NonEmptyStr } }, first_attempt: FirstAttemptNotObserved }),
+    pick: r => match r { OrderClockUnreadable { detail: _ } => true _ => false },
+  )
+  let manual_needs_order_too = order_refused(v: work_gate(mode: ManualReady, work: order_launch(), standing: standing(orders: [], first: FirstAttemptNotObserved)), pick: r => match r { OrderAbsent { order_id: _ } => true _ => false })
+  honoured && absent && duplicated && other_instance && other_node && ambiguous && expired && clockless && manual_needs_order_too
+}
+
+// AN OPERATOR STEP under Paused passes only on the attempt the node's first slot names this order for.
+test fn an_operator_step_passes_a_paused_instance_only_on_the_orders_attempt() -> Bool {
+  let honoured = passed(v: work_gate(mode: Paused, work: step(attempt_key: gate_order_key()), standing: standing(orders: [expired_order()], first: ordered())))
+  let other_attempt = match work_gate(mode: Paused, work: step(attempt_key: "deadbeefdeadbeef" as NonEmptyStr), standing: standing(orders: [unexpired_order()], first: ordered())) {
+    WorkWithheldBy { withheld } => match withheld.cause { WithheldNotTheOrdersAttempt { attempt_key: _, order_attempt_key: _ } => true _ => false }
+    WorkPassed => false
+  }
+  let unordered = order_refused(v: work_gate(mode: Paused, work: step(attempt_key: gate_order_key()), standing: standing(orders: [unexpired_order()], first: FirstAttemptUnordered)), pick: r => match r { OrderFirstAttemptNotOrdered { node_id: _, standing: _ } => true _ => false })
+  let unminted = order_refused(v: work_gate(mode: Paused, work: step(attempt_key: gate_order_key()), standing: standing(orders: [unexpired_order()], first: FirstAttemptUnminted)), pick: r => match r { OrderFirstAttemptNotOrdered { node_id: _, standing: _ } => true _ => false })
+  let other_order = order_refused(v: work_gate(mode: Paused, work: step(attempt_key: gate_order_key()), standing: standing(orders: [unexpired_order()], first: FirstAttemptOrdered { order_id: "order-9" as NonEmptyStr })), pick: r => match r { OrderAbsent { order_id: _ } => true _ => false })
+  let manual = passed(v: work_gate(mode: ManualReady, work: step(attempt_key: "deadbeefdeadbeef" as NonEmptyStr), standing: standing(orders: [], first: FirstAttemptNotObserved)))
+  honoured && other_attempt && unordered && unminted && other_order && manual
+}
+
+// THE ORDER'S WORKER UNIT under Paused: its attempt, ordinal 0, the order unexpired at the clock.
+test fn a_worker_unit_starts_a_paused_instance_only_as_the_orders_first_unexpired_unit() -> Bool {
+  let honoured = passed(v: work_gate(mode: Paused, work: unit(attempt_key: gate_order_key(), ordinal: 0), standing: standing(orders: [unexpired_order()], first: ordered())))
+  let resumed = match work_gate(mode: Paused, work: unit(attempt_key: gate_order_key(), ordinal: 1), standing: standing(orders: [unexpired_order()], first: ordered())) {
+    WorkWithheldBy { withheld } => match withheld.cause { WithheldNotTheFirstUnit { ordinal: 1 } => true _ => false }
+    WorkPassed => false
+  }
+  let expired = match work_gate(mode: Paused, work: unit(attempt_key: gate_order_key(), ordinal: 0), standing: standing(orders: [expired_order()], first: ordered())) {
+    WorkWithheldBy { withheld } => match withheld.cause { WithheldOrderExpired { order_id: _ } => true _ => false }
+    WorkPassed => false
+  }
+  let other_attempt = match work_gate(mode: Paused, work: unit(attempt_key: "deadbeefdeadbeef" as NonEmptyStr, ordinal: 0), standing: standing(orders: [unexpired_order()], first: ordered())) {
+    WorkWithheldBy { withheld } => match withheld.cause { WithheldNotTheOrdersAttempt { attempt_key: _, order_attempt_key: _ } => true _ => false }
+    WorkPassed => false
+  }
+  let unordered = order_refused(v: work_gate(mode: Paused, work: unit(attempt_key: gate_order_key(), ordinal: 0), standing: standing(orders: [unexpired_order()], first: FirstAttemptUnordered)), pick: r => match r { OrderFirstAttemptNotOrdered { node_id: _, standing: _ } => true _ => false })
+  let manual = passed(v: work_gate(mode: ManualReady, work: unit(attempt_key: "deadbeefdeadbeef" as NonEmptyStr, ordinal: 3), standing: standing(orders: [], first: FirstAttemptNotObserved)))
+  honoured && resumed && expired && other_attempt && unordered && manual
+}
+
+// THE ORDER'S ONE PUBLICATION under Paused: only the order's attempt is asked for.
+test fn a_publication_request_passes_a_paused_instance_only_for_the_orders_attempt() -> Bool {
+  let honoured = passed(v: work_gate(mode: Paused, work: publication(attempt_key: gate_order_key()), standing: standing(orders: [unexpired_order()], first: ordered())))
+  let other_attempt = match work_gate(mode: Paused, work: publication(attempt_key: "deadbeefdeadbeef" as NonEmptyStr), standing: standing(orders: [unexpired_order()], first: ordered())) {
+    WorkWithheldBy { withheld } => match withheld.cause { WithheldNotTheOrdersAttempt { attempt_key: _, order_attempt_key: _ } => true _ => false }
+    WorkPassed => false
+  }
+  let unordered = order_refused(v: work_gate(mode: Paused, work: publication(attempt_key: gate_order_key()), standing: standing(orders: [unexpired_order()], first: FirstAttemptUnordered)), pick: r => match r { OrderFirstAttemptNotOrdered { node_id: _, standing: _ } => true _ => false })
+  honoured && other_attempt && unordered
+}
+
+// WHAT THE GATE CONSULTS (work_gate_consultation): the readers read the clock and the first attempt slot only
+// where it says so. An order's launch consults the order at the clock in every mode; an order's attempt work
+// consults the order and the first attempt only on a Paused instance; nothing else consults an order.
+fn consults_nothing(c: WorkGateConsultation) -> Bool {
+  match c { ConsultsNoOrder => true _ => false }
+}
+
+test fn the_gate_consults_a_clock_and_a_slot_only_where_it_decides_over_an_order() -> Bool {
+  let order_launch_clock = match work_gate_consultation(mode: AutomaticReady, work: order_launch()) { ConsultsOrderAtClock => true _ => false }
+  let paused_step_slot = match work_gate_consultation(mode: Paused, work: step(attempt_key: gate_order_key())) { ConsultsOrderAndFirstAttempt { node_id } => (node_id as String) == gate_node _ => false }
+  let manual_step = consults_nothing(c: work_gate_consultation(mode: ManualReady, work: step(attempt_key: gate_order_key())))
+  let paused_discovery = consults_nothing(c: work_gate_consultation(mode: Paused, work: Discovery))
+  let timer_launch = consults_nothing(c: work_gate_consultation(mode: Paused, work: Launch { node_id: gate_node as NonEmptyStr as RoadmapNodeId, cause: Timer }))
+  order_launch_clock && paused_step_slot && manual_step && paused_discovery && timer_launch
+}
+
+// A CLOCK THAT WAS NOT READ decides nothing that needs time: an order launch and an order's attempt work refuse
+// on it, while a start that consults no order decides exactly as it would with a clock.
+test fn a_clock_that_was_not_read_refuses_every_order_decision() -> Bool {
+  let unread = OperatorOrderEvidence { orders: [unexpired_order()], clock: GateClockNotRead }
+  let launch_refused = order_refused(
+    v: work_gate(mode: Paused, work: order_launch(), standing: WorkGateStanding { instance_id: launch_fixture_instance_id(), orders: unread, first_attempt: FirstAttemptNotObserved }),
+    pick: r => match r { OrderClockUnreadable { detail: _ } => true _ => false },
+  )
+  let unit_refused = order_refused(
+    v: work_gate(mode: Paused, work: WorkerUnitStart { node_id: gate_node as NonEmptyStr, attempt_key: gate_order_key(), ordinal: 0 }, standing: WorkGateStanding { instance_id: launch_fixture_instance_id(), orders: unread, first_attempt: ordered() }),
+    pick: r => match r { OrderClockUnreadable { detail: _ } => true _ => false },
+  )
+  let unit_control = passed(v: work_gate(mode: Paused, work: WorkerUnitStart { node_id: gate_node as NonEmptyStr, attempt_key: gate_order_key(), ordinal: 0 }, standing: standing(orders: [unexpired_order()], first: ordered())))
+  let ordinary = passed(v: work_gate(mode: AutomaticReady, work: Discovery, standing: WorkGateStanding { instance_id: launch_fixture_instance_id(), orders: unread, first_attempt: FirstAttemptNotObserved }))
+  launch_refused && unit_refused && unit_control && ordinary
+}

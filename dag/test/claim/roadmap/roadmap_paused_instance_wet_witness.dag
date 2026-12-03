@@ -1,0 +1,446 @@
+module test.claim.roadmap.roadmap_paused_instance_wet_witness
+
+// A PAUSED INSTANCE WITHHOLDS ALL WORK EXCEPT ONE REVIEWED OPERATOR ORDER AND OPERATOR-STARTED STEPS, at
+// each real entry: the obligation enqueue (G2), discovery (G3d), the launch tick (G3c), a direct step's
+// admission (G4), the order's first-attempt mint (P2), the order dispatch, the root's start of a claimed
+// worker-unit request (P5) and the read-only policy report. Every instance here is a temporary one rooted
+// in a fresh directory; no claim reads a live host's identity, units, stores or plan.
+//
+// Each refusal asserts the gate's own words ("withheld: ..."), so removing the check makes the entry fall
+// through to its next read and answer something else -- the claim goes red. Where the next step after a
+// removed check would reach the user manager, the red run is made with no user bus, so nothing can start.
+
+import std.logic { Bool }
+import std.types { String, NonEmptyStr, FilePath, List, Int }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.measure { kibibyte }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.languages.json.emit { serialize_json }
+import gunbc.deployment_risk { deployment_id, DeploymentId }
+import gunbc.host.host_layout { srv1_host_layout, attempt_unit_spool_answer_dir }
+import gunbc.roadmap.roadmap_dashboard_instance {
+  HostDashboardInstance, isolated_dashboard_instance_admitting, DashboardActuating, DashboardGitBundle,
+  dashboard_instance_child, dashboard_inbox_under, fleet_admitted_revision_source, WorkerIsServiceUser,
+  dashboard_home_provision_parent_root, belt_max_concurrent_default, dispatch_worker_memory_ceiling,
+}
+import gunbc.roadmap.roadmap_spawn_mode {
+  SpawnMode, Paused, ManualReady, AutomaticReady, StepVerify, StepCapture,
+  WorkStart, OperatorStep, AutomaticAttemptWork, WorkGateStanding, WorkGateVerdict, WorkPassed, WorkWithheldBy, work_gate,
+}
+import extdeps.time.rfc3339 { Rfc3339Timestamp }
+import test.claim.roadmap.roadmap_launch_admission_fixture { launch_fixture_order, launch_fixture_clock_at }
+import gunbc.roadmap.roadmap_attempt_exit_spool {
+  attempt_exit_stage_listings, attempt_exit_worker_record_matching,
+  AttemptExitRecordObservation, AttemptExitRecordFound, AttemptExitRecordNone, AttemptExitRecordUnreadable, AttemptExitRecordWriterUnsubstituted,
+}
+import gunbc.roadmap.roadmap_session_placement { session_unit_wire, session_worker_unit_lifecycle_with_standing, SessionHolderEvidenceRefused }
+import gunbc.roadmap.roadmap_dispatch_actuator { AttemptUnitAbsent }
+import gunbc.compute.attempt_lifecycle { unit_lifecycle_ended }
+import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeIdentity, RoadmapNodeId, Dispatchable, PrsMerged }
+import gunbc.roadmap.roadmap_status { DerivableLine }
+import gunbc.roadmap.roadmap_execution_contract { gunbc_claim_execution_contract }
+import gunbc.roadmap.roadmap_attempt_continuation { ContinuationPlan, StartInitial, NextAttempt }
+import gunbc.roadmap.roadmap_attempt_key { dispatch_attempt_key }
+import gunbc.roadmap.roadmap_attempt_identity_store_root {
+  attempt_identity_slots_path, attempt_identity_store, AttemptIdentityStoreReady, AttemptIdentityStoreUnready,
+  attempt_identity_slot_key, attempt_identity_first_standing_for_instance,
+}
+import gunbc.roadmap.roadmap_operator_order {
+  FirstAttemptStanding, FirstAttemptOrdered, FirstAttemptUnminted, FirstAttemptNotObserved,
+  OperatorOrderEvidence, GateClockRead, GateClockNotRead, operator_order_attempt_key,
+}
+import gunbc.durable_exclusive_hold_file_store { observe_file_hold }
+import std.durable_exclusive_hold { HoldSlotAbsent }
+import gunbc.roadmap.roadmap_belt_obligation {
+  BeltObligationEnqueue, BeltObligationWithheld, BeltObligationStarted, BeltObligationHeld, BeltObligationDeferred, BeltObligationEnqueueRefused,
+  BeltInstanceObligationKind, LaunchObligation, ServedObservationObligation,
+}
+import gunbc.roadmap.roadmap_work_gate_read { AttemptStepAdmitted, AttemptStepWithheld, work_gate_admit_automatic_step }
+import gunbc.roadmap.roadmap_belt_actuate {
+  belt_attempt_obligations_enqueue, belt_instance_obligation_enqueue,
+  belt_discover_for_instance, BeltDiscovery, BeltDiscovered, BeltDiscoveryRefused, BeltDiscoveryWithheld,
+  belt_run_once_in, BeltTickRun, BeltTickRan, BeltTickGated,
+  belt_verify_one_for_instance, BeltVerifyOneResult, VerifyOneVerdictRecorded, VerifyOneAlreadyRecorded, VerifyOneRefused,
+  belt_review_resume_for_instance, BeltReviewResumeResult, BeltReviewResumed, BeltReviewResumeRefused,
+  belt_scm_recapture, BeltRecapture, Recaptured, RecaptureRefused, RecapturePoisoned,
+  belt_spawn_order_key, BeltSpawnKey, BeltSpawnKeyOf, BeltSpawnKeyRefused,
+  belt_operator_step_run_for_instance, BeltOperatorStepRun, OperatorStepRan, OperatorStepIntegrated, OperatorStepRefused,
+  belt_operator_step_start_for_instance, BeltOperatorStepStart, OperatorStepStarted, OperatorStepNotStarted,
+  belt_operator_order_dispatch_for_instance, BeltOperatorOrderDispatch, OrderDispatchRefused, OrderDispatched,
+  belt_operator_policy_report_json,
+}
+import gunbc.roadmap.roadmap_belt_tick_cli { belt_attempt_obligations_pass }
+import gunbc.spool_queue { SpoolKind, SpoolRole, SpoolAttemptExit, RoleHandedOff, RoleClaimed, RoleWithheld, spool_open, spool_role_path, spool_queue_list, SpoolListed, SpoolListingUnreadable, spool_declared_roles }
+import gunbc.roadmap.attempt_system_unit_launch {
+  attempt_system_unit_process_claimed, AttemptUnitHandled, AttemptUnitAnswered, AttemptUnitAnswerUnwritten,
+  attempt_system_unit_encode_start, AttemptSystemUnitStartEncoded, AttemptSystemUnitStartUnencodable,
+  AttemptSystemUnitStartRequest, StartDetached, attempt_system_unit_request_entry_name, attempt_system_unit_request_body_path,
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data paused_node: String = "paused-wet-node"
+data paused_attempt: String = "paused-wet-node-k1"
+
+// The production isolated instance (gunbc.roadmap.roadmap_dashboard_instance isolated_dashboard_instance) with
+// its spawn mode named, so one fixture serves the paused instance and its unpaused control.
+fn instance_in_mode(tag: String, mode: SpawnMode) -> HostDashboardInstance {
+  let dir = shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_paused_wet_", tag, ".XXXXXX"], "")).path
+  let root = dir as FilePath
+  let layout = srv1_host_layout()
+  isolated_dashboard_instance_admitting(
+    deployment: deployment_id(name: join(["paused-wet-", tag], "") as NonEmptyStr),
+    instance_id: join(["paused-wet-", tag], "") as NonEmptyStr,
+    layout: layout,
+    root: root,
+    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+    listen_port: 18141,
+    source_seed: DashboardGitBundle {
+      controller_repo: layout.controller_repo,
+      staged_bundle: dashboard_instance_child(root: dashboard_inbox_under(root: root), child: "source.bundle"),
+      anchor_ref: "refs/heads/main" as NonEmptyStr,
+      history_remote: "origin" as NonEmptyStr,
+    },
+    actuation: DashboardActuating,
+    actuator_host: layout.host_identity,
+    admitted_revision: fleet_admitted_revision_source,
+    dispatch_base_ref: "origin/main" as NonEmptyStr,
+    publication_base_branch: "main" as NonEmptyStr,
+    worker: WorkerIsServiceUser,
+    provision_parent_root: dashboard_home_provision_parent_root,
+    belt_max_concurrent: belt_max_concurrent_default,
+    belt_spawn_mode: mode,
+    dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
+  )
+}
+
+fn says_withheld(text: String) -> Bool {
+  string_contains(s: text, pattern: "withheld: ")
+}
+
+fn enqueue_withheld(e: BeltObligationEnqueue) -> Bool {
+  match e {
+    BeltObligationWithheld { unit: _, withheld: _ } => true
+    BeltObligationStarted { unit: _ } => false
+    BeltObligationHeld { unit: _ } => false
+    BeltObligationDeferred { unit: _, reason: _ } => false
+    BeltObligationEnqueueRefused { unit: _, reason: _ } => false
+  }
+}
+
+// A directory that lists and holds nothing. An unlistable one is not empty: it answers false.
+fn root_is_empty(path: String) -> Bool {
+  let l = Filesystem.List(path: path)
+  l.success && count(l.entries) == 0
+}
+
+// ── G2 ──────────────────────────────────────────────────────────────────────────────────────────
+// Every queueing route, attempt work and each instance kind, answers Withheld on a paused instance: not
+// Held, Deferred, Started or Refused, because the gate is asked before the unit manager is.
+test fn a_paused_instance_withholds_every_obligation_enqueue() -> Bool {
+  let i = instance_in_mode(tag: "g2", mode: Paused)
+  enqueue_withheld(e: belt_attempt_obligations_enqueue(instance: i, node_id: paused_node, attempt_key: paused_attempt))
+    && enqueue_withheld(e: belt_instance_obligation_enqueue(instance: i, kind: LaunchObligation))
+    && enqueue_withheld(e: belt_instance_obligation_enqueue(instance: i, kind: ServedObservationObligation))
+}
+
+// ── G3a ────────────────────────────────────────────────────────────────────────────────────────
+// An attempt obligation unit queued before the hold, run on a paused instance, claims no exit record: the
+// queued record stays queued, nothing is claimed, and the pass reports the withholding as its one line.
+fn spool_dir(root: String, role: SpoolRole) -> String {
+  match spool_role_path(store: spool_open(kind: SpoolAttemptExit, instance_root: root), role: role) {
+    Present { value: d } => d
+    Absent => "<the spool declares no directory for this role>"
+  }
+}
+
+fn spool_names(root: String, role: SpoolRole) -> List<String> {
+  match spool_queue_list(store: spool_open(kind: SpoolAttemptExit, instance_root: root), role: role) {
+    SpoolListed { names } => names
+    SpoolListingUnreadable { reason: _ } => ["<unreadable>"]
+  }
+}
+
+data queued_exit: String = "paused-wet-node+paused-wet-node-k1+worker+0123456789abcdef0123456789abcdef+success+exited+0"
+
+test fn a_paused_attempt_unit_claims_no_exit_record_and_runs_no_step() -> Bool {
+  let i = instance_in_mode(tag: "g3a", mode: Paused)
+  let root = i.instance_root as String
+  let seeded = shell.Mkdir.Parents(path: join([spool_dir(root: root, role: RoleHandedOff), "/", queued_exit], "") as FilePath).success
+    && shell.Mkdir.Parents(path: spool_dir(root: root, role: RoleClaimed) as FilePath).success
+  let lines = belt_attempt_obligations_pass(instance: i, node_id: paused_node, attempt_key: paused_attempt, passes_left: 1)
+  seeded
+    && count(lines) == 1
+    && all(lines, l => says_withheld(text: l))
+    && spool_names(root: root, role: RoleHandedOff) == [queued_exit]
+    && count(spool_names(root: root, role: RoleClaimed)) == 0
+}
+
+// ── G3d / G3c ───────────────────────────────────────────────────────────────────────────────────
+// Discovery and the launch tick refuse before any read: the instance root holds nothing afterwards.
+test fn a_paused_instance_discovers_nothing_and_reads_no_ledger() -> Bool {
+  let i = instance_in_mode(tag: "g3d", mode: Paused)
+  let before = root_is_empty(path: i.instance_root as String)
+  let withheld = match belt_discover_for_instance(instance: i) {
+    BeltDiscoveryWithheld { withheld: _ } => true
+    BeltDiscovered { owed: _, enqueues: _ } => false
+    BeltDiscoveryRefused { reason: _ } => false
+  }
+  withheld && before && root_is_empty(path: i.instance_root as String)
+}
+
+test fn a_paused_launch_tick_reads_writes_and_starts_nothing() -> Bool {
+  let i = instance_in_mode(tag: "g3c", mode: Paused)
+  let gated = match belt_run_once_in(instance: i, spawn_workdir: i.repo_root as String) {
+    BeltTickGated { withheld: _ } => true
+    BeltTickRan { result: _ } => false
+  }
+  gated && root_is_empty(path: i.instance_root as String)
+}
+
+// ── G4 ──────────────────────────────────────────────────────────────────────────────────────────
+// The direct step routes ask the gate as the attempt's own work before anything is read or written.
+test fn a_paused_instance_refuses_direct_verify_and_resume_routes() -> Bool {
+  let i = instance_in_mode(tag: "g4", mode: Paused)
+  let verify = match belt_verify_one_for_instance(instance: i, node_id: paused_node, attempt_key: paused_attempt) {
+    VerifyOneRefused { reason } => says_withheld(text: reason)
+    VerifyOneVerdictRecorded { outcome: _ } => false
+    VerifyOneAlreadyRecorded { verdict_key: _, detail: _ } => false
+  }
+  let resume = match belt_review_resume_for_instance(instance: i, node_id: paused_node, attempt_key: paused_attempt) {
+    BeltReviewResumeRefused { node_id: _, attempt_key: _, reason } => says_withheld(text: reason)
+    BeltReviewResumed { node_id: _, attempt_key: _, round: _, report: _ } => false
+  }
+  verify && resume && root_is_empty(path: i.instance_root as String)
+}
+
+// An admission is for ONE instance and attempt: handed to a step for another attempt, the step refuses with
+// the mismatch and runs nothing. The control hands the same step its own attempt's admission, and it gets
+// past the admission to its first real read (which refuses on the empty instance for its own reason).
+test fn an_admission_for_one_attempt_does_not_run_a_step_of_another() -> Bool {
+  let i = instance_in_mode(tag: "g4seal", mode: ManualReady)
+  match work_gate_admit_automatic_step(instance: i, node_id: paused_node, attempt_key: paused_attempt) {
+    AttemptStepWithheld { withheld: _ } => false
+    AttemptStepAdmitted { admitted } => {
+      let other = match belt_scm_recapture(instance: i, admitted: admitted, project_key: paused_node, node_id: paused_node, attempt_key: "paused-wet-node-k2") {
+        RecapturePoisoned { detail } => string_contains(s: detail, pattern: "the step's admission was decided for ")
+        RecaptureRefused { detail: _ } => false
+        Recaptured { commit_ordinal: _, repository_path: _ } => false
+      }
+      let own = match belt_scm_recapture(instance: i, admitted: admitted, project_key: paused_node, node_id: paused_node, attempt_key: paused_attempt) {
+        RecapturePoisoned { detail } => !string_contains(s: detail, pattern: "the step's admission was decided for ")
+        RecaptureRefused { detail } => !string_contains(s: detail, pattern: "the step's admission was decided for ")
+        Recaptured { commit_ordinal: _, repository_path: _ } => true
+      }
+      other && own
+    }
+  }
+}
+
+// ── THE OPERATOR STEP ───────────────────────────────────────────────────────────────────────────
+// With no order on record, a paused instance refuses a hand step at its start and at its run, before the
+// worktree head is read.
+test fn a_paused_instance_refuses_an_operator_step_with_no_order() -> Bool {
+  let i = instance_in_mode(tag: "step", mode: Paused)
+  let head = "1111111111111111111111111111111111111111"
+  let started = match belt_operator_step_start_for_instance(instance: i, node_id: paused_node, attempt_key: paused_attempt, step: StepVerify, expected_head: head) {
+    OperatorStepNotStarted { reason } => says_withheld(text: reason)
+    OperatorStepStarted { unit: _ } => false
+  }
+  let ran = match belt_operator_step_run_for_instance(instance: i, node_id: paused_node, attempt_key: paused_attempt, step: StepVerify, expected_head: head) {
+    OperatorStepRefused { reason } => says_withheld(text: reason)
+    OperatorStepRan { step: _, receipt: _ } => false
+    OperatorStepIntegrated { result: _ } => false
+  }
+  started && ran
+}
+
+// ── THE ORDER ───────────────────────────────────────────────────────────────────────────────────
+fn order_node() -> RoadmapNode {
+  RoadmapNode {
+    identity: "rnfx_PAUSEDWETORDER000001" as RoadmapNodeIdentity,
+    node: paused_node,
+    line: DerivableLine { prs: [1], title: "paused instance order fixture", description: "" },
+    carriers: [],
+    dispatch: Dispatchable { repo: "gunbc", acceptance: PrsMerged },
+    execution: gunbc_claim_execution_contract(
+      entry: "dag/test/claim/roadmap/roadmap_paused_instance_wet_witness.dag" as FilePath,
+      function: "the_orders_mint_claims_the_first_slot_once_and_never_advances" as NonEmptyStr,
+    ),
+    owner: "",
+    parent: none,
+  }
+}
+
+fn slot_absent(i: HostDashboardInstance, ordinal: Int) -> Bool {
+  match observe_file_hold(root: attempt_identity_slots_path(instance: i) as FilePath, key: attempt_identity_slot_key(node_id: paused_node, ordinal: ordinal)) {
+    HoldSlotAbsent => true
+    _ => false
+  }
+}
+
+// P2: the order's mint is the node's first slot, named for the order, and nothing else. A second dispatch
+// under the same order (the slot already held) refuses and mints no second ordinal.
+test fn the_orders_mint_claims_the_first_slot_once_and_never_advances() -> Bool {
+  let i = instance_in_mode(tag: "mint", mode: Paused)
+  let ready = shell.Mkdir.Parents(path: attempt_identity_slots_path(instance: i) as FilePath).success
+  let first = match belt_spawn_order_key(instance: i, node: order_node(), probed_at: "2026-12-02T12:00:00Z", decision: StartInitial { reason: "fixture" }, order_id: "order-wet-1" as NonEmptyStr) {
+    BeltSpawnKeyOf { attempt_key } => attempt_key == dispatch_attempt_key(node_id: paused_node as RoadmapNodeId, ordinal: 1)
+    BeltSpawnKeyRefused { detail: _ } => false
+  }
+  let decoded = match attempt_identity_first_standing_for_instance(instance: i, node_id: paused_node) {
+    FirstAttemptOrdered { order_id } => (order_id as String) == "order-wet-1"
+    _ => false
+  }
+  let second = match belt_spawn_order_key(instance: i, node: order_node(), probed_at: "2026-12-02T12:00:01Z", decision: StartInitial { reason: "fixture" }, order_id: "order-wet-1" as NonEmptyStr) {
+    BeltSpawnKeyRefused { detail } => string_contains(s: detail, pattern: "already has a first attempt")
+    BeltSpawnKeyOf { attempt_key: _ } => false
+  }
+  ready && first && decoded && second && slot_absent(i: i, ordinal: 2)
+}
+
+// P2: a decision other than a fresh first attempt writes nothing; the first slot stays unminted.
+test fn the_orders_mint_writes_nothing_for_a_decision_other_than_the_first_attempt() -> Bool {
+  let i = instance_in_mode(tag: "mintnext", mode: Paused)
+  let ready = shell.Mkdir.Parents(path: attempt_identity_slots_path(instance: i) as FilePath).success
+  let refused = match belt_spawn_order_key(instance: i, node: order_node(), probed_at: "2026-12-02T12:00:00Z", decision: NextAttempt { reason: "fixture", from_branch: "dispatch/x" }, order_id: "order-wet-1" as NonEmptyStr) {
+    BeltSpawnKeyRefused { detail } => string_contains(s: detail, pattern: "starts only a node's first attempt")
+    BeltSpawnKeyOf { attempt_key: _ } => false
+  }
+  let unminted = match attempt_identity_first_standing_for_instance(instance: i, node_id: paused_node) {
+    FirstAttemptUnminted => true
+    _ => false
+  }
+  ready && refused && unminted && slot_absent(i: i, ordinal: 1)
+}
+
+// An order id naming no row is refused before any read of the host.
+test fn an_order_dispatch_naming_no_order_is_refused_before_any_read() -> Bool {
+  let i = instance_in_mode(tag: "orderless", mode: Paused)
+  let refused = match belt_operator_order_dispatch_for_instance(instance: i, order_id: "no-such-order") {
+    OrderDispatchRefused { reason } => string_contains(s: reason, pattern: "no-such-order")
+    OrderDispatched { outcome: _ } => false
+  }
+  refused && root_is_empty(path: i.instance_root as String)
+}
+
+// ── P5: THE ROOT'S START OF A CLAIMED REQUEST ───────────────────────────────────────────────────
+// A claimed request for an attempt no order names is answered refused with the gate's words, and nothing is
+// started: the answer is written and names the withholding.
+test fn a_paused_instance_answers_a_claimed_unit_request_refused() -> Bool {
+  let i = instance_in_mode(tag: "p5", mode: Paused)
+  let root = i.instance_root as String
+  let entry = attempt_system_unit_request_entry_name(node_id: paused_node, attempt_key: paused_attempt, ordinal: 0)
+  let claimed = join([root, "/claimed-fixture/", entry], "")
+  let made = shell.Mkdir.Parents(path: claimed as FilePath).success && shell.Mkdir.Parents(path: attempt_unit_spool_answer_dir(instance_root: root) as FilePath).success
+  match attempt_system_unit_encode_start(verb: StartDetached, request: AttemptSystemUnitStartRequest {
+    node_id: paused_node, attempt_key: paused_attempt, ordinal: 0, granted: kibibyte(count: 1), inner_argv: ["/bin/false"], nonce: "n1",
+  }) {
+    AttemptSystemUnitStartUnencodable { cause: _ } => false
+    AttemptSystemUnitStartEncoded { body } => {
+      let wrote = Filesystem.Write(path: attempt_system_unit_request_body_path(dir: claimed), content: body).success
+      made && wrote && match attempt_system_unit_process_claimed(instance: i, entry: entry, path: claimed) {
+        AttemptUnitAnswered { refusal } =>
+          match refusal {
+            Present { value: why } => says_withheld(text: why)
+            Absent => false
+          }
+        AttemptUnitAnswerUnwritten { reason: _ } => false
+      }
+    }
+  }
+}
+
+// ── THE POLICY REPORT ───────────────────────────────────────────────────────────────────────────
+// It reads and reports; on a fresh paused instance it names the mode and writes nothing.
+test fn the_policy_report_names_the_mode_and_writes_nothing() -> Bool {
+  let i = instance_in_mode(tag: "report", mode: Paused)
+  let text = serialize_json(v: belt_operator_policy_report_json(instance: i))
+  string_contains(s: text, pattern: "\"spawn_mode\": \"paused\"") && root_is_empty(path: i.instance_root as String)
+}
+
+// ── CAPTURE READS A WITHHELD EXIT ───────────────────────────────────────────────────────────────
+// The drain moves a paused attempt's worker exit into `withheld`, and capture is the operator's first step after
+// the worker ends. Capture learns the worker ended through the attempt-exit stage listings
+// (gunbc.roadmap.roadmap_attempt_exit_spool attempt_exit_stage_listings, over every declared stage, `withheld`
+// among them) and the worker's lifecycle read over them (session_worker_unit_lifecycle_with_standing, the
+// production seam with the manager's standing supplied: the unit is gone, as it is after its exit hook ran). On a
+// paused instance whose order admits the capture step, a record in `withheld` reads as the worker's end and stays
+// where it is; the control is the same record in `queued` on an unpaused instance. With no record the end is not
+// found, so the read discriminates.
+fn exit_spool_prepared(root: String) -> Bool {
+  spool_declared_roles(kind: SpoolAttemptExit) |> all(r => shell.Mkdir.Parents(path: spool_dir(root: root, role: r) as FilePath).success)
+}
+
+fn worker_exit_of(attempt_key: String) -> String {
+  join([paused_node, "+", attempt_key, "+worker+0123456789abcdef0123456789abcdef+success+exited+0"], "")
+}
+
+fn worker_end_found(root: String, attempt_key: String) -> Bool {
+  match attempt_exit_worker_record_matching(subject: (n, a) => n == paused_node && a == attempt_key, listings: attempt_exit_stage_listings(instance_root: root)) {
+    AttemptExitRecordFound { record: _ } => true
+    AttemptExitRecordNone => false
+    AttemptExitRecordUnreadable { reason: _ } => false
+    AttemptExitRecordWriterUnsubstituted { entries: _, variables: _ } => false
+  }
+}
+
+fn worker_unit_ended(i: HostDashboardInstance, attempt_key: String) -> Bool {
+  match session_unit_wire(node_id: paused_node, attempt_key: attempt_key, ordinal: 0) {
+    Absent => false
+    Present { value: unit } =>
+      unit_lifecycle_ended(u: session_worker_unit_lifecycle_with_standing(
+        instance: i,
+        unit: unit,
+        loaded: AttemptUnitAbsent,
+        evidence: SessionHolderEvidenceRefused { detail: "fixture: the holder's evidence is not read; the exit record answers" },
+      ))
+  }
+}
+
+fn order_admits_capture(i: HostDashboardInstance, attempt_key: String) -> Bool {
+  let order = launch_fixture_order(order_id: "order-capture", instance_id: i.instance_id as String, node_id: paused_node, expires_at: "2026-12-03T00:00:00Z")
+  let standing = WorkGateStanding {
+    instance_id: i.instance_id,
+    orders: OperatorOrderEvidence { orders: [order], clock: GateClockRead { at: launch_fixture_clock_at as NonEmptyStr as Rfc3339Timestamp } },
+    first_attempt: FirstAttemptOrdered { order_id: "order-capture" as NonEmptyStr },
+  }
+  match work_gate(mode: i.belt_spawn_mode, work: OperatorStep { node_id: paused_node as NonEmptyStr, attempt_key: attempt_key as NonEmptyStr, step: StepCapture, expected_head: "0123456789abcdef0123456789abcdef01234567" as NonEmptyStr }, standing: standing) {
+    WorkPassed => true
+    WorkWithheldBy { withheld: _ } => false
+  }
+}
+
+test fn capture_reads_a_withheld_worker_exit_on_a_paused_instance() -> Bool {
+  let i = instance_in_mode(tag: "capture_withheld", mode: Paused)
+  let root = i.instance_root as String
+  let key = operator_order_attempt_key(node_id: paused_node as NonEmptyStr as RoadmapNodeId)
+  let prepared = exit_spool_prepared(root: root)
+  let before = worker_end_found(root: root, attempt_key: key) || worker_unit_ended(i: i, attempt_key: key)
+  let held = shell.Mkdir.Parents(path: join([spool_dir(root: root, role: RoleWithheld), "/", worker_exit_of(attempt_key: key)], "") as FilePath).success
+  prepared && held && !before
+    && order_admits_capture(i: i, attempt_key: key)
+    && worker_end_found(root: root, attempt_key: key)
+    && worker_unit_ended(i: i, attempt_key: key)
+    && spool_names(root: root, role: RoleWithheld) == [worker_exit_of(attempt_key: key)]
+    && count(spool_names(root: root, role: RoleHandedOff)) == 0
+}
+
+test fn capture_reads_a_queued_worker_exit_on_an_unpaused_instance() -> Bool {
+  let i = instance_in_mode(tag: "capture_queued", mode: AutomaticReady)
+  let root = i.instance_root as String
+  let key = operator_order_attempt_key(node_id: paused_node as NonEmptyStr as RoadmapNodeId)
+  let prepared = exit_spool_prepared(root: root)
+  let queued = shell.Mkdir.Parents(path: join([spool_dir(root: root, role: RoleHandedOff), "/", worker_exit_of(attempt_key: key)], "") as FilePath).success
+  let admitted = match work_gate(mode: i.belt_spawn_mode, work: AutomaticAttemptWork { node_id: paused_node as NonEmptyStr, attempt_key: key as NonEmptyStr }, standing: WorkGateStanding { instance_id: i.instance_id, orders: OperatorOrderEvidence { orders: [], clock: GateClockNotRead }, first_attempt: FirstAttemptNotObserved }) {
+    WorkPassed => true
+    WorkWithheldBy { withheld: _ } => false
+  }
+  prepared && queued && admitted
+    && worker_end_found(root: root, attempt_key: key)
+    && worker_unit_ended(i: i, attempt_key: key)
+}
