@@ -7,7 +7,7 @@ module test.claim.live_deploy.publication_access_rows_witness
 import std.logic { Bool }
 import std.types { String, NonEmptyStr, FilePath, List, Int }
 import std.optional { Present, Absent }
-import std.algebra { string_contains, starts_with }
+import std.algebra { string_contains }
 import extdeps.exec.command { argv_words }
 import extdeps.access.posix { PosixUser, PermissionBits, LoginShellUnobserved }
 import extdeps.access.posix_acl {
@@ -119,7 +119,7 @@ test fn the_object_and_ref_store_tops_carry_one_read_grant_each() -> Bool {
 
 fn list_at_or_empty(xs: List<List<String>>, i: Int) -> List<String> {
   if i < 0 { [] } else {
-    match drop(xs, i) {
+    match xs.skip(n: i) {
       Cons { head: h, tail: _ } => h
       Empty => []
     }

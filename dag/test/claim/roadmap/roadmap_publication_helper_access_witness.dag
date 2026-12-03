@@ -82,13 +82,15 @@ fn role_dir(instance: HostDashboardInstance, refused: Bool) -> String {
   }
 }
 
-// The spool's pending, refused and answer directories, and -- when asked -- the started directory.
+// The spool's pending, refused and answer directories and the mirror's directory, as the deploy installs them, and
+// -- when asked -- the started directory.
 fn spool_made(instance: HostDashboardInstance, started: Bool) -> Bool {
   let r = root_of(instance: instance)
   role_dir(instance: instance, refused: false) != ""
     && shell.Mkdir.Parents(path: role_dir(instance: instance, refused: false) as FilePath).success
     && shell.Mkdir.Parents(path: role_dir(instance: instance, refused: true) as FilePath).success
     && shell.Mkdir.Parents(path: publication_answer_dir(instance_root: r) as String as FilePath).success
+    && shell.Mkdir.Parents(path: publication_bare_mirror_path(instance_root: r)).success
     && (!started || shell.Mkdir.Parents(path: publication_started_dir(instance_root: r) as String as FilePath).success)
 }
 
@@ -139,8 +141,10 @@ fn in_refused(instance: HostDashboardInstance, subject: RoadmapPublicationSubjec
     && !is_file(path: join([role_dir(instance: instance, refused: false), "/", entry_of(subject: subject)], ""))
 }
 
+// Staging initialises the mirror before it fetches, so a mirror directory with no HEAD has had nothing staged.
 fn nothing_staged(instance: HostDashboardInstance) -> Bool {
-  !is_dir(path: publication_bare_mirror_path(instance_root: root_of(instance: instance)) as String)
+  is_dir(path: publication_bare_mirror_path(instance_root: root_of(instance: instance)) as String)
+    && !is_file(path: join([publication_bare_mirror_path(instance_root: root_of(instance: instance)) as String, "/HEAD"], ""))
 }
 
 fn withheld_cause(admitted: PublicationHelperAdmitted) -> PublicationHoldCause? {
@@ -262,7 +266,7 @@ test fn a_request_under_the_retired_schema_is_refused_and_the_current_one_decode
 // ── The pause's publication hold ───────────────────────────────────────────────────────────
 
 // A paused instance refuses a request for a node no order names, and a request for the order's node under another
-// attempt, before anything is staged: the mirror is never created, each request is moved to refused/ with the
+// attempt, before anything is staged: the mirror is never initialised, each request is moved to refused/ with the
 // hold's cause, and no start is recorded. The same node-without-an-order request on an unpaused instance reaches
 // staging. RED if the hold is removed (the paused requests would stage) or applied regardless of mode (the
 // unpaused control would be withheld).
