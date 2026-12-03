@@ -30232,6 +30232,10 @@ pub fn runtime_key_readers() -> Rc<Vec<Rc<RuntimeKeyReader>>> {
         name: "loaded_index_runtime_named_handler_serve_seam".to_string(),
         reader_module: "test.fixture.serve_seam_ingress".to_string(),
         row_name: "serve_seam_ingress_served_handlers".to_string(),
+    }), Rc::new(RuntimeKeyReader::DeclaredKeyRow {
+        name: "witness_frame_host_reads".to_string(),
+        reader_module: "v2.std.witness_evaluation".to_string(),
+        row_name: "witness_frame_host_reads".to_string(),
     }), Rc::new(RuntimeKeyReader::RestCarrier {
         name: "rest_result_carrier".to_string(),
     })])
@@ -30390,7 +30394,15 @@ pub fn runtime_key_reader_seed_names(
                                 row.clone(),
                             ),
                         ),
-                        runtime_key_declared_row_keys(row.clone()),
+                        Rc::new({
+                            let mut __result = Vec::new();
+                            for key in runtime_key_declared_row_keys(row.clone()).iter().cloned() {
+                                __result.extend(
+                                    (*realization_name_variants(key.clone())).iter().cloned(),
+                                );
+                            }
+                            __result
+                        }),
                     ),
                 ),
             },
@@ -30461,6 +30473,26 @@ pub fn runtime_key_reader_row_edges(
             }
         },
     )
+}
+
+pub fn runtime_key_reader_designates(edge: Rc<RealizationEdge>) -> bool {
+    ((realization_last_segment(
+        edge.name.clone(),
+        0,
+        v1_rt::string_length(&edge.name.clone()),
+    ) != edge.name.clone())
+        && runtime_key_readers().iter().cloned().fold(
+            false,
+            |hit: bool, r: Rc<RuntimeKeyReader>| {
+                (hit || match (*r.clone()).clone() {
+                    RuntimeKeyReader::DeclaredKeyRow { name: n, .. } => {
+                        (n.clone() == edge.reader.clone())
+                    }
+                    RuntimeKeyReader::WireContractShape { name: _, .. } => false,
+                    RuntimeKeyReader::RestCarrier { name: _, .. } => false,
+                })
+            },
+        ))
 }
 
 pub fn realization_wire_contract_read_row(
@@ -31319,37 +31351,61 @@ pub fn realization_audit(
         Rc::new(vec![])
     } else {
         {
+            let unresolved = edges.iter().cloned().fold(
+                v1_rt::rc_empty_map::<String, Rc<RealizationEdge>>(),
+                |acc: Rc<HashMap<String, Rc<RealizationEdge>>>, edge: Rc<RealizationEdge>| {
+                    if ((runtime_key_reader_designates(edge.clone())
+                        && !v1_rt::map_has(&realization.declared.clone(), edge.name.clone()))
+                        && !v1_rt::map_has(&acc, edge.name.clone()))
+                    {
+                        v1_rt::rc_map_insert(acc.clone(), edge.name.clone(), edge.clone())
+                    } else {
+                        acc.clone()
+                    }
+                },
+            );
             let asked = edges.iter().cloned().fold(
                 v1_rt::rc_empty_map::<String, Rc<RealizationEdge>>(),
                 |acc: Rc<HashMap<String, Rc<RealizationEdge>>>, edge: Rc<RealizationEdge>| {
-                    if realization_name_variants(edge.name.clone())
-                        .iter()
-                        .cloned()
-                        .fold(false, |hit: bool, v: String| {
-                            (hit || v1_rt::map_has(&realization.realized.clone(), v.clone()))
-                        })
-                    {
+                    if v1_rt::map_has(&unresolved, edge.name.clone()) {
                         acc.clone()
                     } else {
-                        if !realization_name_variants(edge.name.clone())
+                        if realization_name_variants(edge.name.clone())
                             .iter()
                             .cloned()
                             .fold(false, |hit: bool, v: String| {
-                                (hit || v1_rt::map_has(&realization.declared.clone(), v.clone()))
+                                (hit || v1_rt::map_has(&realization.realized.clone(), v.clone()))
                             })
                         {
                             acc.clone()
                         } else {
-                            if v1_rt::map_has(&acc, edge.name.clone()) {
+                            if !realization_name_variants(edge.name.clone())
+                                .iter()
+                                .cloned()
+                                .fold(false, |hit: bool, v: String| {
+                                    (hit || v1_rt::map_has(
+                                        &realization.declared.clone(),
+                                        v.clone(),
+                                    ))
+                                })
+                            {
                                 acc.clone()
                             } else {
-                                v1_rt::rc_map_insert(acc.clone(), edge.name.clone(), edge.clone())
+                                if v1_rt::map_has(&acc, edge.name.clone()) {
+                                    acc.clone()
+                                } else {
+                                    v1_rt::rc_map_insert(
+                                        acc.clone(),
+                                        edge.name.clone(),
+                                        edge.clone(),
+                                    )
+                                }
                             }
                         }
                     }
                 },
             );
-            Rc::new(v1_rt::map_keys(&asked)).iter().cloned().fold(
+            let gaps = Rc::new(v1_rt::map_keys(&asked)).iter().cloned().fold(
                 Rc::new(vec![]),
                 |acc: Rc<Vec<Rc<ErrorNode>>>, name: String| match v1_rt::map_get(
                     &asked,
@@ -31362,6 +31418,25 @@ pub fn realization_audit(
                                 reader: edge.reader.clone(),
                                 target_module: module_name.clone(),
                                 name: name.clone(),
+                                span: edge.span.clone(),
+                            }),
+                            module_name.clone(),
+                        ),
+                    ),
+                    std::option::Option::None => acc.clone(),
+                },
+            );
+            Rc::new(v1_rt::map_keys(&unresolved)).iter().cloned().fold(
+                gaps.clone(),
+                |acc: Rc<Vec<Rc<ErrorNode>>>, name: String| match v1_rt::map_get(
+                    &unresolved,
+                    name.clone(),
+                ) {
+                    Some(edge) => v1_rt::rc_list_push(
+                        acc.clone(),
+                        crate::v1_std_core::make_error_node(
+                            Rc::new(CompilerDiagnostic::UnresolvedQualifiedReference {
+                                path: name.clone(),
                                 span: edge.span.clone(),
                             }),
                             module_name.clone(),
