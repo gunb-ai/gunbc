@@ -21,7 +21,9 @@ import gunbc.fabric.fabric_writer_roster {
 }
 import gunbc.fabric.fabric_writer_admission {
   fabric_door_writer_admission_over, FabricDoorWriterAdmitted, FabricDoorWriterRefused,
+  fabric_door_write_admission_over, fabric_door_whole_door_locals, FabricDoorWrite, DoorWritePut, DoorWriteAdvance,
 }
+import gunbc.fabric.fabric_storage_placement { FabricDoorLocalWriter }
 import gunbc.fabric.fabric_storage_binding { fabric_storage_placement }
 import gunbc.roadmap.roadmap_dashboard_instance { prod_role_realization_refusal_detail }
 import gunbc.fabric.fabric_storage_placement {
@@ -62,10 +64,20 @@ import gunbc.fabric.fabric_storage_placement {
 
 // Transport identity and protected-envelope admission are separate required gates. The
 // protocol implementation remains shared, including its single closure-bound authority.
+// THE WRITE A REQUEST ASKS FOR, read off its operation and body before anything is stored. An advance whose
+// body names no head is still asked about as an advance of the empty name, so a partition writer is refused
+// rather than passed to the protocol's malformed-request answer.
+fn fabric_door_write_of(operation: String, body: String) -> FabricDoorWrite {
+  if operation == "advance" {
+    let n = word(ws: words(text: body), i: 0)
+    DoorWriteAdvance { head: if n == "" { "-" as NonEmptyStr } else { n as NonEmptyStr } }
+  } else { DoorWritePut }
+}
+
 fn fabric_served_storage_respond(store: FabricStorage, rosters: FabricDoorRosters,
   operation: String, body: String, principal: FabricDoorPrincipal) -> ServeWireResponse {
   if operation == "identity" { ok(body: fabric_storage_wire_identity(principal: principal)) }
-  else { match fabric_door_writer_admission_over(logins: rosters.logins, locals: rosters.locals, principal: principal) {
+  else { match fabric_door_write_admission_over(logins: rosters.logins, locals: rosters.locals, principal: principal, write: fabric_door_write_of(operation: operation, body: body)) {
     FabricDoorWriterRefused { refusal } => if operation == "put" {
       ok(body: fabric_storage_wire_put(put: FabricPutRefused { fault: FabricWriterRefused { refusal: refusal } }))
     } else if operation == "advance" {
@@ -81,7 +93,7 @@ fn fabric_served_storage_respond(store: FabricStorage, rosters: FabricDoorRoster
 // still attest the trusted proxy peer. Direct local peers require the existing account roster;
 // an unattested TCP connection or a forged login from another local account never becomes a proxy.
 fn fabric_door_rostered(rosters: FabricDoorRosters, principal: FabricDoorPrincipal) -> Bool {
-  match fabric_door_writer_admission_over(logins: rosters.logins, locals: rosters.locals, principal: principal) {
+  match fabric_door_writer_admission_over(logins: rosters.logins, locals: fabric_door_whole_door_locals(locals: rosters.locals), principal: principal) {
     FabricDoorWriterRefused { refusal: _ } => false
     FabricDoorWriterAdmitted { principal: _ } => true
   }
@@ -111,7 +123,7 @@ fn fabric_storage_operation_of(path: String) -> String? {
 // can supply both; the served entry below binds the derived ones.
 type FabricDoorRosters {
   logins: List<NonEmptyStr>
-  locals: List<NonEmptyStr>
+  locals: List<FabricDoorLocalWriter>
 }
 
 fn fabric_storage_serve_handle_over(store: FabricStorage, rosters: FabricDoorRosters, method: String, path: String, body: String, tailscale_identity: String, peer_user: String) -> ServeWireResponse {

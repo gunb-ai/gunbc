@@ -142,6 +142,9 @@ type ServiceProcessIdentity
 type DirectoryRootStanding
   = RootConverged
   | RootModeRepairable { observed_mode: NonEmptyStr }
+  // The owner, group and mode hold and a declared named access-control grant does not (gunbc.live_deploy.spec
+  // deployment_directory_acl_grants): the same repair, whose apply sets the grant after the install.
+  | RootAccessRepairable { observed: NonEmptyStr }
 
 type DirectoryRootIdentity {
   path: NonEmptyStr
@@ -272,6 +275,7 @@ fn directory_root_standing_wire(s: DirectoryRootStanding) -> String {
   match s {
     RootConverged => "converged"
     RootModeRepairable { observed_mode } => join(["mode-repairable=", observed_mode as String], "")
+    RootAccessRepairable { observed } => join(["access-repairable=", observed as String], "")
   }
 }
 

@@ -18,7 +18,8 @@ import test.claim.live_deploy.apply_emission_projection { claim_oidc_now_for }
 import gunbc.host.host_effect { HostEffectIntent, HostOs, SshShell, EmitArtifactThenThinRun, BootstrapFragment, ThinInvocation, LiveDeployRetract, host_effect_identity_evidence }
 import gunbc.fleet.fleet_intent { srv1_host }
 import gunbc.host.host_effect_realize { realize_live_deploy_apply_on_host, deploy_apply_ports_on_host, deploy_apply_run_legs, DeployApplyPorts, ApplyRunOk, ApplyRunFailed }
-import gunbc.live_deploy.apply_legs {
+import gunbc.owned_directory { directory_acl_grant_set_words }
+import gunbc.live_deploy.apply_legs { ApplyLegAclGrant,
   deploy_apply_belt_legs,
   DeployApplyLeg, DeployApplyPlan, ApplyPlanReady, ApplyPlanRefused,
   ApplyLegCommand, ApplyLegInstallFile, FileSource, Payload, Staged, ApplyLegReport, ApplyLegEnsureDirectory, ApplyLegRepairDirectoryEntries,
@@ -463,6 +464,7 @@ fn leg_within_grants(leg: DeployApplyLeg) -> Bool {
     ApplyLegDependency { dep: _ } => true
     ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => true
     ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => true
+    ApplyLegAclGrant { step: _, grant: _ } => true
   }
 }
 
@@ -637,6 +639,7 @@ fn env_binary(legs: List<DeployApplyLeg>) -> String {
       match h {
         ApplyLegDigestEnvFile { step: _, binary: b, env_name: _, dest: _, owner: _ } => b
         ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => env_binary(legs: rest)
+        ApplyLegAclGrant { step: _, grant: _ } => env_binary(legs: rest)
         ApplyLegCommand { step: _, command: _ } => env_binary(legs: rest)
         ApplyLegInstallFile { step: _, command: _, dest: _, source: _ } => env_binary(legs: rest)
         ApplyLegDiagnosedCommand { step: _, command: _, diagnosis: _ } => env_binary(legs: rest)
@@ -937,6 +940,7 @@ fn leg_argv_words(leg: DeployApplyLeg) -> List<String> {
     ApplyLegDependency { dep: _ } => []
     ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => []
     ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => []
+    ApplyLegAclGrant { step: _, grant: g } => directory_acl_grant_set_words(g: g)
   }
 }
 
@@ -960,6 +964,7 @@ fn leg_payload(leg: DeployApplyLeg) -> String {
     ApplyLegDependency { dep: _ } => ""
     ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => ""
     ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => ""
+    ApplyLegAclGrant { step: _, grant: _ } => ""
   }
 }
 
@@ -1267,6 +1272,7 @@ fn launcher_snapshot_owner(legs: List<DeployApplyLeg>) -> String {
         ApplyLegDependency { dep: _ } => launcher_snapshot_owner(legs: rest)
         ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => launcher_snapshot_owner(legs: rest)
         ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => launcher_snapshot_owner(legs: rest)
+        ApplyLegAclGrant { step: _, grant: _ } => launcher_snapshot_owner(legs: rest)
       }
   }
 }

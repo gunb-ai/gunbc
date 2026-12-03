@@ -44,7 +44,7 @@ import extdeps.exec.command { ArgvCommand, argv_words }
 import extdeps.systemd { LoadState, ActiveState, FragmentPathProperty, ExecStartProperty, parse_systemd_unit_load_state, parse_systemd_unit_active_state }
 import extdeps.systemd.systemctl { systemctl_show_properties_command, systemctl_show_property_value }
 import gunbc.executor_privileged_operation { ExecutorPrivilegedOperation, executor_privileged_operation_elevated }
-import extdeps.access.posix { file_mode_of_octal_text }
+import extdeps.access.posix { file_mode_of_octal_text, PosixUser }
 // THE GROUP ROW, FOR THE TWO PRODUCTION BINDINGS IN THIS MODULE: the operation the plan builds, and the
 // readback refusal that checks it. Both compare the tree's group against the SAME declaration the grant
 // argv were built with -- two spellings of a group name is how a migration and its own proof could
@@ -179,12 +179,14 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   dashboard_git_subtree_readback_is_granted_under,
   dashboard_git_worker_subtree_granted_directory_mode,
   dashboard_git_worker_subtree_writes_files_in_place,
+  dashboard_git_worker_subtree_acl_grants,
 }
 import gunbc.roadmap.dashboard_provider_readiness { dashboard_provider_device_login_command }
 import gunbc.roadmap.dashboard_instance_directories { dashboard_instance_directory_demands }
 import gunbc.ensure { EnsurePolicy, EnsureObserveOnly, EnsureMayApply, EnsureObservation, EnsureObserved, EnsureAbsent, EnsureInaccessible }
 import std.upsert_decision { Noop, Apply, Refuse }
 import gunbc.owned_directory {
+  DirectoryAclGrant, directory_acl_grant_readback_command, directory_acl_grant_holds,
   OwnedDirectoryTarget,
   OwnedDirectoryReading,
   OwnedDirectoryInstallPlan,
@@ -374,6 +376,7 @@ fn dashboard_git_worker_subtree_is_granted(
   instance: HostDashboardInstance,
   child: NonEmptyStr,
   group: NonEmptyStr,
+  reader: PosixUser?,
 ) -> Bool {
   let read = dashboard_run_git_owned_step(
     instance: instance,
@@ -388,12 +391,21 @@ fn dashboard_git_worker_subtree_is_granted(
     group: group,
     files_group_writable: dashboard_git_worker_subtree_writes_files_in_place(child: child),
     receipt: read.stdout,
-  )
+  ) && all(dashboard_git_worker_subtree_acl_grants(instance: instance, child: child, reader: reader), g => dashboard_git_worker_subtree_acl_grant_read_back(instance: instance, g: g))
+}
+
+// THE SUBTREE'S ACCESS-CONTROL GRANT, READ BACK BY ITS OWNER after the migration set it: getfacl's numeric listing
+// of the top, judged by the grant (gunbc.owned_directory directory_acl_grant_holds). A listing that could not be
+// read, and an unresolved grant, are both not granted.
+fn dashboard_git_worker_subtree_acl_grant_read_back(instance: HostDashboardInstance, g: DirectoryAclGrant) -> Bool {
+  let acl = dashboard_run_git_owned_step(instance: instance, command: directory_acl_grant_readback_command(g: g))
+  acl.success && directory_acl_grant_holds(g: g, receipt: acl.stdout)
 }
 
 fn dashboard_git_worker_subtree_migration_readback_refusal(
   instance: HostDashboardInstance,
   group: NonEmptyStr,
+  reader: PosixUser?,
 ) -> String {
   let missing = filter(
     dashboard_git_worker_directory_children,
@@ -404,6 +416,7 @@ fn dashboard_git_worker_subtree_migration_readback_refusal(
       // returns when the grant did not land, so it must check exactly the group the grant set -- not a
       // second, independent reading of the declared row, which could drift from the one the command used.
       group: group,
+      reader: reader,
     ),
   )
   if is_empty(missing) {
@@ -413,7 +426,8 @@ fn dashboard_git_worker_subtree_migration_readback_refusal(
       "the subtree re-group did not take for ",
       join(missing, ", "),
       " -- the readback walk came back empty, unreadable, holding a line whose group is not the shared",
-      " attempt group, or holding a mode outside the granted set, so the receipt refuses rather than",
+      " attempt group, or holding a mode outside the granted set, or a store top's read grant was not read back,",
+      " so the receipt refuses rather than",
       " claiming a grant it did not see",
     ], "")
   }
@@ -1175,7 +1189,7 @@ fn dashboard_apply_provision_op(
     // and why the confined children are excluded); the readback then walks the SAME subtrees and applies
     // the model's OWN grantedness figure to what find printed, refusing on an empty or unreadable
     // receipt rather than accepting a grant it did not observe.
-    DashboardMigrateGitWorkerSubtree { repo: _, group: group } => {
+    DashboardMigrateGitWorkerSubtree { repo: _, group: group, reader: reader } => {
       // THE TOKEN THE CALLER CARRIES, USED BY BOTH HALVES OF THIS ARM: the argv that grant, and the fold
       // that reads the grant back, get the SAME value from the operation -- not two reads of a row that
       // could be edited independently. Production reaches here through the plan site, which binds
@@ -1183,6 +1197,7 @@ fn dashboard_apply_provision_op(
       let migration_steps = dashboard_instance_worker_git_subtree_migration(
         instance: instance,
         group: group,
+        reader: reader,
       )
       if !dashboard_git_owned_steps_are_runnable(commands: migration_steps) {
         dashboard_exec_refused(detail: "the git worker subtree migration has a step with no argv to run")
@@ -1200,6 +1215,7 @@ fn dashboard_apply_provision_op(
         let subtree_detail = dashboard_git_worker_subtree_migration_readback_refusal(
           instance: instance,
           group: group,
+          reader: reader,
         )
         if subtree_detail == "" {
           dashboard_exec_ok(stdout: "git worker subtree re-group read back for objects/, refs/ and logs/")

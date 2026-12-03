@@ -213,10 +213,15 @@ fn extract_ownership_proofs(typed: ResolvedGraph) -> List<OwnershipProof> {
 // settles an entry for the interpreter reads neither result and must not pay the whole-closure
 // cost nor gain a diagnostic the interpreter does not enforce, so both are modeled switches
 // (default on; the run settle opts them out) rather than an unmodeled bypass of a stage.
+// The equality key census (v1.compiler.infer equality_item_collection_key_rows and
+// equality_item_body_key_rows, the population of gunbc.rung_drop
+// derived_equality_residual_field_equality) is the same kind of analysis: its rows are advisory
+// (GateAdvisoryTypecheck), read by the compile, typecheck and claim routes and by no interpreter.
 type CompilePipelineOptions {
   analyze_complexity: Bool
   analyze_ownership: Bool
   analyze_test_references: Bool
+  analyze_equality_key_census: Bool
   declaration_scope: DeclarationScope
 }
 
@@ -455,16 +460,18 @@ fn test_reference_diagnostics(typed: ResolvedGraph, source_indices: Map<String, 
 }
 
 fn default_compile_pipeline_options() -> CompilePipelineOptions {
-  CompilePipelineOptions { analyze_complexity: false, analyze_ownership: true, analyze_test_references: true, declaration_scope: EveryDeclaration }
+  CompilePipelineOptions { analyze_complexity: false, analyze_ownership: true, analyze_test_references: true, analyze_equality_key_census: true, declaration_scope: EveryDeclaration }
 }
 
 // The options the `run` entry-settle consumes: it hands the settled graph to the interpreter and
 // reads no ownership facts and no complexity report, and the interpreter does not enforce the
-// test-reference gate (a `test` declaration is entered only by the witness runner). So the settle
-// skips all three analyses -- matching exactly the resolve stage its consumer's contract covers --
-// while the compile/emit/witness path keeps them via default_compile_pipeline_options.
+// test-reference gate (a `test` declaration is entered only by the witness runner). Its resolve
+// refuses on interpreter-blocking diagnostics alone (cli_run demand_acquire resolved_entry), so the
+// advisory equality key census has no reader there either. So the settle skips all four analyses --
+// matching exactly the resolve stage its consumer's contract covers -- while the compile/emit/witness
+// path keeps them via default_compile_pipeline_options.
 fn run_settle_compile_options(scope: DeclarationScope) -> CompilePipelineOptions {
-  CompilePipelineOptions { analyze_complexity: false, analyze_ownership: false, analyze_test_references: false, declaration_scope: scope }
+  CompilePipelineOptions { analyze_complexity: false, analyze_ownership: false, analyze_test_references: false, analyze_equality_key_census: false, declaration_scope: scope }
 }
 
 fn run_complexity_analysis(typed: ResolvedGraph, source_indices: Map<String, NewlineIndex>) -> ComplexityReport {
@@ -1686,7 +1693,7 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
       let norm = normalize_graph(graph: graph, source_indices: source_indices)
       let _ = trace_mark("compile.normalize.done")
       let norm_diags = norm.diagnostics
-      let pass = reconcile_scoped(graph: norm.graph, source_indices: source_indices, intern_table: frontend.intern_table, scope: options.declaration_scope)
+      let pass = reconcile_scoped(graph: norm.graph, source_indices: source_indices, intern_table: frontend.intern_table, scope: options.declaration_scope, equality_key_census: options.analyze_equality_key_census)
       let typed = pass.graph
       let _ = trace_mark("compile.reconcile.done")
       let typed_diags = typed.diagnostics

@@ -71,7 +71,6 @@ pub enum EvalBuiltinArm {
     FreeCallEmitHostNativeCacheEvict,
     FreeCallContiguousLoopElementwiseKernel,
     FreeCallContiguousLoopElementwiseFloatKernel,
-    FreeCallLayerImportFacts,
     FreeCallImportResolutionFacts,
     FreeCallReferenceResolutionFacts,
     FreeCallDependencyResolutionFacts,
@@ -84,21 +83,9 @@ pub enum EvalBuiltinArm {
     FreeCallDeclFactsAt,
     FreeCallModuleDeclarationFacts,
     FreeCallModuleDeclarationFactsAt,
-    FreeCallFactCardinalityDeclFacts,
     FreeCallShellMaterializeOperationArgv,
     FreeCallShellTransportOperationRows,
-    FreeCallExtdepsQualifiedNameResolvesInDerivedModuleSet,
-    FreeCallTransportScriptPositionFactsForPath,
-    FreeCallExtdepsShapeTransportPolicyFactsForQualifiedName,
-    FreeCallExtdepsExternalAuthorityFactsForQualifiedName,
-    FreeCallExtdepsExternalAuthorityLiveCleanTreeHolds,
-    FreeCallExtdepsExternalAuthorityLiveRosterModuleCount,
     FreeCallSeedRunnerBoolFalseFailureDetail,
-    FreeCallDocGraphOrphanCount,
-    FreeCallDocGraphAdmittedRootCount,
-    FreeCallDocGraphDanglingLinkCount,
-    FreeCallDocGraphDocCount,
-    FreeCallFloorDiscoverySourceInventory,
     FreeCallParsedImportStatements,
     FreeCallNamespaceStructuralObservationAdmissions,
     FreeCallCompileDagRustEmitCheck,
@@ -109,18 +96,7 @@ pub enum EvalBuiltinArm {
     FreeCallRecordGeneratedArtifactDriftGateFailureDetail,
     FreeCallRecordGeneratedArtifactDriftGateClean,
     FreeCallConsumeGeneratedArtifactDriftGateReceipt,
-    FreeCallTestMigrationDebtModuleNames,
-    FreeCallTestMigrationLegacyBehaviorIds,
-    FreeCallTestMigrationWitnessBehaviorIds,
-    FreeCallTestMigrationBehaviorDiscoveryHolds,
-    FreeCallInertCarrierNamesLive,
-    FreeCallInertCarrierDeclaredCount,
     FreeCallWitnessDeferralFreezePopulationCensus,
-    FreeCallCommitWitnessClaimRosterUnresolvableCount,
-    FreeCallCommitWitnessClaimPairResolvable,
-    FreeCallComplexityLinearitySyntacticFindingCount,
-    FreeCallComplexityLinearityWildcardFacts,
-    FreeCallComplexityLinearitySyntacticSiteFired,
     FreeCallCensusCorpusRootsFollowLayerAuthority,
 }
 
@@ -197,7 +173,6 @@ pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
         "emit_host_native_cache_evict" => Some(EvalBuiltinArm::FreeCallEmitHostNativeCacheEvict),
         "contiguous_loop_elementwise_kernel" => Some(EvalBuiltinArm::FreeCallContiguousLoopElementwiseKernel),
         "contiguous_loop_elementwise_float_kernel" => Some(EvalBuiltinArm::FreeCallContiguousLoopElementwiseFloatKernel),
-        "layer_import_facts" => Some(EvalBuiltinArm::FreeCallLayerImportFacts),
         "import_resolution_facts" => Some(EvalBuiltinArm::FreeCallImportResolutionFacts),
         "reference_resolution_facts" => Some(EvalBuiltinArm::FreeCallReferenceResolutionFacts),
         "dependency_resolution_facts" => Some(EvalBuiltinArm::FreeCallDependencyResolutionFacts),
@@ -210,21 +185,9 @@ pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
         "decl_facts_at" => Some(EvalBuiltinArm::FreeCallDeclFactsAt),
         "module_declaration_facts" => Some(EvalBuiltinArm::FreeCallModuleDeclarationFacts),
         "module_declaration_facts_at" => Some(EvalBuiltinArm::FreeCallModuleDeclarationFactsAt),
-        "fact_cardinality_decl_facts" => Some(EvalBuiltinArm::FreeCallFactCardinalityDeclFacts),
         "shell_materialize_operation_argv" => Some(EvalBuiltinArm::FreeCallShellMaterializeOperationArgv),
         "shell_transport_operation_rows" => Some(EvalBuiltinArm::FreeCallShellTransportOperationRows),
-        "extdeps_qualified_name_resolves_in_derived_module_set" => Some(EvalBuiltinArm::FreeCallExtdepsQualifiedNameResolvesInDerivedModuleSet),
-        "transport_script_position_facts_for_path" => Some(EvalBuiltinArm::FreeCallTransportScriptPositionFactsForPath),
-        "extdeps_shape_transport_policy_facts_for_qualified_name" => Some(EvalBuiltinArm::FreeCallExtdepsShapeTransportPolicyFactsForQualifiedName),
-        "extdeps_external_authority_facts_for_qualified_name" => Some(EvalBuiltinArm::FreeCallExtdepsExternalAuthorityFactsForQualifiedName),
-        "extdeps_external_authority_live_clean_tree_holds" => Some(EvalBuiltinArm::FreeCallExtdepsExternalAuthorityLiveCleanTreeHolds),
-        "extdeps_external_authority_live_roster_module_count" => Some(EvalBuiltinArm::FreeCallExtdepsExternalAuthorityLiveRosterModuleCount),
         "seed_runner_bool_false_failure_detail" => Some(EvalBuiltinArm::FreeCallSeedRunnerBoolFalseFailureDetail),
-        "doc_graph_orphan_count" => Some(EvalBuiltinArm::FreeCallDocGraphOrphanCount),
-        "doc_graph_admitted_root_count" => Some(EvalBuiltinArm::FreeCallDocGraphAdmittedRootCount),
-        "doc_graph_dangling_link_count" => Some(EvalBuiltinArm::FreeCallDocGraphDanglingLinkCount),
-        "doc_graph_doc_count" => Some(EvalBuiltinArm::FreeCallDocGraphDocCount),
-        "floor_discovery_source_inventory" => Some(EvalBuiltinArm::FreeCallFloorDiscoverySourceInventory),
         "parsed_import_statements" => Some(EvalBuiltinArm::FreeCallParsedImportStatements),
         "namespace_structural_observation_admissions" => Some(EvalBuiltinArm::FreeCallNamespaceStructuralObservationAdmissions),
         "compile_dag_rust_emit_check" => Some(EvalBuiltinArm::FreeCallCompileDagRustEmitCheck),
@@ -235,18 +198,7 @@ pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
         "record_generated_artifact_drift_gate_failure_detail" => Some(EvalBuiltinArm::FreeCallRecordGeneratedArtifactDriftGateFailureDetail),
         "record_generated_artifact_drift_gate_clean" => Some(EvalBuiltinArm::FreeCallRecordGeneratedArtifactDriftGateClean),
         "consume_generated_artifact_drift_gate_receipt" => Some(EvalBuiltinArm::FreeCallConsumeGeneratedArtifactDriftGateReceipt),
-        "test_migration_debt_module_names" => Some(EvalBuiltinArm::FreeCallTestMigrationDebtModuleNames),
-        "test_migration_legacy_behavior_ids" => Some(EvalBuiltinArm::FreeCallTestMigrationLegacyBehaviorIds),
-        "test_migration_witness_behavior_ids" => Some(EvalBuiltinArm::FreeCallTestMigrationWitnessBehaviorIds),
-        "test_migration_behavior_discovery_holds" => Some(EvalBuiltinArm::FreeCallTestMigrationBehaviorDiscoveryHolds),
-        "inert_carrier_names_live" => Some(EvalBuiltinArm::FreeCallInertCarrierNamesLive),
-        "inert_carrier_declared_count" => Some(EvalBuiltinArm::FreeCallInertCarrierDeclaredCount),
         "witness_deferral_freeze_population_census" => Some(EvalBuiltinArm::FreeCallWitnessDeferralFreezePopulationCensus),
-        "commit_witness_claim_roster_unresolvable_count" => Some(EvalBuiltinArm::FreeCallCommitWitnessClaimRosterUnresolvableCount),
-        "commit_witness_claim_pair_resolvable" => Some(EvalBuiltinArm::FreeCallCommitWitnessClaimPairResolvable),
-        "complexity_linearity_syntactic_finding_count" => Some(EvalBuiltinArm::FreeCallComplexityLinearitySyntacticFindingCount),
-        "complexity_linearity_wildcard_facts" => Some(EvalBuiltinArm::FreeCallComplexityLinearityWildcardFacts),
-        "complexity_linearity_syntactic_site_fired" => Some(EvalBuiltinArm::FreeCallComplexityLinearitySyntacticSiteFired),
         "census_corpus_roots_follow_layer_authority" => Some(EvalBuiltinArm::FreeCallCensusCorpusRootsFollowLayerAuthority),
         _ => None,
     }
@@ -321,7 +273,6 @@ macro_rules! eval_builtin_inner_arm {
     ("free_call.emit_host_native_cache_evict") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallEmitHostNativeCacheEvict };
     ("free_call.contiguous_loop_elementwise_kernel") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallContiguousLoopElementwiseKernel };
     ("free_call.contiguous_loop_elementwise_float_kernel") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallContiguousLoopElementwiseFloatKernel };
-    ("free_call.layer_import_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallLayerImportFacts };
     ("free_call.import_resolution_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallImportResolutionFacts };
     ("free_call.reference_resolution_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallReferenceResolutionFacts };
     ("free_call.dependency_resolution_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDependencyResolutionFacts };
@@ -334,21 +285,9 @@ macro_rules! eval_builtin_inner_arm {
     ("free_call.decl_facts_at") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDeclFactsAt };
     ("free_call.module_declaration_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallModuleDeclarationFacts };
     ("free_call.module_declaration_facts_at") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallModuleDeclarationFactsAt };
-    ("free_call.fact_cardinality_decl_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallFactCardinalityDeclFacts };
     ("free_call.shell_materialize_operation_argv") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallShellMaterializeOperationArgv };
     ("free_call.shell_transport_operation_rows") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallShellTransportOperationRows };
-    ("free_call.extdeps_qualified_name_resolves_in_derived_module_set") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallExtdepsQualifiedNameResolvesInDerivedModuleSet };
-    ("free_call.transport_script_position_facts_for_path") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallTransportScriptPositionFactsForPath };
-    ("free_call.extdeps_shape_transport_policy_facts_for_qualified_name") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallExtdepsShapeTransportPolicyFactsForQualifiedName };
-    ("free_call.extdeps_external_authority_facts_for_qualified_name") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallExtdepsExternalAuthorityFactsForQualifiedName };
-    ("free_call.extdeps_external_authority_live_clean_tree_holds") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallExtdepsExternalAuthorityLiveCleanTreeHolds };
-    ("free_call.extdeps_external_authority_live_roster_module_count") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallExtdepsExternalAuthorityLiveRosterModuleCount };
     ("free_call.seed_runner_bool_false_failure_detail") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallSeedRunnerBoolFalseFailureDetail };
-    ("free_call.doc_graph_orphan_count") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDocGraphOrphanCount };
-    ("free_call.doc_graph_admitted_root_count") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDocGraphAdmittedRootCount };
-    ("free_call.doc_graph_dangling_link_count") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDocGraphDanglingLinkCount };
-    ("free_call.doc_graph_doc_count") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDocGraphDocCount };
-    ("free_call.floor_discovery_source_inventory") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallFloorDiscoverySourceInventory };
     ("free_call.parsed_import_statements") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallParsedImportStatements };
     ("free_call.namespace_structural_observation_admissions") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallNamespaceStructuralObservationAdmissions };
     ("free_call.compile_dag_rust_emit_check") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallCompileDagRustEmitCheck };
@@ -359,18 +298,7 @@ macro_rules! eval_builtin_inner_arm {
     ("free_call.record_generated_artifact_drift_gate_failure_detail") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallRecordGeneratedArtifactDriftGateFailureDetail };
     ("free_call.record_generated_artifact_drift_gate_clean") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallRecordGeneratedArtifactDriftGateClean };
     ("free_call.consume_generated_artifact_drift_gate_receipt") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallConsumeGeneratedArtifactDriftGateReceipt };
-    ("free_call.test_migration_debt_module_names") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallTestMigrationDebtModuleNames };
-    ("free_call.test_migration_legacy_behavior_ids") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallTestMigrationLegacyBehaviorIds };
-    ("free_call.test_migration_witness_behavior_ids") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallTestMigrationWitnessBehaviorIds };
-    ("free_call.test_migration_behavior_discovery_holds") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallTestMigrationBehaviorDiscoveryHolds };
-    ("free_call.inert_carrier_names_live") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallInertCarrierNamesLive };
-    ("free_call.inert_carrier_declared_count") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallInertCarrierDeclaredCount };
     ("free_call.witness_deferral_freeze_population_census") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallWitnessDeferralFreezePopulationCensus };
-    ("free_call.commit_witness_claim_roster_unresolvable_count") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallCommitWitnessClaimRosterUnresolvableCount };
-    ("free_call.commit_witness_claim_pair_resolvable") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallCommitWitnessClaimPairResolvable };
-    ("free_call.complexity_linearity_syntactic_finding_count") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallComplexityLinearitySyntacticFindingCount };
-    ("free_call.complexity_linearity_wildcard_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallComplexityLinearityWildcardFacts };
-    ("free_call.complexity_linearity_syntactic_site_fired") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallComplexityLinearitySyntacticSiteFired };
     ("free_call.census_corpus_roots_follow_layer_authority") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallCensusCorpusRootsFollowLayerAuthority };
 }
 #[rustfmt::skip]

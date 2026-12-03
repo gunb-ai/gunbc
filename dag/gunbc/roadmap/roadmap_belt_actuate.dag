@@ -15309,7 +15309,6 @@ fn belt_publish_project_for_instance_bound(
                                                       match belt_publication_answer_standing(
                                                         instance: instance,
                                                         subject: project_subject,
-                                                        worktree: worktree,
                                                       ) {
                                                         BeltPublicationWithheld { withheld } =>
                                                           PublishDeferred { node_id: node_id, reason: work_withheld_text(w: withheld) }
@@ -15374,10 +15373,10 @@ type BeltPublicationAsk
   = BeltPublicationAsked { standing: PublicationAnswerStanding }
   | BeltPublicationWithheld { withheld: WorkWithheld }
 
-fn belt_publication_answer_standing(instance: HostDashboardInstance, subject: RoadmapPublicationSubject, worktree: String) -> BeltPublicationAsk {
+fn belt_publication_answer_standing(instance: HostDashboardInstance, subject: RoadmapPublicationSubject) -> BeltPublicationAsk {
   match work_gate_for_instance(instance: instance, work: PublicationRequest { node_id: subject.node_id as NonEmptyStr, attempt_key: subject.attempt_key as NonEmptyStr }) {
     WorkWithheldBy { withheld } => BeltPublicationWithheld { withheld: withheld }
-    WorkPassed => BeltPublicationAsked { standing: publication_answer_standing(instance_root: instance.instance_root as String, subject: subject, worktree: worktree) }
+    WorkPassed => BeltPublicationAsked { standing: publication_answer_standing(instance_root: instance.instance_root as String, subject: subject) }
   }
 }
 
@@ -15464,7 +15463,6 @@ fn belt_publish_attempt_adjudicate(
                 match belt_publication_answer_standing(
                   instance: instance,
                   subject: subject,
-                  worktree: attempt_worktree,
                 ) {
                   BeltPublicationWithheld { withheld } =>
                     PublishDeferred { node_id: node_id, reason: work_withheld_text(w: withheld) }
