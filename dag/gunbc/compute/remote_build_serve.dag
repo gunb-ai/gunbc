@@ -365,8 +365,10 @@ fn remote_build_serve_github_ref(instance: HostDashboardInstance, work: RemoteBu
 //   3. `git bundle verify`: the file is a bundle and every prerequisite is in this repository;
 //   4. `git bundle list-heads`: the bundle records the request's source ref, at exactly the commit the
 //      words name (remote_build_admit_fetched_source);
-//   5. the bundle is fetched into this host's retained snapshot ref for that commit, which indexes the
-//      pack and checks every object;
+//   5. `git bundle unbundle` indexes the pack (checking every object's checksum) and reports the heads it
+//      imported, which must pass step 4's admission again; the snapshot's new objects are walked
+//      (a pack that omits one refuses); and only then does update-ref point this host's retained
+//      snapshot ref for that commit at the imported head. No transport is used;
 //   6. the two scratch files are deleted, and the retained snapshot refs are cut back to their bound.
 //
 // WHICH FAILURES ARE THE REQUEST'S, AND FINAL. A payload that is absent, not base64, not a bundle, missing a
