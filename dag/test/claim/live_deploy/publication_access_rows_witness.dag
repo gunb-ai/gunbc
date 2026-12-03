@@ -35,8 +35,9 @@ import std.filesystem { path_parent_directory }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.live_deploy.apply_legs {
   DeployApplyPlan, ApplyPlanReady, ApplyPlanRefused, DeployApplyLeg, ApplyLegAclGrant, ApplyLegEnsureDirectory,
-  deploy_apply_leg_step, deploy_apply_git_worker_subtree_plan, deploy_apply_directories_plan,
+  deploy_apply_leg_step, deploy_apply_git_worker_subtree_plan, deploy_apply_directories_plan, deploy_apply_host_cli_requirements,
 }
+import extdeps.tools { apt_package_of }
 import gunbc.owned_directory { owned_directory_path, directory_acl_grant_path }
 import test.claim.live_deploy.deploy_release_fixture { deploy_witness_full_install_plan }
 
@@ -239,4 +240,20 @@ test fn the_door_directory_install_is_followed_by_its_connect_grant() -> Bool {
     HoldsNoRoleSingleton => false
   }
     && count(filter(lab_legs, l => match l { ApplyLegAclGrant { step: _, grant: _ } => true  _ => false })) == 0
+}
+
+// ── The host's tools ───────────────────────────────────────────────────────────────────────
+
+// A plan that sets a grant requires the acl package's two tools, setfacl then getfacl, each installed from the
+// acl package; a plan with no grant requires nothing from that roster. RED if the roster loses a tool, names
+// another package, or is required of a plan that sets no grant.
+test fn a_plan_that_sets_a_grant_requires_the_acl_tools() -> Bool {
+  let lab = selected_deployment_spec(row: srv1_lab_desired_deployment())
+  let granting = plan_legs(p: deploy_apply_git_worker_subtree_plan(spec: lab, plan: deploy_witness_full_install_plan(spec: lab)))
+  let plain = plan_legs(p: deploy_apply_directories_plan(spec: lab, plan: deploy_witness_full_install_plan(spec: lab)))
+  let tools = deploy_apply_host_cli_requirements(legs: granting)
+  count(granting) > 0 && count(plain) > 0
+    && map(tools, t => t.program.invocation as String) == ["setfacl", "getfacl"]
+    && all(tools, t => match apt_package_of(tool: t) { Present { value: pkg } => (pkg as String) == "acl"  Absent => false })
+    && count(deploy_apply_host_cli_requirements(legs: plain)) == 0
 }

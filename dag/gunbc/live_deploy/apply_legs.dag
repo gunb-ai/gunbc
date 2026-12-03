@@ -62,6 +62,8 @@ import gunbc.gunbc_cli_command { gunbc_installed_run_with_named_arguments_comman
 import gunbc.cli_invoke { NamedArgumentRequest }
 import std.types { NonEmptyStr }
 import std.optional { Absent, Present }
+import extdeps.tools { CliTool }
+import gunbc.host.host_cli_dependency { HostCliDependencyAbsence, host_dependency_absent_wire, posix_acl_grant_host_cli_requirements }
 import gunbc.live_deploy.member_identity { plan_publishes_tree, plan_installs_executable }
 import gunbc.live_deploy.emit {
   install_d_shared_mode, install_executable_shared_mode, release_executable_install_source, path_parent_dir,
@@ -270,6 +272,38 @@ type HelperSnapshotAction
 type DeployApplyPlan
   = ApplyPlanReady { legs: List<DeployApplyLeg> }
   | ApplyPlanRefused { step: String, reason: String }
+
+// THE HOST TOOLS A READY PLAN NEEDS BEFORE ITS FIRST LEG RUNS, derived from the legs themselves rather than
+// declared beside them, so a plan that gains or loses a leg kind gains or loses its requirement in the same
+// edit. A plan carrying an access-control grant needs the grant roster (gunbc.host.host_cli_dependency
+// posix_acl_grant_host_cli_requirements); a plan without one needs nothing from it.
+fn deploy_apply_host_cli_requirements(legs: List<DeployApplyLeg>) -> List<CliTool> {
+  match first_where(xs: legs, keep: fn(l) {
+    match l {
+      ApplyLegAclGrant { step: _, grant: _ } => true
+      _ => false
+    }
+  }) {
+    Present { value: _ } => posix_acl_grant_host_cli_requirements
+    Absent => []
+  }
+}
+
+// THE REQUIREMENTS CHECK, OVER THE READING. A ready plan whose host lacks a required tool is REFUSED at the
+// requirements step, so the apply stops before its preamble and before any leg; the reason is the typed
+// absence's wire, which names the tool and how to install it. A refused plan stays refused, and a plan whose
+// requirements were all present is unchanged.
+fn deploy_apply_plan_after_host_cli_requirements(plan: DeployApplyPlan, absence: HostCliDependencyAbsence?) -> DeployApplyPlan {
+  match plan {
+    ApplyPlanRefused { step: s, reason: r } => ApplyPlanRefused { step: s, reason: r }
+    ApplyPlanReady { legs: legs } =>
+      match absence {
+        Absent => ApplyPlanReady { legs: legs }
+        Present { value: a } =>
+          ApplyPlanRefused { step: "host-cli-requirements", reason: host_dependency_absent_wire(tool: a.tool, hint: a.hint) }
+      }
+  }
+}
 
 fn deploy_apply_leg_step(leg: DeployApplyLeg) -> String {
   match leg {
