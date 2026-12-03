@@ -126,6 +126,112 @@ fn substring(text: HostText, start: Nat, end: Nat) -> HostText {
   text_of_chars(scalars: list_reverse(xs: window.kept))
 }
 
+// THE FOLD STATE OF `split`: `current` is the segment under construction with its scalars reversed
+// (cheap to append); `done` collects finished segments, likewise reversed, so the closing fold reads
+// them back in source order; `pending` holds the scalars so far matched against the delimiter, kept in
+// source order because it is compared as a prefix of the delimiter.
+type SplitAcc {
+  done: List<List<Char>>
+  current: List<Char>
+  pending: List<Char>
+}
+
+// Is `candidate` a prefix of `whole`? This recurses over `candidate` ONLY, which is bounded by the
+// delimiter length (a handful of scalars), so it is host-stack safe; the source itself is walked by the
+// total fold in `split` below, never by structural recursion (gunbc.recurring_failure_mode
+// interpreted_recursion_depth_is_host_stack -- the recorded O(n)-rebuild defect this family replaces).
+fn split_char_prefix(candidate: List<Char>, whole: List<Char>) -> Bool {
+  match candidate {
+    Empty => true
+    Cons { head: c, tail: r } => match whole {
+      Empty => false
+      Cons { head: w, tail: wr } => if c == w { split_char_prefix(candidate: r, whole: wr) } else { false }
+    }
+  }
+}
+
+// `xs` with `c` appended at its tail. Recurses over `xs` only (the delimiter, tiny): host-stack safe.
+fn split_char_append(xs: List<Char>, c: Char) -> List<Char> {
+  match xs {
+    Empty => Cons { head: c, tail: Empty }
+    Cons { head: h, tail: r } => Cons { head: h, tail: split_char_append(xs: r, c: c) }
+  }
+}
+
+// Return the pending delimiter-matching scalars to the literal run: fold them (in source order) back
+// onto the front of the reversed `current`, giving `current ++ pending`.
+fn split_flush_pending(current: List<Char>, pending: List<Char>) -> List<Char> {
+  fold_list(xs: pending, empty: current, cons: fn(acc, c) { Cons { head: c, tail: acc } })
+}
+
+// Is the delimiter empty? (Recurses not at all: inspects only the head.)
+fn split_sep_is_empty(xs: List<Char>) -> Bool {
+  match xs {
+    Empty => true
+    Cons { head: _h, tail: _t } => false
+  }
+}
+
+// THE SPLIT OF A HOST TEXT ON A DELIMITER (the string_length / substring / char_at / trim / replace
+// family, host-text layer): `s` is cut at each non-overlapping occurrence of `delimiter`, returning the
+// segments in source order, empty segments included -- the behaviour of the ambient builtin the corpus
+// reaches today (Rust `str::split`), which this declaration homes rather than changes (v2.compiler
+// source_authority's module-prefix parsing is the production consumer that binds here per
+// gunbc.design_ruling::declaration_references_are_fully_qualified). Like #17323 homed trim/replace in
+// this module, this homes split here; the empty-delimiter behaviour is the arm's (Rust str::split on "")
+// and is preserved, not redesigned.
+//
+// A HOST SEAM, LIKE string_length ABOVE: the realization binds by THIS declaration's identity
+// (std.primitive_projection primitive_text_split, a HostRealizedSeam row) -- the interpreter's
+// v4_bridge.host_text_split arm (the std.host_text bridge family) and v1_rt::split are the host -- and no
+// call reaches the body. THE BODY IS THE FOLD FOR ONE PR AND IS DEAD: the heal round builds its generator
+// from main's stage0 mirrors, which carry no row for this name until this PR lands, so a self-call would
+// emit as bare recursion (the std.host_text string_length lesson, #15507, observed twice there); the fold
+// keeps the emitted body total meanwhile, and every call routes through the row so nothing executes it.
+// Dissolution trigger: the row is on main.
+//
+// NAMED text_split, NOT split (quiet-bear-113 ruling, 2026-12-03, single_authority): `split` is already a
+// declared primitive under a DIFFERENT authority -- the structural std.algebra free_monoid split
+// (std.primitives split_contract and gunbc.primitive_egress dispositions_text evidence_row, both name
+// "split"). Two registries keyed by "split" with two authorities would be a meaning fork, exactly what
+// string_length avoided by not spelling itself `length` ("its own operation, not a spelling of free-monoid
+// length: its subject is HostText"). This is the text-prefixed sibling of text_of_chars above: an
+// operation on host text. The structural split / string_split / method .split are untouched.
+fn text_split(s: String, delimiter: String) -> List<String> {
+  let source = chars(text: s)
+  let sep = chars(text: delimiter)
+  if split_sep_is_empty(xs: sep) {
+    // THE EMPTY DELIMITER PRESERVES THE AMBIENT BUILTIN EXACTLY (Rust str::split on "" cuts between every
+    // scalar), the same "preserve the arm exactly" discipline the substring/char_at arms state. Refusing is
+    // not expressible in the List<String> return (absence has no channel there -- char_at pays an Optional for
+    // it), and no production site supplies an empty delimiter; test.claim.host_text_text_split_scalars pins
+    // this behaviour on BOTH the fold body and the arm so they cannot drift.
+    let char_segments = fold_list(xs: source, empty: Empty, cons: fn(acc, c) { Cons { head: text_of_chars(scalars: Cons { head: c, tail: Empty }), tail: acc } })
+    list_reverse(xs: char_segments)
+  } else {
+    let scan = fold_list(xs: source, empty: SplitAcc { done: Empty, current: Empty, pending: Empty }, cons: fn(acc, c) {
+      let candidate = split_char_append(xs: acc.pending, c: c)
+      if !split_char_prefix(candidate: candidate, whole: sep) {
+        let base = split_flush_pending(current: acc.current, pending: acc.pending)
+        if split_char_prefix(candidate: Cons { head: c, tail: Empty }, whole: sep) {
+          SplitAcc { done: acc.done, current: base, pending: Cons { head: c, tail: Empty } }
+        } else {
+          SplitAcc { done: acc.done, current: Cons { head: c, tail: base }, pending: Empty }
+        }
+      } else if split_char_prefix(candidate: sep, whole: candidate) {
+        SplitAcc { done: Cons { head: acc.current, tail: acc.done }, current: Empty, pending: Empty }
+      } else {
+        SplitAcc { done: acc.done, current: acc.current, pending: candidate }
+      }
+    })
+    let tail_segment = split_flush_pending(current: scan.current, pending: scan.pending)
+    let segments = Cons { head: tail_segment, tail: scan.done }
+    fold_list(xs: segments, empty: Empty, cons: fn(acc, seg) {
+      Cons { head: text_of_chars(scalars: list_reverse(xs: seg)), tail: acc }
+    })
+  }
+}
+
 // THE INDEXED READ OF A HOST TEXT, WITH ABSENCE TYPED (tidy-ant-251 ruling, 2026-11-01, the F5 row of the
 // primitive-egress family). The one-code-point host text at code-point position `pos` of `text`, or Absent
 // when `pos` is at or past the end. `pos` is a CODE-POINT position, never a byte offset: for the text whose

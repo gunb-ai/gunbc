@@ -11844,6 +11844,8 @@ macro_rules! v1_bridge_family_arms {
                     eval_host_text_text_of_chars(&$args),
                 arm "v4_bridge.host_text_char_at" { "char_at" } =>
                     eval_host_text_char_at(&$args, $ctx),
+                arm "v4_bridge.host_text_text_split" { "text_split" } =>
+                    eval_host_text_split(&$args),
             }
             // std.machine_word machine_word_native_operate: a HostRealizedSeam reached by DECLARATION
             // (same admission as std.host_text above). The operator rows are v1_rt's, the same table the
@@ -11934,6 +11936,21 @@ fn eval_host_text_char_at(
         Some(scalar) => Ok(optional_present(str_value(scalar.to_string()), ctx)),
         None => Ok(optional_absent(ctx)),
     }
+}
+
+/// std.host_text text_split: cut a host text on a delimiter, returning the segments in source order as
+/// the `List<String>` it is declared to return. It preserves the ambient builtin's behaviour exactly (Rust
+/// `str::split`, including its defined handling of an empty delimiter) -- the same "preserve the arm
+/// exactly" discipline the substring and char_at arms above state -- so binding production sites here
+/// changes no observable result, only the route (gunbc.design_ruling::declaration_references_are_fully_qualified).
+fn eval_host_text_split(args: &[(Option<String>, Value)]) -> InterpResult<Value> {
+    let text = expect_str_free_monoid(args.first().map(|(_, v)| v), "text_split")?;
+    let delimiter = expect_str_free_monoid(args.get(1).map(|(_, v)| v), "text_split delimiter")?;
+    let items: Vec<Value> = text
+        .split(delimiter.as_str())
+        .map(|piece| str_value(piece.to_string()))
+        .collect();
+    Ok(list_value(items))
 }
 
 /// std.machine_word machine_word_native_operate: one operator row applied to residues; an operand or

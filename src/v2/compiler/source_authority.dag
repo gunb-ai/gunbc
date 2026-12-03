@@ -1479,7 +1479,7 @@ fn segment_count(segments: List<String>) -> Int {
 // anything else is refused with its cause, before any path is derived. The namespace a layout elides is a directory that does
 // not exist, so a name made of only that namespace has no file.
 fn module_file(layout: SourceStorageLayout, name: String) -> ModuleFileDerivation {
-  let segments = split(s: name, delimiter: ".")
+  let segments = std.host_text.text_split(s: name, delimiter: ".")
   if name == "" || module_name_has_non_identifier_segment(segments: segments) {
     ModuleNameUnderivable { name: name, cause: "a module name is a nonempty dotted sequence of identifier segments (letters, digits and underscore, not starting with a digit)" }
   } else {
@@ -1570,7 +1570,7 @@ fn derived_roster_module(roster: StorageDerivedRoster) -> String {
 }
 
 fn derived_roster_namespace_leaf(roster: StorageDerivedRoster) -> String {
-  match list_head(xs: list_reverse(xs: split(s: roster.row_namespace, delimiter: "."))) {
+  match list_head(xs: list_reverse(xs: std.host_text.text_split(s: roster.row_namespace, delimiter: "."))) {
     Present { value: leaf } => leaf
     Absent => roster.row_namespace
   }
@@ -1596,7 +1596,7 @@ fn derived_roster_sibling_of(layout: SourceStorageLayout, module: String) -> Opt
     let prefix = concat(r.row_namespace, ".")
     module.starts_with(prefix: prefix)
       && module != derived_roster_module(roster: r)
-      && length(xs: split(s: substring(s: module, start: string_length(s: prefix), end: string_length(s: module)), delimiter: ".")) == 1
+      && length(xs: std.host_text.text_split(s: substring(s: module, start: string_length(s: prefix), end: string_length(s: module)), delimiter: ".")) == 1
   })
 }
 
@@ -1617,11 +1617,11 @@ fn derived_roster_line_row(line: String, row_type: String) -> Optional<String> {
     optional_absent()
   } else {
     let rest = substring(s: line, start: 5, end: string_length(s: line))
-    let at_colon = split(s: rest, delimiter: ":")
+    let at_colon = std.host_text.text_split(s: rest, delimiter: ":")
     match list_head(xs: at_colon) {
       Absent => optional_absent()
       Present { value: name } =>
-        match list_head(xs: split(s: join(skip(xs: at_colon, n: 1), ":"), delimiter: "=")) {
+        match list_head(xs: std.host_text.text_split(s: join(skip(xs: at_colon, n: 1), ":"), delimiter: "=")) {
           Absent => optional_absent()
           Present { value: declared_type } =>
             if trim(s: declared_type) == row_type && std.host_text.string_length(text: trim(s: name)) > 0 {
@@ -1636,7 +1636,7 @@ fn derived_roster_line_row(line: String, row_type: String) -> Optional<String> {
 
 // Every `row_type` row a sibling declares, by declaration name, in source order.
 fn derived_roster_sibling_rows(content: String, row_type: String) -> List<String> {
-  fold_list(xs: split(s: content, delimiter: "\n"), empty: [], cons: fn(acc, line) {
+  fold_list(xs: std.host_text.text_split(s: content, delimiter: "\n"), empty: [], cons: fn(acc, line) {
     match derived_roster_line_row(line: line, row_type: row_type) {
       Present { value: name } => list_snoc_item(xs: acc, item: name)
       Absent => acc
@@ -1771,7 +1771,7 @@ fn prefix_accumulate(acc: PrefixAccumulator, segment: String) -> PrefixAccumulat
 // The dotted prefixes of a reference, longest first: `a.b.c` -> a.b.c, a.b, a.
 fn reference_prefixes(reference: String) -> List<String> {
   list_reverse(xs: fold_list(
-    xs: split(s: reference, delimiter: "."),
+    xs: std.host_text.text_split(s: reference, delimiter: "."),
     empty: PrefixAccumulator { names: [], current: "" },
     cons: fn(acc, segment) { prefix_accumulate(acc: acc, segment: segment) }
   ).names)
@@ -1858,8 +1858,8 @@ type ReferenceAdvance
 
 // The member of a reference once its module is known: the segments after the module's own.
 fn reference_member(reference: String, module: String) -> String {
-  let consumed = segment_count(segments: split(s: module, delimiter: "."))
-  join(skip(xs: split(s: reference, delimiter: "."), n: consumed), ".")
+  let consumed = segment_count(segments: std.host_text.text_split(s: module, delimiter: "."))
+  join(skip(xs: std.host_text.text_split(s: reference, delimiter: "."), n: consumed), ".")
 }
 
 fn reference_present(reader: ModuleHeaderReader, reference: String, module: String, file: ModuleFileRef, content: String) -> ReferenceLookup {
@@ -1994,7 +1994,7 @@ type LayoutVerdict
 
 // The namespace a module name lives in: the name without its last segment.
 fn module_namespace(name: String) -> String {
-  let segments = split(s: name, delimiter: ".")
+  let segments = std.host_text.text_split(s: name, delimiter: ".")
   join(take_segments(segments: segments, n: segment_count(segments: segments) - 1), ".")
 }
 

@@ -31,6 +31,17 @@ data string_length_contract: PrimitiveContract = {
   carrier_cost: CarrierInsensitive
 }
 
+// The host-text text_split (std.host_text), whose subject is HostText -- a distinct operation from the
+// structural std.algebra split (split_contract, FreeMonoid<Char>), named apart to keep one authority
+// (single_authority; see the std.host_text text_split declaration). Same complexity shape, one meaning.
+data text_split_contract: PrimitiveContract = {
+  name: "text_split",
+  work: "n",
+  output_size: "k",
+  certainty: Proven,
+  carrier_cost: CarrierInsensitive
+}
+
 // Work is linear in the message, as any MAC over it must be. The output is one bit -- deliberately,
 // since extdeps.crypto.mac exposes no computed tag: the comparison happens inside the bound
 // implementation, in constant time, and a caller that could see the tag could compare it in
@@ -608,6 +619,7 @@ fn builtin_registry_surface_names() -> List<String> {
     "skip_horizontal_ws",
     "parse_int",
     "char_at",
+    "text_split",
     "substring",
     "chars_to_string",
     "record_source_chars_index_lookup",
@@ -723,6 +735,7 @@ fn primitive_contract_roster() -> List<PrimitiveContract> {
   [
     char_at_contract,
     string_length_contract,
+    text_split_contract,
     hmac_sha256_verify_hex_contract,
     hmac_sha256_hex_contract,
     substring_contract,

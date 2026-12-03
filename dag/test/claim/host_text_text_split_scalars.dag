@@ -1,0 +1,61 @@
+module test.claim.host_text_text_split_scalars
+
+import std.host_text { text_split }
+import std.types { Bool }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// std.host_text text_split CUTS A HOST TEXT ON A DELIMITER, returning the segments in source order with
+// empty segments kept -- the ambient builtin's behaviour (Rust str::split) preserved exactly, so binding a
+// production site here changes the route only, never the answer. Each case is chosen to separate the
+// scalar-based split from a near miss: a byte-split would mis-cut the astral delimiter; a drop-empty
+// split would lose the empty segments; a "refuse on empty delimiter" would break the preserved arm.
+// These run the std.host_text bridge family arm (reached by declaration identity, not spelling).
+
+test fn splits_on_a_single_char_holds() -> Bool {
+  join(text_split(s: "a.b.c", delimiter: "."), "|") == "a|b|c"
+}
+
+test fn keeps_empty_segments_between_adjacent_delimiters_holds() -> Bool {
+  join(text_split(s: "a..b", delimiter: "."), "|") == "a||b"
+}
+
+test fn a_delimiter_that_never_occurs_leaves_the_whole_text_holds() -> Bool {
+  join(text_split(s: "abc", delimiter: "xy"), "|") == "abc"
+}
+
+test fn a_multi_char_delimiter_is_matched_whole_holds() -> Bool {
+  join(text_split(s: "a::b::c", delimiter: "::"), "|") == "a|b|c"
+}
+
+test fn the_empty_text_is_one_empty_segment_holds() -> Bool {
+  join(text_split(s: "", delimiter: "."), "|") == ""
+}
+
+test fn a_trailing_delimiter_yields_a_trailing_empty_segment_holds() -> Bool {
+  join(text_split(s: "a.", delimiter: "."), "|") == "a|"
+}
+
+// THE EMPTY DELIMITER IS THE PRESERVED HOST BEHAVIOUR (Rust str::split on "" cuts between scalars), not a
+// refusal -- the arm keeps the ambient builtin's defined semantics exactly, as the substring/char_at arms
+// keep theirs; this case pins that preserved behaviour so a later cut cannot silently change it.
+test fn the_empty_delimiter_splits_between_scalars_holds() -> Bool {
+  join(text_split(s: "abc", delimiter: ""), "|") == "a|b|c"
+}
+
+test fn an_astral_delimiter_is_one_scalar_never_bytes_holds() -> Bool {
+  join(text_split(s: "a😀b", delimiter: "😀"), "|") == "a|b"
+}
+
+// Aggregate so the whole battery runs in one execution (each test fn above also stands alone as a claim).
+fn all_text_split_cases_hold() -> Bool {
+  splits_on_a_single_char_holds()
+    && keeps_empty_segments_between_adjacent_delimiters_holds()
+    && a_delimiter_that_never_occurs_leaves_the_whole_text_holds()
+    && a_multi_char_delimiter_is_matched_whole_holds()
+    && the_empty_text_is_one_empty_segment_holds()
+    && a_trailing_delimiter_yields_a_trailing_empty_segment_holds()
+    && the_empty_delimiter_splits_between_scalars_holds()
+    && an_astral_delimiter_is_one_scalar_never_bytes_holds()
+}
