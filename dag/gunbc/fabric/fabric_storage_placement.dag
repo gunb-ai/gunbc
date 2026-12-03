@@ -10,7 +10,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance, dashboard_instance_child, dashboard_ownership_marker_in,
   ProdRoleRealization, ProdRoleRealizedBy, ProdRoleRealizationRefused, ProdRoleRealizationRefusal,
 }
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryManaged }
+import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryManaged, DirectoryAclGrant, directory_acl_grant_for }
 import std.effect_grant { Read, Write, Execute }
 import extdeps.tailscale.serve { tailscale_serve_unix_proxy_peer }
 import gunbc.ownership { Ensured }
@@ -18,7 +18,9 @@ import gunbc.managed_directory {
   ManagedDirectory, DirectoryDependent, srv1_dashboard_service_principal,
   EntriesUnmanaged, EntriesReadableByDependents, managed_directory_entry_mode, ManagedEntryModeDerived, ManagedEntryModeRefused,
 }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_ci_runner_user }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_ci_runner_user, fleet_posix_publication_user_on, fleet_posix_publication_principal_label }
+import product.capacity.quota { quota_partition }
+import extdeps.github.rate_limits { github_core_rate_limit }
 import gunbc.fabric.fabric_storage_file_store {
   FabricStorageOperations, FabricStoreStanding, FabricStoreReady, FabricStoreUnready,
   fabric_store_open, fabric_store_declared_root, fabric_store_area_paths,
@@ -289,12 +291,20 @@ fn fabric_storage_directory(member: NonEmptyStr, path: NonEmptyStr, writes: Bool
   }
 }
 
-// THE DOOR'S DIRECTORY IS THE LOCAL WRITER ROSTER. A local process reaches the socket only by
-// traversing this directory, and the door's handler admits a local peer only if it is one of these
-// dependents (gunbc.fabric.fabric_storage_serve fabric_storage_door_local_writers) -- one declaration read
-// twice, by the kernel and by the handler. The service owns it; the CI runner (fleet-converge jobs on
-// the placed host) is its group and needs only to traverse to connect: the socket itself is opened
-// to every class by `gunbc serve --unix-socket`, so its directory is the whole filesystem wall.
+// THE DOOR HAS TWO ROSTERS, BECAUSE CONNECTING AND WRITING ARE TWO FACTS. A local process reaches the
+// socket only by traversing the door's directory -- the kernel's wall, "may connect" -- and the door's
+// handler then decides what that peer may write -- "may write" (gunbc.fabric.fabric_storage_serve, through
+// gunbc.fabric.fabric_writer_admission). The socket itself is opened to every class by
+// `gunbc serve --unix-socket`, so the directory is the whole filesystem wall.
+//
+// MAY CONNECT is the directory's dependents (its owner and group classes) plus its named access-control
+// grants (fabric_storage_door_connect_grants). The service owns it; the CI runner (fleet-converge jobs on
+// the placed host) is its group and needs only to traverse. The publication principal is neither; it
+// traverses through one named entry, so no class is widened to admit it.
+//
+// MAY WRITE is fabric_storage_door_local_writers: every dependent writes every head, exactly as before the
+// split, and the publication principal writes only the head of the GitHub quota partition, which is the
+// one partition its lease advances (gunbc.fabric.fabric_quota fabric_quota_lease_at).
 fn fabric_storage_door_dependents() -> List<DirectoryDependent> {
   let service = srv1_dashboard_service_principal()
   [
@@ -315,8 +325,51 @@ fn fabric_storage_door_directory(instance: HostDashboardInstance) -> ManagedDire
   }
 }
 
-fn fabric_storage_door_local_writers() -> List<NonEmptyStr> {
-  map(fabric_storage_door_dependents(), d => d.who.name)
+// WHAT ONE LOCAL WRITER MAY ADVANCE. A put is admitted for either grant: a stored object is inert until a
+// head names it, so the head is where a write takes effect and where a grant is enforced.
+type FabricDoorWriteGrant
+  = DoorWritesEveryHead
+  | DoorWritesOnlyHead { head: NonEmptyStr }
+
+type FabricDoorLocalWriter {
+  account: NonEmptyStr
+  grant: FabricDoorWriteGrant
+}
+
+data fabric_storage_door_quota_writer_perms: PermissionBits = PermissionBits { read: false, write: false, execute: true }
+
+fn fabric_storage_door_local_writers() -> List<FabricDoorLocalWriter> {
+  concat(
+    map(fabric_storage_door_dependents(), d => FabricDoorLocalWriter { account: d.who.name, grant: DoorWritesEveryHead }),
+    [FabricDoorLocalWriter {
+      account: fleet_posix_publication_principal_label,
+      grant: DoorWritesOnlyHead { head: quota_partition(limit: github_core_rate_limit) as String as NonEmptyStr },
+    }],
+  )
+}
+
+// THE DOOR'S NAMED CONNECT GRANTS: traverse on the door's directory for each local writer that is not one of
+// its dependents, read on the placed instance's host. A writer with no reading on that host yields an
+// unresolved grant, which the apply refuses.
+fn fabric_storage_door_connect_grants(instance: HostDashboardInstance) -> List<DirectoryAclGrant> {
+  [
+    directory_acl_grant_for(
+      path: fabric_storage_door_directory_path(instance: instance),
+      user: fleet_posix_publication_user_on(host: instance.host_identity),
+      perms: fabric_storage_door_quota_writer_perms,
+      principal: fleet_posix_publication_principal_label,
+      host: instance.host_identity,
+    ),
+  ]
+}
+
+// MAY CONNECT, as account names: the dependents and the grantees. Every local writer must be in it -- a writer
+// that cannot connect is a roster row nothing can exercise -- and nothing in it is a writer by being in it.
+fn fabric_storage_door_connectors() -> List<NonEmptyStr> {
+  concat(
+    map(fabric_storage_door_dependents(), d => d.who.name),
+    [fleet_posix_publication_principal_label],
+  )
 }
 
 // ONE ENTRY MODE FOR THE STORE, OR A REFUSAL. Both writable areas derive it from their own

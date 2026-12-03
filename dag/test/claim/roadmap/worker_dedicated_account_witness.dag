@@ -16,6 +16,7 @@ import extdeps.tools.chown { chgrp_path_resolved_program }
 import extdeps.tools.chmod { chmod_path_resolved_program }
 import std.optional { Present, Absent }
 import std.algebra { trim }
+import extdeps.access.posix_acl { setfacl_program }
 import std.measure { kibibyte }
 import extdeps.systemd { systemd_service_unit_name, SystemdUnitNameAdmitted, SystemdUnitNameStemEmpty, SystemdUnitNameDisallowedCharacter, SystemdUnitNameOverlong }
 import gunbc.roadmap.roadmap_dashboard_instance {
@@ -26,7 +27,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   dashboard_git_worker_unwritable_children, dashboard_git_worker_local_config_keys,
   dashboard_git_worker_directory_children, dashboard_git_worktrees_child,
   dashboard_git_worker_objects_child,
-  dashboard_instance_worker_git_subtree_migration,
+  dashboard_instance_worker_git_subtree_migration, dashboard_git_worker_publication_reader,
   dashboard_git_worker_subtree_path, dashboard_git_worker_subtree_confined_children,
   dashboard_git_worker_directory_mode_is_granted, dashboard_git_worker_file_mode_is_granted,
   dashboard_git_worker_subtree_granted_directory_mode,
@@ -766,6 +767,16 @@ fn occurrences(words: List<String>, wanted: String) -> Int {
 // pattern: a name alone (or `*/name`) is matched by find at any depth, so at 2dc2b8de the bare prunes cut
 // refs/heads/pack out of the walk and the worker could never update that branch. Authoring the expected
 // strings here instead would let the claim and the model agree on a wrong shape.
+// THE MIGRATION AS PRODUCTION BINDS IT -- the declared reader of the store tops' grants -- and its find walks
+// without the two setfacl grants that end it.
+fn lab_migration(lab: HostDashboardInstance, group: NonEmptyStr) -> List<ArgvCommand> {
+  dashboard_instance_worker_git_subtree_migration(instance: lab, group: group, reader: dashboard_git_worker_publication_reader(instance: lab))
+}
+
+fn lab_migration_walks(lab: HostDashboardInstance, group: NonEmptyStr) -> List<ArgvCommand> {
+  filter(xs: lab_migration(lab: lab, group: group), predicate: cmd => cmd.program.invocation == find_program().invocation)
+}
+
 fn lab_subtree_target(instance: HostDashboardInstance, child: NonEmptyStr) -> String {
   dashboard_git_worker_subtree_path(instance: instance, child: child)
 }
@@ -788,10 +799,15 @@ test fn the_existing_subtree_is_covered_by_the_declared_migration() -> Bool {
   // here would be testing a route nothing runs; the wet witness is the caller allowed to substitute, and
   // the pairing claim the_production_route_names_the_declared_group_in_every_grant_command is what keeps
   // THIS route executed.
-  let steps = dashboard_instance_worker_git_subtree_migration(
+  let migration = dashboard_instance_worker_git_subtree_migration(
     instance: lab,
     group: fleet_posix_worker_shared_group_name,
+    reader: dashboard_git_worker_publication_reader(instance: lab),
   )
+  // THE MIGRATION'S TAIL IS THE STORE TOPS' ACCESS-CONTROL GRANTS (dashboard_git_worker_subtree_acl_grants), one per
+  // granted top and after every mode step; the re-group and mode legs below are read over the rest.
+  let grant_steps = filter(xs: migration, predicate: c => c.program.invocation == setfacl_program().invocation)
+  let steps = filter(xs: migration, predicate: c => c.program.invocation != setfacl_program().invocation)
   let all_args = fold(steps, init: [] as List<String>, f: (acc, c) => concat(acc, c.arguments))
   // WHICH STEPS WALK WHICH SUBTREE, split by whether the target appears in the argv at all -- so a leg
   // about objects' prunes cannot be answered by a refs or logs step that has no business carrying them,
@@ -927,6 +943,10 @@ test fn the_existing_subtree_is_covered_by_the_declared_migration() -> Bool {
     // (b) the migration covers EVERY granted subtree and only those -- one re-group plus one mode step
     //     per child, so an existing .git/objects/f9 is walked rather than only its parent.
     && length(steps) == 2 * length(dashboard_git_worker_directory_children)
+    && length(grant_steps) == 2
+    && length(migration) == length(steps) + length(grant_steps)
+    && all(grant_steps, c => any(c.arguments, a => a == lab_subtree_target(instance: lab, child: objects_child) || a == lab_subtree_target(instance: lab, child: refs_child)))
+    && !any(grant_steps, c => any(c.arguments, a => a == lab_subtree_target(instance: lab, child: logs_child)))
     && all(dashboard_git_worker_directory_children, child => {
       let target = join([lab.repo_root as String, "/", child as String], "")
       occurrences(words: all_args, wanted: target) == 2
@@ -1062,6 +1082,7 @@ test fn the_existing_subtree_is_covered_by_the_declared_migration() -> Bool {
       dashboard_instance_worker_git_subtree_migration(
         instance: srv1_live_dashboard_instance(),
         group: fleet_posix_worker_shared_group_name,
+        reader: dashboard_git_worker_publication_reader(instance: srv1_live_dashboard_instance()),
       ),
     ) == 0
     // (h) THE TOKEN COMES FROM THE PRODUCTION PLAN, not from the claim. dashboard_instance_provision_plan
@@ -1426,24 +1447,25 @@ test fn the_production_route_names_the_declared_group_in_every_grant_command() -
         //     and a single "every argv mentions the group" leg would be false of the chmod walks (they
         //     carry MODES, and must not carry a group name -- which is asserted as its own leg below, so
         //     the grant cannot quietly widen into setting ownership from the mode step).
+        //     every argv is a find walk or one of the two store tops' read grants: a grant that lost its walk,
+        //     or became a bare chgrp/chmod call, could not be the migration this model derives.
         && all(
-          dashboard_instance_worker_git_subtree_migration(instance: lab, group: planned_group),
-          //     every argv is a find walk: a grant that lost its walk, or became a bare chgrp/chmod call,
-          //     could not be the migration this model derives.
-          cmd => cmd.program.invocation == find_program().invocation,
+          lab_migration(lab: lab, group: planned_group),
+          cmd => cmd.program.invocation == find_program().invocation || cmd.program.invocation == setfacl_program().invocation,
         )
+        && length(filter(xs: lab_migration(lab: lab, group: planned_group), predicate: cmd => cmd.program.invocation == setfacl_program().invocation)) == 2
         && grant_group_family(
-          steps: dashboard_instance_worker_git_subtree_migration(instance: lab, group: planned_group),
+          steps: lab_migration_walks(lab: lab, group: planned_group),
           group: planned_group,
         )
         && grant_mode_family(
-          steps: dashboard_instance_worker_git_subtree_migration(instance: lab, group: planned_group),
+          steps: lab_migration_walks(lab: lab, group: planned_group),
           group: planned_group,
         )
         //     the count the model declares, read rather than written: two argv per granted subtree, so a
         //     subtree silently dropped from the migration (or a third action sprayed over the tree) is red.
         && length(
-          dashboard_instance_worker_git_subtree_migration(instance: lab, group: planned_group),
+          lab_migration_walks(lab: lab, group: planned_group),
         ) == 2 * length(dashboard_git_worker_directory_children)
   }
 }

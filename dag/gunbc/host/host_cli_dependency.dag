@@ -10,6 +10,7 @@ import extdeps.netfilter.nfct { nfct_cli_tool }
 import extdeps.tools.conntrack { conntrack_cli_tool }
 import extdeps.netfilter.iptables_legacy { iptables_legacy_save_cli_tool }
 import extdeps.nftables.ruleset { nft_cli_tool }
+import extdeps.access.posix_acl { setfacl_cli_tool, getfacl_cli_tool }
 import extdeps.shell
 import std.types { String, NonEmptyStr, List, Int }
 
@@ -116,6 +117,14 @@ data microvm_network_host_cli_requirements: List<CliTool> = [
   iptables_legacy_save_cli_tool,
   nfct_cli_tool,
 ]
+
+// SIXTH ENROLLMENT ANSWER: a host whose deploy SETS AND READS BACK a named access-control grant
+// (gunbc.live_deploy.apply_legs ApplyLegAclGrant). The leg runs setfacl(1) and then getfacl(1), both from the
+// acl package (extdeps.access.posix_acl), so a host without that package would refuse at the first grant,
+// after every leg before it had already run. gunbc.live_deploy.apply_legs deploy_apply_host_cli_requirements
+// names this roster for a plan carrying such a leg, and the apply refuses before its preamble and first leg.
+// The population is hosts whose plan grants, not every deploy target, so it is its own roster.
+data posix_acl_grant_host_cli_requirements: List<CliTool> = [setfacl_cli_tool, getfacl_cli_tool]
 
 // The absence is its own type, not a variant used in type position. Before this split,
 // first_absent_codex_wet_materialization_host_cli_dependency named HostCliDependencyAbsent as its

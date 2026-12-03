@@ -1,6 +1,7 @@
 module gunbc.fleet.fleet_posix_accounts
 
 import extdeps.access.posix { PosixUser, PosixLoginName }
+import std.optional { Present, Absent }
 import std.nat { Nat }
 import std.types { Timestamp, brand }
 import gunbc.fleet.fleet_lifecycle_observation { ProcessReceipt }
@@ -234,6 +235,36 @@ data fleet_posix_worker_shared_group_gid: Int = 1003
 // gunbc-ntfy 994/984. A reading, not a declaration: these accounts are not rows here, so a supplied
 // reading at this interface is what the no-collision claim compares against.
 data fleet_srv1_observed_numeric_ids: List<Int> = [1000, 1001, 1002, 995, 985, 994, 984]
+
+// THE PUBLICATION PRINCIPAL AS srv1 ALLOCATED IT. The account is persistent and its number is the host's choice
+// (publication_helper_realization_standing), so this row is a host-scoped reading, not a declaration of what any
+// host must assign. It is the row an access-control grant to the principal names (extdeps.access.posix_acl
+// PosixAclUserGrant): the grant is written by NAME and read back by NUMERIC ID, so a host whose account carries
+// another ID than this row reads back as a mismatch and the grant refuses rather than being assumed.
+data fleet_posix_publication_principal_label: NonEmptyStr = "gunbc-publication"
+
+data fleet_posix_srv1_publication_user: PosixUser = PosixUser {
+  name: fleet_posix_publication_principal_label,
+  uid: 995,
+  gid: 985,
+  shell: LoginShellObserved { path: fleet_posix_nologin_shell_path },
+}
+
+data fleet_posix_srv1_publication_declared_probe: PosixAccountDeclaredProbe = PosixAccountDeclaredProbe {
+  probed_at: "2026-12-03",
+  probe_command: "id gunbc-publication",
+  host: "srv1",
+}
+
+// THE PUBLICATION PRINCIPAL ON A HOST, where a reading of it exists. A host with no reading has no row to grant
+// to, and a caller that needs one refuses with that cause; nothing guesses an ID.
+fn fleet_posix_publication_user_on(host: NonEmptyStr) -> PosixUser? {
+  if (host as String) == (fleet_posix_srv1_publication_declared_probe.host as String) {
+    Present { value: fleet_posix_srv1_publication_user }
+  } else {
+    none
+  }
+}
 
 // THE GROUPS THE WORKER ACCOUNT BELONGS TO, DECLARED AS A CLOSED LIST: the shared attempt group alone.
 // Membership of any group in fleet_root_equivalent_group_names (gunbc.fleet.fleet_root_equivalent_groups) would hand the worker a credential that

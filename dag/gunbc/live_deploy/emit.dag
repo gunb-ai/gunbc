@@ -1,6 +1,8 @@
 module gunbc.live_deploy.emit
 import std.optional { Absent, Optional, Present }
 
+import gunbc.fabric.fabric_storage_placement { fabric_storage_door_directory_path }
+import std.filesystem { path_parent_directory }
 import gunbc.workspace_artifact_policy { workspace_demo_image_identity }
 import gunbc.workspace_image_delivery { workspace_image_staging_root }
 import gunbc.runner.workspace_guest_image { workspace_image_path, workspace_installed_image_root }
@@ -135,6 +137,7 @@ import extdeps.systemd.unit_file {
   SystemdServiceDirective, ServiceType, OneshotMode, SimpleMode, ExecStart, Restart,
   Environment, WorkingDirectory, ServiceUser, ServiceGroup,
   TimeoutStartSec,
+  TemporaryFileSystem, BindPaths, BindReadOnlyPaths, PrivateTmp,
   SystemdTimerDirective, TimerUnit, OnCalendar, OnBootSec, OnUnitInactiveSec,
   AccuracySec, RandomizedDelaySec, Persistent,
   SystemdInstallDirective, WantedBy,
@@ -1033,12 +1036,13 @@ fn live_deploy_publication_service_unit_file(spec: DeploymentSpec) -> SystemdUni
       After { target: "network-online.target" as NonEmptyStr },
       Wants { target: "network-online.target" as NonEmptyStr },
     ],
-    service: [
+    service: concat([
       ServiceType { mode: OneshotMode },
       ServiceUser { name: spec.names.publication_principal },
       ServiceGroup { name: spec.names.publication_principal },
       ServiceSlice { name: deployment_slice_unit_name(names: spec.names) },
       WorkingDirectory { path: svc.repo_root },
+    ], concat(live_deploy_publication_confinement_directives(spec: spec), [
       ExecStart { command: join([
         fixed_serve_binary_path(binary: svc.serve_binary),
         " run --source-root dag --source-root src/v2",
@@ -1046,9 +1050,33 @@ fn live_deploy_publication_service_unit_file(spec: DeploymentSpec) -> SystemdUni
         " --function publication_helper_run_once_cli",
         " --arg instance_root=", svc.instance_root as String,
       ], "") as NonEmptyStr },
-    ],
+    ])),
     install: NotInstallable,
   }
+}
+
+// THE HELPER'S VIEW OF ITS INSTANCE. A tmpfs over the instance root hides every sibling the helper has no
+// business reading -- other spools, receipts, state, worktrees -- and the binds put back exactly what it runs
+// on: the source tree it loads modules from and fetches its candidate from, read-only; the directory holding
+// the binary it executes, read-only; and its own spool, the one place it writes. /tmp is private. The fabric
+// door's directory is bound back read-only where it sits under the hidden root, which is the instance holding
+// the role singletons; a socket connect is not a write, so the read-only bind serves it. The same directives
+// apply to every instance's helper.
+fn live_deploy_publication_confinement_directives(spec: DeploymentSpec) -> List<SystemdServiceDirective> {
+  let svc = spec.service
+  concat(
+    [
+      TemporaryFileSystem { mount_point: svc.instance_root, read_only: true },
+      BindReadOnlyPaths { source: svc.repo_root },
+      BindReadOnlyPaths { source: path_parent_directory(path: fixed_serve_binary_path(binary: svc.serve_binary)) as NonEmptyStr },
+      BindPaths { source: publication_spool_root(instance_root: svc.instance_root as String) },
+      PrivateTmp { private: true },
+    ],
+    match spec.role_singletons {
+      HoldsProdRoleSingletons { holder } => [BindReadOnlyPaths { source: fabric_storage_door_directory_path(instance: holder.instance) }]
+      HoldsNoRoleSingleton => []
+    },
+  )
 }
 
 fn emit_publication_service_unit_doc(spec: DeploymentSpec) -> Doc {
