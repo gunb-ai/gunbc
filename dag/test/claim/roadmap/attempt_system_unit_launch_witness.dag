@@ -40,7 +40,7 @@ import gunbc.live_deploy.emit {
 import gunbc.live_deploy.apply_legs {
   DeployApplyLeg, DeployApplyPlan, ApplyPlanReady, ApplyPlanRefused, ApplyLegCommand, ApplyLegInstallFile, ApplyLegRetract,
   ApplyLegRootHelperSnapshot, HelperSnapshotInstall, HelperSnapshotRetireSuperseded, apply_staged_leg, deploy_apply_plan_legs, deploy_apply_leg_step,
-  ApplyLegCredstoreCopy, credstore_copy_stage_command, credstore_copy_commands, ApplyLegHostProvision, ApplyLegProvisionedReadback,
+  ApplyLegCredstoreCopy, credstore_copy_stage_command, credstore_copy_commands, ApplyLegHostProvision,
 }
 import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worker_credentials }
 import gunbc.live_deploy.retract_legs { RetractRemoveForce }
@@ -1301,8 +1301,6 @@ test fn the_dedicated_worker_starts_trusting_only_its_own_worktree() -> Bool {
 fn credstore_copy_legs_of(legs: List<DeployApplyLeg>) -> List<DeployApplyLeg> {
   filter(legs, l => match l {
     ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => true
-    ApplyLegHostProvision { fact: _, leg: inner } => leg_words(leg: inner)
-    ApplyLegProvisionedReadback { step: _, fact: _ } => []
     _ => false
   })
 }
