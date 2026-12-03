@@ -39,7 +39,15 @@ import gunbc.compute.remote_build {
   remote_build_request_words, remote_build_source_ref, remote_build_shared_os_isolation,
 }
 import gunbc.compute.remote_build_wire { remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedShapeRefused, remote_build_raw_payload_words }
-import gunbc.compute.restricted_compile_setup { restricted_compile_standing, RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_standing_of }
+import gunbc.compute.restricted_compile_setup {
+  restricted_compile_standing, RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_standing_of,
+  restricted_compile_start_privileged_effect, restricted_compile_start_authorization,
+}
+import gunbc.auth.authorization_pattern_selection {
+  PrivilegedEffect, select_authorization_pattern, AuthorizationPatternSelection, PatternSelected, ManualStepRequired, NoAdmissiblePattern,
+  PatternSelectionNeedsEvidence, PatternSelectionNeedsPolicy, PatternSelectionRefused, OperatorApprovedCapability,
+}
+import std.human_intervention { EveryOperatorRequest }
 
 // THE RESTRICTED COMPILE ROUTE'S PURE WITNESSES. Each claim has a discriminating red beside its positive
 // control. What these cannot show -- the units' behaviour under a real systemd, the socket, the sandbox,
@@ -76,6 +84,36 @@ test fn approval_needs_the_bundle_and_limits_within_maximums() -> Bool {
     && (match restricted_compile_standing_of(bundle: Absent, limits: Present { value: max }) { RestrictedCompileUnapproved { reason: _ } => true  _ => false })
     && (match restricted_compile_standing_of(bundle: Present { value: w_bundle }, limits: Absent) { RestrictedCompileUnapproved { reason: _ } => true  _ => false })
     && (match restricted_compile_standing_of(bundle: Present { value: w_bundle }, limits: Present { value: over }) { RestrictedCompileUnapproved { reason: _ } => true  _ => false })
+}
+
+// THE PER-BUILD START HAS NO ADMISSIBLE AUTHORIZATION PATTERN (the plan's B1), derived by running the
+// selection over the start's characteristics, and the route is off. The plan keeps the route off until
+// an approved pattern covers this start; when one lands, this claim goes red and is rewritten to the
+// pattern it selects. The control is the same start asked once per operator request: the fold selects
+// the operator-approved capability there, so it is not refusing everything.
+test fn the_per_build_start_selects_no_pattern_and_the_route_is_off() -> Bool {
+  let e = restricted_compile_start_privileged_effect()
+  let none_admissible = match restricted_compile_start_authorization() {
+    NoAdmissiblePattern { causes, scope: _ } => count(causes) > 0
+    PatternSelected { pattern: _, receipt: _ } => false
+    ManualStepRequired { step: _, receipt: _ } => false
+    PatternSelectionNeedsEvidence { needs: _ } => false
+    PatternSelectionNeedsPolicy { survivors: _ } => false
+    PatternSelectionRefused { defects: _ } => false
+  }
+  let per_request = PrivilegedEffect {
+    subject: e.subject, frequency: EveryOperatorRequest, reversibility: e.reversibility, surface: e.surface,
+    workload_identity: e.workload_identity, minted_reach: e.minted_reach, billing: e.billing, witness_discharge: e.witness_discharge,
+  }
+  let control = match select_authorization_pattern(e: per_request) {
+    PatternSelected { pattern: OperatorApprovedCapability, receipt: _ } => true
+    _ => false
+  }
+  let off = match restricted_compile_standing() {
+    RestrictedCompileUnapproved { reason: _ } => true
+    RestrictedCompileApproved { bundle: _, limits: _ } => false
+  }
+  none_admissible && control && off
 }
 
 // ── THE REQUEST THE CLIENT REALLY SENDS ─────────────────────────────────────────────────────────────
