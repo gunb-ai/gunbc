@@ -139,9 +139,19 @@ type RosterHeadRow {
 // not have exactly that many positional arguments refuses. An argument already named with the label this row declares AT
 // ITS POSITION is retained as authored; a mismatched or reordered label refuses, because the rewrite never reorders
 // arguments -- reordering an argument list reorders its evaluation.
+// A QualifyHead row rewrites each selected call head to a FULLY QUALIFIED path (gunbc.design_ruling::declaration_references_are_fully_qualified):
+// `to` is the callee spelled by its whole path (the home dotted plus the declared name, e.g. `std.algebra.map_lookup`), NOT a bare spelling,
+// so the reference binds at the qualified door with NO import line and NO companion import added anywhere. It is the reference-rewrite half of
+// the sweep, the sibling of RenameHead's bare rename: `positional` and `appended` behave exactly as in RenameHead (exact arity, authored labels
+// retained, an appended callee's text authored fully qualified so it too resolves without an import). Because a qualified reference is import-free
+// the import pass never needs it (roster_needed_rows skips it), the companion pass derives nothing for it (roster_rename_target says Absent), and
+// its head rewrite is planned in the label pass like a rename. Only a FREE head is rewritten: a lexical binder (a parameter, a local, a
+// module-level declaration) and a method spelling are left untouched, and a head already spelled qualified is not a free primary head, so a
+// second run is byte-stable.
 type RosterHeadRewrite
   = KeepHead
   | RenameHead { to: String, positional: List<String>, appended: List<RosterAppendedArg> }
+  | QualifyHead { to: String, positional: List<String>, appended: List<RosterAppendedArg> }
 
 // A CONSTANT NAMED ARGUMENT A RenameHead ROW APPENDS after the call's last argument (tidy-ant-251's sort_by ruling): the
 // renamed callee declares one more parameter than the ambient spelling took, and its value is the same at every site of the
@@ -775,6 +785,9 @@ fn roster_appended_callee_refusal(table: List<RosterHeadRow>, selected: List<Ros
       Absent =>
         match r.head {
           KeepHead => Absent
+          // An appended callee on a QualifyHead row is authored fully qualified (it resolves without an import), so the
+          // bare-spelling coverage check does not apply: there is nothing to import for it.
+          QualifyHead { to: _, positional: _, appended: _ } => Absent
           RenameHead { to: _, positional: _, appended: args } =>
             fold_list(xs: args, empty: Absent, cons: fn(a2, arg) {
               match a2 {
@@ -1175,7 +1188,7 @@ fn roster_apply_locked(held: RosterHeldLock, paths_csv: String, scope: RosterHom
       let plans = fold_list(
         xs: split(s: paths_csv, delimiter: ","),
         empty: [],
-        cons: fn(acc, path) { list_append(left: acc, right: [roster_plan_path(sides: sides, companions: companions, held: held, path: path, prepared: prepared, lex: lex, scope: scope, closures: closures)]) }
+        cons: fn(acc, path) { list_snoc_item(xs: acc, item: roster_plan_path(sides: sides, companions: companions, held: held, path: path, prepared: prepared, lex: lex, scope: scope, closures: closures)) }
       )
       roster_apply_plans(held: held, plans: plans)
     }
@@ -2027,6 +2040,19 @@ fn roster_rows_label_plan(sites: FreeMonoid<ScopedReferenceSite>, sides: List<Ro
       LabelsSelected { edits: es } =>
         match row.head {
           KeepHead => roster_row_label_edits(sites: sites, sides: sides, gates: gates, parse_root: parse_root, spans: spans, normalized_root: normalized_root, imported: imported, row: row, edits: es)
+          // A QualifyHead row rewrites the free head to its fully-qualified `to` through the same rename plan as RenameHead;
+          // the only difference is that no import and no companion is added for it (enforced in the import and companion passes).
+          QualifyHead { to: to, positional: positional, appended: _ } =>
+            match roster_row_label_edits(sites: sites, sides: sides, gates: gates, parse_root: parse_root, spans: spans, normalized_root: normalized_root, imported: imported, row: row, edits: es) {
+              LabelsSelected { edits: es3 } =>
+                match roster_rename_plan(sites: sites, sides: sides, text: text, gates: gates, parse_root: parse_root, pipe_index: pipe_index, spans: spans, normalized_root: normalized_root, imported: imported, row: row, to: to, positional: positional) {
+                  LabelsSelected { edits: more } => LabelsSelected { edits: list_append(left: es3, right: more) }
+                  LabelsAmbiguous => LabelsAmbiguous
+                  other => other
+                }
+              LabelsAmbiguous => LabelsAmbiguous
+              other => other
+            }
           RenameHead { to: to, positional: positional, appended: _ } =>
             match roster_row_label_edits(sites: sites, sides: sides, gates: gates, parse_root: parse_root, spans: spans, normalized_root: normalized_root, imported: imported, row: row, edits: es) {
               LabelsSelected { edits: es3 } =>
@@ -2529,6 +2555,7 @@ fn roster_with_appended(plan: RosterLabelPlan, row: RosterHeadRow, end: Optional
   let appended = match row.head {
     KeepHead => []
     RenameHead { to: _, positional: _, appended: a } => a
+    QualifyHead { to: _, positional: _, appended: a } => a
   }
   match appended {
     Empty => plan
@@ -2614,7 +2641,9 @@ fn roster_label_outcome(sites: FreeMonoid<ScopedReferenceSite>, sides: List<Rost
   candidates: List<RosterHeadRow>
 ) -> RosterOutcome {
   let rows = fold_list(xs: candidates, empty: [], cons: fn(acc, row) {
-    if roster_symbol_imported(imported: imported, row: row) { list_snoc_item(xs: acc, item: row) } else { acc }
+    // The label pass rewrites heads for rows already import-visible (a RenameHead's bare rename after its import landed)
+    // AND for a QualifyHead row, whose qualified rewrite is import-free and so never appears in the import pass.
+    if roster_symbol_imported(imported: imported, row: row) || roster_head_is_qualify(row: row) { list_snoc_item(xs: acc, item: row) } else { acc }
   })
   match roster_rows_label_plan(sites: sites, sides: sides, text: Present { value: text }, gates: gates, parse_root: parse_root, spans: spans, normalized_root: normalized_root, imported: imported, rows: rows) {
     LabelsAmbiguous => RosterRefused { reason: RefusalLabelSitesAmbiguous }
@@ -2660,7 +2689,7 @@ fn roster_needed_rows(sides: List<RosterHomeSide>, sites: FreeMonoid<ScopedRefer
     xs: candidates,
     empty: [],
     cons: fn(acc, row) {
-      if roster_sites_count(sides: sides, sites: sites, row: row, gates: gates, spans: spans) > 0 && !roster_symbol_imported(imported: imported, row: row) {
+      if roster_sites_count(sides: sides, sites: sites, row: row, gates: gates, spans: spans) > 0 && !roster_symbol_imported(imported: imported, row: row) && !roster_head_is_qualify(row: row) {
         list_snoc_item(xs: acc, item: row)
       } else {
         acc
@@ -2683,7 +2712,11 @@ fn roster_any_unclassified_head(sides: List<RosterHomeSide>, sites: FreeMonoid<S
       match acc {
         Present { value: r } => Present { value: r }
         Absent =>
-          if fold_list(xs: sites, empty: false, cons: fn(f, st) {
+          // A QualifyHead row's free head is resolved by the qualified rewrite, never left ambient, so the ambient-census
+          // refusal (which exists to catch a fabricated Clean over an unresolved bare head) does not apply to it.
+          if roster_head_is_qualify(row: row) {
+            Absent
+          } else if fold_list(xs: sites, empty: false, cons: fn(f, st) {
             f || (roster_spelling_is(qn: st.site.spelling, call: row.call) && roster_site_verdict_is_unclassified(site: st, side: roster_home_side_of(sides: sides, home: roster_qn_text(qn: row.home), import_name: row.import_name), imported_from_home: roster_symbol_imported(imported: imported, row: row)))
           }) {
             Present { value: RefusalHomeKindUnclassified { home: roster_qn_text(qn: row.home), name: row.import_name } }
@@ -3099,6 +3132,7 @@ fn roster_controls_report() -> String {
         + roster_control_label_pass2_clean(sides: sides, prepared: prepared, lex: dag_prepared_lex())
         + roster_kind_controls(sides: sides, prepared: prepared, lex: dag_prepared_lex())
         + roster_rename_controls_counted(sides: sides, prepared: prepared, lex: dag_prepared_lex())
+        + roster_qualify_controls_counted(sides: sides, prepared: prepared, lex: dag_prepared_lex())
         + roster_control_positional_past_unreadable()
         + roster_control_edit_splices()
         + roster_control_status_names()
@@ -3115,6 +3149,9 @@ fn roster_rename_production_row() -> List<RosterHeadRow> {
   fold_list(xs: roster_head_rows(), empty: [], cons: fn(acc, r) {
     match r.head {
       KeepHead => acc
+      // A QualifyHead row adds no import and no companion, so it is not one of the rename rows whose controls assert the
+      // companion import; it is measured by the qualified-reference controls (roster_qualify_controls_report).
+      QualifyHead { to: _, positional: _, appended: _ } => acc
       RenameHead { to: _, positional: _, appended: _ } => list_snoc_item(xs: acc, item: r)
     }
   })
@@ -5139,6 +5176,19 @@ fn roster_rename_target(r: RosterHeadRow) -> Optional<String> {
   match r.head {
     KeepHead => Absent
     RenameHead { to: t, positional: _, appended: _ } => Present { value: t }
+    // A qualified reference binds at the qualified door; there is no bare callee to own a companion, so the companion
+    // pass derives nothing for it (the whole companion machinery is a RenameHead concern).
+    QualifyHead { to: _, positional: _, appended: _ } => Absent
+  }
+}
+
+// Whether a row's head is the fully-qualified rewrite. The import pass and the census-unclassifiable check are RenameHead/
+// KeepHead concerns (they decide an import's visibility); a QualifyHead row is planned in the label pass and must be
+// invisible to those, so they skip it by this predicate.
+fn roster_head_is_qualify(row: RosterHeadRow) -> Bool {
+  match row.head {
+    QualifyHead { to: _, positional: _, appended: _ } => true
+    _ => false
   }
 }
 
@@ -5318,6 +5368,133 @@ fn roster_one_companion(c: RosterCompanion, parse_root: Node, spans: SpanIndex, 
 fn roster_rename_controls_ran(verdicts: List<RosterControlVerdict>) -> String {
   int_to_decimal_string(value: length(xs: verdicts)) + " controls ran: " + roster_join(xs: list_map(xs: verdicts, f: fn(v) { v.name }), sep: ", ") + "\n"
     + roster_control_fails(verdicts: verdicts) + roster_rename_control_count_check(verdicts: verdicts)
+}
+
+// === QUALIFIED-REFERENCE CONTROLS (gunbc.design_ruling::declaration_references_are_fully_qualified) ===
+// A QualifyHead row rewrites a resolved bare reference to its declaration's fully qualified path and adds NOTHING: no import
+// line, no companion import, no new declaration to match the spelling. These controls measure one such row (map_get ->
+// std.algebra.map_lookup) over fixtures, and are the positive that the rewrite is the reference change alone: the after-text keeps
+// its original import line byte-for-byte, so an added import would fail the byte-equal fixed-point assertion. Lexical binders
+// (a parameter or local that binds the call) and method spellings are left alone, exactly as the rename rows leave them.
+fn roster_qualify_control_row() -> RosterHeadRow {
+  RosterHeadRow {
+    call: "map_get",
+    key: "map_get",
+    import_name: "map_lookup",
+    home: qualified_name_from_dotted_string(dotted: "std.algebra"),
+    labels: [],
+    head: QualifyHead { to: "std.algebra.map_lookup", positional: ["m", "key"], appended: [] },
+  }
+}
+
+fn roster_qualify_control_rows() -> List<RosterHeadRow> {
+  [roster_qualify_control_row()]
+}
+
+fn roster_qualify_outcome(text: String, sides: List<RosterHomeSide>, prepared: PreparedGrammar, lex: PreparedLexRules) -> RosterOutcome {
+  roster_sweep_text_rows(sides: sides, companions: [], path: "control/qualify.dag", text: text, prepared: prepared, lex: lex, candidates: roster_qualify_control_rows(), closures: roster_control_closures())
+}
+
+fn roster_qualify_converge(text: String, sides: List<RosterHomeSide>, prepared: PreparedGrammar, lex: PreparedLexRules) -> RosterConverged {
+  fold_list(xs: [0, 1, 2, 3], empty: ConvergedText { text: text }, cons: fn(acc, _i) {
+    match acc {
+      ConvergedRefused { cause: c } => ConvergedRefused { cause: c }
+      ConvergedText { text: t } =>
+        match roster_qualify_outcome(text: t, sides: sides, prepared: prepared, lex: lex) {
+          RosterClean => acc
+          RosterRefused { reason: r } => ConvergedRefused { cause: roster_refusal_text(reason: r) }
+          outcome =>
+            match roster_applied(before: t, outcome: outcome) {
+              RosterApplyRefused { reason: r } => ConvergedRefused { cause: "splice " + roster_refusal_text(reason: r) }
+              RosterApplyWritten { content: c } => ConvergedText { text: c }
+            }
+        }
+    }
+  })
+}
+
+fn roster_qualify_expect_text(name: String, before: String, after: String, sides: List<RosterHomeSide>, prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
+  match roster_qualify_converge(text: before, sides: sides, prepared: prepared, lex: lex) {
+    ConvergedRefused { cause: c } => "CONTROL-FAIL " + name + ": refused " + c + "\n"
+    ConvergedText { text: t } =>
+      if t != after {
+        "CONTROL-FAIL " + name + ": converged to unexpected text: " + t + "\n"
+      } else {
+        match roster_qualify_outcome(text: t, sides: sides, prepared: prepared, lex: lex) {
+          RosterClean => ""
+          other => "CONTROL-FAIL " + name + ": not a fixed point: " + roster_render_outcome(path: "control/qualify.dag", outcome: other)
+        }
+      }
+  }
+}
+
+fn roster_qualify_expect_refusal(name: String, before: String, needle: String, sides: List<RosterHomeSide>, prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
+  match roster_qualify_converge(text: before, sides: sides, prepared: prepared, lex: lex) {
+    ConvergedRefused { cause: c } =>
+      if string_contains(s: c, pattern: needle) { "" } else { "CONTROL-FAIL " + name + ": refused with " + c + ", expected " + needle + "\n" }
+    ConvergedText { text: t } =>
+      if t != before {
+        "CONTROL-FAIL " + name + ": rewrote instead of refusing: " + t + "\n"
+      } else {
+        "CONTROL-FAIL " + name + ": neither refused nor edited (silent no-op on a row that must refuse)\n"
+      }
+  }
+}
+
+fn roster_qualify_control_names() -> List<String> {
+  [
+    "qualify-rewrites-bare-head-adds-no-import",
+    "qualify-parameter-bound-untouched",
+    "qualify-method-spelling-untouched",
+    "qualify-module-decl-binder-untouched",
+    "qualify-refuses-changed-binding-arity"
+  ]
+}
+
+fn roster_qualify_control_verdicts(sides: List<RosterHomeSide>, prepared: PreparedGrammar, lex: PreparedLexRules) -> List<RosterControlVerdict> {
+  [
+    // The rewrite: a bare primary head map_get(m, k) becomes the qualified declaration path std.algebra.map_lookup(m: m, key: k),
+    // and the file's single import line (std.algebra { Cons }) is unchanged -- no map_lookup import, no std.optional companion.
+    roster_control_verdict(name: "qualify-rewrites-bare-head-adds-no-import", fail: roster_qualify_expect_text(name: "qualify-rewrites-bare-head-adds-no-import", before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(m: Map<String, String>, k: String) -> Optional<String> {\n  map_get(m, k)\n}\n", after: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(m: Map<String, String>, k: String) -> Optional<String> {\n  std.algebra.map_lookup(m: m, key: k)\n}\n", sides: sides, prepared: prepared, lex: lex)),
+    // A call spelling a parameter binds is a lexical binder: left byte-for-byte alone.
+    roster_control_verdict(name: "qualify-parameter-bound-untouched", fail: roster_qualify_expect_text(name: "qualify-parameter-bound-untouched", before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(map_get: fn(String) -> String, k: String) -> String {\n  map_get(k)\n}\n", after: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(map_get: fn(String) -> String, k: String) -> String {\n  map_get(k)\n}\n", sides: sides, prepared: prepared, lex: lex)),
+    // A method spelling `m.map_get(k)` is not a primary head: left alone.
+    roster_control_verdict(name: "qualify-method-spelling-untouched", fail: roster_qualify_expect_text(name: "qualify-method-spelling-untouched", before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(m: Map<String, String>, k: String) -> Optional<String> {\n  m.map_get(k)\n}\n", after: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(m: Map<String, String>, k: String) -> Optional<String> {\n  m.map_get(k)\n}\n", sides: sides, prepared: prepared, lex: lex)),
+    // A module-level declaration binds the spelling (HeadBoundAtRootValue): rewriting its call to another declaration's
+    // path would CHANGE the binding, which the sweep refuses by never selecting a bound head. Left byte-for-byte alone.
+    roster_control_verdict(name: "qualify-module-decl-binder-untouched", fail: roster_qualify_expect_text(name: "qualify-module-decl-binder-untouched", before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn map_get(m: Map<String, String>, k: String) -> Optional<String> {\n  m.map_get(k)\n}\n\nfn g(m: Map<String, String>, k: String) -> Optional<String> {\n  map_get(m, k)\n}\n", after: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn map_get(m: Map<String, String>, k: String) -> Optional<String> {\n  m.map_get(k)\n}\n\nfn g(m: Map<String, String>, k: String) -> Optional<String> {\n  map_get(m, k)\n}\n", sides: sides, prepared: prepared, lex: lex)),
+    // The same call with a slot the row's positional labels cannot place refuses instead of rewriting: a qualified
+    // rewrite that could not reproduce the call's binding is refused, never applied.
+    roster_control_verdict(name: "qualify-refuses-changed-binding-arity", fail: roster_qualify_expect_refusal(name: "qualify-refuses-changed-binding-arity", before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(m: Map<String, String>) -> Optional<String> {\n  map_get(m)\n}\n", needle: "rename-call-arity call=map_get", sides: sides, prepared: prepared, lex: lex))
+  ]
+}
+
+fn roster_qualify_control_count_check(verdicts: List<RosterControlVerdict>) -> String {
+  let ran = list_map(xs: verdicts, f: fn(v) { v.name })
+  let declared = roster_qualify_control_names()
+  let missing = fold_list(xs: declared, empty: "", cons: fn(acc, n) { if roster_contains(xs: ran, name: n) { acc } else { acc + "CONTROL-FAIL control-count: declared qualify control did not run: " + n + "\n" } })
+  let undeclared = fold_list(xs: ran, empty: "", cons: fn(acc, n) { if roster_contains(xs: declared, name: n) { acc } else { acc + "CONTROL-FAIL control-count: ran an undeclared qualify control: " + n + "\n" } })
+  let count = if length(xs: ran) == length(xs: declared) { "" } else { "CONTROL-FAIL control-count: ran " + int_to_decimal_string(value: length(xs: ran)) + ", declared " + int_to_decimal_string(value: length(xs: declared)) + "\n" }
+  missing + undeclared + count
+}
+
+fn roster_qualify_controls_counted(sides: List<RosterHomeSide>, prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
+  let verdicts = roster_qualify_control_verdicts(sides: sides, prepared: prepared, lex: lex)
+  roster_control_fails(verdicts: verdicts) + roster_qualify_control_count_check(verdicts: verdicts)
+}
+
+fn roster_qualify_controls_ran(verdicts: List<RosterControlVerdict>) -> String {
+  int_to_decimal_string(value: length(xs: verdicts)) + " qualify controls ran: " + roster_join(xs: list_map(xs: verdicts, f: fn(v) { v.name }), sep: ", ") + "\n"
+    + roster_control_fails(verdicts: verdicts) + roster_qualify_control_count_check(verdicts: verdicts)
+}
+
+fn roster_qualify_controls_report() -> String {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => "CONTROL-FAIL grammar-unprepared\n"
+    Accepted { value: prepared, diagnostics: _ } =>
+      let sides = roster_control_sides_read(prepared: prepared, lex: dag_prepared_lex())
+      roster_qualify_controls_ran(verdicts: roster_qualify_control_verdicts(sides: sides, prepared: prepared, lex: dag_prepared_lex()))
+  }
 }
 
 fn roster_rename_controls_report() -> String {
