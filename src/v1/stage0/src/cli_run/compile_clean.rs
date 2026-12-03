@@ -111,8 +111,14 @@ fn compile_clean_policy_blocks_at(roots: &[String], entry: &str) -> Result<bool,
     let entry = resolve_entry_file_under_roots(roots, entry)
         .map_err(|e| format!("compile_clean_diagnostic_policy resolve: {e}"))?;
     let path = process_workspace_root().join(entry);
-    let (graph, indices) = resolve_entry_graph_demand_acquired(roots, &path.to_string_lossy())
-        .map_err(|e| format!("compile_clean_diagnostic_policy resolve: {e}"))?;
+    let (graph, indices) = demand_acquire::demand_acquired_entry_resolved(
+        roots,
+        &path.to_string_lossy(),
+        demand_acquire::CustomRootDuplicate::Refuse,
+        v1_compiler_compile::default_compile_pipeline_options(),
+    )
+    .and_then(|(sources, result)| strict_graph_from_resolved_sources(&sources, &result))
+    .map_err(|e| format!("compile_clean_diagnostic_policy resolve: {e}"))?;
     let ctx = make_eval_context(&graph, indices, v1_interpreter::ExecutionMode::Hermetic);
     match v1_interpreter::run_in_context_with_args(
         &ctx,
@@ -845,6 +851,18 @@ mod diagnostic_policy_tests {
                 Ok(blocks)
             );
         }
+
+        assert!(required_lane_judged_module_identities()
+            .iter()
+            .any(|m| m == "probe.setting"));
+        std::fs::write(&entry, format!("{policy}test fn marked_policy_probe() -> Bool {{ true }}\nfn uncalled() -> Bool {{ marked_policy_probe() }}\n")).unwrap();
+        let test_reference =
+            compile_clean_policy_blocks_at(&roots, &entry.to_string_lossy()).unwrap_err();
+        assert!(
+            test_reference.contains("marked_policy_probe")
+                && test_reference.contains("blocking_diagnostics=1"),
+            "{test_reference}"
+        );
 
         std::fs::write(
             &entry,

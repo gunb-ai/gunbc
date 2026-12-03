@@ -2474,13 +2474,26 @@ pub(crate) fn resolved_graph_from_sources(
     ),
     String,
 > {
-    let judged_sources = sources.clone();
-    let result = v1_compiler_compile::compile_to_resolved(Rc::new(sources.into()));
+    let result =
+        v1_compiler_compile::compile_to_resolved(Rc::new(sources.iter().cloned().collect()));
+    strict_graph_from_resolved_sources(&sources, &result)
+}
 
+/// Apply the strict diagnostic gate and record exactly the sources the compiler judged.
+pub(super) fn strict_graph_from_resolved_sources(
+    sources: &[Rc<v1_compiler_compile::SourceFile>],
+    result: &v1_compiler_compile::ResolvedPipelineResult,
+) -> Result<
+    (
+        Rc<v1_compiler_compile::ResolvedGraph>,
+        Rc<HashMap<String, Rc<NewlineIndex>>>,
+    ),
+    String,
+> {
     if result.graph.is_some() {
         // A produced graph is the compile-to-resolved path's completed strict judgment receipt,
         // whether its diagnostics are positive or negative.
-        record_required_lane_judged_sources(&judged_sources);
+        record_required_lane_judged_sources(sources);
     }
 
     let has_errors = result
