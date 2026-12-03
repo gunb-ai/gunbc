@@ -26,6 +26,17 @@ With tmpfs, the client still had both its Git bundle and the encoded file at leg
 
 The machine ran aarch64 Linux 6.8.0-151-generic and Git 2.43.0. Each run had a fresh receiver, a private network namespace, a 16 GiB combined memory limit, and zero swap allowance. The source object database and destination Git repository were on local ext4 in all runs. Only the transfer staging mount changed. The runs shared the host page cache. Each cell is one receipt and includes interpreter and Git allocations. Establishing a production memory limit requires deployed measurements across a range of bundle sizes.
 
+## Replay with staging recovery
+
+Both tmpfs routes also ran with the staging-recovery change at `47f7e6bdf0fc802dec335832e56340587a245869`. The source tree sent, empty destination, memory limits and assertions match the four baseline runs. Git retained the same parentless commit, and both request directories were released. Each row records one run through the recovery implementation. [Recovery revision](https://github.com/gunb-ai/gunbc/commit/47f7e6bdf0fc802dec335832e56340587a245869) · [Recovery receipts](recovery-receipts.txt)
+
+| Wire format | Git bundle bytes | Wire bytes | Client peak GiB | Receiver peak GiB | Combined peak GiB | Sender shmem MiB | Receiver shmem MiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| raw | 53,671,159 | 53,671,159 | 2.961 | 4.127 | 6.823 | 51.19 | 51.19 |
+| legacy | 53,670,795 | 71,561,060 | 2.958 | 4.200 | 6.964 | 119.44 | 68.25 |
+
+To reproduce either implementation exactly, start with a worktree at its linked revision and copy `dag/test/fixture/remote_build_receiver/cold_client.dag` and `test/remote_build_receiver/measure_cold.rs` from this measurement checkout to the same paths in that worktree. Build the seed there and use the commands below with the original source revision.
+
 ## Reproduction
 
 From the measurement checkout, build the seed and the dependency-free Linux measurement adapter. Git must already hold the entire source tree locally. For the disk case, `PrivateTmp=yes` inherits the host backing filesystem for `/tmp`. Both the checkout and host `/tmp` were on ext4 here. The recording includes the actual mount type of each payload file.
