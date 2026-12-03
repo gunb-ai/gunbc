@@ -25,7 +25,7 @@ data remote_build_payload_crosses_as_whole_text: IntegrationConcern = Integratio
       decl_ref(module_path: "gunbc.compute.remote_build_wire", decl_name: "remote_build_request_payload_byte_limit"),
     ],
   },
-  question: "When does the seed gain a bounded, binary-safe stdin read and a streaming child stdin, so the bundle crosses as bytes and the door's ceiling bounds the read itself rather than what was already read?",
+  question: "When can the operator, session and hosted-CI clients and every admitted serving peer use bounded raw delivery without the base64 compatibility path?",
   sightings: FreeSemigroup {
     head: ConcernSighting {
       revision: "1059ed492e433f62247930e6ec2169c5fab499b8" as CommitSha,
@@ -35,7 +35,59 @@ data remote_build_payload_crosses_as_whole_text: IntegrationConcern = Integratio
       },
       account: "Measured 2026-11-29 on this corpus (git 2.43.0): the whole-corpus one-commit bundle is 53,329,763 bytes and its base64 71,106,352 bytes, a 1.33x inflation paid because a declared stdin is a String (UTF-8) and the bundle is binary. Filesystem.Read reads to end of file and has no bounded form, so the front door's 128 MiB ceiling (remote_build_request_payload_byte_limit) is applied after the read: it bounds what crosses to the serving entry, not the door's own peak. The door holds one copy of the payload String and the child's stdin buffer, about 2 x 71 MB for the full case, under the forced command's memory scope; the serving entry then holds its own copy, writes it to a scratch file and decodes it file to file (base64 DecodeFileToFile), and the client likewise encodes file to file and reads the text back once. The thin case -- a bundle of the run's snapshot plus an edge commit parented on a snapshot the host already retains -- measured 734 bytes, so the cost bites only on a host's first delivery or after its retained snapshots age past their bound. Next-rung trigger, naming the capability: a seed stdin primitive that reads at most N bytes and refuses above them, and a shell transport whose stdin is a byte stream rather than a String; with both, the base64 encode and decode steps are deleted and the payload crosses as the bundle itself.",
     },
-    tail: [],
+    tail: [ConcernSighting {
+      revision: "51d6693f553f11a03c0bd0a5eb6a00f25b87f5ad" as CommitSha,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.compute.remote_build_hosts", decl_name: "remote_build_serving_hosts") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "gunbc.compute.remote_build", decl_name: "remote_build_admitted_client_keys") },
+          CitesDeclaration { declaration: decl_ref(module_path: "gunbc.compute.remote_build_wire", decl_name: "remote_build_probe_accepts_raw_payload") },
+        ],
+      },
+      account: "Main carries the negotiated raw sender and receiver from 3206be9ce5e551e7e9754ed7c1b0407e29515cf2. On 2026-12-03 at 01:04 UTC the operator-side probe from srv2 used this revision's roster, pinned host keys and the protocol's no-work command. All four TCP connections timed out before SSH could receive a capability answer. The srv2 tailnet reported the four peers offline, with last-seen times on 2026-12-01 of 14:11 UTC for srv3 and srv4 and 13:46 UTC for ken and butch. Read-only fleet observations from srv1 also timed out on port 22 and returned indeterminate: srv3 run 47006610673, srv4 run 47006615702, ken run 47006620397 and butch run 47006624757. Their checkout revisions and binary identities were unread. Hosted-CI run 47006755343 built and invoked this source revision. Its receipt records zero deliveries: the 30-second caller budget did not admit the 1500-second attempt. The three admitted key roles identify callers; possession of a key supplies no client version.",
+    }, ConcernSighting {
+      revision: "47f7e6bdf0fc802dec335832e56340587a245869" as CommitSha,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "test.claim.staged_stdin_wet_witness", decl_name: "an_interrupted_or_stalled_transfer_refuses_before_handoff_and_releases_the_stage") },
+        tail: [],
+      },
+      account: "The receiver bounds the read and EOF wait by the pre-seat deadline. The local wet control exercised truncated and stalled input and killed the allocating door while another process held its staged file. A later allocation in the same account and temporary-filesystem pool reclaimed the abandoned stage once the borrower released it. Unmarked directories from earlier versions have no such ownership proof.",
+    }, ConcernSighting {
+      revision: "3c41196a4fcf2508383685ae69ef7e64ff11372a" as CommitSha,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "test.fixture.remote_build_receiver.cold_client", decl_name: "send") },
+        tail: [],
+      },
+      account: "The cold sender and receiver retained the requested Git commit through both protocols on ext4 and tmpfs. The raw tmpfs run charged 53,673,984 bytes of staged data to each side. The kernel receipts in docs/measurements/remote_build_cold_bundle describe local pipe transport, the cgroup boundaries and peaks. Deployed SSH performance and fleet headroom remain unmeasured.",
+    }, ConcernSighting {
+      revision: "4f2a88f506860f8de0e0ce323a7ef54b488267de" as CommitSha,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.compute.remote_build_wire", decl_name: "remote_build_protocol_word") },
+        tail: [],
+      },
+      account: "The running srv2 session dashboard's remote-build where command selected this checkout on 2026-12-03. Its cached interpreter digest was 36c517223c0ebcf87753e35655a1916e1255283c05cb246fd86e13f7460cc398. The ctrl wrapper pin at a87230b4644b4059928c7358f866b4f353a8955f selects a remote-build-v1 Git-push sender. Its protocol predates the v2 base64 route.",
+    }, ConcernSighting {
+      revision: "ee99ebde381dbe1df91f73b05deca8665b1ca2db" as CommitSha,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_client_leg") },
+        tail: [],
+      },
+      account: "At 04:07 UTC on 2026-12-03 the operator used this checkout with interpreter SHA-256 920d724e916e002740e6d89a6e8be8e3e588f2be5f34abe0dc39f6d0f9d3a10d and a verified build slice. Its production SSH leg attempted the no-work v2 probe against all four serving hosts. All four connections timed out before any capability reply. This identifies one actual operator client. The SSH key alone cannot attest versions for other manual invocations.",
+    }, ConcernSighting {
+      revision: "ee99ebde381dbe1df91f73b05deca8665b1ca2db" as CommitSha,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.compute.remote_build_serving_setup", decl_name: "serving_installed_versions") },
+        tail: [],
+      },
+      account: "After network service returned on 2026-12-03, the v2 no-work probe received v1 replies from butch (host-cannot-serve) and srv3 (request-refused). Neither advertised raw delivery. Read-only fleet run 47033198935 observed butch at b5c1a735c2a51a7b850908f633e7e6858931f66e, binary 0930b1812573b0472b1dc5cda45943f6741db499c089aca975fc5478f1ec7c68. Run 47033967128 observed srv3 at a8034c12663d1975a7412a942a7e26ba2530ce7d, binary 160f8a56a4fd16e2e2dc1224e9651035af4f470953483ec9d7853a01931d0e03. In both inventories the installed sidecar matched the checkout and measured binary.",
+    }, ConcernSighting {
+      revision: "51092fb7374a99f38b1442184fbdb6d8ed06f1b8" as CommitSha,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.compute.remote_build_wire", decl_name: "remote_build_probe_accepts_raw_payload") },
+        tail: [],
+      },
+      account: "At 04:54 UTC on 2026-12-03 srv4 returned a v2 ready reply (exit 6) with no raw capability. A negotiated bundle to this deployed receiver therefore needs the base64 fallback. Fleet inventory 47038576250 read checkout a8c9ae79d62a71b363a7215404472e333ff96454 and binary SHA-256 9cb2829c1970a63a994255825e75e02ec78d4d0c4216e2bdf2190c229089bc30, both matching the installed sidecar. Its current setup was settled at that installed revision.",
+    }],
   },
   disposition: Triaged {
     home: ExistingHome { model: decl_ref(module_path: "extdeps.filesystem.filesystem_io", decl_name: "Filesystem") },
@@ -56,6 +108,6 @@ data remote_build_payload_crosses_as_whole_text: IntegrationConcern = Integratio
         statement: "Remote builds choose the source and verify its Git identity. File-backed transport carries the prepared bytes.",
       },
     ],
-    next: climbs_when(capability: "Record the carrying main revision, deployed receiver and client versions, and end-to-end cold-bundle bytes, staging mount type, and peak charged cgroup memory including tmpfs staging. Exercise stalled channels and abandoned-stage recovery. Retire legacy text delivery after that rollout evidence."),
+    next: climbs_when(capability: "Read the checkout and installed binary identities on the serving roster, and observe the raw capability on the deployed door. Verify a v2-compatible session pin and successful raw negotiation from the operator, session and hosted-CI paths. Compare deployed memory headroom against the recorded cold-bundle peaks and filesystem charges before removing the legacy sender and receiver together."),
   },
 }
