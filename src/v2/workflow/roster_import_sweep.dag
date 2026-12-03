@@ -3186,11 +3186,22 @@ fn roster_control_dry_run_grouping(prepared: PreparedGrammar, lex: PreparedLexRu
   let ok_none_text = "module c.dry_none\n\nfn h(s: String) -> Int {\n  string_length(s: s)\n}\n\nfn i(s: String) -> Int {\n  char_at(s: s, index: 0)\n}\n\nfn j(s: String) -> Int {\n  not_a_real_builtin_zzz(x: s)\n}\n"
   let bad_text = "module c.dry_bad\n\nfn k(s: String) -> Int {\n  string_length(s: s)\n  char_at(s: s, index: 0)\n}\n"
   let empty_text = "module c.dry_empty\n\nfn l() -> Int {\n  1\n}\n"
+  // THE split BINDING fixtures (native-seven-names-homed). Bare `split(s:, delimiter:)` has no roster row, so the classifier must
+  // group it NO_HOME -- that is what drives the residual split sites (the dag/ kernel-String/multi-char class) to their own slice.
+  // The BOUND form is the exact shape the split binding authors across the N7 closure (string_split + a FreeSemigroup singleton
+  // delimiter whose head is a named Char const, mirroring src/v2/cli/parse_verdict_reuse.dag); it must PARSE, so a regression in
+  // that spelling refuses here rather than reaching the corpus.
+  let split_bare_text = "module c.dry_split_bare\n\nfn m(s: String) -> List<String> {\n  split(s: s, delimiter: \".\")\n}\n"
+  let split_bound_text = "module c.dry_split_bound\n\ndata split_delimiter_dot: Char = 46\n\nfn n(s: String) -> List<String> {\n  string_split(source: s, delimiter: FreeSemigroup { head: split_delimiter_dot, tail: Empty })\n}\n"
   let ok_home = roster_dry_run_verdict_of_text(path: "control/dry_home.dag", text: ok_home_text, prepared: prepared, lex: lex)
   let ok_none = roster_dry_run_verdict_of_text(path: "control/dry_none.dag", text: ok_none_text, prepared: prepared, lex: lex)
   let bad = roster_dry_run_verdict_of_text(path: "control/dry_bad.dag", text: bad_text, prepared: prepared, lex: lex)
   let empty = roster_dry_run_verdict_of_text(path: "control/dry_empty.dag", text: empty_text, prepared: prepared, lex: lex)
   let missing = DryRunUnreadable { path: "control/dry_missing.dag" }
+  let split_bare = roster_dry_run_verdict_of_text(path: "control/dry_split_bare.dag", text: split_bare_text, prepared: prepared, lex: lex)
+  let split_bound = roster_dry_run_verdict_of_text(path: "control/dry_split_bound.dag", text: split_bound_text, prepared: prepared, lex: lex)
+  let split_report = roster_dry_run_report_verdicts(files: [split_bare])
+  let split_bound_report = roster_dry_run_report_verdicts(files: [split_bound])
   let report = roster_dry_run_report_verdicts(files: [ok_home, ok_none])
   let fc_report = roster_dry_run_report_verdicts(files: [ok_home, ok_none, bad, empty, missing])
   let only_bad_report = roster_dry_run_report_verdicts(files: [bad])
@@ -3228,6 +3239,12 @@ fn roster_control_dry_run_grouping(prepared: PreparedGrammar, lex: PreparedLexRu
     "CONTROL-FAIL dry-run-grouping: a legitimate zero-free-head file was wrongly refused\n"
   } else if string_contains(s: only_empty_report, pattern: "DRYRUN-REFUSE") {
     "CONTROL-FAIL dry-run-grouping: a legitimate zero-free-head file produced a refusal line\n"
+  } else if !string_contains(s: split_report, pattern: "NO_HOME split") {
+    "CONTROL-FAIL dry-run-grouping: the bare split spelling was not grouped as NO_HOME (this drives the residual split slice)\n"
+  } else if string_contains(s: split_bound_report, pattern: "DRYRUN-REFUSE") {
+    "CONTROL-FAIL dry-run-grouping: the bound split form (string_split + FreeSemigroup singleton delimiter) did not parse\n"
+  } else if !string_contains(s: split_bound_report, pattern: "refused=0") {
+    "CONTROL-FAIL dry-run-grouping: the bound split form was refused rather than parsed cleanly\n"
   } else {
     ""
   }
