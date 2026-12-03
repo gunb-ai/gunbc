@@ -12,7 +12,7 @@ import std.unicode.scalar { ascii_lowercase }
 import v2.compiler.tokenize { char_in_class, tokenize }
 import v2.extdeps.languages.dag { dag_language_model, qualified_name_from_module_node }
 import v2.std.compilers.lexing { IdentContinueChar, IdentStartChar, TokenStream }
-import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, list_snoc_item, trim, fold_list, is_empty, length, list_find_first, list_head, list_map, list_reverse, skip, empty_map, map_insert, map_lookup, collection_concat_shape, collection_count_shape, collection_join_shape }
+import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, list_snoc_item, trim, fold_list, is_empty, length, list_find_first, list_head, list_map, list_reverse, skip, take_prefix, empty_map, map_insert, map_lookup, collection_concat_shape, collection_count_shape, collection_join_shape }
 import v2.std.artifact { Artifact, NodeArtifactProvenance, SourceFile }
 import v2.std.diagnostic { Accepted, Diagnostic, ExternalContractUnknown, NonEmptyDiagnostics, Outcome, Rejected, Unavailable, bind_outcome, diagnostics_singleton, outcome_accepted, outcome_rejected, invariant_port_locus, textual_whole_file_diagnostic }
 import v2.std.grammar { ParseTree }
@@ -1604,7 +1604,7 @@ fn derived_roster_sibling_of(layout: SourceStorageLayout, module: String) -> Opt
     let prefix = concat(r.row_namespace, ".")
     module.starts_with(prefix: prefix)
       && module != derived_roster_module(roster: r)
-      && length(xs: string_split(source: substring(s: module, start: string_length(s: prefix), end: string_length(s: module)), delimiter: FreeSemigroup { head: split_delimiter_dot, tail: Empty })) == 1
+      && length(xs: string_split(source: take_prefix(xs: skip(xs: module, n: length(xs: prefix)), n: length(xs: module) - length(xs: prefix)), delimiter: FreeSemigroup { head: split_delimiter_dot, tail: Empty })) == 1
   })
 }
 
