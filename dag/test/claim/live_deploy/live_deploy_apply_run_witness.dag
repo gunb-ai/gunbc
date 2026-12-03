@@ -27,7 +27,8 @@ import gunbc.live_deploy.spec { PublicationHelperPathUnit, deployment_publicatio
 import extdeps.exec.command { argv_words, ArgvCommand }
 import gunbc.owned_directory { OwnedDirectoryEnsureOutcome, OwnedDirectoryEnsureRefused }
 import extdeps.sudo.elevation { sudo_elevate_command }
-import gunbc.live_deploy.apply_legs {
+import gunbc.owned_directory { directory_acl_grant_set_words }
+import gunbc.live_deploy.apply_legs { ApplyLegAclGrant,
   DeployApplyLeg, DeployApplyPlan, ApplyPlanReady, ApplyPlanRefused,
   ApplyLegCommand, ApplyLegInstallFile, ApplyLegReport, ApplyLegEnsureDirectory, ApplyLegBrokerStateDirectories, ApplyLegObjectSource, ApplyLegDigestVerify, ApplyLegDiagnosedCommand,
   ApplyLegSystemctl, ApplyLegDiagnosedSystemctl, systemctl_leg_render_command,
@@ -358,6 +359,7 @@ test fn the_executable_plan_verifies_the_source_before_and_the_install_after() -
         ApplyLegDependency { dep: _ } => false
         ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => false
         ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => false
+        ApplyLegAclGrant { step: _, grant: _ } => false
         ApplyLegDiagnosedCommand { step: _, command: _, diagnosis: _ } => false
         ApplyLegSystemctl { step: _, action: _, unit: _ } => false
         ApplyLegDiagnosedSystemctl { step: _, action: _, unit: _ } => false
@@ -515,6 +517,7 @@ fn leg_words(leg: DeployApplyLeg) -> List<String> {
     ApplyLegDependency { dep: _ } => []
     ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => []
     ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => []
+    ApplyLegAclGrant { step: _, grant: g } => directory_acl_grant_set_words(g: g)
     // systemctl legs name themselves through the typed pair; their words are the rendered command
     // (systemctl_leg_render_command), so what a leg NAMES is exactly what it would RUN (review 96024).
     ApplyLegSystemctl { step: _, action: a, unit: u } => systemctl_leg_render_command(action: a, unit: u).arguments

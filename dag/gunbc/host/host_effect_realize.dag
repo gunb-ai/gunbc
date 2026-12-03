@@ -276,7 +276,7 @@ import gunbc.live_deploy.retract_legs {
 import extdeps.git.partial_clone { ObjectSourceServeAdmission, ObjectSourceCanServe, ObjectSourceCannotServe, ObjectSourceServeDecideAtApplyPwd, observe_object_source_serve, object_source_serve_refusal_text }
 import gunbc.live_deploy.apply_legs {
   DeployApplyLeg, DeployApplyPlan, ApplyPlanReady, ApplyPlanRefused, deploy_apply_plan_legs, deploy_apply_leg_step,
-  ApplyLegEnsureDirectory, ApplyLegRepairDirectoryEntries, ApplyLegCommand, ApplyLegInstallFile, ApplyLegReport, ApplyLegBrokerStateDirectories, ApplyLegObjectSource, ApplyLegDigestVerify, ApplyLegDiagnosedCommand,
+  ApplyLegEnsureDirectory, ApplyLegRepairDirectoryEntries, ApplyLegCommand, ApplyLegInstallFile, ApplyLegReport, ApplyLegBrokerStateDirectories, ApplyLegObjectSource, ApplyLegDigestVerify, ApplyLegDiagnosedCommand, ApplyLegAclGrant,
   ApplyLegSystemctl, ApplyLegDiagnosedSystemctl, systemctl_leg_render_command, systemctl_leg_render_diagnosis,
   ApplyLegRootHelperSnapshot, HelperSnapshotAction, HelperSnapshotInstall, HelperSnapshotRetireSuperseded, ApplyLegBrokerTree, ApplyLegRetract, ApplyLegDependency, ApplyLegDigestEnvFile,
   ApplyLegCredstoreCopy, CredstoreCopyBracket, CredstoreCopyCompleted, CredstoreCopyCompletedResidueRemains, CredstoreCopyNotEntered, CredstoreCopyNotEnteredResidueRemains,
@@ -569,6 +569,8 @@ import gunbc.owned_directory {
   owned_directory_outcome_converged, owned_directory_outcome_detail,
   ObserverRead, ObserverReadOut, ObserverReadFailed,
   ObserverTransportRefused, ObserverExited,
+  DirectoryAclGrant, directory_acl_grant_set_command, directory_acl_grant_readback_command,
+  directory_acl_grant_readback_refusal, directory_acl_grant_path,
 }
 import gunbc.ensure { EnsureMayApply, EnsureObservation }
 import gunbc.executor_privileged_operation {
@@ -6408,6 +6410,35 @@ fn deploy_apply_digest_failure(path: String, digest: Digest, outcome: RunArgvTra
   }
 }
 
+// AN ACCESS-CONTROL GRANT, SET THEN READ BACK. The set runs as the applying principal; the readback is getfacl's
+// numeric listing judged by the grant, so a set that exited zero and left no effective entry -- a path that is a
+// symbolic link, which both tools skip, or an account whose ID is not the declared one -- refuses here.
+fn deploy_apply_acl_grant_failure(grant: DirectoryAclGrant, command: fn(ArgvCommand) -> RunArgvTransportOutcome) -> Optional<String> {
+  match directory_acl_grant_set_command(g: grant) {
+    Absent => match directory_acl_grant_readback_refusal(g: grant, receipt: "") {
+      Present { value: why } => Present { value: why as String }
+      Absent => Present { value: join(["the access-control grant on ", directory_acl_grant_path(g: grant) as String, " has no command to set it"], "") }
+    }
+    Present { value: set } =>
+      match deploy_retract_command_failure(outcome: command(set)) {
+        Present { value: why } => Present { value: why }
+        Absent =>
+          match command(directory_acl_grant_readback_command(g: grant)) {
+            RunArgvTransportRefused { reason: r } => Present { value: r }
+            RunArgvTransportObserved { observed: o } =>
+              if o.exit_code != 0 {
+                Present { value: join(["getfacl could not read ", directory_acl_grant_path(g: grant) as String, ": exit ", to_string(o.exit_code), ": ", o.stderr], "") }
+              } else {
+                match directory_acl_grant_readback_refusal(g: grant, receipt: o.stdout) {
+                  Present { value: why } => Present { value: why as String }
+                  Absent => Absent
+                }
+              }
+          }
+      }
+  }
+}
+
 fn deploy_apply_run_leg(leg: DeployApplyLeg, ports: DeployApplyPorts) -> Optional<String> {
   let command = ports.command
   let ensure = ports.ensure_directory
@@ -6445,6 +6476,7 @@ fn deploy_apply_run_leg(leg: DeployApplyLeg, ports: DeployApplyPorts) -> Optiona
     ApplyLegDependency { dep: d } => ports.dependency(d)
     ApplyLegDigestEnvFile { step: _, binary: b, env_name: n, dest: d, owner: o } => deploy_apply_digest_env_failure(binary: b, env_name: n, dest: d, owner: o, ports: ports)
     ApplyLegCredstoreCopy { step: _, source: s, dest: d, file_name: f } => credstore_copy_failure(bracket: credstore_copy_bracket(source: s, dest: d, file_name: f, run: command))
+    ApplyLegAclGrant { step: _, grant: g } => deploy_apply_acl_grant_failure(grant: g, command: command)
     ApplyLegObjectSource => {
       let observe = ports.object_source
       match observe() {
@@ -6477,6 +6509,7 @@ fn deploy_apply_leg_report(leg: DeployApplyLeg) -> List<String> {
     ApplyLegObjectSource => []
     ApplyLegDigestVerify { step: _, path: _, digest: _ } => []
     ApplyLegDiagnosedCommand { step: _, command: _, diagnosis: _ } => []
+    ApplyLegAclGrant { step: _, grant: _ } => []
   }
 }
 

@@ -179,12 +179,14 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   dashboard_git_subtree_readback_is_granted_under,
   dashboard_git_worker_subtree_granted_directory_mode,
   dashboard_git_worker_subtree_writes_files_in_place,
+  dashboard_git_worker_subtree_acl_grants,
 }
 import gunbc.roadmap.dashboard_provider_readiness { dashboard_provider_device_login_command }
 import gunbc.roadmap.dashboard_instance_directories { dashboard_instance_directory_demands }
 import gunbc.ensure { EnsurePolicy, EnsureObserveOnly, EnsureMayApply, EnsureObservation, EnsureObserved, EnsureAbsent, EnsureInaccessible }
 import std.upsert_decision { Noop, Apply, Refuse }
 import gunbc.owned_directory {
+  DirectoryAclGrant, directory_acl_grant_readback_command, directory_acl_grant_holds,
   OwnedDirectoryTarget,
   OwnedDirectoryReading,
   OwnedDirectoryInstallPlan,
@@ -388,7 +390,15 @@ fn dashboard_git_worker_subtree_is_granted(
     group: group,
     files_group_writable: dashboard_git_worker_subtree_writes_files_in_place(child: child),
     receipt: read.stdout,
-  )
+  ) && all(dashboard_git_worker_subtree_acl_grants(instance: instance, child: child), g => dashboard_git_worker_subtree_acl_grant_read_back(instance: instance, g: g))
+}
+
+// THE SUBTREE'S ACCESS-CONTROL GRANT, READ BACK BY ITS OWNER after the migration set it: getfacl's numeric listing
+// of the top, judged by the grant (gunbc.owned_directory directory_acl_grant_holds). A listing that could not be
+// read, and an unresolved grant, are both not granted.
+fn dashboard_git_worker_subtree_acl_grant_read_back(instance: HostDashboardInstance, g: DirectoryAclGrant) -> Bool {
+  let acl = dashboard_run_git_owned_step(instance: instance, command: directory_acl_grant_readback_command(g: g))
+  acl.success && directory_acl_grant_holds(g: g, receipt: acl.stdout)
 }
 
 fn dashboard_git_worker_subtree_migration_readback_refusal(

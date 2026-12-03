@@ -13,7 +13,7 @@ import std.fabric_storage {
   FabricObjectRef, FabricObject, FabricStoredObject, fabric_object_ref_wire, fabric_object_ref_of_wire, fabric_object_preimage, fabric_object_ref_of, fabric_object_ref_eq,
   fabric_objects_decode_stream,
   FabricHeadReading, FabricHeadAbsent, FabricHeadAt, FabricHeadExpectation, ExpectHeadAbsent, ExpectHeadAt,
-  FabricStorageFault, FabricStoreUnreachable, FabricStoreRefused, FabricObjectMissing, FabricObjectCorrupt, FabricReplyUndecodable, FabricHeadNameRefused, FabricWriterRefused, WriterLoginAbsent, WriterLoginUnrostered, WriterPeerUnrostered, WriterPeerUnattested,
+  FabricStorageFault, FabricStoreUnreachable, FabricStoreRefused, FabricObjectMissing, FabricObjectCorrupt, FabricReplyUndecodable, FabricHeadNameRefused, FabricWriterRefused, WriterLoginAbsent, WriterLoginUnrostered, WriterPeerUnrostered, WriterPeerUnattested, WriterPeerOutsidePartition,
   FabricPut, FabricObjectStored, FabricPutRefused,
   FabricHeadRead, FabricHeadObserved, FabricHeadReadRefused,
   FabricHeadAdvance, FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused,
@@ -71,6 +71,7 @@ fn fault_words(fault: FabricStorageFault) -> List<String> {
       WriterLoginUnrostered { login: l } => ["writer-login", l as String]
       WriterPeerUnrostered { account: a } => ["writer-peer", a as String]
       WriterPeerUnattested => ["writer-unattested"]
+      WriterPeerOutsidePartition { account: a, head: h } => ["writer-partition", a as String, h as String]
     }
     FabricStoreRefused { cause: c } =>
       match c {
@@ -217,6 +218,7 @@ fn decode_fault(ws: List<String>, i: Int, line: String) -> FabricStorageFault {
     "writer-absent" => if detail == "" { FabricWriterRefused { refusal: WriterLoginAbsent } } else { undecodable(line: line) }
     "writer-unattested" => if detail == "" { FabricWriterRefused { refusal: WriterPeerUnattested } } else { undecodable(line: line) }
     "writer-peer" => if length(ws) == i + 2 && word_at(ws: ws, i: i + 1) != "" { FabricWriterRefused { refusal: WriterPeerUnrostered { account: word_at(ws: ws, i: i + 1) as NonEmptyStr } } } else { undecodable(line: line) }
+    "writer-partition" => if length(ws) == i + 3 && word_at(ws: ws, i: i + 1) != "" && word_at(ws: ws, i: i + 2) != "" { FabricWriterRefused { refusal: WriterPeerOutsidePartition { account: word_at(ws: ws, i: i + 1) as NonEmptyStr, head: word_at(ws: ws, i: i + 2) as NonEmptyStr } } } else { undecodable(line: line) }
     "writer-login" => if length(ws) == i + 2 && word_at(ws: ws, i: i + 1) != "" { FabricWriterRefused { refusal: WriterLoginUnrostered { login: word_at(ws: ws, i: i + 1) as NonEmptyStr } } } else { undecodable(line: line) }
     "unreachable" => FabricStoreUnreachable { detail: nonempty_or(text: detail, fallback: "unspecified") }
     "undecodable" => FabricReplyUndecodable { detail: nonempty_or(text: detail, fallback: "unspecified") }
