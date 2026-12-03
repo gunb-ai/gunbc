@@ -30,7 +30,10 @@ import gunbc.compute.restricted_compile_serve {
   restricted_compile_answer_reading, RestrictedCompileAnswered, RestrictedCompileNoResult, restricted_compile_answer_succeeded,
   restricted_compile_consumption_expectation,
   restricted_compile_build_end_decide, RestrictedCompileBuildOver, RestrictedCompileBuildUnconfirmed,
+  restricted_compile_serving_program, RestrictedCompileServingProgramRead, RestrictedCompileServingProgramUnread,
+  restricted_compile_environment_preimage,
 }
+import gunbc.compute.remote_build_serve { ServeIdentityAbsent, ServeIdentityObserved, ServeIdentityRefused }
 import gunbc.compute.remote_build {
   RemoteBuildWork, RemoteBuildSourceDelivery, DeliverSourceBundle, DeliverHeldSnapshot, RemoteCompileEntry, RemoteRunClaims,
   remote_build_request_words, remote_build_source_ref, remote_build_shared_os_isolation,
@@ -310,6 +313,40 @@ fn w_restricted_key_names_environment_at(tree: GitObjectId) -> Bool {
           // RED: the shared route's identity -- a compiler cache release and no environment -- is another key
           let shared = w_identity(tree: tree, observed: work_toolchain_observed(rustc_verbose: w_rustc as NonEmptyStr, target_triple: w_triple as NonEmptyStr, cargo_version: "cargo 1.93.0" as NonEmptyStr, cache_release: "sccache 0.10.0" as NonEmptyStr, provider_revision: tree), manifest: env_a)
           a != "" && a != b && shared != "" && a != shared
+        }
+      }
+  }
+}
+
+// THE ENVIRONMENT NAMES THE SERVING PROGRAM: the sha256 its identity file records enters the digest's
+// preimage, so another serving program is another environment. No identity, a refused one, or a sha256
+// that is not 64 lowercase hex digits leaves the environment unread rather than digesting without it.
+data w_program_a: String = "3333333333333333333333333333333333333333333333333333333333333333"
+data w_program_b: String = "4444444444444444444444444444444444444444444444444444444444444444"
+
+fn w_program_read(hex: String) -> Bool {
+  match restricted_compile_serving_program(identity: ServeIdentityObserved { revision: "fixture", sha256: hex }) {
+    RestrictedCompileServingProgramRead { sha256 } => sha256.hex as String == hex
+    RestrictedCompileServingProgramUnread { reason: _ } => false
+  }
+}
+
+test fn the_environment_names_the_serving_program() -> Bool {
+  let unread_absent = match restricted_compile_serving_program(identity: ServeIdentityAbsent) { RestrictedCompileServingProgramUnread { reason } => reason.contains("no identity file")  RestrictedCompileServingProgramRead { sha256: _ } => false }
+  let unread_refused = match restricted_compile_serving_program(identity: ServeIdentityRefused { cause: "fixture" }) { RestrictedCompileServingProgramUnread { reason } => reason.contains("is refused")  RestrictedCompileServingProgramRead { sha256: _ } => false }
+  let unread_upper = match restricted_compile_serving_program(identity: ServeIdentityObserved { revision: "fixture", sha256: "ABCDEF" }) { RestrictedCompileServingProgramUnread { reason } => reason.contains("not 64 lowercase hex")  RestrictedCompileServingProgramRead { sha256: _ } => false }
+  match w_digest(hex: w_program_a) {
+    Absent => false
+    Present { value: a } =>
+      match w_digest(hex: w_program_b) {
+        Absent => false
+        Present { value: b } => {
+          let with_a = restricted_compile_environment_preimage(units: [], bundle_manifest: "m", packages: "p", kernel: "k", systemd: "s", serving_program: a)
+          let with_a_again = restricted_compile_environment_preimage(units: [], bundle_manifest: "m", packages: "p", kernel: "k", systemd: "s", serving_program: a)
+          // RED: another serving program, everything else equal, is another preimage
+          let with_b = restricted_compile_environment_preimage(units: [], bundle_manifest: "m", packages: "p", kernel: "k", systemd: "s", serving_program: b)
+          w_program_read(hex: w_program_a) && unread_absent && unread_refused && unread_upper
+            && with_a == with_a_again && with_a != with_b && with_a.contains(w_program_a)
         }
       }
   }

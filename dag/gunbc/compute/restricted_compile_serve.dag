@@ -46,6 +46,7 @@ import gunbc.compute.remote_build_serve {
   RemoteBuildServingGit, remote_build_serving_git_exec, remote_build_verified_bundle_import, SourceDelivered, SourceDeliveryRefused,
   remote_build_launch_clock, LaunchClockAt, LaunchClockUnreadable, remote_build_start_admitted, remote_build_wait_bound_refusal, remote_build_clock_unreadable_refusal,
   remote_build_serve_settled, remote_build_realization_join,
+  read_serve_binary_identity, ServeBinaryIdentity, ServeIdentityAbsent, ServeIdentityObserved, ServeIdentityRefused,
 }
 import gunbc.compute.remote_build_serve_principal { remote_build_serve_principal, RemoteBuildServePrincipalAdmitted, RemoteBuildServePrincipalRefused }
 import gunbc.compute.work_request {
@@ -154,8 +155,12 @@ fn restricted_compile_answer_succeeded(a: RestrictedCompileAnswer) -> Bool {
 //
 // THE ENVIRONMENT DIGEST NAMES WHAT THE BUILD RAN AGAINST: the unit files root installed (compared with
 // the rendered ones, so a drift refuses), the bundle's manifest, every installed package and its
-// version, the kernel release and the running systemd version. It is read before the build and again
-// after; a change or a failed read refuses the save. Package versions stand for the host tools' bytes:
+// version, the kernel release, the running systemd version, and the serving program's sha256 -- the one
+// its identity file records (gunbc.compute.remote_build_serve read_serve_binary_identity), which the
+// serving converge holds equal to the binary the host runs (gunbc.compute.remote_build_serving_setup
+// IdentityShaMismatch). An absent or unreadable identity file, or a sha256 that is not 64 lowercase hex
+// digits, leaves the environment unread. It is read before the build and again after; a change or a
+// failed read refuses the save. Package versions stand for the host tools' bytes:
 // the accepted risk gunbc.integration_concern.restricted_compile_key_names_package_versions_not_tool_bytes.
 type RestrictedCompileEnvironment
   = RestrictedCompileEnvironmentRead { digest: Sha256Digest }
@@ -171,44 +176,67 @@ fn restricted_compile_exec_text(what: String, e: ComputeExec) -> String? {
 }
 
 // PURE: the preimage of the environment digest, length-prefixed field by field.
-fn restricted_compile_environment_preimage(units: List<RestrictedCompileUnitText>, bundle_manifest: String, packages: String, kernel: String, systemd: String) -> String {
+fn restricted_compile_environment_preimage(units: List<RestrictedCompileUnitText>, bundle_manifest: String, packages: String, kernel: String, systemd: String, serving_program: Sha256Digest) -> String {
   join(concat(
     map(units, u => concat(length_prefixed_encode(s: u.name as String), length_prefixed_encode(s: u.text))),
-    [length_prefixed_encode(s: bundle_manifest), length_prefixed_encode(s: packages), length_prefixed_encode(s: kernel), length_prefixed_encode(s: systemd)],
+    [length_prefixed_encode(s: bundle_manifest), length_prefixed_encode(s: packages), length_prefixed_encode(s: kernel), length_prefixed_encode(s: systemd), length_prefixed_encode(s: serving_program.hex as String)],
   ), "")
 }
 
-fn restricted_compile_environment_read(workdir: String, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> RestrictedCompileEnvironment {
+// PURE: the serving program's sha256 from its identity reading, or why there is none.
+type RestrictedCompileServingProgram
+  = RestrictedCompileServingProgramRead { sha256: Sha256Digest }
+  | RestrictedCompileServingProgramUnread { reason: String }
+
+fn restricted_compile_serving_program(identity: ServeBinaryIdentity) -> RestrictedCompileServingProgram {
+  match identity {
+    ServeIdentityAbsent => RestrictedCompileServingProgramUnread { reason: "the serving program has no identity file, so its sha256 is unknown" }
+    ServeIdentityRefused { cause } => RestrictedCompileServingProgramUnread { reason: concat("the serving program's identity file is refused: ", cause) }
+    ServeIdentityObserved { revision: _, sha256 } =>
+      match sha256_hex_digest(hex: sha256) {
+        Absent => RestrictedCompileServingProgramUnread { reason: concat("the serving program's recorded sha256 is not 64 lowercase hex digits: ", sha256) }
+        Present { value: d } => RestrictedCompileServingProgramRead { sha256: d }
+      }
+  }
+}
+
+fn restricted_compile_environment_read(workdir: String, serve_binary: String, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> RestrictedCompileEnvironment {
   match restricted_compile_unit_texts(bundle: bundle, limits: limits) {
     RestrictedCompileUnitsRefused { reason } => RestrictedCompileEnvironmentUnread { reason: reason }
-    RestrictedCompileUnitsRendered { units } => {
-      let installed_match = all(units, u => {
-        let r = Filesystem.Read(path: join([restricted_compile_unit_directory, "/", u.name as String], ""))
-        r.success && r.content == u.text
-      })
-      let manifest = Filesystem.Read(path: restricted_compile_bundle_manifest(bundle: bundle))
-      let kernel = Filesystem.Read(path: "/proc/sys/kernel/osrelease")
-      let packages = restricted_compile_exec_text(what: "dpkg-query", e: compute_exec(program: "/usr/bin/dpkg-query", workdir: workdir, args: dpkg_query_show_all_versions_args()))
-      let systemd_words = argv_words(command: systemctl_version_command())
-      let systemd = restricted_compile_exec_text(what: "systemctl", e: compute_exec(program: match systemd_words |> first { Present { value: p } => p  Absent => "" }, workdir: workdir, args: systemd_words |> skip(n: 1)))
-      if !installed_match {
-        RestrictedCompileEnvironmentUnread { reason: "an installed unit file is missing or differs from the rendered one" }
-      } else if !manifest.success || !kernel.success {
-        RestrictedCompileEnvironmentUnread { reason: "the bundle manifest or the kernel release could not be read" }
-      } else {
-        match packages {
-          Absent => RestrictedCompileEnvironmentUnread { reason: "the installed package versions could not be read" }
-          Present { value: p } =>
-            match systemd {
-              Absent => RestrictedCompileEnvironmentUnread { reason: "the running systemd version could not be read" }
-              Present { value: v } =>
-                match sha256_hex_digest(hex: sha256_hex_of_text(text: restricted_compile_environment_preimage(units: units, bundle_manifest: manifest.content, packages: p, kernel: kernel.content, systemd: v))) {
-                  Present { value: d } => RestrictedCompileEnvironmentRead { digest: d }
-                  Absent => RestrictedCompileEnvironmentUnread { reason: "the environment digest is not 64 lowercase hex digits" }
-                }
+    RestrictedCompileUnitsRendered { units } =>
+      match restricted_compile_serving_program(identity: read_serve_binary_identity(serve_binary: serve_binary)) {
+        RestrictedCompileServingProgramUnread { reason } => RestrictedCompileEnvironmentUnread { reason: reason }
+        RestrictedCompileServingProgramRead { sha256: serving_program } => restricted_compile_environment_read_host(workdir: workdir, bundle: bundle, units: units, serving_program: serving_program)
+      }
+  }
+}
+
+fn restricted_compile_environment_read_host(workdir: String, bundle: RestrictedCompileBundle, units: List<RestrictedCompileUnitText>, serving_program: Sha256Digest) -> RestrictedCompileEnvironment {
+  let installed_match = all(units, u => {
+    let r = Filesystem.Read(path: join([restricted_compile_unit_directory, "/", u.name as String], ""))
+    r.success && r.content == u.text
+  })
+  let manifest = Filesystem.Read(path: restricted_compile_bundle_manifest(bundle: bundle))
+  let kernel = Filesystem.Read(path: "/proc/sys/kernel/osrelease")
+  let packages = restricted_compile_exec_text(what: "dpkg-query", e: compute_exec(program: "/usr/bin/dpkg-query", workdir: workdir, args: dpkg_query_show_all_versions_args()))
+  let systemd_words = argv_words(command: systemctl_version_command())
+  let systemd = restricted_compile_exec_text(what: "systemctl", e: compute_exec(program: match systemd_words |> first { Present { value: p } => p  Absent => "" }, workdir: workdir, args: systemd_words |> skip(n: 1)))
+  if !installed_match {
+    RestrictedCompileEnvironmentUnread { reason: "an installed unit file is missing or differs from the rendered one" }
+  } else if !manifest.success || !kernel.success {
+    RestrictedCompileEnvironmentUnread { reason: "the bundle manifest or the kernel release could not be read" }
+  } else {
+    match packages {
+      Absent => RestrictedCompileEnvironmentUnread { reason: "the installed package versions could not be read" }
+      Present { value: p } =>
+        match systemd {
+          Absent => RestrictedCompileEnvironmentUnread { reason: "the running systemd version could not be read" }
+          Present { value: v } =>
+            match sha256_hex_digest(hex: sha256_hex_of_text(text: restricted_compile_environment_preimage(units: units, bundle_manifest: manifest.content, packages: p, kernel: kernel.content, systemd: v, serving_program: serving_program))) {
+              Present { value: d } => RestrictedCompileEnvironmentRead { digest: d }
+              Absent => RestrictedCompileEnvironmentUnread { reason: "the environment digest is not 64 lowercase hex digits" }
             }
         }
-      }
     }
   }
 }
@@ -554,7 +582,7 @@ fn restricted_compile_keyed(instance: HostDashboardInstance, work: RemoteBuildWo
 }
 
 fn restricted_compile_with_environment(instance: HostDashboardInstance, work: RemoteBuildWork, entry: NonEmptyStr, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, scratch: String, src: String, files: List<RestrictedCompileSourceFile>, subject: WorkSubject, build_manifest: Sha256Digest) -> CliWireResponse {
-  match restricted_compile_environment_read(workdir: scratch, bundle: bundle, limits: limits) {
+  match restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits) {
     RestrictedCompileEnvironmentUnread { reason } => restricted_compile_cannot_serve(text: concat("the build environment could not be read: ", reason))
     RestrictedCompileEnvironmentRead { digest: before } => {
       let service = instance.repo_root as String
@@ -690,7 +718,7 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, entry: NonEmptyS
       let read = Filesystem.Read(path: answer)
       let size = if read.success { count(bytes_octets(b: utf8_encode_bytes(s: read.content))) } else { 0 }
       let reading = if read.success { restricted_compile_answer_reading(text: read.content, size_bytes: size, limits: limits) } else { RestrictedCompileNoResult { reason: "the answer file could not be read" } }
-      let after = restricted_compile_environment_read(workdir: scratch, bundle: bundle, limits: limits)
+      let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits)
       let unchanged = match after { RestrictedCompileEnvironmentRead { digest } => digest.hex == before.hex  RestrictedCompileEnvironmentUnread { reason: _ } => false }
       match reading {
         RestrictedCompileNoResult { reason } => restricted_compile_infrastructure(identity: identity, subject: subject, op: op, transfer_returned: true, cause: UnitEndingUnclassifiable { exit_code: compute_exec_exit_code(e: ran), cause: reason }, detail: reason)
