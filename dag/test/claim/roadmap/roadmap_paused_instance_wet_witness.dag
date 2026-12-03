@@ -27,7 +27,19 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   dashboard_instance_child, dashboard_inbox_under, fleet_admitted_revision_source, WorkerIsServiceUser,
   dashboard_home_provision_parent_root, belt_max_concurrent_default, dispatch_worker_memory_ceiling,
 }
-import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, StepVerify }
+import gunbc.roadmap.roadmap_spawn_mode {
+  SpawnMode, Paused, ManualReady, AutomaticReady, StepVerify, StepCapture,
+  WorkStart, OperatorStep, AutomaticAttemptWork, WorkGateStanding, WorkGateVerdict, WorkPassed, WorkWithheldBy, work_gate,
+}
+import extdeps.time.rfc3339 { Rfc3339Timestamp }
+import test.claim.roadmap.roadmap_launch_admission_fixture { launch_fixture_order, launch_fixture_clock_at }
+import gunbc.roadmap.roadmap_attempt_exit_spool {
+  attempt_exit_stage_listings, attempt_exit_worker_record_matching,
+  AttemptExitRecordObservation, AttemptExitRecordFound, AttemptExitRecordNone, AttemptExitRecordUnreadable, AttemptExitRecordWriterUnsubstituted,
+}
+import gunbc.roadmap.roadmap_session_placement { session_unit_wire, session_worker_unit_lifecycle_with_standing, SessionHolderEvidenceRefused }
+import gunbc.roadmap.roadmap_dispatch_actuator { AttemptUnitAbsent }
+import gunbc.compute.attempt_lifecycle { unit_lifecycle_ended }
 import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeIdentity, RoadmapNodeId, Dispatchable, PrsMerged }
 import gunbc.roadmap.roadmap_status { DerivableLine }
 import gunbc.roadmap.roadmap_execution_contract { gunbc_claim_execution_contract }
@@ -37,7 +49,10 @@ import gunbc.roadmap.roadmap_attempt_identity_store_root {
   attempt_identity_slots_path, attempt_identity_store, AttemptIdentityStoreReady, AttemptIdentityStoreUnready,
   attempt_identity_slot_key, attempt_identity_first_standing_for_instance,
 }
-import gunbc.roadmap.roadmap_operator_order { FirstAttemptStanding, FirstAttemptOrdered, FirstAttemptUnminted }
+import gunbc.roadmap.roadmap_operator_order {
+  FirstAttemptStanding, FirstAttemptOrdered, FirstAttemptUnminted, FirstAttemptNotObserved,
+  OperatorOrderEvidence, GateClockRead, GateClockNotRead, operator_order_attempt_key,
+}
 import gunbc.durable_exclusive_hold_file_store { observe_file_hold }
 import std.durable_exclusive_hold { HoldSlotAbsent }
 import gunbc.roadmap.roadmap_belt_obligation {
@@ -59,7 +74,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_operator_policy_report_json,
 }
 import gunbc.roadmap.roadmap_belt_tick_cli { belt_attempt_obligations_pass }
-import gunbc.spool_queue { SpoolKind, SpoolRole, SpoolAttemptExit, RoleHandedOff, RoleClaimed, spool_open, spool_role_path, spool_queue_list, SpoolListed, SpoolListingUnreadable }
+import gunbc.spool_queue { SpoolKind, SpoolRole, SpoolAttemptExit, RoleHandedOff, RoleClaimed, RoleWithheld, spool_open, spool_role_path, spool_queue_list, SpoolListed, SpoolListingUnreadable, spool_declared_roles }
 import gunbc.roadmap.attempt_system_unit_launch {
   attempt_system_unit_process_claimed, AttemptUnitHandled, AttemptUnitAnswered, AttemptUnitAnswerUnwritten,
   attempt_system_unit_encode_start, AttemptSystemUnitStartEncoded, AttemptSystemUnitStartUnencodable,
@@ -346,4 +361,86 @@ test fn the_policy_report_names_the_mode_and_writes_nothing() -> Bool {
   let i = instance_in_mode(tag: "report", mode: Paused)
   let text = serialize_json(v: belt_operator_policy_report_json(instance: i))
   string_contains(s: text, pattern: "\"spawn_mode\": \"paused\"") && root_is_empty(path: i.instance_root as String)
+}
+
+// ── CAPTURE READS A WITHHELD EXIT ───────────────────────────────────────────────────────────────
+// The drain moves a paused attempt's worker exit into `withheld`, and capture is the operator's first step after
+// the worker ends. Capture learns the worker ended through the attempt-exit stage listings
+// (gunbc.roadmap.roadmap_attempt_exit_spool attempt_exit_stage_listings, over every declared stage, `withheld`
+// among them) and the worker's lifecycle read over them (session_worker_unit_lifecycle_with_standing, the
+// production seam with the manager's standing supplied: the unit is gone, as it is after its exit hook ran). On a
+// paused instance whose order admits the capture step, a record in `withheld` reads as the worker's end and stays
+// where it is; the control is the same record in `queued` on an unpaused instance. With no record the end is not
+// found, so the read discriminates.
+fn exit_spool_prepared(root: String) -> Bool {
+  spool_declared_roles(kind: SpoolAttemptExit) |> all(r => shell.Mkdir.Parents(path: spool_dir(root: root, role: r) as FilePath).success)
+}
+
+fn worker_exit_of(attempt_key: String) -> String {
+  join([paused_node, "+", attempt_key, "+worker+0123456789abcdef0123456789abcdef+success+exited+0"], "")
+}
+
+fn worker_end_found(root: String, attempt_key: String) -> Bool {
+  match attempt_exit_worker_record_matching(subject: (n, a) => n == paused_node && a == attempt_key, listings: attempt_exit_stage_listings(instance_root: root)) {
+    AttemptExitRecordFound { record: _ } => true
+    AttemptExitRecordNone => false
+    AttemptExitRecordUnreadable { reason: _ } => false
+    AttemptExitRecordWriterUnsubstituted { entries: _, variables: _ } => false
+  }
+}
+
+fn worker_unit_ended(i: HostDashboardInstance, attempt_key: String) -> Bool {
+  match session_unit_wire(node_id: paused_node, attempt_key: attempt_key, ordinal: 0) {
+    Absent => false
+    Present { value: unit } =>
+      unit_lifecycle_ended(u: session_worker_unit_lifecycle_with_standing(
+        instance: i,
+        unit: unit,
+        loaded: AttemptUnitAbsent,
+        evidence: SessionHolderEvidenceRefused { detail: "fixture: the holder's evidence is not read; the exit record answers" },
+      ))
+  }
+}
+
+fn order_admits_capture(i: HostDashboardInstance, attempt_key: String) -> Bool {
+  let order = launch_fixture_order(order_id: "order-capture", instance_id: i.instance_id as String, node_id: paused_node, expires_at: "2026-12-03T00:00:00Z")
+  let standing = WorkGateStanding {
+    instance_id: i.instance_id,
+    orders: OperatorOrderEvidence { orders: [order], clock: GateClockRead { at: launch_fixture_clock_at as NonEmptyStr as Rfc3339Timestamp } },
+    first_attempt: FirstAttemptOrdered { order_id: "order-capture" as NonEmptyStr },
+  }
+  match work_gate(mode: i.belt_spawn_mode, work: OperatorStep { node_id: paused_node as NonEmptyStr, attempt_key: attempt_key as NonEmptyStr, step: StepCapture, expected_head: "0123456789abcdef0123456789abcdef01234567" as NonEmptyStr }, standing: standing) {
+    WorkPassed => true
+    WorkWithheldBy { withheld: _ } => false
+  }
+}
+
+test fn capture_reads_a_withheld_worker_exit_on_a_paused_instance() -> Bool {
+  let i = instance_in_mode(tag: "capture_withheld", mode: Paused)
+  let root = i.instance_root as String
+  let key = operator_order_attempt_key(node_id: paused_node as NonEmptyStr as RoadmapNodeId)
+  let prepared = exit_spool_prepared(root: root)
+  let before = worker_end_found(root: root, attempt_key: key) || worker_unit_ended(i: i, attempt_key: key)
+  let held = shell.Mkdir.Parents(path: join([spool_dir(root: root, role: RoleWithheld), "/", worker_exit_of(attempt_key: key)], "") as FilePath).success
+  prepared && held && !before
+    && order_admits_capture(i: i, attempt_key: key)
+    && worker_end_found(root: root, attempt_key: key)
+    && worker_unit_ended(i: i, attempt_key: key)
+    && spool_names(root: root, role: RoleWithheld) == [worker_exit_of(attempt_key: key)]
+    && count(spool_names(root: root, role: RoleHandedOff)) == 0
+}
+
+test fn capture_reads_a_queued_worker_exit_on_an_unpaused_instance() -> Bool {
+  let i = instance_in_mode(tag: "capture_queued", mode: AutomaticReady)
+  let root = i.instance_root as String
+  let key = operator_order_attempt_key(node_id: paused_node as NonEmptyStr as RoadmapNodeId)
+  let prepared = exit_spool_prepared(root: root)
+  let queued = shell.Mkdir.Parents(path: join([spool_dir(root: root, role: RoleHandedOff), "/", worker_exit_of(attempt_key: key)], "") as FilePath).success
+  let admitted = match work_gate(mode: i.belt_spawn_mode, work: AutomaticAttemptWork { node_id: paused_node as NonEmptyStr, attempt_key: key as NonEmptyStr }, standing: WorkGateStanding { instance_id: i.instance_id, orders: OperatorOrderEvidence { orders: [], clock: GateClockNotRead }, first_attempt: FirstAttemptNotObserved }) {
+    WorkPassed => true
+    WorkWithheldBy { withheld: _ } => false
+  }
+  prepared && queued && admitted
+    && worker_end_found(root: root, attempt_key: key)
+    && worker_unit_ended(i: i, attempt_key: key)
 }
