@@ -304,10 +304,12 @@ pub(super) fn resolve_required_lane_entry(
                 .frontend
                 .borrow_mut()
                 .compile(files, options.clone());
-            if let Some(graph) = &result.graph {
-                if pre_typecheck_errors(&result, graph).next().is_none() {
-                    super::entry_resolve::record_required_lane_judged_sources(files);
-                }
+            if result
+                .graph
+                .as_ref()
+                .is_some_and(|graph| pre_typecheck_errors(&result, graph).next().is_none())
+            {
+                super::entry_resolve::record_required_lane_judged_sources(files);
             }
             result
         })

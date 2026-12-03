@@ -40,3 +40,5 @@ Compile-clean reads its diagnostic policy through the whole-entry demand resolve
 Regeneration enumerates the module roster once for generation roles, then demand-resolves the role policy on its supplied roots. The policy receives that roster as data. The obsolete compile-clean path predicates, batch-summary renderer and scoped-run observer lost their Rust callers and have been removed.
 
 The claim command resolves unknown exact labels by module layout, resolves discovery on its own closure, and resolves each selected entry on its settled closure. For a native entry, `native_product_cache::derive_key` hashes the source snapshots held by the prepared emission, including generated providers.
+
+When a generated provider enlarges a closure, the resolver rebuilds its index from the retained source snapshots. Previously visited modules reuse their parses and validate the names their reference walks consulted. The enlarged name set can change the reading of an earlier dotted expression.

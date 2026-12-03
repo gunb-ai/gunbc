@@ -2969,7 +2969,9 @@ mod tests {
 
     #[test]
     fn generation_roles_judge_the_authority_without_building_a_pool() {
-        let root = temp_dir("regen-role-closure");
+        let root = super::super::process_workspace_root()
+            .join("target")
+            .join(format!("regen-role-closure-{}", std::process::id()));
         let entry = root.join(REGEN_AFFECTED_SET_ENTRY_UNDER_ROOT);
         fs::create_dir_all(entry.parent().unwrap()).unwrap();
         let roots = [root.to_string_lossy().into_owned()];
@@ -3010,14 +3012,22 @@ fn uncalled_role_example() -> Bool { marked_role_example() }
 
         fs::write(
             &entry,
-            format!("{policy}fn unused_bad() -> Int {{ absent_role_source() }}\n"),
+            format!("{policy}fn unused_bad() -> Int {{ role.refused_input.bad() }}\n"),
+        )
+        .unwrap();
+        fs::write(
+            root.join("refused.dag"),
+            "module role.refused_input\nfn bad() -> Int { absent_role_source() }\n",
         )
         .unwrap();
         let refused = regen_generation_role_population(&roots, &[]).unwrap_err();
         assert!(
-            refused.contains("regen_affected_set.dag") && refused.contains("absent_role_source"),
+            refused.contains("refused.dag:2:") && refused.contains("absent_role_source"),
             "{refused}"
         );
+        assert!(super::super::required_lane_judged_module_identities()
+            .iter()
+            .any(|m| m == "role.refused_input"));
         assert_eq!(
             super::super::whole_pool_index_builds_on_this_thread(),
             builds
