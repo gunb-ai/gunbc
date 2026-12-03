@@ -2967,6 +2967,64 @@ mod tests {
         path
     }
 
+    #[test]
+    fn generation_roles_judge_the_authority_without_building_a_pool() {
+        let root = temp_dir("regen-role-closure");
+        let entry = root.join(REGEN_AFFECTED_SET_ENTRY_UNDER_ROOT);
+        fs::create_dir_all(entry.parent().unwrap()).unwrap();
+        let roots = [root.to_string_lossy().into_owned()];
+        let policy = r#"module gunbc.regen_affected_set
+fn regen_generation_role_modules(modules: List<String>) -> List<String> { modules }
+fn regen_bootstrap_source_modules() -> List<String> { role.helper.sources() }
+fn regen_bootstrap_product_paths() -> List<String> { ["boot.rs"] }
+fn regen_generated_product_owner_paths() -> List<String> { ["boot.rs"] }
+fn regen_generated_product_source_modules(product: String) -> List<String> { ["role.helper"] }
+fn regen_generated_product_generation_role_labels(product: String) -> List<String> { [] }
+test fn marked_role_example() -> Bool { true }
+fn uncalled_role_example() -> Bool { marked_role_example() }
+"#;
+        fs::write(&entry, policy).unwrap();
+        fs::write(
+            root.join("helper.dag"),
+            "module role.helper\nfn sources() -> List<String> { [\"role.helper\"] }\n",
+        )
+        .unwrap();
+        let builds = super::super::whole_pool_index_builds_on_this_thread();
+        let (generation, sources, products, owners, roles) =
+            regen_generation_role_population(&roots, &["unrelated.roster.member".to_string()])
+                .unwrap();
+        assert_eq!(
+            generation,
+            BTreeSet::from(["unrelated.roster.member".into()])
+        );
+        assert_eq!(sources, BTreeSet::from(["role.helper".into()]));
+        assert_eq!(products, BTreeSet::from(["boot.rs".into()]));
+        assert_eq!(
+            owners.get("boot.rs").map(String::as_str),
+            Some("role.helper")
+        );
+        assert!(roles.is_empty());
+        assert!(super::super::required_lane_judged_module_identities()
+            .iter()
+            .any(|m| m == "role.helper"));
+
+        fs::write(
+            &entry,
+            format!("{policy}fn unused_bad() -> Int {{ absent_role_source() }}\n"),
+        )
+        .unwrap();
+        let refused = regen_generation_role_population(&roots, &[]).unwrap_err();
+        assert!(
+            refused.contains("regen_affected_set.dag") && refused.contains("absent_role_source"),
+            "{refused}"
+        );
+        assert_eq!(
+            super::super::whole_pool_index_builds_on_this_thread(),
+            builds
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
     /// THE CONTROL FOR "FORWARD THE CHILD'S OUTPUT, DO NOT BUFFER AND DROP IT".
     /// `run_built_seed_regen` used to spawn the rebuilt-seed child with `Command::output()`: its
     /// stdout and stderr went into two `String`s that nobody read unless a refusal fired, so the
@@ -13104,10 +13162,13 @@ pub fn regen_generation_role_population(
 > {
     use crate::v1_interpreter::{self, str_value, ExecutionMode, Value};
     let entry = affected_set_entry(source_roots)?;
-    let index = super::process_shared_index_or_refuse(source_roots);
-    let (graph, indices) = super::resolve_entry_with_index(&index, &entry)
+    let authority = super::demand_acquire::resolve_required_lane_entry(source_roots, &entry)
         .map_err(|e| format!("refusal: {entry} did not resolve for generation roles: {e}"))?;
-    let ctx = super::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
+    let ctx = super::make_eval_context(
+        &authority.graph,
+        authority.source_indices,
+        ExecutionMode::Hermetic,
+    );
     let strings = |items: &[String]| {
         Value::List(Rc::new(
             items.iter().map(str_value).collect::<Vec<_>>().into(),

@@ -180,6 +180,17 @@ pub fn resolve_entry_graph_demand_acquired_scoped(
     Ok((entry.graph, entry.source_indices))
 }
 
+fn pre_typecheck_errors<'a>(
+    resolved: &'a ResolvedPipelineResult,
+    graph: &'a v1_compiler_compile::ResolvedGraph,
+) -> impl Iterator<Item = &'a Rc<ErrorNode>> {
+    resolved
+        .diagnostics
+        .iter()
+        .filter(|d| is_error_diagnostic(d.diagnostic.clone()))
+        .filter(|d| !graph.diagnostics.iter().any(|g| Rc::ptr_eq(g, d)))
+}
+
 pub(super) struct ResolvedEntry {
     pub sources: Vec<Rc<SourceFile>>,
     pub graph: Rc<v1_compiler_compile::ResolvedGraph>,
@@ -219,12 +230,7 @@ fn resolved_entry(
     // Resolve / normalize / front-end errors: settled diagnostics that are errors but are NOT part of
     // the typed graph (front-end + normalize diags live only on the pipeline result). The lossy core
     // refused these with `is_error_diagnostic` BEFORE its typed stage -- reproduce that ordering.
-    let pre_typed: Vec<&Rc<ErrorNode>> = resolved
-        .diagnostics
-        .iter()
-        .filter(|d| is_error_diagnostic(d.diagnostic.clone()))
-        .filter(|d| !graph.diagnostics.iter().any(|g| Rc::ptr_eq(g, d)))
-        .collect();
+    let pre_typed: Vec<_> = pre_typecheck_errors(&resolved, &graph).collect();
     if !pre_typed.is_empty() {
         return Err(EntryResolveRefusal::ClosureDiagnostics {
             message: pre_typed
@@ -278,6 +284,35 @@ pub(crate) fn demand_acquired_entry_resolved(
     acquisition
         .settle(&module, &source, options)
         .map_err(ResolveFailure::into_message)
+}
+
+/// A required-lane interpreter query credits every provider round that reached typechecking,
+/// including a round whose types or generated calls refuse. An earlier-stage refusal earns no
+/// credit. The interpreter's own diagnostic admission applies to every body of the authority.
+pub(super) fn resolve_required_lane_entry(
+    roots: &[String],
+    path: &str,
+) -> Result<ResolvedEntry, String> {
+    let session = DemandAcquisition::for_entry(roots, CustomRootDuplicate::Refuse)?;
+    let (module, source) = read_entry(path).map_err(|e| e.message().to_owned())?;
+    let options = v1_compiler_compile::run_settle_compile_options(Rc::new(
+        v1_compiler_infer::DeclarationScope::EveryDeclaration,
+    ));
+    let (sources, result) = session
+        .settle_with(&module, &source, |files| {
+            let result = session
+                .frontend
+                .borrow_mut()
+                .compile(files, options.clone());
+            if let Some(graph) = &result.graph {
+                if pre_typecheck_errors(&result, graph).next().is_none() {
+                    super::entry_resolve::record_required_lane_judged_sources(files);
+                }
+            }
+            result
+        })
+        .map_err(ResolveFailure::into_message)?;
+    resolved_entry(sources, result).map_err(|e| e.message().to_owned())
 }
 
 /// A missing path can acquire a binding later. A located, unreadable source refuses.

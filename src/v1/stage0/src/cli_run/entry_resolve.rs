@@ -2548,7 +2548,7 @@ fn required_lane_judged_module_identities_store() -> &'static Mutex<BTreeSet<Str
     STORE.get_or_init(|| Mutex::new(BTreeSet::new()))
 }
 
-fn record_required_lane_judged_sources(sources: &[Rc<v1_compiler_compile::SourceFile>]) {
+pub(super) fn record_required_lane_judged_sources(sources: &[Rc<v1_compiler_compile::SourceFile>]) {
     let mut identities = required_lane_judged_module_identities_store()
         .lock()
         .expect("required-lane resolved-module identity store poisoned");
