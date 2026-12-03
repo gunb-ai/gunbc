@@ -84,7 +84,13 @@ fn qc_read(source: String, id: Symbol, unit: Symbol, path: String) -> DagSourceR
   }
 }
 
+// THE BUILT-IN BOOL THE FIXTURES IMPORT lives in std.types; this harness resolves through
+// resolve_in_context over ONLY the enrolled ingest (empty active roots), so the module the
+// fixtures `import std.types { Bool }` must be supplied here, as in map_literal.
+data qc_types_source: String = "module std.types\n\ntype Bool = True | False\n"
+
 data qc_ingest: SourceRootIngest = [
+  qc_read(source: qc_types_source, id: ^qc_types_read, unit: ^qc_types_cu, path: "src/v2/test/fixture/qualified_construct/types.dag"),
   qc_read(source: qc_provider_source, id: ^qc_provider_read, unit: ^qc_provider_cu, path: "src/v2/test/fixture/qualified_construct/provider.dag"),
   qc_read(source: qc_provider_b_source, id: ^qc_provider_b_read, unit: ^qc_provider_b_cu, path: "src/v2/test/fixture/qualified_construct/provider_b.dag"),
   qc_read(source: qc_bare_source, id: ^qc_bare_read, unit: ^qc_bare_cu, path: "src/v2/test/fixture/qualified_construct/bare.dag"),
