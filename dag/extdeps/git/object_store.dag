@@ -2228,6 +2228,89 @@ fn git_decode_ls_files_stage_z(
   }
 }
 
+// ONE ENTRY OF A RECURSIVE TREE LISTING: the full path from the tree's root (`git ls-tree -r` prints
+// paths, not names, so '/' separates components and the path is decoded by git_decode_path_octets, never
+// by the one-level git_decode_ls_tree_z, whose entry names exclude '/'), the decoded mode, and the id.
+type GitTreePathEntry {
+  path: GitPath
+  mode: GitTreeMode
+  oid: GitObjectId
+}
+
+type GitLsTreeRecursiveZRefusal
+  = GitLsTreeRecursiveZFramingRefused { cause: GitNulQuartetRefusal }
+  | GitLsTreeRecursiveZHeaderNonAscii { field: NonEmptyStr }
+  | GitLsTreeRecursiveZModeRefused { mode: NonEmptyStr }
+  | GitLsTreeRecursiveZObjectTypeMismatch { mode: NonEmptyStr, object_type: NonEmptyStr }
+  | GitLsTreeRecursiveZObjectIdRefused { cause: GitObjectIdTextRefusal }
+  | GitLsTreeRecursiveZPathRefused { cause: GitPathDecodeRefusal }
+
+type GitLsTreeRecursiveZDecodeOutcome
+  = GitLsTreeRecursiveZDecoded { entries: List<GitTreePathEntry> }
+  | GitLsTreeRecursiveZRefused { cause: GitLsTreeRecursiveZRefusal }
+
+// The format the decoder reads: NUL between every field and after every row, so no field is ever split
+// on a space or a tab a path may contain (git-ls-tree(1), "--format" and "-z").
+data git_ls_tree_recursive_z_format: NonEmptyStr = "--format=%(objectmode)%x00%(objecttype)%x00%(objectname)%x00%(path)"
+
+fn git_ls_tree_recursive_z_row_step(
+  state: GitLsTreeRecursiveZDecodeOutcome,
+  row: GitNulQuartet,
+  format: GitObjectFormat,
+) -> GitLsTreeRecursiveZDecodeOutcome {
+  match state {
+    GitLsTreeRecursiveZRefused { cause } => GitLsTreeRecursiveZRefused { cause: cause }
+    GitLsTreeRecursiveZDecoded { entries } =>
+      match git_ascii_field_text(octets: row.first) {
+        Absent => GitLsTreeRecursiveZRefused { cause: GitLsTreeRecursiveZHeaderNonAscii { field: "mode" } }
+        Present { value: mode_text } =>
+          match git_decode_tree_mode(text: mode_text) {
+            GitTreeModeRefused => GitLsTreeRecursiveZRefused { cause: GitLsTreeRecursiveZModeRefused { mode: mode_text } }
+            GitTreeModeDecoded { mode } =>
+              match git_ascii_field_text(octets: row.second) {
+                Absent => GitLsTreeRecursiveZRefused { cause: GitLsTreeRecursiveZHeaderNonAscii { field: "object-type" } }
+                Present { value: object_type } =>
+                  if object_type != git_tree_mode_object_type(mode: mode) {
+                    GitLsTreeRecursiveZRefused { cause: GitLsTreeRecursiveZObjectTypeMismatch { mode: mode_text, object_type: object_type } }
+                  } else {
+                    match git_ascii_field_text(octets: row.third) {
+                      Absent => GitLsTreeRecursiveZRefused { cause: GitLsTreeRecursiveZHeaderNonAscii { field: "object-id" } }
+                      Present { value: object_id_text } =>
+                        match git_decode_object_id_text(format: format, text: object_id_text as String) {
+                          GitObjectIdTextRefused { cause } => GitLsTreeRecursiveZRefused { cause: GitLsTreeRecursiveZObjectIdRefused { cause: cause } }
+                          GitObjectIdTextDecoded { oid } =>
+                            match git_decode_path_octets(octets: row.fourth) {
+                              GitPathDecodeRefused { cause } => GitLsTreeRecursiveZRefused { cause: GitLsTreeRecursiveZPathRefused { cause: cause } }
+                              GitPathDecoded { path } =>
+                                GitLsTreeRecursiveZDecoded {
+                                  entries: append(entries, items: [GitTreePathEntry { path: path, mode: mode, oid: oid }])
+                                }
+                            }
+                        }
+                    }
+                  }
+              }
+          }
+      }
+  }
+}
+
+fn git_decode_ls_tree_recursive_z(
+  payload: Bytes,
+  format: GitObjectFormat,
+) -> GitLsTreeRecursiveZDecodeOutcome {
+  match git_decode_nul_quartets(payload: payload) {
+    GitNulQuartetsRefused { cause } =>
+      GitLsTreeRecursiveZRefused { cause: GitLsTreeRecursiveZFramingRefused { cause: cause } }
+    GitNulQuartetsDecoded { rows } =>
+      fold(
+        rows,
+        init: GitLsTreeRecursiveZDecoded { entries: [] },
+        f: (state, row) => git_ls_tree_recursive_z_row_step(state: state, row: row, format: format),
+      )
+  }
+}
+
 fn git_project_tree_entry(entry: TreeEntry) -> GitTreeWireEntry {
   match entry {
     RegularBlobEntry { name, oid } =>

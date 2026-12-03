@@ -136,6 +136,21 @@ type SystemdUnitDirective
   | Assert { kind: SystemdConditionKind, negated: Bool, argument: NonEmptyStr }
   | SuccessAction { action: SystemdUnitStateAction }
   | FailureAction { action: SystemdUnitStateAction }
+  // systemd.unit(5) (v255) CollectMode=: when the manager unloads the unit. `inactive-or-failed` unloads
+  // a failed unit too, so a per-connection instance leaves no failed unit behind; a reader that needs its
+  // outcome reads it from what the unit wrote, never from the unloaded unit.
+  | UnitCollectMode { mode: SystemdCollectMode }
+
+type SystemdCollectMode
+  = CollectInactive
+  | CollectInactiveOrFailed
+
+fn systemd_collect_mode_wire(mode: SystemdCollectMode) -> String {
+  match mode {
+    CollectInactive => "inactive"
+    CollectInactiveOrFailed => "inactive-or-failed"
+  }
+}
 
 // systemd.unit(5) (v255), Condition*=: a [Unit] condition checked when the unit's start job runs. A false
 // condition SKIPS the start -- the unit is not started and not failed (ConditionResult=no, Result=success).
@@ -367,7 +382,81 @@ type SystemdServiceDirective
   // processes and mounts private /tmp/ and /var/tmp/ directories inside it that are not shared by processes
   // outside of the namespace."
   | PrivateTmp { private: Bool }
+  // systemd.exec(5) (v255): the execution-environment settings a sandboxed unit needs, as ONE arm over a
+  // closed set (SystemdExecSetting) so a consumer that classifies service directives adds one arm, not
+  // one per setting.
+  | ServiceExecSetting { setting: SystemdExecSetting }
 
+
+// THE SANDBOX AND STREAM SETTINGS OF systemd.exec(5) (v255), each spelled once. Every boolean here is
+// one systemd turns ON; the off state is the setting's absence, so no arm can render `=no` by accident.
+//   ExecDynamicUser              DynamicUser=yes: a transient uid/gid for each invocation, a private
+//                                /tmp and /var/tmp, and NoNewPrivileges implied
+//   ExecPrivateNetwork           PrivateNetwork=yes: a network namespace holding only loopback
+//   ExecPrivateDevices           PrivateDevices=yes: a minimal private /dev
+//   ExecPrivateIpc               PrivateIPC=yes: a private SysV IPC and POSIX message queue namespace
+//   ExecProtectKernelTunables    ProtectKernelTunables=yes
+//   ExecProtectControlGroups     ProtectControlGroups=yes
+//   ExecRestrictNamespaces       RestrictNamespaces=yes: no new namespaces of any type
+//   ExecMountApiVfs              MountAPIVFS=yes: /proc, /sys, /dev and /run mounted in the unit's
+//                                mount namespace (needed when TemporaryFileSystem= replaces /)
+//   ExecRestrictAllAddressFamilies  RestrictAddressFamilies=none: socket(2) refuses every family
+//   ExecNativeSystemCallArchitecture SystemCallArchitectures=native
+//   ExecSystemCallDeny           SystemCallFilter=~<calls>: the listed calls fail
+//   ExecTemporaryFileSystemReadOnly TemporaryFileSystem=<path>:ro: an empty read-only tmpfs over <path>
+//   ExecBindReadOnlyPaths        BindReadOnlyPaths=<paths>: each path bound read-only at itself
+//   ExecInaccessiblePaths        InaccessiblePaths=<paths>
+//   ExecProtectProcInvisible     ProtectProc=invisible: other users' processes are hidden in /proc
+//   ExecLimitCore                LimitCORE=<bytes>
+//   ExecLimitFileSize            LimitFSIZE=<bytes>
+//   ExecStandardInputSocket      StandardInput=socket: the accepted connection is stdin (a socket-
+//                                activated service; with Accept=yes each connection is one instance)
+//   ExecEmptyCapabilityBoundingSet CapabilityBoundingSet= with no value: the bounding set is emptied,
+//                                so no process of the unit can ever hold a capability
+type SystemdExecSetting
+  = ExecDynamicUser
+  | ExecPrivateNetwork
+  | ExecPrivateDevices
+  | ExecPrivateIpc
+  | ExecProtectKernelTunables
+  | ExecProtectControlGroups
+  | ExecRestrictNamespaces
+  | ExecMountApiVfs
+  | ExecRestrictAllAddressFamilies
+  | ExecNativeSystemCallArchitecture
+  | ExecSystemCallDeny { calls: List<NonEmptyStr> }
+  | ExecTemporaryFileSystemReadOnly { path: NonEmptyStr }
+  | ExecBindReadOnlyPaths { paths: List<NonEmptyStr> }
+  | ExecInaccessiblePaths { paths: List<NonEmptyStr> }
+  | ExecProtectProcInvisible
+  | ExecLimitCore { bytes: Int }
+  | ExecLimitFileSize { bytes: Int }
+  | ExecStandardInputSocket
+  | ExecEmptyCapabilityBoundingSet
+
+fn systemd_exec_setting_line(setting: SystemdExecSetting) -> String {
+  match setting {
+    ExecDynamicUser => "DynamicUser=yes"
+    ExecPrivateNetwork => "PrivateNetwork=yes"
+    ExecPrivateDevices => "PrivateDevices=yes"
+    ExecPrivateIpc => "PrivateIPC=yes"
+    ExecProtectKernelTunables => "ProtectKernelTunables=yes"
+    ExecProtectControlGroups => "ProtectControlGroups=yes"
+    ExecRestrictNamespaces => "RestrictNamespaces=yes"
+    ExecMountApiVfs => "MountAPIVFS=yes"
+    ExecRestrictAllAddressFamilies => "RestrictAddressFamilies=none"
+    ExecNativeSystemCallArchitecture => "SystemCallArchitectures=native"
+    ExecSystemCallDeny { calls: cs } => join(["SystemCallFilter=~", join(map(cs, c => c as String), " ")], "")
+    ExecTemporaryFileSystemReadOnly { path: p } => join(["TemporaryFileSystem=", p as String, ":ro"], "")
+    ExecBindReadOnlyPaths { paths: ps } => join(["BindReadOnlyPaths=", join(map(ps, x => x as String), " ")], "")
+    ExecInaccessiblePaths { paths: ps } => join(["InaccessiblePaths=", join(map(ps, x => x as String), " ")], "")
+    ExecProtectProcInvisible => "ProtectProc=invisible"
+    ExecLimitCore { bytes: n } => join(["LimitCORE=", to_string(n)], "")
+    ExecLimitFileSize { bytes: n } => join(["LimitFSIZE=", to_string(n)], "")
+    ExecStandardInputSocket => "StandardInput=socket"
+    ExecEmptyCapabilityBoundingSet => "CapabilityBoundingSet="
+  }
+}
 
 // THE THREE RESOURCE-DISCIPLINE DIRECTIVES, AND WHY THE MIDDLE ONE IS A COPRODUCT AND NOT A STRING.
 //
@@ -767,6 +856,11 @@ fn service_memory_swap_max(bytes: ByteSize) -> SystemdServiceResourceDirective {
   SystemdServiceResourceDirective { property: MemorySwapMax, value: DirectiveByteCount { bytes: bytes } }
 }
 
+// CPUQuota= on the service's own cgroup, rendered in the same N*100% spelling the slice mint uses.
+fn service_cpu_quota(threads: HardwareThreadCount) -> SystemdServiceResourceDirective {
+  SystemdServiceResourceDirective { property: CPUQuota, value: DirectiveCpuTime { threads: threads } }
+}
+
 fn systemd_service_resource_directive_line(directive: SystemdServiceResourceDirective) -> String {
   join([
     systemd_unit_property_wire(property: directive.property) as String,
@@ -827,6 +921,7 @@ fn systemd_unit_directive_line(directive: SystemdUnitDirective) -> String {
     Assert { kind: k, negated: n, argument: v } => join([systemd_assert_kind_wire(kind: k), "=", if n { "!" } else { "" }, v as String], "")
     SuccessAction { action: a } => join(["SuccessAction=", systemd_unit_state_action_wire(action: a)], "")
     FailureAction { action: a } => join(["FailureAction=", systemd_unit_state_action_wire(action: a)], "")
+    UnitCollectMode { mode: m } => join(["CollectMode=", systemd_collect_mode_wire(mode: m)], "")
   }
 }
 
@@ -877,6 +972,7 @@ fn systemd_service_directive_line(directive: SystemdServiceDirective) -> String 
     BindPaths { source: s } => join(["BindPaths=", s as String], "")
     BindReadOnlyPaths { source: s } => join(["BindReadOnlyPaths=", s as String], "")
     PrivateTmp { private: v } => join(["PrivateTmp=", if v { "yes" } else { "no" }], "")
+    ServiceExecSetting { setting: x } => systemd_exec_setting_line(setting: x)
   }
 }
 
@@ -952,6 +1048,31 @@ type SystemdInstallSection
   = NotInstallable
   | Installable { directives: List<SystemdInstallDirective> }
 
+// systemd.socket(5) (v255): the [Socket] settings a socket-activated, per-connection service needs.
+//   ListenStream=<path>   a stream socket; an absolute path is an AF_UNIX socket in the file system
+//   SocketUser=<name>     the owner of that socket file
+//   SocketMode=<mode>     its access mode, in octal
+//   Accept=yes|no         yes: one service instance per accepted connection, the connection its stdin
+//   MaxConnections=<n>    the most connections accepted at once; more are refused while n are open
+type SystemdSocketDirective
+  = ListenStream { address: NonEmptyStr }
+  | SocketUser { name: NonEmptyStr }
+  | SocketMode { mode: FileMode }
+  | SocketAccept { per_connection: Bool }
+  | SocketMaxConnections { count: Int }
+
+fn systemd_socket_directive_line(directive: SystemdSocketDirective) -> String {
+  match directive {
+    ListenStream { address: a } => join(["ListenStream=", a as String], "")
+    SocketUser { name: n } => join(["SocketUser=", n as String], "")
+    SocketMode { mode: m } => join(["SocketMode=", file_mode_octal(mode: m)], "")
+    SocketAccept { per_connection: b } => if b { "Accept=yes" } else { "Accept=no" }
+    SocketMaxConnections { count: n } => join(["MaxConnections=", to_string(n)], "")
+  }
+}
+
+data systemd_socket_section_header: String = "[Socket]"
+
 type SystemdUnitFile
   = ServiceUnitFile {
       unit: List<SystemdUnitDirective>,
@@ -971,6 +1092,11 @@ type SystemdUnitFile
   | PathUnitFile {
       unit: List<SystemdUnitDirective>,
       path: List<SystemdPathDirective>,
+      install: SystemdInstallSection,
+    }
+  | SocketUnitFile {
+      unit: List<SystemdUnitDirective>,
+      socket: List<SystemdSocketDirective>,
       install: SystemdInstallSection,
     }
 
@@ -1078,6 +1204,16 @@ fn systemd_unit_file_lines(file: SystemdUnitFile) -> List<String> {
           [
             concat([systemd_unit_section_header], map(u, d => systemd_unit_directive_line(directive: d))),
             concat([systemd_path_section_header], map(pd, d => systemd_path_directive_line(directive: d))),
+          ],
+          systemd_install_section_block(section: inst),
+        ),
+      )
+    SocketUnitFile { unit: u, socket: so, install: inst } =>
+      systemd_section_lines(
+        sections: concat(
+          [
+            concat([systemd_unit_section_header], map(u, d => systemd_unit_directive_line(directive: d))),
+            concat([systemd_socket_section_header], map(so, d => systemd_socket_directive_line(directive: d))),
           ],
           systemd_install_section_block(section: inst),
         ),
