@@ -12970,14 +12970,11 @@ pub fn regen_module_names(workspace: &Path) -> Vec<String> {
                 .into_owned()
         })
         .collect();
-    let index = super::build_multi_entry_index(&abs_roots);
-    index
-        .source_files
-        .keys()
-        .cloned()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect()
+    let sources = super::try_build_module_index(&abs_roots)
+        .unwrap_or_else(|refusal| super::refuse_module_index_build(&refusal));
+    let mut names: Vec<_> = sources.keys().cloned().collect();
+    names.sort();
+    names
 }
 
 pub fn regen_module_edges(
@@ -13376,10 +13373,10 @@ pub fn render_affected_set_bound(
 ) -> Result<AffectedSetBound, String> {
     use crate::v1_interpreter::{self, str_value, ExecutionMode, Value};
     let entry = affected_change_entry(source_roots)?;
-    let index = super::process_shared_index_or_refuse(source_roots);
-    let (graph, indices) = super::resolve_entry_with_index(&index, &entry).map_err(|e| {
-        format!("refusal: {entry} did not resolve, so the bound cannot answer: {e}")
-    })?;
+    let (graph, indices) =
+        super::resolve_required_lane_graph(source_roots, &entry).map_err(|e| {
+            format!("refusal: {entry} did not resolve, so the bound cannot answer: {e}")
+        })?;
     let ctx = super::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
 
     // The bound over a whole change takes the model's shared arguments plus the change's other paths
@@ -13595,10 +13592,10 @@ pub fn render_scope_selection(
 ) -> Result<Vec<String>, String> {
     use crate::v1_interpreter::{self, str_value, ExecutionMode, Value};
     let entry = required_regen_scope_entry(source_roots)?;
-    let index = super::process_shared_index_or_refuse(source_roots);
-    let (graph, indices) = super::resolve_entry_with_index(&index, &entry).map_err(|e| {
-        format!("refusal: {entry} did not resolve, so the scope cannot answer: {e}")
-    })?;
+    let (graph, indices) =
+        super::resolve_required_lane_graph(source_roots, &entry).map_err(|e| {
+            format!("refusal: {entry} did not resolve, so the scope cannot answer: {e}")
+        })?;
     let ctx = super::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
     let strs = |items: &[String]| {
         let values: Vec<Value> = items.iter().map(str_value).collect();
@@ -13677,8 +13674,7 @@ fn regen_scope_worktree_admitted(source_roots: &[String]) -> Result<(), String> 
                  observation sees every edit"
             )
         })?;
-    let index = super::process_shared_index_or_refuse(source_roots);
-    let (graph, indices) = super::resolve_entry_with_index(&index, &entry)
+    let (graph, indices) = super::resolve_required_lane_graph(source_roots, &entry)
         .map_err(|e| format!("refusal: {entry} did not resolve: {e}"))?;
     let ctx = super::make_eval_context(&graph, indices, ExecutionMode::Wet);
     let answer = v1_interpreter::with_active_context(&ctx, || {

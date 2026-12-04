@@ -217,8 +217,7 @@ pub(crate) fn floor_discovery_rows_over_sources<'a>(
 
 fn floor_diff_context() -> Result<v1_interpreter::InterpContext, String> {
     let entry = "src/v2/workflow/floor_diff_observe.dag";
-    let (graph, indices) = FixedEntryResolver::RequiredLaneDemand
-        .resolve(&default_source_roots(), entry)
+    let (graph, indices) = resolve_required_lane_graph(&default_source_roots(), entry)
         .map_err(|e| format!("floor_diff_observe resolve: {e}"))?;
     Ok(make_eval_context(
         &graph,

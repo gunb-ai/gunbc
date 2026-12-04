@@ -41,7 +41,7 @@ pub fn reach_planned_for_event(source_roots: &[String], event_name: &str) -> Res
         })
         .collect();
     let entry = root.join("src/v2/workflow/floor_subject_seed.dag");
-    let (graph, indices) = resolve_entry_graph_shared(&roots, &entry.to_string_lossy())
+    let (graph, indices) = resolve_required_lane_graph(&roots, &entry.to_string_lossy())
         .map_err(|e| format!("reach event scope authority resolve: {e}"))?;
     let ctx = make_eval_context(&graph, indices, v1_interpreter::ExecutionMode::Hermetic);
     match v1_interpreter::run_in_context_with_args(
@@ -127,7 +127,6 @@ pub fn reach_base_standings(
     identities: &[String],
     claim_wall_limit_ms: u64,
 ) -> Result<ReachBaseArm, String> {
-    let module_index = try_build_module_index(source_roots)?;
     let mut by_module: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for identity in identities {
         let Some((module, _)) = identity.rsplit_once('.') else {
@@ -140,29 +139,17 @@ pub fn reach_base_standings(
             .or_default()
             .push(identity.clone());
     }
-    let index = super::entry_resolve::try_process_shared_index(source_roots)?;
+    let session =
+        DemandAcquisition::for_entry(source_roots, demand_acquire::CustomRootDuplicate::Refuse)?;
     let mut standings: Vec<(String, BaseStanding)> = Vec::new();
     for (module, members) in by_module {
-        let Some(source) = module_index.get(&module) else {
+        let Some(source) = session.read(&module)? else {
             for identity in members {
                 standings.push((identity, BaseStanding::NotDeclared));
             }
             continue;
         };
-        // The module index keys paths relative to the workspace root; anchor them there rather
-        // than to the process cwd, which a caller may have set anywhere.
-        let entry = {
-            let p = std::path::Path::new(&source.path);
-            if p.is_absolute() {
-                source.path.clone()
-            } else {
-                process_workspace_root()
-                    .join(p)
-                    .to_string_lossy()
-                    .into_owned()
-            }
-        };
-        let (graph, source_indices) = match resolve_entry_with_index(&index, &entry) {
+        let resolved = match session.resolve_required(&module, &source) {
             Ok(resolved) => resolved,
             // ONLY A LOCATED COMPILE REFUSAL IS A RED BASE. A module that refuses with located
             // `file:line:col: error:` diagnostics was red at base, and a red base cannot hide a
@@ -192,17 +179,18 @@ pub fn reach_base_standings(
                 })
             }
         };
-        let closure_subject = closure_subject_for_entry(&index, &entry)?;
+        let authored = session.seeded_closure(vec![source])?;
+        let closure_subject = subject_digest_for_closure(&authored);
         let ctx = make_eval_context_with_runtime_options(
-            &graph,
-            source_indices,
+            &resolved.graph,
+            resolved.source_indices,
             v1_interpreter::ExecutionMode::Hermetic,
             None,
             None,
         );
         ctx.set_witness_wall_budget(Some(claim_wall_limit_ms));
         for identity in members {
-            if !graph.item_registry.contains_key(&identity) {
+            if !resolved.graph.item_registry.contains_key(&identity) {
                 standings.push((identity, BaseStanding::NotDeclared));
                 continue;
             }
@@ -328,7 +316,7 @@ mod tests {
         let roots = test_roots();
         let entry = root.join("src/v2/workflow/required_floor.dag");
         let (graph, indices) =
-            resolve_entry_graph_shared(&roots, &entry.to_string_lossy()).expect("authority");
+            resolve_entry_graph(&roots, &entry.to_string_lossy()).expect("authority");
         let ctx = make_eval_context(&graph, indices, v1_interpreter::ExecutionMode::Hermetic);
         let v = v1_interpreter::run_in_context_with_args(
             &ctx,

@@ -3699,6 +3699,44 @@ fn feed_runtime_crate(hasher: &mut sha2::Sha256, workspace: &Path) -> Result<(),
 
 /// Source import_closure_live of tokenize+parse+schema, plus emitted Rust for those
 /// modules, the v1-stage0-runtime crate, and rustc identity.
+fn parse_compiler_import_sources(
+    workspace: &Path,
+    source_roots: &[String],
+    entries: &[&str],
+) -> Result<std::collections::BTreeMap<String, Vec<u8>>, String> {
+    let roots = super::pool_roots_abs(source_roots);
+    let mut sources = std::collections::BTreeMap::new();
+    let mut pending: Vec<_> = entries.iter().copied().map(str::to_owned).collect();
+    while let Some(rel) = pending.pop() {
+        if sources.contains_key(&rel) {
+            continue;
+        }
+        let path = workspace.join(&rel);
+        let bytes = std::fs::read(&path).map_err(|e| {
+            format!(
+                "V2-NATIVE REFUSAL cause=IdentityUnknown: read parse-closure source {}: {e}",
+                path.display()
+            )
+        })?;
+        super::demand_acquire::read_set_record("file", &rel);
+        // The module graph carries declared imports of files in these roots. A named
+        // entry outside them still contributes its own bytes, as the old closure did.
+        if roots.iter().any(|root| path.starts_with(root)) {
+            if let Ok(content) = std::str::from_utf8(&bytes) {
+                for module in super::extract_import_paths(content) {
+                    if let Some(target) =
+                        super::keyed_module_lookup::keyed_module_path(&roots, &module)
+                    {
+                        pending.push(target);
+                    }
+                }
+            }
+        }
+        sources.insert(rel, bytes);
+    }
+    Ok(sources)
+}
+
 fn parse_compiler_identity_digest(
     source_roots: &[String],
     workspace: &Path,
@@ -3706,31 +3744,11 @@ fn parse_compiler_identity_digest(
     rustc_identity: &str,
 ) -> Result<String, String> {
     use sha2::Digest;
-    let mut paths: Vec<String> = Vec::new();
-    for entry in parse_compiler_identity_entries() {
-        let mut closure = super::entry_resolve::import_closure_live_paths(entry, source_roots)
-            .map_err(|e| {
-                format!("V2-NATIVE REFUSAL cause=IdentityUnknown: import_closure_live {entry}: {e}")
-            })?;
-        paths.append(&mut closure);
-    }
-    paths.sort();
-    paths.dedup();
+    let sources =
+        parse_compiler_import_sources(workspace, source_roots, &parse_compiler_identity_entries())?;
     let mut hasher = sha2::Sha256::new();
-    for rel in &paths {
-        let path = workspace.join(rel);
-        let bytes = std::fs::read(&path).map_err(|e| {
-            format!(
-                "V2-NATIVE REFUSAL cause=IdentityUnknown: read parse-closure source {}: {e}",
-                path.display()
-            )
-        })?;
-        feed_identity_file(&mut hasher, rel, &bytes);
-        // The parse compiler identity hashes exactly these closure files, so they are inputs of
-        // the operation a reuse decision would skip (gunbc.design_ruling seed_read_set_receipt_is_admitted).
-        // The module-graph build that FOUND the closure walks the pool, but closure membership is a
-        // function of the members' own import lines under the layout rule, so the files are the read set.
-        super::demand_acquire::read_set_record("file", rel);
+    for (rel, bytes) in &sources {
+        feed_identity_file(&mut hasher, rel, bytes);
         if let Some(emitted) = emitted {
             let Some(module_name) = dag_module_name_from_path(rel) else {
                 return Err(format!(

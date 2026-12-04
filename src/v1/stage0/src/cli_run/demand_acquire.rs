@@ -294,31 +294,11 @@ pub(super) fn resolve_required_lane_entry(
     path: &str,
 ) -> Result<ResolvedEntry, String> {
     let session = DemandAcquisition::for_entry(roots, CustomRootDuplicate::Refuse)?;
-    let (module, source) = read_entry(path).map_err(|e| e.message().to_owned())?;
-    let options = v1_compiler_compile::run_settle_compile_options(Rc::new(
-        v1_compiler_infer::DeclarationScope::EveryDeclaration,
-    ));
-    let (sources, result) = session
-        .settle_with(&module, &source, |files| {
-            let result = session
-                .frontend
-                .borrow_mut()
-                .compile(files, options.clone());
-            if result
-                .graph
-                .as_ref()
-                .is_some_and(|graph| pre_typecheck_errors(&result, graph).next().is_none())
-            {
-                super::entry_resolve::record_required_lane_judged_sources(files);
-            }
-            result
-        })
-        .map_err(ResolveFailure::into_message)?;
-    resolved_entry(sources, result).map_err(|e| e.message().to_owned())
+    session.resolve_required_path(path)
 }
 
 /// A missing path can acquire a binding later. A located, unreadable source refuses.
-fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Option<String>> {
+pub(super) fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Option<String>> {
     use std::io::{Error, ErrorKind};
     let link = match path.symlink_metadata() {
         Ok(metadata) => metadata,
@@ -380,20 +360,22 @@ struct AcquiredLayoutClosure {
 }
 
 fn close_over_layout(
-    mut index: ModuleSourceIndex,
-    mut queue: VecDeque<String>,
+    seeds: Vec<(String, Rc<SourceFile>)>,
     read: LayoutRead,
     frontend: &mut BatchFrontend,
 ) -> Result<AcquiredLayoutClosure, ResolveFailure> {
+    let mut index: ModuleSourceIndex = seeds.iter().cloned().collect();
+    let mut queue = VecDeque::from(seeds);
     let mut syntax = ParsedSources::new();
     let mut imports = Vec::new();
     let mut known: HashSet<String> = index.keys().cloned().collect();
-    while let Some(module) = queue.pop_front() {
-        let Some(source) = index.get(&module).cloned() else {
-            continue;
-        };
+    while let Some((module, source)) = queue.pop_front() {
         let parsed = frontend.parse(&source);
-        let (demanded, parsed_imports) = demanded_module_names(&parsed, &module, &known, read)?;
+        let (demanded, parsed_imports) =
+            demanded_module_names(&parsed, &module, &known, &|name| match index.get(name) {
+                Some(seed) => Ok(Some(seed.clone())),
+                None => read(name),
+            })?;
         syntax.insert(source.path.clone(), parsed);
         imports.extend(
             parsed_imports
@@ -408,8 +390,8 @@ fn close_over_layout(
                 continue;
             };
             known.insert(name.clone());
-            index.insert(name.clone(), acquired);
-            queue.push_back(name);
+            index.insert(name.clone(), acquired.clone());
+            queue.push_back((name, acquired));
         }
     }
     Ok(AcquiredLayoutClosure {
@@ -471,37 +453,47 @@ impl DemandAcquisition {
         answer
     }
 
+    pub(super) fn read_fixture_module(&self, module: &str) -> LayoutReadAnswer {
+        let fresh = !self.reads.borrow().contains_key(module);
+        let source = self.read(module)?;
+        if fresh {
+            if let Some(source) = &source {
+                use std::sync::atomic::Ordering::Relaxed;
+                super::CENSUS_COST_DISK_READS.fetch_add(1, Relaxed);
+                super::CENSUS_COST_DISK_READ_BYTES.fetch_add(source.content.len() as u64, Relaxed);
+            }
+        }
+        Ok(source)
+    }
+
     fn build_demand_acquired_index(
         &self,
         module: &str,
         source: &Rc<SourceFile>,
         providers: &[String],
     ) -> Result<Rc<MultiEntryIndex>, ResolveFailure> {
+        let mut seeds = vec![(module.to_string(), source.clone())];
+        for provider in providers {
+            if provider != module {
+                let snapshot = self
+                    .read(provider)?
+                    .ok_or_else(|| format!("acquired provider {provider} has no layout source"))?;
+                seeds.push((provider.clone(), snapshot));
+            }
+        }
+        self.index_for_seeds(seeds, &|name| self.read(name))
+    }
+
+    fn index_for_seeds(
+        &self,
+        seeds: Vec<(String, Rc<SourceFile>)>,
+        read: LayoutRead,
+    ) -> Result<Rc<MultiEntryIndex>, ResolveFailure> {
         super::pre_entry_phase::mark_demand_acquired_path();
         let closure = super::pre_entry_phase::timed(
             "demand_layout_acquire",
             super::pre_entry_phase::PhaseScale::Closure,
-            || {
-                let mut index = ModuleSourceIndex::new();
-                let mut queue = VecDeque::new();
-                index.insert(module.to_owned(), source.clone());
-                queue.push_back(module.to_owned());
-                for provider in providers {
-                    if !index.contains_key(provider) {
-                        let snapshot = self.read(provider)?.ok_or_else(|| {
-                            format!("acquired provider {provider} has no layout source")
-                        })?;
-                        index.insert(provider.clone(), snapshot);
-                        queue.push_back(provider.clone());
-                    }
-                }
-                close_over_layout(
-                    index,
-                    queue,
-                    &|name| self.read(name),
-                    &mut self.frontend.borrow_mut(),
-                )
-            },
+            || close_over_layout(seeds, read, &mut self.frontend.borrow_mut()),
         )?;
         super::pre_entry_phase::record_demand_acquired_modules(closure.sources.len());
         let facts =
@@ -513,6 +505,36 @@ impl DemandAcquisition {
             closure.syntax,
             self.frontend.borrow().symbols.clone(),
         )))
+    }
+
+    pub(super) fn seeded_closure(
+        &self,
+        seeds: Vec<Rc<SourceFile>>,
+    ) -> Result<Vec<Rc<SourceFile>>, String> {
+        self.seeded_closure_with(seeds, &|name| self.read(name))
+    }
+
+    pub(super) fn seeded_closure_with(
+        &self,
+        seeds: Vec<Rc<SourceFile>>,
+        read: LayoutRead,
+    ) -> Result<Vec<Rc<SourceFile>>, String> {
+        if seeds.is_empty() {
+            return Ok(seeds);
+        }
+        let modules = seeds
+            .iter()
+            .map(|source| {
+                (
+                    extract_module_path(&source.content).unwrap_or_default(),
+                    source.clone(),
+                )
+            })
+            .collect();
+        let index = self
+            .index_for_seeds(modules, read)
+            .map_err(ResolveFailure::into_message)?;
+        super::extend_sources_to_both_closure_fixpoint(seeds, &index)
     }
 
     fn settle(
@@ -615,6 +637,35 @@ impl DemandAcquisition {
             )
             .map_err(EntryResolveRefusal::from)?;
         resolved_entry(sources, resolved)
+    }
+
+    pub(super) fn resolve_required_path(&self, path: &str) -> Result<ResolvedEntry, String> {
+        let (module, source) = read_entry(path).map_err(|e| e.message().to_owned())?;
+        self.resolve_required(&module, &source)
+    }
+
+    pub(super) fn resolve_required(
+        &self,
+        module: &str,
+        source: &Rc<SourceFile>,
+    ) -> Result<ResolvedEntry, String> {
+        let options = v1_compiler_compile::run_settle_compile_options(Rc::new(
+            v1_compiler_infer::DeclarationScope::EveryDeclaration,
+        ));
+        let (sources, result) = self
+            .settle_with(module, source, |files| {
+                let result = self.frontend.borrow_mut().compile(files, options.clone());
+                if result
+                    .graph
+                    .as_ref()
+                    .is_some_and(|graph| pre_typecheck_errors(&result, graph).next().is_none())
+                {
+                    super::entry_resolve::record_required_lane_judged_sources(files);
+                }
+                result
+            })
+            .map_err(ResolveFailure::into_message)?;
+        resolved_entry(sources, result).map_err(|e| e.message().to_owned())
     }
 
     pub(super) fn resolve_path(

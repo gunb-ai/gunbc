@@ -2208,21 +2208,21 @@ fn evaluate_owned_item_in(
         });
     }
     let dag_root = root.join(DAG_SOURCE_ROOT);
-    let index = super::build_multi_entry_index(&[dag_root.display().to_string()]);
     let entry_display = entry.display().to_string();
-    let (graph, indices) =
-        super::resolve_entry_with_index(&index, &entry_display).map_err(|e| {
-            EnvironmentLoadRefusal::ClosureNotEvaluable {
-                revision: revision.to_string(),
-                cause: e,
-            }
-        })?;
+    let resolved = super::demand_acquire::resolve_required_lane_entry(
+        &[dag_root.display().to_string()],
+        &entry_display,
+    )
+    .map_err(|cause| EnvironmentLoadRefusal::ClosureNotEvaluable {
+        revision: revision.to_string(),
+        cause,
+    })?;
     // HERMETIC, NOT WET. A static declaration has no business acquiring permission to perform host
     // effects while it is being decoded; `Wet` here would let a corpus under examination act during
     // examination.
     let ctx = super::make_eval_context(
-        &graph,
-        indices,
+        &resolved.graph,
+        resolved.source_indices,
         crate::v1_interpreter::ExecutionMode::Hermetic,
     );
     // EXACT OWNERSHIP, NOT A BARE NAME. `eval_data_item_value` resolves by bare name across the
@@ -2291,72 +2291,53 @@ fn revision_scratch_root(purpose: &str) -> std::path::PathBuf {
 /// go stale, silently, the first time `std.syntax` gained an import -- a stale roster still resolves.
 /// The resolved graph's own span files ARE the closure.
 pub fn environment_closure_paths() -> Result<BTreeSet<String>, EnvironmentLoadRefusal> {
-    closure_paths_of(ENVIRONMENT_MODULE_PATH, &LiveDagIndex::new())
+    LiveDagIndex::new().environment_closure_paths()
 }
 
-/// The live `dag` tree's index, built on FIRST DEMAND and carried by its owner to every closure it
-/// answers (gunbc#12848: building a fresh index per demand parsed every live-tree file once per
-/// closure, which `MultiEntryIndexBuiltTwiceForOneNameSet` refuses). It answers LIVE-TREE closures
-/// only -- the head side of `environment_agreement`'s identity check. A REVISION's closure is
-/// walked out of that revision's own tree (`materialize_revision_closure_at`), never taken from
-/// this index, so the kernel-types load no longer demands it. Carried, not placed in the thread's shared
-/// slot: that slot holds the floor's own `dag` + `src/v2` index, and a `dag`-only demand there
-/// evicts it (`SharedIndexRebuiltAfterEviction`).
+/// The observed environment closure in the live checkout. Historical revisions have their own roots.
+#[derive(Default)]
 pub struct LiveDagIndex {
-    cell: std::cell::OnceCell<super::MultiEntryIndex>,
+    paths: std::cell::OnceCell<BTreeSet<String>>,
 }
 
 impl LiveDagIndex {
     pub fn new() -> Self {
-        LiveDagIndex {
-            cell: std::cell::OnceCell::new(),
+        Self::default()
+    }
+
+    fn environment_closure_paths(&self) -> Result<BTreeSet<String>, EnvironmentLoadRefusal> {
+        if let Some(paths) = self.paths.get() {
+            return Ok(paths.clone());
         }
-    }
-
-    fn get(&self) -> &super::MultiEntryIndex {
-        self.cell.get_or_init(|| {
-            let dag_root = super::workspace_root().join(DAG_SOURCE_ROOT);
-            super::build_multi_entry_index(&[dag_root.display().to_string()])
-        })
-    }
-}
-
-impl Default for LiveDagIndex {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// The repository-relative files of the live tree's resolved closure rooted at `entry_rel`.
-fn closure_paths_of(
-    entry_rel: &str,
-    live: &LiveDagIndex,
-) -> Result<BTreeSet<String>, EnvironmentLoadRefusal> {
-    let root = super::workspace_root();
-    let entry = root.join(entry_rel);
-    let (graph, _indices) =
-        super::resolve_entry_with_index(live.get(), &entry.display().to_string()).map_err(|e| {
-            EnvironmentLoadRefusal::ClosureNotEvaluable {
-                revision: "live-tree".to_string(),
-                cause: e,
-            }
+        let root = super::workspace_root();
+        let entry_rel = ENVIRONMENT_MODULE_PATH;
+        let entry = root.join(entry_rel);
+        let resolved = super::demand_acquire::resolve_required_lane_entry(
+            &[root.join(DAG_SOURCE_ROOT).display().to_string()],
+            &entry.display().to_string(),
+        )
+        .map_err(|cause| EnvironmentLoadRefusal::ClosureNotEvaluable {
+            revision: "live-tree".into(),
+            cause,
         })?;
-    let mut paths = BTreeSet::new();
-    for module in graph.modules.iter() {
-        for item in module.items.iter() {
-            let file = item.span.file.clone();
-            if let Some(idx) = file.find(&format!("{DAG_SOURCE_ROOT}/")) {
-                paths.insert(file[idx..].to_string());
+        let mut paths = BTreeSet::new();
+        for module in resolved.graph.modules.iter() {
+            for item in module.items.iter() {
+                let file = item.span.file.clone();
+                if let Some(idx) = file.find(&format!("{DAG_SOURCE_ROOT}/")) {
+                    paths.insert(file[idx..].to_string());
+                }
             }
         }
+        if paths.is_empty() {
+            return Err(EnvironmentLoadRefusal::ClosureNotEvaluable {
+                revision: "live-tree".to_string(),
+                cause: format!("the resolved closure of {entry_rel} named no files"),
+            });
+        }
+        let _ = self.paths.set(paths.clone());
+        Ok(paths)
     }
-    if paths.is_empty() {
-        return Err(EnvironmentLoadRefusal::ClosureNotEvaluable {
-            revision: "live-tree".to_string(),
-            cause: format!("the resolved closure of {entry_rel} named no files"),
-        });
-    }
-    Ok(paths)
 }
 
 /// Whether two revisions share a parse environment, and the base's environment when they do not.
@@ -2387,7 +2368,7 @@ pub fn environment_agreement(
     head: &str,
     live: &LiveDagIndex,
 ) -> Result<EnvironmentAgreement, EnvironmentLoadRefusal> {
-    let closure = closure_paths_of(ENVIRONMENT_MODULE_PATH, live)?;
+    let closure = live.environment_closure_paths()?;
     let mut differing = Vec::new();
     for path in &closure {
         if blob_id_at(repo, base, path)? != blob_id_at(repo, head, path)? {
