@@ -2098,7 +2098,7 @@ pub type InterpResult<T> = Result<T, InterpError>;
 type ServiceOp = (Rc<Node>, Rc<Node>);
 
 #[derive(Default)]
-struct PureCallMemo {
+struct AllocationKeyedMemo {
     map: HashMap<(usize, Vec<usize>), Value>,
     keepalive: Vec<Value>,
     keepalive_fns: Vec<Rc<Node>>,
@@ -4059,11 +4059,11 @@ pub fn warm_cross_claim_carried_input_producer(
         };
         let guard = CrossClaimFillGuard::enter(bare);
         let env = Env::empty();
-        let effects_before = ctx.effect_dispatch_count.get();
+        let effects_before = ctx.effect_observation_count.get();
         let value = with_lexical_base_env(&env, || call_function(ctx, &fn_node, &call_args, &env))
             .map_err(|e| format!("{qualified_fn}: {e}"))?;
         let dispatched = ctx
-            .effect_dispatch_count
+            .effect_observation_count
             .get()
             .saturating_sub(effects_before);
         if dispatched != 0 {
@@ -6243,7 +6243,7 @@ struct EvalRecomputeTrace {
     // travels beside the name, so two declarations sharing a spelling are now two rows.
     unkeyed_by_fn: std::collections::HashMap<EvalRecomputePartialKey, (u64, u128, Rc<str>, String)>,
     // fn-node Rcs kept alive so fn_ptr keys stay valid for the ctx lifetime
-    // (same discipline as PureCallMemo.keepalive_fns).
+    // (same discipline as AllocationKeyedMemo.keepalive_fns).
     keepalive_fns: Vec<Rc<Node>>,
     // fn_ptr -> interned display name, so millions of ledger entries share
     // one allocation per function instead of a String clone per key.
@@ -6448,6 +6448,456 @@ pub fn eval_call_memo_frame_exit(ctx: &InterpContext) {
     let mut m = ctx.eval_call_memo.borrow_mut();
     m.map.clear();
     m.keepalive_fns.clear();
+}
+
+// THE DEMAND SHARE: Share in `std.realization`, keyed by the demand key the compiler derives
+// (`v1.compiler.infer_demand_key`, gunbc.plans.demand_engine_program section 2.3.1). Two calls whose
+// keys are equal are the same computation, so the first actual demand evaluates it and every later
+// demand in the same root receives that value. It is NOT a memo: nothing here is keyed on an
+// argument value. The key is a fact about the call SITE, fixed before anything runs, and a call with
+// no key (any open form) is never served from here.
+//
+// THE KEYED DECLARATION IS THE EXECUTED DECLARATION. A keyed call executes the declaration its row
+// names (`DemandKeyRow` `target`, the compiler's resolution), never the one the interpreter's
+// spelling lookup would pick, so the identity in the key and the producer of the value are one fact.
+// A row whose target the scope cannot find is not admitted.
+//
+// ADMISSION NEEDS POSITIVE EVIDENCE THAT THE DECLARATION'S REACH IS PURE. The absence of a declared
+// effect is not that evidence: `v1.compiler.infer_service` contributes no edge for a runtime
+// primitive, and a primitive such as `toolchain_home_interference_probe` reads the environment and
+// starts processes with nothing declared. So the declaration's whole reach is walked
+// (`DemandShareReach`), and every operation in it must carry evidence:
+//   - a source declaration: no service or resource (`v1.compiler.infer_items`
+//     `item_is_effectful_callee`, over the identity-keyed graph registry
+//     `PreparedScopeIndexes` `declaration_item_registry`), no `uses`, and its own reach pure;
+//   - a runtime primitive: an operation of a declared algebra (`std.algebra`
+//     `all_algebra_field_templates`), which is a function of its operands by what an algebra is;
+//   - a method: algebra method semantics.
+// A call of a function value or a local binding, a function or service referenced as a value, an
+// unresolved callee and every other primitive withhold the row, and the trace names the first such
+// operation. Withholding can only miss a share. What DID observe on one execution is still checked:
+// the service dispatch and the `observed_*` measurement seams advance the effect counter, and a
+// value whose production advanced it is not stored.
+//
+// SCOPE IS ONE ROOT. `DemandShareRoot` opens a table for one claim evaluation and releases it on
+// every exit. A repeated key across independent roots is the materialization ladder's decision, not
+// this table's.
+//
+// KEYS ARE BUILT FOR THE MODULES A ROOT REACHES: the first call evaluated in a module builds that
+// module's rows, so a claim pays for the modules it executes, not for every module in scope.
+#[derive(Clone)]
+struct DemandShareSite {
+    key: Rc<str>,
+    producer: Rc<str>,
+    // The declaration this site executes.
+    declaration: Rc<Node>,
+}
+
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DemandShareProducerCounts {
+    /// Productions whose value was stored for later demands of the same key.
+    pub produced: u64,
+    /// Demands served from a stored value.
+    pub served: u64,
+    /// Productions that advanced the effect counter, so nothing was stored.
+    pub observed: u64,
+}
+
+#[derive(Default)]
+pub(crate) struct DemandShare {
+    // `None` records a call node that belongs to a keyed module but has no admitted key.
+    by_call: HashMap<usize, Option<DemandShareSite>>,
+    // The rows own their call nodes, so an admitted pointer in `by_call` cannot be reused by another
+    // node while this table lives. A `None` entry for a node that is later freed can only withhold a
+    // share, never serve one.
+    rows: Vec<Rc<crate::v1_compiler_infer_demand_key::DemandKeyRow>>,
+    keyed_modules: std::collections::HashSet<String>,
+    key_build_nanos: u128,
+    admitted: u64,
+    // Withheld rows by the first operation whose purity has no evidence.
+    withheld: std::collections::BTreeMap<Rc<str>, u64>,
+    // The reach verdict of each declaration decided so far: `None` is pure.
+    reach: std::collections::HashMap<Rc<str>, Option<Rc<str>>>,
+    // The primitives with evidence of purity, built on first use.
+    pure_operations: Option<Rc<std::collections::HashSet<String>>>,
+    // Per root.
+    root_open: bool,
+    values: HashMap<Rc<str>, Value>,
+    producers: HashMap<Rc<str>, DemandShareProducerCounts>,
+    traced_producer: Option<Rc<str>>,
+    traced_node: Option<usize>,
+    traced_body_entries: u64,
+}
+
+/// The primitives whose purity has evidence: the operations of every declared algebra.
+fn demand_share_pure_operations() -> std::collections::HashSet<String> {
+    crate::std_algebra::all_algebra_field_templates()
+        .iter()
+        .map(|template| template.name.clone())
+        .collect()
+}
+
+/// One walk of a declaration's reach. `visited` holds every declaration this walk entered; a
+/// declaration met again, including recursively, adds nothing to the conjunction being decided.
+struct DemandShareReach<'a> {
+    ctx: &'a InterpContext,
+    pure_operations: &'a std::collections::HashSet<String>,
+    memo: &'a std::collections::HashMap<Rc<str>, Option<Rc<str>>>,
+    visited: std::collections::HashSet<Rc<str>>,
+}
+
+impl DemandShareReach<'_> {
+    fn declaration(&mut self, identity: &str) -> Option<Rc<str>> {
+        if let Some(known) = self.memo.get(identity) {
+            return known.clone();
+        }
+        if !self.visited.insert(Rc::from(identity)) {
+            return None;
+        }
+        if let Some(info) = self.ctx.indexes.declaration_item_registry.get(identity) {
+            if crate::v1_compiler_infer_items::item_is_effectful_callee(info.clone()) {
+                return Some(format!("{identity} declares a service or resource").into());
+            }
+        }
+        let Some(declaration) = self.ctx.lookup_fn_node(identity) else {
+            return Some(format!("{identity} is not a function in scope").into());
+        };
+        if !declaration.uses.is_empty() {
+            return Some(format!("{identity} uses a resource").into());
+        }
+        // The evidence must be about what runs. Where the interpreter supplies the implementation,
+        // the authored body is not it.
+        match executed_implementation(self.ctx, &declaration) {
+            ExecutedImplementation::SourceBody => self.node(&declaration),
+            ExecutedImplementation::HostPrimitive(name) => {
+                if self.pure_operations.contains(name.as_str()) {
+                    // A modeled projection falls back to its body when the host declines the
+                    // arguments, so the body must be pure too.
+                    self.node(&declaration)
+                } else {
+                    Some(
+                        format!("{identity} executes the host primitive {name}, which has no evidence of purity")
+                            .into(),
+                    )
+                }
+            }
+            ExecutedImplementation::HostSeam(what) => {
+                Some(format!("{identity} executes {what}").into())
+            }
+        }
+    }
+
+    fn node(&mut self, node: &Node) -> Option<Rc<str>> {
+        use crate::v1_std_core::{
+            CallSemantics, CallTargetIdentity, MethodSemantics, VarBindingKind,
+        };
+        match node.expr_data.as_ref() {
+            ExprData::ExprCall { call_semantics, .. } => {
+                let Some(cs) = call_semantics else {
+                    return Some("a call the compiler did not resolve".into());
+                };
+                if matches!(cs.as_ref(), CallSemantics::FunctionValueCallSemantics) {
+                    return Some("a call of a function value".into());
+                }
+                match crate::v1_std_core::call_semantics_target(Some(cs.clone())).as_ref() {
+                    CallTargetIdentity::SourceDeclarationCall {
+                        owner_module_path,
+                        decl_name,
+                    } => {
+                        let identity = format!("{owner_module_path}.{decl_name}");
+                        if let Some(reason) = self.declaration(&identity) {
+                            return Some(reason);
+                        }
+                    }
+                    CallTargetIdentity::RuntimePrimitiveCall { primitive_name, .. } => {
+                        if !self.pure_operations.contains(primitive_name.as_str()) {
+                            return Some(
+                                format!("primitive {primitive_name} has no evidence of purity")
+                                    .into(),
+                            );
+                        }
+                    }
+                    CallTargetIdentity::LocallyBoundCall { .. } => {
+                        return Some("a call of a local binding".into());
+                    }
+                    CallTargetIdentity::CallableTargetUndetermined => {
+                        return Some("a call with no determined callee".into());
+                    }
+                }
+            }
+            ExprData::ExprMethodCall { method_semantics } => match method_semantics.as_deref() {
+                Some(MethodSemantics::AlgebraMethodSemantics { .. }) => {}
+                Some(MethodSemantics::ServiceMethodSemantics { service_name, .. }) => {
+                    return Some(format!("a method of the service {service_name}").into());
+                }
+                _ => return Some("a method with no algebra semantics".into()),
+            },
+            ExprData::ExprVar { binding_kind } => match binding_kind.as_deref() {
+                Some(VarBindingKind::FunctionValueBinding) => {
+                    return Some("a function referenced as a value".into());
+                }
+                Some(VarBindingKind::ServiceValueBinding) => {
+                    return Some("a service referenced as a value".into());
+                }
+                _ => {}
+            },
+            ExprData::ExprBinOp {
+                derived: Some(derived),
+                ..
+            } => {
+                let identity = format!("{}.{}", derived.module_path, derived.decl_name);
+                if let Some(reason) = self.declaration(&identity) {
+                    return Some(reason);
+                }
+            }
+            _ => {}
+        }
+        let nested = node
+            .params
+            .iter()
+            .chain(node.children.iter())
+            .chain(node.body.iter());
+        for child in nested {
+            if let Some(reason) = self.node(child) {
+                return Some(reason);
+            }
+        }
+        None
+    }
+}
+
+/// Whether every operation `identity` reaches is known pure (`None`), or the first that is not. A
+/// pure verdict holds for every declaration the walk entered, since each one's reach is inside it.
+fn demand_share_reach(
+    ctx: &InterpContext,
+    identity: &str,
+    pure_operations: &std::collections::HashSet<String>,
+    memo: &mut std::collections::HashMap<Rc<str>, Option<Rc<str>>>,
+) -> Option<Rc<str>> {
+    let mut walk = DemandShareReach {
+        ctx,
+        pure_operations,
+        memo,
+        visited: std::collections::HashSet::new(),
+    };
+    let verdict = walk.declaration(identity);
+    let visited = std::mem::take(&mut walk.visited);
+    match &verdict {
+        None => {
+            for entered in visited {
+                memo.insert(entered, None);
+            }
+        }
+        Some(_) => {
+            memo.insert(Rc::from(identity), verdict.clone());
+        }
+    }
+    verdict
+}
+
+fn demand_share_trace() -> Option<String> {
+    std::env::var("GUNBC_DEMAND_SHARE_TRACE").ok()
+}
+
+fn demand_share_key_module(ctx: &InterpContext, file: &str) {
+    let Some(module_path) = ctx.indexes.file_module_paths.get(file).cloned() else {
+        return;
+    };
+    if ctx
+        .demand_share
+        .borrow()
+        .keyed_modules
+        .contains(&module_path)
+    {
+        return;
+    }
+    let started = Instant::now();
+    let (mut reach, pure_operations) = {
+        let mut share = ctx.demand_share.borrow_mut();
+        let pure_operations = share
+            .pure_operations
+            .get_or_insert_with(|| Rc::new(demand_share_pure_operations()))
+            .clone();
+        (std::mem::take(&mut share.reach), pure_operations)
+    };
+    let mut sites: Vec<(usize, Option<DemandShareSite>)> = Vec::new();
+    let mut rows = Vec::new();
+    let mut admitted = 0u64;
+    let mut withheld: Vec<Rc<str>> = Vec::new();
+    if let Some(module) = ctx.typed_module_for_authored_path(&module_path) {
+        for row in crate::v1_compiler_infer_demand_key::demand_key_rows_of_module(module).iter() {
+            let site = match row.target.as_ref() {
+                crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
+                    owner_module_path,
+                    decl_name,
+                } => {
+                    let producer = format!("{owner_module_path}.{decl_name}");
+                    match demand_share_reach(ctx, &producer, &pure_operations, &mut reach) {
+                        Some(reason) => {
+                            withheld.push(reason);
+                            None
+                        }
+                        None => match ctx.lookup_fn_node(&producer) {
+                            Some(declaration) => Some(DemandShareSite {
+                                key: Rc::from(row.key.as_str()),
+                                producer: Rc::from(producer.as_str()),
+                                declaration,
+                            }),
+                            None => {
+                                withheld
+                                    .push(format!("{producer} is not a function in scope").into());
+                                None
+                            }
+                        },
+                    }
+                }
+                _ => {
+                    withheld.push("a row whose target is not a source declaration".into());
+                    None
+                }
+            };
+            if site.is_some() {
+                admitted += 1;
+            }
+            sites.push((Rc::as_ptr(&row.call) as usize, site));
+            rows.push(row.clone());
+        }
+    }
+    let mut share = ctx.demand_share.borrow_mut();
+    share.reach = reach;
+    share.keyed_modules.insert(module_path);
+    share.by_call.extend(sites);
+    share.rows.extend(rows);
+    share.key_build_nanos += started.elapsed().as_nanos();
+    share.admitted += admitted;
+    for reason in withheld {
+        *share.withheld.entry(reason).or_default() += 1;
+    }
+}
+
+/// Count one entry into the traced producer's body. Called where a declaration's body is
+/// evaluated, after every provider that could have answered instead.
+fn demand_share_note_body_entry(ctx: &InterpContext, fn_node: &Rc<Node>) {
+    let traced = ctx.demand_share.borrow().traced_node;
+    if traced == Some(Rc::as_ptr(fn_node) as usize) {
+        ctx.demand_share.borrow_mut().traced_body_entries += 1;
+    }
+}
+
+fn demand_share_site(ctx: &InterpContext, node: &Rc<Node>) -> Option<DemandShareSite> {
+    let ptr = Rc::as_ptr(node) as usize;
+    if let Some(entry) = ctx.demand_share.borrow().by_call.get(&ptr) {
+        return entry.clone();
+    }
+    demand_share_key_module(ctx, node.span.file.as_str());
+    let mut share = ctx.demand_share.borrow_mut();
+    share.by_call.entry(ptr).or_insert(None).clone()
+}
+
+/// One root of evaluation: a claim. Entering resets the demand share's per-root counts; leaving,
+/// on success, refusal or unwind, releases every value the share and the eval-frame memo stored.
+pub struct DemandShareRoot<'a> {
+    ctx: &'a InterpContext,
+    label: String,
+}
+
+impl<'a> DemandShareRoot<'a> {
+    pub fn enter(ctx: &'a InterpContext, label: &str) -> Self {
+        let traced = demand_share_trace().filter(|t| t.contains('.'));
+        Self::enter_tracing(ctx, label, traced.as_deref())
+    }
+
+    /// Enter a root whose producer `traced` (`owner.decl`) has its body entries counted.
+    fn enter_tracing(ctx: &'a InterpContext, label: &str, traced: Option<&str>) -> Self {
+        let mut share = ctx.demand_share.borrow_mut();
+        share.root_open = true;
+        share.values.clear();
+        share.producers.clear();
+        share.traced_producer = traced.map(Rc::from);
+        share.traced_node = share
+            .traced_producer
+            .as_deref()
+            .and_then(|t| ctx.lookup_fn_node(t))
+            .map(|node| Rc::as_ptr(&node) as usize);
+        share.traced_body_entries = 0;
+        DemandShareRoot {
+            ctx,
+            label: label.to_string(),
+        }
+    }
+}
+
+impl Drop for DemandShareRoot<'_> {
+    fn drop(&mut self) {
+        let Ok(mut share) = self.ctx.demand_share.try_borrow_mut() else {
+            return;
+        };
+        if demand_share_trace().is_some() {
+            let served: u64 = share.producers.values().map(|c| c.served).sum();
+            let produced: u64 = share.producers.values().map(|c| c.produced).sum();
+            let observed: u64 = share.producers.values().map(|c| c.observed).sum();
+            let withheld: u64 = share.withheld.values().sum();
+            eprintln!(
+                "demand-share root={} modules_keyed={} key_build_ms={} sites_admitted={} \
+                 sites_withheld={} produced={} served={} observed={}",
+                self.label,
+                share.keyed_modules.len(),
+                share.key_build_nanos / 1_000_000,
+                share.admitted,
+                withheld,
+                produced,
+                served,
+                observed
+            );
+            let mut reasons: Vec<(&Rc<str>, &u64)> = share.withheld.iter().collect();
+            reasons.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+            for (reason, sites) in reasons.into_iter().take(12) {
+                eprintln!("demand-share withheld sites={sites} first_unvouched={reason}");
+            }
+            if let Some(traced) = share.traced_producer.clone() {
+                let counts = share.producers.get(&traced).copied().unwrap_or_default();
+                eprintln!(
+                    "demand-share root={} producer={} body_entries={} share_fills={} share_hits={} observed={}",
+                    self.label,
+                    traced,
+                    share.traced_body_entries,
+                    counts.produced,
+                    counts.served,
+                    counts.observed
+                );
+            }
+        }
+        share.root_open = false;
+        share.values.clear();
+        drop(share);
+        // The eval-frame memo's eviction scope is the same root: one lifetime for every value a
+        // claim's evaluation retains, released here and nowhere else.
+        eval_call_memo_frame_exit(self.ctx);
+    }
+}
+
+/// The current root's counts for one producer (a source declaration's `owner.decl`, or a runtime
+/// primitive's name). They stay readable after the root closes, until the next root opens.
+pub fn demand_share_producer_counts(
+    ctx: &InterpContext,
+    producer: &str,
+) -> DemandShareProducerCounts {
+    ctx.demand_share
+        .borrow()
+        .producers
+        .get(producer)
+        .copied()
+        .unwrap_or_default()
+}
+
+/// How many effect dispatches and world observations this context has performed.
+pub fn effect_observations(ctx: &InterpContext) -> u64 {
+    ctx.effect_observation_count.get()
+}
+
+fn note_effect_observation(ctx: &InterpContext) {
+    ctx.effect_observation_count
+        .set(ctx.effect_observation_count.get().wrapping_add(1));
 }
 
 #[derive(Default, Clone)]
@@ -6900,6 +7350,11 @@ fn derive_module_scope_fragment(
 pub struct PreparedScopeIndexes {
     pub modules: Rc<im::Vector<Rc<TypedModule>>>,
     pub item_registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+    // The graph registry itself, keyed on declaration identity (`v1.std.core` `callable_identity`).
+    // `item_registry` above is its leaf-keyed projection for bare-name resolution, where two
+    // declarations sharing a leaf name collapse to one; anything that asks about a DECLARATION,
+    // such as the demand share's effect admission, reads this map instead.
+    pub declaration_item_registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     fn_nodes: HashMap<String, Rc<Node>>,
     // Target selection belongs to scope preparation, once per declaration, not to each call.
@@ -7170,7 +7625,7 @@ pub struct InterpContext {
     // per call (authored_name_at). Memoized per fn_node pointer. The pointer alone is unsound:
     // the ctx does not own fn_nodes (borrowed `Rc<Node>`s droppable while the ctx lives), so a
     // freed address can be reused and collide. keepalive_fns retains the `Rc<Node>` behind each
-    // key for the ctx's lifetime (as PureCallMemo.keepalive_fns / EvalRecomputeTrace.keepalive_fns
+    // key for the ctx's lifetime (as AllocationKeyedMemo.keepalive_fns / EvalRecomputeTrace.keepalive_fns
     // / EvalCallMemo.keepalive_fns), and the cache dies with the ctx (as data_cache).
     // Value = (filtered named-param list, all-param list), matching call_function's two uses.
     param_name_cache: std::cell::RefCell<HashMap<usize, Rc<(Vec<String>, Vec<String>)>>>,
@@ -7200,15 +7655,17 @@ pub struct InterpContext {
     // cast_expr_inferred_type_name).
     cast_source_name_cache: std::cell::RefCell<HashMap<usize, String>>,
     cast_source_name_cache_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
-    pure_call_memo: std::cell::RefCell<PureCallMemo>,
+    allocation_keyed_memo: std::cell::RefCell<AllocationKeyedMemo>,
     eval_recompute_trace: std::cell::RefCell<EvalRecomputeTrace>,
     eval_call_memo: std::cell::RefCell<EvalCallMemo>,
-    // Effect-dispatch odometer, incremented per service-operation dispatch. The eval-call memo
-    // compares it across a named call and refuses to memoize any call during which it advanced
+    demand_share: std::cell::RefCell<DemandShare>,
+    // World-observation odometer, incremented per service-operation dispatch and per reading of an
+    // `observed_*` measurement seam. The eval-call memo and the demand share compare it across a
+    // call and refuse to store any value produced while it advanced
     // — a WorldRead/effect is never served stale (the uses-empty purity gate is vacuous
     // corpus-wide: no corpus func declares `uses`, so every effectful wrapper was memo-eligible;
     // found via the artifact-store List-after-Delete staleness).
-    effect_dispatch_count: std::cell::Cell<u64>,
+    effect_observation_count: std::cell::Cell<u64>,
     eval_recompute_hash_memo: std::cell::RefCell<EvalRecomputeHashMemo>,
     mutation_counters: std::cell::RefCell<MutationCounters>,
     symbols: RefCell<SymbolInterner>,
@@ -7397,7 +7854,7 @@ impl InterpContext {
         for value in self.data_cache.borrow().values() {
             account_value(value, &mut visited, &mut acc);
         }
-        let memo = self.pure_call_memo.borrow();
+        let memo = self.allocation_keyed_memo.borrow();
         for value in memo.map.values() {
             account_value(value, &mut visited, &mut acc);
         }
@@ -7594,6 +8051,7 @@ impl InterpContext {
         Rc::new(PreparedScopeIndexes {
             modules: graph.modules.clone(),
             item_registry: bare_item_registry,
+            declaration_item_registry: graph.item_registry.clone(),
             source_indices,
             fn_nodes,
             fn_call_targets,
@@ -7641,10 +8099,11 @@ impl InterpContext {
             cast_kernel_cache_keepalive: std::cell::RefCell::new(Vec::new()),
             cast_source_name_cache: std::cell::RefCell::new(HashMap::new()),
             cast_source_name_cache_keepalive: std::cell::RefCell::new(Vec::new()),
-            pure_call_memo: std::cell::RefCell::new(PureCallMemo::default()),
+            allocation_keyed_memo: std::cell::RefCell::new(AllocationKeyedMemo::default()),
             eval_recompute_trace: std::cell::RefCell::new(EvalRecomputeTrace::default()),
             eval_call_memo: std::cell::RefCell::new(EvalCallMemo::default()),
-            effect_dispatch_count: std::cell::Cell::new(0),
+            demand_share: std::cell::RefCell::new(DemandShare::default()),
+            effect_observation_count: std::cell::Cell::new(0),
             eval_recompute_hash_memo: std::cell::RefCell::new(EvalRecomputeHashMemo::default()),
             mutation_counters: std::cell::RefCell::new(MutationCounters::default()),
             symbols: RefCell::new({
@@ -8720,6 +9179,7 @@ fn call_function_inner(
     #[cfg(any(test, feature = "interp_test_witness"))]
     record_call_env_depth(&call_env);
 
+    demand_share_note_body_entry(ctx, fn_node);
     match eval_expr(body, &call_env, ctx) {
         Err(InterpError::EarlyReturn { value }) => Ok(value),
         other => other,
@@ -11317,6 +11777,32 @@ fn shell_result_of_observation(
     }
 }
 
+/// A `v2.std.witness_evaluation` declaration the interpreter realizes in place of its body.
+#[derive(Clone, Copy)]
+enum WitnessFrameHandler {
+    FrameActive,
+    RenderedReason,
+    EvaluateInFrame,
+}
+
+/// The one selection of a witness-frame handler: the call dispatch executes it and the demand
+/// share's admission reads it. Every other declaration of the module runs its authored body.
+fn witness_frame_handler(ctx: &InterpContext, fn_node: &Rc<Node>) -> Option<WitnessFrameHandler> {
+    let owner = ctx
+        .indexes
+        .file_module_paths
+        .get(fn_node.span.file.as_str())?;
+    if owner != WITNESS_EVALUATION_MODULE {
+        return None;
+    }
+    match fn_node.name.as_str() {
+        "witness_evaluation_frame_active" => Some(WitnessFrameHandler::FrameActive),
+        "witness_diagnostic_rendered_reason" => Some(WitnessFrameHandler::RenderedReason),
+        "evaluate_in_witness_frame" => Some(WitnessFrameHandler::EvaluateInFrame),
+        _ => None,
+    }
+}
+
 fn try_witness_evaluation_dispatch(
     ctx: &InterpContext,
     call_node: &Rc<Node>,
@@ -11324,19 +11810,16 @@ fn try_witness_evaluation_dispatch(
     args: &[(Option<String>, Value)],
     env: &Rc<Env>,
 ) -> Option<InterpResult<Value>> {
-    let is_authority = ctx
-        .indexes
-        .file_module_paths
-        .get(fn_node.span.file.as_str())
-        .is_some_and(|owner| owner == WITNESS_EVALUATION_MODULE);
-    if !is_authority {
-        return None;
-    }
-    match fn_node.name.as_str() {
-        "witness_evaluation_frame_active" => Some(Ok(Value::Bool(
-            WITNESS_EVALUATION_FRAMES.with(|frames| !frames.borrow().is_empty()),
-        ))),
-        "witness_diagnostic_rendered_reason" => {
+    match witness_frame_handler(ctx, fn_node)? {
+        WitnessFrameHandler::FrameActive => {
+            // The answer depends on the frame stack, not on the arguments, so it is an observation:
+            // no memo may store a value computed from it.
+            note_effect_observation(ctx);
+            Some(Ok(Value::Bool(
+                WITNESS_EVALUATION_FRAMES.with(|frames| !frames.borrow().is_empty()),
+            )))
+        }
+        WitnessFrameHandler::RenderedReason => {
             let diagnostic = args.first().map(|(_, value)| value);
             let rendered = match diagnostic {
                 Some(Value::Record { fields, .. }) => ctx.field(fields, "reason").cloned(),
@@ -11346,7 +11829,7 @@ fn try_witness_evaluation_dispatch(
                 msg: "witness diagnostic is malformed".to_string(),
             }))
         }
-        "evaluate_in_witness_frame" => {
+        WitnessFrameHandler::EvaluateInFrame => {
             let argument = |name: &str, position: usize| {
                 args.iter()
                     .find(|(label, _)| label.as_deref() == Some(name))
@@ -11454,7 +11937,6 @@ fn try_witness_evaluation_dispatch(
                 ),
             }))
         }
-        _ => None,
     }
 }
 
@@ -12217,6 +12699,88 @@ macro_rules! v1_bound_native_intercept_dispatch {
     };
 }
 
+/// The implementation the interpreter executes for a declaration, read from the same guards that
+/// decide it at a call: `try_witness_evaluation_dispatch`, `try_v2_std_collection_map_primitive_grounding`
+/// and `try_resolved_declaration_realization` (bridge families, `std.algebra` native intercepts, and a
+/// declaration whose resolved target is a runtime primitive).
+enum ExecutedImplementation {
+    SourceBody,
+    /// A runtime primitive runs in place of the body; its name is the evidence key.
+    HostPrimitive(String),
+    /// A host operation with no purity evidence of its own.
+    HostSeam(String),
+}
+
+macro_rules! v1_bridge_supplies {
+    ($f:ident, $a:ident, $n:ident, $c:ident;
+     $(family $cname:ident $module:literal $lookup_fn:ident $arm_macro:ident {
+         $(arm $id:tt { $lit:literal } => $body:expr ,)*
+     })*) => {
+        $(
+            if is_v4_bridge_family($c, $n, $cname, $module) {
+                return Some($module);
+            }
+        )*
+    };
+}
+
+/// The bridge family module whose host arm executes `node`, if any.
+fn bridge_family_supplying(ctx: &InterpContext, node: &Rc<Node>) -> Option<&'static str> {
+    v1_bridge_family_arms!(v1_bridge_supplies, func_name, args, node, ctx);
+    None
+}
+
+/// The builtin a map-grounded `std.algebra` declaration executes.
+fn map_grounding_builtin(grounded_name: &str) -> Option<&'static str> {
+    Some(v1_map_grounding_arms!(
+        v1_map_grounding_dispatch,
+        grounded_name
+    ))
+}
+
+fn executed_implementation(ctx: &InterpContext, fn_node: &Rc<Node>) -> ExecutedImplementation {
+    let owner = ctx
+        .indexes
+        .file_module_paths
+        .get(fn_node.span.file.as_str())
+        .cloned();
+    if witness_frame_handler(ctx, fn_node).is_some() {
+        return ExecutedImplementation::HostSeam(format!(
+            "a {WITNESS_EVALUATION_MODULE} host operation"
+        ));
+    }
+    if is_v2_std_collection_map_grounded_fn(ctx, fn_node) {
+        return match map_grounding_builtin(fn_node.name.as_str()) {
+            Some(builtin) => ExecutedImplementation::HostPrimitive(builtin.to_string()),
+            None => ExecutedImplementation::HostSeam("an unmapped map grounding".to_string()),
+        };
+    }
+    if let Some(module) = bridge_family_supplying(ctx, fn_node) {
+        return ExecutedImplementation::HostSeam(format!("the {module} bridge"));
+    }
+    if owner.as_deref() == Some("std.algebra")
+        && crate::v1_interpreter_dispatch_generated::lookup_eval_call_native_intercept(
+            fn_node.name.as_str(),
+        )
+        .is_some()
+    {
+        return ExecutedImplementation::HostPrimitive(fn_node.name.clone());
+    }
+    if let Some(target) = ctx
+        .indexes
+        .fn_call_targets
+        .get(&(Rc::as_ptr(fn_node) as usize))
+    {
+        if let crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall {
+            primitive_name, ..
+        } = target.as_ref()
+        {
+            return ExecutedImplementation::HostPrimitive(primitive_name.clone());
+        }
+    }
+    ExecutedImplementation::SourceBody
+}
+
 // The node is already bound, including for a callable passed through a local variable.
 // Read its owner from the prepared source index; never rebind its name in item_registry.
 fn try_resolved_declaration_realization(
@@ -12259,6 +12823,43 @@ fn try_resolved_declaration_realization(
 }
 
 fn eval_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
+    if !ctx.demand_share.borrow().root_open {
+        return eval_call_unshared(node, env, ctx, None);
+    }
+    let Some(site) = demand_share_site(ctx, node) else {
+        return eval_call_unshared(node, env, ctx, None);
+    };
+    let shared = ctx.demand_share.borrow().values.get(&site.key).cloned();
+    if let Some(value) = shared {
+        let mut share = ctx.demand_share.borrow_mut();
+        share
+            .producers
+            .entry(site.producer.clone())
+            .or_default()
+            .served += 1;
+        return Ok(value);
+    }
+    let observations_before = ctx.effect_observation_count.get();
+    let result = eval_call_unshared(node, env, ctx, Some(&site.declaration))?;
+    let mut share = ctx.demand_share.borrow_mut();
+    let observed = ctx.effect_observation_count.get() != observations_before;
+    let counts = share.producers.entry(site.producer.clone()).or_default();
+    if observed {
+        counts.observed += 1;
+    } else {
+        counts.produced += 1;
+        share.values.insert(site.key, result.clone());
+    }
+    drop(share);
+    Ok(result)
+}
+
+fn eval_call_unshared(
+    node: &Rc<Node>,
+    env: &Rc<Env>,
+    ctx: &InterpContext,
+    keyed_declaration: Option<&Rc<Node>>,
+) -> InterpResult<Value> {
     let func_name = {
         let key = Rc::as_ptr(node) as usize;
         let existing = ctx.call_func_name_cache.borrow().get(&key).cloned();
@@ -12304,16 +12905,20 @@ fn eval_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
     //
     // `ctx.lookup_fn` (module-level declarations) stays BELOW the builtins: this widens the
     // lexical tier only.
-    let lexically_bound_fn: Option<Rc<Node>> = match env.lookup(ctx.sym(&func_name)) {
-        Some(closure @ Value::Closure { .. }) => {
-            let closure = closure.clone();
-            let arg_vals: Vec<Value> = args.iter().map(|(_, v)| v.clone()).collect();
-            return apply_closure(&closure, &arg_vals, env, ctx);
+    // A KEYED call executes the declaration its demand key names (see the demand share).
+    let lexically_bound_fn: Option<Rc<Node>> = if let Some(declaration) = keyed_declaration {
+        Some(declaration.clone())
+    } else {
+        match env.lookup(ctx.sym(&func_name)) {
+            Some(closure @ Value::Closure { .. }) => {
+                let closure = closure.clone();
+                let arg_vals: Vec<Value> = args.iter().map(|(_, v)| v.clone()).collect();
+                return apply_closure(&closure, &arg_vals, env, ctx);
+            }
+            Some(Value::Fn { node: bound_fn }) => Some(bound_fn.clone()),
+            _ => None,
         }
-        Some(Value::Fn { node: bound_fn }) => Some(bound_fn.clone()),
-        _ => None,
     };
-
     let declared_fn = lexically_bound_fn.or_else(|| {
         ctx.indexes
             .site_resolved_fn(node.span.file.as_str(), &func_name)
@@ -12370,12 +12975,12 @@ fn eval_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
         return result;
     }
 
-    if let Some(key) = pure_call_memo_key(&fn_node, &func_name, &args) {
-        if let Some(v) = pure_call_memo_get(ctx, &key) {
+    if let Some(key) = allocation_keyed_memo_key(&fn_node, &func_name, &args) {
+        if let Some(v) = allocation_keyed_memo_get(ctx, &key) {
             return Ok(v);
         }
         let result = call_function(ctx, &fn_node, &args, env)?;
-        pure_call_memo_put(ctx, &fn_node, key, &args, result.clone());
+        allocation_keyed_memo_put(ctx, &fn_node, key, &args, result.clone());
         return Ok(result);
     }
     if fn_node.uses.is_empty() {
@@ -12419,10 +13024,10 @@ fn eval_pure_named_call(
     let trace_on = eval_recompute_trace_enabled();
     let memo_on = ctx.eval_call_memo.borrow().enabled;
     if !trace_on && !memo_on {
-        let effects_before = ctx.effect_dispatch_count.get();
+        let effects_before = ctx.effect_observation_count.get();
         let result = call_function(ctx, fn_node, args, env);
         if let Ok(v) = &result {
-            if share_site && ctx.effect_dispatch_count.get() == effects_before {
+            if share_site && ctx.effect_observation_count.get() == effects_before {
                 // The ordinary call path publishes opportunistically: every outcome,
                 // servable or refused, is already counted inside the store, and this
                 // call recomputes on a refusal exactly as if never enrolled.
@@ -12452,7 +13057,7 @@ fn eval_pure_named_call(
             // buckets comparable; the earlier count-only form could name a producer it could
             // never rank.
             let partial = eval_recompute_partial_key(ctx, fn_node, args);
-            let effects_before = ctx.effect_dispatch_count.get();
+            let effects_before = ctx.effect_observation_count.get();
             let result = call_function(ctx, fn_node, args, env);
             // THE RECOMPUTE LEDGER'S KEY IS NOT THE TIER'S. This branch is taken when the ledger
             // cannot key the arguments; the tier keys them itself (or refuses, counted), and a
@@ -12460,7 +13065,7 @@ fn eval_pure_named_call(
             // admitted fill on the paying claim with nothing said (floor probe 37142207751).
             if share_site {
                 if let Ok(v) = &result {
-                    if ctx.effect_dispatch_count.get() == effects_before {
+                    if ctx.effect_observation_count.get() == effects_before {
                         publish_cross_claim_fill(
                             ctx,
                             call_node,
@@ -12499,10 +13104,10 @@ fn eval_pure_named_call(
             return Ok(v);
         }
     }
-    let effects_before = ctx.effect_dispatch_count.get();
+    let effects_before = ctx.effect_observation_count.get();
     let result = call_function(ctx, fn_node, args, env);
     if let Ok(v) = &result {
-        if share_site && ctx.effect_dispatch_count.get() == effects_before {
+        if share_site && ctx.effect_observation_count.get() == effects_before {
             publish_cross_claim_fill(
                 ctx,
                 call_node,
@@ -12515,7 +13120,7 @@ fn eval_pure_named_call(
             );
         }
     }
-    if memo_on && ctx.effect_dispatch_count.get() == effects_before {
+    if memo_on && ctx.effect_observation_count.get() == effects_before {
         if let Ok(v) = &result {
             eval_call_memo_put(ctx, fn_node, key.clone(), args, v.clone());
         }
@@ -12603,7 +13208,7 @@ fn witness_violates(diagnostic: Value, ctx: &InterpContext) -> Value {
     }
 }
 
-fn is_structural_pure_fn(name: &str) -> bool {
+fn allocation_keyed_memo_admits_spelling(name: &str) -> bool {
     matches!(
         name,
         "content_hash"
@@ -14045,12 +14650,12 @@ pub fn eval_call_memo_counters(ctx: &InterpContext) -> (u64, u64, u64) {
     let m = ctx.eval_call_memo.borrow();
     (m.hits, m.misses, m.overflow)
 }
-fn pure_call_memo_key(
+fn allocation_keyed_memo_key(
     fn_node: &Rc<Node>,
     func_name: &str,
     args: &[(Option<String>, Value)],
 ) -> Option<(usize, Vec<usize>)> {
-    if !is_structural_pure_fn(func_name) {
+    if !allocation_keyed_memo_admits_spelling(func_name) {
         return None;
     }
     let fid = Rc::as_ptr(fn_node) as usize;
@@ -14060,17 +14665,17 @@ fn pure_call_memo_key(
     }
     Some((fid, ids))
 }
-fn pure_call_memo_get(ctx: &InterpContext, key: &(usize, Vec<usize>)) -> Option<Value> {
-    ctx.pure_call_memo.borrow().map.get(key).cloned()
+fn allocation_keyed_memo_get(ctx: &InterpContext, key: &(usize, Vec<usize>)) -> Option<Value> {
+    ctx.allocation_keyed_memo.borrow().map.get(key).cloned()
 }
-fn pure_call_memo_put(
+fn allocation_keyed_memo_put(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
     key: (usize, Vec<usize>),
     args: &[(Option<String>, Value)],
     result: Value,
 ) {
-    let mut st = ctx.pure_call_memo.borrow_mut();
+    let mut st = ctx.allocation_keyed_memo.borrow_mut();
     st.keepalive_fns.push(fn_node.clone());
     for (_, v) in args {
         st.keepalive.push(v.clone());
@@ -15846,8 +16451,8 @@ fn eval_service_call(
             cause: "a modeled realization handler issued an operation; handlers receive no effect context".to_string(),
         });
     }
-    ctx.effect_dispatch_count
-        .set(ctx.effect_dispatch_count.get().wrapping_add(1));
+    ctx.effect_observation_count
+        .set(ctx.effect_observation_count.get().wrapping_add(1));
     let (service_node, op_node) =
         ctx.indexes
             .service_ops
@@ -23802,8 +24407,8 @@ fn eval_emit_host_run_transport_builtin(
     environment_arg: Option<&Value>,
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
-    ctx.effect_dispatch_count
-        .set(ctx.effect_dispatch_count.get().wrapping_add(1));
+    ctx.effect_observation_count
+        .set(ctx.effect_observation_count.get().wrapping_add(1));
     require_permitted_transport(admission_arg, ctx, "emit_host_run_transport")?;
     let admitted_names: Vec<String> = {
         let val = environment_arg.ok_or_else(|| InterpError::TypeError {
@@ -24091,8 +24696,8 @@ fn eval_emit_host_native_cache_evict_builtin(
     workspace_dir_arg: Option<&Value>,
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
-    ctx.effect_dispatch_count
-        .set(ctx.effect_dispatch_count.get().wrapping_add(1));
+    ctx.effect_observation_count
+        .set(ctx.effect_observation_count.get().wrapping_add(1));
     if ctx.execution_mode.is_hermetic() {
         return Err(InterpError::HostEffectRefused {
             operation: "emit_host_native_cache_evict".to_string(),
@@ -24127,8 +24732,8 @@ fn eval_emit_host_run_transport_cached_builtin(
     environment_arg: Option<&Value>,
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
-    ctx.effect_dispatch_count
-        .set(ctx.effect_dispatch_count.get().wrapping_add(1));
+    ctx.effect_observation_count
+        .set(ctx.effect_observation_count.get().wrapping_add(1));
     require_permitted_transport(admission_arg, ctx, "emit_host_run_transport_cached")?;
     let admitted_names: Vec<String> = {
         let val = environment_arg.ok_or_else(|| InterpError::TypeError {
@@ -25593,7 +26198,12 @@ macro_rules! v1_builtin_arms {
             // ObservePeakResidentAtSubject realization seam (witness-realization plan P1):
             // process peak resident set (VmHWM) in bytes. Fail-closed when the host
             // cannot report it — a fabricated 0 would be a Measured lie (gunbc.design_argument::fail_closed).
-            arm "free_call.observed_peak_resident_bytes" { "observed_peak_resident_bytes" } => match $positional.as_slice() {
+            arm "free_call.observed_peak_resident_bytes" { "observed_peak_resident_bytes" } => match {
+                // A measurement seam observes the world: what it returns is a reading of this moment,
+                // so no value produced through it is stored for a later demand.
+                note_effect_observation($ctx);
+                $positional.as_slice()
+            } {
                 [] => {
                     // Routed through the single peak reader (VmHWM on Linux, getrusage on macOS; see its docblock). This arm previously carried
                     // its OWN /proc/self/status VmHWM read — a second implementation of one
@@ -25617,7 +26227,12 @@ macro_rules! v1_builtin_arms {
 
             // ObserveElapsedAtSubject realization seam: a process-relative monotonic
             // reading. Only differences between two observations are meaningful.
-            arm "free_call.observed_monotonic_nanos" { "observed_monotonic_nanos" } => match $positional.as_slice() {
+            arm "free_call.observed_monotonic_nanos" { "observed_monotonic_nanos" } => match {
+                // A measurement seam observes the world: what it returns is a reading of this moment,
+                // so no value produced through it is stored for a later demand.
+                note_effect_observation($ctx);
+                $positional.as_slice()
+            } {
                 [Value::Str(_boundary)] => {
                     static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
                     let nanos = EPOCH
@@ -25635,7 +26250,12 @@ macro_rules! v1_builtin_arms {
             // ObserveThreadCpuAtSubject realization seam: the calling thread's CPU time
             // (extdeps.posix.clock_gettime ClockThreadCputimeId). An unsupported clock refuses;
             // the monotonic wall is never substituted for it.
-            arm "free_call.observed_thread_cpu_nanos" { "observed_thread_cpu_nanos" } => match $positional.as_slice() {
+            arm "free_call.observed_thread_cpu_nanos" { "observed_thread_cpu_nanos" } => match {
+                // A measurement seam observes the world: what it returns is a reading of this moment,
+                // so no value produced through it is stored for a later demand.
+                note_effect_observation($ctx);
+                $positional.as_slice()
+            } {
                 [Value::Str(_boundary)] => match thread_cpu_nanos_checked() {
                     Ok(nanos) => Ok(Some(Value::Int(nanos.min(i64::MAX as u128) as i64))),
                     Err(cause) => Err(InterpError::TypeError {
@@ -25652,7 +26272,12 @@ macro_rules! v1_builtin_arms {
             // ObserveAllocationAtSubject availability: the seed interpreter runs under the default
             // allocator and selected no counting provider, so the answer is the typed `false`, not a
             // refusal and not a count (std.realization_measurement allocation_reading).
-            arm "free_call.observed_allocation_available" { "observed_allocation_available" } => match $positional.as_slice() {
+            arm "free_call.observed_allocation_available" { "observed_allocation_available" } => match {
+                // A measurement seam observes the world: what it returns is a reading of this moment,
+                // so no value produced through it is stored for a later demand.
+                note_effect_observation($ctx);
+                $positional.as_slice()
+            } {
                 [Value::Str(_boundary)] => Ok(Some(Value::Bool(false))),
                 _ => Err(InterpError::TypeError {
                     msg: "observed_allocation_available takes exactly one boundary label".to_string(),
@@ -25662,7 +26287,12 @@ macro_rules! v1_builtin_arms {
             // ObserveAllocationAtSubject has no interpreter realization: the seed interpreter runs
             // under the default allocator, so there is no counter to read. It REFUSES; zero is not a
             // reading (std.realization_measurement AllocationCounter).
-            arm "free_call.observed_allocation_operations" { "observed_allocation_operations" } => match $positional.as_slice() {
+            arm "free_call.observed_allocation_operations" { "observed_allocation_operations" } => match {
+                // A measurement seam observes the world: what it returns is a reading of this moment,
+                // so no value produced through it is stored for a later demand.
+                note_effect_observation($ctx);
+                $positional.as_slice()
+            } {
                 [Value::Str(_boundary)] => Err(InterpError::TypeError {
                     msg: "observed_allocation_operations: unobservable in the interpreter (no counting allocator); only a native entry that uses AllocationCounter observes it".to_string(),
                 }),
@@ -25674,7 +26304,12 @@ macro_rules! v1_builtin_arms {
             // ObserveAllocationAtSubject has no interpreter realization: the seed interpreter runs
             // under the default allocator, so there is no counter to read. It REFUSES; zero is not a
             // reading (std.realization_measurement AllocationCounter).
-            arm "free_call.observed_allocation_bytes" { "observed_allocation_bytes" } => match $positional.as_slice() {
+            arm "free_call.observed_allocation_bytes" { "observed_allocation_bytes" } => match {
+                // A measurement seam observes the world: what it returns is a reading of this moment,
+                // so no value produced through it is stored for a later demand.
+                note_effect_observation($ctx);
+                $positional.as_slice()
+            } {
                 [Value::Str(_boundary)] => Err(InterpError::TypeError {
                     msg: "observed_allocation_bytes: unobservable in the interpreter (no counting allocator); only a native entry that uses AllocationCounter observes it".to_string(),
                 }),
@@ -32542,5 +33177,354 @@ mod whole_list_host_text_realization_tests {
             let points = Rc::new(std::iter::once(point).collect());
             assert!(std::panic::catch_unwind(|| crate::v1_rt::text_of_chars(&points)).is_err());
         }
+    }
+}
+
+#[cfg(test)]
+mod demand_share_tests {
+    use super::*;
+
+    fn with_ctx(sources: &[(&str, &str)], f: impl FnOnce(&InterpContext) + Send + 'static) {
+        let files: Vec<(String, String)> = sources
+            .iter()
+            .map(|(p, c)| (p.to_string(), c.to_string()))
+            .collect();
+        std::thread::Builder::new()
+            .stack_size(64 * 1024 * 1024)
+            .spawn(move || {
+                let resolved = crate::v1_compiler_compile::compile_to_resolved(Rc::new(
+                    files
+                        .into_iter()
+                        .map(|(path, content)| {
+                            Rc::new(crate::v1_compiler_compile::SourceFile { path, content })
+                        })
+                        .collect(),
+                ));
+                // A fixture that does not typecheck has no call semantics to key, so every
+                // control first requires a clean compile.
+                assert!(
+                    resolved.diagnostics.is_empty(),
+                    "fixture must compile clean: {:?}",
+                    resolved.diagnostics
+                );
+                let graph = resolved.graph.as_ref().expect("fixture resolves");
+                let ctx = crate::cli_run::make_eval_context(
+                    graph,
+                    resolved.source_indices.clone(),
+                    ExecutionMode::Wet,
+                );
+                f(&ctx);
+            })
+            .expect("spawn")
+            .join()
+            .expect("demand share control panicked");
+    }
+
+    fn ints(v: &Value) -> Vec<i64> {
+        match v {
+            Value::List(items) => items
+                .iter()
+                .map(|item| match item {
+                    Value::Int(i) => *i,
+                    other => panic!("not an Int: {other:?}"),
+                })
+                .collect(),
+            other => panic!("not a list: {other:?}"),
+        }
+    }
+
+    const ROSTER: &str = "module share_fix\n\
+        fn roster() -> List<Int> { [1, 2, 3] }\n\
+        fn has(n: Int) -> Bool { count(filter(roster(), x => x == n)) == 1 }\n\
+        fn all_have() -> Bool { has(n: 1) && has(n: 2) && has(n: 3) }\n\
+        fn plus_one(n: Int) -> Int { n + 1 }\n\
+        fn param_use(n: Int) -> Int { plus_one(n: n) + plus_one(n: n) }\n\
+        fn param_root() -> Int { param_use(n: 5) }\n";
+
+    // POSITIVE CONTROL AND ROOT LIFETIME. `roster()` is demanded once per `has` activation; in one
+    // root it is produced once and served twice, and a second root produces it again.
+    #[test]
+    fn a_repeated_closed_pure_call_is_produced_once_per_root() {
+        with_ctx(&[("share_fix.dag", ROSTER)], |ctx| {
+            for _root in 0..2 {
+                let root = DemandShareRoot::enter(ctx, "all_have");
+                let value = run_in_context(ctx, "share_fix.all_have", false).expect("runs");
+                drop(root);
+                assert!(matches!(value, Value::Bool(true)), "got {value:?}");
+                let counts = demand_share_producer_counts(ctx, "share_fix.roster");
+                assert_eq!(
+                    counts,
+                    DemandShareProducerCounts {
+                        produced: 1,
+                        served: 2,
+                        observed: 0
+                    },
+                    "one production and two served demands of roster in each root"
+                );
+            }
+        });
+    }
+
+    // A call whose argument is a parameter has no key in this slice, so it is never shared.
+    #[test]
+    fn a_call_on_a_parameter_is_not_keyed() {
+        with_ctx(&[("share_fix.dag", ROSTER)], |ctx| {
+            let root = DemandShareRoot::enter(ctx, "param_root");
+            let value = run_in_context(ctx, "share_fix.param_root", false).expect("runs");
+            drop(root);
+            assert!(matches!(value, Value::Int(12)), "got {value:?}");
+            assert_eq!(
+                demand_share_producer_counts(ctx, "share_fix.plus_one"),
+                DemandShareProducerCounts::default()
+            );
+        });
+    }
+
+    // THE KEY NAMES THE DECLARATION, NOT ITS LEAF NAME. Two modules each declare `roster` with a
+    // different result; in one root each `twice` must see its own module's roster.
+    #[test]
+    fn same_named_declarations_in_two_modules_are_two_computations() {
+        let a = "module share_a\n\
+            fn roster() -> List<Int> { [1] }\n\
+            fn twice() -> List<Int> { concat(roster(), roster()) }\n";
+        let b = "module share_b\n\
+            fn roster() -> List<Int> { [2] }\n\
+            fn twice() -> List<Int> { concat(roster(), roster()) }\n";
+        with_ctx(&[("share_a.dag", a), ("share_b.dag", b)], |ctx| {
+            let root = DemandShareRoot::enter(ctx, "both");
+            let from_a = run_in_context(ctx, "share_a.twice", false).expect("a runs");
+            let from_b = run_in_context(ctx, "share_b.twice", false).expect("b runs");
+            drop(root);
+            assert_eq!(
+                ints(&from_a),
+                vec![1, 1],
+                "share_a.twice sees share_a.roster"
+            );
+            assert_eq!(
+                ints(&from_b),
+                vec![2, 2],
+                "share_b.twice sees share_b.roster"
+            );
+            for producer in ["share_a.roster", "share_b.roster"] {
+                assert_eq!(
+                    demand_share_producer_counts(ctx, producer),
+                    DemandShareProducerCounts {
+                        produced: 1,
+                        served: 1,
+                        observed: 0
+                    },
+                    "{producer}"
+                );
+            }
+        });
+    }
+
+    // OBSERVATIONS STAY FRESH. A clock reading is never stored, directly or through a helper: the
+    // helper's reach contains a primitive with no evidence of purity, so it is not keyed, and two
+    // demands are two observations.
+    #[test]
+    fn a_measurement_seam_is_observed_at_every_demand() {
+        let clock = "module share_clock\n\
+            fn stamp() -> Int { observed_monotonic_nanos(\"demand-share-control\") }\n\
+            fn through_helper() -> Int { stamp() + stamp() }\n\
+            fn direct() -> Int { observed_monotonic_nanos(\"demand-share-control\") + observed_monotonic_nanos(\"demand-share-control\") }\n";
+        with_ctx(&[("share_clock.dag", clock)], |ctx| {
+            for (entry, producer) in [
+                ("share_clock.through_helper", "share_clock.stamp"),
+                ("share_clock.direct", "observed_monotonic_nanos"),
+            ] {
+                let before = effect_observations(ctx);
+                let root = DemandShareRoot::enter(ctx, entry);
+                run_in_context(ctx, entry, false).expect("runs");
+                drop(root);
+                assert_eq!(
+                    effect_observations(ctx) - before,
+                    2,
+                    "{entry}: two readings"
+                );
+                assert_eq!(
+                    demand_share_producer_counts(ctx, producer),
+                    DemandShareProducerCounts::default(),
+                    "{entry}: never keyed"
+                );
+            }
+        });
+    }
+
+    // A SHARE MAY NOT SKIP AN OBSERVATION IN AN ARGUMENT. `echo(n: t)` and `echo(n: stamp())` would
+    // have one key if a let-bound name were keyed by the expression it names; serving the second
+    // from the first would skip the second clock reading. Calls with arguments are open in this
+    // slice, so both readings happen and `echo`'s body is entered twice.
+    #[test]
+    fn a_shared_call_never_skips_an_observation_in_its_argument() {
+        let ordered = "module share_order\n\
+            fn stamp() -> Int { observed_monotonic_nanos(\"demand-share-control\") }\n\
+            fn echo(n: Int) -> Int { n }\n\
+            fn ordered() -> Int {\n\
+              let t = stamp()\n\
+              let first = echo(n: t)\n\
+              first + echo(n: stamp())\n\
+            }\n";
+        with_ctx(&[("share_order.dag", ordered)], |ctx| {
+            let before = effect_observations(ctx);
+            let root = DemandShareRoot::enter_tracing(ctx, "ordered", Some("share_order.echo"));
+            run_in_context(ctx, "share_order.ordered", false).expect("runs");
+            drop(root);
+            assert_eq!(effect_observations(ctx) - before, 2, "two clock readings");
+            assert_eq!(
+                ctx.demand_share.borrow().traced_body_entries,
+                2,
+                "echo entered twice"
+            );
+        });
+    }
+
+    // A HOST OPERATION WITH NO DECLARED EFFECT IS NOT SHARED. `toolchain_home_interference_probe`
+    // reads the environment, writes files and starts processes; it declares nothing and advances no
+    // counter, so only positive evidence keeps its zero-argument source wrapper unshared. Decided at
+    // admission, without running the probe: the wrapper's call site is withheld, and the reason names
+    // the primitive.
+    #[test]
+    fn a_nullary_wrapper_over_an_unvouched_host_operation_is_not_shared() {
+        let probe = "module v2.extdeps.toolchain_interference\n\
+            type ToolchainInterferenceProbeResult = ToolchainInterferenceDiscriminated | ToolchainInterferenceProbeRefused { detail: String }\n\
+            fn toolchain_interference_probe_on_host() -> ToolchainInterferenceProbeResult { toolchain_home_interference_probe() }\n\
+            fn probe_caller() -> ToolchainInterferenceProbeResult { toolchain_interference_probe_on_host() }\n";
+        with_ctx(&[("toolchain_interference.dag", probe)], |ctx| {
+            demand_share_key_module(ctx, "toolchain_interference.dag");
+            let share = ctx.demand_share.borrow();
+            assert!(!share.keyed_modules.is_empty(), "the module was keyed");
+            assert_eq!(share.admitted, 0, "no site admitted: {:?}", share.withheld);
+            assert!(
+                share
+                    .withheld
+                    .keys()
+                    .any(|r| r.contains("toolchain_home_interference_probe")),
+                "withheld for the probe: {:?}",
+                share.withheld
+            );
+        });
+    }
+
+    // THE EVIDENCE IS ABOUT WHAT RUNS, THROUGH AN ORDINARY CALLER. `witness_evaluation_frame_active`
+    // is authored as `false` and executed as a read of the frame stack. `frame_now` lives outside
+    // the authority module, so only its call can withhold it. One root demands it inside a frame and
+    // again after the frame exits, with the evaluation memo on and off: true, then false.
+    // `unintercepted` is declared beside the handlers and runs its authored body, so it is pure.
+    #[test]
+    fn a_wrapper_over_a_frame_read_is_withheld_and_never_outlives_its_frame() {
+        let authority = "module v2.std.witness_evaluation\n\
+            type WitnessEvaluationFrame { label: Int }\n\
+            type WitnessEvaluation<A> = WitnessReturned { value: A } | WitnessRefused { code: Int }\n\
+            fn unintercepted() -> Int { 7 }\n\
+            fn witness_evaluation_frame_active() -> Bool { false }\n\
+            fn evaluate_in_witness_frame<A>(frame: WitnessEvaluationFrame, subject: fn(Bool) -> A) -> WitnessEvaluation<A> { WitnessRefused { code: 0 } }\n";
+        let consumer = "module frame_consumer\n\
+            import v2.std.witness_evaluation { WitnessEvaluationFrame, WitnessEvaluation, WitnessReturned, WitnessRefused, unintercepted, witness_evaluation_frame_active, evaluate_in_witness_frame }\n\
+            fn frame_now() -> Bool { witness_evaluation_frame_active() }\n\
+            fn plain() -> Int { unintercepted() }\n\
+            fn inside() -> Bool {\n\
+              match evaluate_in_witness_frame(frame: WitnessEvaluationFrame { label: 1 }, subject: fn(_scope) { frame_now() }) {\n\
+                WitnessReturned { value: v } => v\n\
+                WitnessRefused { code: _ } => false\n\
+              }\n\
+            }\n\
+            fn inside_then_after() -> List<Bool> { [inside(), frame_now()] }\n";
+        with_ctx(
+            &[
+                ("witness_evaluation.dag", authority),
+                ("frame_consumer.dag", consumer),
+            ],
+            |ctx| {
+                for memo in [true, false] {
+                    ctx.eval_call_memo.borrow_mut().enabled = memo;
+                    let root = DemandShareRoot::enter(ctx, "inside_then_after");
+                    let value = run_in_context(ctx, "frame_consumer.inside_then_after", false)
+                        .expect("runs");
+                    drop(root);
+                    let Value::List(items) = &value else {
+                        panic!("not a list: {value:?}");
+                    };
+                    let read: Vec<bool> = items
+                        .iter()
+                        .map(|v| matches!(v, Value::Bool(true)))
+                        .collect();
+                    assert_eq!(read, vec![true, false], "inside, then after; memo {memo}");
+                    assert_eq!(
+                        demand_share_producer_counts(ctx, "frame_consumer.frame_now"),
+                        DemandShareProducerCounts::default(),
+                        "the wrapper is never shared"
+                    );
+                }
+                let pure_operations = demand_share_pure_operations();
+                let mut memo = std::collections::HashMap::new();
+                let mut reach =
+                    |identity: &str| demand_share_reach(ctx, identity, &pure_operations, &mut memo);
+                let reason = reach("frame_consumer.frame_now").expect("the wrapper is withheld");
+                assert!(
+                    reason.contains("witness_evaluation_frame_active executes"),
+                    "the wrapper's reason names the predicate underneath it: {reason}"
+                );
+                assert!(
+                    reach("frame_consumer.plain").is_none(),
+                    "a declaration dispatch does not intercept is judged by its body"
+                );
+            },
+        );
+    }
+
+    // POSITIVE CONTROL FOR THE REACH. A nullary declaration whose reach is source declarations and
+    // algebra operations (`filter`, `count`, `>`, a lambda) is admitted, and its body is entered once.
+    #[test]
+    fn a_reach_of_algebra_operations_is_admitted() {
+        let algebra = "module share_reach\n\
+            fn roster() -> List<Int> { [1, 2, 3] }\n\
+            fn total() -> Int { count(filter(roster(), x => x > 1)) }\n\
+            fn total_twice() -> Int { total() + total() }\n";
+        with_ctx(&[("share_reach.dag", algebra)], |ctx| {
+            let root =
+                DemandShareRoot::enter_tracing(ctx, "total_twice", Some("share_reach.total"));
+            let value = run_in_context(ctx, "share_reach.total_twice", false).expect("runs");
+            drop(root);
+            assert!(matches!(value, Value::Int(4)), "got {value:?}");
+            assert_eq!(
+                demand_share_producer_counts(ctx, "share_reach.total"),
+                DemandShareProducerCounts {
+                    produced: 1,
+                    served: 1,
+                    observed: 0
+                }
+            );
+            assert_eq!(
+                ctx.demand_share.borrow().traced_body_entries,
+                1,
+                "total entered once"
+            );
+        });
+    }
+
+    // THE REACH MEMO IS SOUND UNDER RECURSION. Walking `ra` meets `ra` again inside `rb` and assumes
+    // nothing about it; `rb` also reads the clock. Both verdicts must withhold, in either order, so a
+    // pure verdict recorded while `ra` was still undecided would be red here.
+    #[test]
+    fn a_recursive_reach_is_decided_as_a_whole() {
+        let recursive = "module share_rec\n\
+            fn ra(n: Int) -> Int { if n == 0 { 0 } else { rb(n: n - 1) } }\n\
+            fn rb(n: Int) -> Int { ra(n: n) + observed_monotonic_nanos(\"demand-share-control\") }\n";
+        with_ctx(&[("share_rec.dag", recursive)], |ctx| {
+            let pure_operations = demand_share_pure_operations();
+            for order in [
+                ["share_rec.ra", "share_rec.rb"],
+                ["share_rec.rb", "share_rec.ra"],
+            ] {
+                let mut memo = std::collections::HashMap::new();
+                for identity in order {
+                    assert!(
+                        demand_share_reach(ctx, identity, &pure_operations, &mut memo).is_some(),
+                        "{identity} reaches the clock ({order:?})"
+                    );
+                }
+            }
+        });
     }
 }
