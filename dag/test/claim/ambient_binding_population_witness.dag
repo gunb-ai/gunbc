@@ -55,6 +55,11 @@ data census_field_delimiter: Char = 9
 
 data n7_subject: String = "v2.test.claim.parse.expression_bodied_fn_decl_parse"
 
+// THE FABRICATED BARE-HEAD SITE (dag/test/claim/ambient_binding_red_subject.dag): a primitive
+// contract head no binder answers. While AmbientPrimitiveAuthority stands it ANSWERS the site (the
+// control's red); with the arm deleted the site refuses as the typed unbound-symbol refusal.
+data red_subject_module: String = "test.claim.ambient_binding_red_subject"
+
 // THE ALLOWED ANSWERS, by census label: a lexical binder, a parameter, a type parameter, a declaration
 // the author reached (own module, import, or a qualified path), the expected type's head for an elided
 // record literal, a compiler-generated reference, and -- under the 2026-11-17 ruling that kernel names
@@ -195,4 +200,36 @@ test fn the_primitive_authority_table_answers_no_occurrence() -> Bool uses fs: s
 
 test fn the_collection_roster_table_answers_no_occurrence() -> Bool uses fs: std.resources.Filesystem {
   ambient_reading().collection_roster_rows == 0
+}
+
+fn red_site_refuses_as_unbound() -> Bool {
+  match acquire_closure_of(layout: repository_storage_layout(), bindings: reading_bindings(), entries: [red_subject_module]) {
+    AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
+      let ingest = census_acquisition_ingest(modules: modules, blocks: [])
+      match native_test_context_from_ingest(ingest: ingest) {
+        Rejected { diagnostics: _ } => false
+        Accepted { value: context, diagnostics: _ } =>
+          let refusal_index = native_lane_file_refusal_index(refusals: context.file_refusals)
+          fold_list(
+            xs: native_census_modules(ingest: ingest),
+            empty: false,
+            cons: fn(acc, entry) {
+              acc || (entry.module == red_subject_module
+                && match native_census_module_inference(context: context, refusal_index: refusal_index, entry: entry).outcome {
+                  NativeInferCensusResolveRefused { first: f, rest: _, observation: _, partial: _, loci: _, unbound: _ } => f.head.reason == ^resolve_reason_unbound_symbol
+                  _ => false
+                })
+            }
+          )
+      }
+    AcquisitionRefused { refusal: _, reads: _ } => false
+  }
+}
+
+// THE BARE-HEAD BOUNDARY (red_control: "a bare head no lexical binder answers refuses as unbound,
+// never falls to a table"). The fabricated site's head is a primitive contract head with no binder,
+// no import, and no declaration: while the AmbientPrimitiveAuthority arm stands it binds THROUGH the
+// arm (this claim is then RED); with the arm deleted it refuses as the typed unbound-symbol refusal.
+test fn the_bare_head_no_binder_answers_refuses_as_unbound() -> Bool uses fs: std.resources.Filesystem {
+  red_site_refuses_as_unbound()
 }
