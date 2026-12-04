@@ -34,7 +34,7 @@ import gunbc.compute.host_capacity {
   compute_capacity_root,
 }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7, operator_host_srv14 }
-import gunbc.compute.remote_build_hosts { remote_build_serving_hosts, remote_build_host_is_serving, remote_build_host_is_serving_candidate, RemoteBuildServingAccount }
+import gunbc.compute.remote_build_hosts { remote_build_serving_hosts, remote_build_host_is_serving, remote_build_host_is_serving_candidate, RemoteBuildServingAccount, remote_build_serving_account, remote_build_host_is_restricted_compile }
 import gunbc.runner.runner_slot_desired { gunbc_runner_slot_memory_max }
 import gunbc.compute.remote_build_serving_identity {
   remote_build_serving_instance,
@@ -192,20 +192,26 @@ test fn a_host_with_neither_a_home_nor_an_instance_names_no_ledger_owner() -> Bo
 
 // ── the serving instance ───────────────────────────────────────────────────────────────────────────
 
-fn w_under_account_home(path: FilePath) -> Bool {
-  starts_with(s: path as String, prefix: concat(fleet_posix_remote_build_home(), "/"))
+fn w_under_home(home: String, path: FilePath) -> Bool {
+  starts_with(s: path as String, prefix: concat(home, "/"))
 }
 
-// Every roster instance is the account's own: owned by it, rooted in its home, and sharing no owned
-// path with any declared dashboard instance.
+// Every roster instance is its serving account's own: owned by it, rooted in its home, and sharing no
+// owned path with any declared dashboard instance. The serving account is the remote-build account on
+// every host but a restricted compile host, which is served by its own account; at least one roster host
+// of each kind is required, so neither arm passes vacuously.
 test fn every_serving_instance_is_the_accounts_own() -> Bool {
   count(remote_build_candidates()) > 0
-    && remote_build_candidates() |> all(c =>
-      c.instance.directory_owner.user as String == fleet_posix_remote_build_user.name as String
-        && w_under_account_home(path: c.instance.repo_root)
-        && w_under_account_home(path: c.instance.instance_root)
-        && w_under_account_home(path: c.instance.serve_binary)
-        && dashboard_instance_is_disjoint_from_public_builtins(candidate: c.instance))
+    && any(remote_build_candidates(), c => remote_build_host_is_restricted_compile(host: c.host))
+    && any(remote_build_candidates(), c => !remote_build_host_is_restricted_compile(host: c.host))
+    && remote_build_candidates() |> all(c => {
+      let a = remote_build_serving_account(host: c.host)
+      c.instance.directory_owner.user as String == a.user.name as String
+        && w_under_home(home: a.home, path: c.instance.repo_root)
+        && w_under_home(home: a.home, path: c.instance.instance_root)
+        && w_under_home(home: a.home, path: c.instance.serve_binary)
+        && dashboard_instance_is_disjoint_from_public_builtins(candidate: c.instance)
+    })
 }
 
 // ── the one ledger ─────────────────────────────────────────────────────────────────────────────────
