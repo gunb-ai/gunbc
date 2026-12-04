@@ -63,7 +63,6 @@ import gunbc.compute.unit_bounds {
 import extdeps.systemd.systemd_run { SystemdRunCommandReading, SystemdRunCommandReady, SystemdRunCommandRefused, systemd_run_option_words_refused_cause_detail, systemd_run_version_command, systemd_run_user_wait_command, SystemdSummaryPrintingWaitReady, SystemdSummaryPrintingWaitRefused, systemd_run_wait_summary, summary_format_standing, SystemdRunWaitSummary, ServiceResultRead, ServiceResultSuccess, ServiceResultExitCode }
 import extdeps.virtualization.firecracker { firecracker_requires_kvm_device }
 import extdeps.access.posix { FileMode, file_mode_octal, file_mode_of_octal_text }
-import extdeps.languages.json.emit { json_object, json_kv, json_string, serialize_json }
 import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused, GoalSatisfied, GoalDiverged, GoalIndeterminate, GoalAssessmentRefused }
 import std.algebra { trim, string_contains, non_empty_to_list, FreeSemigroup, list_sort_by_key, int_total_order }
 import gunbc.owned_directory { OwnedDirectoryTarget, owned_directory_path, owned_directory_owner, owned_directory_mode, OwnedDirectoryModeResolved, OwnedDirectoryModeRefused }
@@ -82,7 +81,7 @@ import extdeps.posix.test_utility { test_directory_command, test_executable_comm
 // PR-1c: the identity sidecar leg reads the file through the ONE serve-side identity reader (single
 // format authority, so the converge writer and the serve reader cannot drift) and carries the result as
 // the SidecarRead sum (Absent / Malformed / Recorded), never a string sentinel.
-import gunbc.compute.remote_build_serve { parse_serve_binary_identity, ServeIdentityObserved }
+import gunbc.compute.remote_build_serve { parse_serve_binary_identity, ServeIdentityObserved, serve_identity_document }
 import gunbc.compute.remote_build_serving_setup { SidecarRead, SidecarAbsent, SidecarMalformed, SidecarRecorded, serving_host_needs_native_build }
 import extdeps.crypto.hash { sha256sum_file_command }
 import extdeps.git {git_rev_parse_head_command, git_clone_command, git_fetch_revision_command, git_checkout_detached_command }
@@ -2676,17 +2675,6 @@ fn converge_install_serve_binary(target: SshTarget, context: FleetSshExecutionCo
 // reinstall IS also planned, both add the SAME key ("identity:"+path) and converge's dedup collapses them.
 fn converge_record_identity_standalone(acc: ConvergeDraft, d: RemoteBuildServingDesired, pin: ServingPlanInput) -> ConvergeDraft {
   ConvergeDraft { writes: concat([RecordServeIdentity { install_path: d.serve_binary, revision: pin.dispatched_revision, sha256: pin.local_binary_sha256 }], acc.writes), unhandled: acc.unhandled }
-}
-
-// The canonical bytes of the serving binary's identity sidecar: one JSON object carrying string members
-// `revision` and `sha256`. This is the WRITER's one authority on the grammar; the reader in
-// gunbc.compute.remote_build_serve (PR-1a) parses exactly this shape. Kept as a pure function so a
-// witness can hold the real producer to that contract without standing up a host.
-fn serve_identity_document(revision: String, sha256: String) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "revision", value: json_string(s: revision)),
-    json_kv(key: "sha256", value: json_string(s: sha256)),
-  ]))
 }
 
 fn converge_record_serve_identity(target: SshTarget, context: FleetSshExecutionContext, owner: String, group: String, mode: FileMode, install_path: String, revision: String, sha256: String) -> ConvergeStep {
