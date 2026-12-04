@@ -333,6 +333,18 @@ test fn witness_a_pr_head_row_cannot_displace_mains_standing() -> Bool {
   probe_leaves_mains_standing_alone(rows: native_route_readings)
 }
 
+// THE SAME RULE, CHECKED AGAINST THE REAL LOG. Reading 12 is a genuine PR-stack-tip measurement sitting at
+// the top of the log by seq with a DIFFERENT located refusal from main's; reading 11 is the newest main-line
+// row. This claim states the relationship STRUCTURALLY rather than pinning those sequence numbers, because
+// `tree_class` is time-relative -- when #17406 merges, its head becomes an ancestor of origin/main, the row
+// is re-derived as MainLineCommit, and the standing legitimately moves to it. A name-specific pin would red
+// at that moment and look like a defect. What must hold regardless: the standing is either the newest row
+// (when that row is main-line) or a strictly older main-line row (when it is not). If the log ever contains
+// no main-line row at all, there is nothing to state and this refuses rather than let a stack tip speak.
+test fn witness_the_standing_never_follows_an_unmerged_head() -> Bool {
+  standing_never_follows_unmerged_head(rows: native_route_readings)
+}
+
 // --------------------------------------------------------------------------- helpers
 
 // The probe copy: main's newest row, relabelled as an unmerged PR head, pushed to a later seq, at a lower
@@ -418,6 +430,19 @@ fn probe_pair_answers(rows: List<NativeRouteReading>, want_main_seq: Int) -> Boo
   }
 }
 
+fn standing_never_follows_unmerged_head(rows: List<NativeRouteReading>) -> Bool {
+  match latest_reading(rows: rows) {
+    Absent => false
+    Present { value: top } => match latest_main_line_reading(rows: rows) {
+      Absent => false
+      Present { value: m } => match is_main_line(row: top) {
+        true => m.seq == top.seq
+        false => m.seq < top.seq && is_main_line(row: m)
+      }
+    }
+  }
+}
+
 fn all_recordable(rows: List<NativeRouteReading>) -> Bool {
   match rows.first() {
     Absent => true
@@ -474,6 +499,7 @@ fn expected_derived_count(seq: Int) -> Int {
     9 => 3
     10 => 3
     11 => 3
+    12 => 3
     _ => 0
   }
 }
