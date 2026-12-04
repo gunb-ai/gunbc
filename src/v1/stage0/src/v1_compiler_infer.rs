@@ -30741,6 +30741,9 @@ pub enum RuntimeKeyReader {
     RestCarrier {
         name: String,
     },
+    OperationReference {
+        name: String,
+    },
 }
 impl RuntimeKeyReader {
     pub fn name(&self) -> String {
@@ -30748,6 +30751,7 @@ impl RuntimeKeyReader {
             RuntimeKeyReader::WireContractShape { name: __val, .. } => __val.clone(),
             RuntimeKeyReader::DeclaredKeyRow { name: __val, .. } => __val.clone(),
             RuntimeKeyReader::RestCarrier { name: __val, .. } => __val.clone(),
+            RuntimeKeyReader::OperationReference { name: __val, .. } => __val.clone(),
         }
     }
 }
@@ -30783,6 +30787,8 @@ pub fn runtime_key_readers() -> Rc<Vec<Rc<RuntimeKeyReader>>> {
         row_name: "witness_frame_host_reads".to_string(),
     }), Rc::new(RuntimeKeyReader::RestCarrier {
         name: "rest_result_carrier".to_string(),
+    }), Rc::new(RuntimeKeyReader::OperationReference {
+        name: "operation_reference_service".to_string(),
     })])
             };
         }
@@ -30961,6 +30967,7 @@ pub fn runtime_key_reader_seed_names(
                     acc.clone()
                 }
             }
+            RuntimeKeyReader::OperationReference { name: _, .. } => acc.clone(),
         },
     )
 }
@@ -31016,8 +31023,77 @@ pub fn runtime_key_reader_row_edges(
                     acc.clone()
                 }
             }
+            RuntimeKeyReader::OperationReference { name: name, .. } => {
+                operation_reference_literals(item.clone(), source_indices.clone(), Rc::new(vec![]))
+                    .iter()
+                    .cloned()
+                    .fold(
+                        acc.clone(),
+                        |a: Rc<Vec<Rc<RealizationEdge>>>, literal: Rc<Node>| {
+                            match realization_record_string_field(
+                                literal.clone(),
+                                "service".to_string(),
+                                source_indices.clone(),
+                            ) {
+                                Some(service) => v1_rt::rc_list_push(
+                                    a.clone(),
+                                    Rc::new(RealizationEdge {
+                                        reader: name.clone(),
+                                        name: service.clone(),
+                                        span: literal.span.clone(),
+                                    }),
+                                ),
+                                std::option::Option::None => a.clone(),
+                            }
+                        },
+                    )
+            }
         },
     )
+}
+
+pub fn operation_reference_literals(
+    n: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    acc: Rc<Vec<Rc<Node>>>,
+) -> Rc<Vec<Rc<Node>>> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let spelled = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
+        let own = match (*n.expr_data.clone()).clone() {
+            ExprData::ExprRecordLit { parent_enum: _, .. } => {
+                if (realization_last_segment(spelled.clone(), 0, v1_rt::string_length(&spelled))
+                    == "OperationRef".to_string())
+                {
+                    v1_rt::rc_list_push(acc.clone(), n.clone())
+                } else {
+                    acc.clone()
+                }
+            }
+            _ => acc.clone(),
+        };
+        let own = n.children.clone().iter().cloned().fold(
+            own.clone(),
+            |a: Rc<Vec<Rc<Node>>>, c: Rc<Node>| {
+                operation_reference_literals(c.clone(), source_indices.clone(), a)
+            },
+        );
+        let own = n.params.clone().iter().cloned().fold(
+            own.clone(),
+            |a: Rc<Vec<Rc<Node>>>, c: Rc<Node>| {
+                operation_reference_literals(c.clone(), source_indices.clone(), a)
+            },
+        );
+        let own = n.properties.clone().iter().cloned().fold(
+            own.clone(),
+            |a: Rc<Vec<Rc<Node>>>, c: Rc<Node>| {
+                operation_reference_literals(c.clone(), source_indices.clone(), a)
+            },
+        );
+        match n.body.clone() {
+            Some(b) => operation_reference_literals(b.clone(), source_indices.clone(), own.clone()),
+            std::option::Option::None => own.clone(),
+        }
+    })
 }
 
 pub fn runtime_key_reader_designates(edge: Rc<RealizationEdge>) -> bool {
@@ -31035,6 +31111,7 @@ pub fn runtime_key_reader_designates(edge: Rc<RealizationEdge>) -> bool {
                     }
                     RuntimeKeyReader::WireContractShape { name: _, .. } => false,
                     RuntimeKeyReader::RestCarrier { name: _, .. } => false,
+                    RuntimeKeyReader::OperationReference { name: _, .. } => false,
                 })
             },
         ))
