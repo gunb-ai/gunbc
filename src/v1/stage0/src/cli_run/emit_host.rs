@@ -1439,7 +1439,6 @@ pub(crate) fn compile_dag_rust_emit_check_memo_key(
 /// Advisory diagnostics (including `WhereRefinementUnenforced` deferrals) do not fail this
 /// check. A real, green-by-execution consumer of the v1 Rust emitter (gunbc.design_argument::fail_closed) — not a
 /// re-derivation of the emitter's own formula, so it can go red on a real emission regression.
-
 pub fn compile_dag_rust_emit_check(
     source: &str,
     file_path: &str,

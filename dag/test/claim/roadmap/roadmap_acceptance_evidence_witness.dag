@@ -866,16 +866,11 @@ test fn an_acceptance_revocation_reads_back_naming_the_receipt_it_revokes() -> B
   }
 }
 
-// THE ONE GRAMMAR, WITH THE TWO READERS NAMED. This row used to say "the parser is the law and the log is
-// its newest reader". That was true until #16914 gave an executed red control its observation in the MODEL
-// and left the native carrier parser holding its own three-field copy of that struct (JsonRedControl, with
-// deny_unknown_fields). It still reads the pre-ruling line, which is all the committed carrier it exists to
-// migrate holds; it cannot read a line that names the commits its witness failed and passed on, and it is
-// NOT the production read path — its only consumer is the one-time migration reader, as
-// gunbc.primitive_egress.dispositions_text says of parse_roadmap_acceptance_event_history_jsonl. So both
-// halves are pinned: the log's readers admit both spellings with the standing each one holds, and the
-// carrier parser's remaining reach — and its refusal — is stated as a fact rather than left for the next
-// lane to rediscover. The dissolution of that seed copy is filed as its own rung_drop row.
+// THE ONE GRAMMAR. #16914 gave an executed red control its observation in the MODEL and left the native
+// carrier parser holding its own three-field copy of that struct, so the carrier refused a line that names
+// the commits its witness failed and passed on. The carrier text is now read through the same per-line law
+// (gunbc.roadmap.roadmap_operator_acceptance parse_roadmap_acceptance_event_history_carrier), so both
+// spellings are admitted by every reader, each with the standing it holds.
 test fn the_receipt_the_log_nests_is_the_line_the_carrier_parser_admits() -> Bool {
   let carrying = sample_receipt("node-one-grammar")
   let pre_ruling = RoadmapAcceptanceReceipt {
@@ -894,8 +889,8 @@ test fn the_receipt_the_log_nests_is_the_line_the_carrier_parser_admits() -> Boo
     readers_admit_line(r: pre_ruling) && !seed_line_carries_its_observation(text: log_acceptance_line(r: pre_ruling)))
   && claim("the modelled readers admit the line that carries its observation, facts intact — this is the production read path",
     readers_admit_line(r: carrying))
-  && claim("the carrier parser refuses the observation-carrying line: its own copy of the red control has three fields and denies the rest — pinned so the gap is a known fact, and the reason the dissolution row exists",
-    !carrier_admits_line(r: carrying))
+  && claim("the carrier parser admits the observation-carrying line, facts intact: it reads through the same line law, so no copy of the red control is left to refuse it",
+    carrier_admits_line(r: carrying))
 }
 
 // ── THE VERDICT ITSELF, GREEN BY EXECUTION ─────────────────────────────────────────────
