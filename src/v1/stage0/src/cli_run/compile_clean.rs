@@ -187,37 +187,6 @@ pub fn compile_clean_pipeline_has_hard_errors(diagnostics: &im::Vector<Rc<ErrorN
     diagnostics.iter().any(compile_clean_diagnostic_is_hard)
 }
 
-pub(crate) fn compile_clean_all_touched_paths_docs_universe(
-    touched_paths: &[String],
-) -> Result<bool, String> {
-    call_compile_clean_bool_list_fn(
-        "compile_clean_all_touched_paths_docs_universe",
-        "touched_paths",
-        touched_paths,
-    )
-}
-
-pub(crate) fn compile_clean_all_touched_paths_selectable(
-    touched_paths: &[String],
-) -> Result<bool, String> {
-    call_compile_clean_bool_list_fn(
-        "compile_clean_all_touched_paths_selectable",
-        "touched_paths",
-        touched_paths,
-    )
-}
-
-pub(crate) fn compile_clean_departed_paths_outside_docs(
-    departed_paths: &HashSet<String>,
-) -> Result<bool, String> {
-    let paths: Vec<String> = departed_paths.iter().cloned().collect();
-    call_compile_clean_bool_list_fn(
-        "compile_clean_departed_paths_outside_docs",
-        "departed_paths",
-        &paths,
-    )
-}
-
 /// `gunbc.ci.ci_layer_roots.compile_clean_source_roots` — witness pool + `src/v1` for cross-tree
 /// import resolution in compile-clean scope disposition (not the gate receipt pool).
 pub(crate) fn compile_clean_source_roots() -> Vec<String> {
