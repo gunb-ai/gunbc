@@ -111,7 +111,7 @@ import gunbc.roadmap.roadmap_spawn_mode { Paused, ManualReady, AutomaticReady, W
 import gunbc.roadmap.roadmap_work_gate_read { work_gate_for_instance }
 import gunbc.roadmap.roadmap_attempt_occurrence { UnitLaunchManagerRoute, UnitRunOnSystemManager }
 import gunbc.roadmap.roadmap_attempt_exit_spool {
-  attempt_exit_hook, AttemptExitHookRendered, AttemptExitHookRefused, AttemptWorkerRole,
+  attempt_exit_hook, AttemptExitHookRendered, AttemptExitHookRefused, attempt_worker_role_of,
   attempt_exit_entry_separator, attempt_unit_role_token, AttemptWorkerResumedRole,
 }
 import gunbc.roadmap.roadmap_session_placement { session_unit, session_reference_ordinal }
@@ -245,12 +245,20 @@ type AttemptSystemUnitStartDerivation
 // still admits characters systemd.unit(5) refuses (space, `@`); those refuse here as underivable.
 // THE UNIT IS NAMED BY THE ONE ORDINAL THE REQUEST CARRIES (roadmap_session_placement session_unit, #16376's
 // one naming rule): ordinal 0 is the first run's byte-identical base name, a resume (ordinal >= 1) that run's
-// ordinal-bearing name, so the drain starts the SAME unit its placement record references.
+// ordinal-bearing name, so the drain starts the SAME unit its placement record references. The stop hook's role
+// comes from that same ordinal (roadmap_attempt_exit_spool attempt_worker_role_of), so a resume records its end
+// under its own role. An ordinal no worker invocation has (below 0) refuses.
 // The worker is the harness provider's: its working directory is that provider's pane directory.
 fn attempt_system_unit_start_facts_for_request(instance: HostDashboardInstance, request: AttemptSystemUnitStartRequest) -> AttemptSystemUnitStartDerivation {
   if !path_segment_is_safe(raw: request.node_id) || !path_segment_is_safe(raw: request.attempt_key) {
     AttemptSystemUnitStartUnderivable { reason: "node id or attempt key is not one safe path segment" }
   } else {
+    match attempt_worker_role_of(invocation: request.ordinal) {
+      Absent =>
+        AttemptSystemUnitStartUnderivable {
+          reason: join(["ordinal ", to_string(value: request.ordinal), " names no worker invocation"], ""),
+        }
+      Present { value: role } =>
     match session_unit(node_id: request.node_id, attempt_key: request.attempt_key, ordinal: request.ordinal) {
       SystemdUnitNameStemEmpty =>
         AttemptSystemUnitStartUnderivable { reason: "attempt unit name stem is empty" }
@@ -266,7 +274,7 @@ fn attempt_system_unit_start_facts_for_request(instance: HostDashboardInstance, 
     let node = request.node_id as RoadmapNodeId
     let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: node, attempt_key: request.attempt_key)
     let log = attempt_log_member_text(instance: instance, node_id: node, attempt_key: request.attempt_key, member: AttemptWorkerLog)
-    match attempt_exit_hook(instance_root: instance.instance_root as String, node_id: request.node_id, attempt_key: request.attempt_key, role: AttemptWorkerRole, record_owner: instance.directory_owner) {
+    match attempt_exit_hook(instance_root: instance.instance_root as String, node_id: request.node_id, attempt_key: request.attempt_key, role: role, record_owner: instance.directory_owner) {
       AttemptExitHookRefused { reason } => AttemptSystemUnitStartUnderivable { reason: reason as String }
       AttemptExitHookRendered { exec_line } =>
         AttemptSystemUnitStartDerived {
@@ -286,6 +294,7 @@ fn attempt_system_unit_start_facts_for_request(instance: HostDashboardInstance, 
         }
     }
       }
+    }
     }
   }
 }

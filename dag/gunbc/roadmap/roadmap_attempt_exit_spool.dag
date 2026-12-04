@@ -113,6 +113,17 @@ fn attempt_worker_invocation_of(role: AttemptUnitRole) -> Int? {
   }
 }
 
+// THE INVERSE: the role of one worker invocation. An ordinal below 0 names no invocation and is Absent.
+fn attempt_worker_role_of(invocation: Int) -> AttemptUnitRole? {
+  if invocation < 0 {
+    none
+  } else if invocation == 0 {
+    Present { value: AttemptWorkerRole }
+  } else {
+    Present { value: AttemptWorkerResumedRole { ordinal: invocation } }
+  }
+}
+
 fn attempt_unit_role_token(role: AttemptUnitRole) -> String {
   match role {
     AttemptWorkerRole => attempt_worker_role_token
@@ -777,48 +788,6 @@ fn attempt_exit_record_matching_worded(
 
 fn attempt_exit_stage_listings(instance_root: String) -> List<SpoolListing> {
   spool_declared_roles(kind: SpoolAttemptExit) |> map(r => spool_queue_list(store: spool_open(kind: SpoolAttemptExit, instance_root: instance_root), role: r))
-}
-
-// THE WORKER'S CURRENT END: among the records of one attempt's worker invocations (the first and each
-// resume, AttemptWorkerResumedRole), the latest invocation's. A resume is the one way an attempt has
-// two worker records, and the earlier is history, not a rival. Each invocation still has exactly one
-// record: two for one ordinal are unreadable, as for any other role.
-fn attempt_exit_worker_record_matching(
-  subject: fn(String, String) -> Bool,
-  listings: List<SpoolListing>,
-) -> AttemptExitRecordObservation {
-  let ordinals = listings
-    |> flat_map(l => match l {
-      SpoolListed { names } => names
-      SpoolListingUnreadable { reason: _ } => [] as List<String>
-    })
-    |> flat_map(name => match attempt_exit_entry_decode(entry_name: name) {
-      AttemptExitEntryDecoded { record } =>
-        match record.subject {
-          RoadmapAttemptExit { node_id: n, attempt_key: a, role } =>
-            if subject(n, a) {
-              match attempt_worker_invocation_of(role: role) {
-                Present { value: ordinal } => [ordinal]
-                Absent => [] as List<Int>
-              }
-            } else {
-              [] as List<Int>
-            }
-          ComputeAttemptExit { identity: _, attempt: _ } => [] as List<Int>
-        }
-      AttemptExitEntryMalformed { entry_name: _, reason: _ } => [] as List<Int>
-    })
-  let latest = fold(ordinals, init: 0, f: (best, n) => if n > best { n } else { best })
-  let latest_role = if latest == 0 { AttemptWorkerRole } else { AttemptWorkerResumedRole { ordinal: latest } }
-  let latest_token = attempt_unit_role_token(role: latest_role)
-  attempt_exit_record_matching(
-    matches: s => match s {
-      RoadmapEntrySubject { node_id: n, attempt_key: a, role: r, invocation_id: _ } => subject(n, a) && r == latest_token
-      ComputeEntrySubject { identity: _, attempt: _, invocation_id: _ } => false
-      OtherEntrySubject { parts: _ } => false
-    },
-    listings: listings,
-  )
 }
 
 fn attempt_exit_record_observe(instance_root: String, node_id: String, attempt_key: String, role: AttemptUnitRole) -> AttemptExitRecordObservation {
