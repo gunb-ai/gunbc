@@ -116,6 +116,12 @@ type SystemdUnitProperty
   | ReadOnlyPathsProperty
   // systemd.exec(5) InaccessiblePaths=: paths made unreachable in the unit's mount namespace.
   | InaccessiblePathsProperty
+  // systemd.exec(5) PrivateNetwork=: "sets up a new network namespace for the executed processes and
+  // configures only the loopback network device "lo" inside it".
+  | PrivateNetworkProperty
+  // systemd.exec(5) DynamicUser=: "a UNIX user and group pair is allocated dynamically when the unit is
+  // started, and released as soon as it is stopped".
+  | DynamicUserProperty
   | RemainAfterExitProperty
   | RuntimeMaxSecProperty
   | CollectModeProperty
@@ -234,6 +240,8 @@ fn systemd_unit_property_wire(property: SystemdUnitProperty) -> NonEmptyStr {
     BindPathsProperty => "BindPaths" as NonEmptyStr
     ReadOnlyPathsProperty => "ReadOnlyPaths" as NonEmptyStr
     InaccessiblePathsProperty => "InaccessiblePaths" as NonEmptyStr
+    PrivateNetworkProperty => "PrivateNetwork" as NonEmptyStr
+    DynamicUserProperty => "DynamicUser" as NonEmptyStr
     RemainAfterExitProperty => "RemainAfterExit" as NonEmptyStr
     RuntimeMaxSecProperty => "RuntimeMaxSec" as NonEmptyStr
     CollectModeProperty => "CollectMode" as NonEmptyStr
@@ -319,6 +327,8 @@ fn systemd_property_carries_paths(property: SystemdUnitProperty) -> Bool {
     BindPathsProperty => true
     ReadOnlyPathsProperty => true
     InaccessiblePathsProperty => true
+    PrivateNetworkProperty => false
+    DynamicUserProperty => false
     RemainAfterExitProperty => false
     RuntimeMaxSecProperty => false
     CollectModeProperty => false

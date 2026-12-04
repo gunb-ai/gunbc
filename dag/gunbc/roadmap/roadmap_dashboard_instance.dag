@@ -46,8 +46,9 @@ import extdeps.tmux { TmuxServerScope, DefaultTmuxServer, NamedTmuxServer }
 import gunbc.ensure { EnsureObserveOnly }
 import extdeps.posix.identity { PosixOwnerNames }
 import gunbc.managed_directory { DeclaredDirectoryMode, DirectoryOwnerOnly, DirectoryOwnerAllGroupTraverse, DirectoryOwnerAllEveryoneTraverse, DirectoryOwnerGroupWritableSetgid, DirectoryOwnerGroupWritableSetgidSticky, declared_directory_mode, srv1_dashboard_service_principal }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_user, fleet_posix_worker_shared_group_name, fleet_posix_remote_build_user, fleet_posix_publication_user_on, fleet_posix_publication_principal_label }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_user, fleet_posix_worker_shared_group_name, fleet_posix_publication_user_on, fleet_posix_publication_principal_label }
 import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4 }
+import gunbc.compute.remote_build_hosts { remote_build_serving_account }
 import product.host_identity { HostIdentity }
 import gunbc.owned_directory {
   OwnedDirectoryTarget,
@@ -1527,15 +1528,24 @@ data capacity_ledger_legacy_owner_frontier: CapacityLedgerLegacyOwnerFrontier = 
 // frontier [srv3, srv4] is coincident with the live serving roster, so real data alone cannot distinguish a
 // frontier-keyed authority from a roster-keyed one; this pure fn lets witness (3) drive a case where the two
 // DISAGREE and pin which one the model consults). Operator login iff the host is a declared member AND the
-// discharge is unmet; else the remote-build account. Deliberately does NOT read remote_build_host_is_serving.
-fn capacity_ledger_owner_for_membership(host: NonEmptyStr, members: List<HostIdentity>, discharge: CapacityLedgerFrontierDischarge) -> PosixOwnerNames {
+// discharge is unmet; else the host's SERVING account, supplied by the caller. Deliberately does NOT read
+// remote_build_host_is_serving.
+//
+// THE SERVING ACCOUNT, NOT ALWAYS THE REMOTE-BUILD ACCOUNT. A host that serves only the restricted compile
+// route runs as its own account (gunbc.compute.remote_build_hosts remote_build_serving_account), and the
+// old remote-build account is disabled there at cutover and holds nothing. Its ledger is therefore that
+// account's -- fresh, empty directories, no old state copied -- so the serving principal check
+// (gunbc.compute.remote_build_serve_principal) finds the ledger owner in the ledger group without the old
+// account ever being a member of it. Every other host is unchanged: its serving account IS the
+// remote-build account.
+fn capacity_ledger_owner_for_membership(host: NonEmptyStr, members: List<HostIdentity>, discharge: CapacityLedgerFrontierDischarge, serving: PosixUser) -> PosixOwnerNames {
   if any(members, h => (h as String) == (host as String))
     && capacity_ledger_frontier_confers_operator_ownership(discharge: discharge) {
     linux_service_directory_owner()
   } else {
     PosixOwnerNames {
-      user: fleet_posix_remote_build_user.name,
-      group: fleet_posix_remote_build_user.name,
+      user: serving.name,
+      group: serving.name,
     }
   }
 }
@@ -1548,6 +1558,7 @@ fn capacity_ledger_directory_owner(host: NonEmptyStr) -> PosixOwnerNames {
         host: host,
         members: capacity_ledger_legacy_owner_frontier.members,
         discharge: capacity_ledger_legacy_owner_frontier.discharge,
+        serving: remote_build_serving_account(host: host as String as HostIdentity).user,
       )
   }
 }
