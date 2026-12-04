@@ -152,6 +152,18 @@ fn digest_of(line: &str) -> &str {
     line.split("CENSUS=").nth(1).unwrap_or("<none>")
 }
 
+fn assert_warm_census_cost(series: &str) {
+    let (indices, entries, maps, map_entries, _, _, refusals) =
+        compile_dag_diagnostic_census_cost_counts();
+    assert_eq!((indices, entries), (0, 0), "{series} cloned a corpus index");
+    assert_eq!(
+        (maps, map_entries),
+        (0, 0),
+        "{series} cloned a scratch source map"
+    );
+    assert_eq!(refusals, 0, "{series} recorded a source-identity refusal");
+}
+
 #[test]
 fn step0_census_cost_one_and_four_calls() {
     // N=1 then N=4 of the ordinary fixture: the before/after cost series.
@@ -163,8 +175,7 @@ fn step0_census_cost_one_and_four_calls() {
     for line in &n4 {
         println!("N=4 {line}");
     }
-    // sample resets its counters once per series. Save the warm totals before the collision.
-    let warm = compile_dag_diagnostic_census_cost_counts();
+    assert_warm_census_cost("warm");
     let col = sample(2, FIXTURE_COLLIDE, "COLLIDE");
     for line in &col {
         println!("COLLIDE {line}");
@@ -173,6 +184,7 @@ fn step0_census_cost_one_and_four_calls() {
     for line in &post {
         println!("N=1-POST {line}");
     }
+    assert_warm_census_cost("post-collision");
     let pre_digest = digest_of(n1.first().expect("N=1 line"));
     let post_digest = digest_of(post.first().expect("N=1-POST line"));
     println!(
@@ -184,17 +196,6 @@ fn step0_census_cost_one_and_four_calls() {
         "the ordinary fixture's census digest changed after a module-name-colliding fixture ran \
          in the same process: a shared pool cache depends on (or absorbs) the fixture"
     );
-    let post_cost = compile_dag_diagnostic_census_cost_counts();
-    for (series, cost) in [("warm", warm), ("post-collision", post_cost)] {
-        let (indices, entries, maps, map_entries, _, _, refusals) = cost;
-        assert_eq!((indices, entries), (0, 0), "{series} cloned a corpus index");
-        assert_eq!(
-            (maps, map_entries),
-            (0, 0),
-            "{series} cloned a scratch source map"
-        );
-        assert_eq!(refusals, 0, "{series} recorded a source-identity refusal");
-    }
     for (series, calls) in [(&n1, 1), (&n4, 4), (&post, 1)] {
         for call in 1..=calls {
             let phase = format!("  PHASE {call}: [pre-entry] phase=demand_layout_acquire ");
