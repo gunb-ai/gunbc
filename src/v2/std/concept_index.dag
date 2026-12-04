@@ -15,7 +15,6 @@ import v2.std.node_query {
   coproduct_arm_payload_pair_from_arm,
   edge_field_type_name,
   member_edge_type_name,
-  node_is_coproduct,
   node_labeled_child_edges
 }
 import v2.std.text { String }
@@ -44,14 +43,6 @@ type ConceptDecl {
 type ConceptByName {
   name: String
   concepts: List<QualifiedConcept>
-}
-
-fn concept_decl_facts_live() -> List<ConceptDecl> {
-  concept_decl_facts_live()
-}
-
-fn concept_decl_facts(pool_roots: List<String>) -> List<ConceptDecl> {
-  concept_decl_facts(pool_roots: pool_roots)
 }
 
 fn field_refs_from_conj_node(node: Node) -> List<FieldRef> {
@@ -95,14 +86,6 @@ fn enumerate_concepts_from_decls(decls: List<ConceptDecl>) -> List<QualifiedConc
   list_map(xs: decls, f: fn(decl) { concept_from_decl(decl: decl) })
 }
 
-fn enumerate_concepts() -> List<QualifiedConcept> {
-  enumerate_concepts_from_decls(decls: concept_decl_facts_live())
-}
-
-fn enumerate_concepts_in(pool_roots: List<String>) -> List<QualifiedConcept> {
-  enumerate_concepts_from_decls(decls: concept_decl_facts(pool_roots: pool_roots))
-}
-
 fn list_contains_name_index(acc: List<ConceptByName>, name: String) -> Bool {
   fold(acc, init: false, f: fn(found, row) { found || (row.name == name) })
 }
@@ -131,11 +114,4 @@ fn build_concept_name_index(idx: List<QualifiedConcept>) -> List<ConceptByName> 
       list_snoc_item(xs: acc, item: ConceptByName { name: qc.concept.name, concepts: [qc] })
     }
   })
-}
-
-fn enumerate_coproduct_decls() -> List<ConceptDecl> {
-  filter(
-    xs: concept_decl_facts_live(),
-    predicate: fn(decl) { node_is_coproduct(node: decl.node) }
-  )
 }

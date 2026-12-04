@@ -10,10 +10,10 @@ import std.decl_ref {
 
 // gunbc.design_argument::guarantee_ladder column beside the ladder. OutsideModeledGuarantee is an identity join
 // against the declaration population via v2.std.decl_ref_resolution.resolve_declaration_ref
-// (the runtime resolution authority). The join lives in
-// v2.lens.common.outside_modeled_guarantee_join so this module stays a type carrier and does
-// not import module_graph. capability_inventory_authority names that producer
-// (`v2.std.decl_index.decl_facts`); boundary_kind is explanatory.
+// (the runtime resolution authority). No live join is wired: the host-read join
+// (v2.lens.common.outside_modeled_guarantee_join over decl_facts) was deleted 2026-12-04, so this
+// module is a type carrier only. capability_inventory_authority names the front-end declaration
+// read (`v2.compiler.lexical_scope.module_root_bindings`); boundary_kind is explanatory.
 type GuaranteeBoundaryKind
   = CapabilityNotRepresented { required: DeclarationRef }
   | CandidateDomainNotClosed { domain: DeclarationRef }
@@ -23,8 +23,7 @@ type GuaranteeBoundaryKind
 
 // required_capability is typed as DeclarationRef, so an unlanded capability has to be
 // written as an identity the declaration index can walk. That is a job the type cannot
-// type: the join (v2.lens.common.outside_modeled_guarantee_join guarantee_boundary_still_outside)
-// is true only on DeclarationRefDeclarationAbsent, which means the cited symbol must NOT
+// type: the deleted join (guarantee_boundary_still_outside) was true only on DeclarationRefDeclarationAbsent, which means the cited symbol must NOT
 // exist. A name may be a string; an identity may not (gunbc.design_argument::single_authority peeler). The required-absent
 // population and its inverse trigger (PLANTED-CONTROL-RESOLVES, not a mute) are
 // PLANTED_CONTROL_CITATIONS in v1_compiler.cli_run.declaration_index — that roster is the
@@ -49,9 +48,9 @@ type ConstructionJustification {
   class: ConstructionClass
 }
 
-data decl_facts_inventory_authority: DeclarationRef = DeclarationRef {
-  module_path: "v2.std.decl_index",
-  decl_name: "decl_facts",
+data declaration_inventory_authority: DeclarationRef = DeclarationRef {
+  module_path: "v2.compiler.lexical_scope",
+  decl_name: "module_root_bindings",
   field: WholeDeclaration
 }
 

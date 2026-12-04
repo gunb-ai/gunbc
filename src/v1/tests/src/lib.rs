@@ -28,8 +28,6 @@ mod anonymous_record_struct_resolution_test;
 #[cfg(test)]
 mod class_b_trim_specimen_test;
 #[cfg(test)]
-mod decl_facts_dimensionless_projection_test;
-#[cfg(test)]
 mod declaration_named_in_module_reexport_test;
 #[cfg(test)]
 #[cfg(test)]
@@ -52,5 +50,3 @@ mod record_literal_names_a_union_type_refusal_test;
 mod rest_body_undecodable_emitted_cause_test;
 #[cfg(test)]
 mod unimported_bare_name_floor_test;
-#[cfg(test)]
-mod whole_tree_wiring_enum_test;

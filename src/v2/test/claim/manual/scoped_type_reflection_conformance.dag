@@ -2,8 +2,6 @@ module v2.test.claim.manual.scoped_type_reflection_conformance
 
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.algebra { for_all, length }
-import v2.std.decl_index { decl_facts_at }
-import v2.std.decl_facts_skeleton { decl_facts_matching_qualified_name }
 import v2.std.diagnostic { Accepted, Outcome, Rejected }
 import v2.std.node { Symbol }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
@@ -220,18 +218,6 @@ test fn cited_unique_but_non_coproduct_spelling_refuses_rather_than_diverging() 
       }
     )
   )
-}
-
-// THE QUALIFIED KEY IS THE MODULE'S OWN NAME, so the live pair v2.std.integer / std.integer, which both
-// declare Int, answers to two keys and each key reads exactly one declaration (Int is an alias, so the coproduct
-// resolver refuses it for its own reason; the key count is the subject here). The
-// cross-tree ambiguity red this slot held (a cited name reaching two rows) flipped when decl_index
-// stopped stripping `v2.`; this one-row-each read is the positive that reds on a return to the
-// stripped key. The multiplicity ARM keeps its own RED below, through overlapping pool roots.
-test fn cited_pair_across_the_two_trees_reads_one_declaration_each() -> Bool {
-  let facts = decl_facts_at(pool_roots: scoped_reflection_pool_roots, qualified_names: ["v2.std.integer.Int", "std.integer.Int"], type_names: [])
-  length(xs: decl_facts_matching_qualified_name(qn: "v2.std.integer.Int", facts: facts)) == 1
-    && length(xs: decl_facts_matching_qualified_name(qn: "std.integer.Int", facts: facts)) == 1
 }
 
 // THE MULTIPLICITY ARM STAYS ENROLLED. With the `v2.` strip gone the cross-tree pair no longer reaches

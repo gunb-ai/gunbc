@@ -980,14 +980,15 @@ test fn effect_demand_witness_the_authored_registry_binds_at_most_one_bridge_per
 // collapse it is meant to detect. A rostered seam whose primitive has no bridge must NOT answer
 // NoProjectedPrimitive, and an unrostered seam must NOT answer NoRegistryBinding; under the previous
 // single arm both of these were the same value, so either assertion alone would have been green
-// against the very defect. decl_facts is the live specimen for the first: it projects a primitive and
-// the authored registry binds only three, none of them this one.
+// against the very defect. The specimen for the first is supplied: filesystem_read is a real primitive
+// the authored registry does not bind (the live seam that once played this part, decl_facts, was deleted
+// with the host declaration-fact readers, and every seam left on the roster has its bridge).
 test fn effect_demand_witness_a_rostered_seam_with_no_bridge_is_not_reported_unrostered() -> Bool {
   match seam_realization_for(
-    projection: ProjectedPrimitive { primitive: primitive_identity_slug(name: "decl_facts") },
+    projection: ProjectedPrimitive { primitive: primitive_identity_slug(name: "filesystem_read") },
     registry: effect_demand_seam_runtime_registry
   ) {
-    SeamUnrealizedNoRegistryBinding { primitive } => primitive.slug == primitive_identity_slug(name: "decl_facts").slug,
+    SeamUnrealizedNoRegistryBinding { primitive } => primitive.slug == primitive_identity_slug(name: "filesystem_read").slug,
     SeamUnrealizedNoProjectedPrimitive => false,
     SeamRealizedByBridge { bridge } => false,
     SeamRuntimeBindingAmbiguous { primitive, bridges } => false

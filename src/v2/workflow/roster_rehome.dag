@@ -4,15 +4,14 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import v2.compiler.normalize { normalize_with, NormalizeWithIsolatedAllocator }
 import v2.compiler.parse { parse_artifact_span_index, PreparedGrammar, parse_module_prepared }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.lexical_scope { ModuleRootBinding, module_root_bindings }
+import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value, module_root_bindings }
+import v2.workflow.roster_home_kind { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_bindings_named, home_module_read, home_module_text_read }
 import v2.compiler.reference_site_collector { HeadBindingUndecided, HeadBoundAtRootValue, HeadBoundInFrame, HeadLexicallyUnbound, ScopedReferenceSite, SiteHeadBinding, collect_scoped_module_reference_sites }
 import v2.compiler.resolution_provenance { reference_site_scope_path }
 import v2.compiler.tokenize { PreparedLexRules, tokenize_prepared }
 import v2.std.compilers.lexing { Token }
 import v2.extdeps.languages.dag { parse_production_captured_child_optional, parse_qualified_name_segments_from_capture, qualified_name_from_module_node }
-import v2.std.decl_index { DeclFact, ItemKind, FnItem, TypeItem, DataItem, ServiceItem, OtherItem, decl_facts_at }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.node { Conj, TypeNode, Node, content_hash, node_subtree_nodes, symbol_intern_lexeme, symbol_lexeme }
+import v2.std.node { Node, content_hash, node_subtree_nodes, symbol_intern_lexeme, symbol_lexeme }
 import v2.std.grammar { node_atom_identity_optional, parse_production_emitted_identity_optional }
 import v2.std.node_query { find_named_child }
 import v2.std.qualified_name { qualified_name_from_dotted_string }
@@ -26,9 +25,6 @@ import std.optional { Absent, Optional, Present }
 import std.process { ExitSuccess, ProcessExit, exit_failure }
 import std.types { List, Bool }
 import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
-import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, module_file }
-import v2.cli.repository_layout { repository_path_of_module_file, repository_storage_layout }
-import std.filesystem { path_parent_directory }
 import v2.workflow.roster_import_sweep {
   RosterStageDiagnostic,
   roster_stage_diagnostic,
@@ -75,7 +71,7 @@ import v2.workflow.roster_import_sweep {
 // third module, or a local declaration of the same spelling, is not touched.
 //
 // A RENAME, NOT A RETYPE. The pair is admitted only when the two declarations are the same kind and the same shape
-// (rehome_pair_verdict, read from v2.std.decl_index). Same shape here is the declaration nodes' structural digest
+// (rehome_pair_verdict, read from each home's own file). Same shape here is the declaration nodes' structural digest
 // (v2.std.node content_hash, which ignores occurrences), so labels, fields, variants and parameter types all agree and
 // no label rename is needed. A pair that differs in shape is a representation change (tidy-ant-251's ruling A on the
 // N7 Int pair) and refuses rehome-signature-differs: the generator never retypes values.
@@ -180,92 +176,56 @@ type RehomeOutcome
   | RehomeRefused { reason: RehomeRefusal }
   | RehomeSplices { splices: List<RehomeSplice> }
 
-// ---- the pair verdict: same kind and same shape, from v2.std.decl_index -----------------------------------------------
+// ---- the pair verdict: same kind and same shape, from the two homes' own files ------------------------------------
 
 type RehomePairVerdict
   = RehomePairSame
   | RehomePairRefused { reason: RehomeRefusal }
 
-// THE POOL A PAIR IS READ OVER: the directories that hold the two homes, derived forward by the one name-to-path rule
-// (v2.compiler.source_authority module_file over v2.cli.repository_layout). decl_facts_at parses every file under its
-// roots and keeps every declaration before it filters, so reading both governed trees to answer two keys built the whole
-// pool's nodes (the controls leg reached its 16G cap). A file under a home's directory that declares another module is
-// outside the layout, so narrowing to the directories loses no admissible row. A home with no derivable file refuses.
-type RehomePairPool
-  = RehomePoolRoots { roots: List<String> }
-  | RehomePoolRefused { reason: RehomeRefusal }
-
-fn rehome_home_directory(home: String) -> Optional<String> {
-  match module_file(layout: repository_storage_layout(), name: home) {
-    ModuleNameUnderivable { name: _, cause: _ } => Absent
-    ModuleFileDerived { file: file } => Present { value: path_parent_directory(path: repository_path_of_module_file(file: file)) }
-  }
-}
-
-fn rehome_pair_pool(row: RehomeRow) -> RehomePairPool {
-  match rehome_home_directory(home: row.from_home) {
-    Absent => RehomePoolRefused { reason: RehomeTargetUnresolved { qualified_name: row.from_home + "." + row.name } }
-    Present { value: from_dir } =>
-      match rehome_home_directory(home: row.to_home) {
-        Absent => RehomePoolRefused { reason: RehomeTargetUnresolved { qualified_name: row.to_home + "." + row.name } }
-        Present { value: to_dir } => RehomePoolRoots { roots: if from_dir == to_dir { [from_dir] } else { [from_dir, to_dir] } }
-      }
-  }
-}
-
+// THE PAIR IS READ FROM THE TWO HOMES' OWN FILES through the one home read (v2.workflow.roster_home_kind
+// home_module_read: the file module_file derives, tokenized, parsed and normalized by the compiler's front end), each once.
+// Exactly one root binding of the name answers a home; none refuses rehome-target-unresolved and several refuse
+// rehome-target-ambiguous. A home that does not read refuses with the read's own cause.
 fn rehome_pair_verdict(row: RehomeRow, prepared: PreparedGrammar, lex: PreparedLexRules) -> RehomePairVerdict {
-  let from_name = row.from_home + "." + row.name
-  let to_name = row.to_home + "." + row.name
-  match rehome_pair_pool(row: row) {
-    RehomePoolRefused { reason: r } => RehomePairRefused { reason: r }
-    RehomePoolRoots { roots: roots } => rehome_pair_verdict_over(row: row, from_name: from_name, to_name: to_name, facts: decl_facts_at(pool_roots: roots, qualified_names: [from_name, to_name], type_names: []), prepared: prepared, lex: lex)
-  }
+  rehome_pair_verdict_over(
+    row: row,
+    from: home_module_read(home: row.from_home, prepared: prepared, lex: lex),
+    to: home_module_read(home: row.to_home, prepared: prepared, lex: lex)
+  )
 }
 
-fn rehome_pair_verdict_over(row: RehomeRow, from_name: String, to_name: String, facts: List<DeclFact>, prepared: PreparedGrammar, lex: PreparedLexRules) -> RehomePairVerdict {
-  match rehome_sole_fact(qualified_name: from_name, facts: facts) {
-    RehomeFactRefused { reason: r } => RehomePairRefused { reason: r }
-    RehomeFactFound { fact: from } =>
-      match rehome_sole_fact(qualified_name: to_name, facts: facts) {
-        RehomeFactRefused { reason: r } => RehomePairRefused { reason: r }
-        RehomeFactFound { fact: to } =>
-          match row.representation {
-            Present { value: _ } => rehome_kind_verdict(from: from, to: to)
-            Absent => rehome_facts_verdict(from: from, to: to, row: row, prepared: prepared, lex: lex)
+fn rehome_pair_verdict_over(row: RehomeRow, from: HomeModuleRead, to: HomeModuleRead) -> RehomePairVerdict {
+  match rehome_sole_binding(read: from, name: row.name) {
+    RehomeBindingRefused { reason: r } => RehomePairRefused { reason: r }
+    RehomeBindingFound { binding: fb } =>
+      match rehome_sole_binding(read: to, name: row.name) {
+        RehomeBindingRefused { reason: r } => RehomePairRefused { reason: r }
+        RehomeBindingFound { binding: tb } =>
+          if declaration_names_value(declaration: fb.declaration) != declaration_names_value(declaration: tb.declaration) {
+            RehomePairRefused { reason: RehomeKindDiffers }
+          } else {
+            match row.representation {
+              Present { value: _ } => RehomePairSame
+              Absent => rehome_contracts_verdict(a: rehome_contract_of(read: from, name: row.name), b: rehome_contract_of(read: to, name: row.name))
+            }
           }
       }
   }
 }
 
-type RehomeFactLookup
-  = RehomeFactFound { fact: DeclFact }
-  | RehomeFactRefused { reason: RehomeRefusal }
+type RehomeBindingLookup
+  = RehomeBindingFound { binding: ModuleRootBinding }
+  | RehomeBindingRefused { reason: RehomeRefusal }
 
-// THE DECLARATION AT <home>.<name>, from ONE keyed read of both homes. v2.std.decl_index keys a declaration by its
-// module's own qualified name, v2. included (#14584), and its keys are a set (#15158), so a pair costs one pass over the
-// pool, not one per home. Exactly one row answers a declared home; none is unresolved and several is ambiguous, each
-// refused typed.
-fn rehome_sole_fact(qualified_name: String, facts: List<DeclFact>) -> RehomeFactLookup {
-  match fold_list(xs: facts, empty: [], cons: fn(acc, f) { if f.qualified_name == qualified_name { list_snoc_item(xs: acc, item: f) } else { acc } }) {
-    Empty => RehomeFactRefused { reason: RehomeTargetUnresolved { qualified_name: qualified_name } }
-    Cons { head: f, tail: Empty } => RehomeFactFound { fact: f }
-    _ => RehomeFactRefused { reason: RehomeTargetAmbiguous { qualified_name: qualified_name } }
-  }
-}
-
-// SAME KIND FROM decl_index, SAME CONTRACT FROM THE DECLARATIONS THEMSELVES (side chat on #14553). decl_index's node is a
-// lossy projection (type fields are authored-name atoms with no resolved identity, a fn is a body data-flow skeleton,
-// data drops its annotation), so equal digests of it are not equal declarations. The shape is read from each home's own
-// normalized declaration (rehome_contract_of) and compared with every referenced name resolved to its identity. A
-// contract that cannot be established refuses typed; an incomplete projection is never read as equality.
-fn rehome_facts_verdict(from: DeclFact, to: DeclFact, row: RehomeRow, prepared: PreparedGrammar, lex: PreparedLexRules) -> RehomePairVerdict {
-  if from.kind != to.kind {
-    RehomePairRefused { reason: RehomeKindDiffers }
-  } else {
-    rehome_contracts_verdict(
-      a: rehome_contract_of(home: row.from_home, name: row.name, path: from.rel_path, prepared: prepared, lex: lex),
-      b: rehome_contract_of(home: row.to_home, name: row.name, path: to.rel_path, prepared: prepared, lex: lex)
-    )
+fn rehome_sole_binding(read: HomeModuleRead, name: String) -> RehomeBindingLookup {
+  match read {
+    HomeModuleUnread { home: _, cause: c } => RehomeBindingRefused { reason: RehomeContractUnestablishedRefusal { cause: c } }
+    HomeModuleParsed { home: h, file: _, root: _, imported: _, bindings: _ } =>
+      match home_module_bindings_named(read: read, name: name) {
+        Empty => RehomeBindingRefused { reason: RehomeTargetUnresolved { qualified_name: h + "." + name } }
+        Cons { head: b, tail: Empty } => RehomeBindingFound { binding: b }
+        _ => RehomeBindingRefused { reason: RehomeTargetAmbiguous { qualified_name: h + "." + name } }
+      }
   }
 }
 
@@ -290,24 +250,10 @@ fn rehome_contracts_verdict(a: RehomeContract, b: RehomeContract) -> RehomePairV
   }
 }
 
-fn rehome_contract_of(home: String, name: String, path: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> RehomeContract {
-  let read = Filesystem.Read(path: path)
-  if !read.success { RehomeContractUnestablished { cause: "unreadable " + path } } else { rehome_contract_from_text(home: home, name: name, path: path, text: read.content, prepared: prepared, lex: lex) }
-}
-
-fn rehome_contract_from_text(home: String, name: String, path: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> RehomeContract {
-  match tokenize_prepared(text: text, file: symbol_intern_lexeme(lexeme: path), prepared: lex) {
-    Rejected { diagnostics: _ } => RehomeContractUnestablished { cause: "tokenize " + path }
-    Accepted { value: stream, diagnostics: _ } =>
-      match parse_module_prepared(tokens: stream, prepared: prepared) {
-        Rejected { diagnostics: _ } => RehomeContractUnestablished { cause: "parse " + path }
-        Accepted { value: artifact, diagnostics: _ } =>
-          let parsed_spans = parse_artifact_span_index(artifact: artifact)
-          match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parsed_spans) {
-            Rejected { diagnostics: _ } => RehomeContractUnestablished { cause: "normalize " + path }
-            Accepted { value: scoped, diagnostics: _ } => rehome_contract_in(home: home, name: name, root: scoped.tree.root, imported: scoped.tree.import_bindings)
-          }
-      }
+fn rehome_contract_of(read: HomeModuleRead, name: String) -> RehomeContract {
+  match read {
+    HomeModuleUnread { home: _, cause: c } => RehomeContractUnestablished { cause: c }
+    HomeModuleParsed { home: h, file: _, root: root, imported: imported, bindings: _ } => rehome_contract_in(home: h, name: name, root: root, imported: imported)
   }
 }
 
@@ -402,14 +348,6 @@ fn rehome_identities(sites: List<ScopedReferenceSite>, home: String, imported: L
 
 // A DECLARED REPRESENTATION ADMITS A SHAPE DIFFERENCE, NEVER A KIND DIFFERENCE (review 83176): the content_hash comparison
 // is skipped, the kind comparison is not, so any kind mismatch refuses.
-fn rehome_kind_verdict(from: DeclFact, to: DeclFact) -> RehomePairVerdict {
-  if from.kind == to.kind {
-    RehomePairSame
-  } else {
-    RehomePairRefused { reason: RehomeKindDiffers }
-  }
-}
-
 // ---- one file: the splices ----------------------------------------------------------------------------------------------
 
 // The file's splices for one row, given the pair verdict and the new home's closure (both read once per run).
@@ -1121,7 +1059,7 @@ fn rehome_control_representation(prepared: PreparedGrammar, lex: PreparedLexRule
       else { "CONTROL-FAIL rehome representation: refused " + rehome_refusal_text(r: r) + "\n" }
     _ => "CONTROL-FAIL rehome representation: a module with representation sites was not refused\n"
   }
-  let kinds = rehome_facts_kind_control()
+  let kinds = rehome_facts_kind_control(prepared: prepared, lex: lex)
   let via_alias = "module c.user\n\nimport c.old { Token }\n\nfn f() -> Token {\n  Token { left: 1, right: 2 }\n}\n"
   let alias_refused = match rehome_text(path: "control/user.dag", text: via_alias, prepared: prepared, lex: lex, row: row, pair: RehomePairSame, closures: rehome_control_closures()) {
     RehomeRefused { reason: r } =>
@@ -1135,25 +1073,31 @@ fn rehome_control_representation(prepared: PreparedGrammar, lex: PreparedLexRule
   refused + moved + kinds + alias_refused
 }
 
-// A declared representation still refuses a real kind difference (reviews 83176, 83179): fn against type and an OtherItem
-// against fn both refuse, and so does OtherItem against TypeItem: the alias gap closed with #14584, so no kind change is admitted.
-fn rehome_facts_kind_control() -> String {
-  rehome_kind_case(name: "fn-to-type", from: FnItem, to: TypeItem, admitted: false)
-    + rehome_kind_case(name: "other-to-fn", from: OtherItem, to: FnItem, admitted: false)
-    + rehome_kind_case(name: "other-to-type", from: OtherItem, to: TypeItem, admitted: false)
+// A declared representation still refuses a real kind difference (reviews 83176, 83179): a value home against a type
+// home refuses in either direction, and two homes declaring the same kind under a declared representation are admitted
+// -- the positive control that the kind comparison reads each declaration rather than refusing every pair.
+fn rehome_facts_kind_control(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
+  let as_fn = "module c.old\n\nfn Token(x: Int) -> Int {\n  x\n}\n"
+  let as_type = "module c.new\n\ntype Token {\n  left: Int\n}\n"
+  let as_fn_new = "module c.new\n\nfn Token(x: Int) -> Int {\n  x\n}\n"
+  let as_type_old = "module c.old\n\ntype Token {\n  left: Int\n}\n"
+  rehome_kind_case(name: "fn-to-type", from: as_fn, to: as_type, admitted: false, prepared: prepared, lex: lex)
+    + rehome_kind_case(name: "type-to-fn", from: as_type_old, to: as_fn_new, admitted: false, prepared: prepared, lex: lex)
+    + rehome_kind_case(name: "fn-to-fn", from: as_fn, to: as_fn_new, admitted: true, prepared: prepared, lex: lex)
 }
 
-fn rehome_kind_case(name: String, from: ItemKind, to: ItemKind, admitted: Bool) -> String {
-  let verdict = rehome_kind_verdict(from: DeclFact { qualified_name: "c.old.Token", name: "Token", kind: from, node: rehome_control_node(), rel_path: "c/old.dag" }, to: DeclFact { qualified_name: "c.new.Token", name: "Token", kind: to, node: rehome_control_node(), rel_path: "c/new.dag" })
+fn rehome_kind_case(name: String, from: String, to: String, admitted: Bool, prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
+  let row = RehomeRow { name: "Token", from_home: "c.old", to_home: "c.new", representation: Present { value: RehomeRepresentation { constructor: "c.rep.Pair", fields: ["left"] } } }
+  let verdict = rehome_pair_verdict_over(
+    row: row,
+    from: home_module_text_read(home: "c.old", file: "control/old.dag", text: from, prepared: prepared, lex: lex),
+    to: home_module_text_read(home: "c.new", file: "control/new.dag", text: to, prepared: prepared, lex: lex)
+  )
   match verdict {
     RehomePairSame => if admitted { "" } else { "CONTROL-FAIL rehome kind " + name + ": a declared representation admitted a kind change\n" }
     RehomePairRefused { reason: RehomeKindDiffers } => if admitted { "CONTROL-FAIL rehome kind " + name + ": an admitted pair was refused\n" } else { "" }
     RehomePairRefused { reason: r } => "CONTROL-FAIL rehome kind " + name + ": refused " + rehome_refusal_text(r: r) + "\n"
   }
-}
-
-fn rehome_control_node() -> Node {
-  Node { kind: TypeNode { connective: Conj }, children: [], occurrence_id: OccurrenceSynthetic }
 }
 
 fn rehome_count_of(text: String, what: String) -> Int {
@@ -1184,7 +1128,7 @@ fn rehome_control_contracts(prepared: PreparedGrammar, lex: PreparedLexRules) ->
 }
 
 fn rehome_contract_refuses_case(name: String, prepared: PreparedGrammar, lex: PreparedLexRules, a: String, b: String) -> String {
-  match rehome_contracts_verdict(a: rehome_contract_from_text(home: "c.a", name: "Token", path: "control/a.dag", text: a, prepared: prepared, lex: lex), b: rehome_contract_from_text(home: "c.b", name: "Token", path: "control/b.dag", text: b, prepared: prepared, lex: lex)) {
+  match rehome_contracts_verdict(a: rehome_contract_of(read: home_module_text_read(home: "c.a", file: "control/a.dag", text: a, prepared: prepared, lex: lex), name: "Token"), b: rehome_contract_of(read: home_module_text_read(home: "c.b", file: "control/b.dag", text: b, prepared: prepared, lex: lex), name: "Token")) {
     RehomePairSame => "CONTROL-FAIL rehome contract " + name + ": two declarations sharing an unresolved reference compared equal\n"
     RehomePairRefused { reason: RehomeContractUnestablishedRefusal { cause: _ } } => ""
     RehomePairRefused { reason: r } => "CONTROL-FAIL rehome contract " + name + ": refused for the wrong reason: " + rehome_refusal_text(r: r) + "\n"
@@ -1192,7 +1136,7 @@ fn rehome_contract_refuses_case(name: String, prepared: PreparedGrammar, lex: Pr
 }
 
 fn rehome_contract_case(name: String, prepared: PreparedGrammar, lex: PreparedLexRules, a: String, b: String, same: Bool) -> String {
-  match rehome_contracts_verdict(a: rehome_contract_from_text(home: "c.a", name: "Token", path: "control/a.dag", text: a, prepared: prepared, lex: lex), b: rehome_contract_from_text(home: "c.b", name: "Token", path: "control/b.dag", text: b, prepared: prepared, lex: lex)) {
+  match rehome_contracts_verdict(a: rehome_contract_of(read: home_module_text_read(home: "c.a", file: "control/a.dag", text: a, prepared: prepared, lex: lex), name: "Token"), b: rehome_contract_of(read: home_module_text_read(home: "c.b", file: "control/b.dag", text: b, prepared: prepared, lex: lex), name: "Token")) {
     RehomePairSame => if same { "" } else { "CONTROL-FAIL rehome contract " + name + ": different declarations compared equal\n" }
     RehomePairRefused { reason: RehomeSignatureDiffers } => if same { "CONTROL-FAIL rehome contract " + name + ": identical declarations compared different\n" } else { "" }
     RehomePairRefused { reason: r } => "CONTROL-FAIL rehome contract " + name + ": " + rehome_refusal_text(r: r) + "\n"
@@ -1218,7 +1162,7 @@ fn rehome_control_record() -> String {
   moved + stale
 }
 
-// THE INHABITANCE CLAIM for the supplied pair verdicts: v2.std.decl_index, on the real corpus, resolves the N7 Int pair to
+// THE INHABITANCE CLAIM for the supplied pair verdicts: the home read, on the real corpus, resolves the N7 Int pair to
 // two declarations of one kind whose shapes differ (GroupCompletion record vs NonNegative | Negative), so the real path
 // refuses it as a signature change -- tidy-ant-251's ruling A.
 // The alias gap closed with #14584 (aliased type declarations read TypeItem), so the kind arm is gone and this control

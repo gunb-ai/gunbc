@@ -9,7 +9,7 @@ import v2.lens.determinism {
 import v2.lens.module_graph { module_declaration_facts_live }
 import std.algebra { list_snoc_item, contains, fold_list, length }
 import v2.std.diagnostic { Diagnostic }
-import v2.std.fn_index { FnArrowDecl, FnArrowParam, callees_from_decl, decl_belongs_to_module, fn_arrow_decl_facts_live }
+import v2.std.fn_index { FnArrowDecl, FnArrowParam, callees_from_decl }
 import std.occurrence_identity { OccurrenceSynthetic }
 import v2.std.node {
   Atom,
@@ -78,14 +78,6 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 data determinism_live_subject_roots: List<String> = []
 
-// File grain: target only affected_set.dag (78 fn-arrow declarations) to
-// keep the determinism transitive walk within the per-claim CPU budget.
-// A directory-grain walk from src/v2/lens traversed callee edges across
-// 25+ modules and was interrupted_before_verdict.
-data determinism_live_subject_files: List<String> = ["src/v2/lens/affected_set.dag"]
-
-data determinism_live_entry_module: String = "v2.lens.affected_set"
-
 data determinism_live_empty_modules: List<String> = []
 
 fn determinism_live_closure_modules() -> List<String> {
@@ -95,86 +87,6 @@ fn determinism_live_closure_modules() -> List<String> {
     cons: fn(acc, fact) { list_snoc_item(xs: acc, item: fact.module) }
   )
 }
-
-// INTRAnode determinism check over the fn-arrow declarations in affected_set.dag.
-// Uses determinism_transitive_holds with empty closure_modules (pool_roots=[]), so no
-// callee edges are followed (decls_matching_callee filters to closure_modules, empty = none).
-// The walk returns only the entry module's own declarations, checking each intra-node for
-// non-deterministic primitives. This is a real check of all 78 declarations but does NOT
-// verify determinism over the call graph — callee-transitive reachability is unverified
-// (see gunbc.rung_drop.determinism_transitive_reachability).
-//
-// THIS WITNESS IS NAMED determinism_live_intra_holds (NOT transitive) because it does not
-// follow callee edges. The previous name (determinism_transitive_live_closure_holds) was
-// retired when corpus_dependency_view deletion removed the declarations that made the
-// transitive walk meaningful within budget — see the rung drop declaration at
-// dag/gunbc/rung_drop/determinism_transitive_reachability.dag.
-//
-// NOTABENE — determinism over the fn-arrow call graph is currently unverified in the
-// required floor. The rung drop declares the bounded population and restoration trigger.
-test fn determinism_live_intra_holds() -> Bool {
-  determinism_transitive_holds(
-    entry_module: determinism_live_entry_module,
-    closure_modules: determinism_live_closure_modules(),
-    decls: fn_arrow_decl_facts_live(
-      pool_roots: determinism_live_subject_roots,
-      pool_files: determinism_live_subject_files
-    )
-  )
-}
-
-// POSITIVE CONTROL: the live subject declarations exist and belong to the entry module.
-// Without this, determinism_transitive_live_closure_holds passing could mean zero declarations
-// were found (vacuously green).
-test fn the_live_subject_is_not_empty() -> Bool {
-  let decls = fn_arrow_decl_facts_live(
-    pool_roots: determinism_live_subject_roots,
-    pool_files: determinism_live_subject_files
-  )
-  length(xs: decls) > 0
-    && any(xs: decls, predicate: fn(d) { decl_belongs_to_module(decl: d, mod_path: determinism_live_entry_module) })
-}
-
-// ── THE SHAPE GAP: CLOSED, AND THE PAIR STAYS ────────────────────────────────────────────────
-//
-// THE TWO ROWS ABOVE ONCE PASSED WITHOUT CARRYING INFORMATION, and the record of why is kept here
-// because it is the useful part. The live judgment COULD NOT FAIL over a fn_arrow_decl_facts_live
-// population: `v1_compiler.coproduct_reflection` `marshal_skeleton` built every fn-arrow body node
-// through `conj_record`, i.e. `TypeNode { connective: Conj }`, while `v2.std.node_query`
-// `node_is_call` matches `ComputationNode { behavior: Transform }` and is false otherwise. So
-// `node_callee_symbol` was Absent at every skeleton node and `v2.lens.determinism` classified every
-// body Deterministic by non-membership. The positive control did not detect this and could not: the
-// population was non-empty and the entry module present, which is the precondition passing while
-// the check itself is blind.
-//
-// THE gunbc.design_argument::guarantee_ladder (no untracked stall) STALL FILED HERE IS RETIRED BY ITS TRIGGER AND BY NOTHING ELSE, AND THE TRIGGER HAS
-// FIRED. It named the CAPABILITY -- the fn-arrow body skeleton represents a call at a shape
-// `node_is_call` accepts -- and gunbc#10282 landed exactly that: `marshal_generic` returns a
-// `ComputationNode { behavior: Transform }` record for an `ExprCall` with a non-empty authored
-// name, whose first positional child is already the callee identity leaf. The seed-side executing
-// evidence that the PRODUCER emits the accepted shape is
-// `marshaled_call_carries_the_transform_call_carrier`, with
-// `marshaled_non_call_stays_a_conj_type_node` as its control, on the required
-// `cargo test -p v1-compiler --lib` lane -- deliberately there and not here, because both rows
-// below construct their nodes by hand and a hand-built node can attest a lens, never a marshal.
-//
-// WHAT IS NOW TRUE. A call in a fn-arrow body skeleton is a call as this lens recognises one, and
-// `v2.std.fn_index.callees_from_decl` reads that call channel across the whole output subtree. The
-// live judgment's green is therefore a statement about the closure rather than about either a
-// representation gap or a depth-one horizon. The nested-body pair below remains the regression
-// control for that subtree read.
-//
-// THE PAIR DOES NOT RETIRE ON THE CLIMB (gunbc.design_argument::guarantee_ladder (dissolution on climb)). The prediction written here when the stall was
-// filed -- that the blind arm would red when the capability landed -- was wrong, and stating why is
-// worth more than deleting it: the blind arm asserts that a `Conj` node carrying a callee atom is
-// NOT a call, which was true before the repair and is true after it. What changed is not this
-// arm's verdict but whether the live substrate can produce the other one. So the pair converts from
-// the stall's control into the permanent regression control: it is what reds if a later marshal
-// change quietly returns calls to a shape this lens cannot see.
-//
-// The callee spelling is `map_keys` because v2.lens.determinism's own header cites it as the
-// order-leaking realization (v1_rt map_keys over im::HashMap on std RandomState), so the atom names
-// a primitive the classifier genuinely refuses rather than an invented one.
 
 fn shape_gap_callee_atom() -> Node {
   Node {

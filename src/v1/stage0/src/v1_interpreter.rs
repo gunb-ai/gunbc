@@ -11817,16 +11817,6 @@ macro_rules! v1_bridge_family_arms {
                 arm "v4_bridge.symbol_lexeme" { "symbol_lexeme" } =>
                     crate::coproduct_reflection::eval_symbol_lexeme($ctx, &$args),
             }
-            family STD_CONCEPT_INDEX_BRIDGE_FNS "v2.std.concept_index"
-                lookup_eval_call_bridge_std_concept_index eval_call_bridge__v2_std_concept_index_arm {
-                arm "v4_bridge.concept_decl_facts_live" { "concept_decl_facts_live" } =>
-                    crate::coproduct_reflection::eval_concept_decl_facts_live($ctx, &$args),
-            }
-            family STD_FN_INDEX_BRIDGE_FNS "v2.std.fn_index"
-                lookup_eval_call_bridge_std_fn_index eval_call_bridge__v2_std_fn_index_arm {
-                arm "v4_bridge.fn_arrow_decl_facts_live" { "fn_arrow_decl_facts_live" } =>
-                    crate::coproduct_reflection::eval_fn_arrow_decl_facts_live($ctx, &$args),
-            }
             // std.host_text chars (operator ruling H4): a HostRealizedSeam reached by DECLARATION, the
             // module literal below, never by the bare spelling -- `is_v4_bridge_family` admits the arm
             // only when the selected declaration's source owner IS std.host_text. Unicode scalar
@@ -11847,11 +11837,6 @@ macro_rules! v1_bridge_family_arms {
                 lookup_eval_call_bridge_std_machine_word eval_call_bridge__std_machine_word_arm {
                 arm "v4_bridge.machine_word_native_operate" { "machine_word_native_operate" } =>
                     eval_machine_word_native_operate(&$args),
-            }
-            family STD_DATA_INDEX_BRIDGE_FNS "v2.std.data_index"
-                lookup_eval_call_bridge_std_data_index eval_call_bridge__v2_std_data_index_arm {
-                arm "v4_bridge.data_init_decl_facts_live" { "data_init_decl_facts_live" } =>
-                    crate::coproduct_reflection::eval_data_init_decl_facts_live($ctx, &$args),
             }
         }
     };
@@ -12001,18 +11986,6 @@ const V2_STD_COLLECTION_MODULE: &str = "std.algebra";
 
 pub fn std_node_reflection_bridge_fn_names() -> &'static [&'static str] {
     STD_NODE_REFLECTION_BRIDGE_FNS
-}
-
-pub fn std_concept_index_bridge_fn_names() -> &'static [&'static str] {
-    STD_CONCEPT_INDEX_BRIDGE_FNS
-}
-
-pub fn std_fn_index_bridge_fn_names() -> &'static [&'static str] {
-    STD_FN_INDEX_BRIDGE_FNS
-}
-
-pub fn std_data_index_bridge_fn_names() -> &'static [&'static str] {
-    STD_DATA_INDEX_BRIDGE_FNS
 }
 
 fn is_v2_std_collection_map_grounded_fn(ctx: &InterpContext, fn_node: &Rc<Node>) -> bool {
@@ -25739,61 +25712,6 @@ macro_rules! v1_builtin_arms {
                     });
                 }
                 Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.concept_decl_facts" { "concept_decl_facts" } => {
-                let pool_roots = expect_str_list($positional.first().copied(), "concept_decl_facts")?;
-                Ok(Some(crate::coproduct_reflection::eval_concept_decl_facts(
-                    $ctx,
-                    &pool_roots,
-                )?))
-            },
-
-            arm "free_call.data_decl_type_facts" { "data_decl_type_facts" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "data_decl_type_facts")?;
-                Ok(Some(crate::coproduct_reflection::eval_data_decl_type_facts(
-                    $ctx,
-                    &pool_roots,
-                )?))
-            },
-
-            arm "free_call.extdeps_subject_ref_facts" { "extdeps_subject_ref_facts" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "extdeps_subject_ref_facts")?;
-                Ok(Some(crate::coproduct_reflection::eval_extdeps_subject_ref_facts(
-                    $ctx,
-                    &pool_roots,
-                )?))
-            },
-
-            arm "free_call.export_signature_facts" { "export_signature_facts" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "export_signature_facts")?;
-                Ok(Some(
-                    crate::coproduct_reflection::eval_export_signature_facts($ctx, &pool_roots)?,
-                ))
-            },
-
-            arm "free_call.decl_facts" { "decl_facts" } => {
-                let pool_roots = expect_str_list($positional.first().copied(), "decl_facts")?;
-                Ok(Some(crate::coproduct_reflection::eval_decl_facts(
-                    $ctx,
-                    &pool_roots,
-                )?))
-            },
-
-            arm "free_call.decl_facts_at" { "decl_facts_at" } => {
-                let pool_roots = expect_str_list($positional.first().copied(), "decl_facts_at")?;
-                let qualified_names =
-                    expect_str_list($positional.get(1).copied(), "decl_facts_at")?;
-                let type_names = expect_str_list($positional.get(2).copied(), "decl_facts_at")?;
-                Ok(Some(crate::coproduct_reflection::eval_decl_facts_at(
-                    $ctx,
-                    &pool_roots,
-                    &qualified_names,
-                    &type_names,
-                )?))
             },
 
             arm "free_call.module_declaration_facts_at" { "module_declaration_facts_at" } => {
