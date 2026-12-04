@@ -398,28 +398,28 @@ fn recorded_target_label(node: &Rc<Node>) -> String {
     match recorded_call_semantics(node).as_deref() {
         None => "not_recorded".to_string(),
         Some(CallSemantics::FunctionValueCallSemantics) => "function_value".to_string(),
-        Some(semantics) => {
-            match crate::v1_std_core::call_semantics_target(Some(semantics.clone())).as_ref() {
-                CallTargetIdentity::SourceDeclarationCall {
-                    owner_module_path,
-                    decl_name,
-                } => format!("source_declaration({owner_module_path}.{decl_name})"),
-                CallTargetIdentity::RuntimePrimitiveCall {
-                    primitive_name,
-                    projected_from,
-                } => match projected_from {
-                    Some(from) => format!(
-                        "runtime_primitive({primitive_name} projected_from {}.{} )",
-                        from.owner_module_path, from.decl_name
-                    ),
-                    None => format!("runtime_primitive({primitive_name})"),
-                },
-                CallTargetIdentity::LocallyBoundCall { name } => {
-                    format!("locally_bound({name})")
-                }
-                CallTargetIdentity::CallableTargetUndetermined => "undetermined".to_string(),
-            }
-        }
+        Some(
+            CallSemantics::PlainCallSemantics { target }
+            | CallSemantics::ResolvedDirectCallSemantics { target, .. }
+            | CallSemantics::LookupCallSemantics { target },
+        ) => match target.as_ref() {
+            CallTargetIdentity::SourceDeclarationCall {
+                owner_module_path,
+                decl_name,
+            } => format!("source_declaration({owner_module_path}.{decl_name})"),
+            CallTargetIdentity::RuntimePrimitiveCall {
+                primitive_name,
+                projected_from,
+            } => match projected_from {
+                Some(from) => format!(
+                    "runtime_primitive({primitive_name} projected_from {}.{})",
+                    from.owner_module_path, from.decl_name
+                ),
+                None => format!("runtime_primitive({primitive_name})"),
+            },
+            CallTargetIdentity::LocallyBoundCall { name } => format!("locally_bound({name})"),
+            CallTargetIdentity::CallableTargetUndetermined => "undetermined".to_string(),
+        },
     }
 }
 
