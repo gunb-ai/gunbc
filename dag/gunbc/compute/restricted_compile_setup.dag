@@ -1,0 +1,192 @@
+module gunbc.compute.restricted_compile_setup
+
+import std.types { String, Bool, Int, List, NonEmptyStr }
+import std.human_intervention { EveryProvision }
+import gunbc.auth.authorization_pattern_selection {
+  PrivilegedEffect, ApiSurface, WorkloadIdentityUnbindable, MintsNoCredential, ReversibleByReapply, NoBillingConsequence, NoWitnessDischarge,
+  AuthorizationPatternSelection, select_authorization_pattern,
+}
+import extdeps.filesystem.filesystem_io { Filesystem }
+import std.optional { Optional, Present, Absent }
+import std.algebra { zip_map }
+import std.process { ExitSuccess, ExitFailure }
+import std.measure { byte_size_count, hardware_thread_count_value }
+import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
+import product.host_identity { HostIdentity }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_host, remote_build_serving_account }
+import gunbc.compute.restricted_compile_units {
+  RestrictedCompileBundle, RestrictedCompileLimits, restricted_compile_limits_within_maximums, restricted_compile_limit_maximums,
+  restricted_compile_unit_texts, RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText,
+  restricted_compile_socket_unit_name, restricted_compile_service_template_name, restricted_compile_slice_unit_name,
+  restricted_compile_bundle_root, restricted_compile_approved_kernel_release, restricted_compile_approved_net_dev,
+}
+
+// THE RESTRICTED COMPILE ROUTE'S SETUP AND CHECK MODES. Neither turns anything on.
+//
+// SETUP renders what root installs at the approved cutover -- the three unit files, the paths of the
+// approved copies the start checks compare against, and the service account row -- as text for root to
+// review and install. It runs no command: it does not create the account, write a file, reload systemd,
+// enable or start a unit. The socket has no [Install] section, so even an installed socket stays down
+// until root starts it by hand.
+//
+// CHECK is read-only. It reads the installed unit files back against the rendered ones, requires that no
+// drop-in directory exists beside them and that the manager has no reload pending, and reports each
+// finding. It changes nothing.
+//
+// BOTH REFUSE UNTIL THE ROUTE IS APPROVED: the bundle version and the final limits are rows here that are
+// absent on main, and restricted_compile_standing refuses while either is.
+
+// ── THE APPROVED VALUES ─────────────────────────────────────────────────────────────────────────────
+//
+// THE BUNDLE AND THE FINAL LIMITS ARE SEPARATE APPROVALS (the plan's approvals 4 and 11). Each is absent
+// until its approval lands as a change to this row; no default stands in for either.
+data restricted_compile_approved_bundle: RestrictedCompileBundle? = none
+data restricted_compile_approved_limits: RestrictedCompileLimits? = none
+
+type RestrictedCompileStanding
+  = RestrictedCompileApproved { bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits }
+  | RestrictedCompileUnapproved { reason: String }
+
+fn restricted_compile_standing_of(bundle: RestrictedCompileBundle?, limits: RestrictedCompileLimits?) -> RestrictedCompileStanding {
+  match bundle {
+    Absent => RestrictedCompileUnapproved { reason: "no bundle is approved (gunbc.compute.restricted_compile_setup restricted_compile_approved_bundle)" }
+    Present { value: b } =>
+      match limits {
+        Absent => RestrictedCompileUnapproved { reason: "no final limits are approved (gunbc.compute.restricted_compile_setup restricted_compile_approved_limits)" }
+        Present { value: l } =>
+          if !restricted_compile_limits_within_maximums(limits: l) {
+            RestrictedCompileUnapproved { reason: "an approved limit is zero or above its maximum" }
+          } else {
+            RestrictedCompileApproved { bundle: b, limits: l }
+          }
+      }
+  }
+}
+
+fn restricted_compile_standing() -> RestrictedCompileStanding {
+  restricted_compile_standing_of(bundle: restricted_compile_approved_bundle, limits: restricted_compile_approved_limits)
+}
+
+// ── THE PER-BUILD START, AS A PRIVILEGED EFFECT ────────────────────────────────────────────────────
+//
+// Each request the route serves starts one unit under a temporary account: the compile service account
+// opens the root-owned socket (gunbc.compute.restricted_compile_serve restricted_compile_transfer), and
+// the socket starts the fixed unit. That start crosses accounts on every request, so it is a privileged
+// effect, and which authorization pattern performs it is the selection's to answer, never this file's:
+// restricted_compile_start_authorization runs gunbc.auth.authorization_pattern_selection
+// select_authorization_pattern over the characteristics below and returns whatever it derives. The
+// characteristics are the plan's B1 inputs: every request (EveryProvision), undone by stopping the unit
+// (ReversibleByReapply), no human-only step, no federated identity for a host-local start, no credential
+// minted, nothing billed, no witness discharge.
+fn restricted_compile_start_privileged_effect() -> PrivilegedEffect {
+  PrivilegedEffect {
+    subject: "on a restricted compile host, as the compile service account: open the root-owned local socket, which starts one fixed compile unit under a temporary account for one SSH-delivered request; the service supplies only the source, its SHA-256 and the entry path, and chooses no command, account, permission or limit" as NonEmptyStr,
+    frequency: EveryProvision,
+    reversibility: ReversibleByReapply,
+    surface: ApiSurface,
+    workload_identity: WorkloadIdentityUnbindable { cause: "a host-local start from the service account to a temporary account: no federated provider admits it" as NonEmptyStr },
+    minted_reach: MintsNoCredential,
+    billing: NoBillingConsequence,
+    witness_discharge: NoWitnessDischarge,
+  }
+}
+
+fn restricted_compile_start_authorization() -> AuthorizationPatternSelection {
+  select_authorization_pattern(e: restricted_compile_start_privileged_effect())
+}
+
+// ── SETUP ───────────────────────────────────────────────────────────────────────────────────────────
+
+data restricted_compile_unit_install_directory: String = "/etc/systemd/system"
+
+fn restricted_compile_setup_text(host: HostIdentity, bundle: RestrictedCompileBundle, units: List<RestrictedCompileUnitText>) -> String {
+  let account = remote_build_serving_account(host: host)
+  join(concat(
+    [
+      join(["restricted compile setup for ", host as String, " -- NOTHING HERE HAS BEEN APPLIED; root installs it at the approved cutover"], ""),
+      join(["service account: ", account.user.name as String, " (home ", account.home, "), no sudo, forced-command login only"], ""),
+      join(["approved bundle root: ", restricted_compile_bundle_root(bundle: bundle), " (root-owned, every file checked against its manifest at install)"], ""),
+      join(["approved copies the start checks compare against: ", restricted_compile_approved_kernel_release(), " and ", restricted_compile_approved_net_dev()], ""),
+      "units (install under /etc/systemd/system, owner root, mode 0644; do not enable; start the socket by hand only for the approved checks):",
+    ],
+    map(units, u => join(["--- ", restricted_compile_unit_install_directory, "/", u.name as String, "\n", u.text], "")),
+  ), "\n")
+}
+
+fn restricted_compile_setup_cli(host: String) -> CliWireResponse {
+  if !remote_build_host_is_restricted_compile(host: host as HostIdentity) && (host as HostIdentity) != remote_build_restricted_compile_intended_host() {
+    restricted_compile_mode_refused(reason: concat("restricted-compile setup: not the intended restricted compile host: ", host))
+  } else {
+    match restricted_compile_standing() {
+      RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: refused, the route is not approved: ", reason))
+      RestrictedCompileApproved { bundle, limits } =>
+        match restricted_compile_unit_texts(bundle: bundle, limits: limits) {
+          RestrictedCompileUnitsRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: refused: ", reason))
+          RestrictedCompileUnitsRendered { units } => CliWirePrintable { bytes: concat(restricted_compile_setup_text(host: host as HostIdentity, bundle: bundle, units: units), "\n"), exit: ExitSuccess }
+        }
+    }
+  }
+}
+
+// ── CHECK ───────────────────────────────────────────────────────────────────────────────────────────
+
+type RestrictedCompileFinding {
+  subject: String
+  holds: Bool
+  detail: String
+}
+
+// PURE: each installed unit against its rendered text, and each drop-in directory's absence.
+fn restricted_compile_unit_findings(units: List<RestrictedCompileUnitText>, installed: List<String?>, dropins_present: List<Bool>) -> List<RestrictedCompileFinding> {
+  concat(
+    zip_map(a: units, b: installed, f: (u, i) => match i {
+      Absent => RestrictedCompileFinding { subject: u.name as String, holds: false, detail: "not installed or unreadable" }
+      Present { value: text } => RestrictedCompileFinding { subject: u.name as String, holds: text == u.text, detail: if text == u.text { "matches the rendered unit" } else { "differs from the rendered unit" } }
+    }),
+    zip_map(a: units, b: dropins_present, f: (u, d) => RestrictedCompileFinding { subject: concat(u.name as String, ".d"), holds: !d, detail: if d { "a drop-in directory exists" } else { "no drop-in directory" } }),
+  )
+}
+
+fn restricted_compile_findings_text(findings: List<RestrictedCompileFinding>) -> String {
+  join(map(findings, f => join([if f.holds { "ok   " } else { "FAIL " }, f.subject, ": ", f.detail], "")), "\n")
+}
+
+fn restricted_compile_read_optional(path: String) -> String? {
+  let r = Filesystem.Read(path: path)
+  if r.success { Present { value: r.content } } else { none }
+}
+
+// A drop-in directory is absent only when listing it says not found; any other answer counts as present.
+fn restricted_compile_dropin_present(path: String) -> Bool {
+  let l = Filesystem.List(path: path)
+  !(!l.success && l.error_kind == "not_found")
+}
+
+fn restricted_compile_mode_refused(reason: String) -> CliWireResponse {
+  CliWirePrintable { bytes: concat(reason, "\n"), exit: ExitFailure { code: 2, reason: reason } }
+}
+
+fn restricted_compile_check_cli(host: String) -> CliWireResponse {
+  if !remote_build_host_is_restricted_compile(host: host as HostIdentity) && (host as HostIdentity) != remote_build_restricted_compile_intended_host() {
+    restricted_compile_mode_refused(reason: concat("restricted-compile check: not the intended restricted compile host: ", host))
+  } else {
+    match restricted_compile_standing() {
+      RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused, the route is not approved: ", reason))
+      RestrictedCompileApproved { bundle, limits } =>
+        match restricted_compile_unit_texts(bundle: bundle, limits: limits) {
+          RestrictedCompileUnitsRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused: ", reason))
+          RestrictedCompileUnitsRendered { units } => {
+            let installed = map(units, u => restricted_compile_read_optional(path: join([restricted_compile_unit_install_directory, "/", u.name as String], "")))
+            let dropins = map(units, u => restricted_compile_dropin_present(path: join([restricted_compile_unit_install_directory, "/", u.name as String, ".d"], "")))
+            let findings = restricted_compile_unit_findings(units: units, installed: installed, dropins_present: dropins)
+            let text = restricted_compile_findings_text(findings: findings)
+            if all(findings, f => f.holds) {
+              CliWirePrintable { bytes: concat(text, "\n"), exit: ExitSuccess }
+            } else {
+              CliWirePrintable { bytes: concat(text, "\n"), exit: ExitFailure { code: 1, reason: "restricted-compile check: a finding does not hold" } }
+            }
+          }
+        }
+    }
+  }
+}

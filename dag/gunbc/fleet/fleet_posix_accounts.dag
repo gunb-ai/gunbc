@@ -348,6 +348,35 @@ data fleet_posix_kvm_group: FleetPosixGroup = FleetPosixGroup {
 data fleet_posix_remote_build_supplementary_groups: List<FleetPosixGroup> = [fleet_posix_compute_ledger_group, fleet_posix_kvm_group]
 
 
+// THE RESTRICTED COMPILE ACCOUNT: the identity the remote-build key's forced command runs as on a host
+// that serves only the restricted compile route (gunbc.compute.remote_build_hosts
+// remote_build_restricted_compile_hosts). It is a NEW account rather than the remote-build account above,
+// because the restricted route's start rule (gunbc.design_ruling
+// restricted_compile_start_rule_operator_approved_2026_12_01) is stated over an account that never held
+// the old account's files, toolchain, checkout or kvm membership: on such a host the old account's login
+// is disabled at cutover and nothing it could read carries over. Like the remote-build account it holds
+// no root-equivalent group and no sudoers line, and its shell is a real shell because sshd runs a forced
+// command through the login shell (extdeps.access.posix posix_shell_permits_command_execution).
+//
+// IDS: 1007 is not declared by any row in this module. It is unobserved on the host it is meant for, and
+// a host whose id is taken refuses at the principal check rather than serving as whoever holds it
+// (gunbc.compute.remote_build_serve_principal remote_build_serve_principal_account_of).
+data fleet_posix_restricted_compile_user: PosixUser = PosixUser {
+  name: "gunbc-compile",
+  uid: 1007,
+  gid: 1007,
+  shell: LoginShellObserved { path: "/bin/bash" },
+}
+
+fn fleet_posix_restricted_compile_home() -> String {
+  join(["/home/", fleet_posix_restricted_compile_user.name as String], "")
+}
+
+// The restricted compile account's supplementary groups, closed: the ledger group only. It runs no microVM,
+// so it is NOT in kvm, and it reaches no other shared directory. It may open the build socket because the
+// socket unit names it as SocketUser (gunbc.compute.restricted_compile_units), not through a group.
+data fleet_posix_restricted_compile_supplementary_groups: List<FleetPosixGroup> = [fleet_posix_compute_ledger_group]
+
 data fleet_posix_srv3_host_administrator_user: PosixUser = PosixUser {
   name: "ubuntu",
   uid: 1000,
