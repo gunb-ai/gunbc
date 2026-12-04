@@ -52,6 +52,8 @@ fn latest_witness_row() -> NativeRouteReading {
 
 // A complete row used only as a never-returned default: `latest_witness_row` returns it if the log were
 // empty, which the first test refuses outright. It exists so no test has to handle absence by assumption.
+// Its tree_class is PrHeadNotOnMain on purpose: a row that has never measured anything is certainly not a
+// main-line reading, and it must not be able to become the standing if it ever reached a consumer.
 fn reading_zero() -> NativeRouteReading {
   NativeRouteReading {
     seq: 0,
@@ -62,6 +64,7 @@ fn reading_zero() -> NativeRouteReading {
     tested_head: "0000000000000000000000000000000000000000",
     tested_tree: "0000000000000000000000000000000000000000",
     base: "0000000000000000000000000000000000000000",
+    tree_class: PrHeadNotOnMain,
     seed_binary_sha256: not_recorded as SeedBinarySha256,
     seed_build_slice_identity: not_recorded as SeedBuildSliceIdentity,
     emitted_closure_identity: not_recorded as EmittedClosureIdentity,
@@ -89,6 +92,7 @@ fn with_basis(r: NativeRouteReading, basis: ReadingBasis) -> NativeRouteReading 
     tested_head: r.tested_head,
     tested_tree: r.tested_tree,
     base: r.base,
+    tree_class: r.tree_class,
     seed_binary_sha256: r.seed_binary_sha256,
     seed_build_slice_identity: r.seed_build_slice_identity,
     emitted_closure_identity: r.emitted_closure_identity,
@@ -117,6 +121,7 @@ fn with_driver_rows_sha(r: NativeRouteReading, digest: ArtifactSha256) -> Native
     tested_head: changed.tested_head,
     tested_tree: changed.tested_tree,
     base: changed.base,
+    tree_class: changed.tree_class,
     seed_binary_sha256: changed.seed_binary_sha256,
     seed_build_slice_identity: changed.seed_build_slice_identity,
     emitted_closure_identity: changed.emitted_closure_identity,
@@ -145,6 +150,7 @@ fn with_slice(r: NativeRouteReading, slice: SeedBuildSliceIdentity) -> NativeRou
     tested_head: changed.tested_head,
     tested_tree: changed.tested_tree,
     base: changed.base,
+    tree_class: changed.tree_class,
     seed_binary_sha256: changed.seed_binary_sha256,
     seed_build_slice_identity: slice,
     emitted_closure_identity: changed.emitted_closure_identity,
@@ -173,6 +179,7 @@ fn with_identities(r: NativeRouteReading, rows: List<IdentityStanding>) -> Nativ
     tested_head: changed.tested_head,
     tested_tree: changed.tested_tree,
     base: changed.base,
+    tree_class: changed.tree_class,
     seed_binary_sha256: changed.seed_binary_sha256,
     seed_build_slice_identity: changed.seed_build_slice_identity,
     emitted_closure_identity: changed.emitted_closure_identity,
