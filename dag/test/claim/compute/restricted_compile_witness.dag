@@ -2,7 +2,7 @@ module test.claim.compute.restricted_compile_witness
 
 import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.optional { Present, Absent }
-import std.algebra { string_contains, skip }
+import std.algebra { string_contains, skip, take_prefix }
 import std.bytes { utf8_encode_bytes }
 import std.measure { byte_size, byte_size_count, hardware_thread_count, hardware_thread_count_value }
 import std.content_hash { Sha256Digest, sha256_hex_digest, content_hash_of_value }
@@ -20,14 +20,21 @@ import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts,
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle, RestrictedCompileLimits, restricted_compile_limit_maximums, restricted_compile_limits_within_maximums,
   restricted_compile_unit_texts, RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText,
-  restricted_compile_command_line, restricted_compile_check_commands, restricted_compile_service_template_name, restricted_compile_socket_unit_name,
+  restricted_compile_command_line, restricted_compile_service_template_name, restricted_compile_socket_unit_name,
+  restricted_compile_standing, RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_standing_of,
+  restricted_compile_start_step_names, restricted_compile_empty_root, restricted_compile_tree_receipt_member, restricted_compile_approved_net_dev,
 }
 import gunbc.compute.restricted_compile_source {
   restricted_compile_tree_admission, RestrictedCompileTreeAdmitted, RestrictedCompileTreeRefused,
   restricted_compile_archive_check, RestrictedCompileArchiveMatches, RestrictedCompileArchiveMismatch,
+  restricted_compile_archive_members,
+  RestrictedCompileSourceFile,
 }
 import gunbc.compute.restricted_compile_serve {
-  restricted_compile_answer_reading, RestrictedCompileAnswered, RestrictedCompileNoResult, restricted_compile_answer_succeeded,
+  restricted_compile_answer_reading, RestrictedCompileAnswered, RestrictedCompileStartRefused, RestrictedCompileNoResult, restricted_compile_answer_succeeded,
+  restricted_compile_declared_files, restricted_compile_checkout_steps, restricted_compile_checkout_order_admitted, CheckoutMakeSourceDirectory, CheckoutGitStep,
+  RestrictedCompileDiskReading, restricted_compile_disk_admission, RestrictedCompileDiskAdmitted, RestrictedCompileDiskBelowFloor, RestrictedCompileDiskUnread,
+  restricted_compile_failed_answer_text, restricted_compile_start_refusal_text,
   restricted_compile_consumption_expectation,
   restricted_compile_build_end_decide, RestrictedCompileBuildOver, RestrictedCompileBuildUnconfirmed,
   restricted_compile_serving_program, RestrictedCompileServingProgramRead, RestrictedCompileServingProgramUnread,
@@ -40,9 +47,17 @@ import gunbc.compute.remote_build {
 }
 import gunbc.compute.remote_build_wire { remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedShapeRefused, remote_build_raw_payload_words }
 import gunbc.compute.restricted_compile_setup {
-  restricted_compile_standing, RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_standing_of,
   restricted_compile_start_privileged_effect, restricted_compile_start_authorization,
+  restricted_compile_setup_plan, restricted_compile_setup_plan_of, RestrictedCompileSetupPlanned, RestrictedCompileSetupUnplannable, RestrictedCompileSetupStep,
+  restricted_compile_setup_step_line, restricted_compile_group_line_holds, restricted_compile_group_line_has_member, restricted_compile_passwd_line_holds,
+  restricted_compile_reload_findings, restricted_compile_systemd_finding, RestrictedCompileFinding, restricted_compile_reload_subject,
 }
+import gunbc.compute.remote_build_hosts { RemoteBuildServingAccount }
+import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_restricted_compile_user, fleet_posix_restricted_compile_home, fleet_posix_restricted_compile_supplementary_groups }
+import gunbc.live_deploy.emit { user_work_slice_unit_file_for_host_ceiling }
+import gunbc.host.host_disk_observation { DiskObserved, DiskObservationRefused }
+import extdeps.access.posix { PosixUser, LoginShellUnobserved }
 import gunbc.auth.authorization_pattern_selection {
   PrivilegedEffect, select_authorization_pattern, AuthorizationPatternSelection, PatternSelected, ManualStepRequired, NoAdmissiblePattern,
   PatternSelectionNeedsEvidence, PatternSelectionNeedsPolicy, PatternSelectionRefused, OperatorApprovedCapability,
@@ -80,7 +95,7 @@ test fn the_restricted_route_is_off_until_the_cutover() -> Bool {
 
 test fn approval_needs_the_bundle_and_limits_within_maximums() -> Bool {
   let max = restricted_compile_limit_maximums()
-  let over = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks + 1, command_seconds: max.command_seconds, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes }
+  let over = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks + 1, command_seconds: max.command_seconds, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: max.free_disk_floor }
   (match restricted_compile_standing_of(bundle: Present { value: w_bundle }, limits: Present { value: max }) { RestrictedCompileApproved { bundle: _, limits: _ } => true  _ => false })
     && (match restricted_compile_standing_of(bundle: Absent, limits: Present { value: max }) { RestrictedCompileUnapproved { reason: _ } => true  _ => false })
     && (match restricted_compile_standing_of(bundle: Present { value: w_bundle }, limits: Absent) { RestrictedCompileUnapproved { reason: _ } => true  _ => false })
@@ -163,9 +178,9 @@ test fn the_clients_own_compile_request_is_the_admitted_shape() -> Bool {
 
 data w_sandbox_lines: List<String> = [
   "Type=oneshot", "DynamicUser=yes", "PrivateNetwork=yes", "RestrictAddressFamilies=none", "SystemCallArchitectures=native",
-  "SystemCallFilter=~io_uring_setup io_uring_enter io_uring_register", "TemporaryFileSystem=/:ro",
+  "SystemCallFilter=~io_uring_setup io_uring_enter io_uring_register", "RootDirectory=/opt/gunbc-compile/root",
   "BindReadOnlyPaths=/usr", "BindReadOnlyPaths=/lib", "MountAPIVFS=yes",
-  "PrivateDevices=yes", "InaccessiblePaths=/dev/shm", "PrivateIPC=yes", "ProtectProc=invisible", "RestrictNamespaces=yes",
+  "PrivateDevices=yes", "TemporaryFileSystem=/dev/shm:ro", "PrivateIPC=yes", "ProtectProc=invisible", "RestrictNamespaces=yes",
   "CapabilityBoundingSet=", "ProtectKernelTunables=yes", "ProtectControlGroups=yes", "LimitCORE=0", "StandardInput=socket",
   "KillMode=control-group", "Slice=gunbcbuild.slice", "MemorySwapMax=0", "CollectMode=inactive-or-failed",
 ]
@@ -182,6 +197,38 @@ test fn w_sandbox_settings_all_rendered() -> Bool {
     && all(w_sandbox_lines, l => w_has_line(text: service, line: l))
     && w_has_line(text: socket, line: "Accept=yes") && w_has_line(text: socket, line: "MaxConnections=1") && w_has_line(text: socket, line: "SocketMode=0600")
     && !string_contains(s: socket, pattern: "[Install]") && !string_contains(s: service, pattern: "[Install]")
+    // The empty root is the one the setup creates, and /dev/shm follows the private /dev.
+    && w_has_line(text: service, line: concat("RootDirectory=", restricted_compile_empty_root()))
+    && match split(s: service, delimiter: "\nPrivateDevices=yes\n") |> skip(n: 1) |> first { Present { value: after } => starts_with(s: after, prefix: "TemporaryFileSystem=/dev/shm:ro\n")  Absent => false }
+    // RED: the earlier root and /dev/shm settings are gone, not kept beside the new ones.
+    && !w_has_line(text: service, line: "TemporaryFileSystem=/:ro") && !string_contains(s: service, pattern: "InaccessiblePaths=")
+}
+
+// THE COMPILER IS NAMED BY ITS REAL PATH, the workspace root is the unpacked tree, and the byte comparison
+// is a plain cmp. RED: the alternatives link, a cmp with -s (which answers from the sizes /proc reports as
+// zero), and a build environment with no workspace root.
+test fn the_build_environment_names_real_programs_and_the_workspace() -> Bool {
+  let service = w_unit_text(units: w_units(limits: restricted_compile_limit_maximums()), name: restricted_compile_service_template_name)
+  w_has_line(text: service, line: "Environment=CC=/usr/bin/gcc")
+    && w_has_line(text: service, line: "Environment=CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=/usr/bin/gcc")
+    && w_has_line(text: service, line: "Environment=GUNBC_WORKSPACE_ROOT=/tmp")
+    && w_has_line(text: service, line: concat("ExecStartPre=/usr/bin/cmp /proc/net/dev ", restricted_compile_approved_net_dev()))
+    && !string_contains(s: service, pattern: "/usr/bin/cc\n") && !string_contains(s: service, pattern: "/usr/bin/cmp -s")
+}
+
+// EVERY STEP BEFORE THE BUILD IS LABELLED, IN ORDER: each check and the unpack is preceded by its own label
+// line, so the answer names the step that stopped a start. RED: a check with no label before it.
+test fn every_start_step_is_labelled_before_it_runs() -> Bool {
+  let max = restricted_compile_limit_maximums()
+  let service = w_unit_text(units: w_units(limits: max), name: restricted_compile_service_template_name)
+  let names = restricted_compile_start_step_names(limits: max)
+  let lines = split(s: service, delimiter: "\n")
+  count(names) > 1
+    && all(names, n => any(lines, l => l == join(["ExecStartPre=/usr/bin/echo start-step ", n], "")) || any(lines, l => l == join(["ExecStart=/usr/bin/echo start-step ", n], "")))
+    && string_contains(s: service, pattern: "ExecStartPre=/usr/bin/echo start-step no-home\nExecStartPre=/usr/bin/test ! -e /home\n")
+    && string_contains(s: service, pattern: "ExecStart=/usr/bin/echo start-step unpack\nExecStart=/usr/bin/tar")
+    && string_contains(s: service, pattern: "ExecStartPre=/usr/bin/echo start-step shm-not-writable\nExecStartPre=/usr/bin/test ! -w /dev/shm\n")
+    && !string_contains(s: service, pattern: "ExecStartPre=/usr/bin/test ! -e /dev/shm")
 }
 
 // RED: a command word systemd would reinterpret refuses to render rather than being quoted.
@@ -194,7 +241,7 @@ test fn a_command_word_systemd_would_reinterpret_refuses() -> Bool {
 
 test fn w_unit_start_checks_read_slice_limits() -> Bool {
   let max = restricted_compile_limit_maximums()
-  let lower = RestrictedCompileLimits { memory: byte_size(count: 1073741824), cpu: max.cpu, tasks: 100, command_seconds: max.command_seconds, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes }
+  let lower = RestrictedCompileLimits { memory: byte_size(count: 1073741824), cpu: max.cpu, tasks: 100, command_seconds: max.command_seconds, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: max.free_disk_floor }
   let service = w_unit_text(units: w_units(limits: lower), name: restricted_compile_service_template_name)
   let around_unpack = split(s: service, delimiter: "\nExecStart=/usr/bin/tar")
   let before = match around_unpack |> first { Present { value: b } => b  Absent => "" }
@@ -209,13 +256,37 @@ test fn w_unit_start_checks_read_slice_limits() -> Bool {
 
 test fn w_limits_above_maximum_refuse() -> Bool {
   let max = restricted_compile_limit_maximums()
-  let more_memory = RestrictedCompileLimits { memory: byte_size(count: byte_size_count(b: max.memory) + 1), cpu: max.cpu, tasks: max.tasks, command_seconds: max.command_seconds, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes }
-  let no_time = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks, command_seconds: 0, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes }
+  let more_memory = RestrictedCompileLimits { memory: byte_size(count: byte_size_count(b: max.memory) + 1), cpu: max.cpu, tasks: max.tasks, command_seconds: max.command_seconds, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: max.free_disk_floor }
+  let no_time = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks, command_seconds: 0, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: max.free_disk_floor }
   restricted_compile_limits_within_maximums(limits: max)
     && max.command_seconds == 2320 && max.stop_seconds == 90 && hardware_thread_count_value(t: max.cpu) == 72
     && !restricted_compile_limits_within_maximums(limits: more_memory)
     && !restricted_compile_limits_within_maximums(limits: no_time)
     && match restricted_compile_unit_texts(bundle: w_bundle, limits: more_memory) { RestrictedCompileUnitsRefused { reason: _ } => true  RestrictedCompileUnitsRendered { units: _ } => false }
+}
+
+// THE FREE-DISK FLOOR MAY ONLY BE RAISED: a floor above the least is admitted, and one byte below it refuses.
+test fn the_free_disk_floor_may_only_be_raised() -> Bool {
+  let max = restricted_compile_limit_maximums()
+  let raised = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks, command_seconds: max.command_seconds, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: byte_size(count: byte_size_count(b: max.free_disk_floor) + 1) }
+  let lowered = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks, command_seconds: max.command_seconds, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: byte_size(count: byte_size_count(b: max.free_disk_floor) - 1) }
+  restricted_compile_limits_within_maximums(limits: raised)
+    && !restricted_compile_limits_within_maximums(limits: lowered)
+    && match restricted_compile_standing_of(bundle: Present { value: w_bundle }, limits: Present { value: lowered }) { RestrictedCompileUnapproved { reason: _ } => true  RestrictedCompileApproved { bundle: _, limits: _ } => false }
+}
+
+// THE DISK ADMISSION: every file system a build writes to must have the floor free. RED: one below the
+// floor, one whose read was refused, and no reading at all.
+fn w_disk(path: String, free: Int) -> RestrictedCompileDiskReading {
+  RestrictedCompileDiskReading { path: path, observation: DiskObserved { free_bytes: byte_size(count: free), observed_on: path as NonEmptyStr } }
+}
+
+test fn a_build_is_admitted_only_above_the_free_disk_floor() -> Bool {
+  let floor = byte_size(count: 1000)
+  (match restricted_compile_disk_admission(readings: [w_disk(path: "/a", free: 1000), w_disk(path: "/tmp", free: 5000)], floor: floor) { RestrictedCompileDiskAdmitted => true  _ => false })
+    && (match restricted_compile_disk_admission(readings: [w_disk(path: "/a", free: 5000), w_disk(path: "/tmp", free: 999)], floor: floor) { RestrictedCompileDiskBelowFloor { path, available: _ } => path == "/tmp"  _ => false })
+    && (match restricted_compile_disk_admission(readings: [w_disk(path: "/a", free: 5000), RestrictedCompileDiskReading { path: "/var/tmp", observation: DiskObservationRefused { detail: "df exited 1" } }], floor: floor) { RestrictedCompileDiskUnread { path, reason: _ } => path == "/var/tmp"  _ => false })
+    && (match restricted_compile_disk_admission(readings: [], floor: floor) { RestrictedCompileDiskUnread { path: _, reason: _ } => true  _ => false })
 }
 
 // ── THE SOURCE ──────────────────────────────────────────────────────────────────────────────────────
@@ -279,6 +350,42 @@ test fn the_archive_readback_must_be_the_keyed_list() -> Bool {
     && (match restricted_compile_archive_check(listing: join([line(name: "dag/x.dag"), line(name: "Cargo.lock")], "\n"), members: members) { RestrictedCompileArchiveMismatch { reason: _ } => true  _ => false })
 }
 
+// THE TREE RECEIPT IS THE SERVICE'S MEMBER: it is archived after the submitted files, and a submitted path
+// that names it refuses. CONTROL: the same row under another name is admitted.
+test fn the_tree_receipt_is_the_services_own_member() -> Bool {
+  let receipt = restricted_compile_tree_receipt_member()
+  let members = restricted_compile_archive_members(files: [])
+  (match members |> skip(n: count(members) - 1) |> first { Present { value: m } => m == receipt  Absent => false })
+    && w_admitted_count(listing: concat(w_row(mode: "100644", kind: "blob", oid: w_blob, path: receipt), w_good_tree())) == -1
+    && w_admitted_count(listing: concat(w_row(mode: "100644", kind: "blob", oid: w_blob, path: concat(receipt, "-other")), w_good_tree())) == 3
+}
+
+// ONLY THE DECLARED SOURCE IS KEYED AND ARCHIVED: repository metadata outside the declared composition is
+// dropped after admission, and the declared files are kept. RED: .gitattributes does not survive.
+test fn only_the_declared_source_is_keyed() -> Bool {
+  match w_oid() {
+    Absent => false
+    Present { value: oid } => {
+      let kept = restricted_compile_declared_files(files: [
+        RestrictedCompileSourceFile { path: ".gitattributes", oid: oid },
+        RestrictedCompileSourceFile { path: "Cargo.lock", oid: oid },
+        RestrictedCompileSourceFile { path: "dag/x.dag", oid: oid },
+      ])
+      count(kept) == 2 && !any(kept, f => f.path as String == ".gitattributes") && any(kept, f => f.path as String == "dag/x.dag")
+    }
+  }
+}
+
+// THE CHECKOUT MAKES ITS DIRECTORY BEFORE ANY GIT STEP NAMES IT AS THE WORK TREE. RED: the same steps with
+// the directory step moved after a git step, and with it missing.
+test fn the_checkout_makes_its_directory_first() -> Bool {
+  let steps = restricted_compile_checkout_steps(src: "/s/src", commit_hex: w_blob)
+  let moved = concat(steps |> skip(n: 1), [CheckoutMakeSourceDirectory])
+  restricted_compile_checkout_order_admitted(steps: steps)
+    && !restricted_compile_checkout_order_admitted(steps: moved)
+    && !restricted_compile_checkout_order_admitted(steps: steps |> skip(n: 1))
+}
+
 // ── THE ANSWER ──────────────────────────────────────────────────────────────────────────────────────
 
 data w_invocation: String = "0123456789abcdef0123456789abcdef"
@@ -290,19 +397,55 @@ fn w_answer(text: String) -> Bool {
 fn w_no_result(text: String, size: Int) -> Bool {
   match restricted_compile_answer_reading(text: text, size_bytes: size, limits: restricted_compile_limit_maximums()) {
     RestrictedCompileNoResult { reason: _ } => true
+    RestrictedCompileStartRefused { step: _, detail: _ } => false
     RestrictedCompileAnswered { invocation: _, body: _, service_result: _, exit_code: _, exit_status: _ } => false
   }
 }
 
+fn w_labels(n: Int) -> List<String> {
+  map(take_prefix(restricted_compile_start_step_names(limits: restricted_compile_limit_maximums()), n), name => concat("start-step ", name))
+}
+
+fn w_all_labels() -> List<String> {
+  w_labels(n: count(restricted_compile_start_step_names(limits: restricted_compile_limit_maximums())))
+}
+
 test fn w_answer_requires_both_markers() -> Bool {
-  let good = join([w_invocation, "compiled: 1 files emitted", "success", "exited", "0", ""], "\n")
-  let failed = join([w_invocation, "error", "exit-code", "exited", "101", ""], "\n")
+  let good = join(concat(w_all_labels(), [w_invocation, "compiled: 1 files emitted", "success", "exited", "0", ""]), "\n")
+  let failed = join(concat(w_all_labels(), [w_invocation, "error", "exit-code", "exited", "101", ""]), "\n")
   w_answer(text: good)
     && !w_answer(text: failed) && !w_no_result(text: failed, size: string_length(s: failed))
     // RED: no start marker, a cut-off end, an answer at the output bound
     && w_no_result(text: join(["compiled", "success", "exited", "0", ""], "\n"), size: 30)
     && w_no_result(text: join([w_invocation, "compiled", "success", "exited", "0"], "\n"), size: 60)
     && w_no_result(text: good, size: restricted_compile_limit_maximums().output_bytes)
+}
+
+// A START STEP THAT STOPS THE UNIT IS NAMED: the answer's last label is the step that failed, and what it
+// printed is the detail. RED: labels out of the unit's order, and a build that started with a label missing.
+test fn a_failed_start_step_reaches_the_client_named() -> Bool {
+  let max = restricted_compile_limit_maximums()
+  let names = restricted_compile_start_step_names(limits: max)
+  let third = match names |> skip(n: 2) |> first { Present { value: n } => n  Absent => "" }
+  let refused = join(concat(w_labels(n: 3), ["/proc/net/dev differs", "exit-code", ""]), "\n")
+  let shuffled = join(concat(concat(w_labels(n: 1), ["start-step unpack"]), ["exit-code", ""]), "\n")
+  let skipped = join(concat(w_all_labels() |> skip(n: 1), [w_invocation, "compiled", "success", "exited", "0", ""]), "\n")
+  (match restricted_compile_answer_reading(text: refused, size_bytes: string_length(s: refused), limits: max) {
+    RestrictedCompileStartRefused { step, detail } => step == third && third != "" && string_contains(s: detail, pattern: "/proc/net/dev differs")
+    _ => false
+  })
+    && !restricted_compile_answer_succeeded(a: restricted_compile_answer_reading(text: refused, size_bytes: string_length(s: refused), limits: max))
+    && string_contains(s: restricted_compile_start_refusal_text(step: third, detail: "x"), pattern: third)
+    && w_no_result(text: shuffled, size: string_length(s: shuffled))
+    && w_no_result(text: skipped, size: string_length(s: skipped))
+}
+
+// A FAILED BUILD'S OUTPUT IS IN THE ANSWER, after the document, since its private directory is gone by
+// the time the client reads anything. RED: the answer is not the document alone.
+test fn a_failed_builds_output_travels_in_the_answer() -> Bool {
+  let text = restricted_compile_failed_answer_text(document: "{\"exit_code\":1}", output: "error[E0308]: mismatched types")
+  starts_with(s: text, prefix: "{\"exit_code\":1}\n") && string_contains(s: text, pattern: "error[E0308]: mismatched types")
+    && text != "{\"exit_code\":1}"
 }
 
 // ── RELEASE ─────────────────────────────────────────────────────────────────────────────────────────
@@ -428,3 +571,108 @@ test fn w_consumption_written_by_compare_and_set() -> Bool {
        }
 }
 
+// ── THE SETUP ───────────────────────────────────────────────────────────────────────────────────────
+
+fn w_setup_account(shell_declared: Bool) -> RemoteBuildServingAccount {
+  let u = fleet_posix_restricted_compile_user
+  RemoteBuildServingAccount {
+    user: if shell_declared { u } else { PosixUser { name: u.name, uid: u.uid, gid: u.gid, shell: LoginShellUnobserved } },
+    home: fleet_posix_restricted_compile_home(),
+    groups: fleet_posix_restricted_compile_supplementary_groups,
+  }
+}
+
+fn w_setup_plan(shell_declared: Bool, keys: String?) -> List<String> {
+  match restricted_compile_setup_plan_of(
+    account: w_setup_account(shell_declared: shell_declared),
+    instance: remote_build_serving_instance(host: remote_build_restricted_compile_intended_host()),
+    ledger: [],
+    keys: keys,
+    slice: user_work_slice_unit_file_for_host_ceiling(memory_max: byte_size(count: 8589934592)),
+    bundle: w_bundle,
+    units: w_units(limits: restricted_compile_limit_maximums()),
+  ) {
+    RestrictedCompileSetupPlanned { steps } => map(steps, st => restricted_compile_setup_step_line(step: st))
+    RestrictedCompileSetupUnplannable { reason: _ } => []
+  }
+}
+
+type WPositionScan {
+  at: Int
+  found: Int
+}
+
+// The index of the first line that starts with the prefix, or -1.
+fn w_position(lines: List<String>, prefix: String) -> Int {
+  fold(lines, init: WPositionScan { at: 0, found: -1 }, f: (acc, l) =>
+    WPositionScan { at: acc.at + 1, found: if acc.found < 0 && starts_with(s: l, prefix: prefix) { acc.at } else { acc.found } }
+  ).found
+}
+
+type WAscendingScan {
+  prev: Int
+  ok: Bool
+}
+
+fn w_ascending(xs: List<Int>) -> Bool {
+  fold(xs, init: WAscendingScan { prev: -1, ok: true }, f: (acc, x) => WAscendingScan { prev: x, ok: acc.ok && x > acc.prev }).ok
+}
+
+// THE SETUP CREATES WHAT THE ROUTE NEEDS, IN AN ORDER THAT CAN HOLD: groups before the account, the account
+// before anything it owns, the consumption records, the store and the request scratch among its
+// directories, the forced-command key line and the serve binary among its files, and linger and the user
+// manager last. RED: a key line that cannot be rendered and an undeclared shell refuse the whole plan, and
+// a host off the restricted row -- every host on main -- has no plan at all.
+test fn the_setup_creates_what_the_route_needs() -> Bool {
+  let lines = w_setup_plan(shell_declared: true, keys: Present { value: "restrict,command=\"x\" ssh-ed25519 AAAA fixture" })
+  let positions = map(["group ", "account ", "membership ", "directory ", "file /etc/systemd/system/", "serve binary ", "approved copy ", "linger ", "user manager "], p => w_position(lines: lines, prefix: p))
+  count(lines) > 0
+    && all(positions, i => i >= 0)
+    && w_ascending(xs: positions)
+    && any(lines, l => string_contains(s: l, pattern: "/restricted-compile-consumption owned by gunbc-compile:gunbc-compile"))
+    && any(lines, l => string_contains(s: l, pattern: "/restricted-compile-requests owned by gunbc-compile:gunbc-compile"))
+    && any(lines, l => starts_with(s: l, prefix: concat(concat("file ", fleet_posix_restricted_compile_home()), "/.ssh/authorized_keys owned by gunbc-compile")))
+    && any(lines, l => starts_with(s: l, prefix: concat("directory ", restricted_compile_empty_root())))
+    && any(lines, l => starts_with(s: l, prefix: "file /etc/systemd/user/"))
+    && count(w_setup_plan(shell_declared: true, keys: Absent)) == 0
+    && count(w_setup_plan(shell_declared: false, keys: Present { value: "k" })) == 0
+    && match restricted_compile_setup_plan(host: remote_build_restricted_compile_intended_host(), bundle: w_bundle, units: w_units(limits: restricted_compile_limit_maximums())) {
+      RestrictedCompileSetupUnplannable { reason: _ } => true
+      RestrictedCompileSetupPlanned { steps: _ } => false
+    }
+}
+
+// THE ACCOUNT AND GROUP READS: an existing account is accepted only with every declared id, home and
+// shell, and a group only at its declared gid; membership reads the member list. RED: another uid,
+// another gid, a missing member.
+test fn setup_never_adopts_an_account_or_group_it_did_not_declare() -> Bool {
+  let u = fleet_posix_restricted_compile_user
+  let home = fleet_posix_restricted_compile_home()
+  let passwd = join([u.name as String, "x", to_string(value: u.uid), to_string(value: u.gid), "", home, "/bin/bash"], ":")
+  let other_uid = join([u.name as String, "x", to_string(value: u.uid + 1), to_string(value: u.gid), "", home, "/bin/bash"], ":")
+  restricted_compile_passwd_line_holds(line: concat(passwd, "\n"), user: u, shell: "/bin/bash", home: home)
+    && !restricted_compile_passwd_line_holds(line: other_uid, user: u, shell: "/bin/bash", home: home)
+    && restricted_compile_group_line_holds(line: "gunbc-compute:x:1006:gunbc-compile\n", gid: 1006)
+    && !restricted_compile_group_line_holds(line: "gunbc-compute:x:1009:gunbc-compile", gid: 1006)
+    && restricted_compile_group_line_has_member(line: "gunbc-compute:x:1006:alice,gunbc-compile\n", member: "gunbc-compile")
+    && !restricted_compile_group_line_has_member(line: "gunbc-compute:x:1006:alice", member: "gunbc-compile")
+}
+
+// THE CHECK MODE READS THE PENDING RELOAD AND THE SYSTEMD VERSION. CONTROL: no reload pending, the saved
+// version. RED: a reload pending, an unread value, another version, no saved version.
+test fn the_check_reads_pending_reloads_and_the_systemd_version() -> Bool {
+  let units = w_units(limits: restricted_compile_limit_maximums())
+  let n = count(units)
+  let none_pending = restricted_compile_reload_findings(units: units, need_reload: map(units, u => Present { value: "no" }))
+  let one_pending = restricted_compile_reload_findings(units: units, need_reload: concat([Present { value: "yes" }], map(units |> skip(n: 1), u => Present { value: "no" })))
+  let unread = restricted_compile_reload_findings(units: units, need_reload: map(units, u => Absent))
+  n == 3 && count(none_pending) == n && all(none_pending, f => f.holds)
+    && !all(one_pending, f => f.holds) && !any(unread, f => f.holds)
+    && restricted_compile_systemd_finding(running: Present { value: "systemd 255 (255.4-1ubuntu8)" }, approved: Present { value: "systemd 255 (255.4-1ubuntu8)" }).holds
+    && !restricted_compile_systemd_finding(running: Present { value: "systemd 256 (256.1)" }, approved: Present { value: "systemd 255 (255.4-1ubuntu8)" }).holds
+    && !restricted_compile_systemd_finding(running: Absent, approved: Present { value: "systemd 255" }).holds
+    && !restricted_compile_systemd_finding(running: Present { value: "systemd 255" }, approved: Absent).holds
+    // The template is asked about through one instance; a unit the manager holds is asked about by name.
+    && restricted_compile_reload_subject(name: restricted_compile_service_template_name) as String == "gunbc-compile@setup-check.service"
+    && restricted_compile_reload_subject(name: restricted_compile_socket_unit_name) == restricted_compile_socket_unit_name
+}
