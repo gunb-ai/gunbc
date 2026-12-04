@@ -65,6 +65,8 @@ data qc_twins_source: String = "module v2.test.qc_twins\n\nimport std.types { Bo
 
 data qc_type_tag_source: String = "module v2.test.qc_type_tag\n\nimport std.types { Bool }\nimport v2.test.qcp { QcShape }\n\nfn qc_wrong() -> QcShape { v2.test.qcp.QcShape { n: true } }\n"
 
+data qc_type_tag_bare_source: String = "module v2.test.qc_type_tag_bare\n\nimport std.types { Bool }\nimport v2.test.qcp { QcShape }\n\nfn qc_wrong() -> QcShape { QcShape { n: true } }\n"
+
 data qc_unqualified_unimported_source: String = "module v2.test.qc_unimported\n\nimport std.types { Bool }\nimport v2.test.qcp { QcShape }\n\nfn qc_make() -> QcShape { QcRow { n: true } }\n"
 
 data qc_bodyless_source: String = "module v2.test.qc_bodyless\n\nimport std.types { Bool }\nimport v2.test.qcp { QcShape }\n\nfn qc_make() -> QcShape { v2.test.qcp.QcRow }\n"
@@ -84,13 +86,20 @@ fn qc_read(source: String, id: Symbol, unit: Symbol, path: String) -> DagSourceR
   }
 }
 
+// THE BUILT-IN BOOL THE FIXTURES IMPORT lives in std.types; this harness resolves through
+// resolve_in_context over ONLY the enrolled ingest (empty active roots), so the module the
+// fixtures `import std.types { Bool }` must be supplied here, as in map_literal.
+data qc_types_source: String = "module std.types\n\ntype Bool = True | False\n"
+
 data qc_ingest: SourceRootIngest = [
+  qc_read(source: qc_types_source, id: ^qc_types_read, unit: ^qc_types_cu, path: "src/v2/test/fixture/qualified_construct/types.dag"),
   qc_read(source: qc_provider_source, id: ^qc_provider_read, unit: ^qc_provider_cu, path: "src/v2/test/fixture/qualified_construct/provider.dag"),
   qc_read(source: qc_provider_b_source, id: ^qc_provider_b_read, unit: ^qc_provider_b_cu, path: "src/v2/test/fixture/qualified_construct/provider_b.dag"),
   qc_read(source: qc_bare_source, id: ^qc_bare_read, unit: ^qc_bare_cu, path: "src/v2/test/fixture/qualified_construct/bare.dag"),
   qc_read(source: qc_qualified_source, id: ^qc_qualified_read, unit: ^qc_qualified_cu, path: "src/v2/test/fixture/qualified_construct/qualified.dag"),
   qc_read(source: qc_twins_source, id: ^qc_twins_read, unit: ^qc_twins_cu, path: "src/v2/test/fixture/qualified_construct/twins.dag"),
   qc_read(source: qc_type_tag_source, id: ^qc_type_tag_read, unit: ^qc_type_tag_cu, path: "src/v2/test/fixture/qualified_construct/type_tag.dag"),
+  qc_read(source: qc_type_tag_bare_source, id: ^qc_type_tag_bare_read, unit: ^qc_type_tag_bare_cu, path: "src/v2/test/fixture/qualified_construct/type_tag_bare.dag"),
   qc_read(source: qc_unqualified_unimported_source, id: ^qc_unimported_read, unit: ^qc_unimported_cu, path: "src/v2/test/fixture/qualified_construct/unimported.dag"),
   qc_read(source: qc_bodyless_source, id: ^qc_bodyless_read, unit: ^qc_bodyless_cu, path: "src/v2/test/fixture/qualified_construct/bodyless.dag"),
   qc_read(source: qc_seven_form_source, id: ^qc_seven_form_read, unit: ^qc_seven_form_cu, path: "src/v2/test/fixture/qualified_construct/seven_form.dag")
@@ -183,21 +192,31 @@ test fn qc_qualified_constructs_equal_their_unqualified_form_holds() -> Bool {
 }
 
 // The tag binds the VARIANT's own declaration, never its coproduct, in both spellings.
+// The variant's declaring path is its coproduct's path plus the variant
+// (v2.compiler.symbol_index_fill symbol_index_fill_containment_node, quoted at
+// v2.std.symbol_index "A variant's declaring path is its coproduct's path plus the variant"),
+// so the canonical construct-tag path is `v2.test.qcp.QcShape.QcRow`, not the module-level
+// alias `v2.test.qcp.QcRow`. The leaf is the variant (QcRow), not the coproduct -- binding the
+// coproduct would give the shorter `v2.test.qcp.QcShape` with no `.QcRow`.
 test fn qc_a_resolved_user_construct_reads_its_tag_holds() -> Bool {
-  qc_construct_paths(o: qc_resolved_qualified()) == ["v2.test.qcp.QcRow", "v2.test.qcp.QcRow"]
-    && qc_construct_paths(o: qc_resolved_bare()) == ["v2.test.qcp.QcRow", "v2.test.qcp.QcRow"]
+  qc_construct_paths(o: qc_resolved_qualified()) == ["v2.test.qcp.QcShape.QcRow", "v2.test.qcp.QcShape.QcRow"]
+    && qc_construct_paths(o: qc_resolved_bare()) == ["v2.test.qcp.QcShape.QcRow", "v2.test.qcp.QcShape.QcRow"]
 }
 
 // (b): the nullary value and the nullary pattern, spelled qualified, are references to the variant,
 // as the bare spelling is. The first-atom pattern reader answered `v2` for the qualified pattern.
+// The variant's declaring path is coproduct-plus-variant (see qc_a_resolved_user_construct), so the
+// nullary value and pattern bind `v2.test.qcp.QcShape.QcNone`.
 test fn qc_qualified_nullary_binds_the_variant_holds() -> Bool {
-  (qc_reference_count(o: qc_resolved_qualified(), dotted: "v2.test.qcp.QcNone") == 2)
-    && (qc_reference_count(o: qc_resolved_bare(), dotted: "v2.test.qcp.QcNone") == 2)
+  (qc_reference_count(o: qc_resolved_qualified(), dotted: "v2.test.qcp.QcShape.QcNone") == 2)
+    && (qc_reference_count(o: qc_resolved_bare(), dotted: "v2.test.qcp.QcShape.QcNone") == 2)
 }
 
 // Identity, not spelling: two variants with one leaf in two modules bind two declarations.
+// Each binding carries its own coproduct-qualified path, so the two `QcRow` leaves stay distinct
+// by their owning type: QcShape.QcRow (in qcp) and QcOther.QcRow (in qcp_b).
 test fn qc_same_leaf_in_two_modules_binds_two_declarations_holds() -> Bool {
-  qc_construct_paths(o: qc_resolved_twins()) == ["v2.test.qcp.QcRow", "v2.test.qcp_b.QcRow"]
+  qc_construct_paths(o: qc_resolved_twins()) == ["v2.test.qcp.QcShape.QcRow", "v2.test.qcp_b.QcOther.QcRow"]
 }
 
 // A tag that resolves to the coproduct TYPE rather than a variant refuses, located, by identity.
@@ -218,10 +237,10 @@ test fn qc_dropping_the_qualifier_unbinds_the_constructor_holds() -> Bool {
 }
 
 // MUTATION, THE RECORD BODY DROPPED: the same path with no body is a reference to the variant and
-// no construct at all.
+// no construct at all. The variant reference carries its coproduct-qualified declaring path.
 test fn qc_dropping_the_record_body_is_not_a_construct_holds() -> Bool {
   (length(xs: qc_construct_hashes(o: qc_resolved_bodyless())) == 0)
-    && (qc_reference_count(o: qc_resolved_bodyless(), dotted: "v2.test.qcp.QcRow") == 1)
+    && (qc_reference_count(o: qc_resolved_bodyless(), dotted: "v2.test.qcp.QcShape.QcRow") == 1)
 }
 
 fn qc_normalized_constructs_of(module_dotted: String) -> List<Node> {

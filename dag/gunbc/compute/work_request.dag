@@ -332,10 +332,15 @@ fn work_declared_outputs(op: WorkOperation) -> List<DeclaredOutput> {
 //   rustc_verbose     -- `rustc -vV` whole: release, commit hash, LLVM version and host triple
 //   target_triple     -- the `host:` line of that output, the platform every built binary targets
 //   cargo_version     -- `cargo --version` of the cargo the build actually runs
-//   cache_release     -- the sccache release that wraps rustc
-//   provider_revision -- the git tree of the compute provider's own source (dag/gunbc/compute) in the
-//                        repository the provider runs from, which decides how an operation becomes a
-//                        command without changing the subject tree
+//   cache             -- the compiler cache that wraps rustc: the sccache release a provider observed, or
+//                        the explicit statement that no compiler cache wraps it (WorkCompilerCache)
+//   provider_revision -- the git tree of the compute provider's own source in the repository the
+//                        provider runs from, which decides how an operation becomes a command without
+//                        changing the subject tree: dag/gunbc/compute on a shared host, the whole
+//                        service tree on the restricted compile route (gunbc.compute.restricted_compile_serve)
+//   environment       -- the restricted compile route's build environment digest (unit files, bundle
+//                        manifest, service program, package versions, kernel and running systemd), and
+//                        absent on every other route, so adding it moved no other host's key
 //
 // THE PROVENANCE WALL. sole_constructor and admit_callers are enforced on the native route
 // (v2.compiler.infer infer_sole_constructor_diags and infer_caller_admission_diags) and on the
@@ -345,9 +350,18 @@ type WorkToolchainIdentity sole_constructor {
   rustc_verbose: NonEmptyStr
   target_triple: NonEmptyStr
   cargo_version: NonEmptyStr
-  cache_release: NonEmptyStr
+  cache: WorkCompilerCache
   provider_revision: GitObjectId
+  environment: Sha256Digest?
 }
+
+// THE COMPILER CACHE IS A FACT WITH TWO ARMS, NEVER A MADE-UP VERSION. A route that runs rustc with no
+// cache wrapper says so as its own arm, and the key encodes the two arms under two different declared
+// input refs (std.materialization_provider compute_work_judgment_contract), so no sccache version text can
+// ever spell "no cache" and a no-cache result never attaches to a cached request.
+type WorkCompilerCache
+  = CompilerCacheRelease { version: NonEmptyStr }
+  | NoCompilerCache
 
 fn work_toolchain_observed(
   rustc_verbose: NonEmptyStr,
@@ -357,6 +371,7 @@ fn work_toolchain_observed(
   provider_revision: GitObjectId,
 ) -> WorkToolchainIdentity
   admit_callers: [
+    decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "w_restricted_key_names_environment_at"),
     decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_toolchain_decide"),
     decl_ref(module_path: "test.claim.compute.work_request_witness", decl_name: "tc"),
     decl_ref(module_path: "test.claim.compute.attempt_lifecycle_wet_witness", decl_name: "fixture_toolchain"),
@@ -365,8 +380,32 @@ fn work_toolchain_observed(
     rustc_verbose: rustc_verbose,
     target_triple: target_triple,
     cargo_version: cargo_version,
-    cache_release: cache_release,
+    cache: CompilerCacheRelease { version: cache_release },
     provider_revision: provider_revision,
+    environment: none,
+  }
+
+// THE RESTRICTED COMPILE ROUTE'S MINT: no compiler cache, the whole service tree as the provider revision,
+// and the build environment digest read before the build. Its production caller is the route's own
+// toolchain decision; the witness mints a fixture through the same function.
+fn work_toolchain_observed_restricted(
+  rustc_verbose: NonEmptyStr,
+  target_triple: NonEmptyStr,
+  cargo_version: NonEmptyStr,
+  service_tree: GitObjectId,
+  environment: Sha256Digest,
+) -> WorkToolchainIdentity
+  admit_callers: [
+    decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_toolchain_decide"),
+    decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "w_restricted_toolchain"),
+  ]
+  = WorkToolchainIdentity {
+    rustc_verbose: rustc_verbose,
+    target_triple: target_triple,
+    cargo_version: cargo_version,
+    cache: NoCompilerCache,
+    provider_revision: service_tree,
+    environment: Present { value: environment },
   }
 
 // The host triple a `rustc -vV` reports, read from its one `host: ` line; absent is a refusal.
@@ -493,6 +532,10 @@ type WorkInfrastructureRefusal
   // the kvm device or failed, or the guest wrote no result. It is the realization's failure, never the work's, so it
   // is not WorkFailed; `readback` is the VM's own word (gunbc.compute.vm vm_readback_word, or `not-staged`).
   | DedicatedKernelRefused { readback: String, detail: String }
+  // THIS HOST SERVES ONLY THE RESTRICTED COMPILE ROUTE. Its general provider is closed: the build runs only through
+  // the root-owned unit (gunbc.compute.restricted_compile_serve), so a direct caller of the provider on such a host
+  // is refused before any checkout, lease, seat or store is touched.
+  | ProviderClosedOnRestrictedHost { host: String }
 
 fn work_outcome_identity(o: WorkOutcome) -> String {
   match o {
@@ -584,6 +627,8 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
       join(["the request's isolation profile lists ", guarantee, " more than once; a profile is a set of guarantees, so it is refused rather than read as the profile that lists it once"], "")
     DedicatedKernelRefused { readback, detail } =>
       join(["the dedicated kernel did not run the work (", readback, "): ", detail], "")
+    ProviderClosedOnRestrictedHost { host } =>
+      join(["host ", host, " serves only the restricted compile route; its general compute provider is closed, so nothing was checked out, leased or started"], "")
     UnitMemoryGrantExceeded { class, granted, peak_upper, grant_was_ceiling } =>
       join(["the unit was OOM-killed at its memory grant: class ", class, " was granted ", to_string(value: kibibyte_count(k: granted)),
         " KiB and its manager reported a peak of ", match peak_upper { Present { value: k } => join(["at most ", to_string(value: kibibyte_count(k: k)), " KiB"], "")  Absent => "NOTHING (no Memory peak line was reported)" },

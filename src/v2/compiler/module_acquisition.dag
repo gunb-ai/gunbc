@@ -18,7 +18,7 @@ import v2.compiler.tokenize { PreparedLexRules, prepare_lex_rules, tokenize_prep
 import v2.extdeps.languages.dag { dag_language_model, qualified_name_from_module_node }
 import v2.lens.reference_deps { admission_from_module_root }
 import v2.std.cross_tree.import_model { CrossTreeDenialReason, CrossTreeFromTreeNotInRootSet, CrossTreeNamespaceUndeclared, CrossTreeToTreeNotInRootSet, SourceRootRef, namespace_declared }
-import v2.std.diagnostic { Accepted, ByteRange, NonEmptyDiagnostics, Outcome, Rejected, SourcePortLocus, Textual, bind_outcome, diagnostics_fatal, diagnostics_fatal_reason, outcome_accepted }
+import v2.std.diagnostic { Accepted, ByteRange, Diagnostic, NonEmptyDiagnostics, Outcome, Rejected, SourcePortLocus, Textual, bind_outcome, diagnostics_fatal, diagnostics_fatal_reason, outcome_accepted }
 import v2.workflow.source_locus { line_starts, locus_at }
 import v2.std.artifact { Artifact, SourceFile }
 import v2.compiler.generated_head_demand { generated_head_demand }
@@ -1862,9 +1862,15 @@ fn acquisition_exactness(entries: List<String>, modules: List<AcquiredModule>, r
 // Both are decided here, once, so a consumer is handed either a verified set or a refusal and never
 // reads `Acquisition` and `AcquisitionExactness` separately -- two consumers that each chose which of
 // the two to trust would be the fork this door exists to prevent.
+// `carried` is the located diagnostic chain the acquirer was handed when a member's own front end
+// refused (v2.std.diagnostic). It is preserved through this rewrap so that a member-level refusal
+// keeps the locus of the subject it refused -- flattening it to the fatal-reason text alone (the
+// old behaviour) collapsed every member refusal onto an InvariantPortLocus, which made a refusal
+// that WAS located upstream report no location at all (fail-closed defect). Empty for refusals that
+// carry no member diagnostics (exactness verdicts, roster refusals).
 type VerifiedAcquisition
   = AcquisitionVerified { modules: List<AcquiredModule>, reads: List<String>, absent_probes: Int }
-  | AcquisitionNotVerified { reason: Symbol, cause: String }
+  | AcquisitionNotVerified { reason: Symbol, cause: String, carried: List<Diagnostic> }
 
 fn acquisition_request_origin_text(request: AcquisitionRequest) -> String {
   if request.from_module == "" { "the entry list" } else { request.from_module }
@@ -1899,6 +1905,23 @@ fn cross_tree_denial_text(reason: CrossTreeDenialReason) -> String {
       "is across a tree crossing from or to a namespace with no row in the declared layout"
     CrossTreeToTreeNotInRootSet => "lies in a tree that is not an active source root"
     CrossTreeFromTreeNotInRootSet => "is requested from a tree that is not an active source root"
+  }
+}
+
+// The member's own front-end diagnostics, kept as DATA so a refusal that was located when it was
+// produced stays located after acquisition (see VerifiedAcquisition.carried). A refusal whose chain
+// carries a NodeLocus / SourcePortLocus / DeclarationLocus on the offending member survives; a
+// refusal that only ever cited the module is not enriched here -- this preserves, it does not invent.
+fn acquisition_diagnostic_chain_list(d: NonEmptyDiagnostics) -> List<Diagnostic> {
+  fold_list(xs: d.tail, empty: [d.head], cons: fn(acc, item) {
+    list_snoc_item(xs: acc, item: item)
+  })
+}
+
+fn acquisition_refusal_carried(refusal: AcquisitionRefusal) -> List<Diagnostic> {
+  match refusal {
+    AcquisitionMemberRefused { module: _, file: _, diagnostics: d } => acquisition_diagnostic_chain_list(d: d)
+    _ => []
   }
 }
 
@@ -1967,14 +1990,14 @@ fn acquisition_complete_verified(entries: List<String>, modules: List<AcquiredMo
   if acquisition_exactness_holds(verdict: verdict) {
     AcquisitionVerified { modules: modules, reads: reads, absent_probes: absent_probes }
   } else {
-    AcquisitionNotVerified { reason: ^acquisition_inexact, cause: acquisition_exactness_text(verdict: verdict) }
+    AcquisitionNotVerified { reason: ^acquisition_inexact, cause: acquisition_exactness_text(verdict: verdict), carried: [] }
   }
 }
 
 fn acquisition_verified(acquisition: Acquisition) -> VerifiedAcquisition {
   match acquisition {
     AcquisitionRefused { refusal: refusal, reads: _ } =>
-      AcquisitionNotVerified { reason: ^acquisition_refused, cause: acquisition_refusal_text(refusal: refusal) }
+      AcquisitionNotVerified { reason: ^acquisition_refused, cause: acquisition_refusal_text(refusal: refusal), carried: acquisition_refusal_carried(refusal: refusal) }
     AcquisitionComplete { entries: entries, modules: modules, reads: reads, absent_probes: absent } =>
       acquisition_complete_verified(entries: entries, modules: modules, reads: reads, absent_probes: absent)
   }
