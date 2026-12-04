@@ -294,6 +294,13 @@ import gunbc.dispatch_attempt { DispatchAttempt }
 import gunbc.dispatch_attempt_launch { SnapshotFreeLaunch, CodexWithoutSnapshot }
 import extdeps.llm.cli { ReasoningMedium, ProviderAccountDefaultModel }
 import test.claim.roadmap.roadmap_dispatch_actuator_witness { fx_prepared_launch, sized_derivable, fixture_ready_resolution }
+import gunbc.roadmap.roadmap_belt_actuate { belt_worker_git_entry_grant_readback, belt_worker_git_entry_grant_steps }
+import gunbc.roadmap.roadmap_dispatch_actuator {
+  DispatchSpawnCommands, DispatchWorkerGitEntryGrant, dispatch_attempt_worker_git_entry_grant,
+  dispatch_attempt_worker_git_entry_readback_command, dispatch_git_owned_host_step_argv,
+}
+import gunbc.roadmap.roadmap_dashboard_instance { srv1_lab_dashboard_instance }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_shared_group_name }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -3306,6 +3313,100 @@ test fn the_belt_addresses_the_attempt_its_spawn_commands_were_built_for() -> Bo
             )
       }
     }
+  }
+}
+
+// THE SPAWN COMMANDS FOR A SERVICE-USER WORKER, through the production producer: the codex spawn on the srv2 lab
+// (WorkerIsServiceUser), which needs no credential snapshot. Absent only if the fixture could not prepare it.
+fn service_user_spawn_commands() -> DispatchSpawnCommands? {
+  let attempt = DispatchAttempt {
+    instance: srv2_lab_dashboard_instance(),
+    node: sized_derivable(id: "entry-readback-node", prs: [], title: "Entry readback"),
+    attempt_key: "feedfacefeedface",
+  }
+  match fx_prepared_launch(
+    requested: attempt,
+    launch: SnapshotFreeLaunch { attempt: attempt, executor: CodexWithoutSnapshot },
+    effort: ReasoningMedium,
+    model: ProviderAccountDefaultModel,
+  ) {
+    none => none
+    Present { value: prepared } =>
+      match dispatch_spawn_commands_for_launch(
+        prepared: prepared,
+        session_uuid: "00000000-0000-4000-8000-00000000000a",
+        resolution: fixture_ready_resolution(node_id: "entry-readback-node", project_ids: []),
+        run: DispatchWorkerFirst,
+      ) {
+        DispatchSpawnRefused { step: _, detail: _ } => none
+        DispatchSpawnReady { commands } => Present { value: commands }
+      }
+  }
+}
+
+fn spawn_commands_with_entry_grant(cmds: DispatchSpawnCommands, grant: DispatchWorkerGitEntryGrant?) -> DispatchSpawnCommands {
+  DispatchSpawnCommands {
+    worktree_add: cmds.worktree_add,
+    worker_git_entry_grant: grant,
+    worker_worktree_grant: cmds.worker_worktree_grant,
+    attempt_state_prepare: cmds.attempt_state_prepare,
+    attempt_current_pointer: cmds.attempt_current_pointer,
+    session_container: cmds.session_container,
+  }
+}
+
+// A SERVICE-USER SPAWN OWES NO ENTRY READBACK, BECAUSE IT MADE NO GRANT. The worker owns its private git entry, so
+// the production bundle carries no grant, the belt runs no grant step, and the readback step passes without
+// reading anything back. RED on the defect this closes: a readback carried beside an empty grant refused every
+// service-user spawn at worker-git-entry-readback (the srv1 lab, 2026-12-04, all five spawns).
+test fn a_service_user_spawn_carries_no_entry_grant_and_passes_the_readback_step() -> Bool {
+  match service_user_spawn_commands() {
+    none => false
+    Present { value: cmds } =>
+      (match cmds.worker_git_entry_grant {
+        Absent => true
+        Present { value: _ } => false
+      })
+        && belt_worker_git_entry_grant_steps(cmds: cmds).length() == 0
+        && (match belt_worker_git_entry_grant_readback(cmds: cmds, workdir: "/", group: fleet_posix_worker_shared_group_name) {
+          ExecStepsOk => true
+          ExecStepFailed { step: _, detail: _ } => false
+        })
+  }
+}
+
+// A DEDICATED-ACCOUNT SPAWN OWES THE READBACK, AND THE BELT RUNS IT. The producer the spawn calls carries the grant
+// and its proof together for the lab row (WorkerDedicatedAccount): the readback is the production walk over the
+// attempt's private entry, and the grant commands run as worker-git-entry-grant steps. The gate is shown RUNNING
+// on that bundle by handing it a readback program that does not exist: it refuses on the step's own name, so a
+// present grant is never passed unread. The production walk is not executed here (it would read a live root);
+// worker_git_subtree_apply_spawn_wet_witness executes it on a throwaway tree.
+test fn a_dedicated_spawn_carries_its_entry_grant_and_the_readback_step_runs_it() -> Bool {
+  let lab = srv1_lab_dashboard_instance()
+  let worktree = "/wt/attempts/n-ak"
+  match service_user_spawn_commands() {
+    none => false
+    Present { value: cmds } =>
+      match dispatch_attempt_worker_git_entry_grant(instance: lab, attempt_worktree: worktree, group: fleet_posix_worker_shared_group_name) {
+        Absent => false
+        Present { value: grant } => {
+          let production_readback = dispatch_git_owned_host_step_argv(
+            command: dispatch_attempt_worker_git_entry_readback_command(instance: lab, attempt_worktree: worktree),
+          )
+          let unrunnable = spawn_commands_with_entry_grant(
+            cmds: cmds,
+            grant: Present { value: DispatchWorkerGitEntryGrant { commands: grant.commands, readback: host_exec_argv(program: "belt-nonexistent-program-xyz", args: []) } },
+          )
+          (grant.readback.program == production_readback.program)
+            && (join(grant.readback.args, separator: "\0") == join(production_readback.args, separator: "\0"))
+            && grant.commands.length() > 0
+            && belt_worker_git_entry_grant_steps(cmds: unrunnable).length() == grant.commands.length()
+            && (match belt_worker_git_entry_grant_readback(cmds: unrunnable, workdir: "/", group: fleet_posix_worker_shared_group_name) {
+              ExecStepsOk => false
+              ExecStepFailed { step, detail: _ } => step == "worker-git-entry-readback"
+            })
+        }
+      }
   }
 }
 
