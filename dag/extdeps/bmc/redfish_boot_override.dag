@@ -126,10 +126,14 @@ fn mode_then(boot: JsonValue, enabled: RedfishBootSourceOverrideEnabled, target:
 fn redfish_boot_override_of_system(body: String) -> ObservationAttempt<RedfishBootOverrideReading, NonEmptyStr> {
   match parse_json_document(s: body) {
     JsonDocumentUnreadable { gap: g } => ObservationRefused { cause: concat("the ComputerSystem body is not a JSON document: ", json_document_gap_text(gap: g)) as NonEmptyStr }
-    JsonDocumentParsed { value: doc } => match json_field(obj: doc, key: "Boot") {
-      FieldAbsent => ObservationRefused { cause: "the ComputerSystem publishes no Boot object" }
-      FieldMalformed { cause: c } => ObservationRefused { cause: c as NonEmptyStr }
-      FieldRead { value: boot } => boot_override_of_boot_object(boot: boot)
-    }
+    JsonDocumentParsed { value: doc } => redfish_boot_override_of_system_object(doc: doc)
+  }
+}
+
+fn redfish_boot_override_of_system_object(doc: JsonValue) -> ObservationAttempt<RedfishBootOverrideReading, NonEmptyStr> {
+  match json_field(obj: doc, key: "Boot") {
+    FieldAbsent => ObservationRefused { cause: "the ComputerSystem publishes no Boot object" }
+    FieldMalformed { cause: c } => ObservationRefused { cause: c as NonEmptyStr }
+    FieldRead { value: boot } => boot_override_of_boot_object(boot: boot)
   }
 }

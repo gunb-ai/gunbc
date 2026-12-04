@@ -1,12 +1,11 @@
 module gunbc.compute.remote_build_serve
 
-import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, EpochSecs, checked_int_to_epoch_secs }
+import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, EpochSecs }
 import std.optional { Present, Absent }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.algebra { trim, skip }
-import std.measure { Second, second, second_count }
+import std.measure { second_count }
 import std.nat { nat_to_decimal_string }
-import std.checked_arithmetic { checked_int_to_nat }
 import extdeps.clock { clock_unix_millis_read, epoch_secs_of_millis, ClockUnixMillisObserved, ClockUnixMillisRefused }
 import extdeps.shell
 import extdeps.ssh.keys {
@@ -23,8 +22,8 @@ import gunbc.compute.host_capacity {
 }
 import product.host_identity { HostIdentity }
 import extdeps.git.bundle {
-  git_bundle_verify_args, git_bundle_list_heads_args, git_bundle_fetch_args, git_bundle_head_of_line,
-  GitBundleHead, git_for_each_ref_names_args, git_delete_ref_args,
+  git_bundle_verify_args, git_bundle_list_heads_args, git_bundle_unbundle_args, git_bundle_head_of_line,
+  GitBundleHead, git_for_each_ref_names_args, git_delete_ref_args, git_rev_list_objects_connected_args, git_set_ref_args,
 }
 import extdeps.tools.base64 {
   base64_decode_file_to_file, Base64FileTranscode, Base64FileTranscoded, Base64InputRefused, Base64OutputUnwritable,
@@ -54,6 +53,7 @@ import gunbc.compute.work_provider_local {
   provide_result_host_record, host_record_was_written, host_record_wire, provide_result_succeeded,
 }
 import gunbc.compute.remote_build_wire {
+  RemoteBuildWall, remote_build_start_by, remote_build_wall_of_arguments,
   remote_build_capacity_body, remote_build_capacity_retry_floor,
   RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull,
   ServeWorkInFlight, ServeHostCannotServe, ServeReady, remote_build_serve_exit_code,
@@ -111,59 +111,6 @@ import gunbc.compute.remote_build {
 // instead let one host answer twice -- the subject at the host home under the host's service root, the
 // principal from an instance row that need not exist -- so srv3 and srv4, serving hosts with no dashboard
 // instance of their own, refused the ledger they were writing.
-// THE HOST-SIDE START-BY BOUND, carried from the front door. The ceiling is the request's pre-seat budget
-// (gunbc.compute.remote_build remote_build_pre_seat_budget), carried as the std.measure Second it is minted in
-// and projected to a count only in the forced command's word; the accept instant is the door's own host-clock
-// reading at the moment it accepted, carried as std.types EpochSecs -- a host-clock instant is never a bare Int
-// (gunbc.spark.awaited_incarnation, review 76436). Both are host-local (no cross-host skew).
-//
-// IT BOUNDS THE WAIT BEFORE THE FIRST SEAT, AND NOTHING AFTER IT (gunbc.design_ruling
-// remote_build_work_outlives_its_client_2026_11_30). A request that has not reached its first launch by accept +
-// ceiling refuses to start, which keeps the srv3 orphan class -- a request held 17h before its unit ran --
-// impossible at the one decision that launches the unit. Once launched, the work runs under the seat's own term
-// (gunbc.compute.compute_seat_term compute_seat_term, which takes no request deadline), not under this wall: a
-// unit is no longer stopped when its client stops waiting, so its result is stored and a re-send attaches to
-// it. Until 2026-11-30 this wall also bounded the run, and run 1 of the srv2 -> srv4 end-to-end showed the cost:
-// a cold dependency build was killed at the instant its client's leg lapsed, and its result was lost.
-type RemoteBuildWall {
-  ceiling: Second
-  accepted_at: EpochSecs
-}
-
-// THE BOUND IS PARSED, NOT ASSUMED. A ceiling or accept instant that does not parse, a non-positive
-// ceiling, or a pre-epoch accept instant is no bound at all: the entry refuses rather than running a
-// request it cannot stop. The typed carriers are minted by their sanctioned checked crossings
-// (checked_int_to_nat for the duration, checked_int_to_epoch_secs for the instant), never by a cast.
-fn remote_build_wall_of_arguments(leg_ceiling: String, accept_instant: String) -> RemoteBuildWall? {
-  match parse_int(s: trim(s: leg_ceiling)) {
-    Absent => none
-    Present { value: ceiling } =>
-      if ceiling <= 0 {
-        none
-      } else {
-        match checked_int_to_nat(n: ceiling) {
-          Absent => none
-          Present { value: ceiling_n } =>
-            match parse_int(s: trim(s: accept_instant)) {
-              Absent => none
-              Present { value: accepted } =>
-                match checked_int_to_epoch_secs(n: accepted) {
-                  Absent => none
-                  Present { value: accepted_at } =>
-                    Present { value: RemoteBuildWall { ceiling: second(count: ceiling_n), accepted_at: accepted_at } }
-                }
-            }
-        }
-      }
-  }
-}
-
-// THE START-BY INSTANT: accept + the pre-seat budget (EpochSecs + a Second projected to a count, the
-// retry-law instant+duration shape), derived once from the wall.
-fn remote_build_start_by(wall: RemoteBuildWall) -> EpochSecs {
-  wall.accepted_at + (second_count(s: wall.ceiling) as Int)
-}
-
 // WHETHER THE REQUEST'S FIRST UNIT MAY LAUNCH NOW. Strictly before the start-by instant; at or past it the
 // request refuses to start (remote_build_wait_bound_refusal). It is asked once, at the first launch: the
 // operation a dependency build precedes launches when that build returns, under its own seat term, because
@@ -226,7 +173,7 @@ fn remote_build_serve_cli(host: String, leg_ceiling: String, accept_instant: Str
         match remote_build_serve_ledger_owner(host: host) {
           ServeLedgerOwnerUndeclared { host: h } => remote_build_serve_answer(ending: ServeHostCannotServe, text: concat("remote-build: no capacity home is declared for host ", h))
           ServeLedgerOwnerDeclared { service_user: owner } =>
-            match remote_build_serve_principal(service_user: owner) {
+            match remote_build_serve_principal(host: host as HostIdentity, service_user: owner) {
               RemoteBuildServePrincipalRefused { reason } =>
                 remote_build_serve_answer(ending: ServeHostCannotServe, text: concat("remote-build: not serving as this principal: ", reason))
               RemoteBuildServePrincipalAdmitted => remote_build_serve_on(instance: candidate.instance, wall: wall, staged_payload: staged_payload)
@@ -418,8 +365,10 @@ fn remote_build_serve_github_ref(instance: HostDashboardInstance, work: RemoteBu
 //   3. `git bundle verify`: the file is a bundle and every prerequisite is in this repository;
 //   4. `git bundle list-heads`: the bundle records the request's source ref, at exactly the commit the
 //      words name (remote_build_admit_fetched_source);
-//   5. the bundle is fetched into this host's retained snapshot ref for that commit, which indexes the
-//      pack and checks every object;
+//   5. `git bundle unbundle` indexes the pack (checking every object's checksum) and reports the heads it
+//      imported, which must pass step 4's admission again; the snapshot's new objects are walked
+//      (a pack that omits one refuses); and only then does update-ref point this host's retained
+//      snapshot ref for that commit at the imported head. No transport is used;
 //   6. the two scratch files are deleted, and the retained snapshot refs are cut back to their bound.
 //
 // WHICH FAILURES ARE THE REQUEST'S, AND FINAL. A payload that is absent, not base64, not a bundle, missing a
@@ -437,20 +386,24 @@ fn remote_build_serve_github_ref(instance: HostDashboardInstance, work: RemoteBu
 // THE GIT A DELIVERY RUNS, AND WHERE: the serving instance's git capability in its checkout
 // (remote_build_serving_git). Delivery reads nothing else of the instance, so this is its whole interface,
 // and a witness supplies a scratch repository here rather than a host's instance.
+// `preamble` is the argv between the program and git's own arguments: empty where the program IS git, and the
+// isolating env and git options where it is not (gunbc.compute.restricted_compile_serve restricted_compile_git).
 type RemoteBuildServingGit {
   program: String
+  preamble: List<String>
   repo: String
 }
 
 fn remote_build_serving_git(instance: HostDashboardInstance) -> RemoteBuildServingGit {
   RemoteBuildServingGit {
     program: dispatch_capability_program(environment: instance.execution_environment, cap: GitWorkspaceCapability),
+    preamble: [],
     repo: instance.repo_root as String,
   }
 }
 
 fn remote_build_serving_git_exec(git: RemoteBuildServingGit, args: List<String>) -> ComputeExec {
-  compute_exec(program: git.program, workdir: git.repo, args: args)
+  compute_exec(program: git.program, workdir: git.repo, args: concat(git.preamble, args))
 }
 
 type RemoteBuildSourceDeliveryAdmission
@@ -581,38 +534,74 @@ fn remote_build_verified_bundle_import(git: RemoteBuildServingGit, work: RemoteB
   }
 }
 
-// THE BUNDLE MUST RECORD THE REQUEST'S SOURCE REF, AT THE NAMED COMMIT. Every list-heads line must read;
-// the source ref must appear exactly once.
-fn remote_build_bundle_import_head(git: RemoteBuildServingGit, work: RemoteBuildWork, bundle_path: String, heads: String) -> RemoteBuildSourceDeliveryAdmission {
+// THE BUNDLE MUST RECORD THE REQUEST'S SOURCE REF, AT THE NAMED COMMIT. Every line must read; the source
+// ref must appear exactly once. The same admission reads list-heads (before any object is written, so a
+// misnamed bundle leaves nothing behind) and unbundle's own report (so the ref is set to what was
+// actually imported).
+type RemoteBuildBundleHeadAdmission
+  = BundleHeadAdmitted { head: GitObjectId }
+  | BundleHeadRefused { detail: String }
+
+fn remote_build_bundle_head_admission(work: RemoteBuildWork, heads: String, printed_by: String) -> RemoteBuildBundleHeadAdmission {
   let lines = split(s: heads, delimiter: "\n") |> filter(l => trim(s: l) != "")
   let parsed = lines |> flat_map(l => match git_bundle_head_of_line(line: l) { Present { value: h } => [h]  Absent => [] })
   let source_name = remote_build_source_ref_name(r: work.source) as String
   let named = parsed |> filter(h => h.ref_name as String == source_name)
   if count(parsed) != count(lines) {
-    remote_build_delivery_refused_by_request(detail: concat("git bundle list-heads printed a line that is not '<object> <ref>': ", heads))
+    BundleHeadRefused { detail: join([printed_by, " printed a line that is not '<object> <ref>': ", heads], "") }
   } else if count(named) != 1 {
-    remote_build_delivery_refused_by_request(detail: join(["the bundle records ", source_name, " ", to_string(value: count(named)), " times, not once"], ""))
+    BundleHeadRefused { detail: join(["the bundle records ", source_name, " ", to_string(value: count(named)), " times, not once"], "") }
   } else {
     match named |> first {
-      Absent => remote_build_delivery_refused_by_request(detail: concat("the bundle does not record ", source_name))
+      Absent => BundleHeadRefused { detail: concat("the bundle does not record ", source_name) }
       Present { value: head } =>
         match git_object_id_from_untagged_hex(hex: head.object as String) {
-          Absent => remote_build_delivery_refused_by_request(detail: concat("the bundle's head for the source ref is not an object id: ", head.object as String))
+          Absent => BundleHeadRefused { detail: concat("the bundle's head for the source ref is not an object id: ", head.object as String) }
           Present { value: recorded } =>
             match remote_build_admit_fetched_source(work: work, fetched: recorded) {
               RemoteBuildSourceMoved { requested, fetched } =>
-                remote_build_delivery_refused_by_request(detail: join(["the bundle's snapshot is ", fetched as String, ", not the requested ", requested as String], ""))
-              RemoteBuildSourceMatches => {
-                let retained = remote_build_retained_snapshot_ref(commit_hex: git_object_id_wire_hex(oid: work.commit) as String)
-                match remote_build_serving_git_exec(git: git, args: git_bundle_fetch_args(file: bundle_path as FilePath, source_ref: source_name as NonEmptyStr, local_ref: retained)) {
-                  ComputeExecFailed { exit_code, stdout: _, stderr } =>
-                    remote_build_delivery_refused_by_request(detail: join(["fetching the bundle exited ", to_string(value: exit_code), " (a damaged pack): ", stderr], ""))
-                  ComputeExecOk { stdout: _, stderr: _ } => SourceDelivered
-                }
-              }
+                BundleHeadRefused { detail: join(["the bundle's snapshot is ", fetched as String, ", not the requested ", requested as String], "") }
+              RemoteBuildSourceMatches => BundleHeadAdmitted { head: recorded }
             }
         }
     }
+  }
+}
+
+fn remote_build_bundle_import_head(git: RemoteBuildServingGit, work: RemoteBuildWork, bundle_path: String, heads: String) -> RemoteBuildSourceDeliveryAdmission {
+  match remote_build_bundle_head_admission(work: work, heads: heads, printed_by: "git bundle list-heads") {
+    BundleHeadRefused { detail } => remote_build_delivery_refused_by_request(detail: detail)
+    BundleHeadAdmitted { head: _ } => remote_build_bundle_unbundled(git: git, work: work, bundle_path: bundle_path)
+  }
+}
+
+// THE IMPORT USES NO TRANSPORT. `git bundle unbundle` indexes the pack (a damaged pack body refuses there)
+// and prints the heads it imported; the connectivity walk then refuses a snapshot the pack does not carry
+// whole, which unbundle alone admits; only then is the retained ref pointed at the imported head. So the
+// serving git needs no transport for a bundle, and a git that refuses every transport still imports one.
+fn remote_build_bundle_unbundled(git: RemoteBuildServingGit, work: RemoteBuildWork, bundle_path: String) -> RemoteBuildSourceDeliveryAdmission {
+  match remote_build_serving_git_exec(git: git, args: git_bundle_unbundle_args(file: bundle_path as FilePath)) {
+    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+      remote_build_delivery_refused_by_request(detail: join(["git bundle unbundle exited ", to_string(value: exit_code), " (a damaged pack): ", stderr], ""))
+    ComputeExecOk { stdout: unbundled, stderr: _ } =>
+      match remote_build_bundle_head_admission(work: work, heads: unbundled, printed_by: "git bundle unbundle") {
+        BundleHeadRefused { detail } => remote_build_delivery_refused_by_request(detail: detail)
+        BundleHeadAdmitted { head } => {
+          let head_hex = git_object_id_wire_hex(oid: head) as String
+          match remote_build_serving_git_exec(git: git, args: git_rev_list_objects_connected_args(tip: head_hex as NonEmptyStr)) {
+            ComputeExecFailed { exit_code, stdout: _, stderr } =>
+              remote_build_delivery_refused_by_request(detail: join(["the bundle does not carry every object its snapshot reaches (rev-list exited ", to_string(value: exit_code), "): ", stderr], ""))
+            ComputeExecOk { stdout: _, stderr: _ } => {
+              let retained = remote_build_retained_snapshot_ref(commit_hex: head_hex)
+              match remote_build_serving_git_exec(git: git, args: git_set_ref_args(ref_name: retained, object: head_hex as NonEmptyStr)) {
+                ComputeExecFailed { exit_code, stdout: _, stderr } =>
+                  remote_build_delivery_refused_by_host(detail: join(["the imported snapshot's ref could not be set (update-ref exited ", to_string(value: exit_code), "): ", stderr], ""))
+                ComputeExecOk { stdout: _, stderr: _ } => SourceDelivered
+              }
+            }
+          }
+        }
+      }
   }
 }
 

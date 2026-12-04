@@ -10,7 +10,7 @@ import gunbc.fleet.fleet_converge_workflow {
   fleet_converge_build_job_if, fleet_converge_dispatch_event_if, ReviewSheetConverge,
   fleet_converge_review_sheet_event_admitted,
   fleet_converge_build_job, fleet_converge_plan_revision_job, fleet_converge_build_job_condition, fleet_converge_plan_revision_job_condition,
-  fleet_converge_workflow_mode_wire, MtCollins1Boot, FleetApply, Srv1RootMutation, DesiredInstanceDeploy,
+  fleet_converge_workflow_mode_wire, MtCollins1Boot, FleetApply, Srv1RootMutation, DashboardDeploy,
 }
 import extdeps.github.expressions {
   Expression, evaluate_expression, ExpressionValue, ExpressionEvaluationRefused, GithubPathResolution, GithubPathValue, GithubPathUnmodeled,
@@ -90,7 +90,7 @@ fn path_value(p: List<String>, event_name: String, mode: String) -> GithubPathRe
 fn on_schedule(p: List<String>) -> GithubPathResolution { path_value(p: p, event_name: "schedule", mode: "") }
 fn on_push(p: List<String>) -> GithubPathResolution { path_value(p: p, event_name: "push", mode: "") }
 fn on_apply_dispatch(p: List<String>) -> GithubPathResolution { path_value(p: p, event_name: "workflow_dispatch", mode: fleet_converge_workflow_mode_wire(mode: FleetApply)) }
-fn on_desired_instance_deploy_dispatch(p: List<String>) -> GithubPathResolution { path_value(p: p, event_name: "workflow_dispatch", mode: fleet_converge_workflow_mode_wire(mode: Srv1RootMutation(DesiredInstanceDeploy))) }
+fn on_dashboard_deploy_dispatch(p: List<String>) -> GithubPathResolution { path_value(p: p, event_name: "workflow_dispatch", mode: fleet_converge_workflow_mode_wire(mode: Srv1RootMutation(DashboardDeploy))) }
 fn on_review_sheet_dispatch(p: List<String>) -> GithubPathResolution { path_value(p: p, event_name: "workflow_dispatch", mode: fleet_converge_workflow_mode_wire(mode: ReviewSheetConverge)) }
 fn on_boot_dispatch(p: List<String>) -> GithubPathResolution { path_value(p: p, event_name: "workflow_dispatch", mode: fleet_converge_workflow_mode_wire(mode: MtCollins1Boot)) }
 
@@ -127,7 +127,7 @@ test fn a_push_builds_nothing() -> Bool {
 // (the boot) does not, while plan-revision still runs as a checkout.
 test fn a_dispatch_builds_only_for_a_mode_that_consumes_the_pack() -> Bool {
   admits(condition: fleet_converge_build_job_condition, github: on_apply_dispatch)
-    && admits(condition: fleet_converge_build_job_condition, github: on_desired_instance_deploy_dispatch)
+    && admits(condition: fleet_converge_build_job_condition, github: on_dashboard_deploy_dispatch)
     && evaluates(condition: fleet_converge_build_job_condition, github: on_boot_dispatch)
     && !admits(condition: fleet_converge_build_job_condition, github: on_boot_dispatch)
     && admits(condition: fleet_converge_plan_revision_job_condition, github: on_boot_dispatch)

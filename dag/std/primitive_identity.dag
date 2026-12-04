@@ -37,7 +37,7 @@ import std.primitive_projection {
   primitive_concept_decl_facts, primitive_concept_decl_facts_live,
   primitive_symbol_lexeme, primitive_symbol_intern_lexeme,
   primitive_data_init_decl_facts_live, primitive_bytes_octets, primitive_utf8_encode_bytes, primitive_utf8_decode_bytes, primitive_octets_bytes, primitive_pure_dag_seam_unreachable, primitive_to_string,
-  primitive_list_push, primitive_chars, primitive_text_of_chars, primitive_string_length, primitive_substring, primitive_char_at, primitive_trim, primitive_string_contains, primitive_machine_word_native_operate,
+  primitive_list_push, primitive_chars, primitive_text_of_chars, primitive_string_length, primitive_substring, primitive_char_at, primitive_char_at_optional, primitive_trim, primitive_string_contains, primitive_machine_word_native_operate,
   primitive_sha256_hex_of_text, primitive_compile_dag_diagnostic_census,
 }
 
@@ -1272,6 +1272,7 @@ data primitive_projection_target_canonical_names: List<String> = [
   "string_length",
   "substring",
   "char_at",
+  "char_at_optional",
   "machine_word_native_operate",
   "sha256_hex_of_text",
   "compile_dag_diagnostic_census",
@@ -1288,29 +1289,6 @@ data primitive_projection_target_canonical_names: List<String> = [
   "discriminant",
   "contiguous_loop_elementwise_kernel",
   "contiguous_loop_elementwise_float_kernel",
-  "fact_cardinality_decl_facts",
-  "doc_graph_orphan_count",
-  "doc_graph_admitted_root_count",
-  "doc_graph_dangling_link_count",
-  "doc_graph_doc_count",
-  "test_migration_debt_module_names",
-  "test_migration_legacy_behavior_ids",
-  "test_migration_witness_behavior_ids",
-  "test_migration_behavior_discovery_holds",
-  "inert_carrier_names_live",
-  "inert_carrier_declared_count",
-  "complexity_linearity_syntactic_finding_count",
-  "complexity_linearity_wildcard_facts",
-  "complexity_linearity_syntactic_site_fired",
-  "extdeps_external_authority_facts_for_qualified_name",
-  "extdeps_external_authority_live_clean_tree_holds",
-  "extdeps_external_authority_live_roster_module_count",
-  "extdeps_shape_transport_policy_facts_for_qualified_name",
-  "extdeps_qualified_name_resolves_in_derived_module_set",
-  "transport_script_position_facts_for_path",
-  "commit_witness_claim_roster_unresolvable_count",
-  "commit_witness_claim_pair_resolvable",
-  "floor_discovery_source_inventory",
   "toolchain_home_interference_probe",
   "emit_host_native_cache_evict",
   "record_generated_artifact_drift_gate_failure_detail",
@@ -1731,6 +1709,10 @@ data primitive_string_length_traversal: PrimitiveTraversalOrderFact = PrimitiveT
 data primitive_substring_traversal: PrimitiveTraversalOrderFact = PrimitiveTraversalOrderFact { primitive: primitive_substring, order: SourcePreservingOrder }
 
 data primitive_char_at_traversal: PrimitiveTraversalOrderFact = PrimitiveTraversalOrderFact { primitive: primitive_char_at, order: OrderFreeResult }
+// std.host_text.char_at projects to its OWN identity (Optional<HostText>, a different contract
+// from the ambient char_at String leaf); it is order-free like char_at: a single value or absent,
+// the traversal question belongs to whatever later traverses the unfolded slice, not here.
+data primitive_char_at_optional_traversal: PrimitiveTraversalOrderFact = PrimitiveTraversalOrderFact { primitive: primitive_char_at_optional, order: OrderFreeResult }
 
 data primitive_list_push_traversal: PrimitiveTraversalOrderFact = PrimitiveTraversalOrderFact { primitive: primitive_list_push, order: SourcePreservingOrder }
 
@@ -1784,6 +1766,7 @@ data primitive_projection_traversal_facts: List<PrimitiveTraversalOrderFact> = [
   primitive_string_length_traversal,
   primitive_substring_traversal,
   primitive_char_at_traversal,
+  primitive_char_at_optional_traversal,
   primitive_list_push_traversal,
   primitive_sha256_hex_of_text_traversal,
   primitive_compile_dag_diagnostic_census_traversal,

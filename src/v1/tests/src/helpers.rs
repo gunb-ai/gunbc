@@ -243,6 +243,7 @@ fn analyze_complexity_options() -> Rc<CompilePipelineOptions> {
         analyze_complexity: true,
         analyze_ownership: true,
         analyze_test_references: true,
+        analyze_equality_key_census: true,
         declaration_scope: Rc::new(
             v1_compiler::v1_compiler_infer::DeclarationScope::EveryDeclaration,
         ),

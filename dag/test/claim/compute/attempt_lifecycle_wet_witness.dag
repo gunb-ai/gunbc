@@ -42,7 +42,7 @@ import std.measure { byte_size }
 import std.fabric_blob { fabric_blob_reading_path }
 import gunbc.compute.work_class_grant { work_class_grant, work_class_grant_rows, work_class_of }
 import extdeps.git.object_store { git_object_id_from_untagged_hex, GitObjectId, git_object_id_wire_hex }
-import product.fabric.work { SourceManifestRef }
+import std.content_hash { Sha256Digest, sha256_hex_digest }
 import gunbc.compute.work_request {
   ComputeCapacityLedgerUnavailable,
   WorkSubject, GitTreeProvenance, WorkToolchainRequirement, AdmittedToolchain, work_toolchain_admitted, CompileEntry, work_default_build, WorkToolchainIdentity, work_toolchain_observed, WorkOutput, WorkSucceeded, work_outcome_wire,
@@ -560,9 +560,18 @@ fn the_loser_of_a_launch_race_never_reports_that_it_settled_the_slot_cell(root: 
 // the unused ceiling seat is returned through ComputeNothingToRelease rather than silently. Were
 // the retry route to skip compute_open_attempt, it would reach compute_run_leased and end as a
 // unit's outcome, never as this refusal.
+// A made-up source digest per tree: the tree's hex padded to a SHA-256's length, so two trees are two
+// digests. A tree whose hex does not pad to one reads as the all-zero digest.
+fn fixture_source_digest(tree: GitObjectId) -> Sha256Digest {
+  match sha256_hex_digest(hex: join([git_object_id_wire_hex(oid: tree) as String, "000000000000000000000000"], "")) {
+    Present { value: digest } => digest
+    Absent => Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" }
+  }
+}
+
 fn fixture_subject(tree: GitObjectId) -> WorkSubject {
   WorkSubject {
-    manifest: join(["fixture-manifest:", git_object_id_wire_hex(oid: tree) as String], "") as SourceManifestRef,
+    manifest: fixture_source_digest(tree: tree),
     provenance: GitTreeProvenance { tree: tree },
   }
 }

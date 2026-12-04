@@ -824,27 +824,6 @@ pub fn import_closure_live_paths_with_facts(
     import_closure_from_adjacency(entry_path, &facts.adjacency)
 }
 
-/// Axis (iv) of the fourth-axis law (`live-read-witness-classification-design (plan doc deleted 2026-08-28)`
-/// gunbc.design_argument::self_hosting): does `entry_path`'s import closure reach a declared live-read carrier home, and is
-/// any path touched at all? This is a G1-only (module-closure) mirror of the landed G2
-/// call-reachability lens (`v2.lens.live_read_classification`) — G2's carrier set is always
-/// a superset of G1's under the same closure (`merge_g1_and_g2_carriers`), so this coarser
-/// Rust check is fail-closed-safe relative to the full `.dag` authority: it may over-report
-/// (an extra witness run) but never under-report (a missed run). It does not attempt to
-/// prove which touched path a reached carrier actually reads at runtime (that precision is
-/// G2/G3's job) — reachability plus any touch is treated as a hit.
-pub(crate) fn import_closure_module_reaches_carrier_home(
-    closure_modules: &HashSet<String>,
-    carrier_home: &str,
-) -> bool {
-    closure_modules.iter().any(|module| {
-        module == carrier_home
-            || module
-                .strip_prefix(carrier_home)
-                .is_some_and(|suffix| suffix.starts_with('.'))
-    })
-}
-
 pub fn load_sources_for_entry(
     source_roots: &[String],
     entry_path: &str,
@@ -1591,7 +1570,6 @@ fn multi_entry_index_shell_body(
         acquired_syntax: Default::default(),
         reference_reading_parses: std::cell::Cell::new(0),
         parsed_references: RefCell::new(HashMap::new()),
-        live_read_manifest: RefCell::new(None),
     }
 }
 
@@ -2474,13 +2452,26 @@ pub(crate) fn resolved_graph_from_sources(
     ),
     String,
 > {
-    let judged_sources = sources.clone();
-    let result = v1_compiler_compile::compile_to_resolved(Rc::new(sources.into()));
+    let result =
+        v1_compiler_compile::compile_to_resolved(Rc::new(sources.iter().cloned().collect()));
+    strict_graph_from_resolved_sources(&sources, &result)
+}
 
+/// Apply the strict diagnostic gate and record exactly the sources the compiler judged.
+pub(super) fn strict_graph_from_resolved_sources(
+    sources: &[Rc<v1_compiler_compile::SourceFile>],
+    result: &v1_compiler_compile::ResolvedPipelineResult,
+) -> Result<
+    (
+        Rc<v1_compiler_compile::ResolvedGraph>,
+        Rc<HashMap<String, Rc<NewlineIndex>>>,
+    ),
+    String,
+> {
     if result.graph.is_some() {
         // A produced graph is the compile-to-resolved path's completed strict judgment receipt,
         // whether its diagnostics are positive or negative.
-        record_required_lane_judged_sources(&judged_sources);
+        record_required_lane_judged_sources(sources);
     }
 
     let has_errors = result
@@ -2535,7 +2526,7 @@ fn required_lane_judged_module_identities_store() -> &'static Mutex<BTreeSet<Str
     STORE.get_or_init(|| Mutex::new(BTreeSet::new()))
 }
 
-fn record_required_lane_judged_sources(sources: &[Rc<v1_compiler_compile::SourceFile>]) {
+pub(super) fn record_required_lane_judged_sources(sources: &[Rc<v1_compiler_compile::SourceFile>]) {
     let mut identities = required_lane_judged_module_identities_store()
         .lock()
         .expect("required-lane resolved-module identity store poisoned");
@@ -3285,7 +3276,12 @@ pub(crate) fn parsed_file_references(
 ) -> Result<ParsedFileReferences, String> {
     let tree = parse_module_node_located(rel, content)?;
     let lines = super::pool_acquire::newline_index_for(rel, content);
-    parsed_file_references_in_tree(self_module, module_names, &tree, &lines)
+    parsed_file_references_in_tree(
+        self_module,
+        &mut |name| module_names.contains(name),
+        &tree,
+        &lines,
+    )
 }
 
 pub(crate) fn parsed_import_paths(tree: &Rc<crate::v1_std_core::Node>) -> Vec<String> {
@@ -3298,7 +3294,7 @@ pub(crate) fn parsed_import_paths(tree: &Rc<crate::v1_std_core::Node>) -> Vec<St
 
 pub(super) fn parsed_file_references_in_tree(
     self_module: &str,
-    module_names: &HashSet<String>,
+    module_exists: &mut dyn FnMut(&str) -> bool,
     tree: &Rc<crate::v1_std_core::Node>,
     lines: &Rc<NewlineIndex>,
 ) -> Result<ParsedFileReferences, String> {
@@ -3315,7 +3311,7 @@ pub(super) fn parsed_file_references_in_tree(
     let mut scratch_unclassified: Vec<String> = Vec::new();
     let mut classify = ExprVarClassification {
         decl_index: None,
-        module_names: Some(module_names),
+        module_exists: Some(module_exists),
         module_path_heads: std::collections::HashSet::new(),
         dotted_head_nodes: std::collections::HashSet::new(),
         tally: &mut scratch_tally,
@@ -3409,7 +3405,9 @@ pub(crate) fn reference_edges_for_file_on_demand<
         }
     };
     for chain in &chains {
-        if let Some(m) = longest_declared_module_prefix(chain, &names.module_names) {
+        if let Some(m) =
+            longest_declared_module_prefix(chain, |name| names.module_names.contains(name))
+        {
             if m != self_module {
                 upgrade(m, RefEdgeResolution::Qualified);
             }

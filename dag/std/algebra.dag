@@ -275,7 +275,7 @@ type MapIntroductionEntry<K, V> {
 
 fn map_from_entries<K, V>(entries: FreeMonoid<MapIntroductionEntry<K, V>>) -> FinitelySupportedFunction<K, V> {
   let entries_seed: FinitelySupportedFunction<K, V> = empty_map()
-  entries |> fold(init: entries_seed, f: map_entry_insert)
+  entries |> fold(init: entries_seed, f: fn(acc, entry) { map_entry_insert(acc: acc, entry: entry) })
 }
 
 fn map_entry_insert<K, V>(acc: FinitelySupportedFunction<K, V>, entry: MapIntroductionEntry<K, V>) -> FinitelySupportedFunction<K, V> {
@@ -1234,8 +1234,7 @@ fn all_algebra_profiles() -> FreeMonoid<AlgebraProfile> {
 }
 
 fn all_algebra_field_templates() -> FreeMonoid<AlgebraFieldTemplate> {
-  all_algebra_profiles()
-    |> flat_map(profile => algebra_templates_for_profile(profile: profile))
+  list_flat_map(xs: all_algebra_profiles(), f: profile => algebra_templates_for_profile(profile: profile))
 }
 
 fn all_algebra_template_names() -> FreeMonoid<String> {
@@ -1711,10 +1710,10 @@ fn bag_eq<T>(xs: FreeMonoid<T>, ys: FreeMonoid<T>, eq: fn(T, T) -> Bool) -> Bool
 // the key type's own equality) and, at each, equal values by `eq`. The map counterpart of zip_eq and
 // std.optional optional_eq, used where a map's values reach a routed equality (v1.compiler.infer equality_route_declarations).
 fn map_values_eq<K, V>(a: FinitelySupportedFunction<K, V>, b: FinitelySupportedFunction<K, V>, eq: fn(V, V) -> Bool) -> Bool {
-  (count(map_keys(a)) == count(map_keys(b))) && for_all(xs: map_keys(a), predicate: fn(k) {
-    match map_get(a, k) {
+  (length(map_support_keys(a)) == length(map_support_keys(b))) && for_all(xs: map_support_keys(a), predicate: fn(k) {
+    match map_lookup(a, k) {
       Present { value: x } =>
-        match map_get(b, k) {
+        match map_lookup(b, k) {
           Present { value: y } => eq(x, y)
           Absent => false
         }

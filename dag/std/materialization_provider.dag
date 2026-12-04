@@ -125,6 +125,7 @@ import product.fabric.isolation { IsolationProfile }
 import product.fabric.work { isolation_material }
 import gunbc.compute.work_request {
   WorkSubject, AdmittedToolchain, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, TestGateSubject, WorkToolchainIdentity,
+  WorkCompilerCache, CompilerCacheRelease, NoCompilerCache,
   GunbcBinary, GunbcDriver, gunbc_binary_name,
   CargoRelease, CargoDebug,
 }
@@ -964,7 +965,7 @@ fn module_verdict_bundle_judgment_contract(subject: NativeModuleVerdictBundleSub
 data compute_work_provider_revision_ref: NonEmptyStr = "compute_work.execution.provider_revision"
 
 fn compute_work_subject_component(subject: WorkSubject) -> IdentityComponent {
-  identity_text_component(content: subject.manifest as NonEmptyStr)
+  identity_digest_component(hash: as_content_hash_cryptographic(digest: subject.manifest))
 }
 
 // THE OPERATION'S KEY PREIMAGE IS STRUCTURAL, NOT ITS DISPLAY TEXT (ruling on gunbc#13072, item 1).
@@ -1045,6 +1046,26 @@ fn compute_work_demand_nature(operation: WorkOperation) -> DemandNature {
   }
 }
 
+// THE COMPILER CACHE ENTERS THE KEY UNDER ONE OF TWO REFS. A release keeps the ref and the text every
+// shared host has always keyed on, so those keys did not move; the explicit no-cache arm is its own ref,
+// so no version text can spell it (gunbc.compute.work_request WorkCompilerCache).
+fn compute_work_cache_input(cache: WorkCompilerCache) -> DeclaredInput {
+  match cache {
+    CompilerCacheRelease { version } => DeclaredInput { ref: "compute_work.execution.cache_release", component: identity_text_component(content: version) }
+    NoCompilerCache => DeclaredInput { ref: "compute_work.execution.compiler_cache_absent", component: identity_text_component(content: "no compiler cache wraps rustc") }
+  }
+}
+
+// THE BUILD ENVIRONMENT IS APPENDED ONLY WHEN A ROUTE OBSERVED ONE. Only the restricted compile route
+// reads it, so every other route's declared inputs -- and therefore its key -- are exactly what they
+// were. It is a typed SHA-256, admitted through the same cryptographic guard the subject digest uses.
+fn compute_work_environment_inputs(environment: Sha256Digest?) -> List<DeclaredInput> {
+  match environment {
+    Absent => []
+    Present { value: digest } => [DeclaredInput { ref: "compute_work.execution.environment", component: identity_digest_component(hash: as_content_hash_cryptographic(digest: digest)) }]
+  }
+}
+
 fn compute_work_judgment_contract(
   subject: WorkSubject,
   operation: WorkOperation,
@@ -1055,7 +1076,7 @@ fn compute_work_judgment_contract(
     demand_identity: DemandIdentity {
       kind: compute_work_artifact_kind,
       subject: compute_work_subject_component(subject: subject),
-      declared_inputs: [
+      declared_inputs: concat([
         DeclaredInput {
           ref: "compute_work.operation",
           component: identity_text_component(content: compute_work_operation_preimage(operation: operation))
@@ -1066,7 +1087,7 @@ fn compute_work_judgment_contract(
         DeclaredInput { ref: "compute_work.execution.rustc_verbose", component: identity_text_component(content: toolchain.observed.rustc_verbose) },
         DeclaredInput { ref: "compute_work.execution.target_triple", component: identity_text_component(content: toolchain.observed.target_triple) },
         DeclaredInput { ref: "compute_work.execution.cargo_version", component: identity_text_component(content: toolchain.observed.cargo_version) },
-        DeclaredInput { ref: "compute_work.execution.cache_release", component: identity_text_component(content: toolchain.observed.cache_release) },
+        compute_work_cache_input(cache: toolchain.observed.cache),
         DeclaredInput { ref: compute_work_provider_revision_ref, component: git_object_identity_component(oid: toolchain.observed.provider_revision) },
         // THE ISOLATION THE WORK REQUIRES IS A SEMANTIC INPUT OF ITS RESULT, as product.fabric.work's identity already
         // says of ExecutionRequirements (isolation_material, the same encoding). A build inside a dedicated kernel and the
@@ -1076,7 +1097,7 @@ fn compute_work_judgment_contract(
         // no request reads it again; those records are unreachable, not wrong, and the store's per-family byte budget
         // (LocalStoreFamilyBudget, LeastRecentlyUsed) is what bounds how long they occupy it.
         DeclaredInput { ref: "compute_work.requirement.isolation", component: identity_text_component(content: isolation_material(profile: isolation) as String) }
-      ]
+      ], compute_work_environment_inputs(environment: toolchain.observed.environment))
     },
     result: ResultContract {
       carries_semantic_value: true,

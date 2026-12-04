@@ -39,7 +39,7 @@ import product.fabric.work { ExecutionRequirements, isolation_material }
 import product.fabric.isolation { IsolationProfile }
 import gunbc.fabric.fabric_executor_class { ExecutorExecutionClass, executor_execution_class_roster }
 import gunbc.repository { gunbc_repository }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_remote_build_user }
+import gunbc.compute.remote_build_hosts { remote_build_serving_login }
 import gunbc.fleet.fleet_known_hosts_anchor {
   FleetSshAttemptIdentity, FleetSshExecutionContext, SshTargetResolution, SshTargetResolved, SshTargetRefused,
   anchored_ssh_target, ssh_target_refusal_text, ssh_target_wire, fleet_ssh_attempt_identity, known_hosts_file_rows,
@@ -64,10 +64,12 @@ import gunbc.compute.test_run {
 import gunbc.compute.test_selection {
   SelectedFile, select_witness_files, classify_witness_module, WitnessModuleSelected, WitnessModuleNotAWitness,
 }
-import gunbc.compute.remote_build_wire { remote_build_probe_text, remote_build_split_answer, remote_build_request_payload_byte_limit, remote_build_probe_accepts_raw_payload, remote_build_raw_payload_byte_limit, remote_build_raw_payload_words }
+import gunbc.compute.remote_build_wire {
+  remote_build_payload_stage_pool, remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_entry_admitted,
+  remote_build_probe_text, remote_build_split_answer, remote_build_request_payload_byte_limit, remote_build_probe_accepts_raw_payload, remote_build_raw_payload_byte_limit, remote_build_raw_payload_words }
 import gunbc.compute.remote_build {
   RemoteBuildOperation, RemoteCompileEntry, RemoteRunClaims, RemoteGateSubject, RemoteBuildRequest, RemoteBuildWork, RemoteBuildSourceRef,
-  remote_build_source_ref, remote_build_source_ref_name, remote_build_request_work, remote_build_request_words, remote_build_entry_admitted,
+  remote_build_source_ref, remote_build_source_ref_name, remote_build_request_work, remote_build_request_words,
   RemoteBuildCandidate, remote_build_candidates, remote_build_admitted_public_keys,
   RemoteBuildHostPin, PinRostered, PinOffRoster, remote_build_host_pin, remote_build_pinned_candidates, remote_build_pin_refusal,
   RemoteBuildHostAnswer, HostServed, HostWorkFailed, HostWorkInFlight, HostCapacityFull, HostCannotServe,
@@ -83,11 +85,11 @@ import gunbc.compute.remote_build {
   ProbeReady, ProbeUnreachable, ProbeCannotServe, ProbeUnrecognized,
   RemoteBuildRunSnapshot, RemoteBuildSourceHandler, SourceOverSshBundle, SourceThroughGithubRef, remote_build_source_handler,
   RemoteBuildSourceDelivery, DeliverSourceBundle, DeliverHeldSnapshot, DeliverGithubRef, remote_build_delivery_word,
-  remote_build_delivery_bundle_word, remote_build_delivery_github_word,
+  remote_build_delivery_github_word,
   RemoteBuildHeldSnapshot, RemoteBuildHeldReading, HeldSnapshotsRead, HeldSnapshotsUnreadable, remote_build_held_snapshots_of_body,
   remote_build_bundle_edge_ref_name,
   remote_build_isolation_word, remote_build_isolation_of_word, remote_build_shared_os_isolation,
-  remote_build_isolation_shared_os_word, remote_build_isolation_dedicated_kernel_word, remote_build_execution_requirements_isolated,
+  remote_build_isolation_dedicated_kernel_word, remote_build_execution_requirements_isolated,
 }
 
 // ── THE REQUESTING SIDE: A SESSION'S COMPILE OR CLAIM RUN, SERVED ON A ROSTER HOST ──────────────────
@@ -248,10 +250,12 @@ fn verify_and_prepare_context(attempt: FleetSshAttemptIdentity, identity_path: S
   }
 }
 
-// A roster host is reached as the remote-build account at the host's anchored address, the same
-// address its host key is pinned at.
+// A roster host is reached as its serving account at the host's anchored address, the same address its
+// host key is pinned at. Which account is the host's own row (gunbc.compute.remote_build_hosts
+// remote_build_serving_login): the restricted compile account on a restricted compile host, whose old
+// remote-build login is disabled at cutover, and the remote-build account everywhere else.
 fn remote_build_client_target(host: HostIdentity) -> SshTargetResolution {
-  anchored_ssh_target(host: host, principal: fleet_posix_remote_build_user.name)
+  anchored_ssh_target(host: host, principal: remote_build_serving_login(host: host))
 }
 
 // THE TWO KINDS THIS ROUTE DECLARES, named here rather than spelled inline at the two legs so the
@@ -530,11 +534,11 @@ fn remote_build_bundle_payload(worktree: String, request: RemoteBuildRequest, pr
 }
 
 fn remote_build_bundle_payload_with(worktree: String, request: RemoteBuildRequest, prerequisite: GitObjectId?, edge: GitObjectId?, encoding: RemoteBuildBundleEncoding) -> RemoteBuildLegSource {
-  let stage = shell.Mktemp.Dir()
-  if stage.success == false || trim(s: stage.path as String) == "" {
-    LegSourceRefused { detail: "could not create a private staging directory for the source bundle" }
+  let stage = Filesystem.AcquireProcessStage(pool: remote_build_payload_stage_pool)
+  if !stage.success {
+    LegSourceRefused { detail: concat("could not create a private staging directory for the source bundle: ", stage.error) }
   } else {
-    let dir = stage.path
+    let dir = stage.directory as FilePath
     let bundle = concat(dir as String, "/source.bundle") as FilePath
     let snapshot = request.snapshot.parentless
     let tips = concat(
@@ -625,12 +629,8 @@ fn remote_build_bundle_text(dir: FilePath, bundle: FilePath, snapshot: GitObject
 }
 
 fn remote_build_release_payload(dir: FilePath) -> String? {
-  let raw = Filesystem.Delete(path: concat(dir as String, "/source.bundle"))
-  let text = Filesystem.Delete(path: concat(dir as String, "/source.b64"))
-  let removed = shell.Remove.EmptyDirectory(path: dir)
-  if (raw.success || raw.error_kind == "not_found") && (text.success || text.error_kind == "not_found") && removed.success {
-    none
-  } else { Present { value: concat("could not clean up staged payload at ", dir as String) } }
+  let removed = Filesystem.ReleaseProcessStage(directory: dir)
+  if removed.success { none } else { Present { value: join(["could not clean up staged payload at ", dir as String, ": ", removed.error], "") } }
 }
 
 // The roster is walked by remote_build_next_step and nothing else: each round asks it what to do with

@@ -1,0 +1,79 @@
+module gunbc.auth.approved_rule
+
+import std.types { Bool, List, NonEmptyStr, String }
+import std.optional { Present, Absent }
+import std.list { first_where }
+import std.decl_ref { DeclarationRef, declaration_ref_eq, declaration_ref_display_key }
+import gunbc.design_ruling { DesignRuling, design_rulings, restricted_compile_start_rule_operator_approved_2026_12_01 }
+
+// AN APPROVED RULE COUNTS (gunbc.design_ruling an_approved_rule_counts_2026_12_03).
+// A privileged effect that recurs with no human present, can be undone, mints nothing and bills nothing may be
+// admitted under a design ruling in which the operator approved that effect's class word for word. This module
+// is the ledger that says WHICH rulings are such approvals and WHICH effect each one admits; the selection
+// (gunbc.auth.authorization_pattern_selection rule_admission) reads it and decides the pattern.
+//
+// WHY A LEDGER AND NOT A FIELD ON THE RULING. gunbc.design_ruling rows record history -- when, on whose
+// words, governing which claim -- and carry no typed standing; most are not approvals of an effect at all. A
+// ruling becomes an admission only when a row here transcribes it, beside the effect it covers, which is the
+// shape gunbc.ci.ci_budget_raise BudgetRaiseGrant already uses for a ruling that raises one budget.
+//
+// SOLE CONSTRUCTOR: a row is written only in this module, so an effect cannot mint its own approval, and a row
+// naming the wrong effect is a reviewed edit to this ledger rather than a line at the site.
+//
+// THE EFFECT IS BOUND BY ITS SUBJECT, AND THE SUBJECT IS SPELLED HERE. The row carries the effect's subject
+// as the operator approved it, and the site's PrivilegedEffect reads its subject from the row, so there is one
+// spelling and a different effect naming the same ruling is refused as approving another effect.
+type ApprovedRule sole_constructor {
+  ruling: DesignRuling
+  effect_subject: NonEmptyStr
+}
+
+// gunbc.design_ruling restricted_compile_start_rule_operator_approved_2026_12_01 approved the start rule word
+// for word: the service account opens one root-owned local socket, each connection starts one fixed unit under
+// a temporary account, and the service chooses no command, account, permission or limit.
+data restricted_compile_start_approved_rule: ApprovedRule = ApprovedRule {
+  ruling: restricted_compile_start_rule_operator_approved_2026_12_01,
+  effect_subject: "on a restricted compile host, as the compile service account: open the root-owned local socket, which starts one fixed compile unit under a temporary account for one SSH-delivered request; the service supplies only the source, its SHA-256 and the entry path, and chooses no command, account, permission or limit" as NonEmptyStr,
+}
+
+fn approved_rules() -> List<ApprovedRule> {
+  [restricted_compile_start_approved_rule]
+}
+
+// THREE REFUSALS AND ONE ADMISSION, each located. A reference that names no rostered ruling does not resolve;
+// a rostered ruling no row here transcribes is not an operator approval of an effect; a transcribed ruling
+// whose row names a different subject approves another effect.
+type ApprovedRuleLookup
+  = ApprovedRuleFound { rule: ApprovedRule }
+  | RulingDoesNotResolve { ruling: DeclarationRef }
+  | RulingNotAnApprovedRule { ruling: DeclarationRef }
+  | ApprovedRuleCoversAnotherEffect { ruling: DeclarationRef, approved_subject: NonEmptyStr }
+
+fn ruling_is_rostered(ruling: DeclarationRef) -> Bool {
+  any(design_rulings(), r => declaration_ref_eq(a: r.reference, b: ruling))
+}
+
+fn approved_rule_for(ruling: DeclarationRef, effect_subject: NonEmptyStr) -> ApprovedRuleLookup {
+  if !ruling_is_rostered(ruling: ruling) {
+    RulingDoesNotResolve { ruling: ruling }
+  } else {
+    match first_where(xs: approved_rules(), keep: fn(a) { declaration_ref_eq(a: a.ruling.reference, b: ruling) }) {
+      Absent => RulingNotAnApprovedRule { ruling: ruling }
+      Present { value: a } =>
+        if (a.effect_subject as String) == (effect_subject as String) { ApprovedRuleFound { rule: a } }
+        else { ApprovedRuleCoversAnotherEffect { ruling: ruling, approved_subject: a.effect_subject } }
+    }
+  }
+}
+
+fn approved_rule_lookup_defect(lookup: ApprovedRuleLookup) -> String {
+  match lookup {
+    ApprovedRuleFound { rule: _ } => ""
+    RulingDoesNotResolve { ruling: r } =>
+      join(["the effect names the ruling ", declaration_ref_display_key(ref: r), ", which is not a rostered gunbc.design_ruling row"], "")
+    RulingNotAnApprovedRule { ruling: r } =>
+      join(["the ruling ", declaration_ref_display_key(ref: r), " is not transcribed in gunbc.auth.approved_rule as an operator approval of a privileged effect"], "")
+    ApprovedRuleCoversAnotherEffect { ruling: r, approved_subject: s } =>
+      join(["the ruling ", declaration_ref_display_key(ref: r), " approves another effect: ", s as String], "")
+  }
+}

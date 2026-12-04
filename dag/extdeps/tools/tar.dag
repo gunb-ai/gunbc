@@ -210,3 +210,29 @@ fn tar_extract_listed_command(archive: String, into_directory: String, member_li
     arguments: ["-xf", archive, "-C", into_directory, "--no-recursion", "--verbatim-files-from", "-T", member_list],
   )
 }
+
+// EXTRACT AN ARCHIVE READ FROM STDIN, KEEPING NONE OF ITS OWNERSHIP OR MODES: -x from `-f -`, -C first so
+// every member lands beneath the destination, --no-same-owner so files belong to the extracting process,
+// and --no-same-permissions so the process umask, not the archive, decides each mode (GNU tar manual,
+// "Option Summary"). The arguments only: a caller that runs it under a fixed absolute program path (a
+// systemd ExecStart= line) names that path itself.
+fn tar_extract_stdin_unowned_arguments(into_directory: String) -> List<String> {
+  ["-x", "-f", "-", "-C", into_directory, "--no-same-owner", "--no-same-permissions"]
+}
+
+// CREATE FROM AN EXPLICIT MEMBER LIST WITH FIXED METADATA: tar_create_from_list_command's membership rule
+// (-T list, --no-recursion, --verbatim-files-from), plus every member's mode, owner, group and time fixed
+// (--mode, --owner/--group with --numeric-owner, --mtime), and --hard-dereference so a hard link is stored
+// as its content rather than as a link member. The member order is the list's, so a caller that sorted
+// the list fixed the order too; the same list over the same bytes gives the same archive.
+fn tar_create_from_list_fixed_metadata_command(archive: String, from_directory: String, member_list: String, mode: String) -> ArgvCommand {
+  argv_command(
+    program: tar_program(),
+    arguments: [
+      "-C", from_directory, "-cf", archive,
+      "--no-recursion", "--verbatim-files-from", "--hard-dereference",
+      concat("--mode=", mode), "--owner=0", "--group=0", "--numeric-owner", "--mtime=@0",
+      "-T", member_list,
+    ],
+  )
+}

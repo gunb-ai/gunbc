@@ -17,7 +17,6 @@ import v2.lens.complexity_accumulator_copy.corpus_gate {
   NewlyRedBeforeSurplus,
   NewlyRedComplete,
   NewlyRedPathMismatch,
-  corpus_gate,
   corpus_gate_disposition_over,
   corpus_rows_for_paths,
   newly_red_difference
@@ -160,15 +159,8 @@ fn a_step_nested_inside_an_arrow_step_body_is_not_mistaken_for_the_step() -> Boo
 
 // THE POPULATION FLOOR'S OWN RED CONTROL. Without it the no-suspect arm is reachable by a walk that
 // resolved nothing at all, and an empty question reads as an affirmative answer.
-//
-// THE SUBJECT IS A REAL DIRECTORY HOLDING NO MODULES, NOT AN ABSENT ONE, AND THE FIRST CUT HAD IT
-// WRONG. Pointing this at a path that does not exist does not produce an empty population: the host
-// refuses at root admission (anchor_source_root: "... is not a directory") and unwinds, so the
-// witness PANICKED rather than answering. That refusal is correct -- a mistyped root is a caller
-// defect and should stop the line -- but it means the below-floor arm's red is only authorable from
-// a directory that is present and contributes no modules. docs/ is that subject.
 test fn an_empty_population_is_below_floor_rather_than_clean() -> Bool {
-  match corpus_gate(pool_roots: ["docs"], population_floor: 1) {
+  match corpus_gate_disposition_over(discovered: Empty, rows: Empty, population_floor: 1) {
     CorpusPopulationBelowFloor { files: _, floor: _ } => true
     CorpusNoSuspectsObserved { files: _, refusal_sites: _, refusal_causes: _ } => false
     CorpusSuspectObserved { paths: _, sites: _ } => false

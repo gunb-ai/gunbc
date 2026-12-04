@@ -1,0 +1,35 @@
+module gunbc.plans.native_build_pays_once_per_fact
+
+import std.dissolution { unbound_dissolution }
+import gunbc.plan { Plan, PlanRetiresWhen, PlanIsAuthorityOnly }
+import std.markdown { MarkdownBlock }
+import gunbc.markdown_helpers { h2, p, li, ul, quote }
+
+fn native_build_pays_once_per_fact_body() -> List<MarkdownBlock> {
+  [
+    quote(blocks: [
+      p(text: "**This plan is written as an intention** (`gunbc.design_argument::plans_are_intentions`). Its work items are the members of `native-build-pays-once-per-fact` in `gunbc.roadmap.roadmap_authority`, bound to this plan in `gunbc.roadmap.roadmap_intention_binding`."),
+      p(text: "**Grounding:** `gunbc.design_ruling::v1_seed_changes_permitted_and_aligned_to_v2_2026_12_03` (the operator's direction), `gunbc.design_argument::earliest_unjustified_boundary` (the cost is repaired where its derivation is unjustified, not where it was measured), `gunbc.design_argument::how_to_work` (a proven cost-shape defect is always fixed), `gunbc.design_argument::demand_before_materialization` (no cache is the answer to work no consumer needs)."),
+    ]),
+    h2(text: "1. Intention"),
+    p(text: "**What:** building a native compiler pays once for each fact it needs. The seed types each argument of a generic call once, on the schedule `v2.compiler.infer` already keeps (every argument that is not a lambda first, then each lambda once against its formal under the bindings so far), so typing cost is linear in how deeply generic calls nest inside lambda bodies. The discriminating red establishes its three facts (the faulted tree fails, attributably; the restored bytes are the original bytes; the original tree compiles) with one faulted build and one green build, and the green build is the binary handed on."),
+    p(text: "**Why:** the 2026-12-03 investigation of the roughly 28 minute v2-bootstrap step found that most of each native entry's time is the seed's `compile.reconcile`, and that 78% of it is two `v2.std.compilers` functions whose nested `bind_outcome` lambda chains cost twice as much per nesting level: the seed re-ran its whole argument fold whenever any argument contained a lambda, and each re-run re-typed every lambda body, each of which held the next generic call. The red's restore rebuild re-proves a fact the baseline build already proved. The measurements, each with its command, commit, host and memory cap, are on the pull requests that realize this plan, not transcribed here."),
+    p(text: "**What this plan is not.** Lambdas stay as they are in the seed: lowering them to the function values v2 lowers them to is a larger seed change that removes no cost, and is left for later (operator, 2026-12-03). Emit attribution, the cargo partition shape, the identity walk in compiler-identity parsing, and whether the red runs on pull requests are outside it."),
+    h2(text: "2. Done when"),
+    p(text: "Each is assessed against the tree or a named CI run."),
+    ul(items: [
+      li(text: "A generic call in the seed infers each of its arguments exactly once, and a twenty-deep nested `bind_outcome`-shaped chain type-checks in bounded time (`test.claim.generic_argument_order_witness`)."),
+      li(text: "Every refusal the old second round existed for still fires: a lambda's return that disagrees with a parameter fixed by a later argument, and an inner generic settled only by a later argument (`test.claim.generic_argument_order_witness`, `test.claim.lambda_return_solves_generic_witness`, `test.claim.generic_lambda_parameter_binding_witness`)."),
+      li(text: "The stage0 mirrors are at the seed's own fixed point and the two emitted native closures differ from the base only where a stated typing difference explains it."),
+      li(text: "A discriminating red reports `Discriminated` with one faulted build and one green build, and every refusal arm it had still refuses."),
+    ]),
+  ]
+}
+
+data native_build_pays_once_per_fact_plan: Plan = Plan {
+  projection: PlanIsAuthorityOnly,
+  slug: "native-build-pays-once-per-fact",
+  title: "The native build pays once for each fact it needs",
+  body: native_build_pays_once_per_fact_body(),
+  retirement: PlanRetiresWhen { condition: unbound_dissolution(description: "Section 2 holds on the tree. Then this carrier is deleted.") },
+}

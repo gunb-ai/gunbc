@@ -136,6 +136,21 @@ type SystemdUnitDirective
   | Assert { kind: SystemdConditionKind, negated: Bool, argument: NonEmptyStr }
   | SuccessAction { action: SystemdUnitStateAction }
   | FailureAction { action: SystemdUnitStateAction }
+  // systemd.unit(5) (v255) CollectMode=: when the manager unloads the unit. `inactive-or-failed` unloads
+  // a failed unit too, so a per-connection instance leaves no failed unit behind; a reader that needs its
+  // outcome reads it from what the unit wrote, never from the unloaded unit.
+  | UnitCollectMode { mode: SystemdCollectMode }
+
+type SystemdCollectMode
+  = CollectInactive
+  | CollectInactiveOrFailed
+
+fn systemd_collect_mode_wire(mode: SystemdCollectMode) -> String {
+  match mode {
+    CollectInactive => "inactive"
+    CollectInactiveOrFailed => "inactive-or-failed"
+  }
+}
 
 // systemd.unit(5) (v255), Condition*=: a [Unit] condition checked when the unit's start job runs. A false
 // condition SKIPS the start -- the unit is not started and not failed (ConditionResult=no, Result=success).
@@ -330,7 +345,11 @@ type SystemdServiceDirective
   | ServiceGroup { name: NonEmptyStr }
   // The capability-posture pair. systemd.exec(5) names them; a unit that must drop uid
   // without being root gets them, and nothing else does. Their absence is the ordinary case.
-  | ServiceCapabilityBoundingSet { capabilities: NonEmptyStr }
+  // CapabilityBoundingSet= is a list of capability names, and the EMPTY list is a value of its own:
+  // systemd.exec(5) (v255), "If the empty string is assigned to this option, the bounding set is reset to
+  // the empty capability set" -- no process of the unit can ever hold a capability. So the bounding set
+  // is carried as the list and [] renders `CapabilityBoundingSet=`; the setting has this one spelling.
+  | ServiceCapabilityBoundingSet { capabilities: List<NonEmptyStr> }
   | ServiceAmbientCapabilities { capabilities: NonEmptyStr }
   | ServiceSlice { name: NonEmptyStr }
   | ServiceNice { priority: Int }
@@ -348,7 +367,88 @@ type SystemdServiceDirective
   // notation." The mask is the bits REMOVED from every file the unit's processes create, so it is carried
   // as the mode whose set bits are masked and rendered in chmod's four-digit spelling.
   | ServiceUMask { mask: FileMode }
+  // systemd.exec(5) (v255), "Sandboxing", TemporaryFileSystem=: "Takes a space-separated list of mount
+  // points for temporary file systems (tmpfs). If set, a new file system namespace is set up for executed
+  // processes, and a temporary file system is mounted on each mount point." Each mount point "may optionally
+  // be suffixed with a colon (":") and mount options such as "size=10%" or "ro"", and by default each is
+  // mounted "nodev,strictatime,mode=0755". Upstream's own example pairs it with BindReadOnlyPaths= to hide
+  // everything under a directory except the paths bound back onto it. One mount point per directive (systemd
+  // accumulates repeated assignments); `read_only` is the `ro` mount option, the one option modeled.
+  | TemporaryFileSystem { mount_point: NonEmptyStr, read_only: Bool }
+  // systemd.exec(5) (v255), BindPaths= / BindReadOnlyPaths=: "Configures unit-specific bind mounts. A bind
+  // mount makes a particular file or directory available at an additional place in the unit's view of the
+  // file system." Entries are SOURCE[:DESTINATION[:OPTIONS]]; "If the destination path is omitted, a bind
+  // mount is set up from the source path to the same path", which is the only form modeled. BindPaths= is
+  // writable, BindReadOnlyPaths= read-only; a missing source fails the unit's start (no "-" prefix modeled).
+  | BindPaths { source: NonEmptyStr }
+  | BindReadOnlyPaths { source: NonEmptyStr }
+  // systemd.exec(5) (v255), PrivateTmp=: "If true, sets up a new file system namespace for the executed
+  // processes and mounts private /tmp/ and /var/tmp/ directories inside it that are not shared by processes
+  // outside of the namespace."
+  | PrivateTmp { private: Bool }
+  // systemd.exec(5) (v255): the execution-environment settings a sandboxed unit needs that no arm above
+  // models, as ONE arm over a closed set (SystemdExecSetting) so a consumer that classifies service
+  // directives adds one arm, not one per setting. A setting an arm above already spells (the tmpfs and
+  // bind mounts, PrivateTmp, the capability bounding set) is never repeated there.
+  | ServiceExecSetting { setting: SystemdExecSetting }
 
+
+// THE SANDBOX AND STREAM SETTINGS OF systemd.exec(5) (v255), each spelled once. Every boolean here is
+// one systemd turns ON; the off state is the setting's absence, so no arm can render `=no` by accident.
+//   ExecDynamicUser              DynamicUser=yes: a transient uid/gid for each invocation, a private
+//                                /tmp and /var/tmp, and NoNewPrivileges implied
+//   ExecPrivateNetwork           PrivateNetwork=yes: a network namespace holding only loopback
+//   ExecPrivateDevices           PrivateDevices=yes: a minimal private /dev
+//   ExecPrivateIpc               PrivateIPC=yes: a private SysV IPC and POSIX message queue namespace
+//   ExecProtectKernelTunables    ProtectKernelTunables=yes
+//   ExecProtectControlGroups     ProtectControlGroups=yes
+//   ExecRestrictNamespaces       RestrictNamespaces=yes: no new namespaces of any type
+//   ExecMountApiVfs              MountAPIVFS=yes: /proc, /sys, /dev and /run mounted in the unit's
+//                                mount namespace (needed when TemporaryFileSystem= replaces /)
+//   ExecRestrictAllAddressFamilies  RestrictAddressFamilies=none: socket(2) refuses every family
+//   ExecNativeSystemCallArchitecture SystemCallArchitectures=native
+//   ExecSystemCallDeny           SystemCallFilter=~<calls>: the listed calls fail
+//   ExecInaccessiblePaths        InaccessiblePaths=<paths>
+//   ExecProtectProcInvisible     ProtectProc=invisible: other users' processes are hidden in /proc
+//   ExecLimitCore                LimitCORE=<bytes>
+//   ExecStandardInputSocket      StandardInput=socket: the accepted connection is stdin (a socket-
+//                                activated service; with Accept=yes each connection is one instance)
+type SystemdExecSetting
+  = ExecDynamicUser
+  | ExecPrivateNetwork
+  | ExecPrivateDevices
+  | ExecPrivateIpc
+  | ExecProtectKernelTunables
+  | ExecProtectControlGroups
+  | ExecRestrictNamespaces
+  | ExecMountApiVfs
+  | ExecRestrictAllAddressFamilies
+  | ExecNativeSystemCallArchitecture
+  | ExecSystemCallDeny { calls: List<NonEmptyStr> }
+  | ExecInaccessiblePaths { paths: List<NonEmptyStr> }
+  | ExecProtectProcInvisible
+  | ExecLimitCore { bytes: Int }
+  | ExecStandardInputSocket
+
+fn systemd_exec_setting_line(setting: SystemdExecSetting) -> String {
+  match setting {
+    ExecDynamicUser => "DynamicUser=yes"
+    ExecPrivateNetwork => "PrivateNetwork=yes"
+    ExecPrivateDevices => "PrivateDevices=yes"
+    ExecPrivateIpc => "PrivateIPC=yes"
+    ExecProtectKernelTunables => "ProtectKernelTunables=yes"
+    ExecProtectControlGroups => "ProtectControlGroups=yes"
+    ExecRestrictNamespaces => "RestrictNamespaces=yes"
+    ExecMountApiVfs => "MountAPIVFS=yes"
+    ExecRestrictAllAddressFamilies => "RestrictAddressFamilies=none"
+    ExecNativeSystemCallArchitecture => "SystemCallArchitectures=native"
+    ExecSystemCallDeny { calls: cs } => join(["SystemCallFilter=~", join(map(cs, c => c as String), " ")], "")
+    ExecInaccessiblePaths { paths: ps } => join(["InaccessiblePaths=", join(map(ps, x => x as String), " ")], "")
+    ExecProtectProcInvisible => "ProtectProc=invisible"
+    ExecLimitCore { bytes: n } => join(["LimitCORE=", to_string(n)], "")
+    ExecStandardInputSocket => "StandardInput=socket"
+  }
+}
 
 // THE THREE RESOURCE-DISCIPLINE DIRECTIVES, AND WHY THE MIDDLE ONE IS A COPRODUCT AND NOT A STRING.
 //
@@ -748,6 +848,11 @@ fn service_memory_swap_max(bytes: ByteSize) -> SystemdServiceResourceDirective {
   SystemdServiceResourceDirective { property: MemorySwapMax, value: DirectiveByteCount { bytes: bytes } }
 }
 
+// CPUQuota= on the service's own cgroup, rendered in the same N*100% spelling the slice mint uses.
+fn service_cpu_quota(threads: HardwareThreadCount) -> SystemdServiceResourceDirective {
+  SystemdServiceResourceDirective { property: CPUQuota, value: DirectiveCpuTime { threads: threads } }
+}
+
 fn systemd_service_resource_directive_line(directive: SystemdServiceResourceDirective) -> String {
   join([
     systemd_unit_property_wire(property: directive.property) as String,
@@ -808,6 +913,7 @@ fn systemd_unit_directive_line(directive: SystemdUnitDirective) -> String {
     Assert { kind: k, negated: n, argument: v } => join([systemd_assert_kind_wire(kind: k), "=", if n { "!" } else { "" }, v as String], "")
     SuccessAction { action: a } => join(["SuccessAction=", systemd_unit_state_action_wire(action: a)], "")
     FailureAction { action: a } => join(["FailureAction=", systemd_unit_state_action_wire(action: a)], "")
+    UnitCollectMode { mode: m } => join(["CollectMode=", systemd_collect_mode_wire(mode: m)], "")
   }
 }
 
@@ -839,7 +945,7 @@ fn systemd_service_directive_line(directive: SystemdServiceDirective) -> String 
     WorkingDirectory { path: v } => join(["WorkingDirectory=", v as String], "")
     ServiceUser { name: v } => join(["User=", v as String], "")
     ServiceGroup { name: v } => join(["Group=", v as String], "")
-    ServiceCapabilityBoundingSet { capabilities: v } => join(["CapabilityBoundingSet=", v as String], "")
+    ServiceCapabilityBoundingSet { capabilities: cs } => join(["CapabilityBoundingSet=", join(map(cs, c => c as String), " ")], "")
     ServiceAmbientCapabilities { capabilities: v } => join(["AmbientCapabilities=", v as String], "")
     ServiceSlice { name: v } => join(["Slice=", v as String], "")
     ServiceNice { priority: v } => join(["Nice=", to_string(v)], "")
@@ -854,6 +960,11 @@ fn systemd_service_directive_line(directive: SystemdServiceDirective) -> String 
     ServiceResourceControl { directive: d } => systemd_service_resource_directive_line(directive: d)
     TimeoutStopSec { duration: v } => join(["TimeoutStopSec=", v as String], "")
     ServiceUMask { mask: m } => join(["UMask=", file_mode_octal(mode: m)], "")
+    TemporaryFileSystem { mount_point: p, read_only: ro } => join(["TemporaryFileSystem=", p as String, if ro { ":ro" } else { "" }], "")
+    BindPaths { source: s } => join(["BindPaths=", s as String], "")
+    BindReadOnlyPaths { source: s } => join(["BindReadOnlyPaths=", s as String], "")
+    PrivateTmp { private: v } => join(["PrivateTmp=", if v { "yes" } else { "no" }], "")
+    ServiceExecSetting { setting: x } => systemd_exec_setting_line(setting: x)
   }
 }
 
@@ -929,6 +1040,31 @@ type SystemdInstallSection
   = NotInstallable
   | Installable { directives: List<SystemdInstallDirective> }
 
+// systemd.socket(5) (v255): the [Socket] settings a socket-activated, per-connection service needs.
+//   ListenStream=<path>   a stream socket; an absolute path is an AF_UNIX socket in the file system
+//   SocketUser=<name>     the owner of that socket file
+//   SocketMode=<mode>     its access mode, in octal
+//   Accept=yes|no         yes: one service instance per accepted connection, the connection its stdin
+//   MaxConnections=<n>    the most connections accepted at once; more are refused while n are open
+type SystemdSocketDirective
+  = ListenStream { address: NonEmptyStr }
+  | SocketUser { name: NonEmptyStr }
+  | SocketMode { mode: FileMode }
+  | SocketAccept { per_connection: Bool }
+  | SocketMaxConnections { count: Int }
+
+fn systemd_socket_directive_line(directive: SystemdSocketDirective) -> String {
+  match directive {
+    ListenStream { address: a } => join(["ListenStream=", a as String], "")
+    SocketUser { name: n } => join(["SocketUser=", n as String], "")
+    SocketMode { mode: m } => join(["SocketMode=", file_mode_octal(mode: m)], "")
+    SocketAccept { per_connection: b } => if b { "Accept=yes" } else { "Accept=no" }
+    SocketMaxConnections { count: n } => join(["MaxConnections=", to_string(n)], "")
+  }
+}
+
+data systemd_socket_section_header: String = "[Socket]"
+
 type SystemdUnitFile
   = ServiceUnitFile {
       unit: List<SystemdUnitDirective>,
@@ -948,6 +1084,11 @@ type SystemdUnitFile
   | PathUnitFile {
       unit: List<SystemdUnitDirective>,
       path: List<SystemdPathDirective>,
+      install: SystemdInstallSection,
+    }
+  | SocketUnitFile {
+      unit: List<SystemdUnitDirective>,
+      socket: List<SystemdSocketDirective>,
       install: SystemdInstallSection,
     }
 
@@ -1055,6 +1196,16 @@ fn systemd_unit_file_lines(file: SystemdUnitFile) -> List<String> {
           [
             concat([systemd_unit_section_header], map(u, d => systemd_unit_directive_line(directive: d))),
             concat([systemd_path_section_header], map(pd, d => systemd_path_directive_line(directive: d))),
+          ],
+          systemd_install_section_block(section: inst),
+        ),
+      )
+    SocketUnitFile { unit: u, socket: so, install: inst } =>
+      systemd_section_lines(
+        sections: concat(
+          [
+            concat([systemd_unit_section_header], map(u, d => systemd_unit_directive_line(directive: d))),
+            concat([systemd_socket_section_header], map(so, d => systemd_socket_directive_line(directive: d))),
           ],
           systemd_install_section_block(section: inst),
         ),

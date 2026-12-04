@@ -1,0 +1,316 @@
+module gunbc.roadmap.roadmap_operator_order
+
+import std.types { String, Int, Bool, List, NonEmptyStr }
+import std.optional { Present, Absent }
+import std.content_hash { content_hash_of_value }
+import std.effect_grant { NamespacePosition, ServiceOpTree, Execute }
+import std.scoped_authorization {
+  OperatorGrant, AuthorizationRequest, AuthorizationScope, AuthorizedAction, AttemptIdentity,
+  AuthorizationDecision, AuthorizationPermitted, AuthorizationRefused, AuthorizationRefusalCause,
+  authorize_granted, authorization_refusal_reason,
+}
+import extdeps.time.rfc3339 {
+  Rfc3339Timestamp, Rfc3339Comparison, Rfc3339Precedes, Rfc3339Follows, Rfc3339Simultaneous, Rfc3339OrderUndecidable,
+  rfc3339_compare,
+}
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_attempt_key { dispatch_attempt_key, dispatch_first_attempt_ordinal }
+
+// THE OPERATOR ORDER: the one reviewed permission a paused instance honours for starting work. It is a
+// SOURCE ROW (gunbc.roadmap.roadmap_operator_order_rows operator_order_rows), so it exists only through a
+// reviewed change, and it names exactly one instance, one node and its first dispatch, with an expiry. It is an
+// operator grant (std.scoped_authorization OperatorGrant): operator_order_grant derives the grant from the
+// row, and operator_order_authorize decides it through authorize_granted, the one grant decision -- the
+// escalation is the order id, the attempt is the node's FIRST dispatch attempt (dispatch_attempt_key at
+// ordinal 1), the intent hash binds the instance, the node and the one action and the scope is Execute on the
+// belt's dispatch position for that instance and node.
+//
+// SINGLE USE IS NOT std.scoped_authorization's claim CAS here, and that divergence is stated: the order
+// is used exactly when the node's first attempt-identity slot `<node>-n1` exists, because the order's
+// dispatch claims that slot create-only with no ordinal advance
+// (gunbc.roadmap.roadmap_attempt_identity_store_root attempt_identity_claim_first_for_order) and the slot
+// owner text names the order. That slot is already a create-only, one-winner, never-released record, so a
+// second claim record beside it would be a second authority for "used".
+type OperatorOrderRow {
+  order_id: NonEmptyStr
+  instance_id: NonEmptyStr
+  node_id: RoadmapNodeId
+  granted_by: NonEmptyStr
+  granted_at: Rfc3339Timestamp
+  expires_at: Rfc3339Timestamp
+}
+
+type OperatorOrderSubject {
+  instance_id: NonEmptyStr
+  node_id: RoadmapNodeId
+}
+
+// An order permits one thing, its node's first dispatch, so the action is one declared word and the order
+// carries no purpose field: a second kind of order is a new action here and a new gate arm, not a value.
+data operator_order_first_dispatch_action: String = "first-dispatch"
+
+data operator_order_dispatch_service: String = "roadmap-belt-dispatch"
+
+fn operator_order_scope(subject: OperatorOrderSubject) -> AuthorizationScope {
+  AuthorizationScope {
+    verb: Execute,
+    resource: NamespacePosition { tree: ServiceOpTree { service: operator_order_dispatch_service }, path: [subject.instance_id as String, subject.node_id as String] },
+    action: operator_order_first_dispatch_action as AuthorizedAction,
+  }
+}
+
+// The attempt an order binds: the node's first dispatch attempt. It is known before anything is minted.
+fn operator_order_attempt_key(node_id: RoadmapNodeId) -> String {
+  dispatch_attempt_key(node_id: node_id, ordinal: dispatch_first_attempt_ordinal)
+}
+
+fn operator_order_intent(subject: OperatorOrderSubject) -> NonEmptyStr {
+  join(["roadmap-operator-order/v1\ninstance:", subject.instance_id as String, "\nnode:", subject.node_id as String, "\naction:", operator_order_first_dispatch_action], "") as NonEmptyStr
+}
+
+fn operator_order_purpose_text(subject: OperatorOrderSubject) -> NonEmptyStr {
+  join(["start the first dispatch attempt of ", subject.node_id as String, " on the paused instance ", subject.instance_id as String], "") as NonEmptyStr
+}
+
+fn operator_order_grant(order: OperatorOrderRow) -> OperatorGrant<OperatorOrderSubject> {
+  let subject = OperatorOrderSubject { instance_id: order.instance_id, node_id: order.node_id }
+  OperatorGrant {
+    escalation_id: order.order_id,
+    scopes: [operator_order_scope(subject: subject)],
+    subject: subject,
+    purpose: operator_order_purpose_text(subject: subject),
+    attempt: operator_order_attempt_key(node_id: order.node_id) as NonEmptyStr as AttemptIdentity,
+    intent_hash: content_hash_of_value(value: operator_order_intent(subject: subject)),
+    granted_by: order.granted_by,
+    granted_at: order.granted_at as String,
+    expires_at: order.expires_at as String,
+  }
+}
+
+// What a start asks of an order: this order, for this instance and node, for a first dispatch.
+fn operator_order_request(order_id: NonEmptyStr, subject: OperatorOrderSubject) -> AuthorizationRequest<OperatorOrderSubject> {
+  AuthorizationRequest {
+    escalation_id: order_id,
+    scopes: [operator_order_scope(subject: subject)],
+    subject: subject,
+    purpose: operator_order_purpose_text(subject: subject),
+    attempt: operator_order_attempt_key(node_id: subject.node_id) as NonEmptyStr as AttemptIdentity,
+    intent_hash: content_hash_of_value(value: operator_order_intent(subject: subject)),
+    destructive: false,
+  }
+}
+
+// ── THE CLOCK THE GATE IS GIVEN ─────────────────────────────────────────────────────────────────
+// A clock reading is supplied evidence: the caller reads it, and an unreadable clock is a value that
+// refuses every check that needs time. NotRead: the work being decided consults no order, so the caller read
+// no clock (a start that never needs time does not depend on one); a check that does need time refuses on it.
+type WorkGateClock
+  = GateClockRead { at: Rfc3339Timestamp }
+  | GateClockUnreadable { detail: NonEmptyStr }
+  | GateClockNotRead
+
+data gate_clock_not_read_detail: String = "no clock was read for this work, because the gate consults no order for it"
+
+// The orders an instance's gate decides over, and the clock it decides at. The rows are compiled source,
+// so they cannot be missing at run time; tests supply their own.
+type OperatorOrderEvidence {
+  orders: List<OperatorOrderRow>
+  clock: WorkGateClock
+}
+
+// ── THE NODE'S FIRST ATTEMPT SLOT, AS THE GATE READS IT ─────────────────────────────────────────
+// The identity slot `<node>-n1` and what its owner text says. Ordered: the slot was minted by an order's
+// dispatch and names it. Unordered: the slot exists and names no order. NotObserved: the work names no
+// node, so the caller read nothing -- it refuses wherever the slot is needed.
+type FirstAttemptStanding
+  = FirstAttemptUnminted
+  | FirstAttemptOrdered { order_id: NonEmptyStr }
+  | FirstAttemptUnordered
+  | FirstAttemptUnreadable { detail: NonEmptyStr }
+  | FirstAttemptNotObserved
+
+// THE OWNER TEXT OF AN ATTEMPT-IDENTITY SLOT: `minted_at: <t>`, and for an order's mint
+// `minted_at: <t>; order: <id>`. This pair is the one place the format is written and read.
+data attempt_identity_owner_minted_prefix: String = "minted_at: "
+data attempt_identity_owner_order_separator: String = "; order: "
+
+fn attempt_identity_owner_text(minted_at: String, order_id: NonEmptyStr?) -> NonEmptyStr {
+  match order_id {
+    Absent => join([attempt_identity_owner_minted_prefix, minted_at], "") as NonEmptyStr
+    Present { value: id } => join([attempt_identity_owner_minted_prefix, minted_at, attempt_identity_owner_order_separator, id as String], "") as NonEmptyStr
+  }
+}
+
+fn first_attempt_of_owner_text(owner: String) -> FirstAttemptStanding {
+  if !starts_with(s: owner, prefix: attempt_identity_owner_minted_prefix) {
+    FirstAttemptUnreadable { detail: join(["the first attempt slot's owner text is not an attempt-identity owner: ", owner], "") as NonEmptyStr }
+  } else {
+    let parts = split(s: owner, delimiter: attempt_identity_owner_order_separator)
+    let malformed = FirstAttemptUnreadable { detail: join(["the first attempt slot's owner text names its order malformedly: ", owner], "") as NonEmptyStr }
+    if count(parts) == 1 {
+      FirstAttemptUnordered
+    } else if count(parts) == 2 {
+      match parts.get(index: 1) {
+        Present { value: id } => if id == "" { malformed } else { FirstAttemptOrdered { order_id: id as NonEmptyStr } }
+        Absent => malformed
+      }
+    } else {
+      malformed
+    }
+  }
+}
+
+fn first_attempt_standing_label(s: FirstAttemptStanding) -> String {
+  match s {
+    FirstAttemptUnminted => "unminted"
+    FirstAttemptOrdered { order_id } => join(["ordered:", order_id as String], "")
+    FirstAttemptUnordered => "unordered"
+    FirstAttemptUnreadable { detail } => join(["unreadable: ", detail as String], "")
+    FirstAttemptNotObserved => "not-observed"
+  }
+}
+
+// ── DECIDING AN ORDER ───────────────────────────────────────────────────────────────────────────
+type OperatorOrderRefusal
+  = OrderClockUnreadable { detail: NonEmptyStr }
+  | OrderInstantUnorderable { detail: NonEmptyStr }
+  | OrderAbsent { order_id: NonEmptyStr }
+  | OrderRowDuplicated { order_id: NonEmptyStr, rows: Int }
+  | OrderAmbiguous { instance_id: NonEmptyStr, unexpired: Int }
+  | OrderForOtherInstance { order_id: NonEmptyStr, instance_id: NonEmptyStr }
+  | OrderForOtherNode { order_id: NonEmptyStr, node_id: NonEmptyStr }
+  | OrderNotAuthorized { order_id: NonEmptyStr, cause: AuthorizationRefusalCause }
+  | OrderFirstAttemptNotOrdered { node_id: NonEmptyStr, standing: FirstAttemptStanding }
+
+type OperatorOrderDecision
+  = OrderHonoured { order: OperatorOrderRow }
+  | OrderRefused { refusal: OperatorOrderRefusal }
+
+fn operator_order_refusal_text(r: OperatorOrderRefusal) -> String {
+  match r {
+    OrderClockUnreadable { detail } => join(["the clock could not be read, so no order can be judged unexpired: ", detail as String], "")
+    OrderInstantUnorderable { detail } => join(["an order instant cannot be ordered against the clock: ", detail as String], "")
+    OrderAbsent { order_id } => join(["no operator order row is named ", order_id as String], "")
+    OrderRowDuplicated { order_id, rows } => join([to_string(value: rows), " operator order rows are named ", order_id as String], "")
+    OrderAmbiguous { instance_id, unexpired } => join(["instance ", instance_id as String, " has ", to_string(value: unexpired), " unexpired operator orders; at most one is honoured"], "")
+    OrderForOtherInstance { order_id, instance_id } => join(["operator order ", order_id as String, " names instance ", instance_id as String, ", not this one"], "")
+    OrderForOtherNode { order_id, node_id } => join(["operator order ", order_id as String, " names node ", node_id as String, ", not this one"], "")
+    OrderNotAuthorized { order_id, cause } => join(["operator order ", order_id as String, " does not permit this start: ", authorization_refusal_reason(cause: cause)], "")
+    OrderFirstAttemptNotOrdered { node_id, standing } => join(["node ", node_id as String, "'s first attempt slot does not name an operator order (", first_attempt_standing_label(s: standing), ")"], "")
+  }
+}
+
+// Whether an order is unexpired at the clock. An instant that cannot be ordered lexically under RFC 3339's
+// own condition refuses rather than being compared as text.
+type OrderExpiryReading
+  = OrderUnexpired
+  | OrderExpired
+  | OrderExpiryUnorderable { detail: NonEmptyStr }
+
+fn operator_order_expiry_at(order: OperatorOrderRow, at: Rfc3339Timestamp) -> OrderExpiryReading {
+  match rfc3339_compare(left: at, right: order.expires_at) {
+    Rfc3339Precedes => OrderUnexpired
+    Rfc3339Simultaneous => OrderUnexpired
+    Rfc3339Follows => OrderExpired
+    Rfc3339OrderUndecidable { cause } => OrderExpiryUnorderable { detail: cause }
+  }
+}
+
+type OrderUnexpiredCount
+  = OrderUnexpiredCounted { count: Int }
+  | OrderUnexpiredUncountable { detail: NonEmptyStr }
+
+fn operator_orders_unexpired_for(instance_id: NonEmptyStr, orders: List<OperatorOrderRow>, at: Rfc3339Timestamp) -> OrderUnexpiredCount {
+  fold(orders |> filter(o => o.instance_id == instance_id), init: OrderUnexpiredCounted { count: 0 }, f: fn(acc, o) {
+    match acc {
+      OrderUnexpiredUncountable { detail: _ } => acc
+      OrderUnexpiredCounted { count } =>
+        match operator_order_expiry_at(order: o, at: at) {
+          OrderUnexpired => OrderUnexpiredCounted { count: count + 1 }
+          OrderExpired => acc
+          OrderExpiryUnorderable { detail } => OrderUnexpiredUncountable { detail: detail }
+        }
+    }
+  })
+}
+
+fn operator_order_named(order_id: NonEmptyStr, orders: List<OperatorOrderRow>) -> OperatorOrderDecision {
+  let named = orders |> filter(o => o.order_id == order_id)
+  if count(named) == 0 {
+    OrderRefused { refusal: OrderAbsent { order_id: order_id } }
+  } else if count(named) > 1 {
+    OrderRefused { refusal: OrderRowDuplicated { order_id: order_id, rows: count(named) } }
+  } else {
+    match named.first() {
+      Present { value: order } => OrderHonoured { order: order }
+      Absent => OrderRefused { refusal: OrderAbsent { order_id: order_id } }
+    }
+  }
+}
+
+// THE ORDER AS A GRANT, decided at the clock for this instance and node: the named row exists once, names
+// this instance and node, is the instance's only unexpired order, and authorize_granted permits the
+// first-dispatch request at the clock (which also refuses a clock read before the grant).
+fn operator_order_authorize(order_id: NonEmptyStr, instance_id: NonEmptyStr, node_id: RoadmapNodeId, evidence: OperatorOrderEvidence) -> OperatorOrderDecision {
+  match evidence.clock {
+    GateClockUnreadable { detail } => OrderRefused { refusal: OrderClockUnreadable { detail: detail } }
+    GateClockNotRead => OrderRefused { refusal: OrderClockUnreadable { detail: gate_clock_not_read_detail as NonEmptyStr } }
+    GateClockRead { at } =>
+      match operator_order_named(order_id: order_id, orders: evidence.orders) {
+        OrderRefused { refusal } => OrderRefused { refusal: refusal }
+        OrderHonoured { order } =>
+          if order.instance_id != instance_id {
+            OrderRefused { refusal: OrderForOtherInstance { order_id: order_id, instance_id: order.instance_id } }
+          } else if (order.node_id as String) != (node_id as String) {
+            OrderRefused { refusal: OrderForOtherNode { order_id: order_id, node_id: order.node_id as NonEmptyStr } }
+          } else {
+            match operator_orders_unexpired_for(instance_id: instance_id, orders: evidence.orders, at: at) {
+              OrderUnexpiredUncountable { detail } => OrderRefused { refusal: OrderInstantUnorderable { detail: detail } }
+              OrderUnexpiredCounted { count } =>
+                if count > 1 {
+                  OrderRefused { refusal: OrderAmbiguous { instance_id: instance_id, unexpired: count } }
+                } else {
+                  match rfc3339_compare(left: order.granted_at, right: at) {
+                    Rfc3339OrderUndecidable { cause } => OrderRefused { refusal: OrderInstantUnorderable { detail: cause } }
+                    _ =>
+                      match operator_order_expiry_at(order: order, at: at) {
+                        OrderExpiryUnorderable { detail } => OrderRefused { refusal: OrderInstantUnorderable { detail: detail } }
+                        _ =>
+                          match authorize_granted(
+                            grant: operator_order_grant(order: order),
+                            request: operator_order_request(order_id: order_id, subject: OperatorOrderSubject { instance_id: instance_id, node_id: node_id }),
+                            observed_at: at as String,
+                          ) {
+                            AuthorizationPermitted { grant: _ } => OrderHonoured { order: order }
+                            AuthorizationRefused { cause } => OrderRefused { refusal: OrderNotAuthorized { order_id: order_id, cause: cause } }
+                          }
+                      }
+                  }
+                }
+            }
+          }
+      }
+  }
+}
+
+// THE ORDER THAT MINTED A NODE'S FIRST ATTEMPT: the row the slot's owner text names, which must exist once
+// and name this instance and node. Expiry is not consulted -- the attempt it minted outlives the order --
+// so the operator steps and the attempt's one publication are bound to the order that started it, and
+// only to that one.
+fn operator_order_of_first_attempt(instance_id: NonEmptyStr, node_id: RoadmapNodeId, first_attempt: FirstAttemptStanding, orders: List<OperatorOrderRow>) -> OperatorOrderDecision {
+  match first_attempt {
+    FirstAttemptOrdered { order_id } =>
+      match operator_order_named(order_id: order_id, orders: orders) {
+        OrderRefused { refusal } => OrderRefused { refusal: refusal }
+        OrderHonoured { order } =>
+          if order.instance_id != instance_id {
+            OrderRefused { refusal: OrderForOtherInstance { order_id: order_id, instance_id: order.instance_id } }
+          } else if (order.node_id as String) != (node_id as String) {
+            OrderRefused { refusal: OrderForOtherNode { order_id: order_id, node_id: order.node_id as NonEmptyStr } }
+          } else {
+            OrderHonoured { order: order }
+          }
+      }
+    _ => OrderRefused { refusal: OrderFirstAttemptNotOrdered { node_id: node_id as NonEmptyStr, standing: first_attempt } }
+  }
+}

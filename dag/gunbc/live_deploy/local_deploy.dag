@@ -1,0 +1,166 @@
+module gunbc.live_deploy.local_deploy
+
+import std.types { String, List, NonEmptyStr }
+import std.optional { Optional, Present, Absent }
+import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.exec.command { LocalExec }
+import extdeps.tools.mkdir { mkdir_parents_command }
+import gunbc.command_runner { run_shell_commands }
+import gunbc.deployment_risk { TestRisk, ProdRisk, prod_role_selection, deployment_risk_class }
+import gunbc.auth.authorization_pattern_selection { witness_required, minted_reach_text }
+import gunbc.live_deploy.apply_legs { deploy_apply_privileged_effect, DeployApplyLeg }
+import gunbc.live_deploy.desired { DesiredDeployment, instance_id_text }
+import gunbc.live_deploy.candidate { CandidateObserved, CandidateUnobservable, observe_candidate_release, candidate_unobservable_detail }
+import gunbc.live_deploy.pre_swap_admission { live_deploy_pre_swap_for_deployment, PreSwapAdmitted, PreSwapRefused }
+import gunbc.live_deploy.plan_serve_entry_verdict { record_plan_serve_entry_verdict_into, PlanCoveredRosterRows }
+import gunbc.live_deploy.apply_receipt { OperatorLocalApply, live_deploy_apply_receipt_dir_for }
+import gunbc.live_deploy.apply_warrant { RouteHoldsNoApproval }
+import gunbc.live_deploy.apply {
+  live_deploy_desired_apply_selection, DesiredApplySelected, DesiredApplyRefused,
+  live_deploy_receipted_with_candidate, live_deploy_refused_with_receipt,
+}
+import gunbc.ci.ci_deploy_access { ci_deploy_srv1_operator_local_access, DeployAccess }
+import gunbc.fleet.fleet_posix_accounts { grounded_posix_principal_name }
+
+// THE LOCAL, GITHUB-FREE DEPLOY ROUTE OF A DEPLOYMENT THAT OWES NO APPROVAL.
+//
+// gunbc.design_ruling labs_derive_no_approval_from_risk_class_and_confined_reach_2026_12_03. A plan half and
+// an apply half, run by the operator on the deployment's own host from the checkout being deployed, with
+// the binary that checkout built (the verdict's identity keys digest it, so a different binary refuses).
+//
+//   gunbc run ... --entry dag/gunbc/live_deploy/local_deploy.dag --function live_deploy_local_plan --arg instance_id=<id>
+//   gunbc run ... --entry dag/gunbc/live_deploy/local_deploy.dag --function live_deploy_local_apply --arg instance_id=<id>
+//
+// The plan records the serve-entry verdict with the CI plan job's own producer
+// (gunbc.live_deploy.plan_serve_entry_verdict record_plan_serve_entry_verdict_into), for this one row,
+// into the instance's receipt directory; it mutates nothing on the host. The apply admits that verdict by
+// identity before the swap (gunbc.live_deploy.pre_swap_admission) and runs the same receipted fold the CI
+// transaction runs, so it writes an apply receipt on every arm, refusals included. The verdict document is
+// the plan's receipt: it already names the revision, the entry, the argv digest and the binary digest the
+// apply checks, so no second plan receipt restates them.
+//
+// THE ROUTE HOLDS NO APPROVAL, AND SAYS SO TO THE ONE PLACE THAT DECIDES. The apply hands the fold
+// RouteHoldsNoApproval (gunbc.live_deploy.apply_warrant RouteApproval); the leg selection
+// (gunbc.live_deploy.apply_legs deploy_apply_leg_selection, applied by gunbc.host.host_effect_realize
+// deploy_apply_selected_plan) reads host-wide provisioning back, and when the read-back legs still derive a
+// witness it refuses the plan before the preamble and before any leg, and the refusal reaches the apply
+// receipt. A TestRisk deployment's read-back legs are confined, so they run; the provisioned facts they read
+// refuse when they do not hold.
+
+data live_deploy_local_plan_name: String = "live_deploy_local_plan"
+data live_deploy_local_apply_name: String = "live_deploy_local_apply"
+
+// The access of the operator on the deployment's host, running from the checkout (LocalShell).
+fn live_deploy_local_access() -> DeployAccess {
+  ci_deploy_srv1_operator_local_access
+}
+
+// The one directory both halves use: the instance's live-deploy receipt directory, relative to the
+// deploying checkout (gunbc.live_deploy.apply_receipt live_deploy_apply_receipt_dir_for).
+fn live_deploy_local_verdict_dir(deployment: DesiredDeployment) -> String {
+  live_deploy_apply_receipt_dir_for(instance_id: instance_id_text(id: deployment.instance.instance_id))
+}
+
+type LocalRouteAdmission
+  = LocalRouteAdmitted { deployment: DesiredDeployment }
+  | LocalRouteRefused { reason: String }
+
+// AN EARLY, CHEAP REFUSAL -- NOT THE DECISION. Over no legs it asks only whether the deployment's class owes
+// a witness at the narrowest reach an apply can have; a class that does (ProdRisk) owes it at every wider
+// reach, so the route refuses before observing the candidate or compiling a plan. Admission here decides
+// nothing about the legs: the fold's selection judges the real leg set and refuses there.
+fn live_deploy_local_route_gate(route: String, deployment: DesiredDeployment) -> LocalRouteAdmission {
+  let risk = deployment_risk_class(selection: prod_role_selection, deployment: deployment.instance.deployment)
+  let effect = deploy_apply_privileged_effect(instance_id: deployment.instance.instance_id, legs: [] as List<DeployApplyLeg>, risk: risk)
+  if witness_required(e: effect) {
+    LocalRouteRefused {
+      reason: join([
+        "live_deploy local: LocalRouteOwesAWitness — ", route, " refuses instance ", instance_id_text(id: deployment.instance.instance_id),
+        ": its apply effect (", minted_reach_text(m: effect.minted_reach), ") derives a witness, and this route holds no approval. ",
+        "A ProdRisk deployment deploys through its approved transaction. Nothing was observed or mutated.",
+      ], ""),
+    }
+  } else {
+    LocalRouteAdmitted { deployment: deployment }
+  }
+}
+
+fn live_deploy_local_route_admission(route: String, instance_id: String) -> LocalRouteAdmission {
+  match live_deploy_desired_apply_selection(instance_id: instance_id, access: live_deploy_local_access()) {
+    DesiredApplyRefused { reason } => LocalRouteRefused { reason: reason }
+    DesiredApplySelected { deployment } => live_deploy_local_route_gate(route: route, deployment: deployment)
+  }
+}
+
+// THE PLAN HALF'S REPORT SINK: a file beside the verdict, written before the compile is paid.
+fn live_deploy_local_plan_report(dir: String, block: String) -> Optional<String> {
+  let wrote = Filesystem.Write(path: join([dir, "/serve_entry_compile_report.txt"], ""), content: block)
+  if wrote.success { Absent } else { Present { value: wrote.error } }
+}
+
+fn live_deploy_local_plan(instance_id: String) -> ProcessExit {
+  match live_deploy_local_route_admission(route: live_deploy_local_plan_name, instance_id: instance_id) {
+    LocalRouteRefused { reason } => exit_failure(reason: reason)
+    LocalRouteAdmitted { deployment } => {
+      let dir = live_deploy_local_verdict_dir(deployment: deployment)
+      match run_shell_commands(commands: [mkdir_parents_command(path: dir)], transport: LocalExec) {
+        ExitFailure { code: _, reason: why } => exit_failure(reason: join(["live_deploy local plan: the verdict directory ", dir, " could not be made: ", why], ""))
+        ExitSuccess =>
+          record_plan_serve_entry_verdict_into(
+            verdict_dir: dir,
+            covered: PlanCoveredRosterRows { rows: [deployment], refusals: [] as List<String> },
+            summary: fn(block) { live_deploy_local_plan_report(dir: dir, block: block) },
+          )
+      }
+    }
+  }
+}
+
+// THE APPLY HALF. Every arm after the selection writes a receipt: a refusal before the fold writes the
+// typed refusal receipt naming this route, and the fold writes the apply receipt on each of its arms.
+fn live_deploy_local_apply(instance_id: String) -> ProcessExit {
+  match live_deploy_local_route_admission(route: live_deploy_local_apply_name, instance_id: instance_id) {
+    LocalRouteRefused { reason } => exit_failure(reason: reason)
+    LocalRouteAdmitted { deployment } =>
+      live_deploy_local_apply_admitted(deployment: deployment, access: live_deploy_local_access(), verdict_dir: live_deploy_local_verdict_dir(deployment: deployment))
+  }
+}
+
+// The verdict directory is the caller's, so a control can hand it a directory with no verdict and observe the
+// refusal receipt without any path to the fold.
+fn live_deploy_local_apply_admitted(deployment: DesiredDeployment, access: DeployAccess, verdict_dir: String) -> ProcessExit {
+  match observe_candidate_release() {
+    CandidateUnobservable { cause: why } =>
+      live_deploy_refused_with_receipt(
+        transaction: live_deploy_local_apply_name,
+        deployment: deployment,
+        arm: "CandidateUnobservable",
+        detail: candidate_unobservable_detail(cause: why),
+        exit: exit_failure(reason: candidate_unobservable_detail(cause: why)),
+      )
+    CandidateObserved { candidate: candidate } =>
+      match live_deploy_pre_swap_for_deployment(deployment: deployment, verdict_dir: verdict_dir) {
+        PreSwapRefused { reason } =>
+          live_deploy_refused_with_receipt(
+            transaction: live_deploy_local_apply_name,
+            deployment: deployment,
+            arm: "PreSwapRefused",
+            detail: reason,
+            exit: exit_failure(reason: reason),
+          )
+        PreSwapAdmitted =>
+          live_deploy_receipted_with_candidate(
+            transaction: live_deploy_local_apply_name,
+            deployment: deployment,
+            access: access,
+            candidate: candidate,
+            approval: RouteHoldsNoApproval { route: live_deploy_local_apply_name as NonEmptyStr },
+            provenance: OperatorLocalApply {
+              host: access.host.identity,
+              principal: grounded_posix_principal_name(p: access.principal),
+            },
+          )
+      }
+  }
+}

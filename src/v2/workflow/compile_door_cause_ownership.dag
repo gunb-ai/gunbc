@@ -398,6 +398,15 @@ fn cause_ownership_lookup(cause: Symbol) -> Optional<CauseOwnership> {
   )
 }
 
+// A cause with no ownership row is an UNATTRIBUTED deficit, never silently bucketed. Moved here
+// from the deleted v2.workflow.compile_door_ledger, which was its only other consumer.
+fn cause_is_attributed(cause: Symbol) -> Bool {
+  match cause_ownership_lookup(cause: cause) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
 // A CAUSE WHOSE GROWTH IS A CORRECTNESS FLIP, DECLARED BY ITS OWNER. Some causes grow the refused
 // population because the change that introduced them made a silent wrong acceptance refuse at a
 // located site (gunbc.design_argument::fail_closed): the identities were never correct, they were only accepted. The

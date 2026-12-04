@@ -634,7 +634,6 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         wet: bool,
         candidate_dir: Option<String>,
         receipt: Option<String>,
-        lane: Option<String>,
         carried_scope: bool,
     ) -> ! {
         stage0_command::finish(stage0_command::stage0(
@@ -645,7 +644,6 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
                 wet,
                 candidate_dir,
                 receipt,
-                lane,
                 carried_scope,
             },
         ))

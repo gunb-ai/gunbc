@@ -53,7 +53,7 @@ import gunbc.compute.remote_build {
 // The candidate row moved to the module that owns host membership for the serving route, so the live
 // dispatch gate and the provisioned-candidate row are read side by side and host_capacity can answer the
 // ledger posture from the same row (it cannot import THIS module: the setup reaches host_capacity).
-import gunbc.compute.remote_build_hosts { remote_build_host_is_serving_candidate }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_serving_candidate, remote_build_host_is_restricted_compile }
 import gunbc.compute.host_capacity { host_capacity_home_directories_admitted, user_work_slice_memory_max_for_host, compute_root }
 import gunbc.compute.compute_attempt_slots_root { compute_attempts_path }
 // The user-work slice ceiling authority (the reservation row, never a seat count) and the reader's own
@@ -1102,7 +1102,14 @@ fn serving_toolchain_guest_recipe(host: HostIdentity) -> ToolchainGuestRecipe {
   }
 }
 
+// A RESTRICTED COMPILE HOST HAS NO SHARED-SERVING DESIRED STATE: the remote-build account's checkout, toolchain and
+// ledger membership are exactly what its route replaces, so the converge refuses the host (Absent) rather than
+// re-creating them. Its own setup is gunbc.compute.restricted_compile_setup, applied by root at the approved cutover.
 fn remote_build_serving_desired(host: HostIdentity) -> RemoteBuildServingDesired? {
+  if remote_build_host_is_restricted_compile(host: host) { Absent } else { remote_build_serving_desired_shared(host: host) }
+}
+
+fn remote_build_serving_desired_shared(host: HostIdentity) -> RemoteBuildServingDesired? {
   let instance = remote_build_serving_instance(host: host)
   let home = fleet_posix_remote_build_home() as String
   let ledger = host_capacity_home_directories_admitted(host: host)

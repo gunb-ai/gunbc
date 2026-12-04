@@ -76,7 +76,6 @@
 // src/std_integer_interval.rs
 // src/std_integer_width_construction.rs
 // src/std_interface_summary.rs
-// src/std_kernel_spelling.rs
 // src/std_kernel_type_name.rs
 // src/std_keyed_roster.rs
 // src/std_keyed_row.rs
@@ -128,6 +127,7 @@
 // src/v1_compiler_infer.rs
 // src/v1_compiler_infer_access.rs
 // src/v1_compiler_infer_cycle.rs
+// src/v1_compiler_infer_demand_key.rs
 // src/v1_compiler_infer_emit_info.rs
 // src/v1_compiler_infer_env.rs
 // src/v1_compiler_infer_items.rs
