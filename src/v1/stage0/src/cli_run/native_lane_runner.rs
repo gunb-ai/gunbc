@@ -3722,13 +3722,16 @@ fn parse_compiler_import_sources(
         // The module graph carries declared imports of files in these roots. A named
         // entry outside them still contributes its own bytes, as the old closure did.
         if roots.iter().any(|root| path.starts_with(root)) {
-            if let Ok(content) = std::str::from_utf8(&bytes) {
-                for module in super::extract_import_paths(content) {
-                    if let Some(target) =
-                        super::keyed_module_lookup::keyed_module_path(&roots, &module)
-                    {
-                        pending.push(target);
-                    }
+            let content = std::str::from_utf8(&bytes).map_err(|e| {
+                format!(
+                    "V2-NATIVE REFUSAL cause=IdentityUnknown: read parse-closure source {}: {e}",
+                    path.display()
+                )
+            })?;
+            for module in super::extract_import_paths(content) {
+                if let Some(target) = super::keyed_module_lookup::keyed_module_path(&roots, &module)
+                {
+                    pending.push(target);
                 }
             }
         }
@@ -4864,6 +4867,50 @@ fn run_required_v2_native_inner(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn parse_compiler_identity_reads_only_declared_imports_and_hashes_their_current_bytes() {
+        let workspace = super::super::workspace_root();
+        let relative = format!("target/native-parse-imports-{}", std::process::id());
+        let dir = workspace.join(&relative);
+        std::fs::create_dir_all(&dir).unwrap();
+        let entry = format!("{relative}/entry.dag");
+        let imported = format!("{relative}/dep.dag");
+        let outside = dir.join("outside.dag");
+        let roots = [dir.display().to_string()];
+        std::fs::write(workspace.join(&entry), "module fx.native.entry\nimport fx.native.dep { dep }\nfn use_dep() -> Int { fx.native.outside.unused() }\n").unwrap();
+        std::fs::write(
+            workspace.join(&imported),
+            "module fx.native.dep\nfn dep() -> Int { 1 }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &outside,
+            "module fx.native.outside\nfn unused() -> Int { 2 }\n",
+        )
+        .unwrap();
+        let read = || parse_compiler_import_sources(&workspace, &roots, &[&entry]).unwrap();
+        let baseline = read();
+        let oracle = super::super::entry_resolve::build_module_graph_facts_live(&roots);
+        assert_eq!(
+            baseline.keys().cloned().collect::<Vec<_>>(),
+            super::super::entry_resolve::import_closure_live_paths_with_facts(&entry, &oracle)
+        );
+        assert_eq!(baseline.len(), 2);
+        std::fs::write(
+            &outside,
+            "module fx.native.outside\nfn unused() -> Int { 3 }\n",
+        )
+        .unwrap();
+        assert_eq!(read(), baseline);
+        std::fs::write(
+            workspace.join(&imported),
+            "module fx.native.dep\nfn dep() -> Int { 4 }\n",
+        )
+        .unwrap();
+        assert_ne!(read()[&imported], baseline[&imported]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// THE IDENTITY IS THE WORKSPACE'S FILES, NOT ITS MODULE DIRECTORY. Relocating identical files
     /// keeps it; changing only the binary's entry, or only a crate root outside the module
     /// directory, changes it. The last two are what an identity over the module directory alone

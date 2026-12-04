@@ -1488,51 +1488,14 @@ pub(crate) fn compile_dag_rust_emit_check_uncached(
 /// The path the census and the emit check give the caller's fixture source in the source vector.
 pub(crate) const FIXTURE_SOURCE_PATH: &str = "test.dag";
 
-/// WHY A FIXTURE COMPILE NO LONGER RENDERS EVERY MODULE (floor repair C1, plan
-/// `docs/plans/floor-time-attribution-2026-10-02.md`).
-///
-/// Both fixture instruments compile the fixture's whole live import closure. That compile is
-/// their subject and is unchanged. Up to this commit they then rendered Rust for EVERY module of
-/// the closure (`RenderEveryModule`). The emit check reads ONE emitted file, and the census reads
-/// diagnostics, among them the per-module emit refusals of the modules it renders. So every
-/// closure module rendered beyond the read set was demanded by no consumer. That is gunbc.design_argument::demand_before_materialization redundant
-/// demand, not a cost to cache: rendering is a pure function of (graph, module), and a module
-/// nobody reads owes no rendering at all.
-///
-/// The render set is DERIVED from the compiled graph, never authored by the caller:
-///   * the fixture's own modules, i.e. those whose declaration is spanned in
-///     [`FIXTURE_SOURCE_PATH`] (their emit refusals are the census's subject);
-///   * for the emit check, the closure module whose emitted path IS the read path, if any.
-///
-/// So the selection cannot name a module outside the compiled closure. It is a subset of the
-/// closure's own module names, so "names an outside module" has no constructor here.
-/// Crate-level files (`Cargo.toml`, `src/lib.rs`, `src/main.rs`, ...) are emitted under every
-/// selection, so a read of one needs no module selected.
-///
-/// WHAT NARROWS, stated so no receipt claims more than this reads (gunbc.design_argument::guarantee_ladder): a corpus module
-/// in the fixture's closure is no longer rendered, so ITS per-module emit refusal no longer
-/// reaches the census rows or the emit check's hard-diagnostic gate. Whole-graph emit checks
-/// (anonymous records, effectful recursion, file-name and symbol collisions) run before
-/// selection and are unchanged. A corpus module's own emission is not a fixture claim's subject:
-/// the required floor renders every recorded closure module once per run in
-/// [`fixture_closure_union_emit_receipt`], and an emit refusal there refuses the floor.
-///
-/// REFUSES, NEVER WIDENS. If the graph holds no module spanned in the fixture source, there is
-/// no subject to render, and the answer is a typed refusal. It is never a fall back to
-/// `RenderEveryModule`, which would re-buy the work and hide the deficit (gunbc.design_argument::fail_closed, absorbing
-/// fallback).
-///
-/// The control that the selected bytes equal the full render's is
-/// [`compile_dag_render_selection_agreement`], which runs the full render for real.
-/// The witness-root module index's answer for a demanded module: Lacks when no file declares it,
-/// Unreadable when the index names a file whose bytes cannot be read now, Holds otherwise. The answer
-/// reads the bytes rather than inspecting the path, so Holds means a read succeeded. The index panics
-/// on two files for one module path when it is built, so no answer here is ambiguous.
+/// Lookup of a named corpus source and closure of supplied fixture imports.
+/// A virtual entry owns its module throughout that closure.
 pub(super) trait FixtureSources {
     fn lookup(&self, module: &str) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String>;
     fn close(
         &self,
         seeds: Vec<Rc<v1_compiler_compile::SourceFile>>,
+        virtual_module: &str,
     ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String>;
 }
 
@@ -1551,8 +1514,14 @@ impl FixtureSources for DemandAcquisition {
     fn close(
         &self,
         seeds: Vec<Rc<v1_compiler_compile::SourceFile>>,
+        virtual_module: &str,
     ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-        self.seeded_closure_with(seeds, &|module| fixture_source(self, module))
+        self.seeded_closure_with(seeds, &|module| {
+            if module == virtual_module {
+                return Ok(None);
+            }
+            fixture_source(self, module)
+        })
     }
 }
 
@@ -1581,11 +1550,17 @@ impl FixtureSources for HashMap<String, String> {
     fn close(
         &self,
         seeds: Vec<Rc<v1_compiler_compile::SourceFile>>,
+        virtual_module: &str,
     ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
         let session = fixture_acquisition()?;
-        session.seeded_closure_with(seeds, &|module| match fixture_source(self, module)? {
-            Some(source) => Ok(Some(source)),
-            None => session.read(module),
+        session.seeded_closure_with(seeds, &|module| {
+            if module == virtual_module {
+                return Ok(None);
+            }
+            match fixture_source(self, module)? {
+                Some(source) => Ok(Some(source)),
+                None => session.read(module),
+            }
         })
     }
 }
@@ -1620,12 +1595,13 @@ pub(super) fn resolve_virtual_source_with_imports(
     content: &str,
     pool: &impl FixtureSources,
 ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
+    let virtual_module = extract_module_path(content).unwrap_or_default();
     let mut names: BTreeSet<_> = extract_import_paths(content).into_iter().collect();
     let owns = |module: &str| !matches!(fixture_source(pool, module), Ok(None));
     if let Ok(tree) = entry_resolve::parse_module_node_located(entry_path, content) {
         let lines = super::pool_acquire::newline_index_for(entry_path, content);
         if let Ok(refs) = entry_resolve::parsed_file_references_in_tree(
-            &extract_module_path(content).unwrap_or_default(),
+            &virtual_module,
             &mut |module| owns(module),
             &tree,
             &lines,
@@ -1635,12 +1611,13 @@ pub(super) fn resolve_virtual_source_with_imports(
         }
     }
     let mut seeds = Vec::new();
+    names.remove(&virtual_module);
     for name in names {
         if let Some(source) = fixture_source(pool, &name)? {
             seeds.push(source);
         }
     }
-    let mut sources = pool.close(seeds)?;
+    let mut sources = pool.close(seeds, &virtual_module)?;
     sources.sort_by(|a, b| a.path.cmp(&b.path));
     sources.dedup_by(|a, b| a.path == b.path);
     sources.push(Rc::new(v1_compiler_compile::SourceFile {
@@ -1650,12 +1627,33 @@ pub(super) fn resolve_virtual_source_with_imports(
     Ok(sources)
 }
 
+// Generated providers on this surface must have authored bytes. An in-memory roster
+// is a valid fixture import, but has no physical provider source.
+fn fixture_provider_source(
+    module: &str,
+    pool: &impl FixtureSources,
+) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String> {
+    let source = pool.lookup(module)?;
+    if let Some(file) = &source {
+        if super::derived_row_roster::is_derived_roster_path(&file.path) {
+            let path = process_workspace_root().join(&file.path);
+            let content = std::fs::read_to_string(&path)
+                .map_err(|e| format!("read {}: {e}", path.display()))?;
+            return Ok(Some(Rc::new(v1_compiler_compile::SourceFile {
+                path: file.path.clone(),
+                content,
+            })));
+        }
+    }
+    Ok(source)
+}
+
 pub(super) fn fixture_pool_answer(
     module: &str,
     pool: &impl FixtureSources,
 ) -> super::provider_acquire::PoolAnswer {
     use super::provider_acquire::PoolAnswer;
-    match pool.lookup(module) {
+    match fixture_provider_source(module, pool) {
         Ok(None) => PoolAnswer::Lacks,
         Ok(Some(_)) => PoolAnswer::Holds,
         Err(_) => PoolAnswer::Unreadable,
@@ -1667,8 +1665,7 @@ pub(super) fn fixture_pool_closure_of(
     pool: &impl FixtureSources,
 ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, super::provider_acquire::ClosureOfError> {
     use super::provider_acquire::ClosureOfError;
-    let source = pool
-        .lookup(module)
+    let source = fixture_provider_source(module, pool)
         .ok()
         .flatten()
         .ok_or(ClosureOfError::Unreadable)?;
@@ -1680,6 +1677,9 @@ pub(super) fn fixture_pool_closure_of(
     .map_err(ClosureOfError::Closure)
 }
 
+/// Select fixture-owned modules and the module that emits the requested path. The
+/// judgement still sees the full closure. The union floor separately renders each
+/// recorded module, and the agreement control compares against a full render.
 fn compile_fixture_rendering_only_what_is_read(
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
     read_path: Option<&str>,

@@ -2291,7 +2291,7 @@ fn revision_scratch_root(purpose: &str) -> std::path::PathBuf {
 /// go stale, silently, the first time `std.syntax` gained an import -- a stale roster still resolves.
 /// The resolved graph's own span files ARE the closure.
 pub fn environment_closure_paths() -> Result<BTreeSet<String>, EnvironmentLoadRefusal> {
-    LiveDagIndex::new().environment_closure_paths()
+    closure_paths_of(&LiveDagIndex::new())
 }
 
 /// The observed environment closure in the live checkout. Historical revisions have their own roots.
@@ -2304,40 +2304,40 @@ impl LiveDagIndex {
     pub fn new() -> Self {
         Self::default()
     }
+}
 
-    fn environment_closure_paths(&self) -> Result<BTreeSet<String>, EnvironmentLoadRefusal> {
-        if let Some(paths) = self.paths.get() {
-            return Ok(paths.clone());
-        }
-        let root = super::workspace_root();
-        let entry_rel = ENVIRONMENT_MODULE_PATH;
-        let entry = root.join(entry_rel);
-        let resolved = super::demand_acquire::resolve_required_lane_entry(
-            &[root.join(DAG_SOURCE_ROOT).display().to_string()],
-            &entry.display().to_string(),
-        )
-        .map_err(|cause| EnvironmentLoadRefusal::ClosureNotEvaluable {
-            revision: "live-tree".into(),
-            cause,
-        })?;
-        let mut paths = BTreeSet::new();
-        for module in resolved.graph.modules.iter() {
-            for item in module.items.iter() {
-                let file = item.span.file.clone();
-                if let Some(idx) = file.find(&format!("{DAG_SOURCE_ROOT}/")) {
-                    paths.insert(file[idx..].to_string());
-                }
+fn closure_paths_of(live: &LiveDagIndex) -> Result<BTreeSet<String>, EnvironmentLoadRefusal> {
+    if let Some(paths) = live.paths.get() {
+        return Ok(paths.clone());
+    }
+    let root = super::workspace_root();
+    let entry_rel = ENVIRONMENT_MODULE_PATH;
+    let entry = root.join(entry_rel);
+    let resolved = super::demand_acquire::resolve_required_lane_entry(
+        &[root.join(DAG_SOURCE_ROOT).display().to_string()],
+        &entry.display().to_string(),
+    )
+    .map_err(|cause| EnvironmentLoadRefusal::ClosureNotEvaluable {
+        revision: "live-tree".into(),
+        cause,
+    })?;
+    let mut paths = BTreeSet::new();
+    for module in resolved.graph.modules.iter() {
+        for item in module.items.iter() {
+            let file = item.span.file.clone();
+            if let Some(idx) = file.find(&format!("{DAG_SOURCE_ROOT}/")) {
+                paths.insert(file[idx..].to_string());
             }
         }
-        if paths.is_empty() {
-            return Err(EnvironmentLoadRefusal::ClosureNotEvaluable {
-                revision: "live-tree".to_string(),
-                cause: format!("the resolved closure of {entry_rel} named no files"),
-            });
-        }
-        let _ = self.paths.set(paths.clone());
-        Ok(paths)
     }
+    if paths.is_empty() {
+        return Err(EnvironmentLoadRefusal::ClosureNotEvaluable {
+            revision: "live-tree".to_string(),
+            cause: format!("the resolved closure of {entry_rel} named no files"),
+        });
+    }
+    let _ = live.paths.set(paths.clone());
+    Ok(paths)
 }
 
 /// Whether two revisions share a parse environment, and the base's environment when they do not.
@@ -2368,7 +2368,7 @@ pub fn environment_agreement(
     head: &str,
     live: &LiveDagIndex,
 ) -> Result<EnvironmentAgreement, EnvironmentLoadRefusal> {
-    let closure = live.environment_closure_paths()?;
+    let closure = closure_paths_of(live)?;
     let mut differing = Vec::new();
     for path in &closure {
         if blob_id_at(repo, base, path)? != blob_id_at(repo, head, path)? {

@@ -507,6 +507,43 @@ impl DemandAcquisition {
         )))
     }
 
+    /// A custom seed root was already enumerated when this session admitted its roots.
+    pub(super) fn seed_root_closure(&self, root: &Path) -> Result<Vec<Rc<SourceFile>>, String> {
+        let spelling = root.to_string_lossy().into_owned();
+        let retained = self
+            .source_roots
+            .iter()
+            .any(|r| super::same_canonical_file(r, &spelling))
+            && !source_root_is_governed_layout(&spelling);
+        let mut seeds = Vec::new();
+        if retained {
+            let ws = workspace_root();
+            for source in self.custom.values() {
+                if under_source_roots(std::slice::from_ref(&spelling), &ws.join(&source.path)) {
+                    seeds.push(source.clone());
+                }
+            }
+        } else {
+            let mut entries = Vec::new();
+            read_set_record("dir", &workspace_relative_repo_path(&spelling));
+            super::collect_dag_files_result(root, &mut entries)?;
+            for entry in entries {
+                let path = super::module_index_path_key(entry.path());
+                if !entry.is_derived() {
+                    read_set_record("file", &path);
+                }
+                let content = entry
+                    .read()
+                    .map_err(|e| format!("read {}: {e}", entry.path().display()))?;
+                if extract_module_path(&content).is_some() {
+                    seeds.push(Rc::new(SourceFile { path, content }));
+                }
+            }
+        }
+        seeds.sort_by(|a, b| a.path.cmp(&b.path));
+        self.seeded_closure(seeds)
+    }
+
     pub(super) fn seeded_closure(
         &self,
         seeds: Vec<Rc<SourceFile>>,
@@ -543,15 +580,19 @@ impl DemandAcquisition {
         source: &Rc<SourceFile>,
         options: Rc<CompilePipelineOptions>,
     ) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
-        self.settle_with(module, source, |sources| {
-            self.frontend.borrow_mut().compile(sources, options.clone())
-        })
+        self.settle_with(
+            module,
+            source,
+            |_| {},
+            |sources| self.frontend.borrow_mut().compile(sources, options.clone()),
+        )
     }
 
     fn settle_with(
         &self,
         module: &str,
         source: &Rc<SourceFile>,
+        observe_authored: impl FnOnce(&[Rc<SourceFile>]),
         resolve: impl FnMut(&[Rc<SourceFile>]) -> Rc<ResolvedPipelineResult>,
     ) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
         use super::entry_resolve::provider_closure_of;
@@ -559,6 +600,7 @@ impl DemandAcquisition {
         let index = RefCell::new(self.build_demand_acquired_index(module, source, &[])?);
         let sources = provider_closure_of(&index.borrow(), module)
             .map_err(|e| format!("entry {module}: {e:?}"))?;
+        observe_authored(&sources);
         let providers = RefCell::new(Vec::new());
         let pool = |name: &str| {
             if index.borrow().source_files.contains_key(name) {
@@ -641,19 +683,20 @@ impl DemandAcquisition {
 
     pub(super) fn resolve_required_path(&self, path: &str) -> Result<ResolvedEntry, String> {
         let (module, source) = read_entry(path).map_err(|e| e.message().to_owned())?;
-        self.resolve_required(&module, &source)
+        self.resolve_required(&module, &source, |_| {})
     }
 
     pub(super) fn resolve_required(
         &self,
         module: &str,
         source: &Rc<SourceFile>,
+        observe_authored: impl FnOnce(&[Rc<SourceFile>]),
     ) -> Result<ResolvedEntry, String> {
         let options = v1_compiler_compile::run_settle_compile_options(Rc::new(
             v1_compiler_infer::DeclarationScope::EveryDeclaration,
         ));
         let (sources, result) = self
-            .settle_with(module, source, |files| {
+            .settle_with(module, source, observe_authored, |files| {
                 let result = self.frontend.borrow_mut().compile(files, options.clone());
                 if result
                     .graph
@@ -2049,26 +2092,31 @@ mod tests {
         // Inference currently generates one conversion provider. Supply two typed demands at its
         // result boundary and let the ordinary acquisition loop judge and satisfy each one.
         let (sources, settled) = session
-            .settle_with("probe", &source, |files| {
-                let names: Vec<_> = files
-                    .iter()
-                    .map(|f| super::extract_module_path(&f.content).unwrap())
-                    .collect();
-                let resolved = session
-                    .frontend
-                    .borrow_mut()
-                    .compile(files, options.clone());
-                let demands = if names.iter().any(|n| n == "first") {
-                    supplied("late", "late_route")
-                } else {
-                    supplied("first", "first_route")
-                };
-                rounds.push(names);
-                Rc::new(v1_compiler_compile::ResolvedPipelineResult {
-                    provider_demands: demands,
-                    ..(*resolved).clone()
-                })
-            })
+            .settle_with(
+                "probe",
+                &source,
+                |_| {},
+                |files| {
+                    let names: Vec<_> = files
+                        .iter()
+                        .map(|f| super::extract_module_path(&f.content).unwrap())
+                        .collect();
+                    let resolved = session
+                        .frontend
+                        .borrow_mut()
+                        .compile(files, options.clone());
+                    let demands = if names.iter().any(|n| n == "first") {
+                        supplied("late", "late_route")
+                    } else {
+                        supplied("first", "first_route")
+                    };
+                    rounds.push(names);
+                    Rc::new(v1_compiler_compile::ResolvedPipelineResult {
+                        provider_demands: demands,
+                        ..(*resolved).clone()
+                    })
+                },
+            )
             .unwrap();
         assert_eq!(
             rounds,

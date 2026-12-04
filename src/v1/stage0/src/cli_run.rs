@@ -4692,26 +4692,9 @@ fn regen_input_sources_over_roots(
     entry_root: &Path,
     abs_roots: &[String],
 ) -> Result<Vec<(String, String)>, String> {
-    let mut entry_paths = Vec::new();
-    collect_dag_files_result(entry_root, &mut entry_paths)?;
-
-    // Seed: every `.dag` under the entry root that declares a module path.
-    let mut seeds: Vec<Rc<v1_compiler_compile::SourceFile>> = Vec::new();
-    for source in &entry_paths {
-        let path = source.path();
-        let content = source
-            .read()
-            .map_err(|e| format!("read {}: {e}", path.display()))?;
-        let rel = workspace_relative_repo_path(&path.to_string_lossy());
-        if extract_module_path(&content).is_some() {
-            seeds.push(Rc::new(v1_compiler_compile::SourceFile {
-                path: rel,
-                content,
-            }));
-        }
-    }
-
-    let closure = resolve_seeded_compile_closure(seeds, abs_roots)?;
+    let session =
+        DemandAcquisition::for_entry(abs_roots, demand_acquire::CustomRootDuplicate::Refuse)?;
+    let closure = session.seed_root_closure(entry_root)?;
     let mut result: Vec<(String, String)> = closure
         .into_iter()
         .map(|s| (s.path.clone(), s.content.clone()))
@@ -6904,6 +6887,7 @@ fn parsed_file_references_of(
     // the located Err, the census reports NotRunnable, CI goes red) rather than proceeding on a
     // guess. The pre-underlay behavior of parsing it here is what an index with NO underlay
     // still does; that path is the `Ok(None)` branch of the gate, not a refusal.
+    #[cfg(test)]
     if let Some(base) = scratch_underlay_if_proven(index)? {
         if let Some(hit) = base.parsed_references.borrow().get(&file) {
             return hit.clone();
@@ -7283,6 +7267,7 @@ fn admit_bare_references_of_file(
     // `scratch_underlay_if_proven`). A refusal propagates via `?` rather than falling through to
     // computing this index's own verdict below -- fail-closed, gunbc.design_argument::fail_closed; the fall-through below is only
     // reached by an index with no underlay (the gate's `Ok(None`).
+    #[cfg(test)]
     if let Some(base) = scratch_underlay_if_proven(index)? {
         if let Some(verdict) = base.bare_reference_admission.borrow().get(&file) {
             return verdict.clone();
@@ -7846,6 +7831,7 @@ fn build_both_closure_edge_index(
     // edge index, because a scratch that cannot prove its pool is exactly the state where "build
     // it yourself from local data" would answer the wrong question. The build-below path is for
     // an index with no underlay at all.
+    #[cfg(test)]
     if let Some(base) = scratch_underlay_if_proven(index)? {
         if let Some(hit) = edge_index_memo(&base, shape).borrow().as_ref() {
             if hit.ref_out.contains_key(&file) {
@@ -10732,6 +10718,7 @@ pub struct MultiEntryIndex {
     // Kept apart from `both_closure_edges` so neither consumer can be served the other's shape.
     generator_edges: RefCell<Option<Rc<BothClosureEdgeIndex>>>,
     /// Fixture-scratch read-through: the process-shared index. Writes stay on this index.
+    #[cfg(test)]
     scratch_underlay: RefCell<Option<Rc<MultiEntryIndex>>>,
     /// Memoized verdict of `scratch_underlay_identity_proof` for THIS scratch: `None` = not yet
     /// computed, `Some(None)` = proven, `Some(Some(reason))` = refused. Memoized because the
@@ -10739,6 +10726,7 @@ pub struct MultiEntryIndex {
     /// (`parsed_file_references_of`) runs once per DEMANDED FILE -- recomputing it per file would
     /// cost more than the read-through saves. A scratch is per census call, so it is one proof
     /// per call.
+    #[cfg(test)]
     underlay_identity: RefCell<Option<Option<String>>>,
     /// Admission and edge selection need declaration heads, not resolved signatures.
     /// None identifies the whole-pool name census; Some(root) the existing tree/import view.
@@ -11012,6 +11000,7 @@ fn next_index_generation() -> u64 {
 /// COST: O(#pool files) pointer comparisons, once per census call (a scratch is built per call),
 /// against the ~336 ms a warm call takes -- and it is what lets the two read-throughs below
 /// delete the pool rebuilds instead of paying them.
+#[cfg(test)]
 pub(crate) fn scratch_underlay_identity_proof(
     scratch: &MultiEntryIndex,
     base: &MultiEntryIndex,
@@ -11067,6 +11056,7 @@ pub(crate) fn scratch_underlay_identity_proof(
 /// avoid; and it is not silently downgraded to "rebuild it yourself", because a false refusal on
 /// a legitimate scratch should be LOUD (the builtin refuses, CI goes red) rather than invisible
 /// (the fix quietly stops applying and the census just gets slow again).
+#[cfg(test)]
 pub(crate) fn scratch_underlay_if_proven(
     index: &MultiEntryIndex,
 ) -> Result<Option<Rc<MultiEntryIndex>>, String> {
@@ -13203,6 +13193,7 @@ fn pool_parse(index: &MultiEntryIndex) -> Result<Rc<PoolParse>, String> {
     // nothing to it -- the fixture's writes stay on the scratch's own parse/typed caches
     // (RFM `fixture_compile_retained_on_the_process_shared_index`). The digest-equality,
     // collision-stability and RFM arbiters in tests/census_cost_step0_measurement.rs judge it.
+    #[cfg(test)]
     if let Some(base) = scratch_underlay_if_proven(index)? {
         return pool_parse(&base);
     }
@@ -13480,6 +13471,7 @@ fn closure_name_census(
     // guard used to be two `debug_assert_eq!`s here and at `pool_parse`; those compiled out in
     // `--release`, which is the only profile the census ever runs in, and a guard that never
     // executes where the thing it guards runs is a decoration (gunbc.design_argument::guarantee_ladder).
+    #[cfg(test)]
     if let Some(base) = scratch_underlay_if_proven(index)? {
         return closure_name_census(&base, root);
     }
@@ -24500,7 +24492,7 @@ fn serialize_untagged_variant(
 mod import_closure_equivalence_tests {
     use super::{
         build_module_graph_facts_live, build_multi_entry_index, closure_subject_for_entry,
-        default_source_roots, import_closure_live_paths, load_sources_for_entry_with_index,
+        default_source_roots, load_sources_for_entry_with_index,
         module_graph_facts_build_count_for_test, reset_module_graph_facts_build_count_for_test,
         resolve_entry_with_index, resolve_transitively, resolve_transitively_bfs_legacy,
         try_build_module_index, witness_layer_roots, workspace_relative_repo_path,

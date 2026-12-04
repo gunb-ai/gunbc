@@ -508,6 +508,35 @@ fn broken() -> Int { no_such_function_anywhere() }\n";
         dir
     }
 
+    #[test]
+    fn a_supplied_seed_owns_its_module_when_an_import_reaches_it_again() {
+        let dir = fixture_tree();
+        let virtual_body =
+            "module virtual.entry.closure.provider\nfn virtual_only() -> Int { 5 }\n";
+        let seeds = vec![
+            Rc::new(v1_compiler_compile::SourceFile {
+                path: dir.join(MID).display().to_string(),
+                content: MID_SRC.into(),
+            }),
+            Rc::new(v1_compiler_compile::SourceFile {
+                path: "virtual-provider.dag".into(),
+                content: virtual_body.into(),
+            }),
+        ];
+        let roots = [dir.display().to_string()];
+        let sources = resolve_seeded_compile_closure(seeds, &roots).unwrap();
+        let providers: Vec<_> = sources
+            .iter()
+            .filter(|s| {
+                extract_module_path(&s.content).as_deref() == Some("virtual.entry.closure.provider")
+            })
+            .collect();
+        assert_eq!(providers.len(), 1);
+        assert_eq!(providers[0].path, "virtual-provider.dag");
+        assert_eq!(providers[0].content, virtual_body);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     fn provider_in(sources: &[Rc<v1_compiler_compile::SourceFile>]) -> bool {
         sources.iter().any(|s| {
             s.content.contains("module virtual.entry.closure.provider")
@@ -1247,6 +1276,7 @@ pub(crate) fn memoized_process_shared_index(
 /// `emit_host::resolve_roots_for_call_edge_pool` makes; it keeps a fixture out of the shared
 /// memo, where `try_process_shared_index_for_pool` refuses a second pool.
 #[track_caller]
+#[cfg(test)]
 pub(crate) fn try_index_for_run_or_owned_pool(
     source_roots: &[String],
 ) -> Result<Rc<MultiEntryIndex>, String> {
@@ -1400,6 +1430,7 @@ pub(crate) fn resolve_required_lane_graph(
 /// `ScratchCachesOverExistingSet` so the sharing control can count it without treating it as a
 /// second `NameSetIndex` (`MultiEntryIndexBuiltTwiceForOneNameSet` remains two name-set indexes).
 #[track_caller]
+#[cfg(test)]
 pub(crate) fn new_multi_entry_index_scratch_over(
     source_files: ModuleSourceIndex,
     source_roots: &[String],
@@ -1475,7 +1506,9 @@ fn multi_entry_index_shell_body(
         entry_closure_sources: RefCell::new(HashMap::new()),
         both_closure_edges: RefCell::new(None),
         generator_edges: RefCell::new(None),
+        #[cfg(test)]
         scratch_underlay: RefCell::new(None),
+        #[cfg(test)]
         underlay_identity: RefCell::new(None),
         closure_name_censuses: RefCell::new(HashMap::new()),
         bare_reference_admission: RefCell::new(HashMap::new()),

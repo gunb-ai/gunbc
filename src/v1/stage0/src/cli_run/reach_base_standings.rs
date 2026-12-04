@@ -149,7 +149,10 @@ pub fn reach_base_standings(
             }
             continue;
         };
-        let resolved = match session.resolve_required(&module, &source) {
+        let mut closure_subject = String::new();
+        let resolved = match session.resolve_required(&module, &source, |authored| {
+            closure_subject = subject_digest_for_closure(authored);
+        }) {
             Ok(resolved) => resolved,
             // ONLY A LOCATED COMPILE REFUSAL IS A RED BASE. A module that refuses with located
             // `file:line:col: error:` diagnostics was red at base, and a red base cannot hide a
@@ -179,8 +182,6 @@ pub fn reach_base_standings(
                 })
             }
         };
-        let authored = session.seeded_closure(vec![source])?;
-        let closure_subject = subject_digest_for_closure(&authored);
         let ctx = make_eval_context_with_runtime_options(
             &resolved.graph,
             resolved.source_indices,
