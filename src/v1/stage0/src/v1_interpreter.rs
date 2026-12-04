@@ -424,7 +424,7 @@ fn recorded_target_label(node: &Rc<Node>) -> String {
 }
 
 #[cfg(any(test, feature = "interp_test_witness"))]
-fn record_call_tier(ctx: &InterpContext, node: &Rc<Node>, head: &str, tier: &str) {
+fn record_call_tier(ctx: &InterpContext, node: &Rc<Node>, head: &str, tier: &str, answer: &str) {
     use std::io::Write;
     let Some(path) = call_tier_trace_path() else {
         return;
@@ -444,11 +444,24 @@ fn record_call_tier(ctx: &InterpContext, node: &Rc<Node>, head: &str, tier: &str
         let Some((file, seen)) = slot.as_mut() else {
             return;
         };
-        let line = format!("{site}\thead={head}\trecorded={recorded}\ttier={tier}\n");
+        let line =
+            format!("{site}\thead={head}\trecorded={recorded}\ttier={tier}\tanswer={answer}\n");
         if seen.insert(line.clone()) {
             let _ = file.write_all(line.as_bytes());
         }
     });
+}
+
+/// WHICH DECLARATION A TIER ANSWERS WITH, in the ledger's words: the declaring module read from
+/// the resolved node's own source file — the same route `site_resolved_module` takes — so a
+/// load-order question is answered by WHAT THE TIER RETURNED rather than by an argument about
+/// the walk. `""` when the tier answers with no declaration at all.
+#[cfg(any(test, feature = "interp_test_witness"))]
+fn census_answer_identity(ctx: &InterpContext, node: &Rc<Node>) -> String {
+    match ctx.indexes.file_module_paths.get(node.span.file.as_str()) {
+        Some(owner) => format!("{owner}.{}", node.name),
+        None => format!("<no-module:{}.{}>", node.span.file, node.name),
+    }
 }
 
 /// THE LADDER, ANSWERED AS A PREDICATE IN `eval_call_unshared`'s OWN ORDER, by the same
@@ -464,28 +477,38 @@ fn census_call_tier(
     head: &str,
     site_file: &str,
     keyed_declaration: bool,
-) -> &'static str {
+) -> (&'static str, String) {
     if keyed_declaration {
-        return "demand_share_keyed_declaration";
+        return ("demand_share_keyed_declaration", String::new());
     }
     match env.lookup(ctx.sym(head)) {
-        Some(Value::Closure { .. }) => return "lexical_binding_closure",
-        Some(Value::Fn { .. }) => return "lexical_binding_fn_value",
+        Some(Value::Closure { .. }) => {
+            return ("lexical_binding_closure", String::new());
+        }
+        Some(Value::Fn { node: bound }) => {
+            return (
+                "lexical_binding_fn_value",
+                census_answer_identity(ctx, bound),
+            );
+        }
         _ => {}
     }
-    if ctx.indexes.site_resolved_fn(site_file, head).is_some() {
-        return "site_resolved_declaration";
+    if let Some(node) = ctx.indexes.site_resolved_fn(site_file, head) {
+        return (
+            "site_resolved_declaration",
+            census_answer_identity(ctx, node),
+        );
     }
     if crate::v1_interpreter_dispatch_generated::lookup_eval_call_native_intercept(head).is_some() {
-        return "native_intercept_by_spelling";
+        return ("native_intercept_by_spelling", String::new());
     }
     if crate::v1_interpreter_dispatch_generated::lookup_eval_builtin_inner(head).is_some() {
-        return "builtin_table_by_spelling";
+        return ("builtin_table_by_spelling", String::new());
     }
-    if ctx.indexes.fn_nodes.get(head).is_some() {
-        return "bare_slot_by_spelling";
+    if let Some(node) = ctx.indexes.fn_nodes.get(head) {
+        return ("bare_slot_by_spelling", census_answer_identity(ctx, node));
     }
-    "refuse_unbound"
+    ("refuse_unbound", String::new())
 }
 
 fn with_active_ctx<R>(ctx: &InterpContext, f: impl FnOnce() -> R) -> R {
@@ -13031,14 +13054,14 @@ fn eval_call_unshared(
     // what its head would have been served by.
     #[cfg(any(test, feature = "interp_test_witness"))]
     if call_tier_trace_path().is_some() {
-        let tier = census_call_tier(
+        let (tier, answer) = census_call_tier(
             ctx,
             env,
             &func_name,
             node.span.file.as_str(),
             keyed_declaration.is_some(),
         );
-        record_call_tier(ctx, node, &func_name, tier);
+        record_call_tier(ctx, node, &func_name, tier, &answer);
     }
 
     let arg_nodes = &node.children;
