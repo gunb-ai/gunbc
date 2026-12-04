@@ -408,6 +408,9 @@ struct RecordedRead {
     declaration: Option<Rc<Node>>,
     /// The runtime operation to dispatch: (the recorded primitive name, is it projected).
     primitive: Option<(String, bool)>,
+    /// For a projected primitive: the declaration it is projected FROM, which is what executes
+    /// when the operation has no host realization.
+    projected_declaration: Option<Rc<Node>>,
 }
 
 fn recorded_read(ctx: &InterpContext, node: &Rc<Node>) -> RecordedRead {
@@ -433,6 +436,7 @@ fn recorded_read(ctx: &InterpContext, node: &Rc<Node>) -> RecordedRead {
                 .recorded_target_fn(owner_module_path.as_str(), decl_name.as_str())
                 .cloned(),
             primitive: None,
+            projected_declaration: None,
         },
         CallTargetIdentity::RuntimePrimitiveCall {
             primitive_name,
@@ -440,6 +444,18 @@ fn recorded_read(ctx: &InterpContext, node: &Rc<Node>) -> RecordedRead {
         } => RecordedRead {
             declaration: None,
             primitive: Some((primitive_name.clone(), projected_from.is_some())),
+            // THE DECLARATION THE OPERATION IS PROJECTED FROM, resolved by the pair the record
+            // carries. 900 of the native seven's distinct call sites are this arm — `length`,
+            // `empty_map`, ... recorded as `runtime_primitive(length projected_from
+            // std.algebra.length)` — and the ladder was executing the projected declaration for
+            // every one of them, reached by spelling through the tier deleted here. The record
+            // names that declaration directly, so the realization is tried by recorded name and the
+            // declaration it is projected from executes when the realization is absent.
+            projected_declaration: projected_from.as_ref().and_then(|from| {
+                ctx.indexes
+                    .recorded_target_fn(from.owner_module_path.as_str(), from.decl_name.as_str())
+                    .cloned()
+            }),
         },
         CallTargetIdentity::LocallyBoundCall { .. }
         | CallTargetIdentity::CallableTargetUndetermined => RecordedRead::default(),
@@ -616,7 +632,24 @@ fn census_call_tier(
         }
         _ => {}
     }
-    if let Some((primitive_name, _)) = &recorded.primitive {
+    if let Some((primitive_name, projected)) = &recorded.primitive {
+        if *projected {
+            // A PROJECTED PRIMITIVE: the host realization is tried first, and the census cannot know
+            // whether this host has it. When it does not, what executes is the declaration the record
+            // says the operation is projected from, named after the `|` in the answer field. `same`
+            // is n/a because the record names no declaration for the call itself — the projected pair
+            // IS the record's own words, not a second opinion to compare it with.
+            return (
+                "recorded_primitive_projected",
+                match &recorded.projected_declaration {
+                    Some(node) => {
+                        format!("{primitive_name} | {}", census_answer_identity(ctx, node))
+                    }
+                    None => format!("{primitive_name} | <projected declaration not in closure>"),
+                },
+                "n/a".to_string(),
+            );
+        }
         return (
             "served_recorded_primitive",
             format!("runtime_primitive({primitive_name})"),
@@ -13291,6 +13324,15 @@ fn eval_call_unshared(
     //
     // A call neither authority answers, and no lexical binder answers, REFUSES. It does not fall
     // through to a spelling.
+    // WHAT A PROJECTED PRIMITIVE FALLS BACK TO when this host has no realization for it: the
+    // declaration the record says the operation is projected from. The pre-deletion ledger shows the
+    // site-relative tier answering 900 distinct native-seven call sites on exactly this path —
+    // `length`, `empty_map`, ... recorded `runtime_primitive(length projected_from
+    // std.algebra.length)` and executed as `std.algebra.length` — reached by spelling. The record
+    // names that declaration directly, so the fallback is the checker's answer and not a second
+    // search: where the realization exists it runs, and where it does not the projected declaration
+    // runs, and neither path consults a spelling.
+    let mut projected_declaration: Option<Rc<Node>> = None;
     if lexically_bound_fn.is_none() {
         if let Some((primitive_name, projected)) = &recorded.primitive {
             // THE RECORD'S PRIMITIVE ARM: the realization the by-spelling entry reached, entered by
@@ -13299,7 +13341,9 @@ fn eval_call_unshared(
             // this function does.
             match eval_builtin(primitive_name, &args, ctx)? {
                 Some(value) => return Ok(value),
-                None if *projected => {}
+                None if *projected => {
+                    projected_declaration = recorded.projected_declaration.clone();
+                }
                 None => {
                     let owner = ctx
                         .indexes
@@ -13315,14 +13359,16 @@ fn eval_call_unshared(
                 }
             }
         }
-        // THE LAST SPELLING TIER, and not this node's to retire: the by-spelling native intercept is
-        // the free-call intercept's own roadmap node. The ledger counts it apart, so its population is
-        // measured rather than assumed, and the claim that no call is answered by a spelling is read
-        // off that count.
-        v1_native_intercept_arms!(v1_native_intercept_dispatch, func_name, args, env, ctx);
+        if projected_declaration.is_none() {
+            // THE LAST SPELLING TIER, and not this node's to retire: the by-spelling native intercept
+            // is the free-call intercept's own roadmap node. The ledger counts it apart, so its
+            // population is measured rather than assumed, and the claim that no call is answered by a
+            // spelling is read off that count.
+            v1_native_intercept_arms!(v1_native_intercept_dispatch, func_name, args, env, ctx);
+        }
     }
 
-    let fn_node = match lexically_bound_fn {
+    let fn_node = match lexically_bound_fn.or(projected_declaration) {
         Some(node) => node,
         None => {
             return Err(InterpError::NoSuchFunction {
