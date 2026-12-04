@@ -16,6 +16,7 @@ import gunbc.compute.work_request {
   work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, AdmittedToolchain, WorkSubject, GitTreeProvenance, CompileEntry,
 }
 import gunbc.compute.work_provider_local { compute_work_identity, compute_shared_os_isolation, ComputeExecOk, ComputeExecFailed }
+import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
 import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_host }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle, RestrictedCompileLimits, restricted_compile_limit_maximums, restricted_compile_limits_within_maximums,
@@ -85,12 +86,15 @@ fn w_unit_text(units: List<RestrictedCompileUnitText>, name: NonEmptyStr) -> Str
   }
 }
 
-// ── THE ROUTE IS OFF ON MAIN ────────────────────────────────────────────────────────────────────────
-
-test fn the_restricted_route_is_off_until_the_cutover() -> Bool {
-  count(remote_build_restricted_compile_hosts()) == 0
-    && !remote_build_host_is_restricted_compile(host: remote_build_restricted_compile_intended_host())
-    && match restricted_compile_standing() { RestrictedCompileUnapproved { reason: _ } => true  RestrictedCompileApproved { bundle: _, limits: _ } => false }
+// ── THE ROUTE'S ROWS NAME ONE HOST ──────────────────────────────────────────────────────────────────
+//
+// The host row names the intended host and only it, and the bundle and limits rows make the route
+// approved. RED: a host off the row is not a restricted compile host.
+test fn the_restricted_route_names_its_one_host_and_is_approved() -> Bool {
+  count(remote_build_restricted_compile_hosts()) == 1
+    && remote_build_host_is_restricted_compile(host: remote_build_restricted_compile_intended_host())
+    && !remote_build_host_is_restricted_compile(host: operator_host_srv3)
+    && match restricted_compile_standing() { RestrictedCompileApproved { bundle: _, limits: _ } => true  RestrictedCompileUnapproved { reason: _ } => false }
 }
 
 test fn approval_needs_the_bundle_and_limits_within_maximums() -> Bool {
@@ -104,11 +108,11 @@ test fn approval_needs_the_bundle_and_limits_within_maximums() -> Bool {
 
 // THE PER-BUILD START (the plan's B1) SELECTS THE APPROVED-RULE GRANT, derived by running the selection
 // over the start's characteristics, which name the operator's approval of the start rule (operator ruling
-// 2026-12-03: an approved rule counts). The route is still off: the bundle, the limits and the host row
-// are separate approvals. The red is the same start naming no rule, which has no admissible pattern --
+// 2026-12-03: an approved rule counts). The bundle, the limits and the host row are separate approvals,
+// carried by their own rows. The red is the same start naming no rule, which has no admissible pattern --
 // so it is the named rule, not the other characteristics, that admits it. The control is the same start
 // asked once per operator request: the fold keeps the operator-approved capability there.
-test fn the_per_build_start_selects_the_approved_rule_grant_and_the_route_is_off() -> Bool {
+test fn the_per_build_start_selects_the_approved_rule_grant() -> Bool {
   let e = restricted_compile_start_privileged_effect()
   let under_rule = match restricted_compile_start_authorization() {
     PatternSelected { pattern: ApprovedRuleGrant, receipt: _ } => true
@@ -134,11 +138,7 @@ test fn the_per_build_start_selects_the_approved_rule_grant_and_the_route_is_off
     PatternSelected { pattern: OperatorApprovedCapability, receipt: _ } => true
     _ => false
   }
-  let off = match restricted_compile_standing() {
-    RestrictedCompileUnapproved { reason: _ } => true
-    RestrictedCompileApproved { bundle: _, limits: _ } => false
-  }
-  under_rule && none_admissible && control && off
+  under_rule && none_admissible && control
 }
 
 // ── THE REQUEST THE CLIENT REALLY SENDS ─────────────────────────────────────────────────────────────
@@ -622,7 +622,7 @@ fn w_ascending(xs: List<Int>) -> Bool {
 // before anything it owns, the consumption records, the store and the request scratch among its
 // directories, the forced-command key line and the serve binary among its files, and linger and the user
 // manager last. RED: a key line that cannot be rendered and an undeclared shell refuse the whole plan, and
-// a host off the restricted row -- every host on main -- has no plan at all.
+// a host off the restricted row has no plan at all.
 test fn the_setup_creates_what_the_route_needs() -> Bool {
   let lines = w_setup_plan(shell_declared: true, keys: Present { value: "restrict,command=\"x\" ssh-ed25519 AAAA fixture" })
   let positions = map(["group ", "account ", "membership ", "directory ", "file /etc/systemd/system/", "serve binary ", "approved copy ", "linger ", "user manager "], p => w_position(lines: lines, prefix: p))
@@ -636,7 +636,7 @@ test fn the_setup_creates_what_the_route_needs() -> Bool {
     && any(lines, l => starts_with(s: l, prefix: "file /etc/systemd/user/"))
     && count(w_setup_plan(shell_declared: true, keys: Absent)) == 0
     && count(w_setup_plan(shell_declared: false, keys: Present { value: "k" })) == 0
-    && match restricted_compile_setup_plan(host: remote_build_restricted_compile_intended_host(), bundle: w_bundle, units: w_units(limits: restricted_compile_limit_maximums())) {
+    && match restricted_compile_setup_plan(host: operator_host_srv3, bundle: w_bundle, units: w_units(limits: restricted_compile_limit_maximums())) {
       RestrictedCompileSetupUnplannable { reason: _ } => true
       RestrictedCompileSetupPlanned { steps: _ } => false
     }
