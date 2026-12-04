@@ -2,9 +2,11 @@
 // Source module: gunbc.stage0.stage0_cargo_manifest
 
 use self::CargoManifestBinParse::*;
+pub use crate::std_algebra::{string_contains, trim};
 use crate::std_decl_ref::DeclField::WholeDeclaration;
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
-pub use crate::std_types::List;
+pub use crate::std_optional::Optional;
+pub use crate::std_types::{Bool, List};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -21,6 +23,293 @@ pub enum CargoManifestBinParse {
     CargoManifestBinsParseRefused {
         detail: String,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CargoBinScan {
+    pub in_root: bool,
+    pub open: bool,
+    pub path: Option<String>,
+    pub paths: Rc<Vec<String>>,
+    pub refusal: Option<String>,
+    pub line_no: i64,
+}
+
+pub fn parse_stage0_cargo_manifest_bins(manifest: String) -> Rc<CargoManifestBinParse> {
+    {
+        let scanned = Rc::new(
+            manifest
+                .clone()
+                .split(&"\n".to_string())
+                .map(|s| s.to_string())
+                .collect::<Vec<_>>(),
+        )
+        .iter()
+        .cloned()
+        .fold(
+            Rc::new(CargoBinScan {
+                in_root: true,
+                open: false,
+                path: std::option::Option::None,
+                paths: Rc::new(vec![]),
+                refusal: std::option::Option::None,
+                line_no: 0,
+            }),
+            |st: Rc<CargoBinScan>, line: String| cargo_bin_scan_line(st, v1_rt::trim(line.clone())),
+        );
+        let closed = cargo_bin_close(scanned);
+        match closed.refusal.clone() {
+            Some(why) => Rc::new(CargoManifestBinParse::CargoManifestBinsParseRefused {
+                detail: why.clone(),
+            }),
+            std::option::Option::None => Rc::new(CargoManifestBinParse::CargoManifestBinsParsed {
+                authored_relative_paths: closed.paths.clone(),
+            }),
+        }
+    }
+}
+
+pub fn cargo_bin_scan_line(st: Rc<CargoBinScan>, line: String) -> Rc<CargoBinScan> {
+    match st.refusal.clone() {
+        Some(_) => st.clone(),
+        std::option::Option::None => cargo_bin_read_line(
+            Rc::new(CargoBinScan {
+                in_root: st.in_root.clone(),
+                open: st.open.clone(),
+                path: st.path.clone(),
+                paths: st.paths.clone(),
+                refusal: std::option::Option::None,
+                line_no: v1_rt::int_add(st.line_no.clone(), 1),
+            }),
+            line,
+        ),
+    }
+}
+
+pub fn cargo_bin_refuse(st: Rc<CargoBinScan>, why: String) -> Rc<CargoBinScan> {
+    {
+        let __rb_0_0 = st.in_root.clone();
+        let __rb_1_0 = st.open.clone();
+        let __rb_2_0 = st.path.clone();
+        let __rb_3_0 = st.paths.clone();
+        let __rb_4_0 = Some(
+            Rc::new(vec![
+                "Cargo manifest line ".to_string(),
+                (st.line_no.clone()).to_string(),
+                ": ".to_string(),
+                why.clone(),
+            ])
+            .join(&"".to_string()),
+        );
+        let __rb_5_0 = st.line_no.clone();
+        let mut __rb_h = st;
+        match Rc::get_mut(&mut __rb_h) {
+            Some(__rb_r) => {
+                __rb_r.in_root = __rb_0_0;
+                __rb_r.open = __rb_1_0;
+                __rb_r.path = __rb_2_0;
+                __rb_r.paths = __rb_3_0;
+                __rb_r.refusal = __rb_4_0;
+                __rb_r.line_no = __rb_5_0;
+            }
+            None => {
+                __rb_h = Rc::new(CargoBinScan {
+                    in_root: __rb_0_0,
+                    open: __rb_1_0,
+                    path: __rb_2_0,
+                    paths: __rb_3_0,
+                    refusal: __rb_4_0,
+                    line_no: __rb_5_0,
+                });
+            }
+        }
+        __rb_h
+    }
+}
+
+pub fn cargo_bin_read_line(st: Rc<CargoBinScan>, line: String) -> Rc<CargoBinScan> {
+    if ((line.clone() == "".to_string()) || v1_rt::starts_with(line.clone(), "#".to_string())) {
+        st.clone()
+    } else {
+        if (line.clone() == "[[bin]]".to_string()) {
+            cargo_bin_open(cargo_bin_close(st.clone()))
+        } else {
+            if v1_rt::starts_with(line.clone(), "[".to_string()) {
+                if v1_rt::string_contains(&line, "bin".to_string()) {
+                    cargo_bin_refuse(
+                        st.clone(),
+                        "a header that names bin is read only in the form [[bin]]".to_string(),
+                    )
+                } else {
+                    cargo_bin_leave(cargo_bin_close(st.clone()))
+                }
+            } else {
+                if st.open.clone() {
+                    cargo_bin_member(st.clone(), line.clone())
+                } else {
+                    if (st.in_root.clone()
+                        && ((v1_rt::starts_with(line.clone(), "bin ".to_string())
+                            || v1_rt::starts_with(line.clone(), "bin=".to_string()))
+                            || v1_rt::starts_with(line.clone(), "bin.".to_string())))
+                    {
+                        cargo_bin_refuse(
+                            st.clone(),
+                            "a bin key in the root table is read only as [[bin]] tables"
+                                .to_string(),
+                        )
+                    } else {
+                        st.clone()
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn cargo_bin_open(st: Rc<CargoBinScan>) -> Rc<CargoBinScan> {
+    match st.refusal.clone() {
+        Some(_) => st.clone(),
+        std::option::Option::None => Rc::new(CargoBinScan {
+            in_root: false,
+            open: true,
+            path: std::option::Option::None,
+            paths: st.paths.clone(),
+            refusal: std::option::Option::None,
+            line_no: st.line_no.clone(),
+        }),
+    }
+}
+
+pub fn cargo_bin_leave(st: Rc<CargoBinScan>) -> Rc<CargoBinScan> {
+    {
+        let __rb_0_0 = false;
+        let __rb_1_0 = false;
+        let __rb_2_0 = std::option::Option::None;
+        let __rb_3_0 = st.paths.clone();
+        let __rb_4_0 = st.refusal.clone();
+        let __rb_5_0 = st.line_no.clone();
+        let mut __rb_h = st;
+        match Rc::get_mut(&mut __rb_h) {
+            Some(__rb_r) => {
+                __rb_r.in_root = __rb_0_0;
+                __rb_r.open = __rb_1_0;
+                __rb_r.path = __rb_2_0;
+                __rb_r.paths = __rb_3_0;
+                __rb_r.refusal = __rb_4_0;
+                __rb_r.line_no = __rb_5_0;
+            }
+            None => {
+                __rb_h = Rc::new(CargoBinScan {
+                    in_root: __rb_0_0,
+                    open: __rb_1_0,
+                    path: __rb_2_0,
+                    paths: __rb_3_0,
+                    refusal: __rb_4_0,
+                    line_no: __rb_5_0,
+                });
+            }
+        }
+        __rb_h
+    }
+}
+
+pub fn cargo_bin_close(st: Rc<CargoBinScan>) -> Rc<CargoBinScan> {
+    if !st.open.clone() {
+        st.clone()
+    } else {
+        match st.refusal.clone() {
+            Some(_) => st.clone(),
+            std::option::Option::None => match st.path.clone() {
+                std::option::Option::None => {
+                    cargo_bin_refuse(st.clone(), "[[bin]] table missing path".to_string())
+                }
+                Some(p) => Rc::new(CargoBinScan {
+                    in_root: false,
+                    open: false,
+                    path: std::option::Option::None,
+                    paths: v1_rt::concat(st.paths.clone(), Rc::new(vec![p.clone()])),
+                    refusal: std::option::Option::None,
+                    line_no: st.line_no.clone(),
+                }),
+            },
+        }
+    }
+}
+
+pub fn cargo_bin_member(st: Rc<CargoBinScan>, line: String) -> Rc<CargoBinScan> {
+    {
+        let __fm = Rc::new(
+            line.clone()
+                .split(&"=".to_string())
+                .map(|s| s.to_string())
+                .collect::<Vec<_>>(),
+        );
+        if __fm.is_empty() {
+            cargo_bin_refuse(
+                st.clone(),
+                "a line inside a [[bin]] table is not key = value".to_string(),
+            )
+        } else {
+            let key = (*__fm)[0].clone();
+            let rest: Rc<Vec<_>> = Rc::new(__fm.skip(1));
+            {
+                let __fm = rest.clone();
+                if __fm.is_empty() {
+                    cargo_bin_refuse(
+                        st.clone(),
+                        "a line inside a [[bin]] table is not key = value".to_string(),
+                    )
+                } else {
+                    if (v1_rt::trim(key.clone()) != "path".to_string()) {
+                        st.clone()
+                    } else {
+                        match st.path.clone() {
+    Some(_) => cargo_bin_refuse(st.clone(), "[[bin]] table names path twice".to_string()),
+    std::option::Option::None => match cargo_bin_basic_string(v1_rt::trim(rest.clone().join(&"=".to_string()))) {
+    std::option::Option::None => cargo_bin_refuse(st.clone(), "[[bin]] path value must be a one-line TOML basic string with no escape".to_string()),
+    Some(p) => Rc::new(CargoBinScan {
+    in_root: false,
+    open: true,
+    path: Some(p.clone()),
+    paths: st.paths.clone(),
+    refusal: std::option::Option::None,
+    line_no: st.line_no.clone(),
+}),
+},
+}
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn cargo_bin_basic_string(value: String) -> Option<String> {
+    {
+        let __fm = Rc::new(
+            value
+                .clone()
+                .split(&"\"".to_string())
+                .map(|s| s.to_string())
+                .collect::<Vec<_>>(),
+        );
+        if __fm.len() == 3 {
+            let before = (*__fm)[0].clone();
+            let inner = (*__fm)[1].clone();
+            let after = (*__fm)[2].clone();
+            if (((before.clone() == "".to_string())
+                && !v1_rt::string_contains(&inner, "\\".to_string()))
+                && ((v1_rt::trim(after.clone()) == "".to_string())
+                    || v1_rt::starts_with(v1_rt::trim(after.clone()), "#".to_string())))
+            {
+                Some(inner.clone())
+            } else {
+                std::option::Option::None
+            }
+        } else {
+            std::option::Option::None
+        }
+    }
 }
 
 pub fn stage0_cargo_toml_repo_path() -> String {

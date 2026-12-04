@@ -136,69 +136,6 @@ pub fn primitive_empty_map() -> Rc<PrimitiveIdentity> {
     CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
 }
 
-pub fn primitive_decl_facts() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("decl_facts".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
-pub fn primitive_decl_facts_at() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("decl_facts_at".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
-pub fn primitive_export_signature_facts() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("export_signature_facts".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
-pub fn primitive_data_decl_type_facts() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("data_decl_type_facts".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
-pub fn primitive_extdeps_subject_ref_facts() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("extdeps_subject_ref_facts".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
-pub fn primitive_concept_decl_facts() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("concept_decl_facts".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
-pub fn primitive_concept_decl_facts_live() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("concept_decl_facts_live".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
 pub fn primitive_symbol_lexeme() -> Rc<PrimitiveIdentity> {
     thread_local! {
         static CACHED: Rc<PrimitiveIdentity> = {
@@ -212,15 +149,6 @@ pub fn primitive_symbol_intern_lexeme() -> Rc<PrimitiveIdentity> {
     thread_local! {
         static CACHED: Rc<PrimitiveIdentity> = {
             primitive_identity_slug("symbol_intern_lexeme".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
-pub fn primitive_data_init_decl_facts_live() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("data_init_decl_facts_live".to_string())
         };
     }
     CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
@@ -605,33 +533,6 @@ pub fn primitive_emit_host_native_cache_evict() -> Rc<PrimitiveIdentity> {
     CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
 }
 
-pub fn primitive_record_generated_artifact_drift_gate_failure_detail() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("record_generated_artifact_drift_gate_failure_detail".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
-pub fn primitive_record_generated_artifact_drift_gate_clean() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("record_generated_artifact_drift_gate_clean".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
-pub fn primitive_consume_generated_artifact_drift_gate_receipt() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("consume_generated_artifact_drift_gate_receipt".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
 pub fn primitive_compile_dag_multi_module_fixture() -> Rc<PrimitiveIdentity> {
     thread_local! {
         static CACHED: Rc<PrimitiveIdentity> = {
@@ -659,37 +560,10 @@ pub fn primitive_compile_dag_rust_emit_check() -> Rc<PrimitiveIdentity> {
     CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
 }
 
-pub fn primitive_compile_dag_operation_requires() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("compile_dag_operation_requires".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
-pub fn primitive_seed_runner_bool_false_failure_detail() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("seed_runner_bool_false_failure_detail".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
 pub fn primitive_shell_transport_operation_rows() -> Rc<PrimitiveIdentity> {
     thread_local! {
         static CACHED: Rc<PrimitiveIdentity> = {
             primitive_identity_slug("shell_transport_operation_rows".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
-pub fn primitive_witness_deferral_freeze_population_census() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("witness_deferral_freeze_population_census".to_string())
         };
     }
     CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
@@ -719,48 +593,6 @@ pub fn primitive_projection_row(
 
 pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
     Rc::new(vec![
-        primitive_projection_row(
-            primitive_decl_facts(),
-            "v2.std.decl_index".to_string(),
-            "decl_facts".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_decl_facts_at(),
-            "v2.std.decl_index".to_string(),
-            "decl_facts_at".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_export_signature_facts(),
-            "v2.std.decl_index".to_string(),
-            "export_signature_facts".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_data_decl_type_facts(),
-            "v2.std.decl_index".to_string(),
-            "data_decl_type_facts".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_extdeps_subject_ref_facts(),
-            "v2.std.decl_index".to_string(),
-            "extdeps_subject_ref_facts".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_concept_decl_facts(),
-            "v2.std.concept_index".to_string(),
-            "concept_decl_facts".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_concept_decl_facts_live(),
-            "v2.std.concept_index".to_string(),
-            "concept_decl_facts_live".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
         primitive_projection_row(
             primitive_empty_map(),
             "std.algebra".to_string(),
@@ -795,12 +627,6 @@ pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
             primitive_symbol_intern_lexeme(),
             "v2.std.node".to_string(),
             "symbol_intern_lexeme".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_data_init_decl_facts_live(),
-            "v2.std.data_index".to_string(),
-            "data_init_decl_facts_live".to_string(),
             Rc::new(ProjectionFidelity::HostRealizedSeam),
         ),
         primitive_projection_row(
@@ -1026,24 +852,6 @@ pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
             Rc::new(ProjectionFidelity::HostRealizedSeam),
         ),
         primitive_projection_row(
-            primitive_record_generated_artifact_drift_gate_failure_detail(),
-            "gunbc.instruments.generated_artifact_gate".to_string(),
-            "record_generated_artifact_drift_gate_failure_detail".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_record_generated_artifact_drift_gate_clean(),
-            "gunbc.instruments.generated_artifact_gate".to_string(),
-            "record_generated_artifact_drift_gate_clean".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_consume_generated_artifact_drift_gate_receipt(),
-            "gunbc.instruments.generated_artifact_gate".to_string(),
-            "consume_generated_artifact_drift_gate_receipt".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
             primitive_compile_dag_multi_module_fixture(),
             "gunbc.instruments.multi_module_compile_fixture".to_string(),
             "compile_dag_multi_module_fixture".to_string(),
@@ -1062,27 +870,9 @@ pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
             Rc::new(ProjectionFidelity::HostRealizedSeam),
         ),
         primitive_projection_row(
-            primitive_compile_dag_operation_requires(),
-            "gunbc.compile_diagnostic_census".to_string(),
-            "compile_dag_operation_requires".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_seed_runner_bool_false_failure_detail(),
-            "gunbc.compile_diagnostic_census".to_string(),
-            "seed_runner_bool_false_failure_detail".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
             primitive_shell_transport_operation_rows(),
             "gunbc.compile_diagnostic_census".to_string(),
             "shell_transport_operation_rows".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_witness_deferral_freeze_population_census(),
-            "gunbc.instruments.witness_deferral_freeze_population".to_string(),
-            "witness_deferral_freeze_population_census".to_string(),
             Rc::new(ProjectionFidelity::HostRealizedSeam),
         ),
         primitive_projection_row(
