@@ -480,8 +480,38 @@ thread_local! {
     /// `map` ten thousand times is one fact about a call site, and an unbounded ledger is a
     /// measurement that changes what it measures.
     static CALL_TIER_LEDGER: std::cell::RefCell<
-        Option<(std::fs::File, std::collections::HashSet<String>)>,
+        Option<(std::fs::File, std::collections::HashSet<(usize, &'static str)>)>,
     > = const { std::cell::RefCell::new(None) };
+}
+
+/// HAS THIS CALL SITE ALREADY BEEN LEDGERED UNDER THIS TIER. The key is the call node's identity and
+/// the tier label -- both cheap to get, the node pointer because the occurrence IS the node, the tier
+/// because the ladder's branch is a comparison and not a rendering -- so a call site reached a
+/// thousand times by a fold pays the span rendering, the recorded-target label and the line format
+/// ONCE. Without this the census is a per-call source scan, and the native seven's claims run ten
+/// times slower under `GUNBC_CALL_TARGET_TRACE` than without it: a measurement that changes what it
+/// measures by an order of magnitude is not a measurement.
+#[cfg(any(test, feature = "interp_test_witness"))]
+fn call_tier_is_new(node: &Rc<Node>, tier: &'static str) -> bool {
+    let key = (Rc::as_ptr(node) as usize, tier);
+    CALL_TIER_LEDGER.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            let opened = call_tier_trace_path().and_then(|path| {
+                std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(path)
+                    .ok()
+            });
+            let Some(file) = opened else { return false };
+            *slot = Some((file, std::collections::HashSet::new()));
+        }
+        let Some((_, seen)) = slot.as_mut() else {
+            return false;
+        };
+        seen.insert(key)
+    })
 }
 
 /// WHAT THE CHECKER SAID ABOUT THIS SITE, in the ledger's words. `not_recorded` and
@@ -544,30 +574,20 @@ fn record_call_tier(
     same: &str,
 ) {
     use std::io::Write;
-    let Some(path) = call_tier_trace_path() else {
+    if call_tier_trace_path().is_none() {
         return;
-    };
+    }
     let site = crate::v1_std_core::render_span_location(node.span.clone(), ctx.si());
     let recorded = recorded_target_label(node);
     CALL_TIER_LEDGER.with(|cell| {
         let mut slot = cell.borrow_mut();
-        if slot.is_none() {
-            *slot = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(path)
-                .ok()
-                .map(|file| (file, std::collections::HashSet::new()));
-        }
-        let Some((file, seen)) = slot.as_mut() else {
+        let Some((file, _)) = slot.as_mut() else {
             return;
         };
         let line = format!(
             "{site}\thead={head}\trecorded={recorded}\ttier={tier}\tanswer={answer}\tsame={same}\n"
         );
-        if seen.insert(line.clone()) {
-            let _ = file.write_all(line.as_bytes());
-        }
+        let _ = file.write_all(line.as_bytes());
     });
 }
 
@@ -598,7 +618,18 @@ fn census_call_tier(
     head: &str,
     keyed_declaration: Option<&Rc<Node>>,
     recorded: &RecordedRead,
+    want_detail: bool,
 ) -> (&'static str, String, String) {
+    // The tier label is a comparison; the answer and `same` are renderings. The census asks for the
+    // label on every call and pays for the renderings only once per (site, tier) -- see
+    // `call_tier_is_new`.
+    let label = |node: &Rc<Node>| {
+        if want_detail {
+            census_answer_identity(ctx, node)
+        } else {
+            String::new()
+        }
+    };
     // THE LADDER AS `eval_call` NOW RUNS IT: the demand share's keyed declaration, the checker's
     // recorded target, the lexical binding, the recorded runtime operation, the by-spelling intercept
     // that is another node's subject, refusal. The tiers it no longer probes are the ones this node
@@ -608,14 +639,14 @@ fn census_call_tier(
     if let Some(declaration) = keyed_declaration {
         return (
             "demand_share_keyed_declaration",
-            census_answer_identity(ctx, declaration),
+            label(declaration),
             same_declaration(Some(declaration), recorded.declaration.as_ref()).to_string(),
         );
     }
     if let Some(declaration) = &recorded.declaration {
         return (
             "served_recorded_target",
-            census_answer_identity(ctx, declaration),
+            label(declaration),
             "yes".to_string(), // the tier IS the record's node
         );
     }
@@ -626,7 +657,7 @@ fn census_call_tier(
         Some(Value::Fn { node: bound }) => {
             return (
                 "lexical_binding_fn_value",
-                census_answer_identity(ctx, bound),
+                label(bound),
                 same_declaration(Some(bound), recorded.declaration.as_ref()).to_string(),
             );
         }
@@ -641,18 +672,25 @@ fn census_call_tier(
             // IS the record's own words, not a second opinion to compare it with.
             return (
                 "recorded_primitive_projected",
-                match &recorded.projected_declaration {
-                    Some(node) => {
+                match (&recorded.projected_declaration, want_detail) {
+                    (Some(node), true) => {
                         format!("{primitive_name} | {}", census_answer_identity(ctx, node))
                     }
-                    None => format!("{primitive_name} | <projected declaration not in closure>"),
+                    (None, true) => {
+                        format!("{primitive_name} | <projected declaration not in closure>")
+                    }
+                    _ => String::new(),
                 },
                 "n/a".to_string(),
             );
         }
         return (
             "served_recorded_primitive",
-            format!("runtime_primitive({primitive_name})"),
+            if want_detail {
+                format!("runtime_primitive({primitive_name})")
+            } else {
+                String::new()
+            },
             "n/a".to_string(),
         );
     }
@@ -13203,13 +13241,28 @@ fn try_resolved_declaration_realization(
 /// once for the whole corpus, and `resolved_declaration_call_target` (`v1_compiler_infer_lookup.rs`)
 /// is the only other reader.
 fn declaration_is_host_seam(owner: &str, decl_name: &str) -> bool {
-    matches!(
+    // The roster is the seed's own -- nothing adds a row at runtime -- and this is asked on the hot
+    // path: a host seam called from a lexer loop asks it once per call, and a roster fold per call
+    // is a six-fold slowdown measured on the native seven. The answer is therefore remembered per
+    // declaration, which is all the question depends on.
+    thread_local! {
+        static SEAM_ANSWERS: std::cell::RefCell<
+            std::collections::HashMap<(String, String), bool>,
+        > = std::cell::RefCell::new(std::collections::HashMap::new());
+    }
+    let key = (owner.to_string(), decl_name.to_string());
+    if let Some(answer) = SEAM_ANSWERS.with(|cell| cell.borrow().get(&key).copied()) {
+        return answer;
+    }
+    let answer = matches!(
         crate::std_primitive_projection::primitive_projection_row_for_declaration(
             crate::std_decl_ref::decl_ref(owner.to_string(), decl_name.to_string()),
         )
         .map(|row| (*row.fidelity.clone()).clone()),
         Some(crate::std_primitive_projection::ProjectionFidelity::HostRealizedSeam)
-    )
+    );
+    SEAM_ANSWERS.with(|cell| cell.borrow_mut().insert(key, answer));
+    answer
 }
 
 /// What a recorded `RuntimePrimitiveCall` is allowed to run. The rule lives in this one function,
@@ -13407,9 +13460,12 @@ fn eval_call_unshared(
     // the checker named.
     #[cfg(any(test, feature = "interp_test_witness"))]
     if call_tier_trace_path().is_some() {
-        let (tier, answer, same) =
-            census_call_tier(ctx, env, &func_name, keyed_declaration, &recorded);
-        record_call_tier(ctx, node, &func_name, tier, &answer, &same);
+        let tier = census_call_tier(ctx, env, &func_name, keyed_declaration, &recorded, false).0;
+        if call_tier_is_new(node, tier) {
+            let (tier, answer, same) =
+                census_call_tier(ctx, env, &func_name, keyed_declaration, &recorded, true);
+            record_call_tier(ctx, node, &func_name, tier, &answer, &same);
+        }
     }
 
     let arg_nodes = &node.children;
@@ -13512,43 +13568,28 @@ fn eval_call_unshared(
             match eval_builtin(primitive_name, &args, ctx)? {
                 Some(value) => return Ok(value),
                 None => {
-                    let declared = recorded.projected_declaration.as_ref();
-                    let (declared_owner, declared_name) = declared
-                        .map(|decl| {
-                            (
-                                ctx.indexes
-                                    .file_module_paths
-                                    .get(decl.span.file.as_str())
-                                    .map(|owner| &**owner)
-                                    .unwrap_or(decl.span.file.as_str()),
-                                &*decl.name,
-                            )
-                        })
-                        .unwrap_or((node.span.file.as_str(), func_name.as_str()));
-                    match primitive_call_disposition(
-                        // Asked and declined: this host does not realize the recorded primitive for
-                        // these arguments.
-                        false,
-                        declared.is_some(),
-                        declaration_is_host_seam(declared_owner, declared_name),
-                    ) {
-                        PrimitiveCallDisposition::RealizeFromHost => {}
-                        PrimitiveCallDisposition::ExecuteProjectedDeclaration => {
-                            projected_declaration = recorded.projected_declaration.clone();
-                        }
-                        PrimitiveCallDisposition::RefuseLocated => {
-                            let owner = ctx
-                                .indexes
-                                .file_module_paths
-                                .get(node.span.file.as_str())
-                                .map(|owner| &**owner)
-                                .unwrap_or(node.span.file.as_str());
-                            return Err(InterpError::TypeError {
-                                msg: format!(
-                                    "no host realization for {owner}.{func_name} ({primitive_name})"
-                                ),
-                            });
-                        }
+                    // The host table declines this primitive for these arguments. The record's own
+                    // declaration takes it next -- `try_resolved_declaration_realization` asks the
+                    // bridge families (which is where `chars`, `text_of_chars`,
+                    // `symbol_intern_lexeme`, `symbol_lexeme` and `list_push` are realized, keyed by
+                    // the declaration the record names), and only if those decline too does
+                    // `primitive_call_disposition` decide between the declaration's model body and a
+                    // refusal. What this arm decides, and decides alone, is that a record naming no
+                    // declaration has nothing left to run: no spelling is asked.
+                    if let Some(decl) = recorded.projected_declaration.clone() {
+                        projected_declaration = Some(decl);
+                    } else {
+                        let owner = ctx
+                            .indexes
+                            .file_module_paths
+                            .get(node.span.file.as_str())
+                            .map(|owner| &**owner)
+                            .unwrap_or(node.span.file.as_str());
+                        return Err(InterpError::TypeError {
+                            msg: format!(
+                                "no host realization for {owner}.{func_name} ({primitive_name})"
+                            ),
+                        });
                     }
                 }
             }
