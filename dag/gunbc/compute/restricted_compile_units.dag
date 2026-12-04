@@ -217,10 +217,12 @@ fn restricted_compile_limits_within_maximums(limits: RestrictedCompileLimits) ->
 // limits they bound, so the serving entry reads its standing without loading the setup's host work
 // (gunbc.compute.restricted_compile_setup).
 data restricted_compile_approved_bundle: RestrictedCompileBundle? = Present { value: RestrictedCompileBundle { version: "v1-8e666aeb6e9b" } }
-// PROVISIONAL, FOR THE MEASUREMENT RUNS ONLY. These are the disposable test machine's values; the final
-// limits are computed from the measurements on the host (the plan's formula) and replace this row once the
-// operator approves them.
-data restricted_compile_approved_limits: RestrictedCompileLimits? = Present { value: RestrictedCompileLimits { memory: byte_size(count: 23622320128), cpu: hardware_thread_count(count: 8), tasks: 4096, command_seconds: 2320, stop_seconds: 90, output_bytes: 16777216, free_disk_floor: byte_size(count: 2600000000) } }
+// THE FINAL LIMITS, OPERATOR-APPROVED 2026-12-04, from three measured builds on the host by the plan's
+// formula: memory is the highest peak plus 25%, rounded up to a GiB; the per-command time is the slowest
+// build plus 25%; tasks are twice the highest process count; the returned output is four times the largest
+// answer. The CPU, stop time and free-disk floor are unchanged: the build used about two threads, the stop
+// was not exercised, and twice the measured disk use stays within the least floor.
+data restricted_compile_approved_limits: RestrictedCompileLimits? = Present { value: RestrictedCompileLimits { memory: byte_size(count: 6442450944), cpu: hardware_thread_count(count: 8), tasks: 42, command_seconds: 603, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) } }
 
 type RestrictedCompileStanding
   = RestrictedCompileApproved { bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits }
