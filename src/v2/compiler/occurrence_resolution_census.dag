@@ -16,14 +16,15 @@ import v2.std.qualified_name { QualifiedName, qualified_name_to_dotted_string, d
 import v2.compiler.resolve {
   ResolvedTree, OccurrenceResolution, OccurrenceResolutionRecord, OccurrenceResolutionEntry, occurrence_resolution_duplicates, ResolvedReferenceIdentity,
   ResolvedToKernelSymbol, ResolvedToDeclaration,
-  BoundByLexicalBinder, BoundToParameter, BoundToTypeParameter, BoundToDeclaration, BoundAmbient, BoundByExpectedType, BoundByGeneratedReference,
-  AmbientBindingTable, AmbientKernelTypeSpelling, AmbientKernelCanonicalSymbol, AmbientPrimitiveAuthority, AmbientCollectionRoster
+  BoundByLexicalBinder, BoundToParameter, BoundToTypeParameter, BoundToDeclaration, BoundAdmittedKernelName, BoundByExpectedType, BoundByGeneratedReference
 }
 
 // THE PER-MODULE BINDING CENSUS: one row for every reference occurrence resolve recorded, read off the
 // ONE binding record (v2.compiler.resolve ResolvedTree.occurrence_resolutions), never re-derived. It is the
 // census the NAMESPACE-XL waves are driven from (operator ruling 2026-10-15: every name the corpus uses
-// is an ordinary declaration reached by import) -- the BoundAmbient rows are what is left to move -- and
+// is an ordinary declaration reached by import) -- the BoundAmbient rows it once carried are the
+// deleted stopgap-table binds (roadmap node names-bind-to-the-unique-declaration: no occurrence
+// resolution reads BoundAmbient, and the census fold has no rows for a deleted table) -- and
 // the per-occurrence half of the namespace-wave binding diff
 // (retired, gunbc#15428), which joined a base run's rows to a head run's.
 //
@@ -39,7 +40,7 @@ type BindingSourceClass
   | SourceParameter
   | SourceTypeParameter
   | SourceDeclared
-  | SourceAmbient { table: AmbientBindingTable }
+  | SourceAdmittedKernelName
   | SourceExpectedType
   | SourceGeneratedReference
 
@@ -90,22 +91,17 @@ type UnrecordedSplit {
   declared_order: List<String>
 }
 
-fn ambient_binding_table_label(table: AmbientBindingTable) -> String {
-  match table {
-    AmbientKernelTypeSpelling => "kernel_type_spelling"
-    AmbientKernelCanonicalSymbol => "kernel_canonical_symbol"
-    AmbientPrimitiveAuthority => "primitive_authority"
-    AmbientCollectionRoster => "collection_roster"
-  }
-}
-
+// THE FOUR AMBIENT TABLE LABELS ARE DELETED with their tables (roadmap node
+// names-bind-to-the-unique-declaration): the only bare-name answer left is the admitted kernel name,
+// read from the ONE kernel list, and it carries the label "kernel_name". A reader that counts the
+// deleted labels counts zero -- that is the claim dag/test/claim/ambient_binding_population_witness.dag.
 fn binding_source_label(source: BindingSourceClass) -> String {
   match source {
     SourceLexicalBinder => "lexical"
     SourceParameter => "parameter"
     SourceTypeParameter => "type_parameter"
     SourceDeclared => "declared"
-    SourceAmbient { table: t } => "ambient:" + ambient_binding_table_label(table: t)
+    SourceAdmittedKernelName => "kernel_name"
     SourceExpectedType => "expected_type"
     SourceGeneratedReference => "generated"
   }
@@ -128,7 +124,7 @@ fn occurrence_resolution_source(binding: OccurrenceResolution) -> BindingSourceC
     BoundToParameter { path: _ } => SourceParameter
     BoundToTypeParameter { canonical: _ } => SourceTypeParameter
     BoundToDeclaration { identity: _ } => SourceDeclared
-    BoundAmbient { table: t, identity: _ } => SourceAmbient { table: t }
+    BoundAdmittedKernelName { identity: _ } => SourceAdmittedKernelName
     BoundByExpectedType { identity: _ } => SourceExpectedType
     BoundByGeneratedReference { identity: _ } => SourceGeneratedReference
   }
@@ -140,7 +136,7 @@ fn occurrence_resolution_target(binding: OccurrenceResolution) -> String {
     BoundToParameter { path: p } => qualified_name_to_dotted_string(qn: p)
     BoundToTypeParameter { canonical: c } => symbol_lexeme(sym: c)
     BoundToDeclaration { identity: i } => resolved_identity_target(identity: i)
-    BoundAmbient { table: _, identity: i } => resolved_identity_target(identity: i)
+    BoundAdmittedKernelName { identity: i } => resolved_identity_target(identity: i)
     BoundByExpectedType { identity: i } => resolved_identity_target(identity: i)
     BoundByGeneratedReference { identity: i } => resolved_identity_target(identity: i)
   }
@@ -326,7 +322,10 @@ fn occurrence_resolution_is_module_level(binding: OccurrenceResolution) -> Bool 
     BoundToParameter { path: _ } => false
     BoundToTypeParameter { canonical: _ } => false
     BoundToDeclaration { identity: _ } => true
-    BoundAmbient { table: t, identity: _ } => ambient_table_is_module_level(table: t)
+    // An admitted kernel name is a module-level answer: the bare spelling names the kernel's own
+    // atom, the same population the deleted AmbientKernelTypeSpelling rows carried, now labelled
+    // "kernel_name" and read from the ONE kernel list.
+    BoundAdmittedKernelName { identity: _ } => true
     // An elided head is bound by the expected type's head after alias unfolding, so a wave that retargets
     // an alias moves it while the annotation's own row stays put: it is a row of its own.
     BoundByExpectedType { identity: _ } => true
@@ -336,19 +335,8 @@ fn occurrence_resolution_is_module_level(binding: OccurrenceResolution) -> Bool 
   }
 }
 
-// Every stopgap table answers a module-level name. Written as its own match because the seed's Rust
-// emitter rendered the all-wildcard pattern `BoundAmbient { table: _, identity: _ }` as the bare unit
-// path `OccurrenceResolution::BoundAmbient` (E0533 in the emitted crate, PR #14112), and binding the
-// table keeps the pattern a struct pattern.
-// Workaround row: gunbc.recurring_failure_mode accepted_source_emits_uncompilable_target (x); delete when the emitter keeps the braces.
-fn ambient_table_is_module_level(table: AmbientBindingTable) -> Bool {
-  match table {
-    AmbientKernelTypeSpelling => true
-    AmbientKernelCanonicalSymbol => true
-    AmbientPrimitiveAuthority => true
-    AmbientCollectionRoster => true
-  }
-}
+// THE AMBIENT TABLE PREDICATE IS DELETED with its tables; the surviving kernel-name answer is
+// module-level directly in occurrence_resolution_is_module_level above.
 
 fn binding_census_step(module: String, acc: BindingCensusFold, record: OccurrenceResolutionRecord, locus: Optional<SourceLineCol>) -> BindingCensusFold {
   if occurrence_resolution_is_module_level(binding: record.binding) {
