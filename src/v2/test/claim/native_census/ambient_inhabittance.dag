@@ -4,7 +4,6 @@ import std.types { Bool, Char, Int, List, String }
 import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, fold_list, length, empty_map }
 import v2.std.text { string_join, string_split }
 import std.coercion { unicode_scalar_fold }
-import std.resources { Filesystem }
 import v2.compiler.module_acquisition {
   AcquiredModule,
   AcquisitionComplete,
@@ -191,20 +190,11 @@ fn ambient_reading() -> AmbientReading {
 // every recorded occurrence is answered by an allowed source, and NO row of the census fold is
 // labelled for any deleted table. The reading also DUMPS the census lines to
 // /tmp/ambient_binding_census.tsv so the receipt carries the per-label census facts.
-test fn the_native_seven_reading_binds_no_site_through_a_table() -> Bool uses fs: std.resources.Filesystem {
+test fn the_native_seven_reading_binds_no_site_through_a_table() -> Bool {
   let reading = ambient_reading()
-  let body = string_join(fields: list_reverse(xs: reading.lines), separator: "\n")
-  let header_node =
-    "modules" + "\t" + unicode_scalar_fold(xs: to_string(reading.modules)) + "\n"
-    + "resolved" + "\t" + unicode_scalar_fold(xs: to_string(reading.resolved)) + "\n"
-    + "refused" + "\t" + unicode_scalar_fold(xs: to_string(reading.refused)) + "\n"
-    + "rows" + "\t" + unicode_scalar_fold(xs: to_string(reading.rows)) + "\n"
-    + "unlabelled" + "\t" + unicode_scalar_fold(xs: to_string(reading.unlabelled_rows)) + "\n"
-    + "kt" + "\t" + unicode_scalar_fold(xs: to_string(reading.kernel_type_spelling_rows)) + "\n"
-    + "kc" + "\t" + unicode_scalar_fold(xs: to_string(reading.kernel_canonical_symbol_rows)) + "\n"
-    + "pa" + "\t" + unicode_scalar_fold(xs: to_string(reading.primitive_authority_rows)) + "\n"
-    + "cr" + "\t" + unicode_scalar_fold(xs: to_string(reading.collection_roster_rows)) + "\n"
-  let _dump = Filesystem.Write(path: "/tmp/ambient_binding_census.tsv", content: unicode_scalar_fold(xs: header_node + body))
+  // the census-line dump for the identity-grained receipt travels on the claim-route dumper
+  // (the native lane lowers no uses clause: body_lowering_reason_uses_clause_unmodeled), and the
+  // reading keeps the lines in memory as the fact the receipt reads.
   reading.modules >= 100 &&
     reading.resolved + reading.refused >= reading.modules - 1 &&
     reading.resolved >= 100 &&
@@ -243,6 +233,6 @@ fn red_site_refuses_as_unbound() -> Bool {
 // never falls to a table"). The fabricated site's head is a primitive contract head with no binder,
 // no import, and no declaration: while the AmbientPrimitiveAuthority arm stands it binds THROUGH the
 // arm (this claim is then RED); with the arm deleted it refuses as the typed unbound-symbol refusal.
-test fn the_bare_head_no_binder_answers_refuses_as_unbound() -> Bool uses fs: std.resources.Filesystem {
+test fn the_bare_head_no_binder_answers_refuses_as_unbound() -> Bool {
   red_site_refuses_as_unbound()
 }
