@@ -12,7 +12,7 @@ import std.unicode.scalar { ascii_lowercase }
 import v2.compiler.tokenize { char_in_class, tokenize }
 import v2.extdeps.languages.dag { dag_language_model, qualified_name_from_module_node }
 import v2.std.compilers.lexing { IdentContinueChar, IdentStartChar, TokenStream }
-import std.algebra { Cons, Empty, FreeMonoid, list_snoc_item, trim, fold_list, is_empty, length, list_find_first, list_head, list_map, list_reverse, skip, empty_map, map_insert, map_lookup, collection_concat_shape, collection_count_shape, collection_join_shape }
+import std.algebra { Cons, Empty, FreeMonoid, list_snoc_item, trim, fold_list, is_empty, length, list_find_first, list_head, list_map, list_reverse, list_sort_by_key, int_total_order, string_total_order, skip, empty_map, map_insert, map_lookup, collection_concat_shape, collection_count_shape, collection_join_shape }
 import v2.std.artifact { Artifact, NodeArtifactProvenance, SourceFile }
 import v2.std.diagnostic { Accepted, Diagnostic, ExternalContractUnknown, NonEmptyDiagnostics, Outcome, Rejected, Unavailable, bind_outcome, diagnostics_singleton, outcome_accepted, outcome_rejected, invariant_port_locus, textual_whole_file_diagnostic }
 import v2.std.grammar { ParseTree }
@@ -1680,7 +1680,7 @@ fn derived_roster_select(roster: StorageDerivedRoster, siblings: List<DerivedRos
   )
   match selected.misplaced {
     Present { value: refusal } => refusal
-    Absent => DerivedRosterSelected { members: sort_by(selected.members, m => m) }
+    Absent => DerivedRosterSelected { members: list_sort_by_key(xs: selected.members, key: m => m, order: string_total_order()) }
   }
 }
 

@@ -1,0 +1,38 @@
+module gunbc.heal_check_command
+
+import std.types { String, List }
+import std.optional { Optional, Present, Absent }
+import gunbc.source_layout { layout_module_storage_path }
+import gunbc.cli_invoke { release_bin_rel_path, gunbc_bin_name, invocation_words_bare, gunbc_run_invocation_words }
+
+// THE AUTHOR'S COMMAND LINE FOR gunbc.heal_check, rendered for a person to type (onboarding, the merge
+// driver's repair recipe). It lives apart from gunbc.heal_check so that a recipe naming the command does not
+// load the check's closure. The entry path is derived from the module name (gunbc.source_layout
+// layout_module_storage_path); Absent means the module has no storage root, and a caller refuses.
+data heal_check_module: String = "gunbc.heal_check"
+
+fn heal_check_author_command(function: String) -> Optional<String> {
+  match layout_module_storage_path(module: heal_check_module) {
+    Present { value: entry } =>
+      Present {
+        value: join(
+          concat(
+            [release_bin_rel_path(bin_name: gunbc_bin_name)],
+            invocation_words_bare(words: gunbc_run_invocation_words(source_roots: ["dag", "src/v2"], entry: entry, function: function)),
+          ),
+          " ",
+        ),
+      }
+    Absent => Absent
+  }
+}
+
+// Check that the checked-out tree's generated files are its own compiler's output; writes nothing tracked.
+fn heal_check_author_check_command() -> Optional<String> {
+  heal_check_author_command(function: "heal_check")
+}
+
+// Install what the check found, rebuild and check again until a fixed point.
+fn heal_check_author_repair_command() -> Optional<String> {
+  heal_check_author_command(function: "heal_repair")
+}

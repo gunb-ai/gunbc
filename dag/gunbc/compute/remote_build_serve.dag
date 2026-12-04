@@ -794,6 +794,19 @@ fn serve_identity_string_member(doc: JsonValue, key: String) -> String? {
   }
 }
 
+// The canonical bytes of the serving binary's identity sidecar: one JSON object carrying string members
+// `revision` and `sha256`. The WRITER's one authority on the grammar, beside the reader below that parses
+// exactly this shape, so both directions of the format live in one place. Consumed by the serving
+// converge's RecordServeIdentity write (gunbc.compute.remote_build_serving_converge) and by the restricted
+// compile setup's apply (gunbc.compute.restricted_compile_setup). Kept as a pure function so a witness can
+// hold the real producer to that contract without standing up a host.
+fn serve_identity_document(revision: String, sha256: String) -> String {
+  serialize_json(v: json_object(members: [
+    json_kv(key: "revision", value: json_string(s: revision)),
+    json_kv(key: "sha256", value: json_string(s: sha256)),
+  ]))
+}
+
 // Parse the identity file's bytes. The file is present (the caller has already established that), so
 // anything short of the documented two-string object is a refusal, never an absent reading.
 fn parse_serve_binary_identity(content: String) -> ServeBinaryIdentity {

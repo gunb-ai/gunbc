@@ -2,7 +2,7 @@ module v2.std.provenance
 
 import std.types { List, Map }
 import v2.std.artifact { Artifact, GeneratorId, NodeArtifactProvenance }
-import std.algebra { fold_list, empty_map, map_insert }
+import std.algebra { fold_list, empty_map, map_insert, map_support_keys }
 import std.content_hash { Fnv1a64Structural }
 import v2.std.diagnostic {
   ByteRange,
@@ -148,7 +148,7 @@ fn span_index_merge(base: SpanIndex, incoming: SpanIndex) -> SpanIndex {
       Absent => incoming.scope
     },
     entries: fold_list(
-      xs: map_keys(incoming.entries),
+      xs: map_support_keys(incoming.entries),
       empty: base.entries,
       cons: fn(acc, id) {
         match acc.lookup(id) {
@@ -162,7 +162,7 @@ fn span_index_merge(base: SpanIndex, incoming: SpanIndex) -> SpanIndex {
       }
     ),
     extents: fold_list(
-      xs: map_keys(incoming.extents),
+      xs: map_support_keys(incoming.extents),
       empty: base.extents,
       cons: fn(acc, id) {
         match acc.lookup(id) {
