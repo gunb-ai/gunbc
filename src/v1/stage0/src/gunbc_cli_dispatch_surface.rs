@@ -561,46 +561,6 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
 }),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliSubcommandRow {
-    verb: "heal".to_string(),
-    variant: "Heal".to_string(),
-    doc: Rc::new(vec!["Check generated stage0 mirrors or install a verified repair with --wet. Candidate files and receipts are written under target/.".to_string()]),
-    operands: Rc::new(vec![]),
-    options: Rc::new(vec![Rc::new(CliOptionRow {
-    field: "wet".to_string(),
-    long: "wet".to_string(),
-    value: Rc::new(CliOptionValue::CliToggleValue {}),
-    arity: CliOptionArity::CliRequired {},
-    doc: Rc::new(vec!["Install generated files. The default only checks.".to_string()]),
-    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
-}), Rc::new(CliOptionRow {
-    field: "affected_scope".to_string(),
-    long: "affected-scope".to_string(),
-    value: Rc::new(CliOptionValue::CliToggleValue {}),
-    arity: CliOptionArity::CliRequired {},
-    doc: Rc::new(vec!["Select the mirrors affected by the committed change.".to_string()]),
-    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
-}), Rc::new(CliOptionRow {
-    field: "base_mirror".to_string(),
-    long: "base-mirror".to_string(),
-    value: Rc::new(CliOptionValue::CliToggleValue {}),
-    arity: CliOptionArity::CliRequired {},
-    doc: Rc::new(vec!["Seed a wet repair from the PR base supplied in HEAL_BASE_MIRROR_COMMIT.".to_string()]),
-    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
-}), Rc::new(CliOptionRow {
-    field: "source_roots".to_string(),
-    long: "source-root".to_string(),
-    value: Rc::new(CliOptionValue::CliTextValue {
-    text_default: std::option::Option::None,
-}),
-    arity: CliOptionArity::CliRepeated,
-    doc: Rc::new(vec!["Source root for the regeneration models. Repeat for each root.".to_string()]),
-    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
-})]),
-    realization: Rc::new(CliArmRealization::CliDelegatesToHostFn {
-    symbol: "heal_verb".to_string(),
-}),
-    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
-}), Rc::new(CliSubcommandRow {
     verb: "stage0".to_string(),
     variant: "Stage0".to_string(),
     doc: Rc::new(vec!["Run a seed build or verification operation.".to_string()]),
@@ -627,31 +587,6 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     value: Rc::new(CliOptionValue::CliToggleValue {}),
     arity: CliOptionArity::CliRequired {},
     doc: Rc::new(vec!["Install generated files. The default only checks.".to_string()]),
-    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
-}), Rc::new(CliOptionRow {
-    field: "candidate_dir".to_string(),
-    long: "regen-candidate-dir".to_string(),
-    value: Rc::new(CliOptionValue::CliTextValue {
-    text_default: std::option::Option::None,
-}),
-    arity: CliOptionArity::CliAtMostOne,
-    doc: Rc::new(vec!["Candidate directory for the generation child.".to_string()]),
-    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
-}), Rc::new(CliOptionRow {
-    field: "receipt".to_string(),
-    long: "regen-receipt".to_string(),
-    value: Rc::new(CliOptionValue::CliTextValue {
-    text_default: std::option::Option::None,
-}),
-    arity: CliOptionArity::CliAtMostOne,
-    doc: Rc::new(vec!["Receipt path for the generation child.".to_string()]),
-    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
-}), Rc::new(CliOptionRow {
-    field: "carried_scope".to_string(),
-    long: "regen-emission-scope-carried".to_string(),
-    value: Rc::new(CliOptionValue::CliToggleValue {}),
-    arity: CliOptionArity::CliRequired {},
-    doc: Rc::new(vec!["Use the selection already decided by the repair process.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 })]),
     realization: Rc::new(CliArmRealization::CliDelegatesToHostFn {

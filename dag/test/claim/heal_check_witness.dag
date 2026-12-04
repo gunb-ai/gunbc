@@ -1,0 +1,145 @@
+module test.claim.heal_check_witness
+
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.types { Bool, List, String, Int }
+import std.optional { Optional, Present, Absent }
+import extdeps.exec.command { ArgvCommand, argv_words }
+import extdeps.rust.cargo_build { cargo_build_release_bin_offline_into_command }
+import gunbc.heal_check {
+  HealFinding, HandMaintainedUnverifiable, DivergenceDeclarationUnproduced, MirrorDrifted, MirrorAdmitted, ArtifactDrifted, CommittedNotEmitted, PartitionCrateDrifted, PartitionBoundaryUnverifiable,
+  HealRun, HealRan, HealNotSpawned,
+  HealTest, HealTestTrue, HealTestFalse, HealTestUnknown,
+  HealBoundaryReport, HealBoundaryDivergent, HealBoundaryUnreadable,
+  HealRepairAction, WriteSeedBuildArtifacts, InstallMirror, WritePartitionCrates, RebuildCompiler, RecheckInFreshProcess,
+  HealRepairStep, RepairAtFixedPoint, RepairNeedsAuthor, RepairOutOfGenerations, RepairApply,
+  heal_hand_read_failure,
+  heal_repair_step, heal_repair_actions, heal_destination_verdict, heal_partition_boundary_report,
+  heal_partition_boundary_findings_of, heal_recheck_command, heal_repair_max_generations,
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// ── WHAT THESE CLAIMS ARE ABOUT ──────────────────────────────────────────────────────────────
+// gunbc.heal_check's decisions over supplied findings, test answers and boundary reports: the repair plan,
+// the destination check before a mirror write, and the reading of the partition boundary run. The real
+// path (emit, compare, write, rebuild, re-check) is executed by running heal_check and heal_repair on a
+// tree; these claims do not re-execute it.
+
+fn action_name(a: HealRepairAction) -> String {
+  match a {
+    WriteSeedBuildArtifacts => "artifacts"
+    InstallMirror { basename: b, expect_present: e } => if e { concat("drifted:", b) } else { concat("admitted:", b) }
+    WritePartitionCrates => "partitions"
+    RebuildCompiler => "rebuild"
+    RecheckInFreshProcess { generation: g } => concat("recheck:", to_string(g))
+  }
+}
+
+fn plan_of(step: HealRepairStep) -> List<String> {
+  match step {
+    RepairApply { actions: acts } => map(acts, a => action_name(a: a))
+    _ => ["not-apply"]
+  }
+}
+
+// AN ARTIFACT-ONLY REPAIR NEVER ENDS AT ITS OWN GENERATION. Generation one writes the artifacts, rebuilds the
+// compiler and hands the verdict to a fresh process at generation two; it does not report a fixed point
+// from the compiler that existed before the write (the defect: main_wet, then an old-compiler re-check).
+test fn an_artifact_only_repair_rebuilds_and_rechecks_in_a_fresh_process() -> Bool {
+  plan_of(step: heal_repair_step(findings: [ArtifactDrifted { path: "src/v1/stage0/src/instrument_registry_generated.rs" }], generation: 1))
+    == ["artifacts", "rebuild", "recheck:2"]
+}
+
+test fn every_repair_plan_ends_with_rebuild_then_a_fresh_recheck() -> Bool {
+  let fs = [MirrorDrifted { basename: "a.rs" }, PartitionCrateDrifted { path: "src/v1/stage0_v1_infer/src/lib.rs" }, MirrorAdmitted { basename: "b.rs", module: "v2.b" }, ArtifactDrifted { path: "x" }]
+  plan_of(step: heal_repair_step(findings: fs, generation: 3))
+    == ["artifacts", "drifted:a.rs", "admitted:b.rs", "partitions", "rebuild", "recheck:4"]
+}
+
+// Only an empty finding list is a fixed point; an author's finding stops the repair whatever else is
+// repairable; the generation bound refuses rather than writing again.
+test fn the_step_is_fixed_point_only_with_no_findings() -> Bool {
+  let fixed = match heal_repair_step(findings: [], generation: 2) { RepairAtFixedPoint => true  _ => false }
+  let author = match heal_repair_step(findings: [MirrorDrifted { basename: "a.rs" }, CommittedNotEmitted { basename: "c.rs" }], generation: 1) {
+    RepairNeedsAuthor { findings: bad } => count(bad) == 1
+    _ => false
+  }
+  let bound = match heal_repair_step(findings: [MirrorDrifted { basename: "a.rs" }], generation: heal_repair_max_generations) { RepairOutOfGenerations => true  _ => false }
+  let unverifiable = match heal_repair_step(findings: [PartitionBoundaryUnverifiable { cause: "x" }], generation: 1) { RepairNeedsAuthor { findings: _ } => true  _ => false }
+  fixed && author && bound && unverifiable
+}
+
+// THE DESTINATION CHECK. A symbolic link is refused whatever it points at; a drifted mirror must be a regular
+// file; an admitted mirror must be absent; a test with no answer refuses. "" is admission.
+test fn a_mirror_destination_is_checked_before_it_is_written() -> Bool {
+  let link = heal_destination_verdict(link: HealTestTrue, exists: HealTestTrue, regular: HealTestTrue, expect_present: true)
+  let not_regular = heal_destination_verdict(link: HealTestFalse, exists: HealTestTrue, regular: HealTestFalse, expect_present: true)
+  let admitted_exists = heal_destination_verdict(link: HealTestFalse, exists: HealTestTrue, regular: HealTestTrue, expect_present: false)
+  let drifted_absent = heal_destination_verdict(link: HealTestFalse, exists: HealTestFalse, regular: HealTestFalse, expect_present: true)
+  let unknown = heal_destination_verdict(link: HealTestUnknown { cause: "not spawned" }, exists: HealTestFalse, regular: HealTestFalse, expect_present: false)
+  let drifted_ok = heal_destination_verdict(link: HealTestFalse, exists: HealTestTrue, regular: HealTestTrue, expect_present: true)
+  let admitted_ok = heal_destination_verdict(link: HealTestFalse, exists: HealTestFalse, regular: HealTestFalse, expect_present: false)
+  link != "" && not_regular != "" && admitted_exists != "" && drifted_absent != "" && unknown != "" && drifted_ok == "" && admitted_ok == ""
+}
+
+fn boundary_stdout(divergent: String) -> String {
+  concat(concat("emit-partition-crates: checking\n{\"schema\":\"gunbc.partition_boundary_report.v1\",\"divergent\":[", divergent), "]}\n")
+}
+
+fn finding_paths(fs: List<HealFinding>) -> List<String> {
+  map(fs, f => match f {
+    PartitionCrateDrifted { path: p } => p
+    PartitionBoundaryUnverifiable { cause: _ } => "unverifiable"
+    _ => "other"
+  })
+}
+
+// THE BOUNDARY RUN'S READING. Agreement is exit 0 with an empty list; drift is exit 1 with the paths; every
+// other combination, and an unparseable or wrongly-schemed report, is unverifiable and never agreement.
+test fn the_partition_boundary_run_is_read_by_exit_and_report_together() -> Bool {
+  let agree = heal_partition_boundary_findings_of(run: HealRan { exit_code: 0, stdout: boundary_stdout(divergent: ""), stderr: "" })
+  let drift = heal_partition_boundary_findings_of(run: HealRan { exit_code: 1, stdout: boundary_stdout(divergent: "\"src/v1/stage0_v1_infer/src/lib.rs\""), stderr: "" })
+  let contradicts = heal_partition_boundary_findings_of(run: HealRan { exit_code: 0, stdout: boundary_stdout(divergent: "\"a\""), stderr: "" })
+  let refused = heal_partition_boundary_findings_of(run: HealRan { exit_code: 1, stdout: boundary_stdout(divergent: ""), stderr: "boom" })
+  let garbage = heal_partition_boundary_findings_of(run: HealRan { exit_code: 0, stdout: "no report", stderr: "" })
+  let schema = heal_partition_boundary_findings_of(run: HealRan { exit_code: 0, stdout: "{\"schema\":\"other\",\"divergent\":[]}", stderr: "" })
+  let unspawned = heal_partition_boundary_findings_of(run: HealNotSpawned { cause: "no binary" })
+  count(agree) == 0
+    && finding_paths(fs: drift) == ["src/v1/stage0_v1_infer/src/lib.rs"]
+    && finding_paths(fs: contradicts) == ["unverifiable"]
+    && finding_paths(fs: refused) == ["unverifiable"]
+    && finding_paths(fs: garbage) == ["unverifiable"]
+    && finding_paths(fs: schema) == ["unverifiable"]
+    && finding_paths(fs: unspawned) == ["unverifiable"]
+}
+
+test fn a_non_string_divergent_entry_is_unreadable() -> Bool {
+  match heal_partition_boundary_report(stdout: boundary_stdout(divergent: "1")) {
+    HealBoundaryUnreadable { cause: _ } => true
+    HealBoundaryDivergent { paths: _ } => false
+  }
+}
+
+// THE FRESH PROCESS IS THE BINARY THE REBUILD WROTE. The re-check runs the release gunbc at its relative path
+// with the next generation, and the rebuild names that target directory itself rather than inheriting one.
+test fn the_recheck_runs_the_rebuilt_binary_at_the_next_generation() -> Bool {
+  let recheck = match heal_recheck_command(generation: 2) {
+    Present { value: c } => argv_words(command: c)
+    Absent => []
+  }
+  let build = argv_words(command: cargo_build_release_bin_offline_into_command(package: "v1-compiler", bin: "gunbc", target_dir: "target"))
+  any(recheck, w => w == "heal_repair_from") && any(recheck, w => w == "generation=2") && any(recheck, w => w == "dag/gunbc/heal_check.dag")
+    && take(xs: skip(xs: build, n: count(build) - 2), n: 2) == ["--target-dir", "target"]
+}
+
+// A rostered hand-maintained output has bytes to verify even when it has no declared divergence.
+test fn an_unreadable_emitted_hand_file_cannot_be_skipped() -> Bool {
+  let name = "hand.rs"
+  let seen = heal_hand_read_failure(basename: name, emitted: [name], declared_divergent: false, cause: "read refused")
+  let ordinary = heal_hand_read_failure(basename: name, emitted: [], declared_divergent: false, cause: "missing")
+  let declared = heal_hand_read_failure(basename: name, emitted: [], declared_divergent: true, cause: "missing")
+  count(seen) == 1
+    && any(seen, f => match f { HandMaintainedUnverifiable { basename: b, cause: c } => b == name && c == "read refused"  _ => false })
+    && count(ordinary) == 0
+    && any(declared, f => match f { DivergenceDeclarationUnproduced { basename: b } => b == name  _ => false })
+}

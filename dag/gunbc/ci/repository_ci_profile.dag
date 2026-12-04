@@ -7,15 +7,13 @@ import extdeps.cron.schedule_model { CronSchedule, Exact, Listed, Wildcard }
 import gunbc.ci.ci_run_step_target {
   GunbcRunStepTarget,
   gunbc_ci_tier_o_drift_check_target,
-  gunbc_ci_heal_publication_admit_target,
-  gunbc_ci_heal_publication_publish_target,
 }
 import v2.workflow.gunbc_invoke_step_emit { gunbc_run_step_target_entry_or_refusal }
 import v2.std.diagnostic { Outcome, Accepted, Rejected, outcome_accepted }
 // THE FEDERATION IS LEASED, NOT RE-SPELLED (gunbc.design_argument::conformance): the record of which workload identity provider,
 // which service account and which secret a publisher federates to belongs to this module's neighbour, so
 // the profile row names which federation a publisher uses and never carries those strings itself.
-import gunbc.auth.heal_publisher_federation { HealPublisherFederation, public_heal_publisher_federation }
+import gunbc.auth.heal_publisher_federation { HealPublisherFederation }
 import extdeps.github.actions { PermissionLevel, PermWrite }
 import v2.std.node {
   Node
@@ -277,30 +275,9 @@ fn gunbc_repository_ci_profile() -> RepositoryCiProfile {
         seal: Absent
       }
     },
-    publisher: Present {
-      value: HealPublisherPolicy {
-        workflow_file: "heal-publish.yml",
-        workflow_name: heal_publisher_authority_name,
-        job_id: "publish" as NonEmptyStr,
-        job_display_name: "publish" as NonEmptyStr,
-        runner: github_hosted_publisher_runner_target(),
-        timeout: minute(45),
-        trigger_workflow: heal_workflow_authority_name,
-        // The two subjects, taken from the targets gunbc.ci.ci_run_step_target declares for them, which is where the
-        // declared-target census folds them. The emitter no longer names either one.
-        admit_invocation: dag_invocation_of_run_step_target(target: gunbc_ci_heal_publication_admit_target),
-        publish_invocation: dag_invocation_of_run_step_target(target: gunbc_ci_heal_publication_publish_target),
-        federation: public_heal_publisher_federation(),
-        // NO BUILD ROUTE ON THIS ROW: the publisher builds what the profile's `source` says the repository's
-        // rows are judged by, and for gunbc that is this checkout under the witness floor. A publisher whose
-        // compiler came from somewhere the rows never used is not a value of the type.
-        // The job token posts the publication receipt comment on the repaired pull request, which is the
-        // only write this job performs with its own token; the publication itself goes over the federated
-        // identity, minted inside the publish subject rather than in a workflow step. A mirror that
-        // publishes with an installation token and leaves its receipts to the App declares `read` here.
-        pull_requests: PermWrite
-      }
-    }
+    // NO PUBLISHER: heal checks and seals no candidate (gunbc.design_ruling heal_is_a_fixed_point_check_written_in_dag_2026_12_03),
+    // so there is nothing for one to publish; profile_heal_is_whole holds the two halves together.
+    publisher: Absent
   }
 }
 
@@ -361,21 +338,16 @@ fn profile_heal_is_whole(profile: RepositoryCiProfile) -> Bool {
   }
 }
 
-// WHETHER ANY JOB IN THIS PROFILE SEALS A REPAIR CANDIDATE: a heal job of its own (gunbc seals the mirrors
-// it regenerates), or the seal inside its drift job (a mirror whose projections are checked by
-// projection-drift). Either placement is legitimate. ASKED ONCE, HERE -- the two near-copies this used to
-// be (`profile_has_seal`, nested one level shallower, and `profile_has_candidate_source`) were two
-// authorities over one fact, which is what let them drift apart in intent while agreeing in text.
+// WHETHER ANY JOB IN THIS PROFILE SEALS A REPAIR CANDIDATE: only the seal inside a drift job (a mirror whose
+// projections are checked by projection-drift). A heal job checks and seals nothing
+// (gunbc.design_ruling heal_is_a_fixed_point_check_written_in_dag_2026_12_03). ASKED ONCE, HERE.
 fn profile_seals_candidate(profile: RepositoryCiProfile) -> Bool {
-  match profile.heal {
-    Present { value: _ } => true
-    Absent => match profile.drift {
-      Present { value: d } => match d.seal {
-        Present { value: _ } => true
-        Absent => false
-      }
+  match profile.drift {
+    Present { value: d } => match d.seal {
+      Present { value: _ } => true
       Absent => false
     }
+    Absent => false
   }
 }
 
