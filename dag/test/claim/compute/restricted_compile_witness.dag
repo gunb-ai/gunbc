@@ -50,7 +50,7 @@ import gunbc.compute.restricted_compile_setup {
   restricted_compile_start_privileged_effect, restricted_compile_start_authorization,
   restricted_compile_setup_plan, restricted_compile_setup_plan_of, RestrictedCompileSetupPlanned, RestrictedCompileSetupUnplannable, RestrictedCompileSetupStep,
   restricted_compile_setup_step_line, restricted_compile_group_line_holds, restricted_compile_group_line_has_member, restricted_compile_passwd_line_holds,
-  restricted_compile_reload_findings, restricted_compile_systemd_finding, RestrictedCompileFinding,
+  restricted_compile_reload_findings, restricted_compile_systemd_finding, RestrictedCompileFinding, restricted_compile_reload_subject,
 }
 import gunbc.compute.remote_build_hosts { RemoteBuildServingAccount }
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
@@ -672,4 +672,7 @@ test fn the_check_reads_pending_reloads_and_the_systemd_version() -> Bool {
     && !restricted_compile_systemd_finding(running: Present { value: "systemd 256 (256.1)" }, approved: Present { value: "systemd 255 (255.4-1ubuntu8)" }).holds
     && !restricted_compile_systemd_finding(running: Absent, approved: Present { value: "systemd 255" }).holds
     && !restricted_compile_systemd_finding(running: Present { value: "systemd 255" }, approved: Absent).holds
+    // The template is asked about through one instance; a unit the manager holds is asked about by name.
+    && restricted_compile_reload_subject(name: restricted_compile_service_template_name) as String == "gunbc-compile@setup-check.service"
+    && restricted_compile_reload_subject(name: restricted_compile_socket_unit_name) == restricted_compile_socket_unit_name
 }

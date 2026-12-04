@@ -361,8 +361,12 @@ fn rcs_ran(what: String, e: ComputeExec, held: String) -> RestrictedCompileStepO
   }
 }
 
+fn rcs_field_at(parts: List<String>, i: Int) -> String {
+  match parts |> skip(n: i) |> first { Present { value: f } => f  Absent => "" }
+}
+
 fn rcs_field(line: String, i: Int) -> String {
-  match split(s: trim(s: line), delimiter: ":") |> skip(n: i) |> first { Present { value: f } => f  Absent => "" }
+  rcs_field_at(parts: split(s: trim(s: line), delimiter: ":"), i: i)
 }
 
 // PURE: what one getent group line says about a declared group: present at the declared gid, or not.
@@ -689,8 +693,24 @@ fn restricted_compile_dropin_present(path: String) -> Bool {
   !(!l.success && l.error_kind == "not_found")
 }
 
+// WHICH NAME THE MANAGER IS ASKED ABOUT. A unit the manager holds (the started socket, the slice) answers
+// for the copy it holds. A template cannot be shown at all -- systemctl refuses the bare `name@.service` --
+// so the check asks for one instance of it, which the manager loads from the installed template: its
+// answer is the file the next per-connection instance would run. Measured on systemd 255.4: a unit the
+// manager does not hold is loaded fresh when shown, so it answers `no` even after its file changed; a
+// pending reload is visible only for a unit the manager holds, which is why the check runs with the
+// socket started.
+fn restricted_compile_reload_subject(name: NonEmptyStr) -> NonEmptyStr {
+  let parts = split(s: name as String, delimiter: "@.")
+  if count(parts) == 2 {
+    join([rcs_field_at(parts: parts, i: 0), "@setup-check.", rcs_field_at(parts: parts, i: 1)], "") as NonEmptyStr
+  } else {
+    name
+  }
+}
+
 fn restricted_compile_need_reload(unit: NonEmptyStr) -> String? {
-  match rcs_run(argv: argv_words(command: systemctl_show_properties_command(unit: unit, properties: [NeedDaemonReload]))) {
+  match rcs_run(argv: argv_words(command: systemctl_show_properties_command(unit: restricted_compile_reload_subject(name: unit), properties: [NeedDaemonReload]))) {
     ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
     ComputeExecOk { stdout, stderr: _ } => systemctl_show_property_value(text: stdout, key: "NeedDaemonReload")
   }
