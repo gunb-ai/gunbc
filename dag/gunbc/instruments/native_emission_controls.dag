@@ -17,6 +17,7 @@ import std.integer { UInt8, UInt8Ready, UInt8OutOfRange, uint8_of_int }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import std.nat { Nat }
 import std.host_text { HostText }
+import std.content_hash { atom_identity_hash }
 import std.error_primitives { Result, Ok, Err }
 import extdeps.units.iso8601_calendar { iso8601_seconds_per_day, iso8601_utc_text }
 import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimTerminal, NativeClaimHeld, NativeClaimNotHeld }
@@ -1150,6 +1151,9 @@ fn enum_member_identity_cases() -> List<NativeEmissionCase> {
 }
 
 data native_emission_expected_identities: List<String> = [
+  "atom_identity_hash_host_bridge_matches_fnv1a64_of_ascii",
+  "atom_identity_hash_host_bridge_matches_fnv1a64_of_non_ascii",
+  "atom_identity_hash_host_bridge_distinguishes_inputs",
   "char_at_optional_present_at_a_valid_position",
   "char_at_optional_absent_past_the_end_is_absent",
   "char_at_ambient_still_emits_the_string_arm",
@@ -1546,8 +1550,37 @@ fn char_at_optional_bridge_cases() -> List<NativeEmissionCase> {
   ]
 }
 
+// RULE: std.content_hash.atom_identity_hash (declared -> Fnv1a64StructuralDigestHex) is realized on
+// the host bridge v1_rt::atom_identity_hash, keyed on its std.primitive_projection HostRealizedSeam
+// row primitive_atom_identity_hash. The .dag body is the HostRealizedSeam dead self-call, so a call
+// that RETURNS at all can only be the host primitive -- which is exactly the standard FNV-1a/64 over
+// the UTF-8 bytes printed 16-char lowercase hex (src/v1/stage0/src/v1_rt.rs:bytes_identity_hash:
+// `format!("{:016x}", fnv1a64(s.as_bytes()))`). Each vector below is that digest computed independently;
+// a stubbed or ambient-arm realization yields a different hex. Discriminating: distinct inputs differ.
+// This homes a TEMPORARY scaffold awaiting the modeled fnv1a64 kernel (gunbc#11637); the typed
+// degradation is std.primitives::atom_identity_hash_kernel_scaffold (Scaffold{dissolves_to: SingleAuthority}).
+fn control_atom_identity_hash_ascii() -> String {
+  std.content_hash.atom_identity_hash(value: "abc")
+}
+
+fn control_atom_identity_hash_non_ascii() -> String {
+  std.content_hash.atom_identity_hash(value: "héllo")
+}
+
+fn control_atom_identity_hash_distinct() -> Bool {
+  std.content_hash.atom_identity_hash(value: "abc") != std.content_hash.atom_identity_hash(value: "abd")
+}
+
+fn atom_identity_hash_bridge_cases() -> List<NativeEmissionCase> {
+  [
+    NativeEmissionCase { identity: "atom_identity_hash_host_bridge_matches_fnv1a64_of_ascii", held: control_atom_identity_hash_ascii() == "e71fa2190541574b" },
+    NativeEmissionCase { identity: "atom_identity_hash_host_bridge_matches_fnv1a64_of_non_ascii", held: control_atom_identity_hash_non_ascii() == "a35ff71f960240e0" },
+    NativeEmissionCase { identity: "atom_identity_hash_host_bridge_distinguishes_inputs", held: control_atom_identity_hash_distinct() }
+  ]
+}
+
 fn native_emission_cases() -> List<NativeEmissionCase> {
-  concat(char_at_optional_bridge_cases(), concat(enum_member_identity_cases(), concat(catchall_tco_body_cases(), concat(nested_payload_catchall_cases(), concat(imported_result_capture_cases(), concat(local_binder_shadow_cases(), concat(local_binder_shadows_coproduct_arm_cases(), concat(open_init_fold_cases(), concat(concat(nat_as_int_inclusion_cases(), empty_list_cast_cases()), concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(same_leaf_declaration_cases(), concat(concat(concat(concat(concat(concat(header_bound_cases(), fn_value_bound_cases()), filter_in_branch_condition_cases()), claim_driver_filesystem_cases()), effectful_fold_step_cases()), capability_alias_output_cases()), fold_accumulator_formals_cases())), list_index_cases()), optional_data_row_cases()), effectful_generic_return_cases()), generic_empty_map_turbofish_cases()), data_literal_tree_cases()), variant_literal_application_cases()), rc_match_clone_cases()), optional_type_parameter_cases()), algebra_length_on_string_cases()), nested_variant_match_cases()), alias_empty_map_seed_cases()), concat(bare_variant_fold_init_cases(), concat(dual_form_append_accumulator_cases(), concat(list_payload_enum_cases(), concat(concat(mixed_set_carrier_cases(), canonical_set_carrier_cases()), heap_reference_carrier_cases()))))))))))))))
+  concat(concat(atom_identity_hash_bridge_cases(), char_at_optional_bridge_cases()), concat(enum_member_identity_cases(), concat(catchall_tco_body_cases(), concat(nested_payload_catchall_cases(), concat(imported_result_capture_cases(), concat(local_binder_shadow_cases(), concat(local_binder_shadows_coproduct_arm_cases(), concat(open_init_fold_cases(), concat(concat(nat_as_int_inclusion_cases(), empty_list_cast_cases()), concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(same_leaf_declaration_cases(), concat(concat(concat(concat(concat(concat(header_bound_cases(), fn_value_bound_cases()), filter_in_branch_condition_cases()), claim_driver_filesystem_cases()), effectful_fold_step_cases()), capability_alias_output_cases()), fold_accumulator_formals_cases())), list_index_cases()), optional_data_row_cases()), effectful_generic_return_cases()), generic_empty_map_turbofish_cases()), data_literal_tree_cases()), variant_literal_application_cases()), rc_match_clone_cases()), optional_type_parameter_cases()), algebra_length_on_string_cases()), nested_variant_match_cases()), alias_empty_map_seed_cases()), concat(bare_variant_fold_init_cases(), concat(dual_form_append_accumulator_cases(), concat(list_payload_enum_cases(), concat(concat(mixed_set_carrier_cases(), canonical_set_carrier_cases()), heap_reference_carrier_cases()))))))))))))))
 }
 
 fn case_row(c: NativeEmissionCase) -> String {
