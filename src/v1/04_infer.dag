@@ -17706,6 +17706,10 @@ type RuntimeKeyReader =
 // instance below is that entry's row, gated on the entry's own module exactly as the fold row is
 // gated on gunbc.http_ingress. One instance per entry, because the variant's audit identity is per
 // instance and a run that never loads an entry owes no seed for it.
+// `witness_frame_host_reads`: the interpreter's witness frame calls the paths its row lists by FULL
+// PATH. A key written as a full path designates one declaration, so it must name one: the audit
+// refuses an undeclared path (UnresolvedQualifiedReference) rather than skipping it, and the seed
+// adds every form the path resolves under, because realization is keyed by authored name.
 data runtime_key_readers: List<RuntimeKeyReader> = [
   WireContractShape { name: "wire_contract_index" },
   DeclaredKeyRow { name: "loaded_index_keyed_call", reader_module: "gunbc.http_ingress", row_name: "http_ingress_host_read_folds" },
@@ -17713,6 +17717,7 @@ data runtime_key_readers: List<RuntimeKeyReader> = [
   DeclaredKeyRow { name: "loaded_index_runtime_named_handler_fabric_storage", reader_module: "gunbc.fabric.fabric_storage_ingress", row_name: "fabric_storage_ingress_served_handlers" },
   DeclaredKeyRow { name: "loaded_index_runtime_named_handler_approval_broker", reader_module: "gunbc.auth.approval_broker_ingress", row_name: "approval_broker_ingress_served_handlers" },
   DeclaredKeyRow { name: "loaded_index_runtime_named_handler_serve_seam", reader_module: "test.fixture.serve_seam_ingress", row_name: "serve_seam_ingress_served_handlers" },
+  DeclaredKeyRow { name: "witness_frame_host_reads", reader_module: "v2.std.witness_evaluation", row_name: "witness_frame_host_reads" },
   RestCarrier { name: "rest_result_carrier" },
 ]
 
@@ -17784,7 +17789,7 @@ fn runtime_key_reader_seed_names(modules: List<ResolvedModule>, source_indices: 
       DeclaredKeyRow { name: _, reader_module: reader_module, row_name: row_name } =>
         match runtime_key_declared_row(modules: modules, reader_module: reader_module, row_name: row_name, source_indices: source_indices) {
           Absent => acc
-          Present { value: row } => concat(acc, concat(list_push(acc: [], item: authored_name_at(source_indices: source_indices, node: row)), runtime_key_declared_row_keys(row: row)))
+          Present { value: row } => concat(acc, concat(list_push(acc: [], item: authored_name_at(source_indices: source_indices, node: row)), flat_map(runtime_key_declared_row_keys(row: row), key => realization_name_variants(name: key))))
         }
       // THE REST CARRIER SEEDS ITS ONE DECLARATION IDENTITY: the reader is rest_operation_result_type
       // -> resolve_generic_use_decl(env: scope.type_env, n: carrier) with the synthesized carrier
@@ -17834,6 +17839,17 @@ fn runtime_key_reader_row_edges(item: Node, source_indices: Map<String, NewlineI
           acc
         }
     })
+}
+
+// An edge from a declared-key row whose key is a full path: the path designates exactly one
+// declaration, so the audit holds it to the symbol index rather than to any authored-name match.
+fn runtime_key_reader_designates(edge: RealizationEdge) -> Bool {
+  realization_last_segment(name: edge.name, pos: 0, length: string_length(s: edge.name)) != edge.name
+  && fold(runtime_key_readers, init: false, f: (hit, r) => hit || match r {
+       DeclaredKeyRow { name: n, reader_module: _, row_name: _ } => n == edge.reader
+       WireContractShape { name: _ } => false
+       RestCarrier { name: _ } => false
+     })
 }
 
 fn realization_wire_contract_read_row(item: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
@@ -18188,14 +18204,23 @@ fn realization_audit(realization: Realization, edges: List<RealizationEdge>, mod
     // family reads the same name set, so a hundred copies of one refusal -- one per spelling, one per
     // family -- say nothing an engineer would act on differently; the refusal, its location and its
     // reader are what a fix needs.
+    let unresolved = fold(edges, init: empty_map(), f: (acc, edge) =>
+      if runtime_key_reader_designates(edge: edge) && !map_has(m: realization.declared, key: edge.name) && !map_has(m: acc, key: edge.name) { map_insert(acc, edge.name, edge) }
+      else { acc })
     let asked = fold(edges, init: empty_map(), f: (acc, edge) =>
-      if fold(realization_name_variants(name: edge.name), init: false, f: (hit, v) => hit || map_has(m: realization.realized, key: v)) { acc }
+      if map_has(m: unresolved, key: edge.name) { acc }
+      else if fold(realization_name_variants(name: edge.name), init: false, f: (hit, v) => hit || map_has(m: realization.realized, key: v)) { acc }
       else if !fold(realization_name_variants(name: edge.name), init: false, f: (hit, v) => hit || map_has(m: realization.declared, key: v)) { acc }
       else if map_has(m: acc, key: edge.name) { acc }
       else { map_insert(acc, edge.name, edge) })
-    fold(map_keys(m: asked), init: [], f: (acc, name) =>
+    let gaps = fold(map_keys(m: asked), init: [], f: (acc, name) =>
       match map_get(asked, name) {
         Present { value: edge } => list_push(acc, make_error_node(diagnostic: DeclarationRealizationGap { reader: edge.reader, target_module: module_name, name: name, span: edge.span }, module_name: module_name))
+        Absent => acc
+      })
+    fold(map_keys(m: unresolved), init: gaps, f: (acc, name) =>
+      match map_get(unresolved, name) {
+        Present { value: edge } => list_push(acc, make_error_node(diagnostic: UnresolvedQualifiedReference { path: name, span: edge.span }, module_name: module_name))
         Absent => acc
       })
   }

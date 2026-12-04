@@ -1154,8 +1154,12 @@ fn git_hash_object_command(repository_dir: String, path: String) -> ArgvCommand 
   argv_command(program: git_program(), arguments: ["-C", repository_dir, "hash-object", path])
 }
 
+fn git_rev_parse_tree_args(repository_dir: String, revision: String) -> List<String> {
+  ["-C", repository_dir, "rev-parse", "--verify", join([revision, "^", "{", "tree", "}"], "")]
+}
+
 fn git_rev_parse_tree_command(repository_dir: String, revision: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: ["-C", repository_dir, "rev-parse", "--verify", join([revision, "^", "{", "tree", "}"], "")])
+  argv_command(program: git_program(), arguments: git_rev_parse_tree_args(repository_dir: repository_dir, revision: revision))
 }
 
 // THE EXACT TREE OF A REVISION AS A TAR, with file modes and symlinks as git records them (`git
@@ -1232,6 +1236,15 @@ fn git_ls_files_args(repository_dir: String, pathspec: String) -> List<String> {
   ["-C", repository_dir, "ls-files", "--", pathspec]
 }
 
+// THE WHOLE TREE OF ONE COMMIT, RECURSIVELY, NUL-TERMINATED: -r descends into subtrees and lists only
+// their non-tree entries (blobs, symlinks, gitlinks) by full path, in git's default record
+// "<mode> SP <type> SP <object> TAB <path>"; -z ends each record with NUL and writes the path verbatim,
+// never quoted (git-ls-tree(1), "-z" and "OUTPUT FORMAT"). The decoder is extdeps.git.object_store
+// git_decode_ls_tree_recursive_z. The arguments only: the caller runs them under its own git program.
+fn git_ls_tree_recursive_z_args(tree_ish: NonEmptyStr) -> List<String> {
+  ["ls-tree", "-r", "-z", tree_ish as String]
+}
+
 fn git_ls_files_command(repository_dir: String, pathspec: String) -> ArgvCommand {
   argv_command(program: git_program(), arguments: git_ls_files_args(repository_dir: repository_dir, pathspec: pathspec))
 }
@@ -1296,6 +1309,13 @@ fn shape_git_ls_files_args(repository_dir: String, pathspec: String) -> List<Str
 // the context, so the ignored set is included and any output at all refuses.
 fn git_status_porcelain_args(repository_dir: String) -> List<String> {
   ["-C", repository_dir, "status", "--porcelain", "--ignored", "--untracked-files=all"]
+}
+
+// TRACKED CHANGES AND UNTRACKED FILES, IGNORED ONES LEFT OUT: whether a checkout's tracked tree still
+// names its working files, for a checkout whose ignored build outputs are expected and are not part of
+// what its tree identity claims. Any output at all means the tree does not name the working files.
+fn git_status_porcelain_unignored_args(repository_dir: String) -> List<String> {
+  ["-C", repository_dir, "status", "--porcelain", "--untracked-files=normal"]
 }
 
 fn git_status_porcelain_command(repository_dir: String) -> ArgvCommand {

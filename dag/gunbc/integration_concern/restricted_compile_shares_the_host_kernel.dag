@@ -1,0 +1,50 @@
+module gunbc.integration_concern.restricted_compile_shares_the_host_kernel
+
+// One row of the integration-concern register; the roster derives it from this file. One of the restricted
+// compile route's accepted risks (gunbc.design_ruling restricted_compile_start_rule_operator_approved_2026_12_01),
+// recorded as the plan required: the risk, what limits it, and when it is revisited, with no host detail.
+// It is not a rung drop -- the route lowers no existing guarantee.
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import std.optional { Present }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, RequirementEstablished, SuspectedCapabilityGap, Triaged, restricted_compile_risks_accepted_revision }
+
+data restricted_compile_shares_the_host_kernel: IntegrationConcern = IntegrationConcern {
+  identity: "restricted_compile_shares_the_host_kernel",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "gunbc.compute.restricted_compile_units", decl_name: "restricted_compile_sandbox"),
+    requirement: "a submitted build runs isolated by more than the host kernel's own enforcement",
+    standing: RequirementEstablished {
+      by: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.design_ruling", decl_name: "restricted_compile_start_rule_operator_approved_2026_12_01") },
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "gunbc.compute.restricted_compile_units", decl_name: "restricted_compile_sandbox"),
+    tail: [],
+  },
+  question: "The restricted build runs on the host kernel. A kernel defect could break the unit's isolation; nothing on this route survives that. Accepted for one host with the plan. What limits it: The unit's restrictions (temporary account, private network, no address families, no io_uring, read-only root, private devices and IPC, hidden processes, no capabilities) and one build at a time.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: restricted_compile_risks_accepted_revision,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.design_ruling", decl_name: "restricted_compile_start_rule_operator_approved_2026_12_01") },
+        tail: [],
+      },
+      account: "Accepted by the operator with the restricted compile plan on 2026-12-01; recorded with the route that carries it.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: ExistingHome { model: decl_ref(module_path: "gunbc.compute.restricted_compile_units", decl_name: "restricted_compile_sandbox") },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "gunbc.compute.restricted_compile_units", decl_name: "restricted_compile_sandbox"),
+        control: Present { value: decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "w_sandbox_settings_all_rendered") },
+        statement: "every sandbox setting the approved rule names renders into the service unit, and a unit missing one is not the approved unit",
+      },
+    ],
+    next: climbs_when(capability: "revisit when a kernel escape is published for the host's kernel, the route admits untrusted users, or a VM build route exists to move the build into"),
+  },
+}

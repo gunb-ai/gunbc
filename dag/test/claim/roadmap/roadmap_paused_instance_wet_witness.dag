@@ -72,8 +72,17 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_operator_step_start_for_instance, BeltOperatorStepStart, OperatorStepStarted, OperatorStepNotStarted,
   belt_operator_order_dispatch_for_instance, BeltOperatorOrderDispatch, OrderDispatchRefused, OrderDispatched,
   belt_operator_policy_report_json,
+  belt_spawn_prepared_for_decision, BeltSpawnPreparation, BeltSpawnPrepared, BeltSpawnPreparationRefused,
+  belt_order_drain_revision_verdict, belt_order_drain_revision_for_instance, BeltOrderDrainRevision,
+  DrainHelperAtServedRevision, DrainHelperRefused,
+  belt_dispatch_result_exemplars, belt_dispatch_status_label,
 }
-import gunbc.roadmap.roadmap_belt_tick_cli { belt_attempt_obligations_pass }
+import gunbc.roadmap.roadmap_belt_tick_cli { belt_attempt_obligations_pass, belt_order_dispatch_cli_response }
+import gunbc.cli_wire { CliWireResponse, CliWirePrintable, CliWireUnprintable }
+import gunbc.roadmap.roadmap_spawn_mode { OperatorOrder }
+import gunbc.roadmap.roadmap_dispatch_actuator { ExecutorDefault, ExecutorVendor }
+import gunbc.roadmap.dispatch_worker_unit_confinement { CodexDispatchProvider }
+import gunbc.live_deploy.release_locus { TreeReceiptObserved, TreeReceiptUnreadable }
 import gunbc.spool_queue { SpoolKind, SpoolRole, SpoolAttemptExit, RoleHandedOff, RoleClaimed, RoleWithheld, spool_open, spool_role_path, spool_queue_list, SpoolListed, SpoolListingUnreadable, spool_declared_roles }
 import gunbc.roadmap.attempt_system_unit_launch {
   attempt_system_unit_process_claimed, AttemptUnitHandled, AttemptUnitAnswered, AttemptUnitAnswerUnwritten,
@@ -316,6 +325,122 @@ test fn the_orders_mint_writes_nothing_for_a_decision_other_than_the_first_attem
     _ => false
   }
   ready && refused && unminted && slot_absent(i: i, ordinal: 1)
+}
+
+// ── THE ORDER'S CHECKS RUN BEFORE ITS MINT ───────────────────────────────────────────────────────
+// The lab's first order was spent by a provider selection that refused after the slot was written. The order arm
+// now selects, preflights and checks the drain helper's revision before it mints, so a refusal at any of them leaves
+// the node's first slot unminted. On this fixture the instance tree is no git checkout, so if the selection and the
+// preflight pass on the host the revision check refuses; whichever refuses first, the slot stays absent. Before the
+// change the mint ran first and the slot was written.
+fn order_preparation_step(p: BeltSpawnPreparation) -> String {
+  match p {
+    BeltSpawnPrepared { prepared: _, preflight: _ } => ""
+    BeltSpawnPreparationRefused { step, detail: _, provider: _ } => step
+  }
+}
+
+test fn an_order_refused_at_selection_leaves_its_first_slot_unminted() -> Bool {
+  let i = instance_in_mode(tag: "preselect", mode: Paused)
+  let ready = shell.Mkdir.Parents(path: attempt_identity_slots_path(instance: i) as FilePath).success
+  let step = order_preparation_step(p: belt_spawn_prepared_for_decision(
+    instance: i, node: order_node(), probed_at: "2026-12-04T02:00:00Z",
+    decision: StartInitial { reason: "fixture" }, executor: ExecutorDefault,
+    cause: OperatorOrder { order_id: "order-wet-1" as NonEmptyStr },
+  ))
+  ready
+    && (step == "dispatch-selection" || step == "harness-backend-roster" || step == "order-drain-revision")
+    && slot_absent(i: i, ordinal: 1)
+}
+
+// An order admits only the executor whose selection writes nothing, and refuses any other before it selects: the slot
+// stays unminted. Before the change the codex request minted the slot and then selected.
+test fn an_order_with_another_executor_is_refused_before_it_selects_or_mints() -> Bool {
+  let i = instance_in_mode(tag: "orderexec", mode: Paused)
+  let ready = shell.Mkdir.Parents(path: attempt_identity_slots_path(instance: i) as FilePath).success
+  let step = order_preparation_step(p: belt_spawn_prepared_for_decision(
+    instance: i, node: order_node(), probed_at: "2026-12-04T02:00:00Z",
+    decision: StartInitial { reason: "fixture" }, executor: ExecutorVendor { provider: CodexDispatchProvider },
+    cause: OperatorOrder { order_id: "order-wet-1" as NonEmptyStr },
+  ))
+  ready && step == "order-executor" && slot_absent(i: i, ordinal: 1)
+}
+
+// ── THE ROOT DRAIN'S HELPER IS AT THE SERVED REVISION ─────────────────────────────────────────────
+// The verdict over a supplied receipt reading: a helper whose receipt records another revision refuses and names both,
+// a missing helper refuses and names its directory, and the helper at the served revision passes. The route that
+// reads the receipt runs for real on the fixture below.
+data served_rev: String = "3ea1d0f7904deeed9ccfd8918e2ed48e1bb02ee2"
+data other_rev: String = "ec888d8d81db9f410bca9aebd9d301889725ebef"
+data fixture_helper_dir: String = "/opt/gunbc/attempt-system-unit-helpers/fixture/3ea1d0f7904deeed9ccfd8918e2ed48e1bb02ee2"
+
+fn drain_refusal_text(v: BeltOrderDrainRevision) -> String {
+  match v {
+    DrainHelperAtServedRevision => ""
+    DrainHelperRefused { detail } => detail
+  }
+}
+
+test fn the_drain_revision_check_refuses_a_helper_at_another_revision() -> Bool {
+  let text = drain_refusal_text(v: belt_order_drain_revision_verdict(
+    served: served_rev, helper_dir: fixture_helper_dir,
+    receipt: TreeReceiptObserved { revision: other_rev as NonEmptyStr, installed_digest: "abc" as NonEmptyStr },
+  ))
+  string_contains(s: text, pattern: served_rev) && string_contains(s: text, pattern: other_rev)
+}
+
+test fn the_drain_revision_check_refuses_a_missing_helper() -> Bool {
+  let text = drain_refusal_text(v: belt_order_drain_revision_verdict(
+    served: served_rev, helper_dir: fixture_helper_dir,
+    receipt: TreeReceiptUnreadable { detail: "No such file or directory" as NonEmptyStr },
+  ))
+  string_contains(s: text, pattern: fixture_helper_dir) && string_contains(s: text, pattern: "missing")
+}
+
+test fn the_drain_revision_check_admits_the_helper_at_the_served_revision() -> Bool {
+  match belt_order_drain_revision_verdict(
+    served: served_rev, helper_dir: fixture_helper_dir,
+    receipt: TreeReceiptObserved { revision: served_rev as NonEmptyStr, installed_digest: "abc" as NonEmptyStr },
+  ) {
+    DrainHelperAtServedRevision => true
+    DrainHelperRefused { detail: _ } => false
+  }
+}
+
+// The real route on a fixture whose instance tree is no git checkout: the served revision cannot be read, so the check
+// refuses with that cause rather than passing.
+test fn the_drain_revision_check_refuses_when_the_served_revision_is_unreadable() -> Bool {
+  string_contains(s: drain_refusal_text(v: belt_order_drain_revision_for_instance(instance: instance_in_mode(tag: "drainrev", mode: Paused))), pattern: "could not be read")
+}
+
+// ── THE ORDER DISPATCH CLI EXITS BY BAND ──────────────────────────────────────────────────────────
+// A pending launch (the root drain answers on its own clock) exits 0 with the outcome JSON, as a spawn does; a failed
+// spawn exits 1 and still prints the JSON. Before the change the CLI read the page's ok-predicate and exited 1 on a
+// pending launch.
+fn cli_exit_for_label(label: String) -> String {
+  let matching = belt_dispatch_result_exemplars() |> filter(r => belt_dispatch_status_label(r: r) == label)
+  match matching.first() {
+    Absent => "no-exemplar"
+    Present { value: r } =>
+      match belt_order_dispatch_cli_response(outcome: r) {
+        CliWireUnprintable { cause: _ } => "unprintable"
+        CliWirePrintable { bytes, exit } =>
+          if !string_contains(s: bytes, pattern: label) {
+            "no-json"
+          } else {
+            match exit {
+              ExitSuccess => "0"
+              ExitFailure { code: _, reason: _ } => "1"
+            }
+          }
+      }
+  }
+}
+
+test fn the_order_dispatch_cli_exits_zero_while_launch_pending() -> Bool {
+  cli_exit_for_label(label: "launch_pending") == "0"
+    && cli_exit_for_label(label: "spawned") == "0"
+    && cli_exit_for_label(label: "spawn_failed") == "1"
 }
 
 // An order id naming no row is refused before any read of the host.

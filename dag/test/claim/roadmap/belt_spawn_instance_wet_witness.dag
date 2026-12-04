@@ -131,7 +131,7 @@ test fn the_timer_route_spawns_through_the_one_preparation() -> Bool {
 
 fn preparation_step(p: BeltSpawnPreparation) -> String {
   match p {
-    BeltSpawnPrepared { prepared: _ } => ""
+    BeltSpawnPrepared { prepared: _, preflight: _ } => ""
     BeltSpawnPreparationRefused { step, detail: _, provider: _ } => step
   }
 }
@@ -161,7 +161,7 @@ test fn a_resume_prepares_the_decided_attempt_and_only_a_fresh_start_mints() -> 
     executor: ExecutorDefault, cause: Operator,
   )
   (match resumed {
-    BeltSpawnPrepared { prepared } => prepared_attempt(prepared: prepared).attempt_key == "85f8df45c11e11f2"
+    BeltSpawnPrepared { prepared, preflight: _ } => prepared_attempt(prepared: prepared).attempt_key == "85f8df45c11e11f2"
     BeltSpawnPreparationRefused { step, detail: _, provider: _ } => step != "attempt-identity"
   })
     && preparation_step(p: next) == "attempt-identity"
@@ -178,7 +178,7 @@ test fn a_resume_seals_a_launch_for_the_decided_attempt() -> Bool {
     decision: Resume { reason: "request pending, re-delivery due", attempt_key: "85f8df45c11e11f2", ordinal: 2, causes: ["upstream_busy"] },
     executor: ExecutorDefault, cause: Operator,
   ) {
-    BeltSpawnPrepared { prepared } => prepared_attempt(prepared: prepared).attempt_key == "85f8df45c11e11f2"
+    BeltSpawnPrepared { prepared, preflight: _ } => prepared_attempt(prepared: prepared).attempt_key == "85f8df45c11e11f2"
     BeltSpawnPreparationRefused { step: _, detail: _, provider: _ } => false
   }
 }

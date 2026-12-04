@@ -93,7 +93,7 @@ import gunbc.compute.attempt_lifecycle {
 }
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
 import gunbc.compute.seat_cgroup_absence { SeatCgroupEndProof, SeatCgroupEnded, SeatCgroupPreserve, SeatCgroupUnobservable, observe_seat_cgroup_end_proof }
-import gunbc.compute.remote_build_hosts { remote_build_host_is_serving_candidate }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_serving_candidate, remote_build_host_is_restricted_compile }
 import product.host_identity { HostIdentity }
 import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance, dashboard_instance_for_repo_root, DashboardInstanceResolved, DashboardInstanceRootUnknown,
@@ -213,7 +213,7 @@ import gunbc.compute.work_request {
   DeclaredOutput, WorkOutputRoot, CheckoutRoot, TargetRoot,
   WorkOutput, WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch, WorkLeaseExpired, WorkLeaseExpiryStage, ExpiredBeforeLaunch, ExpiredBeforeStart, ExpiredWhileRunning,
   WorkInfrastructureRefusal, ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
-  CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, UnitLaunchRefused, SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused,
+  CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, UnitLaunchRefused, SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused, ProviderClosedOnRestrictedHost,
   ToolchainUnobserved, DependencyNotSucceeded, SubjectUnresolved, UnitMemoryGrantExceeded, UnitEndingUnclassifiable,
   work_outcome_wire, work_outcome_ending, work_outcome_ending_of, work_operation_canonical, work_outcome_identity, StoredOutcomeRead, StoredOutcomeFound, StoredOutcomeUnreadable, stored_outcome_decode, stored_outcome_is_success,
 }
@@ -4861,7 +4861,19 @@ fn compute_unspawned_summary() -> SystemdRunWaitSummary {
 // THE ISOLATION IS THE CALLER'S REQUIREMENT AND HAS NO DEFAULT. It is a declared input of the request's key
 // (std.materialization_provider compute_work_judgment_contract) and it selects the realization that produces it
 // (compute_select_realization), so a caller that did not say which profile it needs would be choosing one by omission.
+// A RESTRICTED COMPILE HOST'S GENERAL PROVIDER IS CLOSED, before anything else: every direct caller (the request
+// entry, the CLI, the belt, the test routes) reaches this function, so refusing here covers them all, and the one
+// route that builds on such a host is the restricted unit (gunbc.compute.restricted_compile_serve), which never
+// calls the provider.
 fn compute_provide(instance: HostDashboardInstance, owner: AttemptOwner, commit: String, op: WorkOperation, target: WorkTarget, isolation: IsolationProfile) -> ProvideResult {
+  if remote_build_host_is_restricted_compile(host: instance.host_identity as HostIdentity) {
+    compute_refuse_unresolved(cause: ProviderClosedOnRestrictedHost { host: instance.host_identity as String }, op: op)
+  } else {
+    compute_provide_open(instance: instance, owner: owner, commit: commit, op: op, target: target, isolation: isolation)
+  }
+}
+
+fn compute_provide_open(instance: HostDashboardInstance, owner: AttemptOwner, commit: String, op: WorkOperation, target: WorkTarget, isolation: IsolationProfile) -> ProvideResult {
   match compute_isolation_admission(isolation: isolation) {
     Present { value: cause } => compute_refuse_unresolved(cause: cause, op: op)
     Absent => compute_provide_admitted(instance: instance, owner: owner, commit: commit, op: op, target: target, isolation: isolation)

@@ -1,0 +1,143 @@
+module test.claim.live_deploy.lab_local_deploy_witness
+
+import std.types { Bool, String, List }
+import std.algebra { string_contains }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import std.optional { Absent }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.shell
+import gunbc.deployment_risk { TestRisk, ProdRisk }
+import gunbc.auth.authorization_pattern_selection { witness_required }
+import gunbc.live_deploy.desired { DesiredDeployment, srv1_lab_desired_deployment, srv1_production_desired_deployment, selected_deployment_spec, instance_id_text }
+
+import gunbc.live_deploy.apply_legs {
+  DeployApplyLeg, ApplyPlanReady, ApplyPlanRefused, deploy_apply_plan_legs,
+  deploy_apply_leg_reaches_host, deploy_apply_legs_read_back_provisioning, deploy_apply_privileged_effect,
+  deploy_apply_leg_selection, ApplyWithoutWitness, ApplyUnderApproval, ApplyRefusedWithoutApproval,
+}
+import gunbc.live_deploy.apply_warrant { RouteHoldsNoApproval }
+import gunbc.live_deploy.plan_serve_entry_verdict { record_plan_serve_entry_verdict_into, PlanCoveredRosterRows }
+import gunbc.live_deploy.local_deploy {
+  live_deploy_local_route_gate, LocalRouteAdmitted, LocalRouteRefused,
+  live_deploy_local_apply_admitted, live_deploy_local_access, live_deploy_local_apply_name,
+}
+import gunbc.live_deploy.apply_receipt { live_deploy_transaction_refusal_path_for }
+import test.claim.live_deploy.deploy_release_fixture { deploy_witness_full_install_plan }
+import test.claim.live_deploy.apply_emission_projection { claim_oidc_now_for }
+
+// THE LOCAL LAB DEPLOY ROUTE (gunbc.live_deploy.local_deploy) AT ITS INTERFACES.
+// gunbc.design_ruling labs_derive_no_approval_from_risk_class_and_confined_reach_2026_12_03.
+//
+// Each claim has one subject and one discriminating red, so a DID-NOT-HOLD names its defect:
+//   C1  the early route gate    RED: a ProdRisk apply at confined reach derives no witness.
+//   C5  read-back legs          RED: the substitution leaves a host-wide leg in place.
+//   X1  host-wide reach         RED: a host-wide leg is classed confined.
+//   C6  the verdict directory   RED: the producer probes a fixed directory, not the supplied one.
+//   C4  the refusal receipt     RED: a pre-swap refusal exits without writing its receipt.
+// The full lab plan is the real producer's (deploy_apply_plan_legs over the lab roster row), so C5 and
+// X1 read the legs a real lab apply would select from, not a designed list.
+
+fn lab_row() -> DesiredDeployment {
+  srv1_lab_desired_deployment()
+}
+
+fn lab_full_legs() -> List<DeployApplyLeg> {
+  let spec = selected_deployment_spec(row: lab_row())
+  match deploy_apply_plan_legs(
+    spec: spec,
+    plan: deploy_witness_full_install_plan(spec: spec),
+    source_root: "/src",
+    oidc_now: claim_oidc_now_for(spec: spec),
+  ) {
+    ApplyPlanReady { legs: ls } => ls
+    ApplyPlanRefused { step: _, reason: _ } => []
+  }
+}
+
+fn exit_reason(e: ProcessExit) -> String {
+  match e {
+    ExitSuccess => ""
+    ExitFailure { code: _, reason: r } => r
+  }
+}
+
+// C1. The route refuses the prod-role row by the one witness decision and admits the lab row.
+test fn the_local_route_refuses_the_prod_role_row_and_admits_the_lab_row() -> Bool {
+  let prod = match live_deploy_local_route_gate(route: "claim", deployment: srv1_production_desired_deployment()) {
+    LocalRouteRefused { reason: r } => string_contains(s: r, pattern: "LocalRouteOwesAWitness")
+    LocalRouteAdmitted { deployment: _ } => false
+  }
+  let lab = match live_deploy_local_route_gate(route: "claim", deployment: lab_row()) {
+    LocalRouteAdmitted { deployment: _ } => true
+    LocalRouteRefused { reason: _ } => false
+  }
+  prod && lab
+}
+
+// C5. The lab's full plan carries host-wide legs; read back, none remain, and the apply effect over the
+// read-back legs owes no witness, so the selection runs them -- one per leg, in place.
+test fn a_lab_apply_that_reads_provisioning_back_owes_no_witness() -> Bool {
+  let legs = lab_full_legs()
+  let read_back = deploy_apply_legs_read_back_provisioning(legs: legs)
+  let id = selected_deployment_spec(row: lab_row()).instance_id
+  count(legs) > 0
+    && any(legs, l => deploy_apply_leg_reaches_host(leg: l))
+    && !any(read_back, l => deploy_apply_leg_reaches_host(leg: l))
+    && count(read_back) == count(legs)
+    && !witness_required(e: deploy_apply_privileged_effect(instance_id: id, legs: read_back, risk: TestRisk))
+    && match deploy_apply_leg_selection(instance_id: id, legs: legs, risk: TestRisk, approval: RouteHoldsNoApproval { route: "lab claim" }) {
+      ApplyWithoutWitness { legs: chosen } => count(chosen) == count(legs) && !any(chosen, l => deploy_apply_leg_reaches_host(leg: l))
+      ApplyUnderApproval { legs: _, effect: _ } => false
+      ApplyRefusedWithoutApproval { reason: _ } => false
+    }
+}
+
+// X1. A host-wide leg still derives a witness under TestRisk: performing provisioning is not a lab
+// deploy, whatever the deployment's class. And a ProdRisk deployment owes one even read back.
+test fn performing_host_provisioning_owes_a_witness_even_for_a_lab() -> Bool {
+  let legs = lab_full_legs()
+  let id = selected_deployment_spec(row: lab_row()).instance_id
+  count(legs) > 0
+    && witness_required(e: deploy_apply_privileged_effect(instance_id: id, legs: legs, risk: TestRisk))
+    && witness_required(e: deploy_apply_privileged_effect(instance_id: id, legs: deploy_apply_legs_read_back_provisioning(legs: legs), risk: ProdRisk))
+}
+
+// C6. The verdict producer probes and writes the directory it is handed. A missing directory refuses
+// naming that directory; a writable one admits the probe and the producer reaches its next refusal (an
+// empty row set) without compiling anything.
+data missing_verdict_dir: String = "/nonexistent/gunbc-lab-local-deploy-witness"
+
+test fn the_verdict_producer_uses_the_directory_it_is_handed() -> Bool {
+  let empty = PlanCoveredRosterRows { rows: [] as List<DesiredDeployment>, refusals: [] as List<String> }
+  let missing = exit_reason(e: record_plan_serve_entry_verdict_into(verdict_dir: missing_verdict_dir, covered: empty, summary: fn(b) { Absent }))
+  let tmp = shell.Mktemp.Dir()
+  if !tmp.success {
+    false
+  } else {
+    let dir = tmp.path as String
+    let writable = exit_reason(e: record_plan_serve_entry_verdict_into(verdict_dir: dir, covered: empty, summary: fn(b) { Absent }))
+    let _ = shell.Remove.RecursiveForce(path: tmp.path)
+    string_contains(s: missing, pattern: missing_verdict_dir)
+      && string_contains(s: missing, pattern: "is not writable")
+      && string_contains(s: writable, pattern: "the covered row set is empty")
+  }
+}
+
+// C4. A local apply refused before the fold writes the typed refusal receipt naming this route. The
+// verdict directory has no document, so the pre-swap refuses (or the candidate is unobservable first);
+// neither arm reaches the fold, so nothing on the host is touched. The receipt is read back from the
+// path the route writes.
+test fn a_refused_local_apply_writes_its_refusal_receipt() -> Bool {
+  let row = lab_row()
+  let path = live_deploy_transaction_refusal_path_for(instance_id: instance_id_text(id: row.instance.instance_id))
+  let _ = Filesystem.Delete(path: path)
+  let exit = live_deploy_local_apply_admitted(deployment: row, access: live_deploy_local_access(), verdict_dir: missing_verdict_dir)
+  let read = Filesystem.Read(path: path)
+  let refused = match exit {
+    ExitSuccess => false
+    ExitFailure { code: _, reason: _ } => true
+  }
+  refused && read.success
+    && string_contains(s: read.content, pattern: live_deploy_local_apply_name)
+    && (string_contains(s: read.content, pattern: "PreSwapRefused") || string_contains(s: read.content, pattern: "CandidateUnobservable"))
+}

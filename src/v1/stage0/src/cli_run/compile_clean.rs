@@ -99,14 +99,26 @@ pub(crate) fn compile_clean_resolve_has_hard_errors(
     compile_clean_pipeline_has_hard_errors(result.diagnostics.as_ref())
 }
 
+/// Read the policy row from its entire entry closure, including reference-only providers.
 pub fn compile_clean_unlisted_import_use_blocks_from_policy() -> Result<bool, String> {
-    let roots = default_source_roots();
-    let entry = resolve_entry_file_under_roots(&roots, COMPILE_CLEAN_DIAGNOSTIC_POLICY_ENTRY)
+    compile_clean_policy_blocks_at(
+        &default_source_roots(),
+        "dag/gunbc/compile_clean_diagnostic_policy.dag",
+    )
+}
+
+fn compile_clean_policy_blocks_at(roots: &[String], entry: &str) -> Result<bool, String> {
+    let entry = resolve_entry_file_under_roots(roots, entry)
         .map_err(|e| format!("compile_clean_diagnostic_policy resolve: {e}"))?;
-    let sources =
-        policy_entry_closure_sources(&roots, &entry, "gunbc.compile_clean_diagnostic_policy")?;
-    let (graph, indices) = resolved_graph_from_sources(sources)
-        .map_err(|e| format!("compile_clean_diagnostic_policy resolve: {e}"))?;
+    let path = process_workspace_root().join(entry);
+    let (graph, indices) = demand_acquire::demand_acquired_entry_resolved(
+        roots,
+        &path.to_string_lossy(),
+        demand_acquire::CustomRootDuplicate::Refuse,
+        v1_compiler_compile::default_compile_pipeline_options(),
+    )
+    .and_then(|(sources, result)| strict_graph_from_resolved_sources(&sources, &result))
+    .map_err(|e| format!("compile_clean_diagnostic_policy resolve: {e}"))?;
     let ctx = make_eval_context(&graph, indices, v1_interpreter::ExecutionMode::Hermetic);
     match v1_interpreter::run_in_context_with_args(
         &ctx,
@@ -173,37 +185,6 @@ pub fn compile_clean_pipeline_has_hard_errors(diagnostics: &im::Vector<Rc<ErrorN
         return true;
     }
     diagnostics.iter().any(compile_clean_diagnostic_is_hard)
-}
-
-pub(crate) fn compile_clean_all_touched_paths_docs_universe(
-    touched_paths: &[String],
-) -> Result<bool, String> {
-    call_compile_clean_bool_list_fn(
-        "compile_clean_all_touched_paths_docs_universe",
-        "touched_paths",
-        touched_paths,
-    )
-}
-
-pub(crate) fn compile_clean_all_touched_paths_selectable(
-    touched_paths: &[String],
-) -> Result<bool, String> {
-    call_compile_clean_bool_list_fn(
-        "compile_clean_all_touched_paths_selectable",
-        "touched_paths",
-        touched_paths,
-    )
-}
-
-pub(crate) fn compile_clean_departed_paths_outside_docs(
-    departed_paths: &HashSet<String>,
-) -> Result<bool, String> {
-    let paths: Vec<String> = departed_paths.iter().cloned().collect();
-    call_compile_clean_bool_list_fn(
-        "compile_clean_departed_paths_outside_docs",
-        "departed_paths",
-        &paths,
-    )
 }
 
 /// `gunbc.ci.ci_layer_roots.compile_clean_source_roots` — witness pool + `src/v1` for cross-tree
@@ -810,4 +791,61 @@ pub(crate) fn compile_clean_broad_stop_line_blocks_skip(
     [COMPILE_CLEAN_SHARD_A_VALIDATING_ENTRY]
         .iter()
         .any(|check| workspace_relative_repo_path(check) == entry_rel)
+}
+
+#[cfg(test)]
+mod diagnostic_policy_tests {
+    use super::*;
+
+    #[test]
+    fn the_policy_reads_its_reference_only_provider_and_checks_every_body() {
+        let dir = process_workspace_root()
+            .join("target")
+            .join(format!("diagnostic-policy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let roots = [dir.to_string_lossy().into_owned()];
+        let entry = dir.join("policy.dag");
+        let provider = dir.join("setting.dag");
+        let policy = "module probe.policy\nfn compile_clean_unlisted_import_use_blocks() -> Bool { probe.setting.blocks() }\n";
+        assert!(extract_import_paths(policy).is_empty());
+        std::fs::write(&entry, policy).unwrap();
+        for blocks in [false, true] {
+            std::fs::write(
+                &provider,
+                format!("module probe.setting\nfn blocks() -> Bool {{ {blocks} }}\n"),
+            )
+            .unwrap();
+            assert_eq!(
+                compile_clean_policy_blocks_at(&roots, &entry.to_string_lossy()),
+                Ok(blocks)
+            );
+        }
+
+        assert!(required_lane_judged_module_identities()
+            .iter()
+            .any(|m| m == "probe.setting"));
+        std::fs::write(&entry, format!("{policy}test fn marked_policy_probe() -> Bool {{ true }}\nfn uncalled() -> Bool {{ marked_policy_probe() }}\n")).unwrap();
+        let test_reference =
+            compile_clean_policy_blocks_at(&roots, &entry.to_string_lossy()).unwrap_err();
+        assert!(
+            test_reference.contains("marked_policy_probe")
+                && test_reference.contains("blocking_diagnostics=1"),
+            "{test_reference}"
+        );
+
+        std::fs::write(
+            &entry,
+            format!("{policy}fn uncalled() -> Bool {{ missing_policy_value() }}\n"),
+        )
+        .unwrap();
+        let refusal = compile_clean_policy_blocks_at(&roots, &entry.to_string_lossy()).unwrap_err();
+        assert!(
+            refusal.contains("missing_policy_value") && refusal.contains("policy.dag"),
+            "{refusal}"
+        );
+        std::fs::remove_file(&entry).unwrap();
+        let missing = compile_clean_policy_blocks_at(&roots, &entry.to_string_lossy()).unwrap_err();
+        assert!(missing.contains("policy.dag"), "{missing}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
