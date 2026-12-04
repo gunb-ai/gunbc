@@ -53,8 +53,12 @@ data gunb_ai_served_from_gunbc_intention: String = "gunbc.plans.gunb_ai_served_f
 data findings_reach_a_replan_intention: String = "gunbc.plans.findings_reach_a_replan"
 data remote_build_bandwidth_intention: String = "gunbc.plans.remote_build_bandwidth"
 data demand_graph_minimization_intention: String = "gunbc.plans.demand_graph_minimization"
+data native_build_pays_once_per_fact_intention: String = "gunbc.plans.native_build_pays_once_per_fact"
 
 data roadmap_intention_bindings: List<IntentionBinding> = [
+  // #gunbc.plans.native_build_pays_once_per_fact::native_build_pays_once_per_fact_plan. Both items are independent.
+  serves(node: "seed-generic-call-infers-each-argument-once", module_path: native_build_pays_once_per_fact_intention, plan: "native_build_pays_once_per_fact_plan", layer: 0),
+  serves(node: "discriminating-red-builds-the-fault-first", module_path: native_build_pays_once_per_fact_intention, plan: "native_build_pays_once_per_fact_plan", layer: 0),
   // #gunbc.plans.demand_graph_minimization::demand_graph_minimization_plan. Layer 0 is independent; layer 1 waits on
   // layer 0 or on demand-m1b; layer 2 is what the claim route's move makes askable.
   serves(node: "claim-route-resolves-on-the-demand-path", module_path: demand_graph_minimization_intention, plan: "demand_graph_minimization_plan", layer: 1),
@@ -362,6 +366,7 @@ type IntentionTerminals {
 }
 
 data intention_terminals: List<IntentionTerminals> = [
+  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.native_build_pays_once_per_fact", decl_name: "native_build_pays_once_per_fact_plan"), terminals: [nid(s: "seed-generic-call-infers-each-argument-once"), nid(s: "discriminating-red-builds-the-fault-first")] },
   // demand_graph_minimization's terminals are every bound item no other bound item waits on; the four it has
   // (the ancestor-chain, variant-alias and declaration-scope items, and the claim-route move) reach
   // whole-tree-walk-answers-only-tree-wide-questions along the prerequisite edges. Independent items are their

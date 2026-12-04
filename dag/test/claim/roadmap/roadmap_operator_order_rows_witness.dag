@@ -19,17 +19,18 @@ import gunbc.roadmap.roadmap_launch_admission {
   launch_graph_of_projection, launch_lookup_node, LaunchGraphStanding, LaunchNodeFound, LaunchNodeLookupRefused,
 }
 
-// THE REVIEWED ORDER ROWS AS DATA. The lab holds four order rows: the first three, used and expired, and the fourth,
+// THE REVIEWED ORDER ROWS AS DATA. The lab holds five order rows: the first four, used and expired, and the fifth,
 // which names the one node and the lab and is the only one unexpired inside its window. The clock is a supplied
-// reading inside the fourth order's window, and the control reads the same rows after its expiry, where no lab order
+// reading inside the fifth order's window, and the control reads the same rows after its expiry, where no lab order
 // is unexpired, so the count is computed from the rows and not assumed. Every used order is refused there.
 
-data ordered_node: String = "discarded-bool-result-wall-closing-contract"
-data ordered_node_parent: String = "discarded-bool-result-wall"
-data ordered_order_id: String = "srv1-lab-first-rehearsal-4"
+data ordered_node: String = "gate-refusal-reason-survives-wrapper-closing-contract"
+data ordered_node_parent: String = "gate-refusal-reason-survives-wrapper"
+data ordered_order_id: String = "srv1-lab-first-rehearsal-5"
 data used_order_id: String = "srv1-lab-first-rehearsal-1"
 data second_used_order_id: String = "srv1-lab-first-rehearsal-2"
 data third_used_order_id: String = "srv1-lab-first-rehearsal-3"
+data fourth_used_order_id: String = "srv1-lab-first-rehearsal-4"
 data inside_the_window: String = "2026-12-05T12:00:00Z"
 data after_the_expiry: String = "2026-12-07T12:00:01Z"
 
@@ -52,7 +53,7 @@ test fn the_one_lab_order_names_exactly_this_node_and_instance_and_is_the_only_u
     OrderRefused { refusal: _ } => false
   }
   named
-    && count(lab_rows()) == 4
+    && count(lab_rows()) == 5
     && lab_unexpired_at(at: inside_the_window) == 1
     && lab_unexpired_at(at: after_the_expiry) == 0
     && match operator_order_authorize(
@@ -92,6 +93,15 @@ test fn the_one_lab_order_names_exactly_this_node_and_instance_and_is_the_only_u
       OrderRefused { refusal: _ } => true
     }
     && match operator_order_authorize(
+      order_id: fourth_used_order_id as NonEmptyStr,
+      instance_id: srv1_dashboard_lab_id,
+      node_id: "discarded-bool-result-wall-closing-contract" as RoadmapNodeId,
+      evidence: OperatorOrderEvidence { orders: operator_order_rows, clock: GateClockRead { at: inside_the_window as Rfc3339Timestamp } },
+    ) {
+      OrderHonoured { order: _ } => false
+      OrderRefused { refusal: _ } => true
+    }
+    && match operator_order_authorize(
       order_id: ordered_order_id as NonEmptyStr,
       instance_id: srv1_dashboard_lab_id,
       node_id: ordered_node_parent as RoadmapNodeId,
@@ -106,7 +116,7 @@ test fn the_one_lab_order_names_exactly_this_node_and_instance_and_is_the_only_u
 // resolves its node through launch_graph_of_projection and launch_lookup_node over the instance's plan projection,
 // folded from the declared source and the instance's event history. The node is a DERIVED closing-contract task
 // (closing_contract_task_for), minted only while its parent is startable with the contract as its one gap. Its
-// parent, discarded-bool-result-wall, declares no open dependency, so with an empty history the node
+// parent, gate-refusal-reason-survives-wrapper, declares no open dependency, so with an empty history the node
 // is found and its parent is Closes on that row; the parent itself is found without a Closes parent; an id nothing
 // derives is unknown. With the parent supplied as retired, the plan carries no parent to close, no task is derived,
 // and the same lookup answers unknown, so the order cannot start a node its instance's plan does not show. On the
