@@ -18,6 +18,7 @@ import v2.compiler.source_root_eval {
   NativeInferCensusInferRefused,
   NativeInferCensusResolveRefused,
   NativeInferCensusFileRefused,
+  NativeTestContext,
   native_census_module_inference,
   native_census_modules,
   native_lane_file_refusal_index,
@@ -81,27 +82,40 @@ type KernelFold {
   red_refused_unbound: Bool
 }
 
+// THE CARRIED CONTEXT IS THE CLOSURE INDEX (review 74212 in native_module_resolve_verdict): each
+// module's step returns the context the NEXT module reads instead of re-resolving the closure, so
+// the fold threads it through the accumulator.
+type KernelStep {
+  context: NativeTestContext
+  fixture_inferred: Bool
+  fixture_rows: Int
+  ambient_rows: Int
+  red_refused_unbound: Bool
+}
+
 fn kernel_reading(modules: List<AcquiredModule>) -> KernelFold {
   let ingest = census_acquisition_ingest(modules: modules, blocks: [])
   match native_test_context_from_ingest(ingest: ingest) {
     Rejected { diagnostics: _ } => KernelFold { fixture_inferred: false, fixture_rows: 0, ambient_rows: 0, red_refused_unbound: false }
     Accepted { value: context, diagnostics: _ } =>
       let refusal_index = native_lane_file_refusal_index(refusals: context.file_refusals)
-      fold_list(
+      let fold = fold_list(
         xs: native_census_modules(ingest: ingest),
-        empty: KernelFold { fixture_inferred: false, fixture_rows: 0, ambient_rows: 0, red_refused_unbound: false },
+        empty: KernelStep { context: context, fixture_inferred: false, fixture_rows: 0, ambient_rows: 0, red_refused_unbound: false },
         cons: fn(acc, entry) {
-          let step = native_census_module_inference(context: context, refusal_index: refusal_index, entry: entry)
+          let step = native_census_module_inference(context: acc.context, refusal_index: refusal_index, entry: entry)
           if entry.module == red_module {
             match step.outcome {
               NativeInferCensusResolveRefused { first: f, rest: _, observation: _, partial: _, loci: _, unbound: _ } =>
-                KernelFold {
+                KernelStep {
+                  context: step.context,
                   fixture_inferred: acc.fixture_inferred,
                   fixture_rows: acc.fixture_rows,
                   ambient_rows: acc.ambient_rows,
                   red_refused_unbound: f.head.reason == ^resolve_reason_unbound_symbol
                 }
-              _ => KernelFold {
+              _ => KernelStep {
+                context: step.context,
                 fixture_inferred: acc.fixture_inferred,
                 fixture_rows: acc.fixture_rows,
                 ambient_rows: acc.ambient_rows,
@@ -115,14 +129,16 @@ fn kernel_reading(modules: List<AcquiredModule>) -> KernelFold {
               NativeInferCensusInferRefused { resolved: r, chain: _, loci: _ } =>
                 count_rows(acc: acc, tree: r)
               NativeInferCensusResolveRefused { first: _, rest: _, observation: _, partial: _, loci: _, unbound: _ } =>
-                KernelFold {
+                KernelStep {
+                  context: step.context,
                   fixture_inferred: false,
                   fixture_rows: acc.fixture_rows,
                   ambient_rows: acc.ambient_rows,
                   red_refused_unbound: acc.red_refused_unbound
                 }
               NativeInferCensusFileRefused =>
-                KernelFold {
+                KernelStep {
+                  context: step.context,
                   fixture_inferred: false,
                   fixture_rows: acc.fixture_rows,
                   ambient_rows: acc.ambient_rows,
@@ -132,12 +148,19 @@ fn kernel_reading(modules: List<AcquiredModule>) -> KernelFold {
           }
         }
       )
+      KernelFold {
+        fixture_inferred: fold.fixture_inferred,
+        fixture_rows: fold.fixture_rows,
+        ambient_rows: fold.ambient_rows,
+        red_refused_unbound: fold.red_refused_unbound
+      }
   }
 }
 
-fn count_rows(acc: KernelFold, tree: v2.compiler.resolve.ResolvedTree) -> KernelFold {
+fn count_rows(acc: KernelStep, tree: v2.compiler.resolve.ResolvedTree) -> KernelStep {
   let contribution = occurrence_resolution_contribution(module: fixture_module, tree: tree, loci: empty_map())
-  KernelFold {
+  KernelStep {
+    context: acc.context,
     fixture_inferred: true,
     fixture_rows: acc.fixture_rows + length(xs: contribution.rows),
     ambient_rows: acc.ambient_rows + fold_list(

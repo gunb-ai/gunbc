@@ -21,6 +21,7 @@ import v2.compiler.source_root_eval {
   NativeInferCensusInferRefused,
   NativeInferCensusResolveRefused,
   NativeInferCensusFileRefused,
+  NativeTestContext,
   native_census_module_inference,
   native_census_modules,
   native_lane_file_refusal_index,
@@ -112,6 +113,15 @@ type ReadingTally {
   refused: Int
 }
 
+// THE CARRIED CONTEXT IS THE CLOSURE INDEX (native_module_resolve_verdict, review 74212): each
+// module's step returns the context the NEXT module reads instead of re-resolving the closure.
+type ReadingStep {
+  context: NativeTestContext
+  rows: List<OccurrenceResolutionCensusRow>
+  resolved: Int
+  refused: Int
+}
+
 fn snoc_rows(base: List<OccurrenceResolutionCensusRow>, add: List<OccurrenceResolutionCensusRow>) -> List<OccurrenceResolutionCensusRow> {
   fold_list(xs: add, empty: base, cons: fn(a, r) { Cons { head: r, tail: a } })
 }
@@ -123,25 +133,26 @@ fn reading_rows(modules: List<AcquiredModule>) -> ReadingTally {
     Accepted { value: context, diagnostics: _ } =>
       let refusal_index = native_lane_file_refusal_index(refusals: context.file_refusals)
       let entries = native_census_modules(ingest: ingest)
-      fold_list(
+      let fold = fold_list(
         xs: entries,
-        empty: ReadingTally { rows: [], resolved: 0, refused: 0 },
+        empty: ReadingStep { context: context, rows: [], resolved: 0, refused: 0 },
         cons: fn(acc, entry) {
-          let step = native_census_module_inference(context: context, refusal_index: refusal_index, entry: entry)
+          let step = native_census_module_inference(context: acc.context, refusal_index: refusal_index, entry: entry)
           match step.outcome {
             NativeInferCensusInferred { resolved: r, inferred: _, frontier: _, loci: _ } =>
               let contribution = occurrence_resolution_contribution(module: entry.module, tree: r, loci: empty_map())
-              ReadingTally { rows: snoc_rows(base: acc.rows, add: contribution.rows), resolved: acc.resolved + 1, refused: acc.refused }
+              ReadingStep { context: step.context, rows: snoc_rows(base: acc.rows, add: contribution.rows), resolved: acc.resolved + 1, refused: acc.refused }
             NativeInferCensusInferRefused { resolved: r, chain: _, loci: _ } =>
               let contribution = occurrence_resolution_contribution(module: entry.module, tree: r, loci: empty_map())
-              ReadingTally { rows: snoc_rows(base: acc.rows, add: contribution.rows), resolved: acc.resolved + 1, refused: acc.refused }
+              ReadingStep { context: step.context, rows: snoc_rows(base: acc.rows, add: contribution.rows), resolved: acc.resolved + 1, refused: acc.refused }
             NativeInferCensusResolveRefused { first: _, rest: _, observation: _, partial: _, loci: _, unbound: _ } =>
-              ReadingTally { rows: acc.rows, resolved: acc.resolved, refused: acc.refused + 1 }
+              ReadingStep { context: step.context, rows: acc.rows, resolved: acc.resolved, refused: acc.refused + 1 }
             NativeInferCensusFileRefused =>
-              ReadingTally { rows: acc.rows, resolved: acc.resolved, refused: acc.refused + 1 }
+              ReadingStep { context: step.context, rows: acc.rows, resolved: acc.resolved, refused: acc.refused + 1 }
           }
         }
       )
+      ReadingTally { rows: fold.rows, resolved: fold.resolved, refused: fold.refused }
   }
 }
 
