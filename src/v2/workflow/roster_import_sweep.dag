@@ -3048,11 +3048,13 @@ fn roster_control_closures() -> List<RosterHomeClosure> {
 // roster_control_homes_known and roster_control_wave_two_alias_homes_are_types check this same read against the
 // real home files.
 fn roster_control_asks() -> List<RosterHomeAsk> {
-  let rows = list_append(left: roster_head_rows(), right: [
+  let fixtures = list_append(left: roster_occ_twin_rows(), right: list_append(left: roster_control_ghost_rows(), right: [
+    roster_ghost_rename_row(), roster_ghost_callee_row(),
     roster_kind_type_row(), roster_kind_value_row(), roster_kind_data_row(), roster_kind_unclassified_row(),
     roster_kind_wave_two_list_row(), roster_kind_classified_flipped_row(), roster_kind_out_of_home_row(),
     roster_kind_underivable_home_row()
-  ])
+  ]))
+  let rows = list_append(left: roster_head_rows(), right: fixtures)
   list_append(
     left: list_map(xs: rows, f: fn(r) { RosterHomeAsk { home: roster_qn_text(qn: r.home), import_name: r.import_name } }),
     right: list_map(xs: ["Map", "Set"], f: fn(n) { RosterHomeAsk { home: "std.types", import_name: n } })
