@@ -215,13 +215,21 @@ pub(crate) fn floor_discovery_rows_over_sources<'a>(
         .map_err(|reason| FloorDiscoveryFoldRefusal::Refused { reason })
 }
 
+fn floor_diff_context() -> Result<v1_interpreter::InterpContext, String> {
+    let entry = "src/v2/workflow/floor_diff_observe.dag";
+    let (graph, indices) = FixedEntryResolver::RequiredLaneDemand
+        .resolve(&default_source_roots(), entry)
+        .map_err(|e| format!("floor_diff_observe resolve: {e}"))?;
+    Ok(make_eval_context(
+        &graph,
+        indices,
+        v1_interpreter::ExecutionMode::Wet,
+    ))
+}
+
 pub(crate) fn floor_git_diff_range() -> Result<String, String> {
     use v1_interpreter::Value;
-    let roots = default_source_roots();
-    let entry = "src/v2/workflow/floor_diff_observe.dag";
-    let (graph, indices) = resolve_entry_graph_shared(&roots, entry)
-        .map_err(|e| format!("floor_diff_observe resolve: {e}"))?;
-    let ctx = make_eval_context(&graph, indices, v1_interpreter::ExecutionMode::Wet);
+    let ctx = floor_diff_context()?;
     let result =
         v1_interpreter::run_in_context(&ctx, "floor_observe_git_diff_unified_for_ci", false)
             .map_err(|e| format!("floor_observe_git_diff_unified_for_ci: {e}"))?;
@@ -285,11 +293,7 @@ pub(crate) fn floor_git_diff_range() -> Result<String, String> {
 /// so the deciding consumers read this one and a `ComparisonReadoutRefused` propagates.
 pub(crate) fn floor_diff_comparison_readout() -> Result<FreezeBaselineComparison, String> {
     use v1_interpreter::Value;
-    let roots = default_source_roots();
-    let entry = "src/v2/workflow/floor_diff_observe.dag";
-    let (graph, indices) = resolve_entry_graph_shared(&roots, entry)
-        .map_err(|e| format!("floor_diff_observe resolve: {e}"))?;
-    let ctx = make_eval_context(&graph, indices, v1_interpreter::ExecutionMode::Wet);
+    let ctx = floor_diff_context()?;
     let result =
         v1_interpreter::run_in_context(&ctx, "floor_observe_diff_comparison_readout_for_ci", false)
             .map_err(|e| format!("floor_observe_diff_comparison_readout_for_ci: {e}"))?;
@@ -364,11 +368,7 @@ pub(crate) fn floor_diff_comparison_readout() -> Result<FreezeBaselineComparison
 
 pub(crate) fn floor_diff_baseline_readout() -> Result<(String, String), String> {
     use v1_interpreter::Value;
-    let roots = default_source_roots();
-    let entry = "src/v2/workflow/floor_diff_observe.dag";
-    let (graph, indices) = resolve_entry_graph_shared(&roots, entry)
-        .map_err(|e| format!("floor_diff_observe resolve: {e}"))?;
-    let ctx = make_eval_context(&graph, indices, v1_interpreter::ExecutionMode::Wet);
+    let ctx = floor_diff_context()?;
     let result =
         v1_interpreter::run_in_context(&ctx, "floor_observe_diff_baseline_readout_for_ci", false)
             .map_err(|e| format!("floor_observe_diff_baseline_readout_for_ci: {e}"))?;
@@ -406,11 +406,7 @@ pub(crate) fn floor_diff_baseline_readout() -> Result<(String, String), String> 
 
 pub(crate) fn floor_git_diff_name_status_range() -> Result<(Vec<String>, HashSet<String>), String> {
     use v1_interpreter::Value;
-    let roots = default_source_roots();
-    let entry = "src/v2/workflow/floor_diff_observe.dag";
-    let (graph, indices) = resolve_entry_graph_shared(&roots, entry)
-        .map_err(|e| format!("floor_diff_observe resolve: {e}"))?;
-    let ctx = make_eval_context(&graph, indices, v1_interpreter::ExecutionMode::Wet);
+    let ctx = floor_diff_context()?;
     let result =
         v1_interpreter::run_in_context(&ctx, "floor_observe_git_diff_name_status_for_ci", false)
             .map_err(|e| format!("floor_observe_git_diff_name_status_for_ci: {e}"))?;

@@ -13596,14 +13596,9 @@ fn closure_name_census(
     Ok(census)
 }
 
-/// The SAME-TREE bare census for one source root: the full census (bare +
-/// qualified + services) over the root's WHOLE-TREE COMPILE CLOSURE — every pool
-/// module under the root plus the pool modules import-reached from them. This is
-/// gate parity by construction: it is exactly the module set the root's whole-tree
-/// gate compile holds in its closure census, so a bare name a module resolves
-/// under the gate resolves identically here (e.g. a dag witness's bare
-/// `LiveTreeDisposition`, declared only in `std.live_tree` but import-reached
-/// from the dag tree). Built lazily, cached per root.
+/// Bare, qualified and service names from the pool modules under this root and their
+/// transitive imports, cached per root. Whole-root compilation also follows qualified
+/// and bare references when it computes the primary subject closure.
 fn tree_bare_census_for_root(
     index: &MultiEntryIndex,
     root: &str,
@@ -25546,6 +25541,20 @@ mod process_resolve_store_tests {
             "second resolve must be the stored graph (Rc identity), not a recompute"
         );
         assert!(Rc::ptr_eq(&i1, &i2), "source indices must be stored too");
+
+        let demand = FixedEntryResolver::RequiredLaneDemand;
+        let (d1, di1) = demand.resolve(&roots, &entry).expect("demand resolve");
+        assert!(
+            !Rc::ptr_eq(&g1, &d1),
+            "each resolver must produce its own graph"
+        );
+        let (d2, di2) = demand
+            .resolve(&roots, &entry)
+            .expect("second demand resolve");
+        assert!(Rc::ptr_eq(&d1, &d2) && Rc::ptr_eq(&di1, &di2));
+        let (pool, _) =
+            resolve_entry_graph_shared(&roots, &entry).expect("pool graph still cached");
+        assert!(Rc::ptr_eq(&g1, &pool));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
