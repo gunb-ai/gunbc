@@ -12,7 +12,7 @@ use self::NonZeroDoubleLead::*;
 use self::StandardIntegerType::*;
 use crate::std_algebra::Ordering::{Equal, Greater, Less};
 pub use crate::std_algebra::{
-    fold_list, length, list_at_optional, list_map, list_snoc_item, FreeMonoid, Ordering,
+    fold_list, length, list_at_optional, list_head, list_map, list_snoc_item, FreeMonoid, Ordering,
 };
 use crate::std_integer::Signedness::{Signed, Unsigned};
 pub use crate::std_integer::{decimal_digit_of_units, int_compare, Signedness};
@@ -1278,7 +1278,7 @@ pub fn integer_standard_type_from_width(
             __result
         });
         if ((matches.clone().len() as i64) == 1) {
-            matches.clone().first().cloned()
+            crate::std_algebra::list_head(matches.clone())
         } else {
             std::option::Option::None
         }
