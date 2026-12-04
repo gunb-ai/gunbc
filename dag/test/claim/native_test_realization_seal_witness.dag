@@ -26,7 +26,7 @@ data forged_mint_call_source: String = "module probe_ntr_forged_mint_call\nimpor
 
 data forged_product_literal_source: String = "module probe_ntr_forged_product_literal\nimport std.native_test_realization { RealizationProductIdentity, RustNativeRealization }\nimport std.content_hash { ContentHash }\nfn forged(h: ContentHash) -> RealizationProductIdentity {\n  RealizationProductIdentity { realization: RustNativeRealization { generator: h, target_model: h, toolchain: h }, partition: h, build_configuration: h, packaged_declarations: [h] }\n}\n"
 
-data lawful_source: String = "module probe_ntr_lawful\nimport std.native_test_realization { CompositionStanding, CompositionIndependenceUnadmitted, CompositionIndependenceAdmitted, RealizationProductIdentity }\nfn admitted(s: CompositionStanding) -> Bool {\n  match s {\n    CompositionIndependenceUnadmitted => false\n    CompositionIndependenceAdmitted { evidence: _ } => true\n  }\n}\nfn passes(p: RealizationProductIdentity) -> RealizationProductIdentity { p }\n"
+data lawful_source: String = "module probe_ntr_lawful\nimport std.types { Bool }\nimport std.native_test_realization { CompositionStanding, CompositionIndependenceUnadmitted, CompositionIndependenceAdmitted, RealizationProductIdentity }\nfn admitted(s: CompositionStanding) -> Bool {\n  match s {\n    CompositionIndependenceUnadmitted => false\n    CompositionIndependenceAdmitted { evidence: _ } => true\n  }\n}\nfn passes(p: RealizationProductIdentity) -> RealizationProductIdentity { p }\n"
 
 // -1 on the NotRunnable arm, so a harness that never ran satisfies no witness below: every assertion
 // compares against a non-negative quantity.
@@ -69,7 +69,7 @@ test fn ntr_naming_and_matching_the_sealed_records_from_a_foreign_module_is_admi
 
 data forged_emitted_fn_manifest_literal_source: String = "module probe_ntr_forged_emitted_fn_manifest\nimport std.native_test_realization { NativeModuleEmittedFnManifest, PerTestEmittedFnBinding }\nimport std.content_hash { ContentHash }\nimport std.types { NonEmptyStr }\nfn forged(h: ContentHash) -> NativeModuleEmittedFnManifest {\n  NativeModuleEmittedFnManifest { module: h, rows: [PerTestEmittedFnBinding { test: \"t1\" as NonEmptyStr, emitted_fn: \"test_t1\" as NonEmptyStr }] }\n}\n"
 
-data lawful_emitted_fn_manifest_source: String = "module probe_ntr_lawful_emitted_fn_manifest\nimport std.native_test_realization { EmittedFnManifestAdmission, EmittedFnManifestAdmitted, EmittedFnManifestRefused, NativeModuleEmittedFnManifest }\nfn passes(a: EmittedFnManifestAdmission) -> Bool {\n  match a {\n    EmittedFnManifestAdmitted { manifest: _ } => true\n    EmittedFnManifestRefused { cause: _ } => false\n  }\n}\nfn keeps(m: NativeModuleEmittedFnManifest) -> NativeModuleEmittedFnManifest { m }\n"
+data lawful_emitted_fn_manifest_source: String = "module probe_ntr_lawful_emitted_fn_manifest\nimport std.types { Bool }\nimport std.native_test_realization { EmittedFnManifestAdmission, EmittedFnManifestAdmitted, EmittedFnManifestRefused, NativeModuleEmittedFnManifest }\nfn passes(a: EmittedFnManifestAdmission) -> Bool {\n  match a {\n    EmittedFnManifestAdmitted { manifest: _ } => true\n    EmittedFnManifestRefused { cause: _ } => false\n  }\n}\nfn keeps(m: NativeModuleEmittedFnManifest) -> NativeModuleEmittedFnManifest { m }\n"
 
 test fn ntr_RED_a_hand_written_emitted_fn_manifest_literal_refuses() -> Bool {
   blocking_of_class(source: forged_emitted_fn_manifest_literal_source, class: "SoleConstructorViolation") >= 1
