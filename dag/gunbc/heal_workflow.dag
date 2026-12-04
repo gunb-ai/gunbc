@@ -231,8 +231,8 @@ fn heal_workflow_capability_closure_holds() -> Bool {
   )
 }
 
-// contents: READ. The job reads its own checkout and writes an artifact; the artifact upload is
-// authorized by the runtime token, not by this grant. Every other axis is None by omission.
+// contents: READ. The job reads its own checkout and writes nothing tracked. Every other axis is None
+// by omission.
 data heal_workflow_job_permissions: WorkflowPermissions = WorkflowPermissions {
   contents: Present { value: PermRead },
   pull_requests: none,
@@ -243,8 +243,15 @@ data heal_workflow_job_permissions: WorkflowPermissions = WorkflowPermissions {
 }
 
 fn heal_workflow_job(job: HealWorkflowPolicy) -> Outcome<Job> {
+  heal_workflow_job_with_steps(job: job, steps: heal_workflow_bound_steps())
+}
+
+// THE JOB OVER ITS BOUND STEPS, each an Outcome: a step that refused to render refuses the job, typed,
+// and the workflow unwraps once at the artifact boundary (test.claim.orch_emit_refusal_witness drives a
+// refused step through here).
+fn heal_workflow_job_with_steps(job: HealWorkflowPolicy, steps: List<HealBoundStep>) -> Outcome<Job> {
   bind_outcome(
-    o: sequence_outcome(xs: list_map(xs: heal_workflow_bound_steps(), f: fn(b) { b.step }), policy: StageDiagnosticPolicy { accumulation: ShortCircuit }),
+    o: sequence_outcome(xs: list_map(xs: steps, f: fn(b) { b.step }), policy: StageDiagnosticPolicy { accumulation: ShortCircuit }),
     f: fn(zesty_steps) {
       outcome_accepted(value: Job {
         id: job.job_id as String,
