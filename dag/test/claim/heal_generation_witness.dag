@@ -1,0 +1,180 @@
+module test.claim.heal_generation_witness
+
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.types { String, Bool, Int, List, CommitSha }
+import gunbc.stage0_partition_rebuild_scope { regen_convergence_generation_bound, regen_fixed_point_reached }
+import gunbc.heal_generation {
+  HealGenerationProvenance, HealCandidateStanding, HealFixedPointReached, HealNoMirrorAffected, HealGenerationUnconverged,
+  HealCompletedRound, HealRoundVerdict, HealRoundReachedFixedPoint, HealRoundInstalledGeneration,
+  HealRoundReproducedByBaseSeedOnly, HealRoundAffectedNoMirror,
+  heal_candidate_standing, HealStandingDecision, HealStandingDecided, HealStandingRefused,
+  heal_publication_decision, PublishHealGeneration, PublishNothing, heal_standing_line,
+  HealCommitObservation, heal_head_lineage, HealHeadLineage, HeadStartsGenerations, HeadCarriesGeneration, HeadLineageRefused,
+  heal_generation_subject, heal_generation_trailers,
+  admit_heal_round_start, HealRoundStart, HealStartsFromBase, HealResumesFromHead, HealRoundStartRefused,
+  admit_heal_generation, HealGenerationAdmission, HealGenerationAdmitted, HealGenerationRefused
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data source_hex: String = "1111111111111111111111111111111111111111"
+data base_hex: String = "2222222222222222222222222222222222222222"
+data head_hex: String = "3333333333333333333333333333333333333333"
+data other_hex: String = "4444444444444444444444444444444444444444"
+
+fn recorded() -> HealGenerationProvenance {
+  HealGenerationProvenance { source_head: source_hex as CommitSha, base_mirror: base_hex as CommitSha }
+}
+
+fn generation_message(generation: Int) -> String {
+  join([heal_generation_subject(generation: generation), "\n\nrepaired\n\n", heal_generation_trailers(generation: generation, provenance: recorded()), "Heal-Candidate-Run: 1\n"], "")
+}
+
+fn publisher_commit(message: String) -> HealCommitObservation {
+  HealCommitObservation {
+    sha: head_hex, author_login: "gunbai-bot[bot]", author_type: "Bot", committer_login: "web-flow",
+    signature_verified: true, parents: [source_hex], message: message
+  }
+}
+
+fn starts_generations(c: HealCommitObservation) -> Bool {
+  match heal_head_lineage(c: c) {
+    HeadStartsGenerations => true
+    HeadCarriesGeneration { generation: _, provenance: _ } => false
+    HeadLineageRefused { cause: _ } => false
+  }
+}
+
+fn carries(c: HealCommitObservation, generation: Int) -> Bool {
+  match heal_head_lineage(c: c) {
+    HeadCarriesGeneration { generation: g, provenance } =>
+      g == generation && (provenance.source_head as String) == source_hex && (provenance.base_mirror as String) == base_hex
+    HeadStartsGenerations => false
+    HeadLineageRefused { cause: _ } => false
+  }
+}
+
+fn lineage_refuses(c: HealCommitObservation) -> Bool {
+  match heal_head_lineage(c: c) {
+    HeadLineageRefused { cause } => starts_with(s: cause, prefix: "HealGenerationCommitMalformed")
+    HeadStartsGenerations => false
+    HeadCarriesGeneration { generation: _, provenance: _ } => false
+  }
+}
+
+fn standing_after(verdict: HealRoundVerdict, prior: Int, changed: Int) -> String {
+  match heal_candidate_standing(round: HealCompletedRound { prior_generation: prior, provenance: recorded(), verdict: verdict }, changed_paths: changed) {
+    HealStandingRefused { cause } => cause
+    HealStandingDecided { standing } => heal_standing_line(standing: standing)
+  }
+}
+
+
+test fn witness_a_head_seed_that_reproduces_its_own_mirrors_is_the_fixed_point() -> Bool {
+  regen_fixed_point_reached(surface_drifted: false, emitting_seed: "seed-a", seed_of_compared_mirrors: "seed-a")
+}
+
+test fn witness_a_base_seed_that_reproduces_the_mirrors_is_not_the_fixed_point() -> Bool {
+  !regen_fixed_point_reached(surface_drifted: false, emitting_seed: "seed-base", seed_of_compared_mirrors: "seed-head")
+}
+
+test fn witness_drift_or_an_unread_seed_is_not_the_fixed_point() -> Bool {
+  !regen_fixed_point_reached(surface_drifted: true, emitting_seed: "seed-a", seed_of_compared_mirrors: "seed-a")
+    && !regen_fixed_point_reached(surface_drifted: false, emitting_seed: "", seed_of_compared_mirrors: "")
+}
+
+
+test fn witness_only_the_head_fixed_point_over_an_unchanged_tree_reads_converged() -> Bool {
+  starts_with(s: standing_after(verdict: HealRoundReachedFixedPoint, prior: 1, changed: 0), prefix: "converged:")
+    && standing_after(verdict: HealRoundReachedFixedPoint, prior: 1, changed: 1) == "heal generation 2 of an unconverged fixed point"
+    && standing_after(verdict: HealRoundInstalledGeneration, prior: 1, changed: 3) == "heal generation 2 of an unconverged fixed point"
+    && standing_after(verdict: HealRoundReproducedByBaseSeedOnly, prior: 0, changed: 0) == "heal generation 1 of an unconverged fixed point"
+    && starts_with(s: standing_after(verdict: HealRoundAffectedNoMirror, prior: 0, changed: 0), prefix: "no mirror affected:")
+}
+
+test fn witness_an_installed_generation_that_changed_nothing_is_refused() -> Bool {
+  starts_with(s: standing_after(verdict: HealRoundInstalledGeneration, prior: 0, changed: 0), prefix: "HealInstalledGenerationChangedNothing")
+}
+
+test fn witness_the_bound_is_counted_across_runs() -> Bool {
+  let bound = regen_convergence_generation_bound()
+  standing_after(verdict: HealRoundInstalledGeneration, prior: bound - 1, changed: 1) == heal_generation_subject(generation: bound)
+    && starts_with(s: standing_after(verdict: HealRoundInstalledGeneration, prior: bound, changed: 1), prefix: "HealGenerationBoundExceeded")
+    && starts_with(s: standing_after(verdict: HealRoundReachedFixedPoint, prior: bound, changed: 0), prefix: "converged:")
+}
+
+test fn witness_only_an_unconverged_generation_is_published() -> Bool {
+  heal_publication_decision(standing: HealFixedPointReached) == PublishNothing
+    && heal_publication_decision(standing: HealNoMirrorAffected) == PublishNothing
+    && heal_publication_decision(standing: HealGenerationUnconverged { generation: 3 }) == PublishHealGeneration { generation: 3 }
+}
+
+
+test fn witness_the_publishers_generation_commit_is_recognized() -> Bool {
+  carries(c: publisher_commit(message: generation_message(generation: 3)), generation: 3)
+}
+
+test fn witness_the_message_alone_names_no_generation() -> Bool {
+  let c = publisher_commit(message: generation_message(generation: 1))
+  starts_generations(c: HealCommitObservation { sha: c.sha, author_login: "someone", author_type: "User", committer_login: c.committer_login, signature_verified: c.signature_verified, parents: c.parents, message: c.message })
+    && starts_generations(c: HealCommitObservation { sha: c.sha, author_login: c.author_login, author_type: "User", committer_login: c.committer_login, signature_verified: c.signature_verified, parents: c.parents, message: c.message })
+    && starts_generations(c: HealCommitObservation { sha: c.sha, author_login: c.author_login, author_type: c.author_type, committer_login: "someone", signature_verified: c.signature_verified, parents: c.parents, message: c.message })
+    && starts_generations(c: HealCommitObservation { sha: c.sha, author_login: c.author_login, author_type: c.author_type, committer_login: c.committer_login, signature_verified: false, parents: c.parents, message: c.message })
+    && starts_generations(c: HealCommitObservation { sha: c.sha, author_login: c.author_login, author_type: c.author_type, committer_login: c.committer_login, signature_verified: c.signature_verified, parents: [source_hex, base_hex], message: c.message })
+}
+
+test fn witness_the_publishers_other_commits_start_a_new_chain() -> Bool {
+  starts_generations(c: publisher_commit(message: "chore: regenerate drifted generated artifacts (ci auto-heal)\n\nHeal-Candidate-Run: 1\n"))
+}
+
+test fn witness_a_publisher_generation_commit_with_disagreeing_labels_refuses() -> Bool {
+  let trailers = heal_generation_trailers(generation: 2, provenance: recorded())
+  lineage_refuses(c: publisher_commit(message: concat("heal generation 1 of an unconverged fixed point\n\n", trailers)))
+    && lineage_refuses(c: publisher_commit(message: heal_generation_subject(generation: 2)))
+    && lineage_refuses(c: publisher_commit(message: join([heal_generation_subject(generation: 2), "\n\n", trailers, trailers], "")))
+    && lineage_refuses(c: publisher_commit(message: generation_message(generation: regen_convergence_generation_bound() + 1)))
+    && lineage_refuses(c: publisher_commit(message: replace(s: generation_message(generation: 2), from: "Heal-Generation: 2", to: "Heal-Generation: 02")))
+}
+
+
+fn start_token(lineage: HealHeadLineage, source: String, base: String) -> String {
+  match admit_heal_round_start(head: head_hex, lineage: lineage, source_head_observed: source, base_mirror_observed: base) {
+    HealStartsFromBase { provenance } => join(["base:", provenance.source_head as String, ":", provenance.base_mirror as String], "")
+    HealResumesFromHead { generation, provenance: _ } => concat("head:", to_string(generation))
+    HealRoundStartRefused { cause } => cause
+  }
+}
+
+test fn witness_a_saved_generation_resumes_only_over_its_own_source_and_base() -> Bool {
+  let lineage = HeadCarriesGeneration { generation: 2, provenance: recorded() }
+  start_token(lineage: lineage, source: source_hex, base: base_hex) == "head:2"
+    && starts_with(s: start_token(lineage: lineage, source: other_hex, base: base_hex), prefix: "HealResumeSourceHeadDisagreed")
+    && starts_with(s: start_token(lineage: lineage, source: source_hex, base: other_hex), prefix: "HealResumeBaseMirrorDisagreed")
+    && start_token(lineage: HeadStartsGenerations, source: head_hex, base: base_hex) == join(["base:", head_hex, ":", base_hex], "")
+    && start_token(lineage: HeadLineageRefused { cause: "unread" }, source: source_hex, base: base_hex) == "unread"
+}
+
+
+fn admission_token(lineage: HealHeadLineage, generation: Int, source: String, base: String) -> String {
+  match admit_heal_generation(
+    head: head_hex, lineage: lineage, generation: generation,
+    provenance: HealGenerationProvenance { source_head: source as CommitSha, base_mirror: base as CommitSha }
+  ) {
+    HealGenerationAdmitted => "admitted"
+    HealGenerationRefused { cause } => cause
+  }
+}
+
+test fn witness_the_publisher_admits_only_the_successor_of_the_live_head() -> Bool {
+  let carried = HeadCarriesGeneration { generation: 2, provenance: recorded() }
+  let last = HeadCarriesGeneration { generation: regen_convergence_generation_bound(), provenance: recorded() }
+  admission_token(lineage: carried, generation: 3, source: source_hex, base: base_hex) == "admitted"
+    && admission_token(lineage: HeadStartsGenerations, generation: 1, source: head_hex, base: base_hex) == "admitted"
+    && starts_with(s: admission_token(lineage: carried, generation: 1, source: source_hex, base: base_hex), prefix: "HealGenerationNotSuccessor")
+    && starts_with(s: admission_token(lineage: HeadStartsGenerations, generation: 2, source: head_hex, base: base_hex), prefix: "HealGenerationNotSuccessor")
+    && starts_with(s: admission_token(lineage: HeadStartsGenerations, generation: 1, source: other_hex, base: base_hex), prefix: "HealGenerationSourceHeadDisagreed")
+    && starts_with(s: admission_token(lineage: carried, generation: 3, source: other_hex, base: base_hex), prefix: "HealGenerationSourceHeadDisagreed")
+    && starts_with(s: admission_token(lineage: carried, generation: 3, source: source_hex, base: other_hex), prefix: "HealGenerationBaseMirrorDisagreed")
+    && starts_with(s: admission_token(lineage: last, generation: regen_convergence_generation_bound() + 1, source: source_hex, base: base_hex), prefix: "HealGenerationBoundExceeded")
+    && admission_token(lineage: HeadLineageRefused { cause: "unread" }, generation: 1, source: head_hex, base: base_hex) == "unread"
+}

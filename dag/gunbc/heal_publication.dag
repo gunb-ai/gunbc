@@ -59,7 +59,7 @@ import gunbc.generated_artifact { artifact_path, HealWorkflowYamlArtifact }
 import gunbc.generated_artifact_registry { committed_generated_artifact_paths }
 import gunbc.heal_candidate { blob_id_of, BlobIdComputed, BlobIdRefused }
 import gunbc.heal_publication_boundary {
-  HealRepairCandidate, candidate_names_no_paths, decode_heal_repair_candidate, CandidateDecoded, CandidateUndecodable,
+  HealRepairCandidate, candidate_owes_nothing, decode_heal_repair_candidate, CandidateDecoded, CandidateUndecodable,
   heal_repair_candidate_manifest_file_name, candidate_blob_file_name, candidate_file_path,
   heal_publication_refusal_token, heal_publication_refusal_detail, HealPublicationRefusal,
   HeadRefNotAddressable, BranchRefUnreadable, ExpectedHeadUnreadable, BaseTreeUnreadable, head_ref_is_addressable,
@@ -73,6 +73,9 @@ import gunbc.heal_publication_boundary {
   PublicationReadback, publication_readback_verdict,
   HealPublished, HealPublicationWriteRefused, HealPublicationUnverified, HealPublicationReceipt
 }
+
+import gunbc.heal_generation { HealHeadLineage, admit_heal_generation, HealGenerationAdmission, HealGenerationAdmitted, HealGenerationRefused }
+import gunbc.heal_round_start { observe_head_lineage_wet }
 
 // THE PROTECTED HALF OF HEAL PUBLICATION (gunbc#10958 Phase B). It runs from the DEFAULT BRANCH'S
 // workflow definition, on a runner no pull request's job has touched, with the default branch
@@ -115,7 +118,7 @@ fn public_heal_publication_subject() -> HealPublicationSubject {
 // ── Observation ─────────────────────────────────────────────────────────────────────────────
 
 // NOTHING TO PUBLISH IS ITS OWN ARM, NOT A REFUSAL AND NOT AN ADMISSION. gunbc.heal_candidate writes
-// a manifest on every run that concluded success, so a manifest carrying zero entries is the phase
+// a manifest on every run that concluded success, so one whose standing owes nothing is the phase
 // saying the tree was clean -- a fact it observed, and one this publisher may act on. A manifest that
 // is ABSENT after a successful heal is the opposite: the candidate was owed and did not arrive, and
 // that stays a refusal. Collapsing the two is what made a missed repair look like a quiet green.
@@ -205,7 +208,7 @@ fn observe_and_admit_wet(subject: HealPublicationSubject) -> PublisherRun
                   CandidateUndecodable { refusal } =>
                     PublisherRunRefused { cause: refusal_line(refusal: refusal) }
                   CandidateDecoded { candidate } =>
-                    if candidate_names_no_paths(c: candidate) {
+                    if candidate_owes_nothing(c: candidate) {
                       PublisherRunNothingToPublish
                     } else if !head_ref_is_addressable(head_ref: candidate.head_ref as String) {
                       PublisherRunRefused {
@@ -463,6 +466,7 @@ fn receipt_text(r: HealPublicationReceipt) -> String {
     " branch=", r.head_ref as String,
     " parent=", r.parent as String,
     " published_head=", r.published_head as String,
+    " standing=", r.standing,
     " tree=", r.tree,
     " paths=", join(r.paths, ","),
     "\n"
@@ -480,19 +484,16 @@ fn publish_admitted_wet(subject: HealPublicationSubject, publisher_token: Secret
   match write_blobs_wet(subject: subject, publisher_token: publisher_token, admitted: admitted, blobs: blobs) {
     BlobWritesRefused { refusal } => refused_exit(refusal: refusal)
     BlobsWritten =>
-      match github.GitDatabase.CreateTree(
-        auth_token: publisher_token, owner: owner, repo: repo,
-        base_tree: admitted.base_tree_sha, tree: map(admitted.entries, e => tree_entry_input(e: e))
-      ) {
-        RestRefused { refusal } => refused_exit(refusal: TreeWriteRefused { detail: rest_refusal_text(o: refusal) })
-        RestAnswered { answer: tree } =>
+      match write_publication_tree_wet(subject: subject, publisher_token: publisher_token, admitted: admitted) {
+        PublicationTreeRefused { refusal } => refused_exit(refusal: refusal)
+        PublicationTreeWritten { tree_sha } =>
           match github.GitDatabase.CreateCommit(
             auth_token: publisher_token, owner: owner, repo: repo,
-            message: admitted.message as String, tree: tree.created.sha, parents: [admitted.expected_head_sha as String]
+            message: admitted.message as String, tree: tree_sha, parents: [admitted.expected_head_sha as String]
           ) {
             RestRefused { refusal } => refused_exit(refusal: CommitWriteRefused { detail: rest_refusal_text(o: refusal) })
             RestAnswered { answer: commit } =>
-              if commit.commit.tree.sha != tree.created.sha
+              if commit.commit.tree.sha != tree_sha
                 || count(commit.commit.parents) != 1
                 || !any(commit.commit.parents, p => p.sha == (admitted.expected_head_sha as String)) {
                 refused_exit(refusal: CommitShapeDisagreed { detail: "the created commit does not name the created tree and exactly the expected head as parent" })
@@ -501,19 +502,19 @@ fn publish_admitted_wet(subject: HealPublicationSubject, publisher_token: Secret
                   auth_token: publisher_token, owner: owner, repo: repo,
                   ref: concat("heads/", admitted.head_ref as String), sha: commit.commit.sha
                 ) {
-                  RestAnswered { answer: _ } => readback_wet(subject: subject, publisher_token: publisher_token, pull_number: pull_number, admitted: admitted, created_commit: commit.commit.sha, created_tree: tree.created.sha)
+                  RestAnswered { answer: _ } => readback_wet(subject: subject, publisher_token: publisher_token, pull_number: pull_number, admitted: admitted, created_commit: commit.commit.sha, created_tree: tree_sha)
                   RestRefused { refusal } => match refusal {
                     RestStatusRefused { status, body } =>
                       if (status as Int) == 422 {
                         refused_exit(refusal: ReferenceNotFastForward { detail: rest_refusal_text(o: refusal) })
                       } else if (status as Int) >= 500 {
-                        readback_wet(subject: subject, publisher_token: publisher_token, pull_number: pull_number, admitted: admitted, created_commit: commit.commit.sha, created_tree: tree.created.sha)
+                        readback_wet(subject: subject, publisher_token: publisher_token, pull_number: pull_number, admitted: admitted, created_commit: commit.commit.sha, created_tree: tree_sha)
                       } else {
                         refused_exit(refusal: ReferenceWriteRefused { detail: rest_refusal_text(o: refusal) })
                       }
-                    RestTransportRefused { cause: _ } => readback_wet(subject: subject, publisher_token: publisher_token, pull_number: pull_number, admitted: admitted, created_commit: commit.commit.sha, created_tree: tree.created.sha)
+                    RestTransportRefused { cause: _ } => readback_wet(subject: subject, publisher_token: publisher_token, pull_number: pull_number, admitted: admitted, created_commit: commit.commit.sha, created_tree: tree_sha)
                     RestCredentialRefused { refusal: _ } => refused_exit(refusal: ReferenceWriteRefused { detail: rest_refusal_text(o: refusal) })
-                    RestBodyUndecodable { status: _, cause: _ } => readback_wet(subject: subject, publisher_token: publisher_token, pull_number: pull_number, admitted: admitted, created_commit: commit.commit.sha, created_tree: tree.created.sha)
+                    RestBodyUndecodable { status: _, cause: _ } => readback_wet(subject: subject, publisher_token: publisher_token, pull_number: pull_number, admitted: admitted, created_commit: commit.commit.sha, created_tree: tree_sha)
                   }
                 }
               }
@@ -778,6 +779,9 @@ fn heal_publication_publish_for(subject: HealPublicationSubject) -> ProcessExit
       match ensure_pull_request_open_wet(subject: subject, pull_number: pull_number, expected_head_ref: admitted.head_ref as String, expected_base_ref: admitted.base_ref as String) {
         PullRequestOpenCheckRefused { reason } => exit_failure(reason: reason)
         PullRequestOpenCheckPassed =>
+          match admit_generation_of_live_head_wet(subject: subject, admitted: admitted) {
+          HealGenerationRefused { cause } => exit_failure(reason: cause)
+          HealGenerationAdmitted =>
           match env_value(name: runner_temp_env_name) {
             Absent => exit_failure(reason: "HealPublisherKeyStageMissing: RUNNER_TEMP is unset, so the App key has nowhere owner-only to stage")
             Present { value: temp } =>
@@ -812,6 +816,7 @@ fn heal_publication_publish_for(subject: HealPublicationSubject) -> ProcessExit
                       }
                   }
               }
+          }
           }
       }
   }
@@ -859,6 +864,38 @@ fn classify_publish_pull_request(obs: PublishPullRequestState, pull_number: Int,
       } else {
         PullRequestOpenCheckPassed
       }
+  }
+}
+
+fn admit_generation_of_live_head_wet(subject: HealPublicationSubject, admitted: AdmittedHealPublication) -> HealGenerationAdmission {
+  let head = admitted.expected_head_sha as String
+  match env_value(name: github_token_env_name) {
+    Absent => HealGenerationRefused { cause: "HealPublishPreconditionUnmet: the publish step's own token is absent, so the head's generation cannot be read; refusing to publish" }
+    Present { value: job_token } =>
+      admit_heal_generation(
+        head: head,
+        lineage: observe_head_lineage_wet(token: job_token as Secret, owner: subject.repository.owner, repo: subject.repository.name, head: head),
+        generation: admitted.generation,
+        provenance: admitted.provenance
+      )
+  }
+}
+
+type PublicationTree
+  = PublicationTreeWritten { tree_sha: String }
+  | PublicationTreeRefused { refusal: PublicationWriteRefusal }
+
+fn write_publication_tree_wet(subject: HealPublicationSubject, publisher_token: Secret, admitted: AdmittedHealPublication) -> PublicationTree {
+  if count(admitted.entries) == 0 {
+    PublicationTreeWritten { tree_sha: admitted.base_tree_sha }
+  } else {
+    match github.GitDatabase.CreateTree(
+      auth_token: publisher_token, owner: subject.repository.owner, repo: subject.repository.name,
+      base_tree: admitted.base_tree_sha, tree: map(admitted.entries, e => tree_entry_input(e: e))
+    ) {
+      RestRefused { refusal } => PublicationTreeRefused { refusal: TreeWriteRefused { detail: rest_refusal_text(o: refusal) } }
+      RestAnswered { answer: tree } => PublicationTreeWritten { tree_sha: tree.created.sha }
+    }
   }
 }
 

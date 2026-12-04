@@ -1,0 +1,254 @@
+module gunbc.heal_generation
+
+import std.types { String, List, Int, Bool, CommitSha, NonEmptyStr }
+import std.optional { Present, Absent }
+import gunbc.auth.github_apps { gunbai_bot_declared }
+import gunbc.stage0_partition_rebuild_scope { regen_convergence_generation_bound }
+
+type HealGenerationProvenance {
+  source_head: CommitSha
+  base_mirror: CommitSha
+}
+
+type HealCandidateStanding
+  = HealFixedPointReached
+  | HealNoMirrorAffected
+  | HealGenerationUnconverged { generation: Int }
+
+type HealPublicationDecision
+  = PublishHealGeneration { generation: Int }
+  | PublishNothing
+
+fn heal_publication_decision(standing: HealCandidateStanding) -> HealPublicationDecision {
+  match standing {
+    HealFixedPointReached => PublishNothing
+    HealNoMirrorAffected => PublishNothing
+    HealGenerationUnconverged { generation } => PublishHealGeneration { generation: generation }
+  }
+}
+
+type HealRoundVerdict
+  = HealRoundReachedFixedPoint
+  | HealRoundInstalledGeneration
+  | HealRoundReproducedByBaseSeedOnly
+  | HealRoundAffectedNoMirror
+
+type HealRoundVerdictDecode
+  = HealRoundVerdictDecoded { verdict: HealRoundVerdict }
+  | HealRoundVerdictUnknown { wire: String }
+
+fn decode_heal_round_verdict(wire: String) -> HealRoundVerdictDecode {
+  match wire {
+    "fixed-point-reached" => HealRoundVerdictDecoded { verdict: HealRoundReachedFixedPoint }
+    "generation-installed" => HealRoundVerdictDecoded { verdict: HealRoundInstalledGeneration }
+    "reproduced-by-base-seed-only" => HealRoundVerdictDecoded { verdict: HealRoundReproducedByBaseSeedOnly }
+    "no-mirror-affected" => HealRoundVerdictDecoded { verdict: HealRoundAffectedNoMirror }
+    _ => HealRoundVerdictUnknown { wire: wire }
+  }
+}
+
+type HealCompletedRound {
+  prior_generation: Int
+  provenance: HealGenerationProvenance
+  verdict: HealRoundVerdict
+}
+
+type HealStandingDecision
+  = HealStandingDecided { standing: HealCandidateStanding }
+  | HealStandingRefused { cause: String }
+
+fn next_unconverged_generation(prior: Int) -> HealStandingDecision {
+  if prior + 1 > regen_convergence_generation_bound() {
+    HealStandingRefused { cause: join(["HealGenerationBoundExceeded: generation ", to_string(prior + 1), " is past the declared bound ", to_string(regen_convergence_generation_bound()), " counted across runs; nothing is published"], "") }
+  } else {
+    HealStandingDecided { standing: HealGenerationUnconverged { generation: prior + 1 } }
+  }
+}
+
+fn heal_candidate_standing(round: HealCompletedRound, changed_paths: Int) -> HealStandingDecision {
+  let prior_generation = round.prior_generation
+  match round.verdict {
+    HealRoundReachedFixedPoint =>
+      if changed_paths == 0 { HealStandingDecided { standing: HealFixedPointReached } } else { next_unconverged_generation(prior: prior_generation) }
+    HealRoundAffectedNoMirror =>
+      if changed_paths == 0 { HealStandingDecided { standing: HealNoMirrorAffected } } else { next_unconverged_generation(prior: prior_generation) }
+    HealRoundReproducedByBaseSeedOnly => next_unconverged_generation(prior: prior_generation)
+    HealRoundInstalledGeneration =>
+      if changed_paths == 0 {
+        HealStandingRefused { cause: "HealInstalledGenerationChangedNothing: the round reports an installed generation and no path differs from the checked-out head" }
+      } else {
+        next_unconverged_generation(prior: prior_generation)
+      }
+  }
+}
+
+data heal_standing_converged_wire: String = "converged"
+data heal_standing_no_mirror_affected_wire: String = "no-mirror-affected"
+data heal_standing_unconverged_wire: String = "unconverged"
+
+fn heal_standing_wire(standing: HealCandidateStanding) -> String {
+  match standing {
+    HealFixedPointReached => heal_standing_converged_wire
+    HealNoMirrorAffected => heal_standing_no_mirror_affected_wire
+    HealGenerationUnconverged { generation: _ } => heal_standing_unconverged_wire
+  }
+}
+
+fn heal_standing_line(standing: HealCandidateStanding) -> String {
+  match standing {
+    HealFixedPointReached => "converged: a seed built from the head's mirrors reproduces them; nothing is published"
+    HealNoMirrorAffected => "no mirror affected: the change reaches no committed mirror, so no generation ran and no fixed point was checked"
+    HealGenerationUnconverged { generation } => heal_generation_subject(generation: generation)
+  }
+}
+
+data heal_generation_trailer: String = "Heal-Generation"
+data heal_source_head_trailer: String = "Heal-Source-Head"
+data heal_base_mirror_trailer: String = "Heal-Base-Mirror"
+
+fn heal_reserved_trailers() -> List<String> {
+  [heal_generation_trailer, heal_source_head_trailer, heal_base_mirror_trailer]
+}
+
+fn heal_generation_trailers(generation: Int, provenance: HealGenerationProvenance) -> String {
+  join([
+    heal_generation_trailer, ": ", to_string(generation), "\n",
+    heal_source_head_trailer, ": ", provenance.source_head as String, "\n",
+    heal_base_mirror_trailer, ": ", provenance.base_mirror as String, "\n"
+  ], "")
+}
+
+fn trailer_values(message: String, key: String) -> List<String> {
+  let prefix = concat(key, ": ")
+  split(s: message, delimiter: "\n")
+    |> filter(line => starts_with(s: line, prefix: prefix))
+    |> map(line => substring(s: line, start: string_length(s: prefix), end: string_length(s: line)))
+}
+
+fn text_carries_reserved_trailer(text: String) -> Bool {
+  any(heal_reserved_trailers(), key => string_contains(s: text, pattern: concat(key, ":")))
+}
+
+type HealCommitObservation {
+  sha: String
+  author_login: String
+  author_type: String
+  committer_login: String
+  signature_verified: Bool
+  parents: List<String>
+  message: String
+}
+
+data heal_publisher_account_type: String = "Bot"
+data github_created_commit_committer: String = "web-flow"
+
+fn heal_publisher_login() -> String {
+  concat(gunbai_bot_declared.slug as String, "[bot]")
+}
+
+fn heal_commit_is_by_publisher(c: HealCommitObservation) -> Bool {
+  c.author_login == heal_publisher_login()
+    && c.author_type == heal_publisher_account_type
+    && c.committer_login == github_created_commit_committer
+    && c.signature_verified
+}
+
+type HealHeadLineage
+  = HeadStartsGenerations
+  | HeadCarriesGeneration { generation: Int, provenance: HealGenerationProvenance }
+  | HeadLineageRefused { cause: String }
+
+fn commit_subject(message: String) -> String {
+  match split(s: message, delimiter: "\n") |> first {
+    Present { value: line } => line
+    Absent => ""
+  }
+}
+
+data heal_generation_subject_prefix: String = "heal generation "
+
+fn heal_generation_subject(generation: Int) -> String {
+  join([heal_generation_subject_prefix, to_string(generation), " of an unconverged fixed point"], "")
+}
+
+fn message_claims_a_generation(message: String) -> Bool {
+  starts_with(s: message, prefix: heal_generation_subject_prefix) || text_carries_reserved_trailer(text: message)
+}
+
+fn heal_head_lineage(c: HealCommitObservation) -> HealHeadLineage {
+  if !heal_commit_is_by_publisher(c: c) || count(c.parents) != 1 || !message_claims_a_generation(message: c.message) {
+    HeadStartsGenerations
+  } else {
+    let generations = trailer_values(message: c.message, key: heal_generation_trailer)
+    let sources = trailer_values(message: c.message, key: heal_source_head_trailer)
+    let bases = trailer_values(message: c.message, key: heal_base_mirror_trailer)
+    let malformed = HeadLineageRefused { cause: join(["HealGenerationCommitMalformed: ", c.sha, " is a publisher commit whose subject and trailers do not name exactly one generation within the bound, one source head and one base mirror"], "") }
+    if count(generations) != 1 || count(sources) != 1 || count(bases) != 1 {
+      malformed
+    } else {
+      match parse_int(s: join(generations, "")) {
+        Absent => malformed
+        Present { value: generation } =>
+          if join(generations, "") != to_string(generation) || generation < 1 || generation > regen_convergence_generation_bound() || commit_subject(message: c.message) != heal_generation_subject(generation: generation) {
+            malformed
+          } else {
+            HeadCarriesGeneration {
+              generation: generation,
+              provenance: HealGenerationProvenance { source_head: join(sources, "") as CommitSha, base_mirror: join(bases, "") as CommitSha }
+            }
+          }
+      }
+    }
+  }
+}
+
+type HealRoundStart
+  = HealStartsFromBase { provenance: HealGenerationProvenance }
+  | HealResumesFromHead { generation: Int, provenance: HealGenerationProvenance }
+  | HealRoundStartRefused { cause: String }
+
+fn admit_heal_round_start(head: String, lineage: HealHeadLineage, source_head_observed: String, base_mirror_observed: String) -> HealRoundStart {
+  match lineage {
+    HeadLineageRefused { cause } => HealRoundStartRefused { cause: cause }
+    HeadStartsGenerations =>
+      HealStartsFromBase { provenance: HealGenerationProvenance { source_head: head as CommitSha, base_mirror: base_mirror_observed as CommitSha } }
+    HeadCarriesGeneration { generation, provenance } =>
+      if (provenance.source_head as String) != source_head_observed {
+        HealRoundStartRefused { cause: join(["HealResumeSourceHeadDisagreed: generation ", to_string(generation), " records source head ", provenance.source_head as String, ", and the commit that many steps behind the head is ", source_head_observed], "") }
+      } else if (provenance.base_mirror as String) != base_mirror_observed {
+        HealRoundStartRefused { cause: join(["HealResumeBaseMirrorDisagreed: generation ", to_string(generation), " records base mirror ", provenance.base_mirror as String, ", and the fork point is now ", base_mirror_observed], "") }
+      } else {
+        HealResumesFromHead { generation: generation, provenance: provenance }
+      }
+  }
+}
+
+type HealGenerationAdmission
+  = HealGenerationAdmitted
+  | HealGenerationRefused { cause: String }
+
+fn admit_heal_generation(head: String, lineage: HealHeadLineage, generation: Int, provenance: HealGenerationProvenance) -> HealGenerationAdmission {
+  match lineage {
+    HeadLineageRefused { cause } => HealGenerationRefused { cause: cause }
+    HeadStartsGenerations =>
+      if generation != 1 {
+        HealGenerationRefused { cause: concat("HealGenerationNotSuccessor: the head carries no generation and the candidate claims ", to_string(generation)) }
+      } else if (provenance.source_head as String) != head {
+        HealGenerationRefused { cause: join(["HealGenerationSourceHeadDisagreed: the head is ", head, ", the candidate claims ", provenance.source_head as String], "") }
+      } else {
+        HealGenerationAdmitted
+      }
+    HeadCarriesGeneration { generation: prior, provenance: recorded } =>
+      if generation != prior + 1 {
+        HealGenerationRefused { cause: join(["HealGenerationNotSuccessor: the head carries generation ", to_string(prior), " and the candidate claims ", to_string(generation)], "") }
+      } else if generation > regen_convergence_generation_bound() {
+        HealGenerationRefused { cause: concat("HealGenerationBoundExceeded: the candidate claims generation ", to_string(generation)) }
+      } else if (provenance.source_head as String) != (recorded.source_head as String) {
+        HealGenerationRefused { cause: join(["HealGenerationSourceHeadDisagreed: the head records ", recorded.source_head as String, ", the candidate claims ", provenance.source_head as String], "") }
+      } else if (provenance.base_mirror as String) != (recorded.base_mirror as String) {
+        HealGenerationRefused { cause: join(["HealGenerationBaseMirrorDisagreed: the head records ", recorded.base_mirror as String, ", the candidate claims ", provenance.base_mirror as String], "") }
+      } else {
+        HealGenerationAdmitted
+      }
+  }
+}

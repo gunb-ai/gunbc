@@ -47,7 +47,7 @@ import gunbc.heal_workflow {
   heal_job_holds_publication_credential, step_uses_action
 }
 import gunbc.heal_publication_boundary {
-  heal_repair_candidate_artifact_name, heal_repair_candidate_blob_file_prefix,
+  heal_repair_candidate_artifact_name, heal_repair_candidate_blob_file_prefix, heal_repair_candidate_publication_owed_file_name,
   phase_isolation, phases_are_isolated
 }
 import gunbc.heal_publication { heal_publication_candidate_directory_env, heal_publication_receipt_path }
@@ -187,11 +187,9 @@ fn heal_publisher_download_step() -> Step {
   }
 }
 
-// A CANDIDATE THAT NAMES PATHS HAS BLOBS BESIDE ITS MANIFEST, AND THAT IS WHAT THE CREDENTIALED
-// STEPS GATE ON. The manifest itself is written on EVERY successful heal run -- an empty entries list
-// is how a clean tree says so -- which is exactly why its presence cannot gate anything: it is there
-// either way. The blob files are written only for paths that actually drifted, so their presence is
-// the candidate's own statement that there is something to publish.
+// A CANDIDATE THAT OWES A PUBLICATION HAS ITS MARKER BESIDE ITS MANIFEST, and one that names paths has
+// blobs too; the credentialed steps gate on either. The manifest itself is written on EVERY successful
+// heal run, so its presence cannot gate anything.
 //
 // WHAT THIS BUYS IS NOT A SAVED MINUTE. Gating the mint means a token for the publisher identity, and
 // an installation token for the App, come into existence only on runs where a repair is owed. Every
@@ -202,7 +200,10 @@ fn heal_publisher_candidate_has_entries_expression() -> Expression {
   NotEquals {
     left: FunctionCall {
       function: HashFiles,
-      args: [StringLiteral { value: join([heal_publisher_candidate_directory, "/", heal_repair_candidate_blob_file_prefix as String, "*"], "") }]
+      args: [
+        StringLiteral { value: join([heal_publisher_candidate_directory, "/", heal_repair_candidate_blob_file_prefix as String, "*"], "") },
+        StringLiteral { value: join([heal_publisher_candidate_directory, "/", heal_repair_candidate_publication_owed_file_name as String], "") }
+      ]
     },
     right: StringLiteral { value: "" }
   }

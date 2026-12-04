@@ -1,0 +1,40 @@
+module gunbc.recurring_failure_mode.converged_verdict_was_the_base_seed_reproducing_the_mirrors
+
+import std.types { NonEmptyStr }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data converged_verdict_was_the_base_seed_reproducing_the_mirrors: RecurringFailureMode = RecurringFailureMode {
+  identity: "converged_verdict_was_the_base_seed_reproducing_the_mirrors" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundBelowTheLadder,
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: Mitigatable },
+      ceiling: StructurallyGuaranteed,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "the base-seed-only control and its positive executed by a required lane; and, for the ceiling, a fixed-point verdict that can only be built from two seed identities read by the producer, the one that emitted and the one the compared mirrors build",
+    },
+  },
+
+  receipts: [
+    "**heal's converged verdict was base-seed reproduction, not the head fixed point** (INVALID STATE: the round builds its first seed from the base commit's mirrors, that seed reproduces the mirrors the head commits, and the round reports a fixed point. No seed built from the head's mirrors ever emitted.)",
+
+    "MECHANISM. The convergence loop left on an empty drift. At generation 0 of a base-seeded round the emitting seed is the base's, so an empty drift says that the change is invisible to the base seed. The transaction receipt wrote fixed_point_verdict Reached because that was the only value its type had. A change to the emitter itself is the case where the two differ: the base seed still emits the old text.",
+
+    "SPECIMEN (heal run 46527166030, gunbc#17322): base seed from 2fb0832, generation 0 only, first_generation_equal=true, convergence_stages=0.",
+
+    "WHY IT LIVED: base-seeding is correct for its own reason (heal_round_one_bootstraps_from_the_mirror_the_change_must_repair), and every push heal made started another base-seeded run, so the first run's real later generations were followed by a run that could not check them and reported the stronger word.",
+
+    "RECOGNITION RULE: a fixed-point claim names two identities, the producer that emitted and the producer its output builds, and compares them. A claim that compares only the output with the committed bytes has checked reproduction by whichever producer happened to run.",
+
+    "REPAIR: gunbc.stage0_partition_rebuild_scope regen_fixed_point_reached takes both seed identities. A base-seeded match rebuilds the seed from the head's mirrors; a different seed is ReproducedByBaseSeedOnly, which gunbc.heal_generation seals as an unconverged generation, so the next run is seeded from the head's mirrors and checks them. Controls: test.claim.heal_generation_witness witness_a_base_seed_that_reproduces_the_mirrors_is_not_the_fixed_point and its positive witness_a_head_seed_that_reproduces_its_own_mirrors_is_the_fixed_point.",
+
+    "RUNG, stated at its evidence: the round itself refuses the word on every heal run, but no required lane executes the two controls, so a regression in the rule would not be refused by one. That is Mitigatable and not MechanicallyPreventable.",
+
+    "RESIDUE. A change that reaches no committed mirror is its own standing and never reads as converged. Oscillation longer than one run is bounded by the generation count only, because the states an earlier run saw are not carried.",
+  ],
+
+  evidence: [],
+}

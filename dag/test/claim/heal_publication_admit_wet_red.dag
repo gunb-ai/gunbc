@@ -40,6 +40,7 @@ import extdeps.git.object_store { GitObjectId, GitSha1ObjectId, GitTreeMode, Git
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import gunbc.heal_publication_boundary { CandidateEntry, HealRepairCandidate, TriggeringRunFacts }
+import gunbc.heal_generation { HealGenerationUnconverged, HealGenerationProvenance }
 import gunbc.heal_publication {
   observe_candidate_world_wet, HealPublicationSubject, public_heal_publication_subject,
   PublisherRun, PublisherRunAdmitted, PublisherRunNothingToPublish, PublisherRunRefused
@@ -68,6 +69,8 @@ fn driver_candidate() -> HealRepairCandidate {
     base_ref: driver_base_ref,
     producer_run_id: "0000000001",
     repair_declaration: "Ledger-Repaired: DESIGN.md\n",
+    standing: HealGenerationUnconverged { generation: 1 },
+    provenance: HealGenerationProvenance { source_head: driver_sealed_head_hex as CommitSha, base_mirror: driver_base_blob_hex as CommitSha },
     entries: [
       CandidateEntry {
         path: RepositoryPath { value: "DESIGN.md" },

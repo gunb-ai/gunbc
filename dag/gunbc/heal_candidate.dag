@@ -18,12 +18,16 @@ import extdeps.git { git_pathspec_literal }
 import extdeps.git.plumbing
 import extdeps.git.inspect
 import extdeps.shell
-import gunbc.heal_repair_declaration { heal_repair_declaration_artifact_path }
+import gunbc.actions_run_binding { actions_step_summary_append, ActionsStepSummaryAppended, ActionsStepSummaryNotWritten }
+import gunbc.heal_generation {
+  HealCandidateStanding, HealGenerationProvenance, HealCompletedRound, heal_candidate_standing, HealStandingDecided, HealStandingRefused,
+  heal_publication_decision, PublishHealGeneration, PublishNothing, heal_standing_line
+}
 import gunbc.heal_publication_boundary {
   CandidateEntry, HealRepairCandidate,
   encode_heal_repair_candidate, decode_heal_repair_candidate, CandidateDecoded, CandidateUndecodable,
   heal_publication_refusal_detail, heal_publication_refusal_token,
-  heal_repair_candidate_manifest_file_name, candidate_blob_file_name, candidate_file_path
+  heal_repair_candidate_manifest_file_name, heal_repair_candidate_publication_owed_file_name, candidate_blob_file_name, candidate_file_path
 }
 
 // THE UNCREDENTIALED HALF OF HEAL PUBLICATION (gunbc#10958 Phase A). It runs in the pull request's
@@ -350,32 +354,6 @@ fn prepare_candidate_directory() -> CandidateWrite {
   }
 }
 
-fn heal_candidate_declaration_wet() -> RequiredEnv {
-  let read = Filesystem.Read(path: heal_repair_declaration_artifact_path)
-  if !read.success {
-    RequiredEnvRefused { cause: join(["HealRepairDeclarationMissing: ", heal_repair_declaration_artifact_path, ": ", read.error], "") }
-  } else if trim(s: read.content) == "" {
-    RequiredEnvRefused { cause: concat("HealRepairDeclarationMissing: the declaration step wrote nothing to ", heal_repair_declaration_artifact_path) }
-  } else {
-    RequiredEnvFound { value: read.content as NonEmptyStr }
-  }
-}
-
-// THE ROSTER IS THE CALLER'S AND IS FILTERED HERE, so every repository's producer proposes only what
-// a publisher can accept (proposable_paths_of, above) whatever roster it brings.
-fn heal_candidate_produce_over(root: String, paths: List<String>) -> ProcessExit {
-  heal_candidate_produce_declaring(root: root, paths: paths, source: DeclarationFromLedgerStep)
-}
-
-// WHERE THE DECLARATION OF WHAT WAS REPAIRED COMES FROM. A ledger repair is declared by the step that
-// judged the ledgers (heal_candidate_declaration_wet); a repair with no ledger to judge -- the stage0
-// mirrors -- is declared by the paths that drifted, which the producer has just observed and so
-// cannot misreport. Both are mandatory for a candidate that names paths, and a candidate that
-// names none declares nothing.
-type DeclarationSource
-  = DeclarationFromLedgerStep
-  | DeclarationFromDriftedPaths { subject: String }
-
 fn drifted_paths_declaration(subject: String, drifted: List<DriftedEntry>) -> String {
   join([
     subject, ":\n",
@@ -384,39 +362,55 @@ fn drifted_paths_declaration(subject: String, drifted: List<DriftedEntry>) -> St
   ], "")
 }
 
-fn heal_candidate_produce_declaring(root: String, paths: List<String>, source: DeclarationSource) -> ProcessExit {
+fn repair_declaration(subject: String, drifted: List<DriftedEntry>) -> String {
+  if count(drifted) == 0 {
+    concat(subject, ": no path changed; the next run checks these mirrors with a seed built from them\n")
+  } else {
+    drifted_paths_declaration(subject: subject, drifted: drifted)
+  }
+}
+
+fn heal_candidate_produce(root: String, paths: List<String>, subject: String, round: HealCompletedRound) -> ProcessExit {
   match prepare_candidate_directory() {
     CandidateWriteRefused { cause } => exit_failure(reason: cause)
     CandidateWritten =>
       match observe_drift_population(root: root, paths: proposable_paths_of(paths: paths)) {
         DriftPopulationRefused { cause } => exit_failure(reason: cause)
         DriftPopulationObserved { drifted } =>
-          if count(drifted) == 0 {
-            heal_candidate_write_wet(root: root, drifted: drifted, declaration: "")
-          } else {
-            match source {
-              DeclarationFromDriftedPaths { subject } =>
-                heal_candidate_write_wet(root: root, drifted: drifted, declaration: drifted_paths_declaration(subject: subject, drifted: drifted))
-              DeclarationFromLedgerStep =>
-                match heal_candidate_declaration_wet() {
-                  RequiredEnvRefused { cause } => exit_failure(reason: cause)
-                  RequiredEnvFound { value: declaration } =>
-                    heal_candidate_write_wet(root: root, drifted: drifted, declaration: declaration as String)
+          match heal_candidate_standing(round: round, changed_paths: count(drifted)) {
+            HealStandingRefused { cause } => exit_failure(reason: cause)
+            HealStandingDecided { standing } =>
+              heal_candidate_write_wet(
+                root: root, drifted: drifted, standing: standing, provenance: round.provenance,
+                declaration: match heal_publication_decision(standing: standing) {
+                  PublishNothing => ""
+                  PublishHealGeneration { generation: _ } => repair_declaration(subject: subject, drifted: drifted)
                 }
-            }
+              )
           }
       }
   }
 }
 
-// THE DECLARATION IS READ ONLY WHEN THERE IS SOMETHING TO DECLARE, and this is not a convenience.
-// The declaration step writes what the repair repaired; on a clean tree it has nothing to write, so
-// demanding one here would make every clean run refuse -- which is what the first draft of the
-// always-write-a-manifest change did, and it would have failed every pull request rather than the
-// rare one. The declaration stays MANDATORY for a candidate that names paths: a commit that does not
-// say what it repaired is refused at admission by RepairDeclarationMissing, and an empty candidate
-// never reaches admission because gunbc.heal_publication takes the no-op arm first.
-fn heal_candidate_write_wet(root: String, drifted: List<DriftedEntry>, declaration: String) -> ProcessExit {
+fn write_publication_owed(standing: HealCandidateStanding) -> CandidateWrite {
+  match heal_publication_decision(standing: standing) {
+    PublishNothing => CandidateWritten
+    PublishHealGeneration { generation: _ } => {
+      let path = candidate_file_path(directory: heal_candidate_directory, file_name: heal_repair_candidate_publication_owed_file_name as String)
+      let w = Filesystem.Write(path: path, content: concat(heal_standing_line(standing: standing), "\n"))
+      if w.success { CandidateWritten } else { CandidateWriteRefused { cause: join(["HealCandidateBundleIncomplete: ", path, ": ", w.error], "") } }
+    }
+  }
+}
+
+fn report_standing(standing: HealCandidateStanding) -> ProcessExit {
+  match actions_step_summary_append(block: concat(heal_standing_line(standing: standing), "\n")) {
+    ActionsStepSummaryAppended { path: _ } => ExitSuccess
+    ActionsStepSummaryNotWritten { reason } => exit_failure(reason: concat("HealStandingUnreported: ", reason))
+  }
+}
+
+fn heal_candidate_write_wet(root: String, drifted: List<DriftedEntry>, standing: HealCandidateStanding, provenance: HealGenerationProvenance, declaration: String) -> ProcessExit {
   let head = git.Inspect.HeadCommitIn(repository_path: root)
   if !head.success {
     exit_failure(reason: "HealCandidateContextUnreadable: the checked-out head did not resolve")
@@ -447,6 +441,8 @@ fn heal_candidate_write_wet(root: String, drifted: List<DriftedEntry>, declarati
                                   base_ref: base_ref,
                                   producer_run_id: run_id,
                                   repair_declaration: declaration,
+                                  standing: standing,
+                                  provenance: provenance,
                                   entries: map(drifted, d => d.entry)
                                 }
                                 match write_candidate_blobs(drifted: drifted) {
@@ -454,7 +450,11 @@ fn heal_candidate_write_wet(root: String, drifted: List<DriftedEntry>, declarati
                                   CandidateWritten =>
                                     match write_candidate_manifest(candidate: candidate) {
                                       CandidateWriteRefused { cause } => exit_failure(reason: cause)
-                                      CandidateWritten => ExitSuccess
+                                      CandidateWritten =>
+                                        match write_publication_owed(standing: standing) {
+                                          CandidateWriteRefused { cause } => exit_failure(reason: cause)
+                                          CandidateWritten => report_standing(standing: standing)
+                                        }
                                     }
                                 }
                           }

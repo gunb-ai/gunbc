@@ -23,7 +23,10 @@ import gunbc.heal_publication_boundary {
   HealPublicationRefusal,
   PullRequestNotOpen,
   PublicationReadback, HealPublicationOutcome, HealPublished, HealPublicationWriteRefused, HealPublicationUnverified,
-  publication_readback_verdict, heal_publication_is_published
+  publication_readback_verdict, heal_publication_is_published, candidate_owes_nothing
+}
+import gunbc.heal_generation {
+  HealCandidateStanding, HealFixedPointReached, HealNoMirrorAffected, HealGenerationUnconverged, HealGenerationProvenance
 }
 import gunbc.heal_publication {
   classify_publish_pull_request, PublishPullRequestState,
@@ -58,6 +61,14 @@ fn good_entry() -> CandidateEntry {
 }
 
 fn candidate_with(entries: List<CandidateEntry>, declaration: String) -> HealRepairCandidate {
+  candidate_standing_at(standing: HealGenerationUnconverged { generation: 2 }, entries: entries, declaration: declaration)
+}
+
+fn round_provenance() -> HealGenerationProvenance {
+  HealGenerationProvenance { source_head: other_hex as CommitSha, base_mirror: created_commit_hex as CommitSha }
+}
+
+fn candidate_standing_at(standing: HealCandidateStanding, entries: List<CandidateEntry>, declaration: String) -> HealRepairCandidate {
   HealRepairCandidate {
     repository_full_name: "gunb-ai/gunbc",
     pull_number: 11493,
@@ -66,6 +77,8 @@ fn candidate_with(entries: List<CandidateEntry>, declaration: String) -> HealRep
     base_ref: "main",
     producer_run_id: "35246745255",
     repair_declaration: declaration,
+    standing: standing,
+    provenance: round_provenance(),
     entries: entries
   }
 }
@@ -184,6 +197,18 @@ test fn witness_an_encoded_candidate_decodes_to_itself() -> Bool {
         && (candidate.expected_head_sha as String) == head_hex
         && count(candidate.entries) == 1
         && candidate.repair_declaration == "Ledger-Repaired: DESIGN.md\n"
+        && candidate.standing == HealGenerationUnconverged { generation: 2 }
+        && (candidate.provenance.source_head as String) == other_hex
+        && (candidate.provenance.base_mirror as String) == created_commit_hex
+  }
+}
+
+test fn witness_a_converged_candidate_carrying_a_generation_refuses() -> Bool {
+  let text = encode_heal_repair_candidate(c: good_candidate())
+  let forged = replace(s: text, from: "\"unconverged\"", to: "\"converged\"")
+  match decode_heal_repair_candidate(text: forged) {
+    CandidateUndecodable { refusal } => forged != text && heal_publication_refusal_token(r: refusal) == "CandidateMemberMalformed"
+    CandidateDecoded { candidate: _ } => false
   }
 }
 
@@ -263,6 +288,8 @@ test fn witness_a_consistent_candidate_is_admitted() -> Bool {
       count(admitted.entries) == 1
         && (admitted.expected_head_sha as String) == head_hex
         && string_contains(s: admitted.message as String, pattern: "Heal-Candidate-Run: 35246745255")
+        && starts_with(s: admitted.message as String, prefix: "heal generation 2 of an unconverged fixed point\n")
+        && string_contains(s: admitted.message as String, pattern: "\nHeal-Generation: 2\n")
   }
 }
 
@@ -339,7 +366,7 @@ test fn witness_a_candidate_targeting_a_non_default_base_is_refused() -> Bool {
   let targeted = HealRepairCandidate {
     repository_full_name: c.repository_full_name, pull_number: c.pull_number, head_ref: c.head_ref,
     expected_head_sha: c.expected_head_sha, base_ref: "release", producer_run_id: c.producer_run_id,
-    repair_declaration: c.repair_declaration, entries: c.entries
+    repair_declaration: c.repair_declaration, standing: c.standing, provenance: c.provenance, entries: c.entries
   }
   admit_with(c: targeted, o: good_observations()) == "BaseRefNotTheDefaultBranch"
 }
@@ -355,7 +382,8 @@ test fn witness_a_branch_name_that_would_misaddress_a_rest_path_is_refused() -> 
   let run = good_run()
   let hashed = HealRepairCandidate {
     repository_full_name: "gunb-ai/gunbc", pull_number: 11493, head_ref: "lane#1", expected_head_sha: head_hex as CommitSha,
-    base_ref: "main", producer_run_id: "35246745255", repair_declaration: "Ledger-Repaired: DESIGN.md\n", entries: [good_entry()]
+    base_ref: "main", producer_run_id: "35246745255", repair_declaration: "Ledger-Repaired: DESIGN.md\n",
+    standing: HealGenerationUnconverged { generation: 2 }, provenance: round_provenance(), entries: [good_entry()]
   }
   admit_with(c: hashed, o: observations_with(
     run: TriggeringRunFacts { workflow_path: run.workflow_path, originating_event: run.originating_event, conclusion: run.conclusion, head_sha: run.head_sha, head_branch: "lane#1", head_repository_full_name: run.head_repository_full_name, repository_full_name: run.repository_full_name },
@@ -369,9 +397,29 @@ test fn witness_a_candidate_without_a_repair_declaration_is_refused() -> Bool {
   admit_with(c: candidate_with(entries: [good_entry()], declaration: "  \n"), o: good_observations()) == "RepairDeclarationMissing"
 }
 
-// NOTHING TO WRITE IS NOT A SUCCESSFUL PUBLICATION.
-test fn witness_an_empty_candidate_is_refused() -> Bool {
-  admit_with(c: candidate_with(entries: [], declaration: "Ledger-Repaired: DESIGN.md\n"), o: good_observations()) == "CandidateEntriesEmpty"
+test fn witness_a_generation_that_changes_no_path_is_published_and_labelled() -> Bool {
+  let empty = candidate_with(entries: [], declaration: "no path changed\n")
+  match admit_heal_publication(candidate: empty, observations: good_observations(), policy: main_policy()) {
+    HealPublicationRefused { refusal: _ } => false
+    HealPublicationAdmitted { admitted } =>
+      count(admitted.entries) == 0
+        && !candidate_owes_nothing(c: empty)
+        && starts_with(s: admitted.message as String, prefix: "heal generation 2 of an unconverged fixed point\n")
+  }
+}
+
+test fn witness_a_converged_candidate_publishes_nothing() -> Bool {
+  let clean = candidate_standing_at(standing: HealFixedPointReached, entries: [], declaration: "")
+  let naming = candidate_standing_at(standing: HealFixedPointReached, entries: [good_entry()], declaration: "Ledger-Repaired: DESIGN.md\n")
+  let unaffected = candidate_standing_at(standing: HealNoMirrorAffected, entries: [good_entry()], declaration: "Ledger-Repaired: DESIGN.md\n")
+  candidate_owes_nothing(c: clean)
+    && !candidate_owes_nothing(c: naming)
+    && admit_with(c: naming, o: good_observations()) == "CandidateStandingOwesNoPublication"
+    && admit_with(c: unaffected, o: good_observations()) == "CandidateStandingOwesNoPublication"
+}
+
+test fn witness_a_declaration_spelling_a_generation_trailer_is_refused() -> Bool {
+  admit_with(c: candidate_with(entries: [good_entry()], declaration: "Repaired\nHeal-Generation: 1\n"), o: good_observations()) == "RepairDeclarationNamesAGenerationTrailer"
 }
 
 test fn witness_a_duplicated_path_is_refused() -> Bool {

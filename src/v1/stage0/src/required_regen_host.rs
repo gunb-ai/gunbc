@@ -21,7 +21,7 @@
 use crate::v1_interpreter::bounded_shell_host_drain::{
     default_shell_stderr_capture_policy, drain_stream, StreamCapturePolicy,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::Write;
@@ -4331,6 +4331,8 @@ struct CargoBuildObservation {
 const REGEN_CONVERGENCE_SCHEMA: &str = "gunbc.regen_convergence_transaction.v1";
 const REGEN_CONVERGENCE_JOURNAL_REL: &str = "target/regen-convergence-journal";
 const REGEN_CONVERGENCE_RECEIPT_REL: &str = "target/regen-convergence-transaction.json";
+const HEAL_ROUND_START_REL: &str = "target/heal-round-start.json";
+const HEAL_ROUND_VERDICT_REL: &str = "target/heal-round-verdict.json";
 
 #[derive(Debug, Serialize, serde::Deserialize)]
 struct RegenConvergenceJournalEntry {
@@ -4510,6 +4512,7 @@ pub(crate) struct RegenRoundCostModel {
 /// refuses in the settle's realization audit, as it always did.
 const FN_GENERATION_BOUND: &str = "regen_convergence_generation_bound";
 const FN_BOUND_EXCEEDED: &str = "regen_convergence_bound_exceeded";
+const FN_FIXED_POINT_REACHED: &str = "regen_fixed_point_reached";
 const FN_STAGE_REBUILD_WHOLE_COMPILER: &str = "stage0_stage_rebuild_is_whole_compiler";
 const FN_ACTUATION_TODAY: &str = "stage0_partition_rebuild_is_actuatable_today";
 const FN_REBUILD_PACKAGES_TODAY: &str = "stage0_partition_rebuild_packages_today";
@@ -4532,6 +4535,7 @@ const FN_RENDER_RECEIPT: &str = "regen_round_cost_render";
 const ROUND_COST_DEMANDED: &[&str] = &[
     FN_GENERATION_BOUND,
     FN_BOUND_EXCEEDED,
+    FN_FIXED_POINT_REACHED,
     FN_STAGE_REBUILD_WHOLE_COMPILER,
     FN_ACTUATION_TODAY,
     FN_REBUILD_PACKAGES_TODAY,
@@ -4772,6 +4776,80 @@ enum RegenConvergenceBuildTerminalReceipt {
 #[derive(Debug, Serialize)]
 enum RegenConvergenceFixedPointReceipt {
     Reached,
+    GenerationInstalled,
+    ReproducedByBaseSeedOnly,
+}
+
+impl RegenConvergenceFixedPointReceipt {
+    fn heal_round_wire(&self) -> &'static str {
+        match self {
+            Self::Reached => "fixed-point-reached",
+            Self::GenerationInstalled => "generation-installed",
+            Self::ReproducedByBaseSeedOnly => "reproduced-by-base-seed-only",
+        }
+    }
+}
+
+const HEAL_ROUND_NO_MIRROR_AFFECTED_WIRE: &str = "no-mirror-affected";
+
+#[derive(Debug, Deserialize)]
+struct HealRoundStartReceipt {
+    head: String,
+    seed: String,
+    base_mirror: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HealRoundSeed {
+    BaseMirror,
+    Head,
+}
+
+fn admit_heal_round_seed(
+    receipt: &str,
+    head: &str,
+    fork_point: &str,
+) -> Result<HealRoundSeed, String> {
+    let start: HealRoundStartReceipt = serde_json::from_str(receipt)
+        .map_err(|e| format!("HealRoundStartUnreadable: {HEAL_ROUND_START_REL}: {e}"))?;
+    if start.head != head {
+        return Err(format!(
+            "HealRoundStartHeadDisagreed: admitted {}, checked out {head}",
+            start.head
+        ));
+    }
+    if start.base_mirror != fork_point {
+        return Err(format!(
+            "HealRoundStartBaseMirrorDisagreed: admitted {}, the fork point is {fork_point}",
+            start.base_mirror
+        ));
+    }
+    match start.seed.as_str() {
+        "base-mirror" => Ok(HealRoundSeed::BaseMirror),
+        "head" => Ok(HealRoundSeed::Head),
+        other => Err(format!("HealRoundStartSeedUnknown: {other}")),
+    }
+}
+
+fn write_heal_round_verdict(
+    workspace: &Path,
+    head: &str,
+    verdict: &str,
+    emitting_seed: &str,
+    seed_of_compared_mirrors: &str,
+) -> Result<(), String> {
+    let path = workspace.join(HEAL_ROUND_VERDICT_REL);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+    }
+    let receipt = serde_json::json!({
+        "head": head,
+        "verdict": verdict,
+        "emitting_seed": emitting_seed,
+        "seed_of_compared_mirrors": seed_of_compared_mirrors,
+    });
+    println!("regen-round-cost: heal round verdict={verdict}");
+    fs::write(&path, receipt.to_string()).map_err(|e| format!("write {}: {e}", path.display()))
 }
 
 #[derive(Debug, Serialize)]
@@ -5261,6 +5339,38 @@ fn regen_convergence_generation_bound(decider: &RegenRoundCostModel) -> Result<i
         ModelValue::Int(value) => Ok(value),
         other => Err(format!(
             "refusal: regen_convergence_generation_bound returned {} instead of Int",
+            other.type_label_public()
+        )),
+    }
+}
+
+fn regen_fixed_point_reached(
+    decider: &RegenRoundCostModel,
+    surface_drifted: bool,
+    emitting_seed: &str,
+    seed_of_compared_mirrors: &str,
+) -> Result<bool, String> {
+    match rebuild_scope_decision(
+        decider,
+        FN_FIXED_POINT_REACHED,
+        vec![
+            (
+                Some("surface_drifted".to_string()),
+                ModelValue::Bool(surface_drifted),
+            ),
+            (
+                Some("emitting_seed".to_string()),
+                crate::v1_interpreter::str_value(emitting_seed),
+            ),
+            (
+                Some("seed_of_compared_mirrors".to_string()),
+                crate::v1_interpreter::str_value(seed_of_compared_mirrors),
+            ),
+        ],
+    )? {
+        ModelValue::Bool(value) => Ok(value),
+        other => Err(format!(
+            "refusal: regen_fixed_point_reached returned {} instead of Bool",
             other.type_label_public()
         )),
     }
@@ -9918,6 +10028,22 @@ fn admit_stage_execution_from_model(
     }
 }
 
+fn record_applied_surfaces(
+    lineage: &mut BTreeMap<String, ConvergenceDisposition>,
+    stage: &RegenConvergenceStageReceipt,
+) {
+    for surface in &stage.surfaces {
+        if let Some(basename) = surface.projected_path.rsplit('/').next() {
+            lineage.insert(
+                basename.to_string(),
+                ConvergenceDisposition::Applied {
+                    installed_digest: surface.installed_digest.clone(),
+                },
+            );
+        }
+    }
+}
+
 /// `affected_scope` consumes the affected-set bound for this round: the selection is derived
 /// from the SAME edited population `--regen-affected-set` reports (the floor's own diff range),
 /// so the report and the round read one edit rather than two. `false` is the whole-population
@@ -9955,12 +10081,30 @@ pub fn run_regen_round_cost(
     // loaded first.
     let liveness_model = SupervisedSubjectModel::load(source_roots)?;
 
+    let one_generation = base_mirror;
+    let round_seed = if base_mirror {
+        let base = std::env::var(REGEN_ROUND_COST_BASE_MIRROR_ENV)
+            .map_err(|_| format!("--base-mirror requires {REGEN_ROUND_COST_BASE_MIRROR_ENV}"))?;
+        let path = workspace.join(HEAL_ROUND_START_REL);
+        let receipt = fs::read_to_string(&path)
+            .map_err(|e| format!("HealRoundStartMissing: {}: {e}", path.display()))?;
+        admit_heal_round_seed(
+            &receipt,
+            &git_head_sha(&workspace)?,
+            &fork_point_of_base(&workspace, base.trim())?,
+        )?
+    } else {
+        HealRoundSeed::Head
+    };
+    let seed_from_base = round_seed == HealRoundSeed::BaseMirror;
+    let resumes_generation = one_generation && !seed_from_base;
+
     // A SCOPED ROUND BOOTSTRAPS ONLY FROM A BASE THAT SPEAKS ITS PROTOCOL (side-chat review of #16236 at
     // e9a1516). Round 1 builds the seed from the base commit's crate and re-execs into it; that image
     // reads the scope this image decided (`carried_emission_scope`), which a base older than P2a cannot
     // do. A pull-request run's base is main and carries it, but a manual dispatch names any base, so
     // the owning image refuses here, before recovery, bootstrap or re-exec.
-    if base_mirror && handoff_in.is_none() {
+    if seed_from_base && handoff_in.is_none() {
         let base = std::env::var(REGEN_ROUND_COST_BASE_MIRROR_ENV)
             .map_err(|_| format!("--base-mirror requires {REGEN_ROUND_COST_BASE_MIRROR_ENV}"))?;
         let fork = fork_point_of_base(&workspace, base.trim())?;
@@ -9999,7 +10143,7 @@ pub fn run_regen_round_cost(
     // built. The child trusts the carried tree instead. `SourceChangedAcrossHandoff` is the guard
     // that makes trusting safe: it compares this image's observation against the one the parent
     // carried, so a child that found a different tree refuses rather than reporting on it.
-    if handoff_in.is_none() || !base_mirror {
+    if handoff_in.is_none() || !seed_from_base {
         // Recover an interrupted transaction before attempting to build or observe a new subject.
         // THE BASE-MIRROR CHILD SKIPS THIS DELIBERATELY (manager ruling 2026-10-29, #15339): its
         // parent journalled the head's bytes and then built the seed from the seeded tree, so a
@@ -10070,6 +10214,15 @@ pub fn run_regen_round_cost(
             }
             fs::write(&receipt_path, &rendered)
                 .map_err(|e| format!("write {}: {e}", receipt_path.display()))?;
+            if one_generation {
+                write_heal_round_verdict(
+                    &workspace,
+                    &git_head_sha(&workspace)?,
+                    HEAL_ROUND_NO_MIRROR_AFFECTED_WIRE,
+                    "",
+                    "",
+                )?;
+            }
             return Ok(RegenRoundCostOutcome {
                 rendered,
                 receipt_path,
@@ -10108,7 +10261,7 @@ pub fn run_regen_round_cost(
     // subject mismatch, so a second read at teardown time would turn any mid-round drift into a new
     // refusal instead of a rollback. One read, both ends.
     // That one read is `round_subject`, above: one producer per round, carried across the re-exec.
-    let base_bootstrap = if base_mirror && handoff_in.is_none() {
+    let base_bootstrap = if seed_from_base && handoff_in.is_none() {
         v1_rt::trace_mark("round.base_mirror_bootstrap.begin".to_string());
         // The ref is read HERE, from the environment, and passed as a value: a branch name is
         // pull-request-controlled text and the workflow admit gate refuses any argv word
@@ -10245,7 +10398,7 @@ pub fn run_regen_round_cost(
     // not survive the round. The child reaches here with the parent's journal still on disk (the
     // child restores nothing at startup, and only the end of a round deletes it), so one call
     // unwinds what the parent seeded.
-    let base_rewritten_mirrors: Vec<String> = if base_mirror {
+    let base_rewritten_mirrors: Vec<String> = if seed_from_base {
         v1_rt::trace_mark("round.base_snapshot_revert.begin".to_string());
         let revert = restore_round_journal(&workspace, round_subject.as_ref())?;
         let (rewritten, removed) = (revert.rewritten, revert.removed);
@@ -10340,7 +10493,8 @@ pub fn run_regen_round_cost(
 
     let generation_bound =
         regen_convergence_generation_bound(round_cost_decider(&mut round_cost, source_roots)?)?;
-    let mut partition_moved = false;
+    let mut partition_moved = resumes_generation;
+    let mut generation_installed = false;
     let mut round_records: Vec<String> = Vec::new();
     loop {
         if drifted.is_empty() {
@@ -10385,6 +10539,10 @@ pub fn run_regen_round_cost(
                         "boundary stage refused; checkpoint restored: {failure}"
                     ));
                 }
+            }
+            if one_generation {
+                generation_installed = true;
+                break;
             }
             generation_ordinal += 1;
             if let Err(failure) = admit_generation_begin(
@@ -10623,6 +10781,14 @@ pub fn run_regen_round_cost(
         };
         stage.deferred_surfaces = deferred;
         current_seed_digest = stage.output_seed_digest.clone();
+        if one_generation {
+            record_applied_surfaces(&mut transaction_lineage, &stage);
+            transaction_admitted = install_population;
+            drifted.clear();
+            stages.push(stage);
+            generation_installed = true;
+            break;
+        }
         stages.push(stage);
         generation_ordinal += 1;
         if let Err(failure) = admit_generation_begin(
@@ -10654,20 +10820,10 @@ pub fn run_regen_round_cost(
             Ok(next) => {
                 // APPLIED comes from the stage RECEIPT, never from the plan: a surface the loop
                 // dropped leaves no receipt row, so the lineage join can see the hole.
-                for surface in &stages
-                    .last()
-                    .expect("a stage receipt was just pushed")
-                    .surfaces
-                {
-                    if let Some(basename) = surface.projected_path.rsplit('/').next() {
-                        transaction_lineage.insert(
-                            basename.to_string(),
-                            ConvergenceDisposition::Applied {
-                                installed_digest: surface.installed_digest.clone(),
-                            },
-                        );
-                    }
-                }
+                record_applied_surfaces(
+                    &mut transaction_lineage,
+                    stages.last().expect("a stage receipt was just pushed"),
+                );
                 // SUPERSEDED is the honest name for a surface that entered the generation drifted
                 // and left it undrifted without being installed: a later candidate replaced the
                 // one that was pending, so its lineage ENDS -- it is not deferred, and calling it
@@ -10718,6 +10874,27 @@ pub fn run_regen_round_cost(
     .map_err(|failure| {
         format!("the admitted population did not survive to the terminal lineage: {failure}")
     })?;
+    let mut head_rebuild_crates = 0;
+    let seed_of_compared_mirrors = if seed_from_base && !generation_installed {
+        let rebuilt = seed_cargo_build(&workspace, "round.rebuild_from_head")?;
+        head_rebuild_crates = rebuilt.compiled_crates;
+        built_seed_digest()?
+    } else {
+        current_seed_digest.clone()
+    };
+    let fixed_point_verdict = if generation_installed {
+        RegenConvergenceFixedPointReceipt::GenerationInstalled
+    } else if regen_fixed_point_reached(
+        round_cost_decider(&mut round_cost, source_roots)?,
+        !drifted.is_empty(),
+        &current_seed_digest,
+        &seed_of_compared_mirrors,
+    )? {
+        RegenConvergenceFixedPointReceipt::Reached
+    } else {
+        RegenConvergenceFixedPointReceipt::ReproducedByBaseSeedOnly
+    };
+    let verdict_wire = fixed_point_verdict.heal_round_wire();
     let changed_paths = git_changed_stage0_paths(&workspace)?;
     let terminal_surface_digest = candidate_digest.clone();
     let ordered_stage_receipt_ids = stages
@@ -10741,7 +10918,7 @@ pub fn run_regen_round_cost(
         stages,
         terminal_seed_digest: current_seed_digest,
         terminal_surface_digest,
-        fixed_point_verdict: RegenConvergenceFixedPointReceipt::Reached,
+        fixed_point_verdict,
     };
     fs::write(
         workspace.join(REGEN_CONVERGENCE_RECEIPT_REL),
@@ -10755,11 +10932,12 @@ pub fn run_regen_round_cost(
             .map_err(|e| format!("remove completed convergence journal: {e}"))?;
     }
 
-    let rebuild_compiled_crates = transaction_receipt
-        .stages
-        .iter()
-        .map(|stage| stage.build_compiled_crates)
-        .sum();
+    let rebuild_compiled_crates = head_rebuild_crates
+        + transaction_receipt
+            .stages
+            .iter()
+            .map(|stage| stage.build_compiled_crates)
+            .sum::<u64>();
     // The receipt field is named in the model's vocabulary: a "mirror" is the basename the
     // partition rows and rosters key on. The stages carry projected PATHS, so project through
     // the single bridge -- feeding paths to the decision model rendered a spurious
@@ -10813,7 +10991,7 @@ pub fn run_regen_round_cost(
     let receipt_base_authority: Option<(String, usize, usize, usize)> =
         match base_bootstrap.as_ref() {
             Some(restored) => Some(base_mirror_receipt_authority(restored)),
-            None if base_mirror => Some(round_one_receipt_base_authority(
+            None if seed_from_base => Some(round_one_receipt_base_authority(
                 &workspace,
                 std::env::var(REGEN_ROUND_COST_BASE_MIRROR_ENV)
                     .ok()
@@ -10849,6 +11027,15 @@ pub fn run_regen_round_cost(
     }
     fs::write(&receipt_path, &rendered)
         .map_err(|e| format!("write {}: {e}", receipt_path.display()))?;
+    if one_generation {
+        write_heal_round_verdict(
+            &workspace,
+            &tree,
+            verdict_wire,
+            &executable_digest,
+            &seed_of_compared_mirrors,
+        )?;
+    }
     Ok(RegenRoundCostOutcome {
         rendered,
         receipt_path,

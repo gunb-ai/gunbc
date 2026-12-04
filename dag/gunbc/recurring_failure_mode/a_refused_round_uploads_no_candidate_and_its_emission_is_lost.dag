@@ -14,7 +14,7 @@ data a_refused_round_uploads_no_candidate_and_its_emission_is_lost: RecurringFai
       current: FoundOnRung { rung: Mitigatable },
       ceiling: MechanicallyPreventable,
       blocker: ClimbableButUnbuilt,
-      trigger_capability: "upload the round candidate as evidence under a distinct artifact name when the round refuses, while publishing only on convergence",
+      trigger_capability: "preserve the emission of a generation that refuses or is killed before it completes, as evidence the publisher never reads",
     },
   },
 
@@ -35,7 +35,9 @@ data a_refused_round_uploads_no_candidate_and_its_emission_is_lost: RecurringFai
 
     "CEILING, derived: MechanicallyPreventable. Whether a round refused and what it wrote are both facts the runner already holds at the instant of refusal; carrying the second fact out under a name the publisher never reads needs no new judgement, no new model, and no new capability anywhere else in the system. It is a property of the workflow, which is what makes the rung mechanical rather than structural.",
 
-    "NEXT TRIGGER, named as a capability: upload the round candidate as EVIDENCE under a distinct artifact name when the round refuses, while publishing only on convergence. The two transports must stay distinct -- an evidence artifact the publisher is willing to read would let a refused round publish, which is the failure this row exists to prevent, not to enable. This row records the class only: the job roster and the workflows are closed to growth without a ruling, so nothing in this change builds the trigger.",
+    "NEXT TRIGGER, named as a capability: preserve the emission of a generation that refuses or is killed before it completes, as EVIDENCE under a name the publisher never reads. The two transports must stay distinct -- an evidence artifact the publisher is willing to read would let a refused round publish, which is the failure this row exists to prevent, not to enable. This part is unbuilt.",
+
+    "PARTIAL CLIMB: COMPLETED GENERATIONS SURVIVE. The same loss had a second shape: one job ran several generations and sealed only at the end, so the 90-minute cap discarded a generation that had finished (gunbc#17323 run 46439771183, cancelled inside generation 1 after generation 0 and its stage were done). A CI round now completes one generation, seals it and uploads it; the next starts from the commit heal-publish makes of it, so the save precedes the work by order and no step has to run after a cancellation. The saved generation records its source head and base mirror and resumes only over both. A generation that is killed before its stage finishes still saves nothing: gunbc#17322 run 46403737964 was cancelled inside generation 0's stage, after its emission, and would still lose that emission.",
 
     "BOUNDED AGAINST NEIGHBOURS: [[roster_is_its_own_denominator]] is a denominator defect, where the enumeration IS the population so the instrument reading it cannot notice the population is short; here the population exists, is complete, and is destroyed before anyone can read it, which is a transport defect. [[a_v1_unit_test_red_on_main_runs_in_no_required_lane]] is a fact observed in no required lane: there the evidence persists and nobody runs the check, here the check runs, produces the evidence, and the evidence is deleted. [[a_check_and_its_subject_are_removed_in_one_edit]] is a control and its subject leaving together; here the control is not removed at all -- it is unreachable on exactly the path where it is needed.",
   ],
