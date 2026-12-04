@@ -13162,12 +13162,176 @@ fn try_resolved_declaration_realization(
         } => match eval_builtin(primitive_name, args, ctx) {
             Ok(Some(value)) => Some(Ok(value)),
             Err(error) => Some(Err(error)),
-            Ok(None) if projected_from.is_some() => None,
+            // The projected declaration serves as the realization only when it HAS one: a
+            // `ModeledProjection` (`std.algebra.length` and the rest) models the operation in
+            // source, so executing its body is the checker's own answer. A `HostRealizedSeam`
+            // (`fn X(..) { X(..) }`) has no such body — executing it re-enters the primitive that
+            // this host does not realize, which is the loop the Rust emitter refuses with
+            // `v1_rt::unrealized_host_seam`. Same rule as the call arm, one function:
+            // `primitive_call_disposition`.
+            Ok(None) if projected_from.is_some() => {
+                match primitive_call_disposition(
+                    false,
+                    true,
+                    declaration_is_host_seam(owner, &func_name),
+                ) {
+                    // Asked and declined: the host does not realize these arguments, and the
+                    // declaration models the operation, so its body runs.
+                    PrimitiveCallDisposition::RealizeFromHost
+                    | PrimitiveCallDisposition::ExecuteProjectedDeclaration => None,
+                    PrimitiveCallDisposition::RefuseLocated => Some(Err(InterpError::TypeError {
+                        msg: format!(
+                            "no host realization for {owner}.{func_name} ({primitive_name}): \
+                                 the projected declaration is a host seam whose body re-enters \
+                                 the primitive; give it a row in \
+                                 extdeps.languages.rust.emit rt_function_registry and a bridge \
+                                 here, or delete its consumers"
+                        ),
+                    })),
+                }
+            }
             Ok(None) => Some(Err(InterpError::TypeError {
                 msg: format!("no host realization for {owner}.{func_name} ({primitive_name})"),
             })),
         },
         _ => None,
+    }
+}
+
+/// The projection row says whether this declaration is a host seam (`fn X(..) { X(..) }`) rather
+/// than a model of the primitive. Read from the row, not from a name list: the fidelity is recorded
+/// once for the whole corpus, and `resolved_declaration_call_target` (`v1_compiler_infer_lookup.rs`)
+/// is the only other reader.
+fn declaration_is_host_seam(owner: &str, decl_name: &str) -> bool {
+    matches!(
+        crate::std_primitive_projection::primitive_projection_row_for_declaration(
+            crate::std_decl_ref::decl_ref(owner.to_string(), decl_name.to_string()),
+        )
+        .map(|row| (*row.fidelity.clone()).clone()),
+        Some(crate::std_primitive_projection::ProjectionFidelity::HostRealizedSeam)
+    )
+}
+
+/// What a recorded `RuntimePrimitiveCall` is allowed to run. The rule lives in this one function,
+/// and both places that realize a recorded primitive ask it -- the call arm in
+/// `eval_call_unshared` and the declaration-bound `try_resolved_declaration_realization` -- so the
+/// interpreter cannot hold two opinions about it.
+///
+/// The three inputs are read, never guessed: whether this host realizes the recorded primitive
+/// (asked of the same table the by-spelling entry used to enter by itself), whether the record names
+/// a declaration at all (`CallTargetIdentity::RuntimePrimitiveCall { projected_from }`, which the
+/// checker fills for every seam and every modeled projection at
+/// `resolved_declaration_call_target`), and whether that declaration is a host seam. Nothing here
+/// consults how the call was spelled, which is the point: a primitive with neither a realization nor
+/// a declaration able to serve REFUSES, located, exactly where the emitted build refuses
+/// (`v1_rt::unrealized_host_seam`, `call_target_is_unrealized_primitive`) rather than letting a name
+/// search supply a callable the checker never named.
+#[derive(Debug, PartialEq, Eq)]
+enum PrimitiveCallDisposition {
+    /// This host realizes the recorded primitive; run it.
+    RealizeFromHost,
+    /// A modeled projection runs its declaration's body, which is the checker's own model of the
+    /// operation (`std.algebra.length`, `std.algebra.empty_map`, ...).
+    ExecuteProjectedDeclaration,
+    /// Nothing can serve it: refuse, located.
+    RefuseLocated,
+}
+
+fn primitive_call_disposition(
+    host_realizes_recorded_primitive: bool,
+    record_names_a_declaration: bool,
+    that_declaration_is_a_host_seam: bool,
+) -> PrimitiveCallDisposition {
+    if host_realizes_recorded_primitive {
+        PrimitiveCallDisposition::RealizeFromHost
+    } else if record_names_a_declaration && !that_declaration_is_a_host_seam {
+        PrimitiveCallDisposition::ExecuteProjectedDeclaration
+    } else {
+        PrimitiveCallDisposition::RefuseLocated
+    }
+}
+
+#[cfg(test)]
+mod recorded_primitive_disposition_tests {
+    use super::{declaration_is_host_seam, primitive_call_disposition, PrimitiveCallDisposition};
+
+    // THE RED OF THIS PR: a seam call whose record lacks the declaration it was projected from
+    // REFUSES, located. It does not fall through to a name search. Before this PR the record left
+    // `projected_from` empty for every host seam (`resolved_declaration_call_target`,
+    // `v1_compiler_infer_lookup.rs`), and the interpreter's own by-name search supplied a callable
+    // the checker had never named -- 520 distinct call sites in the native seven, on heads
+    // `symbol_intern_lexeme`, `symbol_lexeme`, `list_push`, `text_of_chars`, `chars`. With the record
+    // repaired the refusal below is reachable only where a realization is genuinely missing, and this
+    // is the test that keeps it a refusal rather than a search.
+    #[test]
+    fn a_recorded_primitive_with_neither_realization_nor_declaration_refuses() {
+        assert_eq!(
+            primitive_call_disposition(false, false, false),
+            PrimitiveCallDisposition::RefuseLocated,
+            "a record that names no declaration and has no host realization fell through to a \
+             name search -- the second opinion this node retires is back"
+        );
+        assert_eq!(
+            primitive_call_disposition(false, true, true),
+            PrimitiveCallDisposition::RefuseLocated,
+            "a host seam (`fn X(..) { X(..) }`) has no body to serve: executing it re-enters the \
+             primitive this host does not realize, which is the loop the emitted build refuses \
+             with v1_rt::unrealized_host_seam"
+        );
+    }
+
+    #[test]
+    fn a_modeled_projection_serves_its_own_body() {
+        assert_eq!(
+            primitive_call_disposition(false, true, false),
+            PrimitiveCallDisposition::ExecuteProjectedDeclaration,
+            "`std.algebra.length` and the rest model the operation in source; running the model is \
+             the checker's own answer and must stay available when the host declines"
+        );
+    }
+
+    #[test]
+    fn the_host_realization_answers_before_any_declaration() {
+        assert_eq!(
+            primitive_call_disposition(true, false, true),
+            PrimitiveCallDisposition::RealizeFromHost,
+            "the recorded primitive's own realization is the first answer, whatever the projection \
+             row says about a declaration the record also names"
+        );
+    }
+
+    #[test]
+    fn the_seam_question_is_read_from_the_projection_row_and_not_from_a_name_list() {
+        // The five heads whose sites this PR moves from the deleted name search to the record, and
+        // the two modeled projections that must keep their body path.
+        for (module, decl) in [
+            ("v2.std.node", "symbol_intern_lexeme"),
+            ("v2.std.node", "symbol_lexeme"),
+            ("std.algebra", "list_push"),
+            ("std.host_text", "text_of_chars"),
+            ("std.host_text", "chars"),
+        ] {
+            assert!(
+                declaration_is_host_seam(module, decl),
+                "{module}.{decl} is `fn {decl}(..) {{ {decl}(..) }}` and carries a \
+                 HostRealizedSeam projection row; the rule stopped reading the row"
+            );
+        }
+        for (module, decl) in [
+            ("std.algebra", "length"),
+            ("std.algebra", "fold_list"),
+            ("std.algebra", "list_append"),
+        ] {
+            assert!(
+                !declaration_is_host_seam(module, decl),
+                "{module}.{decl} models its operation in source; calling it a seam would refuse \
+                 calls that have a perfectly good body to run"
+            );
+        }
+        assert!(
+            !declaration_is_host_seam("v2.absent.module", "absent_declaration"),
+            "a declaration with no projection row is not a seam"
+        );
     }
 }
 
@@ -13303,59 +13467,89 @@ fn eval_call_unshared(
             }
         };
 
-    // THE TIERS DELETED HERE, each with what the pre-deletion ledger says it served (the native seven
-    // over 2048 distinct call sites, the wider sample over 3402):
+    // THE NAME SEARCH DELETED HERE, each with the population the pre-deletion ledger measured it
+    // serving -- the native seven over 43,402 distinct call sites and the 27-module claim sample over
+    // 3,402, both taken with the census feature on from the artifact at sha256 e9743042b872c1e9…,
+    // each run cited on the PR.
     //
-    //   * `ctx.indexes.site_resolved_fn(...)` — the site-relative reading, from where the call was
-    //     authored and what its file imported. Every site it answered in both populations was the
-    //     declaration the checker had recorded for that same occurrence, so the record covers its
-    //     whole population. A site the record does NOT answer is a site whose target the checker did
-    //     not set, and guessing one from the file's imports is the second opinion this node retires.
     //   * `eval_builtin(&func_name, ...)` — the generated `lookup_eval_builtin_inner` table entered
-    //     BY THE HEAD'S SPELLING. The arms themselves stay: the record's `RuntimePrimitiveCall` arm
-    //     below dispatches them by the RECORDED primitive name, so the table is reachable through the
-    //     checker and not through how the call happened to be written. (Its 63 measured sites were all
-    //     recorded `RuntimePrimitiveCall`, which is what makes that swap the same answer.)
+    //     BY THE HEAD'S SPELLING. The arms stay; the record's primitive arm below enters them by the
+    //     RECORDED primitive name. Its measured population (12 sites in the seven — `concat`,
+    //     `atom_identity_hash` — and 63 in the sample — `to_string`, `char_at`, `string_contains`,
+    //     `parse_int`, ...) was recorded `RuntimePrimitiveCall` at every one of those sites, which is
+    //     what makes the swap the same answer rather than a new one.
     //   * `ctx.lookup_fn_from(&func_name, site_file)`, whose second rung is the bare-name `fn_nodes`
     //     slot — one map into which every module's declarations are written, the winner for a shared
-    //     spelling first-/last-write-wins by module order. Its measured population was two call sites,
-    //     and the checker had recorded for both the very declaration the slot happened to hold, so the
-    //     record serves them and the slot goes.
+    //     spelling first-/last-write-wins by module order. Its measured population was two sites, and
+    //     the checker had recorded for both the very declaration the slot happened to hold.
+    //   * `ctx.indexes.site_resolved_fn(...)` — the site-relative reading: from where the call was
+    //     authored, and what that file imported. It answered 43,148 of the seven's sites and 2,953 of
+    //     the sample's, and everywhere but one population it handed back the declaration the checker
+    //     had ALREADY recorded for that same occurrence. That exception is 520 sites — heads
+    //     `symbol_intern_lexeme`, `symbol_lexeme`, `list_push`, `text_of_chars`, `chars`, every one a
+    //     host seam (`fn X(..) { X(..) }` at v2.std.node, std.algebra, std.host_text) — recorded
+    //     `RuntimePrimitiveCall` with NO declaration in the record, where this tier supplied a
+    //     callable the record had not named. That is the deficit this node exists to remove, so it is
+    //     closed where the record is made: `resolved_declaration_call_target`
+    //     (`v1_compiler_infer_lookup.rs`) now records the seam declaration as the projection's
+    //     `projected_from` for every seam, the same rule `std.algebra.length` has always carried. With
+    //     the record complete the arm below serves those sites, and the tier goes.
     //
-    // A call neither authority answers, and no lexical binder answers, REFUSES. It does not fall
-    // through to a spelling.
-    // WHAT A PROJECTED PRIMITIVE FALLS BACK TO when this host has no realization for it: the
-    // declaration the record says the operation is projected from. The pre-deletion ledger shows the
-    // site-relative tier answering 900 distinct native-seven call sites on exactly this path —
-    // `length`, `empty_map`, ... recorded `runtime_primitive(length projected_from
-    // std.algebra.length)` and executed as `std.algebra.length` — reached by spelling. The record
-    // names that declaration directly, so the fallback is the checker's answer and not a second
-    // search: where the realization exists it runs, and where it does not the projected declaration
-    // runs, and neither path consults a spelling.
+    // A call the record does not answer, and no lexical binder answers, REFUSES as unbound. It never
+    // falls through to a spelling.
+    //
+    // WHAT A RECORDED PRIMITIVE THIS HOST CANNOT REALIZE RUNS INSTEAD: the declaration the record
+    // names, when that declaration MODELS the operation — `length`, `empty_map`, ..., 900 sites in the
+    // seven, which pre-deletion the site-relative tier answered by spelling and executed as
+    // `std.algebra.length`. When the declaration is a HOST SEAM there is no body to serve, and the
+    // call refuses, located — the answer the emitted build already gives for the same record
+    // (`v1_rt::unrealized_host_seam`). One rule, `primitive_call_disposition`.
     let mut projected_declaration: Option<Rc<Node>> = None;
     if lexically_bound_fn.is_none() {
-        if let Some((primitive_name, projected)) = &recorded.primitive {
+        if let Some((primitive_name, _)) = &recorded.primitive {
             // THE RECORD'S PRIMITIVE ARM: the realization the by-spelling entry reached, entered by
-            // the name the checker wrote on this occurrence. A projected primitive with no host
-            // realization falls through to the refusal below, as the pointer-keyed rung at the top of
-            // this function does.
+            // the name the checker wrote on this occurrence — never by how the call was spelled.
             match eval_builtin(primitive_name, &args, ctx)? {
                 Some(value) => return Ok(value),
-                None if *projected => {
-                    projected_declaration = recorded.projected_declaration.clone();
-                }
                 None => {
-                    let owner = ctx
-                        .indexes
-                        .file_module_paths
-                        .get(node.span.file.as_str())
-                        .map(|owner| &**owner)
-                        .unwrap_or(node.span.file.as_str());
-                    return Err(InterpError::TypeError {
-                        msg: format!(
-                            "no host realization for {owner}.{func_name} ({primitive_name})"
-                        ),
-                    });
+                    let declared = recorded.projected_declaration.as_ref();
+                    let (declared_owner, declared_name) = declared
+                        .map(|decl| {
+                            (
+                                ctx.indexes
+                                    .file_module_paths
+                                    .get(decl.span.file.as_str())
+                                    .map(|owner| &**owner)
+                                    .unwrap_or(decl.span.file.as_str()),
+                                &*decl.name,
+                            )
+                        })
+                        .unwrap_or((node.span.file.as_str(), func_name.as_str()));
+                    match primitive_call_disposition(
+                        // Asked and declined: this host does not realize the recorded primitive for
+                        // these arguments.
+                        false,
+                        declared.is_some(),
+                        declaration_is_host_seam(declared_owner, declared_name),
+                    ) {
+                        PrimitiveCallDisposition::RealizeFromHost => {}
+                        PrimitiveCallDisposition::ExecuteProjectedDeclaration => {
+                            projected_declaration = recorded.projected_declaration.clone();
+                        }
+                        PrimitiveCallDisposition::RefuseLocated => {
+                            let owner = ctx
+                                .indexes
+                                .file_module_paths
+                                .get(node.span.file.as_str())
+                                .map(|owner| &**owner)
+                                .unwrap_or(node.span.file.as_str());
+                            return Err(InterpError::TypeError {
+                                msg: format!(
+                                    "no host realization for {owner}.{func_name} ({primitive_name})"
+                                ),
+                            });
+                        }
+                    }
                 }
             }
         }

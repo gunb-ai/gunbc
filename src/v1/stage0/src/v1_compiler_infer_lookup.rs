@@ -216,16 +216,27 @@ pub fn resolved_declaration_call_target(
         ),
     ) {
         Some(row) => match (*row.fidelity.clone()).clone() {
-            ProjectionFidelity::HostRealizedSeam => {
-                Rc::new(CallTargetIdentity::RuntimePrimitiveCall {
-                    primitive_name:
-                        crate::std_primitive_projection::primitive_identity_runtime_name(
-                            row.primitive.clone(),
-                        ),
-                    projected_from: std::option::Option::None,
-                })
-            }
-            ProjectionFidelity::ModeledProjection => {
+            // A CALL TO A PROJECTED DECLARATION IS A CALL TO THE PRIMITIVE, and it carries the
+            // declaration it was projected from -- one rule over both fidelity classes, no per-name
+            // list. `std.algebra.length` (ModeledProjection) has always carried it; a host seam
+            // (`fn X(..) { X(..) }` at v2.std.node, std.algebra, std.host_text: symbol_intern_lexeme,
+            // chars, text_of_chars, ...) is the same shape with a host realization in place of a
+            // model, so it carries the seam declaration too.
+            //
+            // WHY THE RECORD MUST NAME IT: this record is the only call binding the two realizations
+            // share. The Rust emitter reads `projected_from` for exactly this (`call_target_projected_declaration`,
+            // v1_compiler_emit_rust.rs) and emits the declaration when the primitive has no
+            // `rt_function_registry` row; the interpreter realizes the primitive from its host table
+            // and otherwise executes this declaration (v1_interpreter.rs, the record's primitive arm).
+            // Left `None`, a seam call had nothing in the record to bind, and the interpreter's own
+            // by-name search supplied a callable the checker never named -- the per-realization
+            // divergence this retires (gunbc.recurring_failure_mode
+            // .an_unimported_bare_name_binds_differently_per_realization). A primitive with neither a
+            // host realization nor a projected declaration REFUSES, located, in both realizations:
+            // the interpreter says so, the emitter writes `v1_rt::unrealized_host_seam`.
+            // The fidelity itself stays where it is recorded -- the projection row -- which is what
+            // `declared_candidate_rivals_the_builtin` and the projection census read.
+            ProjectionFidelity::HostRealizedSeam | ProjectionFidelity::ModeledProjection => {
                 Rc::new(CallTargetIdentity::RuntimePrimitiveCall {
                     primitive_name:
                         crate::std_primitive_projection::primitive_identity_runtime_name(
