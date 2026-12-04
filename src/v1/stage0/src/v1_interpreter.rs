@@ -367,6 +367,55 @@ fn recorded_call_semantics(node: &Rc<Node>) -> Option<Rc<crate::v1_std_core::Cal
     }
 }
 
+/// WHETHER `eval_call` ANSWERS A CALL FROM THE CHECKER'S RECORD BEFORE ITS OWN NAME SEARCH.
+///
+/// Default ON. `GUNBC_EVAL_RECORDED_TARGET=0` puts one artifact back on the ladder-only answer,
+/// which is how a claim's verdict is compared across the switch: the handback's "the claims are
+/// unchanged" is a statement about two runs of ONE binary, not of two binaries that differ in
+/// more than the switch. It has no life after the tiers below the record are deleted — a gate on
+/// the only path left measures nothing.
+fn eval_uses_recorded_call_target() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::var("GUNBC_EVAL_RECORDED_TARGET")
+            .map(|raw| raw.trim() != "0")
+            .unwrap_or(true)
+    })
+}
+
+/// WHAT THE CHECKER RESOLVED THIS OCCURRENCE TO, as the declaration to execute.
+///
+/// `SourceDeclarationCall{owner_module_path, decl_name}` selects the QUALIFIED slot — every
+/// authored top-level declaration is written into `fn_nodes` under its `module.name` key beside
+/// its bare one — so the pair picks a BODY and no spelling picks a winner. That is the whole
+/// difference from the tier this read is placed ahead of.
+///
+/// The record's other arms name no declaration for this read, and each is named apart in the
+/// ledger rather than folded into "no record": `LocallyBoundCall` is a lexical binding, which the
+/// binding tier above answers and must keep answering first (the nearest-first law at
+/// `v2.test.claim.local_binding_shadow`, whose 3x2 grid is what the two-variant gate there
+/// measures); `RuntimePrimitiveCall` names a runtime operation, whose by-spelling intercept is a
+/// later node's subject; `CallableTargetUndetermined` is the checker saying it could not set the
+/// target. A pair that has left the prepared closure is `None` too, and STAYS `None`: the checker
+/// resolved it in a scope this run does not carry, and answering that from a spelling is the
+/// defect this node retires, not a second opinion to try.
+fn recorded_call_declaration(ctx: &InterpContext, node: &Rc<Node>) -> Option<Rc<Node>> {
+    let semantics = recorded_call_semantics(node)?;
+    let target = semantics.target.as_ref()?.clone();
+    match target.as_ref() {
+        CallTargetIdentity::SourceDeclarationCall {
+            owner_module_path,
+            decl_name,
+        } => ctx
+            .indexes
+            .recorded_target_fn(owner_module_path, decl_name)
+            .cloned(),
+        CallTargetIdentity::RuntimePrimitiveCall { .. }
+        | CallTargetIdentity::LocallyBoundCall { .. }
+        | CallTargetIdentity::CallableTargetUndetermined => None,
+    }
+}
+
 #[cfg(any(test, feature = "interp_test_witness"))]
 fn call_tier_trace_path() -> Option<&'static str> {
     static PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
@@ -7610,6 +7659,26 @@ impl PreparedScopeIndexes {
         None
     }
 
+    /// THE CHECKER'S PAIR, READ OUT OF THE QUALIFIED SLOT.
+    ///
+    /// `module_scope_fragment` writes every authored top-level declaration into `fn_entries` twice
+    /// — once bare, once under its `module.name` — so a recorded (declaring module, authored name)
+    /// selects a body here without a spelling picking a winner between two modules. This is the
+    /// read `eval_call`'s recorded tier uses; the bare slot below it is what load order chooses,
+    /// and `ambiguous_bare_function_names` is the census of names where the two can disagree.
+    ///
+    /// Deliberately NOT `site_resolved_fn`: that answers from where a reference was AUTHORED and
+    /// what its file imported, which is the right question for an unresolved name and the wrong one
+    /// for a name the checker already answered.
+    pub(crate) fn recorded_target_fn(
+        &self,
+        owner_module_path: &str,
+        decl_name: &str,
+    ) -> Option<&Rc<Node>> {
+        self.fn_nodes
+            .get(&format!("{owner_module_path}.{decl_name}"))
+    }
+
     /// THE THIRD TIER: is this bare read a VARIANT ARM the site can already see?
     ///
     /// The two `fn_nodes` tiers above answer only about TOP-LEVEL declarations, because
@@ -13064,6 +13133,30 @@ fn eval_call_unshared(
         record_call_tier(ctx, node, &func_name, tier, &answer);
     }
 
+    // THE CHECKER'S RECORD, READ AHEAD OF EVERY TIER THAT RESOLVES A NAME. The occurrence carries
+    // the pair the checker resolved FOR THIS SITE — the node is the key, its `occurrence_identity`
+    // says so — and the Rust emitter already executes from it. Reading it here is what makes the
+    // tiers below it unreachable for a call the checker answered, which is the population the
+    // ledger has to show is served before any of them is deleted.
+    //
+    // The ladder is NOT deleted by this read, in this first slice: a site whose record is silent
+    // (no semantics at all, a target-less `Lookup`, `LocallyBoundCall`, a runtime primitive, or a
+    // pair that left the closure) still falls through, and the ledger line for such a site is the
+    // evidence about what the remaining tiers owe.
+    let recorded_fn = eval_uses_recorded_call_target()
+        .then(|| recorded_call_declaration(ctx, node))
+        .flatten();
+    #[cfg(any(test, feature = "interp_test_witness"))]
+    if let Some(declaration) = &recorded_fn {
+        record_call_tier(
+            ctx,
+            node,
+            &func_name,
+            "served_recorded_target",
+            &census_answer_identity(ctx, declaration),
+        );
+    }
+
     let arg_nodes = &node.children;
 
     let args: Vec<(Option<String>, Value)> = arg_nodes
@@ -13092,20 +13185,28 @@ fn eval_call_unshared(
     //
     // `ctx.lookup_fn` (module-level declarations) stays BELOW the builtins: this widens the
     // lexical tier only.
-    // A KEYED call executes the declaration its demand key names (see the demand share).
-    let lexically_bound_fn: Option<Rc<Node>> = if let Some(declaration) = keyed_declaration {
-        Some(declaration.clone())
-    } else {
-        match env.lookup(ctx.sym(&func_name)) {
-            Some(closure @ Value::Closure { .. }) => {
-                let closure = closure.clone();
-                let arg_vals: Vec<Value> = args.iter().map(|(_, v)| v.clone()).collect();
-                return apply_closure(&closure, &arg_vals, env, ctx);
+    // A KEYED call executes the declaration its demand key names (see the demand share), and a
+    // RECORDED call executes the declaration the checker named for its occurrence — the same rung,
+    // because the share's key is derived from that record. Both sit above the lexical binding for
+    // one reason each: the share because it has already paid for that declaration, the record
+    // because the checker resolved this occurrence and the binding tier below is the name search
+    // this read retires. A site whose head is a local callable carries `LocallyBoundCall`, which
+    // the read above answers with `None`, so the shadowing law holds by the record's own arm and
+    // not by an exception made here.
+    let lexically_bound_fn: Option<Rc<Node>> =
+        if let Some(declaration) = keyed_declaration.or(recorded_fn.as_ref()) {
+            Some(declaration.clone())
+        } else {
+            match env.lookup(ctx.sym(&func_name)) {
+                Some(closure @ Value::Closure { .. }) => {
+                    let closure = closure.clone();
+                    let arg_vals: Vec<Value> = args.iter().map(|(_, v)| v.clone()).collect();
+                    return apply_closure(&closure, &arg_vals, env, ctx);
+                }
+                Some(Value::Fn { node: bound_fn }) => Some(bound_fn.clone()),
+                _ => None,
             }
-            Some(Value::Fn { node: bound_fn }) => Some(bound_fn.clone()),
-            _ => None,
-        }
-    };
+        };
     let declared_fn = lexically_bound_fn.or_else(|| {
         ctx.indexes
             .site_resolved_fn(node.span.file.as_str(), &func_name)

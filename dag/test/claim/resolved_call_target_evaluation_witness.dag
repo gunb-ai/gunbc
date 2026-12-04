@@ -1,0 +1,65 @@
+module test.claim.resolved_call_target_evaluation_witness
+
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import test.fixture.resolved_call_target_home {
+  authority_answers_at_its_own_site,
+  qualified_authority_site,
+  resolved_target_homonym,
+}
+import test.fixture.resolved_call_target_rival { rival_is_in_the_closure }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// THE INTERPRETER EVALUATES THE TARGET THE CHECKER RESOLVED.
+//
+// One .dag call has two answerers. The checker answers it once, at the occurrence, and records the
+// pair (declaring module, authored name) on the call node as a `CallTargetIdentity` — that record
+// is what the Rust emitter consumes. `eval_call` answered the SAME head a second time from
+// spellings, through its own ladder: lexical binding, the site-relative declaration, the native
+// intercept by spelling, the generated `lookup_eval_builtin_inner` table by spelling, then the
+// bare `fn_nodes` slot whose winner is whoever the module walk reached first. Two authorities, one
+// question, and the second one never saw the first: gunbc.recurring_failure_mode
+// .an_unimported_bare_name_binds_differently_per_realization.
+//
+// WHAT THESE CLAIMS HOLD, precisely: every call below executes the declaration its OWN module
+// declares or its own file imports, and nothing reaches a body through the ambient slot. They are
+// read against a ledger — `GUNBC_CALL_TARGET_TRACE`, taken by `census_call_tier` in
+// `v1_interpreter.rs` — that prints, for each call site, the tier that answered it beside what the
+// checker recorded. The ledger is the evidence that the tiers are empty where these claims are
+// green; these claims are the evidence that the ledger is read by something. Neither is a proxy
+// for the other, and neither is a substitute for the RED below.
+//
+// THE SUBJECT IS THE BODY THAT RAN, not the name that resolved: a claim that only asserts a call
+// returns would pass with either homonym. Hence the sentinels in the fixture pair, and hence the
+// fixtures being fixture-owned (`v2.test.claim.local_binding_shadow`'s construction), so an
+// unrelated rename elsewhere in the corpus cannot move these numbers.
+
+// THE PREMISE, NOT AN ASSUMPTION: the rival module is in the prepared closure, which is what puts
+// the OTHER body of the shared spelling into `fn_nodes`. Read this claim first when one below
+// moves; a red here means the fixture is unwired and nothing else in this file can be interpreted.
+test fn rival_is_in_the_closure() -> Bool {
+  rival_is_in_the_closure()
+}
+
+// CONTROL, AT THE AUTHORITY'S OWN SITE. The site-relative tier and the checker's record agree here
+// by construction, so an arm that varies only where the call is written: if THIS one goes red, the
+// change broke declaration calls themselves and no name-search claim in this file is readable.
+test fn the_authority_answers_at_its_own_site() -> Bool {
+  authority_answers_at_its_own_site() == 1
+}
+
+// CONTROL, THROUGH AN EXPLICIT IMPORT BINDING. The checker records the module the braced import
+// names, and the site-relative tier reads the same braced import — agreement by construction,
+// which is what makes the claim below (no binding) the discriminating one rather than a re-run of
+// this one.
+test fn the_imported_site_answers_the_authority() -> Bool {
+  resolved_target_homonym() == 1
+}
+
+// CONTROL, THROUGH A QUALIFIED HEAD. A dotted head is module-pinned before any tier runs, so it
+// shares the qualified resolution below the bare tiers without giving the ambient slot a chance to
+// pick. It is here because a change that breaks the qualified path breaks the fallback path's
+// lookup too, and the two failures would otherwise be reported as one.
+test fn the_qualified_site_answers_the_authority() -> Bool {
+  qualified_authority_site() == 1
+}

@@ -1,0 +1,45 @@
+module test.claim.resolved_call_target_ambient_slot_witness
+
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import test.fixture.resolved_call_target_home
+import test.fixture.resolved_call_target_rival
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// THE AMBIENT BARE-NAME SLOT, PUT ON TRIAL.
+//
+// Both fixture sides of the homonym are in scope here and NEITHER binds the name: the two imports
+// are wildcards, and `PreparedScopeIndexes::file_import_bindings` records nothing for a wildcard
+// ("A wildcard (`import a.b.c` with no braces) binds no names and contributes nothing here"). So
+// the site-relative tier — own module's qualified declaration, then the file's own import binding —
+// has nothing to read, and what answers this call today is whatever the module walk left in the
+// one shared bare slot: `build_scope_indexes_with_module_order` writes every module's bare
+// declarations into a single `fn_nodes` map, first-write-wins under a supplied module order and
+// last-write-wins without one. The body that runs is a property of the walk.
+//
+// THE SENTINEL NAMED BELOW IS THE ONE THE CHECKER RECORDED FOR THIS SITE. The claim asserts the
+// AUTHORITY's sentinel (1), not "an Int came back" and not "the slot's winner": when the slot's
+// winner is the rival, this claim is RED while the checker's record still names the authority, and
+// that is the population `eval_call`'s name search was hired to stop serving. Read it beside the
+// ledger line for this file — `tier=bare_slot_by_spelling answer=<module>#resolved_target_homonym`
+// printed next to `recorded=test.fixture.resolved_call_target_home#resolved_target_homonym` is the
+// whole disagreement in two fields.
+//
+// WHY THE FIXTURE, NOT THE CORPUS: the corpus's own homonyms are moved by unrelated work, so a
+// green here would be a statement about load order on the day it was taken. These two files are
+// the only producers of this spelling (see `v2.test.claim.local_binding_shadow`'s fixture-owned
+// construction), which is what makes the verdict about the mechanism.
+
+test fn the_bare_homonym_answers_the_authority_and_not_the_slot() -> Bool {
+  resolved_target_homonym() == 1
+}
+
+// NO THIRD BODY. The claim above distinguishes 1 from 2; it does not distinguish 1 from a body
+// that happens to return 1 by coincidence, and the slot is keyed on a SPELLING, so an unrelated
+// declaration of the same name anywhere in the closure is a candidate. Two sentinels and nothing
+// else is what the fixture promises, so this asserts the answer is one of them — a red here means
+// something outside these two files won the slot, and the claim above is then unreadable.
+test fn the_bare_homonym_answers_one_of_the_two_fixture_bodies() -> Bool {
+  let answer = resolved_target_homonym()
+  answer == 1 || answer == 2
+}
