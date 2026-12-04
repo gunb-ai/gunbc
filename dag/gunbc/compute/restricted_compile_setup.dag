@@ -1,6 +1,6 @@
 module gunbc.compute.restricted_compile_setup
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
+import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import std.human_intervention { EveryProvision }
 import gunbc.auth.authorization_pattern_selection {
   PrivilegedEffect, ApiSurface, WorkloadIdentityUnbindable, MintsNoCredential, ReversibleByReapply, NoBillingConsequence, UnderApprovedRule,
@@ -10,64 +10,90 @@ import gunbc.auth.approved_rule { restricted_compile_start_approved_rule }
 import gunbc.design_ruling { restricted_compile_start_rule_operator_approved_2026_12_01 }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import std.optional { Optional, Present, Absent }
-import std.algebra { zip_map }
+import std.algebra { zip_map, trim, skip }
 import std.process { ExitSuccess, ExitFailure }
-import std.measure { byte_size_count, hardware_thread_count_value }
+import std.materialization_store_grant { materialization_store_root_path }
 import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
 import product.host_identity { HostIdentity }
-import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_host, remote_build_serving_account }
+import extdeps.access.posix { FileMode, file_mode_of_octal_text, file_mode_octal, PosixUser, LoginShellObserved, LoginShellUnobserved }
+import extdeps.posix.identity { PosixOwnerNames }
+import extdeps.exec.command { argv_words }
+import extdeps.crypto.hash { sha256sum_line_digest }
+import extdeps.git { git_rev_parse_head_args }
+import extdeps.posix.getent { getent_passwd_command, getent_group_command, getent_key_not_found_exit }
+import extdeps.shadow.account_creation { groupadd_with_gid_argv, useradd_declared_account_argv, usermod_append_group_argv }
+import extdeps.tools.env { env_absolute_program }
+import extdeps.tools.gnu_coreutils { coreutils_install_file_owned_argv, mktemp_directory_command, rm_recursive_force_one_file_system_command }
+import extdeps.systemd { NeedDaemonReload, PrivateNetworkProperty, DynamicUserProperty, StandardOutputProperty }
+import extdeps.systemd.systemctl {
+  systemctl_version_command, systemctl_show_properties_command, systemctl_show_property_value, systemctl_daemon_reload_argv,
+  systemctl_start_argv, systemd_user_manager_unit, systemctl_user_daemon_reload_argv, systemctl_user_start_for_uid_argv,
+}
+import extdeps.systemd.systemd_run { NamedUnitSetting, systemd_run_transient_wait_unit_command, SystemdRunCommandReady, SystemdRunCommandRefused }
+import extdeps.systemd.loginctl { loginctl_enable_linger_argv }
+import extdeps.systemd.unit_file { serialize_systemd_unit_file }
+import gunbc.owned_directory {
+  OwnedDirectoryTarget, OwnedDirectoryDeclared, ForeignOwnershipRefuses, ObserverRead, ObserverReadOut, ObserverReadFailed, ObserverExited,
+  owned_directory_ensure_observed, owned_directory_observe, owned_directory_stat_args, owned_directory_install_argv, owned_directory_path,
+  owned_directory_outcome_converged, owned_directory_outcome_detail,
+}
+import gunbc.managed_directory { DirectoryOwnerOnly, DirectoryOwnerAllEveryoneTraverse }
+import gunbc.ensure { EnsureMayApply }
+import gunbc.fleet.fleet_posix_accounts { FleetPosixGroup, FleetOwnedGroup, HostOwnedGroup }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
+import gunbc.live_deploy.spec { gunbc_user_work_slice_unit_path }
+import gunbc.live_deploy.emit { user_work_slice_unit_file_for_host_ceiling, UserWorkSliceUnitFile, UserWorkSliceUnitFileReady, UserWorkSliceUnitFileRefused }
+import gunbc.live_deploy.slice_bounds { user_work_slice_unit_name }
+import gunbc.compute.host_capacity { host_capacity_home_directories_admitted, user_work_slice_memory_max_for_host }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_host, remote_build_serving_account, RemoteBuildServingAccount }
+import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
+import gunbc.compute.remote_build_serving_setup { serving_forced_command_line, serving_authorized_keys_declared_mode, serving_serve_binary_declared_mode }
+import gunbc.compute.remote_build_serve { serve_identity_document }
+import gunbc.compute.work_provider_local { ComputeExec, ComputeExecOk, ComputeExecFailed, compute_exec, compute_store }
+import gunbc.compute.restricted_compile_serve { restricted_compile_records_root, restricted_compile_scratch_parent }
 import gunbc.compute.restricted_compile_units {
-  RestrictedCompileBundle, RestrictedCompileLimits, restricted_compile_limits_within_maximums, restricted_compile_limit_maximums,
+  RestrictedCompileBundle, RestrictedCompileLimits,
   restricted_compile_unit_texts, RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText,
-  restricted_compile_socket_unit_name, restricted_compile_service_template_name, restricted_compile_slice_unit_name,
-  restricted_compile_bundle_root, restricted_compile_approved_kernel_release, restricted_compile_approved_net_dev,
+  restricted_compile_bundle_root, restricted_compile_bundle_manifest, restricted_compile_install_root, restricted_compile_approved_dir,
+  restricted_compile_approved_kernel_release, restricted_compile_approved_net_dev, restricted_compile_approved_systemd_version, restricted_compile_empty_root,
+  restricted_compile_standing, RestrictedCompileApproved, RestrictedCompileUnapproved,
 }
 
-// THE RESTRICTED COMPILE ROUTE'S SETUP AND CHECK MODES. Neither turns anything on.
+// THE RESTRICTED COMPILE ROUTE'S SETUP AND CHECK MODES. Neither turns the route on.
 //
-// SETUP renders what root installs at the approved cutover -- the three unit files, the paths of the
-// approved copies the start checks compare against, and the service account row -- as text for root to
-// review and install. It runs no command: it does not create the account, write a file, reload systemd,
-// enable or start a unit. The socket has no [Install] section, so even an installed socket stays down
-// until root starts it by hand.
+// SETUP has two modes over ONE plan (restricted_compile_setup_plan): `print` renders every step root takes
+// at the approved cutover, as text to review; `apply` runs the same steps, in the same order, as root on
+// the host itself. The plan is everything the host needs for the route to serve: the service account,
+// its group and its ledger-group membership; the capacity ledger home, owned by that account; the
+// account's instance directories, its private result store, its consumption records and its request
+// scratch; the forced-command authorized_keys line; the serve binary and its identity file; linger and the
+// capped user-work slice; the root-owned install, approved and empty-root directories; the three unit
+// files; the approved copies the start checks and this check mode compare against; and the reloads.
+// Apply does not enable or start a unit: the socket has no [Install] section, and root starts it by hand
+// only for the approved checks. It never adopts anything: a directory another account owns, a group at
+// another gid or an account with other ids refuses, with what was found.
+//
+// WHY NOT THE SERVING CONVERGE. The shared route's converge (gunbc.compute.remote_build_serving_converge)
+// writes a host over SSH from a peer, against gunbc.compute.remote_build_serving_setup
+// RemoteBuildServingDesired -- which is deliberately absent for a restricted host, because that host holds
+// no checkout toolchain, no microVM and no old account state. A restricted host is set up by root on the
+// host, with its SSH door still closed, so the steps run locally; they reuse the same row authorities the
+// converge reads (the forced command, the declared modes, the ledger home, the slice file, the identity
+// document) and add only the route's own pieces.
+//
+// THE OLD ACCOUNT'S LEDGER IS NOT CARRIED OVER. On a host that served the shared route, the ledger
+// directories belong to the remote-build account; the restricted route's ledger is its own account's
+// (gunbc.roadmap.roadmap_dashboard_instance capacity_ledger_owner_for_membership), so apply refuses those
+// directories rather than adopting them. Root removes the old, empty ones at cutover and apply creates
+// fresh empty ones; no old state is copied.
 //
 // CHECK is read-only. It reads the installed unit files back against the rendered ones, requires that no
-// drop-in directory exists beside them and that the manager has no reload pending, and reports each
-// finding. It changes nothing.
+// drop-in directory exists beside them, that the manager has no reload pending for any of them, and that
+// the running systemd is the one setup saved, and reports each finding. It changes nothing.
 //
-// BOTH REFUSE UNTIL THE ROUTE IS APPROVED: the bundle version and the final limits are rows here that are
-// absent on main, and restricted_compile_standing refuses while either is.
-
-// ── THE APPROVED VALUES ─────────────────────────────────────────────────────────────────────────────
-//
-// THE BUNDLE AND THE FINAL LIMITS ARE SEPARATE APPROVALS (the plan's approvals 4 and 11). Each is absent
-// until its approval lands as a change to this row; no default stands in for either.
-data restricted_compile_approved_bundle: RestrictedCompileBundle? = none
-data restricted_compile_approved_limits: RestrictedCompileLimits? = none
-
-type RestrictedCompileStanding
-  = RestrictedCompileApproved { bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits }
-  | RestrictedCompileUnapproved { reason: String }
-
-fn restricted_compile_standing_of(bundle: RestrictedCompileBundle?, limits: RestrictedCompileLimits?) -> RestrictedCompileStanding {
-  match bundle {
-    Absent => RestrictedCompileUnapproved { reason: "no bundle is approved (gunbc.compute.restricted_compile_setup restricted_compile_approved_bundle)" }
-    Present { value: b } =>
-      match limits {
-        Absent => RestrictedCompileUnapproved { reason: "no final limits are approved (gunbc.compute.restricted_compile_setup restricted_compile_approved_limits)" }
-        Present { value: l } =>
-          if !restricted_compile_limits_within_maximums(limits: l) {
-            RestrictedCompileUnapproved { reason: "an approved limit is zero or above its maximum" }
-          } else {
-            RestrictedCompileApproved { bundle: b, limits: l }
-          }
-      }
-  }
-}
-
-fn restricted_compile_standing() -> RestrictedCompileStanding {
-  restricted_compile_standing_of(bundle: restricted_compile_approved_bundle, limits: restricted_compile_approved_limits)
-}
+// ALL THREE REFUSE UNTIL THE ROUTE IS APPROVED: the bundle version and the final limits are rows that are
+// absent on main (gunbc.compute.restricted_compile_units restricted_compile_approved_bundle,
+// restricted_compile_approved_limits), and restricted_compile_standing refuses while either is.
 
 // ── THE PER-BUILD START, AS A PRIVILEGED EFFECT ────────────────────────────────────────────────────
 //
@@ -99,26 +125,508 @@ fn restricted_compile_start_authorization() -> AuthorizationPatternSelection {
   select_authorization_pattern(e: restricted_compile_start_privileged_effect())
 }
 
-// ── SETUP ───────────────────────────────────────────────────────────────────────────────────────────
+// ── THE PLAN ────────────────────────────────────────────────────────────────────────────────────────
 
 data restricted_compile_unit_install_directory: String = "/etc/systemd/system"
+data restricted_compile_root_owner: PosixOwnerNames = PosixOwnerNames { user: "root", group: "root" }
 
-fn restricted_compile_setup_text(host: HostIdentity, bundle: RestrictedCompileBundle, units: List<RestrictedCompileUnitText>) -> String {
-  let account = remote_build_serving_account(host: host)
-  join(concat(
-    [
-      join(["restricted compile setup for ", host as String, " -- NOTHING HERE HAS BEEN APPLIED; root installs it at the approved cutover"], ""),
-      join(["service account: ", account.user.name as String, " (home ", account.home, "), no sudo, forced-command login only"], ""),
-      join(["approved bundle root: ", restricted_compile_bundle_root(bundle: bundle), " (root-owned, every file checked against its manifest at install)"], ""),
-      join(["approved copies the start checks compare against: ", restricted_compile_approved_kernel_release(), " and ", restricted_compile_approved_net_dev()], ""),
-      "units (install under /etc/systemd/system, owner root, mode 0644; do not enable; start the socket by hand only for the approved checks):",
-    ],
-    map(units, u => join(["--- ", restricted_compile_unit_install_directory, "/", u.name as String, "\n", u.text], "")),
-  ), "\n")
+// THE APPROVED COPIES, each read from the host at apply: the kernel release; /proc/net/dev as a unit with
+// its own network namespace sees it (the start check compares the build unit's view against this one);
+// and the running systemd's version, which the sandbox was measured on.
+type RestrictedCompileApprovedCopy
+  = ApprovedKernelRelease
+  | ApprovedNetDev
+  | ApprovedSystemdVersion
+
+// ONE STEP ROOT TAKES, IN ORDER. Each is observed before it acts where an observation decides it, and a
+// step that cannot be shown to hold stops the apply there.
+type RestrictedCompileSetupStep
+  = SetupGroup { name: NonEmptyStr, gid: Int }
+  | SetupAccount { user: PosixUser, shell: NonEmptyStr, home: String }
+  | SetupMembership { group: NonEmptyStr, member: NonEmptyStr }
+  | SetupDirectory { target: OwnedDirectoryTarget }
+  | SetupBundleInstalled { manifest: String }
+  | SetupFile { path: String, owner: PosixOwnerNames, mode: FileMode, content: String }
+  | SetupServeBinary { install_path: String, owner: PosixOwnerNames, mode: FileMode, repo_root: String }
+  | SetupApprovedFile { path: String, copy: RestrictedCompileApprovedCopy, mode: FileMode }
+  | SetupSystemReload
+  | SetupLinger { account: NonEmptyStr }
+  | SetupUserManager { uid: Int }
+
+type RestrictedCompileSetupPlan
+  = RestrictedCompileSetupPlanned { steps: List<RestrictedCompileSetupStep> }
+  | RestrictedCompileSetupUnplannable { reason: String }
+
+fn rcs_account_directory(account: PosixUser, member: NonEmptyStr, path: String) -> RestrictedCompileSetupStep {
+  SetupDirectory { target: OwnedDirectoryDeclared {
+    member: member,
+    path: path as FilePath,
+    owner: PosixOwnerNames { user: account.name, group: account.name },
+    mode: DirectoryOwnerOnly,
+    group_adoption: ForeignOwnershipRefuses,
+  } }
 }
 
-fn restricted_compile_setup_cli(host: String) -> CliWireResponse {
-  if !remote_build_host_is_restricted_compile(host: host as HostIdentity) && (host as HostIdentity) != remote_build_restricted_compile_intended_host() {
+fn rcs_root_directory(member: NonEmptyStr, path: String) -> RestrictedCompileSetupStep {
+  SetupDirectory { target: OwnedDirectoryDeclared {
+    member: member,
+    path: path as FilePath,
+    owner: restricted_compile_root_owner,
+    mode: DirectoryOwnerAllEveryoneTraverse,
+    group_adoption: ForeignOwnershipRefuses,
+  } }
+}
+
+// The groups setup creates: the account's own (its gid), and every supplementary group the fleet owns.
+// A group the host owns is only joined, never created.
+fn rcs_groups(account: RemoteBuildServingAccount) -> List<RestrictedCompileSetupStep> {
+  concat(
+    [SetupGroup { name: account.user.name, gid: account.user.gid }],
+    flat_map(account.groups, g => match g.ownership {
+      FleetOwnedGroup { gid } => [SetupGroup { name: g.name, gid: gid }]
+      HostOwnedGroup => []
+    }),
+  )
+}
+
+// THE ACCOUNT'S OWN DIRECTORIES, parents first: its ssh directory, the instance tree down to the instance
+// root, and under it the serve binary's directory, the private result store, the consumption records and
+// the request scratch -- each owner-only, because the account is their only reader.
+fn rcs_account_directories(account: RemoteBuildServingAccount, instance: HostDashboardInstance, store_root: String) -> List<RestrictedCompileSetupStep> {
+  let home = account.home
+  [
+    rcs_account_directory(account: account.user, member: "ssh", path: concat(home, "/.ssh")),
+    rcs_account_directory(account: account.user, member: "local", path: concat(home, "/.local")),
+    rcs_account_directory(account: account.user, member: "local-share", path: concat(home, "/.local/share")),
+    rcs_account_directory(account: account.user, member: "instance", path: instance.instance_root as String),
+    rcs_account_directory(account: account.user, member: "bin", path: concat(instance.instance_root as String, "/bin")),
+    rcs_account_directory(account: account.user, member: "result-store", path: store_root),
+    rcs_account_directory(account: account.user, member: "consumption-records", path: restricted_compile_records_root(instance: instance)),
+    rcs_account_directory(account: account.user, member: "request-scratch", path: restricted_compile_scratch_parent(instance: instance)),
+  ]
+}
+
+fn rcs_root_directories() -> List<RestrictedCompileSetupStep> {
+  [
+    rcs_root_directory(member: "install", path: restricted_compile_install_root as String),
+    rcs_root_directory(member: "approved", path: restricted_compile_approved_dir()),
+    rcs_root_directory(member: "empty-root", path: restricted_compile_empty_root()),
+  ]
+}
+
+fn rcs_unit_files(units: List<RestrictedCompileUnitText>, mode: FileMode) -> List<RestrictedCompileSetupStep> {
+  map(units, u => SetupFile { path: join([restricted_compile_unit_install_directory, "/", u.name as String], ""), owner: restricted_compile_root_owner, mode: mode, content: u.text })
+}
+
+fn rcs_approved_files(mode: FileMode) -> List<RestrictedCompileSetupStep> {
+  [
+    SetupApprovedFile { path: restricted_compile_approved_kernel_release(), copy: ApprovedKernelRelease, mode: mode },
+    SetupApprovedFile { path: restricted_compile_approved_net_dev(), copy: ApprovedNetDev, mode: mode },
+    SetupApprovedFile { path: restricted_compile_approved_systemd_version(), copy: ApprovedSystemdVersion, mode: mode },
+  ]
+}
+
+data restricted_compile_root_file_mode_text: String = "0644"
+
+// THE PLAN FOR ONE HOST. It is derivable only on a host the restricted row names: off the row, the host's
+// serving account, instance and ledger owner are still the remote-build account's, and a plan built from
+// them would set up the wrong account.
+fn restricted_compile_setup_plan(host: HostIdentity, bundle: RestrictedCompileBundle, units: List<RestrictedCompileUnitText>) -> RestrictedCompileSetupPlan {
+  if !remote_build_host_is_restricted_compile(host: host) {
+    RestrictedCompileSetupUnplannable { reason: concat("the host is not on the restricted compile row, so its serving account is not the restricted one yet: ", host as String) }
+  } else {
+    restricted_compile_setup_plan_of(
+      account: remote_build_serving_account(host: host),
+      instance: remote_build_serving_instance(host: host),
+      ledger: host_capacity_home_directories_admitted(host: host),
+      keys: serving_forced_command_line(host: host),
+      slice: user_work_slice_unit_file_for_host_ceiling(memory_max: user_work_slice_memory_max_for_host(host: host)),
+      bundle: bundle,
+      units: units,
+    )
+  }
+}
+
+// THE PLAN FROM THE HOST'S ROWS, each supplied: the account, its serving instance, the ledger home, the
+// forced-command authorized_keys content and the user-work slice file. Every row that cannot be read
+// refuses the whole plan; none is defaulted. Groups come first, then the account and its memberships,
+// then directories parents-first, then files into them, then the reads and reloads that need them.
+fn restricted_compile_setup_plan_of(account: RemoteBuildServingAccount, instance: HostDashboardInstance, ledger: List<OwnedDirectoryTarget>, keys: String?, slice: UserWorkSliceUnitFile, bundle: RestrictedCompileBundle, units: List<RestrictedCompileUnitText>) -> RestrictedCompileSetupPlan {
+  match account.user.shell {
+    LoginShellUnobserved => RestrictedCompileSetupUnplannable { reason: "the service account's login shell is not declared" }
+    LoginShellObserved { path: shell } =>
+      match compute_store(instance: instance) {
+        Absent => RestrictedCompileSetupUnplannable { reason: "the serving instance declares no private result store" }
+        Present { value: store } =>
+          match keys {
+            Absent => RestrictedCompileSetupUnplannable { reason: "the forced-command authorized_keys line could not be rendered for this host" }
+            Present { value: keys_text } =>
+              match file_mode_of_octal_text(text: restricted_compile_root_file_mode_text) {
+                Absent => RestrictedCompileSetupUnplannable { reason: "the root file mode does not parse" }
+                Present { value: root_file } =>
+                  match serving_authorized_keys_declared_mode() {
+                    Absent => RestrictedCompileSetupUnplannable { reason: "the authorized_keys mode does not parse" }
+                    Present { value: keys_mode } =>
+                      match serving_serve_binary_declared_mode() {
+                        Absent => RestrictedCompileSetupUnplannable { reason: "the serve binary mode does not parse" }
+                        Present { value: binary_mode } =>
+                          match slice {
+                            UserWorkSliceUnitFileRefused { cause } => RestrictedCompileSetupUnplannable { reason: concat("the user-work slice: ", cause) }
+                            UserWorkSliceUnitFileReady { file: slice_file } => {
+                              let owner = PosixOwnerNames { user: account.user.name, group: account.user.name }
+                              let identity = concat(rcs_groups(account: account), concat([SetupAccount { user: account.user, shell: shell, home: account.home }], map(account.groups, g => SetupMembership { group: g.name, member: account.user.name })))
+                              let directories = concat(concat(rcs_root_directories(), map(ledger, t => SetupDirectory { target: t })), rcs_account_directories(account: account, instance: instance, store_root: materialization_store_root_path(root: store.root)))
+                              let files = concat(concat([SetupBundleInstalled { manifest: restricted_compile_bundle_manifest(bundle: bundle) }], rcs_unit_files(units: units, mode: root_file)), [
+                                SetupFile { path: gunbc_user_work_slice_unit_path() as String, owner: restricted_compile_root_owner, mode: root_file, content: serialize_systemd_unit_file(file: slice_file) },
+                                SetupFile { path: concat(account.home, "/.ssh/authorized_keys"), owner: owner, mode: keys_mode, content: concat(keys_text, "\n") },
+                                SetupServeBinary { install_path: instance.serve_binary as String, owner: owner, mode: binary_mode, repo_root: instance.repo_root as String },
+                              ])
+                              let host_state = concat(rcs_approved_files(mode: root_file), [SetupSystemReload, SetupLinger { account: account.user.name }, SetupUserManager { uid: account.user.uid }])
+                              RestrictedCompileSetupPlanned { steps: concat(concat(identity, directories), concat(files, host_state)) }
+                            }
+                          }
+                      }
+                  }
+              }
+          }
+      }
+  }
+}
+
+// ── PRINT ───────────────────────────────────────────────────────────────────────────────────────────
+
+fn rcs_approved_copy_text(c: RestrictedCompileApprovedCopy) -> String {
+  match c {
+    ApprovedKernelRelease => "the running kernel release (/proc/sys/kernel/osrelease)"
+    ApprovedNetDev => "/proc/net/dev as a transient unit with PrivateNetwork=yes and DynamicUser=yes reads it, written to a file by the manager"
+    ApprovedSystemdVersion => "the running systemd's `systemctl --version`"
+  }
+}
+
+fn restricted_compile_setup_step_line(step: RestrictedCompileSetupStep) -> String {
+  match step {
+    SetupGroup { name, gid } => join(["group ", name as String, " at gid ", to_string(value: gid), " (created if absent; another gid refuses)"], "")
+    SetupAccount { user, shell, home } => join(["account ", user.name as String, " uid ", to_string(value: user.uid), " gid ", to_string(value: user.gid), " home ", home, " shell ", shell as String, " (created if absent; other ids refuse); no sudo, forced-command login only"], "")
+    SetupMembership { group, member } => join(["membership ", member as String, " in ", group as String], "")
+    SetupDirectory { target } => match target {
+      OwnedDirectoryDeclared { member: _, path, owner, mode: _, group_adoption: _ } => join(["directory ", path as String, " owned by ", owner.user as String, ":", owner.group as String, " (another owner refuses)"], "")
+      _ => join(["directory ", owned_directory_path(t: target) as String], "")
+    }
+    SetupBundleInstalled { manifest } => join(["approved bundle present: ", manifest, " readable (root installs the bundle and checks every file against it first)"], "")
+    SetupFile { path, owner, mode, content: _ } => join(["file ", path, " owned by ", owner.user as String, ":", owner.group as String, " mode ", file_mode_octal(mode: mode)], "")
+    SetupServeBinary { install_path, owner, mode, repo_root } => join(["serve binary ", install_path, " owned by ", owner.user as String, " mode ", file_mode_octal(mode: mode), ", copied from the apply's serve_binary argument, and its identity file ", install_path, ".identity naming its sha256 and the revision ", repo_root, " is checked out at"], "")
+    SetupApprovedFile { path, copy, mode } => join(["approved copy ", path, " mode ", file_mode_octal(mode: mode), ": ", rcs_approved_copy_text(c: copy)], "")
+    SetupSystemReload => "systemctl daemon-reload (no unit is enabled or started)"
+    SetupLinger { account } => join(["linger for ", account as String, " (its user manager runs without a login)"], "")
+    SetupUserManager { uid } => join(["user manager user@", to_string(value: uid), ".service started, reloaded, and its ", user_work_slice_unit_name as String, " started"], "")
+  }
+}
+
+fn restricted_compile_setup_text(host: HostIdentity, bundle: RestrictedCompileBundle, units: List<RestrictedCompileUnitText>, plan: RestrictedCompileSetupPlan) -> String {
+  let steps = match plan {
+    RestrictedCompileSetupPlanned { steps } => map(steps, st => concat("  ", restricted_compile_setup_step_line(step: st)))
+    RestrictedCompileSetupUnplannable { reason } => [concat("  host steps not derivable: ", reason)]
+  }
+  join(concat(concat(
+    [
+      join(["restricted compile setup for ", host as String, " -- NOTHING HERE HAS BEEN APPLIED; root applies it at the approved cutover with mode=apply"], ""),
+      join(["approved bundle root: ", restricted_compile_bundle_root(bundle: bundle), " (root-owned, every file checked against its manifest at install)"], ""),
+      "ledger directories another account owns are refused, never adopted: root removes the old, empty ones at cutover",
+      "steps, in order:",
+    ],
+    steps,
+  ), concat(
+    ["units (install under /etc/systemd/system, owner root, mode 0644; do not enable; start the socket by hand only for the approved checks):"],
+    map(units, u => join(["--- ", restricted_compile_unit_install_directory, "/", u.name as String, "\n", u.text], "")),
+  )), "\n")
+}
+
+// ── APPLY ───────────────────────────────────────────────────────────────────────────────────────────
+//
+// Root runs each step on this host through env, so a bare program name resolves on root's PATH and an
+// absolute one is run as given. A step either holds afterwards or stops the apply with what failed.
+
+type RestrictedCompileStepOutcome
+  = SetupStepHeld { detail: String }
+  | SetupStepFailed { detail: String }
+
+fn rcs_run(argv: List<String>) -> ComputeExec {
+  compute_exec(program: env_absolute_program().invocation as String, workdir: "/", args: argv)
+}
+
+fn rcs_ran(what: String, e: ComputeExec, held: String) -> RestrictedCompileStepOutcome {
+  match e {
+    ComputeExecOk { stdout: _, stderr: _ } => SetupStepHeld { detail: held }
+    ComputeExecFailed { exit_code, stdout: _, stderr } => SetupStepFailed { detail: join([what, " exited ", to_string(value: exit_code), ": ", trim(s: stderr)], "") }
+  }
+}
+
+fn rcs_field_at(parts: List<String>, i: Int) -> String {
+  match parts |> skip(n: i) |> first { Present { value: f } => f  Absent => "" }
+}
+
+fn rcs_field(line: String, i: Int) -> String {
+  rcs_field_at(parts: split(s: trim(s: line), delimiter: ":"), i: i)
+}
+
+// PURE: what one getent group line says about a declared group: present at the declared gid, or not.
+fn restricted_compile_group_line_holds(line: String, gid: Int) -> Bool {
+  rcs_field(line: line, i: 2) == to_string(value: gid)
+}
+
+// PURE: what one getent passwd line says about the declared account: every id, the home and the shell.
+fn restricted_compile_passwd_line_holds(line: String, user: PosixUser, shell: NonEmptyStr, home: String) -> Bool {
+  rcs_field(line: line, i: 2) == to_string(value: user.uid) && rcs_field(line: line, i: 3) == to_string(value: user.gid)
+    && rcs_field(line: line, i: 5) == home && rcs_field(line: line, i: 6) == (shell as String)
+}
+
+fn restricted_compile_group_line_has_member(line: String, member: NonEmptyStr) -> Bool {
+  any(split(s: rcs_field(line: line, i: 3), delimiter: ","), m => m == (member as String))
+}
+
+fn rcs_group(name: NonEmptyStr, gid: Int) -> RestrictedCompileStepOutcome {
+  match rcs_run(argv: argv_words(command: getent_group_command(key: name))) {
+    ComputeExecOk { stdout, stderr: _ } =>
+      if restricted_compile_group_line_holds(line: stdout, gid: gid) { SetupStepHeld { detail: "present at its gid" } }
+      else { SetupStepFailed { detail: concat("present at another gid, never renumbered: ", trim(s: stdout)) } }
+    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+      if exit_code == getent_key_not_found_exit { rcs_ran(what: "groupadd", e: rcs_run(argv: groupadd_with_gid_argv(name: name, gid: gid)), held: "created") }
+      else { SetupStepFailed { detail: join(["getent group exited ", to_string(value: exit_code), ": ", trim(s: stderr)], "") } }
+  }
+}
+
+fn rcs_account(user: PosixUser, shell: NonEmptyStr, home: String) -> RestrictedCompileStepOutcome {
+  match rcs_run(argv: argv_words(command: getent_passwd_command(key: user.name))) {
+    ComputeExecOk { stdout, stderr: _ } =>
+      if restricted_compile_passwd_line_holds(line: stdout, user: user, shell: shell, home: home) { SetupStepHeld { detail: "present with its ids, home and shell" } }
+      else { SetupStepFailed { detail: concat("present with other ids, home or shell, never adopted: ", trim(s: stdout)) } }
+    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+      if exit_code == getent_key_not_found_exit { rcs_ran(what: "useradd", e: rcs_run(argv: useradd_declared_account_argv(name: user.name, uid: user.uid, gid: user.gid, shell: shell, home: home as NonEmptyStr)), held: "created") }
+      else { SetupStepFailed { detail: join(["getent passwd exited ", to_string(value: exit_code), ": ", trim(s: stderr)], "") } }
+  }
+}
+
+fn rcs_membership(group: NonEmptyStr, member: NonEmptyStr) -> RestrictedCompileStepOutcome {
+  match rcs_run(argv: argv_words(command: getent_group_command(key: group))) {
+    ComputeExecFailed { exit_code, stdout: _, stderr } => SetupStepFailed { detail: join(["getent group ", group as String, " exited ", to_string(value: exit_code), ": ", trim(s: stderr)], "") }
+    ComputeExecOk { stdout, stderr: _ } =>
+      if restricted_compile_group_line_has_member(line: stdout, member: member) { SetupStepHeld { detail: "already a member" } }
+      else { rcs_ran(what: "usermod", e: rcs_run(argv: map(usermod_append_group_argv(login: member, group: group), w => w as String)), held: "added") }
+  }
+}
+
+fn rcs_observer(argv: List<String>) -> ObserverRead {
+  match rcs_run(argv: argv) {
+    ComputeExecOk { stdout, stderr: _ } => ObserverReadOut { stdout: stdout }
+    ComputeExecFailed { exit_code, stdout: _, stderr } => ObserverReadFailed { origin: ObserverExited { exit_code: exit_code, stderr: stderr } }
+  }
+}
+
+fn rcs_directory(target: OwnedDirectoryTarget) -> RestrictedCompileStepOutcome {
+  let outcome = owned_directory_ensure_observed(
+    policy: EnsureMayApply,
+    target: target,
+    observe: p => owned_directory_observe(
+      path: p,
+      list: q => rcs_observer(argv: ["ls", "-1A", "--", q as String]),
+      stat: q => rcs_observer(argv: concat(["stat"], owned_directory_stat_args(path: q))),
+    ),
+    run: plan => match rcs_run(argv: owned_directory_install_argv(plan: plan)) { ComputeExecOk { stdout: _, stderr: _ } => true  ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false },
+  )
+  if owned_directory_outcome_converged(o: outcome) { SetupStepHeld { detail: owned_directory_outcome_detail(o: outcome) } }
+  else { SetupStepFailed { detail: owned_directory_outcome_detail(o: outcome) } }
+}
+
+// A FILE IS STAGED IN ROOT'S OWN PRIVATE DIRECTORY AND INSTALLED FROM THERE with its owner and mode, so
+// root never writes through a path the account controls; then it is read back.
+fn rcs_file(stage: String, path: String, owner: PosixOwnerNames, mode: FileMode, content: String) -> RestrictedCompileStepOutcome {
+  let staged = concat(stage, "/file")
+  let w = Filesystem.Write(path: staged, content: content)
+  if !w.success {
+    SetupStepFailed { detail: concat("staging write failed: ", w.error) }
+  } else {
+    match rcs_ran(what: "install", e: rcs_run(argv: coreutils_install_file_owned_argv(mode: file_mode_octal(mode: mode) as NonEmptyStr, owner: owner.user, group: owner.group, source: staged, dest: path)), held: "installed") {
+      SetupStepFailed { detail } => SetupStepFailed { detail: detail }
+      SetupStepHeld { detail: _ } => {
+        let back = Filesystem.Read(path: path)
+        if back.success && back.content == content { SetupStepHeld { detail: "installed and read back" } }
+        else { SetupStepFailed { detail: "installed, but the read-back is not the content" } }
+      }
+    }
+  }
+}
+
+fn rcs_sha256(path: String) -> String? {
+  match rcs_run(argv: ["sha256sum", "--", path]) {
+    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+    ComputeExecOk { stdout, stderr: _ } => match sha256sum_line_digest(line: stdout) { Present { value: d } => Present { value: d.hex as String }  Absent => none }
+  }
+}
+
+// THE SERVE BINARY: copied from the apply's argument with its owner and mode, its installed bytes digested
+// and compared with the source's, and its identity file written from that digest and the revision the
+// service checkout is at. Root reads the account's checkout, so git is told this one directory is safe;
+// nothing else of git's configuration is changed.
+fn rcs_serve_binary(stage: String, source: String, install_path: String, owner: PosixOwnerNames, mode: FileMode, repo_root: String) -> RestrictedCompileStepOutcome {
+  match rcs_sha256(path: source) {
+    Absent => SetupStepFailed { detail: concat("the serve binary to install could not be digested: ", source) }
+    Present { value: want } =>
+      match rcs_ran(what: "install", e: rcs_run(argv: coreutils_install_file_owned_argv(mode: file_mode_octal(mode: mode) as NonEmptyStr, owner: owner.user, group: owner.group, source: source, dest: install_path)), held: "installed") {
+        SetupStepFailed { detail } => SetupStepFailed { detail: detail }
+        SetupStepHeld { detail: _ } =>
+          match rcs_sha256(path: install_path) {
+            Absent => SetupStepFailed { detail: "the installed serve binary could not be digested" }
+            Present { value: got } =>
+              if got != want {
+                SetupStepFailed { detail: "the installed serve binary is not the source's bytes" }
+              } else {
+                match rcs_run(argv: concat(["/usr/bin/git", "-c", concat("safe.directory=", repo_root)], git_rev_parse_head_args(repository_dir: repo_root))) {
+                  ComputeExecFailed { exit_code, stdout: _, stderr } => SetupStepFailed { detail: join(["the service checkout's revision could not be read (exit ", to_string(value: exit_code), "): ", trim(s: stderr)], "") }
+                  ComputeExecOk { stdout: revision, stderr: _ } =>
+                    match rcs_file(stage: stage, path: concat(install_path, ".identity"), owner: owner, mode: mode, content: serve_identity_document(revision: trim(s: revision), sha256: got)) {
+                      SetupStepFailed { detail } => SetupStepFailed { detail: concat("identity file: ", detail) }
+                      SetupStepHeld { detail: _ } => SetupStepHeld { detail: join(["installed sha256 ", got, " at revision ", trim(s: revision)], "") }
+                    }
+                }
+              }
+          }
+      }
+  }
+}
+
+// THE APPROVED COPIES ARE THE EXACT BYTES THE START CHECKS COMPARE AGAINST, so none passes through a
+// captured stdout, which drops the trailing newline the unit's own read keeps (a byte comparison then
+// fails at end of file). The kernel release is read as a file; /proc/net/dev is written by the manager
+// itself: the transient unit's standard output is a file in root's staging directory, opened by the
+// manager before the unit runs, and that file is read back. The systemd version is not byte-compared by
+// any start check; the check mode reads the running version through the same capture, so the two agree.
+fn rcs_approved_content(stage: String, copy: RestrictedCompileApprovedCopy) -> String? {
+  match copy {
+    ApprovedKernelRelease => {
+      let r = Filesystem.Read(path: "/proc/sys/kernel/osrelease")
+      if r.success && trim(s: r.content) != "" { Present { value: r.content } } else { none }
+    }
+    ApprovedSystemdVersion =>
+      match rcs_run(argv: argv_words(command: systemctl_version_command())) {
+        ComputeExecOk { stdout, stderr: _ } => if trim(s: stdout) == "" { none } else { Present { value: stdout } }
+        ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+      }
+    ApprovedNetDev => {
+      let captured = concat(stage, "/net-dev")
+      match systemd_run_transient_wait_unit_command(
+        unit: "gunbc-compile-approved-net-dev",
+        properties: [
+          NamedUnitSetting { property: PrivateNetworkProperty, value: "yes" },
+          NamedUnitSetting { property: DynamicUserProperty, value: "yes" },
+          NamedUnitSetting { property: StandardOutputProperty, value: concat("truncate:", captured) as NonEmptyStr },
+        ],
+        command_argv: ["/usr/bin/cat", "/proc/net/dev"],
+      ) {
+        SystemdRunCommandRefused { cause: _ } => none
+        SystemdRunCommandReady { command } =>
+          match rcs_run(argv: argv_words(command: command)) {
+            ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+            ComputeExecOk { stdout: _, stderr: _ } => {
+              let r = Filesystem.Read(path: captured)
+              if r.success && trim(s: r.content) != "" { Present { value: r.content } } else { none }
+            }
+          }
+      }
+    }
+  }
+}
+
+fn rcs_user_manager(uid: Int) -> RestrictedCompileStepOutcome {
+  match rcs_ran(what: "start the user manager", e: rcs_run(argv: systemctl_start_argv(unit: systemd_user_manager_unit(uid: uid))), held: "") {
+    SetupStepFailed { detail } => SetupStepFailed { detail: detail }
+    SetupStepHeld { detail: _ } =>
+      match rcs_ran(what: "user daemon-reload", e: rcs_run(argv: systemctl_user_daemon_reload_argv(uid: uid)), held: "") {
+        SetupStepFailed { detail } => SetupStepFailed { detail: detail }
+        SetupStepHeld { detail: _ } => rcs_ran(what: "start the user-work slice", e: rcs_run(argv: systemctl_user_start_for_uid_argv(unit: user_work_slice_unit_name, uid: uid)), held: "user manager running, reloaded, user-work slice started")
+      }
+  }
+}
+
+fn rcs_apply_step(stage: String, serve_binary_source: String, step: RestrictedCompileSetupStep) -> RestrictedCompileStepOutcome {
+  match step {
+    SetupGroup { name, gid } => rcs_group(name: name, gid: gid)
+    SetupAccount { user, shell, home } => rcs_account(user: user, shell: shell, home: home)
+    SetupMembership { group, member } => rcs_membership(group: group, member: member)
+    SetupDirectory { target } => rcs_directory(target: target)
+    SetupBundleInstalled { manifest } =>
+      if Filesystem.Read(path: manifest).success { SetupStepHeld { detail: "the manifest is readable" } } else { SetupStepFailed { detail: "the approved bundle's manifest is not readable; install the bundle first" } }
+    SetupFile { path, owner, mode, content } => rcs_file(stage: stage, path: path, owner: owner, mode: mode, content: content)
+    SetupServeBinary { install_path, owner, mode, repo_root } => rcs_serve_binary(stage: stage, source: serve_binary_source, install_path: install_path, owner: owner, mode: mode, repo_root: repo_root)
+    SetupApprovedFile { path, copy, mode } =>
+      match rcs_approved_content(stage: stage, copy: copy) {
+        Absent => SetupStepFailed { detail: concat("could not read ", rcs_approved_copy_text(c: copy)) }
+        Present { value: content } => rcs_file(stage: stage, path: path, owner: restricted_compile_root_owner, mode: mode, content: content)
+      }
+    SetupSystemReload => rcs_ran(what: "daemon-reload", e: rcs_run(argv: systemctl_daemon_reload_argv()), held: "reloaded")
+    SetupLinger { account } => rcs_ran(what: "enable-linger", e: rcs_run(argv: loginctl_enable_linger_argv(subject: account)), held: "lingering")
+    SetupUserManager { uid } => rcs_user_manager(uid: uid)
+  }
+}
+
+type RestrictedCompileApplyFold {
+  lines: List<String>
+  failed: Bool
+}
+
+// THE STEPS RUN IN ORDER AND THE FIRST THAT FAILS STOPS THE APPLY; every step after it is reported as not
+// run, so the receipt names exactly how far the host got.
+fn restricted_compile_apply_steps(stage: String, serve_binary_source: String, steps: List<RestrictedCompileSetupStep>) -> RestrictedCompileApplyFold {
+  fold(steps, init: RestrictedCompileApplyFold { lines: [], failed: false }, f: (acc, st) =>
+    if acc.failed {
+      RestrictedCompileApplyFold { lines: append(acc.lines, items: [concat("skip ", restricted_compile_setup_step_line(step: st))]), failed: true }
+    } else {
+      match rcs_apply_step(stage: stage, serve_binary_source: serve_binary_source, step: st) {
+        SetupStepHeld { detail } => RestrictedCompileApplyFold { lines: append(acc.lines, items: [join(["ok   ", restricted_compile_setup_step_line(step: st), " -- ", detail], "")]), failed: false }
+        SetupStepFailed { detail } => RestrictedCompileApplyFold { lines: append(acc.lines, items: [join(["FAIL ", restricted_compile_setup_step_line(step: st), " -- ", detail], "")]), failed: true }
+      }
+    }
+  )
+}
+
+fn restricted_compile_apply(steps: List<RestrictedCompileSetupStep>, serve_binary_source: String) -> CliWireResponse {
+  if serve_binary_source == "" || !starts_with(s: serve_binary_source, prefix: "/") {
+    restricted_compile_mode_refused(reason: "restricted-compile setup apply: serve_binary= must name the built gunbc to install, by absolute path")
+  } else {
+    match rcs_run(argv: argv_words(command: mktemp_directory_command(template: "/run/gunbc-compile-setup.XXXXXXXX"))) {
+      ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_mode_refused(reason: concat("restricted-compile setup apply: root's staging directory could not be made: ", trim(s: stderr)))
+      ComputeExecOk { stdout, stderr: _ } => {
+        let stage = trim(s: stdout)
+        let applied = restricted_compile_apply_steps(stage: stage, serve_binary_source: serve_binary_source, steps: steps)
+        let removed = rcs_run(argv: argv_words(command: rm_recursive_force_one_file_system_command(path: stage)))
+        let cleanup = match removed { ComputeExecOk { stdout: _, stderr: _ } => []  ComputeExecFailed { exit_code: _, stdout: _, stderr } => [concat("FAIL root's staging directory could not be removed: ", trim(s: stderr))] }
+        let text = concat(join(concat(applied.lines, cleanup), "\n"), "\n")
+        if applied.failed || count(cleanup) > 0 {
+          CliWirePrintable { bytes: text, exit: ExitFailure { code: 1, reason: "restricted-compile setup apply: a step did not hold" } }
+        } else {
+          CliWirePrintable { bytes: text, exit: ExitSuccess }
+        }
+      }
+    }
+  }
+}
+
+// ── THE MODE ────────────────────────────────────────────────────────────────────────────────────────
+
+type RestrictedCompileSetupMode
+  = RestrictedCompileSetupPrint
+  | RestrictedCompileSetupApply
+  | RestrictedCompileSetupModeUnknown { word: String }
+
+fn restricted_compile_setup_mode_of(word: String) -> RestrictedCompileSetupMode {
+  if word == "print" { RestrictedCompileSetupPrint } else if word == "apply" { RestrictedCompileSetupApply } else { RestrictedCompileSetupModeUnknown { word: word } }
+}
+
+fn restricted_compile_host_admitted(host: String) -> Bool {
+  remote_build_host_is_restricted_compile(host: host as HostIdentity) || (host as HostIdentity) == remote_build_restricted_compile_intended_host()
+}
+
+fn restricted_compile_setup_cli(host: String, mode: String = "print", serve_binary: String = "") -> CliWireResponse {
+  if !restricted_compile_host_admitted(host: host) {
     restricted_compile_mode_refused(reason: concat("restricted-compile setup: not the intended restricted compile host: ", host))
   } else {
     match restricted_compile_standing() {
@@ -126,7 +634,18 @@ fn restricted_compile_setup_cli(host: String) -> CliWireResponse {
       RestrictedCompileApproved { bundle, limits } =>
         match restricted_compile_unit_texts(bundle: bundle, limits: limits) {
           RestrictedCompileUnitsRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: refused: ", reason))
-          RestrictedCompileUnitsRendered { units } => CliWirePrintable { bytes: concat(restricted_compile_setup_text(host: host as HostIdentity, bundle: bundle, units: units), "\n"), exit: ExitSuccess }
+          RestrictedCompileUnitsRendered { units } => {
+            let plan = restricted_compile_setup_plan(host: host as HostIdentity, bundle: bundle, units: units)
+            match restricted_compile_setup_mode_of(word: mode) {
+              RestrictedCompileSetupModeUnknown { word } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: mode is print or apply, not: ", word))
+              RestrictedCompileSetupPrint => CliWirePrintable { bytes: concat(restricted_compile_setup_text(host: host as HostIdentity, bundle: bundle, units: units, plan: plan), "\n"), exit: ExitSuccess }
+              RestrictedCompileSetupApply =>
+                match plan {
+                  RestrictedCompileSetupUnplannable { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup apply: refused: ", reason))
+                  RestrictedCompileSetupPlanned { steps } => restricted_compile_apply(steps: steps, serve_binary_source: serve_binary)
+                }
+            }
+          }
         }
     }
   }
@@ -151,6 +670,29 @@ fn restricted_compile_unit_findings(units: List<RestrictedCompileUnitText>, inst
   )
 }
 
+// PURE: the manager's NeedDaemonReload for each unit, as `systemctl show` printed it. Only `no` holds: a
+// `yes` means the manager still runs an older copy of the file than the one installed, and an unread
+// value is not evidence that it does not.
+fn restricted_compile_reload_findings(units: List<RestrictedCompileUnitText>, need_reload: List<String?>) -> List<RestrictedCompileFinding> {
+  zip_map(a: units, b: need_reload, f: (u, n) => match n {
+    Absent => RestrictedCompileFinding { subject: concat(u.name as String, " reload"), holds: false, detail: "NeedDaemonReload could not be read" }
+    Present { value: v } => RestrictedCompileFinding { subject: concat(u.name as String, " reload"), holds: v == "no", detail: if v == "no" { "no reload pending" } else { concat("a reload is pending: NeedDaemonReload=", v) } }
+  })
+}
+
+// PURE: the running systemd against the version setup saved. The sandbox was measured on one systemd,
+// so another version -- or either side unread -- does not hold.
+fn restricted_compile_systemd_finding(running: String?, approved: String?) -> RestrictedCompileFinding {
+  match approved {
+    Absent => RestrictedCompileFinding { subject: "systemd version", holds: false, detail: "no approved systemd version was saved by setup" }
+    Present { value: a } =>
+      match running {
+        Absent => RestrictedCompileFinding { subject: "systemd version", holds: false, detail: "the running systemd's version could not be read" }
+        Present { value: r } => RestrictedCompileFinding { subject: "systemd version", holds: r == a, detail: if r == a { "the version setup saved" } else { "differs from the version setup saved" } }
+      }
+  }
+}
+
 fn restricted_compile_findings_text(findings: List<RestrictedCompileFinding>) -> String {
   join(map(findings, f => join([if f.holds { "ok   " } else { "FAIL " }, f.subject, ": ", f.detail], "")), "\n")
 }
@@ -166,12 +708,42 @@ fn restricted_compile_dropin_present(path: String) -> Bool {
   !(!l.success && l.error_kind == "not_found")
 }
 
+// WHICH NAME THE MANAGER IS ASKED ABOUT. A unit the manager holds (the started socket, the slice) answers
+// for the copy it holds. A template cannot be shown at all -- systemctl refuses the bare `name@.service` --
+// so the check asks for one instance of it, which the manager loads from the installed template: its
+// answer is the file the next per-connection instance would run. Measured on systemd 255.4: a unit the
+// manager does not hold is loaded fresh when shown, so it answers `no` even after its file changed; a
+// pending reload is visible only for a unit the manager holds, which is why the check runs with the
+// socket started.
+fn restricted_compile_reload_subject(name: NonEmptyStr) -> NonEmptyStr {
+  let parts = split(s: name as String, delimiter: "@.")
+  if count(parts) == 2 {
+    join([rcs_field_at(parts: parts, i: 0), "@setup-check.", rcs_field_at(parts: parts, i: 1)], "") as NonEmptyStr
+  } else {
+    name
+  }
+}
+
+fn restricted_compile_need_reload(unit: NonEmptyStr) -> String? {
+  match rcs_run(argv: argv_words(command: systemctl_show_properties_command(unit: restricted_compile_reload_subject(name: unit), properties: [NeedDaemonReload]))) {
+    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+    ComputeExecOk { stdout, stderr: _ } => systemctl_show_property_value(text: stdout, key: "NeedDaemonReload")
+  }
+}
+
+fn restricted_compile_running_systemd() -> String? {
+  match rcs_run(argv: argv_words(command: systemctl_version_command())) {
+    ComputeExecOk { stdout, stderr: _ } => if trim(s: stdout) == "" { none } else { Present { value: stdout } }
+    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+  }
+}
+
 fn restricted_compile_mode_refused(reason: String) -> CliWireResponse {
   CliWirePrintable { bytes: concat(reason, "\n"), exit: ExitFailure { code: 2, reason: reason } }
 }
 
 fn restricted_compile_check_cli(host: String) -> CliWireResponse {
-  if !remote_build_host_is_restricted_compile(host: host as HostIdentity) && (host as HostIdentity) != remote_build_restricted_compile_intended_host() {
+  if !restricted_compile_host_admitted(host: host) {
     restricted_compile_mode_refused(reason: concat("restricted-compile check: not the intended restricted compile host: ", host))
   } else {
     match restricted_compile_standing() {
@@ -182,7 +754,10 @@ fn restricted_compile_check_cli(host: String) -> CliWireResponse {
           RestrictedCompileUnitsRendered { units } => {
             let installed = map(units, u => restricted_compile_read_optional(path: join([restricted_compile_unit_install_directory, "/", u.name as String], "")))
             let dropins = map(units, u => restricted_compile_dropin_present(path: join([restricted_compile_unit_install_directory, "/", u.name as String, ".d"], "")))
-            let findings = restricted_compile_unit_findings(units: units, installed: installed, dropins_present: dropins)
+            let findings = concat(concat(
+              restricted_compile_unit_findings(units: units, installed: installed, dropins_present: dropins),
+              restricted_compile_reload_findings(units: units, need_reload: map(units, u => restricted_compile_need_reload(unit: u.name))),
+            ), [restricted_compile_systemd_finding(running: restricted_compile_running_systemd(), approved: restricted_compile_read_optional(path: restricted_compile_approved_systemd_version()))])
             let text = restricted_compile_findings_text(findings: findings)
             if all(findings, f => f.holds) {
               CliWirePrintable { bytes: concat(text, "\n"), exit: ExitSuccess }

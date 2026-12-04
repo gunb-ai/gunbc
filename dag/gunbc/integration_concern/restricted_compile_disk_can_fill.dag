@@ -24,7 +24,7 @@ data restricted_compile_disk_can_fill: IntegrationConcern = IntegrationConcern {
     head: decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_consumption_write"),
     tail: [],
   },
-  question: "Disk space is not enforced per build, so a build or the service can fill the disk. Accepted for one host with the plan. What limits it: Records are written as new versions through compare-and-set, so a failed write leaves the previous version whole; the free-space floor is set with the final limits.",
+  question: "Disk space is not enforced per build, so a build or the service can fill the disk. Accepted for one host with the plan. What limits it: Records are written as new versions through compare-and-set, so a failed write leaves the previous version whole; a build is admitted only while every file system it writes to has the approved free-space floor (a limit row, never below its least) free.",
   sightings: FreeSemigroup {
     head: ConcernSighting {
       revision: restricted_compile_risks_accepted_revision,
@@ -43,6 +43,11 @@ data restricted_compile_disk_can_fill: IntegrationConcern = IntegrationConcern {
         holder: decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_consumption_write"),
         control: Present { value: decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "w_consumption_written_by_compare_and_set") },
         statement: "the consumption record is written only as a new compare-and-set version, never overwritten in place",
+      },
+      PreservedObligation {
+        holder: decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_disk_admission"),
+        control: Present { value: decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "a_build_is_admitted_only_above_the_free_disk_floor") },
+        statement: "a new build is admitted only when every file system it writes to has the free-disk floor free; an unread file system refuses",
       },
     ],
     next: climbs_when(capability: "revisit when a disk incident on the host, or enforced per-build quotas become available"),
