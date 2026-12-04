@@ -1,0 +1,58 @@
+module test.claim.resolved_call_target_evaluation_reverse_order_witness
+
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import test.fixture.resolved_call_target_rival { the_rival_declares_the_other_body }
+import test.fixture.resolved_call_target_home {
+  authority_answers_at_its_own_site,
+  qualified_authority_site,
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// THE SAME DISCRIMINATING CALL, WITH THE RIVAL PULLED INTO THE CLOSURE FIRST.
+//
+// The node's red control is "two modules declaring one spelling, one of them imported: the call
+// evaluates the imported one UNDER EITHER LOAD ORDER". `the load order` is not one thing this file
+// can vary on its own: what the retired tier was sensitive to is the order the prepared closure
+// walks the modules in, because `PreparedScopeIndexes::build_scope_indexes_with_module_order`
+// writes each module's bare declarations into one shared `fn_nodes` map and the winner for a
+// spelling two modules declare is whichever write came first. So the pair of files, not either
+// file alone, is the either-order control: this one asks for the rival's declaration BEFORE the
+// authority's, `test.claim.resolved_call_target_evaluation_witness` asks the other way round, and
+// the call under test — `authority_answers_at_its_own_site`, written in the authority's own module
+// and reading the shared spelling bare — has to answer 1 in both.
+//
+// WHAT IT WOULD MEAN TO GO RED HERE AND GREEN THERE: the answer moved with the walk, which is the
+// defect the node names (gunbc.recurring_failure_mode
+// .an_unimported_bare_name_binds_differently_per_realization) and the signature of a call still
+// being answered by the slot rather than by the record. The converse failure — red in both — is the
+// fixture unwiring itself, which `the_rival_module_is_in_the_closure` reports first.
+//
+// Only non-homonym declarations are imported, deliberately: importing the rival's
+// `resolved_target_homonym` would put a binding on the shared spelling and change the question from
+// "what does the evaluator consult when the checker already answered" to "what does an explicit
+// import bind", which is `names-bind-to-the-unique-declaration`'s subject.
+
+// THE PREMISE, same receipt as the forward-order twin: the rival is in the closure, so the shared
+// spelling really has two bodies and the retired slot really had a winner to pick.
+test fn the_rival_module_is_in_the_closure() -> Bool {
+  the_rival_declares_the_other_body()
+}
+
+// THE A/B, so a red below cannot be read as "both bodies say 1".
+test fn the_two_bodies_are_distinguishable() -> Bool {
+  test.fixture.resolved_call_target_home.resolved_target_homonym() == 1
+    && test.fixture.resolved_call_target_rival.resolved_target_homonym() == 2
+}
+
+// THE DISCRIMINATING ARM, under this file's walk order: the authority's own body, not the slot's
+// winner.
+test fn the_authority_answers_at_its_own_site_under_this_walk_order() -> Bool {
+  authority_answers_at_its_own_site() == 1
+}
+
+// THE CONTROL, same as the forward-order twin, so a qualified-path break is not mistaken for a
+// load-order break.
+test fn the_qualified_site_answers_the_authority() -> Bool {
+  qualified_authority_site() == 1
+}
