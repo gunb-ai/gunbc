@@ -1,0 +1,44 @@
+module gunbc.recurring_failure_mode.a_host_realized_seam_declaration_and_its_roster_row_cannot_land_in_one_heal_round
+
+import std.types { NonEmptyStr, List }
+import std.decl_ref { decl_ref }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+// THE CLASS: a HostRealizedSeam is realized because a primitive-projection row names its declaration
+// and gives it the bridge; but a `.dag` that DECLARES the seam as a function and the row that REALIZES
+// it cannot land in the same heal round. The emitting seed reads the projection roster from a BAKED
+// mirror (std.primitive_projection::primitive_projection_roster is a compiled-in literal, not a live
+// read of the authored `.dag`), so on the round that first sees the declaration the row is still absent
+// from the running compiler. resolved_declaration_call_target then takes its Absent arm and emits the
+// declaration's own self-call body as an ordinary call to itself -- and rustc refuses a function that
+// cannot return without recursing, so the stage-seed build dies and the very round that would bake the
+// row is refused (the same 'stage seed build refused; checkpoint restored' a wet regen reports). The
+// declaration and the row are each correct and each inert alone; together, in one round, they deadlock.
+
+data a_host_realized_seam_declaration_and_its_roster_row_cannot_land_in_one_heal_round: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_host_realized_seam_declaration_and_its_roster_row_cannot_land_in_one_heal_round" as NonEmptyStr,
+
+  rung: RungRead { found_at: FoundOnRung { rung: Mitigatable }, standing: BelowCeiling { current: FoundOnRung { rung: Mitigatable }, ceiling: MechanicallyPreventable, blocker: ClimbableButUnbuilt, trigger_capability: "the emitter rule named by the roster note at dag/std/primitive_projection.dag:186: a self-call body whose name carries a bridge row realizes as the v1_rt bridge at the declaration WITHOUT waiting for the baked projection roster, so a new HostRealizedSeam declaration and its row can land in one round; until that emitter rule exists the class is held down only by staging (row in one PR, declaration in the next) -- a habit of ordering, not a mechanism" } },
+
+  receipts: [
+    "INVALID STATE: a HostRealizedSeam function declared in a `.dag` and its primitive_projection row authored together, landing in one PR. Nothing in the authored sources is wrong; the running compiler cannot see the row on the round it must use it, so the seam body emits as a self-call and the emitted seed refuses to build.",
+
+    "SPECIMEN, native-seven names-homed (fierce-heron-757, operator-approved scaffold msg_dec3810c 2026-12-04, trigger gunbc#11637): homing atom_identity_hash as std.content_hash::atom_identity_hash, a HostRealizedSeam whose bridge row already exists at dag/extdeps/languages/rust/emit.dag:380. With the owner=='' resolver fix (gunbc#17417, which gives the level-0 own-declaration path the CORRECT identity) already on main, the scaffold head still failed v2-bootstrap with 'function cannot return without recursing' at the EMITTED src/v1/stage0/src/std_content_hash.rs, because the committed std_primitive_projection.rs carried 0 hits of atom_identity_hash -- the row was authored in primitive_projection.dag but not yet baked into the mirror the emitting seed reads.",
+
+    "THE DEADLOCK IS THE DEFINING PROPERTY, not the recursion itself: heal regenerates std_content_hash.rs (recursion, from the stale roster) AND std_primitive_projection.rs (baking the row) in the same round, then rebuilds the stage seed from those mirrors, and the recursive std_content_hash.rs makes that rebuild hard-error -- so the round that bakes the row never completes, and no later round that would emit the bridge is ever reached. A compiler fix to the resolver cannot break it, because the resolver is already right; only the roster being visible earlier can.",
+
+    "THE MITIGATION IN FORCE IS STAGING, WHICH IS WHY THE RUNG IS MITIGATABLE AND NOT MECHANICALLY_PREVENTABLE: land the row plus its primitive_identity registration in one PR that declares nothing (the emitted std_content_hash.rs is unchanged, so heal converges and BAKES the row into std_primitive_projection.rs), then declare the seam function in the next PR against that row-baked main (the emitting compiler already sees the row and routes to the bridge). This mirrors how symbol_lexeme and symbol_intern_lexeme were homed (see the roster note at dag/std/primitive_projection.dag:186), which is the precedent this row generalizes.",
+
+    "THE CEILING IS A MECHANISM, NOT A HABIT: the emitter could recognize a self-call body whose name has a bridge row and realize it as the v1_rt bridge directly, without consulting the baked roster -- decidable from the body shape, exactly as the roster note says. That is the next-rung trigger (trigger_capability above). Until it exists, correctness of a NEW HostRealizedSeam rests on an author ordering two PRs correctly, and a reviewer who sees declaration-and-row in one PR must refuse it.",
+
+    "REVIEW TELL: a PR that adds BOTH `fn <name>(...) { <name>(...) }` (a host-seam self-call body) to some module AND the primitive_projection_row for that declaration, in one change. The tell that distinguishes this from a realized seam that already worked is that no prior round baked the row -- check whether the committed std_primitive_projection.rs mirror already carries the name; if it is 0 hits, the declaration and row are landing together and this class is firing.",
+  ],
+
+  evidence: [
+    decl_ref(module_path: "std.primitive_projection", decl_name: "primitive_projection_row_for_declaration"),
+    decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "rust_host_seam_is_realized"),
+    decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "resolved_declaration_call_target"),
+  ],
+}

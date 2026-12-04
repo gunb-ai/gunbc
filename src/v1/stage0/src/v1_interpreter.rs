@@ -23318,7 +23318,7 @@ fn rest_response_declared_cause(refusal: &RestResponseDecodeRefusal) -> String {
         // `Display`. Withholding it was the defect this closes: the operator of the heal publisher was told
         // "a renamed member is spelled by its authored name" with no spelling named, which the person who
         // owns the workload identity pool provider cannot act on. Measured by the claims at
-        // dag/test/claim/heal_publisher_provision_witness.dag.
+        // dag/test/claim/dedicated_federation_provision_witness.dag.
         RestResponseDecodeCause::AuthoredNameIsNotTheWireKey { authored, wire } => {
             rest_authored_name_sentence(authored, wire)
         }
@@ -23367,7 +23367,7 @@ impl fmt::Display for RestResponseDecodeRefusal {
             }
             // Delegates rather than re-wording: one owner per sentence, shared with the published
             // declared-side cause. Two renderers wording the same cause differently is what let the
-            // published line and the claims in dag/test/claim/heal_publisher_provision_witness.dag fall out
+            // published line and the claims in dag/test/claim/dedicated_federation_provision_witness.dag fall out
             // of step without any model changing.
             RestResponseDecodeCause::AuthoredNameIsNotTheWireKey { authored, wire } => {
                 write!(f, "{}", rest_authored_name_sentence(authored, wire))
@@ -23667,7 +23667,7 @@ fn decode_json_by_declared_type(
             // else its authored name -- and the decoded value is stored under the AUTHORED name,
             // which is the only name a program's field access reads. Keying the record by the
             // wire spelling left every renamed nested field (`issuerUri` for `issuer_uri`) absent
-            // to its reader: gunbc.auth.heal_publisher_provision read a live provider whose
+            // to its reader: gunbc.auth.dedicated_federation_provision read a live provider whose
             // oidc.issuerUri, attributeCondition and attributeMapping all matched and refused it
             // as "issuer is null" (gunbc.recurring_failure_mode
             // rest_response_nested_from_key_ignored).
@@ -32868,7 +32868,7 @@ mod t9_host_recursion_probes {
         // sentence `Display` shares, which is what keeps the published line, this test and the DAG claims
         // from drifting apart. That a body VALUE never reaches the line is checked end to end by
         // `the_provider_refusal_names_the_declared_pair_and_echoes_no_body_value` in
-        // dag/test/claim/heal_publisher_provision_witness.dag, which decodes a body whose value is
+        // dag/test/claim/dedicated_federation_provision_witness.dag, which decodes a body whose value is
         // "https://attacker.invalid" and requires that value to be absent.
         let authored_key = crate::v1_interpreter::rest_response_declared_cause(&located(
             crate::v1_interpreter::RestResponseDecodeCause::AuthoredNameIsNotTheWireKey {
