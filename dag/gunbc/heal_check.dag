@@ -335,16 +335,27 @@ fn heal_mirror_findings(committed: List<String>, emitted: List<String>, emitted_
   })
 }
 
+// Membership comes from the emission's manifest. A failed read of a listed file leaves its bytes unverified.
+fn heal_hand_read_failure(basename: String, emitted: List<String>, declared_divergent: Bool, cause: String) -> List<HealFinding> {
+  if heal_list_has(xs: emitted, x: basename) {
+    [HandMaintainedUnverifiable { basename: basename, cause: cause }]
+  } else if declared_divergent {
+    [DivergenceDeclarationUnproduced { basename: basename }]
+  } else {
+    []
+  }
+}
+
 // A hand-maintained file the emitter also produces is compared in the admitted normal form on both sides;
 // the committed side is authored, so it is normalized here through the seed's normalizer. A declared
 // divergence must still diverge and must still be produced; an undeclared one fails.
-fn heal_hand_findings(emitted_src: String, work: String) -> List<HealFinding> {
+fn heal_hand_findings(emitted: List<String>, emitted_src: String, work: String) -> List<HealFinding> {
   let declared = emitter_produced_divergent_stage0_files()
   fold(hand_maintained_stage0_filenames(), init: [], f: fn(acc, n) {
     let is_declared = heal_list_has(xs: declared, x: n)
     match heal_read(path: heal_join_path(dir: emitted_src, name: n)) {
-      HealReadAbsent { cause: _ } =>
-        if is_declared { concat(acc, [DivergenceDeclarationUnproduced { basename: n }]) } else { acc }
+      HealReadAbsent { cause: why } =>
+        concat(acc, heal_hand_read_failure(basename: n, emitted: emitted, declared_divergent: is_declared, cause: why))
       HealReadBytes { content: emitted_bytes } => {
         let normalized_path = heal_join_path(dir: work, name: concat("committed-", n))
         let run = heal_run(command: gunbc_stage0_command(operation: "normalize-rust", operands: [heal_join_path(dir: heal_stage0_mirror_directory, name: n), normalized_path]))
@@ -496,7 +507,8 @@ fn heal_check_outcome_in(work: String) -> HealCheckOutcome {
             // The emission declares every path it produced; which of those are hand-maintained is this
             // module's rule, read from its .dag authority, not the seed's.
             let hand = hand_maintained_stage0_filenames()
-            let emitted = filter(heal_lines(text: roster), n => !heal_list_has(xs: hand, x: n))
+            let all_emitted = heal_lines(text: roster)
+            let emitted = filter(all_emitted, n => !heal_list_has(xs: hand, x: n))
             if count(emitted) == 0 {
               HealNotEmittable { cause: "the emission declared no generated surface" }
             } else {
@@ -506,7 +518,7 @@ fn heal_check_outcome_in(work: String) -> HealCheckOutcome {
                 artifacts: count(seed_build_productions()),
                 findings: concat(
                   concat(heal_population_findings(committed: committed, emitted: emitted, partition: heal_partition(emitted_dir: emitted_dir)), heal_mirror_findings(committed: committed, emitted: emitted, emitted_src: emitted_src)),
-                  concat(concat(heal_hand_findings(emitted_src: emitted_src, work: work), heal_artifact_findings()), heal_partition_boundary_findings())
+                  concat(concat(heal_hand_findings(emitted: all_emitted, emitted_src: emitted_src, work: work), heal_artifact_findings()), heal_partition_boundary_findings())
                 )
               }
             }

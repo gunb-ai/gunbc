@@ -6,12 +6,13 @@ import std.optional { Optional, Present, Absent }
 import extdeps.exec.command { ArgvCommand, argv_words }
 import extdeps.rust.cargo_build { cargo_build_release_bin_offline_into_command }
 import gunbc.heal_check {
-  HealFinding, MirrorDrifted, MirrorAdmitted, ArtifactDrifted, CommittedNotEmitted, PartitionCrateDrifted, PartitionBoundaryUnverifiable,
+  HealFinding, HandMaintainedUnverifiable, DivergenceDeclarationUnproduced, MirrorDrifted, MirrorAdmitted, ArtifactDrifted, CommittedNotEmitted, PartitionCrateDrifted, PartitionBoundaryUnverifiable,
   HealRun, HealRan, HealNotSpawned,
   HealTest, HealTestTrue, HealTestFalse, HealTestUnknown,
   HealBoundaryReport, HealBoundaryDivergent, HealBoundaryUnreadable,
   HealRepairAction, WriteSeedBuildArtifacts, InstallMirror, WritePartitionCrates, RebuildCompiler, RecheckInFreshProcess,
   HealRepairStep, RepairAtFixedPoint, RepairNeedsAuthor, RepairOutOfGenerations, RepairApply,
+  heal_hand_read_failure,
   heal_repair_step, heal_repair_actions, heal_destination_verdict, heal_partition_boundary_report,
   heal_partition_boundary_findings_of, heal_recheck_command, heal_repair_max_generations,
 }
@@ -129,4 +130,16 @@ test fn the_recheck_runs_the_rebuilt_binary_at_the_next_generation() -> Bool {
   let build = argv_words(command: cargo_build_release_bin_offline_into_command(package: "v1-compiler", bin: "gunbc", target_dir: "target"))
   any(recheck, w => w == "heal_repair_from") && any(recheck, w => w == "generation=2") && any(recheck, w => w == "dag/gunbc/heal_check.dag")
     && take(xs: skip(xs: build, n: count(build) - 2), n: 2) == ["--target-dir", "target"]
+}
+
+// A rostered hand-maintained output has bytes to verify even when it has no declared divergence.
+test fn an_unreadable_emitted_hand_file_cannot_be_skipped() -> Bool {
+  let name = "hand.rs"
+  let seen = heal_hand_read_failure(basename: name, emitted: [name], declared_divergent: false, cause: "read refused")
+  let ordinary = heal_hand_read_failure(basename: name, emitted: [], declared_divergent: false, cause: "missing")
+  let declared = heal_hand_read_failure(basename: name, emitted: [], declared_divergent: true, cause: "missing")
+  count(seen) == 1
+    && any(seen, f => match f { HandMaintainedUnverifiable { basename: b, cause: c } => b == name && c == "read refused"  _ => false })
+    && count(ordinary) == 0
+    && any(declared, f => match f { DivergenceDeclarationUnproduced { basename: b } => b == name  _ => false })
 }

@@ -404,11 +404,18 @@ type SystemdServiceDirective
 //   ExecProtectControlGroups     ProtectControlGroups=yes
 //   ExecRestrictNamespaces       RestrictNamespaces=yes: no new namespaces of any type
 //   ExecMountApiVfs              MountAPIVFS=yes: /proc, /sys, /dev and /run mounted in the unit's
-//                                mount namespace (needed when TemporaryFileSystem= replaces /)
+//                                mount namespace (needed when RootDirectory= replaces /)
 //   ExecRestrictAllAddressFamilies  RestrictAddressFamilies=none: socket(2) refuses every family
 //   ExecNativeSystemCallArchitecture SystemCallArchitectures=native
 //   ExecSystemCallDeny           SystemCallFilter=~<calls>: the listed calls fail
-//   ExecInaccessiblePaths        InaccessiblePaths=<paths>
+//   ExecRootDirectory            RootDirectory=<path>: "Takes a directory path relative to the host's root
+//                                directory (i.e. the root of the system running the service manager). Sets
+//                                the root directory for executed processes, with the pivot_root(2) or
+//                                chroot(2) system call." Paths bound with BindPaths=/BindReadOnlyPaths= are
+//                                bound beneath it. Measured on systemd 255.4 with DynamicUser=yes: with an
+//                                empty root-owned directory here the unit sees the bound paths, the API file
+//                                systems, systemd's own entries under /run and its private /tmp and
+//                                /var/tmp, and no other host path
 //   ExecProtectProcInvisible     ProtectProc=invisible: other users' processes are hidden in /proc
 //   ExecLimitCore                LimitCORE=<bytes>
 //   ExecStandardInputSocket      StandardInput=socket: the accepted connection is stdin (a socket-
@@ -425,7 +432,7 @@ type SystemdExecSetting
   | ExecRestrictAllAddressFamilies
   | ExecNativeSystemCallArchitecture
   | ExecSystemCallDeny { calls: List<NonEmptyStr> }
-  | ExecInaccessiblePaths { paths: List<NonEmptyStr> }
+  | ExecRootDirectory { path: NonEmptyStr }
   | ExecProtectProcInvisible
   | ExecLimitCore { bytes: Int }
   | ExecStandardInputSocket
@@ -443,7 +450,7 @@ fn systemd_exec_setting_line(setting: SystemdExecSetting) -> String {
     ExecRestrictAllAddressFamilies => "RestrictAddressFamilies=none"
     ExecNativeSystemCallArchitecture => "SystemCallArchitectures=native"
     ExecSystemCallDeny { calls: cs } => join(["SystemCallFilter=~", join(map(cs, c => c as String), " ")], "")
-    ExecInaccessiblePaths { paths: ps } => join(["InaccessiblePaths=", join(map(ps, x => x as String), " ")], "")
+    ExecRootDirectory { path: p } => concat("RootDirectory=", p as String)
     ExecProtectProcInvisible => "ProtectProc=invisible"
     ExecLimitCore { bytes: n } => join(["LimitCORE=", to_string(n)], "")
     ExecStandardInputSocket => "StandardInput=socket"
