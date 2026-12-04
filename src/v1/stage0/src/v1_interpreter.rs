@@ -367,19 +367,40 @@ fn recorded_call_semantics(node: &Rc<Node>) -> Option<Rc<crate::v1_std_core::Cal
     }
 }
 
-/// WHETHER `eval_call` ANSWERS A CALL FROM THE CHECKER'S RECORD BEFORE ITS OWN NAME SEARCH.
+/// WHICH WAY A CALL THAT HAS BOTH A KEYED DECLARATION AND A RECORDED TARGET IS ANSWERED.
 ///
-/// Default ON. `GUNBC_EVAL_RECORDED_TARGET=0` puts one artifact back on the ladder-only answer,
-/// which is how a claim's verdict is compared across the switch: the handback's "the claims are
-/// unchanged" is a statement about two runs of ONE binary, not of two binaries that differ in
-/// more than the switch. It has no life after the tiers below the record are deleted — a gate on
-/// the only path left measures nothing.
-fn eval_uses_recorded_call_target() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| {
-        std::env::var("GUNBC_EVAL_RECORDED_TARGET")
-            .map(|raw| raw.trim() != "0")
-            .unwrap_or(true)
+/// Default `LadderFirst`: the demand-share rung keeps answering what it answers today, and the
+/// record is read ahead of every tier that resolves a NAME. That is the first slice — it switches
+/// the answer for the sites the ladder could only have reached by a spelling, and changes nothing
+/// where the ladder already had an authority of its own.
+///
+/// `GUNBC_EVAL_RECORDED_TARGET=0` puts one artifact back on the ladder-only answer, which is how a
+/// claim's verdict is compared across the switch: the handback's "the claims are unchanged" is a
+/// statement about two runs of ONE binary, not of two binaries that differ in more than the
+/// switch. `GUNBC_EVAL_RECORDED_TARGET=2` is the literal reading of the first slice — the record
+/// ahead of EVERY rung, the keyed one included — which is what the ledger's keyed-rung
+/// disagreement count has to be measured against before that priority is adopted. Neither gate has
+/// a life after the tiers below the record are deleted — a gate on the only path left measures
+/// nothing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RecordedTargetMode {
+    Off,
+    LadderFirst,
+    RecordFirst,
+}
+
+fn recorded_target_mode() -> RecordedTargetMode {
+    static MODE: std::sync::OnceLock<RecordedTargetMode> = std::sync::OnceLock::new();
+    *MODE.get_or_init(|| {
+        match std::env::var("GUNBC_EVAL_RECORDED_TARGET")
+            .map(|raw| raw.trim().to_string())
+            .unwrap_or_default()
+            .as_str()
+        {
+            "0" => RecordedTargetMode::Off,
+            "2" => RecordedTargetMode::RecordFirst,
+            _ => RecordedTargetMode::LadderFirst,
+        }
     })
 }
 
@@ -533,10 +554,16 @@ fn census_call_tier(
     env: &Rc<Env>,
     head: &str,
     site_file: &str,
-    keyed_declaration: bool,
+    keyed_declaration: Option<&Rc<Node>>,
 ) -> (&'static str, String) {
-    if keyed_declaration {
-        return ("demand_share_keyed_declaration", String::new());
+    if let Some(declaration) = keyed_declaration {
+        // The keyed rung answers a declaration too, so the ledger says WHICH one. Whether it is
+        // the declaration the checker recorded for the same occurrence is the question the
+        // record-first measurement answers, and an empty field here would hide it.
+        return (
+            "demand_share_keyed_declaration",
+            census_answer_identity(ctx, declaration),
+        );
     }
     match env.lookup(ctx.sym(head)) {
         Some(Value::Closure { .. }) => {
@@ -13136,7 +13163,7 @@ fn eval_call_unshared(
             env,
             &func_name,
             node.span.file.as_str(),
-            keyed_declaration.is_some(),
+            keyed_declaration,
         );
         record_call_tier(ctx, node, &func_name, tier, &answer);
     }
@@ -13151,18 +13178,29 @@ fn eval_call_unshared(
     // (no semantics at all, a target-less `Lookup`, `LocallyBoundCall`, a runtime primitive, or a
     // pair that left the closure) still falls through, and the ledger line for such a site is the
     // evidence about what the remaining tiers owe.
-    let recorded_fn = eval_uses_recorded_call_target()
+    let recorded_fn = (recorded_target_mode() != RecordedTargetMode::Off)
         .then(|| recorded_call_declaration(ctx, node))
         .flatten();
     #[cfg(any(test, feature = "interp_test_witness"))]
     if let Some(declaration) = &recorded_fn {
-        record_call_tier(
-            ctx,
-            node,
-            &func_name,
-            "served_recorded_target",
-            &census_answer_identity(ctx, declaration),
-        );
+        // A line is taken only where the record SERVES, under the mode in force: under the
+        // default the keyed rung keeps answering a keyed site (and its own ledger line names it),
+        // while `GUNBC_EVAL_RECORDED_TARGET=2` lets the record beat it, which is the population
+        // the record-first question is asked over.
+        let over_keyed = keyed_declaration.is_some();
+        if !over_keyed || recorded_target_mode() == RecordedTargetMode::RecordFirst {
+            record_call_tier(
+                ctx,
+                node,
+                &func_name,
+                if over_keyed {
+                    "served_recorded_target_over_keyed"
+                } else {
+                    "served_recorded_target"
+                },
+                &census_answer_identity(ctx, declaration),
+            );
+        }
     }
 
     let arg_nodes = &node.children;
@@ -13201,20 +13239,26 @@ fn eval_call_unshared(
     // this read retires. A site whose head is a local callable carries `LocallyBoundCall`, which
     // the read above answers with `None`, so the shadowing law holds by the record's own arm and
     // not by an exception made here.
-    let lexically_bound_fn: Option<Rc<Node>> =
-        if let Some(declaration) = keyed_declaration.or(recorded_fn.as_ref()) {
-            Some(declaration.clone())
-        } else {
-            match env.lookup(ctx.sym(&func_name)) {
-                Some(closure @ Value::Closure { .. }) => {
-                    let closure = closure.clone();
-                    let arg_vals: Vec<Value> = args.iter().map(|(_, v)| v.clone()).collect();
-                    return apply_closure(&closure, &arg_vals, env, ctx);
-                }
-                Some(Value::Fn { node: bound_fn }) => Some(bound_fn.clone()),
-                _ => None,
+    // PRIORITY between the two: under the first slice the keyed rung keeps its answer where it has
+    // one, and the record is what a site with no keyed declaration gets in place of a name search.
+    // `GUNBC_EVAL_RECORDED_TARGET=2` inverts the pair for measurement — see `recorded_target_mode`.
+    let chosen_declaration = match recorded_target_mode() {
+        RecordedTargetMode::RecordFirst => recorded_fn.as_ref().or(keyed_declaration),
+        _ => keyed_declaration.or(recorded_fn.as_ref()),
+    };
+    let lexically_bound_fn: Option<Rc<Node>> = if let Some(declaration) = chosen_declaration {
+        Some(declaration.clone())
+    } else {
+        match env.lookup(ctx.sym(&func_name)) {
+            Some(closure @ Value::Closure { .. }) => {
+                let closure = closure.clone();
+                let arg_vals: Vec<Value> = args.iter().map(|(_, v)| v.clone()).collect();
+                return apply_closure(&closure, &arg_vals, env, ctx);
             }
-        };
+            Some(Value::Fn { node: bound_fn }) => Some(bound_fn.clone()),
+            _ => None,
+        }
+    };
     let declared_fn = lexically_bound_fn.or_else(|| {
         ctx.indexes
             .site_resolved_fn(node.span.file.as_str(), &func_name)
