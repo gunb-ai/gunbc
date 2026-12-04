@@ -13327,7 +13327,7 @@ mod recorded_primitive_disposition_tests {
         assert_eq!(
             primitive_call_disposition(false, true, true),
             PrimitiveCallDisposition::RefuseLocated,
-            "a host seam (`fn X(..) { X(..) }`) has no body to serve: executing it re-enters the \
+            "a host seam (a body that re-calls the same primitive) has no body to serve: executing it re-enters the \
              primitive this host does not realize, which is the loop the emitted build refuses \
              with v1_rt::unrealized_host_seam"
         );
