@@ -1,6 +1,6 @@
 # Whole-tree resolver callers
 
-A selected claim already acquires its selection, discovery closure, entry closure and generated providers by demand. The same resolver now serves the fixed policies, selected call-edge candidates and named base standings. Source populations still have owners of their own. [Claim measurements](../measurements/claim_demand_resolution/README.md) · [Demand graph design](../../dag/gunbc/plans/demand_graph_minimization.dag)
+A selected claim already acquires its selection, discovery closure, entry closure and generated providers by demand. The same resolver now serves the fixed policies and named base standings. Source populations still have owners of their own. [Claim measurements](../measurements/claim_demand_resolution/README.md) · [Demand graph design](../../dag/gunbc/plans/demand_graph_minimization.dag)
 
 ## Entry-scoped operations
 
@@ -8,13 +8,15 @@ A selected claim already acquires its selection, discovery closure, entry closur
 | --- | --- |
 | Scoped heal worktree admission, selection and affected-set bound | Each authority and its closure. The worktree predicate evaluates current Git state in wet mode. The other two evaluate hermetically. |
 | Checker dependency, reach event, the two hygiene projections, docs projection, generated artifacts and floor diff | Successful graphs and source indices are shared for the same entry and ordered roots on one thread. Each caller still evaluates its own arguments. The required lane records judged sources. |
-| Candidate call edges and named base standings | Candidate selection keeps its own population. Entries share source and parse snapshots within the operation. Standings retain the originally authored closure for the subject digest, even when inference brings in providers. |
+| Named base standings | Each requested module resolves once. Entries share source and parse snapshots within the operation. The subject digest uses the initial authored closure, even when inference brings in providers. |
 | Gate entries, virtual sources, four Cargo witness binaries and seed regeneration | Supplied snapshots take precedence for their named modules. Acquisition follows imports, references and ancestor providers. The seed compiler starts with all its declared seed inputs. Fixtures retain the virtual entry bytes and their generated-provider rounds. |
 | Namespace environment and kernel evaluation | The live environment caches its resolved path set. A historical evaluation uses the materialized revision's roots and bytes. |
 | Native parse-compiler sidecar | Tokenize, parse and schema contribute their deduplicated declared-import paths in order, with their bytes and corresponding emitted Rust. The key also includes the runtime crate and rustc identity. |
 | Dependency-resolution facts | Named imports use primary-precedence keyed membership. Reference rows still consult population evidence for unique and ambiguous bare names. |
 
 The unused Rust functions `install_output_policy`, `install_output_policy_in`, `install_group_syntax`, `project_witness_cost_receipt`, `load_sources_for_entry` and its internal pool-policy wrapper were removed. The DAG witness-row projection still has callers. The API audit found no uses of the retired Rust functions in this tree or in the ten other accessible organization repositories' default branches. External clients and other branches were outside that search.
+
+The candidate call-edge census lost both public producers in [#16280](https://github.com/gunb-ai/gunbc/pull/16280). Its private directory traversal, tokenizer and resolver were removed. The public Rust result types remain available.
 
 ## Whole populations
 
@@ -29,7 +31,7 @@ The unused Rust functions `install_output_policy`, `install_output_policy_in`, `
 
 ## Source inventory
 
-The tab-separated inventory records 893 syntax sites for 170 symbols in 57 files at implementation commit `e3ad71f3f39e`, on the head of [#17408](https://github.com/gunb-ai/gunbc/pull/17408). The scan covered all 332 tracked Rust files. Of 628 call expressions, including calls inside macros, 325 appear in ordinary builds. Definitions, imports, re-exports and other references have separate rows. Columns identify the file, one-based line and byte column, enclosing caller, build context and disposition. The four ordinary Cargo witness binaries are included. [Complete caller inventory](whole-tree-resolver-sites.tsv)
+The tab-separated inventory records 882 syntax sites for 166 symbols in 57 files at implementation commit `d973420ff483`, on the head of [#17408](https://github.com/gunb-ai/gunbc/pull/17408). The scan covered all 332 tracked Rust files. Of 621 call expressions, including calls inside macros, 318 appear in ordinary builds. Definitions, imports, re-exports and other references have separate rows. Columns identify the file, one-based line and byte column, enclosing caller, build context and disposition. The four ordinary Cargo witness binaries are included. [Complete caller inventory](whole-tree-resolver-sites.tsv)
 
 To list the ordinary-build calls that still enumerate a population or use an independent oracle, run
 
