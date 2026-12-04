@@ -31,7 +31,8 @@ import v1.std.core { Unmarked,
 
 import v1.compiler.infer_types {
   child_type_node,
-  extract_optional_inner_node
+  extract_optional_inner_node,
+  declaration_is_std_optional
 }
 
 import v1.compiler.infer_env {
@@ -288,9 +289,28 @@ fn pattern_binding_type(subject: PatternSubject) -> Node {
   }
 }
 
+fn constructor_owner_is_std_optional(owner: Node, env: TypeEnv) -> Bool {
+  match declaration_ref_of_declaration_node(decl: owner, source_indices: env.source_indices, env: env) {
+    Present { value: d } => declaration_is_std_optional(d: d)
+    Absent => false
+  }
+}
+
+fn qualified_constructor_is_std_optional(variant_name: String, env: TypeEnv) -> Bool {
+  if contains(variant_name, ".") {
+    match symbol_index_lookup(index: env.symbol_index, qualified_name: variant_name) {
+      Present { value: owner } => owner.connective == Disj && constructor_owner_is_std_optional(owner: owner, env: env)
+      Absent => false
+    }
+  } else { false }
+}
+
 fn variant_not_found_result(scrut: Node, variant_name: String, site: SourceSpan, module_name: String, source_indices: Map<String, NewlineIndex>) -> NodeLookupResult {
+  let scrut_label = if scrut.return_cardinality == CardOptional {
+    concat(authored_name_at(source_indices: source_indices, node: scrut), "?")
+  } else { authored_name_at(source_indices: source_indices, node: scrut) }
   node_lookup_failed(
-    diagnostics: [make_error_node(diagnostic: VariantNotFound { variant: variant_name, type_name: authored_name_at(source_indices: source_indices, node: scrut), span: site }, module_name: module_name)]
+    diagnostics: [make_error_node(diagnostic: VariantNotFound { variant: variant_name, type_name: scrut_label, span: site }, module_name: module_name)]
   )
 }
 
@@ -306,8 +326,8 @@ fn variant_not_found_result(scrut: Node, variant_name: String, site: SourceSpan,
 // The index lookup still runs first and still decides ADMISSION: a head naming
 // a variant of some other coproduct misses there exactly as before. What changes
 // is where the bound NODE comes from once admission succeeds -- the scrutinee
-// when it carries that variant, the declaration otherwise, which is the
-// pre-existing answer for a scrutinee that does not.
+// when it carries that variant; a coproduct or T? scrutinee that does not refuses,
+// and only a scrutinee the lookup did not expand takes the declaration.
 fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: SourceSpan, module_name: String, env: TypeEnv, field_binding_count: Int) -> NodeLookupResult {
   match scrut {
     PatternLookupBlocked =>
@@ -322,9 +342,23 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: Sou
             if (resolved.connective == Disj) {
               match find_variant_child_keyed(n: resolved, variant_name: variant_name, source_indices: source_indices) {
                 Present { value: variant_child } =>
-                  match find_variant_child_keyed(n: expand_scrut_type_for_variant_lookup(scrut_node: scrut_node, env: env), variant_name: variant_name, source_indices: source_indices) {
-                    Present { value: scrut_child } => node_lookup_resolved(node: scrut_child)
-                    Absent => node_lookup_resolved(node: variant_child)
+                  let expanded_scrut = expand_scrut_type_for_variant_lookup(scrut_node: scrut_node, env: env)
+                  if expanded_scrut.return_cardinality == CardOptional && authored_name_at(source_indices: source_indices, node: expanded_scrut) != "Optional" {
+                    if constructor_owner_is_std_optional(owner: resolved, env: env) && qualified_last_segment(name: variant_name) == "Present" {
+                      node_lookup_resolved(node: synthesize_optional_present_variant(scrut: expanded_scrut))
+                    } else if constructor_owner_is_std_optional(owner: resolved, env: env) && qualified_last_segment(name: variant_name) == "Absent" {
+                      node_lookup_resolved(node: none_type)
+                    } else {
+                      variant_not_found_result(scrut: expanded_scrut, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
+                    }
+                  } else {
+                    match find_variant_child_keyed(n: expanded_scrut, variant_name: variant_name, source_indices: source_indices) {
+                      Present { value: scrut_child } => node_lookup_resolved(node: scrut_child)
+                      Absent =>
+                        if expanded_scrut.connective == Disj {
+                          variant_not_found_result(scrut: expanded_scrut, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
+                        } else { node_lookup_resolved(node: variant_child) }
+                    }
                   }
                 Absent =>
                   variant_not_found_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
