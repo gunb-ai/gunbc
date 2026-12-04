@@ -1,0 +1,198 @@
+module test.claim.ambient_binding_population_witness
+
+import std.types { Bool, Char, Int, List, String }
+import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, fold_list, length, empty_map }
+import v2.std.text { string_split }
+import v2.compiler.module_acquisition {
+  AcquiredModule,
+  AcquisitionComplete,
+  AcquisitionRefused,
+  SourceRootBinding,
+  acquire_closure_of,
+  census_acquisition_ingest
+}
+import v2.cli.repository_layout { repository_storage_layout, repository_tree_directory }
+import v2.compiler.source_authority { DagTree, SourceRootIngest, V2Tree }
+import v2.compiler.source_root_eval {
+  NativeCensusModule,
+  NativeInferCensusInferred,
+  NativeInferCensusInferRefused,
+  NativeInferCensusResolveRefused,
+  NativeInferCensusFileRefused,
+  native_census_module_inference,
+  native_census_modules,
+  native_lane_file_refusal_index,
+  native_test_context_from_ingest
+}
+import v2.compiler.occurrence_resolution_census {
+  OccurrenceResolutionCensusRow,
+  occurrence_resolution_contribution,
+  occurrence_resolution_census_line
+}
+import v2.std.diagnostic { Accepted, Rejected }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data census_field_delimiter: Char = 9
+
+// THE AMBIENT-BINDING READING OVER THE NATIVE-SEVEN CLOSURE, executed on the claim route over the
+// checkout's own two repository trees. The subject is the native-seven entry module the native lane
+// names by label (v2.test.claim.census_scoped_subject pins the label <-> module correspondence); its
+// closure is acquired by demand (v2.compiler.module_acquisition acquire_closure_of), every member is
+// resolved by the production route (v2.compiler.source_root_eval native_census_module_inference), and
+// every reference occurrence resolve recorded is read through the ONE binding census
+// (v2.compiler.occurrence_resolution_census). What the reading answers: does any declaration reference
+// in the closure still bind through a stopgap table? Under gunbc.plans.names_without_imports layer 0
+// (roadmap node names-bind-to-the-unique-declaration) the answer is no, and the four AmbientBindingTable
+// arms are deleted with that verdict.
+//
+// THE READING POLICES ITSELF BY LABEL, NOT BY CONSTRUCTOR: the census label a row carries
+// (v2.compiler.occurrence_resolution_census binding_source_label) is a String, so these claims import no
+// resolver binding constructor and keep compiling after the deletion they police. A label OUTSIDE the
+// allowed set is what refuses -- an ambient answer, or any answer nobody declared -- so the claim cannot
+// be satisfied by a rename.
+
+data n7_subject: String = "v2.test.claim.parse.expression_bodied_fn_decl_parse"
+
+// THE ALLOWED ANSWERS, by census label: a lexical binder, a parameter, a type parameter, a declaration
+// the author reached (own module, import, or a qualified path), the expected type's head for an elided
+// record literal, a compiler-generated reference, and -- under the 2026-11-17 ruling that kernel names
+// stay bare -- an admitted kernel name read from the one kernel list. Nothing else answers a name.
+// (Membership is read by literal comparison at the ONE site that needs it, v2.test.claim's
+// code_point_slice_witness idiom for code-point sequences, not an annotated list.)
+fn label_is_allowed(label: FreeMonoid<Char>) -> Bool {
+  label == "lexical"
+    || label == "parameter"
+    || label == "type_parameter"
+    || label == "declared"
+    || label == "expected_type"
+    || label == "generated"
+    || label == "kernel_name"
+}
+
+fn reading_bindings() -> List<SourceRootBinding> {
+  [
+    SourceRootBinding { tree: V2Tree, host_directory: repository_tree_directory(tree: V2Tree) },
+    SourceRootBinding { tree: DagTree, host_directory: repository_tree_directory(tree: DagTree) }
+  ]
+}
+
+type AmbientReading {
+  modules: Int
+  resolved: Int
+  refused: Int
+  rows: Int
+  unlabelled_rows: Int
+  kernel_type_spelling_rows: Int
+  kernel_canonical_symbol_rows: Int
+  primitive_authority_rows: Int
+  collection_roster_rows: Int
+}
+
+fn row_source(row: OccurrenceResolutionCensusRow) -> FreeMonoid<Char> {
+  match string_split(source: occurrence_resolution_census_line(row: row), delimiter: FreeSemigroup { head: census_field_delimiter, tail: Empty }) {
+    Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: source, tail: _ } } } } } => source
+    _ => Empty
+  }
+}
+
+type ReadingTally {
+  rows: List<OccurrenceResolutionCensusRow>
+  resolved: Int
+  refused: Int
+}
+
+fn snoc_rows(base: List<OccurrenceResolutionCensusRow>, add: List<OccurrenceResolutionCensusRow>) -> List<OccurrenceResolutionCensusRow> {
+  fold_list(xs: add, empty: base, cons: fn(a, r) { Cons { head: r, tail: a } })
+}
+
+fn reading_rows(modules: List<AcquiredModule>) -> ReadingTally {
+  let ingest = census_acquisition_ingest(modules: modules, blocks: [])
+  match native_test_context_from_ingest(ingest: ingest) {
+    Rejected { diagnostics: _ } => ReadingTally { rows: [], resolved: 0, refused: 0 }
+    Accepted { value: context, diagnostics: _ } =>
+      let refusal_index = native_lane_file_refusal_index(refusals: context.file_refusals)
+      let entries = native_census_modules(ingest: ingest)
+      fold_list(
+        xs: entries,
+        empty: ReadingTally { rows: [], resolved: 0, refused: 0 },
+        cons: fn(acc, entry) {
+          let step = native_census_module_inference(context: context, refusal_index: refusal_index, entry: entry)
+          match step.outcome {
+            NativeInferCensusInferred { resolved: r, inferred: _, frontier: _, loci: _ } =>
+              let contribution = occurrence_resolution_contribution(module: entry.module, tree: r, loci: empty_map())
+              ReadingTally { rows: snoc_rows(base: acc.rows, add: contribution.rows), resolved: acc.resolved + 1, refused: acc.refused }
+            NativeInferCensusInferRefused { resolved: r, chain: _, loci: _ } =>
+              let contribution = occurrence_resolution_contribution(module: entry.module, tree: r, loci: empty_map())
+              ReadingTally { rows: snoc_rows(base: acc.rows, add: contribution.rows), resolved: acc.resolved + 1, refused: acc.refused }
+            NativeInferCensusResolveRefused { first: _, rest: _, observation: _, partial: _, loci: _, unbound: _ } =>
+              ReadingTally { rows: acc.rows, resolved: acc.resolved, refused: acc.refused + 1 }
+            NativeInferCensusFileRefused =>
+              ReadingTally { rows: acc.rows, resolved: acc.resolved, refused: acc.refused + 1 }
+          }
+        }
+      )
+  }
+}
+
+fn count_where(rows: List<OccurrenceResolutionCensusRow>, predicate: fn(OccurrenceResolutionCensusRow) -> Bool) -> Int {
+  fold_list(xs: rows, empty: 0, cons: fn(n, row) { if predicate(row) { n + 1 } else { n } })
+}
+
+fn ambient_reading() -> AmbientReading {
+  match acquire_closure_of(layout: repository_storage_layout(), bindings: reading_bindings(), entries: [n7_subject]) {
+    AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
+      let tally = reading_rows(modules: modules)
+      let rows = tally.rows
+      AmbientReading {
+        modules: length(xs: modules),
+        resolved: tally.resolved,
+        refused: tally.refused,
+        rows: length(xs: rows),
+        unlabelled_rows: count_where(rows: rows, predicate: fn(row) { !label_is_allowed(label: row_source(row: row)) }),
+        kernel_type_spelling_rows: count_where(rows: rows, predicate: fn(row) { row_source(row: row) == "ambient:kernel_type_spelling" }),
+        kernel_canonical_symbol_rows: count_where(rows: rows, predicate: fn(row) { row_source(row: row) == "ambient:kernel_canonical_symbol" }),
+        primitive_authority_rows: count_where(rows: rows, predicate: fn(row) { row_source(row: row) == "ambient:primitive_authority" }),
+        collection_roster_rows: count_where(rows: rows, predicate: fn(row) { row_source(row: row) == "ambient:collection_roster" })
+      }
+    AcquisitionRefused { refusal: _, reads: _ } =>
+      AmbientReading { modules: 0, resolved: 0, refused: 0, rows: 0, unlabelled_rows: 0, kernel_type_spelling_rows: 0, kernel_canonical_symbol_rows: 0, primitive_authority_rows: 0, collection_roster_rows: 0 }
+  }
+}
+
+// THE CLOSURE IS THE ONE THE REFERENCES DEMAND. The reading is worthless if the acquisition did not
+// reach the closure the native lane reaches; the native-seven demand closure is the ~165-module
+// population PR 0 measured for this entry (demand_acquired_modules=166).
+test fn the_reading_acquires_the_native_seven_demand_closure() -> Bool uses fs: std.resources.Filesystem {
+  ambient_reading().modules >= 100
+}
+
+// THE READING RESOLVES ITS POPULATION: a reading over almost-empty rows would be vacuous, so the
+// resolved population is itself a claim. (Modules the main line refuses at resolve -- today the
+// content_hash atom_identity_hash refusal owned by #17409 -- are counted, not silently dropped.)
+test fn the_reading_resolves_the_great_majority_of_its_closure() -> Bool uses fs: std.resources.Filesystem {
+  ambient_reading().resolved >= 100
+}
+
+// THE HANDBACK'S CLAIM: every recorded occurrence in the closure is answered by an allowed source, so
+// no declaration reference binds through a stopgap table -- and no new answer appeared either.
+test fn no_binding_row_is_answered_outside_the_allowed_sources() -> Bool uses fs: std.resources.Filesystem {
+  ambient_reading().unlabelled_rows == 0
+}
+
+test fn the_kernel_type_spelling_table_answers_no_occurrence() -> Bool uses fs: std.resources.Filesystem {
+  ambient_reading().kernel_type_spelling_rows == 0
+}
+
+test fn the_kernel_canonical_symbol_table_answers_no_occurrence() -> Bool uses fs: std.resources.Filesystem {
+  ambient_reading().kernel_canonical_symbol_rows == 0
+}
+
+test fn the_primitive_authority_table_answers_no_occurrence() -> Bool uses fs: std.resources.Filesystem {
+  ambient_reading().primitive_authority_rows == 0
+}
+
+test fn the_collection_roster_table_answers_no_occurrence() -> Bool uses fs: std.resources.Filesystem {
+  ambient_reading().collection_roster_rows == 0
+}
