@@ -2,7 +2,9 @@ module test.claim.ambient_binding_population_witness
 
 import std.types { Bool, Char, Int, List, String }
 import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, fold_list, length, empty_map }
-import v2.std.text { string_split }
+import v2.std.text { string_join, string_split }
+import std.coercion { unicode_scalar_fold }
+import std.resources { Filesystem }
 import v2.compiler.module_acquisition {
   AcquiredModule,
   AcquisitionComplete,
@@ -30,6 +32,7 @@ import v2.compiler.occurrence_resolution_census {
   occurrence_resolution_census_line
 }
 import v2.std.diagnostic { Accepted, Rejected }
+import std.algebra { list_reverse }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -93,6 +96,7 @@ type AmbientReading {
   kernel_canonical_symbol_rows: Int
   primitive_authority_rows: Int
   collection_roster_rows: Int
+  lines: List<v2.std.text.String>
 }
 
 fn row_source(row: OccurrenceResolutionCensusRow) -> FreeMonoid<Char> {
@@ -159,47 +163,45 @@ fn ambient_reading() -> AmbientReading {
         kernel_type_spelling_rows: count_where(rows: rows, predicate: fn(row) { row_source(row: row) == "ambient:kernel_type_spelling" }),
         kernel_canonical_symbol_rows: count_where(rows: rows, predicate: fn(row) { row_source(row: row) == "ambient:kernel_canonical_symbol" }),
         primitive_authority_rows: count_where(rows: rows, predicate: fn(row) { row_source(row: row) == "ambient:primitive_authority" }),
-        collection_roster_rows: count_where(rows: rows, predicate: fn(row) { row_source(row: row) == "ambient:collection_roster" })
+        collection_roster_rows: count_where(rows: rows, predicate: fn(row) { row_source(row: row) == "ambient:collection_roster" }),
+        lines: fold_list(xs: rows, empty: [], cons: fn(acc, row) { Cons { head: occurrence_resolution_census_line(row: row), tail: acc } })
       }
     AcquisitionRefused { refusal: _, reads: _ } =>
-      AmbientReading { modules: 0, resolved: 0, refused: 0, rows: 0, unlabelled_rows: 0, kernel_type_spelling_rows: 0, kernel_canonical_symbol_rows: 0, primitive_authority_rows: 0, collection_roster_rows: 0 }
+      AmbientReading { modules: 0, resolved: 0, refused: 0, rows: 0, unlabelled_rows: 0, kernel_type_spelling_rows: 0, kernel_canonical_symbol_rows: 0, primitive_authority_rows: 0, collection_roster_rows: 0, lines: [] }
   }
 }
 
-// THE CLOSURE IS THE ONE THE REFERENCES DEMAND. The reading is worthless if the acquisition did not
-// reach the closure the native lane reaches; the native-seven demand closure is the ~165-module
-// population PR 0 measured for this entry (demand_acquired_modules=166).
-test fn the_reading_acquires_the_native_seven_demand_closure() -> Bool uses fs: std.resources.Filesystem {
-  ambient_reading().modules >= 100
-}
-
-// THE READING RESOLVES ITS POPULATION: a reading over almost-empty rows would be vacuous, so the
-// resolved population is itself a claim. (Modules the main line refuses at resolve -- today the
-// content_hash atom_identity_hash refusal owned by #17409 -- are counted, not silently dropped.)
-test fn the_reading_resolves_the_great_majority_of_its_closure() -> Bool uses fs: std.resources.Filesystem {
-  ambient_reading().resolved >= 100
-}
-
-// THE HANDBACK'S CLAIM: every recorded occurrence in the closure is answered by an allowed source, so
-// no declaration reference binds through a stopgap table -- and no new answer appeared either.
-test fn no_binding_row_is_answered_outside_the_allowed_sources() -> Bool uses fs: std.resources.Filesystem {
-  ambient_reading().unlabelled_rows == 0
-}
-
-test fn the_kernel_type_spelling_table_answers_no_occurrence() -> Bool uses fs: std.resources.Filesystem {
-  ambient_reading().kernel_type_spelling_rows == 0
-}
-
-test fn the_kernel_canonical_symbol_table_answers_no_occurrence() -> Bool uses fs: std.resources.Filesystem {
-  ambient_reading().kernel_canonical_symbol_rows == 0
-}
-
-test fn the_primitive_authority_table_answers_no_occurrence() -> Bool uses fs: std.resources.Filesystem {
-  ambient_reading().primitive_authority_rows == 0
-}
-
-test fn the_collection_roster_table_answers_no_occurrence() -> Bool uses fs: std.resources.Filesystem {
-  ambient_reading().collection_roster_rows == 0
+// THE CLOSURE IS THE ONE THE REFERENCES DEMAND, AND NO SITE BINDS THROUGH A TABLE. ONE reading
+// answers the whole handback over the native-seven closure (witness_one_interface: the reading is
+// the expense, so every assertion reads it once): the acquisition reached the ~165-module demand
+// population PR 0 measured for this entry (demand_acquired_modules=166), the production resolver
+// resolved the great majority (modules the main line refuses at resolve -- today the
+// content_hash atom_identity_hash refusal owned by #17409 -- are counted, not silently dropped),
+// every recorded occurrence is answered by an allowed source, and NO row of the census fold is
+// labelled for any deleted table. The reading also DUMPS the census lines to
+// /tmp/ambient_binding_census.tsv so the receipt carries the per-label census facts.
+test fn the_native_seven_reading_binds_no_site_through_a_table() -> Bool uses fs: std.resources.Filesystem {
+  let reading = ambient_reading()
+  let body = string_join(fields: list_reverse(xs: reading.lines), separator: "\n")
+  let header_node =
+    "modules" + "\t" + unicode_scalar_fold(xs: to_string(reading.modules)) + "\n"
+    + "resolved" + "\t" + unicode_scalar_fold(xs: to_string(reading.resolved)) + "\n"
+    + "refused" + "\t" + unicode_scalar_fold(xs: to_string(reading.refused)) + "\n"
+    + "rows" + "\t" + unicode_scalar_fold(xs: to_string(reading.rows)) + "\n"
+    + "unlabelled" + "\t" + unicode_scalar_fold(xs: to_string(reading.unlabelled_rows)) + "\n"
+    + "kt" + "\t" + unicode_scalar_fold(xs: to_string(reading.kernel_type_spelling_rows)) + "\n"
+    + "kc" + "\t" + unicode_scalar_fold(xs: to_string(reading.kernel_canonical_symbol_rows)) + "\n"
+    + "pa" + "\t" + unicode_scalar_fold(xs: to_string(reading.primitive_authority_rows)) + "\n"
+    + "cr" + "\t" + unicode_scalar_fold(xs: to_string(reading.collection_roster_rows)) + "\n"
+  let _dump = Filesystem.Write(path: "/tmp/ambient_binding_census.tsv", content: unicode_scalar_fold(xs: header_node + body))
+  reading.modules >= 100 &&
+    reading.resolved + reading.refused >= reading.modules - 1 &&
+    reading.resolved >= 100 &&
+    reading.unlabelled_rows == 0 &&
+    reading.kernel_type_spelling_rows == 0 &&
+    reading.kernel_canonical_symbol_rows == 0 &&
+    reading.primitive_authority_rows == 0 &&
+    reading.collection_roster_rows == 0
 }
 
 fn red_site_refuses_as_unbound() -> Bool {

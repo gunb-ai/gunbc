@@ -1,0 +1,163 @@
+module test.claim.ambient_binding_kernel_name_witness
+
+import std.types { Bool, List, String }
+import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, empty_map, fold_list, length }
+import v2.std.text { string_split }
+import v2.compiler.module_acquisition {
+  AcquiredModule,
+  AcquisitionComplete,
+  AcquisitionRefused,
+  SourceRootBinding,
+  acquire_closure_of,
+  census_acquisition_ingest
+}
+import v2.cli.repository_layout { repository_storage_layout, repository_tree_directory }
+import v2.compiler.source_authority { DagTree, SourceRootIngest, V2Tree }
+import v2.compiler.source_root_eval {
+  NativeInferCensusInferred,
+  NativeInferCensusInferRefused,
+  NativeInferCensusResolveRefused,
+  NativeInferCensusFileRefused,
+  native_census_module_inference,
+  native_census_modules,
+  native_lane_file_refusal_index,
+  native_test_context_from_ingest
+}
+import v2.compiler.occurrence_resolution_census {
+  OccurrenceResolutionCensusRow,
+  occurrence_resolution_contribution,
+  occurrence_resolution_census_line
+}
+import v2.std.diagnostic { Accepted, Rejected }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+// THE KERNEL ARMS, HERMETIC (roadmap node names-bind-to-the-unique-declaration, red_control: "a
+// bare head no lexical binder answers refuses as unbound, never falls to a table"). Two small
+// modules, no heavier than std.types and std.algebra: ambient_binding_kernel_fixture spells only
+// kernel-admitted bare heads (Int, Bool, False, literals, an operator) -- names the deleted
+// AmbientKernelTypeSpelling / AmbientKernelCanonicalSymbol arms once answered; nothing imported
+// here can deliver a table row, so any table answer would have no delivery route. The companion
+// ambient_binding_kernel_red carries one fabricated head no binder answers and no kernel admits.
+// THE READER IS THE SAME PRODUCTION JUDGMENT as the native-seven reading (v2.compiler.source_root_eval
+// native_census_module_inference over the demand-acquired closure), just at hermetic scale: the
+// fixture must resolve, NO census row of it may carry an ambient label (with an arm standing it
+// does -- that is the RED of this control), and the red head must refuse as the typed unbound-symbol
+// refusal in both regimes.
+
+data fixture_module: String = "test.claim.ambient_binding_kernel_fixture"
+
+data red_module: String = "test.claim.ambient_binding_kernel_red"
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data census_field_delimiter: Char = 9
+
+fn reading_bindings() -> List<SourceRootBinding> {
+  [
+    SourceRootBinding { tree: V2Tree, host_directory: repository_tree_directory(tree: V2Tree) },
+    SourceRootBinding { tree: DagTree, host_directory: repository_tree_directory(tree: DagTree) }
+  ]
+}
+
+// field 5 (index 4) of "binding\tmodule\tauthored\tordinal\tlabel\ttarget\tlocus" is the source label.
+fn label_of(row: OccurrenceResolutionCensusRow) -> FreeMonoid<Char> {
+  match string_split(source: occurrence_resolution_census_line(row: row), delimiter: FreeSemigroup { head: census_field_delimiter, tail: Empty }) {
+    Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: label, tail: _ } } } } } => label
+    _ => Empty
+  }
+}
+
+fn label_is_ambient(label: FreeMonoid<Char>) -> Bool {
+  label == "ambient:kernel_type_spelling" ||
+    label == "ambient:kernel_canonical_symbol" ||
+    label == "ambient:primitive_authority" ||
+    label == "ambient:collection_roster"
+}
+
+type KernelFold {
+  fixture_inferred: Bool
+  fixture_rows: Int
+  ambient_rows: Int
+  red_refused_unbound: Bool
+}
+
+fn kernel_reading(modules: List<AcquiredModule>) -> KernelFold {
+  let ingest = census_acquisition_ingest(modules: modules, blocks: [])
+  match native_test_context_from_ingest(ingest: ingest) {
+    Rejected { diagnostics: _ } => KernelFold { fixture_inferred: false, fixture_rows: 0, ambient_rows: 0, red_refused_unbound: false }
+    Accepted { value: context, diagnostics: _ } =>
+      let refusal_index = native_lane_file_refusal_index(refusals: context.file_refusals)
+      fold_list(
+        xs: native_census_modules(ingest: ingest),
+        empty: KernelFold { fixture_inferred: false, fixture_rows: 0, ambient_rows: 0, red_refused_unbound: false },
+        cons: fn(acc, entry) {
+          let step = native_census_module_inference(context: context, refusal_index: refusal_index, entry: entry)
+          if entry.module == red_module {
+            match step.outcome {
+              NativeInferCensusResolveRefused { first: f, rest: _, observation: _, partial: _, loci: _, unbound: _ } =>
+                KernelFold {
+                  fixture_inferred: acc.fixture_inferred,
+                  fixture_rows: acc.fixture_rows,
+                  ambient_rows: acc.ambient_rows,
+                  red_refused_unbound: f.head.reason == ^resolve_reason_unbound_symbol
+                }
+              _ => KernelFold {
+                fixture_inferred: acc.fixture_inferred,
+                fixture_rows: acc.fixture_rows,
+                ambient_rows: acc.ambient_rows,
+                red_refused_unbound: false
+              }
+            }
+          } else {
+            match step.outcome {
+              NativeInferCensusInferred { resolved: r, inferred: _, frontier: _, loci: _ } =>
+                count_rows(acc: acc, tree: r)
+              NativeInferCensusInferRefused { resolved: r, chain: _, loci: _ } =>
+                count_rows(acc: acc, tree: r)
+              NativeInferCensusResolveRefused { first: _, rest: _, observation: _, partial: _, loci: _, unbound: _ } =>
+                KernelFold {
+                  fixture_inferred: false,
+                  fixture_rows: acc.fixture_rows,
+                  ambient_rows: acc.ambient_rows,
+                  red_refused_unbound: acc.red_refused_unbound
+                }
+              NativeInferCensusFileRefused =>
+                KernelFold {
+                  fixture_inferred: false,
+                  fixture_rows: acc.fixture_rows,
+                  ambient_rows: acc.ambient_rows,
+                  red_refused_unbound: acc.red_refused_unbound
+                }
+            }
+          }
+        }
+      )
+  }
+}
+
+fn count_rows(acc: KernelFold, tree: v2.compiler.resolve.ResolvedTree) -> KernelFold {
+  let contribution = occurrence_resolution_contribution(module: fixture_module, tree: tree, loci: empty_map())
+  KernelFold {
+    fixture_inferred: true,
+    fixture_rows: acc.fixture_rows + length(xs: contribution.rows),
+    ambient_rows: acc.ambient_rows + fold_list(
+      xs: contribution.rows,
+      empty: 0,
+      cons: fn(n, row) { if label_is_ambient(label: label_of(row: row)) { n + 1 } else { n } }
+    ),
+    red_refused_unbound: acc.red_refused_unbound
+  }
+}
+
+test fn kernel_fixture_binds_no_site_through_a_table() -> Bool uses fs: std.resources.Filesystem {
+  match acquire_closure_of(
+    layout: repository_storage_layout(),
+    bindings: reading_bindings(),
+    entries: [fixture_module, red_module]
+  ) {
+    AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
+      let reading = kernel_reading(modules: modules)
+      reading.fixture_inferred && reading.fixture_rows >= 4 && reading.ambient_rows == 0 && reading.red_refused_unbound
+    AcquisitionRefused { refusal: _, reads: _ } => false
+  }
+}
