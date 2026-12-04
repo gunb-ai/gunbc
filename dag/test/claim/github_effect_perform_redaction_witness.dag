@@ -13,7 +13,7 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.transports.rest { RestStatusRefused, RestTransportRefused, RestBodyUndecodable }
 import gunbc.github_effect_perform {
   PublisherTokenMint, PublisherTokenMinted, PublisherTokenNotMinted,
-  publisher_key_unreadable, publisher_installation_token_refused,
+  publisher_installation_token_refused,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -40,25 +40,25 @@ fn google_401_body() -> String {
 }
 
 test fn witness_a_google_error_keeps_only_status_and_safe_codes() -> Bool {
-  let c = not_minted_cause(m: publisher_key_unreadable(refusal: RestStatusRefused { status: 401, body: google_401_body() }))
-  c == "HealPublisherAppKeyUnreadable: HTTP 401 status=UNAUTHENTICATED reason=ACCESS_TOKEN_EXPIRED" && carries_no_marker(text: c)
+  let c = not_minted_cause(m: publisher_installation_token_refused(refusal: RestStatusRefused { status: 401, body: google_401_body() }))
+  c == "HealPublisherInstallationTokenRefused: HTTP 401 status=UNAUTHENTICATED reason=ACCESS_TOKEN_EXPIRED" && carries_no_marker(text: c)
 }
 
 test fn witness_an_undecodable_2xx_never_prints_its_cause() -> Bool {
-  let c = not_minted_cause(m: publisher_key_unreadable(refusal: RestBodyUndecodable { status: 200, cause: "payload/data near FAKE-SECRET-MARKER" }))
-  c == "HealPublisherAppKeyUnreadable: HTTP 200 undecodable (cause withheld on a credential path)" && carries_no_marker(text: c)
+  let c = not_minted_cause(m: publisher_installation_token_refused(refusal: RestBodyUndecodable { status: 200, cause: "payload/data near FAKE-SECRET-MARKER" }))
+  c == "HealPublisherInstallationTokenRefused: HTTP 200 undecodable (cause withheld on a credential path)" && carries_no_marker(text: c)
 }
 
 test fn witness_a_transport_refusal_never_prints_its_cause() -> Bool {
-  let k = not_minted_cause(m: publisher_key_unreadable(refusal: RestTransportRefused { cause: "connect https://x/?t=FAKE-SECRET-MARKER" }))
+  let k = not_minted_cause(m: publisher_installation_token_refused(refusal: RestTransportRefused { cause: "connect https://x/?t=FAKE-SECRET-MARKER" }))
   let g = not_minted_cause(m: publisher_installation_token_refused(refusal: RestTransportRefused { cause: "FAKE-SECRET-MARKER" }))
   carries_no_marker(text: k) && carries_no_marker(text: g)
-    && k == "HealPublisherAppKeyUnreadable: transport refused (cause withheld on a credential path)"
+    && k == "HealPublisherInstallationTokenRefused: transport refused (cause withheld on a credential path)"
 }
 
 test fn witness_a_non_json_body_contributes_nothing_but_its_status() -> Bool {
-  let c = not_minted_cause(m: publisher_key_unreadable(refusal: RestStatusRefused { status: 502, body: "<html>FAKE-SECRET-MARKER</html>" }))
-  c == "HealPublisherAppKeyUnreadable: HTTP 502" && carries_no_marker(text: c)
+  let c = not_minted_cause(m: publisher_installation_token_refused(refusal: RestStatusRefused { status: 502, body: "<html>FAKE-SECRET-MARKER</html>" }))
+  c == "HealPublisherInstallationTokenRefused: HTTP 502" && carries_no_marker(text: c)
 }
 
 // A forged status outside google.rpc.Code is DROPPED; a reason that is not exactly one of the reviewed
@@ -67,9 +67,9 @@ test fn witness_forged_status_and_reason_fields_are_dropped() -> Bool {
   let forged = "{\"error\":{\"status\":\"UNAUTHENTICATED FAKE-SECRET-MARKER\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"fake-secret-marker\",\"domain\":\"d\"}]}}"
   let long_reason = "{\"error\":{\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"A234567890123456789012345678901234567890123456789012345678901234\",\"domain\":\"d\"}]}}"
   let trailing = "{\"error\":{\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"EXPIRED_\",\"domain\":\"d\"}]}}"
-  not_minted_cause(m: publisher_key_unreadable(refusal: RestStatusRefused { status: 403, body: forged })) == "HealPublisherAppKeyUnreadable: HTTP 403 reason=UNRECOGNIZED"
-    && not_minted_cause(m: publisher_key_unreadable(refusal: RestStatusRefused { status: 403, body: long_reason })) == "HealPublisherAppKeyUnreadable: HTTP 403 reason=UNRECOGNIZED"
-    && not_minted_cause(m: publisher_key_unreadable(refusal: RestStatusRefused { status: 403, body: trailing })) == "HealPublisherAppKeyUnreadable: HTTP 403 reason=UNRECOGNIZED"
+  not_minted_cause(m: publisher_installation_token_refused(refusal: RestStatusRefused { status: 403, body: forged })) == "HealPublisherInstallationTokenRefused: HTTP 403 reason=UNRECOGNIZED"
+    && not_minted_cause(m: publisher_installation_token_refused(refusal: RestStatusRefused { status: 403, body: long_reason })) == "HealPublisherInstallationTokenRefused: HTTP 403 reason=UNRECOGNIZED"
+    && not_minted_cause(m: publisher_installation_token_refused(refusal: RestStatusRefused { status: 403, body: trailing })) == "HealPublisherInstallationTokenRefused: HTTP 403 reason=UNRECOGNIZED"
 }
 
 test fn witness_a_github_error_body_contributes_nothing_but_its_status() -> Bool {
@@ -83,35 +83,35 @@ fn reason_body(reason_json: String) -> String {
 }
 
 fn key_read_cause(body: String) -> String {
-  not_minted_cause(m: publisher_key_unreadable(refusal: RestStatusRefused { status: 403, body: body }))
+  not_minted_cause(m: publisher_installation_token_refused(refusal: RestStatusRefused { status: 403, body: body }))
 }
 
 // REGRESSION: an UPPERCASE planted marker that the retired [A-Z][A-Z0-9_]+[A-Z0-9] check ADMITTED.
 test fn witness_an_uppercase_marker_shaped_like_a_reason_is_not_printed() -> Bool {
   let c = key_read_cause(body: reason_body(reason_json: "\"FAKE_SECRET_MARKER_9\""))
-  c == "HealPublisherAppKeyUnreadable: HTTP 403 reason=UNRECOGNIZED" && !string_contains(s: c, pattern: "FAKE_SECRET_MARKER")
+  c == "HealPublisherInstallationTokenRefused: HTTP 403 reason=UNRECOGNIZED" && !string_contains(s: c, pattern: "FAKE_SECRET_MARKER")
 }
 
 test fn witness_a_reviewed_reason_prints_as_our_literal() -> Bool {
-  key_read_cause(body: reason_body(reason_json: "\"IAM_PERMISSION_DENIED\"")) == "HealPublisherAppKeyUnreadable: HTTP 403 reason=IAM_PERMISSION_DENIED"
+  key_read_cause(body: reason_body(reason_json: "\"IAM_PERMISSION_DENIED\"")) == "HealPublisherInstallationTokenRefused: HTTP 403 reason=IAM_PERMISSION_DENIED"
 }
 
 test fn witness_an_unknown_reason_prints_the_fixed_label() -> Bool {
-  key_read_cause(body: reason_body(reason_json: "\"SOME_FUTURE_REASON\"")) == "HealPublisherAppKeyUnreadable: HTTP 403 reason=UNRECOGNIZED"
+  key_read_cause(body: reason_body(reason_json: "\"SOME_FUTURE_REASON\"")) == "HealPublisherInstallationTokenRefused: HTTP 403 reason=UNRECOGNIZED"
 }
 
 // An empty reason reads as absent (error_info_string_member maps "" to none), so it contributes no
 // reason at all; the text stays non-empty because the status is always printed.
 test fn witness_an_empty_reason_contributes_no_reason() -> Bool {
-  key_read_cause(body: reason_body(reason_json: "\"\"")) == "HealPublisherAppKeyUnreadable: HTTP 403"
+  key_read_cause(body: reason_body(reason_json: "\"\"")) == "HealPublisherInstallationTokenRefused: HTTP 403"
 }
 
 // MALFORMED: a reason that is not a string, and an error whose details are not an array, contribute
 // no reason at all; the text stays non-empty because the status is always printed.
 test fn witness_a_malformed_reason_or_details_contributes_no_reason() -> Bool {
-  key_read_cause(body: reason_body(reason_json: "42")) == "HealPublisherAppKeyUnreadable: HTTP 403"
-    && key_read_cause(body: "{\"error\":{\"details\":{\"reason\":\"FAKE_SECRET_MARKER\"}}}") == "HealPublisherAppKeyUnreadable: HTTP 403"
-    && key_read_cause(body: "") == "HealPublisherAppKeyUnreadable: HTTP 403"
+  key_read_cause(body: reason_body(reason_json: "42")) == "HealPublisherInstallationTokenRefused: HTTP 403"
+    && key_read_cause(body: "{\"error\":{\"details\":{\"reason\":\"FAKE_SECRET_MARKER\"}}}") == "HealPublisherInstallationTokenRefused: HTTP 403"
+    && key_read_cause(body: "") == "HealPublisherInstallationTokenRefused: HTTP 403"
 }
 
 // DUPLICATED AND REORDERED ErrorInfo: only the first ErrorInfo is read, and in either order the
@@ -119,6 +119,6 @@ test fn witness_a_malformed_reason_or_details_contributes_no_reason() -> Bool {
 test fn witness_duplicated_or_reordered_error_info_never_prints_a_marker() -> Bool {
   let known_first = "{\"error\":{\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"SERVICE_DISABLED\",\"domain\":\"d\"},{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"FAKE_SECRET_MARKER\",\"domain\":\"d\"}]}}"
   let marker_first = "{\"error\":{\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"FAKE_SECRET_MARKER\",\"domain\":\"d\"},{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"SERVICE_DISABLED\",\"domain\":\"d\"}]}}"
-  key_read_cause(body: known_first) == "HealPublisherAppKeyUnreadable: HTTP 403 reason=SERVICE_DISABLED"
-    && key_read_cause(body: marker_first) == "HealPublisherAppKeyUnreadable: HTTP 403 reason=UNRECOGNIZED"
+  key_read_cause(body: known_first) == "HealPublisherInstallationTokenRefused: HTTP 403 reason=SERVICE_DISABLED"
+    && key_read_cause(body: marker_first) == "HealPublisherInstallationTokenRefused: HTTP 403 reason=UNRECOGNIZED"
 }

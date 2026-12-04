@@ -62,6 +62,13 @@ fn cargo_build_release_bin_offline_command(package: String, bin: String) -> Argv
   argv_command(program: cargo_program(), arguments: ["build", "--release", "-p", package, "--bin", bin, "--locked", "--offline"])
 }
 
+// The same build into a target directory the caller names with cargo's own `--target-dir`, which takes
+// precedence over an inherited CARGO_TARGET_DIR: for a caller that runs the built binary at a path it
+// derives, so the binary it runs is the one this build wrote.
+fn cargo_build_release_bin_offline_into_command(package: String, bin: String, target_dir: String) -> ArgvCommand {
+  argv_command(program: cargo_program(), arguments: ["build", "--release", "-p", package, "--bin", bin, "--locked", "--offline", "--target-dir", target_dir])
+}
+
 // `cargo run`: the same offline, locked release build for a package named by its manifest, into a
 // target directory the caller names, then the package's binary run with cargo's own exit status --
 // for a package outside the workspace the caller sits in. Build output goes to stderr and the

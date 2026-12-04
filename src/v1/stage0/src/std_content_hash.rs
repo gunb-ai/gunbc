@@ -240,6 +240,10 @@ pub fn content_hash_from_structural_digest(digest: String) -> Option<Rc<ContentH
     }
 }
 
+pub fn atom_identity_hash(value: String) -> String {
+    v1_rt::atom_identity_hash(value)
+}
+
 pub fn content_hash_atom(value: String) -> Rc<Fnv1a64Structural> {
     structural_content_hash(v1_rt::atom_identity_hash(value))
 }

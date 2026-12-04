@@ -32,7 +32,6 @@ import gunbc.target_binding {
   SelfHostBehavioralEquivalenceProducer,
   SelfHostFrontierProducer,
   CardinalityRealizationProducer,
-  RegenRoundCostProducer,
   BareChannelEligibility, BareChannelRuns, BareChannelDisabledByImportLine,
   BareReferenceChannelEntryReading, BareReferenceChannelExpectation,
   BareReferenceChannelStanding, BareReferenceChannelRead,
@@ -563,18 +562,6 @@ fn cardinality_realization_label() -> Label {
   Label { package: instruments_package() target: TargetName { name: "cardinality-realization" } }
 }
 
-// ONE STAGE0 REGEN ROUND, PRICED BY PHASE ON TWO CLOCKS (gunbc.regen_round_cost), followed by the
-// one-mirror discriminator: the same producer over the same corpus with exactly one mirror
-// selected, so compile.emit's cost can be attributed to per-module rendering or to closure-wide
-// re-derivation. Run by name and ON-DEMAND ONLY, through instrument-dispatch on a memory-bounded
-// fleet slot; no required job runs it. Its consumer is the fast-regen emit repair, which reads its
-// figures at its own head rather than transcribing them. It builds claim_executor and writes under
-// target/; on a tree whose mirrors already match it installs nothing.
-// `gunbc test //gunbc/instruments:regen-round-cost`.
-fn regen_round_cost_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "regen-round-cost" } }
-}
-
 // THE INSTRUMENT IS A `TestRule` WITH NO DEPENDENCIES, and both halves are measurements rather
 // than placeholders. It answers a test question — does the heads reading read the same grammar as
 // the full reading — so it is not a `BuildRule`; and it depends on no other target in this graph,
@@ -618,10 +605,6 @@ fn self_host_behavioral_equivalence_binding() -> TargetBinding {
 
 fn cardinality_realization_binding() -> TargetBinding {
   TargetBinding { target: cardinality_realization_label() producer: CardinalityRealizationProducer {} }
-}
-
-fn regen_round_cost_binding() -> TargetBinding {
-  TargetBinding { target: regen_round_cost_label() producer: RegenRoundCostProducer {} }
 }
 
 // THE CREDENTIAL ACQUISITION ROWS THAT NEED A USER SYSTEMD MANAGER. test.claim.dispatch_credential_acquisition_witness
@@ -1170,7 +1153,6 @@ fn instrument_bindings() -> List<TargetBinding> {
     bare_reference_channel_outcome_binding(),
     self_host_behavioral_equivalence_binding(), self_host_frontier_binding(),
     cardinality_realization_binding(),
-    regen_round_cost_binding(),
     credential_acquisition_systemd_rows_binding(),
     known_red_derivation_binding(), roster_reach_inhabitance_binding(), witness_deferral_freeze_population_binding(), append_chain_ladder_binding(), last_use_move_binding(), exit_return_ownership_binding(), cons_tail_recursion_binding(), pattern_binder_capture_binding(), member_home_cost_binding(), roster_import_sweep_controls_binding(), roster_import_sweep_real_route_binding(), roster_rehome_controls_binding(), compute_run_unit_cold_binding(), compute_run_unit_sccache_probe_binding(), compute_run_unit_cold_same_path_binding(), compute_wrong_capture_binding(), derived_equality_routes_binding(),
     compute_dependency_wrong_capture_binding(),

@@ -378,12 +378,26 @@ fn parent_closure_callable_candidates(env: ResolvedFuncEnv, name: String) -> Lis
 // by bare leaf, then falling through to the current module's `run_attempt`, is silent
 // mis-resolution (gcp_iam_converge_run after pool_qualified_fill deletion). Collect
 // only the owner whose module path is the prefix; never the leaf in some other parent.
+// A BARE CALL'S OWNER IS ITS OWN MODULE. qualified_all_but_last returns "" for an unqualified
+// name, so a bare call to a name that is ALSO a declared module owner (e.g. a builtin the module
+// re-declares, or a host seam) reached this authority with owner == "". The self-match
+// `env.name == owner` then failed and the module's OWN declaration -- which the level-0 precedence
+// law states must win, and that it "is not a candidate in any decision" -- was silently skipped,
+// dropping the call to the census fallback. There it resolved to a declared identity that does not
+// key the module's own row, so a call to a locally-declared name (measured on a HostRealizedSeam)
+// came back as a call to the wrong authority instead of its own declaration. Treat an empty owner
+// as the current module for the self-match and attribute the candidate to env.name, so downstream
+// resolution keys (env.name, leaf) and consults that declaration's authority. Qualified calls
+// (owner != "") are untouched; a bare call with no local declaration is unaffected (map_get on
+// env.local is Absent, as before). This is the general bare-self-module case, not a name special-case.
 fn owner_module_leaf_callable_candidates(env: ResolvedFuncEnv, owner: String, leaf: String) -> List<CallableCandidate> {
-  let self_hits = if env.name == owner {
+  let self_owner = if owner == "" { env.name } else { owner }
+  let self_matches = env.name == owner || owner == ""
+  let self_hits = if self_matches {
     match map_get(env.local, leaf) {
       Present { value: sig } =>
         [CallableCandidate {
-          identity: DeclaredCallable { identity: DeclaredCallableIdentity { owner_module_path: owner, decl_name: leaf } },
+          identity: DeclaredCallable { identity: DeclaredCallableIdentity { owner_module_path: self_owner, decl_name: leaf } },
           sig: sig
         }]
       Absent => []
