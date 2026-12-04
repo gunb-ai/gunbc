@@ -26,6 +26,14 @@ data right_bound_lambda_source: String = "module test.claim.gar_right_bound\nimp
 
 data nested_left_bound_chain_source: String = "module test.claim.gar_nested_left\nimport std.types { Int }\nfn gar_bind<T, R>(o: T, f: fn(T) -> R) -> R { f(o) }\nfn probe() -> Int {\n  gar_bind(o: 1, f: fn(a) {\n    gar_bind(o: a, f: fn(b) {\n      gar_bind(o: b, f: fn(c) { c })\n    })\n  })\n}\n"
 
+// THE SAME CHAIN, TWENTY DEEP. Each level's lambda body holds the next generic call, which is the shape of
+// the v2.std.compilers decode chains (`bind_outcome(o: .., f: fn(x) { bind_outcome(..) })`). A compiler
+// that re-infers a lambda body once per extra round of argument typing does work exponential in this
+// depth -- the seed's old two-round fold doubled per level, and did not finish this row in practical time --
+// while typing each argument once is linear in it. The census answer is the same either way (zero); what
+// this row adds is that the accepted answer arrives at all, which a bounded step makes observable.
+data deep_left_bound_chain_source: String = "module test.claim.gar_deep_left\nimport std.types { Int }\nfn gar_bind<T, R>(o: T, f: fn(T) -> R) -> R { f(o) }\nfn probe() -> Int {\n  gar_bind(o: 1, f: fn(a0) {\n    gar_bind(o: a0, f: fn(a1) {\n      gar_bind(o: a1, f: fn(a2) {\n        gar_bind(o: a2, f: fn(a3) {\n          gar_bind(o: a3, f: fn(a4) {\n            gar_bind(o: a4, f: fn(a5) {\n              gar_bind(o: a5, f: fn(a6) {\n                gar_bind(o: a6, f: fn(a7) {\n                  gar_bind(o: a7, f: fn(a8) {\n                    gar_bind(o: a8, f: fn(a9) {\n                      gar_bind(o: a9, f: fn(a10) {\n                        gar_bind(o: a10, f: fn(a11) {\n                          gar_bind(o: a11, f: fn(a12) {\n                            gar_bind(o: a12, f: fn(a13) {\n                              gar_bind(o: a13, f: fn(a14) {\n                                gar_bind(o: a14, f: fn(a15) {\n                                  gar_bind(o: a15, f: fn(a16) {\n                                    gar_bind(o: a16, f: fn(a17) {\n                                      gar_bind(o: a17, f: fn(a18) {\n                                        gar_bind(o: a18, f: fn(a19) {\n                                          a19\n                                        })\n                                      })\n                                    })\n                                  })\n                                })\n                              })\n                            })\n                          })\n                        })\n                      })\n                    })\n                  })\n                })\n              })\n            })\n          })\n        })\n      })\n    })\n  })\n}\n"
+
 // AN INNER GENERIC THE OUTER CALL SETTLES ONLY LATER. gar_ap binds R from its THIRD
 // argument (r: true), so at the moment the lambda argument is first read, R is still unset
 // and the body's inner gar_id(x: v) is typed against a context that the settlement later
@@ -42,6 +50,17 @@ data inner_generic_settled_by_later_argument_source: String = "module test.claim
 // FAIL this one. Zero blocking diagnostics is the only acceptable answer here.
 data inner_generic_compatible_control_source: String = "module test.claim.gar_inner_later_ok\nimport std.types { Bool, Int }\nfn gar_id<U>(x: U) -> U { x }\nfn gar_ap<T, R>(f: fn(T) -> R, x: T, r: R) -> R { r }\nfn probe() -> Bool { gar_ap(f: fn(v) { gar_id(x: v) }, x: true, r: true) }\n"
 
+// An EMPTY LIST AT A PARAMETER ONLY A LATER LAMBDA BINDS (the fold_list shape: `empty: A`, A otherwise fixed only
+// by `cons`). Each argument is typed once, so the literal is typed while A is still unbound; it is typed without
+// an expected type, binds A to a list, and the lambda is typed against that. Typed against the bare A it would be
+// refused as not a collection, which the seed's old second round hid by retyping it. A lambda returning a scalar
+// there is accepted by the seed before and after this schedule: #gunbc.recurring_failure_mode.a_lambda_return_is_unjudged_against_a_generic_bound_to_a_list_of_an_unresolved_element::a_lambda_return_is_unjudged_against_a_generic_bound_to_a_list_of_an_unresolved_element
+data empty_list_before_its_binding_lambda_source: String = "module test.claim.gar_empty_before\nimport std.types { Int, List }\nfn gar_snoc<T>(xs: List<T>, item: T) -> List<T> { xs }\nfn gar_fold<T, A>(xs: List<T>, empty: A, cons: fn(A, T) -> A) -> A { empty }\nfn probe() -> List<Int> { gar_fold(xs: [1, 2], empty: [], cons: fn(acc, x) { gar_snoc(xs: acc, item: x) }) }\n"
+
+test fn an_empty_list_at_a_parameter_only_a_later_lambda_binds_is_accepted() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: empty_list_before_its_binding_lambda_source), holds: fn(n) { n == 0 }))
+}
+
 test fn a_lambda_after_the_argument_that_binds_its_parameter_is_accepted() -> ProcessExit {
   census_exit(census_verdict(census: total_blocking_census(source: left_bound_lambda_source), holds: fn(n) { n == 0 }))
 }
@@ -52,6 +71,10 @@ test fn a_lambda_before_the_argument_that_binds_its_parameter_is_accepted_under_
 
 test fn a_nested_left_bound_bind_chain_is_accepted() -> ProcessExit {
   census_exit(census_verdict(census: total_blocking_census(source: nested_left_bound_chain_source), holds: fn(n) { n == 0 }))
+}
+
+test fn a_twenty_deep_left_bound_bind_chain_is_accepted() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: deep_left_bound_chain_source), holds: fn(n) { n == 0 }))
 }
 
 test fn an_inner_generic_settled_only_by_a_later_argument_refuses() -> ProcessExit {

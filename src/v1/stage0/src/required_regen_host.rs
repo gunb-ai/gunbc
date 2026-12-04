@@ -94,8 +94,12 @@ fn emit_generated_surface(
 /// `partition-unavailable.txt` with its reason instead, so the checker refuses rather than
 /// admitting from nothing.
 pub fn run_emit_generated(output_dir: &Path) -> Result<usize, String> {
+    claim_fresh_output_dir(output_dir)?;
     let workspace = workspace_root();
-    let formatter = ResolvedFormatter::admit()?.with_normalize_cache(&workspace)?;
+    // NO PERSISTENT NORMALIZATION CACHE on the reference path: its key is the raw source and the
+    // rustfmt version, not every formatter input, so a hit could serve bytes formatted under other
+    // settings. The checker reuses nothing yet.
+    let formatter = ResolvedFormatter::admit()?;
     let sources = super::regen_input_sources(&workspace)?;
     let packages = emitted_tree_packages(&workspace)?;
     let (emitted, emitted_basenames, authority) = match emit_generated_surface(
@@ -110,10 +114,6 @@ pub fn run_emit_generated(output_dir: &Path) -> Result<usize, String> {
             authority,
         } => (emitted, emitted_basenames, authority),
     };
-    if output_dir.exists() {
-        fs::remove_dir_all(output_dir)
-            .map_err(|e| format!("remove {}: {e}", output_dir.display()))?;
-    }
     write_emitted_tree(&formatter, &output_dir.join("src"), &emitted, None)?;
     let roster = |name: &str, lines: &[String]| -> Result<(), String> {
         let path = output_dir.join(name);
@@ -131,6 +131,27 @@ pub fn run_emit_generated(output_dir: &Path) -> Result<usize, String> {
         }
     }
     Ok(emitted_basenames.len())
+}
+
+/// THE OUTPUT DIRECTORY IS CLAIMED, NEVER CLEARED. It must not exist: it is created here (its
+/// parent with it), and an existing path refuses before anything is emitted, so a caller's
+/// directory and whatever it holds are never removed or overwritten.
+fn claim_fresh_output_dir(output_dir: &Path) -> Result<(), String> {
+    if let Some(parent) = output_dir.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+        }
+    }
+    fs::create_dir(output_dir).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!(
+                "{} already exists; emit-generated writes only into a directory it creates",
+                output_dir.display()
+            )
+        } else {
+            format!("create {}: {e}", output_dir.display())
+        }
+    })
 }
 
 /// Normalize one Rust file to the admitted normal form (the bounded rustfmt fixed point), for
@@ -648,13 +669,8 @@ fn normalize_generated_source(
     if let Some(hit) = formatter.memo.borrow().get(content) {
         return Ok(hit.clone());
     }
-    if let Some(hit) = normalize_cache_read(formatter, content) {
-        memo_normalized(formatter, content, &hit);
-        return Ok(hit);
-    }
     let normalized = normalize_generated_source_uncached(formatter, content)?;
     memo_normalized(formatter, content, &normalized);
-    normalize_cache_write(formatter, content, &normalized)?;
     Ok(normalized)
 }
 
@@ -691,10 +707,6 @@ fn normalize_population(
     let mut seen: BTreeSet<&str> = BTreeSet::new();
     for content in contents {
         if !seen.insert(content) || formatter.memo.borrow().contains_key(*content) {
-            continue;
-        }
-        if let Some(hit) = normalize_cache_read(formatter, content) {
-            memo_normalized(formatter, content, &hit);
             continue;
         }
         pending.push(content.to_string());
@@ -760,50 +772,9 @@ fn normalize_population(
     }
     for (raw, normalized) in pending.iter().zip(&current) {
         memo_normalized(formatter, raw, normalized);
-        normalize_cache_write(formatter, raw, normalized)?;
     }
     let _ = fs::remove_dir_all(work_dir);
     Ok(())
-}
-
-/// The cache file layout: `<raw byte length>\n<raw bytes><normalized bytes>`. The raw bytes
-/// are stored whole and compared whole on read, so the file name (a digest) only locates the
-/// entry and never stands in for its identity.
-fn normalize_cache_path(formatter: &ResolvedFormatter, content: &str) -> Option<PathBuf> {
-    formatter
-        .disk_cache
-        .as_ref()
-        .map(|dir| dir.join(v1_rt::bytes_identity_hash(content.as_bytes())))
-}
-
-fn normalize_cache_read(formatter: &ResolvedFormatter, content: &str) -> Option<String> {
-    let path = normalize_cache_path(formatter, content)?;
-    let bytes = fs::read(&path).ok()?;
-    let newline = bytes.iter().position(|b| *b == b'\n')?;
-    let raw_len: usize = std::str::from_utf8(&bytes[..newline]).ok()?.parse().ok()?;
-    let raw_start = newline + 1;
-    let raw_end = raw_start.checked_add(raw_len)?;
-    if raw_end > bytes.len() || &bytes[raw_start..raw_end] != content.as_bytes() {
-        return None;
-    }
-    String::from_utf8(bytes[raw_end..].to_vec()).ok()
-}
-
-fn normalize_cache_write(
-    formatter: &ResolvedFormatter,
-    content: &str,
-    normalized: &str,
-) -> Result<(), String> {
-    let Some(path) = normalize_cache_path(formatter, content) else {
-        return Ok(());
-    };
-    let mut bytes = format!("{}\n", content.len()).into_bytes();
-    bytes.extend_from_slice(content.as_bytes());
-    bytes.extend_from_slice(normalized.as_bytes());
-    // Write-then-rename, so a reader never sees a half-written entry as a miss-with-garbage.
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    fs::write(&tmp, &bytes).map_err(|e| format!("write {}: {e}", tmp.display()))?;
-    fs::rename(&tmp, &path).map_err(|e| format!("rename {}: {e}", path.display()))
 }
 
 fn normalize_generated_source_uncached(
@@ -868,21 +839,13 @@ pub struct ResolvedFormatter {
     /// 97 s on srv1, for one population. Keyed by the RAW input bytes, so a hit is exact by
     /// construction; clones share it so the three consumers see one table.
     memo: Rc<std::cell::RefCell<HashMap<String, String>>>,
-    /// The on-disk half, keyed by rustfmt's own version string, so a fixed-point run on a tree
-    /// whose emit did not change pays ZERO rustfmt spawns. Each entry stores the raw input beside
-    /// the normalized output and is honoured only when the stored raw is byte-equal to the
-    /// request -- a digest-named file is a LOCATION, never the identity, so a hash collision
-    /// cannot serve another input's formatting (gunbc.design_argument::fail_closed).
-    disk_cache: Option<PathBuf>,
 }
 
-/// Every NORMALIZE spawn this process has made -- the `--version` probe in `with_normalize_cache`
-/// is not counted, since the fixed-point claim is about normalizations. Read by `--regen-round-cost` before and after
+/// Every NORMALIZE spawn this process has made -- the `--version` probe is not counted, since
+/// the fixed-point claim is about normalizations. Read by `--regen-round-cost` before and after
 /// the round so the receipt carries the count -- the fixed-point control's claim is that it
 /// is ~0, and a claim about a count is checked against the count.
 static RUSTFMT_SPAWNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-const NORMALIZE_CACHE_DIR_REL: &str = "target/stage0-regen-rustfmt-cache";
 
 /// Where a batched normalization writes its members: beside the workspace's `target/`, never
 /// inside the tree being normalized, so a batch over the committed mirrors cannot touch them.
@@ -914,7 +877,6 @@ impl ResolvedFormatter {
                 program: candidate,
                 searched: path_var.to_string(),
                 memo: Rc::new(std::cell::RefCell::new(HashMap::new())),
-                disk_cache: None,
             };
             resolved.probe()?;
             return Ok(resolved);
@@ -991,36 +953,6 @@ impl ResolvedFormatter {
 
     fn admit() -> Result<Self, String> {
         Self::from_path_var(&std::env::var("PATH").unwrap_or_default())
-    }
-
-    /// Attach the on-disk normalize cache for this formatter's version under `target/`.
-    /// The version is read from the program itself, so a toolchain change opens a new
-    /// directory rather than serving another rustfmt's fixed points.
-    fn with_normalize_cache(mut self, workspace: &Path) -> Result<Self, String> {
-        let out = self
-            .command()
-            .arg("--version")
-            .output()
-            .map_err(|e| self.spawn_refusal(e))?;
-        if !out.status.success() {
-            return Err(format!(
-                "rustfmt --version failed at {}: {}",
-                self.program.display(),
-                String::from_utf8_lossy(&out.stderr)
-            ));
-        }
-        let version: String = String::from_utf8_lossy(&out.stdout)
-            .trim()
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-            .collect();
-        if version.is_empty() {
-            return Err("rustfmt --version printed nothing; the cache has no key".to_string());
-        }
-        let dir = workspace.join(NORMALIZE_CACHE_DIR_REL).join(version);
-        fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
-        self.disk_cache = Some(dir);
-        Ok(self)
     }
 
     fn command(&self) -> Command {
@@ -1365,4 +1297,30 @@ fn report_cgroup_memory_diagnostic(phase: &str) {
         ),
     };
     eprintln!("{line}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An occupied output directory refuses before anything is emitted, and what it held survives;
+    /// an absent one is created.
+    #[test]
+    fn an_occupied_output_directory_refuses_and_keeps_its_contents() {
+        let root = std::env::temp_dir().join(format!("gunbc-emit-claim-{}", std::process::id()));
+        let occupied = root.join("occupied");
+        fs::create_dir_all(&occupied).unwrap();
+        let sentinel = occupied.join("sentinel.txt");
+        fs::write(&sentinel, "keep").unwrap();
+        let refused = claim_fresh_output_dir(&occupied).unwrap_err();
+        assert!(refused.contains("already exists"), "{refused}");
+        assert_eq!(fs::read_to_string(&sentinel).unwrap(), "keep");
+        let refused_whole = run_emit_generated(&occupied).unwrap_err();
+        assert!(refused_whole.contains("already exists"), "{refused_whole}");
+        assert_eq!(fs::read_to_string(&sentinel).unwrap(), "keep");
+        let fresh = root.join("fresh").join("emitted");
+        claim_fresh_output_dir(&fresh).unwrap();
+        assert!(fresh.is_dir());
+        fs::remove_dir_all(root).unwrap();
+    }
 }

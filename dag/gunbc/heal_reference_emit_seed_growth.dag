@@ -1,0 +1,21 @@
+module gunbc.heal_reference_emit_seed_growth
+
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.seed_growth { SeedGrowthJustification }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+
+data heal_reference_emit_seed_growth_justification: SeedGrowthJustification = SeedGrowthJustification {
+  hand_authored_declarations: [
+    DeclarationRef { module_path: "v1_compiler.required_regen_host", decl_name: "run_emit_generated", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.required_regen_host", decl_name: "claim_fresh_output_dir", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.required_regen_host", decl_name: "run_normalize_rust", field: WholeDeclaration }
+  ],
+
+  reason: "THE SEED'S EMISSION AND NORMALIZATION ENTRIES FOR THE .dag FIXED-POINT CHECK (gunbc.heal_check; gunbc.design_ruling::heal_is_a_fixed_point_check_written_in_dag_2026_12_03). The check is .dag; what it cannot do in .dag is run the seed's own emission of the stage0 population and its rustfmt normal form, which exist only as host Rust today. These three entries expose that existing host emission and normalization as two read-only operations that judge nothing: run_emit_generated writes the emitted population, its generated roster and its partition roster into a directory it creates (claim_fresh_output_dir refuses an existing path, so a caller's directory is never cleared), and run_normalize_rust writes one file's normal form. The comparison, population join, hand-maintained rules and repair all live in gunbc.heal_check. They replace the deleted hand regeneration and publication host, which was the larger part of required_regen_host.rs.",
+
+  owning_dissolution_lane: "v1-hand-queue-drain" as RoadmapNodeId,
+
+  trigger: "Delete these entries when the stage0 population's emission and its normal form are callable from .dag as modeled operations (the native compiler emitting the population, and a modeled formatter operation), so gunbc.heal_check invokes those instead of the seed. WHAT DOES NOT RETIRE IT: moving the entries to another host file.",
+
+  current_boundary: "src/v1/stage0/src/required_regen_host.rs run_emit_generated, claim_fresh_output_dir and run_normalize_rust, dispatched from src/v1/stage0/src/cli_run/stage0_command.rs as stage0 emit-generated and stage0 normalize-rust"
+}
