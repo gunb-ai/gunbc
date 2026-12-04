@@ -34,7 +34,7 @@ import gunbc.compute.host_capacity {
   compute_capacity_root,
 }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7, operator_host_srv14 }
-import gunbc.compute.remote_build_hosts { remote_build_serving_hosts, remote_build_host_is_serving, remote_build_host_is_serving_candidate, RemoteBuildServingAccount }
+import gunbc.compute.remote_build_hosts { remote_build_serving_hosts, remote_build_host_is_serving, remote_build_host_is_serving_candidate, RemoteBuildServingAccount, remote_build_serving_account, remote_build_host_is_restricted_compile }
 import gunbc.runner.runner_slot_desired { gunbc_runner_slot_memory_max }
 import gunbc.compute.remote_build_serving_identity {
   remote_build_serving_instance,
@@ -192,20 +192,26 @@ test fn a_host_with_neither_a_home_nor_an_instance_names_no_ledger_owner() -> Bo
 
 // ── the serving instance ───────────────────────────────────────────────────────────────────────────
 
-fn w_under_account_home(path: FilePath) -> Bool {
-  starts_with(s: path as String, prefix: concat(fleet_posix_remote_build_home(), "/"))
+fn w_under_home(home: String, path: FilePath) -> Bool {
+  starts_with(s: path as String, prefix: concat(home, "/"))
 }
 
-// Every roster instance is the account's own: owned by it, rooted in its home, and sharing no owned
-// path with any declared dashboard instance.
+// Every roster instance is its serving account's own: owned by it, rooted in its home, and sharing no
+// owned path with any declared dashboard instance. The serving account is the remote-build account on
+// every host but a restricted compile host, which is served by its own account; at least one roster host
+// of each kind is required, so neither arm passes vacuously.
 test fn every_serving_instance_is_the_accounts_own() -> Bool {
   count(remote_build_candidates()) > 0
-    && remote_build_candidates() |> all(c =>
-      c.instance.directory_owner.user as String == fleet_posix_remote_build_user.name as String
-        && w_under_account_home(path: c.instance.repo_root)
-        && w_under_account_home(path: c.instance.instance_root)
-        && w_under_account_home(path: c.instance.serve_binary)
-        && dashboard_instance_is_disjoint_from_public_builtins(candidate: c.instance))
+    && any(remote_build_candidates(), c => remote_build_host_is_restricted_compile(host: c.host))
+    && any(remote_build_candidates(), c => !remote_build_host_is_restricted_compile(host: c.host))
+    && remote_build_candidates() |> all(c => {
+      let a = remote_build_serving_account(host: c.host)
+      c.instance.directory_owner.user as String == a.user.name as String
+        && w_under_home(home: a.home, path: c.instance.repo_root)
+        && w_under_home(home: a.home, path: c.instance.instance_root)
+        && w_under_home(home: a.home, path: c.instance.serve_binary)
+        && dashboard_instance_is_disjoint_from_public_builtins(candidate: c.instance)
+    })
 }
 
 // ── the one ledger ─────────────────────────────────────────────────────────────────────────────────
@@ -377,8 +383,8 @@ fn owner_is_build_account(o: PosixOwnerNames) -> Bool { (o.user as String) == (f
 fn owner_is_operator(o: PosixOwnerNames) -> Bool { (o.user as String) == (fleet_posix_operator_user.name as String) }
 
 // Discriminating control: ken and butch ARE serving candidates (remote_build_host_is_serving_candidate is
-// true — that is the very status that "flips on admission"), yet their owner is the remote-build account,
-// NOT the operator. An implementation keyed on remote_build_host_is_serving_candidate would return the
+// true — that is the very status that "flips on admission"), yet their owner is their serving account
+// (the remote-build account for ken, the restricted compile account for butch), NOT the operator. An implementation keyed on remote_build_host_is_serving_candidate would return the
 // operator for them and go red here. And srv3/srv4 — which ARE on the live roster AND in the frontier —
 // resolve to the operator only because they are in the frontier. So the owner is the operator iff the
 // host is in the frontier (and carries no dashboard instance); candidate/roster status never decides it.
@@ -387,7 +393,7 @@ test fn the_owner_discriminator_is_the_frontier_not_the_candidate_or_roster_row(
   remote_build_host_is_serving_candidate(host: operator_host_e2d4b7)
     && remote_build_host_is_serving_candidate(host: operator_host_srv14)
     && owner_is_build_account(capacity_ledger_directory_owner(host: "host-e2d4b7" as NonEmptyStr))
-    && owner_is_build_account(capacity_ledger_directory_owner(host: "srv14" as NonEmptyStr))
+    && !owner_is_operator(capacity_ledger_directory_owner(host: "srv14" as NonEmptyStr))
     // the frontier members (srv3/srv4) ARE operator-owned, and they are exactly the non-instance hosts
     // whose owner is the operator — the frontier is the authority, not the roster.
     && owner_is_operator(capacity_ledger_directory_owner(host: "srv3" as NonEmptyStr))
@@ -474,8 +480,8 @@ test fn the_frontier_keys_on_membership_not_the_serving_roster() -> Bool {
 // Supplied at the decision's interface: the restricted account as the serving account names it as owner
 // (positive), the remote-build account does as before (control), and a frontier member still gets the
 // operator login whichever account serves (the frontier is not overridden). The last line runs the real
-// route -- capacity_ledger_directory_owner reading remote_build_serving_account -- for srv14 on main, where
-// the restricted row is empty and srv14's serving account is still the remote-build account.
+// route -- capacity_ledger_directory_owner reading remote_build_serving_account -- for srv14, which is on
+// the restricted row, so its ledger is the restricted compile account's, and for ken, which is not.
 test fn the_ledger_off_the_frontier_is_the_serving_accounts() -> Bool {
   let empty_members: List<HostIdentity> = []
   let restricted = capacity_ledger_owner_for_membership(host: "srv14" as NonEmptyStr, members: empty_members, discharge: capacity_ledger_legacy_owner_frontier.discharge, serving: fleet_posix_restricted_compile_user)
@@ -487,8 +493,9 @@ test fn the_ledger_off_the_frontier_is_the_serving_accounts() -> Bool {
     && owner_is_build_account(capacity_ledger_owner_for_membership(host: "srv14" as NonEmptyStr, members: empty_members, discharge: capacity_ledger_legacy_owner_frontier.discharge, serving: fleet_posix_remote_build_user))
     // CONTROL: a frontier member is the operator's, whatever account serves it
     && owner_is_operator(capacity_ledger_owner_for_membership(host: "srv3" as NonEmptyStr, members: [operator_host_srv3], discharge: capacity_ledger_legacy_owner_frontier.discharge, serving: fleet_posix_restricted_compile_user))
-    // THE REAL ROUTE ON MAIN: srv14 is off the restricted row, so its ledger is still the build account's
-    && owner_is_build_account(capacity_ledger_directory_owner(host: "srv14" as NonEmptyStr))
+    // THE REAL ROUTE: srv14 is on the restricted row, so its ledger is the restricted account's; ken is not
+    && (capacity_ledger_directory_owner(host: "srv14" as NonEmptyStr).user as String) == (fleet_posix_restricted_compile_user.name as String)
+    && owner_is_build_account(capacity_ledger_directory_owner(host: "host-e2d4b7" as NonEmptyStr))
 }
 
 // ProcessExit door over EVERY test fn in this module (roster GENERATED from the module's own

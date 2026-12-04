@@ -351,12 +351,19 @@ pub fn owner_module_leaf_callable_candidates(
     leaf: String,
 ) -> Rc<Vec<Rc<CallableCandidate>>> {
     {
-        let self_hits = if (env.name.clone() == owner.clone()) {
+        let self_owner = if (owner.clone() == "".to_string()) {
+            env.name.clone()
+        } else {
+            owner.clone()
+        };
+        let self_matches =
+            ((env.name.clone() == owner.clone()) || (owner.clone() == "".to_string()));
+        let self_hits = if self_matches.clone() {
             match v1_rt::map_get(&env.local.clone(), leaf.clone()) {
                 Some(sig) => Rc::new(vec![Rc::new(CallableCandidate {
                     identity: Rc::new(CallableIdentity::DeclaredCallable {
                         identity: Rc::new(DeclaredCallableIdentity {
-                            owner_module_path: owner.clone(),
+                            owner_module_path: self_owner.clone(),
                             decl_name: leaf.clone(),
                         }),
                     }),

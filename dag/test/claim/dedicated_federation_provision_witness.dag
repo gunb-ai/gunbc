@@ -1,4 +1,4 @@
-module test.claim.heal_publisher_provision_witness
+module test.claim.dedicated_federation_provision_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { String, Bool, Int, List }
@@ -6,11 +6,12 @@ import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
 import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestRefusal, RestStatusRefused, RestTransportRefused }
 import extdeps.cloud.gcp.iam { GcpPolicy, GcpBinding }
 import gunbc.gcp.gcp_estate_observation { role_iam_workload_identity_user }
-import gunbc.auth.heal_publisher_federation { heal_publisher_wif_principal_set, heal_publisher_wif_pool_display_name }
-import gunbc.auth.heal_publisher_provision {
+import gunbc.namecheap.federation_provision { namecheap_dedicated_federation }
+import gunbc.namecheap.federation { namecheap_principal_set }
+import gunbc.auth.dedicated_federation_provision {
   SubjectCreation, SubjectCreated, SubjectAlreadyPresentUnverified, SubjectCreateRefused,
-  subject_creation, create_if, heal_publisher_impersonation_cell, impersonation_binding_present,
-  DedicatedFederation, heal_publisher_dedicated_federation, FederationPermissionDenied,
+  subject_creation, create_if, standing_impersonation_cell, impersonation_binding_present_for,
+  DedicatedFederation, FederationPermissionDenied,
   PoolReading, PoolObservedAbsent, PoolObserved, ProvidersReading, ProvidersObserved, ProvidersUnreadable,
   AccountObservedAbsent, AccountObserved,
   FederationClassification, FederationClassified, FederationUnclassified,
@@ -95,8 +96,9 @@ test fn witness_an_unreached_service_is_a_refusal_not_a_presence() -> Bool {
 
 // ── what the run may do, decided from READINGS before any write (review 5286225278) ─────────
 
-fn heal() -> DedicatedFederation {
-  heal_publisher_dedicated_federation()
+// A SAMPLE FEDERATION: any standing-pool record; the claims are about the protocol, not its names.
+fn sample() -> DedicatedFederation {
+  namecheap_dedicated_federation()
 }
 
 fn declared_provider(f: DedicatedFederation) -> WifProviderWire {
@@ -132,7 +134,7 @@ fn unclassified_naming(c: FederationClassification, pattern: String) -> Bool {
 
 // NOTHING EXISTS: every subject is created, and nothing is granted until the readback matches.
 test fn witness_nothing_present_classifies_as_create_all() -> Bool {
-  match classify_dedicated_federation(f: heal(), pool: PoolObservedAbsent, providers: ProvidersObserved { providers: [] }, account: AccountObservedAbsent) {
+  match classify_dedicated_federation(f: sample(), pool: PoolObservedAbsent, providers: ProvidersObserved { providers: [] }, account: AccountObservedAbsent) {
     FederationClassified { create_pool: a, create_provider: b, create_account: c } => a && b && c
     FederationPermissionDenied { pool: _, account: _, causes: _ } => false
     FederationUnclassified { reasons: _ } => false
@@ -142,7 +144,7 @@ test fn witness_nothing_present_classifies_as_create_all() -> Bool {
 // THE CONTROL FOR EVERY HALT BELOW: all three present and matching is fully present, so a rerun
 // reaches the bindings.
 test fn witness_present_and_matching_is_fully_present() -> Bool {
-  let f = heal()
+  let f = sample()
   let c = classify_dedicated_federation(f: f, pool: declared_pool(f: f), providers: ProvidersObserved { providers: [declared_provider(f: f)] }, account: AccountObserved { email: f.service_account as String })
   classified(c: c) && federation_fully_present(c: c)
 }
@@ -150,7 +152,7 @@ test fn witness_present_and_matching_is_fully_present() -> Bool {
 // THE RED THE REVIEW NAMED: an EXISTING provider whose condition is not the declared one halts the
 // run, and it halts in the classifier -- before bind_impersonation or any secret cell is reached.
 test fn witness_an_existing_provider_with_another_condition_halts_before_any_grant() -> Bool {
-  let f = heal()
+  let f = sample()
   let p = declared_provider(f: f)
   let lax = WifProviderWire { name: p.name, disabled: p.disabled, state: p.state, attribute_mapping: p.attribute_mapping, attribute_condition: Present { value: "assertion.repository_owner == 'gunb-ai'" }, oidc: p.oidc }
   unclassified_naming(c: classify_dedicated_federation(f: f, pool: declared_pool(f: f), providers: ProvidersObserved { providers: [lax] }, account: AccountObserved { email: f.service_account as String }), pattern: "not the declared one")
@@ -159,7 +161,7 @@ test fn witness_an_existing_provider_with_another_condition_halts_before_any_gra
 // A SECOND PROVIDER IN THE POOL IS A SECOND ADMISSION RULE, and the pool-wide impersonation member
 // would admit it; so the population must be exactly the declared provider.
 test fn witness_an_extra_provider_in_the_pool_halts() -> Bool {
-  let f = heal()
+  let f = sample()
   let p = declared_provider(f: f)
   let extra = WifProviderWire { name: concat(p.name, "-other"), disabled: p.disabled, state: p.state, attribute_mapping: p.attribute_mapping, attribute_condition: p.attribute_condition, oidc: p.oidc }
   unclassified_naming(c: classify_dedicated_federation(f: f, pool: declared_pool(f: f), providers: ProvidersObserved { providers: [p, extra] }, account: AccountObserved { email: f.service_account as String }), pattern: "exactly one is declared")
@@ -167,19 +169,18 @@ test fn witness_an_extra_provider_in_the_pool_halts() -> Bool {
 
 // AN UNREADABLE SUBJECT IS NOT AN ABSENT ONE.
 test fn witness_an_unreadable_population_halts_rather_than_creating() -> Bool {
-  let f = heal()
+  let f = sample()
   unclassified_naming(c: classify_dedicated_federation(f: f, pool: declared_pool(f: f), providers: ProvidersUnreadable { cause: "status 403" }, account: AccountObserved { email: f.service_account as String }), pattern: "could not be read")
 }
 
 // ── the cell this run writes ────────────────────────────────────────────────────────────────
 
-// THE BINDING IS TO THE POOL, NOT TO A USER OR A KEY. Every identity that can impersonate the
-// publisher service account is one that already satisfied the provider's attribute condition, so
-// widening this member is how the whole federation stops being tight.
-test fn witness_the_impersonation_cell_binds_the_publisher_pool_as_workload_identity_user() -> Bool {
-  let c = heal_publisher_impersonation_cell()
+// THE BINDING IS TO THE POOL, NOT TO A USER OR A KEY: a standing federation's one cell names its pool's
+// principal set as workload identity user, so widening this member is how the federation stops being tight.
+test fn witness_the_impersonation_cell_binds_the_pool_as_workload_identity_user() -> Bool {
+  let c = standing_impersonation_cell(principal_set: namecheap_principal_set())
   (c.role as String) == (role_iam_workload_identity_user as String)
-    && (c.member as String) == heal_publisher_wif_principal_set()
+    && (c.member as String) == namecheap_principal_set()
 }
 
 fn policy_with(bindings: List<GcpBinding>) -> GcpPolicy {
@@ -189,14 +190,14 @@ fn policy_with(bindings: List<GcpBinding>) -> GcpPolicy {
 // THE READBACK DISCRIMINATES. A 200 that returned a policy without this cell must not read as
 // present, or the readback after setIamPolicy is a decoration.
 test fn witness_the_readback_distinguishes_a_policy_carrying_the_cell_from_one_that_does_not() -> Bool {
-  let c = heal_publisher_impersonation_cell()
-  impersonation_binding_present(policy: policy_with(bindings: [
+  let c = standing_impersonation_cell(principal_set: namecheap_principal_set())
+  impersonation_binding_present_for(f: sample(), policy: policy_with(bindings: [
     GcpBinding { role: c.role, members: [c.member], condition: none }
   ]))
-    && !impersonation_binding_present(policy: policy_with(bindings: [
+    && !impersonation_binding_present_for(f: sample(), policy: policy_with(bindings: [
       GcpBinding { role: "roles/viewer", members: [c.member], condition: none }
     ]))
-    && !impersonation_binding_present(policy: policy_with(bindings: []))
+    && !impersonation_binding_present_for(f: sample(), policy: policy_with(bindings: []))
 }
 
 // ── the upstream's own limits on what we may declare ────────────────────────────────────────
@@ -210,7 +211,7 @@ test fn witness_the_readback_distinguishes_a_policy_carrying_the_cell_from_one_t
 // EXTERNAL authority's published constraint, not a measurement of our own tree, so it is exactly the
 // "external or versioned authority" case gunbc.design_argument::fail_closed admits as an oracle.
 test fn witness_the_pool_display_name_is_within_the_services_limit() -> Bool {
-  string_length(s: heal_publisher_wif_pool_display_name as String) <= 32
+  string_length(s: sample().pool_display_name as String) <= 32
 }
 
 // THE DISCRIMINATOR. If string_length answered something constant, the claim above would pass for any
@@ -352,7 +353,7 @@ test fn both_issuer_spellings_refuse_as_ambiguous() -> Bool {
 // `authored_name_at(ctx.si(), f)` and `wire` is `extract_from_key(f, ctx)`, both taken from the declared child
 // `f`; the body only decides which of the two causes fires). What must not appear is any value the body
 // presented: `both_issuer_spellings_body` carries "https://attacker.invalid" as the authored member's value,
-// and `rest_refusal_text` (gunbc.heal_publication) publishes this cause on a credential path. Both arms of
+// and `rest_refusal_text` publishes this cause on a credential path. Both arms of
 // the pair are checked, because the change put the same two sentences back into both of them.
 fn refusal_names_the_pair_without_the_body(refusal: String) -> Bool {
   string_contains(s: refusal, pattern: "issuerUri")
