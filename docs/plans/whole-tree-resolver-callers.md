@@ -1,46 +1,39 @@
-# Remaining whole-tree resolver callers
+# Whole-tree resolver callers
 
-This inventory follows cold calls after claim discovery and selected functions moved to demand acquisition. A warm shared index can hide the underlying walk. The strict and primary-precedence pools have different duplicate policies, and explicitly supplied worktree roots can require an owned index.
+A selected claim already acquires its selection, discovery closure, entry closure and generated providers by demand. The same resolver now serves the fixed policies, selected call-edge candidates and named base standings. Source populations still have owners of their own. [Claim measurements](../measurements/claim_demand_resolution/README.md) · [Demand graph design](../../dag/gunbc/plans/demand_graph_minimization.dag)
 
-| Caller | Question it answers | Disposition |
-| --- | --- | --- |
-| `emission::prepare`, whole-root and population subjects | What does the chosen primary population emit? | Retain primary enumeration. Include dependency-root sources as the primary subject reaches them. The explicit-entry arm already uses demand acquisition. |
-| `run_required_bare_reference_admission` | Does every source in the pool have a bare-reference admission verdict? | Retain complete enumeration for floor coverage. Parse sweeps and layout conformance also require their declared populations. |
-| `heads_reading_differential` | Do the full parser and the declaration-head reader agree on every indexed module? | Retain enumeration. A smaller sample changes the meaning of the differential. |
-| `bare_reference_channel_readings` | For the named entries, which providers did the legacy bare-reference channel pull? | Keep the legacy index while this instrument measures that channel. Retire this measurement with the channel or compare both producers during migration. |
-| `regen_module_edges`, `regen_module_names` | Which modules and reverse dependency edges exist across the regeneration universe? | Retain enumeration for reverse impact, including the owned-worktree case. Share the population when both consumers use the same roots and duplicate policy. |
-| `regen_input_sources_over_roots` | What feeds the seed's self-compile? | Enumerate the seed entry root. Acquire its dependencies on their admitted roots, preserving qualified and bare references and sorted repo-relative paths. |
-| `build_v1_attribution_multi_entry_index` | Which v1 modules belong to the affected set? | Retain the primary-precedence population, including the extra `src/v1` root. |
-| `render_affected_set_bound`, `render_scope_selection`, `regen_scope_worktree_admitted` | Which affected set, scope or admission does a named function derive from its supplied data? | Demand each function's authority entry. Its inputs can still include the corpus-wide edges collected above. |
-| `reach_base_standings`, `ci_floor_commit_witness_claim_pairs`, `witness_gates::{commit_witness_claim_pair_resolvable, commit_witness_claim_roster_defects}` | Which named claims does the schedule require and what standing or resolvability does each have? | Demand the schedule, then each named entry on the supplied worktree roots. Preserve file-level test markers and located refusals. |
-| `scratch_index_for_fixture_closure_extension`, `import_closure_dag_files`, `resolve_seeded_compile_closure` | What enters this fixture or seeded entry closure? | Demand the seed closure. Preserve virtual source overrides, root-specific duplicate policy and fixture cache isolation. A fixture can have imports as well as qualified and bare references. |
-| `load_sources_for_entry`, `load_sources_for_entry_with_pool_index`, `resolve_entry_graph` | Which sources or graph belong to one entry? | Move entry-scoped production uses to the shared demand resolver. Account for public callers, strict and primary-precedence semantics, and differential tests before retiring these wrappers. |
-| `install_output_policy`, `install_group_syntax`, `project_witness_cost_receipt` | What does one named authority say about output or observations? | These public Rust functions have no in-tree production callers. Check external consumers before retirement. Any retained output-policy reader must preserve failure handling and dependencies reached by bare and qualified references. |
-| `checker_dependency::evaluate_application`, `reach_planned_for_event`, `resolve_hygiene_ctx` | What does one checker, reach or hygiene function report? | Demand each authority. The check itself can inspect the complete tree when its contract calls for that. |
-| `emit_host::compile_dag_candidate_resolved_call_edges_uncached` | Which resolved call edges occur in the chosen candidate entries? | Preserve candidate enumeration when the population is tree-wide. Resolve individual candidates on their supplied roots. |
-| `generated_artifact_boundary_host::{run_docs_projection_agreement, generated_artifact_ctx}` | What does the generated-artifact authority say about its roster or documentation projection? | Demand its entry. Preserve the separate walk over the roster being checked. |
-| `namespace_baseline::evaluate_owned_item_in`, `LiveDagIndex::get` via `closure_paths_of` | What value does the revision's named item declare, and which live files make up the comparison closure? | Demand the named entry from the appropriate revision or live tree. Preserve hermetic evaluation, exact declaration ownership and revision-specific source bytes. |
-| `run_typed_graph_exclusive_bytes_floor_subject` | How many bytes does each class own in the floor's strictly prepared subject? | Retain preparation of the floor's actual subject. The measurement must use the same gate seeds, exclusions and observation point as the floor. |
+## Entry-scoped operations
 
-The shared pool enters through `try_process_shared_index_for_pool`. The strict wrapper `try_process_shared_index`, the fatal wrapper `process_shared_index_or_refuse`, and `resolve_entry_graph_shared` feed it. `try_index_for_run_or_owned_pool` selects the live shared pool or an owned one. The primary-precedence and owned constructors are included above because callers can take those routes on different inputs.
+| Caller | What it acquires |
+| --- | --- |
+| Scoped heal worktree admission, selection and affected-set bound | Each authority and its closure. The worktree predicate evaluates current Git state in wet mode. The other two evaluate hermetically. |
+| Checker dependency, reach event, the two hygiene projections, docs projection, generated artifacts and floor diff | Successful graphs and source indices are shared for the same entry and ordered roots on one thread. Each caller still evaluates its own arguments. The required lane records judged sources. |
+| Candidate call edges and named base standings | Candidate selection keeps its own population. Entries share source and parse snapshots within the operation. Standings retain the originally authored closure for the subject digest, even when inference brings in providers. |
+| Gate entries, virtual sources, four Cargo witness binaries and seed regeneration | Supplied snapshots take precedence for their named modules. Acquisition follows imports, references and ancestor providers. The seed compiler starts with all its declared seed inputs. Fixtures retain the virtual entry bytes and their generated-provider rounds. |
+| Namespace environment and kernel evaluation | The live environment caches its resolved path set. A historical evaluation uses the materialized revision's roots and bytes. |
+| Native parse-compiler sidecar | Tokenize, parse and schema contribute their deduplicated declared-import paths in order, with their bytes and corresponding emitted Rust. The key also includes the runtime crate and rustc identity. |
+| Dependency-resolution facts | Named imports use primary-precedence keyed membership. Reference rows still consult population evidence for unique and ambiguous bare names. |
 
-The per-root `tree_census_nodes` seeds the files beneath that root and follows import adjacency. `primary_root_subject_closure` also follows qualified and bare references to a fixed point. Revisit `closure_name_census` and `tree_symbol_index_memo` with the last consumer of each population.
+The unused Rust functions `install_output_policy`, `install_output_policy_in`, `install_group_syntax`, `project_witness_cost_receipt`, `load_sources_for_entry` and its internal pool-policy wrapper were removed. The DAG witness-row projection still has callers. The API audit found no uses of the retired Rust functions in this tree or in the ten other accessible organization repositories' default branches. External clients and other branches were outside that search.
 
-Test-only uses include cache-residency and fixture-extension controls, primary-precedence membership and declared-import oracles, `ctx_for_decoding`, `minted_keys`, `dag_host_sink_callee_symbols`, and the interpreter’s cast-index and file-effect-renderer oracles. The public `compile_declared_import_closure_only_with_pool` is called by those import controls. Keep independent comparison routes while they are the reference for production changes.
+## Whole populations
 
-To repeat the caller search from the repository root, run
+| Remaining caller family | Why it enumerates |
+| --- | --- |
+| Scoped heal reverse dependencies, partition-move explanation and v1 attribution | An edit can affect any dependent. The names-only roster reads the admitted source inventory. Strict and primary-precedence roots have distinct duplicate rules. [Reverse-relation work](../../dag/gunbc/roadmap/roadmap_authority.dag) |
+| Primary-root emission, explicit directories, parse/layout/compile-clean sweeps and required bare-reference admission | The selected directory or population supplies the denominator. Primary-root closure also follows references to providers. Explicit-entry emission uses demand acquisition. |
+| Nominal floor subjects, prepared repository closure, typed graph byte attribution and witness/union emission | The receipt measures the specified prepared subject, including its omissions, coverage and deterministic source ordering. |
+| Reference forms, strict bare-name facts and some historical revision inventories | Uniqueness, ambiguity and revision-wide duplicate admission require evidence outside one selected closure. |
+| Custom roots, build manifests, runtime inputs, artifact directories and raw Git trees | Root layouts or the requested inventory require enumeration. Ordered roots and the selected revision determine the result. |
+| Resolver, parser, cache and fixture controls | The full resolver and the independent declared-import oracle provide comparisons. Scratch overlays for the old fixture path are test-only. Cache peeks and counters record existing state. |
+
+## Source inventory
+
+The tab-separated inventory records 893 syntax sites for 170 symbols in 57 files at implementation commit `e3ad71f3f39e`, on the head of [#17408](https://github.com/gunb-ai/gunbc/pull/17408). The scan covered all 332 tracked Rust files. Of 628 call expressions, including calls inside macros, 325 appear in ordinary builds. Definitions, imports, re-exports and other references have separate rows. Columns identify the file, one-based line and byte column, enclosing caller, build context and disposition. The four ordinary Cargo witness binaries are included. [Complete caller inventory](whole-tree-resolver-sites.tsv)
+
+To list the ordinary-build calls that still enumerate a population or use an independent oracle, run
 
 ```sh
-git grep -nE '(try_process_shared_index(_for_pool)?|process_shared_index_or_refuse|resolve_entry_graph_shared|try_index_for_run_or_owned_pool|build_multi_entry_index(_primary_precedence)?)\(' -- ':(glob)src/v1/stage0/**/*.rs'
-git grep -nE 'tree_census_nodes|closure_name_census|tree_symbol_index_memo|primary_root_subject_closure' -- ':(glob)src/v1/stage0/src/**/*.rs'
+awk -F '\t' '$7 == "normal" && ($6 == "call" || $6 == "macro-call") && $9 ~ /population|reverse relation|oracle/' \
+  docs/plans/whole-tree-resolver-sites.tsv
 ```
-
-The four Git diff observations in the floor runner share the demand-resolved graph for `v2.workflow.floor_diff_observe`. Each invocation evaluates its function in a fresh wet context to observe the current Git and event inputs.
-
-Compile-clean reads its diagnostic policy through the whole-entry demand resolver and evaluates the row hermetically.
-
-Regeneration enumerates the module roster once for generation roles, then demand-resolves the role policy on its supplied roots. The policy receives that roster as data. The obsolete compile-clean path predicates, batch-summary renderer and scoped-run observer lost their Rust callers and have been removed.
-
-The claim command resolves unknown exact labels by module layout, resolves discovery on its own closure, and resolves each selected entry on its settled closure. For a native entry, `native_product_cache::derive_key` hashes the source snapshots held by the prepared emission, including generated providers.
-
-When a generated provider enlarges a closure, the resolver rebuilds its index from the retained source snapshots. Previously visited modules reuse their parses and validate the names their reference walks consulted. The enlarged name set can change the reading of an earlier dotted expression.
