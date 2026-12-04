@@ -1,0 +1,77 @@
+module v1.compiler.infer_demand_key
+
+import v1.std.core {
+  Node,
+  ExprCall,
+  CallSemantics, ResolvedDirectCallSemantics,
+  CallTargetIdentity, SourceDeclarationCall,
+  DeclaredCallableIdentity, callable_identity, call_semantics_target
+}
+
+import v1.compiler.infer_items { TypedModule }
+
+// THE DEMAND KEY OF A CALL, DERIVED BY THE COMPILER (gunbc.plans.demand_engine_program section
+// 2.3.1). Two calls with equal keys are the same computation, so one evaluation may produce it once.
+//
+// THIS SLICE KEYS ONE FORM: a resolved direct call to a source declaration with no authored
+// argument. Its key is the declaration's identity, because nothing else is supplied at the site: a
+// defaulted formal takes the declaration's own default at every call. Every other call is OPEN and
+// gets no key, so it is never shared. Leaving a form open can only miss a share; it can never make
+// two different computations look equal.
+//
+// Argument keys are the expansion (`compiler-derives-the-demand-key-tree`). They return with the
+// binder each reference names, supplied by the names program, and with one structural key node per
+// child, so a child referenced twice is keyed once rather than spelled out twice.
+//
+// PURITY IS NOT DECIDED HERE. A key says which computation a call is, not that it may be shared:
+// the consumer admits a row only when every operation the declaration reaches is known pure.
+
+// `target` is the declaration the compiler resolved this call to. The consumer executes that
+// target, so the declaration the key names is the declaration that produces the value.
+type DemandKeyRow {
+  call: Node
+  target: CallTargetIdentity
+  key: String
+  callees: List<String>
+}
+
+fn demand_key_segment(s: String) -> String {
+  concat(to_string(string_length(s: s)), ":", s)
+}
+
+fn demand_key_row_of_call(texpr: Node, cs: CallSemantics?) -> List<DemandKeyRow> {
+  match cs {
+    Present { value: ResolvedDirectCallSemantics { target: target, application_plan: _ } } =>
+      match target {
+        SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
+          if texpr.children |> count > 0 { [] } else {
+            [DemandKeyRow {
+              call: texpr,
+              target: call_semantics_target(cs: cs),
+              key: concat("c", demand_key_segment(s: owner), demand_key_segment(s: decl), "()"),
+              callees: [callable_identity(id: DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl })]
+            }]
+          }
+        _ => []
+      }
+    _ => []
+  }
+}
+
+fn demand_key_rows_of(texpr: Node) -> List<DemandKeyRow> {
+  let here = match texpr.expr_data {
+    ExprCall { call_semantics: cs, descent_evidence: _ } => demand_key_row_of_call(texpr: texpr, cs: cs)
+    _ => []
+  }
+  concat(here, texpr.children |> flat_map(c => demand_key_rows_of(texpr: c)))
+}
+
+// The keyed calls of every function body in one typed module.
+fn demand_key_rows_of_module(m: TypedModule) -> List<DemandKeyRow> {
+  m.items |> flat_map(item =>
+    match item.body {
+      Present { value: body } => demand_key_rows_of(texpr: body)
+      Absent => []
+    }
+  )
+}
