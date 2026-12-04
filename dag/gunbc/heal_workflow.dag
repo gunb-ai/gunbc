@@ -1,5 +1,4 @@
 module gunbc.heal_workflow
-import gunbc.ci.workflow_artifact_upload { workflow_artifact_upload_with, AbsenceRefused }
 import gunbc.ci.repository_ci_profile { gunbc_repository_ci_profile }
 
 import extdeps.github.expressions { Expression, ContextAccess, ExpressionTemplate, Inputs, Github, LiteralText, Interpolation, LogicalOr, interpolate, serialize_template }
@@ -19,7 +18,7 @@ import extdeps.github.actions {
   ConcurrencySpec, ConcurrencyMappingQueueNotMax, CancelInProgressSpec, CancelInProgressBool
 }
 import gunbc.action_use_admission {
-  admit_workflow_checkout_refs, checkout_ref_entry, WorkflowCheckoutRefsAdmitted, WorkflowCheckoutRefsRefused, workflow_checkout_refs_refusal_reason, checkout_action, upload_artifact_action, google_auth_action }
+  admit_workflow_checkout_refs, checkout_ref_entry, WorkflowCheckoutRefsAdmitted, WorkflowCheckoutRefsRefused, workflow_checkout_refs_refusal_reason, checkout_action, google_auth_action }
 import extdeps.github.action_release { ActionRelease, action_release_same_producer }
 import gunbc.roadmap.roadmap_execution_contract { CargoCapability, RustcCapability, RustfmtCapability, RustupCapability }
 import gunbc.workflow_capability_closure {
@@ -46,48 +45,24 @@ import v2.workflow.gunbc_invoke_step_emit {
 import gunbc.ci.ci_layer_roots { witness_layer_roots }
 import gunbc.seed_build_artifact_emit { seed_build_artifacts }
 import gunbc.generated_artifact { artifact_path }
-import gunbc.heal_candidate {
-  heal_candidate_directory,
-  heal_candidate_repository_env,
-  heal_candidate_pull_number_env,
-  heal_candidate_head_ref_env,
-  heal_candidate_base_ref_env,
-  heal_candidate_run_id_env
-}
-import gunbc.heal_publication_boundary { heal_repair_candidate_artifact_name }
 import gunbc.ci.ci_yaml_validate { ci_yml_parses }
 import gunbc.generated_artifact { HealWorkflowYamlArtifact }
 import gunbc.generated_artifact_production { ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, GeneratedWorkflowProvenance, ArtifactGenerated }
 import v2.std.diagnostic { Outcome, Accepted, Rejected, bind_outcome, outcome_accepted, sequence_outcome, StageDiagnosticPolicy, ShortCircuit, diagnostics_reason_lexemes }
 
-// THE PULL REQUEST'S OWN HALF OF HEAL, IN ITS OWN WORKFLOW (gunbc#10958 Phase A).
+// HEAL CHECKS; IT DOES NOT REPAIR (gunbc.design_ruling::heal_is_a_fixed_point_check_written_in_dag_2026_12_03).
+// The job checks out the pull request head, builds its compiler and runs gunbc.heal_check heal_check: the
+// generated files the head carries must be that compiler's own output. It holds read access only, pushes
+// nothing and uploads nothing; the author repairs locally with gunbc.heal_check heal_repair. Heal is not a
+// required context, so a red heal reports drift and refuses no merge.
 //
-// IT HOLDS NO WRITE AUTHORITY AND PUSHES NOTHING. Until this cut, this job checked out the branch,
-// regenerated, committed and pushed with the Actions job credential -- and GitHub holds the
-// pull_request run that such a push causes (docs: a push made with GITHUB_TOKEN creates workflow runs
-// in an approval-required state), so every healed head waited for a human. The repair now leaves as a
-// CANDIDATE ARTIFACT, and gunbc.heal_publisher_workflow publishes it from the default branch under an
-// App installation token, whose pushes run without approval.
-//
-// WHY A SEPARATE WORKFLOW RATHER THAN A LANE OF `witnesses`. The publisher is triggered by
-// workflow_run on THIS workflow's completion, and a workflow_run fires when the whole run finishes.
-// Left inside `witnesses`, publication would wait for the required floor of a head the repair is
-// about to supersede. Heal was never a required lane -- it remediates, the build lane's
-// generated-artifact phase adjudicates -- so nothing of the gate moves with it.
-//
-// THE CHECKOUT IS THE EXACT HEAD, NOT THE BRANCH NAME. The candidate describes the commit it was
-// derived from, and the publisher refuses any candidate whose expected head is not the branch's
-// current head; taking the sha the event names keeps the run's subject and the candidate's subject
-// the same value rather than two reads of a moving ref.
+// THE CHECKOUT IS THE EXACT HEAD, NOT THE BRANCH NAME: the sha the event names is the revision judged.
 
-// A DISPATCH CARRIES NO PULL REQUEST, so the operator supplies what the event does not. The retained
-// manual path checked out github.event.pull_request.head.sha and handed the candidate producer that
-// object's number, head ref and base ref: on a dispatch every one of them is empty, so the run would
-// have sealed a candidate describing nothing. These four inputs are the same four facts, asked for
-// instead of assumed, and they are required because a repair against an unnamed head is not a repair.
+// A DISPATCH CARRIES NO PULL REQUEST, so the operator names the head to check and the pull request it
+// belongs to (the concurrency group reads the number).
 data heal_dispatch_pull_number_input: DispatchInput = DispatchInput {
   name: "pull_number",
-  description: Present { value: "Pull request this manual repair describes" },
+  description: Present { value: "Pull request this manual check describes" },
   required: true,
   default: none,
   type: InputString
@@ -95,43 +70,11 @@ data heal_dispatch_pull_number_input: DispatchInput = DispatchInput {
 
 data heal_dispatch_head_sha_input: DispatchInput = DispatchInput {
   name: "head_sha",
-  description: Present { value: "Exact head commit the candidate is sealed against" },
+  description: Present { value: "Exact head commit the check judges" },
   required: true,
   default: none,
   type: InputString
 }
-
-data heal_dispatch_head_ref_input: DispatchInput = DispatchInput {
-  name: "head_ref",
-  description: Present { value: "Head branch the repair would fast-forward" },
-  required: true,
-  default: none,
-  type: InputString
-}
-
-data heal_dispatch_base_ref_input: DispatchInput = DispatchInput {
-  name: "base_ref",
-  description: Present { value: "Base branch of that pull request" },
-  required: true,
-  default: none,
-  type: InputString
-}
-
-// The commit `base_ref` pointed at when this repair was dispatched, for a manual run that has no
-// pull_request context to read it from. A 40-hex commit, not a branch name -- see
-// heal_base_sha_read for why the round's authority is a commit.
-data heal_dispatch_base_sha_input: DispatchInput = DispatchInput {
-  name: "base_sha",
-  description: Present { value: "Base commit (40-hex) of that pull request" },
-  required: true,
-  default: none,
-  type: InputString
-}
-
-// THE ROUND'S OWN BOOTSTRAP AUTHORITY, its own name. `HEAL_BASE_REF` already belongs to the
-// candidate step (gunbc.heal_candidate heal_candidate_base_ref_env) and carries a BRANCH NAME for
-// a different purpose; the round's seed needs a COMMIT and must not read a name another step owns.
-data heal_round_base_mirror_env: String = "HEAL_BASE_MIRROR_COMMIT"
 
 // THE HEAL JOB'S NAME, ID AND TIMEOUT COME FROM THE REPOSITORY'S CI PROFILE ROW: a repository that
 // commits no generated mirror deletes the heal row and this file with it, and a repository that does
@@ -143,11 +86,8 @@ data heal_workflow_required_bins: List<String> = [gunbc_bin_name]
 
 data heal_build_step_name: String = "Build the regenerator this job runs against its own checkout"
 
-data heal_candidate_artifact_retention_days: Int = 3
-
-// SAME-REPOSITORY PULL REQUESTS ONLY, AND NOT DEPENDABOT. A fork's head is not a branch this
-// repository can publish to, and the publisher independently refuses a candidate whose run reports a
-// head repository other than this one; the guard here is what keeps the job from running at all.
+// SAME-REPOSITORY PULL REQUESTS ONLY, AND NOT DEPENDABOT. A fork's head runs on this repository's fleet
+// only after review; the fork notice below says the check did not run.
 data heal_same_repository_clause: String = "github.event.pull_request.head.repo.full_name == github.repository"
 
 data heal_not_dependabot_clause: String = "github.actor != 'dependabot[bot]'"
@@ -178,15 +118,16 @@ fn heal_trigger_paths() -> List<String> {
 }
 
 // persist-credentials: false is the load-bearing input. The job has no write grant to persist, and
-// saying so in the checkout keeps a later editor from inheriting one by default.
+// saying so in the checkout keeps a later editor from inheriting one by default. The check reads only the
+// checked-out tree, so one commit of history is enough.
 fn heal_checkout_step() -> Step {
   UsesStep {
-    name: Present { value: "Checkout the exact pull request head this candidate will describe" },
+    name: Present { value: "Checkout the exact pull request head this check judges" },
     id: none,
     uses: checkout_action,
     with: Present {
       value: [
-        kv(key: "fetch-depth", value: yaml_int(n: 0)),
+        kv(key: "fetch-depth", value: yaml_int(n: 1)),
         checkout_ref_entry(ref_expression: heal_checkout_ref),
         kv(key: "persist-credentials", value: yaml_bool(b: false))
       ]
@@ -212,50 +153,23 @@ fn heal_checkout_step() -> Step {
 // that is neither base nor head, which is how #15175 (E0599) and #14876 (26 E0308/E0282 in
 // `v1-stage0-std-core`) refused in round 1.
 //
-// ONE COMMIT IS BOTH THE BOOTSTRAP AND, ONCE SCOPED, THE COMPARISON (gunbc.plans.read_set_convergence P2):
-// a scoped round (switched on in P2b, gunbc.heal_workflow gunbc_ci_stage0_round_invoke) observes the pull
-// request's change from merge-base(base, HEAD) and, separately, what the base commit bound below gained
-// since that merge-base (required_regen_host scoped_round_change), for a pull-request run and a manual
-// dispatch alike.
-fn heal_stage0_round_step() -> Step {
-  RunStep {
-    name: Present { value: "Converge the stage0 mirrors to the seed's own fixed point" },
-    id: none,
-    run: gunbc_ci_stage0_round_invoke(),
-    shell: none,
-    env: Present {
-      value: [
-        kv(key: heal_round_base_mirror_env as String, value: yaml_string(s: heal_base_sha_read))
-      ]
-    },
-    working_directory: none,
-    if_condition: none,
-    continue_on_error: none,
-    timeout_minutes: none
-  }
-}
+// THE CHECK (gunbc.design_ruling::heal_is_a_fixed_point_check_written_in_dag_2026_12_03): the candidate's own
+// compiler, built by the step above, emits every generated file into a separate area and gunbc.heal_check
+// compares roster and bytes, then the seed-build artifacts' producers against the tree. It judges and
+// repairs nothing; a finding fails the job with its remedy, and the author repairs locally with
+// gunbc.heal_check heal_repair. No base commit, candidate or upload: the job reads only the checked-out tree.
+data heal_check_step_name: String = "Check that the generated files are the candidate's own fixed point"
 
-// THE SUBJECT FACTS ARRIVE AS ENVIRONMENT VALUES, NEVER INTERPOLATED INTO A SCRIPT. A branch name is
-// pull-request-controlled text; spliced into a command it would be shell, and read from the
-// environment it is a value the producer refuses if it is empty.
-fn heal_candidate_step() -> Outcome<Step> {
+fn heal_check_step() -> Outcome<Step> {
   bind_outcome(
-    o: gunbc_ci_heal_candidate_stage0_invoke(),
+    o: gunbc_ci_heal_check_invoke(),
     f: fn(zesty_run) {
       outcome_accepted(value: RunStep {
-        name: Present { value: "Refuse stage0/writer overlap, regenerate the seed-build artifacts, produce the sealed repair candidate" },
+        name: Present { value: heal_check_step_name },
         id: none,
         run: zesty_run,
         shell: none,
-        env: Present {
-          value: [
-            kv(key: heal_candidate_repository_env as String, value: yaml_string(s: heal_repository_read)),
-            kv(key: heal_candidate_pull_number_env as String, value: yaml_string(s: heal_pull_number_read)),
-            kv(key: heal_candidate_head_ref_env as String, value: yaml_string(s: heal_head_ref_read)),
-            kv(key: heal_candidate_base_ref_env as String, value: yaml_string(s: heal_base_ref_read)),
-            kv(key: heal_candidate_run_id_env as String, value: yaml_string(s: heal_run_id_read))
-          ]
-        },
+        env: none,
         working_directory: none,
         if_condition: none,
         continue_on_error: none,
@@ -263,32 +177,6 @@ fn heal_candidate_step() -> Outcome<Step> {
       })
     }
   )
-}
-
-// THE UPLOAD IS OWED ON EVERY SUCCESSFUL RUN, SO A MISSING FILE IS AN ERROR RATHER THAN A SIGNAL.
-// gunbc.heal_candidate writes a manifest whether or not anything drifted -- a clean tree is an empty
-// entries list, not an absent file -- so `if-no-files-found: ignore` would now hide a producer that
-// failed to write rather than describe a tree that was clean. Retention is short because a candidate
-// is only meaningful while its expected head is still the branch head.
-fn heal_candidate_upload_step() -> Step {
-  UsesStep {
-    name: Present { value: "Upload the sealed repair candidate" },
-    id: none,
-    uses: upload_artifact_action,
-    with: Present {
-      value: workflow_artifact_upload_with(
-        name: heal_repair_candidate_artifact_name as String,
-        path: heal_candidate_directory,
-        retention_days: Present { value: heal_candidate_artifact_retention_days },
-        compression_level: none,
-        absence: AbsenceRefused,
-      )
-    },
-    env: none,
-    if_condition: none,
-    continue_on_error: none,
-    timeout_minutes: none
-  }
 }
 
 type HealBoundStep {
@@ -302,7 +190,7 @@ fn heal_workflow_bound_steps() -> List<HealBoundStep> {
     HealBoundStep {
       step: outcome_accepted(value: heal_checkout_step()),
       role: capability_neutral,
-      step_name: "Checkout the exact pull request head this candidate will describe",
+      step_name: "Checkout the exact pull request head this check judges",
     },
     HealBoundStep {
       step: toolchain_home_isolation_step(),
@@ -325,19 +213,9 @@ fn heal_workflow_bound_steps() -> List<HealBoundStep> {
       step_name: heal_build_step_name,
     },
     HealBoundStep {
-      step: outcome_accepted(value: heal_stage0_round_step()),
-      role: consumes_only(capabilities: [CargoCapability]),
-      step_name: "Converge the stage0 mirrors to the seed's own fixed point",
-    },
-    HealBoundStep {
-      step: heal_candidate_step(),
-      role: capability_neutral,
-      step_name: "Refuse stage0/writer overlap, regenerate the seed-build artifacts, produce the sealed repair candidate",
-    },
-    HealBoundStep {
-      step: outcome_accepted(value: heal_candidate_upload_step()),
-      role: capability_neutral,
-      step_name: "Upload the sealed repair candidate",
+      step: heal_check_step(),
+      role: consumes_only(capabilities: [RustfmtCapability]),
+      step_name: heal_check_step_name,
     },
   ]
 }
@@ -400,9 +278,9 @@ fn heal_fork_notice_job(job: HealWorkflowPolicy) -> Job {
     runner: ci_runner_target_spec(target: job.runner),
     environment: none,
     steps: [RunStep {
-      name: Present { value: "Say that a fork pull request is not repaired" },
+      name: Present { value: "Say that a fork pull request is not checked" },
       id: none,
-      run: "echo \"::notice title=heal skipped::fork pull request: this repository cannot push to a fork's branch, so stage0 mirrors and seed-build artifacts are not regenerated here. Regenerate them locally and push.\"",
+      run: "echo \"::notice title=heal skipped::fork pull request: generated files are not checked here. Check them locally with gunbc.heal_check heal_check, and repair with heal_repair.\"",
       shell: none,
       env: none,
       working_directory: none,
@@ -421,23 +299,16 @@ fn heal_fork_notice_job(job: HealWorkflowPolicy) -> Job {
   }
 }
 
-// A SUPERSEDED HEAL IS CANCELLED, WHICH IS RIGHT FOR A REMEDIATOR AND WOULD BE WRONG FOR A VERDICT.
-// A candidate describes one head; when the author pushes another, the in-flight run is producing a
-// candidate the publisher would refuse as stale, and the successor run produces the one that can
-// land. Nothing here reports a verdict about a revision, so cancelling loses no judgment.
+// A SUPERSEDED HEAL IS CANCELLED. The check judges one head; when the author pushes another, the
+// successor run judges the head that can land, and heal is not a required context.
 data heal_workflow_concurrency: ConcurrencySpec = ConcurrencyMappingQueueNotMax {
   group: serialize_template(template: heal_workflow_group_template),
   cancel_in_progress: Present { value: CancelInProgressBool { value: true } },
   explicit_single: none
 }
 
-// THIS WORKFLOW NO LONGER RUNS ON A PULL REQUEST. Its work -- declare, regenerate, seal the
-// candidate -- is the repair path of the consolidated required job
-// (gunbc.witness.compiler_gate_workflow), which runs it only on the push where the drift gate refused.
-// Leaving the pull_request trigger here would pay heal's four whole-corpus invocations (22.7 of
-// its 26.4 minutes, measured on run 35475373850) again on every push, for the same repair.
-// The workflow stays registered, committed and dispatchable so an operator can still run a repair
-// by hand; the emitted file is unchanged apart from its trigger.
+// The check runs on every same-repository pull request whose change touches a generation input, and
+// on dispatch for a named head.
 fn heal_workflow_of(job: HealWorkflowPolicy) -> Outcome<Workflow> {
   bind_outcome(
     o: heal_workflow_job(job: job),
@@ -447,10 +318,7 @@ fn heal_workflow_of(job: HealWorkflowPolicy) -> Outcome<Workflow> {
       run_name: none,
       on: [PullRequest { branches: [gunbc_default_branch_name], types: [Opened, Synchronize, Reopened], paths: heal_trigger_paths() }, WorkflowDispatch { inputs: [
         heal_dispatch_pull_number_input,
-        heal_dispatch_head_sha_input,
-        heal_dispatch_head_ref_input,
-        heal_dispatch_base_ref_input,
-        heal_dispatch_base_sha_input
+        heal_dispatch_head_sha_input
       ] }],
       concurrency: Present { value: heal_workflow_concurrency },
       env: Present {
@@ -601,45 +469,11 @@ data heal_checkout_ref: Expression = LogicalOr {
   right: ContextAccess { context: Inputs, path: [heal_dispatch_head_sha_input.name] }
 }
 
-// THE CANDIDATE STAGE READS THE PULL REQUEST COORDINATES THROUGH THE TYPED EXPRESSION MODEL (the
-// same carrier as heal_checkout_ref above; review 85263, gunbc.design_argument::earliest_unjustified_boundary: the same rule at
-// sibling sites). Each read below is a ContextAccess over github or an `event.pull_request.X ||
-// inputs.Y` LogicalOr whose fallback names a declared dispatch input, and the ${{ }} medium exists
-// only in extdeps.github.expressions interpolate. The input names are read from the DispatchInput
-// rows, so a coordinate is spelled once (section 3).
-data heal_repository_read: String =
-  interpolate(expression: ContextAccess { context: Github, path: ["repository"] })
-
-data heal_run_id_read: String =
-  interpolate(expression: ContextAccess { context: Github, path: ["run_id"] })
-
+// The pull request coordinate the concurrency group reads, through the typed expression model.
 data heal_pull_number_fallback: Expression = LogicalOr {
   left: ContextAccess { context: Github, path: ["event", "pull_request", "number"] },
   right: ContextAccess { context: Inputs, path: [heal_dispatch_pull_number_input.name] }
 }
-
-data heal_pull_number_read: String = interpolate(expression: heal_pull_number_fallback)
-
-data heal_head_ref_read: String = interpolate(expression: LogicalOr {
-  left: ContextAccess { context: Github, path: ["event", "pull_request", "head", "ref"] },
-  right: ContextAccess { context: Inputs, path: [heal_dispatch_head_ref_input.name] }
-})
-
-data heal_base_ref_read: String = interpolate(expression: LogicalOr {
-  left: ContextAccess { context: Github, path: ["event", "pull_request", "base", "ref"] },
-  right: ContextAccess { context: Inputs, path: [heal_dispatch_base_ref_input.name] }
-})
-
-// THE BASE COMMIT, IMMUTABLE. The round's bootstrap authority is read from `base.sha`, never from
-// `base.ref`: a branch is a moving name that two remotes can disagree about (a checkout's local
-// `main` can sit behind `origin/main`), and a receipt that named such a pick "the base commit"
-// would be recording a fact it did not establish -- gunbc.design_argument::single_authority, each fact lives in exactly one
-// place, and gunbc.design_argument::fail_closed, no plausible output is fabricated. The commit GitHub already resolved for this
-// pull request IS the fact; the name is a lookup of it, so the seed never performs one.
-data heal_base_sha_read: String = interpolate(expression: LogicalOr {
-  left: ContextAccess { context: Github, path: ["event", "pull_request", "base", "sha"] },
-  right: ContextAccess { context: Inputs, path: [heal_dispatch_base_sha_input.name] }
-})
 
 // THE GROUP PREFIX IS THE ONLY TEXT THIS MODEL OWNS for the group; the per-pull coordinate is the
 // typed read above, and serialize_template spells the whole value.
@@ -652,53 +486,17 @@ data heal_workflow_group_template: ExpressionTemplate = {
   ]
 }
 
-// The heal round's two invocations and the stage0 candidate target, moved out of gunbc.ci.ci_spec
-// unchanged (gunbc.plans.closure_consolidation P1): heal orchestration is their only consumer, and
-// gunbc.ci.ci_spec reads the target back for its run-step roster.
-data gunbc_ci_heal_candidate_stage0_target: GunbcRunStepTarget = gunbc_run_step_target(
-  module: "gunbc.heal_candidate_stage0",
-  function: "heal_tail_wet",
+// THE CHECK'S TARGET: one declared .dag function invoked through the run-step pattern
+// (gunbc.design_ruling::dag_invocation_is_one_conformance_pattern), with no arguments.
+data gunbc_ci_heal_check_target: GunbcRunStepTarget = gunbc_run_step_target(
+  module: "gunbc.heal_check",
+  function: "heal_check",
 )
 
-// THE STAGE0 MIRRORS' PRODUCER IS THE SEED'S OWN PRICED ROUND, NOT A LOOP IN SHELL: --regen-round-cost
-// builds the seed, emits, installs, rebuilds from the installed mirrors and repeats to first_generation_equal,
-// restoring the tree and refusing when it does not converge (src/v1/stage0/src/required_regen_host.rs
-// run_regen_round_cost). Its exit is the typed refusal this job reports; nothing is pushed on a non-zero exit.
-
-// THE HEAL ROUND'S INVOCATION. `--base-mirror` asks round 1 to compile the BASE commit's committed
-// stage0 mirror instead of this checkout's (gunbc.design_argument::fail_closed, `gunbc.recurring_failure_mode`
-// `heal_round_one_bootstraps_from_the_mirror_the_change_must_repair`, RFM PR #14963): the head's
-// mirror is what the PR's `.dag` edits exist to repair, so a head mirror already carrying that
-// refusal stops the round before the regenerated seed can replace it (PR #13936, run
-// 40064940799, job 120786085841, step 7 -- `stage seed build refused ... cargo build
-// (round.rebuild_from_installed) failed with exit status: 101`, over five rows of `shared layer
-// refused for 'Nat': TypeDeclNotDeclared` in the committed mirror at std_measure.rs:650:34 and
-// its siblings). The flag carries NO value: the base commit is this step's
-// `HEAL_BASE_MIRROR_COMMIT` environment value (gunbc.heal_workflow heal_round_base_mirror_env,
-// bound to the immutable github.event.pull_request.base.sha), never argv, because a
-// pull-request-controlled value spliced into a command line would be shell. A COMMIT and not the
-// branch name: a name resolves to whatever the checkout holds under it, and a local branch can sit
-// behind its remote-tracking ref, so seeding from "whichever name exists" and then recording the
-// pick as the base commit would fabricate the fact the receipt carries (gunbc.design_argument::single_authority, gunbc.design_argument::fail_closed). It is passed unconditionally -- the round does not try the
-// head mirror and fall back -- and this invoke is the heal round alone, so a non-heal round is a
-// different invocation of the same producer with the flag absent, not a second path.
-//
-// SCOPED TO WHAT THE PULL REQUEST CAN AFFECT (gunbc.plans.read_set_convergence P2b). `--regen-affected-scope`
-// asks a child for the scope (required_regen_host EmissionScopeReceipt) over the pull request's own change
-// from merge-base(base, HEAD), with what the base gained since that merge-base read apart as the generator
-// delta (gunbc.regen_affected_change regen_affected_set_over_diverged_change, P2c), after any interrupted round
-// is recovered; a change that reaches no committed mirror is a successful zero-work round, an added or
-// deleted module, an edited seed build input (gunbc.seed_build_inputs) or a generator change on the base
-// is the whole population, and a scope that cannot be computed refuses (operator decision 2026-11-10). Switched on only now that the base carries the scoped protocol (P2a):
-// round 1 re-execs into a seed built from the base commit's crate.
-fn gunbc_ci_stage0_round_invoke() -> String {
-  concat(release_bin_rel_path(bin_name: gunbc_bin_name), " heal --wet --base-mirror --affected-scope --source-root dag --source-root src/v2")
-}
-
-fn gunbc_ci_heal_candidate_stage0_invoke() -> Outcome<String> {
+fn gunbc_ci_heal_check_invoke() -> Outcome<String> {
   gunbc_run_step_script_for_target(
     source_roots: witness_layer_roots,
-    target: gunbc_ci_heal_candidate_stage0_target,
+    target: gunbc_ci_heal_check_target,
     receipt_rel: none
   )
 }
