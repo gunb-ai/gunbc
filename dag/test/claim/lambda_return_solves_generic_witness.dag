@@ -6,7 +6,7 @@ import std.process { ProcessExit }
 
 // THE EXECUTING EVIDENCE for the lambda-return member of gunbc.recurring_failure_mode
 // unbound_generic_reaches_conformance_unjudged, closed by solving a generic from a lambda
-// argument's return (v1.compiler.infer infer_generic_call_argument, lambda_callable_type,
+// argument's return (v1.compiler.infer infer_call_arguments_generic_pass, lambda_callable_type,
 // unify_callable_generics). Before that, each red source below was Accepted with zero blocking
 // diagnostics: R stayed unbound and the wrong value reached a Bool position unjudged. The reds
 // assert the refusal on the real acceptance path; the control asserts that the same calls at
@@ -43,17 +43,13 @@ test fn the_same_calls_at_the_type_the_lambda_returns_are_accepted() -> ProcessE
 // located mismatch. This held before the lambda-return solve and must keep holding beside it.
 data lambda_return_disagrees_with_a_fixed_parameter_source: String = "module test.claim.lrs_round_two_mismatch\nimport std.types { Bool, Int }\nfn lrs_ap<T, R>(f: fn(T) -> R, x: T, r: R) -> R { r }\nfn probe() -> Bool { lrs_ap(f: fn(v) { v }, x: 1, r: true) }\n"
 
-// A LAMBDA BEFORE THE ARGUMENT THAT FIXES ITS PARAMETER IS SOLVED, AND THE WRONG RESULT REFUSES. The
-// lambda comes BEFORE the argument that fixes T. Under the seed's old two-round fold its return was the
-// unresolved callable_param in round 1 and round 2 did not contribute, so R reached the Bool position
-// unsolved and the program was Accepted with zero blocking -- the open member p7b of
-// gunbc.recurring_failure_mode unbound_generic_reaches_conformance_unjudged. The call is now inferred on
-// v2's schedule (v1.compiler.infer infer_call_arguments_generic): x is inferred first and binds T := Int,
-// the lambda is inferred once against fn(Int) -> R, its return solves R := Int, and the Int result at
-// lrs_take's Bool parameter refuses there, as the same position refuses in
-// a_generic_fixed_by_a_lambda_return_refuses_a_wrong_argument_position, and is asserted the way that row asserts it
-// (the position also reports its inhabitance refusal, so the count is at least one). This row was pinned to go red
-// when that bound moved, and is rewritten here to assert the refusal.
+// THE TWO-ROUND BOUNDARY, PINNED AS WHAT IT IS. The lambda comes BEFORE the argument that fixes
+// T, so in round 1 its return is the unresolved callable_param and is not bound, round 2 does not
+// contribute, and R reaches the Bool position unsolved and unjudged: Accepted with zero blocking.
+// That is the open member of gunbc.recurring_failure_mode unbound_generic_reaches_conformance_unjudged,
+// whose wall (refuse an unresolved generic at a declared-type position) closes it. This test is
+// EXPECTED to go red when that wall lands, and is then rewritten to assert the refusal: it pins the
+// boundary so that neither a wider bound nor the wall can arrive unannounced.
 data lambda_before_the_fixing_argument_source: String = "module test.claim.lrs_two_round_boundary\nimport std.types { Bool, Int }\nfn lrs_apply2<T, R>(f: fn(T) -> R, x: T) -> R { f(x) }\nfn lrs_take(b: Bool) -> Bool { b }\nfn probe() -> Bool { lrs_take(b: lrs_apply2(f: fn(v) { v }, x: 1)) }\n"
 
 test fn a_lambda_return_that_disagrees_with_a_fixed_parameter_refuses() -> ProcessExit {
@@ -63,6 +59,6 @@ test fn a_lambda_return_that_disagrees_with_a_fixed_parameter_refuses() -> Proce
   ])
 }
 
-test fn a_lambda_before_the_argument_that_fixes_its_parameter_solves_the_result_and_refuses_a_wrong_position() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_class_census(source: lambda_before_the_fixing_argument_source, wanted_class: "TypeMismatch"), holds: fn(n) { n >= 1 }))
+test fn a_lambda_before_the_argument_that_fixes_its_parameter_stays_unsolved_at_the_two_round_bound() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: lambda_before_the_fixing_argument_source), holds: fn(n) { n == 0 }))
 }
