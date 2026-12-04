@@ -2,10 +2,8 @@ module gunbc.integration_concern.provider_materializes_source_twice
 
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
-import std.optional { Present }
 import std.types { CommitSha }
-import gunbc.guarantee_stall { climbs_when }
-import gunbc.integration_concern { CitesDeclaration, CitesHistorical, ConcernSighting, ExistingHome, HistoricalDeclaration, IntegrationConcern, PreservedObligation, RequirementEstablished, SuspectedCapabilityGap, Triaged }
+import gunbc.integration_concern { CitesDeclaration, CitesHistorical, ConcernSighting, HistoricalDeclaration, Integrated, IntegrationConcern, IntegrationEvidence, RequirementEstablished, RetainedExecutionResult, SuspectedCapabilityGap }
 
 data provider_materializes_source_twice: IntegrationConcern = IntegrationConcern {
   identity: "provider_materializes_source_twice",
@@ -22,32 +20,36 @@ data provider_materializes_source_twice: IntegrationConcern = IntegrationConcern
       evidence: FreeSemigroup { head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_resolve_subject") }, tail: [] },
       account: "Remote-build PR 2 (option A, agreed with quick-newt-573) admits the double materialization so identity lands before the executor exists. Cost: one extra checkout per clean-tree request.",
     },
-    tail: [],
+    tail: [ConcernSighting {
+      revision: "f7f9a500e856267e35711036cc5bda25672b879e" as CommitSha,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_move_prepared_checkout") },
+        tail: [],
+      },
+      account: "#17347 verified the execution checkout. #17348 moved the original registered worktree into the winning lease. Each cold dependent gets its own writable checkout. The controls end at the shared-OS launch gate. A hard stop before handoff can strand a private registration, and an interrupted leaf can leave its empty parent.",
+    }],
   },
-  disposition: Triaged {
-    home: ExistingHome { model: decl_ref(module_path: "gunbc.fabric.fabric_source_snapshot", decl_name: "snapshot_manifest_identity") },
-    preserve: [
-      PreservedObligation {
-        holder: decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_provide_admitted"),
-        control: Present { value: decl_ref(module_path: "test.claim.compute.execution_checkout_wet_witness", decl_name: "an_admitted_request_releases_its_private_source_after_toolchain_refusal") },
-        statement: "After a prepared request refuses its toolchain, the admitted provider route removes both the Git registration and its private staging directory.",
+  disposition: Integrated { evidence: IntegrationEvidence {
+    integrated_at: "f7f9a500e856267e35711036cc5bda25672b879e" as CommitSha,
+    superseded: [HistoricalDeclaration { at: "6c90883b1c36f0b667dc289db69bff6759da7a9f" as CommitSha, module_path: "gunbc.compute.work_provider_local", decl_name: "compute_resolve_in_scratch" }],
+    replacement: FreeSemigroup {
+      head: decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_prepare_subject"),
+      tail: [
+        decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_move_prepared_checkout"),
+        decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_run_leased"),
+      ],
+    },
+    executions: FreeSemigroup {
+      head: RetainedExecutionResult {
+        control: decl_ref(module_path: "test.claim.compute.execution_checkout_wet_witness", decl_name: "a_contending_request_cleans_its_private_source_while_the_producer_uses_the_original_checkout"),
+        run: "gunbc#17348, 2f6b2de976304c8dca6912fc64b003f8107dc6b7, wet checkout, work-source identity and build-slice modules",
+        conclusion: "All eleven controls held. The contender released its staging, the producer kept its registered checkout, a changed retry refused, and equal declared bytes retained one identity.",
       },
-      PreservedObligation {
-        holder: decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_move_prepared_checkout"),
-        control: Present { value: decl_ref(module_path: "test.claim.compute.execution_checkout_wet_witness", decl_name: "a_contending_request_cleans_its_private_source_while_the_producer_uses_the_original_checkout") },
-        statement: "The cold producer moves its original registered worktree into its leased directory. A contender cannot move into that occupied checkout and can release its private source.",
-      },
-      PreservedObligation {
-        holder: decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_run_leased"),
-        control: Present { value: decl_ref(module_path: "test.claim.compute.execution_checkout_wet_witness", decl_name: "retry_refuses_an_execution_checkout_changed_after_admission") },
-        statement: "The clean control reaches the attempt gate. Tracked edits, ignored files, and a missing checkout cause CheckoutUnavailable on the ceiling retry.",
-      },
-      PreservedObligation {
-        holder: decl_ref(module_path: "gunbc.fabric.fabric_source_snapshot", decl_name: "snapshot_manifest_identity"),
-        control: Present { value: decl_ref(module_path: "test.claim.compute.work_source_identity_witness", decl_name: "clean_and_dirty_representations_of_equal_bytes_share_one_identity") },
-        statement: "Clean and dirty adapters keep producing one identity for equal declared bytes.",
-      },
-    ],
-    next: climbs_when(capability: "Record the main revision carrying the provider handoff. Its three checkout controls held at 8b576f12a26d6332f7edece899272143ab67686c. Removing the admitted provider’s release made the toolchain-refusal cleanup control fail. The checkout controls reach the shared-OS launch gate. VM archive contents and fleet execution are outside their scope. A cold dependency takes the staged source before launch and its dependent acquires a distinct writable checkout. A process killed before handoff can leave its registered private source, and an interrupted leaf can leave an empty private parent."),
-  },
+      tail: [RetainedExecutionResult {
+        control: decl_ref(module_path: "test.claim.compute.execution_checkout_wet_witness", decl_name: "an_admitted_request_releases_its_private_source_after_toolchain_refusal"),
+        run: "gunbc#17348, 8b576f12a26d6332f7edece899272143ab67686c, gunbc test --wet //test/claim/compute/execution_checkout_wet_witness:all and the release mutation",
+        conclusion: "Three controls held. Returning from the provider without releasing its private source made the toolchain-refusal control fail.",
+      }],
+    },
+  } },
 }
