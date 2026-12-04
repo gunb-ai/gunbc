@@ -1692,6 +1692,21 @@ mod tests {
         v
     }
 
+    fn demand_entry_with_equality_census(
+        roots: &[String],
+        path: &str,
+    ) -> Result<super::ResolvedEntry, String> {
+        // The whole-tree resolver's typecheck_module requests the collection-key census.
+        // Request it on this arm too so the control compares every diagnostic.
+        let mut options = v1_compiler_compile::run_settle_compile_options(Rc::new(
+            crate::v1_compiler_infer::DeclarationScope::EveryDeclaration,
+        ));
+        Rc::make_mut(&mut options).analyze_equality_key_census = true;
+        let (sources, result) =
+            demand_acquired_entry_resolved(roots, path, CustomRootDuplicate::Refuse, options)?;
+        super::resolved_entry(sources, result).map_err(|refusal| refusal.message().to_owned())
+    }
+
     fn function_result(
         graph: &crate::v1_compiler_compile::ResolvedGraph,
         si: std::rc::Rc<im::HashMap<String, std::rc::Rc<crate::v1_std_core::NewlineIndex>>>,
@@ -1758,7 +1773,8 @@ mod tests {
                         let entry = root.join(rel).to_string_lossy().into_owned();
                         let started = std::time::Instant::now();
                         let resolved = match arm {
-                            "demand" => super::resolve_entry_graph_demand_acquired(&roots, &entry),
+                            "demand" => demand_entry_with_equality_census(&roots, &entry)
+                                .map(|e| (e.graph, e.source_indices)),
                             "tree" => crate::cli_run::resolve_entry_graph(&roots, &entry),
                             _ => panic!("unknown equivalence arm: {arm}"),
                         };
