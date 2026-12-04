@@ -2208,14 +2208,14 @@ fn a_host_read_path_that_names_no_declaration_refuses() {
 // what it writes.
 const FRAME_REFERENCE_FIXTURE: &str =
     "dag/test/fixture/demanded_scope/frame_operation_reference.dag";
-const FRAME_REFERENCE_MODULE: &str = "test.fixture.demanded_scope.frame_operation_reference";
 
 fn frame_reference_roots() -> Vec<String> {
     vec!["dag".to_string(), "src/v2".to_string()]
 }
 
-/// Run one fixture root the way the claim route runs a claim: a `ReachableFrom` compile of that
-/// root alone, then a hermetic evaluation.
+/// Run one fixture root the way `gunbc run` runs an entry function: the demand-acquired,
+/// demand-scoped resolve of that root alone (the run route's own diagnostic gate), then a hermetic
+/// evaluation.
 fn with_frame_reference_run(
     root: &'static str,
     check: impl FnOnce(crate::v1_interpreter::InterpResult<crate::v1_interpreter::Value>)
@@ -2225,34 +2225,28 @@ fn with_frame_reference_run(
     std::thread::Builder::new()
         .stack_size(512 << 20)
         .spawn(move || {
-            let sources = closure_of_scoped(FRAME_REFERENCE_FIXTURE, &frame_reference_roots());
-            let scope = Rc::new(infer::DeclarationScope::ReachableFrom {
-                requested: Rc::new(vec![root.to_string()].into_iter().collect()),
-            });
-            let resolved = crate::v1_compiler_compile::compile_to_resolved_with_options(
-                Rc::new(sources),
-                crate::v1_compiler_compile::run_settle_compile_options(scope),
-            );
-            assert!(
-                resolved.diagnostics.is_empty(),
-                "the fixture compiles clean when {root} is demanded: {:?}",
-                resolved
-                    .diagnostics
-                    .iter()
-                    .map(|d| crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone()))
-                    .collect::<Vec<_>>()
-            );
-            let graph = resolved.graph.as_ref().expect("the fixture resolves");
+            let repo = std::env::current_dir()
+                .unwrap()
+                .ancestors()
+                .find(|d| d.join("dag").exists() && d.join("Cargo.toml").exists())
+                .unwrap()
+                .to_path_buf();
+            std::env::set_current_dir(&repo).unwrap();
+            let (graph, source_indices) =
+                match crate::cli_run::resolve_entry_graph_demand_acquired_scoped(
+                    &frame_reference_roots(),
+                    FRAME_REFERENCE_FIXTURE,
+                    &[root.to_string()],
+                ) {
+                    Ok(pair) => pair,
+                    Err(cause) => panic!("the run route resolves {root}: {cause}"),
+                };
             let ctx = crate::cli_run::make_eval_context(
-                graph,
-                resolved.source_indices.clone(),
+                graph.as_ref(),
+                source_indices.clone(),
                 crate::v1_interpreter::ExecutionMode::Hermetic,
             );
-            check(crate::v1_interpreter::run_in_context(
-                &ctx,
-                &format!("{FRAME_REFERENCE_MODULE}.{root}"),
-                false,
-            ));
+            check(crate::v1_interpreter::run_in_context(&ctx, root, false));
         })
         .unwrap()
         .join()
