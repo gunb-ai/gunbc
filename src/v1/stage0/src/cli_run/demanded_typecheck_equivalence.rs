@@ -2199,3 +2199,161 @@ fn a_host_read_path_that_names_no_declaration_refuses() {
         .join()
         .unwrap();
 }
+
+// THE OPERATION REFERENCE A DEMANDED FRAME BINDING WRITES. A witness frame admits each binding by the
+// `std.operation_argv` `OperationRef` it carries, looked up in the run's service operations, and a
+// demanded run builds those only from the services it realized. The registry instance
+// `operation_reference_service` makes the literal's `service` field an edge of the declaration that
+// writes it. The fixture's roots are each demanded alone, so what a root realizes is decided by
+// what it writes.
+const FRAME_REFERENCE_FIXTURE: &str =
+    "dag/test/fixture/demanded_scope/frame_operation_reference.dag";
+const FRAME_REFERENCE_MODULE: &str = "test.fixture.demanded_scope.frame_operation_reference";
+
+fn frame_reference_roots() -> Vec<String> {
+    vec!["dag".to_string(), "src/v2".to_string()]
+}
+
+/// Run one fixture root the way the claim route runs a claim: a `ReachableFrom` compile of that
+/// root alone, then a hermetic evaluation.
+fn with_frame_reference_run(
+    root: &'static str,
+    check: impl FnOnce(crate::v1_interpreter::InterpResult<crate::v1_interpreter::Value>)
+        + Send
+        + 'static,
+) {
+    std::thread::Builder::new()
+        .stack_size(512 << 20)
+        .spawn(move || {
+            let sources = closure_of_scoped(FRAME_REFERENCE_FIXTURE, &frame_reference_roots());
+            let scope = Rc::new(infer::DeclarationScope::ReachableFrom {
+                requested: Rc::new(vec![root.to_string()].into_iter().collect()),
+            });
+            let resolved = crate::v1_compiler_compile::compile_to_resolved_with_options(
+                Rc::new(sources),
+                crate::v1_compiler_compile::run_settle_compile_options(scope),
+            );
+            assert!(
+                resolved.diagnostics.is_empty(),
+                "the fixture compiles clean when {root} is demanded: {:?}",
+                resolved
+                    .diagnostics
+                    .iter()
+                    .map(|d| crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone()))
+                    .collect::<Vec<_>>()
+            );
+            let graph = resolved.graph.as_ref().expect("the fixture resolves");
+            let ctx = crate::cli_run::make_eval_context(
+                graph,
+                resolved.source_indices.clone(),
+                crate::v1_interpreter::ExecutionMode::Hermetic,
+            );
+            check(crate::v1_interpreter::run_in_context(
+                &ctx,
+                &format!("{FRAME_REFERENCE_MODULE}.{root}"),
+                false,
+            ));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+/// A demanded frame binding brings in the service its literal names, and only a demanded one does:
+/// the failing modeled-filesystem claim realizes every shell service `filesystem_bindings` names;
+/// in the fixture, a root that writes a literal reference realizes its service, while a root that
+/// writes no reference, or one whose service is not a literal, realizes none.
+#[test]
+fn a_demanded_frame_binding_realizes_the_service_its_reference_names() {
+    std::thread::Builder::new()
+        .stack_size(512 << 20)
+        .spawn(|| {
+            let (_sources, _intern, si, modules, _graph) = graph_from_scoped(
+                "dag/test/claim/modeled_filesystem_witness.dag",
+                &frame_reference_roots(),
+            );
+            let demand = grain_demand(&modules, &["a_listing_is_sorted_immediate_children"], &si);
+            let realization = match &*demand {
+                DeclarationDemand::OnlyDeclarations { realization, .. } => realization.clone(),
+                DeclarationDemand::AllDeclarations => panic!("scoped demand expected"),
+            };
+            let missing: Vec<&str> = ["shell.Move", "shell.Mkdir", "shell.Path"]
+                .into_iter()
+                .filter(|service| !realization.realized.contains_key(*service))
+                .collect();
+            assert!(
+                missing.is_empty(),
+                "a frame claim's demanded run realizes every service its bindings name: missing {missing:?}"
+            );
+
+            let (_sources, _intern, si, modules, _graph) =
+                graph_from_scoped(FRAME_REFERENCE_FIXTURE, &frame_reference_roots());
+            let realizes_move = |root: &str| match &*grain_demand(&modules, &[root], &si) {
+                DeclarationDemand::OnlyDeclarations { realization, .. } => {
+                    realization.realized.contains_key("shell.Move")
+                }
+                DeclarationDemand::AllDeclarations => panic!("scoped demand expected"),
+            };
+            assert!(
+                realizes_move("a_literal_reference_is_admitted"),
+                "a literal reference realizes its service"
+            );
+            assert!(
+                !realizes_move("unrelated"),
+                "a root that reaches no binding stays narrow"
+            );
+            assert!(
+                !realizes_move("a_computed_reference_is_admitted"),
+                "a service that is not a literal is no key, so nothing realizes it"
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+/// A valid literal reference is admitted on the demanded route: the frame returns its subject.
+#[test]
+fn a_literal_frame_reference_is_admitted_on_the_demanded_route() {
+    with_frame_reference_run("a_literal_reference_is_admitted", |result| {
+        assert!(
+            matches!(result, Ok(crate::v1_interpreter::Value::Bool(true))),
+            "the frame admits a binding whose literal reference names a declared operation: {result:?}"
+        );
+    });
+}
+
+/// Duplicate, nonexistent and wrong-path bindings still refuse as `WitnessRefused` verdicts with
+/// their own reasons: realizing the named service admits nothing a binding's identity does not name.
+#[test]
+fn invalid_frame_references_still_refuse_on_the_demanded_route() {
+    for root in [
+        "a_reference_naming_no_service_is_refused",
+        "a_reference_at_the_wrong_path_is_refused",
+        "a_duplicate_reference_is_refused",
+    ] {
+        with_frame_reference_run(root, move |result| {
+            assert!(
+                matches!(result, Ok(crate::v1_interpreter::Value::Bool(true))),
+                "{root}: the frame refuses with the binding's own reason: {result:?}"
+            );
+        });
+    }
+}
+
+/// A reference to an operation the program declares but this run did not load is not an invalid
+/// binding: it leaves the frame as the unloaded-declaration error, never as a `WitnessRefused` value
+/// a claim could map to false. The fixture's service is read from a data row, which is no key, so
+/// the run declares `shell.Move` without realizing it.
+#[test]
+fn a_declared_but_unloaded_frame_reference_is_no_verdict() {
+    with_frame_reference_run("a_computed_reference_is_admitted", |result| match result {
+        Err(crate::v1_interpreter::InterpError::NoSuchFunction { name }) => assert!(
+            name.contains("shell.Move.File") && name.contains("dag/extdeps/shell.dag"),
+            "the error names the operation and where it is declared: {name}"
+        ),
+        other => {
+            panic!("a declared but unloaded operation leaves the frame as an error: {other:?}")
+        }
+    });
+}
