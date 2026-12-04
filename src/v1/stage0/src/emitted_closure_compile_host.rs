@@ -1633,22 +1633,82 @@ fn unattributed_fault_refusal(red: &CargoVerdict) -> MutationVerdict {
     }
 }
 
-/// THE DISCRIMINATING RED, ESTABLISHED BY MUTATION AND RESTORED BEFORE THE PHASE REPORTS.
+/// WHETHER A BUILD RUNS THE FAULT EXPERIMENT BEFORE ITS GREEN BUILD. The required phase always
+/// runs it; the native lane skips it only when the workflow says so (`GUNBC_NATIVE_FAULT_EXPERIMENT`,
+/// the declared drop `gunbc.rung_drop` `native_fault_experiment_off_pull_requests`), and the reason
+/// is carried into the verdict rather than dropped.
+#[derive(Debug, Clone)]
+pub(crate) enum FaultExperiment {
+    Run,
+    Skipped { reason: String },
+}
+
+/// ONE BUILD OF AN EMITTED CLOSURE AND THE DISCRIMINATION PAIRED WITH IT.
+#[derive(Debug, Clone)]
+pub(crate) struct RedThenGreen {
+    /// The build of the emitted bytes as written: the baseline every verdict is read against, and
+    /// the build whose artifacts are handed on. `NotAttempted` only when a failed restore ended the
+    /// producer before it, because then the tree it would build is not the emitted one.
+    pub green: CargoVerdict,
+    pub mutation: MutationVerdict,
+}
+
+/// Writes the emitted bytes back and reads them again: `Err` names how the tree failed to return.
+fn restore_emitted_bytes(path: &Path, original: &str) -> Result<(), String> {
+    std::fs::write(path, original).map_err(|e| format!("restoring {}: {e}", path.display()))?;
+    match std::fs::read_to_string(path) {
+        Ok(restored) if restored == original => Ok(()),
+        Ok(_) => Err(format!(
+            "{} did not return to its emitted bytes after the fault was removed",
+            path.display()
+        )),
+        Err(e) => Err(format!(
+            "reading {} back after the restore: {e}",
+            path.display()
+        )),
+    }
+}
+
+/// THE DISCRIMINATING RED FIRST, THEN THE ONE GREEN BUILD THAT IS HANDED ON.
 ///
-/// One fault, in one file, failing alone -- the baseline before is the control, the restore after
-/// the second control. Several things changing at once would show cargo responds to damage, not
-/// that this instrument reads this closure.
-pub(crate) fn establish_discriminating_red(
+/// One fault, in one file, failing alone; then the bytes restored byte-exactly; then one build of
+/// the original bytes. That green build is both controls the pair needs -- the tree compiles
+/// without the fault, and the restore returned it -- and its artifacts are the ones a caller hands
+/// on. The red used to run between two green builds of the same bytes (a baseline before the fault
+/// and a restore build after it), and the second re-proved what the first had proved: one full
+/// cargo build of the entry's crate per run. Several things changing at once would show cargo
+/// responds to damage, not that this instrument reads this closure, so the fault stays single.
+///
+/// WHAT THE GREEN BUILD DECIDES. A green build that fails means the emitted tree does not compile:
+/// the red beside it is over a failing tree and discriminates nothing, whatever it said, and the
+/// caller refuses the build (`EmittedCompilerBuildFailed`, or a red baseline). A green build that
+/// passes leaves the red to be judged on its own terms below. Before, a restored tree that failed
+/// after a green baseline was a `RestoreFailed`; with no build before the fault, that tree and the
+/// emitted one are the same bytes (checked byte-exactly), so it is the build failure it looks like.
+pub(crate) fn build_with_discriminating_red(
     workspace: &crate::cli_run::EmittedWorkspace,
     target_dir: &Path,
     entry_module: &str,
-) -> MutationVerdict {
+    experiment: FaultExperiment,
+) -> RedThenGreen {
     let crate_dir = workspace.root.as_path();
+    let green_build = || run_cargo(crate_dir, target_dir, MUTATION_PROBE_SYMBOL);
+    if let FaultExperiment::Skipped { reason } = experiment {
+        return RedThenGreen {
+            green: green_build(),
+            mutation: MutationVerdict::NotAttempted { reason },
+        };
+    }
     // NO FALLBACK ARM. A closure missing its own entry module is the finding -- substituting
     // another member would yield `Discriminated` over precisely the broken tree.
     let subject = match mutation_subject(&workspace.module_dir, &workspace.modules, entry_module) {
         Ok(subject) => subject,
-        Err(refusal) => return MutationVerdict::SubjectRefused { refusal },
+        Err(refusal) => {
+            return RedThenGreen {
+                green: green_build(),
+                mutation: MutationVerdict::SubjectRefused { refusal },
+            }
+        }
     };
     let path = workspace
         .module_dir
@@ -1656,50 +1716,65 @@ pub(crate) fn establish_discriminating_red(
     let original = match std::fs::read_to_string(&path) {
         Ok(bytes) => bytes,
         Err(e) => {
-            return MutationVerdict::NotAttempted {
-                reason: format!("reading {}: {e}", path.display()),
+            return RedThenGreen {
+                green: green_build(),
+                mutation: MutationVerdict::NotAttempted {
+                    reason: format!("reading {}: {e}", path.display()),
+                },
             }
         }
     };
+    let no_green_after_a_failed_restore = |detail: String| RedThenGreen {
+        green: CargoVerdict::NotAttempted {
+            reason: "no green build: the restore failed, so the tree it would build is not the \
+                     emitted one"
+                .to_string(),
+        },
+        mutation: MutationVerdict::RestoreFailed { detail },
+    };
     let mutated = format!("{original}{MUTATION_ITEM}");
+    // A FAILED WRITE CAN LEAVE A PARTIAL FILE, and the green build that follows would compile it
+    // and hand it on as the emitted closure. So the write's failure takes the same restore as the
+    // red's: the bytes come back, byte-exactly, or nothing is built.
     if let Err(e) = std::fs::write(&path, &mutated) {
-        return MutationVerdict::NotAttempted {
-            reason: format!("writing the fault into {}: {e}", path.display()),
+        if let Err(detail) = restore_emitted_bytes(&path, &original) {
+            return no_green_after_a_failed_restore(detail);
+        }
+        return RedThenGreen {
+            green: green_build(),
+            mutation: MutationVerdict::NotAttempted {
+                reason: format!("writing the fault into {}: {e}", path.display()),
+            },
         };
     }
 
     let red = run_cargo(crate_dir, target_dir, MUTATION_PROBE_SYMBOL);
 
-    // THE RESTORE RUNS WHATEVER THE FAULTED ARM ANSWERED, or the next run's baseline goes red for
-    // a reason unrelated to the corpus.
-    let restore_write = std::fs::write(&path, &original);
-    let restored_bytes = std::fs::read_to_string(&path).unwrap_or_default();
+    // THE RESTORE RUNS WHATEVER THE FAULTED ARM ANSWERED, and is adjudicated before any fault
+    // verdict: `RestoreFailed` alone ends a run, every `NotDiscriminating` arm lets siblings
+    // continue, and the two co-occur -- deciding the fault first would report the non-terminal
+    // verdict and swallow the terminal one. A failed restore also means no green build: the tree
+    // it would compile is not the emitted one.
+    if let Err(detail) = restore_emitted_bytes(&path, &original) {
+        return no_green_after_a_failed_restore(detail);
+    }
 
-    // RESTORATION IS ADJUDICATED BEFORE ANY FAULT VERDICT, AND THE ORDER IS THE WHOLE POINT.
-    //
-    // Every fault-verdict arm below returns `NotDiscriminating`, failing this entry while SIBLINGS
-    // CONTINUE; `RestoreFailed` alone ends the run. The two conditions are independent and
-    // co-occur, so deciding the fault first would report the non-terminal verdict and swallow the
-    // terminal one — the next entry's baseline then runs against a target directory of
-    // unestablished state, the unattributable measurement the terminal rule prevents. Whichever
-    // is checked first wins, and only one is safe to lose.
-    //
-    // The BYTE half is adjudicated here: a filesystem fact, in hand and free. Whether the RESTORED
-    // TREE COMPILES stays below the fault verdicts: a third cargo invocation, and a question about
-    // attributing THIS entry's red, moot once the arm has refused to claim one.
-    if let Err(e) = restore_write {
-        return MutationVerdict::RestoreFailed {
-            detail: format!("restoring {}: {e}", path.display()),
+    let green = green_build();
+    if !cargo_verdict_compiled(&green) {
+        let reason = format!(
+            "the emitted tree did not compile ({}) — a fault injected into a failing tree \
+             discriminates nothing",
+            cargo_verdict_summary(&green)
+        );
+        return RedThenGreen {
+            green,
+            mutation: MutationVerdict::NotAttempted { reason },
         };
     }
-    if restored_bytes != original {
-        return MutationVerdict::RestoreFailed {
-            detail: format!(
-                "{} did not return to its emitted bytes after the fault was removed",
-                path.display()
-            ),
-        };
-    }
+    let judged = |mutation: MutationVerdict| RedThenGreen {
+        green: green.clone(),
+        mutation,
+    };
 
     // THE FAULTED ARM MUST HAVE COMPLETED, AND ITS RED MUST BE ATTRIBUTABLE TO THE FAULT.
     //
@@ -1722,7 +1797,7 @@ pub(crate) fn establish_discriminating_red(
     //      emitted tree.
     match &red {
         CargoVerdict::Completed { status: 0, .. } => {
-            return MutationVerdict::NotDiscriminating {
+            return judged(MutationVerdict::NotDiscriminating {
                 detail: format!(
                     "cargo compiled {} with a deliberate type error appended to src/{}.rs — \
                      the verdict is not a function of the emitted bytes, so the green baseline \
@@ -1730,57 +1805,49 @@ pub(crate) fn establish_discriminating_red(
                     crate_dir.display(),
                     mutation_subject_rust_module(&subject)
                 ),
-            };
+            });
         }
         CargoVerdict::NotAttempted { reason } => {
-            return MutationVerdict::NotDiscriminating {
+            return judged(MutationVerdict::NotDiscriminating {
                 detail: format!(
                     "the faulted arm never ran cargo ({reason}) — a run that did not happen is \
                      not a red, and treating its absence as one would fabricate the evidence \
                      this phase exists to establish"
                 ),
-            };
+            });
         }
         CargoVerdict::DidNotComplete { detail } => {
-            return MutationVerdict::NotDiscriminating {
+            return judged(MutationVerdict::NotDiscriminating {
                 detail: format!(
                     "the faulted arm did not reach a cargo verdict ({detail}) — a killed or \
                      unspawnable cargo is not evidence that the injected fault was refused"
                 ),
-            };
+            });
         }
         CargoVerdict::DependencyFetchFailed { .. } => {
-            return MutationVerdict::NotDiscriminating {
+            return judged(MutationVerdict::NotDiscriminating {
                 detail: format!(
                     "the faulted arm's dependency fetch failed before any compiler ran ({}) — an \
                      infra outcome is not evidence that the injected fault was refused",
                     cargo_verdict_summary(&red)
                 ),
-            };
+            });
         }
         CargoVerdict::Completed { .. } => {}
     }
     let Some(attributed) = cargo_verdict_probe_line(&red) else {
-        return unattributed_fault_refusal(&red);
+        return judged(unattributed_fault_refusal(&red));
     };
     let attributed = attributed.to_string();
 
-    let restored = run_cargo(crate_dir, target_dir, MUTATION_PROBE_SYMBOL);
-    if !cargo_verdict_compiled(&restored) {
-        return MutationVerdict::RestoreFailed {
-            detail: format!(
-                "the restored tree does not compile ({}) — the red above it cannot be \
-                 attributed to the injected fault",
-                cargo_verdict_summary(&restored)
-            ),
-        };
-    }
-
     // The reported line is the diagnostic NAMING THE FAULT, the same line the attribution check
     // accepted -- the receipt is the evidence the arm decided on, not a separately chosen line.
-    MutationVerdict::Discriminated {
-        subject,
-        red_line: attributed,
+    RedThenGreen {
+        green,
+        mutation: MutationVerdict::Discriminated {
+            subject,
+            red_line: attributed,
+        },
     }
 }
 
@@ -1860,29 +1927,27 @@ pub fn run_emit_compile_entry(
     let crate_dir = emitted.root.clone();
     let emitted_files = emitted.files.len();
     eprintln!(
-        "emit-compile: {entry} emitted {emitted_files} file(s) into {} crate(s) under {} — cargo baseline",
+        "emit-compile: {entry} emitted {emitted_files} file(s) into {} crate(s) under {} — fault, then green build",
         emitted.crate_count,
         crate_dir.display()
     );
-    let baseline = run_cargo(&crate_dir, &probe_root.target_dir(), MUTATION_PROBE_SYMBOL);
-    eprintln!(
-        "emit-compile: {entry} baseline {} — mutation",
-        cargo_verdict_summary(&baseline)
+    // THE DISCRIMINATION IS NOT CREDITED OVER A TREE THAT DOES NOT COMPILE, and says so: the
+    // producer's green build decides that, after the fault (build_with_discriminating_red).
+    let built = build_with_discriminating_red(
+        &emitted,
+        &probe_root.target_dir(),
+        &entry_module,
+        FaultExperiment::Run,
     );
-    // THE DISCRIMINATION IS NOT ATTEMPTED OVER A RED BASELINE, and says so: an already-failing
-    // tree goes red under the fault for a reason the fault did not cause -- a green control
-    // wearing a red one's clothes.
-    let mutation = if cargo_verdict_compiled(&baseline) {
-        establish_discriminating_red(&emitted, &probe_root.target_dir(), &entry_module)
-    } else {
-        MutationVerdict::NotAttempted {
-            reason: format!(
-                "the baseline did not compile ({}) — a fault injected into a failing tree \
-                 discriminates nothing",
-                cargo_verdict_summary(&baseline)
-            ),
-        }
-    };
+    eprintln!(
+        "emit-compile: {entry} green {} — mutation {}",
+        cargo_verdict_summary(&built.green),
+        mutation_verdict_summary(&built.mutation)
+    );
+    let RedThenGreen {
+        green: baseline,
+        mutation,
+    } = built;
 
     EmitCompileOutcome::Measured {
         entry: entry.to_string(),
@@ -2997,7 +3062,7 @@ pub(crate) fn probe_toolchain_identity_for_key() -> Result<String, String> {
 /// THESE ARE LOCAL-ONLY EVIDENCE AND ARE LABELLED AS SUCH. The Rust suite was removed from CI on
 /// 2026-07-11 (gunbc.design_document::ci_contract_blocks), so nothing here runs on the merge path or may be cited
 /// as coverage. THE EXECUTED EVIDENCE FOR THIS PHASE IS THE PHASE ITSELF:
-/// `establish_discriminating_red` runs on every required run, and a mutation that fails to go red
+/// `build_with_discriminating_red` runs on every required run, and a mutation that fails to go red
 /// stops the line. These add what the in-run arm cannot check on itself: a non-`Discriminated`
 /// mutation is a FAILURE, not a note, and the fault targets the ENTRY'S OWN emitted module, its
 /// absence refused rather than substituted for.
@@ -3767,7 +3832,7 @@ mod tests {
         // fault-verdict return, or a masked terminal failure is reachable again.
         let src = include_str!("emitted_closure_compile_host.rs");
         let body = &src[src
-            .find("fn establish_discriminating_red")
+            .find("fn build_with_discriminating_red")
             .expect("the function this test pins must exist")..];
         let first_restore = body
             .find("MutationVerdict::RestoreFailed")
@@ -3982,5 +4047,150 @@ error: could not compile `probe` (lib) due to 1 previous error
         assert!(emit_compile_outcome_passed(&discriminated));
         assert!(emit_compile_outcome_summary(&discriminated).contains("subject=EntryOwnModule"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A ONE-MODULE CRATE TO PLANT EACH ARM OF THE PRODUCER IN. `lib_rs` decides whether `m` is
+    /// compiled at all; `m_rs` is the entry module's emitted text.
+    fn planted_red_crate(
+        tag: &str,
+        lib_rs: &str,
+        m_rs: &str,
+    ) -> (crate::cli_run::EmittedWorkspace, PathBuf) {
+        let root = std::env::temp_dir().join(format!(
+            "planted_red_{tag}_{}_{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let src = root.join("src");
+        std::fs::create_dir_all(&src).expect("src");
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"planted_red\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+        )
+        .expect("manifest");
+        std::fs::write(src.join("lib.rs"), lib_rs).expect("lib.rs");
+        std::fs::write(src.join("m.rs"), m_rs).expect("m.rs");
+        let workspace = crate::cli_run::EmittedWorkspace {
+            root: root.clone(),
+            module_dir: src,
+            modules: vec!["m".to_string()],
+            crate_count: 1,
+            files: vec!["src/lib.rs".to_string(), "src/m.rs".to_string()],
+        };
+        (workspace, root.join("target"))
+    }
+
+    const PLANTED_M: &str = "pub const M: u8 = 1;\n";
+
+    /// THE ORDINARY CASE: the fault goes red naming the probe, the bytes come back, and the one
+    /// green build that follows compiles the emitted bytes.
+    #[test]
+    #[ignore = "spawns cargo over a planted crate; run with --ignored"]
+    fn a_compiling_tree_is_discriminated_by_one_faulted_and_one_green_build() {
+        let (workspace, target) = planted_red_crate("ordinary", "pub mod m;\n", PLANTED_M);
+        let built = build_with_discriminating_red(&workspace, &target, "m", FaultExperiment::Run);
+        assert!(
+            cargo_verdict_compiled(&built.green),
+            "{}",
+            cargo_verdict_summary(&built.green)
+        );
+        assert!(
+            mutation_verdict_discriminated(&built.mutation),
+            "{}",
+            mutation_verdict_summary(&built.mutation)
+        );
+        assert_eq!(
+            std::fs::read_to_string(workspace.module_dir.join("m.rs")).expect("m.rs"),
+            PLANTED_M
+        );
+        let _ = std::fs::remove_dir_all(&workspace.root);
+    }
+
+    /// A TREE THAT DOES NOT COMPILE IS DECIDED BY THE GREEN BUILD: its red names the probe too, and
+    /// is still not credited.
+    #[test]
+    #[ignore = "spawns cargo over a planted crate; run with --ignored"]
+    fn a_failing_tree_is_classified_by_its_green_build_not_its_red() {
+        let broken = "pub const M: u8 = \"not a byte\";\n";
+        let (workspace, target) = planted_red_crate("failing", "pub mod m;\n", broken);
+        let built = build_with_discriminating_red(&workspace, &target, "m", FaultExperiment::Run);
+        assert!(!cargo_verdict_compiled(&built.green));
+        assert!(
+            matches!(built.mutation, MutationVerdict::NotAttempted { .. }),
+            "{}",
+            mutation_verdict_summary(&built.mutation)
+        );
+        assert_eq!(
+            std::fs::read_to_string(workspace.module_dir.join("m.rs")).expect("m.rs"),
+            broken
+        );
+        let _ = std::fs::remove_dir_all(&workspace.root);
+    }
+
+    /// A FAULT THAT COMPILES -- here the subject file is not part of the crate -- is not a red.
+    #[test]
+    #[ignore = "spawns cargo over a planted crate; run with --ignored"]
+    fn a_fault_that_compiles_is_not_discriminating() {
+        let (workspace, target) =
+            planted_red_crate("compiles", "pub const L: u8 = 1;\n", PLANTED_M);
+        let built = build_with_discriminating_red(&workspace, &target, "m", FaultExperiment::Run);
+        assert!(cargo_verdict_compiled(&built.green));
+        assert!(
+            matches!(built.mutation, MutationVerdict::NotDiscriminating { .. }),
+            "{}",
+            mutation_verdict_summary(&built.mutation)
+        );
+        let _ = std::fs::remove_dir_all(&workspace.root);
+    }
+
+    /// A SKIPPED EXPERIMENT RUNS THE GREEN BUILD ONLY, and carries why.
+    #[test]
+    #[ignore = "spawns cargo over a planted crate; run with --ignored"]
+    fn a_skipped_experiment_runs_the_green_build_only() {
+        let (workspace, target) = planted_red_crate("skipped", "pub mod m;\n", PLANTED_M);
+        let built = build_with_discriminating_red(
+            &workspace,
+            &target,
+            "m",
+            FaultExperiment::Skipped {
+                reason: "planted skip".to_string(),
+            },
+        );
+        assert!(cargo_verdict_compiled(&built.green));
+        assert!(
+            matches!(&built.mutation, MutationVerdict::NotAttempted { reason } if reason == "planted skip")
+        );
+        let _ = std::fs::remove_dir_all(&workspace.root);
+    }
+
+    /// THE GREEN BUILD FOLLOWS THE RESTORE IN THE PRODUCER, so the artifacts it leaves are those of
+    /// the emitted bytes, and no cargo run follows it.
+    #[test]
+    fn the_green_build_is_the_last_build_and_follows_the_restore() {
+        let src = include_str!("emitted_closure_compile_host.rs");
+        let start = src
+            .find("fn build_with_discriminating_red")
+            .expect("the producer");
+        let body = &src[start..];
+        let body = &body[..body.find("\n}\n").expect("the producer's end")];
+        let red = body
+            .find("let red = run_cargo(")
+            .expect("the faulted build");
+        let restore = body[red..]
+            .find("restore_emitted_bytes(")
+            .map(|i| red + i)
+            .expect("the restore after the red");
+        let green = body
+            .find("let green = green_build();")
+            .expect("the green build");
+        assert!(
+            red < restore && restore < green,
+            "fault, restore, then green"
+        );
+        assert!(
+            !body[green..].contains("run_cargo("),
+            "no cargo run after the green build"
+        );
     }
 }
