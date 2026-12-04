@@ -112,7 +112,14 @@ fn ar_read(source: String, id: Symbol, unit: Symbol, path: String) -> DagSourceR
   }
 }
 
+// THE BUILT-IN BOOL THE FIXTURES IMPORT lives in std.types; this harness resolves through
+// resolve_in_context over ONLY the enrolled ingest (empty active roots), so the module the
+// fixtures `import std.types { Bool }` must be supplied here, exactly as the std.algebra fixture
+// is above and as v2.test.claim.body_lowering.map_literal supplies its own std.types.
+data ar_types_source: String = "module std.types\n\ntype Bool = True | False\n"
+
 data ar_ingest: SourceRootIngest = [
+  ar_read(source: ar_types_source, id: ^ar_types_read, unit: ^ar_types_cu, path: "src/v2/test/fixture/anonymous_record/types.dag"),
   ar_read(source: ar_provider_source, id: ^ar_provider_read, unit: ^ar_provider_cu, path: "src/v2/test/fixture/anonymous_record/provider.dag"),
   ar_read(source: ar_headed_source, id: ^ar_headed_read, unit: ^ar_headed_cu, path: "src/v2/test/fixture/anonymous_record/headed.dag"),
   ar_read(source: ar_headless_source, id: ^ar_headless_read, unit: ^ar_headless_cu, path: "src/v2/test/fixture/anonymous_record/headless.dag"),

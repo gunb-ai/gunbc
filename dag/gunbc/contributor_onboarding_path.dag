@@ -1,6 +1,7 @@
 module gunbc.contributor_onboarding_path
 
 import std.types { String, List, NonEmptyStr }
+import gunbc.heal_check_command { heal_check_author_check_command }
 import std.algebra { FreeSemigroup, non_empty_to_list }
 import std.decl_ref { DeclarationRef, decl_ref }
 import gunbc.documentary_refs { documentary_ref_symbol_text }
@@ -349,9 +350,9 @@ data onboarding_steps: List<OnboardingStep> = [
   },
   OnboardingStep {
     id: "check-mirrors" as NonEmptyStr,
-    goal: "Check that the seed reproduces its committed Rust mirrors." as NonEmptyStr,
-    command: Present { value: concat(release_bin_rel_path(bin_name: gunbc_bin_name), " heal --dry-run") as NonEmptyStr },
-    verification: "A full check exits zero and reports first_generation_equal=true. Inspect target/stage0-regen-receipt.json for the comparison." as NonEmptyStr,
+    goal: "Check that the seed's committed generated files are its own output: the compiler built from this checkout must emit exactly the stage0 mirrors and seed-build artifacts the tree carries." as NonEmptyStr,
+    command: match heal_check_author_check_command() { Present { value: c } => Present { value: c as NonEmptyStr } Absent => Absent },
+    verification: "Exit 0 at a fixed point, with the report in target/heal-check/report.txt. A drift exits 1 with one line per finding and its remedy; gunbc.heal_check heal_repair installs the repairable ones." as NonEmptyStr,
     blocker: SelfServe,
   },
   OnboardingStep {

@@ -150,7 +150,12 @@ pub fn run_claim_measured(
     let fill_steps_before = v1_interpreter::shared_artifact_fill_eval_steps();
     let fill_before_nanos = shared_artifact_fill_cpu_nanos();
     let fill_wall_before_nanos = shared_artifact_fill_wall_nanos();
-    let outcome = run_claim(ctx, function);
+    // ONE CLAIM IS ONE DEMAND-SHARE ROOT: a value shared by demand key lives for this evaluation
+    // and is released on every exit, so a second claim starts from an empty table.
+    let outcome = {
+        let _root = v1_interpreter::DemandShareRoot::enter(ctx, function);
+        run_claim(ctx, function)
+    };
     // CPU consumed by THIS (witness-eval) thread — the budget metric, so the completion-side
     // check matches the cooperative stride-poll and neither fires on cold-I/O or contention
     // wall time.

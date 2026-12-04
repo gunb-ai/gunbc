@@ -1,0 +1,729 @@
+module gunbc.heal_check
+
+import std.types { String, List, Bool, Int, NonEmptyStr }
+import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
+import std.algebra { trim }
+import std.types { FilePath }
+import std.optional { Optional, Present, Absent }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.shell
+import extdeps.shell.exec { ProcessRan, ProcessNotSpawned }
+import extdeps.posix.test_utility { test_symbolic_link_command, test_exists_command, test_regular_file_command, test_directory_command }
+import extdeps.languages.json.emit { JsonValue, JsonString, JsonArray }
+import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member, JsonMemberFound, json_document_gap_text }
+import gunbc.cli_invoke { NamedArgument, NamedArgumentAdmitted, NamedArgumentNameEmpty, NamedArgumentNameHoldsSeparator, admit_named_argument }
+import gunbc.source_layout { layout_module_storage_path }
+import extdeps.exec.command { ArgvCommand, LocalExec }
+import gunbc.command_runner { run_shell_command_observe_outcome }
+import gunbc.gunbc_cli_command { gunbc_stage0_command, gunbc_stage0_wet_command, gunbc_run_command_with_arguments }
+import extdeps.rust.cargo_build { cargo_build_release_bin_offline_into_command }
+import extdeps.rust.cargo { cargo_default_target_relative_segment }
+import v2.compiler.self_host.stage0_crate_layout {
+  hand_maintained_stage0_filenames,
+  hand_maintained_stage0_dirs,
+  emitter_produced_divergent_stage0_files,
+}
+import v2.compiler.self_host.seed_retention_frontier { seed_retention_frontier_top_level_src_basenames }
+import gunbc.rust_emitted_edge { rust_module_emit_filename }
+import gunbc.generated_artifact { artifact_path }
+import gunbc.seed_build_artifact_emit { seed_build_productions }
+import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationRefused }
+import gunbc.instruments.seed_build_artifacts_regen { main_wet }
+
+// HEAL IS A FIXED-POINT CHECK (gunbc.design_ruling::heal_is_a_fixed_point_check_written_in_dag_2026_12_03;
+// gunbc.plans.demand_engine_program section 5, done-when (7)). The candidate is the checked-out tree. Its
+// compiler is the one built from that tree at the repository's release directory, and the check asks one
+// question: does that compiler emit exactly the generated files the tree carries, and do the seed-build
+// artifacts' producers produce exactly the bytes the tree carries? It answers by emitting into a separate
+// work area and comparing roster and bytes; it promises no repair. `heal_repair` is the author's write mode:
+// it installs what the check found and repeats from the rebuilt compiler until a fixed point, within a
+// bound, and refuses everything an install cannot fix.
+//
+// The seed supplies only the emission (`gunbc stage0 emit-generated`) and the normal form
+// (`gunbc stage0 normalize-rust`, the bounded rustfmt fixed point). Every rule below is this module's:
+// the population join, the byte comparison, the hand-maintained and declared-divergence rules, and the
+// seed-build artifacts. The rules are the ones the hand-written regen host enforced; their rosters are
+// read here at their .dag authorities (v2.compiler.self_host.stage0_crate_layout,
+// v2.compiler.self_host.seed_retention_frontier), not from the Rust constants generated from them.
+
+// WHERE THE STAGE0 MIRRORS ARE COMMITTED: a `.rs` file directly in this directory.
+data heal_stage0_mirror_directory: String = "src/v1/stage0/src"
+
+// THE PARENT OF EVERY RUN'S WORK AREA. Each check claims a fresh `run.XXXXXX` directory under it
+// (heal_new_work_area), and the emission refuses an output directory that already exists, so no two runs
+// share or clear one another's files.
+data heal_check_work_directory: String = "target/heal-check"
+
+// A scan of hand-maintained source deeper than this refuses rather than reporting an empty subtree.
+data heal_scan_max_depth: Int = 16
+
+// THIS MODULE, by name: the repair re-invokes it in a fresh process, at the path the layout derives.
+data heal_check_module_name: String = "gunbc.heal_check"
+
+// THE REPAIR BOUND, a declared policy row: a write-mode run that has not reached a fixed point after this
+// many generations refuses with the files still drifting, never loops on.
+data heal_repair_max_generations: Int = 6
+
+// ---- What the check finds --------------------------------------------------------------------------
+
+// Each finding names one product and why it is not at its fixed point. The first three are what a write
+// can repair (an emitted mirror differing from the committed one, a mirror the change's partition declares
+// that is not committed yet, a seed-build artifact whose producer now writes other bytes). The rest need an
+// author: installing or deleting for them would launder or destroy something.
+type HealFinding
+  = MirrorDrifted { basename: String }
+  | MirrorAdmitted { basename: String, module: String }
+  | ArtifactDrifted { path: String }
+  | EmittedNotCommitted { basename: String, why: String }
+  | CommittedNotEmitted { basename: String }
+  | EmittedShadowsHandMaintained { basename: String, home: String }
+  | HandMaintainedUndeclaredDivergence { basename: String }
+  | DivergenceDeclarationDissolved { basename: String }
+  | DivergenceDeclarationUnproduced { basename: String }
+  | HandMaintainedUnverifiable { basename: String, cause: String }
+  | ArtifactRefused { path: String, cause: String }
+  | PartitionCrateDrifted { path: String }
+  | PartitionBoundaryUnverifiable { cause: String }
+
+// `work` is the run's own area, holding the emission the findings were read from.
+type HealCheckOutcome
+  = HealChecked { work: String, mirrors: Int, artifacts: Int, findings: List<HealFinding> }
+  | HealNotEmittable { cause: String }
+
+fn heal_finding_repairable(f: HealFinding) -> Bool {
+  match f {
+    MirrorDrifted { basename: _ } => true
+    MirrorAdmitted { basename: _, module: _ } => true
+    ArtifactDrifted { path: _ } => true
+    PartitionCrateDrifted { path: _ } => true
+    _ => false
+  }
+}
+
+fn heal_finding_line(f: HealFinding) -> String {
+  match f {
+    MirrorDrifted { basename: b } => concat("MirrorDrifted ", b)
+    MirrorAdmitted { basename: b, module: m } => concat(concat("MirrorAdmitted ", b), concat(" <- ", m))
+    ArtifactDrifted { path: p } => concat("ArtifactDrifted ", p)
+    EmittedNotCommitted { basename: b, why: w } => concat(concat(concat("EmittedNotCommitted ", b), ": "), w)
+    CommittedNotEmitted { basename: b } => concat(concat("CommittedNotEmitted ", b), ": the emitter no longer produces it; delete the committed mirror if its authority was removed on purpose, restore the authority if it regressed")
+    EmittedShadowsHandMaintained { basename: b, home: h } => concat(concat(concat("EmittedShadowsHandMaintained ", b), " collides with hand-maintained source under "), concat(h, "; rename the emitting module or move the hand-maintained file"))
+    HandMaintainedUndeclaredDivergence { basename: b } => concat(concat("HandMaintainedUndeclaredDivergence ", b), ": the emitter produces it and its output differs from the committed file; declare an EmitterProducedDivergentRegistration row in v2.compiler.self_host.stage0_crate_layout or close the divergence")
+    DivergenceDeclarationDissolved { basename: b } => concat(concat("DivergenceDeclarationDissolved ", b), ": the emitter's output now matches; delete its EmitterProducedDivergentRegistration row")
+    DivergenceDeclarationUnproduced { basename: b } => concat(concat("DivergenceDeclarationUnproduced ", b), ": declared divergent but not emitted; delete its EmitterProducedDivergentRegistration row")
+    HandMaintainedUnverifiable { basename: b, cause: c } => concat(concat(concat("HandMaintainedUnverifiable ", b), ": "), c)
+    ArtifactRefused { path: p, cause: c } => concat(concat(concat("ArtifactRefused ", p), ": "), c)
+    PartitionCrateDrifted { path: p } => concat(concat("PartitionCrateDrifted ", p), ": the generated partition crate boundary differs from its producer; heal_repair writes it (gunbc stage0 --wet emit-partition-crates)")
+    PartitionBoundaryUnverifiable { cause: c } => concat("PartitionBoundaryUnverifiable: ", c)
+  }
+}
+
+fn heal_outcome_report(outcome: HealCheckOutcome) -> String {
+  match outcome {
+    HealNotEmittable { cause: c } => concat("heal-check: NotEmittable: ", c)
+    HealChecked { work: _, mirrors: m, artifacts: a, findings: fs } =>
+      if count(fs) == 0 {
+        concat(concat(concat("heal-check: FixedPoint mirrors=", to_string(m)), " artifacts="), to_string(a))
+      } else {
+        join(concat([concat(concat(concat(concat(concat("heal-check: Drifted mirrors=", to_string(m)), " artifacts="), to_string(a)), " findings="), to_string(count(fs)))], map(fs, f => concat("heal-check: ", heal_finding_line(f: f)))), "\n")
+      }
+  }
+}
+
+// ---- Small readings ------------------------------------------------------------------------------
+
+fn heal_list_has(xs: List<String>, x: String) -> Bool {
+  any(xs, y => y == x)
+}
+
+fn heal_lines(text: String) -> List<String> {
+  filter(map(split(s: text, delimiter: "\n"), l => trim(s: l)), l => l != "")
+}
+
+fn heal_join_path(dir: String, name: String) -> String {
+  concat(concat(dir, "/"), name)
+}
+
+// A file's bytes, or absent. A read that fails is absence here only where the caller asks about presence;
+// every comparison below reads both sides and treats an unreadable committed file as a finding, not a match.
+type HealRead = HealReadBytes { content: String } | HealReadAbsent { cause: String }
+
+fn heal_read(path: String) -> HealRead {
+  let r = Filesystem.Read(path: path)
+  if r.success { HealReadBytes { content: r.content } } else { HealReadAbsent { cause: r.error } }
+}
+
+type HealRun = HealRan { exit_code: Int, stdout: String, stderr: String } | HealNotSpawned { cause: String }
+
+fn heal_run(command: ArgvCommand) -> HealRun {
+  match run_shell_command_observe_outcome(command: command, transport: LocalExec) {
+    ProcessNotSpawned { program: _, cause: why } => HealNotSpawned { cause: why as String }
+    ProcessRan { observation: o } => HealRan { exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr }
+  }
+}
+
+fn heal_run_cause(run: HealRun) -> String {
+  match run {
+    HealNotSpawned { cause: c } => concat("not spawned: ", c)
+    HealRan { exit_code: code, stdout: _, stderr: err } => concat(concat(concat("exit ", to_string(code)), ": "), err)
+  }
+}
+
+fn heal_run_succeeded(run: HealRun) -> Bool {
+  match run {
+    HealRan { exit_code: code, stdout: _, stderr: _ } => code == 0
+    HealNotSpawned { cause: _ } => false
+  }
+}
+
+// A POSIX `test` answer: 0 is true, 1 is false, anything else (or no process) is not an answer.
+type HealTest = HealTestTrue | HealTestFalse | HealTestUnknown { cause: String }
+
+fn heal_test_of(run: HealRun) -> HealTest {
+  match run {
+    HealNotSpawned { cause: c } => HealTestUnknown { cause: concat("test not spawned: ", c) }
+    HealRan { exit_code: code, stdout: _, stderr: err } =>
+      if code == 0 { HealTestTrue } else if code == 1 { HealTestFalse } else { HealTestUnknown { cause: concat(concat(concat("test exited ", to_string(code)), ": "), err) } }
+  }
+}
+
+fn heal_test(command: ArgvCommand) -> HealTest {
+  heal_test_of(run: heal_run(command: command))
+}
+
+// ---- The run's work area -------------------------------------------------------------------------
+
+type HealWork = HealWorkReady { dir: String } | HealWorkRefused { cause: String }
+
+// A fresh directory this run alone owns, created by mktemp under the work parent.
+fn heal_new_work_area() -> HealWork {
+  let parent = shell.Mkdir.Parents(path: heal_check_work_directory as FilePath)
+  if !parent.success {
+    HealWorkRefused { cause: concat("the work parent could not be created: ", heal_check_work_directory) }
+  } else {
+    let made = shell.Mktemp.DirWithTemplate(template: concat(heal_check_work_directory, "/run.XXXXXX") as FilePath)
+    let dir = trim(s: made.path as String)
+    if !made.success || dir == "" {
+      HealWorkRefused { cause: concat("no fresh work area could be created under ", heal_check_work_directory) }
+    } else {
+      HealWorkReady { dir: dir }
+    }
+  }
+}
+
+// ---- The committed population ----------------------------------------------------------------------
+
+// Every `.rs` directly in the mirror directory that is not hand-maintained. An empty population refuses:
+// there is nothing for a fixed point to be about.
+fn heal_committed_mirrors(listing: String, hand: List<String>) -> List<String> {
+  filter(heal_lines(text: listing), n => ends_with(s: n, suffix: ".rs") && !heal_list_has(xs: hand, x: n))
+}
+
+// The `.rs` files under one hand-maintained directory, at any depth, as basenames. A child is walked when
+// `test -d` says it is a directory. A listing that fails, a child whose kind cannot be decided, or a tree
+// deeper than heal_scan_max_depth refuses: an unread subtree is not an empty one.
+type HealScan = HealScanned { names: List<String> } | HealScanRefused { cause: String }
+
+fn heal_rs_under(dir: String, depth: Int) -> HealScan {
+  if depth > heal_scan_max_depth {
+    HealScanRefused { cause: concat(concat(dir, " is deeper than the scan bound "), to_string(heal_scan_max_depth)) }
+  } else {
+    let listed = Filesystem.List(path: dir)
+    if !listed.success {
+      HealScanRefused { cause: concat(concat(concat("could not list ", dir), ": "), listed.error) }
+    } else {
+      fold(heal_lines(text: listed.entries), init: HealScanned { names: [] }, f: fn(acc, name) {
+        match acc {
+          HealScanRefused { cause: _ } => acc
+          HealScanned { names: found } => {
+            let child = heal_join_path(dir: dir, name: name)
+            match heal_test(command: test_directory_command(path: child)) {
+              HealTestUnknown { cause: c } => HealScanRefused { cause: concat(concat(child, ": "), c) }
+              HealTestTrue =>
+                match heal_rs_under(dir: child, depth: depth + 1) {
+                  HealScanRefused { cause: c } => HealScanRefused { cause: c }
+                  HealScanned { names: below } => HealScanned { names: concat(found, below) }
+                }
+              HealTestFalse => if ends_with(s: name, suffix: ".rs") { HealScanned { names: concat(found, [name]) } } else { acc }
+            }
+          }
+        }
+      })
+    }
+  }
+}
+
+// Where an emitted basename already exists as hand-maintained source, if anywhere, or why that could not
+// be decided.
+type HealHome = HealHomeFound { home: String } | HealHomeNone | HealHomeUnknown { cause: String }
+
+fn heal_hand_home_of(basename: String) -> HealHome {
+  fold(hand_maintained_stage0_dirs(), init: HealHomeNone, f: fn(found, home) {
+    match found {
+      HealHomeNone =>
+        match heal_rs_under(dir: heal_join_path(dir: heal_stage0_mirror_directory, name: home), depth: 0) {
+          HealScanRefused { cause: c } => HealHomeUnknown { cause: c }
+          HealScanned { names: ns } => if heal_list_has(xs: ns, x: basename) { HealHomeFound { home: home } } else { HealHomeNone }
+        }
+      _ => found
+    }
+  })
+}
+
+// ---- The population join -------------------------------------------------------------------------
+
+// The partition authority the emission resolved: the declared modules, or why they could not be read.
+type HealPartition = HealPartitionModules { modules: List<String> } | HealPartitionUnavailable { reason: String }
+
+fn heal_partition(emitted_dir: String) -> HealPartition {
+  match heal_read(path: heal_join_path(dir: emitted_dir, name: "partition.txt")) {
+    HealReadBytes { content: c } => HealPartitionModules { modules: heal_lines(text: c) }
+    HealReadAbsent { cause: _ } =>
+      match heal_read(path: heal_join_path(dir: emitted_dir, name: "partition-unavailable.txt")) {
+        HealReadBytes { content: c } => HealPartitionUnavailable { reason: trim(s: c) }
+        HealReadAbsent { cause: why } => HealPartitionUnavailable { reason: concat("the emission wrote neither partition roster: ", why) }
+      }
+  }
+}
+
+// An emitted mirror the tree does not carry is admitted only as the mirror of exactly one module the
+// change's partition declares; otherwise it is named with why it was not.
+fn heal_emitted_not_committed(basename: String, partition: HealPartition) -> HealFinding {
+  match partition {
+    HealPartitionUnavailable { reason: r } =>
+      EmittedNotCommitted { basename: basename, why: concat("the declared partition could not be read: ", r) }
+    HealPartitionModules { modules: ms } => {
+      let projecting = filter(ms, m => concat(rust_module_emit_filename(module_name: m), ".rs") == basename)
+      if count(projecting) == 1 {
+        MirrorAdmitted { basename: basename, module: join(projecting, "") }
+      } else if count(projecting) == 0 {
+        EmittedNotCommitted { basename: basename, why: "it is not the mirror of any module the change's partition declares; add the module's row in v2.workflow.rust_crate_partition if it is meant to be one" }
+      } else {
+        EmittedNotCommitted { basename: basename, why: concat("it is the mirror of more than one declared module: ", join(projecting, ", ")) }
+      }
+    }
+  }
+}
+
+fn heal_population_findings(committed: List<String>, emitted: List<String>, partition: HealPartition) -> List<HealFinding> {
+  let retained = seed_retention_frontier_top_level_src_basenames()
+  let new_names = filter(emitted, n => !heal_list_has(xs: committed, x: n))
+  let from_new = map(new_names, n => {
+    match heal_hand_home_of(basename: n) {
+      HealHomeFound { home: h } => EmittedShadowsHandMaintained { basename: n, home: h }
+      HealHomeUnknown { cause: c } => HandMaintainedUnverifiable { basename: n, cause: concat("hand-maintained source could not be scanned for a collision: ", c) }
+      HealHomeNone => heal_emitted_not_committed(basename: n, partition: partition)
+    }
+  })
+  let gone = map(filter(committed, n => !heal_list_has(xs: emitted, x: n) && !heal_list_has(xs: retained, x: n)), n => CommittedNotEmitted { basename: n })
+  concat(from_new, gone)
+}
+
+// ---- Bytes ---------------------------------------------------------------------------------------
+
+fn heal_mirror_findings(committed: List<String>, emitted: List<String>, emitted_src: String) -> List<HealFinding> {
+  let both = filter(committed, n => heal_list_has(xs: emitted, x: n))
+  fold(both, init: [], f: fn(acc, n) {
+    match heal_read(path: heal_join_path(dir: heal_stage0_mirror_directory, name: n)) {
+      HealReadAbsent { cause: why } => concat(acc, [HandMaintainedUnverifiable { basename: n, cause: concat("committed mirror unreadable: ", why) }])
+      HealReadBytes { content: committed_bytes } =>
+        match heal_read(path: heal_join_path(dir: emitted_src, name: n)) {
+          HealReadAbsent { cause: why } => concat(acc, [HandMaintainedUnverifiable { basename: n, cause: concat("emitted mirror unreadable: ", why) }])
+          HealReadBytes { content: emitted_bytes } => if committed_bytes == emitted_bytes { acc } else { concat(acc, [MirrorDrifted { basename: n }]) }
+        }
+    }
+  })
+}
+
+// Membership comes from the emission's manifest. A failed read of a listed file leaves its bytes unverified.
+fn heal_hand_read_failure(basename: String, emitted: List<String>, declared_divergent: Bool, cause: String) -> List<HealFinding> {
+  if heal_list_has(xs: emitted, x: basename) {
+    [HandMaintainedUnverifiable { basename: basename, cause: cause }]
+  } else if declared_divergent {
+    [DivergenceDeclarationUnproduced { basename: basename }]
+  } else {
+    []
+  }
+}
+
+// A hand-maintained file the emitter also produces is compared in the admitted normal form on both sides;
+// the committed side is authored, so it is normalized here through the seed's normalizer. A declared
+// divergence must still diverge and must still be produced; an undeclared one fails.
+fn heal_hand_findings(emitted: List<String>, emitted_src: String, work: String) -> List<HealFinding> {
+  let declared = emitter_produced_divergent_stage0_files()
+  fold(hand_maintained_stage0_filenames(), init: [], f: fn(acc, n) {
+    let is_declared = heal_list_has(xs: declared, x: n)
+    match heal_read(path: heal_join_path(dir: emitted_src, name: n)) {
+      HealReadAbsent { cause: why } =>
+        concat(acc, heal_hand_read_failure(basename: n, emitted: emitted, declared_divergent: is_declared, cause: why))
+      HealReadBytes { content: emitted_bytes } => {
+        let normalized_path = heal_join_path(dir: work, name: concat("committed-", n))
+        let run = heal_run(command: gunbc_stage0_command(operation: "normalize-rust", operands: [heal_join_path(dir: heal_stage0_mirror_directory, name: n), normalized_path]))
+        if !heal_run_succeeded(run: run) {
+          concat(acc, [HandMaintainedUnverifiable { basename: n, cause: heal_run_cause(run: run) }])
+        } else {
+          match heal_read(path: normalized_path) {
+            HealReadAbsent { cause: why } => concat(acc, [HandMaintainedUnverifiable { basename: n, cause: why }])
+            HealReadBytes { content: committed_norm } =>
+              if committed_norm != emitted_bytes {
+                if is_declared { acc } else { concat(acc, [HandMaintainedUndeclaredDivergence { basename: n }]) }
+              } else if is_declared {
+                concat(acc, [DivergenceDeclarationDissolved { basename: n }])
+              } else {
+                acc
+              }
+          }
+        }
+      }
+    }
+  })
+}
+
+// Each seed-build artifact's producer runs here, in this process, and its bytes are compared with the
+// tree's. The producers are .dag; nothing about them depends on the emitted compiler.
+fn heal_artifact_findings() -> List<HealFinding> {
+  fold(seed_build_productions(), init: [], f: fn(acc, p) {
+    let path = artifact_path(a: p.artifact)
+    match p.generate() {
+      ArtifactGenerationRefused { reason: r } => concat(acc, [ArtifactRefused { path: path, cause: r }])
+      ArtifactGenerated { content: c } =>
+        match heal_read(path: path) {
+          HealReadAbsent { cause: _ } => concat(acc, [ArtifactDrifted { path: path }])
+          HealReadBytes { content: committed } => if committed == c { acc } else { concat(acc, [ArtifactDrifted { path: path }]) }
+        }
+    }
+  })
+}
+
+// ---- The generated partition crate boundaries ---------------------------------------------------
+
+// The partition crates' generated roots (each partition's `lib.rs` and `Cargo.toml`) are neither stage0
+// mirrors nor seed-build artifacts; their producer is the seed's `stage0 emit-partition-crates`, whose
+// read-only form prints a typed report on its last stdout line and exits 1 when a file drifted.
+type HealBoundaryReport = HealBoundaryDivergent { paths: List<String> } | HealBoundaryUnreadable { cause: String }
+
+data heal_partition_boundary_schema: String = "gunbc.partition_boundary_report.v1"
+
+fn heal_last_line(text: String) -> String {
+  fold(heal_lines(text: text), init: "", f: fn(acc, l) { if l != "" { l } else { acc } })
+}
+
+fn heal_json_strings(xs: List<JsonValue>) -> HealBoundaryReport {
+  fold(xs, init: HealBoundaryDivergent { paths: [] }, f: fn(acc, x) {
+    match acc {
+      HealBoundaryUnreadable { cause: _ } => acc
+      HealBoundaryDivergent { paths: ps } =>
+        match x {
+          JsonString { value: v } => HealBoundaryDivergent { paths: concat(ps, [v]) }
+          _ => HealBoundaryUnreadable { cause: "a divergent entry is not a string" }
+        }
+    }
+  })
+}
+
+// One string member of a JSON object, or "" when it is absent, repeated or not a string.
+fn heal_json_member_string(v: JsonValue, key: String) -> String {
+  match json_object_unique_member(v: v, key: key) {
+    JsonMemberFound { value: m } =>
+      match m {
+        JsonString { value: x } => x
+        _ => ""
+      }
+    _ => ""
+  }
+}
+
+fn heal_partition_boundary_report(stdout: String) -> HealBoundaryReport {
+  match parse_json_document(s: heal_last_line(text: stdout)) {
+    JsonDocumentUnreadable { gap: g } => HealBoundaryUnreadable { cause: concat("the boundary report did not parse: ", json_document_gap_text(gap: g)) }
+    JsonDocumentParsed { value: v } =>
+      if heal_json_member_string(v: v, key: "schema") != heal_partition_boundary_schema {
+        HealBoundaryUnreadable { cause: concat("the boundary report does not carry the schema ", heal_partition_boundary_schema) }
+      } else {
+        match json_object_unique_member(v: v, key: "divergent") {
+          JsonMemberFound { value: d } =>
+            match d {
+              JsonArray { elements: es } => heal_json_strings(xs: es)
+              _ => HealBoundaryUnreadable { cause: "the boundary report's divergent member is not a list" }
+            }
+          _ => HealBoundaryUnreadable { cause: "the boundary report carries no single divergent member" }
+        }
+      }
+  }
+}
+
+// THE READING OF ONE READ-ONLY BOUNDARY RUN. Exit 0 with an empty list is agreement; exit 1 with a list is
+// drift; any other combination (a refused carrier, an unparseable report, a list that contradicts the exit)
+// is unverifiable, never agreement.
+fn heal_partition_boundary_findings_of(run: HealRun) -> List<HealFinding> {
+  match run {
+    HealNotSpawned { cause: c } => [PartitionBoundaryUnverifiable { cause: concat("emit-partition-crates not spawned: ", c) }]
+    HealRan { exit_code: code, stdout: out, stderr: err } =>
+      match heal_partition_boundary_report(stdout: out) {
+        HealBoundaryUnreadable { cause: c } => [PartitionBoundaryUnverifiable { cause: concat(concat(concat(concat(c, "; exit "), to_string(code)), ": "), err) }]
+        HealBoundaryDivergent { paths: ps } =>
+          if code == 0 && count(ps) == 0 {
+            []
+          } else if code == 1 && count(ps) > 0 {
+            map(ps, p => PartitionCrateDrifted { path: p })
+          } else {
+            [PartitionBoundaryUnverifiable { cause: concat(concat(concat("the boundary report lists ", to_string(count(ps))), " drifted files against exit "), to_string(code)) }]
+          }
+      }
+  }
+}
+
+fn heal_partition_boundary_findings() -> List<HealFinding> {
+  heal_partition_boundary_findings_of(run: heal_run(command: gunbc_stage0_command(operation: "emit-partition-crates", operands: [])))
+}
+
+// ---- The check -----------------------------------------------------------------------------------
+
+fn heal_check_outcome() -> HealCheckOutcome {
+  match heal_new_work_area() {
+    HealWorkRefused { cause: c } => HealNotEmittable { cause: c }
+    HealWorkReady { dir: work } => heal_check_outcome_in(work: work)
+  }
+}
+
+fn heal_check_outcome_in(work: String) -> HealCheckOutcome {
+  let emitted_dir = heal_join_path(dir: work, name: "emitted")
+  let emitted_src = heal_join_path(dir: emitted_dir, name: "src")
+  let listed = Filesystem.List(path: heal_stage0_mirror_directory)
+  if !listed.success {
+    HealNotEmittable { cause: concat("the committed mirror directory could not be listed: ", listed.error) }
+  } else {
+    let committed = heal_committed_mirrors(listing: listed.entries, hand: hand_maintained_stage0_filenames())
+    if count(committed) == 0 {
+      HealNotEmittable { cause: "the committed generated population is empty" }
+    } else {
+      let emit = heal_run(command: gunbc_stage0_command(operation: "emit-generated", operands: [emitted_dir]))
+      if !heal_run_succeeded(run: emit) {
+        HealNotEmittable { cause: concat("the candidate's compiler did not emit: ", heal_run_cause(run: emit)) }
+      } else {
+        match heal_read(path: heal_join_path(dir: emitted_dir, name: "generated.txt")) {
+          HealReadAbsent { cause: why } => HealNotEmittable { cause: concat("the emission wrote no generated roster: ", why) }
+          HealReadBytes { content: roster } => {
+            // The emission declares every path it produced; which of those are hand-maintained is this
+            // module's rule, read from its .dag authority, not the seed's.
+            let hand = hand_maintained_stage0_filenames()
+            let all_emitted = heal_lines(text: roster)
+            let emitted = filter(all_emitted, n => !heal_list_has(xs: hand, x: n))
+            if count(emitted) == 0 {
+              HealNotEmittable { cause: "the emission declared no generated surface" }
+            } else {
+              HealChecked {
+                work: work,
+                mirrors: count(committed),
+                artifacts: count(seed_build_productions()),
+                findings: concat(
+                  concat(heal_population_findings(committed: committed, emitted: emitted, partition: heal_partition(emitted_dir: emitted_dir)), heal_mirror_findings(committed: committed, emitted: emitted, emitted_src: emitted_src)),
+                  concat(concat(heal_hand_findings(emitted: all_emitted, emitted_src: emitted_src, work: work), heal_artifact_findings()), heal_partition_boundary_findings())
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// The report is also written to the work area, so a successful run (whose exit carries no text) leaves its
+// reading behind. A report that cannot be written fails the run: an unrecorded success is not one.
+fn heal_report_written(work: String, report: String) -> ProcessExit {
+  let w = Filesystem.Write(path: heal_join_path(dir: work, name: "report.txt"), content: concat(report, "\n"))
+  if w.success { ExitSuccess } else { exit_failure(reason: concat(concat(report, "\nheal-check: the report could not be written: "), w.error)) }
+}
+
+// THE CHECK, a declared target with no arguments (gunbc.design_ruling::dag_invocation_is_one_conformance_pattern).
+// The candidate's compiler is the gunbc the checked-out tree builds, at the repository's own release
+// directory (gunbc.gunbc_cli_command gunbc_stage0_command); a build redirected elsewhere by CARGO_TARGET_DIR
+// is not the one this check runs. Exit 0 only at a fixed point; every finding is reported, one per line,
+// with its remedy.
+fn heal_check() -> ProcessExit {
+  let outcome = heal_check_outcome()
+  let report = heal_outcome_report(outcome: outcome)
+  match outcome {
+    HealChecked { work: w, mirrors: _, artifacts: _, findings: fs } =>
+      if count(fs) == 0 { heal_report_written(work: w, report: report) } else { exit_failure(reason: report) }
+    HealNotEmittable { cause: _ } => exit_failure(reason: report)
+  }
+}
+
+// ---- The author's write mode ---------------------------------------------------------------------
+
+// WHAT A DESTINATION MUST BE BEFORE A MIRROR IS WRITTEN THERE. A write follows a symbolic link, so a link is
+// refused whatever it points at; a drifted mirror must be a regular file, and an admitted mirror must not
+// exist yet. A `test` that gives no answer refuses. "" is admission.
+fn heal_destination_verdict(link: HealTest, exists: HealTest, regular: HealTest, expect_present: Bool) -> String {
+  match link {
+    HealTestUnknown { cause: c } => concat("its kind could not be read: ", c)
+    HealTestTrue => "it is a symbolic link"
+    HealTestFalse =>
+      match exists {
+        HealTestUnknown { cause: c } => concat("its presence could not be read: ", c)
+        HealTestFalse => if expect_present { "it is absent, but a drifted mirror is committed" } else { "" }
+        HealTestTrue =>
+          if !expect_present {
+            "it already exists, but an admitted mirror must be new"
+          } else {
+            match regular {
+              HealTestTrue => ""
+              HealTestFalse => "it is not a regular file"
+              HealTestUnknown { cause: c } => concat("its type could not be read: ", c)
+            }
+          }
+      }
+  }
+}
+
+fn heal_destination_refusal(path: String, expect_present: Bool) -> String {
+  heal_destination_verdict(
+    link: heal_test(command: test_symbolic_link_command(path: path)),
+    exists: heal_test(command: test_exists_command(path: path)),
+    regular: heal_test(command: test_regular_file_command(path: path)),
+    expect_present: expect_present,
+  )
+}
+
+fn heal_install_one(basename: String, emitted_src: String, expect_present: Bool) -> String {
+  let dest = heal_join_path(dir: heal_stage0_mirror_directory, name: basename)
+  let refused = heal_destination_refusal(path: dest, expect_present: expect_present)
+  if refused != "" {
+    concat(concat(concat("refused to write ", dest), ": "), refused)
+  } else {
+    match heal_read(path: heal_join_path(dir: emitted_src, name: basename)) {
+      HealReadAbsent { cause: why } => concat(concat(concat("emitted ", basename), " unreadable: "), why)
+      HealReadBytes { content: c } => {
+        let w = Filesystem.Write(path: dest, content: c)
+        if w.success { "" } else { concat(concat(concat("write ", basename), " failed: "), w.error) }
+      }
+    }
+  }
+}
+
+// ONE GENERATION'S WRITES, AS A PLAN. The plan always ends by rebuilding the compiler from the written tree
+// and re-checking in a fresh process of that compiler, so no verdict after a write is ever issued by the
+// process (or the compiler) that existed before it: the seed-build artifacts' producers are interpreted by
+// the running image, and the mirrors are emitted by the binary on disk.
+type HealRepairAction
+  = WriteSeedBuildArtifacts
+  | InstallMirror { basename: String, expect_present: Bool }
+  | WritePartitionCrates
+  | RebuildCompiler
+  | RecheckInFreshProcess { generation: Int }
+
+fn heal_repair_actions(findings: List<HealFinding>, generation: Int) -> List<HealRepairAction> {
+  let artifacts = if any(findings, f => match f { ArtifactDrifted { path: _ } => true  _ => false }) { [WriteSeedBuildArtifacts] } else { [] }
+  let mirrors = fold(findings, init: [], f: fn(acc, f) {
+    match f {
+      MirrorDrifted { basename: b } => concat(acc, [InstallMirror { basename: b, expect_present: true }])
+      MirrorAdmitted { basename: b, module: _ } => concat(acc, [InstallMirror { basename: b, expect_present: false }])
+      _ => acc
+    }
+  })
+  let partitions = if any(findings, f => match f { PartitionCrateDrifted { path: _ } => true  _ => false }) { [WritePartitionCrates] } else { [] }
+  concat(concat(concat(artifacts, mirrors), partitions), [RebuildCompiler, RecheckInFreshProcess { generation: generation + 1 }])
+}
+
+// WHAT ONE GENERATION DOES with the findings its check produced.
+type HealRepairStep
+  = RepairAtFixedPoint
+  | RepairNeedsAuthor { findings: List<HealFinding> }
+  | RepairOutOfGenerations
+  | RepairApply { actions: List<HealRepairAction> }
+
+fn heal_repair_step(findings: List<HealFinding>, generation: Int) -> HealRepairStep {
+  if count(findings) == 0 {
+    RepairAtFixedPoint
+  } else if any(findings, f => !heal_finding_repairable(f: f)) {
+    RepairNeedsAuthor { findings: filter(findings, f => !heal_finding_repairable(f: f)) }
+  } else if generation >= heal_repair_max_generations {
+    RepairOutOfGenerations
+  } else {
+    RepairApply { actions: heal_repair_actions(findings: findings, generation: generation) }
+  }
+}
+
+// INTO THE TARGET DIRECTORY THE RE-CHECK RUNS FROM. The fresh process is the release gunbc at its relative
+// path (gunbc.gunbc_cli_command gunbc_program), so the build names that directory rather than inheriting a
+// CARGO_TARGET_DIR that would write the new compiler elsewhere and leave the re-check on the old one.
+fn heal_rebuild_compiler() -> HealRun {
+  heal_run(command: cargo_build_release_bin_offline_into_command(package: "v1-compiler", bin: "gunbc", target_dir: cargo_default_target_relative_segment))
+}
+
+// The fresh process: the rebuilt release gunbc running heal_repair_from at the next generation.
+fn heal_recheck_command(generation: Int) -> Optional<ArgvCommand> {
+  match layout_module_storage_path(module: heal_check_module_name) {
+    Absent => none
+    Present { value: entry } =>
+      match admit_named_argument(name: "generation", value: to_string(generation)) {
+        NamedArgumentAdmitted { argument: a } => Present { value: gunbc_run_command_with_arguments(entry: entry, functions: ["heal_repair_from"], arguments: [a]) }
+        NamedArgumentNameEmpty => none
+        NamedArgumentNameHoldsSeparator { name: _ } => none
+      }
+  }
+}
+
+// Run one action. "" is success; anything else stops the repair with that reason.
+fn heal_repair_act(action: HealRepairAction, emitted_src: String) -> String {
+  match action {
+    WriteSeedBuildArtifacts =>
+      match main_wet() {
+        ExitSuccess => ""
+        ExitFailure { code: _, reason: r } => concat("seed-build artifacts: ", r)
+      }
+    InstallMirror { basename: b, expect_present: e } => heal_install_one(basename: b, emitted_src: emitted_src, expect_present: e)
+    WritePartitionCrates => {
+      let run = heal_run(command: gunbc_stage0_wet_command(operation: "emit-partition-crates"))
+      if heal_run_succeeded(run: run) { "" } else { concat("partition crates: ", heal_run_cause(run: run)) }
+    }
+    RebuildCompiler => {
+      let built = heal_rebuild_compiler()
+      if heal_run_succeeded(run: built) { "" } else { concat("the written tree's compiler did not build: ", heal_run_cause(run: built)) }
+    }
+    RecheckInFreshProcess { generation: g } =>
+      match heal_recheck_command(generation: g) {
+        Absent => "the re-check command could not be derived from the layout"
+        Present { value: cmd } => {
+          let run = heal_run(command: cmd)
+          if heal_run_succeeded(run: run) { "" } else { heal_run_cause(run: run) }
+        }
+      }
+  }
+}
+
+fn heal_repair_from(generation: Int) -> ProcessExit {
+  let outcome = heal_check_outcome()
+  let report = heal_outcome_report(outcome: outcome)
+  match outcome {
+    HealNotEmittable { cause: _ } => exit_failure(reason: report)
+    HealChecked { work: w, mirrors: _, artifacts: _, findings: fs } =>
+      match heal_repair_step(findings: fs, generation: generation) {
+        RepairAtFixedPoint => heal_report_written(work: w, report: concat(concat(concat("heal-repair: fixed point at generation ", to_string(generation)), "\n"), report))
+        RepairNeedsAuthor { findings: bad } => exit_failure(reason: concat("heal-repair: refused, these findings need an author:\n", join(map(bad, f => heal_finding_line(f: f)), "\n")))
+        RepairOutOfGenerations => exit_failure(reason: concat(concat("heal-repair: no fixed point after ", to_string(heal_repair_max_generations)), concat(" generations; still drifting:\n", report)))
+        RepairApply { actions: acts } => {
+          let emitted_src = heal_join_path(dir: heal_join_path(dir: w, name: "emitted"), name: "src")
+          let err = fold(acts, init: "", f: fn(e, a) { if e != "" { e } else { heal_repair_act(action: a, emitted_src: emitted_src) } })
+          if err != "" {
+            exit_failure(reason: concat(concat(concat("heal-repair: generation ", to_string(generation)), ": "), err))
+          } else {
+            heal_report_written(work: w, report: concat(concat(concat("heal-repair: generation ", to_string(generation)), " repaired these findings and rebuilt; a fresh process of the rebuilt compiler reached the fixed point and wrote its own report\n"), report))
+          }
+        }
+      }
+  }
+}
+
+// THE AUTHOR'S REPAIR. Each generation checks; if the findings are all repairable it writes them (the
+// seed-build artifacts through their producers, the drifted and admitted mirrors after a destination check,
+// the partition crate roots through their producer), rebuilds the release gunbc from the written tree, and
+// hands the next generation to a fresh process of that compiler, until a fixed point or the bound. So the
+// final verdict always comes from a process of the compiler built from the tree it judges. A candidate whose
+// compiler does not build or emit refuses: repair starts from the candidate's own compiler (the release
+// gunbc the caller built from this tree), and an unbuildable candidate is the author's to fix.
+fn heal_repair() -> ProcessExit {
+  heal_repair_from(generation: 1)
+}

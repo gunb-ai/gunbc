@@ -16,6 +16,7 @@ import std.resource_contract { Observation, Read }
 import std.integer { UInt8, UInt8Ready, UInt8OutOfRange, uint8_of_int }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import std.nat { Nat }
+import std.host_text { HostText }
 import std.error_primitives { Result, Ok, Err }
 import extdeps.units.iso8601_calendar { iso8601_seconds_per_day, iso8601_utc_text }
 import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimTerminal, NativeClaimHeld, NativeClaimNotHeld }
@@ -1149,6 +1150,9 @@ fn enum_member_identity_cases() -> List<NativeEmissionCase> {
 }
 
 data native_emission_expected_identities: List<String> = [
+  "char_at_optional_present_at_a_valid_position",
+  "char_at_optional_absent_past_the_end_is_absent",
+  "char_at_ambient_still_emits_the_string_arm",
   "catchall_tco_body_restores_shared_carrier",
   "catchall_tco_body_terminal_preserves_value",
   "catchall_enum_payload_restores_shared_carrier",
@@ -1507,8 +1511,43 @@ fn nested_payload_catchall_cases() -> List<NativeEmissionCase> {
   ]
 }
 
+// RULE: std.host_text.char_at (declared -> Optional<HostText>) is realized on the OPTIONAL host
+// bridge v1_rt::char_at_optional, NOT the ambient String leaf. Its std.primitive_projection row
+// points at primitive_char_at_optional, whose extdeps.languages.rust.emit rt_function_registry row
+// names bridge char_at_optional; the emit keys a host seam on that projection row's primitive runtime
+// name (v1.compiler.emit_rust rust_seam_primitive_name). If the emit regressed to the ambient
+// char_at (-> String leaf), the Absent/Present match on the qualified call below would NOT compile in
+// the emitted crate (gunbc.recurring_failure_mode.host_seam_realization_is_keyed_by_primitive_spelling,
+// the 4x E0308 at v2_extdeps_languages_dag.rs). The ambient char_at(s:, pos:) STAYS on the String arm:
+// control_char_at_ambient_is_string reads it as a String. Two declarations, two bridges, no fork.
+fn control_char_at_optional_present_at(t: HostText, pos: Nat) -> Bool {
+  match std.host_text.char_at(text: t, pos: pos) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn control_char_at_optional_absent_past_end(t: HostText, pos: Nat) -> Bool {
+  match std.host_text.char_at(text: t, pos: pos) {
+    Present { value: _ } => false
+    Absent => true
+  }
+}
+
+fn control_char_at_ambient_is_string(t: String, pos: Int) -> String {
+  char_at(s: t, pos: pos)
+}
+
+fn char_at_optional_bridge_cases() -> List<NativeEmissionCase> {
+  [
+    NativeEmissionCase { identity: "char_at_optional_present_at_a_valid_position", held: control_char_at_optional_present_at(t: "abc", pos: 0) },
+    NativeEmissionCase { identity: "char_at_optional_absent_past_the_end_is_absent", held: control_char_at_optional_absent_past_end(t: "abc", pos: 5) },
+    NativeEmissionCase { identity: "char_at_ambient_still_emits_the_string_arm", held: control_char_at_ambient_is_string(t: "hello", pos: 1) == "e" }
+  ]
+}
+
 fn native_emission_cases() -> List<NativeEmissionCase> {
-  concat(enum_member_identity_cases(), concat(catchall_tco_body_cases(), concat(nested_payload_catchall_cases(), concat(imported_result_capture_cases(), concat(local_binder_shadow_cases(), concat(local_binder_shadows_coproduct_arm_cases(), concat(open_init_fold_cases(), concat(concat(nat_as_int_inclusion_cases(), empty_list_cast_cases()), concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(same_leaf_declaration_cases(), concat(concat(concat(concat(concat(concat(header_bound_cases(), fn_value_bound_cases()), filter_in_branch_condition_cases()), claim_driver_filesystem_cases()), effectful_fold_step_cases()), capability_alias_output_cases()), fold_accumulator_formals_cases())), list_index_cases()), optional_data_row_cases()), effectful_generic_return_cases()), generic_empty_map_turbofish_cases()), data_literal_tree_cases()), variant_literal_application_cases()), rc_match_clone_cases()), optional_type_parameter_cases()), algebra_length_on_string_cases()), nested_variant_match_cases()), alias_empty_map_seed_cases()), concat(bare_variant_fold_init_cases(), concat(dual_form_append_accumulator_cases(), concat(list_payload_enum_cases(), concat(concat(mixed_set_carrier_cases(), canonical_set_carrier_cases()), heap_reference_carrier_cases())))))))))))))
+  concat(char_at_optional_bridge_cases(), concat(enum_member_identity_cases(), concat(catchall_tco_body_cases(), concat(nested_payload_catchall_cases(), concat(imported_result_capture_cases(), concat(local_binder_shadow_cases(), concat(local_binder_shadows_coproduct_arm_cases(), concat(open_init_fold_cases(), concat(concat(nat_as_int_inclusion_cases(), empty_list_cast_cases()), concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(same_leaf_declaration_cases(), concat(concat(concat(concat(concat(concat(header_bound_cases(), fn_value_bound_cases()), filter_in_branch_condition_cases()), claim_driver_filesystem_cases()), effectful_fold_step_cases()), capability_alias_output_cases()), fold_accumulator_formals_cases())), list_index_cases()), optional_data_row_cases()), effectful_generic_return_cases()), generic_empty_map_turbofish_cases()), data_literal_tree_cases()), variant_literal_application_cases()), rc_match_clone_cases()), optional_type_parameter_cases()), algebra_length_on_string_cases()), nested_variant_match_cases()), alias_empty_map_seed_cases()), concat(bare_variant_fold_init_cases(), concat(dual_form_append_accumulator_cases(), concat(list_payload_enum_cases(), concat(concat(mixed_set_carrier_cases(), canonical_set_carrier_cases()), heap_reference_carrier_cases()))))))))))))))
 }
 
 fn case_row(c: NativeEmissionCase) -> String {

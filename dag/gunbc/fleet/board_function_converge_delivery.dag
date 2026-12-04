@@ -1,5 +1,6 @@
 module gunbc.fleet.board_function_converge_delivery
 
+import gunbc.live_deploy.provisioned_host_fact { ProvisionedFactUnobservable }
 import std.types { String, NonEmptyStr, Bool, Int, List }
 import std.optional { Optional, Present, Absent }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
@@ -102,6 +103,7 @@ fn delivery_port_refused(reason: String) -> Optional<String> {
 fn delivery_ports(source_root: String, transport: HostEffectTransport) -> DeployApplyPorts {
   DeployApplyPorts {
     command: fn(c) { run_argv_over_host_effect_transport(command: c, transport: transport) },
+    provisioned: fn(f) { ProvisionedFactUnobservable { detail: "the board-function converge delivery reads back no provisioned host fact" } },
     stdin: fn(c, p) { run_argv_stdin_over_host_effect_transport(command: c, stdin_payload: p, transport: transport) },
     ensure_directory: fn(t) { OwnedDirectoryEnsureRefused { target: t, reason: "the board-function converge delivery ensures no owned directory" } },
     state_directories: fn(r) { delivery_port_refused(reason: "the board-function converge delivery installs no broker state directories") },

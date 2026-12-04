@@ -83,7 +83,7 @@ import gunbc.dispatch_attempt_launch {
   prepared_attempt_executor_origin,
   DispatchExecutorOrigin,
 }
-import gunbc.roadmap.roadmap_dispatch_actuator { DispatchExecutorRequest, ExecutorDefault, dispatch_actuator_selection_for_request, DispatchWorkerRun, DispatchWorkerFirst, DispatchWorkerResumed, DispatchWorkerContinuedFrom, DispatchAttemptSelection, DispatchAttemptPrepared, DispatchAttemptSelectionRefused, prepared_attempt_provider, RecordedAttemptFingerprint, dispatch_tmux_session_scope_for_recorded, filter_dispatch_tmux_sessions, dispatch_node_id_from_session_name, dispatch_review_unit_name, dispatch_review_unit_command, dispatch_audit_unit_name, dispatch_audit_unit_command, dispatch_unit_exec_argv }
+import gunbc.roadmap.roadmap_dispatch_actuator { DispatchExecutorRequest, ExecutorDefault, ExecutorVendor, ExecutorReplay, dispatch_actuator_selection_for_request, DispatchWorkerRun, DispatchWorkerFirst, DispatchWorkerResumed, DispatchWorkerContinuedFrom, DispatchAttemptSelection, DispatchAttemptPrepared, DispatchAttemptSelectionRefused, prepared_attempt_provider, RecordedAttemptFingerprint, dispatch_tmux_session_scope_for_recorded, filter_dispatch_tmux_sessions, dispatch_node_id_from_session_name, dispatch_review_unit_name, dispatch_review_unit_command, dispatch_audit_unit_name, dispatch_audit_unit_command, dispatch_unit_exec_argv }
 import extdeps.systemd.systemd_run {
   systemd_run_option_words_refused_cause_detail, systemd_run_property_assignments,
   SystemdRunPropertyAssignmentsReady, SystemdRunPropertyAssignmentsRefused,
@@ -115,6 +115,7 @@ import gunbc.roadmap.roadmap_spawn_mode { OperatorStepKind, StepCapture, StepVer
 import gunbc.roadmap.roadmap_operator_order {
   OperatorOrderRow, WorkGateClock, GateClockRead, GateClockUnreadable, GateClockNotRead, operator_order_named, OrderRefused, OrderHonoured, operator_order_refusal_text,
   operator_order_expiry_at, OrderUnexpired, OrderExpired, OrderExpiryUnorderable, first_attempt_standing_label,
+  operator_order_attempt_key,
 }
 import gunbc.roadmap.roadmap_work_gate_read { work_gate_admit_operator_step }
 import gunbc.roadmap.roadmap_work_gate_read { work_gate_for_instance, AdmittedAttemptStep, AttemptStepAdmission, AttemptStepAdmitted, AttemptStepWithheld, work_gate_admit_automatic_step, admitted_attempt_step_mismatch }
@@ -223,7 +224,13 @@ import gunbc.roadmap.attempt_system_unit_launch {
   attempt_system_unit_read_answer,
   attempt_system_unit_harness_start_from_observation,
   AttemptSystemUnitHarnessStarted, AttemptSystemUnitHarnessPending, AttemptSystemUnitHarnessFailed,
+  attempt_system_unit_launcher_dir,
 }
+import gunbc.live_deploy.release_locus {
+  RevisionBoundAtEmission, ReleaseTreeReceiptRead, TreeReceiptUnreadable, TreeReceiptMalformed, TreeReceiptObserved,
+  observe_release_tree_receipt,
+}
+import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_name }
 import extdeps.systemd {
   ExecStopPostProperty, WorkingDirectoryProperty, RuntimeMaxSecProperty, CollectModeProperty, MemoryMax,
   MemoryCurrent, SystemdUnitProperty,
@@ -2592,8 +2599,16 @@ fn belt_spawn_minted_key(instance: HostDashboardInstance, node: RoadmapNode, pro
 // ReviewRetry addresses the decided attempt's own key; only a fresh start mints), and the selection is
 // made for exactly that attempt. It is the only producer of the prepared launch on the belt's spawn
 // route, so "which attempt is this launch" has one answer, derived rather than allocated and compared.
+//
+// THE PREFLIGHT IS NAMED ON THE PREPARED LAUNCH. An ordinary cause mints, selects, and leaves the provider
+// preflight owed to belt_actuate_spawn_for_instance, as before. An operator order runs its preflight BEFORE its
+// mint (belt_spawn_order_prepared), so its prepared launch says so and the preflight is not asked twice.
+type BeltSpawnPreflight
+  = PreflightOwed
+  | PreflightPassedBeforeMint
+
 type BeltSpawnPreparation
-  = BeltSpawnPrepared { prepared: PreparedAttemptLaunch }
+  = BeltSpawnPrepared { prepared: PreparedAttemptLaunch, preflight: BeltSpawnPreflight }
   | BeltSpawnPreparationRefused { step: String, detail: String, provider: String }
 
 fn belt_spawn_prepared_for_decision(
@@ -2604,31 +2619,156 @@ fn belt_spawn_prepared_for_decision(
   executor: DispatchExecutorRequest,
   cause: LaunchCause,
 ) -> BeltSpawnPreparation {
-  match (match cause {
-    OperatorOrder { order_id } => belt_spawn_order_key(instance: instance, node: node, probed_at: probed_at, decision: decision, order_id: order_id)
-    Operator => belt_spawn_attempt_key(instance: instance, node: node, probed_at: probed_at, decision: decision)
-    Timer => belt_spawn_attempt_key(instance: instance, node: node, probed_at: probed_at, decision: decision)
-  }) {
+  match cause {
+    OperatorOrder { order_id } => belt_spawn_order_prepared(instance: instance, node: node, probed_at: probed_at, decision: decision, executor: executor, order_id: order_id)
+    Operator => belt_spawn_prepared_for_key(instance: instance, node: node, executor: executor, key: belt_spawn_attempt_key(instance: instance, node: node, probed_at: probed_at, decision: decision))
+    Timer => belt_spawn_prepared_for_key(instance: instance, node: node, executor: executor, key: belt_spawn_attempt_key(instance: instance, node: node, probed_at: probed_at, decision: decision))
+  }
+}
+
+fn belt_spawn_prepared_for_key(instance: HostDashboardInstance, node: RoadmapNode, executor: DispatchExecutorRequest, key: BeltSpawnKey) -> BeltSpawnPreparation {
+  match key {
     BeltSpawnKeyRefused { detail } =>
       BeltSpawnPreparationRefused {
         step: "attempt-identity",
         detail: detail,
         provider: belt_dispatch_spawn_unselected_provider_wire_label(),
       }
-    BeltSpawnKeyOf { attempt_key } =>
-      match dispatch_actuator_selection_for_request(
-        attempt: DispatchAttempt { instance: instance, node: node, attempt_key: attempt_key },
-        request: executor,
-        sizing_expectation: sizing_profile_expectation(d: node_sizing_derivation(rn: node)),
-      ) {
-        DispatchAttemptSelectionRefused { reason } =>
-          BeltSpawnPreparationRefused {
-            step: "dispatch-selection",
-            detail: reason as String,
-            provider: belt_dispatch_spawn_selection_refused_provider_wire_label(reason: reason),
-          }
-        DispatchAttemptPrepared { prepared } => BeltSpawnPrepared { prepared: prepared }
+    BeltSpawnKeyOf { attempt_key } => belt_spawn_selected_for_key(instance: instance, node: node, executor: executor, attempt_key: attempt_key)
+  }
+}
+
+fn belt_spawn_selected_for_key(instance: HostDashboardInstance, node: RoadmapNode, executor: DispatchExecutorRequest, attempt_key: String) -> BeltSpawnPreparation {
+  match dispatch_actuator_selection_for_request(
+    attempt: DispatchAttempt { instance: instance, node: node, attempt_key: attempt_key },
+    request: executor,
+    sizing_expectation: sizing_profile_expectation(d: node_sizing_derivation(rn: node)),
+  ) {
+    DispatchAttemptSelectionRefused { reason } =>
+      BeltSpawnPreparationRefused {
+        step: "dispatch-selection",
+        detail: reason as String,
+        provider: belt_dispatch_spawn_selection_refused_provider_wire_label(reason: reason),
       }
+    DispatchAttemptPrepared { prepared } => BeltSpawnPrepared { prepared: prepared, preflight: PreflightOwed }
+  }
+}
+
+// THE ORDER'S CHECKS RUN BEFORE ITS MINT (operator ruling 2026-12-04, "fix the order bug first"). An order is
+// spent by its first-attempt slot (P2, belt_spawn_order_key), so every check that can refuse without writing
+// runs first: the executor, the provider selection, the provider preflight and the root drain's helper
+// revision. The srv1 lab's first order was spent by a selection that refused AFTER the slot was written.
+//
+// The selection is made for the key the order already fixes (gunbc.roadmap.roadmap_operator_order
+// operator_order_attempt_key, the node's first ordinal), which the mint then claims; a minted key that is not
+// the selected one refuses rather than launching a selection made for another attempt.
+//
+// ONLY A SELECTION THAT WRITES NOTHING MAY RUN BEFORE THE MINT. A vendor selection takes a credential snapshot
+// addressed by the attempt, and taking one for a key not yet claimed would let two racing dispatches write for
+// one attempt. The order route dispatches ExecutorDefault (the harness, snapshot-free), and the order arm
+// admits that executor alone: any other is refused at step order-executor before anything is selected.
+fn belt_spawn_order_executor_refusal(executor: DispatchExecutorRequest, order_id: NonEmptyStr) -> String? {
+  match executor {
+    ExecutorDefault => none
+    ExecutorVendor { provider } =>
+      Present { value: join(["operator order ", order_id as String, " selects before its mint, so it admits only the default executor, whose selection writes nothing; the vendor executor ", dispatch_provider_label(provider: provider), " takes a credential snapshot and is refused before anything is selected"], "") }
+    ExecutorReplay { recording_id: _ } =>
+      Present { value: join(["operator order ", order_id as String, " selects before its mint, so it admits only the default executor; the replay executor is refused before anything is selected"], "") }
+  }
+}
+
+fn belt_spawn_order_prepared(
+  instance: HostDashboardInstance,
+  node: RoadmapNode,
+  probed_at: String,
+  decision: ContinuationPlan,
+  executor: DispatchExecutorRequest,
+  order_id: NonEmptyStr,
+) -> BeltSpawnPreparation {
+  match belt_spawn_order_executor_refusal(executor: executor, order_id: order_id) {
+    Present { value: detail } =>
+      BeltSpawnPreparationRefused { step: "order-executor", detail: detail, provider: belt_dispatch_spawn_unselected_provider_wire_label() }
+    Absent =>
+      match belt_spawn_selected_for_key(instance: instance, node: node, executor: executor, attempt_key: operator_order_attempt_key(node_id: node.node)) {
+        BeltSpawnPreparationRefused { step, detail, provider } => BeltSpawnPreparationRefused { step: step, detail: detail, provider: provider }
+        BeltSpawnPrepared { prepared, preflight: _ } => {
+          let provider = prepared_attempt_provider(prepared: prepared)
+          match belt_provider_preflight_for_instance(instance: instance, provider: provider) {
+            ProviderPreflightRefused { step: st, detail: d } =>
+              BeltSpawnPreparationRefused { step: st, detail: d, provider: belt_dispatch_spawn_provider_wire_label(provider: provider) }
+            ProviderPreflightOk =>
+              match belt_order_drain_revision_for_instance(instance: instance) {
+                DrainHelperRefused { detail } =>
+                  BeltSpawnPreparationRefused { step: belt_order_drain_revision_step, detail: detail, provider: belt_dispatch_spawn_provider_wire_label(provider: provider) }
+                DrainHelperAtServedRevision =>
+                  match belt_spawn_order_key(instance: instance, node: node, probed_at: probed_at, decision: decision, order_id: order_id) {
+                    BeltSpawnKeyRefused { detail } =>
+                      BeltSpawnPreparationRefused { step: "attempt-identity", detail: detail, provider: belt_dispatch_spawn_provider_wire_label(provider: provider) }
+                    BeltSpawnKeyOf { attempt_key } =>
+                      if attempt_key == prepared_attempt(prepared: prepared).attempt_key {
+                        BeltSpawnPrepared { prepared: prepared, preflight: PreflightPassedBeforeMint }
+                      } else {
+                        BeltSpawnPreparationRefused {
+                          step: "attempt-identity",
+                          detail: join(["operator order ", order_id as String, " minted ", attempt_key, " but its launch was selected for ", prepared_attempt(prepared: prepared).attempt_key, "; nothing is launched for a selection made for another attempt"], ""),
+                          provider: belt_dispatch_spawn_provider_wire_label(provider: provider),
+                        }
+                      }
+                  }
+              }
+          }
+        }
+      }
+  }
+}
+
+// THE ROOT DRAIN IS AT THE REVISION THIS DISPATCH SERVES, OR THE ORDER IS NOT SPENT. The root's attempt-unit drain
+// re-asks the work gate (P5) from its own helper snapshot (gunbc.roadmap.attempt_system_unit_launch
+// attempt_system_unit_launcher_dir), so a snapshot at another revision answers from other order rows: the lab's
+// second order was spent when a stale snapshot withheld its start. Before the mint, the order reads the tree
+// receipt of the helper snapshot for the revision this dispatch serves (the instance tree's HEAD, the same read
+// the launch gate binds) and refuses unless it exists and records that revision.
+//
+// WHAT IT ESTABLISHES, at its real strength: the snapshot the drain would be started from AT THIS REVISION is
+// installed and is this revision's. It does not read which snapshot the installed drain unit's ExecStart names;
+// that unit's path is a deployment fact (gunbc.live_deploy.spec deployment_attempt_unit_drain_service_unit_path
+// over DeploymentNames), not one the instance carries, so a unit left pointing at an older snapshot beside a
+// current one still passes here. The trigger that closes it: the instance carrying its drain unit's name.
+data belt_order_drain_revision_step: String = "order-drain-revision"
+
+type BeltOrderDrainRevision
+  = DrainHelperAtServedRevision
+  | DrainHelperRefused { detail: String }
+
+fn belt_order_drain_revision_verdict(served: String, helper_dir: String, receipt: ReleaseTreeReceiptRead) -> BeltOrderDrainRevision {
+  match receipt {
+    TreeReceiptUnreadable { detail } =>
+      DrainHelperRefused { detail: join(["the root drain's helper snapshot for revision ", served, " is missing or unreadable at ", helper_dir, " (", detail as String, "); the order is not spent while the drain cannot answer from this revision"], "") }
+    TreeReceiptMalformed { detail } =>
+      DrainHelperRefused { detail: join(["the root drain's helper snapshot at ", helper_dir, " has a malformed tree receipt (", detail as String, "); the order is not spent while the drain's revision cannot be read"], "") }
+    TreeReceiptObserved { revision, installed_digest: _ } =>
+      if (revision as String) == served {
+        DrainHelperAtServedRevision
+      } else {
+        DrainHelperRefused { detail: join(["the root drain's helper snapshot at ", helper_dir, " records candidate_revision ", revision as String, ", but this dispatch serves ", served, "; the order is not spent while the drain would answer from another revision"], "") }
+      }
+  }
+}
+
+fn belt_order_drain_revision_for_instance(instance: HostDashboardInstance) -> BeltOrderDrainRevision {
+  match local_tree_revision(repo: instance.repo_root) {
+    LocalTreeRevisionUnobserved { cause } =>
+      DrainHelperRefused { detail: join(["the revision this dispatch serves could not be read, so the root drain's helper cannot be checked against it: ", cause], "") }
+    LocalTreeRevisionObserved { revision: oid } => {
+      let served = git_object_id_wire_hex(oid: oid) as String
+      let helper_dir = attempt_system_unit_launcher_dir(instance: instance, revision: RevisionBoundAtEmission { revision: served as CommitSha })
+      let read = Filesystem.Read(path: join([helper_dir, "/", release_locus_tree_receipt_name], ""))
+      belt_order_drain_revision_verdict(
+        served: served,
+        helper_dir: helper_dir,
+        receipt: observe_release_tree_receipt(success: read.success, body: read.content, error: concat("the helper snapshot's tree receipt: ", read.error) as NonEmptyStr),
+      )
+    }
   }
 }
 
@@ -2679,12 +2819,12 @@ fn belt_actuate_spawn_for_instance(
             provider: provider,
             launch: launch,
           }
-        BeltSpawnPrepared { prepared } => {
+        BeltSpawnPrepared { prepared, preflight } => {
           let provider = prepared_attempt_provider(prepared: prepared)
-          let post_selection = match belt_provider_preflight_for_instance(
-            instance: instance,
-            provider: provider,
-          ) {
+          let post_selection = match (match preflight {
+            PreflightOwed => belt_provider_preflight_for_instance(instance: instance, provider: provider)
+            PreflightPassedBeforeMint => ProviderPreflightOk
+          }) {
             ProviderPreflightRefused { step: st, detail: d } =>
               SpawnFailed {
                 node_id: node.node as String,

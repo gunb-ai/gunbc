@@ -641,17 +641,71 @@ fn prepare_emitted_compiler_for_entry(
     )
     .map_err(|cause| format!("V2-NATIVE REFUSAL cause={cause}"))?;
     let rustc = invocation.rustc_identity.clone();
-    // THE BASELINE IS ATTRIBUTED TO THE SAME PROBE SYMBOL THE FAULTED ARM WILL CARRY. This
-    // argument used to be the literal `"v2_native_lane_carries_no_mutation_probe"`, which was a
-    // true statement about this lane and is now a false one: the discriminating red below is
-    // established on every preparation, so the baseline and the faulted arm are two runs of one
-    // pair and must be read against one symbol. A second spelling here would let the green arm
-    // search for a symbol the red arm never injects.
-    let verdict = super::emitted_closure_compile_host::run_cargo(
-        &crate_dir,
-        &probe_root.target_dir(),
-        super::emitted_closure_compile_host::MUTATION_PROBE_SYMBOL,
+    // THE PLANTED DEFECT, ON THE ARTIFACT THIS PREPARATION HANDS ON.
+    //
+    // Both retained native build subjects -- the test driver (`v2.compiler.source_root_eval`) and the
+    // CLI (`v2.cli.compile_cli`) -- were once admitted on a GREEN CARGO RUN ALONE. A cargo phase that
+    // is green because nothing was measured is the decoration gunbc.design_argument::guarantee_ladder
+    // calls worse than absent: a fingerprint alias, a replayed cached verdict or an emitter that
+    // stopped reaching rustc all report `Completed status=0` byte-identically to a real compile.
+    //
+    // IT IS THE SAME PRODUCER THE REQUIRED PHASE USES, NOT A SECOND ONE.
+    // `emitted_closure_compile_host` `build_with_discriminating_red` injects ONE type error into the
+    // ENTRY'S OWN emitted module, requires cargo to fail ALONE on it with a diagnostic NAMING the
+    // injected symbol, restores the bytes byte-exactly, and then runs the one green build of the
+    // emitted bytes -- the build this preparation identifies and hands on, so no later cargo run
+    // can replace the executable after it is hashed. Calling it here rather than copying its shape
+    // keeps "the emitted tree is really being compiled" one fact with one home
+    // (gunbc.design_argument::single_authority). Both builds are attributed to the one probe
+    // symbol, so the green arm never searches for a symbol the red arm did not inject.
+    let entry_module = super::emitted_closure_compile_host::entry_rust_module(entry, &workspace)
+        .map_err(|cause| format!("V2-NATIVE REFUSAL cause=EntryModuleUnreadable — {cause}"))?;
+    // THE FAULT EXPERIMENT IS SKIPPED ONLY WHEN THE WORKFLOW SAYS SO, and says so in the log. The
+    // input is `gunbc.emitted_subject_build_gate` `native_fault_experiment_env_name`, set by
+    // `gunbc.witness.compiler_gate_workflow` from the event: pull_request passes `skip_pull_request`,
+    // merge_group and workflow_dispatch pass `run`. Absent or any other value RUNS it. The skip is
+    // the declared drop `gunbc.rung_drop` `native_fault_experiment_off_pull_requests`.
+    let experiment = if std::env::var(FAULT_EXPERIMENT_ENV).ok().as_deref()
+        == Some(FAULT_EXPERIMENT_SKIP_VALUE)
+    {
+        eprintln!(
+            "v2-native-route: DISCRIMINATING RED SKIPPED — GUNBC_NATIVE_FAULT_EXPERIMENT=skip_pull_request \
+             (pull_request run; declared drop native_fault_experiment_off_pull_requests). The emit, \
+             build, census pair, door, refusal and filesystem controls still run; the faulted build \
+             runs on merge_group and workflow_dispatch."
+        );
+        super::emitted_closure_compile_host::FaultExperiment::Skipped {
+            reason: "GUNBC_NATIVE_FAULT_EXPERIMENT=skip_pull_request".to_string(),
+        }
+    } else {
+        eprintln!(
+            "v2-native-route: establishing the discriminating red on {entry_module}, then the green build"
+        );
+        super::emitted_closure_compile_host::FaultExperiment::Run
+    };
+    let fault_ran = matches!(
+        experiment,
+        super::emitted_closure_compile_host::FaultExperiment::Run
     );
+    let built = super::emitted_closure_compile_host::build_with_discriminating_red(
+        &emitted,
+        &probe_root.target_dir(),
+        &entry_module,
+        experiment,
+    );
+    // A FAILED RESTORE IS TERMINAL, and no green build ran after it: the tree it would have built is
+    // not the emitted one.
+    if let super::emitted_closure_compile_host::MutationVerdict::RestoreFailed { .. } =
+        &built.mutation
+    {
+        return Err(PreparationRefusal::from(format!(
+            "V2-NATIVE REFUSAL cause=EmittedBuildNotDiscriminating — {}",
+            super::emitted_closure_compile_host::mutation_verdict_summary(&built.mutation)
+        )));
+    }
+    // THE GREEN BUILD IS JUDGED BEFORE THE RED: a red over a tree that does not compile is not
+    // attributable, so a failing green build is the build failure, whatever the red said.
+    let verdict = built.green;
     if let super::emitted_closure_compile_host::CargoVerdict::DependencyFetchFailed { .. } =
         &verdict
     {
@@ -716,6 +770,22 @@ fn prepare_emitted_compiler_for_entry(
          cargo_network_retries={cargo_network_retries} rustc={}",
         build.cargo_argv, build.rustflags, build.compiler_path, build.rustc_identity
     );
+    // THE RED, JUDGED ONCE THE GREEN BUILD HAS PASSED. Only `Discriminated` is a pass.
+    let red_completed = if fault_ran {
+        if !super::emitted_closure_compile_host::mutation_verdict_discriminated(&built.mutation) {
+            return Err(PreparationRefusal::from(format!(
+                "V2-NATIVE REFUSAL cause=EmittedBuildNotDiscriminating — {}",
+                super::emitted_closure_compile_host::mutation_verdict_summary(&built.mutation)
+            )));
+        }
+        eprintln!(
+            "v2-native-route: discriminating red established — {}",
+            super::emitted_closure_compile_host::mutation_verdict_summary(&built.mutation)
+        );
+        true
+    } else {
+        false
+    };
     // Under the run's own target dir (`PrivateProbeRoot` `target_dir`), so the executable hashed
     // below and spawned by every entrypoint walk is one no other run can rebuild (review 70338).
     let binary_path = probe_root.target_dir().join("release").join(
@@ -758,73 +828,6 @@ fn prepare_emitted_compiler_for_entry(
         "v2-native-route: emitted compiler at {} (sha256 {binary_identity})",
         binary_path.display()
     );
-
-    // THE PLANTED DEFECT, ON THE ARTIFACT THIS PREPARATION IS ABOUT TO HAND ON.
-    //
-    // Until this block landed, both retained native build subjects -- the test driver
-    // (`v2.compiler.source_root_eval`) and the CLI (`v2.cli.compile_cli`) -- were admitted on a GREEN CARGO
-    // RUN ALONE, and this call site passed the literal
-    // `"v2_native_lane_carries_no_mutation_probe"` where the required emit-compile phase passes its
-    // probe symbol. A cargo phase that is green because nothing was measured is the decoration
-    // gunbc.design_argument::guarantee_ladder calls worse than absent: a fingerprint alias, a replayed cached verdict or
-    // an emitter that stopped reaching rustc all report `Completed status=0` byte-identically to a
-    // real compile, and the instrument would carry the green under the subject's name.
-    //
-    // IT IS THE SAME PRODUCER THE REQUIRED PHASE USES, NOT A SECOND ONE.
-    // `emitted_closure_compile_host` `establish_discriminating_red` injects ONE type error into the
-    // ENTRY'S OWN emitted module, requires cargo to fail ALONE on it with a diagnostic NAMING the
-    // injected symbol, restores the bytes byte-exactly, and returns a typed non-discriminating
-    // verdict for every other shape. Calling it here rather than copying its shape is what keeps
-    // "the emitted tree is really being compiled" one fact with one home (gunbc.design_argument::single_authority).
-    //
-    // IT RUNS AFTER THE BINARY IS IDENTIFIED AND THE IDENTITY IS RE-READ AFTERWARDS. The faulted
-    // arm is a cargo run over the same crate and target directory, so the artifact this function
-    // returns must be shown to be the one the GREEN baseline produced rather than assumed to be:
-    // a mutation that somehow left a different executable at that path would otherwise be handed
-    // to the entrypoint step as though it were the baseline's.
-    let entry_module = super::emitted_closure_compile_host::entry_rust_module(entry, &workspace)
-        .map_err(|cause| format!("V2-NATIVE REFUSAL cause=EntryModuleUnreadable — {cause}"))?;
-    // THE FAULT EXPERIMENT IS SKIPPED ONLY WHEN THE WORKFLOW SAYS SO, and says so in the log. The
-    // input is `gunbc.emitted_subject_build_gate` `native_fault_experiment_env_name`, set by
-    // `gunbc.witness.compiler_gate_workflow` from the event: pull_request passes `skip_pull_request`,
-    // merge_group and workflow_dispatch pass `run`. Absent or any other value RUNS it. The skip is
-    // the declared drop `gunbc.rung_drop` `native_fault_experiment_off_pull_requests`.
-    let mut red_completed = false;
-    if std::env::var(FAULT_EXPERIMENT_ENV).ok().as_deref() == Some(FAULT_EXPERIMENT_SKIP_VALUE) {
-        eprintln!(
-            "v2-native-route: DISCRIMINATING RED SKIPPED — GUNBC_NATIVE_FAULT_EXPERIMENT=skip_pull_request \
-             (pull_request run; declared drop native_fault_experiment_off_pull_requests). The emit, \
-             build, census pair, door, refusal and filesystem controls still run; the fault-and-\
-             restoration rebuild runs on merge_group and workflow_dispatch."
-        );
-    } else {
-        eprintln!("v2-native-route: establishing the discriminating red on {entry_module}");
-        let mutation = super::emitted_closure_compile_host::establish_discriminating_red(
-            &emitted,
-            &probe_root.target_dir(),
-            &entry_module,
-        );
-        if !super::emitted_closure_compile_host::mutation_verdict_discriminated(&mutation) {
-            return Err(PreparationRefusal::from(format!(
-                "V2-NATIVE REFUSAL cause=EmittedBuildNotDiscriminating — {}",
-                super::emitted_closure_compile_host::mutation_verdict_summary(&mutation)
-            )));
-        }
-        eprintln!(
-            "v2-native-route: discriminating red established — {}",
-            super::emitted_closure_compile_host::mutation_verdict_summary(&mutation)
-        );
-        red_completed = true;
-        let identity_after_mutation = sha256_file(&binary_path)?;
-        if identity_after_mutation != binary_identity {
-            return Err(PreparationRefusal::from(format!(
-                "V2-NATIVE REFUSAL cause=EmittedCompilerReplacedByFaultedArm — {} was {binary_identity} \
-                 when the clean baseline built it and is {identity_after_mutation} after the fault was \
-                 injected and removed; the executable handed on is not the one the green build produced",
-                binary_path.display()
-            )));
-        }
-    }
 
     // Publication needs a protected writer AND a completed red+restore: a skipped experiment or a
     // pull-request miss builds and runs its controls but never publishes evidence it did not earn.

@@ -39,7 +39,7 @@ import gunbc.witness.compiler_gate_workflow { compiler_gate_hosted_build_prelude
 import gunbc.witness.witness_floor_workflow { witness_toolchain_homes_isolated_guard_step }
 import gunbc.instrument_targets {
   dag_emit_real_grammar_round_trips_label, self_host_behavioral_equivalence_label,
-  self_host_frontier_label, regen_round_cost_label, compute_run_unit_cold_label, compute_run_unit_sccache_probe_label, compute_run_unit_cold_same_path_label, compute_wrong_capture_label, compute_dependency_wrong_capture_label, instrument_targets,
+  self_host_frontier_label, compute_run_unit_cold_label, compute_run_unit_sccache_probe_label, compute_run_unit_cold_same_path_label, compute_wrong_capture_label, compute_dependency_wrong_capture_label, instrument_targets,
   known_red_derivation_label, router_proxy_falsifier_label, serving_benchmark_run_label,
   roster_import_sweep_controls_label, roster_import_sweep_real_route_label, credential_acquisition_systemd_rows_label,
   native_serve_roadmap_label,
@@ -206,14 +206,11 @@ data instrument_dispatch_timeout_interim_dissolve_on: DissolutionCondition = unb
 // The native refusal census is another: `census-infer` emits and builds the compiler closure and then
 // resolves and infers every indexed module, which outlives the free remote runner's one-hour cap twice
 // over, and its saved whole-tree receipt is what the frontier root ranking and the census lane's step D
-// read. The stage0 regen round's price is another: a seed build plus a whole-population emit and a
-// one-mirror emit, which needs a memory-bounded slot the free remote runner does not expose (its
-// host budget is unreadable there and the run refuses). A dispatchable label is on-demand only; it
+// read. A dispatchable label is on-demand only; it
 // adds no job to any per-change workflow.
 fn instrument_dispatch_labels() -> List<Label> {
   [
     dag_emit_real_grammar_round_trips_label(), self_host_behavioral_equivalence_label(), self_host_frontier_label(),
-    regen_round_cost_label(),
     compute_run_unit_cold_label(), compute_run_unit_sccache_probe_label(), compute_run_unit_cold_same_path_label(), compute_wrong_capture_label(),
     compute_dependency_wrong_capture_label(),
     // The known-red derivation is dispatchable for the same reason the whole-tree censuses are: its
@@ -280,19 +277,13 @@ type InstrumentDispatchMemoryDemand {
 // that raised this row), sized under the fleet slot's memory.high so the selected target admits it.
 data instrument_dispatch_whole_tree_memory_demand: ByteSize = byte_size(21474836480)
 
-// 16 GiB: the stage0 regen round's policy budget. Its subject is the seed closure's whole-population
-// emit, whose measured peak sits near 12.9 GiB on the fleet (gunbc.witness.compiler_gate_workflow
-// compiler_gate_stage0_regen_step, the memory note), plus headroom for the seed build's children.
-data instrument_dispatch_stage0_regen_memory_demand: ByteSize = byte_size(17179869184)
-
 // Derived from gunbc.instruments.compute_run_unit_cold compute_run_unit_cold_job_memory_demand:
-// unit grant plus declared launcher headroom. Not a second 16 GiB literal, and not the regen row
+// unit grant plus declared launcher headroom. Not a second literal
 // (gunbc.design_argument::single_authority meaning fork).
 data instrument_dispatch_compute_run_unit_cold_memory_demand: ByteSize = compute_run_unit_cold_job_memory_demand()
 
 fn instrument_dispatch_memory_demands() -> List<InstrumentDispatchMemoryDemand> {
   [
-    InstrumentDispatchMemoryDemand { label: regen_round_cost_label(), demand: instrument_dispatch_stage0_regen_memory_demand },
     InstrumentDispatchMemoryDemand { label: compute_run_unit_cold_label(), demand: instrument_dispatch_compute_run_unit_cold_memory_demand },
     InstrumentDispatchMemoryDemand { label: compute_run_unit_cold_same_path_label(), demand: instrument_dispatch_compute_run_unit_cold_memory_demand },
     InstrumentDispatchMemoryDemand { label: compute_wrong_capture_label(), demand: instrument_dispatch_compute_run_unit_cold_memory_demand },

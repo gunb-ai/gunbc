@@ -216,3 +216,38 @@ test fn dag_string_scalar_body_read_by_slice_reaches_the_decode_lane() -> Bool {
     Rejected { diagnostics: _ } => false
   }
 }
+
+// THE LEXER CROSSING PRESERVES FRAMING AT ITS BOUNDARIES. dag_string_framed_body_optional now reads
+// the lexeme's length, ends and slice through the ONE declared HostText crossing (fold the structural
+// lexeme once with std.coercion.unicode_scalar_fold, read with std.host_text string_length/char_at/
+// code_point/substring, cross the sliced body back with unicode_scalar_unfold) -- Option B, operator
+// ruling 2026-12-03. These boundaries are the witness that the crossing PRESERVES the framing answer
+// the host reads replace, and (multibyte row) that the host reads count SCALARS and compare CODE POINTS,
+// never bytes: a byte-indexed length would put the closing delimiter at the wrong offset and miss it.
+// char_at's Optional is honoured by these arms too: a position the length guard makes reachable that
+// the host nonetheless answers Absent for is a refusal here (false), not a silent pass. The lexemes use
+// \u{22} (the framing quote) so no source-level quote escaping can distort the scalar count.
+fn lexer_framed_is_absent(lexeme: String, open: Int, close: Int) -> Bool {
+  match v2.extdeps.languages.dag.dag_string_framed_body_optional(lexeme: lexeme, open: open, close: close) {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+fn lexer_framed_body_is(lexeme: String, open: Int, close: Int, want: std.host_text.HostText) -> Bool {
+  match v2.extdeps.languages.dag.dag_string_framed_body_optional(lexeme: lexeme, open: open, close: close) {
+    Absent => false
+    Present { value: body } => body == want
+  }
+}
+
+test fn dag_string_framed_body_optional_crossing_preserves_framing_at_the_boundaries() -> Bool {
+  lexer_framed_is_absent(lexeme: "", open: 34, close: 34)
+    && lexer_framed_is_absent(lexeme: "\u{22}", open: 34, close: 34)                   // one scalar -> n < 2
+    && lexer_framed_body_is(lexeme: "\u{22}\u{22}", open: 34, close: 34, want: "")      // two scalars, empty body
+    && lexer_framed_body_is(lexeme: "\u{22}a\u{22}", open: 34, close: 34, want: "a")    // framed single scalar
+    && lexer_framed_is_absent(lexeme: "abc", open: 34, close: 34)                        // unframed body
+    && lexer_framed_is_absent(lexeme: "\u{22}abc", open: 34, close: 34)                 // opens but does not close
+    && lexer_framed_is_absent(lexeme: "abc\u{22}", open: 34, close: 34)                 // closes but does not open
+    && lexer_framed_body_is(lexeme: "\u{300c}a\u{300d}", open: 12300, close: 12301, want: "a")  // multibyte delimiters: scalars, not bytes
+}

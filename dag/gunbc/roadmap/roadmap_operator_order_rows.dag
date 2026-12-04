@@ -21,6 +21,42 @@ import gunbc.roadmap.roadmap_operator_order { OperatorOrderRow, OperatorOrderEvi
 // Closes roadmap-schedule-barrier-through-empty-stages), not a declared row: the order matches the dispatched node by
 // its id, and the dispatch resolves that id in the lab's own plan, so the order starts the task only while the lab's
 // plan derives it.
+//
+// THE SECOND ORDER (operator, 2026-12-04, choosing "New order, new node"). The first order was used without starting a
+// worker: its dispatch minted the node's first attempt slot and then refused at provider selection (the operator
+// route's router had moved off the address its row named), so that node can take no further order dispatch. The
+// first row is expired at the time of the second grant, so one unexpired order remains, and the second names another
+// derived closing-contract task the lead session chose the same way (parent Closes list-append-refuses-an-element-argument).
+//
+// THE THIRD ORDER (operator, 2026-12-04, choosing "fix the order bug first", then this order). The second order was
+// used without starting a worker: its dispatch minted the node's first attempt slot and staged the attempt, and the
+// root drain withheld the start because the drain's helper snapshot was stale and its compiled rows named no second
+// order. The order dispatch now runs its selection, its provider preflight and a check of the drain helper's revision
+// before it mints (gunbc.roadmap.roadmap_belt_actuate belt_spawn_order_prepared), so those refusals no longer spend an
+// order. The second row is expired at the time of the third grant, so one unexpired order remains, and the third names
+// another derived closing-contract task the lead session chose the same way (parent Closes
+// commit-sha-has-one-validating-constructor).
+//
+// THE FOURTH ORDER (operator, 2026-12-04, "Yes, order 4"). The third order started its worker -- the first order to
+// reach a running worker -- and so was used; the worker stopped before its first model call because the router
+// certificate it loads by credential still named the certificate the router was re-signed from, and nothing was sent.
+// That copy now carries the current certificate. The third row is expired at the time of the fourth grant, so one
+// unexpired order remains, and the fourth names another derived closing-contract task the lead session chose the same
+// way (parent Closes discarded-bool-result-wall).
+//
+// THE FIFTH ORDER (operator, 2026-12-04, "Order 5, fresh start"). The fourth order's worker sent its first model
+// request, and the router placed it on an upstream replica that had not restarted since the host's last boot, so
+// the request drew no answer and the attempt stands with one pending request. A resume is not what an order permits,
+// so the operator chose a fresh first attempt instead. That replica serves again. The fourth row is expired at the time
+// of the fifth grant, so one unexpired order remains, and the fifth names another derived closing-contract task the
+// lead session chose the same way (parent Closes gate-refusal-reason-survives-wrapper).
+//
+// THE SIXTH ORDER (2026-12-04, under the operator's "Order 5, fresh start"). The fifth order's dispatch refused
+// before any slot was minted: its node's ancestry runs through dp-m2-shell-residue-retired, which the event log
+// accepted on 2026-11-16, and the plan projection drops an accepted node from the lineage index, so the parent walk
+// cannot reach the root. Nothing started, so nothing was used. The fifth row is expired at the sixth grant, and the
+// sixth names a closing-contract task whose whole ancestry is open (parent Closes
+// acceptance-recorder-four-positional-call-is-accepted, under ci-end-to-end-execution and factory).
 data operator_order_rows: List<OperatorOrderRow> = [
   OperatorOrderRow {
     order_id: "srv1-lab-first-rehearsal-1" as NonEmptyStr,
@@ -28,7 +64,47 @@ data operator_order_rows: List<OperatorOrderRow> = [
     node_id: "roadmap-schedule-barrier-through-empty-stages-closing-contract" as RoadmapNodeId,
     granted_by: "operator" as NonEmptyStr,
     granted_at: "2026-12-02T22:00:00Z" as Rfc3339Timestamp,
-    expires_at: "2026-12-06T12:00:00Z" as Rfc3339Timestamp,
+    expires_at: "2026-12-04T00:00:00Z" as Rfc3339Timestamp,
+  },
+  OperatorOrderRow {
+    order_id: "srv1-lab-first-rehearsal-2" as NonEmptyStr,
+    instance_id: "srv1-lab-codex-feedback-v0" as NonEmptyStr,
+    node_id: "list-append-refuses-an-element-argument-closing-contract" as RoadmapNodeId,
+    granted_by: "operator" as NonEmptyStr,
+    granted_at: "2026-12-04T00:10:00Z" as Rfc3339Timestamp,
+    expires_at: "2026-12-04T01:30:00Z" as Rfc3339Timestamp,
+  },
+  OperatorOrderRow {
+    order_id: "srv1-lab-first-rehearsal-3" as NonEmptyStr,
+    instance_id: "srv1-lab-codex-feedback-v0" as NonEmptyStr,
+    node_id: "commit-sha-has-one-validating-constructor-closing-contract" as RoadmapNodeId,
+    granted_by: "operator" as NonEmptyStr,
+    granted_at: "2026-12-04T01:30:00Z" as Rfc3339Timestamp,
+    expires_at: "2026-12-04T04:30:00Z" as Rfc3339Timestamp,
+  },
+  OperatorOrderRow {
+    order_id: "srv1-lab-first-rehearsal-4" as NonEmptyStr,
+    instance_id: "srv1-lab-codex-feedback-v0" as NonEmptyStr,
+    node_id: "discarded-bool-result-wall-closing-contract" as RoadmapNodeId,
+    granted_by: "operator" as NonEmptyStr,
+    granted_at: "2026-12-04T04:30:00Z" as Rfc3339Timestamp,
+    expires_at: "2026-12-04T10:30:00Z" as Rfc3339Timestamp,
+  },
+  OperatorOrderRow {
+    order_id: "srv1-lab-first-rehearsal-5" as NonEmptyStr,
+    instance_id: "srv1-lab-codex-feedback-v0" as NonEmptyStr,
+    node_id: "gate-refusal-reason-survives-wrapper-closing-contract" as RoadmapNodeId,
+    granted_by: "operator" as NonEmptyStr,
+    granted_at: "2026-12-04T10:30:00Z" as Rfc3339Timestamp,
+    expires_at: "2026-12-04T11:30:00Z" as Rfc3339Timestamp,
+  },
+  OperatorOrderRow {
+    order_id: "srv1-lab-first-rehearsal-6" as NonEmptyStr,
+    instance_id: "srv1-lab-codex-feedback-v0" as NonEmptyStr,
+    node_id: "acceptance-recorder-four-positional-call-is-accepted-closing-contract" as RoadmapNodeId,
+    granted_by: "operator" as NonEmptyStr,
+    granted_at: "2026-12-04T11:30:00Z" as Rfc3339Timestamp,
+    expires_at: "2026-12-07T12:00:00Z" as Rfc3339Timestamp,
   },
 ]
 

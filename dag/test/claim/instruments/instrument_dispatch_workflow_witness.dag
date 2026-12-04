@@ -13,7 +13,7 @@ import gunbc.instruments.instrument_dispatch_workflow {
   expected_instrument_dispatch_yml, instrument_dispatch_label_options, instrument_dispatch_labels_are_rostered,
   InstrumentDispatchMemoryDemand, instrument_dispatch_memory_demands, instrument_dispatch_memory_demands_fit,
   instrument_dispatch_memory_demands_fit_selected_target, instrument_dispatch_memory_demands_are_dispatchable,
-  instrument_dispatch_whole_tree_memory_demand, instrument_dispatch_stage0_regen_memory_demand,
+  instrument_dispatch_whole_tree_memory_demand,
   instrument_dispatch_compute_run_unit_cold_memory_demand,
   instrument_dispatch_group_prefix, instrument_dispatch_label_input,
   instrument_dispatch_concurrency_group, instrument_dispatch_concurrency_group_template,
@@ -25,7 +25,7 @@ import gunbc.ci.ci_floor_measurement { gunbc_ci_runner_slot_ram_speed_ceiling }
 import gunbc.ci.ci_runner_target { selected_ci_runner_target, ci_runner_target_ram_speed_budget }
 import gunbc.host.host_memory_observation { gunbc_ci_srv2_memtotal_measured }
 import gunbc.host.host_memory_carrier { HostUsableRam, HostUsableRamMeasured, HostUsableRamConservativeLowerBound, HostUsableRamUnmeasured }
-import gunbc.instrument_targets { known_red_derivation_label, regen_round_cost_label, compute_run_unit_cold_label, compute_dependency_wrong_capture_label }
+import gunbc.instrument_targets { known_red_derivation_label, compute_run_unit_cold_label, compute_dependency_wrong_capture_label }
 import gunbc.instruments.compute_run_unit_cold {
   compute_run_unit_cold_unit_grant_bytes, compute_run_unit_cold_job_memory_demand,
 }
@@ -121,7 +121,7 @@ test fn the_whole_tree_censuses_declare_a_memory_demand_the_selected_target_admi
 // The discriminating red: a demand above the target's budget does not fit, so the generator refuses
 // rather than emitting a workflow whose runner cannot hold the subject; a demand at the budget fits.
 test fn a_memory_demand_above_the_target_budget_does_not_fit_holds() -> Bool {
-  let row = InstrumentDispatchMemoryDemand { label: regen_round_cost_label(), demand: byte_size(21474836481) }
+  let row = InstrumentDispatchMemoryDemand { label: compute_run_unit_cold_label(), demand: byte_size(21474836481) }
   !instrument_dispatch_memory_demands_fit(demands: [row], budget: byte_size(21474836480))
     && instrument_dispatch_memory_demands_fit(demands: [row], budget: byte_size(21474836481))
 }
@@ -161,15 +161,6 @@ test fn the_memory_guard_is_label_bound_and_precedes_the_prelude_holds() -> Bool
     && contains(t, to_string(byte_size_count(b: instrument_dispatch_whole_tree_memory_demand)))
     && contains(t, "InstrumentMemoryBudgetUnmet")
     && (before_checkout == "guard-first")
-}
-
-// The stage0 regen round's price is dispatchable, and its row carries its own declared demand rather
-// than borrowing the whole-tree census's: a gate sized for the largest subject refuses every smaller one.
-test fn the_dispatch_choice_offers_the_regen_round_cost_with_its_own_memory_demand_holds() -> Bool {
-  let declared = map(instrument_dispatch_memory_demands(), d => render_label(l: d.label))
-  contains(generated_text(), "//gunbc/instruments:regen-round-cost")
-    && any(declared, l => l == render_label(l: regen_round_cost_label()))
-    && contains(generated_text(), to_string(byte_size_count(b: instrument_dispatch_stage0_regen_memory_demand)))
 }
 
 // C5: the dependency arm is dispatched, so it must be offered AND carry its own row at the compute
@@ -280,7 +271,7 @@ fn srv2_usable_ram_bytes() -> Int {
 }
 
 test fn a_demand_inside_the_measured_host_and_outside_the_slot_is_refused_by_the_slot_holds() -> Bool {
-  let row = InstrumentDispatchMemoryDemand { label: regen_round_cost_label(), demand: byte_size(32212254720) }
+  let row = InstrumentDispatchMemoryDemand { label: compute_run_unit_cold_label(), demand: byte_size(32212254720) }
   (32212254720 < srv2_usable_ram_bytes())
     && !instrument_dispatch_memory_demands_fit(demands: [row], budget: gunbc_ci_runner_slot_ram_speed_ceiling())
 }

@@ -26,9 +26,9 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: []
 }
 
-// GIT'S OFFLINE TRANSPORT. This module covers git-bundle(1) (create, verify, list-heads), fetching from a
-// bundle file used as a remote, and the for-each-ref listing a sender reads to choose a bundle's
-// prerequisites. It is INTERFACE SHAPE ONLY: each function returns the argument vector after the `git`
+// GIT'S OFFLINE TRANSPORT. This module covers git-bundle(1) (create, verify, list-heads, unbundle), the
+// connectivity walk and ref write that land an unbundled snapshot, and the for-each-ref listing a sender
+// reads to choose a bundle's prerequisites. It is INTERFACE SHAPE ONLY: each function returns the argument vector after the `git`
 // program, and the consumer binds the program and the working directory. On the serving host that binding
 // is the instance's git capability; on a session it is the session's PATH git. Which refs a consumer
 // names, and what it does with an answer, are its own policy.
@@ -59,7 +59,7 @@ fn git_bundle_create_args(file: FilePath, tips: List<NonEmptyStr>, prerequisites
 
 // git bundle verify <file>: the file is a bundle and its prerequisites are present in this repository.
 // A missing prerequisite or a malformed header exits non-zero, and stderr names the cause. The pack body's
-// object checksums are checked when the bundle is fetched, not here.
+// object checksums are checked when the bundle is unbundled, not here.
 fn git_bundle_verify_args(file: FilePath) -> List<String> {
   ["bundle", "verify", "--quiet", file as String]
 }
@@ -69,11 +69,23 @@ fn git_bundle_list_heads_args(file: FilePath) -> List<String> {
   ["bundle", "list-heads", file as String]
 }
 
-// git fetch from a bundle file used as a remote (git-bundle(1): "can be used as a remote"). The refspec
-// maps a ref the bundle records onto a local ref. No FETCH_HEAD is written and no tags follow. Fetching
-// indexes the pack, which checks every object's checksum, so a damaged pack body refuses here.
-fn git_bundle_fetch_args(file: FilePath, source_ref: NonEmptyStr, local_ref: NonEmptyStr) -> List<String> {
-  ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", file as String, join(["+", source_ref as String, ":", local_ref as String], "")]
+// git bundle unbundle <file>: index the bundle's pack into this repository and print one
+// "<object id> <ref name>" line per ref the bundle records -- the list-heads form. It is plumbing: no
+// transport is involved (so it runs under protocol.allow=never, where fetching a bundle file refuses),
+// it writes NO ref, and it does NOT check that the snapshot is complete. Indexing checks every packed
+// object's checksum, so a damaged pack body refuses here; an object the pack omits is the connectivity
+// walk's to refuse.
+fn git_bundle_unbundle_args(file: FilePath) -> List<String> {
+  ["bundle", "unbundle", file as String]
+}
+
+// git rev-list --objects --quiet <tip> --not --all: walk every object reachable from `tip` that no ref
+// already reaches, and exit non-zero ("missing blob object ...") when one is absent. This is the check
+// `git fetch` runs after receiving a pack, and the one unbundle does not run: measured on git 2.43.0, a
+// bundle whose pack omits its blobs passes verify and unbundle with exit 0, and refuses here, as fetch
+// refused it ("did not send all necessary objects").
+fn git_rev_list_objects_connected_args(tip: NonEmptyStr) -> List<String> {
+  ["rev-list", "--objects", "--quiet", tip as String, "--not", "--all"]
 }
 
 type GitBundleHead {
@@ -117,4 +129,10 @@ fn git_for_each_ref_names_args(prefix: NonEmptyStr) -> List<String> {
 // listed.
 fn git_delete_ref_args(ref_name: NonEmptyStr) -> List<String> {
   ["update-ref", "-d", ref_name as String]
+}
+
+// git update-ref <ref> <object>: point one ref at one object, whatever it named before. git refuses an
+// object this repository does not have.
+fn git_set_ref_args(ref_name: NonEmptyStr, object: NonEmptyStr) -> List<String> {
+  ["update-ref", ref_name as String, object as String]
 }

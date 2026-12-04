@@ -1,0 +1,227 @@
+module gunbc.compute.restricted_compile_source
+
+import std.types { String, Bool, Int, List, NonEmptyStr, Bytes }
+import std.optional { Optional, Present, Absent }
+import std.list { distinct_by_key }
+import std.algebra { zip_map }
+import std.encoding { ascii_decode_octets, AsciiDecoded, AsciiNonAscii }
+import std.integer { UInt8 }
+import extdeps.git.object_store {
+  GitObjectFormat, GitObjectFormatSha1, GitObjectId, GitTreeMode,
+  GitRegularBlobMode, GitExecutableBlobMode, GitSymlinkMode, GitSubtreeMode, GitlinkMode,
+  GitTreePathEntry, GitLsTreeRecursiveZDecoded, GitLsTreeRecursiveZRefused,
+  git_decode_ls_tree_recursive_z, git_path_octets, git_object_id_wire_hex,
+}
+import extdeps.tools.tar { TarVerboseMember, tar_verbose_member_of_line }
+import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_body }
+import gunbc.compute.restricted_compile_units { restricted_compile_request_dir_member, restricted_compile_identity_member, restricted_compile_path_member, restricted_compile_tree_identity_variable, restricted_compile_tree_receipt_member }
+
+// THE RESTRICTED COMPILE ROUTE'S SOURCE ADMISSION: WHICH TREES MAY BE BUILT, READ FROM GIT'S OWN LISTING.
+//
+// The submitted commit's whole tree is listed once with `git ls-tree -r -z` (extdeps.git
+// git_ls_tree_recursive_z_command) and decoded by git_decode_ls_tree_recursive_z; every entry is then
+// admitted here or the whole tree is refused. Only ordinary files are built. A symbolic link is never
+// created, followed, keyed or archived: the two links the repository carries at its root are admitted by
+// an exact match on path, mode and blob id and are then left out entirely, and every other link, every
+// gitlink and anything else refuses (the addendum to the start rule,
+// gunbc.design_ruling restricted_compile_start_rule_operator_approved_2026_12_01).
+
+// ── PATHS ───────────────────────────────────────────────────────────────────────────────────────────
+//
+// A SUPPORTED PATH IS ASCII LETTERS, DIGITS AND . _ + - /, NOTHING ELSE. Every path in today's tree
+// matches, so the set costs nothing and it closes every question a wider set would open downstream: no
+// space or newline can split a member list, no byte can be read two ways by the archive, the unit or the
+// compiler, and no non-ASCII name can mean different things on two filesystems.
+fn restricted_compile_path_octet_admitted(o: UInt8) -> Bool {
+  let v = o as Int
+  (v >= 65 && v <= 90) || (v >= 97 && v <= 122) || (v >= 48 && v <= 57)
+    || v == 46 || v == 95 || v == 43 || v == 45 || v == 47
+}
+
+type RestrictedCompilePathReading
+  = RestrictedCompilePathAdmitted { text: NonEmptyStr }
+  | RestrictedCompilePathRefused { reason: String }
+
+// A path is admitted when every octet is in the set, it is ASCII text, no component is `.` or `..`, it
+// is not under the reserved request prefix and it is not the tree receipt -- so a submitted file can never
+// land on the unit's identity, path or receipt file, whatever the archive order.
+fn restricted_compile_path_admission(octets: List<UInt8>) -> RestrictedCompilePathReading {
+  if !all(octets, o => restricted_compile_path_octet_admitted(o: o)) {
+    RestrictedCompilePathRefused { reason: "a path carries a byte outside the supported set (ASCII letters, digits and . _ + - /)" }
+  } else {
+    match ascii_decode_octets(octets: map(octets, o => o as Int)) {
+      AsciiNonAscii { at: _, octet: _ } => RestrictedCompilePathRefused { reason: "a path is not ASCII text" }
+      AsciiDecoded { text } =>
+        if text == "" {
+          RestrictedCompilePathRefused { reason: "a path is empty" }
+        } else if any(split(s: text, delimiter: "/"), c => c == "" || c == "." || c == "..") {
+          RestrictedCompilePathRefused { reason: concat("a path has an empty, . or .. component: ", text) }
+        } else if text == (restricted_compile_request_dir_member as String) || starts_with(s: text, prefix: concat(restricted_compile_request_dir_member as String, "/")) {
+          RestrictedCompilePathRefused { reason: concat("a path is under the reserved request prefix: ", text) }
+        } else if text == restricted_compile_tree_receipt_member() {
+          RestrictedCompilePathRefused { reason: concat("a path is the tree receipt the service writes: ", text) }
+        } else {
+          RestrictedCompilePathAdmitted { text: text as NonEmptyStr }
+        }
+    }
+  }
+}
+
+// ── THE TWO-LINK EXCEPTION ──────────────────────────────────────────────────────────────────────────
+//
+// The repository's root CLAUDE.md and README.md are symbolic links to the design document. They are
+// admitted only by an exact match -- mode 120000, type blob, this blob id -- and then skipped: the
+// archive never carries them, the key never covers them, and nothing on the host ever creates or follows
+// them. A change to either link's target changes its blob id and refuses the tree until this row is
+// updated by an approved change.
+data restricted_compile_link_exception_paths: List<NonEmptyStr> = ["CLAUDE.md", "README.md"]
+data restricted_compile_link_exception_blob: NonEmptyStr = "7d9f0c87032be4e834ab4ad1ac88cd47e42542fb"
+
+fn restricted_compile_link_is_excepted(path: NonEmptyStr, oid: GitObjectId) -> Bool {
+  any(restricted_compile_link_exception_paths, p => p == path)
+    && git_object_id_wire_hex(oid: oid) == restricted_compile_link_exception_blob
+}
+
+// ── THE TREE ────────────────────────────────────────────────────────────────────────────────────────
+
+type RestrictedCompileSourceFile {
+  path: NonEmptyStr
+  oid: GitObjectId
+}
+
+type RestrictedCompileEntryReading
+  = RestrictedCompileEntryFile { file: RestrictedCompileSourceFile }
+  | RestrictedCompileEntrySkippedLink
+  | RestrictedCompileEntryRefused { reason: String }
+
+fn restricted_compile_entry_admission(entry: GitTreePathEntry) -> RestrictedCompileEntryReading {
+  match restricted_compile_path_admission(octets: git_path_octets(path: entry.path)) {
+    RestrictedCompilePathRefused { reason } => RestrictedCompileEntryRefused { reason: reason }
+    RestrictedCompilePathAdmitted { text } =>
+      match entry.mode {
+        GitRegularBlobMode => RestrictedCompileEntryFile { file: RestrictedCompileSourceFile { path: text, oid: entry.oid } }
+        GitExecutableBlobMode => RestrictedCompileEntryFile { file: RestrictedCompileSourceFile { path: text, oid: entry.oid } }
+        GitSymlinkMode =>
+          if restricted_compile_link_is_excepted(path: text, oid: entry.oid) {
+            RestrictedCompileEntrySkippedLink
+          } else {
+            RestrictedCompileEntryRefused { reason: concat("a symbolic link outside the two-link exception: ", text as String) }
+          }
+        GitlinkMode => RestrictedCompileEntryRefused { reason: concat("a gitlink (submodule): ", text as String) }
+        GitSubtreeMode => RestrictedCompileEntryRefused { reason: concat("a tree entry in a recursive listing: ", text as String) }
+      }
+  }
+}
+
+type RestrictedCompileTreeAdmission
+  = RestrictedCompileTreeAdmitted { files: List<RestrictedCompileSourceFile> }
+  | RestrictedCompileTreeRefused { reason: String }
+
+type RestrictedCompileTreeScan {
+  files: List<RestrictedCompileSourceFile>
+  refused: String?
+}
+
+fn restricted_compile_tree_scan_step(scan: RestrictedCompileTreeScan, entry: GitTreePathEntry) -> RestrictedCompileTreeScan {
+  match scan.refused {
+    Present { value: _ } => scan
+    Absent =>
+      match restricted_compile_entry_admission(entry: entry) {
+        RestrictedCompileEntryRefused { reason } => RestrictedCompileTreeScan { files: scan.files, refused: Present { value: reason } }
+        RestrictedCompileEntrySkippedLink => scan
+        RestrictedCompileEntryFile { file } => RestrictedCompileTreeScan { files: append(scan.files, items: [file]), refused: Absent }
+      }
+  }
+}
+
+// THE WHOLE TREE, FROM GIT'S LISTING BYTES: decode, admit each entry, and refuse an empty tree or a
+// repeated path (git never writes one, so a repeat means the listing is not git's).
+fn restricted_compile_tree_admission(listing: Bytes, format: GitObjectFormat) -> RestrictedCompileTreeAdmission {
+  match git_decode_ls_tree_recursive_z(payload: listing, format: format) {
+    GitLsTreeRecursiveZRefused { cause: _ } => RestrictedCompileTreeRefused { reason: "the tree listing does not decode as git ls-tree -r -z output" }
+    GitLsTreeRecursiveZDecoded { entries } => {
+      let scan = fold(entries, init: RestrictedCompileTreeScan { files: [], refused: Absent }, f: (s, e) => restricted_compile_tree_scan_step(scan: s, entry: e))
+      match scan.refused {
+        Present { value: reason } => RestrictedCompileTreeRefused { reason: reason }
+        Absent =>
+          if count(scan.files) == 0 {
+            RestrictedCompileTreeRefused { reason: "the tree holds no file" }
+          } else if count(distinct_by_key(xs: scan.files, key: f => f.path as String)) != count(scan.files) {
+            RestrictedCompileTreeRefused { reason: "the tree listing repeats a path" }
+          } else {
+            RestrictedCompileTreeAdmitted { files: scan.files }
+          }
+      }
+    }
+  }
+}
+
+fn restricted_compile_source_paths(files: List<RestrictedCompileSourceFile>) -> List<String> {
+  map(files, f => f.path as String)
+}
+
+// ── THE ARCHIVE ─────────────────────────────────────────────────────────────────────────────────────
+//
+// THE MEMBERS ARE THE ADMITTED FILES IN LISTING ORDER, THEN THE TWO REQUEST FILES AND THE TREE RECEIPT. The member list is
+// one path per line (the path set admits no newline), the archive is created from it with fixed mode,
+// owner and time and hard links stored as content (extdeps.tools.tar
+// tar_create_from_list_fixed_metadata_command), and before anything is sent the archive's own listing is
+// read back and must be exactly these members, each a regular file with that mode and owner.
+data restricted_compile_archive_mode: NonEmptyStr = "0644"
+data restricted_compile_archive_permissions: String = "rw-r--r--"
+data restricted_compile_archive_owner_ids: String = "0/0"
+
+fn restricted_compile_archive_members(files: List<RestrictedCompileSourceFile>) -> List<String> {
+  concat(restricted_compile_source_paths(files: files), [restricted_compile_identity_member(), restricted_compile_path_member(), restricted_compile_tree_receipt_member()])
+}
+
+fn restricted_compile_member_list_text(members: List<String>) -> String {
+  concat(join(members, "\n"), "\n")
+}
+
+// The identity file: one NUL-terminated `NAME=value` assignment, which xargs -0 -I hands to env as one
+// word (gunbc.compute.restricted_compile_units restricted_compile_main_commands). The value is the build
+// slice manifest's SHA-256, which the seed's build script accepts as tree:sha256:<64 lowercase hex>.
+fn restricted_compile_identity_file_text(build_manifest_hex: NonEmptyStr) -> String {
+  join([restricted_compile_tree_identity_variable as String, "=tree:sha256:", build_manifest_hex as String, "\u{0}"], "")
+}
+
+// The path file: the one entry path, NUL-terminated, handed to the compile command as its last word.
+fn restricted_compile_path_file_text(entry: NonEmptyStr) -> String {
+  concat(entry as String, "\u{0}")
+}
+
+// The tree receipt: the release locus' own body (gunbc.cli_run_workspace_root_scaffold
+// release_locus_tree_receipt_body), naming the submitted commit and the build slice manifest's digest --
+// the revision and the bytes this tree was keyed on.
+fn restricted_compile_tree_receipt_text(commit_hex: NonEmptyStr, build_manifest_hex: NonEmptyStr) -> String {
+  release_locus_tree_receipt_body(revision_hex: commit_hex as String, installed_digest: concat("sha256:", build_manifest_hex as String))
+}
+
+type RestrictedCompileArchiveCheck
+  = RestrictedCompileArchiveMatches
+  | RestrictedCompileArchiveMismatch { reason: String }
+
+fn restricted_compile_member_line_admitted(m: TarVerboseMember, expected: String) -> Bool {
+  m.type_letter == "-"
+    && m.permissions == restricted_compile_archive_permissions
+    && m.owner_ids == restricted_compile_archive_owner_ids
+    && m.name == expected
+    && match m.link_target { Absent => true  Present { value: _ } => false }
+}
+
+// THE READBACK: the verbose listing's lines against the expected members, in order, one to one.
+fn restricted_compile_archive_check(listing: String, members: List<String>) -> RestrictedCompileArchiveCheck {
+  let lines = filter(split(s: listing, delimiter: "\n"), l => l != "")
+  if count(lines) != count(members) {
+    RestrictedCompileArchiveMismatch { reason: join(["the archive lists ", to_string(value: count(lines)), " members, expected ", to_string(value: count(members))], "") }
+  } else {
+    let read = map(lines, l => tar_verbose_member_of_line(line: l))
+    let pairs = zip_map(a: read, b: members, f: (r, e) => match r { Absent => false  Present { value: m } => restricted_compile_member_line_admitted(m: m, expected: e) })
+    if all(pairs, ok => ok) {
+      RestrictedCompileArchiveMatches
+    } else {
+      RestrictedCompileArchiveMismatch { reason: "an archive member is not the expected regular file with the fixed mode and owner" }
+    }
+  }
+}

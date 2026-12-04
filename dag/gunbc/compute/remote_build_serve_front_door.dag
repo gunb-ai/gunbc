@@ -11,7 +11,7 @@ import extdeps.shell
 import extdeps.gunbc
 import extdeps.transports.shell { ShellExited, ShellSpawnRefused }
 import product.host_identity { HostIdentity }
-import gunbc.compute.remote_build_hosts { remote_build_host_is_serving }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_restricted_compile }
 import gunbc.compute.remote_build_wire {
   RemoteBuildServeEnding, ServeReady, ServeRequestRefused, ServeHostCannotServe, ServeHostFull,
   ServeServed, ServeWorkEndedUnsuccessfully, ServeWorkInFlight,
@@ -22,6 +22,9 @@ import gunbc.compute.remote_build_wire {
   remote_build_retained_snapshot_namespace, remote_build_held_snapshot_lines, remote_build_request_payload_byte_limit,
   remote_build_raw_payload_capability, remote_build_request_envelope,
   RemoteBuildRawEnvelope, RemoteBuildEnvelopeRefused, remote_build_wall_of_arguments, remote_build_start_by,
+  RemoteBuildRawEnvelope, RemoteBuildEnvelopeRefused,
+  remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedShapeRefused,
+  HandOffToRequestEntry, HandOffToRestrictedCompileEntry,
 }
 import extdeps.git.bundle { git_for_each_ref_commit_tree_args }
 import extdeps.clock { clock_unix_millis_read, epoch_secs_of_millis, ClockUnixMillisObserved, ClockUnixMillisRefused }
@@ -118,10 +121,22 @@ type RemoteBuildFrontDoorTurn
   = FrontDoorAnswer { ending: RemoteBuildServeEnding, detail: String }
   | FrontDoorHandOffToChild { hand_off: RemoteBuildHandOff }
 
+// WHICH ROUTE THIS HOST SERVES, read by the CLI off the host's own row
+// (gunbc.compute.remote_build_hosts remote_build_host_is_restricted_compile) and passed in, so the pure
+// turn decides every arm of both routes without a host and a witness can supply either.
+type RemoteBuildDoorRoute
+  = DoorSharedServingRoute
+  | DoorRestrictedCompileRoute
+
+fn remote_build_door_route_of_host(host: String) -> RemoteBuildDoorRoute {
+  if remote_build_host_is_restricted_compile(host: host as HostIdentity) { DoorRestrictedCompileRoute } else { DoorSharedServingRoute }
+}
+
 // THE DECISION, PURE: the connection's own facts in, the door's turn out. Everything effectful is the
 // caller's, so the whole front door -- probe answers and hand-off alike -- is readable without a host.
 fn remote_build_serve_front_door_turn(
   host: String,
+  route: RemoteBuildDoorRoute,
   serve_binary: String,
   repo_root: String,
   leg_ceiling: String,
@@ -165,7 +180,19 @@ fn remote_build_serve_front_door_turn(
       }
       Present { value: raw } =>
         if remote_build_leg_is_probe(raw: raw) {
-          remote_build_serve_front_door_probe_answer(host: host, principal: principal, ask_held: ask_held)
+          match route {
+            DoorSharedServingRoute => remote_build_serve_front_door_probe_answer(host: host, principal: principal, ask_held: ask_held)
+            DoorRestrictedCompileRoute => remote_build_restricted_probe_answer(host: host, principal: principal)
+          }
+        } else if (match route { DoorRestrictedCompileRoute => true  DoorSharedServingRoute => false })
+            && (match remote_build_restricted_request_shape(command: raw) { RestrictedShapeRefused { reason: _ } => true  RestrictedCompileShape { commit_word: _, source_word: _, entry: _, byte_count: _ } => false }) {
+          // THE RESTRICTED SHAPE IS CHECKED BEFORE CAPACITY. A restricted compile host serves one request
+          // shape (gunbc.compute.remote_build_wire remote_build_restricted_request_shape); anything else is
+          // refused here, as the request's own fault, before the ledger is asked or a child is booted.
+          FrontDoorAnswer {
+            ending: ServeRequestRefused,
+            detail: concat("remote-build: this host serves only the restricted compile request: ", match remote_build_restricted_request_shape(command: raw) { RestrictedShapeRefused { reason } => reason  RestrictedCompileShape { commit_word: _, source_word: _, entry: _, byte_count: _ } => "" }),
+          }
         } else if remote_build_request_envelope(command: raw) == (RemoteBuildEnvelopeRefused) {
           // Words that do not even name the contract never reach the build binary. The client sends
           // the protocol word first (gunbc.compute.remote_build remote_build_request_words); anything
@@ -197,6 +224,7 @@ fn remote_build_serve_front_door_turn(
                 host: host,
                 leg_ceiling: leg_ceiling as NonEmptyStr,
                 accept_instant: accept_instant as NonEmptyStr,
+                target: match route { DoorSharedServingRoute => HandOffToRequestEntry  DoorRestrictedCompileRoute => HandOffToRestrictedCompileEntry },
               ),
             }
             DoorPoolFull { held, seats } => FrontDoorAnswer {
@@ -259,6 +287,23 @@ fn remote_build_serve_front_door_probe_answer(host: String, principal: RemoteBui
           detail: join(concat([concat("remote-build: the front door is ready on ", host), remote_build_raw_payload_capability()], remote_build_held_snapshot_lines(listing: listing)), "\n"),
         }
       }
+  }
+}
+
+// THE RESTRICTED ROUTE'S PROBE: the same account-half gate, and a ready answer that lists NO retained
+// snapshots. A restricted compile host imports every request into a fresh private repository and keeps
+// nothing between requests, so it has no snapshot to offer and the client sends the whole bundle every
+// time; it still advertises the raw byte envelope, the only one it accepts.
+fn remote_build_restricted_probe_answer(host: String, principal: RemoteBuildServePrincipal) -> RemoteBuildFrontDoorTurn {
+  match principal {
+    RemoteBuildServePrincipalRefused { reason } => FrontDoorAnswer {
+      ending: ServeHostCannotServe,
+      detail: concat("remote-build: the front door will not answer the probe: ", reason),
+    }
+    RemoteBuildServePrincipalAdmitted => FrontDoorAnswer {
+      ending: ServeReady,
+      detail: join([concat("remote-build: the front door is ready on ", host), remote_build_raw_payload_capability()], "\n"),
+    }
   }
 }
 
@@ -462,12 +507,13 @@ fn remote_build_serve_front_door_cli(host: String, serve_binary: String, repo_ro
       let command = shell.Env.Get(name: remote_build_ssh_command_variable).value
       match remote_build_serve_front_door_turn(
         host: host,
+        route: remote_build_door_route_of_host(host: host),
         serve_binary: serve_binary,
         repo_root: repo_root,
         leg_ceiling: leg_ceiling,
         accept_instant: accepted_at,
         raw_command: command,
-        principal: remote_build_serve_probe_principal(),
+        principal: remote_build_serve_probe_principal(host: host as HostIdentity),
         ask_admission: h => remote_build_serve_front_door_admission(host: h),
         ask_held: h => remote_build_serve_front_door_held(host: h, repo_root: repo_root),
       ) {

@@ -11,9 +11,9 @@ import extdeps.systemd {
   ActiveEnterTimestampMonotonic, ActiveState, MainPID,
   EnvironmentProperty, EnvironmentFilesProperty, PassEnvironmentProperty, AfterProperty, WantsProperty,
   InvocationIDProperty, FragmentPathProperty, DropInPathsProperty, JobProperty,
-  NoNewPrivilegesProperty, RestrictSUIDSGIDProperty, UMaskProperty, DelegateProperty, ReadOnlyPathsProperty, InaccessiblePathsProperty,
+  NoNewPrivilegesProperty, RestrictSUIDSGIDProperty, UMaskProperty, DelegateProperty, ReadOnlyPathsProperty, InaccessiblePathsProperty, PrivateNetworkProperty, DynamicUserProperty,
   RestartProperty, TimeoutStopSecProperty, TimeoutStartSecProperty, ExecConditionProperty,
-  SuccessActionProperty, FailureActionProperty,
+  SuccessActionProperty, FailureActionProperty, LimitFSIZEProperty,
   systemd_unit_property_wire, PartOf, Unit }
 
 data systemd_property_directive_overlap_scope: ConstructionMechanism = SingleAuthority
@@ -168,6 +168,8 @@ fn systemd_property_writability(property: SystemdUnitProperty) -> SystemdPropert
     BindPathsProperty => SettableDirective
     ReadOnlyPathsProperty => SettableDirective
     InaccessiblePathsProperty => SettableDirective
+    PrivateNetworkProperty => SettableDirective
+    DynamicUserProperty => SettableDirective
     RemainAfterExitProperty => SettableDirective
     RuntimeMaxSecProperty => SettableDirective
     CollectModeProperty => SettableDirective
@@ -190,6 +192,7 @@ fn systemd_property_writability(property: SystemdUnitProperty) -> SystemdPropert
     ExecConditionProperty => SettableDirective
     SuccessActionProperty => SettableDirective
     FailureActionProperty => SettableDirective
+    LimitFSIZEProperty => SettableDirective
   }
 }
 
@@ -227,11 +230,11 @@ data systemd_unit_property_members: List<SystemdUnitProperty> = [
   User, WorkingDirectoryProperty, RuntimeDirectoryProperty, Unit, NextElapseUSecMonotonic, AccuracyUSec, TimersMonotonic, ExecMainStartTimestampMonotonic, ExecMainExitTimestampMonotonic, NeedDaemonReload,
   IdProperty, KillModeProperty, ExitTypeProperty,
   StandardInputProperty, StandardOutputProperty, StandardErrorProperty, ProtectSystemProperty, ProtectHomeProperty,
-  PrivateTmpProperty, ReadWritePathsProperty, ReadOnlyPathsProperty, InaccessiblePathsProperty, BindPathsProperty, RemainAfterExitProperty, RuntimeMaxSecProperty, CollectModeProperty,
+  PrivateTmpProperty, ReadWritePathsProperty, ReadOnlyPathsProperty, InaccessiblePathsProperty, PrivateNetworkProperty, DynamicUserProperty, BindPathsProperty, RemainAfterExitProperty, RuntimeMaxSecProperty, CollectModeProperty,
   EnvironmentProperty, EnvironmentFilesProperty, PassEnvironmentProperty, AfterProperty, WantsProperty,
   InvocationIDProperty, FragmentPathProperty, DropInPathsProperty, JobProperty,
   NoNewPrivilegesProperty, RestrictSUIDSGIDProperty, UMaskProperty, DelegateProperty, RestartProperty, TimeoutStopSecProperty, TimeoutStartSecProperty, ExecConditionProperty,
-  SuccessActionProperty, FailureActionProperty,
+  SuccessActionProperty, FailureActionProperty, LimitFSIZEProperty,
 ]
 
 fn settable_property_wires() -> List<String> {

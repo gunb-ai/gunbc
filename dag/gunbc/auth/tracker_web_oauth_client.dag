@@ -32,10 +32,9 @@ import std.human_intervention { HumanIntervention, HumanInterventionIdentity, Fl
 import gunbc.auth.oidc_deployment_config {
   oidc_config_schema, oidc_config_env_var, oidc_session_lifetime, oidc_login_transaction_lifetime,
 }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_dashboard_lab_id, srv1_dashboard_live_id }
+import gunbc.roadmap.roadmap_dashboard_instance { srv1_dashboard_lab_id, srv1_dashboard_live_id, dashboard_instance_for_id, DashboardInstanceForId, DashboardInstanceIdUnknown }
 import gunbc.fleet.fleet_tailnet { fleet_tailnet_domain }
 import gunbc.hostname_allocation { fleet_machine_srv1, fleet_machine_srv2, allocated_canonical_hostname }
-import gunbc.host.host_layout { srv1_gunbc_oidc_config_root }
 import gunbc.fleet.fleet_intent { srv1_host, srv2_host }
 import extdeps.languages.json.emit {
   json_object, json_kv, json_string, json_int, json_array, serialize_json,
@@ -343,17 +342,15 @@ data tracker_web_test_oauth_client_secret_ref: SecretRef = secret_ref_pin_versio
 // Host path as already placed. Same as the Secret Manager id: an upstream spelling, not a Dev arm.
 data tracker_web_test_oauth_client_secret_host_path: NonEmptyStr = "/etc/gunbc-oidc/tracker-web-dev-client-secret" as NonEmptyStr
 
-// The composed OIDC serve CONFIG DOCUMENT is a deploy-placed member, not a credential: it is projected
-// from gunbc.host.host_layout srv1_gunbc_oidc_config_root (the one authority for the paths the deploy
-// writes) so its parent is world-traversable and the file world-readable for the host-arm observation
-// (the deploy reads it as the runner principal). It names its client secret by PATH; the secret itself
-// stays custody's in the operator-only /etc/gunbc-oidc. This is FORCED on the dev/test row too: the lab
-// instance (srv1_dashboard_lab_id, Test environment) is deployed through the same
-// gunbc.live_deploy.spec deployment_oidc_config_steps -> observe -> apply path, so leaving its document
-// in the operator dir would keep a deploy leg naming that directory and refuse observation exactly as
-// stage did. Only the document moves; the secret host paths above and below stay in custody's directory.
-data tracker_web_test_oidc_config_host_path: NonEmptyStr =
-  join([srv1_gunbc_oidc_config_root as String, "/tracker-web-dev.json"], "") as NonEmptyStr
+// THE COMPOSED OIDC SERVE CONFIG DOCUMENT IS A MEMBER OF THE INSTANCE IT CONFIGURES, so it lives under that
+// instance's own root (tracker_web_oidc_config_path below), never in a host-shared directory. It is a
+// world-readable NON-credential: the composed text names the client id, the instance's redirect URI, the
+// admitted audiences, the hosted domain, the lifetimes and the PATH of its client secret -- never the
+// secret bytes, which stay custody's in the operator-only directory named by the secret host paths. The
+// client row names only the document's FILE NAME; where it is placed is the instance's fact.
+// gunbc.design_ruling labs_derive_no_approval_from_risk_class_and_confined_reach_2026_12_03: a lab's
+// document written under a host-shared root was a host-wide leg of every lab deploy.
+data tracker_web_test_oidc_config_file_name: NonEmptyStr = "tracker-web-dev.json" as NonEmptyStr
 
 // Project 582015116396 (gunbai-secrets), version 1 enabled 2026-11-04T07:45:56Z (operator-confirmed).
 data tracker_web_stage_oauth_client_secret_ref: SecretRef = secret_ref_pin_version(
@@ -363,13 +360,17 @@ data tracker_web_stage_oauth_client_secret_ref: SecretRef = secret_ref_pin_versi
 
 data tracker_web_stage_oauth_client_secret_host_path: NonEmptyStr = "/etc/gunbc-oidc/tracker-web-stage-client-secret" as NonEmptyStr
 
-// The composed OIDC serve config document is a deploy-placed member projected from
-// gunbc.host.host_layout srv1_gunbc_oidc_config_root -- a world-readable NON-credential that names its
-// client secret by PATH; the secret itself stays custody's in the operator-only /etc/gunbc-oidc. See the
-// dev/test row above for why the document is placed on the deploy side (host-arm observation reads it as
-// the runner principal, so it cannot live in a 0700 directory another authority owns).
-data tracker_web_stage_oidc_config_host_path: NonEmptyStr =
-  join([srv1_gunbc_oidc_config_root as String, "/tracker-web-stage.json"], "") as NonEmptyStr
+data tracker_web_stage_oidc_config_file_name: NonEmptyStr = "tracker-web-stage.json" as NonEmptyStr
+
+// THE ONE PLACEMENT RULE: the instance root, its OIDC child directory, the environment's file name. The
+// directory is the instance's own (install -d shared, so the deploy's host-arm observation can read the
+// member as the runner principal), and with the production instance rooted at /opt/gunbc its path is
+// the one the production deploy already writes.
+data tracker_web_oidc_config_child_name: NonEmptyStr = "oidc" as NonEmptyStr
+
+fn tracker_web_oidc_config_path(instance_root: String, file_name: NonEmptyStr) -> NonEmptyStr {
+  join([instance_root, "/", tracker_web_oidc_config_child_name as String, "/", file_name as String], "") as NonEmptyStr
+}
 
 type TrackerWebConsoleReadbackRow {
   observed_redirect_uris: List<NonEmptyStr>
@@ -390,7 +391,7 @@ type TrackerWebEnvironmentClient {
   desired_revision: NonEmptyStr
   secret_ref: SecretRef
   secret_host_path: NonEmptyStr
-  config_host_path: NonEmptyStr
+  config_file_name: NonEmptyStr
   readback: TrackerWebConsoleReadbackRow?
 }
 
@@ -407,7 +408,7 @@ data tracker_web_test_environment_client: TrackerWebEnvironmentClient = TrackerW
   desired_revision: tracker_web_test_oauth_desired_revision,
   secret_ref: tracker_web_test_oauth_client_secret_ref,
   secret_host_path: tracker_web_test_oauth_client_secret_host_path,
-  config_host_path: tracker_web_test_oidc_config_host_path,
+  config_file_name: tracker_web_test_oidc_config_file_name,
   readback: Present { value: tracker_web_test_console_readback_row },
 }
 
@@ -445,7 +446,7 @@ data tracker_web_stage_environment_client: TrackerWebEnvironmentClient = Tracker
   desired_revision: tracker_web_stage_oauth_desired_revision,
   secret_ref: tracker_web_stage_oauth_client_secret_ref,
   secret_host_path: tracker_web_stage_oauth_client_secret_host_path,
-  config_host_path: tracker_web_stage_oidc_config_host_path,
+  config_file_name: tracker_web_stage_oidc_config_file_name,
   readback: Present { value: tracker_web_stage_console_readback_row },
 }
 
@@ -500,13 +501,18 @@ fn tracker_web_oidc_serve_placement(instance_id: NonEmptyStr) -> TrackerWebOidcS
           match row.redirect_uri {
             Absent => TrackerWebOidcPlacementMissingRealization { instance_id: instance_id, environment: row.environment }
             Present { value: uri } =>
-              TrackerWebOidcServeReady {
-                config: TrackerWebOidcServeConfig {
-                  config_path: client.config_host_path,
-                  redirect_uri: uri,
-                  secret_file: client.secret_host_path,
-                  binding: tracker_web_environment_client_binding(client: client),
-                }
+              match dashboard_instance_for_id(instance_id: instance_id as String) {
+                DashboardInstanceIdUnknown { instance_id: _ } =>
+                  TrackerWebOidcPlacementUnbound { instance_id: instance_id, reason: "no dashboard instance row names this instance, so its OIDC config document has no instance root to live under" as NonEmptyStr }
+                DashboardInstanceForId { instance: instance } =>
+                  TrackerWebOidcServeReady {
+                    config: TrackerWebOidcServeConfig {
+                      config_path: tracker_web_oidc_config_path(instance_root: instance.instance_root as String, file_name: client.config_file_name),
+                      redirect_uri: uri,
+                      secret_file: client.secret_host_path,
+                      binding: tracker_web_environment_client_binding(client: client),
+                    }
+                  }
               }
           }
       }
