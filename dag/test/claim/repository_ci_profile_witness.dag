@@ -1,41 +1,25 @@
 module test.claim.repository_ci_profile_witness
 
 import gunbc.heal_workflow { heal_workflow_yml_for, HealWorkflowGenerated, HealWorkflowGenerationRefused }
-import gunbc.heal_publication { heal_publication_candidate_directory_env }
-import gunbc.heal_publisher_workflow {
-  heal_publisher_workflow_yml_for, HealPublisherWorkflowGenerated, HealPublisherWorkflowGenerationRefused,
-  heal_publisher_candidate_directory, HealPublisherPolicy, heal_publisher_resolved_steps,
-  heal_publisher_download_step, heal_publisher_admit_step, heal_publisher_publish_step,
-}
 import v2.std.diagnostic { Accepted, Rejected, outcome_accepted }
 import gunbc.drift_watch_workflow { drift_watch_workflow_yml_for, DriftWatchWorkflowGenerated, DriftWatchWorkflowGenerationRefused }
 import gunbc.witness.compiler_gate_workflow { compiler_gate_yml_for }
 import gunbc.witness.witness_floor_workflow { WitnessFloorGenerated, WitnessFloorGenerationRefused }
 
 import std.types { Bool, List, NonEmptyStr, String }
-import std.measure { Minute, minute, second, second_count }
-import extdeps.cloud.gcp.iam { token_lifetime_wire, admit_token_lifetime }
+import std.measure { Minute, minute }
 import std.optional { Optional, Present, Absent }
 import std.algebra { list_head }
 import gunbc.ci.repository_ci_profile {
-  RepositoryCiProfile, RosterGate, ProjectionDrift, HealSeal,
-  HealPublisherPolicy, Own_checkout_under_witness_floor,
+  RepositoryCiProfile, RosterGate, ProjectionDrift, Own_checkout_under_witness_floor,
   DagInvocation, gunbc_repository_ci_profile, repository_ci_profile_refusal,
-  PublisherCompilerSource, profile_publisher_compiler_source,
   fleet_runner_group_target,
-  github_hosted_publisher_runner_target,
   profile_with_roster_runner, profile_with_heal_runner, profile_with_drift_runner,
-  profile_with_publisher_runner, profile_with_required_context,
+  profile_with_required_context,
 }
-import gunbc.auth.heal_publisher_federation {
-  public_heal_publisher_federation, heal_publisher_wif_provider_resource,
-  heal_publisher_exchange_audience, heal_publisher_assertion_audience, heal_publisher_cloud_token_lifetime,
-}
-import gunbc.action_use_admission { google_auth_action }
-import gunbc.heal_workflow { step_uses_action }
-import extdeps.github.actions { PermWrite, Step, RunStep, UsesStep, Job, RunnerSpec }
-import extdeps.languages.yaml.types { YamlKeyValue, YamlString }
-import gunbc.ci.ci_runner_target { CiRunnerTarget, FleetSelfHosted }
+import extdeps.github.actions { Job, RunnerSpec }
+import gunbc.ci.ci_runner_target { CiRunnerTarget, FleetSelfHosted, GithubHostedRunner }
+import extdeps.github.hosted_runners { github_hosted_ubuntu_2404_arm_public_catalog }
 import gunbc.runner.runner_group_restriction_ensure { restricted_runner_groups }
 
 // WHAT THESE CLAIMS HOLD.
@@ -56,12 +40,17 @@ import gunbc.runner.runner_group_restriction_ensure { restricted_runner_groups }
 // gunbc's repository and its private mirror are rendered by ONE set of emitters from TWO rows. The risk that
 // substitution creates is the obvious one: the profile row becomes a second description of the repository
 // that its emitters never consult, so it drifts and starts certifying a CI that does not exist. The answer is
-// not a witness holding two descriptions equal - the four workflow emitters read identity, runner, timeout,
+// not a witness holding two descriptions equal - the three workflow emitters read identity, runner, timeout,
 // cadence and source roots out of this row, and the committed bytes are compared with their emission by the
 // authority that owns generated artifacts (dag/gunbc/instruments/tier_o_drift_check.dag). So what is claimed
 // here is what no emitter can vouch for itself: that gunbc's own row is well formed, that the shapes a
 // repository may not declare are refused before a byte is emitted, and that a declared row becomes a step
 // rather than a comment.
+
+// A GitHub-hosted runner, for the controls that move a job off the fleet.
+fn hosted_runner_target() -> CiRunnerTarget {
+  GithubHostedRunner { row: github_hosted_ubuntu_2404_arm_public_catalog }
+}
 
 fn public_profile() -> RepositoryCiProfile {
   gunbc_repository_ci_profile()
@@ -69,9 +58,8 @@ fn public_profile() -> RepositoryCiProfile {
 
 
 // THE ROW IS CHECKED AGAINST THE RULES THAT DECIDE WHAT A REPOSITORY MAY DECLARE - never against a copy of
-// the strings the emitters print. The four workflow emitters read identity, runner, timeout and source roots
-// out of this row (gunbc.witness.compiler_gate_workflow, gunbc.heal_workflow,
-// gunbc.heal_publisher_workflow, gunbc.drift_watch_workflow), so a claim repeating those facts against an
+// the strings the emitters print. The three workflow emitters read identity, runner, timeout and source roots
+// out of this row (gunbc.witness.compiler_gate_workflow, gunbc.heal_workflow, gunbc.drift_watch_workflow), so a claim repeating those facts against an
 // emitter constant would be two descriptions held equal by a witness. What only the row can answer is what is
 // checked: that gunbc's own row is well formed, and that the lanes a repository cannot mix are refused.
 test fn the_public_row_is_well_formed_under_the_profile_rules() -> Bool {
@@ -91,23 +79,6 @@ test fn a_zero_timeout_gate_is_refused() -> Bool {
     Present { value: reason } => string_contains(s: reason as String, pattern: "timeout")
     Absent => false
   }
-}
-
-
-// BOTH HALVES OF THE HEAL TRANSACTION OR NEITHER. A seal with no publisher produces repair candidates
-// nobody can land; a publisher with no seal is a job whose every run must fail. Either shape looks like
-// a working workflow in the file list, which is why it is refused at emit time.
-test fn a_seal_without_a_publisher_is_refused_and_both_halves_are_accepted() -> Bool {
-  let only_seal = repository_ci_profile_refusal(profile: shape_profile(seal: true, publish: false))
-  let whole = repository_ci_profile_refusal(profile: shape_profile(seal: true, publish: true))
-  match only_seal {
-    Present { value: _ } => true
-    Absent => false
-  }
-    && match whole {
-         Absent => true
-         Present { value: reason } => false
-       }
 }
 
 
@@ -135,217 +106,9 @@ fn declared_group_name() -> NonEmptyStr {
 }
 
 
-// ── THE CANDIDATE'S IDENTITY IS ONE AUTHORITY ON BOTH SIDES OF THE HAND-OFF ────────────────────
-//
-// THE DRIFT JOB UPLOADS the artifact the publisher DOWNLOADS, and the two sides are emitted by two
-// different modules. While each carried its own row field they could disagree without any check noticing,
-// and a `download-artifact` whose pattern matches nothing is not an error: the publisher ran its phases over
-// an empty candidate directory and reported "no candidates" -- green, with nothing published. The field is
-// now DELETED from both rows and the name is one constant in gunbc.heal_publication_boundary that the seal
-// uploads under `name:` (actions/upload-artifact's selector) and the publisher downloads under `pattern:`
-// (actions/download-artifact's). The control reads both sides FROM THE CONSUMERS -- the download step's own
-// `with` entry and the emitted seal workflow -- so it is the rendering that is checked, not a helper.
-fn lookup_yaml_entry(entries: List<YamlKeyValue>, key: String) -> String {
-  fold(entries, init: "", f: fn(acc, entry) {
-    if entry.key == key {
-      match entry.value {
-        YamlString { value: text } => text
-        _ => acc
-      }
-    } else {
-      acc
-    }
-  })
-}
-
-fn step_with_entry(step: Step, key: String) -> String {
-  match step {
-    UsesStep { name: _, id: _, uses: _, with: rows, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
-      match rows {
-        Present { value: entries } => lookup_yaml_entry(entries: entries, key: key)
-        Absent => ""
-      }
-    _ => ""
-  }
-}
-
-fn step_env_entry(step: Step, key: String) -> String {
-  match step {
-    RunStep { name: _, id: _, run: _, shell: _, env: rows, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
-      match rows {
-        Present { value: entries } => lookup_yaml_entry(entries: entries, key: key)
-        Absent => ""
-      }
-    _ => ""
-  }
-}
-
-test fn the_own_checkout_publisher_phases_invoke_the_floor_binary_it_built() -> Bool {
-  let row = gunbc_repository_ci_profile()
-  match row.publisher {
-    Absent => false
-    Present { value: job } =>
-      let source = profile_publisher_compiler_source(profile: row)
-      let script = publisher_phase_scripts(profile: row, job: job, source: source)
-      string_contains(s: script, pattern: "target/release/gunbc")
-      // A row with no seed and no composed overlay reaches for exactly the checkout's own floor binary,
-      // built in-tree: the composed-root binary and its dag/ no longer exist to reach for.
-  }
-}
 
 
 
-// THE PHASE STEPS' SCRIPTS, joined into one text to read assertions out of. Built from the step builders the
-// emitter itself calls, under the source the row's CompilerSource selected -- which is the whole point of the
-// controls that read it: they ask WHICH COMPILER THE PHASES INVOKE, not merely which step names appeared.
-fn publisher_phase_scripts(profile: RepositoryCiProfile, job: HealPublisherPolicy, source: PublisherCompilerSource) -> String {
-  let admit = match heal_publisher_admit_step(profile: profile, job: job, source: source) {
-    Accepted { value: step, diagnostics: _ } => step_run_text(step: step)
-    Rejected { diagnostics: _ } => ""
-  }
-  let publish = match heal_publisher_publish_step(profile: profile, job: job, source: source) {
-    Accepted { value: step, diagnostics: _ } => step_run_text(step: step)
-    Rejected { diagnostics: _ } => ""
-  }
-  join([admit, "\n", publish], "\n")
-}
-
-
-// THE TEXT A RUN STEP RUNS.
-fn step_run_text(step: Step) -> String {
-  match step {
-    RunStep { name: _, id: _, run: text, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => text
-    _ => ""
-  }
-}
-
-
-// THE TWO PHASES' CANDIDATE-DIRECTORY VALUES, in one string. A step the emitter refuses yields "", which
-// cannot equal either expected spelling, so a refusal can only read as red -- there is no branch here where
-// "it did not render" and "it rendered correctly" agree.
-fn publisher_phase_candidate_directories(
-  profile: RepositoryCiProfile,
-  job: HealPublisherPolicy,
-  source: PublisherCompilerSource
-) -> String {
-  let admit = match heal_publisher_admit_step(profile: profile, job: job, source: source) {
-    Accepted { value: step, diagnostics: _ } => step_env_entry(step: step, key: heal_publication_candidate_directory_env as String)
-    Rejected { diagnostics: _ } => ""
-  }
-  let publish = match heal_publisher_publish_step(profile: profile, job: job, source: source) {
-    Accepted { value: step, diagnostics: _ } => step_env_entry(step: step, key: heal_publication_candidate_directory_env as String)
-    Rejected { diagnostics: _ } => ""
-  }
-  join([admit, "|", publish], "")
-}
-
-
-// ── THE CANDIDATE DIRECTORY STAYS WORKSPACE-RELATIVE ─────────────────────────────────────────
-//
-// `HEAL_CANDIDATE_DIRECTORY` is read by the download step and the `hashFiles` gate at the job workspace,
-// where an absolute value makes `hashFiles` match nothing and quietly retires the gate. The only publisher
-// route left (gunbc's own checkout under the floor build) never leaves the workspace, so both phases and the
-// download step's `path:` carry the one relative spelling; the control asks the EMITTED STEPS.
-test fn the_candidate_directory_is_anchored_only_where_a_phase_leaves_the_workspace() -> Bool {
-  let relative = heal_publisher_candidate_directory
-  let own_row = gunbc_repository_ci_profile()
-  match own_row.publisher {
-    Absent => false
-    Present { value: own_job } =>
-      let own_source = profile_publisher_compiler_source(profile: own_row)
-      publisher_phase_candidate_directories(
-        profile: own_row,
-        job: own_job,
-        source: own_source
-      ) == join([relative, "|", relative], "")
-        && step_with_entry(step: heal_publisher_download_step(), key: "path") == relative
-  }
-}
-
-// ── THE PUBLISHER HOLDS ITS CREDENTIALS INSIDE THE PROCESS THAT SPENDS THEM ───────────────
-//
-// Run 41951465805 is the specimen. The publisher job federated through an action step, which exported a
-// 300 s access token into the publication step's environment; the seed then paid 273.6 s of front-end and
-// a 71 s fetch before its first credential call at 02:14:54.435Z -- 456 s after the mint, so Secret
-// Manager answered 401 UNAUTHENTICATED / ACCESS_TOKEN_EXPIRED. Masking in the log made the token
-// invisible, not absent: a value in a step's environment is in every child process the step spawns.
-//
-// The fix is ORDER, and order is exactly what a text claim cannot prove -- so these arms ask the narrower
-// question they CAN answer, and the executing route is the publisher job itself, which no lane under
-// .github/workflows runs on demand. What is executed here is the SHAPE: the credential must not be
-// reachable from the step at all, so the only place left to mint it is inside the subject.
-//
-// The claim goes RED in the two ways that matter: someone re-adds an exported credential row, or someone
-// puts the federation back into an action step -- which is also what puts the mint back upstream of the
-// front-end, restoring the race this exists to close.
-test fn the_publish_phase_holds_no_credential_of_any_kind() -> Bool {
-  let row = gunbc_repository_ci_profile()
-  match row.publisher {
-    Absent => false
-    Present { value: job } =>
-      let source = profile_publisher_compiler_source(profile: row)
-      match heal_publisher_publish_step(profile: row, job: job, source: source) {
-        Accepted { value: step, diagnostics: _ } =>
-          // The job token stays: it answers the openness check, which is a job-token call and is not
-          // time-limited in the way the two minted credentials are. The runner supplies the OIDC
-          // request pair itself when the job carries id-token permission, so an env row for it would
-          // be a second, workflow-rendered spelling of something the runner already owns.
-          step_env_entry(step: step, key: "WIF_ACCESS_TOKEN") == ""
-            && step_env_entry(step: step, key: "GOOGLE_ACCESS_TOKEN") == ""
-            && step_env_entry(step: step, key: "GITHUB_ACCESS_TOKEN") == ""
-            && step_env_entry(step: step, key: "ACTIONS_ID_TOKEN_REQUEST_TOKEN") == ""
-            && step_env_entry(step: step, key: "GITHUB_TOKEN") != ""
-        Rejected { diagnostics: _ } => false
-      }
-  }
-}
-
-test fn no_publisher_step_delegates_federation_to_an_action() -> Bool {
-  let row = gunbc_repository_ci_profile()
-  match row.publisher {
-    Absent => false
-    Present { value: job } =>
-      let source = profile_publisher_compiler_source(profile: row)
-      match heal_publisher_resolved_steps(profile: row, job: job, source: source) {
-        Accepted { value: steps, diagnostics: _ } =>
-          !any(steps, b => step_uses_action(step: b.step, action: google_auth_action))
-        Rejected { diagnostics: _ } => false
-      }
-  }
-}
-
-// THE TWO AUDIENCE SPELLINGS AND THE LIFETIME, PINNED TO THE CONTRACT THEY COME FROM. The provider resource
-// is one authority fact (heal_publisher_wif_provider_resource); the PREFIXES are not ours to invent -- they
-// are what google-github-actions/auth 7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 sends (src/main.ts:80-81 for
-// the assertion audience, src/client/workload_identity_federation.ts:60 for the exchange audience). The
-// 300 s is the operator's ruling, not a preference: an earlier proposal to widen it to 900 s was rejected,
-// so widening it here must be as loud as removing it.
-test fn the_federation_audiences_are_two_spellings_of_one_resource_and_the_lifetime_stays_ruled() -> Bool {
-  let resource = heal_publisher_wif_provider_resource()
-  // Asked of the API model's one checked constructor rather than of a Bool beside it: this claim pins what
-  // the publisher's lifetime does against `extdeps.cloud.gcp.iam::admit_token_lifetime`, which is the
-  // admission the production path actually passes through
-  // (`gunbc.design_argument::single_authority`).
-  let ruled_lifetime_admitted = match admit_token_lifetime(s: heal_publisher_cloud_token_lifetime) {
-    Present { value: _ } => true
-    Absent => false
-  }
-  // The discriminating half. A lifetime just past the ORDINARY hour must be refused: the ceiling that
-  // accepts it exists in this model (default_token_lifetime.extended_maximum, the CONDITIONAL twelve-hour
-  // ceiling reachable only under default_token_lifetime.extended_maximum_condition),
-  // so a constructor named for the maximum that checked that instead would admit this value -- and the
-  // publisher, whose service account that constraint is not known to name, would be promised a credential
-  // Google refuses to issue.
-  let one_second_past_the_ordinary_maximum_refused = match admit_token_lifetime(s: second(count: 3601)) {
-    Absent => true
-    Present { value: _ } => false
-  }
-  heal_publisher_exchange_audience() as String == join(["//iam.googleapis.com/", resource], "")
-    && heal_publisher_assertion_audience() as String == join(["https://iam.googleapis.com/", resource], "")
-    && second_count(s: heal_publisher_cloud_token_lifetime) == 300
-    && token_lifetime_wire(s: heal_publisher_cloud_token_lifetime) == "300s"
-    && ruled_lifetime_admitted && one_second_past_the_ordinary_maximum_refused
-}
 
 
 fn with_roster_timeout(limit: Minute) -> RepositoryCiProfile {
@@ -365,26 +128,21 @@ fn with_roster_timeout(limit: Minute) -> RepositoryCiProfile {
       source_roots: base.roster.source_roots
     },
     source: base.source,
-    drift: base.drift,
-    publisher: base.publisher
+    drift: base.drift
   }
 }
 
 
 // A NEUTRAL WELL-FORMED PROFILE. These fixtures are deliberately not gunbc's real row (public_profile):
 // they carry a fabricated repository name and entry paths so the public corpus does not acquire a second
-// account of any repository, and the claims below are about the SHAPE a profile must have - a drift row that
-// pairs a seal with a publisher, a roster gate pinned to a runner group. They carry no seed, overlay, cadence
+// account of any repository, and the claims below are about the SHAPE a profile must have - a roster gate
+// pinned to a runner group. They carry no seed, overlay, cadence
 // or memory budget: those belonged to the private mirror's composed route, which is gone.
-fn shape_profile(seal: Bool, publish: Bool) -> RepositoryCiProfile {
-  shape_profile_on_group_named(group: FleetSelfHosted, seal: seal, publish: publish)
-}
-
 fn shape_profile_on_group(group: NonEmptyStr) -> RepositoryCiProfile {
-  shape_profile_on_group_named(group: fleet_runner_group_target(group: group), seal: true, publish: true)
+  shape_profile_on_group_named(group: fleet_runner_group_target(group: group))
 }
 
-fn shape_profile_on_group_named(group: CiRunnerTarget, seal: Bool, publish: Bool) -> RepositoryCiProfile {
+fn shape_profile_on_group_named(group: CiRunnerTarget) -> RepositoryCiProfile {
   RepositoryCiProfile {
     repository: "example-org/example-mirror",
     default_branch: "main",
@@ -416,58 +174,16 @@ fn shape_profile_on_group_named(group: CiRunnerTarget, seal: Bool, publish: Bool
         // (gunbc's own drift watch is the opposite shape: it exists to poll, and its emitter refuses a
         // row with no cadence.)
         cron: Absent,
-        check: outcome_accepted(value: DagInvocation { entry: "dag/claim/projections.dag", function: "projection_check" }),
-        seal: if seal {
-          Present {
-            value: HealSeal {
-              invocation: DagInvocation { entry: "dag/claim/heal.dag", function: "heal_seal" },
-              seal_step_id: "heal_seal",
-              seal_step_name: "Seal a repair candidate",
-              upload_step_name: "Upload the repair candidate",
-              head_tree_dir_name: "example-mirror-head",
-              head_link_name: "head_repo",
-              compose_dir_name: "example-mirror-heal-compose",
-              banner: "the candidate is sealed here and published by another job"
-            }
-          }
-        } else {
-          Absent
-        }
+        check: outcome_accepted(value: DagInvocation { entry: "dag/claim/projections.dag", function: "projection_check" })
       }
-    },
-    publisher: if publish {
-      Present {
-        value: HealPublisherPolicy {
-          workflow_file: "heal-publish.yml",
-          workflow_name: "heal-publish",
-          job_id: "publish",
-          job_display_name: "publish",
-          runner: github_hosted_publisher_runner_target(),
-          timeout: minute(45),
-          trigger_workflow: "projection-drift",
-          admit_invocation: outcome_accepted(value: DagInvocation { entry: "dag/claim/heal.dag", function: "heal_admit" }),
-          publish_invocation: outcome_accepted(value: DagInvocation { entry: "dag/claim/heal.dag", function: "heal_publish" }),
-          // The fixture borrows the public federation rather than inventing a provider path: the claim is
-          // about the SHAPE the emitter accepts, and a made-up provider string here would be a fact the
-          // witness does not own.
-          federation: public_heal_publisher_federation(),
-          pull_requests: PermWrite
-          // NO BUILD-ROUTE FIELD: the publisher builds what the profile's `source` says the rows are judged
-          // by. The pairing that used to need a predicate -- a publisher building its own checkout while the
-          // row composes an overlay, running a compiler that was never built inside the composition the
-          // candidate was sealed from -- is not a value of CompilerSource.
-        }
-      }
-    } else {
-      Absent
     }
   }
 }
 
 
-// EVERY GUNBC EMITTER ADMITS THE ROW BEFORE IT RENDERS (review 89604). The four emitters that read
+// EVERY GUNBC EMITTER ADMITS THE ROW BEFORE IT RENDERS (review 89604). The emitters that read
 // gunbc's own row used to call no admission at all: a row pinning a job to a runner group no census
-// declared, declaring a heal with no publisher, or carrying a duration that is not positive still produced
+// declared, or carrying a duration that is not positive still produced
 // committed YAML. Each emitter now admits first, and each pair below is a discriminator: the same emitter
 // function refuses the row it does not admit and composes for gunbc's own.
 // THE REQUIRED JOB'S IDENTITY IS THE ADMITTED ROW'S, NOT A GLOBAL ROW'S.
@@ -484,7 +200,7 @@ test fn renamed_required_job_on_a_hosted_runner_is_refused_by_the_fleet_conjunct
   let hosted_row = profile_with_required_context(
     profile: profile_with_roster_runner(
       profile: gunbc_repository_ci_profile(),
-      runner: github_hosted_publisher_runner_target()
+      runner: hosted_runner_target()
     ),
     name: "renamed-required-context-under-test"
   )
@@ -504,9 +220,8 @@ test fn renamed_required_job_on_a_hosted_runner_is_refused_by_the_fleet_conjunct
   }
 }
 
-test fn the_four_gunbc_emitters_admit_the_row_before_rendering() -> Bool {
+test fn the_three_gunbc_emitters_admit_the_row_before_rendering() -> Bool {
   heal_emitter_admits() &&
-    publisher_emitter_admits() &&
     drift_emitter_admits() &&
     gate_emitter_admits()
 }
@@ -529,12 +244,8 @@ fn drift_row_on_undeclared_group() -> RepositoryCiProfile {
   profile_with_drift_runner(profile: gunbc_repository_ci_profile(), runner: undeclared_group_runner())
 }
 
-fn publisher_row_on_undeclared_group() -> RepositoryCiProfile {
-  profile_with_publisher_runner(profile: gunbc_repository_ci_profile(), runner: undeclared_group_runner())
-}
 
-
-// THE SHAPE ALL FOUR CONTROLS SHARE: the row is refused BY THE PROFILE CHECK for the group reason, the
+// THE SHAPE ALL THREE CONTROLS SHARE: the row is refused BY THE PROFILE CHECK for the group reason, the
 // emitter refuses too and reports the check's own words (not its own paraphrase, not a different
 // conjunct), and gunbc's untouched row still composes through the same emitter.
 // THE PHRASE EVERY GROUP-DECLARATION REFUSAL MUST CARRY: the profile refusal and every emitter's refusal
@@ -574,25 +285,6 @@ fn heal_emitter_admits() -> Bool {
           }
         )
         HealWorkflowGenerated { content: _ } => false
-      }
-  }
-}
-
-fn publisher_emitter_admits() -> Bool {
-  match gunbc_repository_ci_profile().publisher {
-    Absent => false
-    Present { value: _ } =>
-      match heal_publisher_workflow_yml_for(profile: publisher_row_on_undeclared_group()) {
-        HealPublisherWorkflowGenerationRefused { reason: r } => emitter_refuses_where_the_row_is_refused(
-          row: publisher_row_on_undeclared_group(),
-          emitter_refused: true,
-          emitter_reason: r,
-          emitter_composes_for_gunbc_row: match heal_publisher_workflow_yml_for(profile: gunbc_repository_ci_profile()) {
-            HealPublisherWorkflowGenerationRefused { reason: _ } => false
-            HealPublisherWorkflowGenerated { content: _ } => true
-          }
-        )
-        HealPublisherWorkflowGenerated { content: _ } => false
       }
   }
 }

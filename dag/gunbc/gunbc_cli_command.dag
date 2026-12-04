@@ -79,6 +79,12 @@ fn gunbc_stage0_command(operation: String, operands: List<String>) -> ArgvComman
   argv_command(program: gunbc_program(), arguments: append(["stage0", operation], items: operands))
 }
 
+// THE WRITE FORM OF A STAGE0 OPERATION: `--wet` precedes the operation, so it is the verb's option and
+// never read as one of the operation's paths. Only emit-partition-crates admits it.
+fn gunbc_stage0_wet_command(operation: String) -> ArgvCommand {
+  argv_command(program: gunbc_program(), arguments: ["stage0", "--wet", operation])
+}
+
 fn gunbc_test_command(label: String) -> ArgvCommand {
   argv_command(
     program: gunbc_program(),
@@ -89,16 +95,21 @@ fn gunbc_test_command(label: String) -> ArgvCommand {
 // THE `gunbc run` ARGV REALIZATION over the repository's two source roots: one entry and the
 // functions to run, never a claim run. The shape is gunbc.cli_invoke's; this only binds it to the
 // release binary, as gunbc_test_command does for `test`.
-fn gunbc_run_command(entry: String, functions: List<String>) -> ArgvCommand {
+// Admitted named arguments ride along; a run with none is gunbc_run_command.
+fn gunbc_run_command_with_arguments(entry: String, functions: List<String>, arguments: List<NamedArgument>) -> ArgvCommand {
   argv_command(
     program: gunbc_program(),
     arguments: invocation_words_bare(words: gunbc_run_invocation_words_with_functions(
       source_roots: ["dag", "src/v2"],
       entry: entry,
       functions: functions,
-      arguments: [],
+      arguments: arguments,
     )),
   )
+}
+
+fn gunbc_run_command(entry: String, functions: List<String>) -> ArgvCommand {
+  gunbc_run_command_with_arguments(entry: entry, functions: functions, arguments: [])
 }
 
 // THE ADMISSION RULE LIFTED TO ITS POPULATION. The least general statement of named-argument

@@ -1006,27 +1006,24 @@ pub fn resolve_entry_graph(
     resolve_entry_with_index(&index, entry_file)
 }
 
-// Process-level (per-thread) resolve store — the S1a increment of the resolver
-// graph-major design (resolver-graph-major-design (plan doc deleted 2026-08-28)). Within one
-// process the source tree is a fixed snapshot, so a resolved entry graph is a
-// pure fact of (source_roots, entry) — the same purity assumption the walk memo
-// (M1) and typed_module_cache already ship on. Routing every fixed-entry
-// consumer (floor runner context, diff observer, output policy, group syntax,
-// the executor's plan entry) through this store makes "resolve the same declared
-// machinery twice in one process" unwritable on these paths, with failure
-// semantics unchanged: a miss resolves exactly as before, including the typed
-// error path. Thread-local by design: resolved graphs are Rc-based (not Send);
-// shard threads keep their own store rather than smuggling Rc across threads.
+type EntryGraph = (
+    Rc<v1_compiler_compile::ResolvedGraph>,
+    Rc<HashMap<String, Rc<NewlineIndex>>>,
+);
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum FixedEntryResolver {
+    SharedPool,
+    RequiredLaneDemand,
+}
+
+// A process observes a fixed source snapshot. Each thread keeps its own Rc graphs.
+// The resolver belongs in the key because its diagnostics and required-lane coverage
+// are part of the observation. Only successful graphs are cached.
 thread_local! {
     #[allow(clippy::type_complexity)]
-    pub(crate) static PROCESS_RESOLVE_STORE: RefCell<
-        HashMap<
-            (String, String),
-            (
-                Rc<v1_compiler_compile::ResolvedGraph>,
-                Rc<HashMap<String, Rc<NewlineIndex>>>,
-            ),
-        >,
+    pub(super) static PROCESS_RESOLVE_STORE: RefCell<
+        HashMap<(FixedEntryResolver, Vec<String>, String), EntryGraph>,
     > = RefCell::new(HashMap::new());
 
     // The thread's ONE shared resolve index (union-resolve S1,
@@ -1465,21 +1462,32 @@ pub fn resolve_entry_graph_shared(
     ),
     String,
 > {
-    let key = (source_roots.join("\u{1f}"), entry_file.to_string());
-    let hit = PROCESS_RESOLVE_STORE.with(|s| s.borrow().get(&key).cloned());
-    if let Some(found) = hit {
-        return Ok(found);
+    FixedEntryResolver::SharedPool.resolve(source_roots, entry_file)
+}
+
+impl FixedEntryResolver {
+    pub(super) fn resolve(
+        self,
+        source_roots: &[String],
+        entry_file: &str,
+    ) -> Result<EntryGraph, String> {
+        let key = (self, source_roots.to_vec(), entry_file.to_owned());
+        if let Some(hit) = PROCESS_RESOLVE_STORE.with(|store| store.borrow().get(&key).cloned()) {
+            return Ok(hit);
+        }
+        let graph = match self {
+            Self::SharedPool => {
+                let index = process_shared_index_or_refuse(source_roots);
+                resolve_entry_with_index(&index, entry_file)?
+            }
+            Self::RequiredLaneDemand => {
+                let entry = demand_acquire::resolve_required_lane_entry(source_roots, entry_file)?;
+                (entry.graph, entry.source_indices)
+            }
+        };
+        PROCESS_RESOLVE_STORE.with(|store| store.borrow_mut().insert(key, graph.clone()));
+        Ok(graph)
     }
-    // Resolve through the thread's shared index instead of a fresh per-call module index.
-    // resolve_entry_with_index is proven behaviorally identical to the cold resolve_entry_graph
-    // by resolve_typed_cache_equivalence_test (cached == cold across every resolve order); the
-    // win is that the union of all fixed-entry closures now typechecks once per node.
-    let index = process_shared_index_or_refuse(source_roots);
-    let resolved = resolve_entry_with_index(&index, entry_file)?;
-    PROCESS_RESOLVE_STORE.with(|s| {
-        s.borrow_mut().insert(key, resolved.clone());
-    });
-    Ok(resolved)
 }
 
 /// Empty caches over an already-indexed `source_files` map. Recorded as

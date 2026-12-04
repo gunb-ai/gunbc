@@ -199,6 +199,17 @@ fn content_hash_from_structural_digest(digest: String) -> ContentHash? {
   }
 }
 
+// ATOM_IDENTITY_HASH — bindable .dag authority for the compiled-in host primitive
+// v1_rt::atom_identity_hash (operator-approved scaffold, escalation msg_dec3810c 2026-12-04). The body
+// is the HostRealizedSeam dead self-call (utf8_encode_bytes precedent, dag/std/bytes.dag:91): every
+// real call routes through the std.primitive_projection primitive_atom_identity_hash HostRealizedSeam
+// row to the existing host bridge (dag/extdeps/languages/rust/emit.dag:380), so the self-call is never
+// executed -- the same shape as the sibling host seam sha256_hex_of_text in this module. Dissolution
+// trigger gunbc#11637 (modeled fnv1a64 kernel at Width64).
+fn atom_identity_hash(value: NonEmptyStr) -> Fnv1a64StructuralDigestHex {
+  atom_identity_hash(value: value)
+}
+
 fn content_hash_atom(value: NonEmptyStr) -> Fnv1a64Structural {
   structural_content_hash(digest: atom_identity_hash(value))
 }

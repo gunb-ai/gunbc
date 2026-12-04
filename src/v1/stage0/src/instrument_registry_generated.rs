@@ -82,13 +82,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "regen-round-cost".to_string(),
-            },
-            TargetProducer::RegenRoundCost,
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
                 target: "credential-acquisition-systemd-rows".to_string(),
             },
             TargetProducer::CliWireProgram {

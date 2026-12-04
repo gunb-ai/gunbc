@@ -8184,91 +8184,6 @@ mod closure_edge_demand_tests {
         admit_pool_bare_references(&index).expect("the response block is not a bare reference");
     }
 
-    /// THE ROW SHAPE IS COST, NOT ANSWER. One corpus carrying an import chain AND an import-less
-    /// bare-name consumer; both whole-pool demands are built over the same admission, and the regen
-    /// route's own reverse walk runs over each row set. The direct relation reaches exactly the same
-    /// dependents. This is the landed gate for handing the regen scope round
-    /// `whole_pool_generator_edge_index`; the corpus-scale gate is the production differential named
-    /// on that function (nine edited sets, identical members, 2,065,084 composed rows against 61,044
-    /// direct ones (run 43817027204) on a drain-shaped pool).
-    #[test]
-    fn generator_rows_answer_the_same_reverse_closure_as_the_composition() {
-        let fixture = Fixture::new(&[
-            (
-                "entry.dag",
-                "module frontier_entry\nimport frontier.definer { leaf }\nfn main() -> Int { leaf() }\n",
-            ),
-            (
-                "definer.dag",
-                "module frontier.definer\nimport frontier.helpers { helper }\nfn leaf() -> Int { helper() }\n",
-            ),
-            (
-                "helpers.dag",
-                "module frontier.helpers\nfn helper() -> Int { 1 }\n",
-            ),
-            (
-                "bare.dag",
-                "module frontier.bare\nfn user() -> Int { helper() }\n",
-            ),
-        ]);
-        let index = fixture.index();
-        let composed = whole_pool_closure_edge_index(&index).expect("composed whole-pool rows");
-        let direct = whole_pool_generator_edge_index(&index).expect("generator whole-pool rows");
-        let module_of = |path: &str| {
-            index.source_files.iter().find_map(|(module, source)| {
-                (workspace_relative_repo_path(&source.path) == path).then(|| module.clone())
-            })
-        };
-        let rows = |edges: &BothClosureEdgeIndex| -> Vec<(Rc<str>, Rc<str>)> {
-            let mut rows = Vec::new();
-            for table in [&edges.ref_out, &edges.bare_out] {
-                for (from, paths) in table {
-                    let Some(from) = module_of(from) else {
-                        continue;
-                    };
-                    for path in paths.iter() {
-                        let Some(to) = module_of(path) else {
-                            continue;
-                        };
-                        rows.push((Rc::from(from.as_str()), Rc::from(to.as_str())));
-                    }
-                }
-            }
-            rows.sort();
-            rows.dedup();
-            rows
-        };
-        let composed_rows = rows(&composed);
-        let direct_rows = rows(&direct);
-        assert!(
-            !composed_rows.is_empty() && !direct_rows.is_empty(),
-            "both demands must spell rows: composed {composed_rows:?} direct {direct_rows:?}"
-        );
-        assert_ne!(
-            composed_rows, direct_rows,
-            "the two demands must genuinely differ in shape"
-        );
-        let edited = ["frontier.helpers".to_string()];
-        let composed_reached =
-            required_regen_host::regen_reverse_closure_host(&edited, &composed_rows);
-        let direct_reached = required_regen_host::regen_reverse_closure_host(&edited, &direct_rows);
-        assert_eq!(
-            composed_reached, direct_reached,
-            "the row shape must not change who regens"
-        );
-        assert_eq!(
-            composed_reached.iter().cloned().collect::<Vec<_>>(),
-            [
-                "frontier.bare".to_string(),
-                "frontier.definer".to_string(),
-                "frontier.helpers".to_string(),
-                "frontier_entry".to_string(),
-            ],
-            "the helper itself plus its dependents: two through import chains, one through a bare name \
-             in a file that declares no imports at all"
-        );
-    }
-
     /// NO SCOPED SUCCESS CERTIFIES ANOTHER SUBJECT. On ONE index, in both orders: a clean entry is
     /// admitted; an entry that reaches the ambiguous file -- through a BARE provider, not an
     /// import -- refuses before evaluation; the whole-pool demand refuses. A clean entry's earlier
@@ -9469,116 +9384,6 @@ mod closure_edge_demand_tests {
                 providers(&index, source, true),
                 "{}",
                 source.path
-            );
-        }
-    }
-
-    #[test]
-    fn regen_reverse_walk_requests_unvisited_modules_by_execution() {
-        let fixture = Fixture::new(&[
-            ("dag/entry.dag", "module entry\nfn main() -> Int { 1 }\n"),
-            ("dag/provider.dag", "module chain.provider\nfn value() -> Int { 1 }\n"),
-            ("dag/consumer.dag", "module chain.consumer\nimport chain.provider { value }\nfn read() -> Int { value() }\n"),
-        ]);
-        for root in regen_source_roots().all() {
-            std::fs::create_dir_all(fixture.0.join(root.repo_relative_path())).unwrap();
-        }
-        let (edges, modules) = required_regen_host::regen_module_edges(&fixture.0).unwrap();
-        assert!(modules.contains(&"entry".to_string()));
-        assert!(edges.contains(&(Rc::from("chain.consumer"), Rc::from("chain.provider"))));
-        let reached = required_regen_host::regen_reverse_closure_host(
-            &["chain.provider".to_string()],
-            &edges,
-        );
-        assert!(reached.contains(&"chain.consumer".to_string()));
-        assert!(!reached.contains(&"entry".to_string()));
-    }
-
-    /// THE GATE ON THE ROW REPRESENTATION: the emitted pairs are the DIRECT rows of the relation the
-    /// affected set walks -- pair for pair, in the order the set form produced -- AND one module name
-    /// is one allocation across the whole edge list rather than one spelling per edge. Both halves are
-    /// required: sharing that changes the pairs, or pairs preserved by re-spelling, is the mode
-    /// recorded in gunbc.recurring_failure_mode.an_edge_index_spells_each_endpoint_once_per_occurrence.
-    /// The closure-expanded pair this test used to require (`chain.first` to `chain.provider`) is now
-    /// asserted ABSENT: the reverse walk takes that reach, and `generator_rows_answer_the_same_reverse_closure_as_the_composition` is what proves the walk
-    /// still lands on the same modules.
-    #[test]
-    fn regen_edge_endpoints_are_shared_and_pair_for_pair_unchanged() {
-        let fixture = Fixture::new(&[
-            ("dag/entry.dag", "module entry\nfn main() -> Int { 1 }\n"),
-            ("dag/provider.dag", "module chain.provider\nfn value() -> Int { 1 }\n"),
-            (
-                "dag/mid.dag",
-                "module chain.mid\nimport chain.provider { value }\nfn read() -> Int { value() }\n",
-            ),
-            (
-                "dag/first.dag",
-                "module chain.first\nimport chain.mid { read }\nfn use_first() -> Int { read() }\n",
-            ),
-            (
-                "dag/second.dag",
-                "module chain.second\nimport chain.mid { read }\nfn use_second() -> Int { read() }\n",
-            ),
-            (
-                "dag/alpha.dag",
-                "module chain.alpha\nimport chain.provider { value }\nfn use_alpha() -> Int { value() }\n",
-            ),
-            (
-                "dag/beta.dag",
-                "module chain.beta\nimport chain.provider { value }\nfn use_beta() -> Int { value() }\n",
-            ),
-        ]);
-        for root in regen_source_roots().all() {
-            std::fs::create_dir_all(fixture.0.join(root.repo_relative_path())).unwrap();
-        }
-        let (edges, _modules) = required_regen_host::regen_module_edges(&fixture.0).unwrap();
-        let spelled: BTreeSet<(String, String)> = edges
-            .iter()
-            .map(|(from, to)| (from.to_string(), to.to_string()))
-            .collect();
-        for expected in [
-            ("chain.mid".to_string(), "chain.provider".to_string()),
-            ("chain.alpha".to_string(), "chain.provider".to_string()),
-            ("chain.beta".to_string(), "chain.provider".to_string()),
-            ("chain.first".to_string(), "chain.mid".to_string()),
-            ("chain.second".to_string(), "chain.mid".to_string()),
-        ] {
-            assert!(spelled.contains(&expected), "edge {expected:?} is missing");
-        }
-        for composed_only in [
-            ("chain.first".to_string(), "chain.provider".to_string()),
-            ("chain.second".to_string(), "chain.provider".to_string()),
-        ] {
-            assert!(
-                !spelled.contains(&composed_only),
-                "{composed_only:?} is a closure row: the walk reaches it, so spelling it per file \
-                 buys rows and no reach"
-            );
-        }
-        assert_eq!(
-            spelled.len(),
-            edges.len(),
-            "the rank-deduplicated list must carry each pair once"
-        );
-        assert!(
-            edges.windows(2).all(|pair| {
-                (pair[0].0.as_ref(), pair[0].1.as_ref()) <= (pair[1].0.as_ref(), pair[1].1.as_ref())
-            }),
-            "the emitted order must be the lexicographic (from, to) order the set form produced"
-        );
-        let pulled: Vec<&Rc<str>> = edges
-            .iter()
-            .filter(|(_, to)| &**to == "chain.provider")
-            .map(|(_, to)| to)
-            .collect();
-        assert!(
-            pulled.len() >= 3,
-            "the fixture must produce several occurrences of one endpoint"
-        );
-        for endpoint in pulled.iter().skip(1) {
-            assert!(
-                Rc::ptr_eq(pulled[0], endpoint),
-                "an endpoint was spelled again instead of cloning the roster's one allocation"
             );
         }
     }
@@ -13596,14 +13401,9 @@ fn closure_name_census(
     Ok(census)
 }
 
-/// The SAME-TREE bare census for one source root: the full census (bare +
-/// qualified + services) over the root's WHOLE-TREE COMPILE CLOSURE — every pool
-/// module under the root plus the pool modules import-reached from them. This is
-/// gate parity by construction: it is exactly the module set the root's whole-tree
-/// gate compile holds in its closure census, so a bare name a module resolves
-/// under the gate resolves identically here (e.g. a dag witness's bare
-/// `LiveTreeDisposition`, declared only in `std.live_tree` but import-reached
-/// from the dag tree). Built lazily, cached per root.
+/// Bare, qualified and service names from the pool modules under this root and their
+/// transitive imports, cached per root. Whole-root compilation also follows qualified
+/// and bare references when it computes the primary subject closure.
 fn tree_bare_census_for_root(
     index: &MultiEntryIndex,
     root: &str,
@@ -23775,68 +23575,43 @@ mod witness_layer_roots_compile_clean_tests {
     #[test]
     #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn push_payload_resolves_through_the_public_route_to_a_direct_comparison() {
+        with_floor_push_event(|before| {
+            let comparison = super::floor_diff_comparison_readout()
+                .expect("a real push payload must resolve to a comparison");
+            assert_eq!(
+                comparison,
+                FreezeBaselineComparison::Direct {
+                    base: before.to_owned(),
+                    head: "HEAD".to_owned(),
+                    kind: "PushBeforeBaseline".to_owned(),
+                }
+            );
+
+            let _same_commit = EnvGuard::set("GITHUB_SHA", before);
+            let refusal = super::floor_diff_comparison_readout()
+                .expect_err("a push with identical endpoints must refuse");
+            assert!(refusal.contains("self-compare refused"), "{refusal}");
+        });
+    }
+
+    fn with_floor_push_event(f: impl FnOnce(&str)) {
         with_env_test_lock(|| {
             with_workspace_cwd(|| {
-                let ws = workspace_root();
-                let before = String::from_utf8_lossy(
-                    &std::process::Command::new("git")
-                        .args(["rev-parse", "HEAD^{commit}"])
-                        .current_dir(&ws)
-                        .output()
-                        .expect("git rev-parse")
-                        .stdout,
-                )
-                .trim()
-                .to_string();
-                let head_sha = String::from_utf8_lossy(
-                    &std::process::Command::new("git")
-                        .args(["rev-parse", "HEAD^{commit}"])
-                        .current_dir(&ws)
-                        .output()
-                        .expect("git rev-parse")
-                        .stdout,
-                )
-                .trim()
-                .to_string();
-
-                let payload = std::env::temp_dir().join(format!(
-                    "gunbc-push-payload-{}-{}.json",
-                    std::process::id(),
-                    std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .expect("clock")
-                        .as_nanos()
-                ));
-                std::fs::write(&payload, format!("{{\"before\": \"{before}\"}}\n"))
-                    .expect("write push payload");
-
-                // The two competing baseline sources must be absent, or this control would silently
-                // measure the OperatorOverride / ExactReplay arm instead of the payload route.
+                let path =
+                    workspace_root().join("dag/test/fixture/github_push_event/main_push.json");
+                let payload: serde_json::Value =
+                    serde_json::from_slice(&std::fs::read(&path).expect("read push fixture"))
+                        .expect("parse push fixture");
+                let before = payload["before"].as_str().expect("push fixture before SHA");
+                let after = payload["after"].as_str().expect("push fixture after SHA");
+                assert_ne!(before, after);
                 let _base = EnvGuard::remove("GUNBC_CI_DIFF_BASE");
                 let _window = EnvGuard::remove("GUNBC_DIFF_WINDOW_PATH");
                 let _head_override = EnvGuard::remove("GUNBC_CI_DIFF_HEAD");
                 let _event = EnvGuard::set("GITHUB_EVENT_NAME", "push");
-                let _path = EnvGuard::set("GITHUB_EVENT_PATH", &payload.to_string_lossy());
-                let _sha = EnvGuard::set("GITHUB_SHA", &head_sha);
-
-                let comparison = crate::cli_run::floor_diff_comparison_readout()
-                    .expect("a real push payload must resolve to a comparison");
-                std::fs::remove_file(&payload).ok();
-
-                match comparison {
-                    crate::cli_run::FreezeBaselineComparison::Direct { base, head, kind } => {
-                        assert_eq!(base, before, "the exact payload before SHA is the base");
-                        assert_eq!(head, "HEAD", "the selected head comes from the diff policy");
-                        assert_eq!(
-                            kind, "PushBeforeBaseline",
-                            "the payload route must select the PushBefore arm"
-                        );
-                    }
-                    other => panic!(
-                        "a push payload must resolve to a DIRECT (two-dot) comparison; \
-                         merge-base on a push is the reintroduction fail-open: {other:?}"
-                    ),
-                }
+                let _path = EnvGuard::set("GITHUB_EVENT_PATH", &path.to_string_lossy());
+                let _sha = EnvGuard::set("GITHUB_SHA", after);
+                f(before);
             });
         });
     }
@@ -23896,24 +23671,17 @@ mod witness_layer_roots_compile_clean_tests {
     #[test]
     #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn diff_baseline_readout_answers_or_refuses_but_never_fabricates() {
-        with_env_test_lock(|| {
-            with_workspace_cwd(|| {
-                let _ovr = EnvGuard::remove("GUNBC_CI_DIFF_BASE");
-                let _event = EnvGuard::set("GITHUB_EVENT_NAME", "push");
-                let (base, event) = super::floor_diff_baseline_readout()
-                    .expect("a push event resolves to a baseline");
-                assert!(!base.is_empty(), "the answering arm must name a base ref");
-                assert_eq!(event, "push");
+        with_floor_push_event(|before| {
+            let (base, event) =
+                super::floor_diff_baseline_readout().expect("a push event resolves to a baseline");
+            assert_eq!(base, before);
+            assert_eq!(event, "push");
 
-                let _pr = EnvGuard::set("GITHUB_EVENT_NAME", "pull_request");
-                let _no_base = EnvGuard::remove("GITHUB_BASE_REF");
-                let refusal = super::floor_diff_baseline_readout()
-                    .expect_err("a pull_request with no base ref must refuse, not fabricate");
-                assert!(
-                    refusal.contains("GITHUB_BASE_REF"),
-                    "the refusal must carry the modeled reason, got: {refusal}"
-                );
-            });
+            let _pr = EnvGuard::set("GITHUB_EVENT_NAME", "pull_request");
+            let _no_base = EnvGuard::remove("GITHUB_BASE_REF");
+            let refusal = super::floor_diff_baseline_readout()
+                .expect_err("a pull_request with no base ref must refuse");
+            assert!(refusal.contains("GITHUB_BASE_REF"), "{refusal}");
         });
     }
 
@@ -25546,6 +25314,20 @@ mod process_resolve_store_tests {
             "second resolve must be the stored graph (Rc identity), not a recompute"
         );
         assert!(Rc::ptr_eq(&i1, &i2), "source indices must be stored too");
+
+        let demand = FixedEntryResolver::RequiredLaneDemand;
+        let (d1, di1) = demand.resolve(&roots, &entry).expect("demand resolve");
+        assert!(
+            !Rc::ptr_eq(&g1, &d1),
+            "each resolver must produce its own graph"
+        );
+        let (d2, di2) = demand
+            .resolve(&roots, &entry)
+            .expect("second demand resolve");
+        assert!(Rc::ptr_eq(&d1, &d2) && Rc::ptr_eq(&di1, &di2));
+        let (pool, _) =
+            resolve_entry_graph_shared(&roots, &entry).expect("pool graph still cached");
+        assert!(Rc::ptr_eq(&g1, &pool));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -28850,84 +28632,8 @@ pub(crate) fn evaluation_budget_consequence_falsifier_passed(
     )
 }
 
-pub fn run_required_regen(
-    candidate_dir_rel: &str,
-    receipt_rel: &str,
-) -> Result<required_regen_host::RequiredRegenOutcome, String> {
-    required_regen_host::run_required_regen(candidate_dir_rel, receipt_rel)
-}
-
-/// The required regeneration producer narrowed by the affected-set authority. This is the same
-/// producer as `run_required_regen`; only its admitted comparison population differs.
-pub fn run_required_regen_scoped(
-    candidate_dir_rel: &str,
-    receipt_rel: &str,
-    source_roots: &[String],
-) -> Result<required_regen_host::RequiredRegenOutcome, String> {
-    let workspace = workspace_root();
-    let scope = required_regen_host::regen_emission_scope_for_diff(&workspace, source_roots)?;
-    required_regen_host::run_required_regen_scoped(candidate_dir_rel, receipt_rel, &scope)
-}
-
-/// A generation of a scoped round: the scope is the one the orchestrator's child computed and wrote
-/// (`required_regen_host::carried_emission_scope`), never recomputed in this process.
-pub fn run_required_regen_carried_scope(
-    candidate_dir_rel: &str,
-    receipt_rel: &str,
-) -> Result<required_regen_host::RequiredRegenOutcome, String> {
-    let workspace = workspace_root();
-    let scope = required_regen_host::carried_emission_scope(&workspace)?;
-    required_regen_host::run_required_regen_scoped(candidate_dir_rel, receipt_rel, &scope)
-}
-
-/// The emitted `dag-artifact.json`'s own two-run identity control and its positive control --
-/// see `required_regen_host::run_dag_artifact_identity`. Re-exported here rather than reached
-/// directly so every required phase addresses its producer through one surface, the way the
-/// regen and generated-artifact paths do.
-pub use required_regen_host::{
-    run_dag_artifact_identity, DagArtifactIdentityOutcome, DAG_ARTIFACT_IDENTITY_PERTURBED_ROOT,
-    DAG_ARTIFACT_IDENTITY_SUBJECT_ROOT,
-};
-
-pub use required_regen_host::RegenAffectedSetOutcome;
-pub use required_regen_host::RegenRoundCostOutcome;
-pub use required_regen_host::{
-    run_checkpoint_subject, run_emission_scope_answer, run_partition_move_explanation,
-    CheckpointSubjectReceipt, PartitionMoveExplanationReceipt,
-};
-
-/// The affected-set bound of the floor's diff range — see
-/// `required_regen_host::run_regen_affected_set` and `gunbc.regen_affected_set`.
-pub fn run_regen_affected_set(source_roots: &[String]) -> Result<RegenAffectedSetOutcome, String> {
-    required_regen_host::run_regen_affected_set(source_roots)
-}
-
-pub use required_regen_host::run_regen_one_mirror_emit_probe;
-
-/// One priced regen round — see `required_regen_host::run_regen_round_cost`.
-pub fn run_regen_round_cost(
-    candidate_dir_rel: &str,
-    receipt_rel: &str,
-    source_roots: &[String],
-    affected_scope: bool,
-    base_mirror: bool,
-) -> Result<RegenRoundCostOutcome, String> {
-    let outcome = required_regen_host::run_regen_round_cost(
-        candidate_dir_rel,
-        receipt_rel,
-        source_roots,
-        affected_scope,
-        base_mirror,
-    )?;
-    entry_resolve::shared_index_residency_control()
-        .map_err(|e| format!("regen-round-cost refused: {e}"))?;
-    Ok(outcome)
-}
-
-/// The emitted generated surface, keyed by basename, off the SAME `measure_generated_surface`
-/// producer the regen path uses -- so the bytes a behavioural receipt compiles are the bytes
-/// regen compared. A second emit here would be a second producer of the candidate itself.
-pub use required_regen_host::emitted_generated_sources;
+/// The seed's emission entry and normalizer for the `.dag` fixed-point check (`gunbc.heal_check`).
+pub use required_regen_host::{run_emit_generated, run_normalize_rust};
 
 /// The derived stage0 partition's crate boundary files, produced from the authority.
 ///
