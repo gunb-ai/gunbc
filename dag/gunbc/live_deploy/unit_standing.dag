@@ -164,10 +164,17 @@ fn service_directive_exec_start(directives: List<SystemdServiceDirective>) -> St
       ServiceResourceControl { directive: _ } => none
       TimeoutStopSec { duration: _ } => none
       ServiceUMask { mask: _ } => none
+      ServiceExecSetting { setting: _ } => none
       // A capability directive constrains what the process MAY do; it carries no ExecStart, user or
       // working-directory fact, so it is a no-op for this extraction -- like the neighbouring knobs.
       ServiceCapabilityBoundingSet { capabilities: _ } => none
       ServiceAmbientCapabilities { capabilities: _ } => none
+      // The mount-namespace directives shape what the process sees; they carry no ExecStart, user or
+      // working-directory fact.
+      TemporaryFileSystem { mount_point: _, read_only: _ } => none
+      BindPaths { source: _ } => none
+      BindReadOnlyPaths { source: _ } => none
+      PrivateTmp { private: _ } => none
     }
   })
 }
@@ -207,6 +214,8 @@ type RequiredDirectiveRead =
     CommandRead { path: String }
   | WorkingDirectoryRead { path: String }
   | RequiredFileRead { path: String }
+  // A bind mount's SOURCE (BindPaths= / BindReadOnlyPaths=): a directory the unit cannot start without.
+  | BindSourceRead { path: String }
   | UnparsableCommand { command: NonEmptyStr }
 
 fn service_directive_required_reads(directives: List<SystemdServiceDirective>) -> List<RequiredDirectiveRead> {
@@ -242,8 +251,15 @@ fn service_directive_required_reads(directives: List<SystemdServiceDirective>) -
     ServiceResourceControl { directive: _ } => acc
     TimeoutStopSec { duration: _ } => acc
     ServiceUMask { mask: _ } => acc
+    ServiceExecSetting { setting: _ } => acc
     ServiceCapabilityBoundingSet { capabilities: _ } => acc
     ServiceAmbientCapabilities { capabilities: _ } => acc
+    // A bind source must exist for the unit to start (systemd.exec(5) BindPaths=/BindReadOnlyPaths=: a
+    // missing source fails the start), so it is a read of record; a tmpfs mount point and PrivateTmp read nothing.
+    TemporaryFileSystem { mount_point: _, read_only: _ } => acc
+    BindPaths { source: s } => list_push(xs: acc, item: BindSourceRead { path: s as String })
+    BindReadOnlyPaths { source: s } => list_push(xs: acc, item: BindSourceRead { path: s as String })
+    PrivateTmp { private: _ } => acc
   })
 }
 
@@ -275,6 +291,7 @@ fn service_directive_required_reads_of_unit_file(file: SystemdUnitFile) -> List<
     TimerUnitFile { unit: _, timer: _, install: _ } => []
     SliceUnitFile { unit: _, slice: _, install: _ } => []
     PathUnitFile { unit: _, path: _, install: _ } => []
+    SocketUnitFile { unit: _, socket: _, install: _ } => []
   }
 }
 
@@ -328,10 +345,17 @@ fn service_directive_user(directives: List<SystemdServiceDirective>) -> String? 
       ServiceResourceControl { directive: _ } => none
       TimeoutStopSec { duration: _ } => none
       ServiceUMask { mask: _ } => none
+      ServiceExecSetting { setting: _ } => none
       // A capability directive constrains what the process MAY do; it carries no ExecStart, user or
       // working-directory fact, so it is a no-op for this extraction -- like the neighbouring knobs.
       ServiceCapabilityBoundingSet { capabilities: _ } => none
       ServiceAmbientCapabilities { capabilities: _ } => none
+      // The mount-namespace directives shape what the process sees; they carry no ExecStart, user or
+      // working-directory fact.
+      TemporaryFileSystem { mount_point: _, read_only: _ } => none
+      BindPaths { source: _ } => none
+      BindReadOnlyPaths { source: _ } => none
+      PrivateTmp { private: _ } => none
     }
   })
 }
@@ -371,10 +395,17 @@ fn service_directive_working_directory(directives: List<SystemdServiceDirective>
       ServiceResourceControl { directive: _ } => none
       TimeoutStopSec { duration: _ } => none
       ServiceUMask { mask: _ } => none
+      ServiceExecSetting { setting: _ } => none
       // A capability directive constrains what the process MAY do; it carries no ExecStart, user or
       // working-directory fact, so it is a no-op for this extraction -- like the neighbouring knobs.
       ServiceCapabilityBoundingSet { capabilities: _ } => none
       ServiceAmbientCapabilities { capabilities: _ } => none
+      // The mount-namespace directives shape what the process sees; they carry no ExecStart, user or
+      // working-directory fact.
+      TemporaryFileSystem { mount_point: _, read_only: _ } => none
+      BindPaths { source: _ } => none
+      BindReadOnlyPaths { source: _ } => none
+      PrivateTmp { private: _ } => none
     }
   })
 }
@@ -398,6 +429,7 @@ fn service_unit_expectation_of(file: SystemdUnitFile) -> ServiceUnitExpectationD
     TimerUnitFile { unit: _, timer: _, install: _ } => ServiceExpectationUnderivable { detail: "expected a service unit file, got a timer" }
     SliceUnitFile { unit: _, slice: _, install: _ } => ServiceExpectationUnderivable { detail: "expected a service unit file, got a slice" }
     PathUnitFile { unit: _, path: _, install: _ } => ServiceExpectationUnderivable { detail: "expected a service unit file, got a path unit" }
+    SocketUnitFile { unit: _, socket: _, install: _ } => ServiceExpectationUnderivable { detail: "expected a service unit file, got a socket unit" }
   }
 }
 
@@ -578,6 +610,7 @@ fn path_unit_target_of(file: SystemdUnitFile) -> String? {
     ServiceUnitFile { unit: _, service: _, install: _ } => none
     TimerUnitFile { unit: _, timer: _, install: _ } => none
     SliceUnitFile { unit: _, slice: _, install: _ } => none
+    SocketUnitFile { unit: _, socket: _, install: _ } => none
   }
 }
 

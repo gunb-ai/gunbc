@@ -53,6 +53,14 @@ fn dpkg_query_status_argv(package: NonEmptyStr) -> List<String> {
   [dpkg_query_program as String, "-s", package as String]
 }
 
+// EVERY INSTALLED PACKAGE AND ITS VERSION, one "name=version" line each, in dpkg's own order
+// (dpkg-query(1), --show with --showformat; the ${Package} and ${Version} fields). The arguments only,
+// with no program: a caller that runs it with no shell between (an exec, not an SSH word list) is the one
+// the measured refusal above does not reach, because no far side re-parses the format word.
+fn dpkg_query_show_all_versions_args() -> List<String> {
+  ["--show", join(["--showformat=", "$", "{", "Package", "}=", "$", "{", "Version", "}", "\n"], "")]
+}
+
 // THE QUERY'S WHOLE OUTCOME DECIDES, AND ONLY A UNIQUELY DECODED ANSWER MAY AUTHORIZE A MUTATION
 // (side-chat review 5334435195 of gunbc#12500). dpkg-query -s exits 0 with the package's record, or
 // exits 1 naming a package it has no information about. The record carries exactly one Status line of

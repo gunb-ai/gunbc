@@ -1,0 +1,259 @@
+module test.claim.live_deploy.publication_access_rows_witness
+
+// THE PUBLICATION HELPER'S ACCESS, AS ROWS: the confined view its unit renders, the named read grants on the
+// object and ref stores and the door's connect grant, and where the apply plans place them. Every claim here is
+// pure; the grant leg's real execution is test.claim.live_deploy.publication_access_grant_wet_witness.
+
+import std.logic { Bool }
+import std.types { String, NonEmptyStr, FilePath, List, Int }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import extdeps.exec.command { argv_words }
+import extdeps.access.posix { PosixUser, PermissionBits, LoginShellUnobserved }
+import extdeps.access.posix_acl {
+  PosixAclUserGrant, posix_acl_user_grant_holds_in_text, posix_acl_user_grant_entry_text, setfacl_modify_user_grant_command,
+}
+import extdeps.systemd.unit_file { systemd_unit_file_lines }
+import gunbc.owned_directory {
+  DirectoryAclGrant, DirectoryAclGranted, DirectoryAclUnresolved, directory_acl_grant_for, directory_acl_grant_set_words,
+  directory_acl_grant_readback_refusal,
+}
+import gunbc.host.host_layout { publication_spool_root }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_publication_user_on, fleet_posix_srv1_publication_user, fleet_posix_publication_principal_label }
+import gunbc.roadmap.roadmap_dashboard_instance {
+  HostDashboardInstance, srv1_lab_dashboard_instance,
+  dashboard_git_worker_objects_child, dashboard_git_worker_refs_child, dashboard_git_worker_logs_child,
+  dashboard_git_worker_subtree_acl_grants, dashboard_git_worker_publication_reader, dashboard_git_worker_subtree_path, dashboard_instance_worker_git_subtree_migration,
+}
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_shared_group_name }
+import gunbc.fabric.fabric_storage_placement { fabric_storage_door_directory_path, fabric_storage_door_connect_grants }
+import gunbc.live_deploy.spec { DeploymentSpec, HoldsProdRoleSingletons, HoldsNoRoleSingleton }
+import gunbc.live_deploy.desired { deployment_spec_srv1, selected_deployment_spec, srv1_lab_desired_deployment }
+import gunbc.live_deploy.emit { live_deploy_publication_service_unit_file }
+import gunbc.live_deploy.serve_binary { fixed_serve_binary_path }
+import std.filesystem { path_parent_directory }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import gunbc.live_deploy.apply_legs {
+  DeployApplyPlan, ApplyPlanReady, ApplyPlanRefused, DeployApplyLeg, ApplyLegAclGrant, ApplyLegEnsureDirectory,
+  deploy_apply_leg_step, deploy_apply_git_worker_subtree_plan, deploy_apply_directories_plan, deploy_apply_host_cli_requirements,
+}
+import extdeps.tools { apt_package_of }
+import gunbc.owned_directory { owned_directory_path, directory_acl_grant_path }
+import test.claim.live_deploy.deploy_release_fixture { deploy_witness_full_install_plan }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// ── The confined view ──────────────────────────────────────────────────────────────────────
+
+fn helper_lines(spec: DeploymentSpec) -> List<String> {
+  systemd_unit_file_lines(file: live_deploy_publication_service_unit_file(spec: spec))
+}
+
+fn has_line(lines: List<String>, line: String) -> Bool { any(lines, l => l == line) }
+
+fn confined(spec: DeploymentSpec) -> Bool {
+  let svc = spec.service
+  let lines = helper_lines(spec: spec)
+  has_line(lines: lines, line: join(["TemporaryFileSystem=", svc.instance_root as String, ":ro"], ""))
+    && has_line(lines: lines, line: join(["BindReadOnlyPaths=", svc.repo_root as String], ""))
+    && has_line(lines: lines, line: join(["BindReadOnlyPaths=", path_parent_directory(path: fixed_serve_binary_path(binary: svc.serve_binary)) as String], ""))
+    && has_line(lines: lines, line: join(["BindPaths=", publication_spool_root(instance_root: svc.instance_root as String) as String], ""))
+    && has_line(lines: lines, line: "PrivateTmp=yes")
+    && count(filter(lines, l => starts_with(s: l, prefix: "BindPaths="))) == 1
+}
+
+fn binds_door(spec: DeploymentSpec) -> Bool {
+  match spec.role_singletons {
+    HoldsProdRoleSingletons { holder } =>
+      has_line(lines: helper_lines(spec: spec), line: join(["BindReadOnlyPaths=", fabric_storage_door_directory_path(instance: holder.instance) as String], ""))
+    HoldsNoRoleSingleton => false
+  }
+}
+
+// Every instance's helper -- the placed one and the lab -- renders the tmpfs over its root, the read-only source
+// and binary, the one writable spool and a private /tmp. The placed instance's door lives under its own root, so
+// its helper binds the door's directory back read-only; the lab's door lies outside the lab's root and is not
+// bound. RED if any directive is dropped, if a second writable bind appears, or if the door bind moves.
+test fn every_publication_helper_unit_renders_its_confined_view() -> Bool {
+  let live = deployment_spec_srv1()
+  let lab = selected_deployment_spec(row: srv1_lab_desired_deployment())
+  confined(spec: live) && confined(spec: lab)
+    && binds_door(spec: live)
+    && match lab.role_singletons { HoldsNoRoleSingleton => true  HoldsProdRoleSingletons { holder: _ } => false }
+    && !any(helper_lines(spec: lab), l => string_contains(s: l, pattern: "fabric-storage-door"))
+}
+
+// ── The grant rows ───────────────────────────────────────────────────────────────────────────
+
+fn read_execute() -> PermissionBits { PermissionBits { read: true, write: false, execute: true } }
+
+fn granted_to(g: DirectoryAclGrant, path: String, uid: Int) -> Bool {
+  match g {
+    DirectoryAclGranted { path: p, grant } =>
+      (p as String) == path && grant.user.uid == uid && grant.perms.read && !grant.perms.write && grant.perms.execute
+    DirectoryAclUnresolved { path: _, reason: _ } => false
+  }
+}
+
+// The object and ref store tops carry exactly one read grant to the publication principal each, and logs/ none;
+// the dedicated-worker migration ends with exactly those two setfacl commands, after every mode. RED if a grant is
+// dropped, widened to logs/, or set before a mode the migration later rewrites.
+test fn the_object_and_ref_store_tops_carry_one_read_grant_each() -> Bool {
+  let lab = srv1_lab_dashboard_instance()
+  let uid = fleet_posix_srv1_publication_user.uid
+  let objects = dashboard_git_worker_subtree_acl_grants(instance: lab, child: dashboard_git_worker_objects_child, reader: dashboard_git_worker_publication_reader(instance: lab))
+  let refs = dashboard_git_worker_subtree_acl_grants(instance: lab, child: dashboard_git_worker_refs_child, reader: dashboard_git_worker_publication_reader(instance: lab))
+  let logs = dashboard_git_worker_subtree_acl_grants(instance: lab, child: dashboard_git_worker_logs_child, reader: dashboard_git_worker_publication_reader(instance: lab))
+  let migration = dashboard_instance_worker_git_subtree_migration(instance: lab, group: fleet_posix_worker_shared_group_name, reader: dashboard_git_worker_publication_reader(instance: lab))
+  let words = map(migration, c => argv_words(command: c))
+  let setfacls = filter(words, ws => any(ws, w => string_contains(s: w, pattern: "setfacl")))
+  let n = count(words)
+  count(objects) == 1 && count(refs) == 1 && count(logs) == 0
+    && all(objects, g => granted_to(g: g, path: dashboard_git_worker_subtree_path(instance: lab, child: dashboard_git_worker_objects_child), uid: uid))
+    && all(refs, g => granted_to(g: g, path: dashboard_git_worker_subtree_path(instance: lab, child: dashboard_git_worker_refs_child), uid: uid))
+    && count(setfacls) == 2
+    && n >= 2
+    && any(list_at_or_empty(xs: words, i: n - 2), w => string_contains(s: w, pattern: "setfacl"))
+    && any(list_at_or_empty(xs: words, i: n - 1), w => string_contains(s: w, pattern: "setfacl"))
+    && any(list_at_or_empty(xs: words, i: n - 1), w => w == posix_acl_user_grant_entry_text(grant: PosixAclUserGrant { user: fleet_posix_srv1_publication_user, perms: read_execute() }))
+}
+
+fn list_at_or_empty(xs: List<List<String>>, i: Int) -> List<String> {
+  if i < 0 { [] } else {
+    match xs.skip(n: i) {
+      Cons { head: h, tail: _ } => h
+      Empty => []
+    }
+  }
+}
+
+// A host with no reading of the principal yields an unresolved grant: no set command, and a readback refusal that
+// names the host whatever the listing says. The host with a reading resolves. RED if an unread host is granted.
+test fn a_host_without_a_reading_of_the_principal_refuses_the_grant() -> Bool {
+  let unread = directory_acl_grant_for(path: "/tmp/x" as NonEmptyStr, user: fleet_posix_publication_user_on(host: "srv-unread" as NonEmptyStr), perms: read_execute(), principal: fleet_posix_publication_principal_label, host: "srv-unread" as NonEmptyStr)
+  let read = directory_acl_grant_for(path: "/tmp/x" as NonEmptyStr, user: fleet_posix_publication_user_on(host: "srv1" as NonEmptyStr), perms: read_execute(), principal: fleet_posix_publication_principal_label, host: "srv1" as NonEmptyStr)
+  count(directory_acl_grant_set_words(g: unread)) == 0
+    && match directory_acl_grant_readback_refusal(g: unread, receipt: "user:4242:r-x\nmask::r-x\n") { Present { value: why } => string_contains(s: why as String, pattern: "srv-unread")  Absent => false }
+    && count(directory_acl_grant_set_words(g: read)) > 0
+}
+
+// The door's connect grant is traverse alone, on the door's directory, to the publication principal.
+test fn the_door_connect_grant_is_traverse_only() -> Bool {
+  let lab = srv1_lab_dashboard_instance()
+  let grants = fabric_storage_door_connect_grants(instance: lab)
+  count(grants) == 1
+    && all(grants, g => match g {
+      DirectoryAclGranted { path: p, grant } =>
+        (p as String) == (fabric_storage_door_directory_path(instance: lab) as String)
+          && !grant.perms.read && !grant.perms.write && grant.perms.execute
+          && (grant.user.name as String) == (fleet_posix_publication_principal_label as String)
+      DirectoryAclUnresolved { path: _, reason: _ } => false
+    })
+}
+
+// ── The readback judges a numeric listing ──────────────────────────────────────────────────
+
+fn sample_grant(uid: Int) -> PosixAclUserGrant {
+  PosixAclUserGrant { user: PosixUser { name: "sample" as NonEmptyStr, uid: uid, gid: uid, shell: LoginShellUnobserved }, perms: read_execute() }
+}
+
+// A listing holds the grant only with one entry for the declared ID at exactly the declared permissions and a mask
+// that admits them. RED if the mask is ignored, if a wider or narrower entry passes, or if another ID passes.
+test fn a_listing_holds_the_grant_only_at_its_id_perms_and_mask() -> Bool {
+  let g = sample_grant(uid: 4242)
+  posix_acl_user_grant_holds_in_text(text: "user::rwx\nuser:4242:r-x\ngroup::rwx\nmask::rwx\nother::---\n", grant: g)
+    && !posix_acl_user_grant_holds_in_text(text: "user::rwx\nuser:4242:r-x\ngroup::rwx\nmask::r--\nother::---\n", grant: g)
+    && !posix_acl_user_grant_holds_in_text(text: "user::rwx\nuser:4242:rwx\ngroup::rwx\nmask::rwx\nother::---\n", grant: g)
+    && !posix_acl_user_grant_holds_in_text(text: "user::rwx\nuser:4242:r--\ngroup::rwx\nmask::rwx\nother::---\n", grant: g)
+    && !posix_acl_user_grant_holds_in_text(text: "user::rwx\nuser:4243:r-x\ngroup::rwx\nmask::rwx\nother::---\n", grant: g)
+    && !posix_acl_user_grant_holds_in_text(text: "user::rwx\ngroup::rwx\nother::---\n", grant: g)
+    && !posix_acl_user_grant_holds_in_text(text: "user::rwx\nuser:4242:r-x\nuser:4242:r-x\ngroup::rwx\nmask::rwx\nother::---\n", grant: g)
+    && !posix_acl_user_grant_holds_in_text(text: "", grant: g)
+}
+
+// ── The grants in the apply plans ──────────────────────────────────────────────────────────
+
+fn plan_legs(p: DeployApplyPlan) -> List<DeployApplyLeg> {
+  match p {
+    ApplyPlanReady { legs } => legs
+    ApplyPlanRefused { step: _, reason: _ } => []
+  }
+}
+
+fn index_of_step(legs: List<DeployApplyLeg>, step: String, i: Int) -> Int {
+  match legs {
+    Empty => 0 - 1
+    Cons { head: h, tail: rest } => if deploy_apply_leg_step(leg: h) == step { i } else { index_of_step(legs: rest, step: step, i: i + 1) }
+  }
+}
+
+fn at(legs: List<DeployApplyLeg>, step: String) -> Int { index_of_step(legs: legs, step: step, i: 0) }
+
+// The dedicated-worker subtree group sets each store top's grant after that child's regroup and before the
+// repository posture, and logs/ gets none. RED if a grant leg is dropped, misplaced before its child's mode, or
+// added to logs/.
+test fn the_subtree_group_sets_each_store_grant_after_its_child_regroups() -> Bool {
+  let spec = selected_deployment_spec(row: srv1_lab_desired_deployment())
+  let legs = plan_legs(p: deploy_apply_git_worker_subtree_plan(spec: spec, plan: deploy_witness_full_install_plan(spec: spec)))
+  let objects_acl = at(legs: legs, step: "git-worker-subtree-acl-.git/objects")
+  let refs_acl = at(legs: legs, step: "git-worker-subtree-acl-.git/refs")
+  let posture = at(legs: legs, step: "repository-shared-posture-0")
+  objects_acl > at(legs: legs, step: "git-worker-subtree-regroup-.git/objects")
+    && refs_acl > at(legs: legs, step: "git-worker-subtree-regroup-.git/refs")
+    && objects_acl >= 0 && refs_acl >= 0
+    && posture > objects_acl && posture > refs_acl
+    && at(legs: legs, step: "git-worker-subtree-acl-.git/logs") < 0
+    && count(filter(legs, l => match l { ApplyLegAclGrant { step: _, grant: _ } => true  _ => false })) == 2
+}
+
+fn door_ensure_then_grant(legs: List<DeployApplyLeg>, door: String) -> Bool {
+  match legs {
+    Empty => false
+    Cons { head: h, tail: rest } =>
+      match h {
+        ApplyLegEnsureDirectory { target } =>
+          if (owned_directory_path(t: target) as String) == door {
+            match rest {
+              Cons { head: next, tail: _ } => match next {
+                ApplyLegAclGrant { step: _, grant: g } => (directory_acl_grant_path(g: g) as String) == door
+                _ => false
+              }
+              Empty => false
+            }
+          } else { door_ensure_then_grant(legs: rest, door: door) }
+        _ => door_ensure_then_grant(legs: rest, door: door)
+      }
+  }
+}
+
+// The deployment that holds the door installs its directory and then sets the connect grant on it; the lab, which
+// holds no door, plans no directory grant at all. RED if the grant leaves the door's install, or reaches the lab.
+test fn the_door_directory_install_is_followed_by_its_connect_grant() -> Bool {
+  let live = deployment_spec_srv1()
+  let lab = selected_deployment_spec(row: srv1_lab_desired_deployment())
+  let live_legs = plan_legs(p: deploy_apply_directories_plan(spec: live, plan: deploy_witness_full_install_plan(spec: live)))
+  let lab_legs = plan_legs(p: deploy_apply_directories_plan(spec: lab, plan: deploy_witness_full_install_plan(spec: lab)))
+  match live.role_singletons {
+    HoldsProdRoleSingletons { holder } =>
+      door_ensure_then_grant(legs: live_legs, door: fabric_storage_door_directory_path(instance: holder.instance) as String)
+        && count(filter(live_legs, l => match l { ApplyLegAclGrant { step: _, grant: _ } => true  _ => false })) == 1
+    HoldsNoRoleSingleton => false
+  }
+    && count(filter(lab_legs, l => match l { ApplyLegAclGrant { step: _, grant: _ } => true  _ => false })) == 0
+}
+
+// ── The host's tools ───────────────────────────────────────────────────────────────────────
+
+// A plan that sets a grant requires the acl package's two tools, setfacl then getfacl, each installed from the
+// acl package; a plan with no grant requires nothing from that roster. RED if the roster loses a tool, names
+// another package, or is required of a plan that sets no grant.
+test fn a_plan_that_sets_a_grant_requires_the_acl_tools() -> Bool {
+  let lab = selected_deployment_spec(row: srv1_lab_desired_deployment())
+  let granting = plan_legs(p: deploy_apply_git_worker_subtree_plan(spec: lab, plan: deploy_witness_full_install_plan(spec: lab)))
+  let plain = plan_legs(p: deploy_apply_directories_plan(spec: lab, plan: deploy_witness_full_install_plan(spec: lab)))
+  let tools = deploy_apply_host_cli_requirements(legs: granting)
+  count(granting) > 0 && count(plain) > 0
+    && map(tools, t => t.program.invocation as String) == ["setfacl", "getfacl"]
+    && all(tools, t => match apt_package_of(tool: t) { Present { value: pkg } => (pkg as String) == "acl"  Absent => false })
+    && count(deploy_apply_host_cli_requirements(legs: plain)) == 0
+}

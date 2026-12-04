@@ -1,0 +1,167 @@
+module gunbc.live_deploy.provisioned_host_fact
+
+import std.types { Int, NonEmptyStr, String }
+import std.optional { Optional, Present, Absent }
+import extdeps.tools.ls { ls_long_numeric_entries_command, ls_entry_query_reading_of_output, LsEntryQueryReading, LsEntryQueryPresent, LsEntryQueryMissing, LsEntryQueryRefused, LsEntryQueryUnreadable, LsLongEntryRead, LsLongEntryRefused }
+import extdeps.exec.command { ArgvCommand }
+import extdeps.filesystem.filesystem_io { FilesystemReadOutcome, FilesystemReadSucceeded, FilesystemReadRefused }
+import gunbc.owned_directory { OwnedDirectoryTarget, owned_directory_path }
+
+// WHAT HOST-WIDE PROVISIONING ESTABLISHED, AS A FACT A DEPLOY CAN READ BACK WITHOUT PRIVILEGE.
+//
+// Operator rulings 2026-11-26 and 2026-12-03 (gunbc.design_ruling
+// labs_derive_no_approval_from_risk_class_and_confined_reach_2026_12_03): host-wide setup is a one-time
+// provisioning step approved once, and a lab deploy touches only the lab's own units and helper. The
+// legs that perform that setup still exist -- the approved production apply runs them -- but each one
+// is wrapped with the fact it establishes (gunbc.live_deploy.apply_legs ApplyLegHostProvision), so an
+// apply that holds no approval for host-wide root replaces the write with a read of its fact, and
+// refuses when the fact does not hold. It never rewrites the fact and never widens a missing one into
+// a write: an unprovisioned host is answered by the provisioning step, not by the deploy.
+//
+// Every reading below is taken as the deploy principal, with no sudo: a fact whose only reading needs
+// root cannot be a provisioned fact, because reading it would be the host-wide reach the split removes.
+type ProvisionedHostFact
+  // A root-installed file whose bytes the plan renders: the slices the dispatch and convergence units
+  // run under. The bytes are compared exactly, so a host provisioned at a different rendering refuses.
+  = HostFileHolds { path: NonEmptyStr, content: String }
+  // A host directory that must exist: the shared /opt/gunbc tree root, the credential store directory.
+  | HostDirectoryHolds { path: NonEmptyStr }
+  // A path that provisioning removed and that must stay absent: a memory-limit residue drop-in, a
+  // retired sudoers route.
+  | HostPathAbsentHolds { path: NonEmptyStr }
+  // A host-shared owned directory the instance demands but does not own: a root outside the instance
+  // root. Its presence as a directory is what is read back; its owner and mode stay the provisioning
+  // step's own readback (gunbc.owned_directory), which reads them with privilege.
+  | HostOwnedDirectoryHolds { target: OwnedDirectoryTarget }
+  // A host-wide member the membership observation already found unconverged (an ensured package, a
+  // tailscale serve mapping): gunbc.live_deploy.member_observe took the reading when it derived the
+  // plan, and a leg exists only because that reading said the member was not converged.
+  | HostMemberObservedUnconverged { member: NonEmptyStr }
+  // A leg that only completes a provisioning write (a reload after a slice install, a sudoers syntax
+  // check after a route retire): it establishes no standing fact of its own, and with the write read
+  // back instead there is nothing for it to complete.
+  | HostProvisionConsequence { what: NonEmptyStr }
+
+type ProvisionedFactReading
+  = ProvisionedFactHolds
+  | ProvisionedFactDoesNotHold { detail: String }
+  | ProvisionedFactUnobservable { detail: String }
+
+fn provisioned_host_fact_subject(fact: ProvisionedHostFact) -> String {
+  match fact {
+    HostFileHolds { path: p, content: _ } => join(["host file ", p as String], "")
+    HostDirectoryHolds { path: p } => join(["host directory ", p as String], "")
+    HostPathAbsentHolds { path: p } => join(["absence of ", p as String], "")
+    HostOwnedDirectoryHolds { target: t } => join(["host-shared directory ", owned_directory_path(t: t) as String], "")
+    HostMemberObservedUnconverged { member: m } => join(["host member ", m as String], "")
+    HostProvisionConsequence { what: w } => w as String
+  }
+}
+
+// THE PATH WHOSE ls ENTRY ANSWERS FOR THE FACT, or none for a fact read some other way.
+fn provisioned_host_fact_ls_path(fact: ProvisionedHostFact) -> Optional<String> {
+  match fact {
+    HostFileHolds { path: _, content: _ } => Absent
+    HostDirectoryHolds { path: p } => Present { value: p as String }
+    HostPathAbsentHolds { path: p } => Present { value: p as String }
+    HostOwnedDirectoryHolds { target: t } => Present { value: owned_directory_path(t: t) as String }
+    HostMemberObservedUnconverged { member: _ } => Absent
+    HostProvisionConsequence { what: _ } => Absent
+  }
+}
+
+fn provisioned_host_fact_ls_command(path: String) -> ArgvCommand {
+  ls_long_numeric_entries_command(paths: [path])
+}
+
+fn directory_reading(path: String, reading: LsEntryQueryReading) -> ProvisionedFactReading {
+  match reading {
+    LsEntryQueryPresent { path: _, entry: e } => match e {
+      LsLongEntryRead { name: _, directory: d, ownership: _, mode: _ } =>
+        if d { ProvisionedFactHolds } else { ProvisionedFactDoesNotHold { detail: join([path, " exists but is not a directory"], "") } }
+      LsLongEntryRefused { name: _, reason: r } => ProvisionedFactUnobservable { detail: r }
+    }
+    LsEntryQueryMissing { path: _, diagnostic: _ } => ProvisionedFactDoesNotHold { detail: join([path, " is absent"], "") }
+    LsEntryQueryRefused { path: _, diagnostic: d } => ProvisionedFactUnobservable { detail: d }
+    LsEntryQueryUnreadable { path: _, cause: c } => ProvisionedFactUnobservable { detail: c }
+  }
+}
+
+// THE ls READING OF A FACT, from all three of ls's outputs (gunbc's one ls reader decides missing versus
+// refused; an unreadable answer is never read as absence or presence).
+fn provisioned_fact_reading_of_ls(fact: ProvisionedHostFact, exit_code: Int, stdout: String, stderr: String) -> ProvisionedFactReading {
+  match provisioned_host_fact_ls_path(fact: fact) {
+    Absent => ProvisionedFactUnobservable { detail: "this fact is not read through ls" }
+    Present { value: path } => {
+      let reading = ls_entry_query_reading_of_output(path: path, exit_code: exit_code, stdout: stdout, stderr: stderr)
+      match fact {
+        HostPathAbsentHolds { path: _ } => match reading {
+          LsEntryQueryMissing { path: _, diagnostic: _ } => ProvisionedFactHolds
+          LsEntryQueryPresent { path: _, entry: _ } => ProvisionedFactDoesNotHold { detail: join([path, " is present"], "") }
+          LsEntryQueryRefused { path: _, diagnostic: d } => ProvisionedFactUnobservable { detail: d }
+          LsEntryQueryUnreadable { path: _, cause: c } => ProvisionedFactUnobservable { detail: c }
+        }
+        HostDirectoryHolds { path: _ } => directory_reading(path: path, reading: reading)
+        HostOwnedDirectoryHolds { target: _ } => directory_reading(path: path, reading: reading)
+        HostFileHolds { path: _, content: _ } => ProvisionedFactUnobservable { detail: "a file fact is read by content" }
+        HostMemberObservedUnconverged { member: _ } => ProvisionedFactUnobservable { detail: "a member fact is the membership observation's" }
+        HostProvisionConsequence { what: _ } => ProvisionedFactUnobservable { detail: "a consequence establishes no fact" }
+      }
+    }
+  }
+}
+
+// THE CONTENT READING OF A FILE FACT: the bytes on the host against the bytes the plan renders.
+fn provisioned_fact_reading_of_file(fact: ProvisionedHostFact, read: FilesystemReadOutcome) -> ProvisionedFactReading {
+  match fact {
+    HostFileHolds { path: p, content: want } => match read {
+      FilesystemReadRefused { error: e } => ProvisionedFactDoesNotHold { detail: join([p as String, " could not be read: ", e], "") }
+      FilesystemReadSucceeded { content: got } =>
+        if got == want { ProvisionedFactHolds } else { ProvisionedFactDoesNotHold { detail: join([p as String, " differs from the bytes this revision renders"], "") } }
+    }
+    HostDirectoryHolds { path: _ } => ProvisionedFactUnobservable { detail: "a directory fact is read through ls" }
+    HostPathAbsentHolds { path: _ } => ProvisionedFactUnobservable { detail: "an absence fact is read through ls" }
+    HostOwnedDirectoryHolds { target: _ } => ProvisionedFactUnobservable { detail: "a directory fact is read through ls" }
+    HostMemberObservedUnconverged { member: _ } => ProvisionedFactUnobservable { detail: "a member fact is the membership observation's" }
+    HostProvisionConsequence { what: _ } => ProvisionedFactUnobservable { detail: "a consequence establishes no fact" }
+  }
+}
+
+// THE READINGS THAT NEED NO HOST READ AT ALL: the membership observation's own answer, and a consequence.
+fn provisioned_fact_reading_without_read(fact: ProvisionedHostFact) -> Optional<ProvisionedFactReading> {
+  match fact {
+    HostMemberObservedUnconverged { member: m } =>
+      Present { value: ProvisionedFactDoesNotHold { detail: join(["the membership observation found ", m as String, " unconverged on this host"], "") } }
+    HostProvisionConsequence { what: _ } => Present { value: ProvisionedFactHolds }
+    HostFileHolds { path: _, content: _ } => Absent
+    HostDirectoryHolds { path: _ } => Absent
+    HostPathAbsentHolds { path: _ } => Absent
+    HostOwnedDirectoryHolds { target: _ } => Absent
+  }
+}
+
+// THE VERDICT A READBACK LEG RETURNS: none when the fact holds, otherwise the refusal. The refusal names
+// the fact and the step that establishes it, and says why the deploy does not establish it itself.
+fn provisioned_fact_refusal(fact: ProvisionedHostFact, reading: ProvisionedFactReading) -> Optional<String> {
+  match reading {
+    ProvisionedFactHolds => Absent
+    ProvisionedFactDoesNotHold { detail: d } => Present { value: join([
+      "provisioned host fact does not hold (", provisioned_host_fact_subject(fact: fact), "): ", d,
+      ". This apply holds no approval for host-wide root, so it reads provisioning back and never performs it; ",
+      "run the host provisioning step, which the operator approves once. Its route is a declared frontier -- ",
+      live_deploy_host_provisioning_route_frontier,
+    ], "") }
+    ProvisionedFactUnobservable { detail: d } => Present { value: join([
+      "provisioned host fact could not be read back (", provisioned_host_fact_subject(fact: fact), "): ", d,
+      "; an unreadable fact is not read as holding",
+    ], "") }
+  }
+}
+
+// THE PROVISIONING STEP'S ROUTE IS A DECLARED FRONTIER (gunbc.design_argument::consumption, the admissible
+// middle state). The host-wide legs keep their approval: the production apply runs them behind the srv1
+// root-mutation job's approval. A TestRisk deployment's provisioning has no route that runs today,
+// because the broker filing is bound to a GitHub Actions run (gunbc.auth.approval_gate
+// approval_file_stored_request_at reads RUNNER_TEMP; gunbc.fleet.srv1_root_mutation_approval_run binds the
+// escalation to the run). srv1 was provisioned by the routes that existed before this split.
+data live_deploy_host_provisioning_route_frontier: String = "TRIGGER: a GitHub-free broker filing -- an approval request filed and redeemed through gunbc.auth.approval_gate without a GitHub Actions run (no RUNNER_TEMP, no run-bound escalation id, a submission key provisioned to the operator's host). When it lands, a provisioning entry runs the ApplyLegHostProvision legs of one deployment behind one such approval; until then a TestRisk apply reads them back and refuses on the first that does not hold."

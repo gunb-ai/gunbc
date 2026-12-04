@@ -1,5 +1,7 @@
 module std.primitives
 import std.types { List }
+import std.disposition { Disposition, Scaffold, SingleAuthority }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
 
 type Certainty = Proven | Amortized | Expected | Conservative
 
@@ -569,6 +571,24 @@ data atom_identity_hash_contract: PrimitiveContract = {
   carrier_cost: CarrierInsensitive
 }
 
+// ATOM_IDENTITY_HASH KERNEL SCAFFOLD (operator-approved scaffold, escalation msg_dec3810c 2026-12-04):
+// std.content_hash now declares fn atom_identity_hash as a TEMPORARY stand-in -- a HostRealizedSeam
+// self-call delegating to the compiled-in host primitive v1_rt::atom_identity_hash (emit bridge at
+// dag/extdeps/languages/rust/emit.dag:380), so the resolver has a bindable authority for the bare name.
+// This typed marker makes the degradation countable rather than recorded only in a comment: a Scaffold
+// dissolving to SingleAuthority, bound to THIS module's atom_identity_hash_contract -- the single .dag
+// authority that names the primitive. DISSOLUTION TRIGGER: gunbc#11637 (route structural and store
+// hashing through the modeled fnv1a64 HashFamily kernel at Width64). When that kernel lands, the
+// scaffold declaration and this marker dissolve into the modeled authority.
+data atom_identity_hash_kernel_scaffold: Disposition = Scaffold {
+  dissolves_to: SingleAuthority,
+  bind: DeclarationRef {
+    module_path: "std.primitives",
+    decl_name: "atom_identity_hash_contract",
+    field: WholeDeclaration
+  }
+}
+
 data contiguous_loop_elementwise_kernel_contract: PrimitiveContract = {
   name: "contiguous_loop_elementwise_kernel",
   work: "n",
@@ -660,37 +680,14 @@ fn builtin_registry_surface_names() -> List<String> {
     "contiguous_loop_elementwise_kernel",
     "contiguous_loop_elementwise_float_kernel",
     "shell_transport_operation_rows",
-    "extdeps_shape_transport_policy_facts_for_qualified_name",
-    "extdeps_qualified_name_resolves_in_derived_module_set",
-    "extdeps_external_authority_facts_for_qualified_name",
-    "extdeps_external_authority_live_clean_tree_holds",
-    "extdeps_external_authority_live_roster_module_count",
     "seed_runner_bool_false_failure_detail",
-    "doc_graph_orphan_count",
-    "doc_graph_admitted_root_count",
-    "doc_graph_dangling_link_count",
-    "doc_graph_doc_count",
     "compile_dag_rust_emit_check",
     "parsed_import_statements",
-    "floor_discovery_source_inventory",
     "namespace_structural_observation_admissions",
     "record_generated_artifact_drift_gate_failure_detail",
     "record_generated_artifact_drift_gate_clean",
     "consume_generated_artifact_drift_gate_receipt",
-    "test_migration_debt_module_names",
-    "test_migration_legacy_behavior_ids",
-    "test_migration_witness_behavior_ids",
-    "test_migration_behavior_discovery_holds",
-    "inert_carrier_names_live",
-    "inert_carrier_declared_count",
-    "commit_witness_claim_roster_unresolvable_count",
-    "commit_witness_claim_pair_resolvable",
-    "complexity_linearity_syntactic_finding_count",
-    "complexity_linearity_wildcard_facts",
-    "complexity_linearity_syntactic_site_fired",
     "census_corpus_roots_follow_layer_authority",
-    "transport_script_position_facts_for_path",
-    "layer_import_facts",
     "import_resolution_facts",
     "reference_resolution_facts",
     "module_declaration_facts",
@@ -700,7 +697,6 @@ fn builtin_registry_surface_names() -> List<String> {
     "decl_facts_at",
     "export_signature_facts",
     "data_decl_type_facts",
-    "fact_cardinality_decl_facts",
     "is_xid_start",
     "is_xid_continue",
     "is_emoji_ident",

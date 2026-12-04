@@ -66,9 +66,6 @@ fn verify_build_artifacts(paths: &[String]) -> Result<ExitCode, ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-const DEFAULT_CANDIDATE: &str = "target/stage0-regen-candidate";
-const DEFAULT_RECEIPT: &str = "target/stage0-regen-receipt.json";
-
 type Status = Result<ExitCode, ExitCode>;
 
 pub fn finish(result: Status) -> ! {
@@ -118,49 +115,10 @@ fn resolve_roots(roots: Vec<String>) -> Result<Vec<String>, ExitCode> {
         .collect()
 }
 
-pub fn heal(
-    dry_run: bool,
-    wet: bool,
-    affected_scope: bool,
-    base_mirror: bool,
-    source_roots: Vec<String>,
-) -> Status {
-    if dry_run && wet {
-        return usage("--dry-run and --wet are mutually exclusive");
-    }
-    if base_mirror && !wet {
-        return usage("--base-mirror requires --wet");
-    }
-    begin()?;
-    let roots = resolve_roots(source_roots)?;
-    let _profile = PhaseProfile::install_from_env();
-    if wet {
-        repair(
-            DEFAULT_CANDIDATE,
-            DEFAULT_RECEIPT,
-            &roots,
-            affected_scope,
-            base_mirror,
-        )
-    } else {
-        check(
-            DEFAULT_CANDIDATE,
-            DEFAULT_RECEIPT,
-            &roots,
-            affected_scope,
-            false,
-        )
-    }
-}
-
 pub struct Stage0Request {
     pub operation_and_paths: Vec<String>,
     pub source_roots: Vec<String>,
     pub wet: bool,
-    pub candidate_dir: Option<String>,
-    pub receipt: Option<String>,
-    pub lane: Option<String>,
-    pub carried_scope: bool,
 }
 
 pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
@@ -169,7 +127,14 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
     };
     let op = operation.as_str();
     if dry_run
-        && (request.wet || matches!(op, "write-checker-inputs" | "measurement-unreached-receipt"))
+        && (request.wet
+            || matches!(
+                op,
+                "write-checker-inputs"
+                    | "measurement-unreached-receipt"
+                    | "emit-generated"
+                    | "normalize-rust"
+            ))
     {
         return usage("stage0 write operations cannot run with --dry-run");
     }
@@ -180,6 +145,8 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
         && !matches!(
             op,
             "verify-build-artifacts"
+                | "emit-generated"
+                | "normalize-rust"
                 | "write-checker-inputs"
                 | "measurement-unreached-receipt"
                 | "adjudicate-measurement-receipt"
@@ -187,28 +154,8 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
     {
         return usage("unexpected path operands for stage0 operation");
     }
-    if request.lane.is_some()
-        && (op != "required-ci" || !matches!(request.lane.as_deref(), Some("build" | "witnesses")))
-    {
-        return usage("--required-lane must name build or witnesses for required-ci");
-    }
-    if (request.carried_scope || request.candidate_dir.is_some()) && op != "check-generation" {
-        return usage("the candidate directory and carried scope require check-generation");
-    }
-    if request.receipt.is_some()
-        && !matches!(
-            op,
-            "check-generation"
-                | "regen-checkpoint-subject"
-                | "regen-partition-move-explanation"
-                | "regen-emission-scope"
-        )
-    {
-        return usage("--regen-receipt requires a receipt-producing operation");
-    }
     begin()?;
     let _profile = PhaseProfile::install_from_env();
-    let receipt = request.receipt.as_deref().unwrap_or(DEFAULT_RECEIPT);
     match op {
         "measurement-unreached-receipt" => {
             use crate::cli_run::required_ci_measurement::{
@@ -247,6 +194,38 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
             });
         }
         "verify-build-artifacts" => return verify_build_artifacts(paths),
+        // THE SEED'S EMISSION ENTRY AND NORMALIZER for the .dag fixed-point check
+        // (gunbc.heal_check): emit with this binary and write, judge nothing.
+        "emit-generated" => {
+            let [dir] = paths else {
+                return usage("emit-generated requires one output directory");
+            };
+            return match crate::cli_run::run_emit_generated(std::path::Path::new(dir)) {
+                Ok(n) => {
+                    eprintln!("emit-generated: wrote {n} generated surfaces under {dir}");
+                    Ok(ExitCode::SUCCESS)
+                }
+                Err(e) => {
+                    eprintln!("emit-generated: NotEmittable: {e}");
+                    Err(ExitCode::from(1))
+                }
+            };
+        }
+        "normalize-rust" => {
+            let [input, output] = paths else {
+                return usage("normalize-rust requires an input and an output path");
+            };
+            return match crate::cli_run::run_normalize_rust(
+                std::path::Path::new(input),
+                std::path::Path::new(output),
+            ) {
+                Ok(()) => Ok(ExitCode::SUCCESS),
+                Err(e) => {
+                    eprintln!("normalize-rust: refused: {e}");
+                    Err(ExitCode::from(1))
+                }
+            };
+        }
         "write-checker-inputs" => {
             let [path] = paths else {
                 return usage("write-checker-inputs requires one output path");
@@ -254,28 +233,13 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
             return write_inputs(path);
         }
         "emit-partition-crates" => return partition_boundary(request.wet),
-        "regen-checkpoint-subject" => return checkpoint_subject(receipt),
         _ => {}
     }
     let roots = resolve_roots(request.source_roots)?;
     match op {
-        "required-ci" => admitted_set(&roots),
         "required-emit-compile" => emit_compile(&roots),
         "v2-native-route" => native_route(&roots),
         "required-v2-emission" => v2_emission(&roots),
-        "regen-emission-scope" => emission_scope(receipt, &roots),
-        "regen-partition-move-explanation" => partition_move(receipt, &roots),
-        "regen-affected-set" => affected_set(&roots),
-        "check-generation" => check(
-            request
-                .candidate_dir
-                .as_deref()
-                .unwrap_or(DEFAULT_CANDIDATE),
-            receipt,
-            &roots,
-            false,
-            request.carried_scope,
-        ),
         _ => usage(&format!("unknown stage0 operation {op}")),
     }
 }
@@ -340,38 +304,6 @@ fn partition_boundary(emit_partition_crates_write: bool) -> Status {
             } else {
                 Err(ExitCode::from(1))
             }
-        }
-    }
-}
-
-fn checkpoint_subject(regen_receipt_path: &str) -> Status {
-    match crate::cli_run::run_checkpoint_subject(regen_receipt_path) {
-        Ok(answer) => {
-            eprintln!("regen-checkpoint-subject: {answer:?}");
-            Ok(ExitCode::SUCCESS)
-        }
-        Err(e) => {
-            eprintln!("regen-checkpoint-subject: refused: {e}");
-            Err(ExitCode::from(1))
-        }
-    }
-}
-
-fn admitted_set(source_roots: &[String]) -> Status {
-    match crate::cli_run::source_root_ingest_module_identities_for_ci(source_roots) {
-        Ok(identities) => {
-            for identity in &identities {
-                println!("admitted-module-identities: {identity}");
-            }
-            eprintln!(
-                "gunbc stage0 required-ci: admitted {} module identities",
-                identities.len()
-            );
-            Ok(ExitCode::SUCCESS)
-        }
-        Err(cause) => {
-            eprintln!("gunbc stage0 required-ci: ingestion refused: {cause}");
-            Err(ExitCode::FAILURE)
         }
     }
 }
@@ -500,154 +432,10 @@ fn v2_emission(source_roots: &[String]) -> Status {
     }
 }
 
-fn emission_scope(regen_receipt_path: &str, source_roots: &[String]) -> Status {
-    match crate::cli_run::run_emission_scope_answer(regen_receipt_path, source_roots) {
-        Ok(answer) => {
-            eprintln!("regen-emission-scope: {answer:?}");
-            Ok(ExitCode::SUCCESS)
-        }
-        Err(e) => {
-            eprintln!("regen-emission-scope: refused: {e}");
-            Err(ExitCode::from(1))
-        }
-    }
-}
-
-fn partition_move(regen_receipt_path: &str, source_roots: &[String]) -> Status {
-    match crate::cli_run::run_partition_move_explanation(regen_receipt_path, source_roots) {
-        Ok(answer) => {
-            eprintln!("regen-partition-move-explanation: {answer:?}");
-            Ok(ExitCode::SUCCESS)
-        }
-        Err(e) => {
-            eprintln!("regen-partition-move-explanation: refused: {e}");
-            Err(ExitCode::from(1))
-        }
-    }
-}
-
-fn affected_set(source_roots: &[String]) -> Status {
-    match crate::cli_run::run_regen_affected_set(source_roots) {
-        Ok(outcome) => {
-            eprint!("{}", outcome.rendered);
-            if outcome.arm == "EditedSetUnlocatable" {
-                Err(ExitCode::from(1))
-            } else {
-                Ok(ExitCode::SUCCESS)
-            }
-        }
-        Err(e) => {
-            eprintln!("regen-affected-set: refused: {e}");
-            Err(ExitCode::from(1))
-        }
-    }
-}
-
-fn repair(
-    regen_candidate_dir: &str,
-    regen_receipt_path: &str,
-    source_roots: &[String],
-    regen_affected_scope: bool,
-    base_mirror_mode: bool,
-) -> Status {
-    match crate::cli_run::run_regen_round_cost(
-        regen_candidate_dir,
-        regen_receipt_path,
-        source_roots,
-        regen_affected_scope,
-        base_mirror_mode,
-    ) {
-        Ok(outcome) => {
-            eprint!("{}", outcome.rendered);
-            eprintln!(
-                "regen-round-cost: receipt={}",
-                outcome.receipt_path.display()
-            );
-            for failure in &outcome.round_failures {
-                eprintln!("regen-round-cost: FAIL {failure}");
-            }
-            if outcome.round_failures.is_empty() {
-                Ok(ExitCode::SUCCESS)
-            } else {
-                Err(ExitCode::from(1))
-            }
-        }
-        Err(e) => {
-            eprintln!("regen-round-cost: refused: {e}");
-            Err(ExitCode::from(1))
-        }
-    }
-}
-
-fn check(
-    regen_candidate_dir: &str,
-    regen_receipt_path: &str,
-    source_roots: &[String],
-    regen_affected_scope: bool,
-    regen_emission_scope_carried: bool,
-) -> Status {
-    let regen = if regen_emission_scope_carried {
-        crate::cli_run::run_required_regen_carried_scope(regen_candidate_dir, regen_receipt_path)
-    } else if regen_affected_scope {
-        crate::cli_run::run_required_regen_scoped(
-            regen_candidate_dir,
-            regen_receipt_path,
-            source_roots,
-        )
-    } else {
-        crate::cli_run::run_required_regen(regen_candidate_dir, regen_receipt_path)
-    };
-    match regen {
-        Ok(outcome) => {
-            // Both values here ARE measured by this pass, so they print unqualified. Read
-            // through accessors rather than by matching the variant: the
-            // `required_regen_host` module is private to `cli_run`, so the type is usable here
-            // but not nameable. The accessors return Option because the sibling variant does
-            // not measure these fields; a `None` on this path would mean the first pass built
-            // the wrong variant, so it prints `unmeasured` rather than defaulting to a
-            // plausible-looking value.
-            let fge = outcome
-                .receipt
-                .first_generation_equal()
-                .map(|v| v.to_string())
-                .unwrap_or_else(|| "unmeasured".to_string());
-            let candidate = outcome
-                .receipt
-                .candidate_artifact()
-                .unwrap_or("unmeasured")
-                .to_string();
-            eprintln!("required-regen: first_generation_equal={fge} candidate={candidate}");
-            for failure in &outcome.failures {
-                eprintln!("required-regen: FAIL {failure}");
-            }
-            if outcome.failures.is_empty() {
-                Ok(ExitCode::SUCCESS)
-            } else {
-                Err(ExitCode::from(1))
-            }
-        }
-        Err(e) => {
-            eprintln!("required-regen: refused: {e}");
-            Err(ExitCode::from(1))
-        }
-    }
-}
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::path::PathBuf;
-
-    #[test]
-    fn conflicting_heal_modes_refuse_before_touching_the_tree() {
-        assert_eq!(
-            heal(true, true, false, false, Vec::new()),
-            Err(ExitCode::from(2))
-        );
-        assert_eq!(
-            heal(false, false, false, true, Vec::new()),
-            Err(ExitCode::from(2))
-        );
-    }
 
     fn repo_root_from_manifest() -> PathBuf {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

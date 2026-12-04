@@ -15,7 +15,7 @@ use self::TypeDeclarationProvenance::*;
 use self::TypeRealizationDecision::*;
 use self::TypeReferenceIdentity::*;
 pub use crate::std_algebra::{
-    collection_concat_shape, collection_count_shape, collection_map_shape,
+    collection_concat_shape, collection_count_shape, collection_map_shape, list_flat_map,
 };
 pub use crate::std_decl_ref::{decl_ref, declaration_ref_eq, DeclarationRef};
 pub use crate::std_host_text::{chars, text_of_chars};
@@ -266,49 +266,36 @@ pub fn injection_targets(
     from: Rc<DeclarationRef>,
     preserved: Rc<Vec<String>>,
 ) -> Rc<Vec<Rc<DeclarationRef>>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for r in rows.iter().cloned() {
-            __result.extend(
-                (*match injection_of(r.clone()) {
-                    Some(i) => {
-                        if ((injection_is_implicit_safe(r.clone())
-                            && crate::std_decl_ref::declaration_ref_eq(
-                                i.source.clone(),
-                                from.clone(),
-                            ))
-                            && {
-                                let mut __all = true;
-                                for f in preserved.iter().cloned() {
-                                    if !({
-                                        let mut __found = false;
-                                        for g in i.safety.preserves.clone().iter().cloned() {
-                                            if (g.clone() == f.clone()) {
-                                                __found = true;
-                                                break;
-                                            }
-                                        }
-                                        __found
-                                    }) {
-                                        __all = false;
-                                        break;
-                                    }
+    crate::std_algebra::list_flat_map(rows, |r| match injection_of(r.clone()) {
+        Some(i) => {
+            if ((injection_is_implicit_safe(r.clone())
+                && crate::std_decl_ref::declaration_ref_eq(i.source.clone(), from.clone()))
+                && {
+                    let mut __all = true;
+                    for f in preserved.iter().cloned() {
+                        if !({
+                            let mut __found = false;
+                            for g in i.safety.preserves.clone().iter().cloned() {
+                                if (g.clone() == f.clone()) {
+                                    __found = true;
+                                    break;
                                 }
-                                __all
-                            })
-                        {
-                            Rc::new(vec![i.target.clone()])
-                        } else {
-                            Rc::new(vec![])
+                            }
+                            __found
+                        }) {
+                            __all = false;
+                            break;
                         }
                     }
-                    std::option::Option::None => Rc::new(vec![]),
+                    __all
                 })
-                .iter()
-                .cloned(),
-            );
+            {
+                Rc::new(vec![i.target.clone()])
+            } else {
+                Rc::new(vec![])
+            }
         }
-        __result
+        std::option::Option::None => Rc::new(vec![]),
     })
 }
 

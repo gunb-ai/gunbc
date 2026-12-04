@@ -2,6 +2,7 @@ module gunbc.roadmap.roadmap_belt_obligation
 
 import std.types { String, NonEmptyStr, List, Bool, Int }
 import std.measure { ByteSize, byte_size_count }
+import gunbc.roadmap.roadmap_spawn_mode { WorkWithheld, work_withheld_text }
 import gunbc.live_deploy.slice_bounds {
   BeltSliceFitCheck, BeltSliceFits, BeltSliceFull, BeltSliceUnreadable,
 }
@@ -237,6 +238,10 @@ type BeltObligationEnqueue
   | BeltObligationHeld { unit: NonEmptyStr }
   | BeltObligationDeferred { unit: NonEmptyStr, reason: String }
   | BeltObligationEnqueueRefused { unit: NonEmptyStr, reason: String }
+  // WITHHELD: the work gate (gunbc.roadmap.roadmap_spawn_mode work_gate) did not admit this work on this
+  // instance now, so no unit was asked. It is not started, held, deferred, refused or done: nothing ran,
+  // nothing is owed by this call, and its reporters say so in their own word.
+  | BeltObligationWithheld { unit: NonEmptyStr, withheld: WorkWithheld }
 
 fn belt_obligation_enqueue_refused(e: BeltObligationEnqueue) -> Bool {
   match e {
@@ -244,7 +249,19 @@ fn belt_obligation_enqueue_refused(e: BeltObligationEnqueue) -> Bool {
     BeltObligationHeld { unit: _ } => false
     BeltObligationDeferred { unit: _, reason: _ } => false
     BeltObligationEnqueueRefused { unit: _, reason: _ } => true
+    BeltObligationWithheld { unit: _, withheld: _ } => false
   }
+}
+
+// The withheld arms of a batch of enqueues, rendered: a reporter that must say what it did not start.
+fn belt_obligation_enqueue_withheld_texts(enqueues: List<BeltObligationEnqueue>) -> List<String> {
+  enqueues |> flat_map(e => match e {
+    BeltObligationWithheld { unit, withheld } => [join([unit as String, ": ", work_withheld_text(w: withheld)], "")]
+    BeltObligationStarted { unit: _ } => [] as List<String>
+    BeltObligationHeld { unit: _ } => [] as List<String>
+    BeltObligationDeferred { unit: _, reason: _ } => [] as List<String>
+    BeltObligationEnqueueRefused { unit: _, reason: _ } => [] as List<String>
+  })
 }
 
 // THE OBLIGATION ADMISSION GATE (srv1 #15822, the 2026-11-12 slice-level memcg kills). Once a launch worker

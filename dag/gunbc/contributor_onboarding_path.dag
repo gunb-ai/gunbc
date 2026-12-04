@@ -1,7 +1,7 @@
 module gunbc.contributor_onboarding_path
-import gunbc.repo.repo_self_build { repo_self_build_all_bins_command }
 
 import std.types { String, List, NonEmptyStr }
+import gunbc.heal_check_command { heal_check_author_check_command }
 import std.algebra { FreeSemigroup, non_empty_to_list }
 import std.decl_ref { DeclarationRef, decl_ref }
 import gunbc.documentary_refs { documentary_ref_symbol_text }
@@ -15,9 +15,7 @@ import std.optional { Optional, Absent, Present }
 import std.markdown { MarkdownDocument, MarkdownBlock }
 import gunbc.markdown_helpers { h1, h2, h3, p, li, ul, ol, hr }
 import extdeps.languages.markdown { serialize_markdown_source }
-import extdeps.exec.command { argv_words }
 import gunbc.repo.repo_self_build { repo_self_build_command, repo_self_clippy_command, repo_self_test_command, repo_self_test_typecheck_command }
-import gunbc.fabric.fabric_witness_run { witnesses_lane_run_command, build_lane_run_command }
 import gunbc.cli_invoke {
   gunbc_bin_name,
   gunbc_test_labels_invocation_words,
@@ -26,7 +24,6 @@ import gunbc.cli_invoke {
 }
 import extdeps.bazel.label { LabelParsed, LabelRefused, parse_label, render_label }
 import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import gunbc.witness.witness_floor_workflow { witness_floor_required_bins }
 import gunbc.instruments.docs_projection_agreement { docs_projection_regen_command }
 import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, GeneratedArtifactProduction, artifact_always_valid }
 import gunbc.generated_artifact { DocsArtifact, ContributorOnboardingProjection }
@@ -39,7 +36,7 @@ import gunbc.generated_artifact { DocsArtifact, ContributorOnboardingProjection 
 // of a path that was walked, and the walk is what establishes the claim. What this module adds
 // over prose is the one property prose cannot have: EVERY COMMAND IS CONSUMED FROM THE AUTHORITY
 // THAT OWNS IT, so the build line changes when gunbc.repo.repo_self_build changes and the witness line
-// changes when the lane partition changes. A hand-typed first-day document is stale on the day
+// uses the claim labels and invocation words of the test route. A hand-typed first-day document is stale on the day
 // the package name moves, and staleness in exactly this document is the bus-factor risk the item
 // exists to remove.
 //
@@ -224,21 +221,8 @@ fn source_root_flags() -> List<String> {
   fold(witness_layer_roots, init: [], f: fn(acc, root) { append(acc, items: ["--source-root", root]) })
 }
 
-// THE BINS A NEWCOMER NEEDS ARE THE REQUIRED BUILD LANE'S OWN ROSTER, CONSUMED (review 64627).
-//
-// gunbc runs an entry and claim_executor runs the lanes, so a newcomer who builds only gunbc
-// cannot run the witnesses -- the most common way the path stops after a successful build. That
-// pair is not this module's fact to hold: `gunbc.witness.witness_floor_workflow` `witness_floor_required_bins`
-// already declares it, and the required lane builds from it.
-//
-// AN EARLIER REVISION DECLARED THE PAIR HERE UNDER A COMMENT CLAIMING IT WAS NOT RESTATED FROM
-// THAT ROSTER, which is worth recording rather than quietly deleting: the prose asserted the
-// single-authority property while the line beneath it minted the second authority, so the comment
-// was the only thing standing between a reader and the fork. Two independently writable lists for
-// one membership is the gunbc.design_argument::single_authority nicknaming violation, and a module whose whole claim is
-// that its commands come from their authorities is the worst place to keep one.
 fn onboarding_build_command() -> String {
-  repo_self_build_command(bins: witness_floor_required_bins)
+  repo_self_build_command(bins: [gunbc_bin_name])
 }
 
 // THE SAME COMMAND, FORCED ONTO THIS MACHINE, WITH THE CARGO PATH OBSERVED RATHER THAN WRITTEN.
@@ -274,10 +258,6 @@ fn onboarding_local_build_command() -> String {
     ],
     " "
   )
-}
-
-fn onboarding_witness_command() -> String {
-  join(argv_words(command: witnesses_lane_run_command()), " ")
 }
 
 // The one-witness recipe, path-addressed: the built binary, the witness roots, the entry, and
@@ -324,10 +304,6 @@ fn onboarding_one_witness_command() -> Optional<NonEmptyStr> {
   }
 }
 
-fn onboarding_build_lane_command() -> String {
-  join(argv_words(command: build_lane_run_command()), " ")
-}
-
 data onboarding_clone_command: String = "git clone https://github.com/gunb-ai/gunbc.git"
 
 data onboarding_hooks_command: String = "git config core.hooksPath .githooks"
@@ -353,9 +329,9 @@ data onboarding_steps: List<OnboardingStep> = [
   },
   OnboardingStep {
     id: "build" as NonEmptyStr,
-    goal: "Build the two binaries every later step needs." as NonEmptyStr,
+    goal: "Build the release gunbc executable used by the following steps." as NonEmptyStr,
     command: Present { value: onboarding_local_build_command() as NonEmptyStr },
-    verification: join(["BUILD INTO THE REPOSITORY'S OWN target/ DIRECTORY, NOT WHEREVER CARGO_TARGET_DIR POINTS. Later steps resolve binaries at repo-root/target/release by construction -- gunbc.instruments.host_prelude witness_bin_release_path joins the repo root to that exact path -- so a build redirected elsewhere succeeds and then the run-witnesses step cannot find what it needs. If this environment sets CARGO_TARGET_DIR, override it back to the in-tree target for this build. THEN CHECK THE ARTIFACT, NOT THE EXIT CODE: list both binaries at target/release, confirm their timestamps belong to the build you just ran rather than an earlier one, and confirm both are executable. DO NOT TAKE A NONZERO FROM A VERSION FLAG AS A FAILED BUILD -- `gunbc --version` answers and exits zero, and the claim runner HAS NO SUCH FLAG and exits nonzero with `unknown argument`, which says nothing about whether it built. That trap sits on the very step whose lesson is that the exit code is not the check, so it is named here rather than left for a reader to fall into: presence, timestamp and executability are the check for that binary. A cold build of this pair takes minutes, so a return in seconds means no compiling happened here. If the build printed anything about dispatching or uploading artifacts, it compiled on another machine and you have nothing local. THE COMMAND ABOVE IS ALREADY THE FORCED-LOCAL ONE AND THAT ORDERING IS A FINDING RATHER THAN A PREFERENCE: an independent walker ran the bare argv on a host where a wrapper dispatches the build, and it exited ZERO in minutes, printed a release-profile finished line, and produced NO LOCAL ARTIFACT -- the binaries under the redirected target directory were an hour stale. A reader who checks the exit code there believes they have a compiler and does not. That is why the bypassing form leads and the plain one is named second. THE AUTHORITY'S ARGV UNCHANGED, WHICH IS WHAT THE COMMAND ABOVE WRAPS AND WHAT CI RUNS: `", onboarding_build_command(), "`"], "") as NonEmptyStr,
+    verification: "Run target/release/gunbc --version and confirm the reported commit belongs to this checkout. The command builds into its local target directory." as NonEmptyStr,
     blocker: SelfServe,
   },
   OnboardingStep {
@@ -366,31 +342,24 @@ data onboarding_steps: List<OnboardingStep> = [
     blocker: SelfServe,
   },
   OnboardingStep {
-    id: "run-witnesses" as NonEmptyStr,
-    goal: "Run the corpus lane that WAS the merge gate's floor until the v1 withdrawal of 2026-10-09 (gunbc.rung_drop v1_required_lanes_withdrawn): the parse sweep and the witness floor. Nothing on the required path executes a witness now, so this run is the only place the enrolled population is folded, and a red here reaches main unless you act on it. EXPECT TENS OF MINUTES, NOT SECONDS -- this and the emission lane are the two long steps on this page, and a reader who assumes a hang and kills it has thrown away the run rather than the wait." as NonEmptyStr,
-    command: Present { value: onboarding_witness_command() as NonEmptyStr },
-    verification: "The run announces one phase line per phase it owns and one routed line per phase it does not, and exits nonzero on any failed phase. QUALIFY THE HOST BEFORE SPENDING THE TIME: this is the longest step by a wide margin and the most memory-hungry, so read your own bound with `cat /sys/fs/cgroup/memory.max` and compare it against the declared per-slot allowance, which is gunbc.runner.runner_slot_desired gunbc_runner_slot_memory_max -- the page names the symbol rather than copying the number, so look it up there and it cannot go stale on you. Confirm yours is at or above it first -- a host under it will run for a long time and then refuse or be killed. When it does refuse, classify the refusal with the three arms the run-witnesses obstacle rows carry before touching the corpus." as NonEmptyStr,
-    blocker: NeedsMachine { resource: "a host whose cgroup exposes an enforceable memory bound large enough for the floor fold" as NonEmptyStr },
-  },
-  OnboardingStep {
     id: "run-one-witness" as NonEmptyStr,
-    goal: "Run ONE witness file's claims in ONE process. The floor above runs everything; while you are changing one module you want its witness, and the cost of a run is dominated by loading and typechecking the entry's closure -- minutes -- not by the claims. Name the file's claims by EXACT LABEL (`gunbc test //test/claim/<path>:<fn> ...`, one operand per claim) and they run together over one load: the route prints one PASS or FAIL line per operand, runs every operand even after a red so the file reports all of its reds, and exits nonzero if any failed. Repeat the operand to select a subset, in the order given. A SET FORM -- `:all`, `*`, `/...` -- IS NOT HOW YOU RUN A MODULE HERE: the claim route's label rule refuses a set form outright and the consolidation plan forbids a caller widening to one, so name the claims you mean. List the `test fn`s the file declares to run all of them." as NonEmptyStr,
+    goal: "Run ONE witness file's claims in ONE process. While you are changing one module you want its witness, and the cost of a run is dominated by loading and typechecking the entry's closure -- minutes -- not by the claims. Name the file's claims by EXACT LABEL (`gunbc test //test/claim/<path>:<fn> ...`, one operand per claim) and they run together over one load: the route prints one PASS or FAIL line per operand, runs every operand even after a red so the file reports all of its reds, and exits nonzero if any failed. Repeat the operand to select a subset, in the order given. A SET FORM -- `:all`, `*`, `/...` -- IS NOT HOW YOU RUN A MODULE HERE: the claim route's label rule refuses a set form outright and the consolidation plan forbids a caller widening to one, so name the claims you mean. List the `test fn`s the file declares to run all of them." as NonEmptyStr,
     command: onboarding_one_witness_command(),
     verification: "One PASS line per named claim, and exit 0. Add a name that the file does not declare and the run reports its refusal at that position, after the passes, and exits 1 -- that is the control that the loop reports every name rather than stopping at the first. THE ENTRY IN THE RECIPE IS AN EXAMPLE: substitute the witness you are working on, one exact label per claim you declare. The argv comes from gunbc.instruments.host_prelude gunbc_test_claims_argv, the one builder that admits every claim through the label rule's single home (extdeps.bazel.label, reached through claim_identity_operand) -- so a claim it cannot name makes the recipe refuse rather than silently drop that claim, and a flag renamed on the modeled surface is renamed here." as NonEmptyStr,
     blocker: SelfServe,
   },
   OnboardingStep {
-    id: "run-build-lane" as NonEmptyStr,
-    goal: "Run the emission lane: the regen comparison and the emission compile. Also tens of minutes. RUN IT BEFORE YOU CHANGE ANYTHING, because the change step asks you to take it from refusing to green and you cannot see that transition if you never saw it green first." as NonEmptyStr,
-    command: Present { value: onboarding_build_lane_command() as NonEmptyStr },
-    verification: "The generated-artifact phase reports each population it owns, and names the path plus the regeneration recipe when a projection has drifted." as NonEmptyStr,
+    id: "check-mirrors" as NonEmptyStr,
+    goal: "Check that the seed's committed generated files are its own output: the compiler built from this checkout must emit exactly the stage0 mirrors and seed-build artifacts the tree carries." as NonEmptyStr,
+    command: match heal_check_author_check_command() { Present { value: c } => Present { value: c as NonEmptyStr } Absent => Absent },
+    verification: "Exit 0 at a fixed point, with the report in target/heal-check/report.txt. A drift exits 1 with one line per finding and its remedy; gunbc.heal_check heal_repair installs the repairable ones." as NonEmptyStr,
     blocker: SelfServe,
   },
   OnboardingStep {
     id: "change" as NonEmptyStr,
-    goal: "Make one small change in the .dag authority that owns the fact, then regenerate what projects from it. A NAMED FIRST CHANGE, WITH ITS FILE, because a step that says only which KIND of change to make is a step that sends you exploring: open dag/gunbc/contributor_onboarding_path.dag, edit one why string in onboarding_design_reading -- a row of the reading order on this very page -- and regenerate. DO THE REGEN SECOND, NOT FIRST. Edit, then run the emission lane and watch it REFUSE and name your drifted file, then regen, then run it again and watch it pass. Running regen before the lane skips the refusal, which is the half of the loop worth seeing. THEN COMMIT: that is what converges the merge driver the seed-hooks step told you to check later, so check it now. It is the smallest projection in the repository, so the loop closes in one run, and the file you are reading is the diff." as NonEmptyStr,
+    goal: "Edit a fact in its .dag authority and regenerate its documentation. For example, update an onboarding step in dag/gunbc/contributor_onboarding_path.dag." as NonEmptyStr,
     command: Present { value: docs_projection_regen_command as NonEmptyStr },
-    verification: "THE REGEN REWRITES MORE THAN YOUR ONE FILE AND THAT IS EXPECTED: it writes every docs projection, including two large ledgers. They should come out byte-identical to what is committed, so `git status` shows only the files you meant -- if it shows more, read that as a finding rather than as noise. RUN IT AS ./target/release/gunbc, NOT AS THE BARE gunbc PRINTED ABOVE -- that substitution is the path-addressed-binary rule at the top of this page and it is the one readers miss, because the recipe looks copy-pasteable. THE RULE IS NAMED RATHER THAN NUMBERED HERE ON PURPOSE: an ordinal authored in this row is a second copy of the roster's order, and that copy has already gone stale once. Then the build lane above goes from refusing the drift to exiting zero, with the regenerated bytes in the diff. THE LEADING gunbc IN THIS RECIPE MUST BE THE BINARY THE build STEP BUILT, ADDRESSED BY PATH. The command is reproduced verbatim from the authority that the drift refusal itself prints, so it names the program bare -- and a bare name resolves against the shell path, which is the stale-binary trap the run-witnesses obstacle rows name. The run-witnesses and run-build-lane steps are path-addressed because their program has a location authority; this one has none, so you supply the path." as NonEmptyStr,
+    verification: "Use the gunbc built in this clone. Inspect the projected text in docs/onboarding.md. This projection is generated on demand." as NonEmptyStr,
     blocker: SelfServe,
   },
   OnboardingStep {
@@ -450,7 +419,7 @@ data onboarding_obstacles: List<OnboardingObstacle> = [
     step_id: "build" as NonEmptyStr,
     symptom: "A build reports success and the binary is absent from the target path the repository names -- or, worse, PRESENT AND STALE. A cold-start walk found the override directory holding binaries from an earlier run, timestamped forty minutes before the build that had just reported success." as NonEmptyStr,
     cause: "A cargo target directory override redirects artifacts away from the in-tree target path, and the release-path authority names the default location. The two disagree silently, so a successful build and an absent binary are simultaneously true. THE STALE CASE IS THE DANGEROUS ONE: a reader told to list the binaries under the target directory in effect FINDS THEM, and concludes the build worked -- so the instruction to check the artifact rather than the exit code fails too, unless the check also asks whether THIS build wrote them. Compare the file timestamp against when the build ran." as NonEmptyStr,
-    disposition: DocumentedRemedy { remedy: "Check the cargo target directory in effect before concluding a build produced nothing -- but do not simply go and use whatever it points at, because the witnesses in later steps read repo-root/target/release and nothing else. POINT THE BUILD BACK AT THE IN-TREE target/ AND KEEP IT THERE. A stranger who followed an earlier revision of this page to the override directory built successfully and then watched the run-witnesses step die at exit 127 on a binary it could not find, which is this page having sent them somewhere its own later steps cannot follow. The neighbouring wall, measured on the same walk: forcing the build local can fail with a permission error naming the override directory, because that path belongs to the environment rather than to you -- which is a second reason the in-tree target is the right destination." as NonEmptyStr },
+    disposition: DocumentedRemedy { remedy: "Use the local build command in the build step. Confirm target/release/gunbc --version reports this checkout." as NonEmptyStr },
     discoverable_from_symptom: false,
   },
   OnboardingObstacle {
@@ -461,24 +430,10 @@ data onboarding_obstacles: List<OnboardingObstacle> = [
     discoverable_from_symptom: false,
   },
   OnboardingObstacle {
-    step_id: "run-witnesses" as NonEmptyStr,
-    symptom: "The run refuses before doing any work, reporting that the host memory budget is unreadable." as NonEmptyStr,
-    cause: "No cgroup memory.high or memory.max binds the process, so the planning allowance is unknown and the run refuses rather than admitting against the widest cap it could have chosen. The authority is explicit that this is not a state an environment integer can rescue: the planning-request variable may only narrow an observed bound, never supply a missing one, and treating it as a rescue converts a typed refusal into an unbounded resolve on an unbounded host." as NonEmptyStr,
-    disposition: DocumentedRemedy { remedy: "There are two environment variables here and only one of them is an answer. GUNBC_MEMORY_BUDGET_BYTES is a PLANNING REQUEST: gunbc.host.host_budget_source states that it may only narrow an observed bound and can never supply a missing one, so reaching for it to clear this refusal is the escape hatch the refusal exists to refuse -- and the run it admits is SIGKILLed rather than refused, which is strictly worse than the refusal it replaced. GUNBC_BIND_MEMORY_CGROUP_BYTES is the one that binds: v1_compiler.memory_governor apply_memory_cgroup_bind writes an actual memory.max for the process, announces which of its three continuing states it took, and REFUSES rather than proceeding when the controller is unavailable, the tree is unwritable or the request does not fit the machine. So request a real bound, and read the memory-cgroup-bind line the run prints to confirm which state you got: not requested, already bound, or applying." as NonEmptyStr },
-    discoverable_from_symptom: true,
-  },
-  OnboardingObstacle {
-    step_id: "run-witnesses" as NonEmptyStr,
-    symptom: "The floor fold goes red on a clean checkout, and going red again on a re-run looks like an unstable test suite." as NonEmptyStr,
-    cause: "The required floor runs close under the memory line it is admitted against, so an environmental red is an ordinary outcome of the run rather than a statement about the diff. THE GROUNDING IS AN AUTHORITY RATHER THAN HEARSAY, and a reader can check it: gunbc.runner.runner_slot_allocation declares the per-slot ceiling and the throttle line beneath it, and gunbc_runner_slot_memory_max_ruling_note records that the ceiling was RAISED because the floor's measured peak no longer fit under the previous throttle line. That note also carries the reading that matters when you see a peak equal to the throttle line -- it is a censored lower bound, the workload being held rather than measured -- so a run that looks like it fitted exactly did not." as NonEmptyStr,
-    disposition: DocumentedRemedy { remedy: "Read the refusal and classify it before acting, WITH THREE ARMS RATHER THAN TWO: an environmental refusal names the budget; a MISSING BINARY refusal names a claim but was caused by an artifact that was never built; and only what is left is a corpus failure. The two-arm form of this rule was measured wrong on the cold-start walk -- it routed a never-built binary into the corpus arm and sent the reader hunting the corpus for a build problem. Never re-run a corpus or cost refusal to sample a green: that is sampling until the instrument agrees with you, and it destroys the only signal the deficit produces. A TOOLCHAIN CRASH IS THE ONE EXCEPTION and has its own row below." as NonEmptyStr },
-    discoverable_from_symptom: false,
-  },
-  OnboardingObstacle {
     step_id: "change" as NonEmptyStr,
     symptom: "A hand edit to a generated file is reverted by the next run, or the merge gate refuses a file the author never opened." as NonEmptyStr,
     cause: "Several committed documents are projections of .dag authorities, including DESIGN.md itself, and the generated-artifact phase adjudicates them against those authorities. Editing the projection edits the copy." as NonEmptyStr,
-    disposition: RemediedByDerivation { how: "The change step above names the regeneration recipe as its command, and the build-lane step names the phase whose refusal prints that recipe beside the drifted path, so the loop closes without the reader knowing which files are generated in advance." as NonEmptyStr },
+    disposition: RemediedByDerivation { how: "The change step includes the docs regeneration command and the path of the generated page to inspect." as NonEmptyStr },
     discoverable_from_symptom: true,
   },
   OnboardingObstacle {
@@ -486,13 +441,6 @@ data onboarding_obstacles: List<OnboardingObstacle> = [
     symptom: "The build command exits ZERO, prints no error, and produces no binary anywhere -- neither in the in-tree target path nor under the override. Measured on the cold-start walk at five minutes and one second, with a line reporting that zero artifacts were uploaded." as NonEmptyStr,
     cause: "The cargo on the path was a WRAPPER, not cargo: it dispatched the build to a remote runner of a different architecture and returned that runner's success. So the compile genuinely succeeded and the artifact genuinely does not exist on this machine, which is why there is no error text to read. This is the worst available shape for a newcomer -- a zero exit with an empty diagnostic is indistinguishable from a working build until the next step cannot find its input. It is a property of the environment rather than of the command, which is why the page cannot fix it by changing the argv." as NonEmptyStr,
     disposition: DocumentedRemedy { remedy: "THE OBVIOUS CONTROL FOR THIS DOES NOT WORK AND THE PAGE PREVIOUSLY PRESCRIBED IT, WHICH IS THE WORSE HALF OF THIS ROW. Running the build with a flag that must be rejected was measured TWICE, in two environments, on the same command, and gave OPPOSITE ANSWERS: one session saw the flag refused with a nonzero status, and a cold-start walk saw the remote compiler reject it while the local wrapper still exited 0. The divergence is a sharper finding than either result, because the control's whole job is to establish WHICH COMPILER YOU REACHED -- and a control that answers differently depending on where it runs cannot answer that question anywhere. Do not rely on it, and do not rely on a report that it fired.\n\nTHE WRAPPER BEHAVIOUR IS NOW EXPLAINED AND IT WAS NEVER A WRAPPER DEFECT. A later walk ran the reproduction deliberately: unpiped, every failing form returned a nonzero status -- a bogus flag, a missing bin, a missing package, an injected failing test through both the shim and the remote dispatcher, an injected type error. Piped to another command, the same failure read as zero while PIPESTATUS still held the real status. THE ORIGINAL SIGHTING IS BEST EXPLAINED AS A PIPE ARTIFACT, which is the same trap that has manufactured false readings elsewhere in this repository: A SHELL PIPELINE REPORTS ONLY ITS LAST STAGE, so a status read through a pipe is the status of the pager, not of the build. Never read an exit status through a pipe; if you must pipe, read PIPESTATUS. The paragraph below is retained as the record of how it looked before that was established.\n\nWHAT WAS OBSERVED ONCE AND DID NOT REPRODUCE. A wrapper returning zero while the cargo it wrapped failed was seen once, by a stranger walking this page in a fresh clone. Six later attempts to reproduce it did not: a deliberately failing command, an unknown bin, an unknown flag, the bogus-flag build and check forms, and a run from outside a workspace all propagated a nonzero status. One thing that search did establish is worth carrying even though it is not the defect: OUTSIDE A GIT WORKTREE the wrapper reports that it is not inside one and runs LOCALLY, so a control run there exercises the local compiler and answers a different question than the same control run inside a clone. What would settle it is the original sequence repeated in a fresh clone with the status read WITHOUT A PIPE, since a pipeline reports only its last stage. Until then this is a sighting with a wanted reproducer, not an established defect, and it should not be cited as one. USE THE ARTIFACT AS THE ORACLE INSTEAD: build, then list target/release and run what is there. TO FORCE THE BUILD ONTO THIS MACHINE, HERE IS THE COMMAND RATHER THAN A DESCRIPTION OF IT -- see the step above, which prints it. Check `command -v cargo` first: if it does not resolve to the toolchain's own cargo you are talking to a wrapper, and the printed line goes around it by asking rustup where cargo lives on YOUR machine rather than naming a path that happens to be right on one. Run it from inside the clone, because rustup answers that question per directory. IF THE BUILD IS KILLED RATHER THAN FAILING, cap the job count with cargo's own flag -- a shared host is the condition, and the right number is a property of that host rather than of this repository, so the page does not pick one for you. SETTING THE BUILD MODE TO LOCAL IS NOT ENOUGH ON ITS OWN, which is the part that cost the third stranger their second attempt: forcing local through the wrapper still died in four seconds inside the build cache, on a dependency build script, WITH NO MESSAGE. Bypassing both the wrapper and the cache is what produces a binary. AND THAT CLEARING IS A WORKAROUND OVER A REAL DEFICIT RATHER THAN A SETTING, WHICH IS WHY IT IS SPELLED OUT HERE INSTEAD OF PRESCRIBED QUIETLY: the wrapper failing is a fact about this machine's build cache, and gunbc.design_argument::fail_closed names reaching for that clearing as the absorbing fallback that buries it. Report the wrapper failure rather than treating it as the normal way to build. The alternative for a newcomer is no binary at all, which is worse than a named workaround. AND KNOW THAT THIS CLASS IS ALREADY MODELED, which is the most useful thing on this row: gunbc.instruments.host_prelude WitnessBinRefusalReason separates a build that failed from an artifact that is absent from one that is present but not executable, and its own note names the two incidents that priced those arms -- a build returning success while writing no artifact, and a wrapper silently routing to a remote builder. Those are the two failures a newcomer meets here. The repository knows this class; the hand-rolled build on this page is simply outside the carrier that handles it, so a reader who keeps hitting it should reach for that carrier rather than invent a third account of it." as NonEmptyStr },
-    discoverable_from_symptom: false,
-  },
-  OnboardingObstacle {
-    step_id: "run-witnesses" as NonEmptyStr,
-    symptom: "After twenty-plus minutes the lane reports a failed phase and refusals that read as corpus claims. The proximate cause was printed about thirty screens earlier: a witness binary exited 127, no such file or directory." as NonEmptyStr,
-    cause: "Some witnesses invoke a separate binary, and the pair this step builds is the pair the required lane's own roster names -- not every declared bin. A binary outside that pair is absent, the invocation fails at the operating-system level, and the refusal surfaces far from the missing artifact and in the vocabulary of a claim. The distance between cause and report is the whole problem: the reader sees a claim and goes to the corpus. THE ASYMMETRY IS REAL AND IT IS NOT A HOLE, AND THE REASON IS WORTH KNOWING RATHER THAN RE-DISCOVERING. The floor lane really does build only the two-bin roster while the build lane builds every declared bin, and required floor witnesses really do invoke a bin outside that pair. What closes it is that the dependency is declared at the CONSUMER instead of in a central roster: gunbc.instruments.host_prelude witness_bin_ensure_built_typed refuses an unenrolled bin, probes the release path for an executable, RUNS cargo for that bin when it is absent rather than merely reporting it missing, and refuses with a typed reason when that build fails. So a roster grep cannot see the dependency, which is why it looks like a gap. That placement is the better shape under gunbc.design_argument::single_authority -- one roster enumerating every bin any witness might someday need would be a second authority for a fact each witness already holds -- and every non-Ready arm still fails the gate, so the typing buys diagnosis rather than permission. THE CONSEQUENCE FOR THIS PAGE IS THE OPPOSITE OF REASSURING: the local route above hand-rolls its own build and therefore has NONE of that protection, while the lane it imitates has all of it." as NonEmptyStr,
-    disposition: DocumentedRemedy { remedy: join(["Search the output for a nonzero exit from a binary invocation before reading any refusal as a claim about the corpus. If one is there, build every declared bin target INTO THE IN-TREE target/ -- witnesses resolve binaries there and nowhere else -- and run the lane again. The command, rendered here rather than named so you do not have to open a .dag to get it: `", repo_self_build_all_bins_command(), "`. It is exactly the required build lane prelude. That re-run is not sampling for a green: the input changed."], "") as NonEmptyStr },
     discoverable_from_symptom: false,
   },
   OnboardingObstacle {
@@ -514,27 +462,6 @@ data onboarding_obstacles: List<OnboardingObstacle> = [
     symptom: "A change that adds a generated artifact goes red in CI on a job that is not a required lane, reporting HealAuthorCommitRequired against a path under .github/workflows that the author never opened, with the cause ActionsJobCredentialScopeUnavailable." as NonEmptyStr,
     cause: "The emitted workflow carries a staging line per committed generated artifact, derived from the registry, so registering an artifact CHANGES the workflow. The repairing job would ordinarily regenerate and push that itself, and for workflow files it cannot: the credential an Actions job runs under is not permitted to modify workflows. So it refuses, names the path, and requires the author to carry the emission. Observed on the change that introduced this very page -- one staging line for docs/onboarding.md -- so the mechanism is this row's own receipt rather than a report." as NonEmptyStr,
     disposition: DocumentedRemedy { remedy: "Run the whole-registry regenerator the refusal names, then commit the workflow it rewrites. THE CAUSE STRING DOES NOT SAY THIS AND IT IS THE WHOLE POINT: a credential-scope refusal on a workflow path is not a defect in your change and not something a retry clears -- it is a step the repairing job is structurally unable to take for you. Confirm the regenerator rewrote ONLY paths you can explain: on this change it left every other generated artifact byte-identical, which is what distinguishes carrying your own emission from importing somebody else's drift." as NonEmptyStr },
-    discoverable_from_symptom: false,
-  },
-  OnboardingObstacle {
-    step_id: "run-witnesses" as NonEmptyStr,
-    symptom: "The floor refuses in namespace-wave admission because origin/main cannot be resolved, after a run that was otherwise clean for twenty-odd minutes. Nothing earlier in the path asked for origin/main and nothing said it would be needed." as NonEmptyStr,
-    cause: "Wave admission compares the working tree against the base branch, so it resolves origin/main; a clone that does not carry that ref cannot answer and the lane refuses at the end rather than the start. WHO THIS ACTUALLY BITES, STATED NARROWLY BECAUSE THE WIDE VERSION IS WRONG AND WOULD MISLEAD THE ONE READER IT IS FOR: the clone this page prescribes is a FULL clone and a full clone HAS origin/main, so a first-time contributor following the clone step literally does not hit this. It bites anyone working from a shallow, filtered or single-branch clone -- which is every reviewer checking out a PR branch, and was every walker who had to reach a head that is not on main. The defect the page owns is therefore not a missing fetch in the clone step: it is that origin/main is first NEEDED here and first MENTIONED at the landing step, and that gap is real at any clone depth." as NonEmptyStr,
-    disposition: DocumentedRemedy { remedy: "Fetch the base ref before running the lane rather than after the refusal: a clone made with --depth, --filter or --single-branch needs origin/main explicitly, and the refusal costs a full lane run to discover. If you cloned the way the clone step says, you already have it and this row is not your problem -- read it as a note for the day you check out somebody else's branch. The landing step names origin/main again for the merge check; that is the same ref and not a second obligation." as NonEmptyStr },
-    discoverable_from_symptom: false,
-  },
-  OnboardingObstacle {
-    step_id: "run-witnesses" as NonEmptyStr,
-    symptom: "The lane runs for twenty-five minutes and then refuses with wet-refusal claims, and the binaries the reader built by hand are all present. Building every declared bin, which the row above recommends, does not help." as NonEmptyStr,
-    cause: "Some witnesses build a temporary crate of their own DURING the run, and that nested cargo inherits the same environment the reader had to escape at the build step -- so it goes through the wrapper, dies in the compiler cache, and leaves the binary it was producing missing. The failure then surfaces as a claim refusal rather than as a build error. THIS IS A DIFFERENT CAUSE FROM THE MISSING-BIN ROW ABOVE AND ITS REMEDY DOES NOT REACH IT: the reader's own binaries are fine, and no amount of building them fixes a build that happens inside the run." as NonEmptyStr,
-    disposition: DocumentedRemedy { remedy: "THIS REMEDY IS CONFIRMED BY AN INDEPENDENT WALK AND WAS CARRIED AS UNTESTED UNTIL ONE RAN. It was written from a walker's reading of what they observed, and they said plainly that they had not re-run the twenty-five-minute lane to confirm it; the page carried that label rather than promote a plausible remedy to an established one. A later walker, working from a fresh clone with no contact with this page's author, applied it and the lane completed: the wet work finished every claim it planned with no refusals, and the floor came back clean with executed equal to planned. Re-derive that by running the lane, not by trusting this sentence. WHAT TO DO: export the same escape the build step needed -- the compiler wrapper cleared, and the toolchain's own cargo ahead of any wrapper on the path -- FOR THE PROCESS THAT RUNS THE LANE, rather than applying it only to the build-step command line, because the builds the lane spawns inherit its environment and they are the ones failing. If the refusals name wet or self-host receipts while your own binaries are present, suspect the nested build before the corpus. This is the missing-binary arm of the three-way classification above, reached by a route the reader cannot see." as NonEmptyStr },
-    discoverable_from_symptom: false,
-  },
-  OnboardingObstacle {
-    step_id: "run-witnesses" as NonEmptyStr,
-    symptom: "Scoping the run to one failing witness produces a FAIL that is not about the witness: it reports a hermetic route gap, saying no arm exists for some operation and that the claim never reached its subject." as NonEmptyStr,
-    cause: "claim_batch IS HERMETIC BY DEFAULT, and the witnesses that fail at this step are WET -- they shell out, build a crate and run the binary they built. A wet claim invoked without the wet flag therefore never reaches its subject at all, and the refusal you get back is about the missing route rather than about the claim. IT NAMES ITSELF CORRECTLY: it says the claim never reached its subject, so this is a route gap and not a verdict. gunbc.explicit_witness_admission known_red_class_note carries the measurement, on a named witness, of exactly this shape -- a wet row invoked by the hermetic recipe returning FAIL while naming the dispatches it could not route." as NonEmptyStr,
-    disposition: DocumentedRemedy { remedy: "SCOPE THE RUN, DO NOT RE-RUN THE LANE. An earlier revision of this page told you the opposite -- that a wet witness runs in the lane and nowhere else, so isolating one was not available and the twenty-five minute lane was the only instrument. THAT WAS WRONG, it was the single most expensive sentence on this page, and a walker spent a twenty-five minute lane run obeying it. The recipe belongs to gunbc.explicit_witness_admission known_red_class_note and is stated there rather than restated here: `gunbc test` takes a claim label (`//test/claim/<package>:<function>`; claim_batch took an entry and a function list before the claim-execution cutover), AND FOR AN ExecutionWitnessKind ROW THE WET FLAG AS WELL, without which the recipe cannot do what it says. Read the flag list off that authority, because it owns them and this page does not. WHY THE FLAGLESS FORM MISLEADS, which is the whole reason this row exists: without the flag the scoped run still FAILS, and it fails in a way that looks like a verdict about your witness. It is not. It is the hermetic default refusing to route an effect, so a reader who takes it at face value concludes that scoping does not work and goes back to the lane -- which is precisely the wrong conclusion this page drew once already." as NonEmptyStr },
     discoverable_from_symptom: false,
   },
   OnboardingObstacle {
@@ -777,7 +704,7 @@ fn onboarding_preamble_blocks() -> List<MarkdownBlock> {
   [
     h1(text: "gunbc — from a bare clone to one landed change"),
     p(text: "Generated from `gunbc.contributor_onboarding_path`. Do not hand-edit — the generated-artifact phase adjudicates this file against that authority. Every command below is derived from the authority that owns it, so this page moves when the build, the lane partition or the source roots move."),
-    p(text: "This page is an index of a path, not the proof that it works. What establishes the path is walking it: clone, build, run the lanes, make one change, get it reviewed, land it. If a step here does not work, that is a defect in the path and worth reporting as one — the obstacle roster below exists because each of its rows was hit rather than imagined."),
+    p(text: "This page is an index of a path, not the proof that it works. What establishes the path is walking it: clone, build, run the named claims, make one change, get it reviewed, land it. If a step here does not work, that is a defect in the path and worth reporting as one — the obstacle roster below exists because each of its rows was hit rather than imagined."),
     p(text: "`DESIGN.md` is the authority for every judgement about a change and is not a first-day document. The reading order at the end of this page says what you need before your first build, what you need before your first commit, and what can wait."),
     p(text: join(["**", int_to_decimal_string(value: count(onboarding_rules)), " RULES APPLY TO EVERY STEP BELOW, because three strangers walking this page lost their build to them.**"], "")),
     ol(items: map(onboarding_rules, r => li(text: join(["**", (r.name as String), ".** ", (r.rule as String)], "")))),

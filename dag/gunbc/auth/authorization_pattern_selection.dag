@@ -19,9 +19,11 @@ import std.human_intervention {
   HumanIntervention, HumanInterventionFrequency, FleetOnce, DeviceOnce, EveryProvision, EveryOperatorRequest, BreakGlassOnly,
   DischargedAt, NoDischargeSiteModeled,
 }
+import gunbc.deployment_risk { DeploymentRiskClass, TestRisk, ProdRisk }
 import std.scoped_authorization { AuthorizationScope, first_uncovered_scope, authorization_scope_wire }
 import extdeps.external_authority { ExternalAuthority, CitedToAuthority }
 import extdeps.uri { Uri, Https }
+import gunbc.auth.approved_rule { approved_rule_for, approved_rule_lookup_defect, ApprovedRuleFound }
 
 // ── WHICH AUTHORIZATION PATTERN, AND WHEN ────────────────────────────────────────────────────
 //
@@ -78,12 +80,24 @@ type WorkloadIdentityStanding
 // arm such an effect had to be filed under a cloud reach it does not have, or under MintsNoCredential,
 // and the selection then either refused it silently or named a pattern whose reach is not its own
 // (gunbc.plans.srv1_deploy_principal_split (deleted 2026-11-08)).
+// ROOT CONFINED TO ONE DEPLOYMENT'S OWN SURFACE (operator rulings 2026-11-26 and 2026-12-03, gunbc.design_ruling
+// labs_derive_no_approval_from_risk_class_and_confined_reach_2026_12_03). Some root writes touch
+// only what one deployment owns: its instance-named unit files, the root helper snapshot keyed by
+// revision under its own locus, paths under its instance root, its own instance-named credential,
+// and the daemon-reload that loads those units. That is still root, but it is not "any file or any
+// unit on the host", so filing it under MintsHostRootReach overstated it and filing it under
+// MintsNoCredential understated it. The arm carries the deployment's derived risk class because the
+// witness question is asked over BOTH facts at once (witness_required below): confined reach on a
+// TestRisk deployment owes no witness, the same reach on the ProdRisk holder still does, and any
+// host-wide leg is MintsHostRootReach whatever the class. The class is derived
+// (gunbc.deployment_risk deployment_risk_class), never authored on the effect.
 type MintedCredentialReach
   = MintsNoCredential
   | MintsResourceScopedCredential
   | MintsProjectWideCredential
   | MintsAccountWideCredential
   | MintsHostRootReach
+  | MintsInstanceConfinedReach { risk: DeploymentRiskClass }
 
 // REVERSIBILITY IS NOT IDEMPOTENCY. std.effects IdempotencyEvidence says whether a retry is safe,
 // which is the retry protocol's concern and not the consent question asked here; whether the world
@@ -171,16 +185,24 @@ type ConvergenceRoot {
   approved_scopes: List<AuthorizationScope>
 }
 
+// AN APPROVED RULE COUNTS (gunbc.design_ruling an_approved_rule_counts_2026_12_03). UnderApprovedRule names the gunbc.design_ruling row in
+// which the operator approved this effect's class; gunbc.auth.approved_rule is the ledger that says whether
+// that ruling is such an approval and which effect it admits. It discharges NO witness ground: an effect that
+// owes a witness (irreversible, a wide mint, a third-party bill, break-glass) still owes it, so the
+// ApprovedRuleGrant candidate it adds is excluded by the witness gate for every such effect. What it supplies
+// is the consent an unattended, recurring effect that owes no witness otherwise has nowhere to come from.
 type WitnessDischarge
   = NoWitnessDischarge
   | StandingRulingUnderInterlock { ruling: StandingDestructiveAuthorization }
   | EntailedByApprovedConvergence { root: ConvergenceRoot, required_scopes: List<AuthorizationScope> }
+  | UnderApprovedRule { ruling: DeclarationRef }
 
 fn convergence_lineage_root(e: PrivilegedEffect) -> ConvergenceRoot? {
   match e.witness_discharge {
     EntailedByApprovedConvergence { root: r, required_scopes: _ } => Present { value: r }
     NoWitnessDischarge => none
     StandingRulingUnderInterlock { ruling: _ } => none
+    UnderApprovedRule { ruling: _ } => none
   }
 }
 
@@ -209,6 +231,7 @@ fn witness_required(e: PrivilegedEffect) -> Bool {
         NoWitnessDischarge => true
         StandingRulingUnderInterlock { ruling: r } => !standing_ruling_discharges_irreversibility(r: r)
         EntailedByApprovedConvergence { root: _, required_scopes: _ } => true
+        UnderApprovedRule { ruling: _ } => true
       }
     ReversibleByReapply => false
   }
@@ -216,6 +239,10 @@ fn witness_required(e: PrivilegedEffect) -> Bool {
     MintsProjectWideCredential => true
     MintsAccountWideCredential => true
     MintsHostRootReach => true
+    MintsInstanceConfinedReach { risk: r } => match r {
+      TestRisk => false
+      ProdRisk => true
+    }
     MintsResourceScopedCredential => false
     MintsNoCredential => false
   }
@@ -246,7 +273,7 @@ fn unattended_required(e: PrivilegedEffect) -> Bool {
   }
 }
 
-// ── The candidate field: six patterns, of which the operator's own session is never selected ──────
+// ── The candidate field: seven patterns, of which the operator's own session is never selected ──────
 //
 // (a) FederatedScopedGrant -- a dispatched run's own identity (GitHub OIDC -> STS, the
 //     WorkloadIdentityToken arm of gunbc.auth.access_token_source) holding one cell per effect
@@ -290,6 +317,17 @@ fn unattended_required(e: PrivilegedEffect) -> Bool {
 //     selection sends to (b), with no lineage of its own. Where it is a candidate it dominates both (b),
 //     which asks again for what was already approved, and (e), whose reach is the whole host: operator
 //     ruling 2026-10-25 (gunbc.design_ruling the_initial_convergence_is_the_only_approval).
+// (g) ApprovedRuleGrant -- the effect runs unattended under a design ruling in which the operator approved
+//     its class word for word (UnderApprovedRule, transcribed in gunbc.auth.approved_rule). Operator ruling
+//     2026-12-03 (gunbc.design_ruling an_approved_rule_counts_2026_12_03): "an approved rule counts".
+//     Zero human actions per effect, unattended, holds no credential.
+//     It is a candidate ONLY where rule_admission admits the named ruling and the effect recurs with no human
+//     present (unattended_required) and mints nothing: an effect a human can attend keeps the broker route
+//     (b), and a minted credential is outside what a class-level approval covers. Its witnessed reading is 0
+//     -- the operator approved the class, not this instance -- so the witness gate excludes it for every
+//     effect that owes a witness. Its receipt reading is 0 -- the ruling records consent to the class and
+//     nothing records this instance's authorization -- so where federation is also admissible, federation
+//     dominates it and it never displaces (a).
 type AuthorizationPattern
   = FederatedScopedGrant
   | OperatorApprovedCapability
@@ -297,6 +335,7 @@ type AuthorizationPattern
   | OperatorOwnSession
   | AdministratorEdge
   | ApprovedConvergenceGrant
+  | ApprovedRuleGrant
 
 data pattern_federated_scoped_grant: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "pattern_federated_scoped_grant")
 data pattern_operator_approved_capability: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "pattern_operator_approved_capability")
@@ -304,6 +343,7 @@ data pattern_human_only_step: DeclarationRef = decl_ref(module_path: "gunbc.auth
 data pattern_operator_own_session: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "pattern_operator_own_session")
 data pattern_administrator_edge: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "pattern_administrator_edge")
 data pattern_approved_convergence_grant: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "pattern_approved_convergence_grant")
+data pattern_approved_rule_grant: DeclarationRef = decl_ref(module_path: "gunbc.auth.authorization_pattern_selection", decl_name: "pattern_approved_rule_grant")
 
 fn pattern_identity(p: AuthorizationPattern) -> DeclarationRef {
   match p {
@@ -313,6 +353,7 @@ fn pattern_identity(p: AuthorizationPattern) -> DeclarationRef {
     OperatorOwnSession => pattern_operator_own_session
     AdministratorEdge => pattern_administrator_edge
     ApprovedConvergenceGrant => pattern_approved_convergence_grant
+    ApprovedRuleGrant => pattern_approved_rule_grant
   }
 }
 
@@ -324,19 +365,23 @@ fn pattern_label(p: AuthorizationPattern) -> NonEmptyStr {
     OperatorOwnSession => "the operator's own interactive session or token file" as NonEmptyStr
     AdministratorEdge => "the fleet administrator principal over its SSH edge, key released to a run pinned at reviewed main" as NonEmptyStr
     ApprovedConvergenceGrant => "the operator's approval of the convergence that entails this effect, authorized inside the attempt that claimed it" as NonEmptyStr
+    ApprovedRuleGrant => "an operator-approved design ruling admitting this effect's class, performed unattended under it" as NonEmptyStr
   }
 }
 
 // THE HUMAN-ONLY CANDIDATE EXISTS ONLY WHEN THE CORPUS HAS MODELED THE STEP. A human can always do
 // anything through a console, but a candidate with no HumanIntervention row behind it would be
 // selected with nothing to name, and "do it by hand" is not a step.
-// `inherits` is decided once, by inheritance_admission, before the field is built; the field never
-// re-derives it, which is also what keeps the root's own selection from recursing into this one.
-fn candidate_patterns(e: PrivilegedEffect, inherits: Bool) -> List<AuthorizationPattern> {
+// `admitted` is the candidate the effect's witness discharge adds -- ApprovedConvergenceGrant or
+// ApprovedRuleGrant, never both, since they are two arms of one field -- decided once, by
+// inheritance_admission or rule_admission, before the field is built; the field never re-derives it, which is also what keeps
+// the root's own selection from recursing into this one.
+fn candidate_patterns(e: PrivilegedEffect, admitted: List<AuthorizationPattern>) -> List<AuthorizationPattern> {
   let base_patterns = [FederatedScopedGrant, OperatorApprovedCapability, OperatorOwnSession]
-  let api_patterns = if inherits { concat(base_patterns, [ApprovedConvergenceGrant]) } else { base_patterns }
+  let api_patterns = concat(base_patterns, admitted)
   let with_edge = match e.minted_reach {
     MintsHostRootReach => if unattended_required(e: e) { concat(api_patterns, [AdministratorEdge]) } else { api_patterns }
+    MintsInstanceConfinedReach { risk: _ } => api_patterns
     MintsNoCredential => api_patterns
     MintsResourceScopedCredential => api_patterns
     MintsProjectWideCredential => api_patterns
@@ -384,6 +429,7 @@ fn pattern_is_api_pattern(p: AuthorizationPattern) -> Bool {
     OperatorOwnSession => true
     AdministratorEdge => true
     ApprovedConvergenceGrant => true
+    ApprovedRuleGrant => true
   }
 }
 
@@ -408,6 +454,7 @@ fn identity_bound(e: PrivilegedEffect, p: AuthorizationPattern) -> Int {
     OperatorOwnSession => 1
     AdministratorEdge => 1
     ApprovedConvergenceGrant => 1
+    ApprovedRuleGrant => 1
   }
 }
 
@@ -422,6 +469,7 @@ fn credential_custody(p: AuthorizationPattern) -> Int {
     OperatorOwnSession => 1
     AdministratorEdge => 1
     ApprovedConvergenceGrant => 1
+    ApprovedRuleGrant => 1
   }
 }
 
@@ -435,6 +483,7 @@ fn witnessed(p: AuthorizationPattern) -> Int {
     OperatorOwnSession => 0
     AdministratorEdge => 1
     ApprovedConvergenceGrant => 1
+    ApprovedRuleGrant => 0
   }
 }
 
@@ -448,6 +497,7 @@ fn unattended(p: AuthorizationPattern) -> Int {
     OperatorOwnSession => 0
     AdministratorEdge => 1
     ApprovedConvergenceGrant => 1
+    ApprovedRuleGrant => 1
   }
 }
 
@@ -472,11 +522,13 @@ fn human_actions_per_effect(p: AuthorizationPattern) -> Int {
     OperatorOwnSession => 1
     AdministratorEdge => 0
     ApprovedConvergenceGrant => 0
+    ApprovedRuleGrant => 0
   }
 }
 
 // SCOPED TO THE RESOURCE: a per-secret cell or a per-request capability is; an operator's
-// project-wide bearer token and an account login are not.
+// project-wide bearer token and an account login are not. The approved-rule grant holds no credential at
+// all: it is a candidate only for an effect that mints none, so nothing wider than the resource exists.
 fn credential_scoped_to_resource(p: AuthorizationPattern) -> Int {
   match p {
     FederatedScopedGrant => 1
@@ -485,11 +537,13 @@ fn credential_scoped_to_resource(p: AuthorizationPattern) -> Int {
     OperatorOwnSession => 0
     AdministratorEdge => 0
     ApprovedConvergenceGrant => 1
+    ApprovedRuleGrant => 1
   }
 }
 
 // RECEIPT: something the corpus can read afterwards -- the run and its cell roster, the decision
-// store row, or the intervention's discharge site when one is modeled.
+// store row, or the intervention's discharge site when one is modeled. The approved-rule grant reads 0: its
+// ruling records consent to the class, and nothing records that this instance was authorized.
 fn receipt_in_substrate(p: AuthorizationPattern) -> Int {
   match p {
     FederatedScopedGrant => 1
@@ -502,6 +556,7 @@ fn receipt_in_substrate(p: AuthorizationPattern) -> Int {
     OperatorOwnSession => 0
     AdministratorEdge => 1
     ApprovedConvergenceGrant => 1
+    ApprovedRuleGrant => 0
   }
 }
 
@@ -524,8 +579,8 @@ fn pattern_entry(e: PrivilegedEffect, p: AuthorizationPattern) -> ParetoEntry {
   }
 }
 
-fn candidate_field(e: PrivilegedEffect, inherits: Bool) -> List<ParetoEntry> {
-  map(candidate_patterns(e: e, inherits: inherits), p => pattern_entry(e: e, p: p))
+fn candidate_field(e: PrivilegedEffect, admitted: List<AuthorizationPattern>) -> List<ParetoEntry> {
+  map(candidate_patterns(e: e, admitted: admitted), p => pattern_entry(e: e, p: p))
 }
 
 // ── The constraints: five gates, each at 1, and the two obligation gates are named on their own
@@ -652,6 +707,10 @@ fn minted_reach_text(m: MintedCredentialReach) -> String {
     MintsProjectWideCredential => "MintsProjectWideCredential"
     MintsAccountWideCredential => "MintsAccountWideCredential"
     MintsHostRootReach => "MintsHostRootReach"
+    MintsInstanceConfinedReach { risk: r } => match r {
+      TestRisk => "MintsInstanceConfinedReach(TestRisk)"
+      ProdRisk => "MintsInstanceConfinedReach(ProdRisk)"
+    }
   }
 }
 
@@ -671,6 +730,7 @@ fn witness_discharge_text(d: WitnessDischarge) -> String {
       join(["StandingRulingUnderInterlock: under ", standing_ruling_interlock_label(r: r), "; ruling ", r.ruling_text as String], "")
     EntailedByApprovedConvergence { root: r, required_scopes: rs } =>
       join(["EntailedByApprovedConvergence: approved at ", declaration_ref_display_key(ref: r.site), "; requires ", join(map(rs, x => scope_text(scope: x)), ", ")], "")
+    UnderApprovedRule { ruling: r } => join(["UnderApprovedRule: ", declaration_ref_display_key(ref: r)], "")
   }
 }
 
@@ -761,8 +821,8 @@ type AuthorizationPatternSelection
   | PatternSelectionNeedsPolicy { survivors: List<DeclarationRef> }
   | PatternSelectionRefused { defects: List<NonEmptyStr> }
 
-fn pattern_by_identity(e: PrivilegedEffect, inherits: Bool, wanted: DeclarationRef) -> AuthorizationPattern? {
-  (filter(candidate_patterns(e: e, inherits: inherits), p => declaration_ref_eq(a: pattern_identity(p: p), b: wanted))).first()
+fn pattern_by_identity(e: PrivilegedEffect, admitted: List<AuthorizationPattern>, wanted: DeclarationRef) -> AuthorizationPattern? {
+  (filter(candidate_patterns(e: e, admitted: admitted), p => declaration_ref_eq(a: pattern_identity(p: p), b: wanted))).first()
 }
 
 // WHETHER THIS EFFECT MAY INHERIT, decided before the field exists. No lineage: it may not, and nothing
@@ -774,7 +834,7 @@ type InheritanceAdmission
   | InheritanceRefused { defect: NonEmptyStr }
 
 fn root_selects_operator_approval(root: ConvergenceRoot) -> Bool {
-  match select_within(e: root.effect, inherits: false) {
+  match select_within(e: root.effect, admitted: []) {
     PatternSelected { pattern: OperatorApprovedCapability, receipt: _ } => true
     _ => false
   }
@@ -792,6 +852,7 @@ fn required_scopes_of(e: PrivilegedEffect) -> List<AuthorizationScope> {
     EntailedByApprovedConvergence { root: _, required_scopes: rs } => rs
     NoWitnessDischarge => []
     StandingRulingUnderInterlock { ruling: _ } => []
+    UnderApprovedRule { ruling: _ } => []
   }
 }
 
@@ -832,20 +893,66 @@ fn inheritance_admission(e: PrivilegedEffect) -> InheritanceAdmission {
   }
 }
 
+// WHETHER THE RULE THIS EFFECT NAMES ADMITS IT, decided before the field exists. No rule named: nothing is
+// added and nothing is refused. A named rule that does not resolve, is not transcribed as an operator
+// approval, or approves another effect: a located refusal, never a silent fall back to the other patterns --
+// the effect's author declared where its consent comes from, and that declaration is wrong.
+type RuleAdmission
+  = NoRuleNamed
+  | RuleAdmitted
+  | RuleRefused { defect: NonEmptyStr }
+
+fn rule_admission(e: PrivilegedEffect) -> RuleAdmission {
+  match e.witness_discharge {
+    UnderApprovedRule { ruling: r } => {
+      let lookup = approved_rule_for(ruling: r, effect_subject: e.subject)
+      match lookup {
+        ApprovedRuleFound { rule: _ } => RuleAdmitted
+        _ => RuleRefused { defect: approved_rule_lookup_defect(lookup: lookup) as NonEmptyStr }
+      }
+    }
+    NoWitnessDischarge => NoRuleNamed
+    StandingRulingUnderInterlock { ruling: _ } => NoRuleNamed
+    EntailedByApprovedConvergence { root: _, required_scopes: _ } => NoRuleNamed
+  }
+}
+
+// THE CLASS AN APPROVED RULE MAY ADMIT, read off the effect's own characteristics: it recurs with no human
+// present, and it mints nothing. Outside that class the rule adds no candidate and the other patterns decide
+// alone, so an attendable effect keeps the broker route and a minting effect is never admitted by a rule.
+// Irreversibility, a third-party bill and break-glass are not tested here: they make the effect owe a
+// witness, and the witness gate excludes the candidate for them.
+fn approved_rule_candidates(e: PrivilegedEffect) -> List<AuthorizationPattern> {
+  let mints_nothing = match e.minted_reach {
+    MintsNoCredential => true
+    MintsResourceScopedCredential => false
+    MintsProjectWideCredential => false
+    MintsAccountWideCredential => false
+    MintsHostRootReach => false
+    MintsInstanceConfinedReach { risk: _ } => false
+  }
+  if unattended_required(e: e) && mints_nothing { [ApprovedRuleGrant] } else { [] }
+}
+
 fn select_authorization_pattern(e: PrivilegedEffect) -> AuthorizationPatternSelection {
   match inheritance_admission(e: e) {
-    NoInheritanceDeclared => select_within(e: e, inherits: false)
-    InheritanceAdmitted => select_within(e: e, inherits: true)
+    NoInheritanceDeclared =>
+      match rule_admission(e: e) {
+        NoRuleNamed => select_within(e: e, admitted: [])
+        RuleAdmitted => select_within(e: e, admitted: approved_rule_candidates(e: e))
+        RuleRefused { defect: d } => PatternSelectionRefused { defects: [d] }
+      }
+    InheritanceAdmitted => select_within(e: e, admitted: [ApprovedConvergenceGrant])
     InheritanceRefused { defect: d } => PatternSelectionRefused { defects: [d] }
   }
 }
 
-fn select_within(e: PrivilegedEffect, inherits: Bool) -> AuthorizationPatternSelection {
+fn select_within(e: PrivilegedEffect, admitted: List<AuthorizationPattern>) -> AuthorizationPatternSelection {
   let cs = authorization_pattern_hard_constraints
   match select_realization(
     assessment: assessment_for(e: e, cs: cs),
     candidate_field_identity: id_field,
-    field: candidate_field(e: e, inherits: inherits),
+    field: candidate_field(e: e, admitted: admitted),
     axes: authorization_pattern_axes,
     constraints: cs,
     constraint_authority: authorization_pattern_constraints,
@@ -853,7 +960,7 @@ fn select_within(e: PrivilegedEffect, inherits: Bool) -> AuthorizationPatternSel
     evidence_snapshot: id_evidence,
   ) {
     SelectedWithin { candidate: c, receipt: r } =>
-      match pattern_by_identity(e: e, inherits: inherits, wanted: c.identity) {
+      match pattern_by_identity(e: e, admitted: admitted, wanted: c.identity) {
         Absent => PatternSelectionRefused { defects: ["selected identity is not a candidate pattern" as NonEmptyStr] }
         Present { value: p } =>
           match p {
@@ -863,6 +970,7 @@ fn select_within(e: PrivilegedEffect, inherits: Bool) -> AuthorizationPatternSel
             OperatorOwnSession => PatternSelected { pattern: p, receipt: r }
             AdministratorEdge => PatternSelected { pattern: p, receipt: r }
             ApprovedConvergenceGrant => PatternSelected { pattern: p, receipt: r }
+            ApprovedRuleGrant => PatternSelected { pattern: p, receipt: r }
           }
       }
     CandidateFieldUnestablished { causes: cs2 } => PatternSelectionRefused { defects: cs2 }

@@ -1,0 +1,728 @@
+module test.claim.native_route_reading_witness
+
+import std.types { String, NonEmptyStr, Bool, Int, List }
+import std.algebra { list_snoc_item, list_push }
+import gunbc.roadmap.native_route_reading {
+  ArtifactSha256,
+  EmittedClosureIdentity,
+  EmittedCompilerSha256,
+  IdentityStanding,
+  LocatedRefusal,
+  MeasurementStage,
+  StageInferred,
+  StageLowered,
+  StageResolved,
+  NativeRouteReading,
+  ReadingBasis,
+  RunDirPath,
+  SeedBinarySha256,
+  SeedBuildSliceIdentity,
+  derived_field_count,
+  first_located_anchor,
+  host_envelope,
+  host_envelope_source,
+  is_main_line,
+  is_not_recorded,
+  latest_main_line_reading,
+  latest_reading,
+  not_recorded,
+  planning_standing_is_typed,
+  planning_standing_matches,
+  reading_is_recordable,
+  reading_is_typed,
+  readings_for,
+  standing_at_latest_any_head,
+  standing_of_latest_main_line,
+  native_route_readings,
+}
+
+data witness_node: NonEmptyStr = "native-seven"
+
+// THE INSTRUMENT MUST BE ABLE TO SEE THE DEFECT IT CLAIMS TO SEE. Every green below is paired with a copy
+// of the same row mutated in the way an author actually gets wrong, and the copy MUST refuse. A witness
+// that only checks the happy path would stay green while the carrier rotting underneath it went unnoticed;
+// the reds are named for the mistake each one catches.
+
+fn latest_witness_row() -> NativeRouteReading {
+  match latest_reading(rows: native_route_readings) {
+    Present { value: r } => r
+    Absent => reading_zero
+  }
+}
+
+// A complete row used only as a never-returned default: `latest_witness_row` returns it if the log were
+// empty, which the first test refuses outright. It exists so no test has to handle absence by assumption.
+// Its tree_class is PrHeadNotOnMain on purpose: a row that has never measured anything is certainly not a
+// main-line reading, and it must not be able to become the standing if it ever reached a consumer.
+fn reading_zero() -> NativeRouteReading {
+  NativeRouteReading {
+    seq: 0,
+    node: "native-seven" as NonEmptyStr,
+    label: "unborn" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: not_recorded,
+    tested_head: "0000000000000000000000000000000000000000",
+    tested_tree: "0000000000000000000000000000000000000000",
+    base: "0000000000000000000000000000000000000000",
+    tree_class: PrHeadNotOnMain,
+    seed_binary_sha256: not_recorded as SeedBinarySha256,
+    seed_build_slice_identity: not_recorded as SeedBuildSliceIdentity,
+    emitted_closure_identity: not_recorded as EmittedClosureIdentity,
+    emitted_compiler_sha256: not_recorded as EmittedCompilerSha256,
+    read_set_count: 0,
+    read_set_sha256: not_recorded as ArtifactSha256,
+    driver_rows_sha256: not_recorded as ArtifactSha256,
+    driver_rows_bytes: 0,
+    envelope: host_envelope,
+    envelope_source: host_envelope_source,
+    rustc_identity: not_recorded,
+    run_dir: not_recorded as RunDirPath,
+    fields_derived: [],
+    identities: [],
+  }
+}
+
+fn with_basis(r: NativeRouteReading, basis: ReadingBasis) -> NativeRouteReading {
+  NativeRouteReading {
+    seq: r.seq,
+    node: r.node,
+    label: r.label,
+    basis: basis,
+    run_verdict: r.run_verdict,
+    tested_head: r.tested_head,
+    tested_tree: r.tested_tree,
+    base: r.base,
+    tree_class: r.tree_class,
+    seed_binary_sha256: r.seed_binary_sha256,
+    seed_build_slice_identity: r.seed_build_slice_identity,
+    emitted_closure_identity: r.emitted_closure_identity,
+    emitted_compiler_sha256: r.emitted_compiler_sha256,
+    read_set_count: r.read_set_count,
+    read_set_sha256: r.read_set_sha256,
+    driver_rows_sha256: r.driver_rows_sha256,
+    driver_rows_bytes: r.driver_rows_bytes,
+    envelope: r.envelope,
+    envelope_source: r.envelope_source,
+    rustc_identity: r.rustc_identity,
+    run_dir: r.run_dir,
+    fields_derived: r.fields_derived,
+    identities: r.identities,
+  }
+}
+
+fn with_driver_rows_sha(r: NativeRouteReading, digest: ArtifactSha256) -> NativeRouteReading {
+  let changed = with_basis(r: r, basis: r.basis)
+  NativeRouteReading {
+    seq: changed.seq,
+    node: changed.node,
+    label: changed.label,
+    basis: changed.basis,
+    run_verdict: changed.run_verdict,
+    tested_head: changed.tested_head,
+    tested_tree: changed.tested_tree,
+    base: changed.base,
+    tree_class: changed.tree_class,
+    seed_binary_sha256: changed.seed_binary_sha256,
+    seed_build_slice_identity: changed.seed_build_slice_identity,
+    emitted_closure_identity: changed.emitted_closure_identity,
+    emitted_compiler_sha256: changed.emitted_compiler_sha256,
+    read_set_count: changed.read_set_count,
+    read_set_sha256: changed.read_set_sha256,
+    driver_rows_sha256: digest,
+    driver_rows_bytes: changed.driver_rows_bytes,
+    envelope: changed.envelope,
+    envelope_source: changed.envelope_source,
+    rustc_identity: changed.rustc_identity,
+    run_dir: changed.run_dir,
+    fields_derived: changed.fields_derived,
+    identities: changed.identities,
+  }
+}
+
+fn with_slice(r: NativeRouteReading, slice: SeedBuildSliceIdentity) -> NativeRouteReading {
+  let changed = with_basis(r: r, basis: r.basis)
+  NativeRouteReading {
+    seq: changed.seq,
+    node: changed.node,
+    label: changed.label,
+    basis: changed.basis,
+    run_verdict: changed.run_verdict,
+    tested_head: changed.tested_head,
+    tested_tree: changed.tested_tree,
+    base: changed.base,
+    tree_class: changed.tree_class,
+    seed_binary_sha256: changed.seed_binary_sha256,
+    seed_build_slice_identity: slice,
+    emitted_closure_identity: changed.emitted_closure_identity,
+    emitted_compiler_sha256: changed.emitted_compiler_sha256,
+    read_set_count: changed.read_set_count,
+    read_set_sha256: changed.read_set_sha256,
+    driver_rows_sha256: changed.driver_rows_sha256,
+    driver_rows_bytes: changed.driver_rows_bytes,
+    envelope: changed.envelope,
+    envelope_source: changed.envelope_source,
+    rustc_identity: changed.rustc_identity,
+    run_dir: changed.run_dir,
+    fields_derived: changed.fields_derived,
+    identities: changed.identities,
+  }
+}
+
+fn with_identities(r: NativeRouteReading, rows: List<IdentityStanding>) -> NativeRouteReading {
+  let changed = with_basis(r: r, basis: r.basis)
+  NativeRouteReading {
+    seq: changed.seq,
+    node: changed.node,
+    label: changed.label,
+    basis: changed.basis,
+    run_verdict: changed.run_verdict,
+    tested_head: changed.tested_head,
+    tested_tree: changed.tested_tree,
+    base: changed.base,
+    tree_class: changed.tree_class,
+    seed_binary_sha256: changed.seed_binary_sha256,
+    seed_build_slice_identity: changed.seed_build_slice_identity,
+    emitted_closure_identity: changed.emitted_closure_identity,
+    emitted_compiler_sha256: changed.emitted_compiler_sha256,
+    read_set_count: changed.read_set_count,
+    read_set_sha256: changed.read_set_sha256,
+    driver_rows_sha256: changed.driver_rows_sha256,
+    driver_rows_bytes: changed.driver_rows_bytes,
+    envelope: changed.envelope,
+    envelope_source: changed.envelope_source,
+    rustc_identity: changed.rustc_identity,
+    run_dir: changed.run_dir,
+    fields_derived: changed.fields_derived,
+    identities: rows,
+  }
+}
+
+fn typed_member(i: IdentityStanding) -> IdentityStanding {
+  IdentityStanding {
+    member_module: i.member_module,
+    declaration: i.declaration,
+    furthest: StageInferred,
+    verdict: "NativeTestAdmitted@NativeTestStageInfer" as NonEmptyStr,
+    first_refusal: Absent,
+  }
+}
+
+fn refused_member_at(i: IdentityStanding, stage: MeasurementStage) -> IdentityStanding {
+  IdentityStanding {
+    member_module: i.member_module,
+    declaration: i.declaration,
+    furthest: stage,
+    verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+    first_refusal: Absent,
+  }
+}
+
+fn all_typed_identities(rows: List<IdentityStanding>) -> List<IdentityStanding> {
+  match rows.first() {
+    Absent => []
+    Present { value: i } => list_snoc_item(xs: all_typed_identities(rows: rows.skip(n: 1)), item: typed_member(i: i))
+  }
+}
+
+// THE LATEST ROW OF THE NODE, AS THE LOG ITSELF ANSWERS -- the values the planning document's standing for
+// native-seven is checked against. If the log moves and these lines still name the wall the log no longer
+// reports, the witness reds and the prose is forced to move with it.
+//
+// Reading 11 (2026-12-04T08:58Z, run /session-home/n7-runs/2026-12-04-native-seven-at-ab4ad67b2f3) was the
+// first reading whose tested_head is a commit of origin/main; readings 12 and 10 belong to PR heads and are
+// not the standing for "where N7 sits at current origin/main".
+data standing_of_record_stage_word: String = "resolve"
+// The planning document's stated standing for native-seven, as a value the witness can check (see the named
+// consumer in gunbc.roadmap.native_route_reading). It is the answer the LATEST MAIN-LINE row gives, and it
+// moves when a merged change moves the wall: reading 11 (main ab4ad67b2f3) had `None` at body_lowering_fold;
+// reading 13 (main 6d125d2ac37, after #17406 merged) had `atom_identity_hash` at content_hash.dag:203;
+// reading 14 (2026-12-04T21:46Z, main b948de38da0, after the B1 #17425 roster row and the B2 #17409
+// declaration both merged -- run /session-home/n7-runs/2026-12-04-native-seven-at-b948de38da0) has
+// `Optional` at v2:std/compilers/sugar.dag bytes 26018..26026, reason resolve_reason_unbound_symbol, all
+// eight identities uniform at resolve with the run's terminal control row admitting nothing. A stale
+// value here is not cosmetic -- witness_the_planning_standing_is_checked_against_the_latest_row turns red on it.
+data standing_of_record_anchor: NonEmptyStr = "Optional"
+data standing_of_record_seq: Int = 14
+
+test fn witness_the_log_holds_executed_readings_and_is_recordable() -> Bool {
+  all_recordable(rows: native_route_readings)
+    && !is_not_recorded(s: first_located_anchor(r: latest_witness_row()))
+}
+
+test fn witness_a_probe_is_never_a_row() -> Bool {
+  let real = latest_witness_row()
+  let as_probe = with_basis(r: real, basis: ProbePatchRun { patch_identity: "throwaway checkout, patched fold site" as NonEmptyStr })
+  reading_is_recordable(r: real) && !reading_is_recordable(r: as_probe)
+}
+
+test fn witness_bytes_claimed_without_their_hash_refuses() -> Bool {
+  let real = latest_witness_row()
+  let lying = with_driver_rows_sha(r: real, digest: not_recorded as ArtifactSha256)
+  real.driver_rows_bytes > 0 && reading_is_recordable(r: real) && !reading_is_recordable(r: lying)
+}
+
+test fn witness_the_seed_binary_and_the_build_slice_are_not_one_quantity() -> Bool {
+  let real = latest_witness_row()
+  let conflated = with_slice(r: real, slice: (real.seed_binary_sha256 as NonEmptyStr) as SeedBuildSliceIdentity)
+  !is_not_recorded(s: real.seed_binary_sha256 as NonEmptyStr)
+    && !is_not_recorded(s: real.seed_build_slice_identity as NonEmptyStr)
+    && !((real.seed_binary_sha256 as NonEmptyStr) == (real.seed_build_slice_identity as NonEmptyStr))
+    && ((conflated.seed_binary_sha256 as NonEmptyStr) == (conflated.seed_build_slice_identity as NonEmptyStr))
+}
+
+test fn witness_the_planning_standing_is_checked_against_the_latest_row() -> Bool {
+  let node_rows = readings_for(node: witness_node, rows: native_route_readings)
+  planning_standing_matches(
+    node: witness_node,
+    rows: node_rows,
+    expected_stage_word: standing_of_record_stage_word,
+    expected_anchor: standing_of_record_anchor,
+  )
+    // and the same call with the two answers a lazy author might paste instead must refuse
+    && !planning_standing_matches(
+      node: witness_node,
+      rows: node_rows,
+      expected_stage_word: "infer",
+      expected_anchor: standing_of_record_anchor,
+    )
+    && !planning_standing_matches(
+      node: witness_node,
+      rows: node_rows,
+      expected_stage_word: standing_of_record_stage_word,
+      expected_anchor: "count" as NonEmptyStr,
+    )
+    && !planning_standing_is_typed(node: witness_node, rows: node_rows)
+}
+
+test fn witness_the_typed_gate_is_universal_not_existential() -> Bool {
+  let real = latest_witness_row()
+  let all_typed = with_identities(r: real, rows: all_typed_identities(rows: real.identities))
+  let one_left_refusing = one_member_refusing_at(rows: real.identities, stage: StageResolved)
+  !reading_is_typed(r: real)
+    && reading_is_typed(r: all_typed)
+    && !reading_is_typed(r: with_identities(r: real, rows: one_left_refusing))
+}
+
+// THE DISCLOSURE IS NOT OPTIONAL. Each row's derived-field count is pinned below, in the order the log was
+// written: 1 = the reading whose artifacts were overwritten by a later run in a shared directory (tree, the
+// three identity hashes from its own run record, the read set, and both refusal fields); 2 = the three
+// readings that died building the emitted crate; 3 = the reading whose driver-rows were overwritten. Every
+// row also carries `base`, which is always a merge-base computed at record time, and every row carries
+// `tree_class`, derived at record time by `git merge-base --is-ancestor <head> origin/main` -- so each of
+// the counts below is the per-reading count above plus that one uniform entry. A regenerated log that
+// drops one of these disclosures -- or adds one without cause -- reds here.
+test fn witness_every_derived_field_is_named() -> Bool {
+  all_rows_disclose_their_derived_fields(rows: native_route_readings)
+}
+
+test fn witness_the_latest_row_is_chosen_by_seq_not_by_position() -> Bool {
+  let real = latest_witness_row()
+  let rotated = rotate_last_to_front(rows: native_route_readings)
+  match latest_reading(rows: rotated) {
+    Present { value: r } => r.seq == real.seq && r.run_dir == real.run_dir
+    Absent => false
+  }
+}
+
+// A READING AT A PR-STACK TIP IS EVIDENCE ABOUT A PROPOSAL, NOT THE NODE'S STANDING. A stack can be green
+// and still merge onto a tree that refuses, so if the consumer read "the newest row whatever its head" then
+// the moment any worker measured its own push, the planning document would be stating an unreviewed tree as
+// the standing -- and it would do so silently, because the newest row is exactly what a reader expects to
+// mean "current". The probe below is the cheapest thing that separates the two rules: it takes the newest
+// MAIN-LINE row, relabels a copy as an unmerged PR head, moves it to a different stage and anchor, and
+// requires the standing to stay where main says it is while the any-head view moves. If the classifier is
+// ignored, the standing moves too and this reds; if the filter is wrong (say it drops main-line rows), the
+// any-head view fails to move and it reds the other way.
+//
+// THE PROBE ROW IS NOT A READING AND IS NOT IN THE LOG. It is an input to a pure function inside a claim,
+// with a run_dir that says what it is. `witness_a_probe_is_never_a_row` keeps the log itself clean.
+// THE CLAIM: a row whose tested head is not on main cannot displace main's standing. Proven on a SUPPLIED
+// FIXTURE, never on the live log: the log's contents are data, and a claim that reads them is a change
+// detector -- it would go red on the ordinary healthy event of main catching up with the newest PR-head
+// reading (CLAUDE.md fail-closed: a live-population oracle needs an independent referent). The fixture says
+// nothing about what main's wall is today; that question belongs to
+// witness_the_planning_standing_is_checked_against_the_latest_row, the only claim allowed to read the live log
+// for a standing. Nothing in this claim needs editing when a new reading arrives.
+test fn witness_a_pr_head_row_cannot_displace_mains_standing() -> Bool {
+  let main_row = fixture_main_row()
+  let head_row = as_pr_head_probe(row: main_row)
+  let both = list_snoc_item(xs: list_snoc_item(xs: [], item: main_row), item: head_row)
+  let main_only = without_seq_step(rows: both, seq: head_row.seq, acc: [])
+  match standing_of_latest_main_line(rows: both) {
+    RefusedBeforeInfer { at_stage: ms, anchor: ma, latest_seq: mq } =>
+      match standing_of_latest_main_line(rows: main_only) {
+        RefusedBeforeInfer { at_stage: ns, anchor: na, latest_seq: nq } =>
+          match standing_at_latest_any_head(rows: both) {
+            RefusedBeforeInfer { at_stage: hs, anchor: ha, latest_seq: hq } =>
+              // main answers its own row, not the later unmerged head...
+              mq == 10 && ms == StageResolved && ma == "MAIN_LINE_ANCHOR"
+              // ...and dropping the unmerged row changes nothing, which is the whole claim...
+              && nq == mq && ns == ms && na == ma
+              // ...while the unmerged row IS what an any-head query would have answered. The two anchors are
+              // literals, so the halves differing is implied here rather than asserted: the fixture's power to
+              // discriminate lives in main_line_rows / latest_reading, and MUT-C in the commit message is what
+              // demonstrates it -- a router that ignored tree_class turns this claim red.
+              && hq == 99 && hs == StageLowered && ha == "SYNTHETIC_PR_HEAD_ANCHOR"
+            _ => false
+          }
+        _ => false
+      }
+    _ => false
+  }
+}
+
+// THE SAME RULE, CHECKED AGAINST THE REAL LOG. Reading 12 is a genuine PR-stack-tip measurement sitting at
+// the top of the log by seq with a DIFFERENT located refusal from main's; reading 11 is the newest main-line
+// row. This claim states the relationship STRUCTURALLY rather than pinning those sequence numbers, because
+// `tree_class` is time-relative -- when #17406 merges, its head becomes an ancestor of origin/main, the row
+// is re-derived as MainLineCommit, and the standing legitimately moves to it. A name-specific pin would red
+// at that moment and look like a defect. What must hold regardless: the standing is either the newest row
+// (when that row is main-line) or a strictly older main-line row (when it is not). If the log ever contains
+// no main-line row at all, there is nothing to state and this refuses rather than let a stack tip speak.
+test fn witness_the_standing_never_follows_an_unmerged_head() -> Bool {
+  standing_never_follows_unmerged_head(rows: native_route_readings)
+}
+
+// --------------------------------------------------------------------------- helpers
+
+// The probe copy: main's newest row, relabelled as an unmerged PR head, pushed to a later seq, at a lower
+// stage with a different anchor. Nothing about it is a measurement of anything; see the claim above.
+fn as_pr_head_probe(row: NativeRouteReading) -> NativeRouteReading {
+  NativeRouteReading {
+    seq: 99,
+    node: row.node,
+    label: row.label,
+    basis: row.basis,
+    run_verdict: "SYNTHETIC_PROBE_NOT_A_RUN" as NonEmptyStr,
+    tested_head: row.tested_head,
+    tested_tree: row.tested_tree,
+    base: row.base,
+    tree_class: PrHeadNotOnMain,
+    seed_binary_sha256: row.seed_binary_sha256,
+    seed_build_slice_identity: row.seed_build_slice_identity,
+    emitted_closure_identity: row.emitted_closure_identity,
+    emitted_compiler_sha256: row.emitted_compiler_sha256,
+    read_set_count: row.read_set_count,
+    read_set_sha256: row.read_set_sha256,
+    driver_rows_sha256: row.driver_rows_sha256,
+    driver_rows_bytes: row.driver_rows_bytes,
+    envelope: row.envelope,
+    envelope_source: row.envelope_source,
+    rustc_identity: row.rustc_identity,
+    run_dir: "SYNTHETIC/PR-HEAD-PROBE-NOT-A-RUN" as RunDirPath,
+    fields_derived: row.fields_derived,
+    identities: probe_identities(rows: row.identities),
+  }
+}
+
+fn probe_identities(rows: List<IdentityStanding>) -> List<IdentityStanding> {
+  match rows.first() {
+    Absent => []
+    Present { value: i } => list_push(
+      xs: probe_identities(rows: rows.skip(n: 1)),
+      item: IdentityStanding {
+        member_module: i.member_module,
+        declaration: i.declaration,
+        furthest: StageLowered,
+        verdict: "SYNTHETIC_PROBE_NOT_A_RUN" as NonEmptyStr,
+        first_refusal: Present {
+          value: LocatedRefusal {
+            source: "SYNTHETIC" as NonEmptyStr,
+            byte_range: "0..0" as NonEmptyStr,
+            reason: "SYNTHETIC_PROBE" as NonEmptyStr,
+            anchor: "SYNTHETIC_PR_HEAD_ANCHOR" as NonEmptyStr,
+            declarer: "SYNTHETIC" as NonEmptyStr,
+          },
+        },
+      },
+    )
+  }
+}
+
+// ---- SUPPLIED FIXTURE for the displace claim. Synthetic by construction: these rows measure nothing, carry
+// SYNTHETIC markers everywhere, and are never admitted to the log. Member names are m0..m7 on purpose -- the
+// claim is about WHICH ROW a standing is read from, not about the real identity roster, which other claims
+// own. Every compared value is a literal, so no claim's verdict can drift with the data.
+fn fixture_member_names() -> List<NonEmptyStr> {
+  list_snoc_item(
+    xs: list_snoc_item(
+      xs: list_snoc_item(
+        xs: list_snoc_item(
+          xs: list_snoc_item(
+            xs: list_snoc_item(
+              xs: list_snoc_item(xs: list_snoc_item(xs: [], item: "m0" as NonEmptyStr), item: "m1" as NonEmptyStr),
+              item: "m2" as NonEmptyStr),
+            item: "m3" as NonEmptyStr),
+          item: "m4" as NonEmptyStr),
+        item: "m5" as NonEmptyStr),
+      item: "m6" as NonEmptyStr),
+    item: "m7" as NonEmptyStr)
+}
+
+fn fixture_identities(
+  rows: List<NonEmptyStr>,
+  stage: MeasurementStage,
+  anchor: NonEmptyStr,
+) -> List<IdentityStanding> {
+  match rows.first() {
+    Absent => []
+    Present { value: n } => list_snoc_item(
+      xs: fixture_identities(rows: rows.skip(n: 1), stage: stage, anchor: anchor),
+      item: IdentityStanding {
+        member_module: "v2.fixture.synthetic" as NonEmptyStr,
+        declaration: n,
+        furthest: stage,
+        verdict: "SYNTHETIC_FIXTURE_NOT_A_RUN" as NonEmptyStr,
+        first_refusal: Present {
+          value: LocatedRefusal {
+            source: "SYNTHETIC" as NonEmptyStr,
+            byte_range: "0..0" as NonEmptyStr,
+            reason: "SYNTHETIC_FIXTURE" as NonEmptyStr,
+            anchor: anchor,
+            declarer: "SYNTHETIC" as NonEmptyStr,
+          },
+        },
+      },
+    )
+  }
+}
+
+fn with_seq_and_class(r: NativeRouteReading, seq: Int, tree: ReadingTree) -> NativeRouteReading {
+  NativeRouteReading {
+    seq: seq,
+    node: r.node,
+    label: r.label,
+    basis: r.basis,
+    run_verdict: "SYNTHETIC_FIXTURE_NOT_A_RUN" as NonEmptyStr,
+    tested_head: r.tested_head,
+    tested_tree: r.tested_tree,
+    base: r.base,
+    tree_class: tree,
+    seed_binary_sha256: r.seed_binary_sha256,
+    seed_build_slice_identity: r.seed_build_slice_identity,
+    emitted_closure_identity: r.emitted_closure_identity,
+    emitted_compiler_sha256: r.emitted_compiler_sha256,
+    read_set_count: r.read_set_count,
+    read_set_sha256: r.read_set_sha256,
+    driver_rows_sha256: r.driver_rows_sha256,
+    driver_rows_bytes: r.driver_rows_bytes,
+    envelope: r.envelope,
+    envelope_source: r.envelope_source,
+    rustc_identity: r.rustc_identity,
+    run_dir: "SYNTHETIC/FIXTURE-NOT-A-RUN" as RunDirPath,
+    fields_derived: r.fields_derived,
+    identities: r.identities,
+  }
+}
+
+fn fixture_main_row() -> NativeRouteReading {
+  with_identities(
+    r: with_seq_and_class(r: reading_zero, seq: 10, tree: MainLineCommit),
+    rows: fixture_identities(
+      rows: fixture_member_names(),
+      stage: StageResolved,
+      anchor: "MAIN_LINE_ANCHOR" as NonEmptyStr,
+    ),
+  )
+}
+
+
+// What the two views must say once a PR-head row is the newest thing in the log. The main-line view keeps
+// main's seq, stage and anchor; the any-head view follows the probe. Both directions are required.
+
+fn standing_never_follows_unmerged_head(rows: List<NativeRouteReading>) -> Bool {
+  match latest_reading(rows: rows) {
+    Absent => false
+    Present { value: top } => match latest_main_line_reading(rows: rows) {
+      Absent => false
+      Present { value: m } => match is_main_line(row: top) {
+        true => m.seq == top.seq
+        false => m.seq < top.seq && is_main_line(row: m)
+      }
+    }
+  }
+}
+
+fn all_recordable(rows: List<NativeRouteReading>) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: r } => reading_is_recordable(r: r) && all_recordable(rows: rows.skip(n: 1))
+  }
+}
+
+fn one_member_refusing_at(rows: List<IdentityStanding>, stage: MeasurementStage) -> List<IdentityStanding> {
+  match rows.first() {
+    Absent => []
+    Present { value: i } => list_push(xs: all_typed_identities(rows: rows.skip(n: 1)), item: refused_member_at(i: i, stage: stage))
+  }
+}
+
+fn rotate_last_to_front(rows: List<NativeRouteReading>) -> List<NativeRouteReading> {
+  match latest_reading(rows: rows) {
+    Absent => rows
+    Present { value: last } => list_push(xs: without_seq(rows: rows, seq: last.seq), item: last)
+  }
+}
+
+fn without_seq(rows: List<NativeRouteReading>, seq: Int) -> List<NativeRouteReading> {
+  without_seq_step(rows: rows, seq: seq, acc: [] as List<NativeRouteReading>)
+}
+
+fn without_seq_step(rows: List<NativeRouteReading>, seq: Int, acc: List<NativeRouteReading>) -> List<NativeRouteReading> {
+  match rows.first() {
+    Absent => acc
+    Present { value: r } => match r.seq == seq {
+      true => without_seq_step(rows: rows.skip(n: 1), seq: seq, acc: acc)
+      false => without_seq_step(rows: rows.skip(n: 1), seq: seq, acc: list_snoc_item(xs: acc, item: r))
+    }
+  }
+}
+
+fn all_rows_disclose_their_derived_fields(rows: List<NativeRouteReading>) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: r } => row_discloses_its_derived_fields(r: r)
+      && all_rows_disclose_their_derived_fields(rows: rows.skip(n: 1))
+  }
+}
+
+// Rows 1..13 have their count pinned exactly, as RECORDED FACTS about those readings. A row that has not
+// arrived yet -- seq 14 onward -- does NOT require an arm here first; that would make the witness need
+// editing merely because a new reading landed. It is held to a universal floor instead: at least three
+// disclosures, no repeats. A row that disclosed nothing, or pasted one string three times, is still refused.
+fn row_discloses_its_derived_fields(r: NativeRouteReading) -> Bool {
+  let n = derived_field_count(rows: r.fields_derived)
+  match is_count_pinned(seq: r.seq) {
+    true => n == expected_derived_count(seq: r.seq)
+    false => !below_three(n: n) && disclosures_are_distinct(rows: r.fields_derived)
+  }
+}
+
+fn is_count_pinned(seq: Int) -> Bool {
+  match seq {
+    1 => true
+    2 => true
+    3 => true
+    4 => true
+    5 => true
+    6 => true
+    7 => true
+    8 => true
+    9 => true
+    10 => true
+    11 => true
+    12 => true
+    13 => true
+    _ => false
+  }
+}
+
+fn below_three(n: Int) -> Bool {
+  match n {
+    0 => true
+    1 => true
+    2 => true
+    _ => false
+  }
+}
+
+fn disclosures_are_distinct(rows: List<NonEmptyStr>) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: v } => no_disclosure_equals(rows: rows.skip(n: 1), v: v)
+      && disclosures_are_distinct(rows: rows.skip(n: 1))
+  }
+}
+
+fn no_disclosure_equals(rows: List<NonEmptyStr>, v: NonEmptyStr) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: x } => !(x == v) && no_disclosure_equals(rows: rows.skip(n: 1), v: v)
+  }
+}
+
+fn expected_derived_count(seq: Int) -> Int {
+  match seq {
+    1 => 8
+    2 => 4
+    3 => 4
+    4 => 4
+    5 => 3
+    6 => 6
+    7 => 3
+    8 => 3
+    9 => 3
+    10 => 3
+    11 => 3
+    12 => 3
+    13 => 4
+    _ => 0
+  }
+}
+
+fn with_fields_derived(r: NativeRouteReading, rows: List<NonEmptyStr>) -> NativeRouteReading {
+  NativeRouteReading {
+    seq: r.seq,
+    node: r.node,
+    label: r.label,
+    basis: r.basis,
+    run_verdict: r.run_verdict,
+    tested_head: r.tested_head,
+    tested_tree: r.tested_tree,
+    base: r.base,
+    tree_class: r.tree_class,
+    seed_binary_sha256: r.seed_binary_sha256,
+    seed_build_slice_identity: r.seed_build_slice_identity,
+    emitted_closure_identity: r.emitted_closure_identity,
+    emitted_compiler_sha256: r.emitted_compiler_sha256,
+    read_set_count: r.read_set_count,
+    read_set_sha256: r.read_set_sha256,
+    driver_rows_sha256: r.driver_rows_sha256,
+    driver_rows_bytes: r.driver_rows_bytes,
+    envelope: r.envelope,
+    envelope_source: r.envelope_source,
+    rustc_identity: r.rustc_identity,
+    run_dir: r.run_dir,
+    fields_derived: rows,
+    identities: r.identities,
+  }
+}
+
+// THE FLOOR ITSELF IS TESTED, on synthetic rows, so the disclosure rule cannot rot into decoration. The
+// rows are seq 14 (deliberately NOT in the pinned table, so the floor governs) and seq 13 (pinned at 4, so
+// the exact count governs). Three refusals and one acceptance, each one a distinct way to be dishonest.
+test fn witness_the_disclosure_floor_refuses_thin_or_repeated_disclosure() -> Bool {
+  let unpinned = with_seq_and_class(r: fixture_main_row(), seq: 14, tree: MainLineCommit)
+  let honest = with_fields_derived(
+    r: unpinned,
+    rows: list_snoc_item(
+      xs: list_snoc_item(xs: list_snoc_item(xs: [], item: "seed=from host-facts" as NonEmptyStr),
+        item: "base=from git" as NonEmptyStr),
+      item: "tree=from git" as NonEmptyStr),
+  )
+  let thin = with_fields_derived(
+    r: unpinned,
+    rows: list_snoc_item(xs: list_snoc_item(xs: [], item: "seed=from host-facts" as NonEmptyStr),
+      item: "base=from git" as NonEmptyStr),
+  )
+  let repeated = with_fields_derived(
+    r: unpinned,
+    rows: list_snoc_item(
+      xs: list_snoc_item(xs: list_snoc_item(xs: [], item: "seed=from host-facts" as NonEmptyStr),
+        item: "seed=from host-facts" as NonEmptyStr),
+      item: "seed=from host-facts" as NonEmptyStr),
+  )
+  let pinned_short = with_fields_derived(
+    r: with_seq_and_class(r: fixture_main_row(), seq: 13, tree: MainLineCommit),
+    rows: list_snoc_item(
+      xs: list_snoc_item(xs: list_snoc_item(xs: [], item: "seed=from host-facts" as NonEmptyStr),
+        item: "base=from git" as NonEmptyStr),
+      item: "tree=from git" as NonEmptyStr),
+  )
+  row_discloses_its_derived_fields(r: honest)
+    && !row_discloses_its_derived_fields(r: thin)
+    && !row_discloses_its_derived_fields(r: repeated)
+    // a pinned row is held to its exact number, not to the floor: 3 distinct is still wrong for seq 13
+    && !row_discloses_its_derived_fields(r: pinned_short)
+}
+

@@ -15,7 +15,7 @@ import gunbc.compute.vm_guest_artifacts {
 import gunbc.fabric.fabric_witness_run {
   FabricCiSource, ExactGitSource, MovingGitRef, GitCommitTreeVerified, GitCommitTreeMismatch,
   verify_git_commit_tree, FabricCiWorkBinding, FabricCiWorkBound, FabricCiWorkRefused,
-  FabricCiMovingRefRefused, FabricCiCoordinateMissing, required_witnesses_build_work,
+  FabricCiMovingRefRefused, FabricCiCoordinateMissing,
 }
 import gunbc.runner.runner_claim_set_work { claim_set_run_work, claim_set_run_work_with_guest }
 
@@ -168,20 +168,5 @@ test fn moving_ref_refuses_before_claim_set_work_construction() -> Bool {
     FabricCiWorkRefused { cause: FabricCiMovingRefRefused { ref_name: _ } } => true
     FabricCiWorkRefused { cause: _ } => false
     FabricCiWorkBound { work: _, source_tree_digest: _, environment_materialization_digest: _ } => false
-  }
-}
-
-// The subject namespace is what keeps the two jobs from sharing a name: the same exact source as a
-// claim-set run and as the required build are different Work.
-test fn claim_set_run_and_required_build_are_different_work() -> Bool {
-  match exact_source(tree_hex: fixture_tree) {
-    Absent => false
-    Present { value: source } => match bound_key(source: source, claims: two_claims()) {
-      Absent => false
-      Present { value: claim_key } => match binding_key(binding: required_witnesses_build_work(source: source)) {
-        Absent => false
-        Present { value: build_key } => claim_key != build_key
-      }
-    }
   }
 }

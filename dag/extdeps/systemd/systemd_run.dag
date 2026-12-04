@@ -391,6 +391,18 @@ fn systemd_run_user_wait_command(unit: NonEmptyStr, properties: List<SystemdRunP
   ))
 }
 
+// THE USER-MANAGER WAITING TRANSIENT WHOSE STREAMS ARE FILES, NOT THE CALLER'S: --user --unit --wait
+// --collect and NO --pipe, so the caller's stdin and stdout are never connected to the unit; the unit's
+// StandardInput=/StandardOutput= properties name files instead (systemd.exec(5) "file:PATH"). A caller
+// that must keep a large input and an untrusted output out of its own memory hands both to the manager
+// this way, and bounds the output file with LimitFSIZE= and the run with RuntimeMaxSec=.
+fn systemd_run_user_wait_file_streams_command(unit: NonEmptyStr, properties: List<SystemdRunProperty>, command_argv: List<String>) -> SystemdRunCommandReading {
+  systemd_run_command_of(
+    options: list_append(left: [RunUserManager, RunUnit { unit: unit }, Wait, Collect], right: list_append(left: systemd_run_property_options_short(properties: properties), right: [EndOfOptions])),
+    command_argv: command_argv,
+  )
+}
+
 fn summary_printing_wait_of(reading: SystemdRunCommandReading) -> SystemdSummaryPrintingWaitReading {
   match reading {
     SystemdRunCommandRefused { cause: cause } => SystemdSummaryPrintingWaitRefused { cause: cause }

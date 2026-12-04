@@ -10,6 +10,7 @@ import gunbc.auth.mtjade1_arrival_federation {
   mtjade1_arrival_archive_effect, mtjade1_arrival_firmware_qualification_effect,
 }
 import gunbc.roadmap.attempt_system_unit_launch { attempt_system_unit_privileged_effect }
+import gunbc.compute.restricted_compile_setup { restricted_compile_start_privileged_effect }
 import std.types { Bool, List, NonEmptyStr, String }
 import gunbc.fleet.srv1_root_mutation_approval_run { srv1_root_write_scope, srv1_root_apt_get_scope, srv1_root_mutation_approved_scopes, microvm_controller_install_root_scopes, approval_ntfy_retire_root_scopes }
 import std.scoped_authorization { AuthorizationScope }
@@ -54,7 +55,7 @@ import gunbc.auth.authorization_pattern_selection {
   EntailedByApprovedConvergence, ConvergenceRoot, convergence_lineage_root,
   InterlockPending, InterlockedBy, StandingRulingInterlock,
   AuthorizationPattern, FederatedScopedGrant, OperatorApprovedCapability, HumanOnlyStep,
-  OperatorOwnSession, AdministratorEdge, ApprovedConvergenceGrant,
+  OperatorOwnSession, AdministratorEdge, ApprovedConvergenceGrant, ApprovedRuleGrant, UnderApprovedRule,
   AuthorizationPatternSelection, PatternSelected, ManualStepRequired, NoAdmissiblePattern,
   PatternSelectionNeedsEvidence, PatternSelectionNeedsPolicy, PatternSelectionRefused,
   select_authorization_pattern,
@@ -105,6 +106,11 @@ import gunbc.auth.authorization_pattern_selection {
 //     which inherits the same job gate against approval_ntfy_retire_root_scopes -- a set of REMOVAL
 //     and service-stop scopes, because an approval to put something on the host is not an approval
 //     to take it off.
+//   RealizedUnderApprovedRule -- the site performs the effect only through what an operator-approved
+//     design ruling fixed word for word (gunbc.auth.approved_rule), and is off until that ruling's
+//     separately approved inputs are present. The first site is the restricted compile route's
+//     per-build start: the fixed unit its ruling approved, rendered by gunbc.compute.restricted_compile_units
+//     restricted_compile_unit_texts and refused by restricted_compile_standing until its approved values land.
 type OperatorSessionArm
   = GcloudInteractive
   | OperatorTokenFile
@@ -118,6 +124,7 @@ type RealizedAuthorization
   | RealizedOperatorSession { arm: OperatorSessionArm }
   | RealizedUnauthorized
   | RealizedUnderApprovedConvergence
+  | RealizedUnderApprovedRule
 
 // A REASON IS A STATEMENT PLUS THE CONDITION UNDER WHICH IT STOPS BEING ONE. A bare string moved a
 // site out of the debt roster for as long as anyone left it there (review 68720): no bound, no
@@ -164,6 +171,7 @@ fn realized_matches(selected: AuthorizationPattern, realized: RealizedAuthorizat
         RealizedUnauthorized => false
         RealizedAdministratorEdge => false
         RealizedUnderApprovedConvergence => false
+        RealizedUnderApprovedRule => false
       }
     OperatorApprovedCapability =>
       match realized {
@@ -175,6 +183,7 @@ fn realized_matches(selected: AuthorizationPattern, realized: RealizedAuthorizat
         RealizedUnauthorized => false
         RealizedAdministratorEdge => false
         RealizedUnderApprovedConvergence => false
+        RealizedUnderApprovedRule => false
       }
     HumanOnlyStep { step: _ } =>
       match realized {
@@ -186,6 +195,7 @@ fn realized_matches(selected: AuthorizationPattern, realized: RealizedAuthorizat
         RealizedUnauthorized => false
         RealizedAdministratorEdge => false
         RealizedUnderApprovedConvergence => false
+        RealizedUnderApprovedRule => false
       }
     AdministratorEdge =>
       match realized {
@@ -197,6 +207,7 @@ fn realized_matches(selected: AuthorizationPattern, realized: RealizedAuthorizat
         RealizedOperatorSession { arm: _ } => false
         RealizedUnauthorized => false
         RealizedUnderApprovedConvergence => false
+        RealizedUnderApprovedRule => false
       }
     OperatorOwnSession =>
       match realized {
@@ -208,6 +219,7 @@ fn realized_matches(selected: AuthorizationPattern, realized: RealizedAuthorizat
         RealizedUnauthorized => false
         RealizedAdministratorEdge => false
         RealizedUnderApprovedConvergence => false
+        RealizedUnderApprovedRule => false
       }
     ApprovedConvergenceGrant =>
       match realized {
@@ -219,6 +231,19 @@ fn realized_matches(selected: AuthorizationPattern, realized: RealizedAuthorizat
         RealizedOperatorSession { arm: _ } => false
         RealizedUnauthorized => false
         RealizedAdministratorEdge => false
+        RealizedUnderApprovedRule => false
+      }
+    ApprovedRuleGrant =>
+      match realized {
+        RealizedUnderApprovedRule => true
+        RealizedFederatedGrant => false
+        RealizedRunSelected => false
+        RealizedApprovalCapability => false
+        RealizedHumanStep => false
+        RealizedOperatorSession { arm: _ } => false
+        RealizedUnauthorized => false
+        RealizedAdministratorEdge => false
+        RealizedUnderApprovedConvergence => false
       }
   }
 }
@@ -863,6 +888,7 @@ fn rulings_without_a_rostered_interlock() -> List<DeclarationRef> {
     match row.effect.witness_discharge {
       NoWitnessDischarge => []
       EntailedByApprovedConvergence { root: _, required_scopes: _ } => []
+      UnderApprovedRule { ruling: _ } => []
       StandingRulingUnderInterlock { ruling: r } =>
         match ruling_discharge_interlock_defect(site_ref: row.site, ruling: r) {
           Absent => []
@@ -877,6 +903,7 @@ fn discharged_by_ruling(v: PrivilegedEffectSite) -> Bool {
   match v.effect.witness_discharge {
     NoWitnessDischarge => false
     EntailedByApprovedConvergence { root: _, required_scopes: _ } => false
+    UnderApprovedRule { ruling: _ } => false
     StandingRulingUnderInterlock { ruling: r } => (r.ruling_text as String) == (mtcollins1_operator_ruling.ruling_text as String)
   }
 }
@@ -1444,27 +1471,6 @@ data privileged_effect_registry: List<PrivilegedEffectSite> = [
     divergence_reason: Present { value: interim_job_user_whole_binary_grants },
   },
   PrivilegedEffectSite {
-    site: site(module_path: "gunbc.auth.heal_publisher_federation", decl_name: "heal_publisher_wif_pool"),
-    effect: recurring_credential_read(subject: "heal publisher reads the gunbai-bot App key under its own pool and provider" as NonEmptyStr),
-    realized: RealizedFederatedGrant,
-    divergence_reason: none,
-  },
-  PrivilegedEffectSite {
-    site: site(module_path: "gunbc.heal_publication", decl_name: "heal_publication_publish_for"),
-    effect: PrivilegedEffect {
-      subject: "mint a gunbai-bot installation token down-scoped to contents:write on this repository from the App key read over the publisher's WIF, then fast-forward one pull request's head branch by one admitted bot commit, compare-and-set on the head, read it back and comment the receipt" as NonEmptyStr,
-      frequency: EveryProvision,
-      reversibility: ReversibleByReapply,
-      surface: ApiSurface,
-      workload_identity: convergence_principal(),
-      minted_reach: MintsResourceScopedCredential,
-      billing: NoBillingConsequence,
-      witness_discharge: NoWitnessDischarge,
-    },
-    realized: RealizedFederatedGrant,
-    divergence_reason: none,
-  },
-  PrivilegedEffectSite {
     site: site(module_path: "gunbc.roadmap.roadmap_publication_helper", decl_name: "publication_helper_publish_if_unpublished"),
     effect: PrivilegedEffect {
       subject: "mint a gunbai-bot installation token down-scoped to contents:write and pull_requests:write on gunbc from the host-custodied App key, push the captured candidate SHA from a helper-owned bare mirror, and open the pull request" as NonEmptyStr,
@@ -1825,21 +1831,6 @@ data privileged_effect_registry: List<PrivilegedEffectSite> = [
     effect: accessor_grant(subject: "gunbai-ci App key accessor cell" as NonEmptyStr),
     realized: RealizedOperatorSession { arm: OperatorTokenFile },
     divergence_reason: Present { value: gate_app_key_ceremony_trust_root },
-  },
-  PrivilegedEffectSite {
-    site: site(module_path: "gunbc.auth.heal_publisher_provision", decl_name: "heal_publisher_federation_provision_with_supplied_token"),
-    effect: PrivilegedEffect {
-      subject: "create the heal publisher's pool, provider and service account, and bind who may act as it; its accessor cell is the converge's (no secret IAM written here)" as NonEmptyStr,
-      frequency: FleetOnce,
-      reversibility: ReversibleByReapply,
-      surface: ApiSurface,
-      workload_identity: grant_administrator_unbindable,
-      minted_reach: MintsNoCredential,
-      billing: NoBillingConsequence,
-      witness_discharge: NoWitnessDischarge,
-    },
-    realized: RealizedOperatorSession { arm: OperatorTokenFile },
-    divergence_reason: Present { value: interim_gcp_iam_adapter_unlanded },
   },
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.auth.approval_mac_key_provision", decl_name: "provision_approval_mac_keys"),
@@ -2251,6 +2242,17 @@ data privileged_effect_registry: List<PrivilegedEffectSite> = [
     realized: RealizedFederatedGrant,
     divergence_reason: none,
   },
+  // THE RESTRICTED COMPILE ROUTE'S PER-BUILD START (gunbc.compute.restricted_compile_setup
+  // restricted_compile_start_privileged_effect): the compile service account opens the root-owned socket,
+  // which starts one fixed unit under a temporary account. It names the operator's approval of the start
+  // rule (gunbc.auth.approved_rule restricted_compile_start_approved_rule), and the site performs only the
+  // fixed unit that rule approved; the route is off on main until its separately approved values land.
+  PrivilegedEffectSite {
+    site: site(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_transfer"),
+    effect: restricted_compile_start_privileged_effect(),
+    realized: RealizedUnderApprovedRule,
+    divergence_reason: none,
+  },
 ]
 
 // ── THE FOLLOW-UPS, RANKED, AS A MONOTONE DEBT CONTRACT AT IDENTITY GRAIN ────────────────────
@@ -2349,7 +2351,7 @@ fn reasoned_divergences_with_fired_triggers() -> List<ReasonedDivergence> {
 // Every executing route that reaches gcp.SecretManager.SetSecretIamPolicy, directly or through the
 // gunbc.auth.gcp_secret_access secret_access_reconcile_* / secret_access_ensure_* family, classified
 // as the converge, the delta apply or a trust-root ceremony. CUT routes are absent: their legs were
-// deleted (gunbc.assimilate.bmc_bootstrap_provision's secret-policy leg, gunbc.auth.heal_publisher_provision
+// deleted (gunbc.assimilate.bmc_bootstrap_provision's secret-policy leg, gunbc.auth.dedicated_federation_provision
 // grant_secret_reads, gunbc.auth.secret_access_admission secret_access_ensure_admitted). This list is
 // hand-enumerated by writer; its next rung is gunbc.recurring_failure_mode
 // a_secret_iam_cell_declarer_outside_a_hand_listed_universe (declarers AND writers).

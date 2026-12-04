@@ -23,8 +23,10 @@ import gunbc.roadmap.roadmap_dispatch_destination { dispatch_spawn_origin_basena
 import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.roadmap.roadmap_dispatch_actuator { host_exec_argv }
 import gunbc.roadmap.roadmap_belt_attempt_store_root { belt_attempt_member_path, belt_submission_store_slots }
+import gunbc.roadmap.roadmap_work_gate_read { AttemptStepAdmitted, AttemptStepWithheld, work_gate_admit_automatic_step }
+import gunbc.roadmap.roadmap_spawn_mode { work_withheld_text }
 import gunbc.roadmap.roadmap_belt_actuate {
-  belt_scm_recapture, belt_commit_outcome_persist, BeltCommitOutcome, CommitSkipped, Recaptured, RecaptureRefused, RecapturePoisoned,
+  belt_scm_recapture, BeltRecapture, belt_commit_outcome_persist, BeltCommitOutcome, CommitSkipped, Recaptured, RecaptureRefused, RecapturePoisoned,
   belt_exec, ExecOk, ExecFailed, ExecRefused,
   recapture_capture_absent_detail,
 }
@@ -145,9 +147,18 @@ fn commit_step_settled(instance: HostDashboardInstance) -> Bool {
   }
 }
 
+// The witness asks the step's admission the way every direct route does (G4); the fixture instance is not paused,
+// so the admission is the gate's pass and the recapture below is the production one.
+fn recapture_admitted_run(instance: HostDashboardInstance, project_key: String, node_id: String, attempt_key: String) -> BeltRecapture {
+  match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+    AttemptStepWithheld { withheld } => RecaptureRefused { detail: work_withheld_text(w: withheld) }
+    AttemptStepAdmitted { admitted } => belt_scm_recapture(instance: instance, admitted: admitted, project_key: project_key, node_id: node_id, attempt_key: attempt_key)
+  }
+}
+
 fn recapture_holds(instance: HostDashboardInstance, worktree: String) -> Bool {
   let head_before = git_out(dir: worktree, args: ["rev-parse", "HEAD"])
-  match belt_scm_recapture(
+  match recapture_admitted_run(
     instance: instance,
     project_key: recapture_node,
     node_id: recapture_node,
@@ -201,7 +212,7 @@ test fn a_clean_worktree_whose_head_is_not_the_recorded_submission_refuses_by_re
   let recorded = git_out(dir: worktree, args: ["rev-parse", "HEAD"])
   let checked_out_base = worktree != "" && recorded != "" && run_git(dir: worktree, args: ["checkout", "-q", "HEAD~1"])
   let observed = git_out(dir: worktree, args: ["rev-parse", "HEAD"])
-  let refused = checked_out_base && observed != "" && observed != recorded && commit_step_settled(instance: instance) && match belt_scm_recapture(
+  let refused = checked_out_base && observed != "" && observed != recorded && commit_step_settled(instance: instance) && match recapture_admitted_run(
     instance: instance,
     project_key: recapture_node,
     node_id: recapture_node,
@@ -239,7 +250,7 @@ test fn a_capture_claiming_this_head_stored_under_another_basename_refuses_by_re
         submission: WorkerSubmission { readiness: SubmissionReady, explanation: "planted", limitations: "none" },
       }),
     ).success
-  let refused = misplaced && commit_step_settled(instance: instance) && match belt_scm_recapture(
+  let refused = misplaced && commit_step_settled(instance: instance) && match recapture_admitted_run(
     instance: instance,
     project_key: recapture_node,
     node_id: recapture_node,
@@ -271,7 +282,7 @@ test fn a_standalone_repository_at_the_attempt_worktree_is_refused_by_the_git_tr
     && Filesystem.Write(path: join([worktree, "/src.dag"], ""), content: "base").success
     && run_git(dir: worktree, args: ["add", "-A"])
     && run_git(dir: worktree, args: ["commit", "-q", "-m", "base"])
-  let refused = primed && match belt_scm_recapture(
+  let refused = primed && match recapture_admitted_run(
     instance: instance,
     project_key: recapture_node,
     node_id: recapture_node,
@@ -293,7 +304,7 @@ test fn a_commit_step_settled_at_another_head_leaves_the_capture_owed_not_absent
   let worktree = plant_worktree(instance: instance)
   let settled = worktree != "" && commit_step_settled(instance: instance)
   let moved = settled && run_git(dir: worktree, args: ["checkout", "-q", "HEAD~1"])
-  let owed = moved && match belt_scm_recapture(
+  let owed = moved && match recapture_admitted_run(
     instance: instance,
     project_key: recapture_node,
     node_id: recapture_node,
@@ -320,7 +331,7 @@ test fn no_commit_step_record_leaves_a_misaddressed_capture_owed_not_absent() ->
   )
   let misplaced = worktree != "" && worker_sha != "" && base_sha != ""
     && shell.Remove.FileForce(path: join([submissions, "/", submission_capture_basename(head_sha: worker_sha)], "") as FilePath).success
-  let owed = misplaced && match belt_scm_recapture(
+  let owed = misplaced && match recapture_admitted_run(
     instance: instance,
     project_key: recapture_node,
     node_id: recapture_node,

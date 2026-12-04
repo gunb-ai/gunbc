@@ -1,0 +1,160 @@
+module test.claim.roadmap.roadmap_operator_order_rows_witness
+
+import std.types { String, Bool, Int, List, NonEmptyStr }
+import std.optional { Present, Absent }
+import extdeps.time.rfc3339 { Rfc3339Timestamp }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, Closes }
+import gunbc.roadmap.roadmap_dashboard_instance { srv1_dashboard_lab_id }
+import gunbc.roadmap.roadmap_operator_order {
+  OperatorOrderRow, OperatorOrderEvidence, GateClockRead,
+  OrderHonoured, OrderRefused,
+  OrderUnexpiredCounted, OrderUnexpiredUncountable,
+  operator_orders_unexpired_for, operator_order_named, operator_order_authorize,
+}
+import gunbc.roadmap.roadmap_operator_order_rows { operator_order_rows }
+import gunbc.roadmap.roadmap_authority { roadmap_authority_projection }
+import gunbc.roadmap.roadmap_acceptance_history_carrier { RoadmapAcceptanceEventHistoryLoaded }
+import gunbc.roadmap.roadmap_event_log { RetiredNodeIdsLoaded }
+import gunbc.roadmap.roadmap_launch_admission {
+  launch_graph_of_projection, launch_lookup_node, LaunchGraphStanding, LaunchNodeFound, LaunchNodeLookupRefused,
+}
+
+// THE REVIEWED ORDER ROWS AS DATA. The lab holds six order rows: the first five, spent or expired, and the sixth,
+// which names the one node and the lab and is the only one unexpired inside its window. The clock is a supplied
+// reading inside the sixth order's window, and the control reads the same rows after its expiry, where no lab order
+// is unexpired, so the count is computed from the rows and not assumed. Every used order is refused there.
+
+data ordered_node: String = "acceptance-recorder-four-positional-call-is-accepted-closing-contract"
+data ordered_node_parent: String = "acceptance-recorder-four-positional-call-is-accepted"
+data ordered_order_id: String = "srv1-lab-first-rehearsal-6"
+data used_order_id: String = "srv1-lab-first-rehearsal-1"
+data second_used_order_id: String = "srv1-lab-first-rehearsal-2"
+data third_used_order_id: String = "srv1-lab-first-rehearsal-3"
+data fourth_used_order_id: String = "srv1-lab-first-rehearsal-4"
+data fifth_expired_order_id: String = "srv1-lab-first-rehearsal-5"
+data inside_the_window: String = "2026-12-05T12:00:00Z"
+data after_the_expiry: String = "2026-12-07T12:00:01Z"
+
+fn lab_unexpired_at(at: String) -> Int {
+  match operator_orders_unexpired_for(instance_id: srv1_dashboard_lab_id, orders: operator_order_rows, at: at as Rfc3339Timestamp) {
+    OrderUnexpiredCounted { count } => count
+    OrderUnexpiredUncountable { detail: _ } => 0 - 1
+  }
+}
+
+fn lab_rows() -> List<OperatorOrderRow> {
+  operator_order_rows |> filter(o => o.instance_id == srv1_dashboard_lab_id)
+}
+
+test fn the_one_lab_order_names_exactly_this_node_and_instance_and_is_the_only_unexpired_one() -> Bool {
+  let named = match operator_order_named(order_id: ordered_order_id as NonEmptyStr, orders: operator_order_rows) {
+    OrderHonoured { order } =>
+      (order.instance_id as String) == (srv1_dashboard_lab_id as String)
+        && (order.node_id as String) == ordered_node
+    OrderRefused { refusal: _ } => false
+  }
+  named
+    && count(lab_rows()) == 6
+    && lab_unexpired_at(at: inside_the_window) == 1
+    && lab_unexpired_at(at: after_the_expiry) == 0
+    && match operator_order_authorize(
+      order_id: ordered_order_id as NonEmptyStr,
+      instance_id: srv1_dashboard_lab_id,
+      node_id: ordered_node as RoadmapNodeId,
+      evidence: OperatorOrderEvidence { orders: operator_order_rows, clock: GateClockRead { at: inside_the_window as Rfc3339Timestamp } },
+    ) {
+      OrderHonoured { order } => (order.order_id as String) == ordered_order_id
+      OrderRefused { refusal: _ } => false
+    }
+    && match operator_order_authorize(
+      order_id: used_order_id as NonEmptyStr,
+      instance_id: srv1_dashboard_lab_id,
+      node_id: "roadmap-schedule-barrier-through-empty-stages-closing-contract" as RoadmapNodeId,
+      evidence: OperatorOrderEvidence { orders: operator_order_rows, clock: GateClockRead { at: inside_the_window as Rfc3339Timestamp } },
+    ) {
+      OrderHonoured { order: _ } => false
+      OrderRefused { refusal: _ } => true
+    }
+    && match operator_order_authorize(
+      order_id: second_used_order_id as NonEmptyStr,
+      instance_id: srv1_dashboard_lab_id,
+      node_id: "list-append-refuses-an-element-argument-closing-contract" as RoadmapNodeId,
+      evidence: OperatorOrderEvidence { orders: operator_order_rows, clock: GateClockRead { at: inside_the_window as Rfc3339Timestamp } },
+    ) {
+      OrderHonoured { order: _ } => false
+      OrderRefused { refusal: _ } => true
+    }
+    && match operator_order_authorize(
+      order_id: third_used_order_id as NonEmptyStr,
+      instance_id: srv1_dashboard_lab_id,
+      node_id: "commit-sha-has-one-validating-constructor-closing-contract" as RoadmapNodeId,
+      evidence: OperatorOrderEvidence { orders: operator_order_rows, clock: GateClockRead { at: inside_the_window as Rfc3339Timestamp } },
+    ) {
+      OrderHonoured { order: _ } => false
+      OrderRefused { refusal: _ } => true
+    }
+    && match operator_order_authorize(
+      order_id: fifth_expired_order_id as NonEmptyStr,
+      instance_id: srv1_dashboard_lab_id,
+      node_id: "gate-refusal-reason-survives-wrapper-closing-contract" as RoadmapNodeId,
+      evidence: OperatorOrderEvidence { orders: operator_order_rows, clock: GateClockRead { at: inside_the_window as Rfc3339Timestamp } },
+    ) {
+      OrderHonoured { order: _ } => false
+      OrderRefused { refusal: _ } => true
+    }
+    && match operator_order_authorize(
+      order_id: fourth_used_order_id as NonEmptyStr,
+      instance_id: srv1_dashboard_lab_id,
+      node_id: "discarded-bool-result-wall-closing-contract" as RoadmapNodeId,
+      evidence: OperatorOrderEvidence { orders: operator_order_rows, clock: GateClockRead { at: inside_the_window as Rfc3339Timestamp } },
+    ) {
+      OrderHonoured { order: _ } => false
+      OrderRefused { refusal: _ } => true
+    }
+    && match operator_order_authorize(
+      order_id: ordered_order_id as NonEmptyStr,
+      instance_id: srv1_dashboard_lab_id,
+      node_id: ordered_node_parent as RoadmapNodeId,
+      evidence: OperatorOrderEvidence { orders: operator_order_rows, clock: GateClockRead { at: inside_the_window as Rfc3339Timestamp } },
+    ) {
+      OrderHonoured { order: _ } => false
+      OrderRefused { refusal: _ } => true
+    }
+}
+
+// THE ORDERED NODE RESOLVES IN THE DISPATCH'S OWN LOOKUP, AND ONLY WHILE THE PLAN DERIVES IT. The order dispatch
+// resolves its node through launch_graph_of_projection and launch_lookup_node over the instance's plan projection,
+// folded from the declared source and the instance's event history. The node is a DERIVED closing-contract task
+// (closing_contract_task_for), minted only while its parent is startable with the contract as its one gap. Its
+// parent, acceptance-recorder-four-positional-call-is-accepted, declares no open dependency, so with an empty history the node
+// is found and its parent is Closes on that row; the parent itself is found without a Closes parent; an id nothing
+// derives is unknown. With the parent supplied as retired, the plan carries no parent to close, no task is derived,
+// and the same lookup answers unknown, so the order cannot start a node its instance's plan does not show. On the
+// lab the lookup runs over the lab's own history (roadmap_plan_projection_for_instance).
+fn graph_with_retired(ids: List<RoadmapNodeId>) -> LaunchGraphStanding {
+  launch_graph_of_projection(proj: roadmap_authority_projection(
+    history: RoadmapAcceptanceEventHistoryLoaded { events: [] },
+    retired: RetiredNodeIdsLoaded { ids: ids },
+  ))
+}
+
+fn closes_target(graph: LaunchGraphStanding, node_id: String) -> String {
+  match launch_lookup_node(graph: graph, node_id: node_id) {
+    LaunchNodeFound { node, readiness: _ } =>
+      match node.parent {
+        Present { value: Closes { target } } => target
+        Present { value: _ } => "not-closes"
+        Absent => "no-parent"
+      }
+    LaunchNodeLookupRefused { refusal: _ } => "not-found"
+  }
+}
+
+test fn the_ordered_node_resolves_in_the_dispatch_lookup_as_its_parents_closing_contract_task() -> Bool {
+  let open = graph_with_retired(ids: [])
+  let parent_retired = graph_with_retired(ids: [ordered_node_parent as RoadmapNodeId])
+  closes_target(graph: open, node_id: ordered_node) == ordered_node_parent
+    && closes_target(graph: open, node_id: ordered_node_parent) == "not-closes"
+    && closes_target(graph: open, node_id: concat(ordered_node, "-unknown")) == "not-found"
+    && closes_target(graph: parent_retired, node_id: ordered_node) == "not-found"
+}

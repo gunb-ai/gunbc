@@ -40,7 +40,7 @@ import gunbc.live_deploy.emit {
 import gunbc.live_deploy.apply_legs {
   DeployApplyLeg, DeployApplyPlan, ApplyPlanReady, ApplyPlanRefused, ApplyLegCommand, ApplyLegInstallFile, ApplyLegRetract,
   ApplyLegRootHelperSnapshot, HelperSnapshotInstall, HelperSnapshotRetireSuperseded, apply_staged_leg, deploy_apply_plan_legs, deploy_apply_leg_step,
-  ApplyLegCredstoreCopy, credstore_copy_stage_command, credstore_copy_commands,
+  ApplyLegCredstoreCopy, credstore_copy_stage_command, credstore_copy_commands, ApplyLegHostProvision,
 }
 import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worker_credentials }
 import gunbc.live_deploy.retract_legs { RetractRemoveForce }
@@ -103,7 +103,7 @@ import gunbc.cli_invoke {
 import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.auth.authorization_pattern_selection {
   select_authorization_pattern, PatternSelected, FederatedScopedGrant, OperatorApprovedCapability,
-  HumanOnlyStep, OperatorOwnSession, AdministratorEdge, ApprovedConvergenceGrant, ManualStepRequired, NoAdmissiblePattern,
+  HumanOnlyStep, OperatorOwnSession, AdministratorEdge, ApprovedConvergenceGrant, ApprovedRuleGrant, ManualStepRequired, NoAdmissiblePattern,
   PatternSelectionNeedsEvidence, PatternSelectionNeedsPolicy, PatternSelectionRefused,
 }
 import gunbc.auth.privileged_effect_registry {
@@ -218,6 +218,7 @@ test fn the_launcher_effect_selects_federated_scoped_grant() -> Bool {
     PatternSelected { pattern: OperatorOwnSession, receipt: _ } => false
     PatternSelected { pattern: AdministratorEdge, receipt: _ } => false
     PatternSelected { pattern: ApprovedConvergenceGrant, receipt: _ } => false
+    PatternSelected { pattern: ApprovedRuleGrant, receipt: _ } => false
     ManualStepRequired { step: _, receipt: _ } => false
     NoAdmissiblePattern { causes: _, scope: _ } => false
     PatternSelectionNeedsEvidence { needs: _ } => false
@@ -266,6 +267,7 @@ fn leg_text(leg: DeployApplyLeg) -> String {
     ApplyLegCommand { step: st, command: c } => join([st, " ", leg_command_words(c: c)], "")
     ApplyLegRetract { step: st, leg: RetractRemoveForce { paths: ps } } => join([st, " ", join(non_empty_to_list(xs: ps) |> map(p => p as String), " ")], "")
     ApplyLegRootHelperSnapshot { locus: l, spine: _, revision: _, action: _ } => join([deploy_apply_leg_step(leg: leg), " ", l.base], "")
+    ApplyLegHostProvision { fact: _, leg: inner } => leg_text(leg: inner)
     _ => deploy_apply_leg_step(leg: leg)
   }
 }
@@ -1023,6 +1025,7 @@ fn leg_source_text(src: FileSource) -> String {
 fn leg_install_payload(leg: DeployApplyLeg) -> String {
   match leg {
     ApplyLegInstallFile { step: _, command: _, dest: _, source: src } => leg_source_text(src)
+    ApplyLegHostProvision { fact: _, leg: inner } => leg_install_payload(leg: inner)
     _ => ""
   }
 }
@@ -1030,6 +1033,7 @@ fn leg_install_payload(leg: DeployApplyLeg) -> String {
 fn leg_install_dest(leg: DeployApplyLeg) -> String {
   match leg {
     ApplyLegInstallFile { step: _, command: _, dest: d, source: _ } => d
+    ApplyLegHostProvision { fact: _, leg: inner } => leg_install_dest(leg: inner)
     _ => ""
   }
 }

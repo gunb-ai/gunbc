@@ -1,0 +1,68 @@
+module test.claim.live_deploy.publication_access_grant_wet_witness
+
+// THE APPLY'S ACCESS-CONTROL GRANT LEG, BY REAL EXECUTION: setfacl as the directory's owner and getfacl's numeric
+// listing judged by the grant, over a temporary directory the claim creates and removes. The grant names the
+// unprivileged account every host carries; nothing touches a live instance, a repository the deploy owns, or a
+// credential. The row-level claims are test.claim.live_deploy.publication_access_rows_witness.
+
+import std.logic { Bool }
+import std.types { String, NonEmptyStr, Int }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import extdeps.shell
+import extdeps.shell.exec { ProcessRan, ProcessNotSpawned }
+import extdeps.exec.command { ArgvCommand, LocalExec, argv_words }
+import extdeps.access.posix { PosixUser, PermissionBits, LoginShellUnobserved }
+import extdeps.access.posix_acl { PosixAclUserGrant }
+import extdeps.tools.chmod { chmod_set_mode_command, chmod_binary_path }
+import gunbc.command_runner { run_shell_command_observe_outcome }
+import gunbc.owned_directory { DirectoryAclGranted }
+import gunbc.host.host_effect_realize {
+  deploy_apply_acl_grant_failure, RunArgvTransportOutcome, RunArgvTransportObserved, RunArgvTransportRefused, ShellExecObserved,
+}
+
+fn read_execute() -> PermissionBits { PermissionBits { read: true, write: false, execute: true } }
+
+fn local_port(c: ArgvCommand) -> RunArgvTransportOutcome {
+  match run_shell_command_observe_outcome(command: c, transport: LocalExec) {
+    ProcessRan { observation: o } => RunArgvTransportObserved { observed: ShellExecObserved { exit_code: o.exit_code, success: o.exit_code == 0, stdout: o.stdout, stderr: o.stderr } }
+    ProcessNotSpawned { program: _, cause } => RunArgvTransportRefused { reason: cause as String }
+  }
+}
+
+// The unprivileged account every host carries, so the grant names a real account without touching any account
+// the deploy owns.
+fn nobody(uid: Int) -> PosixUser {
+  PosixUser { name: "nobody" as NonEmptyStr, uid: uid, gid: 65534, shell: LoginShellUnobserved }
+}
+
+fn leg_holds(path: String, user: PosixUser) -> Bool {
+  match deploy_apply_acl_grant_failure(grant: DirectoryAclGranted { path: path as NonEmptyStr, grant: PosixAclUserGrant { user: user, perms: read_execute() } }, command: c => local_port(c: c)) {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+// The apply's grant leg sets the entry as the directory's owner and reads it back: the account's real ID holds,
+// and a row declaring another ID for the same name refuses at the readback. After a mode change narrows the mask
+// below the entry, a readback refuses; there the set is answered without running, so the narrowed mask is what
+// the leg reads. RED if the leg trusts the set's exit status instead of the readback.
+test fn the_grant_leg_sets_and_reads_back_and_a_mismatch_refuses_by_real_execution() -> Bool {
+  let dir = shell.Mktemp.Dir()
+  let path = dir.path as String
+  let held = leg_holds(path: path, user: nobody(uid: 65534))
+  let wrong_id = leg_holds(path: path, user: nobody(uid: 65533))
+  let narrowed = match run_shell_command_observe_outcome(command: chmod_set_mode_command(chmod_program: chmod_binary_path, mode: "700", path: path), transport: LocalExec) {
+    ProcessRan { observation: o } => o.exit_code == 0
+    ProcessNotSpawned { program: _, cause: _ } => false
+  }
+  let after_narrowing = match deploy_apply_acl_grant_failure(
+    grant: DirectoryAclGranted { path: path as NonEmptyStr, grant: PosixAclUserGrant { user: nobody(uid: 65534), perms: read_execute() } },
+    command: c => if any(argv_words(command: c), w => string_contains(s: w, pattern: "setfacl")) { RunArgvTransportObserved { observed: ShellExecObserved { exit_code: 0, success: true, stdout: "", stderr: "" } } } else { local_port(c: c) },
+  ) {
+    Present { value: why } => string_contains(s: why, pattern: "not effective")
+    Absent => false
+  }
+  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  dir.success && held && !wrong_id && narrowed && after_narrowing && cleaned.success
+}

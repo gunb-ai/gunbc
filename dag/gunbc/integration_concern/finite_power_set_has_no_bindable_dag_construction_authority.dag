@@ -1,0 +1,62 @@
+module gunbc.integration_concern.finite_power_set_has_no_bindable_dag_construction_authority
+
+// THE SET BUILTINS ARE ROSTER-ONLY; THE ALGEBRA IS DECLARED BUT NOT CONSTRUCTIBLE. Three callable
+// builtins over the Set collection (empty_set, set_insert, set_contains) have NO .dag declaration;
+// their only home is compiled-in seed roster rows (std.algebra AlgebraFieldTemplate rows for the
+// FinitePowerSet carrier; v1_rt::set_contains at src/v1/stage0/src/v1_rt.rs:1120, the interpreter
+// set_insert arm). The native resolve therefore refuses them as resolve_reason_unbound_symbol at the
+// head token. What makes this a CAPABILITY GAP rather than a missing-name case: the semantic model IS
+// declared -- std.types declares `type Set<element> = FinitePowerSet<element>` (dag/std/types.dag:198)
+// and std.algebra declares `type FinitePowerSet<T>` as a record of higher-order fields (member, union,
+// intersect, diff, contains, count; dag/std/algebra.dag:144). Membership is reachable through the
+// declared `contains`/`member` fields, but there is NO .dag authority that CONSTRUCTS a FinitePowerSet:
+// there is no bindable empty set, no bindable insert. A hand-authored .dag `empty_set`/`set_insert`
+// would have to supply every function field (member/union/intersect/diff/count) by hand AND agree with
+// the host carrier, which lowers Set to Rc<BTreeSet<Element>> -- the same alias-vs-host divergence
+// recorded in gunbc.recurring_failure_mode.emitter_element_container_lowering_is_keyed_by_leaf_spelling.
+// So the model cannot express its own construction: that is the gap. This row is a RECORDING raised by
+// the native-seven (N7) seed-only-callable-names pre-classification (snappy-seal-194, 2026-12-04); the
+// concrete affected sites are the Set<String> uses in dag/std/graph.dag. Filing per manager direction;
+// the semantic model is not to be re-modeled blind -- the general repair is owed to the kernel-names /
+// collection-algebra owner, the same boundary as the roster-only callable builtins.
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap }
+
+data finite_power_set_has_no_bindable_dag_construction_authority: IntegrationConcern = IntegrationConcern {
+  identity: "finite_power_set_has_no_bindable_dag_construction_authority",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "std.algebra", decl_name: "FinitePowerSet"),
+    requirement: "The Set collection (std.types `type Set<element> = FinitePowerSet<element>`, types.dag:198) needs a single bindable .dag authority for construction -- an empty set and an insert -- and for the membership call, so that the roster-only builtins empty_set, set_insert and set_contains resolve on the native route instead of refusing resolve_reason_unbound_symbol at the head token. std.algebra DOES declare the model: FinitePowerSet<T> as a record of higher-order fields (member, union, intersect, diff, contains, count; algebra.dag:144), so membership is .dag-reachable through the declared contains/member fields. What is MISSING is construction: no bindable .dag empty set and no bindable insert exist. A hand-authored .dag construction must fill every function field AND agree with the host realization, which lowers Set to Rc<BTreeSet<Element>> (v1_rt BTreeSet ops) -- the alias-vs-host-carrier divergence gunbc.recurring_failure_mode.emitter_element_container_lowering_is_keyed_by_leaf_spelling already records. A second authority that merely matches the roster spelling is forbidden (the ruling against minting a declaration to match a spelling); the fix is either (i) a single declared .dag algebra that is the one authority and agrees with the host carrier, or (ii) the HostRealizedSeam template (a .dag fn with a faithful body plus a HostRealizedSeam row in std.primitive_projection and std.primitive_identity plus a rust/emit rt bridge), as std.host_text::string_length already does.",
+    standing: RequirementUnestablished {
+      decided_by: "a native reading over the N7 read set at the Set<String> uses in dag/std/graph.dag (dfs_finish_order, dfs_collect_component, graph_strongly_connected_components) showing resolve_reason_unbound_symbol at empty_set / set_insert / set_contains; today only the .dag roster oracle and a static rule over the 167-module read set identify the sites, and the native stop for the set builtins has not yet been located (it sits behind the current whole-closure fatal-at-first stop, so 'not refused' would only mean 'not reached yet').",
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "std.graph", decl_name: "dfs_finish_order"),
+    tail: [
+      decl_ref(module_path: "std.graph", decl_name: "dfs_collect_component"),
+      decl_ref(module_path: "std.graph", decl_name: "graph_strongly_connected_components"),
+      decl_ref(module_path: "std.types", decl_name: "Set"),
+      decl_ref(module_path: "std.algebra", decl_name: "FinitePowerSet"),
+    ],
+  },
+  question: "Should the Set collection gain a single bindable .dag construction authority (empty set + insert) that agrees with its host BTreeSet carrier, or should empty_set / set_insert / set_contains route through the HostRealizedSeam template so the host realization stays the executor? FinitePowerSet declares membership (member/contains fields) so a set_contains body could be `s.contains(x)`, but empty_set and set_insert must CONSTRUCT a FinitePowerSet record whose fields agree with the host Rc<BTreeSet>, which is exactly the construction the model does not currently expose. I assert only the gap (the model cannot express its own construction as a bindable .dag authority today), not which route is the earliest boundary; that is the collection-algebra / kernel-names owner's call, shared with the roster-only callable-builtins repair.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "7221d9effc00920926b40836ef4d1b8ab858dcc5",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "std.graph", decl_name: "dfs_finish_order") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "std.graph", decl_name: "graph_strongly_connected_components") },
+          CitesDeclaration { declaration: decl_ref(module_path: "std.types", decl_name: "Set") },
+          CitesDeclaration { declaration: decl_ref(module_path: "std.algebra", decl_name: "FinitePowerSet") },
+        ],
+      },
+      account: "RECORDING (N7 seed-only-callable-names pre-classification, snappy-seal-194): the held names set_contains/set_insert/empty_set are roster-only (no .dag decl; v1_rt::set_contains at src/v1/stage0/src/v1_rt.rs:1120, interpreter set_insert arm), and the element type at the read-set sites is String (dag/std/graph.dag uses `visited: Set<String>`). Unlike the text names (to_string/split/starts_with/parse_int), which are class (b) with faithful .dag bodies expressible over std.host_text, the set names are class (c): FinitePowerSet (std.algebra:144) declares the set as a function-field record but exposes no bindable .dag construction (empty/insert), so a pure .dag body would fork the host Rc<BTreeSet> carrier. This row records that capability gap so it outlives the session. No .dag edits and no new declaration were made in this pass; the sites move to a batch only when the native route measures their refusal.",
+    },
+    tail: [],
+  },
+  disposition: Open,
+}

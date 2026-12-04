@@ -54,7 +54,7 @@ test fn witness_service_not_ready_reason_is_located() -> Bool {
 
 test fn witness_readiness_poll_bound_grounded_on_std_measure_second() -> Bool {
   live_deploy_readiness_poll_bound_is_positive()
-    && second_count(s: live_deploy_readiness_poll_bound_seconds()) == 720
+    && second_count(s: live_deploy_readiness_poll_bound_seconds()) == 3600
 }
 
 test fn witness_poll_bound_strictly_exceeds_expected_startup() -> Bool {
@@ -65,11 +65,11 @@ test fn witness_poll_bound_strictly_exceeds_expected_startup() -> Bool {
     && bound == expected * live_deploy_service_ready_poll_bound_margin_factor
 }
 
-// The floor is the latest measured successful start on srv1: 219s from Started to listening on
-// 2026-09-04, which superseded the four 35-39s July observations when the corpus grew.
+// The floor is the slowest measured successful start on srv1: 1107 s from Started to listening for
+// gunbc-roadmap on 2026-12-02, which superseded the 219 s of 2026-09-04 when the corpus grew.
 test fn witness_expected_startup_covers_measured_srv1_observations() -> Bool {
   let expected = second_count(s: live_deploy_roadmap_unit_expected_startup)
-  expected >= 219
+  expected >= 1107
 }
 
 test fn witness_health_probe_path_matches_service_ready_endpoint() -> Bool {
@@ -110,7 +110,7 @@ test fn witness_red_control_service_ready_never_ready_refuses_at_poll_bound() ->
   )
   let reason = service_not_ready_reason(refusal: refusal)
   string_contains(s: reason, pattern: "ServiceNotReady")
-    && string_contains(s: reason, pattern: "waited_s=120")
+    && string_contains(s: reason, pattern: concat("waited_s=", to_string(second_count(s: live_deploy_service_ready_poll_bound))))
     && string_contains(s: reason, pattern: "health probe never succeeded")
     && string_contains(s: reason, pattern: "status=1/FAILURE")
     && !string_contains(s: reason, pattern: "converged")
@@ -146,10 +146,6 @@ test fn witness_host_sleep_frontier_trigger_binds_srv3_consumer() -> Bool {
     Scaffold { dissolves_to: SingleAuthority, bind: _ } => false
     Scaffold { dissolves_to: SubstrateMandatoryTag, bind: _ } => false
   }
-}
-
-test fn witness_poll_max_attempts_is_thirty() -> Bool {
-  live_deploy_service_ready_poll_max_attempts() == 120
 }
 
 test fn witness_poll_max_attempts_tracks_cadence() -> Bool {

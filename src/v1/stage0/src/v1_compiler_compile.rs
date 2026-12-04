@@ -335,6 +335,7 @@ pub struct CompilePipelineOptions {
     pub analyze_complexity: bool,
     pub analyze_ownership: bool,
     pub analyze_test_references: bool,
+    pub analyze_equality_key_census: bool,
     pub declaration_scope: Rc<DeclarationScope>,
 }
 
@@ -910,6 +911,7 @@ pub fn default_compile_pipeline_options() -> Rc<CompilePipelineOptions> {
         analyze_complexity: false,
         analyze_ownership: true,
         analyze_test_references: true,
+        analyze_equality_key_census: true,
         declaration_scope: Rc::new(DeclarationScope::EveryDeclaration),
     })
 }
@@ -919,6 +921,7 @@ pub fn run_settle_compile_options(scope: Rc<DeclarationScope>) -> Rc<CompilePipe
         analyze_complexity: false,
         analyze_ownership: false,
         analyze_test_references: false,
+        analyze_equality_key_census: false,
         declaration_scope: scope.clone(),
     })
 }
@@ -3594,6 +3597,7 @@ pub fn compile_frontend_with_options(
                     source_indices.clone(),
                     frontend.intern_table.clone(),
                     options.declaration_scope.clone(),
+                    options.analyze_equality_key_census.clone(),
                 );
                 let typed = pass.graph.clone();
                 let _ = v1_rt::trace_mark("compile.reconcile.done".to_string());

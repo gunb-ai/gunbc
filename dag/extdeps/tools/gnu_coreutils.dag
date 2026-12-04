@@ -747,3 +747,27 @@ fn cat_file_command(path: String) -> ArgvCommand {
 fn date_utc_epoch_seconds_command() -> ArgvCommand {
   argv_command(program: date_program(), arguments: ["-u", "+%s"])
 }
+
+// printenv NAME...: print each named variable's value on its own line, in argument order; a name that
+// is unset prints nothing and makes the exit status 1 (GNU coreutils manual, "printenv invocation").
+fn printenv_arguments(names: List<NonEmptyStr>) -> List<String> {
+  map(names, n => n as String)
+}
+
+// test ! -e PATH: true exactly when PATH does not exist (GNU coreutils manual, "test invocation").
+fn test_path_absent_arguments(path: NonEmptyStr) -> List<String> {
+  ["!", "-e", path as String]
+}
+
+// test ! -w PATH: true exactly when PATH does not exist or the caller cannot write it (GNU coreutils
+// manual, "test invocation": -w is "True if FILE exists and write permission is granted").
+fn test_path_not_writable_arguments(path: NonEmptyStr) -> List<String> {
+  ["!", "-w", path as String]
+}
+
+// echo WORD...: write the words separated by single spaces and a newline (GNU coreutils manual, "echo
+// invocation"). No option is passed, so a word is printed as given only when it does not begin with
+// `-`; a caller that hands echo its own fixed words owns that condition.
+fn echo_arguments(words: List<NonEmptyStr>) -> List<String> {
+  map(words, w => w as String)
+}

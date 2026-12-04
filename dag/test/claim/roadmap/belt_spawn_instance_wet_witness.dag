@@ -39,6 +39,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
 }
 import gunbc.roadmap.roadmap_attempt_continuation { ContinuationPlan, Resume, NextAttempt, StartInitial }
 import gunbc.roadmap.roadmap_dispatch_actuator { ExecutorDefault }
+import gunbc.roadmap.roadmap_spawn_mode { Operator }
 import gunbc.dispatch_attempt_launch { prepared_attempt }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -130,7 +131,7 @@ test fn the_timer_route_spawns_through_the_one_preparation() -> Bool {
 
 fn preparation_step(p: BeltSpawnPreparation) -> String {
   match p {
-    BeltSpawnPrepared { prepared: _ } => ""
+    BeltSpawnPrepared { prepared: _, preflight: _ } => ""
     BeltSpawnPreparationRefused { step, detail: _, provider: _ } => step
   }
 }
@@ -147,20 +148,20 @@ test fn a_resume_prepares_the_decided_attempt_and_only_a_fresh_start_mints() -> 
   let resumed = belt_spawn_prepared_for_decision(
     instance: instance, node: node, probed_at: "2026-11-30T05:37:35Z",
     decision: Resume { reason: "request pending, re-delivery due", attempt_key: "85f8df45c11e11f2", ordinal: 2, causes: ["upstream_busy"] },
-    executor: ExecutorDefault,
+    executor: ExecutorDefault, cause: Operator,
   )
   let next = belt_spawn_prepared_for_decision(
     instance: instance, node: node, probed_at: "2026-11-30T05:37:35Z",
     decision: NextAttempt { reason: "changes requested", from_branch: "dispatch/belt-spawn-instance-control-a85f8df45c11e11f2" },
-    executor: ExecutorDefault,
+    executor: ExecutorDefault, cause: Operator,
   )
   let fresh = belt_spawn_prepared_for_decision(
     instance: instance, node: node, probed_at: "2026-11-30T05:37:35Z",
     decision: StartInitial { reason: "no prior attempt" },
-    executor: ExecutorDefault,
+    executor: ExecutorDefault, cause: Operator,
   )
   (match resumed {
-    BeltSpawnPrepared { prepared } => prepared_attempt(prepared: prepared).attempt_key == "85f8df45c11e11f2"
+    BeltSpawnPrepared { prepared, preflight: _ } => prepared_attempt(prepared: prepared).attempt_key == "85f8df45c11e11f2"
     BeltSpawnPreparationRefused { step, detail: _, provider: _ } => step != "attempt-identity"
   })
     && preparation_step(p: next) == "attempt-identity"
@@ -175,9 +176,9 @@ test fn a_resume_seals_a_launch_for_the_decided_attempt() -> Bool {
   match belt_spawn_prepared_for_decision(
     instance: control_instance(), node: control_node(), probed_at: "2026-11-30T05:37:35Z",
     decision: Resume { reason: "request pending, re-delivery due", attempt_key: "85f8df45c11e11f2", ordinal: 2, causes: ["upstream_busy"] },
-    executor: ExecutorDefault,
+    executor: ExecutorDefault, cause: Operator,
   ) {
-    BeltSpawnPrepared { prepared } => prepared_attempt(prepared: prepared).attempt_key == "85f8df45c11e11f2"
+    BeltSpawnPrepared { prepared, preflight: _ } => prepared_attempt(prepared: prepared).attempt_key == "85f8df45c11e11f2"
     BeltSpawnPreparationRefused { step: _, detail: _, provider: _ } => false
   }
 }

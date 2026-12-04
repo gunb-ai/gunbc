@@ -1,7 +1,16 @@
 module gunbc.roadmap.roadmap_publication_helper
 
 import std.algebra { trim }
-import std.types { String, NonEmptyStr, List, Bool, CommitSha, FilePath }
+import std.types { String, NonEmptyStr, List, Bool, Int, CommitSha, FilePath }
+import std.optional { Present, Absent }
+import extdeps.git { git_non_bare_git_dir }
+import gunbc.roadmap.roadmap_dashboard_instance {
+  HostDashboardInstance, dashboard_instance_for_instance_root,
+  DashboardInstanceForInstanceRoot, DashboardInstanceInstanceRootUnknown,
+}
+import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, AutomaticReady }
+import gunbc.roadmap.roadmap_operator_order { OperatorOrderRow, operator_order_attempt_key }
+import gunbc.roadmap.roadmap_operator_order_rows { operator_order_rows }
 import gunbc.github_effect_perform {
   mint_publication_helper_installation_token, PublisherTokenMinted, PublisherTokenNotMinted,
 }
@@ -34,7 +43,7 @@ import extdeps.languages.json.parse {
   json_object_unique_member,
   JsonMemberFound,
 }
-import gunbc.host.host_layout { publication_answer_dir, publication_bare_mirror_path }
+import gunbc.host.host_layout { publication_answer_dir, publication_bare_mirror_path, publication_started_dir }
 import gunbc.spool_queue {
   SpoolPublication, RolePending, RoleRefused, SpoolRole, SpoolEnqueueAssessment, spool_open, spool_role_path, spool_enqueue_assess, EnqueueEligible, EnqueueAlreadyPresent, EnqueueRefused, EntryAbsent, EntryStanding, EntryObservationUnavailable,
 }
@@ -208,18 +217,23 @@ fn publication_answer_path_for(instance_root: String, key: String) -> String {
 // THE SCHEMA IS A WALL RATHER THAN A HINT, on the precedent publication_receipt_schema_v2_note sets
 // in gunbc.roadmap.roadmap_publish: a document whose schema is not exactly this string is refused, so a
 // future request shape cannot be silently read as this one with members missing.
-data publication_request_schema: NonEmptyStr = "roadmap-publication-request/v2"
+//
+// v3 CARRIES NO SOURCE LOCATION. v2 carried the requester's worktree path, and the helper staged the
+// candidate from whatever repository that path's git pointer named -- a second, caller-supplied answer to
+// "where does this instance's code live", beside the instance's own declared repository. The helper now
+// stages from the repository its instance declares (publication_helper_source_git_dir), so the member is
+// retired rather than left unread, and a v2 document is refused by this wall like any other schema.
+data publication_request_schema: NonEmptyStr = "roadmap-publication-request/v3"
 
-fn publication_request_json(subject: RoadmapPublicationSubject, worktree: String) -> String {
+fn publication_request_json(subject: RoadmapPublicationSubject) -> String {
   serialize_json(v: json_object(members: [
     json_kv(key: "schema", value: json_string(s: publication_request_schema as String)),
     json_kv(key: "subject", value: publication_subject_json(subject: subject)),
-    json_kv(key: "worktree", value: json_string(s: worktree)),
   ]))
 }
 
 type PublicationRequestDecode
-  = RequestDecoded { subject: RoadmapPublicationSubject, worktree: String }
+  = RequestDecoded { subject: RoadmapPublicationSubject }
   | RequestUndecodable { reason: String }
 
 fn publication_request_decode_document(doc: JsonValue) -> PublicationRequestDecode {
@@ -238,11 +252,7 @@ fn publication_request_decode_document(doc: JsonValue) -> PublicationRequestDeco
           JsonMemberFound { value: subject_doc } =>
             match publication_subject_decode(doc: subject_doc) {
               SubjectUndecodable { reason: r } => RequestUndecodable { reason: r }
-              SubjectDecoded { subject } =>
-                match publication_receipt_member(doc: doc, key: "worktree") {
-                  ReceiptMemberUnreadable { reason: r } => RequestUndecodable { reason: r }
-                  ReceiptMemberRead { value: worktree } => RequestDecoded { subject: subject, worktree: worktree }
-                }
+              SubjectDecoded { subject } => RequestDecoded { subject: subject }
             }
           JsonMemberAbsent =>
             RequestUndecodable {
@@ -393,14 +403,13 @@ fn publication_request_enqueue(
   instance_root: String,
   key: String,
   subject: RoadmapPublicationSubject,
-  worktree: String,
 ) -> PublicationRequestEnqueue {
   match publication_request_path_for(instance_root: instance_root, key: key) {
     Absent => RequestNotEnqueued { detail: "the publication spool declares no pending directory" }
     Present { value: path } =>
       let write = Filesystem.WriteCreateNew(
         path: path,
-        content: publication_request_json(subject: subject, worktree: worktree),
+        content: publication_request_json(subject: subject),
       )
       publication_request_from_create(
         created: filesystem_create_new(path: write.path, success: write.success, error: write.error, error_kind: write.error_kind),
@@ -452,7 +461,6 @@ type PublicationAnswerStanding
 fn publication_answer_standing(
   instance_root: String,
   subject: RoadmapPublicationSubject,
-  worktree: String,
 ) -> PublicationAnswerStanding {
   let key = publication_spool_key(subject: subject)
   let found = publication_answer_read(
@@ -462,7 +470,6 @@ fn publication_answer_standing(
   )
   let asked = publication_request_enqueue(
     instance_root: instance_root,
-    worktree: worktree,
     key: key,
     subject: subject,
   )
@@ -519,6 +526,7 @@ type PublicationHelperOutcome
   | HelperRequestRefused { entry: String, detail: String }
   | HelperAnswerWriteFailed { key: String, detail: String }
   | HelperSubjectOutsideCapability { entry: String, detail: String }
+  | HelperPublicationWithheld { entry: String, cause: PublicationHoldCause }
   | HelperSpoolRefused { detail: String }
 
 fn publication_helper_outcome_key(o: PublicationHelperOutcome) -> String {
@@ -530,6 +538,7 @@ fn publication_helper_outcome_key(o: PublicationHelperOutcome) -> String {
     HelperRequestRefused { entry: _, detail: _ } => "request-refused"
     HelperAnswerWriteFailed { key: _, detail: _ } => "answer-write-failed"
     HelperSubjectOutsideCapability { entry: _, detail: _ } => "subject-outside-capability"
+    HelperPublicationWithheld { entry: _, cause: _ } => "publication-withheld"
     HelperSpoolRefused { detail: _ } => "spool-refused"
   }
 }
@@ -573,6 +582,8 @@ fn publication_helper_outcome_disposition(o: PublicationHelperOutcome) -> Public
       OutcomeStopsTheLine { detail: join([key, ": ", detail], "") }
     HelperSubjectOutsideCapability { entry, detail } =>
       OutcomeStopsTheLine { detail: join([entry, ": ", detail], "") }
+    HelperPublicationWithheld { entry, cause } =>
+      OutcomeStopsTheLine { detail: join([entry, ": ", publication_hold_cause_text(cause: cause)], "") }
     HelperSpoolRefused { detail } =>
       OutcomeStopsTheLine { detail: detail }
   }
@@ -716,7 +727,7 @@ fn publication_helper_publish_if_unpublished(
 // stopped before reaching the subject they were written to assert. The available repair was to mock
 // the move, which would have passed them against a fabricated success. The judgment moved instead.
 type RequestAdmission
-  = RequestAdmitted { subject: RoadmapPublicationSubject, worktree: String }
+  = RequestAdmitted { subject: RoadmapPublicationSubject }
   | RequestUndecodableDocument { reason: String }
   | RequestOutsideCapability { detail: String }
   | RequestMisaddressed { detail: String }
@@ -730,7 +741,7 @@ type RequestAdmission
 fn publication_request_admission(entry: String, request_text: String) -> RequestAdmission {
   match publication_request_decode(request: request_text) {
     RequestUndecodable { reason } => RequestUndecodableDocument { reason: reason }
-    RequestDecoded { subject, worktree } =>
+    RequestDecoded { subject } =>
       match publication_helper_capability_admits(subject: subject) {
         SubjectOutsideCapability { detail } => RequestOutsideCapability { detail: detail }
         SubjectWithinCapability =>
@@ -743,7 +754,7 @@ fn publication_request_admission(entry: String, request_text: String) -> Request
               ], ""),
             }
           } else {
-            RequestAdmitted { subject: subject, worktree: worktree }
+            RequestAdmitted { subject: subject }
           }
       }
   }
@@ -870,40 +881,146 @@ fn publication_helper_outcome_without_mint(prepared: PublicationHelperPrepared) 
   }
 }
 
-fn publication_helper_stage_admitted(
-  instance_root: String,
-  entry: String,
+// THE SOURCE OF A CANDIDATE IS THE INSTANCE'S OWN DECLARED REPOSITORY, derived from the instance the helper
+// runs for and never from the request. An attempt's worktree and the project integration worktree are linked
+// worktrees of that repository, so their commits live in its common object store and the candidate's SHA is
+// fetched from there (gunbc.roadmap.roadmap_publish_actuate stage_captured_candidate_sha).
+fn publication_helper_source_git_dir(instance: HostDashboardInstance) -> NonEmptyStr {
+  git_non_bare_git_dir(worktree: instance.repo_root as String as NonEmptyStr)
+}
+
+// THE PAUSE'S PUBLICATION HOLD, decided by the helper over what it can read. A Paused instance publishes only
+// the attempt its operator order minted (gunbc.roadmap.roadmap_operator_order operator_order_attempt_key), and
+// at most once per order. The belt asks the work gate before it enqueues (gunbc.roadmap.roadmap_work_gate_read
+// work_gate_for_instance, WorkStart PublicationRequest); the helper decides again on its own side of the
+// principal boundary, because a request is a document any writer to the request directory could have placed.
+// It decides over the instance's compiled mode and the compiled order rows only -- the node's first-attempt
+// slot is not readable by this principal -- so the rule here is the order row's attempt and node, and the
+// order is not consulted for expiry: the attempt it minted outlives it. In any other mode nothing is held.
+type PublicationHold
+  = PublicationNotHeld
+  | PublicationOrdersAttempt { order: OperatorOrderRow }
+  | PublicationWithheld { cause: PublicationHoldCause }
+
+type PublicationHoldCause
+  = HoldNoOrderForNode { instance_id: NonEmptyStr, node_id: String }
+  | HoldOrderAmbiguous { instance_id: NonEmptyStr, node_id: String, rows: Int }
+  | HoldNotTheOrdersAttempt { attempt_key: String, order_attempt_key: String }
+  | HoldOrderAlreadyStarted { order_id: NonEmptyStr, path: String }
+  | HoldStartUnrecorded { order_id: NonEmptyStr, path: String, detail: String }
+
+fn publication_hold_cause_text(cause: PublicationHoldCause) -> String {
+  match cause {
+    HoldNoOrderForNode { instance_id, node_id } =>
+      join(["the instance ", instance_id as String, " is paused and no operator order names node ", node_id, ", so nothing is published for it"], "")
+    HoldOrderAmbiguous { instance_id, node_id, rows } =>
+      join(["the instance ", instance_id as String, " is paused and ", to_string(value: rows), " operator orders name node ", node_id, ", so which order this publication belongs to is not decided"], "")
+    HoldNotTheOrdersAttempt { attempt_key, order_attempt_key } =>
+      join(["the instance is paused and the request's attempt ", attempt_key, " is not its order's attempt ", order_attempt_key], "")
+    HoldOrderAlreadyStarted { order_id, path } =>
+      join(["the order ", order_id as String, " already started its one publication (", path, "), so a second is not started"], "")
+    HoldStartUnrecorded { order_id, path, detail } =>
+      join(["the order ", order_id as String, "'s publication start could not be recorded at ", path, " (", detail, "), so it is not started"], "")
+  }
+}
+
+fn publication_hold_for(
+  mode: SpawnMode,
+  instance_id: NonEmptyStr,
+  orders: List<OperatorOrderRow>,
   subject: RoadmapPublicationSubject,
-  worktree: String,
-) -> PublicationHelperPrepared {
-  match stage_captured_candidate_sha(
-    source_worktree: worktree as FilePath,
-    mirror: publication_bare_mirror_path(instance_root: instance_root),
-    expected_head: subject.expected_head,
-  ) {
-    CapturedShaStaged => PreparedAdmitted { entry: entry, subject: subject }
-    CapturedShaStageRefused { exit_code, stderr } =>
-      PreparedOutcome {
-        outcome: publication_helper_record_subject_outcome(
-          instance_root: instance_root,
-          entry: entry,
-          subject: subject,
-          outcome: PublicationObservationRefused {
-            detail: join(["the captured SHA could not be staged into the helper-owned mirror (exit ", to_string(value: exit_code), "): ", stderr], ""),
-          },
-        ),
+) -> PublicationHold {
+  match mode {
+    ManualReady => PublicationNotHeld
+    AutomaticReady => PublicationNotHeld
+    Paused =>
+      let named = orders |> filter(o => o.instance_id == instance_id && (o.node_id as String) == subject.node_id)
+      if count(named) > 1 {
+        PublicationWithheld { cause: HoldOrderAmbiguous { instance_id: instance_id, node_id: subject.node_id, rows: count(named) } }
+      } else {
+        match named.first() {
+          Absent => PublicationWithheld { cause: HoldNoOrderForNode { instance_id: instance_id, node_id: subject.node_id } }
+          Present { value: order } =>
+            if subject.attempt_key != operator_order_attempt_key(node_id: order.node_id) {
+              PublicationWithheld { cause: HoldNotTheOrdersAttempt { attempt_key: subject.attempt_key, order_attempt_key: operator_order_attempt_key(node_id: order.node_id) } }
+            } else {
+              PublicationOrdersAttempt { order: order }
+            }
+        }
       }
   }
 }
 
-fn publication_helper_prepare_decoded(
+fn publication_started_path_for(instance_root: String, order_id: NonEmptyStr) -> String {
+  join([publication_started_dir(instance_root: instance_root) as String, "/", order_id as String], "")
+}
+
+// AN ORDER STARTS ONE PUBLICATION. The record is created create-only in the helper's own started directory
+// before anything is staged; an existing record means the order's publication already started, and a record
+// that cannot be created leaves the start unrecorded -- both refuse. The record is never removed by the
+// helper, so a publication that failed after starting is not retried under the same order.
+fn publication_helper_record_start(
   instance_root: String,
+  order: OperatorOrderRow,
+  subject: RoadmapPublicationSubject,
+) -> PublicationHoldCause? {
+  let path = publication_started_path_for(instance_root: instance_root, order_id: order.order_id)
+  let write = Filesystem.WriteCreateNew(
+    path: path,
+    content: publication_request_json(subject: subject),
+  )
+  match filesystem_create_new(path: write.path, success: write.success, error: write.error, error_kind: write.error_kind) {
+    FilesystemCreated { path: _ } => none
+    FilesystemCreateTargetOccupied { path: p } => Present { value: HoldOrderAlreadyStarted { order_id: order.order_id, path: p } }
+    FilesystemCreateRefused { path: p, kind: _, error: e } => Present { value: HoldStartUnrecorded { order_id: order.order_id, path: p, detail: e } }
+    FilesystemCreateKindUnrecognized { path: p, observed: o, error: e } => Present { value: HoldStartUnrecorded { order_id: order.order_id, path: p, detail: join([o, ": ", e], "") } }
+  }
+}
+
+// AN ADMITTED REQUEST IS NOT YET A STAGED ONE, so the two are two types: admission decides from the request,
+// the instance and the orders, and only an admitted request reaches staging.
+type PublicationHelperAdmitted
+  = AdmittedOutcome { outcome: PublicationHelperOutcome }
+  | AdmittedToStage { entry: String, subject: RoadmapPublicationSubject }
+
+fn publication_helper_withhold(instance_root: String, entry: String, cause: PublicationHoldCause) -> PublicationHelperAdmitted {
+  AdmittedOutcome {
+    outcome: publication_helper_retire_request(
+      instance_root: instance_root,
+      entry: entry,
+      refused: HelperPublicationWithheld { entry: entry, cause: cause },
+    ),
+  }
+}
+
+fn publication_helper_admit_held(
+  instance: HostDashboardInstance,
+  orders: List<OperatorOrderRow>,
+  entry: String,
+  subject: RoadmapPublicationSubject,
+) -> PublicationHelperAdmitted {
+  let instance_root = instance.instance_root as String
+  match publication_hold_for(mode: instance.belt_spawn_mode, instance_id: instance.instance_id, orders: orders, subject: subject) {
+    PublicationNotHeld => AdmittedToStage { entry: entry, subject: subject }
+    PublicationWithheld { cause } => publication_helper_withhold(instance_root: instance_root, entry: entry, cause: cause)
+    PublicationOrdersAttempt { order } =>
+      match publication_helper_record_start(instance_root: instance_root, order: order, subject: subject) {
+        Present { value: cause } => publication_helper_withhold(instance_root: instance_root, entry: entry, cause: cause)
+        Absent => AdmittedToStage { entry: entry, subject: subject }
+      }
+  }
+}
+
+fn publication_helper_admit_decoded(
+  instance: HostDashboardInstance,
+  orders: List<OperatorOrderRow>,
   entry: String,
   request_text: String,
-) -> PublicationHelperPrepared {
+) -> PublicationHelperAdmitted {
+  let instance_root = instance.instance_root as String
   match publication_request_admission(entry: entry, request_text: request_text) {
     RequestUndecodableDocument { reason } =>
-      PreparedOutcome {
+      AdmittedOutcome {
         outcome: publication_helper_retire_request(
           instance_root: instance_root,
           entry: entry,
@@ -911,7 +1028,7 @@ fn publication_helper_prepare_decoded(
         ),
       }
     RequestOutsideCapability { detail } =>
-      PreparedOutcome {
+      AdmittedOutcome {
         outcome: publication_helper_retire_request(
           instance_root: instance_root,
           entry: entry,
@@ -919,32 +1036,32 @@ fn publication_helper_prepare_decoded(
         ),
       }
     RequestMisaddressed { detail } =>
-      PreparedOutcome {
+      AdmittedOutcome {
         outcome: publication_helper_retire_request(
           instance_root: instance_root,
           entry: entry,
           refused: HelperRequestRefused { entry: entry, detail: detail },
         ),
       }
-    RequestAdmitted { subject, worktree } =>
-      publication_helper_stage_admitted(
-        instance_root: instance_root,
-        entry: entry,
-        subject: subject,
-        worktree: worktree,
-      )
+    RequestAdmitted { subject } =>
+      publication_helper_admit_held(instance: instance, orders: orders, entry: entry, subject: subject)
   }
 }
 
-fn publication_helper_prepare_entry(instance_root: String, entry: String) -> PublicationHelperPrepared {
+fn publication_helper_admit_entry(
+  instance: HostDashboardInstance,
+  orders: List<OperatorOrderRow>,
+  entry: String,
+) -> PublicationHelperAdmitted {
+  let instance_root = instance.instance_root as String
   if trim(entry) == "" {
-    PreparedOutcome { outcome: HelperSpoolRefused { detail: "the request listing carried an empty entry name" } }
+    AdmittedOutcome { outcome: HelperSpoolRefused { detail: "the request listing carried an empty entry name" } }
   } else {
     let path = join([publication_pending_dir_text(instance_root: instance_root), "/", entry], "")
     let read = Filesystem.Read(path: path)
     match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
       FilesystemReadRefused { error } =>
-        PreparedOutcome {
+        AdmittedOutcome {
           outcome: publication_helper_retire_request(
             instance_root: instance_root,
             entry: entry,
@@ -958,9 +1075,49 @@ fn publication_helper_prepare_entry(instance_root: String, entry: String) -> Pub
           ),
         }
       FilesystemReadSucceeded { content } =>
-        publication_helper_prepare_decoded(instance_root: instance_root, entry: entry, request_text: content)
+        publication_helper_admit_decoded(instance: instance, orders: orders, entry: entry, request_text: content)
     }
   }
+}
+
+fn publication_helper_stage_admitted(
+  instance: HostDashboardInstance,
+  admitted: PublicationHelperAdmitted,
+) -> PublicationHelperPrepared {
+  let instance_root = instance.instance_root as String
+  match admitted {
+    AdmittedOutcome { outcome } => PreparedOutcome { outcome: outcome }
+    AdmittedToStage { entry, subject } =>
+      match stage_captured_candidate_sha(
+        source_git_dir: publication_helper_source_git_dir(instance: instance),
+        mirror: publication_bare_mirror_path(instance_root: instance_root),
+        expected_head: subject.expected_head,
+      ) {
+        CapturedShaStaged => PreparedAdmitted { entry: entry, subject: subject }
+        CapturedShaStageRefused { exit_code, stderr } =>
+          PreparedOutcome {
+            outcome: publication_helper_record_subject_outcome(
+              instance_root: instance_root,
+              entry: entry,
+              subject: subject,
+              outcome: PublicationObservationRefused {
+                detail: join(["the captured SHA could not be staged into the helper-owned mirror (exit ", to_string(value: exit_code), "): ", stderr], ""),
+              },
+            ),
+          }
+      }
+  }
+}
+
+fn publication_helper_prepare_entry(
+  instance: HostDashboardInstance,
+  orders: List<OperatorOrderRow>,
+  entry: String,
+) -> PublicationHelperPrepared {
+  publication_helper_stage_admitted(
+    instance: instance,
+    admitted: publication_helper_admit_entry(instance: instance, orders: orders, entry: entry),
+  )
 }
 
 fn publication_helper_finish_prepared(
@@ -1048,15 +1205,19 @@ fn publication_helper_capability_admits(
 // request answered twice, which costs one network read and produces identical bytes. A delete that
 // FAILS is its own outcome rather than a silence, because the alternative is a subject re-observed
 // on every run forever with nothing saying why.
-// STAGE EVERY PENDING CANDIDATE BEFORE THE MINT. Fetch from the worker git dir is git in a
-// worker-writable repo; the token must not be in the process yet (operator 2026-10-13). Mint only
+// STAGE EVERY PENDING CANDIDATE BEFORE THE MINT. Fetch from the instance's repository is git over a
+// worker-writable object store; the token must not be in the process yet (operator 2026-10-13). Mint only
 // when at least one PreparedAdmitted exists: an empty spool or a run of terminal refusals must not
 // sign a JWT. When something is admitted, one mint per run still holds.
 //
 // AN UNLISTABLE REQUEST SPOOL REFUSES AND DOES NOT WIDEN. There is no arm that answers `assume
 // there is nothing to do` -- that is the empty-observation narrow, and it would render a helper
 // whose spool the deploy never created as a helper with no work, forever.
-fn publication_helper_run_once(instance_root: String) -> List<PublicationHelperOutcome> {
+//
+// THE INSTANCE AND THE ORDERS ARE SUPPLIED, so a run is decided for one declared instance over the rows the
+// caller hands it: the CLI below resolves the instance from its root and hands the compiled order rows.
+fn publication_helper_run_once(instance: HostDashboardInstance, orders: List<OperatorOrderRow>) -> List<PublicationHelperOutcome> {
+  let instance_root = instance.instance_root as String
   let requests_dir = publication_pending_dir_text(instance_root: instance_root)
   let requests = Filesystem.List(path: requests_dir)
   if !requests.success {
@@ -1071,7 +1232,7 @@ fn publication_helper_run_once(instance_root: String) -> List<PublicationHelperO
   } else {
     let prepared = map(
       filter(xs: split(s: requests.entries, delimiter: "\n"), f: e => trim(e) != ""),
-      entry => publication_helper_prepare_entry(instance_root: instance_root, entry: trim(entry)),
+      entry => publication_helper_prepare_entry(instance: instance, orders: orders, entry: trim(entry)),
     )
     if !any_prepared_admitted(prepared: prepared) {
       map(prepared, p => publication_helper_outcome_without_mint(prepared: p))
@@ -1109,12 +1270,20 @@ fn publication_helper_run_json(outcomes: List<PublicationHelperOutcome>) -> Stri
 // to do its job at all: a spool it cannot reach, a request it cannot read, an answer it cannot
 // write. That is what lets systemd distinguish `the helper is broken` from `the helper ran and
 // GitHub said no`.
+//
+// THE ROOT NAMES A DECLARED INSTANCE OR THE RUN REFUSES: the helper's mode, repository and orders all come from
+// that instance, so a root no instance declares has none of them and nothing is answered.
 fn publication_helper_run_once_cli_in(instance_root: String) -> ProcessExit {
-  let outcomes = publication_helper_run_once(instance_root: instance_root)
-  match publication_helper_run_standing(outcomes: outcomes) {
-    HelperRunCompleted { answered: _ } => ExitSuccess
-    HelperRunStopped { first: _, more: _ } =>
-      exit_failure(reason: publication_helper_run_json(outcomes: outcomes))
+  match dashboard_instance_for_instance_root(instance_root: instance_root) {
+    DashboardInstanceInstanceRootUnknown { instance_root: r } =>
+      exit_failure(reason: join(["publication_helper_run_once_cli: no declared instance has the root ", r, ", so the helper has no repository, mode or orders to answer with (fail-closed)"], ""))
+    DashboardInstanceForInstanceRoot { instance } =>
+      let outcomes = publication_helper_run_once(instance: instance, orders: operator_order_rows)
+      match publication_helper_run_standing(outcomes: outcomes) {
+        HelperRunCompleted { answered: _ } => ExitSuccess
+        HelperRunStopped { first: _, more: _ } =>
+          exit_failure(reason: publication_helper_run_json(outcomes: outcomes))
+      }
   }
 }
 

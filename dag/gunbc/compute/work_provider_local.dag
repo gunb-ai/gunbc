@@ -39,12 +39,12 @@ import extdeps.languages.json.emit { json_object, json_kv, json_string, json_arr
 import extdeps.gunbc
 import extdeps.shell
 import extdeps.git { shape_git_worktree_add_detached_argv, git_worktree_move_into_workdir_args, git_worktree_remove_force_command, git_archive_tar_command }
-import extdeps.crypto.hash { Digest, sha256sum_line_digest }
+import extdeps.crypto.hash { Digest, Sha256, Sha512, sha256sum_line_digest }
 import gunbc.fabric.fabric_source_snapshot {
-  SnapshotSourceFile, SnapshotIdentityRefused, SnapshotIdentified, snapshot_manifest_identity, source_manifest_ref,
+  SourceComposition, SnapshotSourceFile, SnapshotIdentityRefused, SnapshotIdentified, snapshot_manifest_identity, snapshot_source_file_path, source_composition_wire,
   snapshot_identity_refusal_detail, admit_relative_source_path, RelativePathRefused, RelativePathAdmitted, snapshot_path_inside_composition,
 }
-import product.fabric.work { SourceManifestRef, isolation_material }
+import product.fabric.work { isolation_material }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_null_sha1_object_id, git_object_id_wire_hex }
 import extdeps.systemd { SystemdUnitProperty, ExecStopProperty, ExecStopPostProperty, BindPathsProperty, systemd_unit_property_wire }
 import extdeps.systemd.systemd_run {
@@ -93,7 +93,7 @@ import gunbc.compute.attempt_lifecycle {
 }
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
 import gunbc.compute.seat_cgroup_absence { SeatCgroupEndProof, SeatCgroupEnded, SeatCgroupPreserve, SeatCgroupUnobservable, observe_seat_cgroup_end_proof }
-import gunbc.compute.remote_build_hosts { remote_build_host_is_serving_candidate }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_serving_candidate, remote_build_host_is_restricted_compile }
 import product.host_identity { HostIdentity }
 import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance, dashboard_instance_for_repo_root, DashboardInstanceResolved, DashboardInstanceRootUnknown,
@@ -173,7 +173,8 @@ import gunbc.compute.compute_producer_lease {
 import std.measure { kibibyte, Mebibyte, mebibyte, HardwareThreadCount, hardware_thread_count }
 import std.materialization_provider { ArtifactRequest, ComputeWorkRequest, refused_identity_components_text, request_canonical_digest, request_kind, request_judgment_contract, compute_work_binary_output }
 import std.cache_identity { ArtifactKindId }
-import std.judgment_contract { output_compute_work_outcome, output_compute_work_log, output_compute_work_outputs }
+import std.content_hash { Sha256Digest, sha256_digest_wire_form, sha256_hex_digest, sha256_hex_of_text }
+import std.judgment_contract { output_compute_work_outcome, output_compute_work_log, output_compute_work_outputs, length_prefixed_encode }
 import std.materialization_ladder {
   Frame, FrameDemand, UnboundedSiblingsFrame, LadderVerdict, RefusedNoProvider,
   materialization_ladder, ladder_verdict_is_green, ladder_verdict_prescribes, verdict_identity,
@@ -212,7 +213,7 @@ import gunbc.compute.work_request {
   DeclaredOutput, WorkOutputRoot, CheckoutRoot, TargetRoot,
   WorkOutput, WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch, WorkLeaseExpired, WorkLeaseExpiryStage, ExpiredBeforeLaunch, ExpiredBeforeStart, ExpiredWhileRunning,
   WorkInfrastructureRefusal, ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
-  CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, UnitLaunchRefused, SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused,
+  CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, UnitLaunchRefused, SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused, ProviderClosedOnRestrictedHost,
   ToolchainUnobserved, DependencyNotSucceeded, SubjectUnresolved, UnitMemoryGrantExceeded, UnitEndingUnclassifiable,
   work_outcome_wire, work_outcome_ending, work_outcome_ending_of, work_operation_canonical, work_outcome_identity, StoredOutcomeRead, StoredOutcomeFound, StoredOutcomeUnreadable, stored_outcome_decode, stored_outcome_is_success,
 }
@@ -404,12 +405,11 @@ type SubjectResolution
 // it directly. Candidates are git's own list of the directory -- tracked plus untracked-not-ignored,
 // minus deleted -- so a NEW UNTRACKED FILE is in the identity and a deleted tracked file is not. The
 // bytes are DIGESTED, one sha256sum exec per batch of paths, and the digests handed to
-// gunbc.fabric.fabric_source_snapshot snapshot_manifest_identity, which keeps no notion of tracked,
-// commit or path. Every file, empty or binary included, is one digest leaf (ruling B), so no file kind
-// refuses. LIMIT: the identity NAMES bytes by digest and does not carry them; moving bytes to an
+// compute_source_digest, which keeps no notion of tracked, commit or checkout location. Every file,
+// empty or binary included, is one entry by its digest (ruling B), so no file kind refuses. LIMIT: the identity NAMES bytes by digest and does not carry them; moving bytes to an
 // executor is PRs 5 and 7 (gunbc.plans.durable_work_program_boundaries).
 type SubjectManifestReading
-  = SubjectManifestRead { manifest: SourceManifestRef, build_manifest: SourceManifestRef, files: Int, toolchain_file: String? }
+  = SubjectManifestRead { manifest: Sha256Digest, build_manifest: Sha256Digest, files: Int, toolchain_file: String? }
   | SubjectManifestRefused { detail: String }
 
 type SubjectDigestsReading
@@ -472,25 +472,65 @@ fn compute_subject_in_build_slice(path: String) -> Bool {
   }
 }
 
+// THE SOURCE DIGEST: the SHA-256 of one composition's file list. Every field is length-prefixed (the
+// composition, the file count, then each file's full path, hash algorithm and hash, in path order), so
+// the encoding is injective over the admitted list and the order the files were listed in is not part
+// of it. Which lists are admitted -- relative paths, inside the composition, no path twice -- stays the
+// snapshot's one rule (gunbc.fabric.fabric_source_snapshot snapshot_manifest_identity). A compute
+// request carries its source as the typed digest the materialization store checks, so the admitted list
+// is hashed here. A digest the host does not return refuses; it is never a default.
+type SourceDigestReading
+  = SourceDigested { digest: Sha256Digest, files: Int }
+  | SourceDigestRefused { detail: String }
+
+fn compute_source_digest_algorithm(digest: Digest) -> String {
+  match digest.algorithm {
+    Sha256 => "sha256"
+    Sha512 => "sha512"
+  }
+}
+
+fn compute_source_digest_preimage(composition: SourceComposition, files: List<SnapshotSourceFile>) -> String {
+  join(concat(
+    [length_prefixed_encode(s: source_composition_wire(composition: composition) as String), length_prefixed_encode(s: to_string(value: count(files)))],
+    files |> sort_by(f => snapshot_source_file_path(file: f)) |> map(f => join([
+      length_prefixed_encode(s: snapshot_source_file_path(file: f)),
+      length_prefixed_encode(s: compute_source_digest_algorithm(digest: f.digest)),
+      length_prefixed_encode(s: f.digest.hex as String),
+    ], "")),
+  ), "")
+}
+
+fn compute_source_digest(composition: SourceComposition, files: List<SnapshotSourceFile>) -> SourceDigestReading {
+  match snapshot_manifest_identity(composition: composition, files: files) {
+    SnapshotIdentityRefused { cause } => SourceDigestRefused { detail: snapshot_identity_refusal_detail(cause: cause) }
+    SnapshotIdentified { manifest: _, files: n, composition: _ } =>
+      match sha256_hex_digest(hex: sha256_hex_of_text(text: compute_source_digest_preimage(composition: composition, files: files))) {
+        Present { value: digest } => SourceDigested { digest: digest, files: n }
+        Absent => SourceDigestRefused { detail: "the source list's SHA-256 is not 64 lowercase hex digits" }
+      }
+  }
+}
+
 // THE TWO MANIFESTS OF ONE CAPTURE, PURE: the declared-source paths and their digests, in the same order, give the
 // subject's manifest and -- over the members of those paths inside the build slice -- the build's manifest. The
 // slice is a sub-composition of the declared source (gunbc.compute.work_request work_declared_source), so every
 // slice member is already among the paths and is digested once. This is the function the provider's capture and
 // test.claim.compute.build_slice_key_witness both call, so a claim over the build key is a claim over this route.
 type SubjectManifests
-  = SubjectManifestsIdentified { manifest: SourceManifestRef, build_manifest: SourceManifestRef, files: Int }
+  = SubjectManifestsIdentified { manifest: Sha256Digest, build_manifest: Sha256Digest, files: Int }
   | SubjectManifestsRefused { detail: String }
 
 fn compute_subject_manifests(paths: List<String>, digests: List<Digest>) -> SubjectManifests {
   let files = zip_map(a: paths, b: digests, f: fn(p, d) { compute_source_file(path: p, digest: d) })
   let slice = zip_map(a: paths, b: digests, f: fn(p, d) { if compute_subject_in_build_slice(path: p) { [compute_source_file(path: p, digest: d)] } else { [] as List<SnapshotSourceFile> } }) |> flat_map(fs => fs)
-  match snapshot_manifest_identity(composition: work_declared_source, files: files) {
-    SnapshotIdentityRefused { cause } => SubjectManifestsRefused { detail: join(["manifest identity refused: ", snapshot_identity_refusal_detail(cause: cause)], "") }
-    SnapshotIdentified { manifest, files: n, composition: _ } =>
-      match snapshot_manifest_identity(composition: work_build_slice_source, files: slice) {
-        SnapshotIdentityRefused { cause } => SubjectManifestsRefused { detail: join(["build-slice manifest identity refused: ", snapshot_identity_refusal_detail(cause: cause)], "") }
-        SnapshotIdentified { manifest: build, files: _, composition: _ } =>
-          SubjectManifestsIdentified { manifest: source_manifest_ref(manifest: manifest), build_manifest: source_manifest_ref(manifest: build), files: n }
+  match compute_source_digest(composition: work_declared_source, files: files) {
+    SourceDigestRefused { detail } => SubjectManifestsRefused { detail: join(["manifest identity refused: ", detail], "") }
+    SourceDigested { digest: manifest, files: n } =>
+      match compute_source_digest(composition: work_build_slice_source, files: slice) {
+        SourceDigestRefused { detail } => SubjectManifestsRefused { detail: join(["build-slice manifest identity refused: ", detail], "") }
+        SourceDigested { digest: build, files: _ } =>
+          SubjectManifestsIdentified { manifest: manifest, build_manifest: build, files: n }
       }
   }
 }
@@ -548,7 +588,7 @@ fn compute_manifest_of_files(directory: String, paths: List<String>) -> SubjectM
 // path and is never part of the key. CONSUMER: PR 3's attempt controller (bold-dove-340) resolves a
 // validate_worktree request's identity through this; PR 2 admits no caller because routing a worktree
 // into the provider is controller code. Its executing route today is the shared capture
-// (compute_manifest_of_files -> snapshot_manifest_identity) that work_source_identity_witness drives.
+// (compute_manifest_of_files -> compute_source_digest) that work_source_identity_witness drives.
 fn compute_resolve_worktree_subject(instance: HostDashboardInstance, worktree: String) -> SubjectResolution {
   match compute_directory_manifest(instance: instance, directory: worktree) {
     SubjectManifestRefused { detail } => SubjectResolutionRefused { detail: detail }
@@ -4257,7 +4297,7 @@ fn compute_establish_execution_checkout(instance: HostDashboardInstance, commit:
 
 // A previous attempt can leave a writable checkout. Read the declared source from the directory
 // the next seat will use, on its first launch and on a ceiling retry.
-fn compute_prepare_execution_checkout(instance: HostDashboardInstance, commit: String, layout: ComputeLayout, expected: SourceManifestRef, op: WorkOperation, require_existing_checkout: Bool) -> String? {
+fn compute_prepare_execution_checkout(instance: HostDashboardInstance, commit: String, layout: ComputeLayout, expected: Sha256Digest, op: WorkOperation, require_existing_checkout: Bool) -> String? {
   let existing = Filesystem.List(path: layout.checkout)
   if require_existing_checkout && !existing.success {
     return Present { value: concat("the retry could not read its execution checkout: ", existing.error) }
@@ -4272,7 +4312,7 @@ fn compute_prepare_execution_checkout(instance: HostDashboardInstance, commit: S
         SubjectManifestRead { manifest, build_manifest, files: _, toolchain_file: _ } => {
           let observed = match op { BuildGunbcBinaries { profile: _, bins: _ } => build_manifest  _ => manifest }
           if observed == expected { compute_execution_checkout_ignored_refusal(instance: instance, directory: layout.checkout) } else {
-            Present { value: join(["execution checkout manifest ", observed as String, " differs from requested ", expected as String], "") }
+            Present { value: join(["execution checkout manifest ", sha256_digest_wire_form(digest: observed) as String, " differs from requested ", sha256_digest_wire_form(digest: expected) as String], "") }
           }
         }
     }
@@ -4284,7 +4324,7 @@ fn compute_run_leased(
   commit: String,
   layout: ComputeLayout,
   identity: String,
-  expected: SourceManifestRef,
+  expected: Sha256Digest,
   op: WorkOperation,
   dependency: ComputeDependency,
   realization: ComputeRealization,
@@ -4821,7 +4861,19 @@ fn compute_unspawned_summary() -> SystemdRunWaitSummary {
 // THE ISOLATION IS THE CALLER'S REQUIREMENT AND HAS NO DEFAULT. It is a declared input of the request's key
 // (std.materialization_provider compute_work_judgment_contract) and it selects the realization that produces it
 // (compute_select_realization), so a caller that did not say which profile it needs would be choosing one by omission.
+// A RESTRICTED COMPILE HOST'S GENERAL PROVIDER IS CLOSED, before anything else: every direct caller (the request
+// entry, the CLI, the belt, the test routes) reaches this function, so refusing here covers them all, and the one
+// route that builds on such a host is the restricted unit (gunbc.compute.restricted_compile_serve), which never
+// calls the provider.
 fn compute_provide(instance: HostDashboardInstance, owner: AttemptOwner, commit: String, op: WorkOperation, target: WorkTarget, isolation: IsolationProfile) -> ProvideResult {
+  if remote_build_host_is_restricted_compile(host: instance.host_identity as HostIdentity) {
+    compute_refuse_unresolved(cause: ProviderClosedOnRestrictedHost { host: instance.host_identity as String }, op: op)
+  } else {
+    compute_provide_open(instance: instance, owner: owner, commit: commit, op: op, target: target, isolation: isolation)
+  }
+}
+
+fn compute_provide_open(instance: HostDashboardInstance, owner: AttemptOwner, commit: String, op: WorkOperation, target: WorkTarget, isolation: IsolationProfile) -> ProvideResult {
   match compute_isolation_admission(isolation: isolation) {
     Present { value: cause } => compute_refuse_unresolved(cause: cause, op: op)
     Absent => compute_provide_admitted(instance: instance, owner: owner, commit: commit, op: op, target: target, isolation: isolation)

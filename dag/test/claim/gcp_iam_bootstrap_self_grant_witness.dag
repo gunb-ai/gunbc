@@ -3,7 +3,8 @@ module test.claim.gcp_iam_bootstrap_self_grant_witness
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, List, NonEmptyStr, String }
 import extdeps.cloud.gcp.gcp { ServiceAccountEmail }
-import gunbc.auth.heal_publisher_provision { DedicatedFederation, heal_publisher_dedicated_federation }
+import gunbc.auth.dedicated_federation_provision { DedicatedFederation }
+import gunbc.namecheap.federation_provision { namecheap_dedicated_federation }
 import gunbc.auth.github_gcp_federation { federated_service_account_member }
 import gunbc.auth.gcp_iam_converge {
   gcp_iam_converge_targets, gcp_iam_converge_grant_set_secrets,
@@ -36,7 +37,7 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // joined iam_converge_own_trust_resources.
 
 fn target_naming(account: String, pool: NonEmptyStr) -> DedicatedFederation {
-  let base = heal_publisher_dedicated_federation()
+  let base = namecheap_dedicated_federation()
   DedicatedFederation { label: "roster edit naming the bootstrap trust", pool_id: pool, pool_display_name: base.pool_display_name,
     provider_id: base.provider_id, attribute_mapping: base.attribute_mapping, attribute_condition: base.attribute_condition,
     impersonation: base.impersonation, service_account: account as ServiceAccountEmail, service_account_id: iam_bootstrap_service_account_id,

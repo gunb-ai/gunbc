@@ -66,21 +66,6 @@ pub enum Commands {
         #[arg(long = "arg")]
         args: Vec<String>,
     },
-    /// Check generated stage0 mirrors or install a verified repair with --wet. Candidate files and receipts are written under target/.
-    Heal {
-        /// Install generated files. The default only checks.
-        #[arg(long)]
-        wet: bool,
-        /// Select the mirrors affected by the committed change.
-        #[arg(long)]
-        affected_scope: bool,
-        /// Seed a wet repair from the PR base supplied in HEAL_BASE_MIRROR_COMMIT.
-        #[arg(long)]
-        base_mirror: bool,
-        /// Source root for the regeneration models. Repeat for each root.
-        #[arg(long = "source-root")]
-        source_roots: Vec<String>,
-    },
     /// Run a seed build or verification operation.
     Stage0 {
         /// Operation followed by its path operands.
@@ -92,18 +77,6 @@ pub enum Commands {
         /// Install generated files. The default only checks.
         #[arg(long)]
         wet: bool,
-        /// Candidate directory for the generation child.
-        #[arg(long = "regen-candidate-dir")]
-        candidate_dir: Option<String>,
-        /// Receipt path for the generation child.
-        #[arg(long = "regen-receipt")]
-        receipt: Option<String>,
-        /// CI lane for the admitted-module reading.
-        #[arg(long = "required-lane")]
-        lane: Option<String>,
-        /// Use the selection already decided by the repair process.
-        #[arg(long = "regen-emission-scope-carried")]
-        carried_scope: bool,
     },
     /// Build one exact executable for a named program
     Build {
@@ -198,22 +171,11 @@ pub trait CliDispatchHost {
         entry: Option<String>,
         args: Vec<String>,
     ) -> !;
-    fn heal_verb(
-        &self,
-        wet: bool,
-        affected_scope: bool,
-        base_mirror: bool,
-        source_roots: Vec<String>,
-    ) -> !;
     fn stage0_verb(
         &self,
         operation_and_paths: Vec<String>,
         source_roots: Vec<String>,
         wet: bool,
-        candidate_dir: Option<String>,
-        receipt: Option<String>,
-        lane: Option<String>,
-        carried_scope: bool,
     ) -> !;
     fn invoke_bound_target_producer(
         &self,
@@ -264,34 +226,13 @@ pub fn dispatch<H: CliDispatchHost>(
             _,
         ) => __gunbc_dispatch_executor_0.run_verb(source_roots, functions, entry, args),
         (
-            Commands::Heal {
-                wet,
-                affected_scope,
-                base_mirror,
-                source_roots,
-            },
-            _,
-        ) => __gunbc_dispatch_executor_0.heal_verb(wet, affected_scope, base_mirror, source_roots),
-        (
             Commands::Stage0 {
                 operation_and_paths,
                 source_roots,
                 wet,
-                candidate_dir,
-                receipt,
-                lane,
-                carried_scope,
             },
             _,
-        ) => __gunbc_dispatch_executor_0.stage0_verb(
-            operation_and_paths,
-            source_roots,
-            wet,
-            candidate_dir,
-            receipt,
-            lane,
-            carried_scope,
-        ),
+        ) => __gunbc_dispatch_executor_0.stage0_verb(operation_and_paths, source_roots, wet),
         (Commands::Build { .. }, true) => {
             eprintln!("REFUSED: --dry-run cannot execute a bootstrap successor operation");
             std::process::exit(2);

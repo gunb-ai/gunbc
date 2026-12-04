@@ -72,7 +72,7 @@ import gunbc.ci.ci_runner_target { gunbc_ci_selected_runner_spec }
 import gunbc.repo.repo_identity { gunbc_default_branch_name }
 import gunbc.merge_admission_produce { ci_repo_root_shell }
 import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import gunbc.fabric.fabric_witness_run { witnesses_lane_run_command, witnesses_lane_measurement_command, build_lane_run_command }
+import gunbc.gunbc_cli_command { gunbc_stage0_command }
 import extdeps.exec.command { ArgvCommand, shell_command_render }
 import gunbc.required_lanes_gate { required_lanes_gate_stmts, required_lanes_gate_unrenderable_stmts }
 import gunbc.witness.witness_floor_lanes {
@@ -839,106 +839,28 @@ fn witness_floor_build_step(step_name: String, build_script: String) -> Step {
   )
 }
 
-// ONE INVOCATION OF OUR OWN BINARY PER JOB. Everything the run decides -- which witnesses exist,
-// what identity each has, which frame it needs, and whether the roster is admissible at all -- is
-// decided in .dag by v2.workflow.required_floor. This step passes the source roots and a LANE
-// WORD, nothing else: no plan entry, plan function, batch id, worker role or selection flag,
-// because the fold has no such concepts to configure.
-//
-// A LANE IS NOT A SELECTION. It names which JOB owns a phase, not which phases exist or which
-// witnesses run; every phase is owned by exactly one lane and both lanes run on every push and
-// pull request. Conflating the two turns a scheduling fact into a coverage claim, which is why the
-// lane word is the only thing the transport carries.
-//
-// ONE INVOCATION PER LANE, AND THE ORDER WITHIN A LANE IS THE PROGRAM'S RATHER THAN THE JOB'S
-// (operator directive, 2026-08-20: "i would much prefer if it was all handled within the
-// witnesses step and within the gunbc binary, not at a github actions job level").
-//
-// **THAT DIRECTIVE IS NOW PARTLY SUPERSEDED, BY THE SAME OPERATOR, ON 2026-08-25** -- "we can add
-// it as a parallel job in github actions - we can do the same for regen now, we have more
-// runners". The half that SURVIVES is "within the gunbc binary": the phases still live there, each
-// job names a lane rather than a phase list, and no step's precondition reads another phase's
-// verdict, so the step-ladder defect below cannot return. The half SUPERSEDED is "not at a github
-// actions job level", superseded by a fact about the transport rather than taste: PARALLELISM IS
-// NOT EXPRESSIBLE IN THE BINARY. Two phases running concurrently means two runners, two checkouts
-// and two toolchains, and one process on one runner can thread but cannot acquire a second
-// machine. What the directive protected against -- SEQUENCING and PRECONDITIONS leaking into YAML
-// -- is exactly what does not cross the new boundary: the two jobs carry no `needs` edge and no
-// condition on each other, which is the whole content of running them in parallel.
-//
-// The paragraphs below describe a step ladder still gone and a consolidation that still holds
-// WITHIN a lane; they are kept because what they establish -- why a YAML step list is the wrong
-// place for a phase order -- is unchanged by the split.
-//
-// WHAT THIS REPLACES: four steps -- parse, regen, regen-fixed-point, floor -- each its own process,
-// their ORDER a YAML list, each precondition an `if:` naming another step's `outcome`. The
-// fixed-point step additionally received pass 1's digest by READING THE RECEIPT FILE the regen
-// process had just written -- the tell that a process boundary sat where a function call belonged:
-// `run_required_regen_fixed_point` has taken `pass1_digest: Option<String>` all along and CI
-// passed it `None`.
-//
-// `--required-ci` runs the required phases in one process and reports the complete ledger: the
-// phases are independent, so an earlier failure no longer skips a later phase and one defect can
-// no longer hide the others. The line still stops -- nonzero exit on any failed phase -- and a
-// phase that could not run reports SKIPPED as its own state, never as silence or a pass.
-//
-// THE ROSTER IS READ FROM THE RUN, NOT FROM THIS COMMENT. Each lane announces every phase -- one
-// `phase <name>` line for the phases it owns and one `ROUTED to lane <other>` line for the phases
-// it does not -- so one job's log names the whole roster. The paragraph below records the
-// 2026-08-21 cut to three; #9035 then added v2-emission, and the 2026-08-25 split partitioned the
-// roster into `build` (regen, v2-emission, partition-crates, emit-compile) and `witnesses` (parse,
-// floor). A count transcribed here has already gone stale twice. The cut phases that paragraph
-// enumerates stay cut -- neither the addition nor the split restored any of them.
-//
-// THE ROSTER WAS THREE PHASES, NOT FOUR (operator ruling, 2026-08-21): the src/v1 .dag parse
-// sweep, the regen first-generation comparison, and the witness floor. The fixed point left the
-// required mode with the four other cut phases, and the in-memory digest handoff that justified
-// collapsing it went with it -- so the paragraph above describes the step ladder this replaced,
-// and the digest sentence is history rather than a live mechanism. The regen capability keeps its
-// standalone entry point (`--required-regen-fixed-point`); the `--behavioral-receipt-*` entry points
-// were removed; what ended for the rest is enrolment.
-//
-// THE FLOOR STEP'S COMMAND IS NOT BUILT HERE. It is `gunbc.fabric.fabric_witness_run`
-// `floor_run_command`, the same ArgvCommand the fabric authorizes, rendered for this transport by
-// `extdeps.exec.command` `shell_command_render`. An earlier revision built the invocation a SECOND
-// time -- its own binary path, its own --required-floor, its own --source-root spelling, folded
-// over the same witness_layer_roots -- and #8576 pinned the two together with a witness asserting
-// they agreed on source roots. That was validation standing where construction was available
-// (gunbc.design_argument::fail_closed): it stayed green while the binary path, the flag spelling or the argument ORDER
-// drifted, because agreeing on the roots is not agreeing on the command.
-//
-// WHY THE PATHS ARE RELATIVE AND cd DOES THE WORK. shell_command_render single-quotes every word,
-// citing IEEE 1003.1-2017 §2.2.2 -- correct for an argv and fatal for a word carrying a shell
-// variable, since '$ROOT/dag' does not expand. So $ROOT is not IN the argv: the script cds to the
-// root first and the argv stays genuinely an argv, which is what lets a modeled renderer quote it
-// at all. The v1-parse step already establishes `cd "$ROOT"` here. Same binary, same flags, same
-// roots, resolved against the same directory.
-//
-// witness_floor_source_root_flags IS DELETED HERE, and this clause previously said the opposite:
-// that the helper survives because the two regen scripts below build --required-regen and
-// --required-regen-fixed-point as separate commands, so its dissolution was someone else's. True
-// when written; #8647 falsified it: the consolidation folded all four phases into one
-// --required-ci process, deleting both regen scripts, so when this branch merged main the helper
-// had exactly one consumer left -- the floor script -- and rendering that from floor_run_command
-// removes it. Recorded rather than silently dropped, because a paragraph that once justified
-// keeping something is evidence a reader will reuse, and the justification expired before the
-// thing did.
-fn required_lane_run_script(command: ArgvCommand) -> String {
+// This is the withdrawn v1 workflow model. The installed witnesses workflow is
+// produced by compiler_gate_workflow. A replay of the old jobs records the missing measurement.
+fn withdrawn_lane_receipt_command(cause: String) -> ArgvCommand {
+  gunbc_stage0_command(operation: "measurement-unreached-receipt", operands: [required_ci_measurement_receipt_path, cause])
+}
+
+fn withdrawn_lane_run_script(commands: List<ArgvCommand>) -> String {
   concat(
     concat("ROOT=", concat(ci_repo_root_shell(), "\n")),
-    concat(
-      "cd \"$ROOT\"\n",
-      concat(shell_command_render(command: command), "\n")
-    )
+    concat("cd \"$ROOT\"\n", join(map(commands, command => shell_command_render(command: command)), "\n")),
   )
 }
 
 fn witness_floor_run_script() -> String {
-  required_lane_run_script(command: witnesses_lane_measurement_command(measurement_receipt: required_ci_measurement_receipt_path))
+  withdrawn_lane_run_script(commands: [withdrawn_lane_receipt_command(cause: "v1 witness lane withdrawn")])
 }
 
 fn build_lane_run_script() -> String {
-  required_lane_run_script(command: build_lane_run_command())
+  withdrawn_lane_run_script(commands: [
+    withdrawn_lane_receipt_command(cause: "v1 build lane withdrawn"),
+    gunbc_stage0_command(operation: "adjudicate-measurement-receipt", operands: [required_ci_measurement_receipt_path]),
+  ])
 }
 
 // THE FLOOR RUNS LAST AND THEREFORE DECLARES ITS PRECONDITION TOO (operator directive, 2026-08-20:
@@ -1190,20 +1112,9 @@ fn witness_toolchain_homes_isolated_guard_step_under(condition: String?) -> Step
   }
 }
 
-// THE BUILD LANE'S RUN STEP. Same binary, same mode, same source roots, one word different --
-// which is the whole point of the lane being a parameter rather than a second invocation.
-//
-// THE STEP NAME DOES NOT ENUMERATE THE PHASES, A CORRECTION RATHER THAN VAGUENESS. It read
-// "(regen, v2 emission)" while the lane carried four: a label listing a roster is a TRANSCRIPTION
-// of something the run itself prints, and it drifts silently every time the roster grows, which it
-// has done three times in a week. The cost is real: a session triaging a red step narrowed to the
-// two phases the label named and could not reach the third, which was the one that failed.
-// DESIGN's standing rule is to name the instrument and never transcribe its output; the instrument
-// here is the required mode itself, which announces one `phase <name>` line per phase the lane
-// owns before any of them runs. Read the roster there.
 fn build_lane_run_step() -> Step {
   RunStep {
-    name: Present { value: "Required CI: build lane (phases named by the run, not by this label)" },
+    name: Present { value: "Report the withdrawn v1 build lane" },
     id: none,
     run: concat(wrap_command_with_floor_attempt_receipt(command: build_lane_run_script()), "\n"),
     shell: none,
@@ -1217,7 +1128,7 @@ fn build_lane_run_step() -> Step {
 
 fn witness_floor_run_step() -> Step {
   RunStep {
-    name: Present { value: "D0-MEASURE: witnesses lane" },
+    name: Present { value: "Record the withdrawn v1 witness measurement" },
     id: Present { value: "required_ci_measure" },
     run: concat(wrap_command_with_floor_attempt_receipt(command: witness_floor_run_script()), "\n"),
     shell: none,
@@ -1951,7 +1862,7 @@ fn build_lane_bound_steps() -> Outcome<List<WitnessFloorBoundStep>> {
       WitnessFloorBoundStep {
         step: build_lane_run_step(),
         role: consumes_only(capabilities: [RustfmtCapability]),
-        step_name: "Required CI: build lane (phases named by the run, not by this label)",
+        step_name: "Report the withdrawn v1 build lane",
       },
       WitnessFloorBoundStep {
         step: rust_clippy_all_targets_step(),

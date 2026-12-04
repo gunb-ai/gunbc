@@ -29,7 +29,13 @@ import gunbc.worker_lifecycle {
   WorkerProcessEvidence, WorkerProcessRunning, WorkerProcessExited, WorkerProcessSignaled, WorkerProcessAbsent, WorkerProcessUnobserved,
 }
 import gunbc.roadmap.roadmap_belt { BeltCapacity, belt_free_slots_int }
-import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, AutomaticReady, spawn_mode_label, spawn_mode_of_label }
+import gunbc.roadmap.roadmap_spawn_mode {
+  SpawnMode, Paused, ManualReady, AutomaticReady, spawn_mode_label, spawn_mode_of_label,
+  LaunchCause, Operator, Timer, OperatorOrder, launch_cause_label, launch_cause_of_label, launch_cause_kind_label,
+  WorkGateStanding, WorkStart, Launch, WorkPassed, WorkWithheldBy, WorkWithheldCause, WithheldByMode, WithheldOrderRefused,
+  work_gate, work_withheld_cause_text,
+}
+import gunbc.roadmap.roadmap_operator_order { OperatorOrderEvidence, FirstAttemptNotObserved, OrderAbsent }
 import extdeps.languages.json.emit { JsonValue, JsonString, JsonKeyValue, json_string, json_object, json_kv }
 import extdeps.languages.json.parse {
   json_object_unique_member,
@@ -56,24 +62,8 @@ import extdeps.languages.json.parse {
 // The node's own facts refuse together as LaunchNotReady { missing }, the same value the page
 // renders, so there is no per-fact refusal arm to drift from the page's reading.
 
-type LaunchCause
-  = Operator
-  | Timer
-
-fn launch_cause_label(c: LaunchCause) -> String {
-  match c {
-    Operator => "operator"
-    Timer => "timer"
-  }
-}
-
-fn launch_cause_of_label(label: String) -> LaunchCause? {
-  match label {
-    "operator" => Present { value: Operator }
-    "timer" => Present { value: Timer }
-    _ => none
-  }
-}
+// The launch cause and its wire label live beside the spawn mode (gunbc.roadmap.roadmap_spawn_mode
+// LaunchCause), because the work gate there decides every cause in every mode.
 
 // THE ADMITTED DECISION, carried whole. Every surface that acts on LaunchAdmitted binds this exact
 // record to what it does next -- the page's decided action, the route's response, the timer's spawn
@@ -279,6 +269,9 @@ type LaunchRefusal
   | LaunchSessionMultiplicityConflict { session_names: List<String>, session_count: Int }
   | LaunchNoCapacity { occupied: Int, max_concurrent: Int }
   | LaunchCauseNotPermitted { cause: LaunchCause, mode: SpawnMode }
+  // An operator-order launch whose order the work gate does not honour (gunbc.roadmap.roadmap_spawn_mode
+  // work_gate): absent, for another instance or node, expired, ambiguous, or judged at an unreadable clock.
+  | LaunchOrderRefused { cause: WorkWithheldCause }
   | LaunchGateNotEvaluated { gate: String }
   | LaunchNoPlacementGrant { detail: String }
   // CONTINUE / START FRESH refuse to spawn for a node whose lineage was RETIRED by the operator. This
@@ -313,6 +306,7 @@ fn launch_refusal_label(r: LaunchRefusal) -> String {
     LaunchSessionMultiplicityConflict { session_names: _, session_count: _ } => "session_multiplicity_conflict"
     LaunchNoCapacity { occupied: _, max_concurrent: _ } => "no_capacity"
     LaunchCauseNotPermitted { cause: _, mode: _ } => "cause_not_permitted_by_mode"
+    LaunchOrderRefused { cause: _ } => "operator_order_refused"
     LaunchGateNotEvaluated { gate: _ } => "gate_not_evaluated"
     LaunchNoPlacementGrant { detail: _ } => "no_placement_grant"
     LaunchNodeRetired { by: _, reason: _ } => "node_retired"
@@ -337,6 +331,7 @@ fn launch_refusal_reason(r: LaunchRefusal) -> String {
     LaunchSessionMultiplicityConflict { session_names, session_count } => join([to_string(session_count), " sessions claim this node: ", join(session_names, ", ")], "")
     LaunchNoCapacity { occupied, max_concurrent } => join(["belt at capacity: ", to_string(occupied), " of ", to_string(max_concurrent), " slots occupied"], "")
     LaunchCauseNotPermitted { cause, mode } => join(["cause ", launch_cause_label(c: cause), " may not start new work in spawn mode ", spawn_mode_label(m: mode)], "")
+    LaunchOrderRefused { cause } => join(["the operator order does not admit this launch: ", work_withheld_cause_text(c: cause)], "")
     LaunchGateNotEvaluated { gate } => join(["gate ", gate, " was not evaluated; fail-closed"], "")
     LaunchNoPlacementGrant { detail } => join(["the agent session holds no placement grant, so it is not spawned: ", detail], "")
     LaunchNodeRetired { by, reason } => join(["the node's lineage was retired by ", by, ": ", reason], "")
@@ -360,6 +355,7 @@ fn launch_refusal_exemplars() -> List<LaunchRefusal> {
     LaunchSessionMultiplicityConflict { session_names: ["s1", "s2"], session_count: 2 },
     LaunchNoCapacity { occupied: 3, max_concurrent: 3 },
     LaunchCauseNotPermitted { cause: Timer, mode: ManualReady },
+    LaunchOrderRefused { cause: WithheldOrderRefused { refusal: OrderAbsent { order_id: "o" as NonEmptyStr } } },
     LaunchGateNotEvaluated { gate: "g" },
     LaunchNoPlacementGrant { detail: "d" },
     LaunchNodeRetired { by: "op", reason: "operator ended the lineage" },
@@ -439,6 +435,7 @@ type LaunchHostStanding
       sessions: LaunchSessionsStanding,
       capacity: BeltCapacity,
       mode: SpawnMode,
+      orders: OperatorOrderEvidence,
     }
   | LaunchHostObserveOnly { instance_id: String }
   | LaunchHostHalted { instance_id: String, gate: LaunchHostGate, refusal: LaunchRefusal }
@@ -490,7 +487,7 @@ fn launch_host_refusal(standing: LaunchHostStanding) -> LaunchRefusal? {
     LaunchHostUnobserved { reason } => Present { value: LaunchNoActuatingInstance { reason: reason } }
     LaunchHostObserveOnly { instance_id } => Present { value: LaunchInstanceActuationRefused { instance_id: instance_id, reason: launch_observe_only_reason } }
     LaunchHostHalted { instance_id: _, gate: _, refusal } => Present { value: refusal }
-    LaunchHostObserved { instance_id, actuation, transition, revision, sessions, capacity: _, mode: _ } =>
+    LaunchHostObserved { instance_id, actuation, transition, revision, sessions, capacity: _, mode: _, orders: _ } =>
       match launch_gate_instance(instance_id: instance_id, actuation: actuation) {
         GateRefused { refusal } => Present { value: refusal }
         GateNotReached => Present { value: LaunchGateNotEvaluated { gate: "instance" } }
@@ -654,7 +651,7 @@ fn launch_contract_text_of_rows(rows: List<LaunchGateRow>) -> String {
     "gates=", join(rows |> map(row => row.gate), ">"),
     ";refusals=", join(map(launch_refusal_exemplars(), r => launch_refusal_label(r: r)), ","),
     ";modes=", join(map([Paused, ManualReady, AutomaticReady], m => spawn_mode_label(m: m)), ","),
-    ";causes=", join(map([Operator, Timer], c => launch_cause_label(c: c)), ","),
+    ";causes=", join(map([Operator, Timer, OperatorOrder { order_id: "o" as NonEmptyStr }], c => launch_cause_kind_label(c: c)), ","),
     ";identity=node_id,cause,mode,instance_id,revision",
     ";occupancy=running+unobserved",
     ";pre_session=", join(stages.pre_session |> map(row => row.gate), ","),
@@ -941,18 +938,21 @@ fn launch_gate_capacity(sessions: LaunchSessionsStanding, capacity: BeltCapacity
 // The production posture (plan section 3, RLM-1): ManualReady -- the operator may start a Ready
 // node, the timer may not start new work; the timer's reconciliation, verification, publication and
 // cleanup are NOT launches and never pass through this gate. AutomaticReady admits both causes;
-// Paused admits neither. The gate is LAST in the order on purpose: a refusal names the most
+// Paused admits neither, and admits only an operator order's launch. The gate is LAST in the order on purpose: a refusal names the most
 // specific fact first, so a timer looking at a blocked node reports NotReady, and only a
 // node the timer could otherwise start reports CauseNotPermitted.
-
-fn launch_gate_cause(cause: LaunchCause, mode: SpawnMode) -> LaunchGateVerdict {
-  match mode {
-    Paused => GateRefused { refusal: LaunchCauseNotPermitted { cause: cause, mode: mode } }
-    AutomaticReady => GatePassed
-    ManualReady => match cause {
-      Operator => GatePassed
-      Timer => GateRefused { refusal: LaunchCauseNotPermitted { cause: cause, mode: mode } }
-    }
+//
+// THIS GATE IS THE LAUNCH ARM OF THE WORK GATE (gunbc.roadmap.roadmap_spawn_mode work_gate), never a
+// second policy: it asks the work gate about Launch { node, cause } over the standing's order evidence,
+// and only projects the answer onto the launch refusal vocabulary.
+fn launch_gate_cause(node_id: RoadmapNodeId, cause: LaunchCause, mode: SpawnMode, instance_id: NonEmptyStr, orders: OperatorOrderEvidence) -> LaunchGateVerdict {
+  match work_gate(mode: mode, work: Launch { node_id: node_id, cause: cause }, standing: WorkGateStanding { instance_id: instance_id, orders: orders, first_attempt: FirstAttemptNotObserved }) {
+    WorkPassed => GatePassed
+    WorkWithheldBy { withheld } =>
+      match withheld.cause {
+        WithheldByMode { mode: m } => GateRefused { refusal: LaunchCauseNotPermitted { cause: cause, mode: m } }
+        other => GateRefused { refusal: LaunchOrderRefused { cause: other } }
+      }
   }
 }
 
@@ -1054,7 +1054,7 @@ fn launch_decision_facts(
             identity: LaunchIdentityWithheld { refusal: refusal },
           }
       }
-    LaunchHostObserved { instance_id, actuation, transition, revision, sessions, capacity, mode } => {
+    LaunchHostObserved { instance_id, actuation, transition, revision, sessions, capacity, mode, orders } => {
       let lookup = launch_lookup_node(graph: graph, node_id: node_id)
       let identity = launch_identity_of_observed(cause: cause, mode: mode, instance_id: instance_id, actuation: actuation, transition: transition, revision: revision, lookup: lookup)
       match lookup {
@@ -1082,7 +1082,7 @@ fn launch_decision_facts(
               readiness: launch_gate_readiness(node: node, readiness: readiness, merged: merged),
               live: launch_gate_live(sessions: sessions, node_id: node_id),
               capacity: launch_gate_capacity(sessions: sessions, capacity: capacity, reserved: reserved),
-              cause: launch_gate_cause(cause: cause, mode: mode),
+              cause: launch_gate_cause(node_id: node.node, cause: cause, mode: mode, instance_id: instance_id, orders: orders),
             },
             identity: identity,
           }
@@ -1111,7 +1111,7 @@ fn launch_admission(
 
 fn launch_host_with_sessions(standing: LaunchHostStanding, sessions: LaunchSessionsStanding) -> LaunchHostStanding {
   match standing {
-    LaunchHostObserved { instance_id, actuation, transition, revision, sessions: _, capacity, mode } =>
+    LaunchHostObserved { instance_id, actuation, transition, revision, sessions: _, capacity, mode, orders } =>
       LaunchHostObserved {
         instance_id: instance_id,
         actuation: actuation,
@@ -1120,6 +1120,7 @@ fn launch_host_with_sessions(standing: LaunchHostStanding, sessions: LaunchSessi
         sessions: sessions,
         capacity: capacity,
         mode: mode,
+        orders: orders,
       }
     LaunchHostObserveOnly { instance_id } => LaunchHostObserveOnly { instance_id: instance_id }
     LaunchHostHalted { instance_id, gate, refusal } => LaunchHostHalted { instance_id: instance_id, gate: gate, refusal: refusal }
@@ -1154,7 +1155,7 @@ fn launch_admission_staged(
     FoldRefused { refusal } => LaunchStageDecided { admission: LaunchRefused { refusal: refusal } }
     FoldOpen =>
       match standing {
-        LaunchHostObserved { instance_id: _, actuation: _, transition: _, revision: _, sessions, capacity: _, mode: _ } =>
+        LaunchHostObserved { instance_id: _, actuation: _, transition: _, revision: _, sessions, capacity: _, mode: _, orders: _ } =>
           match sessions {
             LaunchSessionsPending => LaunchStageNeedsSessions
             LaunchSessionsObserved { live: _ } => LaunchStageDecided { admission: launch_admission_of_facts(f: f) }
