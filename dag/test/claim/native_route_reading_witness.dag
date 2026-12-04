@@ -234,7 +234,12 @@ fn all_typed_identities(rows: List<IdentityStanding>) -> List<IdentityStanding> 
 // which carries the import family that main does not: main stops one stage earlier, on the unimported None
 // pattern in body_lowering_fold.dag:4305 (bytes 28863..28867).
 data standing_of_record_stage_word: String = "resolve"
-data standing_of_record_anchor: NonEmptyStr = "None"
+// The planning document's stated standing for native-seven, as a value the witness can check (see the named
+// consumer in gunbc.roadmap.native_route_reading). It is the answer the LATEST MAIN-LINE row gives, and it
+// moves when a merged change moves the wall: reading 11 (main ab4ad67b2f3) had `None` at body_lowering_fold;
+// reading 13 (main 6d125d2ac37, after #17406 merged) has `atom_identity_hash` at content_hash.dag:203. A stale
+// value here is not cosmetic -- witness_the_planning_standing_is_checked_against_the_latest_row turns red on it.
+data standing_of_record_anchor: NonEmptyStr = "atom_identity_hash"
 data standing_of_record_seq: Int = 11
 
 test fn witness_the_log_holds_executed_readings_and_is_recordable() -> Bool {
@@ -329,8 +334,39 @@ test fn witness_the_latest_row_is_chosen_by_seq_not_by_position() -> Bool {
 //
 // THE PROBE ROW IS NOT A READING AND IS NOT IN THE LOG. It is an input to a pure function inside a claim,
 // with a run_dir that says what it is. `witness_a_probe_is_never_a_row` keeps the log itself clean.
+// THE CLAIM: a row whose tested head is not on main cannot displace main's standing. Proven on a SUPPLIED
+// FIXTURE, never on the live log: the log's contents are data, and a claim that reads them is a change
+// detector -- it would go red on the ordinary healthy event of main catching up with the newest PR-head
+// reading (CLAUDE.md fail-closed: a live-population oracle needs an independent referent). The fixture says
+// nothing about what main's wall is today; that question belongs to
+// witness_the_planning_standing_is_checked_against_the_latest_row, the only claim allowed to read the live log
+// for a standing. Nothing in this claim needs editing when a new reading arrives.
 test fn witness_a_pr_head_row_cannot_displace_mains_standing() -> Bool {
-  probe_leaves_mains_standing_alone(rows: native_route_readings)
+  let main_row = fixture_main_row()
+  let head_row = as_pr_head_probe(row: main_row)
+  let both = list_snoc_item(xs: list_snoc_item(xs: [], item: main_row), item: head_row)
+  let main_only = without_seq_step(rows: both, seq: head_row.seq, acc: [])
+  match standing_of_latest_main_line(rows: both) {
+    RefusedBeforeInfer { at_stage: ms, anchor: ma, latest_seq: mq } =>
+      match standing_of_latest_main_line(rows: main_only) {
+        RefusedBeforeInfer { at_stage: ns, anchor: na, latest_seq: nq } =>
+          match standing_at_latest_any_head(rows: both) {
+            RefusedBeforeInfer { at_stage: hs, anchor: ha, latest_seq: hq } =>
+              // main answers its own row, not the later unmerged head...
+              mq == 10 && ms == StageResolved && ma == "MAIN_LINE_ANCHOR"
+              // ...and dropping the unmerged row changes nothing, which is the whole claim...
+              && nq == mq && ns == ms && na == ma
+              // ...while the unmerged row IS what an any-head query would have answered. The two anchors are
+              // literals, so the halves differing is implied here rather than asserted: the fixture's power to
+              // discriminate lives in main_line_rows / latest_reading, and MUT-C in the commit message is what
+              // demonstrates it -- a router that ignored tree_class turns this claim red.
+              && hq == 99 && hs == StageLowered && ha == "SYNTHETIC_PR_HEAD_ANCHOR"
+            _ => false
+          }
+        _ => false
+      }
+    _ => false
+  }
 }
 
 // THE SAME RULE, CHECKED AGAINST THE REAL LOG. Reading 12 is a genuine PR-stack-tip measurement sitting at
@@ -401,34 +437,96 @@ fn probe_identities(rows: List<IdentityStanding>) -> List<IdentityStanding> {
   }
 }
 
-fn probe_leaves_mains_standing_alone(rows: List<NativeRouteReading>) -> Bool {
-  match latest_main_line_reading(rows: rows) {
-    Absent => false
-    Present { value: m } => probe_pair_answers(
-      rows: list_snoc_item(xs: rows, item: as_pr_head_probe(row: m)),
-      want_main_seq: m.seq,
+// ---- SUPPLIED FIXTURE for the displace claim. Synthetic by construction: these rows measure nothing, carry
+// SYNTHETIC markers everywhere, and are never admitted to the log. Member names are m0..m7 on purpose -- the
+// claim is about WHICH ROW a standing is read from, not about the real identity roster, which other claims
+// own. Every compared value is a literal, so no claim's verdict can drift with the data.
+fn fixture_member_names() -> List<NonEmptyStr> {
+  list_snoc_item(
+    xs: list_snoc_item(
+      xs: list_snoc_item(
+        xs: list_snoc_item(
+          xs: list_snoc_item(
+            xs: list_snoc_item(
+              xs: list_snoc_item(xs: list_snoc_item(xs: [], item: "m0" as NonEmptyStr), item: "m1" as NonEmptyStr),
+              item: "m2" as NonEmptyStr),
+            item: "m3" as NonEmptyStr),
+          item: "m4" as NonEmptyStr),
+        item: "m5" as NonEmptyStr),
+      item: "m6" as NonEmptyStr),
+    item: "m7" as NonEmptyStr)
+}
+
+fn fixture_identities(
+  rows: List<NonEmptyStr>,
+  stage: MeasurementStage,
+  anchor: NonEmptyStr,
+) -> List<IdentityStanding> {
+  match rows.first() {
+    Absent => []
+    Present { value: n } => list_snoc_item(
+      xs: fixture_identities(rows: rows.skip(n: 1), stage: stage, anchor: anchor),
+      item: IdentityStanding {
+        member_module: "v2.fixture.synthetic" as NonEmptyStr,
+        declaration: n,
+        furthest: stage,
+        verdict: "SYNTHETIC_FIXTURE_NOT_A_RUN" as NonEmptyStr,
+        first_refusal: Present {
+          value: LocatedRefusal {
+            source: "SYNTHETIC" as NonEmptyStr,
+            byte_range: "0..0" as NonEmptyStr,
+            reason: "SYNTHETIC_FIXTURE" as NonEmptyStr,
+            anchor: anchor,
+            declarer: "SYNTHETIC" as NonEmptyStr,
+          },
+        },
+      },
     )
   }
 }
 
-// What the two views must say once a PR-head row is the newest thing in the log. The main-line view keeps
-// main's seq, stage and anchor; the any-head view follows the probe. Both directions are required.
-fn probe_pair_answers(rows: List<NativeRouteReading>, want_main_seq: Int) -> Bool {
-  match standing_of_latest_main_line(rows: rows) {
-    RefusedBeforeInfer { at_stage: ms, anchor: ma, latest_seq: mq } =>
-      match standing_at_latest_any_head(rows: rows) {
-        RefusedBeforeInfer { at_stage: ps, anchor: pa, latest_seq: pq } =>
-          mq == want_main_seq
-            && ms == StageResolved
-            && ma == "None"
-            && pq == 99
-            && ps == StageLowered
-            && pa == "SYNTHETIC_PR_HEAD_ANCHOR"
-        _ => false
-      }
-    _ => false
+fn with_seq_and_class(r: NativeRouteReading, seq: Int, tree: ReadingTree) -> NativeRouteReading {
+  NativeRouteReading {
+    seq: seq,
+    node: r.node,
+    label: r.label,
+    basis: r.basis,
+    run_verdict: "SYNTHETIC_FIXTURE_NOT_A_RUN" as NonEmptyStr,
+    tested_head: r.tested_head,
+    tested_tree: r.tested_tree,
+    base: r.base,
+    tree_class: tree,
+    seed_binary_sha256: r.seed_binary_sha256,
+    seed_build_slice_identity: r.seed_build_slice_identity,
+    emitted_closure_identity: r.emitted_closure_identity,
+    emitted_compiler_sha256: r.emitted_compiler_sha256,
+    read_set_count: r.read_set_count,
+    read_set_sha256: r.read_set_sha256,
+    driver_rows_sha256: r.driver_rows_sha256,
+    driver_rows_bytes: r.driver_rows_bytes,
+    envelope: r.envelope,
+    envelope_source: r.envelope_source,
+    rustc_identity: r.rustc_identity,
+    run_dir: "SYNTHETIC/FIXTURE-NOT-A-RUN" as RunDirPath,
+    fields_derived: r.fields_derived,
+    identities: r.identities,
   }
 }
+
+fn fixture_main_row() -> NativeRouteReading {
+  with_identities(
+    r: with_seq_and_class(r: reading_zero, seq: 10, tree: MainLineCommit),
+    rows: fixture_identities(
+      rows: fixture_member_names(),
+      stage: StageResolved,
+      anchor: "MAIN_LINE_ANCHOR" as NonEmptyStr,
+    ),
+  )
+}
+
+
+// What the two views must say once a PR-head row is the newest thing in the log. The main-line view keeps
+// main's seq, stage and anchor; the any-head view follows the probe. Both directions are required.
 
 fn standing_never_follows_unmerged_head(rows: List<NativeRouteReading>) -> Bool {
   match latest_reading(rows: rows) {
@@ -481,8 +579,63 @@ fn without_seq_step(rows: List<NativeRouteReading>, seq: Int, acc: List<NativeRo
 fn all_rows_disclose_their_derived_fields(rows: List<NativeRouteReading>) -> Bool {
   match rows.first() {
     Absent => true
-    Present { value: r } => derived_field_count(rows: r.fields_derived) == expected_derived_count(seq: r.seq)
+    Present { value: r } => row_discloses_its_derived_fields(r: r)
       && all_rows_disclose_their_derived_fields(rows: rows.skip(n: 1))
+  }
+}
+
+// Rows 1..13 have their count pinned exactly, as RECORDED FACTS about those readings. A row that has not
+// arrived yet -- seq 14 onward -- does NOT require an arm here first; that would make the witness need
+// editing merely because a new reading landed. It is held to a universal floor instead: at least three
+// disclosures, no repeats. A row that disclosed nothing, or pasted one string three times, is still refused.
+fn row_discloses_its_derived_fields(r: NativeRouteReading) -> Bool {
+  let n = derived_field_count(rows: r.fields_derived)
+  match is_count_pinned(seq: r.seq) {
+    true => n == expected_derived_count(seq: r.seq)
+    false => !below_three(n: n) && disclosures_are_distinct(rows: r.fields_derived)
+  }
+}
+
+fn is_count_pinned(seq: Int) -> Bool {
+  match seq {
+    1 => true
+    2 => true
+    3 => true
+    4 => true
+    5 => true
+    6 => true
+    7 => true
+    8 => true
+    9 => true
+    10 => true
+    11 => true
+    12 => true
+    13 => true
+    _ => false
+  }
+}
+
+fn below_three(n: Int) -> Bool {
+  match n {
+    0 => true
+    1 => true
+    2 => true
+    _ => false
+  }
+}
+
+fn disclosures_are_distinct(rows: List<NonEmptyStr>) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: v } => no_disclosure_equals(rows: rows.skip(n: 1), v: v)
+      && disclosures_are_distinct(rows: rows.skip(n: 1))
+  }
+}
+
+fn no_disclosure_equals(rows: List<NonEmptyStr>, v: NonEmptyStr) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: x } => !(x == v) && no_disclosure_equals(rows: rows.skip(n: 1), v: v)
   }
 }
 
@@ -500,6 +653,74 @@ fn expected_derived_count(seq: Int) -> Int {
     10 => 3
     11 => 3
     12 => 3
+    13 => 4
     _ => 0
   }
 }
+
+fn with_fields_derived(r: NativeRouteReading, rows: List<NonEmptyStr>) -> NativeRouteReading {
+  NativeRouteReading {
+    seq: r.seq,
+    node: r.node,
+    label: r.label,
+    basis: r.basis,
+    run_verdict: r.run_verdict,
+    tested_head: r.tested_head,
+    tested_tree: r.tested_tree,
+    base: r.base,
+    tree_class: r.tree_class,
+    seed_binary_sha256: r.seed_binary_sha256,
+    seed_build_slice_identity: r.seed_build_slice_identity,
+    emitted_closure_identity: r.emitted_closure_identity,
+    emitted_compiler_sha256: r.emitted_compiler_sha256,
+    read_set_count: r.read_set_count,
+    read_set_sha256: r.read_set_sha256,
+    driver_rows_sha256: r.driver_rows_sha256,
+    driver_rows_bytes: r.driver_rows_bytes,
+    envelope: r.envelope,
+    envelope_source: r.envelope_source,
+    rustc_identity: r.rustc_identity,
+    run_dir: r.run_dir,
+    fields_derived: rows,
+    identities: r.identities,
+  }
+}
+
+// THE FLOOR ITSELF IS TESTED, on synthetic rows, so the disclosure rule cannot rot into decoration. The
+// rows are seq 14 (deliberately NOT in the pinned table, so the floor governs) and seq 13 (pinned at 4, so
+// the exact count governs). Three refusals and one acceptance, each one a distinct way to be dishonest.
+test fn witness_the_disclosure_floor_refuses_thin_or_repeated_disclosure() -> Bool {
+  let unpinned = with_seq_and_class(r: fixture_main_row(), seq: 14, tree: MainLineCommit)
+  let honest = with_fields_derived(
+    r: unpinned,
+    rows: list_snoc_item(
+      xs: list_snoc_item(xs: list_snoc_item(xs: [], item: "seed=from host-facts" as NonEmptyStr),
+        item: "base=from git" as NonEmptyStr),
+      item: "tree=from git" as NonEmptyStr),
+  )
+  let thin = with_fields_derived(
+    r: unpinned,
+    rows: list_snoc_item(xs: list_snoc_item(xs: [], item: "seed=from host-facts" as NonEmptyStr),
+      item: "base=from git" as NonEmptyStr),
+  )
+  let repeated = with_fields_derived(
+    r: unpinned,
+    rows: list_snoc_item(
+      xs: list_snoc_item(xs: list_snoc_item(xs: [], item: "seed=from host-facts" as NonEmptyStr),
+        item: "seed=from host-facts" as NonEmptyStr),
+      item: "seed=from host-facts" as NonEmptyStr),
+  )
+  let pinned_short = with_fields_derived(
+    r: with_seq_and_class(r: fixture_main_row(), seq: 13, tree: MainLineCommit),
+    rows: list_snoc_item(
+      xs: list_snoc_item(xs: list_snoc_item(xs: [], item: "seed=from host-facts" as NonEmptyStr),
+        item: "base=from git" as NonEmptyStr),
+      item: "tree=from git" as NonEmptyStr),
+  )
+  row_discloses_its_derived_fields(r: honest)
+    && !row_discloses_its_derived_fields(r: thin)
+    && !row_discloses_its_derived_fields(r: repeated)
+    // a pinned row is held to its exact number, not to the floor: 3 distinct is still wrong for seq 13
+    && !row_discloses_its_derived_fields(r: pinned_short)
+}
+
