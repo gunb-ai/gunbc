@@ -24,12 +24,12 @@ import extdeps.posix.getent { getent_passwd_command, getent_group_command, geten
 import extdeps.shadow.account_creation { groupadd_with_gid_argv, useradd_declared_account_argv, usermod_append_group_argv }
 import extdeps.tools.env { env_absolute_program }
 import extdeps.tools.gnu_coreutils { coreutils_install_file_owned_argv, mktemp_directory_command, rm_recursive_force_one_file_system_command }
-import extdeps.systemd { NeedDaemonReload, PrivateNetworkProperty, DynamicUserProperty }
+import extdeps.systemd { NeedDaemonReload, PrivateNetworkProperty, DynamicUserProperty, StandardOutputProperty }
 import extdeps.systemd.systemctl {
   systemctl_version_command, systemctl_show_properties_command, systemctl_show_property_value, systemctl_daemon_reload_argv,
   systemctl_start_argv, systemd_user_manager_unit, systemctl_user_daemon_reload_argv, systemctl_user_start_for_uid_argv,
 }
-import extdeps.systemd.systemd_run { NamedUnitSetting, systemd_run_transient_wait_pipe_unit_command, SystemdRunCommandReady, SystemdRunCommandRefused }
+import extdeps.systemd.systemd_run { NamedUnitSetting, systemd_run_transient_wait_unit_command, SystemdRunCommandReady, SystemdRunCommandRefused }
 import extdeps.systemd.loginctl { loginctl_enable_linger_argv }
 import extdeps.systemd.unit_file { serialize_systemd_unit_file }
 import gunbc.owned_directory {
@@ -298,7 +298,7 @@ fn restricted_compile_setup_plan_of(account: RemoteBuildServingAccount, instance
 fn rcs_approved_copy_text(c: RestrictedCompileApprovedCopy) -> String {
   match c {
     ApprovedKernelRelease => "the running kernel release (/proc/sys/kernel/osrelease)"
-    ApprovedNetDev => "/proc/net/dev as a transient unit with PrivateNetwork=yes and DynamicUser=yes reads it"
+    ApprovedNetDev => "/proc/net/dev as a transient unit with PrivateNetwork=yes and DynamicUser=yes reads it, written to a file by the manager"
     ApprovedSystemdVersion => "the running systemd's `systemctl --version`"
   }
 }
@@ -494,7 +494,13 @@ fn rcs_serve_binary(stage: String, source: String, install_path: String, owner: 
   }
 }
 
-fn rcs_approved_content(copy: RestrictedCompileApprovedCopy) -> String? {
+// THE APPROVED COPIES ARE THE EXACT BYTES THE START CHECKS COMPARE AGAINST, so none passes through a
+// captured stdout, which drops the trailing newline the unit's own read keeps (a byte comparison then
+// fails at end of file). The kernel release is read as a file; /proc/net/dev is written by the manager
+// itself: the transient unit's standard output is a file in root's staging directory, opened by the
+// manager before the unit runs, and that file is read back. The systemd version is not byte-compared by
+// any start check; the check mode reads the running version through the same capture, so the two agree.
+fn rcs_approved_content(stage: String, copy: RestrictedCompileApprovedCopy) -> String? {
   match copy {
     ApprovedKernelRelease => {
       let r = Filesystem.Read(path: "/proc/sys/kernel/osrelease")
@@ -505,19 +511,28 @@ fn rcs_approved_content(copy: RestrictedCompileApprovedCopy) -> String? {
         ComputeExecOk { stdout, stderr: _ } => if trim(s: stdout) == "" { none } else { Present { value: stdout } }
         ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
       }
-    ApprovedNetDev =>
-      match systemd_run_transient_wait_pipe_unit_command(
+    ApprovedNetDev => {
+      let captured = concat(stage, "/net-dev")
+      match systemd_run_transient_wait_unit_command(
         unit: "gunbc-compile-approved-net-dev",
-        properties: [NamedUnitSetting { property: PrivateNetworkProperty, value: "yes" }, NamedUnitSetting { property: DynamicUserProperty, value: "yes" }],
+        properties: [
+          NamedUnitSetting { property: PrivateNetworkProperty, value: "yes" },
+          NamedUnitSetting { property: DynamicUserProperty, value: "yes" },
+          NamedUnitSetting { property: StandardOutputProperty, value: concat("truncate:", captured) as NonEmptyStr },
+        ],
         command_argv: ["/usr/bin/cat", "/proc/net/dev"],
       ) {
         SystemdRunCommandRefused { cause: _ } => none
         SystemdRunCommandReady { command } =>
           match rcs_run(argv: argv_words(command: command)) {
-            ComputeExecOk { stdout, stderr: _ } => if trim(s: stdout) == "" { none } else { Present { value: stdout } }
             ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+            ComputeExecOk { stdout: _, stderr: _ } => {
+              let r = Filesystem.Read(path: captured)
+              if r.success && trim(s: r.content) != "" { Present { value: r.content } } else { none }
+            }
           }
       }
+    }
   }
 }
 
@@ -543,7 +558,7 @@ fn rcs_apply_step(stage: String, serve_binary_source: String, step: RestrictedCo
     SetupFile { path, owner, mode, content } => rcs_file(stage: stage, path: path, owner: owner, mode: mode, content: content)
     SetupServeBinary { install_path, owner, mode, repo_root } => rcs_serve_binary(stage: stage, source: serve_binary_source, install_path: install_path, owner: owner, mode: mode, repo_root: repo_root)
     SetupApprovedFile { path, copy, mode } =>
-      match rcs_approved_content(copy: copy) {
+      match rcs_approved_content(stage: stage, copy: copy) {
         Absent => SetupStepFailed { detail: concat("could not read ", rcs_approved_copy_text(c: copy)) }
         Present { value: content } => rcs_file(stage: stage, path: path, owner: restricted_compile_root_owner, mode: mode, content: content)
       }
