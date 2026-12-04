@@ -4454,6 +4454,8 @@ const FN_REBUILD_IS_PARTITION_GENERATION_MOVE_TODAY: &str =
 const FN_REBUILD_REQUIRES_WHOLE_COMPILER_TODAY: &str =
     "stage0_partition_rebuild_requires_whole_compiler_today";
 const FN_RENDER_RECEIPT: &str = "regen_round_cost_render";
+/// The ONE reader of a Cargo manifest's `[[bin]]` roster, `gunbc.stage0.stage0_cargo_manifest`.
+const FN_CARGO_MANIFEST_BINS: &str = "parse_stage0_cargo_manifest_bins";
 
 /// THE WHOLE INVENTORY, NOT A SAMPLE. A demanded name that a call site reaches is a body the settle
 /// owes; leaving one out refuses the round mid-install. `#16251` run `jt3-16251` (20:33:03Z) proved it
@@ -4473,6 +4475,7 @@ const ROUND_COST_DEMANDED: &[&str] = &[
     FN_REBUILD_IS_PARTITION_GENERATION_MOVE_TODAY,
     FN_REBUILD_REQUIRES_WHOLE_COMPILER_TODAY,
     FN_RENDER_RECEIPT,
+    FN_CARGO_MANIFEST_BINS,
 ];
 
 /// What the partition-move explanation child asks: one function, so one demanded body chain. The same
@@ -5130,31 +5133,84 @@ fn rebuild_scope_decision_with(
 /// root file is a fact this read supplies (its stem), not a spelling the fold recognises. A
 /// package has one root per target: `lib.rs` AND the path of every `[[bin]]` in its manifest
 /// (the generated `main.rs` is the `gunbc` bin's root and no `mod` declares it, so reading
-/// `lib.rs` alone left it `MirrorHasNoOwningPackage`). `closure_modules` reads each root's
-/// declarations transitively, so a hand file any root declares is owned too. An unreadable
-/// manifest or bin root is returned, never rendered as an empty roster.
-fn host_shell_scope_modules(lib_rs: &Path, manifest: &Path) -> Result<Vec<String>, String> {
+/// `lib.rs` alone left it `MirrorHasNoOwningPackage`). The bin roster is read by the decider's
+/// `.dag` reader, the one reader of it. An unreadable manifest or bin root is returned, never
+/// rendered as an empty roster.
+fn host_shell_scope_modules(
+    decider: &RegenRoundCostModel,
+    lib_rs: &Path,
+    manifest: &Path,
+) -> Result<Vec<String>, String> {
     let package_dir = manifest
         .parent()
         .ok_or_else(|| format!("refusal: manifest {} has no directory", manifest.display()))?;
-    let mut roots = vec![lib_rs.to_path_buf()];
     let text = std::fs::read_to_string(manifest)
         .map_err(|e| format!("refusal: shell manifest {}: {e}", manifest.display()))?;
-    // ONE READER of the manifest's bin roster (`cli_run`), not a second TOML walk here.
-    match super::parse_stage0_cargo_manifest_bin_paths(&text) {
-        super::Stage0CargoManifestBinParse::Parsed {
-            authored_relative_paths,
-        } => {
-            for path in authored_relative_paths {
-                roots.push(package_dir.join(path));
-            }
+    let bin_paths = cargo_manifest_bin_paths(decider, &text)
+        .map_err(|detail| format!("refusal: shell manifest {}: {detail}", manifest.display()))?;
+    host_shell_scope_modules_from_bins(lib_rs, package_dir, &bin_paths)
+}
+
+/// The manifest's `[[bin]]` paths as `gunbc.stage0.stage0_cargo_manifest`
+/// `parse_stage0_cargo_manifest_bins` reads them: `Ok` with the authored relative paths, or `Err`
+/// with the reader's own refusal.
+fn cargo_manifest_bin_paths(
+    decider: &RegenRoundCostModel,
+    text: &str,
+) -> Result<Vec<String>, String> {
+    let ctx = decider.context();
+    let value = decider.evaluate(
+        &ctx,
+        FN_CARGO_MANIFEST_BINS,
+        &[(
+            Some("manifest".to_string()),
+            crate::v1_interpreter::str_value(text),
+        )],
+    )?;
+    let ModelValue::Variant {
+        variant_name,
+        fields,
+        ..
+    } = &value
+    else {
+        return Err(format!(
+            "{FN_CARGO_MANIFEST_BINS} returned {} where CargoManifestBinParse was expected",
+            value.type_label_public()
+        ));
+    };
+    let field = |name: &str| {
+        fields
+            .iter()
+            .find(|(key, _)| ctx.resolve(*key) == name)
+            .map(|(_, v)| v)
+            .ok_or_else(|| format!("{FN_CARGO_MANIFEST_BINS} result carries no `{name}` field"))
+    };
+    match ctx.resolve(*variant_name).as_str() {
+        "CargoManifestBinsParsed" => {
+            model_value_to_string_list(field("authored_relative_paths")?, FN_CARGO_MANIFEST_BINS)
         }
-        super::Stage0CargoManifestBinParse::Refused { detail } => {
-            return Err(format!(
-                "refusal: shell manifest {}: {detail}",
-                manifest.display()
-            ));
-        }
+        "CargoManifestBinsParseRefused" => match field("detail")? {
+            ModelValue::Str(detail) => Err(detail.to_string()),
+            other => Err(format!(
+                "{FN_CARGO_MANIFEST_BINS} refusal detail is {} where a String was expected",
+                other.type_label_public()
+            )),
+        },
+        other => Err(format!(
+            "{FN_CARGO_MANIFEST_BINS} returned the unknown arm {other}"
+        )),
+    }
+}
+
+/// The shell scope over SUPPLIED bin paths: `lib.rs` plus each bin root, each read transitively.
+fn host_shell_scope_modules_from_bins(
+    lib_rs: &Path,
+    package_dir: &Path,
+    bin_paths: &[String],
+) -> Result<Vec<String>, String> {
+    let mut roots = vec![lib_rs.to_path_buf()];
+    for path in bin_paths {
+        roots.push(package_dir.join(path));
     }
     let mut modules = Vec::new();
     for root in &roots {
@@ -9166,6 +9222,7 @@ fn install_convergence_stage(
     // Read the same declaration surface convergence_surface_roles uses for seed
     // membership; missing partition ownership alone must never imply shell ownership.
     let declared_shell_modules = host_shell_scope_modules(
+        decider,
         &stage0_src.join("lib.rs"),
         &stage0_src.join("../Cargo.toml"),
     )?;
@@ -10731,6 +10788,7 @@ pub fn run_regen_round_cost(
     )
     .map_err(|cause| cause.to_string())?;
     let declared_shell_modules = host_shell_scope_modules(
+        round_cost_decider(&mut round_cost, source_roots)?,
         &stage0_src.join("lib.rs"),
         &stage0_src.join("../Cargo.toml"),
     )?;
@@ -15024,7 +15082,7 @@ mod boundary_population_tests {
 
 #[cfg(test)]
 mod host_shell_scope_modules_tests {
-    use super::host_shell_scope_modules;
+    use super::host_shell_scope_modules_from_bins;
 
     // DISCRIMINATING: `compile_clean` is declared by `cli_run`, not by lib.rs, and `drain` is
     // reached by a `#[path]` attribute. Reading lib.rs alone left both unowned, so a hand edit to
@@ -15059,13 +15117,13 @@ mod host_shell_scope_modules_tests {
         // file there refused `MirrorHasNoOwningPackage` (#15175 heal, run 41934097748).
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         std::fs::write(dir.join("bin/witness.rs"), "").unwrap();
-        std::fs::write(
-            dir.join("Cargo.toml"),
-            "[[bin]]\nname = \"x\"\npath = \"main.rs\"\n\n[[bin]]\nname = \"witness\"\npath = \"bin/witness.rs\"\n",
+        // The bin roster the manifest's reader (`parse_stage0_cargo_manifest_bins`) returns.
+        let modules = host_shell_scope_modules_from_bins(
+            &dir.join("lib.rs"),
+            &dir,
+            &["main.rs".to_string(), "bin/witness.rs".to_string()],
         )
         .unwrap();
-        let modules =
-            host_shell_scope_modules(&dir.join("lib.rs"), &dir.join("Cargo.toml")).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         for owned in [
             "cli_run",

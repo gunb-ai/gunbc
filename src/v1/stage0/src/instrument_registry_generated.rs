@@ -119,16 +119,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "witness-deferral-freeze-population".to_string(),
-            },
-            TargetProducer::CliWireProgram {
-                entry: "dag/gunbc/instruments/witness_deferral_freeze_population.dag",
-                function: "witness_deferral_freeze_population_exit",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
                 target: "append-chain-ladder".to_string(),
             },
             TargetProducer::NativeClaimProgram {

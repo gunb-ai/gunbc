@@ -744,19 +744,6 @@ fn concept_decl_node(
     }
 }
 
-pub fn eval_qualified_name_from_dotted_string(
-    ctx: &InterpContext,
-    args: &[(Option<String>, Value)],
-) -> InterpResult<Value> {
-    let dotted = expect_string_lexeme(
-        args.first().map(|(_, v)| v),
-        "qualified_name_from_dotted_string",
-    )?;
-    Ok(crate::cli_run::free_monoid_symbol_value_from_dotted_string(
-        ctx, &dotted,
-    ))
-}
-
 fn concept_decl_record(
     ctx: &InterpContext,
     si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
