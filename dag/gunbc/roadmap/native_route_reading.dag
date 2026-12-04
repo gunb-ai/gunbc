@@ -97,6 +97,21 @@ type MemoryEnvelope {
   swap_peak_bytes: Int
 }
 
+// WHICH TREE A READING ACTUALLY STOOD ON, derived -- not asserted -- from git ancestry at record time:
+// `git merge-base --is-ancestor <tested head> origin/main`. This distinction is load-bearing, not cosmetic.
+// A reading taken at a PR-stack tip measures that PR, and the acceptance record for a node must be taken
+// at main after the merge (a standing read at a stack tip has not been reviewed, and a stack can go green
+// and still merge to a tree that refuses). So a PR-head row is real evidence about a proposed tree, and it
+// is NOT the node's standing: the consumer below reads main-line rows only. Without this classifier the
+// latest row by `seq` would be whichever worker's stack happened to be measured last, and the planning
+// document would silently state a review-pending tree as the node's standing.
+data reading_tree: MainLineCommit | PrHeadNotOnMain
+
+// Which of the two, per row, and how it was determined. An unreviewed PR head is a first-class fact here,
+// not a disqualifying detail: it is the reading siblings steer on between merges.
+data tree_class_evidence: NonEmptyStr =
+  "git merge-base --is-ancestor <tested head> origin/main at 3b0dd767022, evaluated 2026-12-04T09:40Z"
+
 data host_envelope: MemoryEnvelope = MemoryEnvelope {
   memory_max_bytes: 25769803776,
   swap_permitted: true,
@@ -140,6 +155,9 @@ type NativeRouteReading {
   tested_head: CommitSha
   tested_tree: CommitSha
   base: CommitSha
+  // Whether that head is an ancestor of origin/main. Decides whether the row can be THE node's standing or
+  // is only evidence about a proposed tree; see the comment on `reading_tree`.
+  tree_class: ReadingTree
   seed_binary_sha256: SeedBinarySha256
   seed_build_slice_identity: SeedBuildSliceIdentity
   emitted_closure_identity: EmittedClosureIdentity
@@ -308,6 +326,34 @@ fn readings_for_step(node: NonEmptyStr, rows: List<NativeRouteReading>, acc: Lis
   }
 }
 
+fn is_main_line(row: NativeRouteReading) -> Bool {
+  match row.tree_class {
+    MainLineCommit => true
+    PrHeadNotOnMain => false
+  }
+}
+
+fn main_line_rows(rows: List<NativeRouteReading>) -> List<NativeRouteReading> {
+  main_line_rows_step(rows: rows, acc: [] as List<NativeRouteReading>)
+}
+
+fn main_line_rows_step(rows: List<NativeRouteReading>, acc: List<NativeRouteReading>) -> List<NativeRouteReading> {
+  match rows.first() {
+    Absent => acc
+    Present { value: r } => match is_main_line(row: r) {
+      true => main_line_rows_step(rows: rows.skip(n: 1), acc: list_snoc_item(xs: acc, item: r))
+      false => main_line_rows_step(rows: rows.skip(n: 1), acc: acc)
+    }
+  }
+}
+
+// THE LATEST MAIN-LINE READING: the newest row whose tested head is actually an ancestor of origin/main.
+// The newest reading at ANY head is available through `standing_at_latest_any_head`; that view is what
+// siblings steer on between merges, and it is deliberately not a standing.
+fn latest_main_line_reading(rows: List<NativeRouteReading>) -> Optional<NativeRouteReading> {
+  latest_reading(rows: main_line_rows(rows: rows))
+}
+
 // THE STANDING A PLANNING DOCUMENT MAY CARRY FOR A NODE. It has exactly three states because those are the
 // only answers the item's handback can take: nothing has been read, the target refuses before inference
 // (with the stage and the anchor that is the next worker's actual work), or every member is typed.
@@ -316,7 +362,19 @@ type NodeStanding
   | RefusedBeforeInfer { at_stage: MeasurementStage, anchor: NonEmptyStr, latest_seq: Int }
   | EveryMemberTyped { latest_seq: Int }
 
-fn standing_of_latest(rows: List<NativeRouteReading>) -> NodeStanding {
+// DERIVED FROM MAIN-LINE ROWS ONLY. A PR-stack-tip reading is evidence about a proposal, not the node's
+// standing: it has not been reviewed, and a stack can be green and still merge onto a tree that refuses.
+fn standing_of_latest_main_line(rows: List<NativeRouteReading>) -> NodeStanding {
+  standing_from(rows: main_line_rows(rows: rows))
+}
+
+// The newest reading that exists at any head, for siblings steering between merges. Labelled explicitly so
+// nobody mistakes it for the standing.
+fn standing_at_latest_any_head(rows: List<NativeRouteReading>) -> NodeStanding {
+  standing_from(rows: rows)
+}
+
+fn standing_from(rows: List<NativeRouteReading>) -> NodeStanding {
   match latest_reading(rows: rows) {
     Absent => NoReadings
     Present { value: r } => match reading_is_typed(r: r) {
@@ -333,15 +391,15 @@ fn standing_of_latest(rows: List<NativeRouteReading>) -> NodeStanding {
 // THE NAMED CONSUMER (gunbc.design_argument::consumption). The planning document states a standing for the
 // node in prose; this is the function that standing is CHECKED against, and the only one that reads the
 // log. It is what makes the prose answerable: an author writes "8 at resolve, stopped on <anchor>" and the
-// witness asks the log whether that is what the latest row says. If the log moves and the prose does not,
-// this refuses.
+// witness asks the log whether that is what the latest MAIN-LINE row says. If the log moves and the prose
+// does not, this refuses.
 fn planning_standing_matches(
   node: NonEmptyStr,
   rows: List<NativeRouteReading>,
   expected_stage_word: String,
   expected_anchor: NonEmptyStr,
 ) -> Bool {
-  match standing_of_latest(rows: readings_for(node: node, rows: rows)) {
+  match standing_of_latest_main_line(rows: readings_for(node: node, rows: rows)) {
     RefusedBeforeInfer { at_stage: s, anchor: a, latest_seq: _ } =>
       measurement_stage_word(s: s) == expected_stage_word && a == expected_anchor
     _ => false
@@ -349,7 +407,7 @@ fn planning_standing_matches(
 }
 
 fn planning_standing_is_typed(node: NonEmptyStr, rows: List<NativeRouteReading>) -> Bool {
-  match standing_of_latest(rows: readings_for(node: node, rows: rows)) {
+  match standing_of_latest_main_line(rows: readings_for(node: node, rows: rows)) {
     EveryMemberTyped { latest_seq: _ } => true
     _ => false
   }
@@ -363,6 +421,7 @@ fn planning_standing_is_typed(node: NonEmptyStr, rows: List<NativeRouteReading>)
 // field carries NOT_RECORDED and no value is invented to fill it.
 
 data native_route_readings: List<NativeRouteReading> = [
+data native_route_readings: List<NativeRouteReading> = [
   NativeRouteReading {
     seq: 1,
     node: "native-seven" as NonEmptyStr,
@@ -372,6 +431,7 @@ data native_route_readings: List<NativeRouteReading> = [
     tested_head: "868d6d45c4e8518a6f326acc1f071e96102946c7",
     tested_tree: "868d6d45c4e8518a6f326acc1f071e96102946c7",
     base: "868d6d45c4e8518a6f326acc1f071e96102946c7",
+    tree_class: MainLineCommit,
     seed_binary_sha256: "a3f0e52fabf86fe39aba94c5c8f4cbc71f06c84fc1549b23dd8783f2c0c8ff84" as SeedBinarySha256,
     seed_build_slice_identity: "NOT_RECORDED" as SeedBuildSliceIdentity,
     emitted_closure_identity: "aeaab845926b06c29aab2da753a2e8d1d9f7171fd1baf256d87b853fa8966297" as EmittedClosureIdentity,
@@ -384,7 +444,7 @@ data native_route_readings: List<NativeRouteReading> = [
     envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
     rustc_identity: "NOT_RECORDED" as NonEmptyStr,
     run_dir: "/session-home/n7-runs/2026-12-03-native-seven-at-868d6d45c4e" as RunDirPath,
-    fields_derived: ["tested_tree=the checked-out commit; host-facts.tsv lost, all surviving readings record tested_tree == tested_head" as NonEmptyStr, "first_refusal (all members)=the run's own record in STANDING.md; driver-rows.jsonl was overwritten" as NonEmptyStr, "run_verdict=the run's own record in STANDING.md; driver-rows.jsonl was overwritten" as NonEmptyStr, "read_set_count=the run's own record in STANDING.md (167 lines); n7-context-files.txt was overwritten" as NonEmptyStr, "read_set_sha256=the run's own record in STANDING.md (167 lines); n7-context-files.txt was overwritten" as NonEmptyStr, "base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 10bcdc586062b7815bcb581a975a7143a331cc76" as NonEmptyStr],
+    fields_derived: ["tested_tree=the checked-out commit; host-facts.tsv lost, all surviving readings record tested_tree == tested_head" as NonEmptyStr, "first_refusal (all members)=the run's own record in STANDING.md; driver-rows.jsonl was overwritten" as NonEmptyStr, "run_verdict=the run's own record in STANDING.md; driver-rows.jsonl was overwritten" as NonEmptyStr, "read_set_count=the run's own record in STANDING.md (167 lines); n7-context-files.txt was overwritten" as NonEmptyStr, "read_set_sha256=the run's own record in STANDING.md (167 lines); n7-context-files.txt was overwritten" as NonEmptyStr, "base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 10bcdc586062b7815bcb581a975a7143a331cc76" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
     identities: [
     IdentityStanding {
       member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
@@ -501,6 +561,7 @@ data native_route_readings: List<NativeRouteReading> = [
     tested_head: "d105ef63a23f83c45e06f54b0232aee283a6f221",
     tested_tree: "d105ef63a23f83c45e06f54b0232aee283a6f221",
     base: "868d6d45c4e8518a6f326acc1f071e96102946c7",
+    tree_class: PrHeadNotOnMain,
     seed_binary_sha256: "91cd422803215b6ac46a90ffecb16c3af002b7c68f5a8ab1af34f4d9bb23c926" as SeedBinarySha256,
     seed_build_slice_identity: "1d81a77c19264dbcd950143af8f240fcde919eae9931c842a4b1bacacbc0e2ed" as SeedBuildSliceIdentity,
     emitted_closure_identity: "NOT_RECORDED" as EmittedClosureIdentity,
@@ -513,7 +574,7 @@ data native_route_readings: List<NativeRouteReading> = [
     envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
     rustc_identity: "NOT_RECORDED" as NonEmptyStr,
     run_dir: "/session-home/n7-runs/2026-12-03-native-seven-at-d105ef63a23" as RunDirPath,
-    fields_derived: ["tested_tree=the checked-out commit; host-facts.tsv lost, all surviving readings record tested_tree == tested_head" as NonEmptyStr, "base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 1e77c0c19a04ce931012a80f857dd82a210d0976" as NonEmptyStr],
+    fields_derived: ["tested_tree=the checked-out commit; host-facts.tsv lost, all surviving readings record tested_tree == tested_head" as NonEmptyStr, "base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 1e77c0c19a04ce931012a80f857dd82a210d0976" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
     identities: [
     IdentityStanding {
       member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
@@ -582,6 +643,7 @@ data native_route_readings: List<NativeRouteReading> = [
     tested_head: "1f66e532a06e711fd5f4dcd6f4f0fdb1dc947848",
     tested_tree: "1f66e532a06e711fd5f4dcd6f4f0fdb1dc947848",
     base: "868d6d45c4e8518a6f326acc1f071e96102946c7",
+    tree_class: PrHeadNotOnMain,
     seed_binary_sha256: "b501a21fc5be35c1ccc00067d7932b1acd89520c0a115e748d03bbd568b7ffa5" as SeedBinarySha256,
     seed_build_slice_identity: "1d81a77c19264dbcd950143af8f240fcde919eae9931c842a4b1bacacbc0e2ed" as SeedBuildSliceIdentity,
     emitted_closure_identity: "NOT_RECORDED" as EmittedClosureIdentity,
@@ -594,7 +656,7 @@ data native_route_readings: List<NativeRouteReading> = [
     envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
     rustc_identity: "NOT_RECORDED" as NonEmptyStr,
     run_dir: "/session-home/n7-runs/2026-12-03-native-seven-at-1f66e532a06" as RunDirPath,
-    fields_derived: ["tested_tree=the checked-out commit; host-facts.tsv lost, all surviving readings record tested_tree == tested_head" as NonEmptyStr, "base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 4fdcef8fa7dd80c21fbe5afe8dfa3b65fed5877d" as NonEmptyStr],
+    fields_derived: ["tested_tree=the checked-out commit; host-facts.tsv lost, all surviving readings record tested_tree == tested_head" as NonEmptyStr, "base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 4fdcef8fa7dd80c21fbe5afe8dfa3b65fed5877d" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
     identities: [
     IdentityStanding {
       member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
@@ -663,6 +725,7 @@ data native_route_readings: List<NativeRouteReading> = [
     tested_head: "4fa72bf34b5f7c973a54a58dc4348dacb9c4706f",
     tested_tree: "4fa72bf34b5f7c973a54a58dc4348dacb9c4706f",
     base: "868d6d45c4e8518a6f326acc1f071e96102946c7",
+    tree_class: PrHeadNotOnMain,
     seed_binary_sha256: "2f0bb5ad814d53480e1ae9efad001807844ebff93437989a1caca4b18fca74d1" as SeedBinarySha256,
     seed_build_slice_identity: "1d81a77c19264dbcd950143af8f240fcde919eae9931c842a4b1bacacbc0e2ed" as SeedBuildSliceIdentity,
     emitted_closure_identity: "NOT_RECORDED" as EmittedClosureIdentity,
@@ -675,7 +738,7 @@ data native_route_readings: List<NativeRouteReading> = [
     envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
     rustc_identity: "NOT_RECORDED" as NonEmptyStr,
     run_dir: "/session-home/n7-runs/2026-12-03-native-seven-at-4fa72bf34b5" as RunDirPath,
-    fields_derived: ["tested_tree=the checked-out commit; host-facts.tsv lost, all surviving readings record tested_tree == tested_head" as NonEmptyStr, "base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 0857aa3cad05da8e63206e143ab15cb5fcd2eb9f" as NonEmptyStr],
+    fields_derived: ["tested_tree=the checked-out commit; host-facts.tsv lost, all surviving readings record tested_tree == tested_head" as NonEmptyStr, "base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 0857aa3cad05da8e63206e143ab15cb5fcd2eb9f" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
     identities: [
     IdentityStanding {
       member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
@@ -744,6 +807,7 @@ data native_route_readings: List<NativeRouteReading> = [
     tested_head: "ec888d8d81db9f410bca9aebd9d301889725ebef",
     tested_tree: "ec888d8d81db9f410bca9aebd9d301889725ebef",
     base: "ec888d8d81db9f410bca9aebd9d301889725ebef",
+    tree_class: MainLineCommit,
     seed_binary_sha256: "d4f04f426ef14a28cf59fac0b255adf9be5519ec7e09f11e2fe0c93f2091af9c" as SeedBinarySha256,
     seed_build_slice_identity: "a3e4db5ce1d3869a5df5e32020baa9736a3e51a9bb26ccb67163658c5ae2f5c0" as SeedBuildSliceIdentity,
     emitted_closure_identity: "014d3c6aeef2e3b4874f28c6c1542baa3e3810c755714c28b58aae61d594b54d" as EmittedClosureIdentity,
@@ -756,7 +820,7 @@ data native_route_readings: List<NativeRouteReading> = [
     envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
     rustc_identity: "rustc 1.100.1 (20ddd0171 2026-11-25); binary: rustc; commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf; commit-date: 2026-11-25; host: aarch64-unknown-linux-gnu; release: 1.100.1; LLVM version: 23.1.5" as NonEmptyStr,
     run_dir: "/session-home/n7-runs/2026-12-03-native-seven-at-ec888d8d81d" as RunDirPath,
-    fields_derived: ["base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 7ffcc33d75c597dc0e4864a095a90737a0632977" as NonEmptyStr],
+    fields_derived: ["base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 7ffcc33d75c597dc0e4864a095a90737a0632977" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
     identities: [
     IdentityStanding {
       member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
@@ -873,6 +937,7 @@ data native_route_readings: List<NativeRouteReading> = [
     tested_head: "03b7ab317cbfc47a536e75ad032808c69a7e9f5e",
     tested_tree: "03b7ab317cbfc47a536e75ad032808c69a7e9f5e",
     base: "1f834160536f4e08fc9a7c24b48fb297e2e8807d",
+    tree_class: PrHeadNotOnMain,
     seed_binary_sha256: "NOT_RECORDED" as SeedBinarySha256,
     seed_build_slice_identity: "NOT_RECORDED" as SeedBuildSliceIdentity,
     emitted_closure_identity: "NOT_RECORDED" as EmittedClosureIdentity,
@@ -885,7 +950,7 @@ data native_route_readings: List<NativeRouteReading> = [
     envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
     rustc_identity: "NOT_RECORDED" as NonEmptyStr,
     run_dir: "/session-home/n7-runs/2026-12-03-native-seven-at-03b7ab317cb" as RunDirPath,
-    fields_derived: ["tested_tree=the checked-out commit; host-facts.tsv lost, all surviving readings record tested_tree == tested_head" as NonEmptyStr, "first_refusal (all members)=the run's own record in STANDING.md; driver-rows.jsonl was overwritten" as NonEmptyStr, "run_verdict=the run's own record in STANDING.md; driver-rows.jsonl was overwritten" as NonEmptyStr, "base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 5f637681db16a061550b094030214a60dc6113c8" as NonEmptyStr],
+    fields_derived: ["tested_tree=the checked-out commit; host-facts.tsv lost, all surviving readings record tested_tree == tested_head" as NonEmptyStr, "first_refusal (all members)=the run's own record in STANDING.md; driver-rows.jsonl was overwritten" as NonEmptyStr, "run_verdict=the run's own record in STANDING.md; driver-rows.jsonl was overwritten" as NonEmptyStr, "base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 5f637681db16a061550b094030214a60dc6113c8" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
     identities: [
     IdentityStanding {
       member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
@@ -1002,6 +1067,7 @@ data native_route_readings: List<NativeRouteReading> = [
     tested_head: "9e075395160d4c271da224d862907647229ad1ac",
     tested_tree: "9e075395160d4c271da224d862907647229ad1ac",
     base: "1f834160536f4e08fc9a7c24b48fb297e2e8807d",
+    tree_class: PrHeadNotOnMain,
     seed_binary_sha256: "21d56cc0387d9afa1ac9baa234cd7c20823c9b25f4719df1c17884a7e8311e86" as SeedBinarySha256,
     seed_build_slice_identity: "7307ce8d0e033c961b1de8db8684018dc2cf1240041f938f6df6f1426b40f5ba" as SeedBuildSliceIdentity,
     emitted_closure_identity: "0c2227f9287d5a2d91930305aa6d37420f18f5ffab75d30f9784fbf6d35b4266" as EmittedClosureIdentity,
@@ -1014,7 +1080,7 @@ data native_route_readings: List<NativeRouteReading> = [
     envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
     rustc_identity: "rustc 1.100.1 (20ddd0171 2026-11-25); binary: rustc; commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf; commit-date: 2026-11-25; host: aarch64-unknown-linux-gnu; release: 1.100.1; LLVM version: 23.1.5" as NonEmptyStr,
     run_dir: "/session-home/n7-runs/2026-12-04-native-seven-at-9e075395160" as RunDirPath,
-    fields_derived: ["base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 9b7921ca64b96016bfab1e15354349fa7fd4da29" as NonEmptyStr],
+    fields_derived: ["base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 9b7921ca64b96016bfab1e15354349fa7fd4da29" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
     identities: [
     IdentityStanding {
       member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
@@ -1131,6 +1197,7 @@ data native_route_readings: List<NativeRouteReading> = [
     tested_head: "15990ecca5828a24f3de3b0118918ca52cea82e2",
     tested_tree: "15990ecca5828a24f3de3b0118918ca52cea82e2",
     base: "1f834160536f4e08fc9a7c24b48fb297e2e8807d",
+    tree_class: PrHeadNotOnMain,
     seed_binary_sha256: "580b5fcc64cd7a3536addc2d43110245f5f76b6c848db9769a7ccddcf490964b" as SeedBinarySha256,
     seed_build_slice_identity: "7307ce8d0e033c961b1de8db8684018dc2cf1240041f938f6df6f1426b40f5ba" as SeedBuildSliceIdentity,
     emitted_closure_identity: "b9011793d3656496c9497d4ba62032bd4fbba9529755d29bc03de39399b8dc2e" as EmittedClosureIdentity,
@@ -1143,7 +1210,7 @@ data native_route_readings: List<NativeRouteReading> = [
     envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
     rustc_identity: "rustc 1.100.1 (20ddd0171 2026-11-25); binary: rustc; commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf; commit-date: 2026-11-25; host: aarch64-unknown-linux-gnu; release: 1.100.1; LLVM version: 23.1.5" as NonEmptyStr,
     run_dir: "/session-home/n7-runs/2026-12-04-native-seven-at-15990ecca58" as RunDirPath,
-    fields_derived: ["base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 7f318e86237e169d1759d00195cf5bb099d28db1" as NonEmptyStr],
+    fields_derived: ["base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 7f318e86237e169d1759d00195cf5bb099d28db1" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
     identities: [
     IdentityStanding {
       member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
@@ -1260,6 +1327,7 @@ data native_route_readings: List<NativeRouteReading> = [
     tested_head: "00c1cb0dfbc69fc20fbafccd16c0da89e805ec02",
     tested_tree: "00c1cb0dfbc69fc20fbafccd16c0da89e805ec02",
     base: "1f834160536f4e08fc9a7c24b48fb297e2e8807d",
+    tree_class: PrHeadNotOnMain,
     seed_binary_sha256: "d8cb19e264d1ab2eaeebea7901d58bb98bef6f0bbd060ab5bf98964c813339ff" as SeedBinarySha256,
     seed_build_slice_identity: "7307ce8d0e033c961b1de8db8684018dc2cf1240041f938f6df6f1426b40f5ba" as SeedBuildSliceIdentity,
     emitted_closure_identity: "16f8360ba493a2cdf8bc14c61b9f47887f393fd7c14f4a679178609f3a5ad981" as EmittedClosureIdentity,
@@ -1272,7 +1340,7 @@ data native_route_readings: List<NativeRouteReading> = [
     envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
     rustc_identity: "rustc 1.100.1 (20ddd0171 2026-11-25); binary: rustc; commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf; commit-date: 2026-11-25; host: aarch64-unknown-linux-gnu; release: 1.100.1; LLVM version: 23.1.5" as NonEmptyStr,
     run_dir: "/session-home/n7-runs/2026-12-04-native-seven-at-00c1cb0dfbc" as RunDirPath,
-    fields_derived: ["base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 4241fa5a218eff53183c90d8b5b04fd5f92affa2" as NonEmptyStr],
+    fields_derived: ["base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 4241fa5a218eff53183c90d8b5b04fd5f92affa2" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
     identities: [
     IdentityStanding {
       member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
@@ -1389,6 +1457,7 @@ data native_route_readings: List<NativeRouteReading> = [
     tested_head: "96f44b92b965ab966a532696ace2b11f790e59c5",
     tested_tree: "96f44b92b965ab966a532696ace2b11f790e59c5",
     base: "1f834160536f4e08fc9a7c24b48fb297e2e8807d",
+    tree_class: PrHeadNotOnMain,
     seed_binary_sha256: "337d0aab27f6711528fc76efd6f7aba3f71d8faedcf3683978b547fddaad1dac" as SeedBinarySha256,
     seed_build_slice_identity: "8adcef7c84c0c4b34a7fbf73961b56ba97b1f822caecf752eaa7b23f0e260598" as SeedBuildSliceIdentity,
     emitted_closure_identity: "ccfdaf7d0509dddf799e65ef305f7935658e90924980317cc371ca1521950e6d" as EmittedClosureIdentity,
@@ -1401,7 +1470,7 @@ data native_route_readings: List<NativeRouteReading> = [
     envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
     rustc_identity: "rustc 1.100.1 (20ddd0171 2026-11-25); binary: rustc; commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf; commit-date: 2026-11-25; host: aarch64-unknown-linux-gnu; release: 1.100.1; LLVM version: 23.1.5" as NonEmptyStr,
     run_dir: "/session-home/n7-runs/2026-12-04-native-seven-at-96f44b92b96" as RunDirPath,
-    fields_derived: ["base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object d7a714d5fe3ff759fe626ee1a98776f6b05683d8" as NonEmptyStr],
+    fields_derived: ["base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object d7a714d5fe3ff759fe626ee1a98776f6b05683d8" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
     identities: [
     IdentityStanding {
       member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
@@ -1518,6 +1587,7 @@ data native_route_readings: List<NativeRouteReading> = [
     tested_head: "ab4ad67b2f3efa164c6f51297b6fe33d31f2b4f6",
     tested_tree: "ab4ad67b2f3efa164c6f51297b6fe33d31f2b4f6",
     base: "ab4ad67b2f3efa164c6f51297b6fe33d31f2b4f6",
+    tree_class: MainLineCommit,
     seed_binary_sha256: "e180c3b9f461ea19c7a7f1f7315ec2b0cf8fb5f148c84e0a9ec74cab27307c4b" as SeedBinarySha256,
     seed_build_slice_identity: "14009ec998eb2416a31b109886c83ee480f99018980902b73b641cd267dda7a4" as SeedBuildSliceIdentity,
     emitted_closure_identity: "b17565d2040c0a8cee494b3593dd56bc97a1d50cb7b2b6bce7300e6b48089410" as EmittedClosureIdentity,
@@ -1530,7 +1600,7 @@ data native_route_readings: List<NativeRouteReading> = [
     envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
     rustc_identity: "rustc 1.100.1 (20ddd0171 2026-11-25); binary: rustc; commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf; commit-date: 2026-11-25; host: aarch64-unknown-linux-gnu; release: 1.100.1; LLVM version: 23.1.5" as NonEmptyStr,
     run_dir: "/session-home/n7-runs/2026-12-04-native-seven-at-ab4ad67b2f3" as RunDirPath,
-    fields_derived: ["base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object b1d012742d3fc34112045a7bb457d5aa198e6c8f" as NonEmptyStr],
+    fields_derived: ["base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object b1d012742d3fc34112045a7bb457d5aa198e6c8f" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
     identities: [
     IdentityStanding {
       member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
@@ -1638,4 +1708,6 @@ data native_route_readings: List<NativeRouteReading> = [
     }
     ],
   }
+]
+]
 ]
