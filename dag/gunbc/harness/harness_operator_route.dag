@@ -15,6 +15,8 @@ import extdeps.ninfer.ninfer_serve { NinferModelsList, NinferModelsAdvertised, N
 import extdeps.http.header_dump { http_ascii_fold }
 import extdeps.tools.openssl { openssl_fingerprint_from_stdout }
 import gunbc.serving.router_dev_policy { router_dev_srv1_site }
+import gunbc.fleet.fleet_tailnet { fleet_tailnet_name }
+import gunbc.hostname_allocation { fleet_machine_srv1 }
 import gunbc.harness.harness_reasoning_wire { HarnessServingUnit, Qwen38FlashNextOnFabricRouter, Qwen38FlashNextIq3sOnSrv4Strata, harness_serving_unit_wire, harness_unit_model_id, PoolBudgetPolicy }
 import extdeps.strata.strata_server { strata_models_path, strata_chat_completions_path }
 import extdeps.cited_field { RowField, FromCitedFigure }
@@ -40,10 +42,19 @@ data operator_placement_ruling: DeclarationRef = decl_ref(
   decl_name: "harness_default_requirement_places_on_operator_endpoint",
 )
 
-// THE ROUTER'S LISTENER IS gunbc.serving.router_dev_policy router_dev_srv1_site, not a second spelling of its
-// address; this module adds only the scheme and the route's pinned certificate (below).
+// THE ADDRESS THE HARNESS DIALS is the router host's TAILNET NAME (gunbc.fleet.fleet_tailnet fleet_tailnet_name over
+// its registry row, the one tailnet-name authority) at the listener's port (gunbc.serving.router_dev_policy
+// router_dev_srv1_site). The listener's bind address is a different fact, the server's, and is not dialed: the
+// client follows the host's name, so a host address change needs no edit here (operator, 2026-12-04: the route
+// moves to the tailnet name, not an IP). The listener's certificate names that host; this module adds only the
+// scheme and the route's pinned certificate (below).
 fn operator_router_origin() -> NonEmptyStr {
-  join(["https://", router_dev_srv1_site().listen_address, ":", to_string(router_dev_srv1_site().listen_port)], "") as NonEmptyStr
+  join([
+    "https://",
+    join(map(fleet_tailnet_name(machine: fleet_machine_srv1), label => (label as String)), "."),
+    ":",
+    to_string(router_dev_srv1_site().listen_port),
+  ], "") as NonEmptyStr
 }
 
 // THE SERVER CERTIFICATE A ROUTE PINS, by the SHA-256 of its DER encoding (the `openssl x509 -fingerprint -sha256`

@@ -230,15 +230,17 @@ test fn the_floor_refuses_a_quality_sensitive_turn_with_its_consequence_and_admi
 }
 
 // ── 6. THE ROUTE'S DECLARED FACTS ───────────────────────────────────────────────────────────────
-// The router row's origin is router_dev_srv1_site's listener (not a second spelling), over https; the paths are
-// vLLM's declared routes; the pinned certificate is the listener's, and the unit is the Flash-Next router arm.
+// The router row's origin is the router host's tailnet name at router_dev_srv1_site's listener port (not the
+// listener's bind address, and not a second spelling of either), over https; the paths are vLLM's declared routes;
+// the pinned certificate is the listener's, and the unit is the Flash-Next router arm.
 test fn the_route_urls_are_the_routers_origin_plus_its_declared_paths() -> Bool {
   let site = router_dev_srv1_site()
-  let origin = join(["https://", site.listen_address, ":", to_string(site.listen_port)], "")
-  origin == "https://192.168.1.203:18443"
+  let origin = join(["https://srv1.tailecbe08.ts.net:", to_string(site.listen_port)], "")
+  origin == "https://srv1.tailecbe08.ts.net:18443"
+    && !string_contains(s: origin, pattern: site.listen_address)
     && (match operator_endpoint_origin(route: harness_router_operator_route) { Present { value: o } => (o as String) == origin  Absent => false })
-    && (match operator_models_url(route: harness_router_operator_route) { Present { value: u } => (u as String) == "https://192.168.1.203:18443/v1/models"  Absent => false })
-    && (match operator_chat_completions_url(route: harness_router_operator_route) { Present { value: u } => (u as String) == "https://192.168.1.203:18443/v1/chat/completions"  Absent => false })
+    && (match operator_models_url(route: harness_router_operator_route) { Present { value: u } => (u as String) == "https://srv1.tailecbe08.ts.net:18443/v1/models"  Absent => false })
+    && (match operator_chat_completions_url(route: harness_router_operator_route) { Present { value: u } => (u as String) == "https://srv1.tailecbe08.ts.net:18443/v1/chat/completions"  Absent => false })
 }
 
 // REVIEW 90638: THE HELPERS READ THE ROUTE THEY ARE GIVEN. A second row (another origin, another pinned
