@@ -427,7 +427,7 @@ fn token_lifetime_wire(s: Second) -> String {
 // `gunbc.design_argument::single_authority`): this is the only place the range is stated, the lifetime is a
 // `std.measure::Second` on every side of the boundary (`gunbc.design_argument::minimize_redundancy`), and the
 // ceiling is READ from `default_token_lifetime` rather than restated as a literal. Consumers
-// (`gunbc.auth.optional_impersonation`, `gunbc.heal_publication::heal_publisher_lifetime_ceiling_refusal`)
+// (`gunbc.auth.optional_impersonation`)
 // may ask; none may state a bound.
 //
 // Above the ordinary maximum this is Absent, not invalid: such a lifetime is grantable for a service account
@@ -1116,14 +1116,6 @@ fn gcp_impersonated_presentation(
     decl_ref(module_path: "test.claim.credential_validity_witness", decl_name: "presentation_releases_the_secret_only_when_admitted"),
     decl_ref(module_path: "test.claim.credential_validity_witness", decl_name: "a_stale_credential_is_refused_and_the_operation_never_runs"),
     decl_ref(module_path: "test.claim.credential_validity_witness", decl_name: "a_wrong_binding_is_refused_and_the_operation_never_runs"),
-    // WHY THIS CALLER QUALIFIES: it is the credential's ONLY consumer, it matches CredentialPresented and
-    // sends in the same arm -- the released secret goes straight into the one Secret Manager read (inside
-    // mint_publisher_installation_token) that the mint exists to authorize, with no binding, no retention
-    // and no second send -- and it asks for the SAME service account and scopes the credential was minted
-    // for, so admission judges the request that actually follows. The purpose it serves is the publisher's
-    // own: mint at use, spend immediately, never park a credential across the reconcile pass that expired
-    // the runner-step token this replaces (run 41951465805: 456 s against a 300 s lifetime).
-    decl_ref(module_path: "gunbc.heal_publication", decl_name: "heal_publication_publish_for"),
     // THE FLEET APPLIES' ONE MINT-THEN-PRESENT SEQUENCE (gunbc.auth.gcp_fleet_impersonation), called by the
     // converge estate write, the bootstrap delta write and the branch-grant fenced write. It is admitted because
     // it does NOT keep what it releases: it presents under the fleet's use requirement with the SAME service

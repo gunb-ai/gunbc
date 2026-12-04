@@ -1444,27 +1444,6 @@ data privileged_effect_registry: List<PrivilegedEffectSite> = [
     divergence_reason: Present { value: interim_job_user_whole_binary_grants },
   },
   PrivilegedEffectSite {
-    site: site(module_path: "gunbc.auth.heal_publisher_federation", decl_name: "heal_publisher_wif_pool"),
-    effect: recurring_credential_read(subject: "heal publisher reads the gunbai-bot App key under its own pool and provider" as NonEmptyStr),
-    realized: RealizedFederatedGrant,
-    divergence_reason: none,
-  },
-  PrivilegedEffectSite {
-    site: site(module_path: "gunbc.heal_publication", decl_name: "heal_publication_publish_for"),
-    effect: PrivilegedEffect {
-      subject: "mint a gunbai-bot installation token down-scoped to contents:write on this repository from the App key read over the publisher's WIF, then fast-forward one pull request's head branch by one admitted bot commit, compare-and-set on the head, read it back and comment the receipt" as NonEmptyStr,
-      frequency: EveryProvision,
-      reversibility: ReversibleByReapply,
-      surface: ApiSurface,
-      workload_identity: convergence_principal(),
-      minted_reach: MintsResourceScopedCredential,
-      billing: NoBillingConsequence,
-      witness_discharge: NoWitnessDischarge,
-    },
-    realized: RealizedFederatedGrant,
-    divergence_reason: none,
-  },
-  PrivilegedEffectSite {
     site: site(module_path: "gunbc.roadmap.roadmap_publication_helper", decl_name: "publication_helper_publish_if_unpublished"),
     effect: PrivilegedEffect {
       subject: "mint a gunbai-bot installation token down-scoped to contents:write and pull_requests:write on gunbc from the host-custodied App key, push the captured candidate SHA from a helper-owned bare mirror, and open the pull request" as NonEmptyStr,
@@ -1825,21 +1804,6 @@ data privileged_effect_registry: List<PrivilegedEffectSite> = [
     effect: accessor_grant(subject: "gunbai-ci App key accessor cell" as NonEmptyStr),
     realized: RealizedOperatorSession { arm: OperatorTokenFile },
     divergence_reason: Present { value: gate_app_key_ceremony_trust_root },
-  },
-  PrivilegedEffectSite {
-    site: site(module_path: "gunbc.auth.heal_publisher_provision", decl_name: "heal_publisher_federation_provision_with_supplied_token"),
-    effect: PrivilegedEffect {
-      subject: "create the heal publisher's pool, provider and service account, and bind who may act as it; its accessor cell is the converge's (no secret IAM written here)" as NonEmptyStr,
-      frequency: FleetOnce,
-      reversibility: ReversibleByReapply,
-      surface: ApiSurface,
-      workload_identity: grant_administrator_unbindable,
-      minted_reach: MintsNoCredential,
-      billing: NoBillingConsequence,
-      witness_discharge: NoWitnessDischarge,
-    },
-    realized: RealizedOperatorSession { arm: OperatorTokenFile },
-    divergence_reason: Present { value: interim_gcp_iam_adapter_unlanded },
   },
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.auth.approval_mac_key_provision", decl_name: "provision_approval_mac_keys"),
@@ -2349,7 +2313,7 @@ fn reasoned_divergences_with_fired_triggers() -> List<ReasonedDivergence> {
 // Every executing route that reaches gcp.SecretManager.SetSecretIamPolicy, directly or through the
 // gunbc.auth.gcp_secret_access secret_access_reconcile_* / secret_access_ensure_* family, classified
 // as the converge, the delta apply or a trust-root ceremony. CUT routes are absent: their legs were
-// deleted (gunbc.assimilate.bmc_bootstrap_provision's secret-policy leg, gunbc.auth.heal_publisher_provision
+// deleted (gunbc.assimilate.bmc_bootstrap_provision's secret-policy leg, gunbc.auth.dedicated_federation_provision
 // grant_secret_reads, gunbc.auth.secret_access_admission secret_access_ensure_admitted). This list is
 // hand-enumerated by writer; its next rung is gunbc.recurring_failure_mode
 // a_secret_iam_cell_declarer_outside_a_hand_listed_universe (declarers AND writers).

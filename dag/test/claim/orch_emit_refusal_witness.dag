@@ -30,7 +30,7 @@ import v2.workflow.ci_workflow_run_emit {
 import std.optional { Present, Absent }
 import extdeps.github.actions { Step, RunStep }
 import gunbc.ci.repository_ci_profile { gunbc_repository_ci_profile }
-import gunbc.heal_publisher_workflow { heal_publisher_job, HealPublisherBoundStep }
+import gunbc.heal_workflow { heal_workflow_job_with_steps, HealBoundStep }
 import gunbc.workflow_capability_closure { capability_neutral }
 
 // THE TOKEN THE CONCERN NAMED, spelled out. It was the value of the DELETED
@@ -86,7 +86,7 @@ test fn a_multiline_comment_body_refuses_typed_at_the_producer_holds() -> Bool {
 // the job body. That threading is a producer->consumer boundary (Outcome<Step> handed to a consumer that
 // unwraps), so it is where a match-miss shows up, and no producer-level claim can see it. These two
 // claims drive the SAME refusal through the chain at the artifact-boundary consumer that takes the steps
-// as a parameter -- heal_publisher_job -- where the retyped chain unwraps once.
+// as a parameter -- heal_workflow_job_with_steps -- where the retyped chain unwraps once.
 
 // The chain step the production job-body builders build: bind the run-body Outcome into a Step. On the
 // Rejected render this is Rejected with the producer's own diagnostics; on Accepted it wraps the bash.
@@ -102,21 +102,19 @@ fn orch_chain_step(p: Pipeline) -> Outcome<Step> {
   )
 }
 
-// DISCRIMINATING RED (chain). A heal-publisher job whose steps list carries ONE step bound from the
-// unrenderable multiline Comment must REFUSE at the artifact-boundary consumer: heal_publisher_job returns
-// a typed Rejected whose reason lexeme is the producer's orch_emit_comment_multiline_refused, carried
+// DISCRIMINATING RED (chain). A heal job whose steps list carries ONE step bound from the unrenderable
+// multiline Comment must REFUSE at the artifact-boundary consumer: heal_workflow_job_with_steps returns a
+// typed Rejected whose reason lexeme is the producer's orch_emit_comment_multiline_refused, carried
 // through the job-body chain by the type. Undo the retype (or break the threading) and this goes red:
-// the refused step becomes an Accepted in-band marker, heal_publisher_job returns Accepted, the lexeme
-// check fails. The committed publisher row (profile.publisher) supplies the job so nothing is fabricated.
+// the refused step becomes an Accepted in-band marker, the job returns Accepted, the lexeme check
+// fails. The committed heal row (profile.heal) supplies the job so nothing is fabricated.
 test fn the_chain_refuses_typed_at_the_artifact_boundary_holds() -> Bool {
-  match gunbc_repository_ci_profile().publisher {
+  match gunbc_repository_ci_profile().heal {
     Absent => false
     Present { value: job } =>
-      match heal_publisher_job(
-        profile: gunbc_repository_ci_profile(),
+      match heal_workflow_job_with_steps(
         job: job,
-        steps: [ HealPublisherBoundStep { step: orch_chain_step(p: Pipeline { steps: [Comment { text: "first line\nsecond line" }], on_failure: FailFast }), role: capability_neutral } ],
-        needs: []
+        steps: [ HealBoundStep { step: orch_chain_step(p: Pipeline { steps: [Comment { text: "first line\nsecond line" }], on_failure: FailFast }), role: capability_neutral, step_name: "refused" } ]
       ) {
         Rejected { diagnostics: d } =>
           string_contains(s: diagnostics_reason_lexemes(diagnostics: d), pattern: "orch_emit_comment_multiline_refused")
@@ -129,14 +127,12 @@ test fn the_chain_refuses_typed_at_the_artifact_boundary_holds() -> Bool {
 // Without it the RED above is satisfiable by a consumer that refuses every step list; this is what makes
 // the chain RED discriminating.
 test fn the_chain_accepts_when_every_bound_step_renders_holds() -> Bool {
-  match gunbc_repository_ci_profile().publisher {
+  match gunbc_repository_ci_profile().heal {
     Absent => false
     Present { value: job } =>
-      match heal_publisher_job(
-        profile: gunbc_repository_ci_profile(),
+      match heal_workflow_job_with_steps(
         job: job,
-        steps: [ HealPublisherBoundStep { step: orch_chain_step(p: ci_toolchain_home_isolation_intent()), role: capability_neutral } ],
-        needs: []
+        steps: [ HealBoundStep { step: orch_chain_step(p: ci_toolchain_home_isolation_intent()), role: capability_neutral, step_name: "renders" } ]
       ) {
         Accepted { value: _, diagnostics: _ } => true
         Rejected { diagnostics: _ } => false

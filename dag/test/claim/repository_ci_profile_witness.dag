@@ -7,25 +7,19 @@ import gunbc.witness.compiler_gate_workflow { compiler_gate_yml_for }
 import gunbc.witness.witness_floor_workflow { WitnessFloorGenerated, WitnessFloorGenerationRefused }
 
 import std.types { Bool, List, NonEmptyStr, String }
-import std.measure { Minute, minute, second, second_count }
-import extdeps.cloud.gcp.iam { token_lifetime_wire, admit_token_lifetime }
+import std.measure { Minute, minute }
 import std.optional { Optional, Present, Absent }
 import std.algebra { list_head }
 import gunbc.ci.repository_ci_profile {
-  RepositoryCiProfile, RosterGate, ProjectionDrift, HealSeal,
-  HealPublisherPolicy, Own_checkout_under_witness_floor,
+  RepositoryCiProfile, RosterGate, ProjectionDrift, Own_checkout_under_witness_floor,
   DagInvocation, gunbc_repository_ci_profile, repository_ci_profile_refusal,
   fleet_runner_group_target,
-  github_hosted_publisher_runner_target,
   profile_with_roster_runner, profile_with_heal_runner, profile_with_drift_runner,
   profile_with_required_context,
 }
-import gunbc.auth.heal_publisher_federation {
-  public_heal_publisher_federation, heal_publisher_wif_provider_resource,
-  heal_publisher_exchange_audience, heal_publisher_assertion_audience, heal_publisher_cloud_token_lifetime,
-}
-import extdeps.github.actions { PermWrite, Job, RunnerSpec }
-import gunbc.ci.ci_runner_target { CiRunnerTarget, FleetSelfHosted }
+import extdeps.github.actions { Job, RunnerSpec }
+import gunbc.ci.ci_runner_target { CiRunnerTarget, FleetSelfHosted, GithubHostedRunner }
+import extdeps.github.hosted_runners { github_hosted_ubuntu_2404_arm_public_catalog }
 import gunbc.runner.runner_group_restriction_ensure { restricted_runner_groups }
 
 // WHAT THESE CLAIMS HOLD.
@@ -52,6 +46,11 @@ import gunbc.runner.runner_group_restriction_ensure { restricted_runner_groups }
 // here is what no emitter can vouch for itself: that gunbc's own row is well formed, that the shapes a
 // repository may not declare are refused before a byte is emitted, and that a declared row becomes a step
 // rather than a comment.
+
+// A GitHub-hosted runner, for the controls that move a job off the fleet.
+fn hosted_runner_target() -> CiRunnerTarget {
+  GithubHostedRunner { row: github_hosted_ubuntu_2404_arm_public_catalog }
+}
 
 fn public_profile() -> RepositoryCiProfile {
   gunbc_repository_ci_profile()
@@ -80,23 +79,6 @@ test fn a_zero_timeout_gate_is_refused() -> Bool {
     Present { value: reason } => string_contains(s: reason as String, pattern: "timeout")
     Absent => false
   }
-}
-
-
-// BOTH HALVES OF THE HEAL TRANSACTION OR NEITHER. A seal with no publisher produces repair candidates
-// nobody can land; a publisher with no seal is a job whose every run must fail. Either shape looks like
-// a working workflow in the file list, which is why it is refused at emit time.
-test fn a_seal_without_a_publisher_is_refused_and_both_halves_are_accepted() -> Bool {
-  let only_seal = repository_ci_profile_refusal(profile: shape_profile(seal: true, publish: false))
-  let whole = repository_ci_profile_refusal(profile: shape_profile(seal: true, publish: true))
-  match only_seal {
-    Present { value: _ } => true
-    Absent => false
-  }
-    && match whole {
-         Absent => true
-         Present { value: reason } => false
-       }
 }
 
 
@@ -129,40 +111,6 @@ fn declared_group_name() -> NonEmptyStr {
 
 
 
-// THE TWO AUDIENCE SPELLINGS AND THE LIFETIME, PINNED TO THE CONTRACT THEY COME FROM. The provider resource
-// is one authority fact (heal_publisher_wif_provider_resource); the PREFIXES are not ours to invent -- they
-// are what google-github-actions/auth 7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 sends (src/main.ts:80-81 for
-// the assertion audience, src/client/workload_identity_federation.ts:60 for the exchange audience). The
-// 300 s is the operator's ruling, not a preference: an earlier proposal to widen it to 900 s was rejected,
-// so widening it here must be as loud as removing it.
-test fn the_federation_audiences_are_two_spellings_of_one_resource_and_the_lifetime_stays_ruled() -> Bool {
-  let resource = heal_publisher_wif_provider_resource()
-  // Asked of the API model's one checked constructor rather than of a Bool beside it: this claim pins what
-  // the publisher's lifetime does against `extdeps.cloud.gcp.iam::admit_token_lifetime`, which is the
-  // admission the production path actually passes through
-  // (`gunbc.design_argument::single_authority`).
-  let ruled_lifetime_admitted = match admit_token_lifetime(s: heal_publisher_cloud_token_lifetime) {
-    Present { value: _ } => true
-    Absent => false
-  }
-  // The discriminating half. A lifetime just past the ORDINARY hour must be refused: the ceiling that
-  // accepts it exists in this model (default_token_lifetime.extended_maximum, the CONDITIONAL twelve-hour
-  // ceiling reachable only under default_token_lifetime.extended_maximum_condition),
-  // so a constructor named for the maximum that checked that instead would admit this value -- and the
-  // publisher, whose service account that constraint is not known to name, would be promised a credential
-  // Google refuses to issue.
-  let one_second_past_the_ordinary_maximum_refused = match admit_token_lifetime(s: second(count: 3601)) {
-    Absent => true
-    Present { value: _ } => false
-  }
-  heal_publisher_exchange_audience() as String == join(["//iam.googleapis.com/", resource], "")
-    && heal_publisher_assertion_audience() as String == join(["https://iam.googleapis.com/", resource], "")
-    && second_count(s: heal_publisher_cloud_token_lifetime) == 300
-    && token_lifetime_wire(s: heal_publisher_cloud_token_lifetime) == "300s"
-    && ruled_lifetime_admitted && one_second_past_the_ordinary_maximum_refused
-}
-
-
 fn with_roster_timeout(limit: Minute) -> RepositoryCiProfile {
   let base = public_profile()
   RepositoryCiProfile {
@@ -180,26 +128,21 @@ fn with_roster_timeout(limit: Minute) -> RepositoryCiProfile {
       source_roots: base.roster.source_roots
     },
     source: base.source,
-    drift: base.drift,
-    publisher: base.publisher
+    drift: base.drift
   }
 }
 
 
 // A NEUTRAL WELL-FORMED PROFILE. These fixtures are deliberately not gunbc's real row (public_profile):
 // they carry a fabricated repository name and entry paths so the public corpus does not acquire a second
-// account of any repository, and the claims below are about the SHAPE a profile must have - a drift row that
-// pairs a seal with a publisher, a roster gate pinned to a runner group. They carry no seed, overlay, cadence
+// account of any repository, and the claims below are about the SHAPE a profile must have - a roster gate
+// pinned to a runner group. They carry no seed, overlay, cadence
 // or memory budget: those belonged to the private mirror's composed route, which is gone.
-fn shape_profile(seal: Bool, publish: Bool) -> RepositoryCiProfile {
-  shape_profile_on_group_named(group: FleetSelfHosted, seal: seal, publish: publish)
-}
-
 fn shape_profile_on_group(group: NonEmptyStr) -> RepositoryCiProfile {
-  shape_profile_on_group_named(group: fleet_runner_group_target(group: group), seal: true, publish: true)
+  shape_profile_on_group_named(group: fleet_runner_group_target(group: group))
 }
 
-fn shape_profile_on_group_named(group: CiRunnerTarget, seal: Bool, publish: Bool) -> RepositoryCiProfile {
+fn shape_profile_on_group_named(group: CiRunnerTarget) -> RepositoryCiProfile {
   RepositoryCiProfile {
     repository: "example-org/example-mirror",
     default_branch: "main",
@@ -231,50 +174,8 @@ fn shape_profile_on_group_named(group: CiRunnerTarget, seal: Bool, publish: Bool
         // (gunbc's own drift watch is the opposite shape: it exists to poll, and its emitter refuses a
         // row with no cadence.)
         cron: Absent,
-        check: outcome_accepted(value: DagInvocation { entry: "dag/claim/projections.dag", function: "projection_check" }),
-        seal: if seal {
-          Present {
-            value: HealSeal {
-              invocation: DagInvocation { entry: "dag/claim/heal.dag", function: "heal_seal" },
-              seal_step_id: "heal_seal",
-              seal_step_name: "Seal a repair candidate",
-              upload_step_name: "Upload the repair candidate",
-              head_tree_dir_name: "example-mirror-head",
-              head_link_name: "head_repo",
-              compose_dir_name: "example-mirror-heal-compose",
-              banner: "the candidate is sealed here and published by another job"
-            }
-          }
-        } else {
-          Absent
-        }
+        check: outcome_accepted(value: DagInvocation { entry: "dag/claim/projections.dag", function: "projection_check" })
       }
-    },
-    publisher: if publish {
-      Present {
-        value: HealPublisherPolicy {
-          workflow_file: "heal-publish.yml",
-          workflow_name: "heal-publish",
-          job_id: "publish",
-          job_display_name: "publish",
-          runner: github_hosted_publisher_runner_target(),
-          timeout: minute(45),
-          trigger_workflow: "projection-drift",
-          admit_invocation: outcome_accepted(value: DagInvocation { entry: "dag/claim/heal.dag", function: "heal_admit" }),
-          publish_invocation: outcome_accepted(value: DagInvocation { entry: "dag/claim/heal.dag", function: "heal_publish" }),
-          // The fixture borrows the public federation rather than inventing a provider path: the claim is
-          // about the SHAPE the emitter accepts, and a made-up provider string here would be a fact the
-          // witness does not own.
-          federation: public_heal_publisher_federation(),
-          pull_requests: PermWrite
-          // NO BUILD-ROUTE FIELD: the publisher builds what the profile's `source` says the rows are judged
-          // by. The pairing that used to need a predicate -- a publisher building its own checkout while the
-          // row composes an overlay, running a compiler that was never built inside the composition the
-          // candidate was sealed from -- is not a value of CompilerSource.
-        }
-      }
-    } else {
-      Absent
     }
   }
 }
@@ -299,7 +200,7 @@ test fn renamed_required_job_on_a_hosted_runner_is_refused_by_the_fleet_conjunct
   let hosted_row = profile_with_required_context(
     profile: profile_with_roster_runner(
       profile: gunbc_repository_ci_profile(),
-      runner: github_hosted_publisher_runner_target()
+      runner: hosted_runner_target()
     ),
     name: "renamed-required-context-under-test"
   )
