@@ -1,0 +1,54 @@
+module test.claim.staged_stdin_wet_witness
+
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.types { Bool, FilePath, String }
+import std.algebra { trim }
+import extdeps.transports.shell { ShellExited, ShellSpawnRefused }
+import extdeps.gunbc
+import gunbc.output_policy { OutcomeIsData }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+// The four fixture bytes include NUL and invalid UTF-8. sha256sum with no path operand
+// observes what the real child read from its declared stdin.
+test fn a_binary_staged_file_reaches_the_child_exactly() -> Bool {
+  let child = gunbc.WitnessBin.RunFromFile(
+    workdir: "." as FilePath,
+    bin_path: "sha256sum" as FilePath,
+    input_file: "dag/test/fixture/fabric_blob/capture-a.bin" as FilePath,
+    expect: OutcomeIsData,
+  )
+  match child.outcome {
+    ShellSpawnRefused { program: _, cause: _ } => false
+    ShellExited => child.success && trim(child.stdout) == "04d353a5cbb078041f4220207062906df06238ddd5ff5c6b21b8fac4b43e4679  -"
+  }
+}
+
+test fn the_front_door_hands_a_raw_bundle_to_the_serving_entry() -> Bool {
+  let check = gunbc.WitnessBin.Run(
+    workdir: "." as FilePath,
+    bin_path: "test/remote_build_receiver/check.py" as FilePath,
+    expect: OutcomeIsData,
+  )
+  check.success
+}
+
+test fn a_child_spawn_refusal_releases_the_staging_directory() -> Bool {
+  let check = gunbc.WitnessBin.Run(
+    workdir: "." as FilePath,
+    bin_path: "test/remote_build_receiver/check.py" as FilePath,
+    args: ["spawn-refused"],
+    expect: OutcomeIsData,
+  )
+  check.success
+}
+
+test fn an_interrupted_or_stalled_transfer_refuses_before_handoff_and_releases_the_stage() -> Bool {
+  let check = gunbc.WitnessBin.Run(
+    workdir: "." as FilePath,
+    bin_path: "test/remote_build_receiver/check.py" as FilePath,
+    args: ["incomplete"],
+    expect: OutcomeIsData,
+  )
+  check.success
+}

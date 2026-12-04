@@ -16,7 +16,7 @@ import std.content_hash { as_content_hash_structural, content_hash_atom }
 import product.fabric.provider_route { ProviderRoute }
 import std.decl_ref { decl_ref }
 import extdeps.shell
-import std.types { Bool, Int, List, NonEmptyStr, String, GitRef, FilePath }
+import std.types { Bool, Int, List, NonEmptyStr, String, FilePath }
 import std.algebra { trim, Cons, Empty, length }
 import product.host_identity { HostIdentity }
 import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
@@ -94,7 +94,7 @@ import gunbc.durable_cas_file_store {
   admit_cas_attempt_for_derived_payload,
 }
 import gunbc.fabric.fabric_required_build_cell {
-  RequiredBuildCellObservation, RequiredBuildCellObserved, ReservationPayloadWorkMismatch, ReservationAbsent, ReservationUnreadable,
+  RequiredBuildCellObservation, RequiredBuildCellObserved, ReservationAbsent, ReservationUnreadable,
   RequiredBuildCellLifetimeVerdict, RequiredBuildCellObservationRefused,
   RequiredBuildCellLifetimeSampleDecode, RequiredBuildCellLifetimeSampleDecoded, RequiredBuildCellLifetimeSampleUndecodable,
   FabricCellPreReservationStanding, FabricCellPreReservationClean, FabricCellPreReservationAbsent,
@@ -133,12 +133,6 @@ import gunbc.fabric.fabric_cell_converge {
   fabric_cell_slice_name,
   fabric_cell_observation_refusal_identity,
 }
-import gunbc.fabric.fabric_witness_run {
-  FabricCiWorkBinding, FabricCiWorkBound, FabricCiWorkRefused, FabricCiCoordinateMissing,
-  ExactGitSource, GitCommitTreeVerified, GitCommitTreeMismatch,
-  required_witnesses_build_work, verify_git_commit_tree,
-}
-import extdeps.git.object_store { git_sha1_object_id }
 import std.optional { Present, Absent, Optional }
 import gunbc.ownership { Owned, Ensured }
 import gunbc.instruments.fabric_ci_evidence {
@@ -529,6 +523,7 @@ fn cp_live_empty_roster_reports_nothing_offered_in(store: FabricAllocationStore)
   cp_live_nothing_admissible_touches_no_store_in(store: store) == 50
 }
 
+// The reservation and observation legs must describe the same control-plane test demand.
 fn cp_probe_demand() -> Demand<NonEmptyStr> {
   floor_demand(
     id: cp_probe_demand_id(key: "demand-floor-1"),
@@ -542,10 +537,6 @@ fn cp_probe_demand() -> Demand<NonEmptyStr> {
   )
 }
 
-// FCI-0's frozen source subject is the input authority. The WorkKey is always taken from
-// required_witnesses_build_work; it is never transcribed into this probe.
-data fci1_work_source_commit: NonEmptyStr = "e9eaa579ed0b6585a48965842b43ee09af5671a1"
-data fci1_work_source_tree: NonEmptyStr = "c8983a3d8412a5e37a309b2d90ceafc698856619"
 data fci1_projected_sudoers_path: NonEmptyStr = "provisioning/srv3/gunbc-ghrunner.sudoers"
 
 fn fci1_root_owner() -> PosixOwnerSpec {
@@ -608,62 +599,6 @@ fn fci1_assert_host_preconditions_on(slot: RunnerSlotIdentity) -> ProcessExit {
   }
 }
 
-fn fci1_required_build_work() -> FabricCiWorkBinding {
-  match git_sha1_object_id(hex: fci1_work_source_commit) {
-    Absent => FabricCiWorkRefused { cause: FabricCiCoordinateMissing { coordinate: "source-commit" } }
-    Present { value: commit } => match git_sha1_object_id(hex: fci1_work_source_tree) {
-      Absent => FabricCiWorkRefused { cause: FabricCiCoordinateMissing { coordinate: "source-tree" } }
-      Present { value: tree } => {
-        let repo = git.Inspect.Toplevel()
-        let observed = git.Core.CommitTreeInRepo(repository_path: repo.path as String, commit: fci1_work_source_commit as GitRef)
-        if observed.exit_code != 0 {
-          FabricCiWorkRefused { cause: FabricCiCoordinateMissing { coordinate: "observed-commit-tree" } }
-        } else {
-          match git_sha1_object_id(hex: trim(s: observed.tree)) {
-            Absent => FabricCiWorkRefused { cause: FabricCiCoordinateMissing { coordinate: "observed-commit-tree" } }
-            Present { value: observed_tree } => match verify_git_commit_tree(commit: commit, declared_tree: tree, observed_commit_tree: observed_tree) {
-              GitCommitTreeMismatch { commit: _, declared_tree: _, observed_commit_tree: _ } =>
-                FabricCiWorkRefused { cause: FabricCiCoordinateMissing { coordinate: "commit-tree-verification" } }
-              GitCommitTreeVerified { subject } => required_witnesses_build_work(source: ExactGitSource { subject: subject })
-            }
-          }
-        }
-      }
-    }
-  }
-}
-
-// The frozen FCI-0 handoff is an assertion over the producer's result, never an input replacing it.
-fn fci1_assert_frozen_work_key() -> ProcessExit {
-  match fci1_required_build_work() {
-    FabricCiWorkRefused { cause: _ } => exit_failure(reason: "FCI-0 Work producer refused")
-    FabricCiWorkBound { work: work } =>
-      if work.id.key == "ab8f7e2ca026301b" { ExitSuccess }
-      else { exit_failure(reason: join(["FCI-0 frozen WorkKey changed; observed=", work.id.key as String], "")) }
-  }
-}
-
-type Fci1DemandBinding
-  = Fci1DemandBound { demand: Demand<NonEmptyStr> }
-  | Fci1DemandRefused
-
-fn fci1_probe_demand() -> Fci1DemandBinding {
-  match fci1_required_build_work() {
-    FabricCiWorkRefused { cause: _ } => Fci1DemandRefused
-    FabricCiWorkBound { work: work, source_tree_digest: _, environment_materialization_digest: _ } =>
-      Fci1DemandBound { demand: floor_demand(
-        id: cp_probe_demand_id(key: "demand-floor-1"),
-        work: work.id,
-        origin: "gunbc.observation.fci1",
-        submitted_at: "2026-08-30T00:00:00Z",
-        account: "fleet-ci",
-        reservation_price: money_amount_micro(count: 500000),
-        maximum_buy_order: money_amount_micro(count: 1000000),
-        deadline: none,
-      ) }
-  }
-}
-
 // FCI-1 instrument leaves the complete typed producer outputs visible. These are functions rather
 // than receipt rows: every invocation re-reads the live CAS slot and cell substrate.
 fn fci1_live_reserve(store: FabricAllocationStore) -> CellReservation {
@@ -677,18 +612,16 @@ fn fci1_live_reserve(store: FabricAllocationStore) -> CellReservation {
 }
 
 fn fci1_live_reserve_on(store: FabricAllocationStore, slot: RunnerSlotIdentity) -> CellReservation {
-  match fci1_probe_demand() {
-    Fci1DemandRefused => AttemptRefused { slot_key: fabric_cell_allocation_key(slot: slot), detail: "FCI-0 Work construction refused" }
-    Fci1DemandBound { demand: demand } => broker_reserve_for_demand(
-      store: store,
-      demand: demand,
-      roster: cp_probe_roster(executor: "srv3-06", work: demand.work, slot: slot),
-      sanctions: [fleet_cell_sanction(slot: slot)],
-      account: cp_probe_account(),
-      maximum_buy_order: money_amount_micro(count: 1000000),
-      delay_valuation: MoneyPerSecond { amount: money_amount_micro(count: 0), currency: Usd },
-    )
-  }
+  let demand = cp_probe_demand()
+  broker_reserve_for_demand(
+    store: store,
+    demand: demand,
+    roster: cp_probe_roster(executor: "srv3-06", work: demand.work, slot: slot),
+    sanctions: [fleet_cell_sanction(slot: slot)],
+    account: cp_probe_account(),
+    maximum_buy_order: money_amount_micro(count: 1000000),
+    delay_valuation: MoneyPerSecond { amount: money_amount_micro(count: 0), currency: Usd },
+  )
 }
 
 // THE GENERATION-REPLACEMENT MUTATION IS INJECTED BELOW THE HOLD PROTOCOL, ON PURPOSE.
@@ -881,18 +814,16 @@ fn fci1_live_binding_observation(store: FabricAllocationStore) -> Fci1BindingObs
 }
 
 fn fci1_live_binding_observation_on(store: FabricAllocationStore, slot: RunnerSlotIdentity) -> RequiredBuildCellObservation {
-  match fci1_probe_demand() {
-    Fci1DemandRefused => ReservationPayloadWorkMismatch { slot_key: fabric_cell_allocation_key(slot: slot) }
-    Fci1DemandBound { demand: demand } => observe_required_build_cell_wet(
-      store: store,
-      // THE HOST IS THE SUBJECT'S HOST, not a literal: the leg touches the machine that carries the
-      // selected member, which is the same fact the actuator's hostname gate compares against.
-      host: slot.host as String,
-      slot: slot,
-      demand: demand,
-      offer: cp_probe_offer_for(executor: "srv3-06"),
-    )
-  }
+  let demand = cp_probe_demand()
+  observe_required_build_cell_wet(
+    store: store,
+    // THE HOST IS THE SUBJECT'S HOST, not a literal: the leg touches the machine that carries the
+    // selected member, which is the same fact the actuator's hostname gate compares against.
+    host: slot.host as String,
+    slot: slot,
+    demand: demand,
+    offer: cp_probe_offer_for(executor: "srv3-06"),
+  )
 }
 
 type Fci1ReservationCleanupAuthority sole_constructor {

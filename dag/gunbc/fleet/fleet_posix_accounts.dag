@@ -1,6 +1,7 @@
 module gunbc.fleet.fleet_posix_accounts
 
 import extdeps.access.posix { PosixUser, PosixLoginName }
+import std.optional { Present, Absent }
 import std.nat { Nat }
 import std.types { Timestamp, brand }
 import gunbc.fleet.fleet_lifecycle_observation { ProcessReceipt }
@@ -235,6 +236,36 @@ data fleet_posix_worker_shared_group_gid: Int = 1003
 // reading at this interface is what the no-collision claim compares against.
 data fleet_srv1_observed_numeric_ids: List<Int> = [1000, 1001, 1002, 995, 985, 994, 984]
 
+// THE PUBLICATION PRINCIPAL AS srv1 ALLOCATED IT. The account is persistent and its number is the host's choice
+// (publication_helper_realization_standing), so this row is a host-scoped reading, not a declaration of what any
+// host must assign. It is the row an access-control grant to the principal names (extdeps.access.posix_acl
+// PosixAclUserGrant): the grant is written by NAME and read back by NUMERIC ID, so a host whose account carries
+// another ID than this row reads back as a mismatch and the grant refuses rather than being assumed.
+data fleet_posix_publication_principal_label: NonEmptyStr = "gunbc-publication"
+
+data fleet_posix_srv1_publication_user: PosixUser = PosixUser {
+  name: fleet_posix_publication_principal_label,
+  uid: 995,
+  gid: 985,
+  shell: LoginShellObserved { path: fleet_posix_nologin_shell_path },
+}
+
+data fleet_posix_srv1_publication_declared_probe: PosixAccountDeclaredProbe = PosixAccountDeclaredProbe {
+  probed_at: "2026-12-03",
+  probe_command: "id gunbc-publication",
+  host: "srv1",
+}
+
+// THE PUBLICATION PRINCIPAL ON A HOST, where a reading of it exists. A host with no reading has no row to grant
+// to, and a caller that needs one refuses with that cause; nothing guesses an ID.
+fn fleet_posix_publication_user_on(host: NonEmptyStr) -> PosixUser? {
+  if (host as String) == (fleet_posix_srv1_publication_declared_probe.host as String) {
+    Present { value: fleet_posix_srv1_publication_user }
+  } else {
+    none
+  }
+}
+
 // THE GROUPS THE WORKER ACCOUNT BELONGS TO, DECLARED AS A CLOSED LIST: the shared attempt group alone.
 // Membership of any group in fleet_root_equivalent_group_names (gunbc.fleet.fleet_root_equivalent_groups) would hand the worker a credential that
 // reaches root through a daemon socket or sudo, so a declaration check refuses it here. NO CONVERGE OR HOST READBACK CONSUMES THESE ROWS YET: the only consumer is
@@ -316,6 +347,35 @@ data fleet_posix_kvm_group: FleetPosixGroup = FleetPosixGroup {
 // row back from its own process (gunbc.compute.remote_build_serve_principal).
 data fleet_posix_remote_build_supplementary_groups: List<FleetPosixGroup> = [fleet_posix_compute_ledger_group, fleet_posix_kvm_group]
 
+
+// THE RESTRICTED COMPILE ACCOUNT: the identity the remote-build key's forced command runs as on a host
+// that serves only the restricted compile route (gunbc.compute.remote_build_hosts
+// remote_build_restricted_compile_hosts). It is a NEW account rather than the remote-build account above,
+// because the restricted route's start rule (gunbc.design_ruling
+// restricted_compile_start_rule_operator_approved_2026_12_01) is stated over an account that never held
+// the old account's files, toolchain, checkout or kvm membership: on such a host the old account's login
+// is disabled at cutover and nothing it could read carries over. Like the remote-build account it holds
+// no root-equivalent group and no sudoers line, and its shell is a real shell because sshd runs a forced
+// command through the login shell (extdeps.access.posix posix_shell_permits_command_execution).
+//
+// IDS: 1007 is not declared by any row in this module. It is unobserved on the host it is meant for, and
+// a host whose id is taken refuses at the principal check rather than serving as whoever holds it
+// (gunbc.compute.remote_build_serve_principal remote_build_serve_principal_account_of).
+data fleet_posix_restricted_compile_user: PosixUser = PosixUser {
+  name: "gunbc-compile",
+  uid: 1007,
+  gid: 1007,
+  shell: LoginShellObserved { path: "/bin/bash" },
+}
+
+fn fleet_posix_restricted_compile_home() -> String {
+  join(["/home/", fleet_posix_restricted_compile_user.name as String], "")
+}
+
+// The restricted compile account's supplementary groups, closed: the ledger group only. It runs no microVM,
+// so it is NOT in kvm, and it reaches no other shared directory. It may open the build socket because the
+// socket unit names it as SocketUser (gunbc.compute.restricted_compile_units), not through a group.
+data fleet_posix_restricted_compile_supplementary_groups: List<FleetPosixGroup> = [fleet_posix_compute_ledger_group]
 
 data fleet_posix_srv3_host_administrator_user: PosixUser = PosixUser {
   name: "ubuntu",

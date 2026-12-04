@@ -1,0 +1,95 @@
+module gunbc.roadmap.roadmap_work_gate_read
+
+import std.types { String, NonEmptyStr }
+import std.optional { Present, Absent }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
+import gunbc.roadmap.roadmap_spawn_mode {
+  ConsultsNoOrder, ConsultsOrderAtClock, ConsultsOrderAndFirstAttempt, work_gate_consultation,
+  WorkStart, OperatorStep, AutomaticAttemptWork, OperatorStepKind,
+  WorkGateStanding, WorkGateVerdict, WorkPassed, WorkWithheldBy, WorkWithheld, work_gate,
+}
+import gunbc.roadmap.roadmap_operator_order { FirstAttemptNotObserved, OperatorOrderEvidence, GateClockNotRead }
+import gunbc.roadmap.roadmap_operator_order_rows { operator_order_evidence_now, operator_order_rows }
+import gunbc.roadmap.roadmap_attempt_identity_store_root { attempt_identity_first_standing_for_instance }
+
+// THE WORK GATE AT A START SITE: the evidence read now, and the one decision over it
+// (gunbc.roadmap.roadmap_spawn_mode work_gate). Every start site -- the belt's queueing, its passes and
+// steps, root's attempt-unit drain and the publication path -- asks through here when it starts, so the
+// gate is never answered from a verdict read at queue time. The instance's mode is compiled source; the
+// order rows are compiled source; the clock and the node's first attempt slot are read only where the gate
+// consults them (roadmap_spawn_mode work_gate_consultation), so a start that consults no order depends on no
+// clock and no store; an unreadable clock, an unready store or an unreadable slot reaches the gate as a
+// refusing value.
+fn work_gate_standing_read(instance: HostDashboardInstance, work: WorkStart) -> WorkGateStanding {
+  match work_gate_consultation(mode: instance.belt_spawn_mode, work: work) {
+    ConsultsNoOrder => WorkGateStanding {
+      instance_id: instance.instance_id,
+      orders: OperatorOrderEvidence { orders: operator_order_rows, clock: GateClockNotRead },
+      first_attempt: FirstAttemptNotObserved,
+    }
+    ConsultsOrderAtClock => WorkGateStanding {
+      instance_id: instance.instance_id,
+      orders: operator_order_evidence_now(),
+      first_attempt: FirstAttemptNotObserved,
+    }
+    ConsultsOrderAndFirstAttempt { node_id } => WorkGateStanding {
+      instance_id: instance.instance_id,
+      orders: operator_order_evidence_now(),
+      first_attempt: attempt_identity_first_standing_for_instance(instance: instance, node_id: node_id as String),
+    }
+  }
+}
+
+fn work_gate_for_instance(instance: HostDashboardInstance, work: WorkStart) -> WorkGateVerdict {
+  work_gate(mode: instance.belt_spawn_mode, work: work, standing: work_gate_standing_read(instance: instance, work: work))
+}
+
+// G4, THE SEALED ADMISSION OF ONE ATTEMPT STEP. Every function that runs a step of an attempt -- capture, verify,
+// review (and each reviewer spawn), audit (and its auditor spawn), integration, recapture and publication --
+// requires one of these, and only this module can construct one (sole_constructor), here, after work_gate passed
+// for that attempt. So no route reaches a step without the gate having been asked at its start: the belt's own
+// pass asks as AutomaticAttemptWork, a direct CLI or web route asks the same way, and the operator's hand-run step
+// asks as OperatorStep. The admission names the instance and attempt it was decided for; a step handed an
+// admission for another attempt refuses (admitted_attempt_step_mismatch).
+type AdmittedAttemptStep sole_constructor {
+  instance_id: NonEmptyStr
+  node_id: NonEmptyStr
+  attempt_key: NonEmptyStr
+  work: WorkStart
+}
+
+type AttemptStepAdmission
+  = AttemptStepAdmitted { admitted: AdmittedAttemptStep }
+  | AttemptStepWithheld { withheld: WorkWithheld }
+
+fn work_gate_admit_attempt_step(instance: HostDashboardInstance, node_id: NonEmptyStr, attempt_key: NonEmptyStr, work: WorkStart) -> AttemptStepAdmission {
+  match work_gate_for_instance(instance: instance, work: work) {
+    WorkWithheldBy { withheld } => AttemptStepWithheld { withheld: withheld }
+    WorkPassed => AttemptStepAdmitted { admitted: AdmittedAttemptStep { instance_id: instance.instance_id, node_id: node_id, attempt_key: attempt_key, work: work } }
+  }
+}
+
+// The belt's own attempt work, and every direct route that runs a step outside the operator's hand-run command.
+fn work_gate_admit_automatic_step(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> AttemptStepAdmission {
+  work_gate_admit_attempt_step(instance: instance, node_id: node_id as NonEmptyStr, attempt_key: attempt_key as NonEmptyStr, work: AutomaticAttemptWork { node_id: node_id as NonEmptyStr, attempt_key: attempt_key as NonEmptyStr })
+}
+
+// The operator's hand-run step (gunbc.roadmap.roadmap_belt_tick_cli belt_operator_step_run_cli).
+fn work_gate_admit_operator_step(instance: HostDashboardInstance, node_id: String, attempt_key: String, step: OperatorStepKind, expected_head: String) -> AttemptStepAdmission {
+  work_gate_admit_attempt_step(
+    instance: instance,
+    node_id: node_id as NonEmptyStr,
+    attempt_key: attempt_key as NonEmptyStr,
+    work: OperatorStep { node_id: node_id as NonEmptyStr, attempt_key: attempt_key as NonEmptyStr, step: step, expected_head: expected_head as NonEmptyStr },
+  )
+}
+
+// The binding a step checks on entry: the admission it holds was decided for this instance and attempt. Absent
+// when it binds; otherwise the reason, which the step reports in its own refusal arm.
+fn admitted_attempt_step_mismatch(admitted: AdmittedAttemptStep, instance: HostDashboardInstance, node_id: String, attempt_key: String) -> String? {
+  if admitted.instance_id != instance.instance_id || (admitted.node_id as String) != node_id || (admitted.attempt_key as String) != attempt_key {
+    Present { value: join(["the step's admission was decided for ", admitted.instance_id as String, ":", admitted.node_id as String, "+", admitted.attempt_key as String, ", not for ", instance.instance_id as String, ":", node_id, "+", attempt_key, "; nothing was run"], "") }
+  } else {
+    none
+  }
+}

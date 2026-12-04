@@ -3,7 +3,7 @@ module test.claim.compute.execution_checkout_wet_witness
 import std.types { String, Bool, List, FilePath, NonEmptyStr }
 import std.optional { Present, Absent }
 import std.algebra { string_contains }
-import product.fabric.work { SourceManifestRef }
+import std.content_hash { Sha256Digest }
 import gunbc.compute.work_request { WorkOutcome, WorkCancelled, WorkRefusedByInfrastructure, CheckoutUnavailable, TargetIsExecutingHost, ToolchainUnobserved, SubjectUnresolved, ComputeCapacityLedgerUnavailable, WorkSubject, GitTreeProvenance, work_default_build }
 import test.claim.compute.attempt_discharge_wet_witness { fresh_root, subject_at, witness_appropriation, witness_request, supplied_host, record_of, dispatch_owner }
 import test.claim.compute.attempt_lifecycle_wet_witness { fixture_toolchain, reuse_store, reuse_tree }
@@ -48,7 +48,7 @@ fn fixture_repository(instance: HostDashboardInstance, root: String, repo: Strin
 
 // Stop the clean control at the launch gate. A matching checkout reaches that gate, while
 // changed bytes must refuse earlier and preserve the declared identity on the outcome.
-fn checkout_attempt(instance: HostDashboardInstance, layout: ComputeLayout, expected: SourceManifestRef) -> WorkOutcome {
+fn checkout_attempt(instance: HostDashboardInstance, layout: ComputeLayout, expected: Sha256Digest) -> WorkOutcome {
   let attempt = compute_run_leased(instance: instance, commit: "HEAD", layout: layout, identity: "checkout-witness",
     expected: expected, op: work_default_build(), dependency: NoComputeDependency, realization: ComputeOnSharedOs,
     granted: kibibyte(count: 1), grant_was_ceiling: true, opened: AttemptGateRefused { detail: "fixture launch gate" }, expires_at: 1)
@@ -57,7 +57,7 @@ fn checkout_attempt(instance: HostDashboardInstance, layout: ComputeLayout, expe
 
 // An unopened fixture slot stops even a broken checkout check before it can launch. A real
 // scratch reservation exercises the retry's settlement on both sides of the checkout check.
-fn retry_refusal(instance: HostDashboardInstance, layout: ComputeLayout, expected: SourceManifestRef, reason: String) -> Bool {
+fn retry_refusal(instance: HostDashboardInstance, layout: ComputeLayout, expected: Sha256Digest, reason: String) -> Bool {
   let root = fresh_root()
   if root == "" { false } else {
     let ref = "checkout-retry-witness" as NonEmptyStr
@@ -90,7 +90,7 @@ fn retry_refusal(instance: HostDashboardInstance, layout: ComputeLayout, expecte
   }
 }
 
-fn checkout_pair(instance: HostDashboardInstance, layout: ComputeLayout, manifest: SourceManifestRef) -> Bool {
+fn checkout_pair(instance: HostDashboardInstance, layout: ComputeLayout, manifest: Sha256Digest) -> Bool {
   match checkout_attempt(instance: instance, layout: layout, expected: manifest) {
     WorkCancelled { identity: _, detail } => {
       let cargo = concat(layout.checkout, "/Cargo.toml")

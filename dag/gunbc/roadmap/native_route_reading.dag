@@ -1,0 +1,1967 @@
+module gunbc.roadmap.native_route_reading
+
+import std.types { String, NonEmptyStr, Bool, Int, List, CommitSha, commit_sha_text_holds, string_non_empty }
+import std.algebra { list_snoc_item }
+
+// A TYPED READING OF ONE LABEL ON THE NATIVE ROUTE, AT ONE HEAD.
+//
+// WHY THIS CARRIER EXISTS, AND NOT ONE OF THE THREE THAT LOOK LIKE IT (searched before writing, per the
+// rule that a new type owes its reason):
+//   std.observation's RecordedObservation and ObservationEvent carry INSTRUMENT TELEMETRY -- a subject, a
+// transition, per-clock durations and an RSS reading. A native-route reading is not a duration: it is the
+// identity of a seed, an emitted closure, an emitted compiler, a read set, a driver-rows artifact and the
+// stage each member of a label reached. None of those fit a duration-and-RSS record, and forcing them in
+// would make the observation model carry facts it cannot check.
+//   gunbc.roadmap.roadmap_event_log is the RIGHT GRAIN AND THE WRONG AUTHORITY. Its RoadmapEventKind is a
+// closed set of the OPERATOR'S workflow facts (Claimed, Progress, Blocked, HandedBack, Retired,
+// AcceptanceRecordedEvent, ...) and its append route is gated on an authenticated operator principal. A
+// measurement taken by a worker is not one of those facts, and adding a measurement kind would put a
+// worker-authored fact inside the operator's authority surface -- which is exactly where the pending
+// note-line ruling lives. The event log stays the log of decisions; this is the log of measurements.
+//   gunbc.repository_census_observation measures a REPOSITORY (rows of files and counts at a revision).
+// A reading measures a RUN. Its fields do not name a seed, a closure or a driver-rows artifact.
+//
+// WHAT A ROW IS NOT: A PROBE. A probe is a throwaway patch applied to a tree that was never run as
+// claimed; its only use is to predict where the route stops next. `ReadingBasis` makes that a typed
+// distinction rather than a convention, `reading_is_recordable` refuses the probe arm, and the witness
+// carries the red that shows the refusal is real.
+
+data reading_schema: String = "native-route-reading/v1"
+
+data not_recorded: NonEmptyStr = "NOT_RECORDED"
+
+fn is_not_recorded(s: NonEmptyStr) -> Bool {
+  s == not_recorded
+}
+
+// THE BASIS OF A READING: was the tree actually run, or was a patch applied to a throwaway checkout?
+type ReadingBasis
+  = ExecutedNativeRun
+  | ProbePatchRun { patch_identity: NonEmptyStr }
+
+// THE FOUR STAGES A MEMBER CAN REACH, named as the item names them, plus one arm for "the driver produced
+// no row for this member at all" -- which is a different fact from "the member refused at ingest" and must
+// never be folded into it: a run that died building the emitted crate located no stage, and reading that
+// as ingest is how a failure gets reported as progress.
+type MeasurementStage
+  = StageNotReached
+  | StageIngest
+  | StageLowered
+  | StageResolved
+  | StageInferred
+
+fn measurement_stage_word(s: MeasurementStage) -> String {
+  match s {
+    StageNotReached => "not-reached"
+    StageIngest => "ingest"
+    StageLowered => "lower"
+    StageResolved => "resolve"
+    StageInferred => "infer"
+  }
+}
+
+fn stage_rank(s: MeasurementStage) -> Int {
+  match s {
+    StageNotReached => 0
+    StageIngest => 1
+    StageLowered => 2
+    StageResolved => 3
+    StageInferred => 4
+  }
+}
+
+fn stage_ranks_before(earlier: MeasurementStage, other: MeasurementStage) -> Bool {
+  stage_rank(s: earlier) < stage_rank(s: other)
+}
+
+// FOUR SIXTY-FOUR-DIGIT QUANTITIES, FOUR TYPES. This is the whole reason the carrier is typed rather than
+// prose. A reading used to say "the seed's sha256" and mean whichever 64-hex string was nearest: the hash
+// of the seed BINARY, the identity the freshness gate prints for the checkout's BUILD SLICE, the identity
+// of the EMITTED CLOSURE, or the hash of the EMITTED COMPILER. They are four different quantities produced
+// by four different steps, and only one of them (the compiler) is what "the native compiler SHA256" names.
+// The gate line prints the build-slice identity in parentheses beside a PATH, which is why it read as a
+// binary hash. Branded apart, a row cannot confuse them and a reader cannot silently substitute one.
+type SeedBinarySha256 = NonEmptyStr where brand("SeedBinarySha256")
+type SeedBuildSliceIdentity = NonEmptyStr where brand("SeedBuildSliceIdentity")
+type EmittedClosureIdentity = NonEmptyStr where brand("EmittedClosureIdentity")
+type EmittedCompilerSha256 = NonEmptyStr where brand("EmittedCompilerSha256")
+type ArtifactSha256 = NonEmptyStr where brand("ArtifactSha256")
+type RunDirPath = NonEmptyStr where brand("RunDirPath")
+
+// THE MEMORY ENVELOPE, stated as it actually was: memory.max is enforced, swap is PERMITTED (it was not
+// disabled), and what is claimed is that the peak swap usage was zero. Saying "no swap" would describe a
+// config the run did not have.
+type MemoryEnvelope {
+  memory_max_bytes: Int
+  swap_permitted: Bool
+  swap_peak_bytes: Int
+}
+
+// WHICH TREE A READING ACTUALLY STOOD ON, derived -- not asserted -- from git ancestry at record time:
+// `git merge-base --is-ancestor <tested head> origin/main`. This distinction is load-bearing, not cosmetic.
+// A reading taken at a PR-stack tip measures that PR, and the acceptance record for a node must be taken
+// at main after the merge (a standing read at a stack tip has not been reviewed, and a stack can go green
+// and still merge to a tree that refuses). So a PR-head row is real evidence about a proposed tree, and it
+// is NOT the node's standing: the consumer below reads main-line rows only. Without this classifier the
+// latest row by `seq` would be whichever worker's stack happened to be measured last, and the planning
+// document would silently state a review-pending tree as the node's standing.
+type ReadingTree
+  = MainLineCommit
+  | PrHeadNotOnMain
+
+data host_envelope: MemoryEnvelope = MemoryEnvelope {
+  memory_max_bytes: 25769803776,
+  swap_permitted: true,
+  swap_peak_bytes: 0,
+}
+
+// WHERE THAT ENVELOPE VALUE COMES FROM, per row, so no row implies an attestation it does not have. The
+// cgroup is the fleet host's own leaf; it was read once, at the start of the last reading, and every
+// reading of this campaign ran under that same leaf. A later reading re-reads it and says so.
+data host_envelope_source: NonEmptyStr =
+  "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign"
+
+// THE FIRST LOCATED REFUSAL, in the instrument's own units: the driver emits one fatal diagnostic per
+// provider module, located by file key and BYTE RANGE with an anchor token, and a tail diagnostic naming
+// the DECLARER that refused. Those are the coordinates that let a sibling worker go straight to the site.
+type LocatedRefusal {
+  source: NonEmptyStr
+  byte_range: NonEmptyStr
+  reason: NonEmptyStr
+  anchor: NonEmptyStr
+  declarer: NonEmptyStr
+}
+
+type IdentityStanding {
+  member_module: NonEmptyStr
+  declaration: NonEmptyStr
+  furthest: MeasurementStage
+  verdict: NonEmptyStr
+  first_refusal: Optional<LocatedRefusal>
+}
+
+// ONE ROW = ONE EXECUTED RUN OF ONE LABEL ON THE NATIVE ROUTE. Every identity of the label appears in
+// `identities`; a member the driver never produced a row for appears with StageNotReached, because an
+// absent row is a fact about the run, not an absence of fact.
+type NativeRouteReading {
+  seq: Int
+  node: NonEmptyStr
+  label: NonEmptyStr
+  basis: ReadingBasis
+  run_verdict: NonEmptyStr
+  tested_head: CommitSha
+  tested_tree: CommitSha
+  base: CommitSha
+  // Whether that head is an ancestor of origin/main. Decides whether the row can be THE node's standing or
+  // is only evidence about a proposed tree; see the comment on `reading_tree`.
+  tree_class: ReadingTree
+  seed_binary_sha256: SeedBinarySha256
+  seed_build_slice_identity: SeedBuildSliceIdentity
+  emitted_closure_identity: EmittedClosureIdentity
+  emitted_compiler_sha256: EmittedCompilerSha256
+  read_set_count: Int
+  read_set_sha256: ArtifactSha256
+  driver_rows_sha256: ArtifactSha256
+  driver_rows_bytes: Int
+  envelope: MemoryEnvelope
+  envelope_source: NonEmptyStr
+  rustc_identity: NonEmptyStr
+  run_dir: RunDirPath
+  // WHICH OF THIS ROW'S VALUES WERE READ FROM AN ARTIFACT OF THE RUN AND WHICH WERE DERIVED, with how.
+  // The earliest readings shared one run directory and a later run overwrote its artifacts, and `base` is
+  // always a merge-base computed at record time rather than a value the run printed. A row is allowed to
+  // carry such a value ONLY while it names it here, and the witness pins the exact per-row signature: a
+  // regenerated log that quietly stops disclosing a derived field goes red.
+  fields_derived: List<NonEmptyStr>
+  identities: List<IdentityStanding>
+}
+
+// A ROW IS A ROW ONLY IF IT CAME OFF AN EXECUTED RUN AND ITS ARTIFACT FIELDS AGREE WITH EACH OTHER. The
+// two `==`-of-presence clauses are the fail-closed half: a row that claims bytes without naming the bytes'
+// hash, or names a read set without counting it, is refused rather than believed.
+fn reading_is_recordable(r: NativeRouteReading) -> Bool {
+  match r.basis {
+    ProbePatchRun { patch_identity: _ } => false
+    ExecutedNativeRun =>
+      string_non_empty(value: r.node)
+        && string_non_empty(value: r.label)
+        && string_non_empty(value: r.run_dir)
+        && commit_sha_text_holds(head: r.tested_head)
+        && commit_sha_text_holds(head: r.tested_tree)
+        && commit_sha_text_holds(head: r.base)
+        && (r.driver_rows_bytes > 0) == !is_not_recorded(s: r.driver_rows_sha256)
+        && (r.read_set_count > 0) == !is_not_recorded(s: r.read_set_sha256)
+        && identities_all_named(rows: r.identities)
+        && derived_fields_are_named(rows: r.fields_derived)
+  }
+}
+
+// A derived-field list that names nothing but claims something is the one way a row could quietly upgrade
+// a reconstruction into a measurement: every entry must be text, and the witness pins how many each row has.
+fn derived_fields_are_named(rows: List<NonEmptyStr>) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: n } => string_non_empty(value: n) && derived_fields_are_named(rows: rows.skip(n: 1))
+  }
+}
+
+fn derived_field_count(rows: List<NonEmptyStr>) -> Int {
+  match rows.first() {
+    Absent => 0
+    Present { value: _ } => 1 + derived_field_count(rows: rows.skip(n: 1))
+  }
+}
+
+fn identity_is_named(i: IdentityStanding) -> Bool {
+  string_non_empty(value: i.member_module)
+    && string_non_empty(value: i.declaration)
+    && string_non_empty(value: i.verdict)
+}
+
+fn identities_all_named(rows: List<IdentityStanding>) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: i } => identity_is_named(i: i) && identities_all_named(rows: rows.skip(n: 1))
+  }
+}
+
+// THE TYPED GATE, SAID EXACTLY: a reading is typed when EVERY member of the label reached infer. Anything
+// else -- including a single member that refused at resolve -- is not typed, and the node's handback is
+// "every member of the target typed", so the universal is the only acceptable answer.
+fn reading_is_typed(r: NativeRouteReading) -> Bool {
+  match r.identities.first() {
+    Absent => false
+    Present { value: _ } => all_reached_infer(rows: r.identities)
+  }
+}
+
+fn all_reached_infer(rows: List<IdentityStanding>) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: i } => match i.furthest {
+      StageInferred => all_reached_infer(rows: rows.skip(n: 1))
+      _ => false
+    }
+  }
+}
+
+fn earliest_member_stage(rows: List<IdentityStanding>) -> MeasurementStage {
+  earliest_member_stage_step(rows: rows, acc: StageInferred)
+}
+
+fn earliest_member_stage_step(rows: List<IdentityStanding>, acc: MeasurementStage) -> MeasurementStage {
+  match rows.first() {
+    Absent => acc
+    Present { value: i } => match stage_ranks_before(earlier: i.furthest, other: acc) {
+      true => earliest_member_stage_step(rows: rows.skip(n: 1), acc: i.furthest)
+      false => earliest_member_stage_step(rows: rows.skip(n: 1), acc: acc)
+    }
+  }
+}
+
+// THE ANCHOR THE WHOLE RUN STOPPED ON: the first located refusal among the members, in member order. The
+// route is fatal-at-first, so every member of a refusing run names the same wall; the first one is enough
+// to name it, and a run that located nothing says so rather than naming someone's name.
+fn first_located_anchor(r: NativeRouteReading) -> NonEmptyStr {
+  first_located_anchor_step(rows: r.identities)
+}
+
+fn first_located_anchor_step(rows: List<IdentityStanding>) -> NonEmptyStr {
+  match rows.first() {
+    Absent => not_recorded
+    Present { value: i } => match i.first_refusal {
+      Present { value: f } => f.anchor
+      Absent => first_located_anchor_step(rows: rows.skip(n: 1))
+    }
+  }
+}
+
+fn first_located_refusal(r: NativeRouteReading) -> Optional<LocatedRefusal> {
+  first_located_refusal_step(rows: r.identities)
+}
+
+fn first_located_refusal_step(rows: List<IdentityStanding>) -> Optional<LocatedRefusal> {
+  match rows.first() {
+    Absent => Absent
+    Present { value: i } => match i.first_refusal {
+      Present { value: f } => Present { value: f }
+      Absent => first_located_refusal_step(rows: rows.skip(n: 1))
+    }
+  }
+}
+
+fn latest_reading(rows: List<NativeRouteReading>) -> Optional<NativeRouteReading> {
+  latest_reading_step(rows: rows, acc: Absent)
+}
+
+// ORDERED BY `seq`, NOT BY POSITION: a log that happens to be appended in order and a log that is not must
+// give the same answer, or a reader's standing depends on how the file was edited rather than on the run.
+fn latest_reading_step(rows: List<NativeRouteReading>, acc: Optional<NativeRouteReading>) -> Optional<NativeRouteReading> {
+  match rows.first() {
+    Absent => acc
+    Present { value: r } => match acc {
+      Absent => latest_reading_step(rows: rows.skip(n: 1), acc: Present { value: r })
+      Present { value: a } => match r.seq > a.seq {
+        true => latest_reading_step(rows: rows.skip(n: 1), acc: Present { value: r })
+        false => latest_reading_step(rows: rows.skip(n: 1), acc: Present { value: a })
+      }
+    }
+  }
+}
+
+fn readings_for(node: NonEmptyStr, rows: List<NativeRouteReading>) -> List<NativeRouteReading> {
+  readings_for_step(node: node, rows: rows, acc: [] as List<NativeRouteReading>)
+}
+
+fn readings_for_step(node: NonEmptyStr, rows: List<NativeRouteReading>, acc: List<NativeRouteReading>) -> List<NativeRouteReading> {
+  match rows.first() {
+    Absent => acc
+    Present { value: r } => match r.node == node {
+      true => readings_for_step(node: node, rows: rows.skip(n: 1), acc: list_snoc_item(xs: acc, item: r))
+      false => readings_for_step(node: node, rows: rows.skip(n: 1), acc: acc)
+    }
+  }
+}
+
+fn is_main_line(row: NativeRouteReading) -> Bool {
+  match row.tree_class {
+    MainLineCommit => true
+    PrHeadNotOnMain => false
+  }
+}
+
+fn main_line_rows(rows: List<NativeRouteReading>) -> List<NativeRouteReading> {
+  main_line_rows_step(rows: rows, acc: [] as List<NativeRouteReading>)
+}
+
+fn main_line_rows_step(rows: List<NativeRouteReading>, acc: List<NativeRouteReading>) -> List<NativeRouteReading> {
+  match rows.first() {
+    Absent => acc
+    Present { value: r } => match is_main_line(row: r) {
+      true => main_line_rows_step(rows: rows.skip(n: 1), acc: list_snoc_item(xs: acc, item: r))
+      false => main_line_rows_step(rows: rows.skip(n: 1), acc: acc)
+    }
+  }
+}
+
+// THE LATEST MAIN-LINE READING: the newest row whose tested head is actually an ancestor of origin/main.
+// The newest reading at ANY head is available through `standing_at_latest_any_head`; that view is what
+// siblings steer on between merges, and it is deliberately not a standing.
+fn latest_main_line_reading(rows: List<NativeRouteReading>) -> Optional<NativeRouteReading> {
+  latest_reading(rows: main_line_rows(rows: rows))
+}
+
+// THE STANDING A PLANNING DOCUMENT MAY CARRY FOR A NODE. It has exactly three states because those are the
+// only answers the item's handback can take: nothing has been read, the target refuses before inference
+// (with the stage and the anchor that is the next worker's actual work), or every member is typed.
+type NodeStanding
+  = NoReadings
+  | RefusedBeforeInfer { at_stage: MeasurementStage, anchor: NonEmptyStr, latest_seq: Int }
+  | EveryMemberTyped { latest_seq: Int }
+
+// DERIVED FROM MAIN-LINE ROWS ONLY. A PR-stack-tip reading is evidence about a proposal, not the node's
+// standing: it has not been reviewed, and a stack can be green and still merge onto a tree that refuses.
+fn standing_of_latest_main_line(rows: List<NativeRouteReading>) -> NodeStanding {
+  standing_from(rows: main_line_rows(rows: rows))
+}
+
+// The newest reading that exists at any head, for siblings steering between merges. Labelled explicitly so
+// nobody mistakes it for the standing.
+fn standing_at_latest_any_head(rows: List<NativeRouteReading>) -> NodeStanding {
+  standing_from(rows: rows)
+}
+
+fn standing_from(rows: List<NativeRouteReading>) -> NodeStanding {
+  match latest_reading(rows: rows) {
+    Absent => NoReadings
+    Present { value: r } => match reading_is_typed(r: r) {
+      true => EveryMemberTyped { latest_seq: r.seq }
+      false => RefusedBeforeInfer {
+        at_stage: earliest_member_stage(rows: r.identities),
+        anchor: first_located_anchor(r: r),
+        latest_seq: r.seq,
+      }
+    }
+  }
+}
+
+// THE NAMED CONSUMER (gunbc.design_argument::consumption). The planning document states a standing for the
+// node in prose; this is the function that standing is CHECKED against, and the only one that reads the
+// log. It is what makes the prose answerable: an author writes "8 at resolve, stopped on <anchor>" and the
+// witness asks the log whether that is what the latest MAIN-LINE row says. If the log moves and the prose
+// does not, this refuses.
+fn planning_standing_matches(
+  node: NonEmptyStr,
+  rows: List<NativeRouteReading>,
+  expected_stage_word: String,
+  expected_anchor: NonEmptyStr,
+) -> Bool {
+  match standing_of_latest_main_line(rows: readings_for(node: node, rows: rows)) {
+    RefusedBeforeInfer { at_stage: s, anchor: a, latest_seq: _ } =>
+      measurement_stage_word(s: s) == expected_stage_word && a == expected_anchor
+    _ => false
+  }
+}
+
+fn planning_standing_is_typed(node: NonEmptyStr, rows: List<NativeRouteReading>) -> Bool {
+  match standing_of_latest_main_line(rows: readings_for(node: node, rows: rows)) {
+    EveryMemberTyped { latest_seq: _ } => true
+    _ => false
+  }
+}
+
+// THE LOG. Every row below is an EXECUTED native-route run of the label, written from that run's own
+// artifacts -- host-facts.tsv for the tested tree, the preparation seed identity, the emitted closure
+// identity and the emitted compiler's executable identity; native-run.err for the freshness-gate build-slice
+// line; the run's driver-rows.jsonl for the per-member verdicts; n7-context-files.txt for the read set.
+// Where an artifact was lost (the earliest runs reused one run directory before each run got its own) the
+// field carries NOT_RECORDED and no value is invented to fill it.
+
+data native_route_readings: List<NativeRouteReading> = [
+  NativeRouteReading {
+    seq: 1,
+    node: "native-seven" as NonEmptyStr,
+    label: "//v2/test/claim/parse/expression_bodied_fn_decl_parse:all" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+    tested_head: "868d6d45c4e8518a6f326acc1f071e96102946c7",
+    tested_tree: "868d6d45c4e8518a6f326acc1f071e96102946c7",
+    base: "868d6d45c4e8518a6f326acc1f071e96102946c7",
+    tree_class: MainLineCommit,
+    seed_binary_sha256: "a3f0e52fabf86fe39aba94c5c8f4cbc71f06c84fc1549b23dd8783f2c0c8ff84" as SeedBinarySha256,
+    seed_build_slice_identity: "NOT_RECORDED" as SeedBuildSliceIdentity,
+    emitted_closure_identity: "aeaab845926b06c29aab2da753a2e8d1d9f7171fd1baf256d87b853fa8966297" as EmittedClosureIdentity,
+    emitted_compiler_sha256: "50fe824fb1d92ada59e2360864d636719aeae7ca6fc581e59a76cbc3805d3a99" as EmittedCompilerSha256,
+    read_set_count: 167,
+    read_set_sha256: "706ff758971192bc6a8af5193419749386423d311239285f5f34ac3af8a61940" as ArtifactSha256,
+    driver_rows_sha256: "NOT_RECORDED" as ArtifactSha256,
+    driver_rows_bytes: 0,
+    envelope: host_envelope,
+    envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
+    rustc_identity: "NOT_RECORDED" as NonEmptyStr,
+    run_dir: "/session-home/n7-runs/2026-12-03-native-seven-at-868d6d45c4e" as RunDirPath,
+    fields_derived: ["tested_tree=the checked-out commit; host-facts.tsv lost, all surviving readings record tested_tree == tested_head" as NonEmptyStr, "first_refusal (all members)=the run's own record in STANDING.md; driver-rows.jsonl was overwritten" as NonEmptyStr, "run_verdict=the run's own record in STANDING.md; driver-rows.jsonl was overwritten" as NonEmptyStr, "read_set_count=the run's own record in STANDING.md (167 lines); n7-context-files.txt was overwritten" as NonEmptyStr, "read_set_sha256=the run's own record in STANDING.md (167 lines); n7-context-files.txt was overwritten" as NonEmptyStr, "base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 10bcdc586062b7815bcb581a975a7143a331cc76" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
+    identities: [
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:extdeps/languages/dag" as NonEmptyStr,
+        byte_range: "NOT_RECORDED" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "string_length" as NonEmptyStr,
+        declarer: "NOT_RECORDED" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:extdeps/languages/dag" as NonEmptyStr,
+        byte_range: "NOT_RECORDED" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "string_length" as NonEmptyStr,
+        declarer: "NOT_RECORDED" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:extdeps/languages/dag" as NonEmptyStr,
+        byte_range: "NOT_RECORDED" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "string_length" as NonEmptyStr,
+        declarer: "NOT_RECORDED" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:extdeps/languages/dag" as NonEmptyStr,
+        byte_range: "NOT_RECORDED" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "string_length" as NonEmptyStr,
+        declarer: "NOT_RECORDED" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:extdeps/languages/dag" as NonEmptyStr,
+        byte_range: "NOT_RECORDED" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "string_length" as NonEmptyStr,
+        declarer: "NOT_RECORDED" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:extdeps/languages/dag" as NonEmptyStr,
+        byte_range: "NOT_RECORDED" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "string_length" as NonEmptyStr,
+        declarer: "NOT_RECORDED" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:extdeps/languages/dag" as NonEmptyStr,
+        byte_range: "NOT_RECORDED" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "string_length" as NonEmptyStr,
+        declarer: "NOT_RECORDED" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:extdeps/languages/dag" as NonEmptyStr,
+        byte_range: "NOT_RECORDED" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "string_length" as NonEmptyStr,
+        declarer: "NOT_RECORDED" as NonEmptyStr,
+      } }
+    }
+    ],
+  },
+  NativeRouteReading {
+    seq: 2,
+    node: "native-seven" as NonEmptyStr,
+    label: "//v2/test/claim/parse/expression_bodied_fn_decl_parse:all" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3083)" as NonEmptyStr,
+    tested_head: "d105ef63a23f83c45e06f54b0232aee283a6f221",
+    tested_tree: "d105ef63a23f83c45e06f54b0232aee283a6f221",
+    base: "868d6d45c4e8518a6f326acc1f071e96102946c7",
+    tree_class: PrHeadNotOnMain,
+    seed_binary_sha256: "91cd422803215b6ac46a90ffecb16c3af002b7c68f5a8ab1af34f4d9bb23c926" as SeedBinarySha256,
+    seed_build_slice_identity: "1d81a77c19264dbcd950143af8f240fcde919eae9931c842a4b1bacacbc0e2ed" as SeedBuildSliceIdentity,
+    emitted_closure_identity: "NOT_RECORDED" as EmittedClosureIdentity,
+    emitted_compiler_sha256: "NOT_RECORDED" as EmittedCompilerSha256,
+    read_set_count: 0,
+    read_set_sha256: "NOT_RECORDED" as ArtifactSha256,
+    driver_rows_sha256: "NOT_RECORDED" as ArtifactSha256,
+    driver_rows_bytes: 0,
+    envelope: host_envelope,
+    envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
+    rustc_identity: "NOT_RECORDED" as NonEmptyStr,
+    run_dir: "/session-home/n7-runs/2026-12-03-native-seven-at-d105ef63a23" as RunDirPath,
+    fields_derived: ["tested_tree=the checked-out commit; host-facts.tsv lost, all surviving readings record tested_tree == tested_head" as NonEmptyStr, "base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 1e77c0c19a04ce931012a80f857dd82a210d0976" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
+    identities: [
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3083)" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3083)" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3083)" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3083)" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3083)" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3083)" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3083)" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3083)" as NonEmptyStr,
+      first_refusal: Absent
+    }
+    ],
+  },
+  NativeRouteReading {
+    seq: 3,
+    node: "native-seven" as NonEmptyStr,
+    label: "//v2/test/claim/parse/expression_bodied_fn_decl_parse:all" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3084)" as NonEmptyStr,
+    tested_head: "1f66e532a06e711fd5f4dcd6f4f0fdb1dc947848",
+    tested_tree: "1f66e532a06e711fd5f4dcd6f4f0fdb1dc947848",
+    base: "868d6d45c4e8518a6f326acc1f071e96102946c7",
+    tree_class: PrHeadNotOnMain,
+    seed_binary_sha256: "b501a21fc5be35c1ccc00067d7932b1acd89520c0a115e748d03bbd568b7ffa5" as SeedBinarySha256,
+    seed_build_slice_identity: "1d81a77c19264dbcd950143af8f240fcde919eae9931c842a4b1bacacbc0e2ed" as SeedBuildSliceIdentity,
+    emitted_closure_identity: "NOT_RECORDED" as EmittedClosureIdentity,
+    emitted_compiler_sha256: "NOT_RECORDED" as EmittedCompilerSha256,
+    read_set_count: 0,
+    read_set_sha256: "NOT_RECORDED" as ArtifactSha256,
+    driver_rows_sha256: "NOT_RECORDED" as ArtifactSha256,
+    driver_rows_bytes: 0,
+    envelope: host_envelope,
+    envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
+    rustc_identity: "NOT_RECORDED" as NonEmptyStr,
+    run_dir: "/session-home/n7-runs/2026-12-03-native-seven-at-1f66e532a06" as RunDirPath,
+    fields_derived: ["tested_tree=the checked-out commit; host-facts.tsv lost, all surviving readings record tested_tree == tested_head" as NonEmptyStr, "base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 4fdcef8fa7dd80c21fbe5afe8dfa3b65fed5877d" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
+    identities: [
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3084)" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3084)" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3084)" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3084)" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3084)" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3084)" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3084)" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3084)" as NonEmptyStr,
+      first_refusal: Absent
+    }
+    ],
+  },
+  NativeRouteReading {
+    seq: 4,
+    node: "native-seven" as NonEmptyStr,
+    label: "//v2/test/claim/parse/expression_bodied_fn_decl_parse:all" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3084)" as NonEmptyStr,
+    tested_head: "4fa72bf34b5f7c973a54a58dc4348dacb9c4706f",
+    tested_tree: "4fa72bf34b5f7c973a54a58dc4348dacb9c4706f",
+    base: "868d6d45c4e8518a6f326acc1f071e96102946c7",
+    tree_class: PrHeadNotOnMain,
+    seed_binary_sha256: "2f0bb5ad814d53480e1ae9efad001807844ebff93437989a1caca4b18fca74d1" as SeedBinarySha256,
+    seed_build_slice_identity: "1d81a77c19264dbcd950143af8f240fcde919eae9931c842a4b1bacacbc0e2ed" as SeedBuildSliceIdentity,
+    emitted_closure_identity: "NOT_RECORDED" as EmittedClosureIdentity,
+    emitted_compiler_sha256: "NOT_RECORDED" as EmittedCompilerSha256,
+    read_set_count: 0,
+    read_set_sha256: "NOT_RECORDED" as ArtifactSha256,
+    driver_rows_sha256: "NOT_RECORDED" as ArtifactSha256,
+    driver_rows_bytes: 0,
+    envelope: host_envelope,
+    envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
+    rustc_identity: "NOT_RECORDED" as NonEmptyStr,
+    run_dir: "/session-home/n7-runs/2026-12-03-native-seven-at-4fa72bf34b5" as RunDirPath,
+    fields_derived: ["tested_tree=the checked-out commit; host-facts.tsv lost, all surviving readings record tested_tree == tested_head" as NonEmptyStr, "base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 0857aa3cad05da8e63206e143ab15cb5fcd2eb9f" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
+    identities: [
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3084)" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3084)" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3084)" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3084)" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3084)" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3084)" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3084)" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageNotReached,
+      verdict: "EmittedCompilerBuildFailed(error[E0308] at emitted stage0/src/v2_extdeps_languages_dag.rs:3084)" as NonEmptyStr,
+      first_refusal: Absent
+    }
+    ],
+  },
+  NativeRouteReading {
+    seq: 5,
+    node: "native-seven" as NonEmptyStr,
+    label: "//v2/test/claim/parse/expression_bodied_fn_decl_parse:all" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: "8x NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+    tested_head: "ec888d8d81db9f410bca9aebd9d301889725ebef",
+    tested_tree: "ec888d8d81db9f410bca9aebd9d301889725ebef",
+    base: "ec888d8d81db9f410bca9aebd9d301889725ebef",
+    tree_class: MainLineCommit,
+    seed_binary_sha256: "d4f04f426ef14a28cf59fac0b255adf9be5519ec7e09f11e2fe0c93f2091af9c" as SeedBinarySha256,
+    seed_build_slice_identity: "a3e4db5ce1d3869a5df5e32020baa9736a3e51a9bb26ccb67163658c5ae2f5c0" as SeedBuildSliceIdentity,
+    emitted_closure_identity: "014d3c6aeef2e3b4874f28c6c1542baa3e3810c755714c28b58aae61d594b54d" as EmittedClosureIdentity,
+    emitted_compiler_sha256: "3f6b4b062042683fb1bbe971fe57046cf39fd5574d00c5791f05fd112f42b8b8" as EmittedCompilerSha256,
+    read_set_count: 167,
+    read_set_sha256: "706ff758971192bc6a8af5193419749386423d311239285f5f34ac3af8a61940" as ArtifactSha256,
+    driver_rows_sha256: "cd4eb8fc11b2e0c7c688d34b292b304eb01045cf0dab58d7e6ca36f14072e23f" as ArtifactSha256,
+    driver_rows_bytes: 18554,
+    envelope: host_envelope,
+    envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
+    rustc_identity: "rustc 1.100.1 (20ddd0171 2026-11-25); binary: rustc; commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf; commit-date: 2026-11-25; host: aarch64-unknown-linux-gnu; release: 1.100.1; LLVM version: 23.1.5" as NonEmptyStr,
+    run_dir: "/session-home/n7-runs/2026-12-03-native-seven-at-ec888d8d81d" as RunDirPath,
+    fields_derived: ["base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 7ffcc33d75c597dc0e4864a095a90737a0632977" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
+    identities: [
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:extdeps/languages/dag.dag" as NonEmptyStr,
+        byte_range: "247927..247940" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "string_length" as NonEmptyStr,
+        declarer: "v2.compiler.parse" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:extdeps/languages/dag.dag" as NonEmptyStr,
+        byte_range: "247927..247940" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "string_length" as NonEmptyStr,
+        declarer: "v2.compiler.parse" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:extdeps/languages/dag.dag" as NonEmptyStr,
+        byte_range: "247927..247940" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "string_length" as NonEmptyStr,
+        declarer: "v2.compiler.parse" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:extdeps/languages/dag.dag" as NonEmptyStr,
+        byte_range: "247927..247940" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "string_length" as NonEmptyStr,
+        declarer: "v2.compiler.parse" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:extdeps/languages/dag.dag" as NonEmptyStr,
+        byte_range: "247927..247940" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "string_length" as NonEmptyStr,
+        declarer: "v2.compiler.parse" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:extdeps/languages/dag.dag" as NonEmptyStr,
+        byte_range: "247927..247940" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "string_length" as NonEmptyStr,
+        declarer: "v2.compiler.parse" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:extdeps/languages/dag.dag" as NonEmptyStr,
+        byte_range: "247927..247940" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "string_length" as NonEmptyStr,
+        declarer: "v2.compiler.parse" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:extdeps/languages/dag.dag" as NonEmptyStr,
+        byte_range: "247927..247940" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "string_length" as NonEmptyStr,
+        declarer: "v2.compiler.parse" as NonEmptyStr,
+      } }
+    }
+    ],
+  },
+  NativeRouteReading {
+    seq: 6,
+    node: "native-seven" as NonEmptyStr,
+    label: "//v2/test/claim/parse/expression_bodied_fn_decl_parse:all" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+    tested_head: "03b7ab317cbfc47a536e75ad032808c69a7e9f5e",
+    tested_tree: "03b7ab317cbfc47a536e75ad032808c69a7e9f5e",
+    base: "1f834160536f4e08fc9a7c24b48fb297e2e8807d",
+    tree_class: PrHeadNotOnMain,
+    seed_binary_sha256: "NOT_RECORDED" as SeedBinarySha256,
+    seed_build_slice_identity: "NOT_RECORDED" as SeedBuildSliceIdentity,
+    emitted_closure_identity: "NOT_RECORDED" as EmittedClosureIdentity,
+    emitted_compiler_sha256: "NOT_RECORDED" as EmittedCompilerSha256,
+    read_set_count: 0,
+    read_set_sha256: "NOT_RECORDED" as ArtifactSha256,
+    driver_rows_sha256: "NOT_RECORDED" as ArtifactSha256,
+    driver_rows_bytes: 0,
+    envelope: host_envelope,
+    envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
+    rustc_identity: "NOT_RECORDED" as NonEmptyStr,
+    run_dir: "/session-home/n7-runs/2026-12-03-native-seven-at-03b7ab317cb" as RunDirPath,
+    fields_derived: ["tested_tree=the checked-out commit; host-facts.tsv lost, all surviving readings record tested_tree == tested_head" as NonEmptyStr, "first_refusal (all members)=the run's own record in STANDING.md; driver-rows.jsonl was overwritten" as NonEmptyStr, "run_verdict=the run's own record in STANDING.md; driver-rows.jsonl was overwritten" as NonEmptyStr, "base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 5f637681db16a061550b094030214a60dc6113c8" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
+    identities: [
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold" as NonEmptyStr,
+        byte_range: "32986..33000" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "ProductionEdge" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold" as NonEmptyStr,
+        byte_range: "32986..33000" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "ProductionEdge" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold" as NonEmptyStr,
+        byte_range: "32986..33000" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "ProductionEdge" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold" as NonEmptyStr,
+        byte_range: "32986..33000" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "ProductionEdge" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold" as NonEmptyStr,
+        byte_range: "32986..33000" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "ProductionEdge" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold" as NonEmptyStr,
+        byte_range: "32986..33000" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "ProductionEdge" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold" as NonEmptyStr,
+        byte_range: "32986..33000" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "ProductionEdge" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold" as NonEmptyStr,
+        byte_range: "32986..33000" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "ProductionEdge" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    }
+    ],
+  },
+  NativeRouteReading {
+    seq: 7,
+    node: "native-seven" as NonEmptyStr,
+    label: "//v2/test/claim/parse/expression_bodied_fn_decl_parse:all" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: "8x NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+    tested_head: "9e075395160d4c271da224d862907647229ad1ac",
+    tested_tree: "9e075395160d4c271da224d862907647229ad1ac",
+    base: "1f834160536f4e08fc9a7c24b48fb297e2e8807d",
+    tree_class: PrHeadNotOnMain,
+    seed_binary_sha256: "21d56cc0387d9afa1ac9baa234cd7c20823c9b25f4719df1c17884a7e8311e86" as SeedBinarySha256,
+    seed_build_slice_identity: "7307ce8d0e033c961b1de8db8684018dc2cf1240041f938f6df6f1426b40f5ba" as SeedBuildSliceIdentity,
+    emitted_closure_identity: "0c2227f9287d5a2d91930305aa6d37420f18f5ffab75d30f9784fbf6d35b4266" as EmittedClosureIdentity,
+    emitted_compiler_sha256: "d44056f673da7babf3b28fe906cf69281fd22a12c570d7e03dc24ff51f19a915" as EmittedCompilerSha256,
+    read_set_count: 167,
+    read_set_sha256: "706ff758971192bc6a8af5193419749386423d311239285f5f34ac3af8a61940" as ArtifactSha256,
+    driver_rows_sha256: "653702e339baac964691fc1974d4de420442c637b6d152adaab86ed200c0d7b6" as ArtifactSha256,
+    driver_rows_bytes: 18402,
+    envelope: host_envelope,
+    envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
+    rustc_identity: "rustc 1.100.1 (20ddd0171 2026-11-25); binary: rustc; commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf; commit-date: 2026-11-25; host: aarch64-unknown-linux-gnu; release: 1.100.1; LLVM version: 23.1.5" as NonEmptyStr,
+    run_dir: "/session-home/n7-runs/2026-12-04-native-seven-at-9e075395160" as RunDirPath,
+    fields_derived: ["base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 9b7921ca64b96016bfab1e15354349fa7fd4da29" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
+    identities: [
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "203052..203056" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "fold" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "203052..203056" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "fold" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "203052..203056" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "fold" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "203052..203056" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "fold" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "203052..203056" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "fold" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "203052..203056" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "fold" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "203052..203056" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "fold" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "203052..203056" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "fold" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    }
+    ],
+  },
+  NativeRouteReading {
+    seq: 8,
+    node: "native-seven" as NonEmptyStr,
+    label: "//v2/test/claim/parse/expression_bodied_fn_decl_parse:all" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: "8x NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+    tested_head: "15990ecca5828a24f3de3b0118918ca52cea82e2",
+    tested_tree: "15990ecca5828a24f3de3b0118918ca52cea82e2",
+    base: "1f834160536f4e08fc9a7c24b48fb297e2e8807d",
+    tree_class: PrHeadNotOnMain,
+    seed_binary_sha256: "580b5fcc64cd7a3536addc2d43110245f5f76b6c848db9769a7ccddcf490964b" as SeedBinarySha256,
+    seed_build_slice_identity: "7307ce8d0e033c961b1de8db8684018dc2cf1240041f938f6df6f1426b40f5ba" as SeedBuildSliceIdentity,
+    emitted_closure_identity: "b9011793d3656496c9497d4ba62032bd4fbba9529755d29bc03de39399b8dc2e" as EmittedClosureIdentity,
+    emitted_compiler_sha256: "a307fc17e6e746b476adc2964ea7c18c3d102544e77388e37b68194a77fe2608" as EmittedCompilerSha256,
+    read_set_count: 167,
+    read_set_sha256: "706ff758971192bc6a8af5193419749386423d311239285f5f34ac3af8a61940" as ArtifactSha256,
+    driver_rows_sha256: "20b92e951ed2c7ed9c23bcd98d67700052be29c30940113c72e21778cd615b37" as ArtifactSha256,
+    driver_rows_bytes: 18386,
+    envelope: host_envelope,
+    envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
+    rustc_identity: "rustc 1.100.1 (20ddd0171 2026-11-25); binary: rustc; commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf; commit-date: 2026-11-25; host: aarch64-unknown-linux-gnu; release: 1.100.1; LLVM version: 23.1.5" as NonEmptyStr,
+    run_dir: "/session-home/n7-runs/2026-12-04-native-seven-at-15990ecca58" as RunDirPath,
+    fields_derived: ["base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 7f318e86237e169d1759d00195cf5bb099d28db1" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
+    identities: [
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "28863..28867" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "None" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "28863..28867" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "None" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "28863..28867" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "None" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "28863..28867" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "None" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "28863..28867" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "None" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "28863..28867" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "None" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "28863..28867" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "None" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "28863..28867" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "None" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    }
+    ],
+  },
+  NativeRouteReading {
+    seq: 9,
+    node: "native-seven" as NonEmptyStr,
+    label: "//v2/test/claim/parse/expression_bodied_fn_decl_parse:all" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: "8x NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+    tested_head: "00c1cb0dfbc69fc20fbafccd16c0da89e805ec02",
+    tested_tree: "00c1cb0dfbc69fc20fbafccd16c0da89e805ec02",
+    base: "1f834160536f4e08fc9a7c24b48fb297e2e8807d",
+    tree_class: PrHeadNotOnMain,
+    seed_binary_sha256: "d8cb19e264d1ab2eaeebea7901d58bb98bef6f0bbd060ab5bf98964c813339ff" as SeedBinarySha256,
+    seed_build_slice_identity: "7307ce8d0e033c961b1de8db8684018dc2cf1240041f938f6df6f1426b40f5ba" as SeedBuildSliceIdentity,
+    emitted_closure_identity: "16f8360ba493a2cdf8bc14c61b9f47887f393fd7c14f4a679178609f3a5ad981" as EmittedClosureIdentity,
+    emitted_compiler_sha256: "d44056f673da7babf3b28fe906cf69281fd22a12c570d7e03dc24ff51f19a915" as EmittedCompilerSha256,
+    read_set_count: 167,
+    read_set_sha256: "706ff758971192bc6a8af5193419749386423d311239285f5f34ac3af8a61940" as ArtifactSha256,
+    driver_rows_sha256: "6ba7a05ccb60c0a090348cc061529929b4f6caa52191017b92211c2df312cc68" as ArtifactSha256,
+    driver_rows_bytes: 18402,
+    envelope: host_envelope,
+    envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
+    rustc_identity: "rustc 1.100.1 (20ddd0171 2026-11-25); binary: rustc; commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf; commit-date: 2026-11-25; host: aarch64-unknown-linux-gnu; release: 1.100.1; LLVM version: 23.1.5" as NonEmptyStr,
+    run_dir: "/session-home/n7-runs/2026-12-04-native-seven-at-00c1cb0dfbc" as RunDirPath,
+    fields_derived: ["base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 4241fa5a218eff53183c90d8b5b04fd5f92affa2" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
+    identities: [
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "203052..203056" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "fold" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "203052..203056" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "fold" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "203052..203056" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "fold" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "203052..203056" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "fold" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "203052..203056" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "fold" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "203052..203056" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "fold" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "203052..203056" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "fold" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "203052..203056" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "fold" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    }
+    ],
+  },
+  NativeRouteReading {
+    seq: 10,
+    node: "native-seven" as NonEmptyStr,
+    label: "//v2/test/claim/parse/expression_bodied_fn_decl_parse:all" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: "8x NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+    tested_head: "96f44b92b965ab966a532696ace2b11f790e59c5",
+    tested_tree: "96f44b92b965ab966a532696ace2b11f790e59c5",
+    base: "1f834160536f4e08fc9a7c24b48fb297e2e8807d",
+    tree_class: PrHeadNotOnMain,
+    seed_binary_sha256: "337d0aab27f6711528fc76efd6f7aba3f71d8faedcf3683978b547fddaad1dac" as SeedBinarySha256,
+    seed_build_slice_identity: "8adcef7c84c0c4b34a7fbf73961b56ba97b1f822caecf752eaa7b23f0e260598" as SeedBuildSliceIdentity,
+    emitted_closure_identity: "ccfdaf7d0509dddf799e65ef305f7935658e90924980317cc371ca1521950e6d" as EmittedClosureIdentity,
+    emitted_compiler_sha256: "46d2cee8cc46d25fcc9a8bf86e7abe53d6f75e481339002c2c24f64657544f37" as EmittedCompilerSha256,
+    read_set_count: 167,
+    read_set_sha256: "706ff758971192bc6a8af5193419749386423d311239285f5f34ac3af8a61940" as ArtifactSha256,
+    driver_rows_sha256: "74a5b28594b7bcbea9db90d750731dd05686f86a17d5361e2582e95e4efb4722" as ArtifactSha256,
+    driver_rows_bytes: 18522,
+    envelope: host_envelope,
+    envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
+    rustc_identity: "rustc 1.100.1 (20ddd0171 2026-11-25); binary: rustc; commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf; commit-date: 2026-11-25; host: aarch64-unknown-linux-gnu; release: 1.100.1; LLVM version: 23.1.5" as NonEmptyStr,
+    run_dir: "/session-home/n7-runs/2026-12-04-native-seven-at-96f44b92b96" as RunDirPath,
+    fields_derived: ["base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object d7a714d5fe3ff759fe626ee1a98776f6b05683d8" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
+    identities: [
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    }
+    ],
+  },
+  NativeRouteReading {
+    seq: 11,
+    node: "native-seven" as NonEmptyStr,
+    label: "//v2/test/claim/parse/expression_bodied_fn_decl_parse:all" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: "8x NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+    tested_head: "ab4ad67b2f3efa164c6f51297b6fe33d31f2b4f6",
+    tested_tree: "ab4ad67b2f3efa164c6f51297b6fe33d31f2b4f6",
+    base: "ab4ad67b2f3efa164c6f51297b6fe33d31f2b4f6",
+    tree_class: MainLineCommit,
+    seed_binary_sha256: "e180c3b9f461ea19c7a7f1f7315ec2b0cf8fb5f148c84e0a9ec74cab27307c4b" as SeedBinarySha256,
+    seed_build_slice_identity: "14009ec998eb2416a31b109886c83ee480f99018980902b73b641cd267dda7a4" as SeedBuildSliceIdentity,
+    emitted_closure_identity: "b17565d2040c0a8cee494b3593dd56bc97a1d50cb7b2b6bce7300e6b48089410" as EmittedClosureIdentity,
+    emitted_compiler_sha256: "469381f5cdcf0d39b425e2d97fcf4b44c63b7cfb8d5aacd7d706b26b7f938311" as EmittedCompilerSha256,
+    read_set_count: 167,
+    read_set_sha256: "706ff758971192bc6a8af5193419749386423d311239285f5f34ac3af8a61940" as ArtifactSha256,
+    driver_rows_sha256: "20b92e951ed2c7ed9c23bcd98d67700052be29c30940113c72e21778cd615b37" as ArtifactSha256,
+    driver_rows_bytes: 18386,
+    envelope: host_envelope,
+    envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
+    rustc_identity: "rustc 1.100.1 (20ddd0171 2026-11-25); binary: rustc; commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf; commit-date: 2026-11-25; host: aarch64-unknown-linux-gnu; release: 1.100.1; LLVM version: 23.1.5" as NonEmptyStr,
+    run_dir: "/session-home/n7-runs/2026-12-04-native-seven-at-ab4ad67b2f3" as RunDirPath,
+    fields_derived: ["base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object b1d012742d3fc34112045a7bb457d5aa198e6c8f" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
+    identities: [
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "28863..28867" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "None" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "28863..28867" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "None" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "28863..28867" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "None" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "28863..28867" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "None" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "28863..28867" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "None" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "28863..28867" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "None" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "28863..28867" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "None" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+        byte_range: "28863..28867" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "None" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    }
+    ],
+  },
+  NativeRouteReading {
+    seq: 12,
+    node: "native-seven" as NonEmptyStr,
+    label: "//v2/test/claim/parse/expression_bodied_fn_decl_parse:all" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: "8x NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+    tested_head: "e289b5db12f6137471552b50251b5b51105c7d8d",
+    tested_tree: "e289b5db12f6137471552b50251b5b51105c7d8d",
+    base: "3b0dd767022c5945d5e50b721902c892977e4b37",
+    tree_class: PrHeadNotOnMain,
+    seed_binary_sha256: "f1995f0966289557ac291ededba67334a996d7a4c9dc01e6bb2b4c816888829c" as SeedBinarySha256,
+    seed_build_slice_identity: "14009ec998eb2416a31b109886c83ee480f99018980902b73b641cd267dda7a4" as SeedBuildSliceIdentity,
+    emitted_closure_identity: "4cf3eb0dde7f54451321c64cef68785e6c4e96ee769d16cfe89b64a332fecc86" as EmittedClosureIdentity,
+    emitted_compiler_sha256: "541c0f8164dbae15f1cc7a88735a6253825e4a127ebc380e329c9619cbc4d04d" as EmittedCompilerSha256,
+    read_set_count: 167,
+    read_set_sha256: "706ff758971192bc6a8af5193419749386423d311239285f5f34ac3af8a61940" as ArtifactSha256,
+    driver_rows_sha256: "74a5b28594b7bcbea9db90d750731dd05686f86a17d5361e2582e95e4efb4722" as ArtifactSha256,
+    driver_rows_bytes: 18522,
+    envelope: host_envelope,
+    envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
+    rustc_identity: "rustc 1.100.1 (20ddd0171 2026-11-25); binary: rustc; commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf; commit-date: 2026-11-25; host: aarch64-unknown-linux-gnu; release: 1.100.1; LLVM version: 23.1.5" as NonEmptyStr,
+    run_dir: "/session-home/n7-runs/2026-12-04-native-seven-at-e289b5db12f" as RunDirPath,
+    fields_derived: ["base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object 26fa521abcef23585d8fb3b9122e49a55ec497ca" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
+    identities: [
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    }
+    ],
+  },
+  NativeRouteReading {
+    seq: 13,
+    node: "native-seven" as NonEmptyStr,
+    label: "//v2/test/claim/parse/expression_bodied_fn_decl_parse:all" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: "8x NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+    tested_head: "6d125d2ac37c7cdde09024777cd390f35721fba0",
+    tested_tree: "6d125d2ac37c7cdde09024777cd390f35721fba0",
+    base: "6d125d2ac37c7cdde09024777cd390f35721fba0",
+    tree_class: MainLineCommit,
+    seed_binary_sha256: "5e948056da462683ceae2c1f10203949435672c0a255ebb82659c39b845de54b" as SeedBinarySha256,
+    seed_build_slice_identity: "14009ec998eb2416a31b109886c83ee480f99018980902b73b641cd267dda7a4" as SeedBuildSliceIdentity,
+    emitted_closure_identity: "4cf3eb0dde7f54451321c64cef68785e6c4e96ee769d16cfe89b64a332fecc86" as EmittedClosureIdentity,
+    emitted_compiler_sha256: "541c0f8164dbae15f1cc7a88735a6253825e4a127ebc380e329c9619cbc4d04d" as EmittedCompilerSha256,
+    read_set_count: 167,
+    read_set_sha256: "706ff758971192bc6a8af5193419749386423d311239285f5f34ac3af8a61940" as ArtifactSha256,
+    driver_rows_sha256: "74a5b28594b7bcbea9db90d750731dd05686f86a17d5361e2582e95e4efb4722" as ArtifactSha256,
+    driver_rows_bytes: 18522,
+    envelope: host_envelope,
+    envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
+    rustc_identity: "rustc 1.100.1 (20ddd0171 2026-11-25); binary: rustc; commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf; commit-date: 2026-11-25; host: aarch64-unknown-linux-gnu; release: 1.100.1; LLVM version: 23.1.5" as NonEmptyStr,
+    run_dir: "/session-home/n7-runs/2026-12-04-native-seven-at-6d125d2ac37" as RunDirPath,
+    fields_derived: ["tested_tree=host-facts.tsv records it as the short sha 6d125d2ac37 (the run was launched with a short SHA=); the 40-hex is taken from the checked-out commit and agrees with that prefix" as NonEmptyStr, "base=merge-base(origin/main, tested_head) computed at record time" as NonEmptyStr, "tested_tree=the route's own tested_tree key (a commit sha, not a git tree object); git tree object d7535f2e8474d0f325f37abcb7fa2f3119bacc0d" as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
+    identities: [
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageResolved,
+      verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+      first_refusal: Present { value: LocatedRefusal {
+        source: "dag:std/content_hash.dag" as NonEmptyStr,
+        byte_range: "13566..13584" as NonEmptyStr,
+        reason: "resolve_reason_unbound_symbol" as NonEmptyStr,
+        anchor: "atom_identity_hash" as NonEmptyStr,
+        declarer: "v2.compiler.normalize" as NonEmptyStr,
+      } }
+    }
+    ],
+  }
+]

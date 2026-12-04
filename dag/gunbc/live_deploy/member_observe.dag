@@ -28,7 +28,7 @@ import gunbc.host.host_effect_realize { run_typed_argv_transport }
 import gunbc.typed_argv_exec {  TypedArgvExecOutcome, TypedArgvExecConverged, TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
 import gunbc.live_deploy.spec {
   DeploymentSpec, deployment_systemd_unit_path, deployment_plan_listen_port,
-  deployment_directory_demands,
+  deployment_directory_demands, deployment_directory_acl_grants_at,
 }
 import gunbc.live_deploy.candidate_identity { CandidateRelease }
 import gunbc.executor_privileged_operation { ExecutorPrivilegedOperation, ListDirectoryEntries, ReadDirectoryIdentity, executor_privileged_operation_elevated_command, executor_privileged_operation_elevated_argv }
@@ -42,6 +42,7 @@ import gunbc.owned_directory {
   OwnedDirectoryTarget, OwnedDirectoryReading, owned_directory_path, owned_directory_demand_at,
   owned_directory_observe, owned_directory_decide,
   ObserverRead, ObserverReadOut, ObserverReadFailed, ObserverNotSpawned, ObserverTransportRefused, ObserverExited,
+  DirectoryAclGrant, directory_acl_grant_readback_command, directory_acl_grant_readback_refusal,
 }
 import gunbc.live_deploy.emit { live_deploy_systemd_unit_for }
 import gunbc.auth.tracker_web_oauth_client {
@@ -73,7 +74,7 @@ import gunbc.live_deploy.member_identity {
   ObservedMember, MemberObserved, MemberAbsentOnHost, MemberUnobservable,
   MemberDecision, MemberRefused, DesiredExecutableUnreadable, DesiredExecutableAbsent, DesiredIdentityIsForAnotherMember,
   decide_member, release_member_roster, MemberDecision, ConvergedMember, ReleaseTarget,
-  DirectoryRoot, DirectoryRootIdentity, RootAt, DirectoryRootStanding, RootConverged, RootModeRepairable, MemberRefusedOnHost,
+  DirectoryRoot, DirectoryRootIdentity, RootAt, DirectoryRootStanding, RootConverged, RootModeRepairable, RootAccessRepairable, MemberRefusedOnHost,
   EffectDerivation, EffectsDerived, EffectsRefused, derive_member_plan, effect_labels, plan_mutation_count,
   // WORKER-ROOT-EQUIVALENT-3 members: the two new ConvergedMember variants and their identities.
   GitWorkerSubtree, GitWorkerSubtreeAt, SubtreeConverged, SubtreeNeedsRegroup,
@@ -90,7 +91,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   dashboard_instance_for_id, DashboardInstanceForId, DashboardInstanceIdUnknown,
   dashboard_git_worker_directory_children, dashboard_git_worker_subtree_path,
   dashboard_git_worker_subtree_confined_children, dashboard_git_worker_subtree_walk_depth,
-  dashboard_git_subtree_readback_is_granted,
+  dashboard_git_subtree_readback_is_granted, dashboard_git_worker_subtree_acl_grants, dashboard_git_worker_publication_reader,
   dashboard_git_worker_posture_readback_keys, DashboardGitConfigPosturePair,
   dashboard_git_shared_repository_posture_document, dashboard_git_shared_repository_posture_desired_document,
   dashboard_git_maintenance_service_unit_path, dashboard_git_maintenance_timer_unit_path,
@@ -827,10 +828,67 @@ fn observe_git_worker_subtree(arm: ObservationArm, instance: HostDashboardInstan
   match subtree_readback_leg(arm: arm, instance: instance, child: child) {
     SubtreeReadUnobservable { cause } => MemberUnobservable { member: member, cause: cause }
     SubtreeReadOut { receipt } =>
-      if dashboard_git_subtree_readback_is_granted(child: child, group: fleet_posix_worker_shared_group_name, receipt: receipt) {
-        MemberObserved { identity: GitWorkerSubtreeAt { path: path as NonEmptyStr, child: child, standing: SubtreeConverged } }
-      } else {
+      if !dashboard_git_subtree_readback_is_granted(child: child, group: fleet_posix_worker_shared_group_name, receipt: receipt) {
         MemberObserved { identity: GitWorkerSubtreeAt { path: path as NonEmptyStr, child: child, standing: SubtreeNeedsRegroup { observed: subtree_receipt_note(receipt: receipt) } } }
+      } else {
+        // THE SUBTREE'S ACCESS-CONTROL GRANTS ARE PART OF ITS GRANT: a top whose modes hold and whose declared
+        // named entry does not is not converged, and the regroup it is planned into sets and reads the entry back.
+        match subtree_acl_read(arm: arm, grants: dashboard_git_worker_subtree_acl_grants(instance: instance, child: child, reader: dashboard_git_worker_publication_reader(instance: instance))) {
+          SubtreeAclUnobservable { cause } => MemberUnobservable { member: member, cause: cause }
+          SubtreeAclMissing { note } =>
+            MemberObserved { identity: GitWorkerSubtreeAt { path: path as NonEmptyStr, child: child, standing: SubtreeNeedsRegroup { observed: note } } }
+          SubtreeAclHeld =>
+            MemberObserved { identity: GitWorkerSubtreeAt { path: path as NonEmptyStr, child: child, standing: SubtreeConverged } }
+        }
+      }
+  }
+}
+
+type SubtreeAclRead
+  = SubtreeAclHeld
+  | SubtreeAclMissing { note: String }
+  | SubtreeAclUnobservable { cause: String }
+
+// EVERY GRANT OF THE SUBTREE, READ BACK IN ORDER; the first that does not hold answers for the subtree. A
+// listing that does not show the grant is MISSING (the regroup sets it); a listing that could not be taken is
+// UNOBSERVABLE, never read as either.
+fn subtree_acl_read(arm: ObservationArm, grants: List<DirectoryAclGrant>) -> SubtreeAclRead {
+  match grants {
+    Empty => SubtreeAclHeld
+    Cons { head: g, tail: rest } =>
+      match subtree_acl_grant_read(arm: arm, grant: g) {
+        SubtreeAclHeld => subtree_acl_read(arm: arm, grants: rest)
+        SubtreeAclMissing { note } => SubtreeAclMissing { note: note }
+        SubtreeAclUnobservable { cause } => SubtreeAclUnobservable { cause: cause }
+      }
+  }
+}
+
+fn subtree_acl_grant_judged(grant: DirectoryAclGrant, exit_code: Int, stdout: String, stderr: String) -> SubtreeAclRead {
+  if exit_code != 0 {
+    SubtreeAclMissing { note: join(["getfacl exited ", to_string(value: exit_code), ": ", trim(s: stderr)], "") }
+  } else {
+    match directory_acl_grant_readback_refusal(g: grant, receipt: stdout) {
+      Present { value: why } => SubtreeAclMissing { note: why as String }
+      Absent => SubtreeAclHeld
+    }
+  }
+}
+
+fn subtree_acl_grant_read(arm: ObservationArm, grant: DirectoryAclGrant) -> SubtreeAclRead {
+  let command = directory_acl_grant_readback_command(g: grant)
+  match arm {
+    OnTheHostItself =>
+      match run_shell_command_observe_outcome(command: command, transport: LocalExec) {
+        ProcessNotSpawned { program: _, cause } => SubtreeAclUnobservable { cause: cause as String }
+        ProcessRan { observation: o } => subtree_acl_grant_judged(grant: grant, exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr)
+      }
+    OverTransport { transport: transport, listing: _ } =>
+      match run_typed_argv_transport(argv: argv_words(command: command), transport: transport) {
+        TypedArgvExecRefused { reason } => SubtreeAclUnobservable { cause: reason }
+        TypedArgvExecConverged { result: r } => subtree_acl_grant_judged(grant: grant, exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr)
+        TypedArgvExecOverran { deadline: d } =>
+          SubtreeAclUnobservable { cause: typed_argv_exec_overran_reason(leg_hint: "member observe subtree acl read", deadline: d) }
       }
   }
 }
@@ -1100,10 +1158,31 @@ fn observe_owned_directory(arm: ObservationArm, spec: DeploymentSpec, path: NonE
       match observation {
         EnsureInaccessible { reason } => MemberUnobservable { member: member, cause: reason }
         EnsureAbsent { reason: _ } => owned_directory_member_of_decision(member: member, path: path, target: target, observation: observation)
-        EnsureObserved { evidence: _ } => owned_directory_member_of_decision(member: member, path: path, target: target, observation: observation)
+        EnsureObserved { evidence: _ } =>
+          owned_directory_access_of(arm: arm, spec: spec, path: path, observed: owned_directory_member_of_decision(member: member, path: path, target: target, observation: observation))
       }
     }
   }
+}
+
+// A CONVERGED DIRECTORY IS CONVERGED ONLY WITH ITS NAMED GRANTS: each declared grant at the path is read back by
+// numeric ID, and a missing one makes the directory repairable rather than converged; a listing that could not
+// be taken leaves it unobservable. Any other standing is returned as it was -- its repair runs the grants too.
+fn owned_directory_access_of(arm: ObservationArm, spec: DeploymentSpec, path: NonEmptyStr, observed: ObservedMember) -> ObservedMember {
+  match observed {
+    MemberObserved { identity: RootAt { root: DirectoryRootIdentity { path: _, standing: RootConverged } } } =>
+      match subtree_acl_read(arm: arm, grants: deployment_directory_acl_grants_at(spec: spec, path: path as String)) {
+        SubtreeAclHeld => observed
+        SubtreeAclUnobservable { cause } => MemberUnobservable { member: DirectoryRoot { path: path }, cause: cause }
+        SubtreeAclMissing { note } =>
+          MemberObserved { identity: RootAt { root: DirectoryRootIdentity { path: path, standing: RootAccessRepairable { observed: nonempty_note(text: note) } } } }
+      }
+    _ => observed
+  }
+}
+
+fn nonempty_note(text: String) -> NonEmptyStr {
+  if trim(s: text) == "" { "grant not shown" as NonEmptyStr } else { text as NonEmptyStr }
 }
 
 fn owned_directory_member_of_decision(

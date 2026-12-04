@@ -4,9 +4,8 @@ import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import std.algebra { trim }
 import extdeps.rust.rustup { rustup_toolchain_file_channel, RustupChannelReading, RustupChannelNamed, RustupChannelAbsent, RustupChannelUnsupportedForm }
 import std.measure { Kibibyte, kibibyte_count }
-import std.content_hash { Fnv1a64Structural }
+import std.content_hash { Fnv1a64Structural, Sha256Digest, sha256_digest_wire_form }
 import extdeps.systemd.systemd_run { SystemdRunOptionWordsRefusedCause, systemd_run_option_words_refused_cause_detail }
-import product.fabric.work { SourceManifestRef }
 import std.decl_ref { decl_ref }
 import extdeps.git.object_store { GitObjectId, git_object_id_wire_hex, git_null_sha1_object_id }
 import gunbc.fabric.fabric_source_snapshot { SourceComposition, DeclaredRootsComposition }
@@ -33,9 +32,11 @@ import extdeps.languages.json.parse {
 // toolchain) is what lets two callers share one build and lets a host cap how many cold builds it
 // carries; the identity is content, so a branch name or a working directory can never be a subject.
 
-// A SUBJECT IS AN EXACT SOURCE CONTENT MANIFEST (product.fabric.work SourceManifestRef), never a
-// commit, branch, path or git tree oid. A clean git tree and a dirty worker worktree are two ADAPTERS
-// that capture the same manifest from a directory (gunbc.fabric.fabric_source_snapshot), so equal
+// A SUBJECT IS THE SHA-256 OF AN EXACT SOURCE CONTENT MANIFEST, never a commit, branch, path or git
+// tree oid. It is a typed digest, not text, so the materialization store's digest rule applies to it
+// (std.materialization_provider identity_component_persistent_standing). A clean git tree and a dirty
+// worker worktree are two ADAPTERS that capture the same manifest from a directory
+// (gunbc.compute.work_provider_local compute_source_digest), so equal
 // bytes under equal declared roots are the same work however they were held. WHERE the bytes came
 // from is provenance: kept beside the identity for the outcome document and the belt's readers, and
 // never read by the key (compute_work_subject_component reads `manifest` only).
@@ -44,7 +45,7 @@ type SourceProvenance
   | WorktreeProvenance { path: String }
 
 type WorkSubject {
-  manifest: SourceManifestRef
+  manifest: Sha256Digest
   provenance: SourceProvenance
 }
 
@@ -331,10 +332,15 @@ fn work_declared_outputs(op: WorkOperation) -> List<DeclaredOutput> {
 //   rustc_verbose     -- `rustc -vV` whole: release, commit hash, LLVM version and host triple
 //   target_triple     -- the `host:` line of that output, the platform every built binary targets
 //   cargo_version     -- `cargo --version` of the cargo the build actually runs
-//   cache_release     -- the sccache release that wraps rustc
-//   provider_revision -- the git tree of the compute provider's own source (dag/gunbc/compute) in the
-//                        repository the provider runs from, which decides how an operation becomes a
-//                        command without changing the subject tree
+//   cache             -- the compiler cache that wraps rustc: the sccache release a provider observed, or
+//                        the explicit statement that no compiler cache wraps it (WorkCompilerCache)
+//   provider_revision -- the git tree of the compute provider's own source in the repository the
+//                        provider runs from, which decides how an operation becomes a command without
+//                        changing the subject tree: dag/gunbc/compute on a shared host, the whole
+//                        service tree on the restricted compile route (gunbc.compute.restricted_compile_serve)
+//   environment       -- the restricted compile route's build environment digest (unit files, bundle
+//                        manifest, service program, package versions, kernel and running systemd), and
+//                        absent on every other route, so adding it moved no other host's key
 //
 // THE PROVENANCE WALL. sole_constructor and admit_callers are enforced on the native route
 // (v2.compiler.infer infer_sole_constructor_diags and infer_caller_admission_diags) and on the
@@ -344,9 +350,18 @@ type WorkToolchainIdentity sole_constructor {
   rustc_verbose: NonEmptyStr
   target_triple: NonEmptyStr
   cargo_version: NonEmptyStr
-  cache_release: NonEmptyStr
+  cache: WorkCompilerCache
   provider_revision: GitObjectId
+  environment: Sha256Digest?
 }
+
+// THE COMPILER CACHE IS A FACT WITH TWO ARMS, NEVER A MADE-UP VERSION. A route that runs rustc with no
+// cache wrapper says so as its own arm, and the key encodes the two arms under two different declared
+// input refs (std.materialization_provider compute_work_judgment_contract), so no sccache version text can
+// ever spell "no cache" and a no-cache result never attaches to a cached request.
+type WorkCompilerCache
+  = CompilerCacheRelease { version: NonEmptyStr }
+  | NoCompilerCache
 
 fn work_toolchain_observed(
   rustc_verbose: NonEmptyStr,
@@ -356,6 +371,7 @@ fn work_toolchain_observed(
   provider_revision: GitObjectId,
 ) -> WorkToolchainIdentity
   admit_callers: [
+    decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "w_restricted_key_names_environment_at"),
     decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_toolchain_decide"),
     decl_ref(module_path: "test.claim.compute.work_request_witness", decl_name: "tc"),
     decl_ref(module_path: "test.claim.compute.attempt_lifecycle_wet_witness", decl_name: "fixture_toolchain"),
@@ -364,8 +380,32 @@ fn work_toolchain_observed(
     rustc_verbose: rustc_verbose,
     target_triple: target_triple,
     cargo_version: cargo_version,
-    cache_release: cache_release,
+    cache: CompilerCacheRelease { version: cache_release },
     provider_revision: provider_revision,
+    environment: none,
+  }
+
+// THE RESTRICTED COMPILE ROUTE'S MINT: no compiler cache, the whole service tree as the provider revision,
+// and the build environment digest read before the build. Its production caller is the route's own
+// toolchain decision; the witness mints a fixture through the same function.
+fn work_toolchain_observed_restricted(
+  rustc_verbose: NonEmptyStr,
+  target_triple: NonEmptyStr,
+  cargo_version: NonEmptyStr,
+  service_tree: GitObjectId,
+  environment: Sha256Digest,
+) -> WorkToolchainIdentity
+  admit_callers: [
+    decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_toolchain_decide"),
+    decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "w_restricted_toolchain"),
+  ]
+  = WorkToolchainIdentity {
+    rustc_verbose: rustc_verbose,
+    target_triple: target_triple,
+    cargo_version: cargo_version,
+    cache: NoCompilerCache,
+    provider_revision: service_tree,
+    environment: Present { value: environment },
   }
 
 // The host triple a `rustc -vV` reports, read from its one `host: ` line; absent is a refusal.
@@ -492,6 +532,10 @@ type WorkInfrastructureRefusal
   // the kvm device or failed, or the guest wrote no result. It is the realization's failure, never the work's, so it
   // is not WorkFailed; `readback` is the VM's own word (gunbc.compute.vm vm_readback_word, or `not-staged`).
   | DedicatedKernelRefused { readback: String, detail: String }
+  // THIS HOST SERVES ONLY THE RESTRICTED COMPILE ROUTE. Its general provider is closed: the build runs only through
+  // the root-owned unit (gunbc.compute.restricted_compile_serve), so a direct caller of the provider on such a host
+  // is refused before any checkout, lease, seat or store is touched.
+  | ProviderClosedOnRestrictedHost { host: String }
 
 fn work_outcome_identity(o: WorkOutcome) -> String {
   match o {
@@ -583,6 +627,8 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
       join(["the request's isolation profile lists ", guarantee, " more than once; a profile is a set of guarantees, so it is refused rather than read as the profile that lists it once"], "")
     DedicatedKernelRefused { readback, detail } =>
       join(["the dedicated kernel did not run the work (", readback, "): ", detail], "")
+    ProviderClosedOnRestrictedHost { host } =>
+      join(["host ", host, " serves only the restricted compile route; its general compute provider is closed, so nothing was checked out, leased or started"], "")
     UnitMemoryGrantExceeded { class, granted, peak_upper, grant_was_ceiling } =>
       join(["the unit was OOM-killed at its memory grant: class ", class, " was granted ", to_string(value: kibibyte_count(k: granted)),
         " KiB and its manager reported a peak of ", match peak_upper { Present { value: k } => join(["at most ", to_string(value: kibibyte_count(k: k)), " KiB"], "")  Absent => "NOTHING (no Memory peak line was reported)" },
@@ -603,7 +649,7 @@ fn work_outcome_json(o: WorkOutcome, subject: WorkSubject, op: WorkOperation) ->
     GitTreeProvenance { tree } => [json_kv(key: "subject_tree", value: json_string(s: git_object_id_wire_hex(oid: tree) as String))]
     WorktreeProvenance { path } => [json_kv(key: "subject_worktree", value: json_string(s: path))]
   }
-  work_outcome_json_with(o: o, subject_members: concat([json_kv(key: "subject_manifest", value: json_string(s: subject.manifest as String))], provenance), op: op)
+  work_outcome_json_with(o: o, subject_members: concat([json_kv(key: "subject_manifest", value: json_string(s: sha256_digest_wire_form(digest: subject.manifest) as String))], provenance), op: op)
 }
 
 // A REFUSAL BEFORE ANY SUBJECT EXISTS has a document with no subject members: absence is stated by

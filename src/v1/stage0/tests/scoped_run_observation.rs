@@ -23,8 +23,6 @@ fn primary_fixture() -> (PathBuf, PathBuf) {
         &entry,
         "module test.fixtures.scoped_run_observation\n\
          fn claim_true() -> Bool { true }\n\
-         fn claim_false() -> Bool { false }\n\
-         fn claim_non_bool() -> String { \"not a claim verdict\" }\n\
          type ProcessExit = ExitSuccess | ExitFailure { code: Int, reason: String }\n\
          fn exit_failure() -> ProcessExit { ExitFailure { code: 7, reason: \"legacy failure reason\" } }\n",
     )
@@ -32,50 +30,62 @@ fn primary_fixture() -> (PathBuf, PathBuf) {
     (root, entry)
 }
 
-fn run_unscoped(function: &str) -> Output {
-    let (root, _) = primary_fixture();
+fn run_function(root: &Path, entry: Option<&Path>, function: &str) -> Output {
     let relative_root = root
         .strip_prefix(repo_root())
-        .expect("fixture is under repo root")
-        .to_string_lossy()
-        .into_owned();
-    let args = vec![
-        "run".to_string(),
-        "--source-root".to_string(),
-        relative_root,
-        "--function".to_string(),
-        function.to_string(),
-    ];
-    let output = Command::new(env!("CARGO_BIN_EXE_gunbc"))
+        .expect("fixture is under repo root");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_gunbc"));
+    command
         .current_dir(repo_root())
-        .args(args)
+        .args(["run", "--source-root"])
+        .arg(relative_root);
+    if let Some(path) = entry {
+        command.arg("--entry").arg(path);
+    }
+    command
+        .args(["--function", function])
         .output()
-        .expect("run unscoped gunbc control");
-    let _ = std::fs::remove_dir_all(root);
-    output
+        .expect("run gunbc")
 }
 
 #[test]
-fn unscoped_diagnostics_remain_byte_stable() {
-    let exit_failure = run_unscoped("exit_failure");
-    assert!(!exit_failure.status.success(), "{exit_failure:?}");
+fn a_function_without_an_entry_reports_the_missing_entry() {
+    let (root, _) = primary_fixture();
+    let output = run_function(&root, None, "exit_failure");
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("--entry <file.dag> is required"),
+        "{output:?}"
+    );
+}
+
+#[test]
+fn an_entry_run_reports_the_function_exit_or_its_located_failure() {
+    let (root, entry) = primary_fixture();
+    let exit_failure = run_function(&root, Some(&entry), "exit_failure");
+    let wrong_return = run_function(&root, Some(&entry), "claim_true");
+    let runtime_error = run_function(&root, Some(&entry), "missing_function");
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(exit_failure.status.code(), Some(7), "{exit_failure:?}");
     assert!(
         String::from_utf8_lossy(&exit_failure.stderr).contains("legacy failure reason\n"),
         "{exit_failure:?}"
     );
 
-    let wrong_return = run_unscoped("claim_true");
     assert_eq!(wrong_return.status.code(), Some(2));
     assert!(
         String::from_utf8_lossy(&wrong_return.stderr)
-            .contains("not `ProcessExit`. Functions invoked via `dag run`"),
+            .contains("function `claim_true` returned `true`, not `ProcessExit`"),
         "{wrong_return:?}"
     );
 
-    let runtime_error = run_unscoped("missing_function");
     assert_eq!(runtime_error.status.code(), Some(1));
+    let diagnostic = String::from_utf8_lossy(&runtime_error.stderr);
     assert!(
-        String::from_utf8_lossy(&runtime_error.stderr).contains("runtime error:"),
+        diagnostic.contains(entry.to_string_lossy().as_ref())
+            && diagnostic
+                .contains("no function `missing_function` is declared in the loaded closure"),
         "{runtime_error:?}"
     );
 }

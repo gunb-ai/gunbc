@@ -625,3 +625,19 @@ fn find_subtree_mode_readback_command(target: String, pruned: List<String>, dept
     ),
   )
 }
+
+// GNU xargs (findutils), RUNNING A COMMAND ONCE PER NUL-TERMINATED ITEM OF A FILE: -0 reads NUL-terminated
+// items, -a reads them from the named file rather than stdin (so stdin stays the caller's), and -n 1 runs
+// the command once per item with the item appended as its last argument. The arguments only; the program
+// path is the caller's.
+fn xargs_each_nul_item_appended_arguments(items_file: String, command: List<String>) -> List<String> {
+  concat(["-0", "-a", items_file, "-n", "1"], command)
+}
+
+// The same, with each item substituted where `{}` stands in the command (-I {}) rather than appended:
+// xargs replaces every `{}` in the command with the item, one run per item.
+data xargs_replace_token: String = "{}"
+
+fn xargs_each_nul_item_replaced_arguments(items_file: String, command: List<String>) -> List<String> {
+  concat(["-0", "-a", items_file, "-I", xargs_replace_token], command)
+}

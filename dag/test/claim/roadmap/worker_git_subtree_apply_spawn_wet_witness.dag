@@ -29,7 +29,8 @@ module test.claim.roadmap.worker_git_subtree_apply_spawn_wet_witness
 
 import std.types { Bool, Int, List, NonEmptyStr, String, FilePath, CommitSha }
 import std.algebra { trim, string_contains, is_empty }
-import std.optional { Present }
+import std.optional { Optional, Present }
+import extdeps.access.posix { PosixUser, LoginShellUnobserved }
 import extdeps.crypto.hash { sha256_digest }
 import std.content_hash { content_hash_atom }
 import gunbc.live_deploy.member_identity {
@@ -241,6 +242,14 @@ fn wet_principal() -> WitnessSuppliedPrincipal {
     Present { value: principal } => principal
     Absent => wet_unnameable_principal()
   }
+}
+
+// THE READER OF THE STORE TOPS' GRANTS, supplied the way the group is: the account the witness runs under, which
+// this host can resolve, where production binds the declared publication principal. The migration sets the grant
+// by this name and its readback finds it by this uid, both by real execution.
+fn wet_reader() -> Optional<PosixUser> {
+  let p = wet_principal()
+  Present { value: PosixUser { name: p.user, uid: p.uid, gid: p.gid, shell: LoginShellUnobserved } }
 }
 
 fn wet_unnameable_principal() -> WitnessSuppliedPrincipal {
@@ -619,6 +628,7 @@ test fn the_apply_migration_step_grants_a_tree_and_refuses_one_it_has_not() -> B
       op: DashboardMigrateGitWorkerSubtree {
         repo: repo as FilePath,
         group: group as NonEmptyStr,
+        reader: wet_reader(),
       },
       temp_bundle: join([root, "/bundle.zip"], "") as FilePath,
       temp_verify_repo: join([root, "/verify"], "") as FilePath,
@@ -633,6 +643,7 @@ test fn the_apply_migration_step_grants_a_tree_and_refuses_one_it_has_not() -> B
         instance: instance,
         child: dashboard_git_worker_objects_child,
         group: group as NonEmptyStr,
+        reader: wet_reader(),
       )
       && string_contains(
         s: wet_receipt(
@@ -647,6 +658,7 @@ test fn the_apply_migration_step_grants_a_tree_and_refuses_one_it_has_not() -> B
       op: DashboardMigrateGitWorkerSubtree {
         repo: repo as FilePath,
         group: group as NonEmptyStr,
+        reader: wet_reader(),
       },
       temp_bundle: join([root, "/bundle.zip"], "") as FilePath,
       temp_verify_repo: join([root, "/verify"], "") as FilePath,
@@ -747,6 +759,7 @@ test fn the_grant_reaches_the_file_git_appends_to_and_stops_at_the_files_git_onl
       op: DashboardMigrateGitWorkerSubtree {
         repo: repo as FilePath,
         group: group as NonEmptyStr,
+        reader: wet_reader(),
       },
       temp_bundle: join([root, "/bundle.zip"], "") as FilePath,
       temp_verify_repo: join([root, "/verify"], "") as FilePath,
@@ -866,6 +879,7 @@ test fn the_migration_step_leaves_the_confined_interior_exactly_as_it_found_it()
       op: DashboardMigrateGitWorkerSubtree {
         repo: repo as FilePath,
         group: group as NonEmptyStr,
+        reader: wet_reader(),
       },
       temp_bundle: join([root, "/bundle.zip"], "") as FilePath,
       temp_verify_repo: join([root, "/verify"], "") as FilePath,
@@ -1068,6 +1082,7 @@ test fn a_linked_worktree_commit_writes_the_derived_write_set_and_nothing_confin
       op: DashboardMigrateGitWorkerSubtree {
         repo: repo as FilePath,
         group: group as NonEmptyStr,
+        reader: wet_reader(),
       },
       temp_bundle: join([root, "/bundle.zip"], "") as FilePath,
       temp_verify_repo: join([root, "/verify"], "") as FilePath,
@@ -1174,10 +1189,10 @@ test fn the_grant_is_what_changes_the_tree_and_the_tree_can_carry_a_commit() -> 
     // THE UNGRANTED STATE, AS THE MODEL SEES IT: not "the commit failed" (a single principal cannot decide
     // that, see above) but "the model refuses this tree", subtree by subtree, and says why.
     let refused_objects = !dashboard_git_worker_subtree_is_granted(
-      instance: instance, child: dashboard_git_worker_objects_child, group: group as NonEmptyStr,
+      instance: instance, child: dashboard_git_worker_objects_child, group: group as NonEmptyStr, reader: wet_reader(),
     )
     let refused_logs = !dashboard_git_worker_subtree_is_granted(
-      instance: instance, child: dashboard_git_worker_logs_child, group: group as NonEmptyStr,
+      instance: instance, child: dashboard_git_worker_logs_child, group: group as NonEmptyStr, reader: wet_reader(),
     )
     // NO `dashboard_apply_provision_op` REFUSAL IS ASSERTED HERE, and that is deliberate rather than an
     // omission: this step grants and THEN reads back, and every action in the walk only ADDS bits, so no
@@ -1232,6 +1247,7 @@ test fn the_grant_is_what_changes_the_tree_and_the_tree_can_carry_a_commit() -> 
       op: DashboardMigrateGitWorkerSubtree {
         repo: repo as FilePath,
         group: group as NonEmptyStr,
+        reader: wet_reader(),
       },
       temp_bundle: join([root, "/bundle.zip"], "") as FilePath,
       temp_verify_repo: join([root, "/verify"], "") as FilePath,

@@ -270,7 +270,12 @@ fn first_space_token(text: String) -> String {
 // SSH refusal leaves the leg unread (ObservationRefused -> a ServingUnknown), never a guessed value.
 // These argv carry no '%', so they ride the plain typed_ssh route like the other read legs.
 fn serving_leg_first_token(item: String, target: SshTarget, context: FleetSshExecutionContext, argv: List<String>) -> ObservationAttempt<String, ServingLegFailure> {
-  match serving_leg_read(item: item, target: target, context: context, argv: argv) {
+  serving_first_token_reading(item: item, read: serving_leg_read(item: item, target: target, context: context, argv: argv))
+}
+
+// The word reading itself, over whatever ran the leg.
+fn serving_first_token_reading(item: String, read: ObservationAttempt<String, ServingLegFailure>) -> ObservationAttempt<String, ServingLegFailure> {
+  match read {
     ObservationEstablished { observed: out } => match first_space_token(text: out) == "" {
       true => ObservationRefused { cause: ServingLegFailure { item: item, cause: "no token on stdout" } }
       false => ObservationEstablished { observed: first_space_token(text: out) }
@@ -920,8 +925,24 @@ fn converge_toolchain_guest_install(target: SshTarget, context: FleetSshExecutio
 }
 
 // THE INSTALL RECEIPT, written last: the image is in place and verified before its receipt names it, so a receipt is
-// never provenance for bytes that did not land. Read back by the reader the observe uses.
+// never provenance for bytes that did not land.
 data converge_toolchain_guest_receipt_staging_local: String = "target/gunbc-toolchain-guest-receipt.upload"
+
+// ITS READBACK IS BYTE-EXACT, by converge_bytes_readback_step: the receipt ends in a newline and captured stdout is
+// trimmed (gunbc.recurring_failure_mode captured_stream_text_trimmed_without_a_declared_trim), so the text `cat`
+// returns never equals the text written. The command and the comparison are both here, and the caller supplies
+// only what runs the command -- the ssh read leg in the converge -- so a claim runs this same readback over local
+// files. The receipt is world-readable, so the digest needs no elevation.
+fn converge_toolchain_guest_receipt_readback_command(installed: String) -> ArgvCommand {
+  sha256sum_file_command(path: installed)
+}
+
+fn converge_toolchain_guest_receipt_readback(staged_local: String, installed: String, run: fn(ArgvCommand) -> ObservationAttempt<String, ServingLegFailure>) -> ConvergeStep {
+  converge_bytes_readback_step(
+    what: "toolchain guest receipt",
+    staged_sha256: serving_local_first_token(cmd: sha256sum_file_command(path: staged_local)),
+    read: serving_first_token_reading(item: "toolchain_guest.receipt.sha256", read: run(converge_toolchain_guest_receipt_readback_command(installed: installed))))
+}
 
 fn converge_install_toolchain_guest_receipt(target: SshTarget, context: FleetSshExecutionContext, recipe: String, sha256: String, installed_at: EpochSecs, mode: FileMode) -> ConvergeStep {
   let content = toolchain_guest_receipt_text(recipe: recipe, sha256: sha256, installed_at: Present { value: installed_at })
@@ -938,10 +959,7 @@ fn converge_install_toolchain_guest_receipt(target: SshTarget, context: FleetSsh
           StepFailed { cause: c } => StepFailed { cause: c }
           StepDone => match converge_sudo(kind: ProvisioningLeg, target: target, context: context, argv: sudo_elevate_argv(command: coreutils_install_file_owned_argv(mode: file_mode_octal(mode: mode) as NonEmptyStr, owner: vm_root_owner(), group: vm_root_owner(), source: remote_staging, dest: path))) {
             StepFailed { cause: c } => StepFailed { cause: concat("toolchain guest receipt install: ", c) }
-            StepDone => match serving_leg_read(item: "toolchain_guest.receipt", target: target, context: context, argv: argv_words(command: cat_command(path: path))) {
-              ObservationRefused { cause: c } => StepFailed { cause: concat("the installed receipt could not be read back: ", c.cause) }
-              ObservationEstablished { observed: t } => if t == content { StepDone } else { StepFailed { cause: "the installed receipt read back different from the receipt written" } }
-            }
+            StepDone => converge_toolchain_guest_receipt_readback(staged_local: converge_toolchain_guest_receipt_staging_local, installed: path, run: command => serving_leg_read(item: "toolchain_guest.receipt.sha256", target: target, context: context, argv: argv_words(command: command)))
           }
         }
         let cleanup = converge_exec_step(outcome: typed_argv_exec_over_fleet_ssh_posix(kind: ProvisioningLeg, target: target, context: context, argv: argv_words(command: rm_recursive_force_command(path: stage))))

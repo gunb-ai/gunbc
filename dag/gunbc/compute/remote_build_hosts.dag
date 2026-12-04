@@ -1,6 +1,12 @@
 module gunbc.compute.remote_build_hosts
 
-import std.types { Bool, List }
+import std.types { Bool, List, NonEmptyStr, String }
+import extdeps.access.posix { PosixUser }
+import gunbc.fleet.fleet_posix_accounts {
+  FleetPosixGroup,
+  fleet_posix_remote_build_user, fleet_posix_remote_build_supplementary_groups, fleet_posix_remote_build_home,
+  fleet_posix_restricted_compile_user, fleet_posix_restricted_compile_supplementary_groups, fleet_posix_restricted_compile_home,
+}
 import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7, operator_host_srv14 }
 
@@ -172,4 +178,51 @@ fn remote_build_host_is_serving_candidate(host: HostIdentity) -> Bool {
 
 fn remote_build_host_is_serving(host: HostIdentity) -> Bool {
   remote_build_serving_hosts() |> any(h => h as String == host as String)
+}
+
+// ── THE RESTRICTED COMPILE ROUTE'S HOSTS ─────────────────────────────────────────────────────────────
+//
+// A HOST ON THIS ROW SERVES ONE THING: a bundle-delivered, shared-OS compile of one checked entry, built and
+// run inside the fixed socket-activated unit (gunbc.compute.restricted_compile_units) under the start rule
+// gunbc.design_ruling restricted_compile_start_rule_operator_approved_2026_12_01. Every other request it
+// answers ServeRequestRefused (gunbc.compute.remote_build_wire remote_build_restricted_request_shape), its
+// probe reports no retained snapshots, and the shared provider refuses to run on it
+// (gunbc.compute.work_provider_local compute_provide). It stays on remote_build_serving_hosts, which is
+// what admits its capacity home and its roster candidate: this row narrows what the host serves, it does
+// not add a second roster.
+//
+// THE ROW IS THE CUTOVER. Before the approved cutover this list is empty; the change that adds a host is
+// the step the cutover performs, so nothing on main turns the route on for a host by itself.
+fn remote_build_restricted_compile_hosts() -> List<HostIdentity> {
+  []
+}
+
+// THE HOST THE ROUTE IS FOR, named once so the cutover change is one edit: the row above gains it.
+fn remote_build_restricted_compile_intended_host() -> HostIdentity {
+  operator_host_srv14
+}
+
+fn remote_build_host_is_restricted_compile(host: HostIdentity) -> Bool {
+  remote_build_restricted_compile_hosts() |> any(h => h as String == host as String)
+}
+
+// WHICH ACCOUNT SERVES A HOST, AND WHICH GROUPS IT HOLDS -- ONE ANSWER for the principal check, the
+// client's login and the serving instance. A restricted compile host is served by the restricted compile
+// account; every other serving host by the remote-build account, unchanged.
+type RemoteBuildServingAccount {
+  user: PosixUser
+  home: String
+  groups: List<FleetPosixGroup>
+}
+
+fn remote_build_serving_account(host: HostIdentity) -> RemoteBuildServingAccount {
+  if remote_build_host_is_restricted_compile(host: host) {
+    RemoteBuildServingAccount { user: fleet_posix_restricted_compile_user, home: fleet_posix_restricted_compile_home(), groups: fleet_posix_restricted_compile_supplementary_groups }
+  } else {
+    RemoteBuildServingAccount { user: fleet_posix_remote_build_user, home: fleet_posix_remote_build_home(), groups: fleet_posix_remote_build_supplementary_groups }
+  }
+}
+
+fn remote_build_serving_login(host: HostIdentity) -> NonEmptyStr {
+  remote_build_serving_account(host: host).user.name
 }

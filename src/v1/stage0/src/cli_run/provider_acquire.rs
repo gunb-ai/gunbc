@@ -13,7 +13,7 @@
 //!
 //! Seed-growth receipt: `gunbc.generated_provider_acquire_seed_growth`.
 
-use super::entry_resolve::ResolveFailure;
+use super::entry_resolve::{ParsedFileReferences, ResolveFailure};
 use crate::std_generated_provider::{
     group_provider_demands, stalled_acquisition_step, GeneratedProviderDemand,
     ProviderAcquisitionStep, ProviderModuleFact, ProviderPoolObservation,
@@ -127,16 +127,72 @@ fn step_outcome(step: Rc<ProviderAcquisitionStep>) -> ClosureProviderStep {
 }
 
 /// The parse of one snapshot, in the symbol and occurrence namespace of this batch.
-struct ParsedSource {
+pub(super) struct ParsedSource {
     source: Rc<SourceFile>,
     result: Rc<compile::ParseResult>,
     module: Option<Rc<compile::ModuleOccurrenceInput>>,
-    lines: Rc<NewlineIndex>,
+    pub(super) lines: Rc<NewlineIndex>,
+    references: std::cell::RefCell<Option<ReferenceReading>>,
 }
 
+/// A dotted head can change from a value to a module path when a provider enters the closure.
+/// Only module names actually consulted by the structural walk can change its result.
+struct ReferenceReading {
+    module: String,
+    names: std::collections::HashMap<String, bool>,
+    result: Result<Rc<ParsedFileReferences>, String>,
+}
+
+impl ParsedSource {
+    pub(super) fn tree(&self) -> Result<Rc<crate::v1_std_core::Node>, String> {
+        super::entry_resolve::located_module(&self.result, &self.lines)
+    }
+
+    pub(super) fn references(
+        &self,
+        module: &str,
+        names: &std::collections::HashSet<String>,
+    ) -> Result<Rc<ParsedFileReferences>, String> {
+        let mut cached = self.references.borrow_mut();
+        if let Some(row) = cached.as_ref() {
+            if row.module == module
+                && row
+                    .names
+                    .iter()
+                    .all(|(name, held)| names.contains(name) == *held)
+            {
+                return row.result.clone();
+            }
+        }
+        let mut observed = std::collections::HashMap::new();
+        let result = super::entry_resolve::parsed_file_references_in_tree(
+            module,
+            &mut |name| {
+                if let Some(held) = observed.get(name) {
+                    return *held;
+                }
+                let held = names.contains(name);
+                observed.insert(name.to_owned(), held);
+                held
+            },
+            &self.tree()?,
+            &self.lines,
+        )
+        .map(Rc::new);
+        *cached = Some(ReferenceReading {
+            module: module.to_owned(),
+            names: observed,
+            result: result.clone(),
+        });
+        result
+    }
+}
+
+pub(super) type ParsedSources = std::collections::HashMap<String, Rc<ParsedSource>>;
+
 pub(super) struct BatchFrontend {
-    files: std::collections::HashMap<String, ParsedSource>,
-    symbols: Rc<crate::v1_std_core::InternTable>,
+    files: ParsedSources,
+    pub(super) symbols: Rc<crate::v1_std_core::InternTable>,
     occurrences: compile::OccurrenceIdAllocator,
 }
 
@@ -151,53 +207,38 @@ impl Default for BatchFrontend {
 }
 
 impl BatchFrontend {
+    pub(super) fn parse(&mut self, source: &Rc<SourceFile>) -> Rc<ParsedSource> {
+        if let Some(row) = self.files.get(&source.path) {
+            if Rc::ptr_eq(source, &row.source) || source.content == row.source.content {
+                return row.clone();
+            }
+        }
+        let parsed = compile::parse_frontend_files(
+            Rc::new(im::vector![source.clone()]),
+            self.symbols.clone(),
+            self.occurrences.clone(),
+        );
+        self.symbols = parsed.intern_table.clone();
+        self.occurrences = parsed.occurrence_allocator.clone();
+        let row = Rc::new(ParsedSource {
+            source: source.clone(),
+            result: parsed.parse_results[0].clone(),
+            module: parsed.module_inputs.front().cloned(),
+            lines: parsed.newline_indices[0].clone(),
+            references: Default::default(),
+        });
+        self.files.insert(source.path.clone(), row.clone());
+        row
+    }
+
     pub(super) fn compile(
         &mut self,
         sources: &[Rc<SourceFile>],
         options: Rc<CompilePipelineOptions>,
     ) -> Rc<ResolvedPipelineResult> {
         crate::v1_rt::trace_mark("compile.frontend.begin".to_string());
-        let fresh: Vec<_> = sources
-            .iter()
-            .filter(|source| {
-                self.files
-                    .get(&source.path)
-                    .is_none_or(|row| row.source.content != source.content)
-            })
-            .cloned()
-            .collect();
-        if !fresh.is_empty() {
-            let parsed = compile::parse_frontend_files(
-                Rc::new(fresh.iter().cloned().collect()),
-                self.symbols.clone(),
-                self.occurrences.clone(),
-            );
-            self.symbols = parsed.intern_table.clone();
-            self.occurrences = parsed.occurrence_allocator.clone();
-            // The parser emits one result and newline index per file and one occurrence input
-            // per result with a module. A refused parse keeps its diagnostic and location.
-            let mut modules = parsed.module_inputs.iter();
-            for ((source, result), lines) in fresh
-                .into_iter()
-                .zip(parsed.parse_results.iter())
-                .zip(parsed.newline_indices.iter())
-            {
-                let module = result.module.as_ref().map(|_| {
-                    modules
-                        .next()
-                        .expect("parsed module occurrence input")
-                        .clone()
-                });
-                self.files.insert(
-                    source.path.clone(),
-                    ParsedSource {
-                        source,
-                        result: result.clone(),
-                        module,
-                        lines: lines.clone(),
-                    },
-                );
-            }
+        for source in sources {
+            self.parse(source);
         }
         let rows = sources.iter().map(|s| &self.files[&s.path]);
         let parsed = compile::FrontendAccum {
@@ -430,7 +471,7 @@ pub(crate) fn unreadable(
 /// answers from. The inhabitance claim that a real producer emits this shape lands with the
 /// host-text crossing that produces it (PR 2).
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::std_decl_ref::{DeclField, DeclarationRef};
     use crate::std_generated_provider::{GeneratedProviderCause, GeneratedProviderSite};
@@ -480,7 +521,35 @@ mod tests {
             .any(|d| crate::v1_std_core::is_error_diagnostic(d.diagnostic.clone())));
     }
 
-    fn supplied(module_path: &str, decl_name: &str) -> ProviderDemands {
+    #[test]
+    fn a_snapshot_reclassifies_only_when_a_consulted_module_name_changes() {
+        let source = Rc::new(SourceFile {
+            path: "probe.dag".into(),
+            content: "module probe\nfn pick() -> Int { late.value }\n".into(),
+        });
+        let parsed = BatchFrontend::default().parse(&source);
+        let mut names = std::collections::HashSet::from(["probe".to_string()]);
+        let initial = parsed.references("probe", &names).unwrap();
+        assert!(initial.positions.dotted_heads.contains("late"));
+        names.insert("first".into());
+        assert!(Rc::ptr_eq(
+            &initial,
+            &parsed.references("probe", &names).unwrap()
+        ));
+        names.insert("late".into());
+        let expanded = parsed.references("probe", &names).unwrap();
+        assert!(!expanded.positions.dotted_heads.contains("late"));
+        // The same snapshot can be used for another entry with a smaller module set.
+        names.remove("late");
+        assert!(parsed
+            .references("probe", &names)
+            .unwrap()
+            .positions
+            .dotted_heads
+            .contains("late"));
+    }
+
+    pub(in crate::cli_run) fn supplied(module_path: &str, decl_name: &str) -> ProviderDemands {
         let site = Rc::new(GeneratedProviderSite {
             cause: GeneratedProviderCause::GeneratedConversionRoute,
             at: crate::v1_std_core::no_span(),

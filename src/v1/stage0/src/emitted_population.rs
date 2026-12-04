@@ -127,6 +127,7 @@
 // src/v1_compiler_infer.rs
 // src/v1_compiler_infer_access.rs
 // src/v1_compiler_infer_cycle.rs
+// src/v1_compiler_infer_demand_key.rs
 // src/v1_compiler_infer_emit_info.rs
 // src/v1_compiler_infer_env.rs
 // src/v1_compiler_infer_items.rs

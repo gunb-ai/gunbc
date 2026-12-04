@@ -8,10 +8,11 @@
 //! `run_demand_acquire_seed_growth_justification`.
 
 use super::entry_resolve::{
-    new_multi_entry_index_acquired, parse_module_node_located, parsed_file_references_in_tree,
-    parsed_import_paths, EntryResolveRefusal, ReferenceSelectionTier, ResolveFailure,
+    new_multi_entry_index_acquired, parsed_import_paths, EntryResolveRefusal,
+    ReferenceSelectionTier, ResolveFailure,
 };
 use super::format_error_node;
+use super::provider_acquire::{BatchFrontend, ParsedSource, ParsedSources};
 use super::source_layout_lookup::module_storage_relative;
 use super::{
     extract_module_path, workspace_relative_repo_path, workspace_root, ImportResolutionFactRaw,
@@ -26,7 +27,7 @@ use crate::v1_std_core::{
 };
 use im::HashMap;
 use std::cell::RefCell;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -179,6 +180,17 @@ pub fn resolve_entry_graph_demand_acquired_scoped(
     Ok((entry.graph, entry.source_indices))
 }
 
+fn pre_typecheck_errors<'a>(
+    resolved: &'a ResolvedPipelineResult,
+    graph: &'a v1_compiler_compile::ResolvedGraph,
+) -> impl Iterator<Item = &'a Rc<ErrorNode>> {
+    resolved
+        .diagnostics
+        .iter()
+        .filter(|d| is_error_diagnostic(d.diagnostic.clone()))
+        .filter(|d| !graph.diagnostics.iter().any(|g| Rc::ptr_eq(g, d)))
+}
+
 pub(super) struct ResolvedEntry {
     pub sources: Vec<Rc<SourceFile>>,
     pub graph: Rc<v1_compiler_compile::ResolvedGraph>,
@@ -218,12 +230,7 @@ fn resolved_entry(
     // Resolve / normalize / front-end errors: settled diagnostics that are errors but are NOT part of
     // the typed graph (front-end + normalize diags live only on the pipeline result). The lossy core
     // refused these with `is_error_diagnostic` BEFORE its typed stage -- reproduce that ordering.
-    let pre_typed: Vec<&Rc<ErrorNode>> = resolved
-        .diagnostics
-        .iter()
-        .filter(|d| is_error_diagnostic(d.diagnostic.clone()))
-        .filter(|d| !graph.diagnostics.iter().any(|g| Rc::ptr_eq(g, d)))
-        .collect();
+    let pre_typed: Vec<_> = pre_typecheck_errors(&resolved, &graph).collect();
     if !pre_typed.is_empty() {
         return Err(EntryResolveRefusal::ClosureDiagnostics {
             message: pre_typed
@@ -277,6 +284,37 @@ pub(crate) fn demand_acquired_entry_resolved(
     acquisition
         .settle(&module, &source, options)
         .map_err(ResolveFailure::into_message)
+}
+
+/// A required-lane interpreter query credits every provider round that reached typechecking,
+/// including a round whose types or generated calls refuse. An earlier-stage refusal earns no
+/// credit. The interpreter's own diagnostic admission applies to every body of the authority.
+pub(super) fn resolve_required_lane_entry(
+    roots: &[String],
+    path: &str,
+) -> Result<ResolvedEntry, String> {
+    let session = DemandAcquisition::for_entry(roots, CustomRootDuplicate::Refuse)?;
+    let (module, source) = read_entry(path).map_err(|e| e.message().to_owned())?;
+    let options = v1_compiler_compile::run_settle_compile_options(Rc::new(
+        v1_compiler_infer::DeclarationScope::EveryDeclaration,
+    ));
+    let (sources, result) = session
+        .settle_with(&module, &source, |files| {
+            let result = session
+                .frontend
+                .borrow_mut()
+                .compile(files, options.clone());
+            if result
+                .graph
+                .as_ref()
+                .is_some_and(|graph| pre_typecheck_errors(&result, graph).next().is_none())
+            {
+                super::entry_resolve::record_required_lane_judged_sources(files);
+            }
+            result
+        })
+        .map_err(ResolveFailure::into_message)?;
+    resolved_entry(sources, result).map_err(|e| e.message().to_owned())
 }
 
 /// A missing path can acquire a binding later. A located, unreadable source refuses.
@@ -336,6 +374,7 @@ type LayoutRead<'a> =
 
 /// The parsed imports of the source snapshots that supplied this index.
 struct AcquiredLayoutClosure {
+    syntax: ParsedSources,
     sources: ModuleSourceIndex,
     imports: Vec<(String, String)>,
 }
@@ -344,15 +383,18 @@ fn close_over_layout(
     mut index: ModuleSourceIndex,
     mut queue: VecDeque<String>,
     read: LayoutRead,
+    frontend: &mut BatchFrontend,
 ) -> Result<AcquiredLayoutClosure, ResolveFailure> {
+    let mut syntax = ParsedSources::new();
     let mut imports = Vec::new();
     let mut known: HashSet<String> = index.keys().cloned().collect();
     while let Some(module) = queue.pop_front() {
         let Some(source) = index.get(&module).cloned() else {
             continue;
         };
-        let (demanded, parsed_imports) =
-            demanded_module_names(&source.path, &source.content, &module, &known, read)?;
+        let parsed = frontend.parse(&source);
+        let (demanded, parsed_imports) = demanded_module_names(&parsed, &module, &known, read)?;
+        syntax.insert(source.path.clone(), parsed);
         imports.extend(
             parsed_imports
                 .into_iter()
@@ -371,6 +413,7 @@ fn close_over_layout(
         }
     }
     Ok(AcquiredLayoutClosure {
+        syntax,
         sources: index,
         imports,
     })
@@ -382,7 +425,7 @@ pub(crate) struct DemandAcquisition {
     duplicates: CustomRootDuplicate,
     custom: std::collections::HashMap<String, Rc<SourceFile>>,
     reads: RefCell<std::collections::HashMap<String, LayoutReadAnswer>>,
-    frontend: RefCell<super::provider_acquire::BatchFrontend>,
+    frontend: RefCell<BatchFrontend>,
 }
 
 type LayoutReadAnswer = Result<Option<Rc<SourceFile>>, String>;
@@ -452,7 +495,12 @@ impl DemandAcquisition {
                         queue.push_back(provider.clone());
                     }
                 }
-                close_over_layout(index, queue, &|name| self.read(name))
+                close_over_layout(
+                    index,
+                    queue,
+                    &|name| self.read(name),
+                    &mut self.frontend.borrow_mut(),
+                )
             },
         )?;
         super::pre_entry_phase::record_demand_acquired_modules(closure.sources.len());
@@ -462,6 +510,8 @@ impl DemandAcquisition {
             closure.sources,
             &self.source_roots,
             facts,
+            closure.syntax,
+            self.frontend.borrow().symbols.clone(),
         )))
     }
 
@@ -470,6 +520,17 @@ impl DemandAcquisition {
         module: &str,
         source: &Rc<SourceFile>,
         options: Rc<CompilePipelineOptions>,
+    ) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
+        self.settle_with(module, source, |sources| {
+            self.frontend.borrow_mut().compile(sources, options.clone())
+        })
+    }
+
+    fn settle_with(
+        &self,
+        module: &str,
+        source: &Rc<SourceFile>,
+        resolve: impl FnMut(&[Rc<SourceFile>]) -> Rc<ResolvedPipelineResult>,
     ) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
         use super::entry_resolve::provider_closure_of;
         use super::provider_acquire::PoolAnswer;
@@ -521,7 +582,7 @@ impl DemandAcquisition {
         };
         super::provider_acquire::compile_to_provider_fixed_point_with(
             sources,
-            |sources| self.frontend.borrow_mut().compile(sources, options.clone()),
+            resolve,
             &pool,
             &|name| provider_closure_of(&index.borrow(), name),
             &rebuild,
@@ -563,6 +624,24 @@ impl DemandAcquisition {
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
         let (module, source) = read_entry(path)?;
         self.resolve(&module, &source, functions)
+    }
+
+    pub(super) fn marked_decls(
+        &self,
+        source: &Rc<SourceFile>,
+        repo_path: &str,
+    ) -> Result<Vec<super::test_marker::TestMarkedDecl>, String> {
+        let parsed = self.frontend.borrow_mut().parse(source);
+        match parsed.tree() {
+            Ok(tree) => Ok(super::test_marker::marked_decls_in_tree(
+                &tree,
+                parsed.lines.clone(),
+                source.content.len(),
+            )),
+            // A malformed body can still have a readable test head. Discover that identity
+            // so its cached full-parse diagnostic reaches the member's outcome.
+            Err(_) => super::test_marker::test_marked_decls(&source.content, repo_path),
+        }
     }
 
     pub(super) fn select(
@@ -704,27 +783,24 @@ fn layout_modules_beneath(
 }
 
 fn demanded_module_names(
-    path: &str,
-    content: &str,
+    parsed: &ParsedSource,
     self_module: &str,
     known: &HashSet<String>,
     read: LayoutRead,
-) -> Result<(HashSet<String>, Vec<String>), ResolveFailure> {
-    let tree = parse_module_node_located(path, content).map_err(ResolveFailure::Diagnostics)?;
-    let mut names = HashSet::new();
+) -> Result<(BTreeSet<String>, Vec<String>), ResolveFailure> {
+    let tree = parsed.tree().map_err(ResolveFailure::Diagnostics)?;
+    let mut names = BTreeSet::new();
     // Bare references may bind at any proper ancestor of the declared module.
     // An absent intermediate module does not cut off its own ancestors.
     for (dot, _) in self_module.match_indices('.') {
         names.insert(self_module[..dot].to_string());
     }
-    let imports = if let Ok(refs) =
-        parsed_file_references_in_tree(path, content, self_module, known, &tree)
-    {
+    let imports = if let Ok(refs) = parsed.references(self_module, known) {
         // A refused prefix still owns the name. Acquisition returns its cached, located refusal.
         names.extend(super::qualified_reference_module_paths(&refs, |name| {
             !matches!(read(name), Ok(None))
         }));
-        refs.imports
+        refs.imports.clone()
     } else {
         // The reference walker could not classify a binder. The parser still supplied
         // the module's imports, independently of the qualified-reference walk.
@@ -1541,6 +1617,45 @@ mod tests {
     }
 
     #[test]
+    fn a_bad_test_body_still_has_a_discoverable_head() {
+        let acquisition = DemandAcquisition::for_entry(&[], CustomRootDuplicate::Refuse).unwrap();
+        let source = Rc::new(v1_compiler_compile::SourceFile {
+            path: "bad_body.dag".to_owned(),
+            content: "module fx.bad_body\n\ntest fn observed() -> Bool { true + }\n".to_owned(),
+        });
+        assert!(acquisition
+            .frontend
+            .borrow_mut()
+            .parse(&source)
+            .tree()
+            .is_err());
+        let marked = acquisition.marked_decls(&source, &source.path).unwrap();
+        assert_eq!(marked.len(), 1);
+        assert_eq!(marked[0].name, "observed");
+    }
+
+    #[test]
+    fn acquired_reference_rows_reuse_the_layout_parse() {
+        let dir = fixture_dir();
+        let (root, entry) = write_identity_fixture(&dir);
+        let acquisition =
+            DemandAcquisition::for_entry(&[root], CustomRootDuplicate::Refuse).unwrap();
+        let (module, source) = super::read_entry(&entry).unwrap();
+        let index = acquisition
+            .build_demand_acquired_index(&module, &source, &[])
+            .unwrap();
+        let closure = crate::cli_run::entry_resolve::provider_closure_of(&index, &module).unwrap();
+        let (readings, fresh_parses) =
+            crate::cli_run::reference_reading_parse_control(&index).unwrap();
+        fs::remove_dir_all(dir).unwrap();
+        assert!(
+            closure.len() >= 2 && readings >= 2,
+            "the imported module must be read"
+        );
+        assert_eq!(fresh_parses, 0, "{readings} acquired reference rows");
+    }
+
+    #[test]
     fn acquired_claim_preserves_a_located_import_parse_refusal() {
         use crate::cli_run::EntryResolveRefusal;
         let dir = fixture_dir_under(&std::env::current_dir().unwrap());
@@ -1575,6 +1690,21 @@ mod tests {
             .collect();
         v.sort();
         v
+    }
+
+    fn demand_entry_with_equality_census(
+        roots: &[String],
+        path: &str,
+    ) -> Result<super::ResolvedEntry, String> {
+        // The whole-tree resolver's typecheck_module requests the collection-key census.
+        // Request it on this arm too so the control compares every diagnostic.
+        let mut options = v1_compiler_compile::run_settle_compile_options(Rc::new(
+            crate::v1_compiler_infer::DeclarationScope::EveryDeclaration,
+        ));
+        Rc::make_mut(&mut options).analyze_equality_key_census = true;
+        let (sources, result) =
+            demand_acquired_entry_resolved(roots, path, CustomRootDuplicate::Refuse, options)?;
+        super::resolved_entry(sources, result).map_err(|refusal| refusal.message().to_owned())
     }
 
     fn function_result(
@@ -1643,7 +1773,8 @@ mod tests {
                         let entry = root.join(rel).to_string_lossy().into_owned();
                         let started = std::time::Instant::now();
                         let resolved = match arm {
-                            "demand" => super::resolve_entry_graph_demand_acquired(&roots, &entry),
+                            "demand" => demand_entry_with_equality_census(&roots, &entry)
+                                .map(|e| (e.graph, e.source_indices)),
                             "tree" => crate::cli_run::resolve_entry_graph(&roots, &entry),
                             _ => panic!("unknown equivalence arm: {arm}"),
                         };
@@ -1845,6 +1976,76 @@ mod tests {
             Rc::ptr_eq(&index.source_files["probe_provider"], &provider_source),
             "the rebuild must hold the snapshot's bytes"
         );
+    }
+
+    #[test]
+    fn two_provider_steps_recheck_the_visible_names_and_match_a_fresh_compile() {
+        use crate::cli_run::provider_acquire::tests::supplied;
+        use crate::v1_compiler_artifact::RenderTarget;
+        let dir = fixture_dir();
+        for (module, body) in [
+            ("probe", "type Cell { value: Int }\ndata late: Cell = Cell { value: 7 }\nfn pick() -> Int { late.value }"),
+            ("first", "fn first_route() -> Int { 11 }"),
+            ("late", "fn late_route() -> Int { 13 }\ndata value: Int = 29"),
+        ] {
+            fs::write(dir.join(format!("{module}.dag")), format!("module {module}\n{body}\n")).unwrap();
+        }
+        let roots = [dir.to_string_lossy().into_owned()];
+        let session = DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+        let source = session.read("probe").unwrap().unwrap();
+        let options = v1_compiler_compile::default_compile_pipeline_options();
+        let mut rounds = Vec::new();
+        // Inference currently generates one conversion provider. Supply two typed demands at its
+        // result boundary and let the ordinary acquisition loop judge and satisfy each one.
+        let (sources, settled) = session
+            .settle_with("probe", &source, |files| {
+                let names: Vec<_> = files
+                    .iter()
+                    .map(|f| super::extract_module_path(&f.content).unwrap())
+                    .collect();
+                let resolved = session
+                    .frontend
+                    .borrow_mut()
+                    .compile(files, options.clone());
+                let demands = if names.iter().any(|n| n == "first") {
+                    supplied("late", "late_route")
+                } else {
+                    supplied("first", "first_route")
+                };
+                rounds.push(names);
+                Rc::new(v1_compiler_compile::ResolvedPipelineResult {
+                    provider_demands: demands,
+                    ..(*resolved).clone()
+                })
+            })
+            .unwrap();
+        assert_eq!(
+            rounds,
+            [
+                ["probe"].as_slice(),
+                &["probe", "first"],
+                &["probe", "first", "late"]
+            ]
+        );
+        let fresh =
+            v1_compiler_compile::compile_to_resolved(Rc::new(sources.iter().cloned().collect()));
+        assert_eq!(settled.diagnostics, fresh.diagnostics);
+        for result in [&settled, &fresh] {
+            let entry = super::resolved_entry(sources.clone(), (*result).clone()).unwrap();
+            let ctx = crate::cli_run::make_eval_context(
+                &entry.graph,
+                entry.source_indices,
+                crate::v1_interpreter::ExecutionMode::Hermetic,
+            );
+            let value = crate::v1_interpreter::run_in_context(&ctx, "pick", true).unwrap();
+            assert_eq!(ctx.format_value(&value), "7");
+        }
+        let actual = v1_compiler_compile::emit_resolved_for_target(settled, RenderTarget::Rust);
+        let expected = v1_compiler_compile::emit_resolved_for_target(fresh, RenderTarget::Rust);
+        assert_eq!(actual.diagnostics, expected.diagnostics);
+        assert!(!actual.files.is_empty());
+        assert_eq!(actual.files, expected.files);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     /// CONTROL FOR THE COMPILE PROVIDER LOOP: `host_text_crossing_entry_witness` imports only
@@ -2319,5 +2520,65 @@ mod tests {
             "{red:?}"
         );
         assert_ne!(red_value, "Bool(true)");
+    }
+
+    /// THE EQUALITY KEY CENSUS IS AN ANALYSIS OF THE GATING ROUTES, NOT OF THE RUN SETTLE. One fixture
+    /// whose declared field type keys a Map by `v2.std.node` Node (a routed equality declaration) is
+    /// settled twice through the SAME demand acquisition: once by the production run resolve
+    /// (`resolve_entry_graph_demand_acquired_scoped`, which selects
+    /// `v1.compiler.compile` `run_settle_compile_options`), once under
+    /// `default_compile_pipeline_options` (the compile / typecheck / claim census route). The census
+    /// row must be present on the second and absent on the first, so what decides it is the route's
+    /// option row and not the fixture. RED: a run settle that still walks the census reports the row.
+    #[test]
+    fn the_run_settle_skips_the_equality_key_census_its_resolve_never_reads() {
+        let ws = repo_root();
+        let dir = fixture_dir();
+        fs::create_dir_all(dir.join("qp")).expect("fixture qp dir");
+        let entry = dir.join("qp/census_key.dag");
+        fs::write(
+            &entry,
+            "module qp.census_key\nimport std.types { Map, Int }\nimport v2.std.node { Node }\ntype Keyed { by_node: Map<Node, Int> }\n\nfn main() -> Bool { true }\n",
+        )
+        .expect("entry");
+        let roots = vec![
+            dir.to_string_lossy().into_owned(),
+            ws.join("dag").to_string_lossy().into_owned(),
+            ws.join("src/v2").to_string_lossy().into_owned(),
+        ];
+        let entry = entry.to_string_lossy().into_owned();
+        let census_rows = |diags: &mut dyn Iterator<Item = &Rc<crate::v1_std_core::ErrorNode>>| {
+            diags
+                .filter(|d| {
+                    matches!(
+                        &*d.diagnostic,
+                        crate::v1_std_core::CompilerDiagnostic::CollectionKeyReachesEqualityRoute { .. }
+                    )
+                })
+                .count()
+        };
+        let run = super::resolve_entry_graph_demand_acquired_scoped(&roots, &entry, &[]);
+        let gating = demand_acquired_entry_resolved(
+            &roots,
+            &entry,
+            CustomRootDuplicate::Refuse,
+            v1_compiler_compile::default_compile_pipeline_options(),
+        );
+        let _ = fs::remove_dir_all(&dir);
+        let (run_graph, _) = run.expect("the run resolve settles the fixture");
+        let (_, gating) = gating.expect("the gating settle reaches a result");
+        let gating_graph = gating
+            .graph
+            .clone()
+            .expect("the gating settle types the fixture");
+        assert!(
+            census_rows(&mut gating_graph.diagnostics.iter()) >= 1,
+            "the gating route must still take the census"
+        );
+        assert_eq!(
+            census_rows(&mut run_graph.diagnostics.iter()),
+            0,
+            "the run settle must not take the census its resolve never reads"
+        );
     }
 }

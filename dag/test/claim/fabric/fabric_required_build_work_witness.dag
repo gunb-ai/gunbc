@@ -1,27 +1,20 @@
 module test.claim.fabric.fabric_required_build_work_witness
 
+import std.algebra { FreeSemigroup }
+import gunbc.floor.floor_demand { floor_execution_requirements }
+import gunbc.instrument_targets { self_host_label, v2_native_cli_label }
+import gunbc.repository { gunbc_repository }
 import std.types { Bool, NonEmptyStr }
 import extdeps.git.object_store { GitObjectId, git_sha1_object_id }
 import product.fabric.identity { WorkKey }
 import gunbc.fabric.fabric_witness_run {
-  FabricCiSource, ExactGitSource, MovingGitRef, WorkingDirectorySource, RequiredWitnessesBuild,
+  FabricCiSource, ExactGitSource, MovingGitRef, WorkingDirectorySource, ClaimSetRun,
   GitCommitTreeVerified, GitCommitTreeMismatch, verify_git_commit_tree,
   FabricCiEnvironmentEntry, FabricCiExecutionSpec,
   FabricCiWorkBinding, FabricCiWorkBound, FabricCiWorkRefused,
   FabricCiMovingRefRefused, FabricCiWorkingDirectoryRefused,
   FabricCiCoordinateMissing,
-  bind_fabric_ci_work, build_lane_run_command, witnesses_lane_run_command,
-  required_witnesses_build_work,
-}
-
-test fn production_required_witnesses_build_work_is_possessed() -> Bool {
-  match exact_source(tree_hex: "c8983a3d8412a5e37a309b2d90ceafc698856619") {
-    Absent => false
-    Present { value: source } => match required_witnesses_build_work(source: source) {
-      FabricCiWorkBound { work: _, source_tree_digest: _, environment_materialization_digest: _ } => true
-      FabricCiWorkRefused { cause: _ } => false
-    }
-  }
+  bind_fabric_ci_work,
 }
 
 fn fixture_oid(hex: NonEmptyStr) -> GitObjectId? {
@@ -36,7 +29,11 @@ fn fixture_spec(
   output: NonEmptyStr,
 ) -> FabricCiExecutionSpec {
   FabricCiExecutionSpec {
-    subject: RequiredWitnessesBuild { command: if command_mutated { witnesses_lane_run_command() } else { build_lane_run_command() } },
+    subject: ClaimSetRun {
+      repository: gunbc_repository,
+      claims: FreeSemigroup { head: if command_mutated { v2_native_cli_label() } else { self_host_label() }, tail: [] },
+      requirements: floor_execution_requirements(),
+    },
     source: source,
     checkout_materialization: ["actions/checkout@v4", "fetch-depth=0", "verify-HEAD-tree"],
     toolchain_provenance: [toolchain, "component:rustfmt"],
@@ -44,8 +41,8 @@ fn fixture_spec(
     environment: [FabricCiEnvironmentEntry { name: "RUSTUP_TOOLCHAIN", value: environment_value }],
     cache_policy: ["setup-rust-cache=false", "persistent-host-cargo-home", "step-reuse-permitted"],
     permitted_credential_refs: ["github.actions.checkout-token"],
-    output_manifest: [output, "required-build-lane-log"],
-    terminal_result_manifest: ["required-ci-exit-status", "required-ci-terminal-summary"],
+    output_manifest: [output, "claim-run-log"],
+    terminal_result_manifest: ["claim-exit-status", "claim-summary"],
   }
 }
 
@@ -96,8 +93,8 @@ test fn identical_semantic_inputs_derive_identical_work_identity() -> Bool {
   match exact_source(tree_hex: "c8983a3d8412a5e37a309b2d90ceafc698856619") {
     Absent => false
     Present { value: source } => {
-      let left = bound_for(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "required-ci-summary")
-      let right = bound_for(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "required-ci-summary")
+      let left = bound_for(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "claim-summary")
+      let right = bound_for(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "claim-summary")
       binding_key(binding: left) == binding_key(binding: right)
     }
   }
@@ -111,8 +108,8 @@ test fn one_command_word_changes_work_identity() -> Bool {
   match exact_source(tree_hex: "c8983a3d8412a5e37a309b2d90ceafc698856619") {
     Absent => false
     Present { value: source } => identity_changes(
-      left: bound_for(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "required-ci-summary"),
-      right: bound_for(source: source, command_mutated: true, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "required-ci-summary"),
+      left: bound_for(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "claim-summary"),
+      right: bound_for(source: source, command_mutated: true, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "claim-summary"),
     )
   }
 }
@@ -121,8 +118,8 @@ test fn one_environment_entry_changes_work_identity() -> Bool {
   match exact_source(tree_hex: "c8983a3d8412a5e37a309b2d90ceafc698856619") {
     Absent => false
     Present { value: source } => identity_changes(
-      left: bound_for(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "required-ci-summary"),
-      right: bound_for(source: source, command_mutated: false, environment_value: "1.93.1", toolchain: "rust:1.93.0", output: "required-ci-summary"),
+      left: bound_for(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "claim-summary"),
+      right: bound_for(source: source, command_mutated: false, environment_value: "1.93.1", toolchain: "rust:1.93.0", output: "claim-summary"),
     )
   }
 }
@@ -131,7 +128,7 @@ test fn separator_in_list_value_cannot_collapse_work_identity() -> Bool {
   match exact_source(tree_hex: "c8983a3d8412a5e37a309b2d90ceafc698856619") {
     Absent => false
     Present { value: source } => {
-      let base = fixture_spec(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "required-ci-summary")
+      let base = fixture_spec(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "claim-summary")
       let split = FabricCiExecutionSpec {
         subject: base.subject,
         source: base.source,
@@ -168,7 +165,7 @@ test fn environment_name_value_boundaries_cannot_collapse_work_identity() -> Boo
   match exact_source(tree_hex: "c8983a3d8412a5e37a309b2d90ceafc698856619") {
     Absent => false
     Present { value: source } => {
-      let base = fixture_spec(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "required-ci-summary")
+      let base = fixture_spec(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "claim-summary")
       let value_contains_equals = FabricCiExecutionSpec {
         subject: base.subject,
         source: base.source,
@@ -207,8 +204,8 @@ test fn verified_tree_changes_work_identity() -> Bool {
     Present { value: left_source } => match exact_source(tree_hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
       Absent => false
       Present { value: right_source } => identity_changes(
-        left: bound_for(source: left_source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "required-ci-summary"),
-        right: bound_for(source: right_source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "required-ci-summary"),
+        left: bound_for(source: left_source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "claim-summary"),
+        right: bound_for(source: right_source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "claim-summary"),
       )
     }
   }
@@ -218,8 +215,8 @@ test fn toolchain_identity_changes_work_identity() -> Bool {
   match exact_source(tree_hex: "c8983a3d8412a5e37a309b2d90ceafc698856619") {
     Absent => false
     Present { value: source } => identity_changes(
-      left: bound_for(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "required-ci-summary"),
-      right: bound_for(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.94.0", output: "required-ci-summary"),
+      left: bound_for(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "claim-summary"),
+      right: bound_for(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.94.0", output: "claim-summary"),
     )
   }
 }
@@ -228,14 +225,14 @@ test fn output_declaration_changes_work_identity() -> Bool {
   match exact_source(tree_hex: "c8983a3d8412a5e37a309b2d90ceafc698856619") {
     Absent => false
     Present { value: source } => identity_changes(
-      left: bound_for(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "required-ci-summary"),
+      left: bound_for(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "claim-summary"),
       right: bound_for(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "required-ci-summary-v2"),
     )
   }
 }
 
 test fn moving_branch_refuses_before_work_construction() -> Bool {
-  match bound_for(source: MovingGitRef { ref_name: "main" }, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "required-ci-summary") {
+  match bound_for(source: MovingGitRef { ref_name: "main" }, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "claim-summary") {
     FabricCiWorkRefused { cause: FabricCiMovingRefRefused { ref_name: _ } } => true
     FabricCiWorkRefused { cause: _ } => false
     FabricCiWorkBound { work: _, source_tree_digest: _, environment_materialization_digest: _ } => false
@@ -243,7 +240,7 @@ test fn moving_branch_refuses_before_work_construction() -> Bool {
 }
 
 test fn working_directory_refuses_before_work_construction() -> Bool {
-  match bound_for(source: WorkingDirectorySource { path: "." }, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "required-ci-summary") {
+  match bound_for(source: WorkingDirectorySource { path: "." }, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "claim-summary") {
     FabricCiWorkRefused { cause: FabricCiWorkingDirectoryRefused { path: _ } } => true
     FabricCiWorkRefused { cause: _ } => false
     FabricCiWorkBound { work: _, source_tree_digest: _, environment_materialization_digest: _ } => false
@@ -254,7 +251,7 @@ test fn missing_required_coordinate_refuses_instead_of_defaulting() -> Bool {
   match exact_source(tree_hex: "c8983a3d8412a5e37a309b2d90ceafc698856619") {
     Absent => false
     Present { value: source } => {
-      let base = fixture_spec(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "required-ci-summary")
+      let base = fixture_spec(source: source, command_mutated: false, environment_value: "1.93.0", toolchain: "rust:1.93.0", output: "claim-summary")
       let missing = FabricCiExecutionSpec {
         subject: base.subject,
         source: base.source,

@@ -318,9 +318,9 @@ fn named_label(e: Edge) -> Optional<Symbol> {
 // An operation's declared output fields: the named members of its Arrow's codomain, the second
 // Positional child (v2.std.arrow_signature declared_signature_arrow builds [domain, codomain, order]).
 fn operation_output_names(op: Node) -> List<Symbol> {
-  let walk = fold(op.children, init: positional_walk_initial(), f: positional_walk_step)
+  let walk = fold(op.children, init: positional_walk_initial(), f: fn(acc, e) { positional_walk_step(acc: acc, e: e) })
   match walk.second {
-    Present { value: codomain } => fold(codomain.children, init: symbol_list_empty(), f: edge_name_step)
+    Present { value: codomain } => fold(codomain.children, init: symbol_list_empty(), f: fn(acc, e) { edge_name_step(acc: acc, e: e) })
     Absent => symbol_list_empty()
   }
 }
@@ -329,7 +329,7 @@ fn operation_output_names(op: Node) -> List<Symbol> {
 // lowered through body_lower_operation_params has the one binder ^operation_input whose target is
 // the input payload; the names a transport hole binds are that payload's fields (XL-2 3b-ii).
 fn operation_input_names(op: Node) -> List<Symbol> {
-  let walk = fold(op.children, init: positional_walk_initial(), f: positional_walk_step)
+  let walk = fold(op.children, init: positional_walk_initial(), f: fn(acc, e) { positional_walk_step(acc: acc, e: e) })
   match walk.first {
     Present { value: domain } => operation_input_names_of_domain(domain: domain)
     Absent => symbol_list_empty()
@@ -337,7 +337,7 @@ fn operation_input_names(op: Node) -> List<Symbol> {
 }
 
 fn operation_input_names_of_domain(domain: Node) -> List<Symbol> {
-  let binders = fold(domain.children, init: symbol_list_empty(), f: edge_name_step)
+  let binders = fold(domain.children, init: symbol_list_empty(), f: fn(acc, e) { edge_name_step(acc: acc, e: e) })
   match binders {
     Cons { head: n, tail: rest } =>
       match rest {
@@ -346,7 +346,7 @@ fn operation_input_names_of_domain(domain: Node) -> List<Symbol> {
             match named_edge_target_lookup(children: domain.children, name: ^operation_input) {
               Found { target: binder } =>
                 match binder_node_parts(n: binder) {
-                  Present { value: parts } => fold(parts.type_node.children, init: symbol_list_empty(), f: edge_name_step)
+                  Present { value: parts } => fold(parts.type_node.children, init: symbol_list_empty(), f: fn(acc, e) { edge_name_step(acc: acc, e: e) })
                   Absent => binders
                 }
               Ambiguous => binders

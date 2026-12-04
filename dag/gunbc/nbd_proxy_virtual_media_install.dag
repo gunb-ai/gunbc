@@ -3,7 +3,12 @@ module gunbc.nbd_proxy_virtual_media_install
 import std.disposition { Disposition, Scaffold, SingleAuthority }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-import std.types { List, Int, String }
+import std.types { List, Int, String, NonEmptyStr }
+import std.algebra { list_head }
+import std.optional { Present, Absent }
+import gunbc.provisioning.nbd_boot_readback { NbdPostSetReading, NbdBootReadbackVerdict, NbdBootReadbackMatched, nbd_boot_readback_verdict, nbd_post_set_reading }
+import extdeps.bmc.access_profile { RedfishRoute }
+import gunbc.auth.netrc_binding { NetrcBinding }
 import std.measure { byte_size }
 import extdeps.bmc.virtual_media { NbdProxyWebsocatParams }
 import extdeps.bmc.webui.nbd_proxy { NbdProxyServeInterface }
@@ -29,7 +34,7 @@ import gunbc.boot_artifact_delivery {
   BootDeliveryRefusalCause,
   BootDeliveryRefused,
   BootDeliverySolution,
-  BootControlTarget, BootControlRouteBasis, BootDeliveryPlan,
+  BootControlTarget, BootControlRouteBasis, BootDeliveryPlan, BootControlRouteOnController, BootFromRemovableMedia,
   MegaRacRestRemoteMedia,
   OpenBmcConfigfsUsbGadget,
   OpenBmcNbdProxyWebsocket,
@@ -161,11 +166,13 @@ type OsInstallActuatorPlanRefusal
 type OsInstallActuatorPlanStanding
   = ActuatorPlanReady { plan: OsInstallActuatorPlan, intents: List<HostEffectIntent> }
   | ActuatorPlanRefused { cause: OsInstallActuatorPlanRefusal }
+  | ActuatorBootOverrideVerified { plan: OsInstallActuatorPlan, reading: NbdPostSetReading }
 
 fn os_install_actuator_plan_standing_for(
   solution: BootDeliverySolution,
   export: NbdProxyServeInterface,
   image: SeededImageResolution,
+  post_set_reading: NbdPostSetReading? = none,
 ) -> OsInstallActuatorPlanStanding {
   match solution {
     BootDeliveryPlanned { plan: unadmitted } =>
@@ -176,12 +183,14 @@ fn os_install_actuator_plan_standing_for(
           match os_install_actuator_arm_of(delivery: bp.delivery) {
             ActuatorArmRealizable { arm: a } =>
               match os_install_actuator_plan(plan: bp, arm: a, export: export) {
-                p =>
-                  match actuator_plan_realization(steps: p.steps, image: image) {
-                    ActuatorPlanRealized { intents: xs } => ActuatorPlanReady { plan: p, intents: xs }
-                    ActuatorPlanUnrealized { refusals: rs } =>
-                      ActuatorPlanRefused { cause: ActuatorStepsUnrealized { refusals: rs } }
+                p => match actuator_plan_realization(steps: p.steps, image: image, post_set_reading: post_set_reading) {
+                  ActuatorPlanRealized { intents: xs } => match post_set_reading {
+                    Present { value: reading } => ActuatorBootOverrideVerified { plan: p, reading: reading }
+                    Absent => ActuatorPlanReady { plan: p, intents: xs }
                   }
+                  ActuatorPlanUnrealized { refusals: rs } =>
+                    ActuatorPlanRefused { cause: ActuatorStepsUnrealized { refusals: rs } }
+                }
               }
             ActuatorArmNotRealizable { delivery: d } =>
               ActuatorPlanRefused { cause: ActuatorArmRefused { delivery: d } }
@@ -210,6 +219,7 @@ type ActuatorStepRefusal
   = ActuatorStepRealizationAbsent { step: OsInstallActuatorStep }
   | ActuatorStepActuatorHostUnsatisfiable { step: OsInstallActuatorStep, reason: String }
   | ActuatorStepImageUnresolved { step: OsInstallActuatorStep, reason: String }
+  | ActuatorBootReadbackRefused { step: OsInstallActuatorStep, cause: NbdBootReadbackVerdict }
 
 type ActuatorStepRealization
   = ActuatorStepReady { intent: HostEffectIntent }
@@ -221,27 +231,38 @@ type ActuatorPlanRealization
 
 // Accumulates every unrealized step rather than stopping at the first: which effects are missing
 // is the actionable fact, and reporting one of three hides the size of the gap.
-fn actuator_plan_realization(steps: List<OsInstallActuatorStep>, image: SeededImageResolution) -> ActuatorPlanRealization {
+fn actuator_plan_realization(steps: List<OsInstallActuatorStep>, image: SeededImageResolution, post_set_reading: NbdPostSetReading? = none) -> ActuatorPlanRealization {
   fold(
     steps,
     init: ActuatorPlanRealized { intents: [] },
-    f: fn(acc, step) {
-      match actuator_step_realization(step: step, image: image) {
-        ActuatorStepReady { intent: i } =>
-          match acc {
-            ActuatorPlanRealized { intents: xs } =>
-              ActuatorPlanRealized { intents: concat(xs, [i]) }
-            ActuatorPlanUnrealized { refusals: rs } => ActuatorPlanUnrealized { refusals: rs }
-          }
-        ActuatorStepRefused { cause: c } =>
-          match acc {
-            ActuatorPlanRealized { intents: _ } => ActuatorPlanUnrealized { refusals: [c] }
-            ActuatorPlanUnrealized { refusals: rs } =>
-              ActuatorPlanUnrealized { refusals: concat(rs, [c]) }
-          }
-      }
-    },
+    f: (acc, step) => actuator_fold_step(standing: acc, step: step, image: image, post_set_reading: post_set_reading),
   )
+}
+
+fn actuator_fold_step(standing: ActuatorPlanRealization, step: OsInstallActuatorStep, image: SeededImageResolution, post_set_reading: NbdPostSetReading?) -> ActuatorPlanRealization {
+  match step {
+    ActuatorBootOnce { recipient, control, route } => match post_set_reading {
+      Present { value: reading } => match nbd_boot_readback_verdict(recipient: recipient, control: control, route: route, observed: Present { value: reading }) {
+        NbdBootReadbackMatched => standing
+        other => actuator_append_refusal(standing: standing, cause: ActuatorBootReadbackRefused { step: step, cause: other })
+      }
+      Absent => actuator_append_refusal(standing: standing, cause: ActuatorStepRealizationAbsent { step: step })
+    }
+    _ => match actuator_step_realization(step: step, image: image) {
+      ActuatorStepReady { intent: i } => match standing {
+        ActuatorPlanRealized { intents: xs } => ActuatorPlanRealized { intents: concat(xs, [i]) }
+        ActuatorPlanUnrealized { refusals: rs } => ActuatorPlanUnrealized { refusals: rs }
+      }
+      ActuatorStepRefused { cause: c } => actuator_append_refusal(standing: standing, cause: c)
+    }
+  }
+}
+
+fn actuator_append_refusal(standing: ActuatorPlanRealization, cause: ActuatorStepRefusal) -> ActuatorPlanRealization {
+  match standing {
+    ActuatorPlanRealized { intents: _ } => ActuatorPlanUnrealized { refusals: [cause] }
+    ActuatorPlanUnrealized { refusals: rs } => ActuatorPlanUnrealized { refusals: concat(rs, [cause]) }
+  }
 }
 
 fn actuator_step_realization(step: OsInstallActuatorStep, image: SeededImageResolution) -> ActuatorStepRealization {
@@ -327,4 +348,50 @@ fn actuator_step_realization_under(
 
 fn os_install_actuator_step_count(plan: OsInstallActuatorPlan) -> Int {
   plan.steps.length()
+}
+
+
+// Only the boot refusal may remain before writing an override. Other arms (including
+// PXE), other controllers and absent or divergent images cannot enter the transport.
+fn os_install_actuator_boot_pending(standing: OsInstallActuatorPlanStanding) -> OsInstallActuatorStep? {
+  match standing {
+    ActuatorPlanRefused { cause: ActuatorStepsUnrealized { refusals } } =>
+      if length(xs: refusals) == 1 {
+        match list_head(xs: refusals) {
+          Present { value: ActuatorStepRealizationAbsent { step: ActuatorBootOnce { recipient, control, route } } } =>
+            Present { value: ActuatorBootOnce { recipient: recipient, control: control, route: route } }
+          _ => none
+        }
+      } else { none }
+    _ => none
+  }
+}
+
+fn os_install_actuator_boot_step_reading(step: OsInstallActuatorStep, credential: NetrcBinding) -> NbdPostSetReading? admit_callers: [
+  decl_ref(module_path: "gunbc.nbd_proxy_virtual_media_install", decl_name: "os_install_actuator_observe_nbd_boot"),
+  decl_ref(module_path: "test.fixture.nbd_boot_controller", decl_name: "probe_loopback_nbd_controller"),
+] {
+  match step {
+    ActuatorBootOnce { recipient, control: BootFromRemovableMedia, route: BootControlRouteOnController { observation: o } } =>
+      match o.route {
+        RedfishRoute { system_locator } => nbd_post_set_reading(recipient: recipient, locator: system_locator, credential: credential)
+        _ => none
+      }
+    _ => none
+  }
+}
+
+fn os_install_actuator_observe_nbd_boot(
+  solution: BootDeliverySolution, export: NbdProxyServeInterface, image: SeededImageResolution, credential: NetrcBinding,
+) -> OsInstallActuatorPlanStanding admit_callers: [
+  decl_ref(module_path: "gunbc.srv3.srv3_nbd_boot_override", decl_name: "srv3_nbd_boot_with_netrc"),
+] {
+  let pending = os_install_actuator_plan_standing_for(solution: solution, export: export, image: image)
+  match os_install_actuator_boot_pending(standing: pending) {
+    Present { value: step } => os_install_actuator_plan_standing_for(
+      solution: solution, export: export, image: image,
+      post_set_reading: os_install_actuator_boot_step_reading(step: step, credential: credential),
+    )
+    _ => pending
+  }
 }

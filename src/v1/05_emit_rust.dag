@@ -295,7 +295,7 @@ import v1.compiler.emit {
   NativeEffectRealizationAdmission, NativeEffectHandlerBound, NativeEffectOutsideProductionDenominator, NativeEffectRealizationUnavailable,
   NativeServiceEffect, NativeResourceEffect, NativeTransportHandler, NativeCapabilityToken, NativeEffectDeclSite, native_effect_resolution,
   admit_native_service_effect, admit_native_resource_effect, native_effect_admission_refusal,
-  FileVerb, FileStageStdin, FileRead, FileWrite, FileWriteBytes, FileWriteOwnerOnly, FileWriteCreateNew, FileWriteCreateNewWithMode, FileLinkCreateNew, FileDelete, FileList,
+  FileVerb, FileStageStdin, FileAcquireStage, FileReleaseStage, FileRead, FileWrite, FileWriteBytes, FileWriteOwnerOnly, FileWriteCreateNew, FileWriteCreateNewWithMode, FileLinkCreateNew, FileDelete, FileList,
   FileResultField, FileResultChannel, FileChanSuccess, FileChanByteCount,
   FileChanPath, FileChanError, FileChanErrorKind, FileChanContent
 }
@@ -19497,7 +19497,7 @@ fn emit_shell_call(op_name: String, transport: Node, registry: Map<String, ItemI
     Absent => false
   }
   let file_input = match transport_stdin_file(t: transport, source_indices: source_indices) {
-    Present { value: expr } => concat("    .stdin(std::process::Stdio::from(std::fs::File::open(", emit_shell_argv_element(arg: expr, optional_params: optional_params, registry: registry, scope: argv_scope, depth: depth, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info), ")?))")
+    Present { value: expr } => concat("    .stdin(std::process::Stdio::from(v1_rt::gunbc_open_child_stdin(", emit_shell_argv_element(arg: expr, optional_params: optional_params, registry: registry, scope: argv_scope, depth: depth, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info), ")?))")
     Absent => ""
   }
   let needs_capture = shell_needs_capture_accounting(result_fields: result_fields)
@@ -19918,6 +19918,8 @@ fn emit_file_call(verb: FileVerb, path_template: Node, result_fields: List<FileR
 // because an unmodeled verb can no longer be represented at this point.
 fn file_verb_action_expr(verb: FileVerb) -> String {
   match verb {
+    FileAcquireStage   => file_process_stage_expr(allocate: true)
+    FileReleaseStage   => file_process_stage_expr(allocate: false)
     FileStageStdin     => file_stage_stdin_expr
     FileRead           => file_read_match_expr
     FileWrite          => file_write_expr
@@ -20021,7 +20023,11 @@ data file_write_expr: String = "{\n    let payload_bytes = content.len() as i64;
 // policy -- a stringified error and a byte count -- and the realization deliberately does not
 // return it, because doing so would stringify std::io::Error inside the realization and discard
 // the host's structured failure before any consumer asked for that loss.
-data file_stage_stdin_expr: String = "match v1_rt::gunbc_stage_process_stdin(&file_path, limit) {\n    Ok(Some(bytes)) => (true, String::new(), String::new(), bytes, String::new()),\n    Ok(None) => (false, String::new(), String::from(\"stdin exceeds the byte limit\"), 0i64, String::from(\"limit_exceeded\")),\n    Err(e) => (false, String::new(), e.to_string(), 0i64, file_io_error_kind(&e)),\n};"
+fn file_process_stage_expr(allocate: Bool) -> String {
+  concat("match v1_rt::gunbc_process_stage(&file_path, ", if allocate { "true" } else { "false" }, ") {\n    Ok(path) => (true, path, String::new(), 0i64, String::new()),\n    Err(e) => (false, String::new(), e.to_string(), 0i64, file_io_error_kind(&e)),\n};")
+}
+
+data file_stage_stdin_expr: String = "match v1_rt::gunbc_stage_process_stdin(&file_path, limit, deadline_epoch_s) {\n    Ok(Some(bytes)) => (true, String::new(), String::new(), bytes, String::new()),\n    Ok(None) => (false, String::new(), String::from(\"stdin exceeds the byte limit\"), 0i64, String::from(\"limit_exceeded\")),\n    Err(e) if e.kind() == std::io::ErrorKind::TimedOut => (false, String::new(), e.to_string(), 0i64, String::from(\"timed_out\")),\n    Err(e) => (false, String::new(), e.to_string(), 0i64, file_io_error_kind(&e)),\n};"
 
 data file_write_create_new_expr: String = "{\n    let payload_bytes = content.len() as i64;\n    match v1_rt::gunbc_file_write_create_new(&file_path, content.as_bytes(), None) {\n        Ok(()) => (true, String::new(), String::new(), payload_bytes, String::new()),\n        Err(create_new_err) => (false, String::new(), format!(\"{}\", create_new_err), 0i64, file_io_error_kind(&create_new_err)),\n    }\n};"
 

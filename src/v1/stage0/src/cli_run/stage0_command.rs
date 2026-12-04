@@ -159,7 +159,6 @@ pub struct Stage0Request {
     pub wet: bool,
     pub candidate_dir: Option<String>,
     pub receipt: Option<String>,
-    pub lane: Option<String>,
     pub carried_scope: bool,
 }
 
@@ -186,11 +185,6 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
         )
     {
         return usage("unexpected path operands for stage0 operation");
-    }
-    if request.lane.is_some()
-        && (op != "required-ci" || !matches!(request.lane.as_deref(), Some("build" | "witnesses")))
-    {
-        return usage("--required-lane must name build or witnesses for required-ci");
     }
     if (request.carried_scope || request.candidate_dir.is_some()) && op != "check-generation" {
         return usage("the candidate directory and carried scope require check-generation");
@@ -259,7 +253,6 @@ pub fn stage0(dry_run: bool, request: Stage0Request) -> Status {
     }
     let roots = resolve_roots(request.source_roots)?;
     match op {
-        "required-ci" => admitted_set(&roots),
         "required-emit-compile" => emit_compile(&roots),
         "v2-native-route" => native_route(&roots),
         "required-v2-emission" => v2_emission(&roots),
@@ -353,25 +346,6 @@ fn checkpoint_subject(regen_receipt_path: &str) -> Status {
         Err(e) => {
             eprintln!("regen-checkpoint-subject: refused: {e}");
             Err(ExitCode::from(1))
-        }
-    }
-}
-
-fn admitted_set(source_roots: &[String]) -> Status {
-    match crate::cli_run::source_root_ingest_module_identities_for_ci(source_roots) {
-        Ok(identities) => {
-            for identity in &identities {
-                println!("admitted-module-identities: {identity}");
-            }
-            eprintln!(
-                "gunbc stage0 required-ci: admitted {} module identities",
-                identities.len()
-            );
-            Ok(ExitCode::SUCCESS)
-        }
-        Err(cause) => {
-            eprintln!("gunbc stage0 required-ci: ingestion refused: {cause}");
-            Err(ExitCode::FAILURE)
         }
     }
 }

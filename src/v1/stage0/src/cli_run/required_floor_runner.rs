@@ -160,28 +160,31 @@ pub(super) const FLOOR_DISCOVERY_FUNCTIONS: [&str; 2] = [DISCOVER_SOURCE, FINALI
 ///
 /// THE MARKER FACT IS SUPPLIED, NOT SCANNED FOR. The authority neither parses nor resolves the
 /// files it enumerates, so each source's `marked` argument is the names of the declarations
-/// carrying the authored `test` marker, read once by `test_marker::test_marked_decl_names` (the
-/// seed's single consumer of the grammar's mark). A source that does not parse refuses here
-/// (`Unparseable`); no text scan stands in for the missing fact.
+/// carrying the authored `test` marker. The claim route shares its parse with entry resolution.
 pub(crate) fn floor_discovery_rows_over_sources<'a>(
     frame: &v1_interpreter::InterpContext,
-    sources: impl IntoIterator<Item = &'a v1_compiler_compile::SourceFile>,
+    acquisition: &DemandAcquisition,
+    sources: impl IntoIterator<Item = &'a Rc<v1_compiler_compile::SourceFile>>,
 ) -> Result<Vec<DiscoveryRow>, FloorDiscoveryFoldRefusal> {
     let mut outcomes: Vec<v1_interpreter::Value> = Vec::new();
     for source in sources {
         let repo_path = source.path.replace('\\', "/");
-        let marked =
-            test_marker::test_marked_decl_names(&source.content, &repo_path).map_err(|cause| {
-                FloorDiscoveryFoldRefusal::Unparseable {
-                    source: repo_path.clone(),
-                    cause,
-                }
+        let marked = acquisition
+            .marked_decls(source, &repo_path)
+            .map_err(|cause| FloorDiscoveryFoldRefusal::Unparseable {
+                source: repo_path.clone(),
+                cause,
             })?;
         let args = [
             (Some("repo_path".to_string()), str_value(repo_path.clone())),
             (
                 Some("marked".to_string()),
-                list_value_from_vec(marked.into_iter().map(str_value).collect()),
+                list_value_from_vec(
+                    marked
+                        .into_iter()
+                        .map(|decl| str_value(decl.name))
+                        .collect(),
+                ),
             ),
             (
                 Some("content".to_string()),
@@ -839,7 +842,6 @@ pub fn floor_prepared_subject_exclusions() -> Vec<String> {
         // seed still prints (as `TouchedEntryExcludedFromPreparation`, a typed row rather than a
         // vanished seed), and `ExclusionOrphansImporter` refuses the day anything imports one.
         "test/probe/".to_string(),
-        "test/fixture/meta_exec_confinement_scan/".to_string(),
         // THE FLEET HEALTH FORBIDDEN PROGRAM. test.fixture.health_read_only.mutation_probe is the
         // program the no-mutation witness derives its findings from, consumed PARSE-ONLY: its
         // callees are undeclared spellings by design, so it must never resolve. Nothing imports it,

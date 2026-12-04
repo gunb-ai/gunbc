@@ -12,7 +12,7 @@ import extdeps.exec.command { ArgvCommand }
 import extdeps.tools.findutils { find_owned_regular_files_exec_command }
 import extdeps.tools.chmod { chmod_binary_path }
 import extdeps.tailscale.serve { ScopedRemovalSupported, ScopedRemovalUnsupported, ScopedRemovalUnobserved }
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, OwnedDirectoryManaged, owned_directory_install_plan_of }
+import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, OwnedDirectoryManaged, owned_directory_install_plan_of, owned_directory_path, DirectoryAclGrant }
 import gunbc.ensure { EnsurePlanAvailable, EnsurePlanUnavailable }
 import gunbc.managed_directory {
   managed_directory_admit, ManagedDirectoryAdmitted, ManagedDirectoryRefused,
@@ -33,7 +33,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   WorkerDedicatedAccount, WorkerIsServiceUser,
   dashboard_git_worker_directory_children, dashboard_git_worker_directory_member,
   is_dashboard_git_worker_directory_demand, dashboard_git_worker_subtree_path,
-  dashboard_git_worker_subtree_child_migration, dashboard_ensure_git_shared_repository_posture,
+  dashboard_git_worker_subtree_child_migration, dashboard_git_worker_subtree_acl_grants, dashboard_git_worker_publication_reader, dashboard_ensure_git_shared_repository_posture,
   dashboard_git_maintenance_service_unit_file, dashboard_git_maintenance_timer_unit_file,
   dashboard_git_maintenance_service_unit_path, dashboard_git_maintenance_timer_unit_path,
   dashboard_git_maintenance_service_unit_name, dashboard_git_maintenance_timer_unit_name,
@@ -42,7 +42,7 @@ import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_shared_group_name }
 import extdeps.git { git_absolute_git_dir_premise_argv }
 import extdeps.tools.stat { stat_default_report_command }
 import gunbc.live_deploy.emit { deployment_apply_plan, owned_directory_will_install }
-import gunbc.live_deploy.spec { DeploymentSpec, deployment_directory_demands, deployment_owns_the_host_approval_broker }
+import gunbc.live_deploy.spec { DeploymentSpec, deployment_directory_demands, deployment_directory_acl_grants_at, deployment_owns_the_host_approval_broker }
 import extdeps.sudo.elevation { sudo_elevate_command }
 import extdeps.tools.gnu_coreutils { coreutils_install_file_owned_argv, mktemp_directory_command, install_file_mode_command, rm_force_command, rmdir_command }
 import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worker_credentials }
@@ -50,7 +50,18 @@ import extdeps.systemd.unit_file { systemd_system_credstore_directory }
 import gunbc.live_deploy.release_locus { approval_broker_helper_root_principal, ReleaseRevisionBinding, RevisionBoundAtEmission, release_revision_execstart_text, release_locus_record, approval_broker_release_locus_executables, helper_locus_dir }
 import gunbc.live_deploy.emit { install_file_shared_mode }
 import extdeps.systemd.systemctl { systemctl_daemon_reload_argv }
-import gunbc.host.host_axis_caps { control_shadow_removal_argvs }
+import gunbc.host.host_axis_caps { control_shadow_residue_paths }
+import extdeps.exec.command { argv_words }
+import gunbc.publication_policy { path_under_prefix }
+import gunbc.owned_directory { owned_directory_path }
+import gunbc.live_deploy.spec { ensured_subject_identity }
+import gunbc.deployment_risk { DeploymentRiskClass }
+import gunbc.auth.authorization_pattern_selection { PrivilegedEffect, MintedCredentialReach, MintsHostRootReach, MintsInstanceConfinedReach, witness_required, minted_reach_text, ReversibleByReapply, ApiSurface, WorkloadIdentityUnbindable, NoBillingConsequence, NoWitnessDischarge }
+import gunbc.live_deploy.apply_warrant { RouteApproval, RouteHoldsApproval, RouteHoldsNoApproval }
+import std.integer { int_to_decimal_string }
+import std.human_intervention { EveryOperatorRequest }
+import std.types { FilePath, Bool }
+import gunbc.live_deploy.provisioned_host_fact { ProvisionedHostFact, HostFileHolds, HostDirectoryHolds, HostPathAbsentHolds, HostOwnedDirectoryHolds, HostMemberObservedUnconverged, HostProvisionConsequence }
 import gunbc.live_deploy.slice_bounds { attempt_worker_slice_unit_name }
 import extdeps.systemd { systemd_memory_max_property, systemd_memory_high_property }
 import extdeps.crypto.hash { Digest }
@@ -62,6 +73,8 @@ import gunbc.gunbc_cli_command { gunbc_installed_run_with_named_arguments_comman
 import gunbc.cli_invoke { NamedArgumentRequest }
 import std.types { NonEmptyStr }
 import std.optional { Absent, Present }
+import extdeps.tools { CliTool }
+import gunbc.host.host_cli_dependency { HostCliDependencyAbsence, host_dependency_absent_wire, posix_acl_grant_host_cli_requirements }
 import gunbc.live_deploy.member_identity { plan_publishes_tree, plan_installs_executable }
 import gunbc.live_deploy.emit {
   install_d_shared_mode, install_executable_shared_mode, release_executable_install_source, path_parent_dir,
@@ -162,7 +175,7 @@ import gunbc.live_deploy.spec {
   deployment_belt_credential_recovery_timer_unit_name, deployment_belt_credential_recovery_timer_unit_path,
   deployment_belt_standings_refresh_unit_path, deployment_belt_standings_refresh_timer_unit_name,
   deployment_belt_standings_refresh_timer_unit_path,
-  deployment_pair_delivery_unit_path, deployment_pair_delivery_timer_unit_name, deployment_pair_delivery_timer_unit_path,
+  deployment_pair_delivery_unit_name, deployment_pair_delivery_unit_path, deployment_pair_delivery_timer_unit_name, deployment_pair_delivery_timer_unit_path,
   PairDelivered, NotPairDelivered,
   deployment_belt_exit_drain_service_unit_path, deployment_belt_answer_path_unit_path, deployment_belt_discovery_service_unit_path,
   deployment_publication_service_unit_path, deployment_publication_path_unit_name,
@@ -180,7 +193,7 @@ import gunbc.live_deploy.emit {
   publication_spool_answer_mode,
 }
 import gunbc.host.host_layout {
-  publication_spool_root, publication_answer_dir, publication_bare_mirror_path,
+  publication_spool_root, publication_answer_dir, publication_bare_mirror_path, publication_started_dir,
   attempt_exit_spool_root,
 }
 import extdeps.tailscale.serve { TailscaleServeEndpoint, tailscale_program, tailscale_serve_enable_argv, tailscale_serve_route_member_path }
@@ -249,6 +262,22 @@ type DeployApplyLeg
   | ApplyLegDependency { dep: DeploymentDependencyStep }
   | ApplyLegDigestEnvFile { step: String, binary: String, env_name: String, dest: String, owner: NonEmptyStr }
   | ApplyLegCredstoreCopy { step: String, source: NonEmptyStr, dest: NonEmptyStr, file_name: NonEmptyStr }
+  // AN ACCESS-CONTROL GRANT ON A DIRECTORY (gunbc.owned_directory DirectoryAclGrant), SET AND READ BACK IN ONE LEG:
+  // setfacl as the applying principal, then getfacl's numeric listing judged by the grant. An unresolved grant, a
+  // set that fails and a readback that does not show the grant each stop the fold at this leg. It runs as the
+  // applying principal, never through sudo: the directories granted are the service user's own.
+  | ApplyLegAclGrant { step: String, grant: DirectoryAclGrant }
+  // HOST-WIDE PROVISIONING, CARRIED WITH THE FACT IT ESTABLISHES (gunbc.design_ruling
+  // labs_derive_no_approval_from_risk_class_and_confined_reach_2026_12_03). A leg whose effect reaches past
+  // the deployment's own surface -- a shared slice, the shared tree root, the credential store directory, a
+  // retired sudoers route, a tailscale serve mapping, a host-shared directory, an ensured package -- is
+  // wrapped at the one place it is built, so its reach is a typed fact of the leg and never read back out
+  // of argv text. An apply that holds an approval for host-wide root runs the inner leg; one that does not
+  // replaces it with ApplyLegProvisionedReadback of the same fact (deploy_apply_legs_read_back_provisioning).
+  | ApplyLegHostProvision { fact: ProvisionedHostFact, leg: DeployApplyLeg }
+  // THE READ THAT REPLACES A PROVISIONING WRITE: the fact is read as the deploy principal and the apply
+  // refuses when it does not hold (gunbc.live_deploy.provisioned_host_fact provisioned_fact_refusal).
+  | ApplyLegProvisionedReadback { step: String, fact: ProvisionedHostFact }
 
 // A root-owned release snapshot is installed before the units that name it and its superseded siblings are
 // retired after them, so the two halves are separate legs of one effect.
@@ -265,6 +294,38 @@ type HelperSnapshotAction
 type DeployApplyPlan
   = ApplyPlanReady { legs: List<DeployApplyLeg> }
   | ApplyPlanRefused { step: String, reason: String }
+
+// THE HOST TOOLS A READY PLAN NEEDS BEFORE ITS FIRST LEG RUNS, derived from the legs themselves rather than
+// declared beside them, so a plan that gains or loses a leg kind gains or loses its requirement in the same
+// edit. A plan carrying an access-control grant needs the grant roster (gunbc.host.host_cli_dependency
+// posix_acl_grant_host_cli_requirements); a plan without one needs nothing from it.
+fn deploy_apply_host_cli_requirements(legs: List<DeployApplyLeg>) -> List<CliTool> {
+  match first_where(xs: legs, keep: fn(l) {
+    match l {
+      ApplyLegAclGrant { step: _, grant: _ } => true
+      _ => false
+    }
+  }) {
+    Present { value: _ } => posix_acl_grant_host_cli_requirements
+    Absent => []
+  }
+}
+
+// THE REQUIREMENTS CHECK, OVER THE READING. A ready plan whose host lacks a required tool is REFUSED at the
+// requirements step, so the apply stops before its preamble and before any leg; the reason is the typed
+// absence's wire, which names the tool and how to install it. A refused plan stays refused, and a plan whose
+// requirements were all present is unchanged.
+fn deploy_apply_plan_after_host_cli_requirements(plan: DeployApplyPlan, absence: HostCliDependencyAbsence?) -> DeployApplyPlan {
+  match plan {
+    ApplyPlanRefused { step: s, reason: r } => ApplyPlanRefused { step: s, reason: r }
+    ApplyPlanReady { legs: legs } =>
+      match absence {
+        Absent => ApplyPlanReady { legs: legs }
+        Present { value: a } =>
+          ApplyPlanRefused { step: "host-cli-requirements", reason: host_dependency_absent_wire(tool: a.tool, hint: a.hint) }
+      }
+  }
+}
 
 fn deploy_apply_leg_step(leg: DeployApplyLeg) -> String {
   match leg {
@@ -290,7 +351,148 @@ fn deploy_apply_leg_step(leg: DeployApplyLeg) -> String {
     ApplyLegDependency { dep: _ } => "dependency"
     ApplyLegDigestEnvFile { step: st, binary: _, env_name: _, dest: _, owner: _ } => st
     ApplyLegCredstoreCopy { step: st, source: _, dest: _, file_name: _ } => st
+    ApplyLegAclGrant { step: st, grant: _ } => st
+    ApplyLegHostProvision { fact: _, leg: l } => deploy_apply_leg_step(leg: l)
+    ApplyLegProvisionedReadback { step: st, fact: _ } => st
   }
+}
+
+// ── THE REACH OF A LEG SET, AND WHAT AN APPLY WITHOUT A HOST-WIDE APPROVAL RUNS ─────────────────────
+//
+// gunbc.design_ruling labs_derive_no_approval_from_risk_class_and_confined_reach_2026_12_03. Whether an
+// apply owes a witness is ONE decision, gunbc.auth.authorization_pattern_selection witness_required over
+// the apply's PrivilegedEffect; this section only states the two facts that effect is built from -- the
+// deployment's derived risk class and the reach of the legs it will run -- and holds no rule of its own.
+//
+// A leg reaches the host exactly when it is ApplyLegHostProvision: host-wide reach is typed at the one
+// place each such leg is built, never read back out of argv. Every other leg acts on the deployment's own
+// surface: its instance-named units and their enable/restart, paths under its instance root, its root
+// helper snapshot keyed by revision under its own locus, its own instance-named worker credential, and
+// the unprivileged legs. The match is total, so a new leg kind does not compile until it is decided.
+//
+// STATED DIVERGENCE (gunbc.design_argument::conformance, the middle value): `systemctl daemon-reload` is
+// host-wide in mechanism -- the manager re-reads every unit file -- and it is classed confined. The reload
+// is the only way the manager loads the instance's own changed unit files, it writes nothing, and the
+// units it can newly load are exactly the files the confined legs before it installed; a reload with no
+// changed file is a no-op for every other unit. Classing it host-wide would make no lab deploy possible
+// without an approval, which is the opposite of the ruling, while adding nothing a witness could judge.
+fn deploy_apply_leg_reaches_host(leg: DeployApplyLeg) -> Bool {
+  match leg {
+    ApplyLegHostProvision { fact: _, leg: _ } => true
+    ApplyLegProvisionedReadback { step: _, fact: _ } => false
+    ApplyLegEnsureDirectory { target: _ } => false
+    ApplyLegRepairDirectoryEntries { command: _ } => false
+    ApplyLegCommand { step: _, command: _ } => false
+    ApplyLegInstallFile { step: _, command: _, dest: _, source: _ } => false
+    ApplyLegInstallDirectory { step: _, command: _, dest: _ } => false
+    ApplyLegReport { step: _, line: _ } => false
+    ApplyLegObjectSource => false
+    ApplyLegDigestVerify { step: _, path: _, digest: _ } => false
+    ApplyLegDiagnosedCommand { step: _, command: _, diagnosis: _ } => false
+    ApplyLegSystemctl { step: _, action: _, unit: _ } => false
+    ApplyLegDiagnosedSystemctl { step: _, action: _, unit: _ } => false
+    ApplyLegBrokerStateDirectories { revision: _ } => false
+    ApplyLegRootHelperSnapshot { locus: _, spine: _, revision: _, action: _ } => false
+    ApplyLegBrokerTree { revision: _ } => false
+    ApplyLegRetract { step: _, leg: _ } => false
+    ApplyLegDependency { dep: _ } => false
+    ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => false
+    ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => false
+    // Confined: setfacl and getfacl run as the directory's owner, never through sudo, on directories under
+    // the instance's own root (the instance repository's git children, the instance's fabric-storage door).
+    // A grant declared on a host-shared directory refuses at plan time (deploy_apply_host_directories_after).
+    ApplyLegAclGrant { step: _, grant: _ } => false
+  }
+}
+
+fn deploy_apply_legs_reach(legs: List<DeployApplyLeg>, risk: DeploymentRiskClass) -> MintedCredentialReach {
+  if any(legs, l => deploy_apply_leg_reaches_host(leg: l)) { MintsHostRootReach } else { MintsInstanceConfinedReach { risk: risk } }
+}
+
+// THE APPLY AS A PRIVILEGED EFFECT. An operator-initiated deploy, undone by redeploying, on no cloud
+// identity, billing no one, with no standing discharge: only the reach and the class vary between applies.
+fn deploy_apply_privileged_effect(instance_id: NonEmptyStr, legs: List<DeployApplyLeg>, risk: DeploymentRiskClass) -> PrivilegedEffect {
+  PrivilegedEffect {
+    subject: join(["one live-deploy apply of instance ", instance_id as String], "") as NonEmptyStr,
+    frequency: EveryOperatorRequest,
+    reversibility: ReversibleByReapply,
+    surface: ApiSurface,
+    workload_identity: WorkloadIdentityUnbindable { cause: "no cloud workload identity names a root write on a fleet host; the apply runs as the deploy principal on that host" as NonEmptyStr },
+    minted_reach: deploy_apply_legs_reach(legs: legs, risk: risk),
+    billing: NoBillingConsequence,
+    witness_discharge: NoWitnessDischarge,
+  }
+}
+
+// AN APPLY THAT HOLDS NO APPROVAL FOR HOST-WIDE ROOT reads provisioning back instead of performing it:
+// each ApplyLegHostProvision becomes the readback of the fact it would have established, in the same
+// position, so the plan refuses at the first fact that does not hold and before any later leg runs.
+fn deploy_apply_legs_read_back_provisioning(legs: List<DeployApplyLeg>) -> List<DeployApplyLeg> {
+  map(legs, l => match l {
+    ApplyLegHostProvision { fact: f, leg: inner } => ApplyLegProvisionedReadback { step: join([deploy_apply_leg_step(leg: inner), "-readback"], ""), fact: f }
+    ApplyLegProvisionedReadback { step: st, fact: f } => ApplyLegProvisionedReadback { step: st, fact: f }
+    ApplyLegEnsureDirectory { target: t } => ApplyLegEnsureDirectory { target: t }
+    ApplyLegRepairDirectoryEntries { command: c } => ApplyLegRepairDirectoryEntries { command: c }
+    ApplyLegCommand { step: st, command: c } => ApplyLegCommand { step: st, command: c }
+    ApplyLegInstallFile { step: st, command: c, dest: d, source: src } => ApplyLegInstallFile { step: st, command: c, dest: d, source: src }
+    ApplyLegInstallDirectory { step: st, command: c, dest: d } => ApplyLegInstallDirectory { step: st, command: c, dest: d }
+    ApplyLegReport { step: st, line: ln } => ApplyLegReport { step: st, line: ln }
+    ApplyLegObjectSource => ApplyLegObjectSource
+    ApplyLegDigestVerify { step: st, path: p, digest: d } => ApplyLegDigestVerify { step: st, path: p, digest: d }
+    ApplyLegDiagnosedCommand { step: st, command: c, diagnosis: g } => ApplyLegDiagnosedCommand { step: st, command: c, diagnosis: g }
+    ApplyLegSystemctl { step: st, action: a, unit: u } => ApplyLegSystemctl { step: st, action: a, unit: u }
+    ApplyLegDiagnosedSystemctl { step: st, action: a, unit: u } => ApplyLegDiagnosedSystemctl { step: st, action: a, unit: u }
+    ApplyLegBrokerStateDirectories { revision: r } => ApplyLegBrokerStateDirectories { revision: r }
+    ApplyLegRootHelperSnapshot { locus: lo, spine: sp, revision: r, action: a } => ApplyLegRootHelperSnapshot { locus: lo, spine: sp, revision: r, action: a }
+    ApplyLegBrokerTree { revision: r } => ApplyLegBrokerTree { revision: r }
+    ApplyLegRetract { step: st, leg: rl } => ApplyLegRetract { step: st, leg: rl }
+    ApplyLegDependency { dep: d } => ApplyLegDependency { dep: d }
+    ApplyLegDigestEnvFile { step: st, binary: b, env_name: n, dest: d, owner: o } => ApplyLegDigestEnvFile { step: st, binary: b, env_name: n, dest: d, owner: o }
+    ApplyLegCredstoreCopy { step: st, source: src, dest: d, file_name: f } => ApplyLegCredstoreCopy { step: st, source: src, dest: d, file_name: f }
+    ApplyLegAclGrant { step: st, grant: g } => ApplyLegAclGrant { step: st, grant: g }
+  })
+}
+
+// THE LEGS AN APPLY RUNS, CHOSEN BY THE ONE WITNESS DECISION, AND WHETHER THE ROUTE MAY RUN THEM. The
+// read-back legs are tried first: when the apply's effect over them derives no witness (a TestRisk
+// deployment, every remaining leg confined), they are the plan, and nothing host-wide is written, under
+// any route. Otherwise a witness is owed whichever legs run, so the full legs run only when the route that
+// reached this apply holds an approval (gunbc.live_deploy.apply_warrant RouteApproval -- the production
+// deploy's job-filed approval, gunbc.fleet.srv1_root_mutation_approval_run). A route that holds none is
+// refused HERE, at the decision, before the preamble and before any leg, naming what derives the witness:
+// no other gate answers this question, and one that judged a different leg set could disagree with it.
+type DeployApplyLegSelection
+  = ApplyWithoutWitness { legs: List<DeployApplyLeg> }
+  | ApplyUnderApproval { legs: List<DeployApplyLeg>, effect: PrivilegedEffect }
+  | ApplyRefusedWithoutApproval { reason: String }
+
+fn deploy_apply_leg_selection(instance_id: NonEmptyStr, legs: List<DeployApplyLeg>, risk: DeploymentRiskClass, approval: RouteApproval) -> DeployApplyLegSelection {
+  let read_back = deploy_apply_legs_read_back_provisioning(legs: legs)
+  let read_back_effect = deploy_apply_privileged_effect(instance_id: instance_id, legs: read_back, risk: risk)
+  if !witness_required(e: read_back_effect) {
+    ApplyWithoutWitness { legs: read_back }
+  } else {
+    match approval {
+      RouteHoldsApproval { route: _, approval: _ } =>
+        ApplyUnderApproval { legs: legs, effect: deploy_apply_privileged_effect(instance_id: instance_id, legs: legs, risk: risk) }
+      RouteHoldsNoApproval { route: r } =>
+        ApplyRefusedWithoutApproval { reason: deploy_apply_witness_without_approval_reason(route: r, legs: legs, read_back: read_back, effect: read_back_effect) }
+    }
+  }
+}
+
+// THE REFUSAL NAMES WHAT DERIVES THE WITNESS: the legs that still reach the host after the read-back (none,
+// by construction of deploy_apply_legs_read_back_provisioning, unless a leg kind is classed host-wide that
+// the read-back cannot replace), and the reach and class the effect was judged at.
+fn deploy_apply_witness_without_approval_reason(route: NonEmptyStr, legs: List<DeployApplyLeg>, read_back: List<DeployApplyLeg>, effect: PrivilegedEffect) -> String {
+  let witnessing = map(filter(xs: read_back, predicate: l => deploy_apply_leg_reaches_host(leg: l)), l => deploy_apply_leg_step(leg: l))
+  join([
+    "live_deploy apply: ApplyOwesAWitnessTheRouteDoesNotHold -- ", route as String,
+    " holds no approval, and this apply derives a witness even with host provisioning read back (",
+    minted_reach_text(m: effect.minted_reach), "; ",
+    if count(witnessing) == 0 { "no leg reaches the host, so the deployment's risk class owes it" } else { join(["legs reaching the host: ", join(witnessing, ", ")], "") },
+    "). Refused before the preamble and before any of its ", int_to_decimal_string(value: count(legs)), " legs.",
+  ], "")
 }
 
 // ── WHAT A LEG INSTALLS (deploy-intent-owns-artifact-closure) ────────────────
@@ -337,6 +539,9 @@ fn leg_installed_paths(leg: DeployApplyLeg, broker_base_root: String) -> List<Ow
     ApplyLegDependency { dep: _ } => []
     ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: dest, owner: _ } => [OwnedArtifact { path: dest, kind: FileContent }]
     ApplyLegCredstoreCopy { step: _, source: _, dest: dest, file_name: _ } => [OwnedArtifact { path: dest, kind: FileContent }]
+    ApplyLegAclGrant { step: _, grant: _ } => []
+    ApplyLegHostProvision { fact: _, leg: l } => leg_installed_paths(leg: l, broker_base_root: broker_base_root)
+    ApplyLegProvisionedReadback { step: _, fact: _ } => []
   }
 }
 
@@ -392,13 +597,22 @@ fn deploy_apply_directory_target_plan(t: OwnedDirectoryTarget) -> DeployApplyPla
   }
 }
 
-fn deploy_apply_directories_plan_from(targets: List<OwnedDirectoryTarget>, legs: List<DeployApplyLeg>) -> DeployApplyPlan {
+// Each target's legs, then the named grants declared at its path (gunbc.live_deploy.spec
+// deployment_directory_acl_grants), each set and read back by the owner after the directory stands.
+fn deploy_apply_directories_plan_from(spec: DeploymentSpec, targets: List<OwnedDirectoryTarget>, legs: List<DeployApplyLeg>) -> DeployApplyPlan {
   match targets {
     Empty => ApplyPlanReady { legs: legs }
     Cons { head: t, tail: rest } =>
       match deploy_apply_directory_target_plan(t: t) {
         ApplyPlanRefused { step: s, reason: r } => ApplyPlanRefused { step: s, reason: r }
-        ApplyPlanReady { legs: more } => deploy_apply_directories_plan_from(targets: rest, legs: list_append(left: legs, right: more))
+        ApplyPlanReady { legs: more } => deploy_apply_directories_plan_from(
+          spec: spec,
+          targets: rest,
+          legs: list_append(left: list_append(left: legs, right: more), right: map(
+            deployment_directory_acl_grants_at(spec: spec, path: owned_directory_path(t: t) as String),
+            g => ApplyLegAclGrant { step: "owned-directory-acl", grant: g },
+          )),
+        )
       }
   }
 }
@@ -428,11 +642,60 @@ fn git_worker_subtree_demand_claimed(spec: DeploymentSpec, plan: ReleaseEffectPl
 }
 
 fn deploy_apply_directories_plan(spec: DeploymentSpec, plan: ReleaseEffectPlan) -> DeployApplyPlan {
-  deploy_apply_directories_plan_from(
-    targets: filter(xs: deployment_directory_demands(spec: spec), predicate: t =>
-      owned_directory_will_install(spec: spec, plan: plan, t: t) && !git_worker_subtree_demand_claimed(spec: spec, plan: plan, t: t)),
-    legs: [],
+  let demanded = filter(xs: deployment_directory_demands(spec: spec), predicate: t =>
+    owned_directory_will_install(spec: spec, plan: plan, t: t) && !git_worker_subtree_demand_claimed(spec: spec, plan: plan, t: t))
+  deploy_apply_host_directories_after(
+    first: deploy_apply_directories_plan_from(
+      spec: spec,
+      targets: filter(xs: demanded, predicate: t => owned_directory_within_instance(spec: spec, t: t)),
+      legs: [],
+    ),
+    spec: spec,
+    targets: filter(xs: demanded, predicate: t => !owned_directory_within_instance(spec: spec, t: t)),
   )
+}
+
+// A DIRECTORY THE INSTANCE DEMANDS BUT DOES NOT OWN is host-shared: a root outside the instance root
+// (the shared /var/lib/gunbc areas, the provider-runtime root, the operator's Codex home, the parent of the
+// instance roots). Its ensure is host provisioning; one under the instance root is the instance's own.
+// Containment is by whole path segments (gunbc.publication_policy path_under_prefix), never by substring.
+fn owned_directory_within_instance(spec: DeploymentSpec, t: OwnedDirectoryTarget) -> Bool {
+  path_under_prefix(path: owned_directory_path(t: t), prefix: spec.service.instance_root as FilePath)
+}
+
+fn deploy_apply_host_directories_after(first: DeployApplyPlan, spec: DeploymentSpec, targets: List<OwnedDirectoryTarget>) -> DeployApplyPlan {
+  match first {
+    ApplyPlanRefused { step: s, reason: r } => ApplyPlanRefused { step: s, reason: r }
+    ApplyPlanReady { legs: own } =>
+      match targets {
+        Empty => ApplyPlanReady { legs: own }
+        Cons { head: t, tail: rest } =>
+          match deploy_apply_directory_target_plan(t: t) {
+            ApplyPlanRefused { step: s, reason: r } => ApplyPlanRefused { step: s, reason: r }
+            // An access-control grant declared on a host-shared directory has no confined leg (the
+            // directory is not the instance's own) and no provisioned fact that reads a grant back, so it
+            // refuses here rather than being dropped or read back as a bare directory. No deployment
+            // declares one today; the grants that exist sit under an instance root.
+            ApplyPlanReady { legs: more } =>
+              if count(deployment_directory_acl_grants_at(spec: spec, path: owned_directory_path(t: t) as String)) > 0 {
+                ApplyPlanRefused {
+                  step: "owned-directory-acl",
+                  reason: join([
+                    "an access-control grant is declared on the host-shared directory ", owned_directory_path(t: t) as String,
+                    ", outside instance root ", spec.service.instance_root as String,
+                    "; host provisioning carries no grant fact to read back, so the plan refuses it",
+                  ], ""),
+                }
+              } else {
+                deploy_apply_host_directories_after(
+                  first: ApplyPlanReady { legs: list_append(left: own, right: map(more, l => host_provision(fact: HostOwnedDirectoryHolds { target: t }, leg: l))) },
+                  spec: spec,
+                  targets: rest,
+                )
+              }
+          }
+      }
+  }
 }
 
 // A git child is SWEPT exactly when the roster DECIDED that child's regroup: plan_mutation_is over the
@@ -460,10 +723,17 @@ fn git_worker_subtree_sweep_legs(plan: ReleaseEffectPlan, instance: HostDashboar
           instance: instance,
           remaining: rest,
           legs: list_append(
-            left: legs,
+            left: list_append(
+              left: legs,
+              right: map(
+                dashboard_git_worker_subtree_child_migration(instance: instance, child: child, group: fleet_posix_worker_shared_group_name),
+                argv => ApplyLegCommand { step: join(["git-worker-subtree-regroup-", child as String], ""), command: argv },
+              ),
+            ),
+            // The child's access-control grants after its modes, each set and read back by the owner.
             right: map(
-              dashboard_git_worker_subtree_child_migration(instance: instance, child: child, group: fleet_posix_worker_shared_group_name),
-              argv => ApplyLegCommand { step: join(["git-worker-subtree-regroup-", child as String], ""), command: argv },
+              dashboard_git_worker_subtree_acl_grants(instance: instance, child: child, reader: dashboard_git_worker_publication_reader(instance: instance)),
+              g => ApplyLegAclGrant { step: join(["git-worker-subtree-acl-", child as String], ""), grant: g },
             ),
           ),
         )
@@ -546,6 +816,7 @@ fn deploy_apply_git_worker_subtree_group(spec: DeploymentSpec, plan: ReleaseEffe
     diagnosis: stat_default_report_command(path: join([repo as String, "/.git"], "")),
   }
   let install_plan = deploy_apply_directories_plan_from(
+    spec: spec,
     targets: filter(xs: deployment_directory_demands(spec: spec), predicate: t => git_worker_subtree_demand_claimed(spec: spec, plan: plan, t: t)),
     legs: [premise_leg],
   )
@@ -681,6 +952,16 @@ fn apply_staged_leg(step: String, dest: String, payload: String) -> DeployApplyL
     source: Payload { bytes: payload })
 }
 
+fn host_provision(fact: ProvisionedHostFact, leg: DeployApplyLeg) -> DeployApplyLeg {
+  ApplyLegHostProvision { fact: fact, leg: leg }
+}
+
+// A HOST-SHARED ROOT-INSTALLED FILE: the same staged install, wrapped with the exact bytes it writes, so
+// the fact read back is the content this revision renders.
+fn host_staged_leg(step: String, dest: NonEmptyStr, payload: String) -> DeployApplyLeg {
+  host_provision(fact: HostFileHolds { path: dest, content: payload }, leg: apply_staged_leg(step: step, dest: dest as String, payload: payload))
+}
+
 fn apply_owned_directory_leg(spec: DeploymentSpec, step: String, path: NonEmptyStr) -> DeployApplyLeg {
   apply_root_directory_leg_typed(step: step, dest: path, mode: install_d_shared_mode, owner: spec.service.service_user, group: spec.service.service_user)
 }
@@ -740,14 +1021,14 @@ fn deploy_apply_tree_plan(spec: DeploymentSpec, plan: ReleaseEffectPlan, source_
           Absent => ApplyPlanRefused { step: "convergence-readback", reason: "live-deploy apply refused: the convergence readback arguments (receipt path and plan candidate) were not admitted", }
           Present { value: readback } =>
             ApplyPlanReady { legs: [
-              apply_root_leg(step: "tree-root", argv: coreutils_install_directory_argv(mode: install_d_shared_mode, path: "/opt/gunbc")),
+              host_provision(fact: HostDirectoryHolds { path: "/opt/gunbc" }, leg: apply_root_leg(step: "tree-root", argv: coreutils_install_directory_argv(mode: install_d_shared_mode, path: "/opt/gunbc"))),
               apply_owned_directory_leg(spec: spec, step: "tree-repo-root", path: spec.service.repo_root),
               apply_staged_leg(step: "tree-sync-env", dest: spec.names.tree_sync_env_path as String, payload: join(["GUNBC_TREE_SRC=", source_root, "\n"], "")),
               apply_staged_leg(step: "instance-slice", dest: deployment_slice_unit_path(names: spec.names) as String, payload: render(doc: emit_slice_unit_doc(spec: spec), proto: live_deploy_protocol)),
               apply_owned_directory_leg(spec: spec, step: "instance-receipts-dir", path: instance_receipts_dir(instance_root: spec.service.instance_root)),
-              apply_staged_leg(step: "user-work-slice", dest: gunbc_user_work_slice_unit_path() as String, payload: apply_unit_text(file_text: serialize_systemd_unit_file(file: f))),
-              apply_root_leg(step: "user-work-slice-reload", argv: systemctl_user_daemon_reload_argv(uid: gunbc_service_uid)),
-              apply_staged_leg(step: "repository-convergence-slice", dest: gunbc_repository_convergence_slice_unit_path() as String, payload: render(doc: emit_repository_convergence_slice_unit_doc(), proto: live_deploy_protocol)),
+              host_staged_leg(step: "user-work-slice", dest: gunbc_user_work_slice_unit_path(), payload: apply_unit_text(file_text: serialize_systemd_unit_file(file: f))),
+              host_provision(fact: HostProvisionConsequence { what: "the user manager's reload after the user-work slice install" }, leg: apply_root_leg(step: "user-work-slice-reload", argv: systemctl_user_daemon_reload_argv(uid: gunbc_service_uid))),
+              host_staged_leg(step: "repository-convergence-slice", dest: gunbc_repository_convergence_slice_unit_path(), payload: render(doc: emit_repository_convergence_slice_unit_doc(), proto: live_deploy_protocol)),
               apply_staged_leg(
                 step: "tree-sync-unit",
                 dest: tree_sync_unit_path(names: spec.names) as String,
@@ -905,7 +1186,7 @@ fn credstore_copy_legs(instance: HostDashboardInstance) -> List<DeployApplyLeg> 
     Absent => []
     Present { value: _ } =>
       concat(
-        [apply_root_directory_leg(step: "worker-credstore-dir", mode: declared_directory_mode(m: DirectoryOwnerOnly), group: approval_broker_helper_root_principal, path: systemd_system_credstore_directory)],
+        [host_provision(fact: HostDirectoryHolds { path: systemd_system_credstore_directory }, leg: apply_root_directory_leg(step: "worker-credstore-dir", mode: declared_directory_mode(m: DirectoryOwnerOnly), group: approval_broker_helper_root_principal, path: systemd_system_credstore_directory))],
         map(dispatch_worker_credentials(instance: instance), c => ApplyLegCredstoreCopy {
           step: "worker-credstore-copy",
           source: c.custody_source,
@@ -931,10 +1212,17 @@ fn deploy_apply_attempt_launcher_plan(spec: DeploymentSpec, revision: ReleaseRev
         Empty => ApplyPlanRefused { step: "attempt-unit-sudo-route-retire", reason: "live-deploy apply refused: the retired sudo route names no path" }
         Cons { head: h, tail: rest } =>
           ApplyPlanReady { legs: concat(
-            concat(deploy_apply_attempt_spool_legs(spec: spec), credstore_copy_legs(instance: instance)),
+            concat(
+              concat(deploy_apply_attempt_spool_legs(spec: spec), credstore_copy_legs(instance: instance)),
+              // ONE RETIREMENT PER PATH, each carrying the absence it establishes, so the readback that
+              // replaces it on an unapproved apply names the one path that is still present.
+              map(Cons { head: h, tail: rest }, p => host_provision(
+                fact: HostPathAbsentHolds { path: p as NonEmptyStr },
+                leg: ApplyLegRetract { step: "attempt-unit-sudo-route-retire", leg: retract_remove_files(head: p as NonEmptyStr, rest: []) },
+              )),
+            ),
             [
-              ApplyLegRetract { step: "attempt-unit-sudo-route-retire", leg: retract_remove_files(head: h as NonEmptyStr, rest: map(rest, p => p as NonEmptyStr)) },
-              ApplyLegCommand { step: "attempt-unit-sudoers-check", command: visudo_check_command(file: "/etc/sudoers") },
+              host_provision(fact: HostProvisionConsequence { what: "the sudoers syntax check after the retired route's removal" }, leg: ApplyLegCommand { step: "attempt-unit-sudoers-check", command: visudo_check_command(file: "/etc/sudoers") }),
               ApplyLegRootHelperSnapshot {
                 locus: attempt_system_unit_launcher_locus(instance: instance),
                 spine: [attempt_system_unit_launcher_helpers_root, attempt_system_unit_launcher_locus(instance: instance).base],
@@ -1021,10 +1309,12 @@ fn deploy_apply_attempt_drain_plan(spec: DeploymentSpec, revision: ReleaseRevisi
 // file effective is the lifecycle leg deploy_apply_lifecycle_legs appends after every unit write.
 fn attempt_worker_slice_memory_residue_legs() -> List<DeployApplyLeg> {
   map(
-    control_shadow_removal_argvs(
+    control_shadow_residue_paths(
       unit: attempt_worker_slice_unit_name,
       properties: [systemd_memory_max_property as NonEmptyStr, systemd_memory_high_property as NonEmptyStr]),
-    argv => apply_root_leg(step: "attempt-worker-slice-memory-residue", argv: argv))
+    p => host_provision(
+      fact: HostPathAbsentHolds { path: p },
+      leg: apply_root_leg(step: "attempt-worker-slice-memory-residue", argv: argv_words(command: rm_force_command(path: p as String)))))
 }
 
 fn deploy_apply_worker_sandbox_plan(spec: DeploymentSpec, revision: ReleaseRevisionBinding) -> DeployApplyPlan {
@@ -1040,7 +1330,7 @@ fn deploy_apply_worker_sandbox_plan(spec: DeploymentSpec, revision: ReleaseRevis
             AttemptWorkerSliceUnitFileReady { file: f } =>
               deploy_apply_chain(
                 first: ApplyPlanReady { legs: list_append(
-                  left: [apply_staged_leg(step: "attempt-worker-slice", dest: gunbc_attempt_worker_slice_unit_path() as String, payload: apply_unit_text(file_text: serialize_systemd_unit_file(file: f)))],
+                  left: [host_staged_leg(step: "attempt-worker-slice", dest: gunbc_attempt_worker_slice_unit_path(), payload: apply_unit_text(file_text: serialize_systemd_unit_file(file: f)))],
                   right: attempt_worker_slice_memory_residue_legs(),
                 ) },
                 rest: deploy_apply_attempt_launcher_plan(spec: spec, revision: revision),
@@ -1357,8 +1647,9 @@ fn deploy_apply_oidc_plan(spec: DeploymentSpec, plan: ReleaseEffectPlan, oidc_no
                 ApplyPlanReady { legs: [] }
               } else {
                 ApplyPlanReady { legs: [
-                  // The config DOCUMENT is a world-readable NON-credential projected from
-                  // gunbc.host.host_layout srv1_gunbc_oidc_config_root (see that row). Its directory is
+                  // The config DOCUMENT is a world-readable NON-credential placed under the instance's own
+                  // root (gunbc.auth.tracker_web_oauth_client tracker_web_oidc_config_path), so both legs
+                  // act on the instance's surface and neither reaches the host. Its directory is
                   // installed shared and the file installed SHARED (world-readable), NOT owner-only, for two
                   // reasons: (1) the document embeds no secret -- it names the secret's PATH, and the secret
                   // itself is custody's in the operator-only /etc/gunbc-oidc; and (2) the deploy's host-arm
@@ -1412,6 +1703,7 @@ fn deploy_apply_publication_legs(spec: DeploymentSpec, path: NonEmptyStr) -> Lis
     concat(
       [
         apply_install_directory_leg(step: "publication-bare-mirror", mode: declared_directory_mode(m: DirectoryOwnerOnly), owner: pub, group: pub, path: publication_bare_mirror_path(instance_root: instance_root)),
+        apply_install_directory_leg(step: "publication-started", mode: declared_directory_mode(m: DirectoryOwnerOnly), owner: pub, group: pub, path: publication_started_dir(instance_root: instance_root)),
         apply_staged_leg(step: "publication-service-unit", dest: deployment_publication_service_unit_path(names: spec.names) as String, payload: render(doc: emit_publication_service_unit_doc(spec: spec), proto: live_deploy_protocol)),
         apply_staged_leg(step: "publication-path-unit", dest: path as String, payload: render(doc: emit_publication_path_unit_doc(spec: spec), proto: live_deploy_protocol)),
       ],
@@ -1437,9 +1729,20 @@ fn deploy_apply_belt_legs(spec: DeploymentSpec, path: NonEmptyStr) -> List<Deplo
     ]
     NotPairDelivered => []
   }
-  let pair_enable_legs = match spec.service.pair_delivery {
+  // THE DECLARED PAIR-DELIVERY ROW IS THE SWITCH, BOTH WAYS. PairDelivered installs the pair service and timer and
+  // enables and restarts the timer; NotPairDelivered retires both, through the same leftover-unit legs the
+  // retired belt and publication timers use (disable if loaded, remove the file, reload, read back that the unit
+  // is gone), timer first so it cannot start the service while the service is retired. Without the retirement a
+  // pair timer installed while the row said PairDelivered would keep running after the row says otherwise, now
+  // executing whatever code the apply installed, so the row would no longer decide whether the pair is delivered.
+  // On an instance that never had the units the legs are no-ops (not loaded, nothing to remove, gone).
+  let pair_switch_legs = match spec.service.pair_delivery {
     PairDelivered { base_root: _ } => apply_enable_restart_legs(step: "belt-pair-delivery-timer", unit: deployment_pair_delivery_timer_unit_name(names: n))
-    NotPairDelivered => []
+    NotPairDelivered =>
+      concat(
+        apply_leftover_timer_legs(step: "belt-pair-delivery-timer-retire", unit: deployment_pair_delivery_timer_unit_name(names: n), path: deployment_pair_delivery_timer_unit_path(names: n)),
+        apply_leftover_timer_legs(step: "belt-pair-delivery-service-retire", unit: deployment_pair_delivery_unit_name(names: n), path: deployment_pair_delivery_unit_path(names: n)),
+      )
   }
   concat(
     concat(
@@ -1474,7 +1777,7 @@ fn deploy_apply_belt_legs(spec: DeploymentSpec, path: NonEmptyStr) -> List<Deplo
           apply_enable_restart_legs(step: "belt-answer-path", unit: deployment_belt_answer_path_unit_name(names: n)),
           apply_enable_restart_legs(step: "belt-credential-recovery-timer", unit: deployment_belt_credential_recovery_timer_unit_name(names: n)),
           apply_enable_restart_legs(step: "belt-standings-refresh-timer", unit: deployment_belt_standings_refresh_timer_unit_name(names: n)),
-          pair_enable_legs,
+          pair_switch_legs,
         ),
       ),
       apply_leftover_timer_legs(step: "belt-retired-timer-retire", unit: deployment_retired_belt_timer_unit_name(names: n), path: deployment_retired_belt_timer_unit_path(names: n)),
@@ -1504,10 +1807,10 @@ fn deploy_apply_upsert_plan(kind: UpsertArtifactKind, path: NonEmptyStr, spec: D
     TailscaleServeMapping =>
       match deployment_tailnet_door_socket(names: spec.names) {
         Present { value: _ } => ApplyPlanReady { legs: [] }
-        Absent => ApplyPlanReady { legs: [apply_serve_route_leg(step: "tailscale-serve-mapping", endpoint: spec.names.tailscale_serve_endpoint)] }
+        Absent => ApplyPlanReady { legs: [host_provision(fact: HostMemberObservedUnconverged { member: path }, leg: apply_serve_route_leg(step: "tailscale-serve-mapping", endpoint: spec.names.tailscale_serve_endpoint))] }
       }
     ApprovalBrokerFrontDoor =>
-      ApplyPlanReady { legs: map(deployment_approval_broker_front_door_endpoints(), e => apply_serve_route_leg(step: "approval-broker-front-door", endpoint: e)) }
+      ApplyPlanReady { legs: map(deployment_approval_broker_front_door_endpoints(), e => host_provision(fact: HostMemberObservedUnconverged { member: path }, leg: apply_serve_route_leg(step: "approval-broker-front-door", endpoint: e))) }
   }
 }
 
@@ -1515,7 +1818,7 @@ fn deploy_apply_effect_plan(effect: MemberEffect<DeploymentStep>, spec: Deployme
   match effect {
     EffectAdd { to: step } =>
       match step {
-        Dependency { step: dep } => ApplyPlanReady { legs: [ApplyLegDependency { dep: dep }] }
+        Dependency { step: dep } => ApplyPlanReady { legs: [host_provision(fact: HostMemberObservedUnconverged { member: ensured_subject_identity(subject: dep.subject) }, leg: ApplyLegDependency { dep: dep })] }
         ArtifactStep { step: art } =>
           match art.kind {
             UpsertOwned { kind: uk } => deploy_apply_upsert_plan(kind: uk, path: art.path, spec: spec, plan: plan, source_root: source_root)

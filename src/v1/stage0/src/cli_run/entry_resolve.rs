@@ -824,27 +824,6 @@ pub fn import_closure_live_paths_with_facts(
     import_closure_from_adjacency(entry_path, &facts.adjacency)
 }
 
-/// Axis (iv) of the fourth-axis law (`live-read-witness-classification-design (plan doc deleted 2026-08-28)`
-/// gunbc.design_argument::self_hosting): does `entry_path`'s import closure reach a declared live-read carrier home, and is
-/// any path touched at all? This is a G1-only (module-closure) mirror of the landed G2
-/// call-reachability lens (`v2.lens.live_read_classification`) — G2's carrier set is always
-/// a superset of G1's under the same closure (`merge_g1_and_g2_carriers`), so this coarser
-/// Rust check is fail-closed-safe relative to the full `.dag` authority: it may over-report
-/// (an extra witness run) but never under-report (a missed run). It does not attempt to
-/// prove which touched path a reached carrier actually reads at runtime (that precision is
-/// G2/G3's job) — reachability plus any touch is treated as a hit.
-pub(crate) fn import_closure_module_reaches_carrier_home(
-    closure_modules: &HashSet<String>,
-    carrier_home: &str,
-) -> bool {
-    closure_modules.iter().any(|module| {
-        module == carrier_home
-            || module
-                .strip_prefix(carrier_home)
-                .is_some_and(|suffix| suffix.starts_with('.'))
-    })
-}
-
 pub fn load_sources_for_entry(
     source_roots: &[String],
     entry_path: &str,
@@ -1533,17 +1512,22 @@ pub(crate) fn new_multi_entry_index_shell(
 }
 
 #[track_caller]
-pub(crate) fn new_multi_entry_index_acquired(
+pub(super) fn new_multi_entry_index_acquired(
     source_files: ModuleSourceIndex,
     source_roots: &[String],
     facts: ModuleGraphFactsLive,
+    syntax: super::provider_acquire::ParsedSources,
+    symbols: Rc<InternTable>,
 ) -> MultiEntryIndex {
     record_multi_entry_index_site(
         std::panic::Location::caller(),
         &source_files,
         MultiEntryIndexBuildKind::NameSetIndex,
     );
-    multi_entry_index_shell_body(source_files, source_roots, Some(facts))
+    let mut index = multi_entry_index_shell_body(source_files, source_roots, Some(facts));
+    index.acquired_syntax = syntax;
+    *index.intern_table.get_mut() = seed_kernel_intern_names(symbols);
+    index
 }
 
 fn multi_entry_index_shell_body(
@@ -1583,9 +1567,9 @@ fn multi_entry_index_shell_body(
         bare_reference_admission: RefCell::new(HashMap::new()),
         pool_module_names: std::cell::OnceCell::new(),
         pool_path_lookup: std::cell::OnceCell::new(),
+        acquired_syntax: Default::default(),
         reference_reading_parses: std::cell::Cell::new(0),
         parsed_references: RefCell::new(HashMap::new()),
-        live_read_manifest: RefCell::new(None),
     }
 }
 
@@ -2468,13 +2452,26 @@ pub(crate) fn resolved_graph_from_sources(
     ),
     String,
 > {
-    let judged_sources = sources.clone();
-    let result = v1_compiler_compile::compile_to_resolved(Rc::new(sources.into()));
+    let result =
+        v1_compiler_compile::compile_to_resolved(Rc::new(sources.iter().cloned().collect()));
+    strict_graph_from_resolved_sources(&sources, &result)
+}
 
+/// Apply the strict diagnostic gate and record exactly the sources the compiler judged.
+pub(super) fn strict_graph_from_resolved_sources(
+    sources: &[Rc<v1_compiler_compile::SourceFile>],
+    result: &v1_compiler_compile::ResolvedPipelineResult,
+) -> Result<
+    (
+        Rc<v1_compiler_compile::ResolvedGraph>,
+        Rc<HashMap<String, Rc<NewlineIndex>>>,
+    ),
+    String,
+> {
     if result.graph.is_some() {
         // A produced graph is the compile-to-resolved path's completed strict judgment receipt,
         // whether its diagnostics are positive or negative.
-        record_required_lane_judged_sources(&judged_sources);
+        record_required_lane_judged_sources(sources);
     }
 
     let has_errors = result
@@ -2529,7 +2526,7 @@ fn required_lane_judged_module_identities_store() -> &'static Mutex<BTreeSet<Str
     STORE.get_or_init(|| Mutex::new(BTreeSet::new()))
 }
 
-fn record_required_lane_judged_sources(sources: &[Rc<v1_compiler_compile::SourceFile>]) {
+pub(super) fn record_required_lane_judged_sources(sources: &[Rc<v1_compiler_compile::SourceFile>]) {
     let mut identities = required_lane_judged_module_identities_store()
         .lock()
         .expect("required-lane resolved-module identity store poisoned");
@@ -2850,20 +2847,20 @@ pub(crate) fn parse_module_node_located(
     // One acquisition, not one per walk -- see `cli_run::pool_acquire`.
     let tokens = super::pool_acquire::tokens_for(&filename, content);
     let source_index = super::pool_acquire::newline_index_for(&filename, content);
-    let mut source_indices = HashMap::new();
-    source_indices.insert(filename.clone(), source_index.clone());
-    // ONE map, shared by pointer: the parser consumes an Rc clone of it, and the refusal below
-    // renders through the authority with the same index the parse actually used -- not a rebuild,
-    // which would put two indexers in charge of the coordinates.
-    let source_indices = std::rc::Rc::new(source_indices);
-    let result = crate::v1_compiler_parse::parse(tokens, source_indices.clone());
+    let source_indices = Rc::new(im::hashmap! {filename => source_index.clone()});
+    let result = crate::v1_compiler_parse::parse(tokens, source_indices);
+    located_module(&result, &source_index)
+}
+
+pub(super) fn located_module(
+    result: &crate::v1_compiler_parse::ParseResult,
+    lines: &Rc<NewlineIndex>,
+) -> Result<Rc<crate::v1_std_core::Node>, String> {
+    let rel = &lines.file;
     if let Some(error) = &result.error {
         let span = crate::v1_std_core::diagnostic_to_span(error.diagnostic.clone());
         let message = crate::v1_std_core::diagnostic_to_message(error.diagnostic.clone());
-        // Same authority, same reason: this refusal's whole point (its own scaffold note records
-        // hours lost to a positionless `parse-failed`) is that the LOCATION is trustworthy, so the
-        // location must come from the one place that computes it -- including the honest "no
-        // position" arms this hand format could never express.
+        let source_indices = Rc::new(im::hashmap! {rel.clone() => lines.clone()});
         return Err(format!(
             "parse-failed at {}: {message}",
             crate::v1_std_core::render_span_location(span.clone(), source_indices.clone())
@@ -3278,7 +3275,13 @@ pub(crate) fn parsed_file_references(
     module_names: &HashSet<String>,
 ) -> Result<ParsedFileReferences, String> {
     let tree = parse_module_node_located(rel, content)?;
-    parsed_file_references_in_tree(rel, content, self_module, module_names, &tree)
+    let lines = super::pool_acquire::newline_index_for(rel, content);
+    parsed_file_references_in_tree(
+        self_module,
+        &mut |name| module_names.contains(name),
+        &tree,
+        &lines,
+    )
 }
 
 pub(crate) fn parsed_import_paths(tree: &Rc<crate::v1_std_core::Node>) -> Vec<String> {
@@ -3289,24 +3292,18 @@ pub(crate) fn parsed_import_paths(tree: &Rc<crate::v1_std_core::Node>) -> Vec<St
         .collect()
 }
 
-pub(crate) fn parsed_file_references_in_tree(
-    rel: &str,
-    content: &str,
+pub(super) fn parsed_file_references_in_tree(
     self_module: &str,
-    module_names: &HashSet<String>,
+    module_exists: &mut dyn FnMut(&str) -> bool,
     tree: &Rc<crate::v1_std_core::Node>,
+    lines: &Rc<NewlineIndex>,
 ) -> Result<ParsedFileReferences, String> {
     let mut bare: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut chains: Vec<Vec<String>> = Vec::new();
     // `collect_node_refs` recovers a lambda parameter's name from its authored span, so the
     // file's newline index rides beside the tree; a missing index would leave those names unbound
     // and let them resolve as references.
-    let mut file_indices: HashMap<String, Rc<NewlineIndex>> = HashMap::new();
-    file_indices.insert(
-        rel.to_string(),
-        super::pool_acquire::newline_index_for(rel, content),
-    );
-    let file_indices = Rc::new(file_indices);
+    let file_indices = Rc::new(im::hashmap! {lines.file.clone() => lines.clone()});
     // THIS PRODUCER ANSWERS BEFORE ANY SUBJECT IS PREPARED, so it has no declaration index to
     // classify against and cannot decide DeclaredElsewhere / NamesNothingKnown: every unbound
     // name classifies as a reference, and the consumer's census decides what it names.
@@ -3314,7 +3311,7 @@ pub(crate) fn parsed_file_references_in_tree(
     let mut scratch_unclassified: Vec<String> = Vec::new();
     let mut classify = ExprVarClassification {
         decl_index: None,
-        module_names: Some(module_names),
+        module_exists: Some(module_exists),
         module_path_heads: std::collections::HashSet::new(),
         dotted_head_nodes: std::collections::HashSet::new(),
         tally: &mut scratch_tally,
@@ -3408,7 +3405,9 @@ pub(crate) fn reference_edges_for_file_on_demand<
         }
     };
     for chain in &chains {
-        if let Some(m) = longest_declared_module_prefix(chain, &names.module_names) {
+        if let Some(m) =
+            longest_declared_module_prefix(chain, |name| names.module_names.contains(name))
+        {
             if m != self_module {
                 upgrade(m, RefEdgeResolution::Qualified);
             }

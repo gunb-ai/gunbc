@@ -3963,12 +3963,23 @@ fn equality_container_walk(name: String, arguments: List<Node>, scope: InferScop
 // WHICH SHAPE A CONTAINER SPELLING DENOTES is std.algebra's: the declared profile of the carrier one of
 // whose container spellings it is (algebra_carriers), so List/FreeMonoid, Map and Set are told apart by
 // their algebra and never by a spelling list here.
+// THE TABLE IS A CONSTANT OF std.algebra, SO IT IS DERIVED ONCE. The lookup is asked at every type node
+// the key census and the equality walk visit; rebuilding algebra_carriers() on every ask was most of the
+// census's cost (gunbc.design_argument::minimize_redundancy: a fact established once is carried, not
+// rebuilt per consumer). The FIRST carrier holding a spelling answers it, as the per-ask fold did.
 fn equality_container_profile(leaf: String) -> AlgebraProfile? {
-  fold(algebra_carriers(), init: none, f: (acc, c) =>
-    match acc {
-      Present { value: _ } => acc
-      Absent => if c.spellings |> any(sp => sp.text == leaf && carrier_spelling_row_present(m: sp.container_algebra_row)) { Present { value: c.profile } } else { none }
-    })
+  map_get(equality_container_profiles, leaf)
+}
+
+data equality_container_profiles: Map<String, AlgebraProfile> = equality_container_profile_rows()
+
+fn equality_container_profile_rows() -> Map<String, AlgebraProfile> {
+  let seed: Map<String, AlgebraProfile> = empty_map()
+  fold(algebra_carriers(), init: seed, f: (acc, c) =>
+    fold(c.spellings, init: acc, f: (inner, sp) =>
+      if carrier_spelling_row_present(m: sp.container_algebra_row) && !map_has(m: inner, key: sp.text) {
+        map_insert(inner, sp.text, c.profile)
+      } else { inner }))
 }
 
 fn equality_presence_walk(inner: EqualityWalk) -> EqualityWalk {
@@ -10302,48 +10313,6 @@ fn is_lambda_expr(e: Node) -> Bool {
   }
 }
 
-// A lambda argument contributes NOTHING to the call's generic substitution -- the
-// argument fold skips it -- yet its own parameter types are read OUT of that
-// substitution. So the substitution a lambda is inferred under is whatever the
-// arguments to its LEFT happened to bind, and a type variable bound by an argument to
-// its RIGHT, or by a sibling field of the record literal that CONTAINS it, is not there
-// yet: the parameter falls to type_variable_node("callable_param") and every method
-// call on it then fails to resolve. Measured before this pass existed, both blocking:
-// a lambda field beside the field that binds R refused `map` and `count` on its own
-// parameter with receiver type 'Primitive()', and a lambda argument declared ahead of
-// the argument that binds R refused a field access with "no field 'px' on type 'R'".
-// The repair is one extra ROUND of the same fold, not a second rule: the fold is run
-// again from the substitution the first round ended with, so every argument sees every
-// binding derivable in one forward pass regardless of authored order. Re-running is
-// sound rather than merely convenient because the substitution is a fixed point of the
-// second round: a lambda argument contributes to the substitution in ROUND 1 ONLY
-// (unify_lambda_solves), and only informative bindings that fill an Absent slot; in
-// round 2 lambdas are skipped, so deferring what they
-// would contribute cannot change the result, and a formal whose generic slot is already
-// bound is substituted to a concrete node that unify_generics no longer binds.
-// The narrowing this note used to state -- a binding derivable only from a lambda's
-// return -- is LIFTED by
-// that round-1 contribution (unify_callable_generics unifies the callable's params and
-// return). It stays bounded at two rounds: a round-2 return is not fed back again, and a
-// return that depends on a binding only round 2 supplies contributes nothing.
-// A round-2 MISMATCH between a lambda's return and its substituted formal return is ALREADY
-// judged, because the lambda is inferred against the substituted expected callable: a call
-// such as `ap(f: fn(v) { v }, x: 1, r: 's')` refuses the callable mismatch. No second check
-// belongs here. The open gap is the UNSOLVED case, whose specimens and wall are recorded in
-// gunbc.recurring_failure_mode unbound_generic_reaches_conformance_unjudged.
-fn expr_contains_lambda(n: Node) -> Bool {
-  is_lambda_expr(e: n) || (n.children |> any(c => expr_contains_lambda(n: c)))
-}
-
-fn call_needs_generic_rebinding_pass(call_args: List<Node>, generic_names: List<String>, subst: Map<String, Node>) -> Bool {
-  if generic_names |> count == 0 {
-    false
-  } else if map_is_empty(subst) {
-    false
-  } else {
-    call_args |> any(a => expr_contains_lambda(n: arg_value(n: a)))
-  }
-}
 
 fn expression_is_uppercase_constructor_reference(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   let name = expr_var_name_at(texpr: n, source_indices: source_indices)
@@ -10529,18 +10498,12 @@ fn formal_code_point_view(formal: ResolvedFormal, env: TypeEnv) -> Node? {
   }
 }
 
-// THE CORRESPONDENCE IS AN INPUT, NOT A RECOMPUTATION. Both rounds of this fold run over the SAME
-// (call_args, value_params) domain -- the rounds differ only in init_subst, which the selection rule
-// never reads -- so the second round used to re-answer the selection for every argument the first
-// round had already answered. The seam that owns the call builds the correspondence once and passes
-// it to BOTH rounds (and to build_call_application_plan, which shares its domain). Reading
-// `selections` returns exactly what select_formal_for_call_argument returned for that index before;
-// the rule stays the single authority, now asked once per argument per call instead of once per
-// consumer per argument per round.
-fn infer_call_arguments_generic_pass(call_args: List<Node>, arg_formal_correspondence: CallArgumentFormalCorrespondence, formals: List<ResolvedFormal>, generic_names: List<String>, init_subst: Map<String, Node>, scope: InferScope) -> ArgGenericFoldState {
-  fold(call_args |> enumerate, init: ArgGenericFoldState { results: [], subst: init_subst, arg_formal_correspondence: Present { value: arg_formal_correspondence } }, f: (st, pair) =>
-    let a = pair.second
-    let formal_selection = call_argument_selection_at(correspondence: arg_formal_correspondence, argument_index: pair.first)
+// ONE ARGUMENT OF A GENERIC CALL, inferred once under the substitution the arguments scheduled before it
+// have built, and the substitution it leaves for the arguments scheduled after it. The argument's formal is
+// read off the call's one correspondence (built once by the seam that owns the call); a lambda contributes
+// only the informative bindings its callable type fills in an Absent slot (unify_lambda_solves).
+fn infer_generic_call_argument(a: Node, argument_index: Int, arg_formal_correspondence: CallArgumentFormalCorrespondence, formals: List<ResolvedFormal>, generic_names: List<String>, subst: Map<String, Node>, scope: InferScope) -> ArgGenericStep {
+    let formal_selection = call_argument_selection_at(correspondence: arg_formal_correspondence, argument_index: argument_index)
     let formal_raw = match formal_selection {
       CallArgumentFormalSelected { formal_index: formal_index, formal: _ } => match formals |> skip(formal_index) |> first {
         Present { value: carried } => carried.substitution_basis
@@ -10553,10 +10516,10 @@ fn infer_call_arguments_generic_pass(call_args: List<Node>, arg_formal_correspon
       CallArgumentFormalUnavailable => type_variable_node(id: "callable_param")
     }
     let has_formal = match formal_selection { CallArgumentFormalSelected { formal_index: _, formal: _ } => true  CallArgumentFormalUnavailable => false }
-    let formal_param_type = substitute_generics(n: formal_declared_context, subst: st.subst, source_indices: scope.type_env.source_indices)
+    let formal_param_type = substitute_generics(n: formal_declared_context, subst: subst, source_indices: scope.type_env.source_indices)
     let formal_conformance_type = match formal_selection {
       CallArgumentFormalSelected { formal_index: formal_index, formal: _ } => match formals |> skip(formal_index) |> first {
-        Present { value: carried } => substitute_generics(n: carried.declaration_bound_conformance, subst: st.subst, source_indices: scope.type_env.source_indices)
+        Present { value: carried } => substitute_generics(n: carried.declaration_bound_conformance, subst: subst, source_indices: scope.type_env.source_indices)
         Absent => error_type
       }
       CallArgumentFormalUnavailable => type_variable_node(id: "callable_param")
@@ -10579,31 +10542,87 @@ fn infer_call_arguments_generic_pass(call_args: List<Node>, arg_formal_correspon
       ExprRecordLit { parent_enum: _ } => formal_param_type
       _ => formal_param_type
     } }
-    let expected = if has_formal { Present { value: contextual_expected } } else { none }
+    let expected = if has_formal && !empty_list_at_an_unbound_callee_generic(argument: arg_value(n: a), formal: formal_raw, generic_names: generic_names, subst: subst, source_indices: scope.type_env.source_indices) { Present { value: contextual_expected } } else { none }
     let ar_inferred = infer_expr(texpr: arg_value(n: a), scope: scope, expected: expected)
     let ar = if formal_is_code_point_sequence {
       let crossed = host_text_unfolded_at_code_point_boundary(value: ar_inferred.typed, destination_type: code_point_formal, scope: scope)
       InferResult { typed: crossed.typed, emissions: infer_emissions_concat(left: ar_inferred.emissions, right: crossed.emissions) }
     } else { ar_inferred }
     let next_subst = if !has_formal {
-      st.subst
+      subst
     } else if is_lambda_expr(e: arg_value(n: a)) {
-      if map_is_empty(init_subst) {
-        unify_lambda_solves(
-          solved: unify_generics(formal: formal_raw, actual: lambda_callable_type(lambda: ar.typed), generic_names: generic_names, source_indices: scope.type_env.source_indices, acc: empty_map()),
-          generic_names: generic_names,
-          acc: st.subst
-        )
-      } else { st.subst }
+      unify_lambda_solves(
+        solved: unify_generics(formal: formal_raw, actual: lambda_callable_type(lambda: ar.typed), generic_names: generic_names, source_indices: scope.type_env.source_indices, acc: empty_map()),
+        generic_names: generic_names,
+        acc: subst
+      )
     } else if should_unify_record_lit_generics(formal: formal_raw, arg_expr: arg_value(n: a), generic_names: generic_names, source_indices: scope.type_env.source_indices) {
-      unify_record_lit_generics(formal: formal_raw, record: ar.typed, generic_names: generic_names, scope: scope, acc: st.subst)
+      unify_record_lit_generics(formal: formal_raw, record: ar.typed, generic_names: generic_names, scope: scope, acc: subst)
     } else {
-      unify_generics(formal: formal_raw, actual: resolved_type(n: ar.typed), generic_names: generic_names, source_indices: scope.type_env.source_indices, acc: st.subst)
+      unify_generics(formal: formal_raw, actual: resolved_type(n: ar.typed), generic_names: generic_names, source_indices: scope.type_env.source_indices, acc: subst)
     }
-    ArgGenericFoldState {
-      results: concat(st.results, [ArgInferResult { typed_arg: make_arg_node(occurrence_identity: a.occurrence_identity, name: arg_name_at(n: a, source_indices: scope.type_env.source_indices), value: ar.typed, span: a.span, name_span: a.span), emissions: ar.emissions }]),
-      subst: next_subst,
-      arg_formal_correspondence: st.arg_formal_correspondence
+    ArgGenericStep {
+      result: ArgInferResult { typed_arg: make_arg_node(occurrence_identity: a.occurrence_identity, name: arg_name_at(n: a, source_indices: scope.type_env.source_indices), value: ar.typed, span: a.span, name_span: a.span), emissions: ar.emissions },
+      subst: next_subst
+    }
+}
+
+type ArgGenericStep { result: ArgInferResult, subst: Map<String, Node> }
+
+// AN EMPTY LIST AT A CALLEE TYPE PARAMETER NOTHING HAS BOUND YET IS TYPED WITHOUT AN EXPECTED TYPE. The bare
+// parameter names nothing in the argument's scope, so it cannot say whether the literal is a collection: in
+// `fold_list(xs: rows, empty: [], cons: fn(acc, r) { .. })`, `empty: A` is bound only later, by the lambda.
+// Typed with no expected type the literal is a list of an unresolved element, and that binds A to a list,
+// which the lambda is then typed against -- what the seed's discarded first round used to establish before
+// its second round retyped the literal. v2 instantiates nothing from an expected input that still names an
+// uninstantiated callee parameter (infer_callback_formal_frame). A parameter already bound (by an earlier
+// argument, or a caller's own type parameter passed through) is the expected type as before, and the
+// argument's inhabitance of its formal is judged at the call as for every argument.
+// The formal test is unify_generics' own: a bare type node, or a type variable, naming a callee parameter.
+fn empty_list_at_an_unbound_callee_generic(argument: Node, formal: Node, generic_names: List<String>, subst: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> Bool {
+  let name = type_node_label(n: formal, source_indices: source_indices)
+  equality_operand_is_empty_list_literal(n: argument)
+    && ((formal.children |> count == 0 && formal.connective == NoConnective) || match formal.inferred { Present { value: TypeVariable { id: _ } } => true  _ => false })
+    && generic_names |> any(g => g == name)
+    && !map_has(subst, name)
+}
+
+
+// An argument's place in the call, with its result once it is inferred: Absent marks a lambda argument
+// scheduled after every non-lambda argument.
+type ScheduledCallArgument { index: Int, arg: Node, settled: ArgInferResult? }
+
+type ScheduledCallArgumentFold { slots: List<ScheduledCallArgument>, subst: Map<String, Node> }
+
+// A GENERIC CALL'S ARGUMENTS ARE INFERRED ONCE EACH, NON-LAMBDA ARGUMENTS FIRST. This is the schedule
+// v2.compiler.infer keeps (infer_application_schedules_before_callbacks, infer_callback_argument_frame): every
+// argument that is not a lambda is inferred in authored order and binds the call's generics; then every lambda
+// argument is inferred, in authored order, against its formal substituted by everything bound so far, and its
+// callable type contributes the bindings only its return can supply. So a lambda sees a generic bound by an
+// argument to its RIGHT as well as to its left without a second round: the seed used to re-run the whole fold
+// from the first round's substitution whenever any argument CONTAINED a lambda, and because that second round
+// re-inferred every lambda body -- and a body holding the next generic call re-ran ITS two rounds -- typing a
+// chain of n nested `bind_outcome(o: .., f: fn(x) { bind_outcome(..) })` cost 2^n body inferences (measured
+// 2026-12-03 on the self-host closure: 387 s of compile.reconcile in one such v2.std.compilers function).
+// A lambda's body is typed under the settled bindings of every non-lambda argument, so `ap(f: fn(v) { v },
+// x: 1, r: true)` judges the body against fn(Int) -> Bool and refuses the mismatch, and a lambda written
+// before the argument that fixes its parameter now solves the generic its return determines. The results
+// keep authored order; the call's correspondence is read, never rebuilt.
+fn infer_call_arguments_generic(call_args: List<Node>, arg_formal_correspondence: CallArgumentFormalCorrespondence, formals: List<ResolvedFormal>, generic_names: List<String>, scope: InferScope) -> ArgGenericFoldState {
+  let settled = fold(call_args |> enumerate, init: ScheduledCallArgumentFold { slots: [], subst: empty_map() }, f: (st, pair) =>
+    if is_lambda_expr(e: arg_value(n: pair.second)) {
+      ScheduledCallArgumentFold { slots: concat(st.slots, [ScheduledCallArgument { index: pair.first, arg: pair.second, settled: none }]), subst: st.subst }
+    } else {
+      let step = infer_generic_call_argument(a: pair.second, argument_index: pair.first, arg_formal_correspondence: arg_formal_correspondence, formals: formals, generic_names: generic_names, subst: st.subst, scope: scope)
+      ScheduledCallArgumentFold { slots: concat(st.slots, [ScheduledCallArgument { index: pair.first, arg: pair.second, settled: Present { value: step.result } }]), subst: step.subst }
+    }
+  )
+  fold(settled.slots, init: ArgGenericFoldState { results: [], subst: settled.subst, arg_formal_correspondence: Present { value: arg_formal_correspondence } }, f: (st, slot) =>
+    match slot.settled {
+      Present { value: r } => ArgGenericFoldState { results: concat(st.results, [r]), subst: st.subst, arg_formal_correspondence: st.arg_formal_correspondence }
+      Absent =>
+        let step = infer_generic_call_argument(a: slot.arg, argument_index: slot.index, arg_formal_correspondence: arg_formal_correspondence, formals: formals, generic_names: generic_names, subst: st.subst, scope: scope)
+        ArgGenericFoldState { results: concat(st.results, [step.result]), subst: step.subst, arg_formal_correspondence: st.arg_formal_correspondence }
     }
   )
 }
@@ -11676,23 +11695,14 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
 
         let value_params = call_sig_split.value_params
         let generic_names = call_sig_split.generic_names
-        // ONE CORRESPONDENCE FOR BOTH FOLD ROUNDS. The two rounds run over the SAME
-        // (call_args, value_params) domain -- they differ only in init_subst, which the selection
-        // rule never reads -- so the second round used to re-answer the selection for every argument
-        // the first round had already answered. One build serves both rounds. The application plan
-        // and the shape walls ask over typed_args and are built at their own sites: those are the
-        // same list FOR SELECTION PURPOSES (every typed argument is rebuilt by make_arg_node with
-        // name: arg_name_at(n: <its own raw argument>) and the same positional place, so labels and
-        // indices carry unchanged into the typed list), but each build sits in the scope where its
-        // consumer runs, so no path computes a correspondence nobody reads -- the failure and lambda
-        // paths run no fold rounds and build none.
+        // ONE CORRESPONDENCE PER CALL. The application plan and the shape walls ask over typed_args
+        // and are built at their own sites: those are the same list FOR SELECTION PURPOSES (every typed
+        // argument is rebuilt by make_arg_node with name: arg_name_at(n: <its own raw argument>) and the
+        // same positional place, so labels and indices carry unchanged into the typed list), but each
+        // build sits in the scope where its consumer runs, so no path computes a correspondence nobody
+        // reads -- the failure and lambda paths run no generic fold and build none.
         let call_arg_formal_correspondence = build_call_argument_formal_correspondence(arguments: call_args, value_params: value_params, source_indices: scope.type_env.source_indices)
-        let first_pass = infer_call_arguments_generic_pass(call_args: call_args, arg_formal_correspondence: call_arg_formal_correspondence, formals: resolved_formals, generic_names: generic_names, init_subst: empty_map(), scope: scope)
-        if call_needs_generic_rebinding_pass(call_args: call_args, generic_names: generic_names, subst: first_pass.subst) {
-          infer_call_arguments_generic_pass(call_args: call_args, arg_formal_correspondence: call_arg_formal_correspondence, formals: resolved_formals, generic_names: generic_names, init_subst: first_pass.subst, scope: scope)
-        } else {
-          first_pass
-        }
+        infer_call_arguments_generic(call_args: call_args, arg_formal_correspondence: call_arg_formal_correspondence, formals: resolved_formals, generic_names: generic_names, scope: scope)
       }
       let arg_infer_results = payload_arm_tag_reference_waiver_results(func_name: func_name, callee_is_body_binding: call_target_is_locally_bound(outcome: call_target), results: arg_call.results, scope: scope)
 
@@ -14207,6 +14217,333 @@ fn anonymous_record_literal_expectation(type_name: String?, expected: Node?, sco
   }
 }
 
+// THE FIELDS A RECORD LITERAL'S FIELD INFERENCE READS FROM ITS LITERAL, bundled so one field is inferred by
+// one function whichever order the literal's fields are scheduled in (infer_record_fields_lambdas_last).
+type RecordFieldInferContext { construction_field_names: List<String>?, expected: Node?, instantiated_struct_fields: List<Node>?, presence_variant_owner: Node?, roster_label: String, scope: InferScope, struct_fields: List<Node>, tn_str: String, type_name: String?, unbound_owner_param_variables: Map<String, Node>, uninstantiated_owner_param_names: List<String> }
+
+// ONE FIELD OF A RECORD LITERAL. sibling_bound_expected, when Present, is the field's declared type under
+// the record type's parameters as its already-inferred sibling fields bound them, and is the field's
+// expected type; Absent keeps the expectation the literal's own expected type gives.
+fn infer_record_field_init(fi: Node, sibling_bound_expected: Node?, ctx: RecordFieldInferContext) -> FieldInferResult {
+  let construction_field_names = ctx.construction_field_names
+  let expected = ctx.expected
+  let instantiated_struct_fields = ctx.instantiated_struct_fields
+  let presence_variant_owner = ctx.presence_variant_owner
+  let roster_label = ctx.roster_label
+  let scope = ctx.scope
+  let struct_fields = ctx.struct_fields
+  let tn_str = ctx.tn_str
+  let type_name = ctx.type_name
+  let unbound_owner_param_variables = ctx.unbound_owner_param_variables
+  let uninstantiated_owner_param_names = ctx.uninstantiated_owner_param_names
+  let fi_name = field_init_node_name_at(n: fi, source_indices: scope.type_env.source_indices)
+
+  let unknown_field_diags = match construction_field_names {
+    Present { value: names } =>
+      if names |> any(n => n == fi_name) {
+        []
+      } else {
+        [make_error_node(diagnostic: FieldNotFound { field: fi_name, type_name: roster_label, span: fi.span }, module_name: scope.module_name)]
+      }
+    Absent => []
+  }
+  let field_declared_type = match struct_fields |> filter(sf => authored_name_at(source_indices: scope.type_env.source_indices, node: sf) == fi_name) |> first {
+    Present { value: sf } =>
+      let ft = match sf.inferred {
+        Present { value: Resolved { node: rt } } => preserve_outer_optional_cardinality(outer: sf, inner: rt)
+        Present { value: CompilerError { message: _, span: _ } } => error_type
+        _ => field_node_type_expr(n: sf)
+      }
+      Present { value: ft }
+    Absent => none
+  }
+  // Fail-closed at the record-literal inference boundary. A resolved record field that
+  // reaches this reader WITHOUT a Resolved form carries CompilerError in its inferred slot
+  // (record_lit_instantiated_fields set it when the applied type was never recovered).
+  // field_node_type_expr on that field would read the emptied children[0] and fabricate
+  // error_type, and node_type_compatible then treats a CompilerError side as compatible, so
+  // the record literal would compile SILENTLY. Emit a located blocking diagnostic naming the
+  // field instead. The `_` arm above stays field_node_type_expr: measured over the corpus it
+  // is the legitimate source-shape read for Divergent-inferred fields (5186/417/205 reads on
+  // observe_route/the bare-vs-concat discriminator/record_lit_variant); Absent and
+  // CompilerError reach it 0 times, so only the CompilerError form is refused here.
+  let unresolved_field_decl_diags = match struct_fields |> filter(sf => authored_name_at(source_indices: scope.type_env.source_indices, node: sf) == fi_name) |> first {
+    Present { value: sf } => match sf.inferred {
+      Present { value: CompilerError { message: _, span: cs } } => [make_error_node(
+        diagnostic: UnresolvedType {
+          name: concat(concat(concat("record-literal template field ", fi_name), " of "), tn_str),
+          span: cs
+        },
+        module_name: scope.module_name
+      )]
+      _ => []
+    }
+    Absent => []
+  }
+  let field_conformance_type = match field_declared_type {
+    Present { value: ft } => if instantiated_struct_fields != none { ft } else { match presence_variant_owner {
+      Present { value: owner } => stamp_field_type_from_decl_params(field_type: ft, serving_decl: owner, source_indices: scope.type_env.source_indices)
+      Absent => match lookup_type_by_name(env: scope.type_env, name: tn_str) {
+        Present { value: owner } => stamp_field_type_from_decl_params(field_type: ft, serving_decl: owner, source_indices: scope.type_env.source_indices)
+        Absent => ft
+      }
+    } }
+    Absent => error_type
+  }
+  let field_expected_declared = match present_value_expected_from_optional(type_name: tn_str, field_name: fi_name, value: field_init_node_value(n: fi), expected: expected, scope: scope) {
+    Present { value: element } => Present { value: element }
+    Absent =>
+      match field_declared_type {
+        Present { value: declared_ft } =>
+          let ft = if instantiated_struct_fields == none && type_node_mentions_any_name(n: declared_ft, names: uninstantiated_owner_param_names, source_indices: scope.type_env.source_indices, fuel: 16) {
+            substitute_generics(n: declared_ft, subst: unbound_owner_param_variables, source_indices: scope.type_env.source_indices)
+          } else { declared_ft }
+          if ft.ident_span != none || type_node_is_callable(n: ft) || ft.return_cardinality == CardOptional || field_type_is_optional_coproduct(ft: ft, env: scope.type_env) {
+            Present { value: ft }
+          } else { none }
+        Absent => none
+      }
+  }
+  let field_expected = match sibling_bound_expected {
+    Present { value: sibling_bound } => Present { value: sibling_bound }
+    Absent => field_expected_declared
+  }
+  let ar = infer_expr(texpr: field_init_node_value(n: fi), scope: scope, expected: field_expected)
+  let ar_typed = ar.typed
+  let ar_emissions = ar.emissions
+  let field_type_diags = match field_declared_type {
+    Present { value: expected_node } =>
+      let got_node = resolved_type(n: ar_typed)
+      let got_value = expression_value_type(e: ar_typed)
+      let field_cardinality_diags = if direct_call_formal_has_unbound_type_variable(n: field_conformance_type) {
+        []
+      } else {
+        optional_at_required_obligation_diags(
+          obligation: DeclaredTypeObligation {
+            position: PositionRecordLiteralField,
+            subject: fi_name,
+            declared: expected_node,
+            produced: got_node,
+            span: ar_typed.span
+          },
+          scope: scope)
+      }
+      if direct_call_formal_has_unbound_type_variable(n: field_conformance_type) {
+        []
+      } else if (field_cardinality_diags |> count) > 0 {
+        field_cardinality_diags
+      } else if either_side_is_arrow(declared: expected_node, produced: got_value)
+          && callable_inhabitance_mismatch(declared: expected_node, declared_basis: expected_node, produced: got_value, type_env: scope.type_env, source_indices: scope.type_env.source_indices) {
+        [type_mismatch_error(
+          expected: node_type_shape(n: expected_node, source_indices: scope.type_env.source_indices),
+          got: node_type_shape(n: got_value, source_indices: scope.type_env.source_indices),
+          span: ar_typed.span,
+          module_name: scope.module_name
+        )]
+      } else if application_pair(declared: expected_node, produced: got_node, source_indices: scope.type_env.source_indices) {
+        declared_type_obligation_diags(
+          obligation: DeclaredTypeObligation {
+            position: PositionRecordLiteralField, subject: fi_name, declared: expected_node, produced: got_node, span: ar_typed.span
+          },
+          scope: scope)
+      } else if ground_scalar_at_declared_container(declared: expected_node, produced: got_node, source_indices: scope.type_env.source_indices) {
+        declared_type_obligation_diags(
+          obligation: DeclaredTypeObligation {
+            position: PositionRecordLiteralField, subject: fi_name, declared: expected_node, produced: got_node, span: ar_typed.span
+          },
+          scope: scope)
+      } else if structured_value_at_kernel_scalar_declared_type(
+          declared: expected_node, produced: got_value, position: PositionRecordLiteralField, scope: scope) {
+        // THE RECORD-LITERAL FIELD CONSUMER. This chain is separate from
+        // declared_type_conformance_diags_core and never consulted the inhabitance relation for a
+        // non-application, non-container pair: it reached node_type_compatible, which compares names
+        // across representations it does not peel, and fell to the permissive tail -- so a record's
+        // String field assigned an Outcome<String> was ACCEPTED while the fn body and the call argument
+        // of the same value refused -- the third shape in the dated receipt on
+        // #gunbc.recurring_failure_mode.declared_type_wall_keyed_on_the_value_being_a_kernel::declared_type_wall_keyed_on_the_value_being_a_kernel.
+        // Placed before
+        // node_type_compatible, which is the arm that admitted it, and it delegates to the ONE relation
+        // rather than judging here: the verdict, the position label and the refusal reason all come from
+        // declared_type_inhabitance, exactly as the two arms above it do.
+        declared_type_obligation_diags(
+          obligation: DeclaredTypeObligation {
+            position: PositionRecordLiteralField, subject: fi_name, declared: expected_node, produced: got_value, span: ar_typed.span
+          },
+          scope: scope)
+      } else if coproduct_declared_head_rejects_foreign_coproduct(
+          position: PositionRecordLiteralField,
+          declared_coproduct: nominal_coproduct_head_name(n: expected_node, scope: scope),
+          produced_coproduct: nominal_coproduct_head_name(n: got_value, scope: scope),
+          scope: scope) {
+        // THE RECORD-LITERAL FIELD CONSUMER FOR THE COPRODUCT-DECLARED HEAD, the sibling of the
+        // kernel-scalar arm above and authored the same way. This chain is separate from
+        // declared_type_conformance_diags_core and never consulted the inhabitance relation for a
+        // non-application, non-container pair: a record's `C` field assigned an `Outcome<C>` fell
+        // through to the permissive tail (the trailing coproduct_payload_where_parent_required keys
+        // on the produced SPELLING, so an applied head is Absent there and the pair was ACCEPTED)
+        // while the fn body and the direct-call argument of the same value refused. It delegates to
+        // the ONE relation, so the verdict, the position label and the refusal reason
+        // (RefusedDistinctCoproductHead) all come from declared_type_inhabitance rather than a
+        // second copy of the rule here.
+        declared_type_obligation_diags(
+          obligation: DeclaredTypeObligation {
+            position: PositionRecordLiteralField, subject: fi_name, declared: expected_node, produced: got_value, span: ar_typed.span
+          },
+          scope: scope)
+      } else if node_type_compatible(
+        left: expected_node, right: got_node, source_indices: scope.type_env.source_indices, text: TextJudgedIn { env: scope.type_env }) {
+        []
+      } else if rejects_string_for_optional_coproduct_field(
+        expected: expected_node,
+        got: got_node,
+        source_indices: scope.type_env.source_indices,
+        env: scope.type_env
+      ) {
+        let expected_for_shape = match lookup_type_for(env: scope.type_env, node: with_required_cardinality(n: expected_node)) {
+          Present { value: resolved } => resolved
+          Absent => expected_node
+        }
+        [type_mismatch_error(
+          expected: node_type_shape(n: expected_for_shape, source_indices: scope.type_env.source_indices),
+          got: node_type_shape(n: got_node, source_indices: scope.type_env.source_indices),
+          span: ar_typed.span,
+          module_name: scope.module_name
+        )]
+      } else {
+        let expected_required = match lookup_type_for(env: scope.type_env, node: with_required_cardinality(n: expected_node)) {
+          Present { value: resolved } => resolved
+          Absent => with_required_cardinality(n: expected_node)
+        }
+        let formal_peeled = expand_nominal_alias_rhs(n: expected_required, env: scope.type_env, module_name: scope.module_name)
+        let actual_peeled = expand_nominal_alias_rhs(n: got_node, env: scope.type_env, module_name: scope.module_name)
+        if kernel_value_declared_type_mismatch(formal: formal_peeled, actual: actual_peeled, type_env: scope.type_env, source_indices: scope.type_env.source_indices) {
+          [type_mismatch_error(
+            expected: node_type_shape(n: formal_peeled, source_indices: scope.type_env.source_indices),
+            got: node_type_shape(n: actual_peeled, source_indices: scope.type_env.source_indices),
+            span: ar_typed.span,
+            module_name: scope.module_name
+          )]
+        } else if structured_application_site_type_mismatch(
+          formal: expected_node, actual_expr: field_init_node_value(n: fi), scope: scope) {
+          [type_mismatch_error(
+            expected: node_type_shape(n: formal_peeled, source_indices: scope.type_env.source_indices),
+            got: node_type_shape(n: actual_peeled, source_indices: scope.type_env.source_indices),
+            span: ar_typed.span,
+            module_name: scope.module_name
+          )]
+        } else if nominal_product_inhabitance_refusal(
+            declared: with_required_cardinality(n: expected_node), produced: got_node, scope: scope) != none {
+          [make_error_node(
+            diagnostic: DeclaredTypeNotInhabited {
+              position: declared_type_position_label(position: PositionRecordLiteralField, subject: fi_name),
+              expected: obligation_type_shape(n: expected_node, source_indices: scope.type_env.source_indices),
+              got: obligation_type_shape(n: got_node, source_indices: scope.type_env.source_indices),
+              span: ar_typed.span
+            },
+            module_name: scope.module_name
+          )]
+        } else if expected_node.return_cardinality != CardOptional
+          && coproduct_payload_where_parent_required(
+            formal: formal_peeled, actual: actual_peeled, scope: scope) {
+          [type_mismatch_error(
+            expected: node_type_shape(n: formal_peeled, source_indices: scope.type_env.source_indices),
+            got: node_type_shape(n: actual_peeled, source_indices: scope.type_env.source_indices),
+            span: ar_typed.span,
+            module_name: scope.module_name
+          )]
+        } else {
+          []
+        }
+      }
+    Absent => []
+  }
+  let present_payload_diags = match present_payload_declared_from_optional(type_name: tn_str, field_name: fi_name, expected: expected, scope: scope) {
+    Present { value: payload_declared } =>
+      let payload_produced = resolved_type(n: ar_typed)
+      if product_versus_coproduct_head_mismatch(declared: payload_declared, produced: payload_produced, scope: scope) {
+        [type_mismatch_error(
+          expected: node_type_shape(n: payload_declared, source_indices: scope.type_env.source_indices),
+          got: node_type_shape(n: payload_produced, source_indices: scope.type_env.source_indices),
+          span: ar_typed.span,
+          module_name: scope.module_name
+        )]
+      } else { [] }
+    Absent => []
+  }
+  FieldInferResult {
+    typed_field: make_field_init_node(occurrence_identity: fi.occurrence_identity, name: fi_name, value: ar_typed, span: fi.span, name_span: node_name_span(n: fi)),
+    infer_result: ar,
+    emissions: infer_emissions_concat(left: ar_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(field_type_diags, present_payload_diags, unknown_field_diags, unresolved_field_decl_diags, bare_none_field_construction_diags(
+      fi: fi,
+      fi_name: fi_name,
+      field_declared_type: field_declared_type,
+      type_name_for_message: tn_str,
+      scope: scope
+    ))))
+  }
+}
+
+type ScheduledRecordField { fi: Node, settled: FieldInferResult? }
+
+type ScheduledRecordFieldFold { slots: List<ScheduledRecordField>, owner_subst: Map<String, Node> }
+
+// A RECORD LITERAL WITH A LAMBDA FIELD INFERS ITS OTHER FIELDS FIRST, as v2.compiler.infer does for a
+// construction (infer_construct_field_is_callback, infer_construct_callback_frame): every field that is not a
+// lambda is inferred in authored order and binds the record type's own parameters by unifying its declared
+// field type with what it produced; then each lambda field is inferred once, against its declared field type
+// under those bindings. So `Sink { emit: xs => xs |> count, seed: [1, 2, 3] }` types `xs` as the List<Int>
+// that `seed` fixes, without the enclosing call re-inferring the literal. A lambda field whose type mentions
+// no bound parameter keeps the expectation the literal's expected type gives. The results keep authored order.
+fn infer_record_fields_lambdas_last(field_inits: List<Node>, ctx: RecordFieldInferContext) -> List<FieldInferResult> {
+  let si = ctx.scope.type_env.source_indices
+  let owner_fields = match lookup_type_by_name(env: ctx.scope.type_env, name: ctx.tn_str) {
+    Present { value: owner } => if owner.connective == Conj && (owner.params |> count) > 0 { record_lit_expected_fields(type_name: Present { value: ctx.tn_str }, scope: ctx.scope) } else { [] }
+    Absent => []
+  }
+  let owner_param_names = match lookup_type_by_name(env: ctx.scope.type_env, name: ctx.tn_str) {
+    Present { value: owner } => owner.params |> map(p => authored_name_at(source_indices: si, node: p))
+    Absent => []
+  }
+  let settled = fold(field_inits, init: ScheduledRecordFieldFold { slots: [], owner_subst: empty_map() }, f: (st, fi) =>
+    if is_lambda_expr(e: field_init_node_value(n: fi)) {
+      ScheduledRecordFieldFold { slots: concat(st.slots, [ScheduledRecordField { fi: fi, settled: none }]), owner_subst: st.owner_subst }
+    } else {
+      let r = infer_record_field_init(fi: fi, sibling_bound_expected: none, ctx: ctx)
+      let next_subst = match record_owner_field_declared_type(owner_fields: owner_fields, field_name: field_init_node_name_at(n: fi, source_indices: si), source_indices: si) {
+        Present { value: owner_ft } => unify_generics(formal: owner_ft, actual: resolved_type(n: r.infer_result.typed), generic_names: owner_param_names, source_indices: si, acc: st.owner_subst)
+        Absent => st.owner_subst
+      }
+      ScheduledRecordFieldFold { slots: concat(st.slots, [ScheduledRecordField { fi: fi, settled: Present { value: r } }]), owner_subst: next_subst }
+    }
+  )
+  settled.slots |> map(slot =>
+    match slot.settled {
+      Present { value: r } => r
+      Absent =>
+        let sibling_bound_expected = match record_owner_field_declared_type(owner_fields: owner_fields, field_name: field_init_node_name_at(n: slot.fi, source_indices: si), source_indices: si) {
+          Present { value: owner_ft } =>
+            if type_node_mentions_any_name(n: owner_ft, names: map_keys(settled.owner_subst), source_indices: si, fuel: 16) {
+              Present { value: substitute_generics(n: owner_ft, subst: settled.owner_subst, source_indices: si) }
+            } else { none }
+          Absent => none
+        }
+        infer_record_field_init(fi: slot.fi, sibling_bound_expected: sibling_bound_expected, ctx: ctx)
+    }
+  )
+}
+
+// A field's formal is its resolved declared type where the record's declaration carries one, as
+// unify_record_lit_field_walk reads it, and its authored type expression otherwise.
+fn record_owner_field_declared_type(owner_fields: List<Node>, field_name: String, source_indices: Map<String, NewlineIndex>) -> Node? {
+  match owner_fields |> filter(sf => authored_name_at(source_indices: source_indices, node: sf) == field_name) |> first {
+    Present { value: sf } => Present { value: match sf.inferred {
+      Present { value: Resolved { node: rt } } => rt
+      _ => field_node_type_expr(n: sf)
+    } }
+    Absent => none
+  }
+}
+
 fn infer_record_lit_structural(occurrence_identity: NodeOccurrenceIdentity, type_name: String?, field_inits: List<Node>, span: SourceSpan, name_span: SourceSpan, scope: InferScope, expected: Node?) -> InferResult {
   let instantiated_struct_fields = record_lit_instantiated_fields(type_name: type_name, expected: expected, scope: scope)
   let anonymous_expectation = anonymous_record_literal_expectation(type_name: type_name, expected: expected, scope: scope)
@@ -14403,249 +14740,12 @@ fn infer_record_lit_structural(occurrence_identity: NodeOccurrenceIdentity, type
   let unbound_owner_param_variables = fold(uninstantiated_owner_param_names, init: empty_map(), f: (acc, g) =>
     map_insert(acc, g, type_variable_node(id: g))
   )
-  let fi_infer_results = map(field_inits, fi =>
-    let fi_name = field_init_node_name_at(n: fi, source_indices: scope.type_env.source_indices)
-
-    let unknown_field_diags = match construction_field_names {
-      Present { value: names } =>
-        if names |> any(n => n == fi_name) {
-          []
-        } else {
-          [make_error_node(diagnostic: FieldNotFound { field: fi_name, type_name: roster_label, span: fi.span }, module_name: scope.module_name)]
-        }
-      Absent => []
-    }
-    let field_declared_type = match struct_fields |> filter(sf => authored_name_at(source_indices: scope.type_env.source_indices, node: sf) == fi_name) |> first {
-      Present { value: sf } =>
-        let ft = match sf.inferred {
-          Present { value: Resolved { node: rt } } => preserve_outer_optional_cardinality(outer: sf, inner: rt)
-          Present { value: CompilerError { message: _, span: _ } } => error_type
-          _ => field_node_type_expr(n: sf)
-        }
-        Present { value: ft }
-      Absent => none
-    }
-    // Fail-closed at the record-literal inference boundary. A resolved record field that
-    // reaches this reader WITHOUT a Resolved form carries CompilerError in its inferred slot
-    // (record_lit_instantiated_fields set it when the applied type was never recovered).
-    // field_node_type_expr on that field would read the emptied children[0] and fabricate
-    // error_type, and node_type_compatible then treats a CompilerError side as compatible, so
-    // the record literal would compile SILENTLY. Emit a located blocking diagnostic naming the
-    // field instead. The `_` arm above stays field_node_type_expr: measured over the corpus it
-    // is the legitimate source-shape read for Divergent-inferred fields (5186/417/205 reads on
-    // observe_route/the bare-vs-concat discriminator/record_lit_variant); Absent and
-    // CompilerError reach it 0 times, so only the CompilerError form is refused here.
-    let unresolved_field_decl_diags = match struct_fields |> filter(sf => authored_name_at(source_indices: scope.type_env.source_indices, node: sf) == fi_name) |> first {
-      Present { value: sf } => match sf.inferred {
-        Present { value: CompilerError { message: _, span: cs } } => [make_error_node(
-          diagnostic: UnresolvedType {
-            name: concat(concat(concat("record-literal template field ", fi_name), " of "), tn_str),
-            span: cs
-          },
-          module_name: scope.module_name
-        )]
-        _ => []
-      }
-      Absent => []
-    }
-    let field_conformance_type = match field_declared_type {
-      Present { value: ft } => if instantiated_struct_fields != none { ft } else { match presence_variant_owner {
-        Present { value: owner } => stamp_field_type_from_decl_params(field_type: ft, serving_decl: owner, source_indices: scope.type_env.source_indices)
-        Absent => match lookup_type_by_name(env: scope.type_env, name: tn_str) {
-          Present { value: owner } => stamp_field_type_from_decl_params(field_type: ft, serving_decl: owner, source_indices: scope.type_env.source_indices)
-          Absent => ft
-        }
-      } }
-      Absent => error_type
-    }
-    let field_expected = match present_value_expected_from_optional(type_name: tn_str, field_name: fi_name, value: field_init_node_value(n: fi), expected: expected, scope: scope) {
-      Present { value: element } => Present { value: element }
-      Absent =>
-        match field_declared_type {
-          Present { value: declared_ft } =>
-            let ft = if instantiated_struct_fields == none && type_node_mentions_any_name(n: declared_ft, names: uninstantiated_owner_param_names, source_indices: scope.type_env.source_indices, fuel: 16) {
-              substitute_generics(n: declared_ft, subst: unbound_owner_param_variables, source_indices: scope.type_env.source_indices)
-            } else { declared_ft }
-            if ft.ident_span != none || type_node_is_callable(n: ft) || ft.return_cardinality == CardOptional || field_type_is_optional_coproduct(ft: ft, env: scope.type_env) {
-              Present { value: ft }
-            } else { none }
-          Absent => none
-        }
-    }
-    let ar = infer_expr(texpr: field_init_node_value(n: fi), scope: scope, expected: field_expected)
-    let ar_typed = ar.typed
-    let ar_emissions = ar.emissions
-    let field_type_diags = match field_declared_type {
-      Present { value: expected_node } =>
-        let got_node = resolved_type(n: ar_typed)
-        let got_value = expression_value_type(e: ar_typed)
-        let field_cardinality_diags = if direct_call_formal_has_unbound_type_variable(n: field_conformance_type) {
-          []
-        } else {
-          optional_at_required_obligation_diags(
-            obligation: DeclaredTypeObligation {
-              position: PositionRecordLiteralField,
-              subject: fi_name,
-              declared: expected_node,
-              produced: got_node,
-              span: ar_typed.span
-            },
-            scope: scope)
-        }
-        if direct_call_formal_has_unbound_type_variable(n: field_conformance_type) {
-          []
-        } else if (field_cardinality_diags |> count) > 0 {
-          field_cardinality_diags
-        } else if either_side_is_arrow(declared: expected_node, produced: got_value)
-            && callable_inhabitance_mismatch(declared: expected_node, declared_basis: expected_node, produced: got_value, type_env: scope.type_env, source_indices: scope.type_env.source_indices) {
-          [type_mismatch_error(
-            expected: node_type_shape(n: expected_node, source_indices: scope.type_env.source_indices),
-            got: node_type_shape(n: got_value, source_indices: scope.type_env.source_indices),
-            span: ar_typed.span,
-            module_name: scope.module_name
-          )]
-        } else if application_pair(declared: expected_node, produced: got_node, source_indices: scope.type_env.source_indices) {
-          declared_type_obligation_diags(
-            obligation: DeclaredTypeObligation {
-              position: PositionRecordLiteralField, subject: fi_name, declared: expected_node, produced: got_node, span: ar_typed.span
-            },
-            scope: scope)
-        } else if ground_scalar_at_declared_container(declared: expected_node, produced: got_node, source_indices: scope.type_env.source_indices) {
-          declared_type_obligation_diags(
-            obligation: DeclaredTypeObligation {
-              position: PositionRecordLiteralField, subject: fi_name, declared: expected_node, produced: got_node, span: ar_typed.span
-            },
-            scope: scope)
-        } else if structured_value_at_kernel_scalar_declared_type(
-            declared: expected_node, produced: got_value, position: PositionRecordLiteralField, scope: scope) {
-          // THE RECORD-LITERAL FIELD CONSUMER. This chain is separate from
-          // declared_type_conformance_diags_core and never consulted the inhabitance relation for a
-          // non-application, non-container pair: it reached node_type_compatible, which compares names
-          // across representations it does not peel, and fell to the permissive tail -- so a record's
-          // String field assigned an Outcome<String> was ACCEPTED while the fn body and the call argument
-          // of the same value refused -- the third shape in the dated receipt on
-          // #gunbc.recurring_failure_mode.declared_type_wall_keyed_on_the_value_being_a_kernel::declared_type_wall_keyed_on_the_value_being_a_kernel.
-          // Placed before
-          // node_type_compatible, which is the arm that admitted it, and it delegates to the ONE relation
-          // rather than judging here: the verdict, the position label and the refusal reason all come from
-          // declared_type_inhabitance, exactly as the two arms above it do.
-          declared_type_obligation_diags(
-            obligation: DeclaredTypeObligation {
-              position: PositionRecordLiteralField, subject: fi_name, declared: expected_node, produced: got_value, span: ar_typed.span
-            },
-            scope: scope)
-        } else if coproduct_declared_head_rejects_foreign_coproduct(
-            position: PositionRecordLiteralField,
-            declared_coproduct: nominal_coproduct_head_name(n: expected_node, scope: scope),
-            produced_coproduct: nominal_coproduct_head_name(n: got_value, scope: scope),
-            scope: scope) {
-          // THE RECORD-LITERAL FIELD CONSUMER FOR THE COPRODUCT-DECLARED HEAD, the sibling of the
-          // kernel-scalar arm above and authored the same way. This chain is separate from
-          // declared_type_conformance_diags_core and never consulted the inhabitance relation for a
-          // non-application, non-container pair: a record's `C` field assigned an `Outcome<C>` fell
-          // through to the permissive tail (the trailing coproduct_payload_where_parent_required keys
-          // on the produced SPELLING, so an applied head is Absent there and the pair was ACCEPTED)
-          // while the fn body and the direct-call argument of the same value refused. It delegates to
-          // the ONE relation, so the verdict, the position label and the refusal reason
-          // (RefusedDistinctCoproductHead) all come from declared_type_inhabitance rather than a
-          // second copy of the rule here.
-          declared_type_obligation_diags(
-            obligation: DeclaredTypeObligation {
-              position: PositionRecordLiteralField, subject: fi_name, declared: expected_node, produced: got_value, span: ar_typed.span
-            },
-            scope: scope)
-        } else if node_type_compatible(
-          left: expected_node, right: got_node, source_indices: scope.type_env.source_indices, text: TextJudgedIn { env: scope.type_env }) {
-          []
-        } else if rejects_string_for_optional_coproduct_field(
-          expected: expected_node,
-          got: got_node,
-          source_indices: scope.type_env.source_indices,
-          env: scope.type_env
-        ) {
-          let expected_for_shape = match lookup_type_for(env: scope.type_env, node: with_required_cardinality(n: expected_node)) {
-            Present { value: resolved } => resolved
-            Absent => expected_node
-          }
-          [type_mismatch_error(
-            expected: node_type_shape(n: expected_for_shape, source_indices: scope.type_env.source_indices),
-            got: node_type_shape(n: got_node, source_indices: scope.type_env.source_indices),
-            span: ar_typed.span,
-            module_name: scope.module_name
-          )]
-        } else {
-          let expected_required = match lookup_type_for(env: scope.type_env, node: with_required_cardinality(n: expected_node)) {
-            Present { value: resolved } => resolved
-            Absent => with_required_cardinality(n: expected_node)
-          }
-          let formal_peeled = expand_nominal_alias_rhs(n: expected_required, env: scope.type_env, module_name: scope.module_name)
-          let actual_peeled = expand_nominal_alias_rhs(n: got_node, env: scope.type_env, module_name: scope.module_name)
-          if kernel_value_declared_type_mismatch(formal: formal_peeled, actual: actual_peeled, type_env: scope.type_env, source_indices: scope.type_env.source_indices) {
-            [type_mismatch_error(
-              expected: node_type_shape(n: formal_peeled, source_indices: scope.type_env.source_indices),
-              got: node_type_shape(n: actual_peeled, source_indices: scope.type_env.source_indices),
-              span: ar_typed.span,
-              module_name: scope.module_name
-            )]
-          } else if structured_application_site_type_mismatch(
-            formal: expected_node, actual_expr: field_init_node_value(n: fi), scope: scope) {
-            [type_mismatch_error(
-              expected: node_type_shape(n: formal_peeled, source_indices: scope.type_env.source_indices),
-              got: node_type_shape(n: actual_peeled, source_indices: scope.type_env.source_indices),
-              span: ar_typed.span,
-              module_name: scope.module_name
-            )]
-          } else if nominal_product_inhabitance_refusal(
-              declared: with_required_cardinality(n: expected_node), produced: got_node, scope: scope) != none {
-            [make_error_node(
-              diagnostic: DeclaredTypeNotInhabited {
-                position: declared_type_position_label(position: PositionRecordLiteralField, subject: fi_name),
-                expected: obligation_type_shape(n: expected_node, source_indices: scope.type_env.source_indices),
-                got: obligation_type_shape(n: got_node, source_indices: scope.type_env.source_indices),
-                span: ar_typed.span
-              },
-              module_name: scope.module_name
-            )]
-          } else if expected_node.return_cardinality != CardOptional
-            && coproduct_payload_where_parent_required(
-              formal: formal_peeled, actual: actual_peeled, scope: scope) {
-            [type_mismatch_error(
-              expected: node_type_shape(n: formal_peeled, source_indices: scope.type_env.source_indices),
-              got: node_type_shape(n: actual_peeled, source_indices: scope.type_env.source_indices),
-              span: ar_typed.span,
-              module_name: scope.module_name
-            )]
-          } else {
-            []
-          }
-        }
-      Absent => []
-    }
-    let present_payload_diags = match present_payload_declared_from_optional(type_name: tn_str, field_name: fi_name, expected: expected, scope: scope) {
-      Present { value: payload_declared } =>
-        let payload_produced = resolved_type(n: ar_typed)
-        if product_versus_coproduct_head_mismatch(declared: payload_declared, produced: payload_produced, scope: scope) {
-          [type_mismatch_error(
-            expected: node_type_shape(n: payload_declared, source_indices: scope.type_env.source_indices),
-            got: node_type_shape(n: payload_produced, source_indices: scope.type_env.source_indices),
-            span: ar_typed.span,
-            module_name: scope.module_name
-          )]
-        } else { [] }
-      Absent => []
-    }
-    FieldInferResult {
-      typed_field: make_field_init_node(occurrence_identity: fi.occurrence_identity, name: fi_name, value: ar_typed, span: fi.span, name_span: node_name_span(n: fi)),
-      infer_result: ar,
-      emissions: infer_emissions_concat(left: ar_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(field_type_diags, present_payload_diags, unknown_field_diags, unresolved_field_decl_diags, bare_none_field_construction_diags(
-        fi: fi,
-        fi_name: fi_name,
-        field_declared_type: field_declared_type,
-        type_name_for_message: tn_str,
-        scope: scope
-      ))))
-    }
-  )
+  let record_field_ctx = RecordFieldInferContext { construction_field_names: construction_field_names, expected: expected, instantiated_struct_fields: instantiated_struct_fields, presence_variant_owner: presence_variant_owner, roster_label: roster_label, scope: scope, struct_fields: struct_fields, tn_str: tn_str, type_name: type_name, unbound_owner_param_variables: unbound_owner_param_variables, uninstantiated_owner_param_names: uninstantiated_owner_param_names }
+  let fi_infer_results = if field_inits |> any(fi => is_lambda_expr(e: field_init_node_value(n: fi))) {
+    infer_record_fields_lambdas_last(field_inits: field_inits, ctx: record_field_ctx)
+  } else {
+    map(field_inits, fi => infer_record_field_init(fi: fi, sibling_bound_expected: none, ctx: record_field_ctx))
+  }
   let typed_fields = fi_infer_results |> map(fir => fir.typed_field)
   let fi_own_emissions = infer_emissions_concat_all(chunks: fi_infer_results |> map(fir => fir.emissions))
   let record_effectful_fields = flat_map(typed_fields, tf =>
@@ -17695,6 +17795,10 @@ type RuntimeKeyReader =
 // instance below is that entry's row, gated on the entry's own module exactly as the fold row is
 // gated on gunbc.http_ingress. One instance per entry, because the variant's audit identity is per
 // instance and a run that never loads an entry owes no seed for it.
+// `witness_frame_host_reads`: the interpreter's witness frame calls the paths its row lists by FULL
+// PATH. A key written as a full path designates one declaration, so it must name one: the audit
+// refuses an undeclared path (UnresolvedQualifiedReference) rather than skipping it, and the seed
+// adds every form the path resolves under, because realization is keyed by authored name.
 data runtime_key_readers: List<RuntimeKeyReader> = [
   WireContractShape { name: "wire_contract_index" },
   DeclaredKeyRow { name: "loaded_index_keyed_call", reader_module: "gunbc.http_ingress", row_name: "http_ingress_host_read_folds" },
@@ -17702,6 +17806,7 @@ data runtime_key_readers: List<RuntimeKeyReader> = [
   DeclaredKeyRow { name: "loaded_index_runtime_named_handler_fabric_storage", reader_module: "gunbc.fabric.fabric_storage_ingress", row_name: "fabric_storage_ingress_served_handlers" },
   DeclaredKeyRow { name: "loaded_index_runtime_named_handler_approval_broker", reader_module: "gunbc.auth.approval_broker_ingress", row_name: "approval_broker_ingress_served_handlers" },
   DeclaredKeyRow { name: "loaded_index_runtime_named_handler_serve_seam", reader_module: "test.fixture.serve_seam_ingress", row_name: "serve_seam_ingress_served_handlers" },
+  DeclaredKeyRow { name: "witness_frame_host_reads", reader_module: "v2.std.witness_evaluation", row_name: "witness_frame_host_reads" },
   RestCarrier { name: "rest_result_carrier" },
 ]
 
@@ -17773,7 +17878,7 @@ fn runtime_key_reader_seed_names(modules: List<ResolvedModule>, source_indices: 
       DeclaredKeyRow { name: _, reader_module: reader_module, row_name: row_name } =>
         match runtime_key_declared_row(modules: modules, reader_module: reader_module, row_name: row_name, source_indices: source_indices) {
           Absent => acc
-          Present { value: row } => concat(acc, concat(list_push(acc: [], item: authored_name_at(source_indices: source_indices, node: row)), runtime_key_declared_row_keys(row: row)))
+          Present { value: row } => concat(acc, concat(list_push(acc: [], item: authored_name_at(source_indices: source_indices, node: row)), flat_map(runtime_key_declared_row_keys(row: row), key => realization_name_variants(name: key))))
         }
       // THE REST CARRIER SEEDS ITS ONE DECLARATION IDENTITY: the reader is rest_operation_result_type
       // -> resolve_generic_use_decl(env: scope.type_env, n: carrier) with the synthesized carrier
@@ -17823,6 +17928,17 @@ fn runtime_key_reader_row_edges(item: Node, source_indices: Map<String, NewlineI
           acc
         }
     })
+}
+
+// An edge from a declared-key row whose key is a full path: the path designates exactly one
+// declaration, so the audit holds it to the symbol index rather than to any authored-name match.
+fn runtime_key_reader_designates(edge: RealizationEdge) -> Bool {
+  realization_last_segment(name: edge.name, pos: 0, length: string_length(s: edge.name)) != edge.name
+  && fold(runtime_key_readers, init: false, f: (hit, r) => hit || match r {
+       DeclaredKeyRow { name: n, reader_module: _, row_name: _ } => n == edge.reader
+       WireContractShape { name: _ } => false
+       RestCarrier { name: _ } => false
+     })
 }
 
 fn realization_wire_contract_read_row(item: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
@@ -18177,14 +18293,23 @@ fn realization_audit(realization: Realization, edges: List<RealizationEdge>, mod
     // family reads the same name set, so a hundred copies of one refusal -- one per spelling, one per
     // family -- say nothing an engineer would act on differently; the refusal, its location and its
     // reader are what a fix needs.
+    let unresolved = fold(edges, init: empty_map(), f: (acc, edge) =>
+      if runtime_key_reader_designates(edge: edge) && !map_has(m: realization.declared, key: edge.name) && !map_has(m: acc, key: edge.name) { map_insert(acc, edge.name, edge) }
+      else { acc })
     let asked = fold(edges, init: empty_map(), f: (acc, edge) =>
-      if fold(realization_name_variants(name: edge.name), init: false, f: (hit, v) => hit || map_has(m: realization.realized, key: v)) { acc }
+      if map_has(m: unresolved, key: edge.name) { acc }
+      else if fold(realization_name_variants(name: edge.name), init: false, f: (hit, v) => hit || map_has(m: realization.realized, key: v)) { acc }
       else if !fold(realization_name_variants(name: edge.name), init: false, f: (hit, v) => hit || map_has(m: realization.declared, key: v)) { acc }
       else if map_has(m: acc, key: edge.name) { acc }
       else { map_insert(acc, edge.name, edge) })
-    fold(map_keys(m: asked), init: [], f: (acc, name) =>
+    let gaps = fold(map_keys(m: asked), init: [], f: (acc, name) =>
       match map_get(asked, name) {
         Present { value: edge } => list_push(acc, make_error_node(diagnostic: DeclarationRealizationGap { reader: edge.reader, target_module: module_name, name: name, span: edge.span }, module_name: module_name))
+        Absent => acc
+      })
+    fold(map_keys(m: unresolved), init: gaps, f: (acc, name) =>
+      match map_get(unresolved, name) {
+        Present { value: edge } => list_push(acc, make_error_node(diagnostic: UnresolvedQualifiedReference { path: name, span: edge.span }, module_name: module_name))
         Absent => acc
       })
   }
@@ -18295,10 +18420,15 @@ fn demand_wave_loop(w: DemandWave, fn_index: Map<String, List<Node>>, source_ind
 type DemandWave { demanded: Map<String, Bool>, fresh: List<String> }
 
 fn infer_items(items: List<Node>, scope: InferScope) -> List<TypedItemResult> {
-  infer_items_demanded(items: items, scope: scope, demand: AllDeclarations)
+  infer_items_demanded(items: items, scope: scope, demand: AllDeclarations, equality_key_census: true)
 }
 
-fn infer_items_demanded(items: List<Node>, scope: InferScope, demand: DeclarationDemand) -> List<TypedItemResult> {
+// `equality_key_census` says whether the consumer reads the key census
+// (equality_item_collection_key_rows, equality_item_body_key_rows). Its rows are advisory
+// (GateAdvisoryTypecheck), so a settle whose consumer reads only interpreter-blocking diagnostics
+// (v1.compiler.compile run_settle_compile_options) owes no walk for them; every route that gates or
+// reports on them keeps it (default_compile_pipeline_options).
+fn infer_items_demanded(items: List<Node>, scope: InferScope, demand: DeclarationDemand, equality_key_census: Bool) -> List<TypedItemResult> {
   // THE SAME DATA THE EMITTER SHOWS THE AUTHORITY. One filter, from this module's own items, is
   // what `service_endpoint_supply` asks about -- the emitter hands over the very same population
   // through `service_data_values`, because two consumers filtering their item lists differently is
@@ -18316,7 +18446,9 @@ fn infer_items_demanded(items: List<Node>, scope: InferScope, demand: Declaratio
       }, emissions: infer_emissions_concat_all(chunks: []) }
     } else {
     let r = infer_item(item: item, scope: scope, data_values: data_values)
-    TypedItemResult { item: r.item, emissions: infer_emissions_concat(left: r.emissions, right: infer_emissions_concat(left: infer_emissions_of_diagnostics(diagnostics: equality_item_collection_key_rows(item: item, scope: scope)), right: infer_emissions_of_diagnostics(diagnostics: equality_item_body_key_rows(item: r.item, scope: scope)))) }
+    if !equality_key_census { r } else {
+      TypedItemResult { item: r.item, emissions: infer_emissions_concat(left: r.emissions, right: infer_emissions_concat(left: infer_emissions_of_diagnostics(diagnostics: equality_item_collection_key_rows(item: item, scope: scope)), right: infer_emissions_of_diagnostics(diagnostics: equality_item_body_key_rows(item: r.item, scope: scope)))) }
+    }
     })
 }
 
@@ -22310,10 +22442,10 @@ fn realized_declaration_items(items: List<Node>, demand: DeclarationDemand, sour
 }
 
 fn typecheck_module(resolved: ResolvedModule, parent_index: Map<String, TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, symbol_index: SymbolIndex, global_variant_base: Map<String, GlobalBareLookupState>, equality_by_target: Map<String, Bool>) -> TypecheckModuleResult {
-  typecheck_module_demanded(resolved: resolved, parent_index: parent_index, variant_surfaces: variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: equality_by_target, demand: AllDeclarations, service_census: Absent)
+  typecheck_module_demanded(resolved: resolved, parent_index: parent_index, variant_surfaces: variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: equality_by_target, demand: AllDeclarations, service_census: Absent, equality_key_census: true)
 }
 
-fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String, TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, symbol_index: SymbolIndex, global_variant_base: Map<String, GlobalBareLookupState>, equality_by_target: Map<String, Bool>, demand: DeclarationDemand, service_census: Map<String, List<OpEntry>>?) -> TypecheckModuleResult {
+fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String, TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, symbol_index: SymbolIndex, global_variant_base: Map<String, GlobalBareLookupState>, equality_by_target: Map<String, Bool>, demand: DeclarationDemand, service_census: Map<String, List<OpEntry>>?, equality_key_census: Bool) -> TypecheckModuleResult {
   // DECLARATION-GRAIN REALIZATION, THE FILTER ITSELF. Everything a module's context is built FROM --
   // its type env, its analyzed contributions, the equality members synthesized into it -- comes from
   // the declarations this run realizes, so an unreached declaration costs no type env, no algebra row
@@ -22431,7 +22563,7 @@ fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String,
     in_flight_lambda_param_names: [],
     enclosing_declared_type_param_names: []
   }
-  let typed_item_results = infer_items_demanded(items: ctx.resolved_items, scope: infer_scope, demand: demand)
+  let typed_item_results = infer_items_demanded(items: ctx.resolved_items, scope: infer_scope, demand: demand, equality_key_census: equality_key_census)
   // THE BOUNDARY AUDIT over BOTH sources of reads: the names the source spelled, and the names that
   // only the typed items carry. An edge naming a declaration the closure contains but this run left
   // unrealized is a read that would have been answered 'no such declaration'; it refuses here, at the
@@ -23030,7 +23162,7 @@ type ReconciledPass {
 }
 
 fn typecheck(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable) -> TypecheckPass {
-  typecheck_scoped(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: EveryDeclaration)
+  typecheck_scoped(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: EveryDeclaration, equality_key_census: true)
 }
 
 // Which declarations a typecheck owes, and how far their REALIZATION reaches. EveryDeclaration is the
@@ -23042,8 +23174,8 @@ fn typecheck(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, inte
 // set is a run that realizes exactly that set.
 type DeclarationScope = EveryDeclaration | ReachableFrom { requested: List<String> }
 
-fn typecheck_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, scope: DeclarationScope) -> TypecheckPass {
-  typecheck_with_provider_roots(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, providers: [])
+fn typecheck_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, scope: DeclarationScope, equality_key_census: Bool) -> TypecheckPass {
+  typecheck_with_provider_roots(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, providers: [], equality_key_census: equality_key_census)
 }
 
 // Generated call targets are declaration references. Only the owning module gets the target
@@ -23067,7 +23199,7 @@ fn scoped_module_demand(demand: DeclarationDemand, module_path: String, provider
   }
 }
 
-fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, scope: DeclarationScope, providers: List<GeneratedDeclarationRoot>) -> TypecheckPass {
+fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, scope: DeclarationScope, providers: List<GeneratedDeclarationRoot>, equality_key_census: Bool) -> TypecheckPass {
   let provider_roots = fold(providers, init: empty_map(), f: (by_module, root) =>
     let module_path = root.declaration.module_path as String
     let names = match map_get(by_module, module_path) { Present { value: ns } => ns  Absent => [] }
@@ -23116,7 +23248,8 @@ fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String,
       symbol_index: symbol_index,
       global_variant_base: global_variant_base,
       demand: demand,
-      service_census: service_census
+      service_census: service_census,
+      equality_key_census: equality_key_census
     )
   )
   // THE FIXPOINT FOR READS ONLY THE TYPED AST MAKES. Desugaring and synthesis read declarations the
@@ -23139,7 +23272,8 @@ fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String,
     intern_table: intern_table,
     symbol_index: symbol_index,
     global_variant_base: global_variant_base,
-    service_census: service_census
+    service_census: service_census,
+    equality_key_census: equality_key_census
   )
   let modules = graph.modules |> flat_map(rm =>
     match map_get(state.module_index, authored_name_at(source_indices: source_indices, node: rm.module)) {
@@ -23206,7 +23340,7 @@ fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String,
       })
   }
   if count(more) == 0 { pass } else {
-    typecheck_with_provider_roots(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, providers: concat(providers, more))
+    typecheck_with_provider_roots(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, providers: concat(providers, more), equality_key_census: equality_key_census)
   }
 }
 
@@ -23317,7 +23451,8 @@ fn realize_module(
   symbol_index: SymbolIndex,
   global_variant_base: Map<String, GlobalBareLookupState>,
   demand: DeclarationDemand,
-  service_census: Map<String, List<OpEntry>>
+  service_census: Map<String, List<OpEntry>>,
+  equality_key_census: Bool
 ) -> RealizeState {
   match map_get(state.module_index, name) {
     Present { value: _ } => state
@@ -23336,11 +23471,12 @@ fn realize_module(
               symbol_index: symbol_index,
               global_variant_base: global_variant_base,
               demand: demand,
-              service_census: service_census
+              service_census: service_census,
+              equality_key_census: equality_key_census
             )
           )
           let parent_diagnostics = missing_parent_env_diagnostics(resolved: resolved, module_index: dep_state.module_index, source_indices: source_indices)
-          let tc_result = typecheck_module_demanded(resolved: resolved, parent_index: dep_state.module_index, variant_surfaces: dep_state.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: dep_state.equality_by_target, demand: scoped_module_demand(demand: demand, module_path: name, provider_roots: provider_roots), service_census: Present { value: service_census })
+          let tc_result = typecheck_module_demanded(resolved: resolved, parent_index: dep_state.module_index, variant_surfaces: dep_state.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: dep_state.equality_by_target, demand: scoped_module_demand(demand: demand, module_path: name, provider_roots: provider_roots), service_census: Present { value: service_census }, equality_key_census: equality_key_census)
           let typed = tc_result.typed
           let typed_path = authored_name_at(source_indices: source_indices, node: typed.module)
           RealizeState {
@@ -23399,13 +23535,14 @@ fn realization_retype(
   symbol_index: SymbolIndex,
   global_variant_base: Map<String, GlobalBareLookupState>,
   demand: DeclarationDemand,
-  service_census: Map<String, List<OpEntry>>
+  service_census: Map<String, List<OpEntry>>,
+  equality_key_census: Bool
 ) -> RealizeState {
   fold(names, init: state, f: (st, key) =>
     match map_get(resolved_by_name, key) {
       Absent => st
       Present { value: resolved } =>
-        let tc_result = typecheck_module_demanded(resolved: resolved, parent_index: st.module_index, variant_surfaces: st.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: st.equality_by_target, demand: scoped_module_demand(demand: demand, module_path: key, provider_roots: provider_roots), service_census: Present { value: service_census })
+        let tc_result = typecheck_module_demanded(resolved: resolved, parent_index: st.module_index, variant_surfaces: st.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: st.equality_by_target, demand: scoped_module_demand(demand: demand, module_path: key, provider_roots: provider_roots), service_census: Present { value: service_census }, equality_key_census: equality_key_census)
         let typed = tc_result.typed
         let typed_path = authored_name_at(source_indices: source_indices, node: typed.module)
         RealizeState {
@@ -23435,7 +23572,8 @@ fn realization_fixpoint(
   intern_table: InternTable,
   symbol_index: SymbolIndex,
   global_variant_base: Map<String, GlobalBareLookupState>,
-  service_census: Map<String, List<OpEntry>>
+  service_census: Map<String, List<OpEntry>>,
+  equality_key_census: Bool
 ) -> RealizeState {
   if !realization.active { state }
   else if round >= 3 { state }
@@ -23461,7 +23599,8 @@ fn realization_fixpoint(
         symbol_index: symbol_index,
         global_variant_base: global_variant_base,
         demand: demand,
-        service_census: service_census
+        service_census: service_census,
+        equality_key_census: equality_key_census
       )
       realization_fixpoint(
         provider_roots: provider_roots,
@@ -23474,7 +23613,8 @@ fn realization_fixpoint(
         intern_table: intern_table,
         symbol_index: symbol_index,
         global_variant_base: global_variant_base,
-        service_census: service_census
+        service_census: service_census,
+        equality_key_census: equality_key_census
       )
     }
   }
@@ -23591,11 +23731,11 @@ fn rewire_func_env_parent_links(modules: List<TypedModule>, index: Map<String, T
 }
 
 fn reconcile(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable) -> ReconciledPass {
-  reconcile_scoped(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: EveryDeclaration)
+  reconcile_scoped(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: EveryDeclaration, equality_key_census: true)
 }
 
-fn reconcile_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, scope: DeclarationScope) -> ReconciledPass {
-  let pass = typecheck_scoped(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope)
+fn reconcile_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, scope: DeclarationScope, equality_key_census: Bool) -> ReconciledPass {
+  let pass = typecheck_scoped(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, equality_key_census: equality_key_census)
   let typed = pass.graph
   let index_seed: Map<String, TypedModule> = empty_map()
   let index = fold(typed.modules, init: index_seed, f: (acc, m) =>

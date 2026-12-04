@@ -1,9 +1,8 @@
 module test.claim.live_deploy.serve_entry_verdict_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
+import std.types { Bool, Int, List, String }
 import std.algebra { string_contains, trim }
 import gunbc.live_deploy.pre_swap_admission {
-  deployment_requires_plan_serve_entry_verdict,
   ServeEntryVerdictRecord,
   ServeEntryVerdictDocumentDecoded,
   ServeEntryVerdictSchemaMismatch,
@@ -31,6 +30,7 @@ import gunbc.live_deploy.pre_swap_admission {
   serve_entry_verdict_document_json,
   serve_entry_verdict_document_decode,
   serve_entry_verdict_path,
+  observe_plan_serve_entry_verdict,
   serve_entry_argv_identity_text,
   serve_entry_argv_digest_of_text,
   serve_entry_argv_digest,
@@ -40,17 +40,7 @@ import gunbc.live_deploy.pre_swap_admission {
   ServeEntryVerdictDirRefused,
   serve_entry_verdict_dir_admission,
   serve_entry_verdict_dir_refusal_text,
-  SwapServeEntryCompileFromPlanVerdict,
-  SwapServeEntryCompileByColdResolve,
-  swap_serve_entry_compile_arm_under,
-  swap_serve_entry_compile_arm,
-  CompileChildVerdictDocumentRead,
-  CompileChildServeCommandSpawn,
-  swap_serve_entry_compile_child_under,
-  admitted_plan_pointer_present_under,
 }
-import gunbc.fleet.fleet_converge_plan_revision { fleet_converge_plan_pointer_env_name }
-import gunbc.actions_run_binding { actions_variable_trimmed }
 import gunbc.live_deploy.desired {
   srv1_production_desired_deployment,
   srv1_lab_desired_deployment,
@@ -59,7 +49,6 @@ import gunbc.live_deploy.desired {
   instance_id_text,
 }
 import gunbc.live_deploy.apply {
-  operator_local_deploy_dissolved_refusal,
   live_deploy_desired_apply_selection,
   DesiredApplySelected,
   DesiredApplyRefused,
@@ -88,17 +77,9 @@ import extdeps.languages.json.emit { serialize_json }
 // behind it. Each witness flips exactly one thing.
 //
 // WHAT THIS FILE GREW FOR (deploy2 run 45749803682): the requirement used to be scoped by prod-role
-// identity, so the lab row -- which is not the fleet prod-role holder -- was exempted inside a CI
-// transaction that DID have a plan job, took the cold serve-entry compile, and met the 60-minute
-// bound. The scope is now the admitted plan run pointer, read through the ONE constant the pointer
-// admission itself reads, and the plan produces a row for every roster row the CI apply selection
-// accepts. The legs below are the two halves of that claim: the pointer decides the arm for BOTH
-// rows, and the producer's row set and dedupe come from the deploy job's own selection.
-
-// THE POINTER TEXT the pointer-keyed legs supply. A non-empty run id is what an admitted pointer is;
-// the empty string is what an operator-local run has.
-data pointer_present_text: String = "45722153952"
-data pointer_absent_text: String = ""
+// identity, then by the admitted plan pointer, and a row outside the scope took a cold serve-entry
+// compile inside the swap. There is no scope any more: every swap consumes a verdict document, the
+// route supplies its directory, and the plan produces a row for every row it covers.
 
 data fixture_revision: String = "0123456789abcdef0123456789abcdef01234567"
 data fixture_entry: String = "dag/gunbc/roadmap/roadmap_serve.dag"
@@ -638,7 +619,7 @@ test fn witness_absent_maps_to_named_unobserved_no_cold_resolve() -> Bool {
   let verdict = serve_entry_verdict_as_compile_verdict(consumption: ConsumedAbsent { detail: "could not read /tmp/x: no such file" })
   compile_verdict_tag(verdict: verdict) == "unobserved"
     && string_has_prefix(text: compile_verdict_detail(verdict: verdict), prefix: "the plan run published no serve-entry verdict")
-    && string_contains(s: compile_verdict_detail(verdict: verdict), pattern: "refusing without a cold resolve")
+    && string_contains(s: compile_verdict_detail(verdict: verdict), pattern: "the swap never compiles the serve entry itself")
 }
 
 test fn witness_mismatch_maps_to_named_unobserved_no_fallback() -> Bool {
@@ -690,114 +671,25 @@ test fn witness_the_lab_row_digests_an_argv_identity_of_its_own() -> Bool {
   serve_entry_argv_digest(spec: lab_spec) != serve_entry_argv_digest(spec: prod_spec)
 }
 
-// ── THE OPERATOR-LOCAL DEPLOY ROUTE, DISSOLVED (review 90661, prod gap 1 F1) ─────────────────
-// The route ends in a typed refusal that must (a) name the retired route and its verb, (b) name
-// the ONE surviving deploy path, (c) state that nothing was mutated, and (d) not offer a
-// fix-it-yourself verdict path (the verdict travels with the plan artifact only).
+// ── THE SWAP HAS ONE ARM: THE VERDICT DOCUMENT IN THE SUPPLIED DIRECTORY (C2, C6) ─────────────
+// The cold serve-entry compile arm and the plan-pointer predicate that chose it are deleted. The swap
+// reads the verdict document under the directory its route hands it -- the CI plan artifact directory or
+// the local plan's instance receipt directory -- and a missing document refuses by name. RED: restoring a
+// cold compile on a missing document would spawn the served command (minutes) and answer Admitted or
+// Blocked, never this Unobserved; reading a fixed directory instead of the supplied one would name the
+// wrong path in the refusal.
+data absent_verdict_dir: String = "/nonexistent/gunbc-serve-entry-verdict-witness"
 
-test fn the_operator_local_route_refusal_names_the_dissolution_and_the_surviving_path() -> Bool {
-  let text = operator_local_deploy_dissolved_refusal()
-  string_contains(s: text, pattern: "OperatorLocalDeployDissolved")
-    && string_contains(s: text, pattern: "--mode deploy")
-    && string_contains(s: text, pattern: "dashboard_deploy")
-    && string_contains(s: text, pattern: "Nothing was mutated")
-}
-
-// ── THE SCOPE IS THE ADMITTED PLAN POINTER, NOT THE PROD ROLE ────────────────────────────────
-// deploy2 run 45749803682: the lab row was exempted because it is not the fleet prod-role holder, so
-// its wet step took the cold serve-entry compile inside a transaction that HAD a plan job, and the
-// ~22-minute class compile met the 60-minute bound. The exemption's stated reason was operator-local
-// (no plan job); its implementation was role identity. These legs hold the rule to the stated reason.
-
-// THE POINTER IS THE ONLY KEY, both rows, both states: present = the verdict arm for BOTH the
-// prod-role row and the lab row; absent = the cold compile arm for both (the operator-local route
-// keeps the pre-gap mechanism UNCHANGED, slowness and all).
-test fn an_admitted_pointer_puts_every_roster_row_on_the_verdict_arm() -> Bool {
-  match swap_serve_entry_compile_arm_under(pointer: pointer_present_text, deployment: srv1_production_desired_deployment()) {
-    SwapServeEntryCompileFromPlanVerdict { row: _ } =>
-      match swap_serve_entry_compile_arm_under(pointer: pointer_present_text, deployment: srv1_lab_desired_deployment()) {
-        SwapServeEntryCompileFromPlanVerdict { row: _ } => true
-        SwapServeEntryCompileByColdResolve { row: _ } => false
-      }
-    SwapServeEntryCompileByColdResolve { row: _ } => false
-  }
-}
-
-test fn no_pointer_keeps_every_roster_row_on_the_cold_compile_arm() -> Bool {
-  match swap_serve_entry_compile_arm_under(pointer: pointer_absent_text, deployment: srv1_production_desired_deployment()) {
-    SwapServeEntryCompileByColdResolve { row: _ } =>
-      match swap_serve_entry_compile_arm_under(pointer: pointer_absent_text, deployment: srv1_lab_desired_deployment()) {
-        SwapServeEntryCompileByColdResolve { row: _ } => true
-        SwapServeEntryCompileFromPlanVerdict { row: _ } => false
-      }
-    SwapServeEntryCompileFromPlanVerdict { row: _ } => false
-  }
-}
-
-// THE ARM CARRIES THE ROW IT WILL RUN, so "which route did THIS deployment take" is answerable from
-// the arm alone -- the role predicate could not answer it for a second row at all.
-test fn the_arm_names_the_row_it_will_run() -> Bool {
-  match swap_serve_entry_compile_arm_under(pointer: pointer_present_text, deployment: srv1_lab_desired_deployment()) {
-    SwapServeEntryCompileFromPlanVerdict { row } =>
-      serve_entry_verdict_row_address_of(row: row) == join([lab_subject(), ":", lab_instance()], "")
-    SwapServeEntryCompileByColdResolve { row: _ } => false
-  }
-}
-
-// THE PREDICATE AND THE ARM AGREE, in both pointer states, for both rows: the predicate is kept under
-// its name as a reading of the arm, never as a second decision that could drift from it.
-test fn the_predicate_is_the_arm_and_not_a_second_decision() -> Bool {
-  deployment_requires_plan_serve_entry_verdict(deployment: srv1_production_desired_deployment())
-    == match swap_serve_entry_compile_arm_under(pointer: pointer_present_text, deployment: srv1_production_desired_deployment()) {
-      SwapServeEntryCompileFromPlanVerdict { row: _ } => true
-      SwapServeEntryCompileByColdResolve { row: _ } => false
+test fn an_absent_verdict_document_in_the_supplied_directory_refuses_without_a_compile() -> Bool {
+  let wanted = join([absent_verdict_dir, "/serve_entry_verdict.json"], "")
+  serve_entry_verdict_path(verdict_dir: absent_verdict_dir) == wanted
+    && match observe_plan_serve_entry_verdict(deployment: srv1_lab_desired_deployment(), verdict_dir: absent_verdict_dir) {
+      ServeEntryCompileUnobserved { detail } =>
+        string_contains(s: detail, pattern: wanted)
+          && string_contains(s: detail, pattern: "never compiles the serve entry")
+      ServeEntryCompileAdmitted => false
+      ServeEntryCompileBlocked { blocking: _, diagnostics: _ } => false
     }
-}
-
-// WHICH CHILD RAN, AS DATA (B item 7g): the pointer decides the child, and the two children are
-// DIFFERENT THINGS -- a document read at the verdict path for this row's own address, versus a
-// spawn of this row's own serve entry. A leg that mixed the arms up would name the wrong child.
-test fn the_pointer_decides_which_child_runs_and_the_children_differ() -> Bool {
-  match swap_serve_entry_compile_child_under(pointer: pointer_present_text, deployment: srv1_lab_desired_deployment()) {
-    CompileChildVerdictDocumentRead { path, subject_host, instance_id } =>
-      path == serve_entry_verdict_path()
-        && subject_host == lab_subject()
-        && instance_id == lab_instance()
-        && match swap_serve_entry_compile_child_under(pointer: pointer_absent_text, deployment: srv1_lab_desired_deployment()) {
-          CompileChildServeCommandSpawn { entry, subject_host: cold_host, instance_id: cold_instance } =>
-            entry == (selected_deployment_spec(row: srv1_lab_desired_deployment()).service.serve_entry as String)
-              && cold_host == lab_subject()
-              && cold_instance == lab_instance()
-          CompileChildVerdictDocumentRead { path: _, subject_host: _, instance_id: _ } => false
-        }
-    CompileChildServeCommandSpawn { entry: _, subject_host: _, instance_id: _ } => false
-  }
-}
-
-// THE POINTER READING IS THE ONE CONSTANT, not a name invented here: the presence test reads the
-// same variable the pointer admission reads, and the test below fails if anyone re-declares it.
-test fn the_pointer_presence_reads_the_admissions_own_env_name() -> Bool {
-  (fleet_converge_plan_pointer_env_name as String) == "FLEET_CONVERGE_PLAN_RUN_POINTER"
-    && admitted_plan_pointer_present_under(pointer: pointer_present_text)
-    && !admitted_plan_pointer_present_under(pointer: pointer_absent_text)
-    && !admitted_plan_pointer_present_under(pointer: "   ")
-}
-
-// THE ARM THE RUNNING PROCESS TAKES AGREES WITH THE POINTER IT ACTUALLY READS -- the environment
-// under the one constant, not a text this file invented. In a claim run there is no pointer, so the
-// cold compile arm is the one that runs and the operator-local route pays the compile UNCHANGED; a run
-// that carried a pointer must take the verdict arm and demand the verdict. Either way the arm, the
-// predicate and the environment have to agree, which is what a leg that compared a hand-written label
-// could never check.
-test fn the_run_takes_the_arm_its_own_pointer_reading_gives_it() -> Bool {
-  let pointer = actions_variable_trimmed(name: fleet_converge_plan_pointer_env_name as NonEmptyStr)
-  let present = admitted_plan_pointer_present_under(pointer: pointer)
-  match swap_serve_entry_compile_arm(deployment: srv1_lab_desired_deployment()) {
-    SwapServeEntryCompileByColdResolve { row: _ } =>
-      !present && !deployment_requires_plan_serve_entry_verdict(deployment: srv1_lab_desired_deployment())
-    SwapServeEntryCompileFromPlanVerdict { row: _ } =>
-      present && deployment_requires_plan_serve_entry_verdict(deployment: srv1_lab_desired_deployment())
-  }
 }
 
 // ── THE PLAN JOB'S ROW SET AND ITS DEDUPE ───────────────────────────────────────────────────

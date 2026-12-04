@@ -21,6 +21,7 @@ import gunbc.roadmap.spool_stall { spool_stall_step_text, spool_stall_clear_at, 
 import gunbc.host.host_layout { attempt_unit_spool_stall_record_path }
 import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
 import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
+import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
 import extdeps.shell
 import extdeps.languages.json.emit { serialize_json, JsonValue, json_object, json_kv, json_string }
 import gunbc.host.host_layout { belt_spawn_workdir_env_var, instance_receipts_dir, publication_answer_dir }
@@ -34,7 +35,13 @@ import gunbc.roadmap.roadmap_dashboard_instance {
 }
 import gunbc.roadmap.roadmap_belt_actuate {
   BeltPassRecorded, BeltPassDeferred, BeltPassRefused, BeltPassFailed,
-  belt_run_once_in,
+  belt_run_once_in, BeltTickRun, BeltTickRan, BeltTickGated, BeltTickResult, belt_instance_obligation_work,
+  BeltDiscoveryWithheld,
+  BeltOperatorStepRun, belt_operator_step_run_for_instance, belt_operator_step_run_json, belt_operator_step_run_succeeded,
+  BeltOperatorStepStart, OperatorStepStarted, OperatorStepNotStarted, belt_operator_step_start_for_instance,
+  BeltOperatorOrderDispatch, OrderDispatchRefused, OrderDispatched, belt_operator_order_dispatch_for_instance,
+  belt_spawn_outcome_json, belt_operator_policy_report_json,
+  BeltSpawnOutcome, belt_dispatch_result_band, BandOk, BandInProgress, BandFail, BandLoud, belt_dispatch_status_label,
   belt_tick_observed_at,
   belt_tick_receipt_from_result,
   belt_tick_execution_standing_for_instance,
@@ -73,7 +80,11 @@ import gunbc.roadmap.roadmap_belt_obligation {
   BeltInstanceObligationKind, LaunchObligation, ServedObservationObligation, ResultReturnObligation, MeteringObligation,
   DogfoodStartRecordObligation, SnapshotCensusObligation, belt_record_moved_obligation_kinds, belt_instance_obligation_kind_of_key,
   BeltObligationEnqueue, BeltObligationStarted, BeltObligationHeld, BeltObligationDeferred, BeltObligationEnqueueRefused,
+  BeltObligationWithheld, belt_obligation_enqueue_withheld_texts,
 }
+import gunbc.roadmap.roadmap_spawn_mode { OperatorStepKind, operator_step_kind_of_label }
+import gunbc.roadmap.roadmap_spawn_mode { PublicationAnswerDrain, AutomaticAttemptWork, WorkPassed, WorkWithheldBy, work_withheld_text }
+import gunbc.roadmap.roadmap_work_gate_read { work_gate_for_instance, AdmittedAttemptStep, AttemptStepAdmitted, AttemptStepWithheld, work_gate_admit_automatic_step }
 import gunbc.roadmap.roadmap_event_snapshot_census { roadmap_snapshot_census_for_instance, belt_tick_exit_with_snapshot_census }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.languages.json.emit { json_array }
@@ -164,8 +175,15 @@ fn belt_run_once_cli_in(spawn_workdir: String) -> ProcessExit {
         "belt_run_once_cli: GUNBC_BELT_SPAWN_WORKDIR does not match a known dashboard instance repo root: ",
         w,
       ], ""))
-    DashboardInstanceResolved { instance } => {
-      let t = belt_run_once_in(instance: instance, spawn_workdir: spawn_workdir)
+    DashboardInstanceResolved { instance } =>
+      match belt_run_once_in(instance: instance, spawn_workdir: spawn_workdir) {
+        BeltTickGated { withheld } => exit_failure(reason: join(["belt_run_once_cli: withheld, nothing read, written or started: ", work_withheld_text(w: withheld)], ""))
+        BeltTickRan { result } => belt_run_once_cli_recorded(instance: instance, t: result)
+      }
+  }
+}
+
+fn belt_run_once_cli_recorded(instance: HostDashboardInstance, t: BeltTickResult) -> ProcessExit {
       let observed_at = belt_tick_observed_at()
       let tick_receipt = belt_tick_receipt_from_result(
         result: t,
@@ -192,8 +210,6 @@ fn belt_run_once_cli_in(spawn_workdir: String) -> ProcessExit {
         BeltPassRefused { reason: r } =>
           exit_failure(reason: join(["belt tick receipt write returned refused: ", r], ""))
       }
-    }
-  }
 }
 
 // THE START RECORD'S EXIT. The recorder runs only after the served observation was written (the
@@ -417,12 +433,16 @@ fn belt_observe_once_cli() -> ProcessExit {
 fn belt_review_head_cli(repo_root: String, node_id: String, attempt_key: String, receipt_path: String) -> ProcessExit {
   match dashboard_instance_for_repo_root(repo_root: repo_root) {
     DashboardInstanceRootUnknown { repo_root: w } => exit_failure(reason: join(["belt_review_head_cli: no dashboard instance is rooted at ", w], ""))
-    DashboardInstanceResolved { instance } => {
-      let outcomes = belt_review_head_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key, verification_detail: "operator-invoked review; verification was not consulted for this run")
-      let document = serialize_json(v: json_array(elements: map(outcomes, o => belt_review_outcome_json(o: o))))
-      let w = Filesystem.Write(path: receipt_path, content: document)
-      if !w.success { exit_failure(reason: join(["belt_review_head_cli: receipt could not be written: ", w.error, "; outcomes were ", document], "")) } else { ExitSuccess }
-    }
+    DashboardInstanceResolved { instance } =>
+      match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+        AttemptStepWithheld { withheld } => exit_failure(reason: join(["belt_review_head_cli: withheld, nothing read, written or spawned: ", work_withheld_text(w: withheld)], ""))
+        AttemptStepAdmitted { admitted } => {
+          let outcomes = belt_review_head_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, verification_detail: "operator-invoked review; verification was not consulted for this run")
+          let document = serialize_json(v: json_array(elements: map(outcomes, o => belt_review_outcome_json(o: o))))
+          let w = Filesystem.Write(path: receipt_path, content: document)
+          if !w.success { exit_failure(reason: join(["belt_review_head_cli: receipt could not be written: ", w.error, "; outcomes were ", document], "")) } else { ExitSuccess }
+        }
+      }
   }
 }
 
@@ -569,13 +589,17 @@ fn belt_integrate_one_result_json(r: BeltIntegrationCoreStep) -> JsonValue {
 fn belt_integrate_one_cli(repo_root: String, node_id: String, attempt_key: String, receipt_path: String) -> ProcessExit {
   match dashboard_instance_for_repo_root(repo_root: repo_root) {
     DashboardInstanceRootUnknown { repo_root: w } => exit_failure(reason: join(["belt_integrate_one_cli: no dashboard instance is rooted at ", w], ""))
-    DashboardInstanceResolved { instance } => {
-      let document = serialize_json(v: belt_integrate_one_result_json(
-        r: belt_integrate_candidate_core_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key),
-      ))
-      let w = Filesystem.Write(path: receipt_path, content: document)
-      if !w.success { exit_failure(reason: join(["belt_integrate_one_cli: receipt could not be written: ", w.error, "; result was ", document], "")) } else { ExitSuccess }
-    }
+    DashboardInstanceResolved { instance } =>
+      match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+        AttemptStepWithheld { withheld } => exit_failure(reason: join(["belt_integrate_one_cli: withheld, nothing read or written: ", work_withheld_text(w: withheld)], ""))
+        AttemptStepAdmitted { admitted } => {
+          let document = serialize_json(v: belt_integrate_one_result_json(
+            r: belt_integrate_candidate_core_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key),
+          ))
+          let w = Filesystem.Write(path: receipt_path, content: document)
+          if !w.success { exit_failure(reason: join(["belt_integrate_one_cli: receipt could not be written: ", w.error, "; result was ", document], "")) } else { ExitSuccess }
+        }
+      }
   }
 }
 
@@ -613,15 +637,26 @@ fn belt_instance_from_env(entry: String, continuation: fn(HostDashboardInstance)
   }
 }
 
-// A QUEUE HAND-OFF THAT WAS REFUSED FAILS THE CALLER, LOCATED; started and held succeed.
+// A QUEUE HAND-OFF THAT WAS REFUSED FAILS THE CALLER, LOCATED; started and held succeed. A WITHHELD
+// hand-off is neither: the work gate did not admit the work, so the process did not do what it was asked
+// and does not exit 0 -- it exits nonzero naming each withheld unit as withheld, never as a failure of the
+// unit or a refusal of the manager.
 fn belt_obligations_enqueued_exit(context: String, enqueues: List<BeltObligationEnqueue>) -> ProcessExit {
   let refused = enqueues |> flat_map(e => match e {
     BeltObligationEnqueueRefused { unit, reason } => [join([unit as String, ": ", reason], "")]
     BeltObligationStarted { unit: _ } => [] as List<String>
     BeltObligationHeld { unit: _ } => [] as List<String>
     BeltObligationDeferred { unit: _, reason: _ } => [] as List<String>
+    BeltObligationWithheld { unit: _, withheld: _ } => [] as List<String>
   })
-  if count(refused) == 0 { ExitSuccess } else { exit_failure(reason: join([context, ": ", to_string(value: count(refused)), " obligation(s) could not be handed to their unit: ", join(refused, "; ")], "")) }
+  let withheld = belt_obligation_enqueue_withheld_texts(enqueues: enqueues)
+  if count(refused) > 0 {
+    exit_failure(reason: join([context, ": ", to_string(value: count(refused)), " obligation(s) could not be handed to their unit: ", join(refused, "; "), if count(withheld) == 0 { "" } else { join(["; withheld: ", join(withheld, "; ")], "") }], ""))
+  } else if count(withheld) > 0 {
+    exit_failure(reason: join([context, ": withheld, nothing started: ", join(withheld, "; ")], ""))
+  } else {
+    ExitSuccess
+  }
 }
 
 // ONE PASS IS: CLAIM the attempt's queued exits, RUN, WRITE the receipt that names the claim, SETTLE
@@ -630,12 +665,21 @@ fn belt_obligations_enqueued_exit(context: String, enqueues: List<BeltObligation
 // starts the drain, whose sweep hands the attempt to a new run once this unit is gone.
 data belt_attempt_obligation_pass_bound: Int = 3
 
+// G3a: an attempt unit queued before the hold, or run directly, asks the gate before it claims, settles or runs
+// any step; withheld, it claims nothing and reports the withholding as its only failure.
 fn belt_attempt_obligations_pass(instance: HostDashboardInstance, node_id: String, attempt_key: String, passes_left: Int) -> List<String> {
+  match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+    AttemptStepWithheld { withheld } => [join(["withheld, nothing claimed or run: ", work_withheld_text(w: withheld)], "")]
+    AttemptStepAdmitted { admitted } => belt_attempt_obligations_pass_admitted(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, passes_left: passes_left)
+  }
+}
+
+fn belt_attempt_obligations_pass_admitted(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, passes_left: Int) -> List<String> {
   match belt_exit_entries_claim(instance: instance, node_id: node_id, attempt_key: attempt_key) {
     BeltExitClaimRefused { reason } => [reason]
     BeltExitClaimed { entries: claimed } => {
       let observed_at = belt_tick_observed_at()
-      let run = belt_attempt_obligations_run(instance: instance, node_id: node_id, attempt_key: attempt_key)
+      let run = belt_attempt_obligations_run(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key)
       match belt_attempt_obligation_receipt_write(instance: instance, run: run, node_id: node_id, attempt_key: attempt_key, observed_at: observed_at, claimed: claimed) {
         BeltPassFailed { reason } => [join([serialize_json(v: belt_attempt_obligation_run_json(run: run, observed_at: observed_at, claimed: claimed)), "\n", reason], "")]
         BeltPassDeferred { reason } => [reason]
@@ -650,7 +694,7 @@ fn belt_attempt_obligations_pass(instance: HostDashboardInstance, node_id: Strin
             match belt_exit_entries_pending_at(root: instance.instance_root as String, node_id: node_id, attempt_key: attempt_key) {
               BeltExitClaimRefused { reason } => [reason]
               BeltExitClaimed { entries: pending } =>
-                if count(pending) == 0 { failures } else { belt_attempt_obligations_pass(instance: instance, node_id: node_id, attempt_key: attempt_key, passes_left: passes_left - 1) }
+                if count(pending) == 0 { failures } else { belt_attempt_obligations_pass_admitted(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, passes_left: passes_left - 1) }
             }
           }
         }
@@ -679,7 +723,15 @@ fn belt_instance_obligation_cli(kind: String) -> ProcessExit {
   }
 }
 
+// G3b: an instance unit queued before the hold, or run directly, asks the gate before it reads or writes anything.
 fn belt_instance_obligation_run(instance: HostDashboardInstance, kind: BeltInstanceObligationKind) -> ProcessExit {
+  match work_gate_for_instance(instance: instance, work: belt_instance_obligation_work(kind: kind)) {
+    WorkWithheldBy { withheld } => exit_failure(reason: join(["belt_instance_obligation_run: withheld, nothing read, written or started: ", work_withheld_text(w: withheld)], ""))
+    WorkPassed => belt_instance_obligation_run_admitted(instance: instance, kind: kind)
+  }
+}
+
+fn belt_instance_obligation_run_admitted(instance: HostDashboardInstance, kind: BeltInstanceObligationKind) -> ProcessExit {
   let observed_at = belt_tick_observed_at()
   match kind {
     LaunchObligation => belt_run_once_cli_in(spawn_workdir: instance.repo_root as String)
@@ -861,8 +913,19 @@ fn belt_discover_once_cli() -> ProcessExit {
   })
 }
 
+// G6, THE ANSWER DRAIN'S ENTRY GATE. The drain reads every publication answer and queues the attempt's
+// follow-up work, so it is asked once, before any answer is read: a withheld drain leaves every answer where
+// it is, queues nothing, and exits nonzero naming the withholding. Each queued follow-up is gated again as
+// attempt work at its own hand-off (belt_attempt_obligations_enqueue).
 fn belt_publication_answer_drain_cli() -> ProcessExit {
-  belt_instance_from_env(entry: "belt_publication_answer_drain_cli", continuation: instance => {
+  belt_instance_from_env(entry: "belt_publication_answer_drain_cli", continuation: instance =>
+    match work_gate_for_instance(instance: instance, work: PublicationAnswerDrain) {
+      WorkWithheldBy { withheld } => exit_failure(reason: join(["belt_publication_answer_drain_cli: withheld, no answer read and nothing queued: ", work_withheld_text(w: withheld)], ""))
+      WorkPassed => belt_publication_answer_drain_admitted(instance: instance)
+    })
+}
+
+fn belt_publication_answer_drain_admitted(instance: HostDashboardInstance) -> ProcessExit {
     let dir = publication_answer_dir(instance_root: instance.instance_root as String)
     let listing = Filesystem.List(path: dir)
     if !listing.success {
@@ -883,16 +946,95 @@ fn belt_publication_answer_drain_cli() -> ProcessExit {
                 BeltObligationStarted { unit: _ } => [] as List<String>
                 BeltObligationHeld { unit: _ } => [] as List<String>
                 BeltObligationDeferred { unit: _, reason: _ } => [] as List<String>
+                BeltObligationWithheld { unit: u, withheld } => [join([u as String, ": withheld: ", work_withheld_text(w: withheld)], "")]
               }
           }
         }
       })
       if count(failures) == 0 { ExitSuccess } else { exit_failure(reason: join(failures, "\n")) }
     }
-  })
 }
 
 fn belt_launch_enqueue_cli() -> ProcessExit {
   belt_instance_from_env(entry: "belt_launch_enqueue_cli", continuation: instance =>
     belt_obligations_enqueued_exit(context: "belt_launch_enqueue_cli", enqueues: [belt_instance_obligation_enqueue(instance: instance, kind: LaunchObligation)]))
+}
+
+
+// ------------------------------------------------------------------------------------------------
+// THE OPERATOR'S ENTRIES ON A PAUSED INSTANCE (gunbc.roadmap.roadmap_belt_actuate, the operator's
+// hand-run steps). A paused instance withholds all automatic work; what it admits is one reviewed
+// operator order and steps the operator starts by hand on that order's attempt.
+//   - belt_operator_order_dispatch_cli  the order's first dispatch, through the operator's own launch route
+//   - belt_operator_step_start_cli      start ONE step on the order's attempt at a named head, in the
+//                                       attempt's own obligation unit
+//   - belt_operator_step_run_cli        what that unit runs: the step once, its receipt, nothing after it
+//   - belt_operator_policy_report       what the hold is and what it keeps; reads only
+// Each names its instance by repo root, except the run, which the unit starts with the instance's
+// workdir in its environment exactly as every other obligation unit is started.
+
+fn belt_operator_step_kind_cli(entry: String, step: String, continuation: fn(OperatorStepKind) -> ProcessExit) -> ProcessExit {
+  match operator_step_kind_of_label(label: step) {
+    Absent => exit_failure(reason: join([entry, ": no operator step is named ", step, " (capture, verify, review, audit, integrate, publish)"], ""))
+    Present { value: k } => continuation(k)
+  }
+}
+
+fn belt_operator_step_start_cli(repo_root: String, node_id: String, attempt_key: String, step: String, expected_head: String) -> ProcessExit {
+  belt_operator_step_kind_cli(entry: "belt_operator_step_start_cli", step: step, continuation: kind =>
+    match dashboard_instance_for_repo_root(repo_root: repo_root) {
+      DashboardInstanceRootUnknown { repo_root: w } => exit_failure(reason: join(["belt_operator_step_start_cli: no dashboard instance is rooted at ", w], ""))
+      DashboardInstanceResolved { instance } =>
+        match belt_operator_step_start_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key, step: kind, expected_head: expected_head) {
+          OperatorStepStarted { unit: _ } => ExitSuccess
+          OperatorStepNotStarted { reason } => exit_failure(reason: join(["belt_operator_step_start_cli: not started: ", reason], ""))
+        }
+    })
+}
+
+fn belt_operator_step_run_cli(node_id: String, attempt_key: String, step: String, expected_head: String) -> ProcessExit {
+  belt_operator_step_kind_cli(entry: "belt_operator_step_run_cli", step: step, continuation: kind =>
+    belt_instance_from_env(entry: "belt_operator_step_run_cli", continuation: instance => {
+      let ran = belt_operator_step_run_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key, step: kind, expected_head: expected_head)
+      if belt_operator_step_run_succeeded(r: ran) { ExitSuccess } else { exit_failure(reason: join(["belt_operator_step_run_cli: ", serialize_json(v: belt_operator_step_run_json(r: ran))], "")) }
+    }))
+}
+
+// THE ORDER DISPATCH ANSWERS WITH ITS OUTCOME AND EXITS BY ITS BAND. The outcome JSON is printed on every arm, and
+// the exit is read off the one band authority (gunbc.roadmap.roadmap_belt_actuate belt_dispatch_result_band): an Ok
+// or InProgress outcome exits 0, a Fail or Loud one exits 1. On a paused instance the order's start request is
+// answered by the root drain on its own clock, so SpawnLaunchPending (InProgress) is the expected answer of a
+// dispatch that did everything it could; it exited 1 when this read belt_dispatch_result_ok, which is the page's
+// ok-predicate (BandOk only) and is left as it is.
+fn belt_order_dispatch_cli_response(outcome: BeltSpawnOutcome) -> CliWireResponse {
+  let body = join([serialize_json(v: belt_spawn_outcome_json(o: outcome)), "\n"], "")
+  CliWirePrintable {
+    bytes: body,
+    exit: match belt_dispatch_result_band(r: outcome) {
+      BandOk => ExitSuccess
+      BandInProgress => ExitSuccess
+      BandFail => exit_failure(reason: join(["belt_operator_order_dispatch_cli: ", belt_dispatch_status_label(r: outcome)], ""))
+      BandLoud => exit_failure(reason: join(["belt_operator_order_dispatch_cli: ", belt_dispatch_status_label(r: outcome)], ""))
+    },
+  }
+}
+
+fn belt_operator_order_dispatch_cli(repo_root: String, order_id: String) -> CliWireResponse {
+  match dashboard_instance_for_repo_root(repo_root: repo_root) {
+    DashboardInstanceRootUnknown { repo_root: w } =>
+      CliWirePrintable { bytes: "", exit: exit_failure(reason: join(["belt_operator_order_dispatch_cli: no dashboard instance is rooted at ", w], "")) }
+    DashboardInstanceResolved { instance } =>
+      match belt_operator_order_dispatch_for_instance(instance: instance, order_id: order_id) {
+        OrderDispatchRefused { reason } =>
+          CliWirePrintable { bytes: "", exit: exit_failure(reason: join(["belt_operator_order_dispatch_cli: refused before any read of the host: ", reason], "")) }
+        OrderDispatched { outcome } => belt_order_dispatch_cli_response(outcome: outcome)
+      }
+  }
+}
+
+fn belt_operator_policy_report(repo_root: String) -> String {
+  match dashboard_instance_for_repo_root(repo_root: repo_root) {
+    DashboardInstanceRootUnknown { repo_root: w } => join(["belt_operator_policy_report: no dashboard instance is rooted at ", w], "")
+    DashboardInstanceResolved { instance } => serialize_json(v: belt_operator_policy_report_json(instance: instance))
+  }
 }

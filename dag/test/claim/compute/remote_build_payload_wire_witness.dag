@@ -1,0 +1,20 @@
+module test.claim.compute.remote_build_payload_wire_witness
+
+import std.types { String, Bool }
+import gunbc.compute.remote_build_wire {
+  remote_build_protocol_word, remote_build_raw_payload_words, remote_build_probe_accepts_raw_payload,
+  remote_build_request_envelope, RemoteBuildRawEnvelope, RemoteBuildEnvelopeRefused,
+}
+
+test fn a_raw_envelope_requires_the_exact_capability_and_a_bounded_length() -> Bool {
+  let request = [remote_build_protocol_word as String, "compile"]
+  let wire = join(remote_build_raw_payload_words(byte_count: 3, request_words: request), " ")
+  remote_build_probe_accepts_raw_payload(body: "ready\ncapability remote-build-bytes-v1")
+    && !remote_build_probe_accepts_raw_payload(body: "ready\ncapability remote-build-bytes-v10")
+    && !remote_build_probe_accepts_raw_payload(body: "ready")
+    && remote_build_request_envelope(command: wire) == RemoteBuildRawEnvelope { request: join(request, " "), byte_count: 3 }
+    && remote_build_request_envelope(command: "remote-build-bytes-v1 0 remote-build-v2 compile") == RemoteBuildEnvelopeRefused
+    && remote_build_request_envelope(command: "remote-build-bytes-v1 100663297 remote-build-v2 compile") == RemoteBuildEnvelopeRefused
+    && remote_build_request_envelope(command: "remote-build-bytes-v1 +4 remote-build-v2 compile") == RemoteBuildEnvelopeRefused
+    && remote_build_request_envelope(command: "remote-build-bytes-v1 4 anything") == RemoteBuildEnvelopeRefused
+}

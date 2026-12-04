@@ -647,15 +647,6 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     doc: Rc::new(vec!["Receipt path for the generation child.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliOptionRow {
-    field: "lane".to_string(),
-    long: "required-lane".to_string(),
-    value: Rc::new(CliOptionValue::CliTextValue {
-    text_default: std::option::Option::None,
-}),
-    arity: CliOptionArity::CliAtMostOne,
-    doc: Rc::new(vec!["CI lane for the admitted-module reading.".to_string()]),
-    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
-}), Rc::new(CliOptionRow {
     field: "carried_scope".to_string(),
     long: "regen-emission-scope-carried".to_string(),
     value: Rc::new(CliOptionValue::CliToggleValue {}),

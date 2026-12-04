@@ -64,7 +64,7 @@ import gunbc.target_invocation {
   TestOperandExactTarget, TestOperandSetForm, TestOperandNativeRoute, TestOperandRefused,
   admit_test_operand, test_operand_refusal_rendered, test_operand_set_form_refusal_rendered,
   TestOperandClaimRoute, ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved,
-  claim_route_termination,
+  claim_route_termination, claim_route_unmatched_operands, claim_route_batch_termination,
   ClaimSourceRefusalCause, ClaimSourceUnparseable, ClaimSourceModuleHeaderAbsent,
   ClaimSourceUnreadable, ClaimSourceRootUnreadable, ClaimSourceDirectoryNamedDag, ClaimSourceModuleCollision,
   claim_source_refusal_rendered,
@@ -761,6 +761,31 @@ test fn the_claim_route_termination_maps_to_the_three_exit_statuses() -> Bool {
     && invocation_exit_status(t: claim_route_termination(verdicts: [ClaimUnobserved {}, ClaimDidNotHold {}])) == 1
     && invocation_exit_status(t: claim_route_termination(verdicts: [ClaimHeld {}, ClaimUnobserved {}])) == 2
     && invocation_exit_status(t: claim_route_termination(verdicts: [])) == 2
+}
+
+// [HELD, MISSING] IS NOT A ONE-MEMBER SUCCESS. Two exact labels in one module; only the first names a claim the
+// corpus has, so the route discovers one member. The operand-side join must name the second, and the batch
+// must terminate unreached -- while the same member under the operand that selects it alone still holds, a
+// definite failure still dominates, and a set form over the member's package contains it rather than
+// counting as unmatched.
+fn zz_label(target: String) -> Label {
+  Label {
+    package: PackagePath { segments: ["test", "claim", "zz"] }
+    target: TargetName { name: target }
+  }
+}
+
+test fn an_operand_that_selected_no_member_is_located_and_blocks_success() -> Bool {
+  let held = SingleTarget { label: zz_label(target: "held") }
+  let missing = SingleTarget { label: zz_label(target: "missing") }
+  let package_zz = PackageTargets { package: PackagePath { segments: ["test", "claim", "zz"] } }
+  let members = [zz_label(target: "held")]
+  let unmatched = claim_route_unmatched_operands(operands: [held, missing], members: members)
+  join(map(unmatched, p => render_target_pattern(pattern: p)), ",") == "//test/claim/zz:missing"
+    && invocation_exit_status(t: claim_route_batch_termination(members: [ClaimHeld {}], unmatched_operands: unmatched)) == 2
+    && invocation_exit_status(t: claim_route_batch_termination(members: [ClaimDidNotHold {}], unmatched_operands: unmatched)) == 1
+    && length(claim_route_unmatched_operands(operands: [held, package_zz], members: members)) == 0
+    && invocation_exit_status(t: claim_route_batch_termination(members: [ClaimHeld {}], unmatched_operands: [])) == 0
 }
 
 // A BROKEN CLAIM SOURCE IS LOCATED AND NAMES ITS CAUSE; THE TWO CAUSES RENDER DIFFERENTLY.

@@ -491,11 +491,6 @@ pub(crate) fn non_fold_residue_roster_set() -> Result<&'static BTreeSet<String>,
     }
 }
 
-pub fn non_fold_residue_closed_coproduct_type_names() -> &'static std::collections::BTreeSet<String>
-{
-    nfr_closed_coproduct_name_set()
-}
-
 pub fn non_fold_residue_site_is_rostered(site: &str) -> Result<bool, String> {
     Ok(non_fold_residue_roster_set()?.contains(site))
 }
