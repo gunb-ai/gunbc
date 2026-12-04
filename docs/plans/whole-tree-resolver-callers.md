@@ -16,7 +16,7 @@ This inventory follows cold calls after claim discovery and selected functions m
 | `scratch_index_for_fixture_closure_extension`, `import_closure_dag_files`, `resolve_seeded_compile_closure` | What enters this fixture or seeded entry closure? | Demand the seed closure. Preserve virtual source overrides, root-specific duplicate policy and fixture cache isolation. A fixture can have imports as well as qualified and bare references. |
 | `load_sources_for_entry`, `load_sources_for_entry_with_pool_index`, `resolve_entry_graph` | Which sources or graph belong to one entry? | Move entry-scoped production uses to the shared demand resolver. Account for public callers, strict and primary-precedence semantics, and differential tests before retiring these wrappers. |
 | `install_output_policy`, `install_group_syntax`, `project_witness_cost_receipt` | What does one named authority say about output or observations? | These public Rust functions have no in-tree production callers. Check external consumers before retirement. Any retained output-policy reader must preserve failure handling and dependencies reached by bare and qualified references. |
-| `floor_git_diff_range`, `floor_diff_comparison_readout`, `floor_diff_baseline_readout`, `floor_git_diff_name_status_range`, `checker_dependency::evaluate_application`, `reach_planned_for_event`, `resolve_hygiene_ctx` | What does one floor, checker, reach or hygiene function report? | Demand each authority. The check itself can inspect the complete tree when its contract calls for that. |
+| `checker_dependency::evaluate_application`, `reach_planned_for_event`, `resolve_hygiene_ctx` | What does one checker, reach or hygiene function report? | Demand each authority. The check itself can inspect the complete tree when its contract calls for that. |
 | `emit_host::compile_dag_candidate_resolved_call_edges_uncached` | Which resolved call edges occur in the chosen candidate entries? | Preserve candidate enumeration when the population is tree-wide. Resolve individual candidates on their supplied roots. |
 | `generated_artifact_boundary_host::{run_docs_projection_agreement, generated_artifact_ctx}` | What does the generated-artifact authority say about its roster or documentation projection? | Demand its entry. Preserve the separate walk over the roster being checked. |
 | `namespace_baseline::evaluate_owned_item_in`, `LiveDagIndex::get` via `closure_paths_of` | What value does the revision's named item declare, and which live files make up the comparison closure? | Demand the named entry from the appropriate revision or live tree. Preserve hermetic evaluation, exact declaration ownership and revision-specific source bytes. |
@@ -24,7 +24,7 @@ This inventory follows cold calls after claim discovery and selected functions m
 
 The shared pool enters through `try_process_shared_index_for_pool`. The strict wrapper `try_process_shared_index`, the fatal wrapper `process_shared_index_or_refuse`, and `resolve_entry_graph_shared` feed it. `try_index_for_run_or_owned_pool` selects the live shared pool or an owned one. The primary-precedence and owned constructors are included above because callers can take those routes on different inputs.
 
-The per-root `tree_census_nodes` seeds the files beneath that root and follows import adjacency. `primary_root_subject_closure` also follows qualified and bare references to a fixed point. The comment on `tree_bare_census_for_root` claims the two have gate parity by construction. Import adjacency alone does not establish that parity. Revisit `closure_name_census` and `tree_symbol_index_memo` with the last consumer of each population.
+The per-root `tree_census_nodes` seeds the files beneath that root and follows import adjacency. `primary_root_subject_closure` also follows qualified and bare references to a fixed point. Revisit `closure_name_census` and `tree_symbol_index_memo` with the last consumer of each population.
 
 Test-only uses include cache-residency and fixture-extension controls, primary-precedence membership and declared-import oracles, `ctx_for_decoding`, `minted_keys`, `dag_host_sink_callee_symbols`, and the interpreter’s cast-index and file-effect-renderer oracles. The public `compile_declared_import_closure_only_with_pool` is called by those import controls. Keep independent comparison routes while they are the reference for production changes.
 
@@ -34,6 +34,8 @@ To repeat the caller search from the repository root, run
 git grep -nE '(try_process_shared_index(_for_pool)?|process_shared_index_or_refuse|resolve_entry_graph_shared|try_index_for_run_or_owned_pool|build_multi_entry_index(_primary_precedence)?)\(' -- ':(glob)src/v1/stage0/**/*.rs'
 git grep -nE 'tree_census_nodes|closure_name_census|tree_symbol_index_memo|primary_root_subject_closure' -- ':(glob)src/v1/stage0/src/**/*.rs'
 ```
+
+The four Git diff observations in the floor runner share the demand-resolved graph for `v2.workflow.floor_diff_observe`. Each invocation evaluates its function in a fresh wet context to observe the current Git and event inputs.
 
 Compile-clean reads its diagnostic policy through the whole-entry demand resolver and evaluates the row hermetically.
 

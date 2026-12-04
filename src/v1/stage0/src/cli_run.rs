@@ -13401,14 +13401,9 @@ fn closure_name_census(
     Ok(census)
 }
 
-/// The SAME-TREE bare census for one source root: the full census (bare +
-/// qualified + services) over the root's WHOLE-TREE COMPILE CLOSURE — every pool
-/// module under the root plus the pool modules import-reached from them. This is
-/// gate parity by construction: it is exactly the module set the root's whole-tree
-/// gate compile holds in its closure census, so a bare name a module resolves
-/// under the gate resolves identically here (e.g. a dag witness's bare
-/// `LiveTreeDisposition`, declared only in `std.live_tree` but import-reached
-/// from the dag tree). Built lazily, cached per root.
+/// Bare, qualified and service names from the pool modules under this root and their
+/// transitive imports, cached per root. Whole-root compilation also follows qualified
+/// and bare references when it computes the primary subject closure.
 fn tree_bare_census_for_root(
     index: &MultiEntryIndex,
     root: &str,
@@ -23580,68 +23575,43 @@ mod witness_layer_roots_compile_clean_tests {
     #[test]
     #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn push_payload_resolves_through_the_public_route_to_a_direct_comparison() {
+        with_floor_push_event(|before| {
+            let comparison = super::floor_diff_comparison_readout()
+                .expect("a real push payload must resolve to a comparison");
+            assert_eq!(
+                comparison,
+                FreezeBaselineComparison::Direct {
+                    base: before.to_owned(),
+                    head: "HEAD".to_owned(),
+                    kind: "PushBeforeBaseline".to_owned(),
+                }
+            );
+
+            let _same_commit = EnvGuard::set("GITHUB_SHA", before);
+            let refusal = super::floor_diff_comparison_readout()
+                .expect_err("a push with identical endpoints must refuse");
+            assert!(refusal.contains("self-compare refused"), "{refusal}");
+        });
+    }
+
+    fn with_floor_push_event(f: impl FnOnce(&str)) {
         with_env_test_lock(|| {
             with_workspace_cwd(|| {
-                let ws = workspace_root();
-                let before = String::from_utf8_lossy(
-                    &std::process::Command::new("git")
-                        .args(["rev-parse", "HEAD^{commit}"])
-                        .current_dir(&ws)
-                        .output()
-                        .expect("git rev-parse")
-                        .stdout,
-                )
-                .trim()
-                .to_string();
-                let head_sha = String::from_utf8_lossy(
-                    &std::process::Command::new("git")
-                        .args(["rev-parse", "HEAD^{commit}"])
-                        .current_dir(&ws)
-                        .output()
-                        .expect("git rev-parse")
-                        .stdout,
-                )
-                .trim()
-                .to_string();
-
-                let payload = std::env::temp_dir().join(format!(
-                    "gunbc-push-payload-{}-{}.json",
-                    std::process::id(),
-                    std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .expect("clock")
-                        .as_nanos()
-                ));
-                std::fs::write(&payload, format!("{{\"before\": \"{before}\"}}\n"))
-                    .expect("write push payload");
-
-                // The two competing baseline sources must be absent, or this control would silently
-                // measure the OperatorOverride / ExactReplay arm instead of the payload route.
+                let path =
+                    workspace_root().join("dag/test/fixture/github_push_event/main_push.json");
+                let payload: serde_json::Value =
+                    serde_json::from_slice(&std::fs::read(&path).expect("read push fixture"))
+                        .expect("parse push fixture");
+                let before = payload["before"].as_str().expect("push fixture before SHA");
+                let after = payload["after"].as_str().expect("push fixture after SHA");
+                assert_ne!(before, after);
                 let _base = EnvGuard::remove("GUNBC_CI_DIFF_BASE");
                 let _window = EnvGuard::remove("GUNBC_DIFF_WINDOW_PATH");
                 let _head_override = EnvGuard::remove("GUNBC_CI_DIFF_HEAD");
                 let _event = EnvGuard::set("GITHUB_EVENT_NAME", "push");
-                let _path = EnvGuard::set("GITHUB_EVENT_PATH", &payload.to_string_lossy());
-                let _sha = EnvGuard::set("GITHUB_SHA", &head_sha);
-
-                let comparison = crate::cli_run::floor_diff_comparison_readout()
-                    .expect("a real push payload must resolve to a comparison");
-                std::fs::remove_file(&payload).ok();
-
-                match comparison {
-                    crate::cli_run::FreezeBaselineComparison::Direct { base, head, kind } => {
-                        assert_eq!(base, before, "the exact payload before SHA is the base");
-                        assert_eq!(head, "HEAD", "the selected head comes from the diff policy");
-                        assert_eq!(
-                            kind, "PushBeforeBaseline",
-                            "the payload route must select the PushBefore arm"
-                        );
-                    }
-                    other => panic!(
-                        "a push payload must resolve to a DIRECT (two-dot) comparison; \
-                         merge-base on a push is the reintroduction fail-open: {other:?}"
-                    ),
-                }
+                let _path = EnvGuard::set("GITHUB_EVENT_PATH", &path.to_string_lossy());
+                let _sha = EnvGuard::set("GITHUB_SHA", after);
+                f(before);
             });
         });
     }
@@ -23701,24 +23671,17 @@ mod witness_layer_roots_compile_clean_tests {
     #[test]
     #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn diff_baseline_readout_answers_or_refuses_but_never_fabricates() {
-        with_env_test_lock(|| {
-            with_workspace_cwd(|| {
-                let _ovr = EnvGuard::remove("GUNBC_CI_DIFF_BASE");
-                let _event = EnvGuard::set("GITHUB_EVENT_NAME", "push");
-                let (base, event) = super::floor_diff_baseline_readout()
-                    .expect("a push event resolves to a baseline");
-                assert!(!base.is_empty(), "the answering arm must name a base ref");
-                assert_eq!(event, "push");
+        with_floor_push_event(|before| {
+            let (base, event) =
+                super::floor_diff_baseline_readout().expect("a push event resolves to a baseline");
+            assert_eq!(base, before);
+            assert_eq!(event, "push");
 
-                let _pr = EnvGuard::set("GITHUB_EVENT_NAME", "pull_request");
-                let _no_base = EnvGuard::remove("GITHUB_BASE_REF");
-                let refusal = super::floor_diff_baseline_readout()
-                    .expect_err("a pull_request with no base ref must refuse, not fabricate");
-                assert!(
-                    refusal.contains("GITHUB_BASE_REF"),
-                    "the refusal must carry the modeled reason, got: {refusal}"
-                );
-            });
+            let _pr = EnvGuard::set("GITHUB_EVENT_NAME", "pull_request");
+            let _no_base = EnvGuard::remove("GITHUB_BASE_REF");
+            let refusal = super::floor_diff_baseline_readout()
+                .expect_err("a pull_request with no base ref must refuse");
+            assert!(refusal.contains("GITHUB_BASE_REF"), "{refusal}");
         });
     }
 
@@ -25351,6 +25314,20 @@ mod process_resolve_store_tests {
             "second resolve must be the stored graph (Rc identity), not a recompute"
         );
         assert!(Rc::ptr_eq(&i1, &i2), "source indices must be stored too");
+
+        let demand = FixedEntryResolver::RequiredLaneDemand;
+        let (d1, di1) = demand.resolve(&roots, &entry).expect("demand resolve");
+        assert!(
+            !Rc::ptr_eq(&g1, &d1),
+            "each resolver must produce its own graph"
+        );
+        let (d2, di2) = demand
+            .resolve(&roots, &entry)
+            .expect("second demand resolve");
+        assert!(Rc::ptr_eq(&d1, &d2) && Rc::ptr_eq(&di1, &di2));
+        let (pool, _) =
+            resolve_entry_graph_shared(&roots, &entry).expect("pool graph still cached");
+        assert!(Rc::ptr_eq(&g1, &pool));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
