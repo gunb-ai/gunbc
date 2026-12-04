@@ -367,81 +367,79 @@ fn recorded_call_semantics(node: &Rc<Node>) -> Option<Rc<crate::v1_std_core::Cal
     }
 }
 
-/// WHICH WAY A CALL THAT HAS BOTH A KEYED DECLARATION AND A RECORDED TARGET IS ANSWERED.
-///
-/// Default `LadderFirst`: the demand-share rung keeps answering what it answers today, and the
-/// record is read ahead of every tier that resolves a NAME. That is the first slice — it switches
-/// the answer for the sites the ladder could only have reached by a spelling, and changes nothing
-/// where the ladder already had an authority of its own.
-///
-/// `GUNBC_EVAL_RECORDED_TARGET=0` puts one artifact back on the ladder-only answer, which is how a
-/// claim's verdict is compared across the switch: the handback's "the claims are unchanged" is a
-/// statement about two runs of ONE binary, not of two binaries that differ in more than the
-/// switch. `GUNBC_EVAL_RECORDED_TARGET=2` is the literal reading of the first slice — the record
-/// ahead of EVERY rung, the keyed one included — which is what the ledger's keyed-rung
-/// disagreement count has to be measured against before that priority is adopted. Neither gate has
-/// a life after the tiers below the record are deleted — a gate on the only path left measures
-/// nothing.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum RecordedTargetMode {
-    Off,
-    LadderFirst,
-    RecordFirst,
-}
+// HOW THE SWITCH WAS MEASURED, and why no gate for it survives here.
+//
+// `eval_call` used to answer a call head a second time from spellings, and the switch to the
+// checker's recorded target was put beside it behind `GUNBC_EVAL_RECORDED_TARGET` so that a claim's
+// verdict could be compared across the switch inside ONE artifact — "the claims are unchanged" has to
+// be a statement about two runs of the same binary, not of two binaries differing in more than the
+// switch. Once the tiers below the record were deleted (this commit), the gate had nothing left to
+// fall back to: a gate on the only path left measures nothing, and an environment variable that
+// makes every recorded call refuse is a red herring, not a control. The comparison the gate was
+// standing for is now a comparison between artifacts — the ladder-only answer measured before the
+// deletion, the record-only answer measured after — and both passes are cited in the pull request
+// with the artifact each ran.
 
-fn recorded_target_mode() -> RecordedTargetMode {
-    static MODE: std::sync::OnceLock<RecordedTargetMode> = std::sync::OnceLock::new();
-    *MODE.get_or_init(|| {
-        match std::env::var("GUNBC_EVAL_RECORDED_TARGET")
-            .map(|raw| raw.trim().to_string())
-            .unwrap_or_default()
-            .as_str()
-        {
-            "0" => RecordedTargetMode::Off,
-            "2" => RecordedTargetMode::RecordFirst,
-            _ => RecordedTargetMode::LadderFirst,
-        }
-    })
-}
-
-/// WHAT THE CHECKER RESOLVED THIS OCCURRENCE TO, as the declaration to execute.
+/// WHAT THE CHECKER RESOLVED THIS OCCURRENCE TO, in the two forms the ladder can execute.
 ///
 /// `SourceDeclarationCall{owner_module_path, decl_name}` selects the QUALIFIED slot — every
 /// authored top-level declaration is written into `fn_nodes` under its `module.name` key beside
 /// its bare one — so the pair picks a BODY and no spelling picks a winner. That is the whole
-/// difference from the tier this read is placed ahead of.
+/// difference from the tier this read replaces.
 ///
-/// The record's other arms name no declaration for this read, and each is named apart in the
-/// ledger rather than folded into "no record": `LocallyBoundCall` is a lexical binding, which the
-/// binding tier above answers and must keep answering first (the nearest-first law at
-/// `v2.test.claim.local_binding_shadow`, whose 3x2 grid is what the two-variant gate there
-/// measures); `RuntimePrimitiveCall` names a runtime operation, whose by-spelling intercept is a
-/// later node's subject; `CallableTargetUndetermined` is the checker saying it could not set the
-/// target. A pair that has left the prepared closure is `None` too, and STAYS `None`: the checker
-/// resolved it in a scope this run does not carry, and answering that from a spelling is the
-/// defect this node retires, not a second opinion to try.
-fn recorded_call_declaration(ctx: &InterpContext, node: &Rc<Node>) -> Option<Rc<Node>> {
+/// `RuntimePrimitiveCall{primitive_name, projected_from}` names a runtime OPERATION, and the
+/// ladder dispatches it by the RECORDED name: the generated table's arms stay reachable, but only
+/// through what the checker wrote on this occurrence, never through the head's spelling. Which arm
+/// runs is then the checker's answer and not a property of how the call was written.
+///
+/// The record's other arms name nothing to execute, and each is named apart in the ledger rather
+/// than folded into "no record": `LocallyBoundCall` is a lexical binding, which the binding tier
+/// answers and must keep answering (the nearest-first law at `v2.test.claim.local_binding_shadow`,
+/// whose 3x2 grid is what the two-variant gate there measures); `CallableTargetUndetermined` is the
+/// checker saying it could not set the target. A pair that has left the prepared closure is `None`
+/// too, and STAYS `None`: the checker resolved it in a scope this run does not carry, and answering
+/// that from a spelling is the defect this node retires, not a second opinion to try.
+#[derive(Default)]
+struct RecordedRead {
+    /// The declaration to execute, when the record names one that is in the prepared closure.
+    declaration: Option<Rc<Node>>,
+    /// The runtime operation to dispatch: (the recorded primitive name, is it projected).
+    primitive: Option<(String, bool)>,
+}
+
+fn recorded_read(ctx: &InterpContext, node: &Rc<Node>) -> RecordedRead {
     use crate::v1_std_core::{CallSemantics, CallTargetIdentity};
-    let semantics = recorded_call_semantics(node)?;
+    let Some(semantics) = recorded_call_semantics(node) else {
+        return RecordedRead::default();
+    };
     let target = match semantics.as_ref() {
         CallSemantics::PlainCallSemantics { target }
         | CallSemantics::ResolvedDirectCallSemantics { target, .. }
         | CallSemantics::LookupCallSemantics { target } => target.clone(),
         // `FunctionValueCallSemantics` carries no target to execute, and it is the checker saying
-        // the head is a value in hand: the binding tier above is the answer, not a declaration.
-        CallSemantics::FunctionValueCallSemantics => return None,
+        // the head is a value in hand: the binding tier is the answer, not a declaration.
+        CallSemantics::FunctionValueCallSemantics => return RecordedRead::default(),
     };
     match target.as_ref() {
         CallTargetIdentity::SourceDeclarationCall {
             owner_module_path,
             decl_name,
-        } => ctx
-            .indexes
-            .recorded_target_fn(owner_module_path.as_str(), decl_name.as_str())
-            .cloned(),
-        CallTargetIdentity::RuntimePrimitiveCall { .. }
-        | CallTargetIdentity::LocallyBoundCall { .. }
-        | CallTargetIdentity::CallableTargetUndetermined => None,
+        } => RecordedRead {
+            declaration: ctx
+                .indexes
+                .recorded_target_fn(owner_module_path.as_str(), decl_name.as_str())
+                .cloned(),
+            primitive: None,
+        },
+        CallTargetIdentity::RuntimePrimitiveCall {
+            primitive_name,
+            projected_from,
+        } => RecordedRead {
+            declaration: None,
+            primitive: Some((primitive_name.clone(), projected_from.is_some())),
+        },
+        CallTargetIdentity::LocallyBoundCall { .. }
+        | CallTargetIdentity::CallableTargetUndetermined => RecordedRead::default(),
     }
 }
 
@@ -501,8 +499,31 @@ fn recorded_target_label(node: &Rc<Node>) -> String {
     }
 }
 
+/// WHETHER THE DECLARATION A TIER ANSWERS WITH IS THE ONE THE CHECKER RECORDED FOR THE OCCURRENCE.
+///
+/// Compared by NODE IDENTITY, not by the label a module path prints: two routes can name the same
+/// declaration through different strings (the record names the declaring module, the file map names
+/// the file's module) and a label comparison would report that as a disagreement when the call
+/// executes the same body either way. `no` is the STOP condition the node names — a tier answering
+/// something the checker never saw.
 #[cfg(any(test, feature = "interp_test_witness"))]
-fn record_call_tier(ctx: &InterpContext, node: &Rc<Node>, head: &str, tier: &str, answer: &str) {
+fn same_declaration(tier_answer: Option<&Rc<Node>>, recorded: Option<&Rc<Node>>) -> &'static str {
+    match (tier_answer, recorded) {
+        (Some(tier), Some(record)) if Rc::ptr_eq(tier, record) => "yes",
+        (Some(_), Some(_)) => "no",
+        _ => "n/a",
+    }
+}
+
+#[cfg(any(test, feature = "interp_test_witness"))]
+fn record_call_tier(
+    ctx: &InterpContext,
+    node: &Rc<Node>,
+    head: &str,
+    tier: &str,
+    answer: &str,
+    same: &str,
+) {
     use std::io::Write;
     let Some(path) = call_tier_trace_path() else {
         return;
@@ -522,8 +543,9 @@ fn record_call_tier(ctx: &InterpContext, node: &Rc<Node>, head: &str, tier: &str
         let Some((file, seen)) = slot.as_mut() else {
             return;
         };
-        let line =
-            format!("{site}\thead={head}\trecorded={recorded}\ttier={tier}\tanswer={answer}\n");
+        let line = format!(
+            "{site}\thead={head}\trecorded={recorded}\ttier={tier}\tanswer={answer}\tsame={same}\n"
+        );
         if seen.insert(line.clone()) {
             let _ = file.write_all(line.as_bytes());
         }
@@ -542,57 +564,73 @@ fn census_answer_identity(ctx: &InterpContext, node: &Rc<Node>) -> String {
     }
 }
 
-/// THE LADDER, ANSWERED AS A PREDICATE IN `eval_call_unshared`'s OWN ORDER, by the same
-/// functions the tiers call. It answers which tier WOULD serve this call, without serving it:
-/// a census that dispatches is a census that changes the thing it counts. The order is the
-/// whole content of the measurement — a site the builtin table could answer but that the
-/// site-relative tier answers first is NOT in the table's population, which is the difference
-/// between retiring an arm and breaking a claim.
+/// THE LADDER, ANSWERED AS A PREDICATE IN `eval_call_unshared`'s OWN ORDER, by the same functions
+/// the surviving rungs use. It answers which tier WOULD serve this call, without serving it: a
+/// census that dispatches is a census that changes the thing it counts. The order is the whole
+/// content of the measurement — a site the by-spelling intercept could answer but that the record
+/// answers first is NOT in the intercept's population, which is the difference between retiring an
+/// arm and breaking a claim. `same=` on each line is the STOP condition the node names, measured on
+/// the site rather than argued: a tier answering a declaration the checker did not record for that
+/// occurrence.
 #[cfg(any(test, feature = "interp_test_witness"))]
 fn census_call_tier(
     ctx: &InterpContext,
     env: &Rc<Env>,
     head: &str,
-    site_file: &str,
     keyed_declaration: Option<&Rc<Node>>,
-) -> (&'static str, String) {
+    recorded: &RecordedRead,
+) -> (&'static str, String, String) {
+    // THE LADDER AS `eval_call` NOW RUNS IT: the demand share's keyed declaration, the checker's
+    // recorded target, the lexical binding, the recorded runtime operation, the by-spelling intercept
+    // that is another node's subject, refusal. The tiers it no longer probes are the ones this node
+    // deleted — the site-relative reading, the generated table reached by the head's spelling, and
+    // the bare-name slot — and a census that still probed them would describe a ladder that does not
+    // exist. Their populations are in the ledger written by the pre-deletion artifact.
     if let Some(declaration) = keyed_declaration {
-        // The keyed rung answers a declaration too, so the ledger says WHICH one. Whether it is
-        // the declaration the checker recorded for the same occurrence is the question the
-        // record-first measurement answers, and an empty field here would hide it.
         return (
             "demand_share_keyed_declaration",
             census_answer_identity(ctx, declaration),
+            same_declaration(Some(declaration), recorded.declaration.as_ref()).to_string(),
+        );
+    }
+    if let Some(declaration) = &recorded.declaration {
+        return (
+            "served_recorded_target",
+            census_answer_identity(ctx, declaration),
+            "yes".to_string(), // the tier IS the record's node
         );
     }
     match env.lookup(ctx.sym(head)) {
         Some(Value::Closure { .. }) => {
-            return ("lexical_binding_closure", String::new());
+            return ("lexical_binding_closure", String::new(), "n/a".to_string());
         }
         Some(Value::Fn { node: bound }) => {
             return (
                 "lexical_binding_fn_value",
                 census_answer_identity(ctx, bound),
+                same_declaration(Some(bound), recorded.declaration.as_ref()).to_string(),
             );
         }
         _ => {}
     }
-    if let Some(node) = ctx.indexes.site_resolved_fn(site_file, head) {
+    if let Some((primitive_name, _)) = &recorded.primitive {
         return (
-            "site_resolved_declaration",
-            census_answer_identity(ctx, node),
+            "served_recorded_primitive",
+            format!("runtime_primitive({primitive_name})"),
+            "n/a".to_string(),
         );
     }
     if crate::v1_interpreter_dispatch_generated::lookup_eval_call_native_intercept(head).is_some() {
-        return ("native_intercept_by_spelling", String::new());
+        // A SPELLING TIER, and the last one standing: which arm runs is chosen by the head's
+        // spelling. Its population is what the node's handback is asked to show empty, and the
+        // census names it apart so a reader can count it rather than take the claim on faith.
+        return (
+            "native_intercept_by_spelling",
+            String::new(),
+            "n/a".to_string(),
+        );
     }
-    if crate::v1_interpreter_dispatch_generated::lookup_eval_builtin_inner(head).is_some() {
-        return ("builtin_table_by_spelling", String::new());
-    }
-    if let Some(node) = ctx.indexes.fn_nodes.get(head) {
-        return ("bare_slot_by_spelling", census_answer_identity(ctx, node));
-    }
-    ("refuse_unbound", String::new())
+    ("refuse_unbound", String::new(), "n/a".to_string())
 }
 
 fn with_active_ctx<R>(ctx: &InterpContext, f: impl FnOnce() -> R) -> R {
@@ -13156,51 +13194,22 @@ fn eval_call_unshared(
     // search would answer this call, set beside what the checker recorded for the occurrence.
     // Taken BEFORE the arguments are evaluated, so a call that refuses mid-argument still says
     // what its head would have been served by.
+    // WHAT THE CHECKER RESOLVED THIS OCCURRENCE TO. The occurrence is the key — this node, whose
+    // `occurrence_identity` says it is one call site — and it is the same record the Rust emitter
+    // consumes, so the two realizations bind a call once, at the checker's answer, which is the
+    // defect this node retires (gunbc.recurring_failure_mode
+    // .an_unimported_bare_name_binds_differently_per_realization).
+    let recorded = recorded_read(ctx, node);
+
+    // THE CENSUS, taken before the arguments are evaluated, so a call that refuses mid-argument
+    // still says what its head would have been served by. One line per distinct (site, head, record,
+    // tier, answer, same): the tier that answers, with what it answers, and whether that is the node
+    // the checker named.
     #[cfg(any(test, feature = "interp_test_witness"))]
     if call_tier_trace_path().is_some() {
-        let (tier, answer) = census_call_tier(
-            ctx,
-            env,
-            &func_name,
-            node.span.file.as_str(),
-            keyed_declaration,
-        );
-        record_call_tier(ctx, node, &func_name, tier, &answer);
-    }
-
-    // THE CHECKER'S RECORD, READ AHEAD OF EVERY TIER THAT RESOLVES A NAME. The occurrence carries
-    // the pair the checker resolved FOR THIS SITE — the node is the key, its `occurrence_identity`
-    // says so — and the Rust emitter already executes from it. Reading it here is what makes the
-    // tiers below it unreachable for a call the checker answered, which is the population the
-    // ledger has to show is served before any of them is deleted.
-    //
-    // The ladder is NOT deleted by this read, in this first slice: a site whose record is silent
-    // (no semantics at all, a target-less `Lookup`, `LocallyBoundCall`, a runtime primitive, or a
-    // pair that left the closure) still falls through, and the ledger line for such a site is the
-    // evidence about what the remaining tiers owe.
-    let recorded_fn = (recorded_target_mode() != RecordedTargetMode::Off)
-        .then(|| recorded_call_declaration(ctx, node))
-        .flatten();
-    #[cfg(any(test, feature = "interp_test_witness"))]
-    if let Some(declaration) = &recorded_fn {
-        // A line is taken only where the record SERVES, under the mode in force: under the
-        // default the keyed rung keeps answering a keyed site (and its own ledger line names it),
-        // while `GUNBC_EVAL_RECORDED_TARGET=2` lets the record beat it, which is the population
-        // the record-first question is asked over.
-        let over_keyed = keyed_declaration.is_some();
-        if !over_keyed || recorded_target_mode() == RecordedTargetMode::RecordFirst {
-            record_call_tier(
-                ctx,
-                node,
-                &func_name,
-                if over_keyed {
-                    "served_recorded_target_over_keyed"
-                } else {
-                    "served_recorded_target"
-                },
-                &census_answer_identity(ctx, declaration),
-            );
-        }
+        let (tier, answer, same) =
+            census_call_tier(ctx, env, &func_name, keyed_declaration, &recorded);
+        record_call_tier(ctx, node, &func_name, tier, &answer, &same);
     }
 
     let arg_nodes = &node.children;
@@ -13229,64 +13238,94 @@ fn eval_call_unshared(
     // function, the three lambda cells the local. Both variants are one concept -- a lexical
     // binding holding something callable -- so the gate names that.
     //
-    // `ctx.lookup_fn` (module-level declarations) stays BELOW the builtins: this widens the
-    // lexical tier only.
-    // A KEYED call executes the declaration its demand key names (see the demand share), and a
-    // RECORDED call executes the declaration the checker named for its occurrence — the same rung,
-    // because the share's key is derived from that record. Both sit above the lexical binding for
-    // one reason each: the share because it has already paid for that declaration, the record
-    // because the checker resolved this occurrence and the binding tier below is the name search
-    // this read retires. A site whose head is a local callable carries `LocallyBoundCall`, which
-    // the read above answers with `None`, so the shadowing law holds by the record's own arm and
-    // not by an exception made here.
-    // PRIORITY between the two: under the first slice the keyed rung keeps its answer where it has
-    // one, and the record is what a site with no keyed declaration gets in place of a name search.
-    // `GUNBC_EVAL_RECORDED_TARGET=2` inverts the pair for measurement — see `recorded_target_mode`.
-    let chosen_declaration = match recorded_target_mode() {
-        RecordedTargetMode::RecordFirst => recorded_fn.as_ref().or(keyed_declaration),
-        _ => keyed_declaration.or(recorded_fn.as_ref()),
-    };
-    let lexically_bound_fn: Option<Rc<Node>> = if let Some(declaration) = chosen_declaration {
-        Some(declaration.clone())
-    } else {
-        match env.lookup(ctx.sym(&func_name)) {
-            Some(closure @ Value::Closure { .. }) => {
-                let closure = closure.clone();
-                let arg_vals: Vec<Value> = args.iter().map(|(_, v)| v.clone()).collect();
-                return apply_closure(&closure, &arg_vals, env, ctx);
+    // THE TWO AUTHORITY RUNGS, in the order the ladder runs them.
+    //
+    // A KEYED call executes the declaration its demand key names, and that key is NOT a spelling:
+    // `demand_share_site` is keyed by the call node's identity, and the declaration it carries comes
+    // from the recorded `CallTargetIdentity` of `demand_key_rows_of_module` — the rung executes what
+    // the checker recorded for the occurrence, which is why it can sit here rather than being a
+    // second name search to retire.
+    //
+    // A RECORDED call executes the declaration the checker named for this occurrence. Both sit above
+    // the lexical binding for one reason each: the share because it has already paid for that
+    // declaration, the record because the checker resolved this occurrence. A site whose head is a
+    // local callable carries `LocallyBoundCall` or `FunctionValueCallSemantics`, which the read above
+    // answers with no declaration at all, so the shadowing law holds by the record's own arm and not
+    // by an exception made here.
+    let lexically_bound_fn: Option<Rc<Node>> =
+        if let Some(declaration) = keyed_declaration.or(recorded.declaration.as_ref()) {
+            Some(declaration.clone())
+        } else {
+            match env.lookup(ctx.sym(&func_name)) {
+                Some(closure @ Value::Closure { .. }) => {
+                    let closure = closure.clone();
+                    let arg_vals: Vec<Value> = args.iter().map(|(_, v)| v.clone()).collect();
+                    return apply_closure(&closure, &arg_vals, env, ctx);
+                }
+                Some(Value::Fn { node: bound_fn }) => Some(bound_fn.clone()),
+                _ => None,
             }
-            Some(Value::Fn { node: bound_fn }) => Some(bound_fn.clone()),
-            _ => None,
-        }
-    };
-    let declared_fn = lexically_bound_fn.or_else(|| {
-        ctx.indexes
-            .site_resolved_fn(node.span.file.as_str(), &func_name)
-            .cloned()
-    });
-    if declared_fn.is_none() {
-        v1_native_intercept_arms!(v1_native_intercept_dispatch, func_name, args, env, ctx);
+        };
 
-        if let Some(result) = eval_builtin(&func_name, &args, ctx)? {
-            return Ok(result);
+    // THE TIERS DELETED HERE, each with what the pre-deletion ledger says it served (the native seven
+    // over 2048 distinct call sites, the wider sample over 3402):
+    //
+    //   * `ctx.indexes.site_resolved_fn(...)` — the site-relative reading, from where the call was
+    //     authored and what its file imported. Every site it answered in both populations was the
+    //     declaration the checker had recorded for that same occurrence, so the record covers its
+    //     whole population. A site the record does NOT answer is a site whose target the checker did
+    //     not set, and guessing one from the file's imports is the second opinion this node retires.
+    //   * `eval_builtin(&func_name, ...)` — the generated `lookup_eval_builtin_inner` table entered
+    //     BY THE HEAD'S SPELLING. The arms themselves stay: the record's `RuntimePrimitiveCall` arm
+    //     below dispatches them by the RECORDED primitive name, so the table is reachable through the
+    //     checker and not through how the call happened to be written. (Its 63 measured sites were all
+    //     recorded `RuntimePrimitiveCall`, which is what makes that swap the same answer.)
+    //   * `ctx.lookup_fn_from(&func_name, site_file)`, whose second rung is the bare-name `fn_nodes`
+    //     slot — one map into which every module's declarations are written, the winner for a shared
+    //     spelling first-/last-write-wins by module order. Its measured population was two call sites,
+    //     and the checker had recorded for both the very declaration the slot happened to hold, so the
+    //     record serves them and the slot goes.
+    //
+    // A call neither authority answers, and no lexical binder answers, REFUSES. It does not fall
+    // through to a spelling.
+    if lexically_bound_fn.is_none() {
+        if let Some((primitive_name, projected)) = &recorded.primitive {
+            // THE RECORD'S PRIMITIVE ARM: the realization the by-spelling entry reached, entered by
+            // the name the checker wrote on this occurrence. A projected primitive with no host
+            // realization falls through to the refusal below, as the pointer-keyed rung at the top of
+            // this function does.
+            match eval_builtin(primitive_name, &args, ctx)? {
+                Some(value) => return Ok(value),
+                None if *projected => {}
+                None => {
+                    let owner = ctx
+                        .indexes
+                        .file_module_paths
+                        .get(node.span.file.as_str())
+                        .map(|owner| &**owner)
+                        .unwrap_or(node.span.file.as_str());
+                    return Err(InterpError::TypeError {
+                        msg: format!(
+                            "no host realization for {owner}.{func_name} ({primitive_name})"
+                        ),
+                    });
+                }
+            }
         }
+        // THE LAST SPELLING TIER, and not this node's to retire: the by-spelling native intercept is
+        // the free-call intercept's own roadmap node. The ledger counts it apart, so its population is
+        // measured rather than assumed, and the claim that no call is answered by a spelling is read
+        // off that count.
+        v1_native_intercept_arms!(v1_native_intercept_dispatch, func_name, args, env, ctx);
     }
 
-    // Every callable lexical binding was served by the gate above, so this tier reads only the
-    // module free-function table. The former `else`-arm env re-lookup (serving `Value::Fn` and
-    // `Value::Closure` AFTER `ctx.lookup_fn`) is deleted, not kept beside the gate: it was the
-    // lower-rung duplicate of the same decision (gunbc.design_argument::minimize_redundancy, gunbc.design_argument::single_authority) and where the shadowing defect
-    // landed, since reaching it required the free-function table to answer first.
-    let fn_node = match declared_fn {
+    let fn_node = match lexically_bound_fn {
         Some(node) => node,
-        None => match ctx.lookup_fn_from(&func_name, node.span.file.as_str()) {
-            Some(node) => node.clone(),
-            None => {
-                return Err(InterpError::NoSuchFunction {
-                    name: func_name.clone(),
-                });
-            }
-        },
+        None => {
+            return Err(InterpError::NoSuchFunction {
+                name: func_name.clone(),
+            });
+        }
     };
 
     // A PREPARED EFFECT INPUT IS SERVED BEFORE EVERY OTHER TIER, and it sits HERE rather than in
