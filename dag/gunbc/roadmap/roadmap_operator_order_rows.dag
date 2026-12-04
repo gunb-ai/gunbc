@@ -21,6 +21,21 @@ import gunbc.roadmap.roadmap_operator_order { OperatorOrderRow, OperatorOrderEvi
 // Closes roadmap-schedule-barrier-through-empty-stages), not a declared row: the order matches the dispatched node by
 // its id, and the dispatch resolves that id in the lab's own plan, so the order starts the task only while the lab's
 // plan derives it.
+//
+// THE SECOND ORDER (operator, 2026-12-04, choosing "New order, new node"). The first order was used without starting a
+// worker: its dispatch minted the node's first attempt slot and then refused at provider selection (the operator
+// route's router had moved off the address its row named), so that node can take no further order dispatch. The
+// first row is expired at the time of the second grant, so one unexpired order remains, and the second names another
+// derived closing-contract task the lead session chose the same way (parent Closes list-append-refuses-an-element-argument).
+//
+// THE THIRD ORDER (operator, 2026-12-04, choosing "fix the order bug first", then this order). The second order was
+// used without starting a worker: its dispatch minted the node's first attempt slot and staged the attempt, and the
+// root drain withheld the start because the drain's helper snapshot was stale and its compiled rows named no second
+// order. The order dispatch now runs its selection, its provider preflight and a check of the drain helper's revision
+// before it mints (gunbc.roadmap.roadmap_belt_actuate belt_spawn_order_prepared), so those refusals no longer spend an
+// order. The second row is expired at the time of the third grant, so one unexpired order remains, and the third names
+// another derived closing-contract task the lead session chose the same way (parent Closes
+// commit-sha-has-one-validating-constructor).
 data operator_order_rows: List<OperatorOrderRow> = [
   OperatorOrderRow {
     order_id: "srv1-lab-first-rehearsal-1" as NonEmptyStr,
@@ -28,7 +43,23 @@ data operator_order_rows: List<OperatorOrderRow> = [
     node_id: "roadmap-schedule-barrier-through-empty-stages-closing-contract" as RoadmapNodeId,
     granted_by: "operator" as NonEmptyStr,
     granted_at: "2026-12-02T22:00:00Z" as Rfc3339Timestamp,
-    expires_at: "2026-12-06T12:00:00Z" as Rfc3339Timestamp,
+    expires_at: "2026-12-04T00:00:00Z" as Rfc3339Timestamp,
+  },
+  OperatorOrderRow {
+    order_id: "srv1-lab-first-rehearsal-2" as NonEmptyStr,
+    instance_id: "srv1-lab-codex-feedback-v0" as NonEmptyStr,
+    node_id: "list-append-refuses-an-element-argument-closing-contract" as RoadmapNodeId,
+    granted_by: "operator" as NonEmptyStr,
+    granted_at: "2026-12-04T00:10:00Z" as Rfc3339Timestamp,
+    expires_at: "2026-12-04T01:30:00Z" as Rfc3339Timestamp,
+  },
+  OperatorOrderRow {
+    order_id: "srv1-lab-first-rehearsal-3" as NonEmptyStr,
+    instance_id: "srv1-lab-codex-feedback-v0" as NonEmptyStr,
+    node_id: "commit-sha-has-one-validating-constructor-closing-contract" as RoadmapNodeId,
+    granted_by: "operator" as NonEmptyStr,
+    granted_at: "2026-12-04T01:30:00Z" as Rfc3339Timestamp,
+    expires_at: "2026-12-07T01:30:00Z" as Rfc3339Timestamp,
   },
 ]
 

@@ -9,7 +9,7 @@
 module test.claim.live_deploy.live_deploy_apply_run_witness
 
 import std.types { Bool, String, Int, NonEmptyStr, List }
-import std.algebra { Cons, Empty, skip }
+import std.algebra { Cons, Empty, skip, string_contains }
 import std.optional { Optional, Present, Absent }
 import gunbc.host.host_cli_dependency { HostCliDependencyAbsence }
 import extdeps.access.posix_acl { setfacl_cli_tool }
@@ -22,8 +22,12 @@ import gunbc.host.host_effect_realize {
   DeployApplyPorts, DeployApplyRun, ApplyRunOk, ApplyRunFailed,
   deploy_apply_run_legs, live_deploy_apply_verdict, live_deploy_apply_orchestrate, credstore_copy_bracket,
   LiveDeployPreambleVerdict, PreambleConverged, PreambleRefused, ScratchAcquire,
-  DeployRetractPorts, RemovedNoOp,
+  DeployRetractPorts, RemovedNoOp, DeployApplyPrepared, ProvisionHostUnderApproval, ReadBackHostProvisioning,
+  DeployApplyProvisioning, deploy_apply_selected_plan,
 }
+import gunbc.live_deploy.apply_warrant { RouteHoldsApproval, RouteHoldsNoApproval }
+import gunbc.live_deploy.desired { srv1_production_desired_deployment }
+import test.claim.live_deploy.apply_emission_projection { claim_oidc_now_for }
 import gunbc.systemctl_show_read { SystemdPropertyCaptured }
 import extdeps.systemd { systemd_unit_load_state_not_found_wire }
 import gunbc.live_deploy.spec { PublicationHelperPathUnit, deployment_publication_path_unit_path, BeltEventPathUnit, deployment_belt_exit_path_unit_path }
@@ -31,12 +35,14 @@ import extdeps.exec.command { argv_words, ArgvCommand }
 import gunbc.owned_directory { OwnedDirectoryEnsureOutcome, OwnedDirectoryEnsureRefused }
 import extdeps.sudo.elevation { sudo_elevate_command }
 import gunbc.owned_directory { directory_acl_grant_set_words }
+import gunbc.live_deploy.provisioned_host_fact { ProvisionedFactHolds, ProvisionedFactDoesNotHold, ProvisionedFactReading, HostDirectoryHolds }
 import gunbc.live_deploy.apply_legs { ApplyLegAclGrant, deploy_apply_plan_after_host_cli_requirements,
   DeployApplyLeg, DeployApplyPlan, ApplyPlanReady, ApplyPlanRefused,
   ApplyLegCommand, ApplyLegInstallFile, ApplyLegReport, ApplyLegEnsureDirectory, ApplyLegBrokerStateDirectories, ApplyLegObjectSource, ApplyLegDigestVerify, ApplyLegDiagnosedCommand,
   ApplyLegSystemctl, ApplyLegDiagnosedSystemctl, systemctl_leg_render_command,
   deploy_apply_leg_step, deploy_apply_tree_plan, deploy_apply_executable_plan,
   ApplyLegRootHelperSnapshot, ApplyLegBrokerTree, ApplyLegRepairDirectoryEntries, ApplyLegRetract, ApplyLegDependency, ApplyLegDigestEnvFile, deploy_apply_unit_plan, deploy_apply_upsert_plan,
+  ApplyLegHostProvision, ApplyLegProvisionedReadback, deploy_apply_legs_read_back_provisioning, deploy_apply_plan_legs, deploy_apply_leg_reaches_host,
   ApplyLegCredstoreCopy, CredstoreCopyBracket, CredstoreCopyCompleted, CredstoreCopyCompletedResidueRemains, CredstoreCopyNotEntered, CredstoreCopyNotEnteredResidueRemains,
 }
 import gunbc.live_deploy.desired { srv1_lab_desired_deployment, selected_deployment_spec }
@@ -84,6 +90,7 @@ fn ports(command_code: Int, stdin_code: Int) -> DeployApplyPorts {
 fn ports_serving(command_code: Int, stdin_code: Int, source: ObjectSourceServeAdmission) -> DeployApplyPorts {
   DeployApplyPorts {
     object_source: fn() { source },
+    provisioned: fn(f) { ProvisionedFactHolds },
     command: fn(c) { observed(code: command_code, err: "cmd-boom") },
     stdin: fn(c, p) { observed(code: stdin_code, err: "stdin-boom") },
     ensure_directory: fn(t) { OwnedDirectoryEnsureRefused { target: t, reason: "ensure-refused" } },
@@ -214,8 +221,8 @@ fn preamble_refused(p: NonEmptyStr) -> LiveDeployPreambleVerdict {
 
 fn orchestrate(preamble: fn(NonEmptyStr) -> LiveDeployPreambleVerdict, plan: DeployApplyPlan, p: DeployApplyPorts, locus: Optional<String>) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
   live_deploy_apply_orchestrate(
-    locus_refusal: locus, prepare: fn() { DeployApplyPrepared { plan: plan, ports: p } }, principal: "gunbc-publication" as NonEmptyStr,
-    preamble: preamble, host: "srv1" as NonEmptyStr, intent: the_intent(),
+    locus_refusal: locus, prepare: fn() { DeployApplyPrepared { plan: plan, provisioning: ProvisionHostUnderApproval, ports: p } }, principal: "gunbc-publication" as NonEmptyStr,
+    preamble: fn(principal, provisioning) { preamble(principal) }, host: "srv1" as NonEmptyStr, intent: the_intent(),
   )
 }
 
@@ -290,6 +297,7 @@ fn observed_out(code: Int, out: String) -> RunArgvTransportOutcome {
 fn ports_command_out(out: RunArgvTransportOutcome) -> DeployApplyPorts {
   DeployApplyPorts {
     object_source: fn() { ObjectSourceCanServe { source: "/src" } },
+    provisioned: fn(f) { ProvisionedFactHolds },
     command: fn(c) { out },
     stdin: fn(c, p) { observed(code: 0, err: "") },
     ensure_directory: fn(t) { OwnedDirectoryEnsureRefused { target: t, reason: "ensure-refused" } },
@@ -390,6 +398,8 @@ test fn the_executable_plan_verifies_the_source_before_and_the_install_after() -
         ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => false
         ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => false
         ApplyLegAclGrant { step: _, grant: _ } => false
+        ApplyLegHostProvision { fact: _, leg: inner } => false
+        ApplyLegProvisionedReadback { step: _, fact: _ } => false
         ApplyLegDiagnosedCommand { step: _, command: _, diagnosis: _ } => false
         ApplyLegSystemctl { step: _, action: _, unit: _ } => false
         ApplyLegDiagnosedSystemctl { step: _, action: _, unit: _ } => false
@@ -474,6 +484,7 @@ test fn the_publication_upsert_runs_whole_and_stops_at_a_failing_leg() -> Bool {
   let legs = publication_legs()
   let ok_ports = DeployApplyPorts {
     object_source: fn() { ObjectSourceCanServe { source: "/src" } },
+    provisioned: fn(f) { ProvisionedFactHolds },
     command: fn(c) { observed(code: 0, err: "") },
     stdin: fn(c, p) { observed(code: 0, err: "") },
     ensure_directory: fn(t) { OwnedDirectoryEnsureRefused { target: t, reason: "ensure-refused" } },
@@ -503,6 +514,7 @@ fn env_leg() -> DeployApplyLeg {
 fn env_ports(read_out: String) -> DeployApplyPorts {
   DeployApplyPorts {
     object_source: fn() { ObjectSourceCanServe { source: "/src" } },
+    provisioned: fn(f) { ProvisionedFactHolds },
     command: fn(c) { if any(c.arguments, a => a == "/locus/sidecar") { observed_out(code: 0, out: read_out) } else { observed(code: 1, err: "read another path") } },
     stdin: fn(c, p) { if p == "D=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\n" { observed(code: 0, err: "") } else { observed(code: 1, err: "wrong payload") } },
     ensure_directory: fn(t) { OwnedDirectoryEnsureRefused { target: t, reason: "ensure-refused" } },
@@ -548,6 +560,8 @@ fn leg_words(leg: DeployApplyLeg) -> List<String> {
     ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => []
     ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => []
     ApplyLegAclGrant { step: _, grant: g } => directory_acl_grant_set_words(g: g)
+    ApplyLegHostProvision { fact: _, leg: inner } => leg_words(leg: inner)
+    ApplyLegProvisionedReadback { step: _, fact: _ } => []
     // systemctl legs name themselves through the typed pair; their words are the rendered command
     // (systemctl_leg_render_command), so what a leg NAMES is exactly what it would RUN (review 96024).
     ApplyLegSystemctl { step: _, action: a, unit: u } => systemctl_leg_render_command(action: a, unit: u).arguments
@@ -606,3 +620,100 @@ test fn the_credstore_copy_bracket_answers_each_remedy() -> Bool {
     && (match credstore_run(port: credstore_port(mktemp: 1, copy: 0, root: 0, rmdir: 0)) { CredstoreCopyNotEntered { cause: _ } => true  _ => false })
 }
 
+// A PROVISIONED FACT THAT DOES NOT HOLD REFUSES THE APPLY THAT READS IT BACK (gunbc.design_ruling
+// labs_derive_no_approval_from_risk_class_and_confined_reach_2026_12_03). The plan is substituted by the real
+// substitution (deploy_apply_legs_read_back_provisioning), so the claim's subject is what a lab apply runs: the
+// host-wide write it would have performed is replaced by a read, the read says the fact is absent, and the run
+// stops there, before the write and before any later leg. With the fact holding, the same legs run whole.
+// RED: a substitution that drops the readback (or keeps the write) runs the command and reports ApplyRunOk.
+fn ports_reading(reading: ProvisionedFactReading) -> DeployApplyPorts {
+  DeployApplyPorts {
+    object_source: fn() { ObjectSourceCanServe { source: "/src" } },
+    provisioned: fn(f) { reading },
+    command: fn(c) { observed(code: 0, err: "") },
+    stdin: fn(c, p) { observed(code: 0, err: "") },
+    ensure_directory: fn(t) { OwnedDirectoryEnsureRefused { target: t, reason: "ensure-refused" } },
+    state_directories: fn(r) { grant_boom() },
+    root_helper_snapshot: fn(l, sp, r, a) { root_grant_boom() },
+    broker_tree: fn(r) { broker_tree_boom() },
+    dependency: fn(d) { dependency_boom() },
+    retract: retract_ports(),
+  }
+}
+
+test fn a_provisioned_fact_that_does_not_hold_refuses_the_read_back_apply() -> Bool {
+  let write = ApplyLegCommand { step: "tree-root", command: sudo_elevate_command(command: ["install", "-d", "/opt/x"]) }
+  let legs = deploy_apply_legs_read_back_provisioning(legs: [
+    ApplyLegHostProvision { fact: HostDirectoryHolds { path: "/opt/x" as NonEmptyStr }, leg: write },
+    ApplyLegReport { step: "after", line: "ran" },
+  ])
+  let refused = match deploy_apply_run_legs(legs: legs, ports: ports_reading(reading: ProvisionedFactDoesNotHold { detail: "/opt/x is absent" })) {
+    ApplyRunFailed { step: s, reason: r, legs_run: n } =>
+      s == "tree-root-readback" && n == 0 && string_contains(s: r, pattern: "provisioned host fact does not hold")
+    ApplyRunOk { legs_run: _, reports: _ } => false
+  }
+  let holds = match deploy_apply_run_legs(legs: legs, ports: ports_reading(reading: ProvisionedFactHolds)) {
+    ApplyRunOk { legs_run: n, reports: _ } => n == 2
+    ApplyRunFailed { step: _, reason: _, legs_run: _ } => false
+  }
+  refused && holds
+}
+
+// ── THE ROUTE'S APPROVAL, READ AT THE ONE SELECTION (gunbc.live_deploy.apply_legs deploy_apply_leg_selection)
+// The production row derives a witness even with host provisioning read back (ProdRisk owes one at every
+// reach), so it is the plan on which a route's approval decides. The lab row cannot be used here: its
+// read-back legs are confined by construction (test.claim.live_deploy.lab_local_deploy_witness
+// a_lab_apply_that_reads_provisioning_back_owes_no_witness), so no route ever reaches this arm for it.
+fn production_full_legs() -> List<DeployApplyLeg> {
+  let spec = selected_deployment_spec(row: srv1_production_desired_deployment())
+  match deploy_apply_plan_legs(spec: spec, plan: deploy_witness_full_install_plan(spec: spec), source_root: "/src", oidc_now: claim_oidc_now_for(spec: spec)) {
+    ApplyPlanReady { legs: ls } => ls
+    ApplyPlanRefused { step: _, reason: _ } => []
+  }
+}
+
+fn provisioning_is_under_approval(p: DeployApplyProvisioning) -> Bool {
+  match p {
+    ProvisionHostUnderApproval => true
+    ReadBackHostProvisioning => false
+  }
+}
+
+// (a) A route that holds no approval, on an apply that derives a witness, is refused at the selection: the
+// orchestration stops at the plan, before the preamble (preamble_refused would otherwise name a preamble
+// step) and before any leg. RED: the selection runs the witnessed legs under a route with no approval, so
+// the plan is ready and the orchestration reaches the preamble and the legs.
+test fn a_route_without_approval_is_refused_before_any_leg_when_the_apply_owes_a_witness() -> Bool {
+  let legs = production_full_legs()
+  let selected = deploy_apply_selected_plan(
+    spec: selected_deployment_spec(row: srv1_production_desired_deployment()),
+    approval: RouteHoldsNoApproval { route: "claim route" },
+    plan: ApplyPlanReady { legs: legs },
+  )
+  count(legs) > 0
+    && match orchestrate(preamble: preamble_refused, plan: selected.plan, p: ports(command_code: 0, stdin_code: 0), locus: none) {
+      NotConverged { reason: r, applied: _ } =>
+        string_contains(s: r, pattern: "refused at step route-approval")
+          && string_contains(s: r, pattern: "ApplyOwesAWitnessTheRouteDoesNotHold")
+          && string_contains(s: r, pattern: "claim route")
+      Converged { evidence: _, applied: _ } => false
+    }
+}
+
+// (b) The same plan under a route that holds an approval runs the full legs, host provisioning included,
+// with the provisioning preamble. RED: the approval is ignored and the read-back or a refusal is chosen.
+test fn a_route_holding_approval_runs_the_full_legs() -> Bool {
+  let legs = production_full_legs()
+  let selected = deploy_apply_selected_plan(
+    spec: selected_deployment_spec(row: srv1_production_desired_deployment()),
+    approval: RouteHoldsApproval { route: "claim route", approval: "claim approval" },
+    plan: ApplyPlanReady { legs: legs },
+  )
+  count(legs) > 0
+    && any(legs, l => deploy_apply_leg_reaches_host(leg: l))
+    && provisioning_is_under_approval(p: selected.provisioning)
+    && match selected.plan {
+      ApplyPlanReady { legs: run } => count(run) == count(legs) && any(run, l => deploy_apply_leg_reaches_host(leg: l))
+      ApplyPlanRefused { step: _, reason: _ } => false
+    }
+}

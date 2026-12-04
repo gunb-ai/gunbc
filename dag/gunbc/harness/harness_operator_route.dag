@@ -15,6 +15,8 @@ import extdeps.ninfer.ninfer_serve { NinferModelsList, NinferModelsAdvertised, N
 import extdeps.http.header_dump { http_ascii_fold }
 import extdeps.tools.openssl { openssl_fingerprint_from_stdout }
 import gunbc.serving.router_dev_policy { router_dev_srv1_site }
+import gunbc.fleet.fleet_tailnet { fleet_tailnet_name }
+import gunbc.hostname_allocation { fleet_machine_srv1 }
 import gunbc.harness.harness_reasoning_wire { HarnessServingUnit, Qwen38FlashNextOnFabricRouter, Qwen38FlashNextIq3sOnSrv4Strata, harness_serving_unit_wire, harness_unit_model_id, PoolBudgetPolicy }
 import extdeps.strata.strata_server { strata_models_path, strata_chat_completions_path }
 import extdeps.cited_field { RowField, FromCitedFigure }
@@ -40,10 +42,19 @@ data operator_placement_ruling: DeclarationRef = decl_ref(
   decl_name: "harness_default_requirement_places_on_operator_endpoint",
 )
 
-// THE ROUTER'S LISTENER IS gunbc.serving.router_dev_policy router_dev_srv1_site, not a second spelling of its
-// address; this module adds only the scheme and the route's pinned certificate (below).
+// THE ADDRESS THE HARNESS DIALS is the router host's TAILNET NAME (gunbc.fleet.fleet_tailnet fleet_tailnet_name over
+// its registry row, the one tailnet-name authority) at the listener's port (gunbc.serving.router_dev_policy
+// router_dev_srv1_site). The listener's bind address is a different fact, the server's, and is not dialed: the
+// client follows the host's name, so a host address change needs no edit here (operator, 2026-12-04: the route
+// moves to the tailnet name, not an IP). The listener's certificate names that host; this module adds only the
+// scheme and the route's pinned certificate (below).
 fn operator_router_origin() -> NonEmptyStr {
-  join(["https://", router_dev_srv1_site().listen_address, ":", to_string(router_dev_srv1_site().listen_port)], "") as NonEmptyStr
+  join([
+    "https://",
+    join(map(fleet_tailnet_name(machine: fleet_machine_srv1), label => (label as String)), "."),
+    ":",
+    to_string(router_dev_srv1_site().listen_port),
+  ], "") as NonEmptyStr
 }
 
 // THE SERVER CERTIFICATE A ROUTE PINS, by the SHA-256 of its DER encoding (the `openssl x509 -fingerprint -sha256`
@@ -65,9 +76,10 @@ fn pinned_server_certificate_is_pinned(pinned: PinnedServerCertificate, presente
 }
 
 // THE ROUTER'S LISTENER CERTIFICATE (self-signed; `openssl x509 -fingerprint -sha256` of srv1:~/router/tls/cert.pem,
-// read 2026-11-04). The deployment's value, pinned here and enforced on every request and probe.
+// read 2026-11-04; re-signed 2026-12-04 with the same key, adding the tailnet and current LAN addresses beside the old
+// LAN address). The deployment's value, pinned here and enforced on every request and probe.
 data operator_router_certificate: PinnedServerCertificate = PinnedServerCertificate {
-  sha256_fingerprint: "1B:A2:8E:1C:CE:C3:5B:91:39:8F:63:17:8E:35:99:3D:9D:26:F0:A5:E6:35:D0:A7:45:07:FB:C5:6E:81:4C:52" as NonEmptyStr,
+  sha256_fingerprint: "F9:F4:6C:61:3C:2F:D7:1D:9B:07:59:1D:D2:AC:C8:35:F5:BE:4D:7D:81:D9:C7:23:34:0B:2B:48:D0:B0:E3:4F" as NonEmptyStr,
 }
 
 fn operator_endpoint_origin(route: HarnessOperatorRoute) -> NonEmptyStr? {

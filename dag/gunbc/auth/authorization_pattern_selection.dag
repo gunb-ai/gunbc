@@ -19,6 +19,7 @@ import std.human_intervention {
   HumanIntervention, HumanInterventionFrequency, FleetOnce, DeviceOnce, EveryProvision, EveryOperatorRequest, BreakGlassOnly,
   DischargedAt, NoDischargeSiteModeled,
 }
+import gunbc.deployment_risk { DeploymentRiskClass, TestRisk, ProdRisk }
 import std.scoped_authorization { AuthorizationScope, first_uncovered_scope, authorization_scope_wire }
 import extdeps.external_authority { ExternalAuthority, CitedToAuthority }
 import extdeps.uri { Uri, Https }
@@ -79,12 +80,24 @@ type WorkloadIdentityStanding
 // arm such an effect had to be filed under a cloud reach it does not have, or under MintsNoCredential,
 // and the selection then either refused it silently or named a pattern whose reach is not its own
 // (gunbc.plans.srv1_deploy_principal_split (deleted 2026-11-08)).
+// ROOT CONFINED TO ONE DEPLOYMENT'S OWN SURFACE (operator rulings 2026-11-26 and 2026-12-03, gunbc.design_ruling
+// labs_derive_no_approval_from_risk_class_and_confined_reach_2026_12_03). Some root writes touch
+// only what one deployment owns: its instance-named unit files, the root helper snapshot keyed by
+// revision under its own locus, paths under its instance root, its own instance-named credential,
+// and the daemon-reload that loads those units. That is still root, but it is not "any file or any
+// unit on the host", so filing it under MintsHostRootReach overstated it and filing it under
+// MintsNoCredential understated it. The arm carries the deployment's derived risk class because the
+// witness question is asked over BOTH facts at once (witness_required below): confined reach on a
+// TestRisk deployment owes no witness, the same reach on the ProdRisk holder still does, and any
+// host-wide leg is MintsHostRootReach whatever the class. The class is derived
+// (gunbc.deployment_risk deployment_risk_class), never authored on the effect.
 type MintedCredentialReach
   = MintsNoCredential
   | MintsResourceScopedCredential
   | MintsProjectWideCredential
   | MintsAccountWideCredential
   | MintsHostRootReach
+  | MintsInstanceConfinedReach { risk: DeploymentRiskClass }
 
 // REVERSIBILITY IS NOT IDEMPOTENCY. std.effects IdempotencyEvidence says whether a retry is safe,
 // which is the retry protocol's concern and not the consent question asked here; whether the world
@@ -226,6 +239,10 @@ fn witness_required(e: PrivilegedEffect) -> Bool {
     MintsProjectWideCredential => true
     MintsAccountWideCredential => true
     MintsHostRootReach => true
+    MintsInstanceConfinedReach { risk: r } => match r {
+      TestRisk => false
+      ProdRisk => true
+    }
     MintsResourceScopedCredential => false
     MintsNoCredential => false
   }
@@ -364,6 +381,7 @@ fn candidate_patterns(e: PrivilegedEffect, admitted: List<AuthorizationPattern>)
   let api_patterns = concat(base_patterns, admitted)
   let with_edge = match e.minted_reach {
     MintsHostRootReach => if unattended_required(e: e) { concat(api_patterns, [AdministratorEdge]) } else { api_patterns }
+    MintsInstanceConfinedReach { risk: _ } => api_patterns
     MintsNoCredential => api_patterns
     MintsResourceScopedCredential => api_patterns
     MintsProjectWideCredential => api_patterns
@@ -689,6 +707,10 @@ fn minted_reach_text(m: MintedCredentialReach) -> String {
     MintsProjectWideCredential => "MintsProjectWideCredential"
     MintsAccountWideCredential => "MintsAccountWideCredential"
     MintsHostRootReach => "MintsHostRootReach"
+    MintsInstanceConfinedReach { risk: r } => match r {
+      TestRisk => "MintsInstanceConfinedReach(TestRisk)"
+      ProdRisk => "MintsInstanceConfinedReach(ProdRisk)"
+    }
   }
 }
 

@@ -3963,12 +3963,23 @@ fn equality_container_walk(name: String, arguments: List<Node>, scope: InferScop
 // WHICH SHAPE A CONTAINER SPELLING DENOTES is std.algebra's: the declared profile of the carrier one of
 // whose container spellings it is (algebra_carriers), so List/FreeMonoid, Map and Set are told apart by
 // their algebra and never by a spelling list here.
+// THE TABLE IS A CONSTANT OF std.algebra, SO IT IS DERIVED ONCE. The lookup is asked at every type node
+// the key census and the equality walk visit; rebuilding algebra_carriers() on every ask was most of the
+// census's cost (gunbc.design_argument::minimize_redundancy: a fact established once is carried, not
+// rebuilt per consumer). The FIRST carrier holding a spelling answers it, as the per-ask fold did.
 fn equality_container_profile(leaf: String) -> AlgebraProfile? {
-  fold(algebra_carriers(), init: none, f: (acc, c) =>
-    match acc {
-      Present { value: _ } => acc
-      Absent => if c.spellings |> any(sp => sp.text == leaf && carrier_spelling_row_present(m: sp.container_algebra_row)) { Present { value: c.profile } } else { none }
-    })
+  map_get(equality_container_profiles, leaf)
+}
+
+data equality_container_profiles: Map<String, AlgebraProfile> = equality_container_profile_rows()
+
+fn equality_container_profile_rows() -> Map<String, AlgebraProfile> {
+  let seed: Map<String, AlgebraProfile> = empty_map()
+  fold(algebra_carriers(), init: seed, f: (acc, c) =>
+    fold(c.spellings, init: acc, f: (inner, sp) =>
+      if carrier_spelling_row_present(m: sp.container_algebra_row) && !map_has(m: inner, key: sp.text) {
+        map_insert(inner, sp.text, c.profile)
+      } else { inner }))
 }
 
 fn equality_presence_walk(inner: EqualityWalk) -> EqualityWalk {
@@ -17695,6 +17706,10 @@ type RuntimeKeyReader =
 // instance below is that entry's row, gated on the entry's own module exactly as the fold row is
 // gated on gunbc.http_ingress. One instance per entry, because the variant's audit identity is per
 // instance and a run that never loads an entry owes no seed for it.
+// `witness_frame_host_reads`: the interpreter's witness frame calls the paths its row lists by FULL
+// PATH. A key written as a full path designates one declaration, so it must name one: the audit
+// refuses an undeclared path (UnresolvedQualifiedReference) rather than skipping it, and the seed
+// adds every form the path resolves under, because realization is keyed by authored name.
 data runtime_key_readers: List<RuntimeKeyReader> = [
   WireContractShape { name: "wire_contract_index" },
   DeclaredKeyRow { name: "loaded_index_keyed_call", reader_module: "gunbc.http_ingress", row_name: "http_ingress_host_read_folds" },
@@ -17702,6 +17717,7 @@ data runtime_key_readers: List<RuntimeKeyReader> = [
   DeclaredKeyRow { name: "loaded_index_runtime_named_handler_fabric_storage", reader_module: "gunbc.fabric.fabric_storage_ingress", row_name: "fabric_storage_ingress_served_handlers" },
   DeclaredKeyRow { name: "loaded_index_runtime_named_handler_approval_broker", reader_module: "gunbc.auth.approval_broker_ingress", row_name: "approval_broker_ingress_served_handlers" },
   DeclaredKeyRow { name: "loaded_index_runtime_named_handler_serve_seam", reader_module: "test.fixture.serve_seam_ingress", row_name: "serve_seam_ingress_served_handlers" },
+  DeclaredKeyRow { name: "witness_frame_host_reads", reader_module: "v2.std.witness_evaluation", row_name: "witness_frame_host_reads" },
   RestCarrier { name: "rest_result_carrier" },
 ]
 
@@ -17773,7 +17789,7 @@ fn runtime_key_reader_seed_names(modules: List<ResolvedModule>, source_indices: 
       DeclaredKeyRow { name: _, reader_module: reader_module, row_name: row_name } =>
         match runtime_key_declared_row(modules: modules, reader_module: reader_module, row_name: row_name, source_indices: source_indices) {
           Absent => acc
-          Present { value: row } => concat(acc, concat(list_push(acc: [], item: authored_name_at(source_indices: source_indices, node: row)), runtime_key_declared_row_keys(row: row)))
+          Present { value: row } => concat(acc, concat(list_push(acc: [], item: authored_name_at(source_indices: source_indices, node: row)), flat_map(runtime_key_declared_row_keys(row: row), key => realization_name_variants(name: key))))
         }
       // THE REST CARRIER SEEDS ITS ONE DECLARATION IDENTITY: the reader is rest_operation_result_type
       // -> resolve_generic_use_decl(env: scope.type_env, n: carrier) with the synthesized carrier
@@ -17823,6 +17839,17 @@ fn runtime_key_reader_row_edges(item: Node, source_indices: Map<String, NewlineI
           acc
         }
     })
+}
+
+// An edge from a declared-key row whose key is a full path: the path designates exactly one
+// declaration, so the audit holds it to the symbol index rather than to any authored-name match.
+fn runtime_key_reader_designates(edge: RealizationEdge) -> Bool {
+  realization_last_segment(name: edge.name, pos: 0, length: string_length(s: edge.name)) != edge.name
+  && fold(runtime_key_readers, init: false, f: (hit, r) => hit || match r {
+       DeclaredKeyRow { name: n, reader_module: _, row_name: _ } => n == edge.reader
+       WireContractShape { name: _ } => false
+       RestCarrier { name: _ } => false
+     })
 }
 
 fn realization_wire_contract_read_row(item: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
@@ -18177,14 +18204,23 @@ fn realization_audit(realization: Realization, edges: List<RealizationEdge>, mod
     // family reads the same name set, so a hundred copies of one refusal -- one per spelling, one per
     // family -- say nothing an engineer would act on differently; the refusal, its location and its
     // reader are what a fix needs.
+    let unresolved = fold(edges, init: empty_map(), f: (acc, edge) =>
+      if runtime_key_reader_designates(edge: edge) && !map_has(m: realization.declared, key: edge.name) && !map_has(m: acc, key: edge.name) { map_insert(acc, edge.name, edge) }
+      else { acc })
     let asked = fold(edges, init: empty_map(), f: (acc, edge) =>
-      if fold(realization_name_variants(name: edge.name), init: false, f: (hit, v) => hit || map_has(m: realization.realized, key: v)) { acc }
+      if map_has(m: unresolved, key: edge.name) { acc }
+      else if fold(realization_name_variants(name: edge.name), init: false, f: (hit, v) => hit || map_has(m: realization.realized, key: v)) { acc }
       else if !fold(realization_name_variants(name: edge.name), init: false, f: (hit, v) => hit || map_has(m: realization.declared, key: v)) { acc }
       else if map_has(m: acc, key: edge.name) { acc }
       else { map_insert(acc, edge.name, edge) })
-    fold(map_keys(m: asked), init: [], f: (acc, name) =>
+    let gaps = fold(map_keys(m: asked), init: [], f: (acc, name) =>
       match map_get(asked, name) {
         Present { value: edge } => list_push(acc, make_error_node(diagnostic: DeclarationRealizationGap { reader: edge.reader, target_module: module_name, name: name, span: edge.span }, module_name: module_name))
+        Absent => acc
+      })
+    fold(map_keys(m: unresolved), init: gaps, f: (acc, name) =>
+      match map_get(unresolved, name) {
+        Present { value: edge } => list_push(acc, make_error_node(diagnostic: UnresolvedQualifiedReference { path: name, span: edge.span }, module_name: module_name))
         Absent => acc
       })
   }
@@ -18295,10 +18331,15 @@ fn demand_wave_loop(w: DemandWave, fn_index: Map<String, List<Node>>, source_ind
 type DemandWave { demanded: Map<String, Bool>, fresh: List<String> }
 
 fn infer_items(items: List<Node>, scope: InferScope) -> List<TypedItemResult> {
-  infer_items_demanded(items: items, scope: scope, demand: AllDeclarations)
+  infer_items_demanded(items: items, scope: scope, demand: AllDeclarations, equality_key_census: true)
 }
 
-fn infer_items_demanded(items: List<Node>, scope: InferScope, demand: DeclarationDemand) -> List<TypedItemResult> {
+// `equality_key_census` says whether the consumer reads the key census
+// (equality_item_collection_key_rows, equality_item_body_key_rows). Its rows are advisory
+// (GateAdvisoryTypecheck), so a settle whose consumer reads only interpreter-blocking diagnostics
+// (v1.compiler.compile run_settle_compile_options) owes no walk for them; every route that gates or
+// reports on them keeps it (default_compile_pipeline_options).
+fn infer_items_demanded(items: List<Node>, scope: InferScope, demand: DeclarationDemand, equality_key_census: Bool) -> List<TypedItemResult> {
   // THE SAME DATA THE EMITTER SHOWS THE AUTHORITY. One filter, from this module's own items, is
   // what `service_endpoint_supply` asks about -- the emitter hands over the very same population
   // through `service_data_values`, because two consumers filtering their item lists differently is
@@ -18316,7 +18357,9 @@ fn infer_items_demanded(items: List<Node>, scope: InferScope, demand: Declaratio
       }, emissions: infer_emissions_concat_all(chunks: []) }
     } else {
     let r = infer_item(item: item, scope: scope, data_values: data_values)
-    TypedItemResult { item: r.item, emissions: infer_emissions_concat(left: r.emissions, right: infer_emissions_concat(left: infer_emissions_of_diagnostics(diagnostics: equality_item_collection_key_rows(item: item, scope: scope)), right: infer_emissions_of_diagnostics(diagnostics: equality_item_body_key_rows(item: r.item, scope: scope)))) }
+    if !equality_key_census { r } else {
+      TypedItemResult { item: r.item, emissions: infer_emissions_concat(left: r.emissions, right: infer_emissions_concat(left: infer_emissions_of_diagnostics(diagnostics: equality_item_collection_key_rows(item: item, scope: scope)), right: infer_emissions_of_diagnostics(diagnostics: equality_item_body_key_rows(item: r.item, scope: scope)))) }
+    }
     })
 }
 
@@ -22310,10 +22353,10 @@ fn realized_declaration_items(items: List<Node>, demand: DeclarationDemand, sour
 }
 
 fn typecheck_module(resolved: ResolvedModule, parent_index: Map<String, TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, symbol_index: SymbolIndex, global_variant_base: Map<String, GlobalBareLookupState>, equality_by_target: Map<String, Bool>) -> TypecheckModuleResult {
-  typecheck_module_demanded(resolved: resolved, parent_index: parent_index, variant_surfaces: variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: equality_by_target, demand: AllDeclarations, service_census: Absent)
+  typecheck_module_demanded(resolved: resolved, parent_index: parent_index, variant_surfaces: variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: equality_by_target, demand: AllDeclarations, service_census: Absent, equality_key_census: true)
 }
 
-fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String, TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, symbol_index: SymbolIndex, global_variant_base: Map<String, GlobalBareLookupState>, equality_by_target: Map<String, Bool>, demand: DeclarationDemand, service_census: Map<String, List<OpEntry>>?) -> TypecheckModuleResult {
+fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String, TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, symbol_index: SymbolIndex, global_variant_base: Map<String, GlobalBareLookupState>, equality_by_target: Map<String, Bool>, demand: DeclarationDemand, service_census: Map<String, List<OpEntry>>?, equality_key_census: Bool) -> TypecheckModuleResult {
   // DECLARATION-GRAIN REALIZATION, THE FILTER ITSELF. Everything a module's context is built FROM --
   // its type env, its analyzed contributions, the equality members synthesized into it -- comes from
   // the declarations this run realizes, so an unreached declaration costs no type env, no algebra row
@@ -22431,7 +22474,7 @@ fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String,
     in_flight_lambda_param_names: [],
     enclosing_declared_type_param_names: []
   }
-  let typed_item_results = infer_items_demanded(items: ctx.resolved_items, scope: infer_scope, demand: demand)
+  let typed_item_results = infer_items_demanded(items: ctx.resolved_items, scope: infer_scope, demand: demand, equality_key_census: equality_key_census)
   // THE BOUNDARY AUDIT over BOTH sources of reads: the names the source spelled, and the names that
   // only the typed items carry. An edge naming a declaration the closure contains but this run left
   // unrealized is a read that would have been answered 'no such declaration'; it refuses here, at the
@@ -23030,7 +23073,7 @@ type ReconciledPass {
 }
 
 fn typecheck(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable) -> TypecheckPass {
-  typecheck_scoped(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: EveryDeclaration)
+  typecheck_scoped(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: EveryDeclaration, equality_key_census: true)
 }
 
 // Which declarations a typecheck owes, and how far their REALIZATION reaches. EveryDeclaration is the
@@ -23042,8 +23085,8 @@ fn typecheck(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, inte
 // set is a run that realizes exactly that set.
 type DeclarationScope = EveryDeclaration | ReachableFrom { requested: List<String> }
 
-fn typecheck_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, scope: DeclarationScope) -> TypecheckPass {
-  typecheck_with_provider_roots(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, providers: [])
+fn typecheck_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, scope: DeclarationScope, equality_key_census: Bool) -> TypecheckPass {
+  typecheck_with_provider_roots(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, providers: [], equality_key_census: equality_key_census)
 }
 
 // Generated call targets are declaration references. Only the owning module gets the target
@@ -23067,7 +23110,7 @@ fn scoped_module_demand(demand: DeclarationDemand, module_path: String, provider
   }
 }
 
-fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, scope: DeclarationScope, providers: List<GeneratedDeclarationRoot>) -> TypecheckPass {
+fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, scope: DeclarationScope, providers: List<GeneratedDeclarationRoot>, equality_key_census: Bool) -> TypecheckPass {
   let provider_roots = fold(providers, init: empty_map(), f: (by_module, root) =>
     let module_path = root.declaration.module_path as String
     let names = match map_get(by_module, module_path) { Present { value: ns } => ns  Absent => [] }
@@ -23116,7 +23159,8 @@ fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String,
       symbol_index: symbol_index,
       global_variant_base: global_variant_base,
       demand: demand,
-      service_census: service_census
+      service_census: service_census,
+      equality_key_census: equality_key_census
     )
   )
   // THE FIXPOINT FOR READS ONLY THE TYPED AST MAKES. Desugaring and synthesis read declarations the
@@ -23139,7 +23183,8 @@ fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String,
     intern_table: intern_table,
     symbol_index: symbol_index,
     global_variant_base: global_variant_base,
-    service_census: service_census
+    service_census: service_census,
+    equality_key_census: equality_key_census
   )
   let modules = graph.modules |> flat_map(rm =>
     match map_get(state.module_index, authored_name_at(source_indices: source_indices, node: rm.module)) {
@@ -23206,7 +23251,7 @@ fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String,
       })
   }
   if count(more) == 0 { pass } else {
-    typecheck_with_provider_roots(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, providers: concat(providers, more))
+    typecheck_with_provider_roots(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, providers: concat(providers, more), equality_key_census: equality_key_census)
   }
 }
 
@@ -23317,7 +23362,8 @@ fn realize_module(
   symbol_index: SymbolIndex,
   global_variant_base: Map<String, GlobalBareLookupState>,
   demand: DeclarationDemand,
-  service_census: Map<String, List<OpEntry>>
+  service_census: Map<String, List<OpEntry>>,
+  equality_key_census: Bool
 ) -> RealizeState {
   match map_get(state.module_index, name) {
     Present { value: _ } => state
@@ -23336,11 +23382,12 @@ fn realize_module(
               symbol_index: symbol_index,
               global_variant_base: global_variant_base,
               demand: demand,
-              service_census: service_census
+              service_census: service_census,
+              equality_key_census: equality_key_census
             )
           )
           let parent_diagnostics = missing_parent_env_diagnostics(resolved: resolved, module_index: dep_state.module_index, source_indices: source_indices)
-          let tc_result = typecheck_module_demanded(resolved: resolved, parent_index: dep_state.module_index, variant_surfaces: dep_state.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: dep_state.equality_by_target, demand: scoped_module_demand(demand: demand, module_path: name, provider_roots: provider_roots), service_census: Present { value: service_census })
+          let tc_result = typecheck_module_demanded(resolved: resolved, parent_index: dep_state.module_index, variant_surfaces: dep_state.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: dep_state.equality_by_target, demand: scoped_module_demand(demand: demand, module_path: name, provider_roots: provider_roots), service_census: Present { value: service_census }, equality_key_census: equality_key_census)
           let typed = tc_result.typed
           let typed_path = authored_name_at(source_indices: source_indices, node: typed.module)
           RealizeState {
@@ -23399,13 +23446,14 @@ fn realization_retype(
   symbol_index: SymbolIndex,
   global_variant_base: Map<String, GlobalBareLookupState>,
   demand: DeclarationDemand,
-  service_census: Map<String, List<OpEntry>>
+  service_census: Map<String, List<OpEntry>>,
+  equality_key_census: Bool
 ) -> RealizeState {
   fold(names, init: state, f: (st, key) =>
     match map_get(resolved_by_name, key) {
       Absent => st
       Present { value: resolved } =>
-        let tc_result = typecheck_module_demanded(resolved: resolved, parent_index: st.module_index, variant_surfaces: st.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: st.equality_by_target, demand: scoped_module_demand(demand: demand, module_path: key, provider_roots: provider_roots), service_census: Present { value: service_census })
+        let tc_result = typecheck_module_demanded(resolved: resolved, parent_index: st.module_index, variant_surfaces: st.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: st.equality_by_target, demand: scoped_module_demand(demand: demand, module_path: key, provider_roots: provider_roots), service_census: Present { value: service_census }, equality_key_census: equality_key_census)
         let typed = tc_result.typed
         let typed_path = authored_name_at(source_indices: source_indices, node: typed.module)
         RealizeState {
@@ -23435,7 +23483,8 @@ fn realization_fixpoint(
   intern_table: InternTable,
   symbol_index: SymbolIndex,
   global_variant_base: Map<String, GlobalBareLookupState>,
-  service_census: Map<String, List<OpEntry>>
+  service_census: Map<String, List<OpEntry>>,
+  equality_key_census: Bool
 ) -> RealizeState {
   if !realization.active { state }
   else if round >= 3 { state }
@@ -23461,7 +23510,8 @@ fn realization_fixpoint(
         symbol_index: symbol_index,
         global_variant_base: global_variant_base,
         demand: demand,
-        service_census: service_census
+        service_census: service_census,
+        equality_key_census: equality_key_census
       )
       realization_fixpoint(
         provider_roots: provider_roots,
@@ -23474,7 +23524,8 @@ fn realization_fixpoint(
         intern_table: intern_table,
         symbol_index: symbol_index,
         global_variant_base: global_variant_base,
-        service_census: service_census
+        service_census: service_census,
+        equality_key_census: equality_key_census
       )
     }
   }
@@ -23591,11 +23642,11 @@ fn rewire_func_env_parent_links(modules: List<TypedModule>, index: Map<String, T
 }
 
 fn reconcile(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable) -> ReconciledPass {
-  reconcile_scoped(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: EveryDeclaration)
+  reconcile_scoped(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: EveryDeclaration, equality_key_census: true)
 }
 
-fn reconcile_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, scope: DeclarationScope) -> ReconciledPass {
-  let pass = typecheck_scoped(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope)
+fn reconcile_scoped(graph: ModuleGraph, source_indices: Map<String, NewlineIndex>, intern_table: InternTable, scope: DeclarationScope, equality_key_census: Bool) -> ReconciledPass {
+  let pass = typecheck_scoped(graph: graph, source_indices: source_indices, intern_table: intern_table, scope: scope, equality_key_census: equality_key_census)
   let typed = pass.graph
   let index_seed: Map<String, TypedModule> = empty_map()
   let index = fold(typed.modules, init: index_seed, f: (acc, m) =>

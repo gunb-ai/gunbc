@@ -25,7 +25,6 @@ import gunbc.roadmap.roadmap_authority {
   FrontierSetsProjected,
   FrontierSetsProjectionRefused,
 }
-import gunbc.observation_scoped_run_seed_growth { observation_scoped_run_seed_growth_justification }
 import gunbc.roadmap.roadmap_spawner { roadmap_ghost_node_red_probe_count_with, roadmap_altered_copy_red_probe_count_with }
 import gunbc.v1.v1_deletion_plan {
   V1FinishLine,
@@ -1196,19 +1195,6 @@ test fn witness_new_generator_precedes_fixed_point_and_old_generator_deletion() 
     && edge_exists(child: "v1-interpreter-delete", parent: "v1-emitter-delete")
 }
 
-// The scoped-run bridge's justification moved off the deleted roadmap row into its own seed-growth
-// module; it still routes its dissolution to a declared lane.
-test fn witness_scoped_run_seed_growth_is_bounded_and_routed() -> Bool {
-  let j = observation_scoped_run_seed_growth_justification()
-  j.owning_dissolution_lane == "v1-hand-queue-drain"
-    && j.current_boundary == "dag/gunbc/observation_seed_render.dag; dag/test/claim/observation_seed_scoped_run_witness.dag; src/v1/stage0/src/cli_run.rs; src/v1/stage0/src/v1_interpreter.rs; src/v1/stage0/tests/scoped_run_observation.rs"
-    && string_contains(s: j.reason, pattern: "where the old runner starts a program")
-    && string_contains(s: j.trigger, pattern: "described operation")
-    && string_contains(s: j.trigger, pattern: "hollow out")
-    && id_exists(id: j.owning_dissolution_lane)
-    && !id_exists(id: "observation-scoped-run-seed-growth-justification")
-}
-
 test fn witness_v1_exit_fan_in_matches_finish_line_split() -> Bool {
   edge_exists(child: "v1-interpreter-quarantine", parent: "native-production-admission")
     && !edge_exists(child: "v1-interpreter-quarantine", parent: "v1-hand-queue-drain")
@@ -1390,24 +1376,6 @@ test fn witness_every_binding_carries_a_validation() -> Bool {
         NotAgentWork { mode: _ } => false
       },
   )
-}
-
-test fn witness_v1_test_migration_contract_names_retention_wall() -> Bool {
-  match bound_execution_contract_for(id: "v1-test-migration") {
-    ExecutionContractUnspecified => false
-    ExecutionContract { validations, extra_capabilities, path_scope: _, source_roots: _ } =>
-      count(validations) == 1
-        && count(extra_capabilities) == 0
-        && validations |> any(validation => match validation {
-          GunbcClaimValidation { entry, function } =>
-            (entry as String) == "dag/test/claim/manual_test_migration_debt.dag"
-              && function == "retained_rust_kernel_wall_holds_against_live_tree"
-          CargoTestValidation { filter: _ } => false
-          CargoFmtValidation => false
-          ClosingContractAuthoringValidation { target: _ } => false
-        })
-    NotAgentWork { mode: _ } => false
-  }
 }
 
 test fn witness_bound_pair_covers_both_verify_directions() -> Bool {

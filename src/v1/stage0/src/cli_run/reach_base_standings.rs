@@ -211,7 +211,6 @@ pub fn reach_base_standings(
                 .map(|(_, f)| f)
                 .unwrap_or(&identity);
             let (outcome, _receipt) = run_claim_measured(&ctx, &closure_subject, function);
-            v1_interpreter::eval_call_memo_frame_exit(&ctx);
             // A NON-VERDICT IS PER IDENTITY: one budget interruption used to void every other
             // claim's base (srv1, 2026-10-01). It is reported for this identity as not_measured,
             // and the arm refuses only when the instrument itself fails.

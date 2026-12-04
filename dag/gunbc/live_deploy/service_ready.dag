@@ -72,7 +72,15 @@ type ServiceNotReady {
 // expectation is set above the one measured start, the margin factor is unchanged, and the
 // dissolution trigger below still names the only real fix: demand-scoping the load and typecheck to
 // the entry's closure, at which point this number falls back to seconds without touching the margin.
-data live_deploy_roadmap_unit_expected_startup: Second = second(count: 240)
+// FOURTH CALIBRATION, 2026-12-03, THE SAME SHAPE AGAIN: the bound stayed at 240 s while the serve's
+// load-plus-typecheck grew about five-fold, so every deploy that reached the readiness gate refused a
+// start that was succeeding. The srv1 journals, Started to `http-ingress listening`, all successful:
+// the lab unit (gunbc-srv1-lab-codex-feedback-v0) 1048 s on 2026-11-30 04:38, 1070 s on 11-30 11:18,
+// 1007 s on 12-02 21:26 and 1070 s on 12-03 05:42; the production unit (gunbc-roadmap) 1107 s on 12-02
+// 21:26. The expectation is set just above the slowest of the five (as the earlier calibrations set it
+// above their one measured start), the margin factor is unchanged, and the dissolution trigger is still
+// the only real fix: demand-scoping the serve's load and typecheck to the entry's closure.
+data live_deploy_roadmap_unit_expected_startup: Second = second(count: 1200)
 
 // THE BROKER'S OWN EXPECTED STARTUP, DECLARED BESIDE THE ROADMAP'S SO THE TWO CANNOT BE CONFUSED,
 // AND NOW MEASURED. The first declaration was 60 s, a policy budget with no measured subject,
