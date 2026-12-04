@@ -1,0 +1,365 @@
+module test.claim.native_route_reading_witness
+
+import std.types { String, NonEmptyStr, Bool, Int, List }
+import std.algebra { list_snoc_item, list_push }
+import gunbc.roadmap.native_route_reading {
+  ArtifactSha256,
+  EmittedClosureIdentity,
+  EmittedCompilerSha256,
+  IdentityStanding,
+  MeasurementStage,
+  StageInferred,
+  StageResolved,
+  NativeRouteReading,
+  ReadingBasis,
+  RunDirPath,
+  SeedBinarySha256,
+  SeedBuildSliceIdentity,
+  derived_field_count,
+  first_located_anchor,
+  host_envelope,
+  host_envelope_source,
+  is_not_recorded,
+  latest_reading,
+  not_recorded,
+  planning_standing_is_typed,
+  planning_standing_matches,
+  reading_is_recordable,
+  reading_is_typed,
+  readings_for,
+  native_route_readings,
+}
+
+data witness_node: NonEmptyStr = "native-seven"
+
+// THE INSTRUMENT MUST BE ABLE TO SEE THE DEFECT IT CLAIMS TO SEE. Every green below is paired with a copy
+// of the same row mutated in the way an author actually gets wrong, and the copy MUST refuse. A witness
+// that only checks the happy path would stay green while the carrier rotting underneath it went unnoticed;
+// the reds are named for the mistake each one catches.
+
+fn latest_witness_row() -> NativeRouteReading {
+  match latest_reading(rows: native_route_readings) {
+    Present { value: r } => r
+    Absent => reading_zero
+  }
+}
+
+// A complete row used only as a never-returned default: `latest_witness_row` returns it if the log were
+// empty, which the first test refuses outright. It exists so no test has to handle absence by assumption.
+fn reading_zero() -> NativeRouteReading {
+  NativeRouteReading {
+    seq: 0,
+    node: "native-seven" as NonEmptyStr,
+    label: "unborn" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: not_recorded,
+    tested_head: "0000000000000000000000000000000000000000",
+    tested_tree: "0000000000000000000000000000000000000000",
+    base: "0000000000000000000000000000000000000000",
+    seed_binary_sha256: not_recorded as SeedBinarySha256,
+    seed_build_slice_identity: not_recorded as SeedBuildSliceIdentity,
+    emitted_closure_identity: not_recorded as EmittedClosureIdentity,
+    emitted_compiler_sha256: not_recorded as EmittedCompilerSha256,
+    read_set_count: 0,
+    read_set_sha256: not_recorded as ArtifactSha256,
+    driver_rows_sha256: not_recorded as ArtifactSha256,
+    driver_rows_bytes: 0,
+    envelope: host_envelope,
+    envelope_source: host_envelope_source,
+    rustc_identity: not_recorded,
+    run_dir: not_recorded as RunDirPath,
+    fields_derived: [],
+    identities: [],
+  }
+}
+
+fn with_basis(r: NativeRouteReading, basis: ReadingBasis) -> NativeRouteReading {
+  NativeRouteReading {
+    seq: r.seq,
+    node: r.node,
+    label: r.label,
+    basis: basis,
+    run_verdict: r.run_verdict,
+    tested_head: r.tested_head,
+    tested_tree: r.tested_tree,
+    base: r.base,
+    seed_binary_sha256: r.seed_binary_sha256,
+    seed_build_slice_identity: r.seed_build_slice_identity,
+    emitted_closure_identity: r.emitted_closure_identity,
+    emitted_compiler_sha256: r.emitted_compiler_sha256,
+    read_set_count: r.read_set_count,
+    read_set_sha256: r.read_set_sha256,
+    driver_rows_sha256: r.driver_rows_sha256,
+    driver_rows_bytes: r.driver_rows_bytes,
+    envelope: r.envelope,
+    envelope_source: r.envelope_source,
+    rustc_identity: r.rustc_identity,
+    run_dir: r.run_dir,
+    fields_derived: r.fields_derived,
+    identities: r.identities,
+  }
+}
+
+fn with_driver_rows_sha(r: NativeRouteReading, digest: ArtifactSha256) -> NativeRouteReading {
+  let changed = with_basis(r: r, basis: r.basis)
+  NativeRouteReading {
+    seq: changed.seq,
+    node: changed.node,
+    label: changed.label,
+    basis: changed.basis,
+    run_verdict: changed.run_verdict,
+    tested_head: changed.tested_head,
+    tested_tree: changed.tested_tree,
+    base: changed.base,
+    seed_binary_sha256: changed.seed_binary_sha256,
+    seed_build_slice_identity: changed.seed_build_slice_identity,
+    emitted_closure_identity: changed.emitted_closure_identity,
+    emitted_compiler_sha256: changed.emitted_compiler_sha256,
+    read_set_count: changed.read_set_count,
+    read_set_sha256: changed.read_set_sha256,
+    driver_rows_sha256: digest,
+    driver_rows_bytes: changed.driver_rows_bytes,
+    envelope: changed.envelope,
+    envelope_source: changed.envelope_source,
+    rustc_identity: changed.rustc_identity,
+    run_dir: changed.run_dir,
+    fields_derived: changed.fields_derived,
+    identities: changed.identities,
+  }
+}
+
+fn with_slice(r: NativeRouteReading, slice: SeedBuildSliceIdentity) -> NativeRouteReading {
+  let changed = with_basis(r: r, basis: r.basis)
+  NativeRouteReading {
+    seq: changed.seq,
+    node: changed.node,
+    label: changed.label,
+    basis: changed.basis,
+    run_verdict: changed.run_verdict,
+    tested_head: changed.tested_head,
+    tested_tree: changed.tested_tree,
+    base: changed.base,
+    seed_binary_sha256: changed.seed_binary_sha256,
+    seed_build_slice_identity: slice,
+    emitted_closure_identity: changed.emitted_closure_identity,
+    emitted_compiler_sha256: changed.emitted_compiler_sha256,
+    read_set_count: changed.read_set_count,
+    read_set_sha256: changed.read_set_sha256,
+    driver_rows_sha256: changed.driver_rows_sha256,
+    driver_rows_bytes: changed.driver_rows_bytes,
+    envelope: changed.envelope,
+    envelope_source: changed.envelope_source,
+    rustc_identity: changed.rustc_identity,
+    run_dir: changed.run_dir,
+    fields_derived: changed.fields_derived,
+    identities: changed.identities,
+  }
+}
+
+fn with_identities(r: NativeRouteReading, rows: List<IdentityStanding>) -> NativeRouteReading {
+  let changed = with_basis(r: r, basis: r.basis)
+  NativeRouteReading {
+    seq: changed.seq,
+    node: changed.node,
+    label: changed.label,
+    basis: changed.basis,
+    run_verdict: changed.run_verdict,
+    tested_head: changed.tested_head,
+    tested_tree: changed.tested_tree,
+    base: changed.base,
+    seed_binary_sha256: changed.seed_binary_sha256,
+    seed_build_slice_identity: changed.seed_build_slice_identity,
+    emitted_closure_identity: changed.emitted_closure_identity,
+    emitted_compiler_sha256: changed.emitted_compiler_sha256,
+    read_set_count: changed.read_set_count,
+    read_set_sha256: changed.read_set_sha256,
+    driver_rows_sha256: changed.driver_rows_sha256,
+    driver_rows_bytes: changed.driver_rows_bytes,
+    envelope: changed.envelope,
+    envelope_source: changed.envelope_source,
+    rustc_identity: changed.rustc_identity,
+    run_dir: changed.run_dir,
+    fields_derived: changed.fields_derived,
+    identities: rows,
+  }
+}
+
+fn typed_member(i: IdentityStanding) -> IdentityStanding {
+  IdentityStanding {
+    member_module: i.member_module,
+    declaration: i.declaration,
+    furthest: StageInferred,
+    verdict: "NativeTestAdmitted@NativeTestStageInfer" as NonEmptyStr,
+    first_refusal: Absent,
+  }
+}
+
+fn refused_member_at(i: IdentityStanding, stage: MeasurementStage) -> IdentityStanding {
+  IdentityStanding {
+    member_module: i.member_module,
+    declaration: i.declaration,
+    furthest: stage,
+    verdict: "NativeTestRefused@NativeTestStagePrepare" as NonEmptyStr,
+    first_refusal: Absent,
+  }
+}
+
+fn all_typed_identities(rows: List<IdentityStanding>) -> List<IdentityStanding> {
+  match rows.first() {
+    Absent => []
+    Present { value: i } => list_snoc_item(xs: all_typed_identities(rows: rows.skip(n: 1)), item: typed_member(i: i))
+  }
+}
+
+// THE LATEST ROW OF THE NODE, AS THE LOG ITSELF ANSWERS -- the values the planning document's standing for
+// native-seven is checked against. If the log moves and these lines still say resolve/None-at-28863,
+// the witness reds and the prose is forced to move with it.
+//
+// Reading 11 (2026-12-04T08:58Z, run /session-home/n7-runs/2026-12-04-native-seven-at-ab4ad67b2f3) is the
+// first reading whose tested_head is a commit of origin/main, so it is the standing of record for "where N7
+// sits at current origin/main". Reading 10's further wall (atom_identity_hash) belongs to PR #17406's head,
+// which carries the import family that main does not: main stops one stage earlier, on the unimported None
+// pattern in body_lowering_fold.dag:4305 (bytes 28863..28867).
+data standing_of_record_stage_word: String = "resolve"
+data standing_of_record_anchor: NonEmptyStr = "None"
+data standing_of_record_seq: Int = 11
+
+test fn witness_the_log_holds_executed_readings_and_is_recordable() -> Bool {
+  all_recordable(rows: native_route_readings)
+    && !is_not_recorded(s: first_located_anchor(r: latest_witness_row()))
+}
+
+test fn witness_a_probe_is_never_a_row() -> Bool {
+  let real = latest_witness_row()
+  let as_probe = with_basis(r: real, basis: ProbePatchRun { patch_identity: "throwaway checkout, patched fold site" as NonEmptyStr })
+  reading_is_recordable(r: real) && !reading_is_recordable(r: as_probe)
+}
+
+test fn witness_bytes_claimed_without_their_hash_refuses() -> Bool {
+  let real = latest_witness_row()
+  let lying = with_driver_rows_sha(r: real, digest: not_recorded as ArtifactSha256)
+  real.driver_rows_bytes > 0 && reading_is_recordable(r: real) && !reading_is_recordable(r: lying)
+}
+
+test fn witness_the_seed_binary_and_the_build_slice_are_not_one_quantity() -> Bool {
+  let real = latest_witness_row()
+  let conflated = with_slice(r: real, slice: (real.seed_binary_sha256 as NonEmptyStr) as SeedBuildSliceIdentity)
+  !is_not_recorded(s: real.seed_binary_sha256 as NonEmptyStr)
+    && !is_not_recorded(s: real.seed_build_slice_identity as NonEmptyStr)
+    && !((real.seed_binary_sha256 as NonEmptyStr) == (real.seed_build_slice_identity as NonEmptyStr))
+    && ((conflated.seed_binary_sha256 as NonEmptyStr) == (conflated.seed_build_slice_identity as NonEmptyStr))
+}
+
+test fn witness_the_planning_standing_is_checked_against_the_latest_row() -> Bool {
+  let node_rows = readings_for(node: witness_node, rows: native_route_readings)
+  planning_standing_matches(
+    node: witness_node,
+    rows: node_rows,
+    expected_stage_word: standing_of_record_stage_word,
+    expected_anchor: standing_of_record_anchor,
+  )
+    // and the same call with the two answers a lazy author might paste instead must refuse
+    && !planning_standing_matches(
+      node: witness_node,
+      rows: node_rows,
+      expected_stage_word: "infer",
+      expected_anchor: standing_of_record_anchor,
+    )
+    && !planning_standing_matches(
+      node: witness_node,
+      rows: node_rows,
+      expected_stage_word: standing_of_record_stage_word,
+      expected_anchor: "count" as NonEmptyStr,
+    )
+    && !planning_standing_is_typed(node: witness_node, rows: node_rows)
+}
+
+test fn witness_the_typed_gate_is_universal_not_existential() -> Bool {
+  let real = latest_witness_row()
+  let all_typed = with_identities(r: real, rows: all_typed_identities(rows: real.identities))
+  let one_left_refusing = one_member_refusing_at(rows: real.identities, stage: StageResolved)
+  !reading_is_typed(r: real)
+    && reading_is_typed(r: all_typed)
+    && !reading_is_typed(r: with_identities(r: real, rows: one_left_refusing))
+}
+
+// THE DISCLOSURE IS NOT OPTIONAL. Each row's derived-field count is pinned below, in the order the log was
+// written: 1 = the reading whose artifacts were overwritten by a later run in a shared directory (tree, the
+// three identity hashes from its own run record, the read set, and both refusal fields); 2 = the three
+// readings that died building the emitted crate; 3 = the reading whose driver-rows were overwritten. Every
+// row also carries `base`, which is always a merge-base computed at record time. A regenerated log that
+// drops one of these disclosures -- or adds one without cause -- reds here.
+test fn witness_every_derived_field_is_named() -> Bool {
+  all_rows_disclose_their_derived_fields(rows: native_route_readings)
+}
+
+test fn witness_the_latest_row_is_chosen_by_seq_not_by_position() -> Bool {
+  let real = latest_witness_row()
+  let rotated = rotate_last_to_front(rows: native_route_readings)
+  match latest_reading(rows: rotated) {
+    Present { value: r } => r.seq == real.seq && r.run_dir == real.run_dir
+    Absent => false
+  }
+}
+
+// --------------------------------------------------------------------------- helpers
+
+fn all_recordable(rows: List<NativeRouteReading>) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: r } => reading_is_recordable(r: r) && all_recordable(rows: rows.skip(n: 1))
+  }
+}
+
+fn one_member_refusing_at(rows: List<IdentityStanding>, stage: MeasurementStage) -> List<IdentityStanding> {
+  match rows.first() {
+    Absent => []
+    Present { value: i } => list_push(xs: all_typed_identities(rows: rows.skip(n: 1)), item: refused_member_at(i: i, stage: stage))
+  }
+}
+
+fn rotate_last_to_front(rows: List<NativeRouteReading>) -> List<NativeRouteReading> {
+  match latest_reading(rows: rows) {
+    Absent => rows
+    Present { value: last } => list_push(xs: without_seq(rows: rows, seq: last.seq), item: last)
+  }
+}
+
+fn without_seq(rows: List<NativeRouteReading>, seq: Int) -> List<NativeRouteReading> {
+  without_seq_step(rows: rows, seq: seq, acc: [] as List<NativeRouteReading>)
+}
+
+fn without_seq_step(rows: List<NativeRouteReading>, seq: Int, acc: List<NativeRouteReading>) -> List<NativeRouteReading> {
+  match rows.first() {
+    Absent => acc
+    Present { value: r } => match r.seq == seq {
+      true => without_seq_step(rows: rows.skip(n: 1), seq: seq, acc: acc)
+      false => without_seq_step(rows: rows.skip(n: 1), seq: seq, acc: list_snoc_item(xs: acc, item: r))
+    }
+  }
+}
+
+fn all_rows_disclose_their_derived_fields(rows: List<NativeRouteReading>) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: r } => derived_field_count(rows: r.fields_derived) == expected_derived_count(seq: r.seq)
+      && all_rows_disclose_their_derived_fields(rows: rows.skip(n: 1))
+  }
+}
+
+fn expected_derived_count(seq: Int) -> Int {
+  match seq {
+    1 => 7
+    2 => 3
+    3 => 3
+    4 => 3
+    5 => 2
+    6 => 5
+    7 => 2
+    8 => 2
+    9 => 2
+    10 => 2
+    11 => 2
+    _ => 0
+  }
+}
