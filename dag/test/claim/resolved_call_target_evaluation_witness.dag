@@ -4,66 +4,72 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import test.fixture.resolved_call_target_home {
   authority_answers_at_its_own_site,
   qualified_authority_site,
-  resolved_target_homonym,
 }
-// WILDCARD, AND IT IS THE POINT. A braced import of `rival_is_in_the_closure` would bind that name
-// in this module, and a claim named the same thing would then shadow the import — the compiler says
-// so, and says it correctly: "the LOCAL DEFINITION binds every bare use of the name". A wildcard
-// puts the rival module in the prepared closure, which is all the premise needs, and binds no name.
-import test.fixture.resolved_call_target_rival
+import test.fixture.resolved_call_target_rival { the_rival_declares_the_other_body }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // THE INTERPRETER EVALUATES THE TARGET THE CHECKER RESOLVED.
 //
-// One .dag call has two answerers. The checker answers it once, at the occurrence, and records the
-// pair (declaring module, authored name) on the call node as a `CallTargetIdentity` — that record
-// is what the Rust emitter consumes. `eval_call` answered the SAME head a second time from
-// spellings, through its own ladder: lexical binding, the site-relative declaration, the native
-// intercept by spelling, the generated `lookup_eval_builtin_inner` table by spelling, then the
-// bare `fn_nodes` slot whose winner is whoever the module walk reached first. Two authorities, one
-// question, and the second one never saw the first: gunbc.recurring_failure_mode
+// One .dag call had two answerers. The checker answers it once, at the occurrence, and records the
+// pair (declaring module, authored name) on the call node as a `CallTargetIdentity` — that record is
+// what the Rust emitter consumes. `eval_call` answered the SAME head a second time from spellings,
+// through its own ladder: lexical binding, the site-relative declaration, the native intercept by
+// spelling, the generated `lookup_eval_builtin_inner` table by spelling, then the bare `fn_nodes`
+// slot whose winner is whoever the module walk reached first. Two authorities, one question, and
+// the second never saw the first: gunbc.recurring_failure_mode
 // .an_unimported_bare_name_binds_differently_per_realization.
 //
-// WHAT THESE CLAIMS HOLD, precisely: every call below executes the declaration its OWN module
-// declares or its own file imports, and nothing reaches a body through the ambient slot. They are
-// read against a ledger — `GUNBC_CALL_TARGET_TRACE`, taken by `census_call_tier` in
-// `v1_interpreter.rs` — that prints, for each call site, the tier that answered it beside what the
-// checker recorded. The ledger is the evidence that the tiers are empty where these claims are
-// green; these claims are the evidence that the ledger is read by something. Neither is a proxy
-// for the other, and neither is a substitute for the RED below.
+// WHAT THIS FILE HOLDS is the arm that varies only WHERE the call is written. Both sides of the
+// homonym are in this closure — the rival is reached by the braced import of its own declaration —
+// and `authority_answers_at_its_own_site` is a call written in the AUTHORITY's module, reading the
+// shared spelling bare. Which body runs there is exactly the question the slot answers by load
+// order and the record answers by occurrence. The sentinel below is not a Bool, and both bodies are
+// separately reachable by the claim after it: an assertion that only "an Int came back" would pass
+// with either.
 //
-// THE SUBJECT IS THE BODY THAT RAN, not the name that resolved: a claim that only asserts a call
-// returns would pass with either homonym. Hence the sentinels in the fixture pair, and hence the
-// fixtures being fixture-owned (`v2.test.claim.local_binding_shadow`'s construction), so an
-// unrelated rename elsewhere in the corpus cannot move these numbers.
+// THE ARM THAT IS NOT AUTHORABLE HERE, MEASURED RATHER THAN ASSUMED: a bare call to the shared
+// spelling WRITTEN IN THIS MODULE does not reach the evaluator at all. Both fixtures are in scope,
+// so the frontend refuses it — `ambiguous reference 'resolved_target_homonym': 2 candidates` — even
+// with a braced import naming the authority. That refusal is what the ambient slot's deletion rests
+// on, and it is enrolled where it can actually be reached, at
+// `test.claim.resolved_call_target_ambient_slot_witness`, on the hermetic multi-module fixture.
+//
+// THE FIXTURE IS THE MEASUREMENT'S PREMISE, so it is fixture-owned: nothing outside
+// `test.fixture.resolved_call_target_home` and `test.fixture.resolved_call_target_rival` supplies,
+// renames, or deletes this spelling, which is `v2.test.claim.local_binding_shadow`'s construction
+// for foreclosing the "unrelated global renamed or removed" arm. Read
+// `the_rival_module_is_in_the_closure` first when a number below moves: red there means the fixture
+// is unwired and nothing else in this file can be interpreted.
 
-// THE PREMISE, NOT AN ASSUMPTION: the rival module is in the prepared closure, which is what puts
-// the OTHER body of the shared spelling into `fn_nodes`. Read this claim first when one below
-// moves; a red here means the fixture is unwired and nothing else in this file can be interpreted.
-test fn rival_is_in_the_closure() -> Bool {
-  rival_is_in_the_closure()
+// THE PREMISE. Reaching this declaration is what puts the rival module — and therefore the OTHER
+// body of the shared spelling — into the prepared closure.
+test fn the_rival_module_is_in_the_closure() -> Bool {
+  the_rival_declares_the_other_body()
 }
 
-// CONTROL, AT THE AUTHORITY'S OWN SITE. The site-relative tier and the checker's record agree here
-// by construction, so an arm that varies only where the call is written: if THIS one goes red, the
-// change broke declaration calls themselves and no name-search claim in this file is readable.
+// THE A/B, AND THE REASON THE SENTINELS ARE NOT A BOOL. Qualified, each body is separately
+// reachable, so a claim that confuses them is a claim that can actually fail: 1 is the authority's
+// body and 2 is the rival's, and no third producer of this spelling exists in the closure.
+test fn the_two_bodies_are_distinguishable() -> Bool {
+  test.fixture.resolved_call_target_home.resolved_target_homonym() == 1
+    && test.fixture.resolved_call_target_rival.resolved_target_homonym() == 2
+}
+
+// THE DISCRIMINATING ARM. The call is written in the authority's own module and reads the shared
+// spelling BARE, so its answer comes from whichever authority the evaluator consults: the site's
+// own declaration (the checker's record, and the site-relative reading, which agree here) or the
+// one shared bare slot (the module walk's winner, which need not). This is the population the name
+// search was hired to stop serving.
 test fn the_authority_answers_at_its_own_site() -> Bool {
   authority_answers_at_its_own_site() == 1
 }
 
-// CONTROL, THROUGH AN EXPLICIT IMPORT BINDING. The checker records the module the braced import
-// names, and the site-relative tier reads the same braced import — agreement by construction,
-// which is what makes the claim below (no binding) the discriminating one rather than a re-run of
-// this one.
-test fn the_imported_site_answers_the_authority() -> Bool {
-  resolved_target_homonym() == 1
-}
-
-// CONTROL, THROUGH A QUALIFIED HEAD. A dotted head is module-pinned before any tier runs, so it
-// shares the qualified resolution below the bare tiers without giving the ambient slot a chance to
-// pick. It is here because a change that breaks the qualified path breaks the fallback path's
-// lookup too, and the two failures would otherwise be reported as one.
+// THE CONTROL, THROUGH A QUALIFIED HEAD. A dotted head is module-pinned before any tier runs, so
+// this shares the qualified resolution the recorded read uses without giving the ambient slot a
+// chance to pick. It is here because a change that breaks the qualified path breaks the recorded
+// read's lookup too — both go through the `module.name` slot — and the two failures would otherwise
+// be reported as one.
 test fn the_qualified_site_answers_the_authority() -> Bool {
   qualified_authority_site() == 1
 }
