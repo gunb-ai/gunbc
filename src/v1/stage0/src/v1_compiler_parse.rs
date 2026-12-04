@@ -16983,22 +16983,9 @@ pub fn parse_expr_bp_no_brace(
     {
         let tok = token_stream_first(tokens.clone());
         let next = token_stream_first(token_stream_advance(tokens.clone(), 1));
-        let leading_ident_brace = (match tok.clone() {
-            Some(t) => is_ident_shape(t.shape.clone()),
-            std::option::Option::None => false,
-        } && tok_is_lbrace(next));
         let r = parse_prefix(tokens.clone(), ctx.clone());
         if has_err(r.err.clone()) {
-            {
-                if leading_ident_brace.clone() {
-                    return parse_ident_before_branch_brace(
-                        tokens.clone(),
-                        ctx.clone(),
-                        min_bp.clone(),
-                    );
-                }
-                return r;
-            }
+            return r;
         }
         let parsed = parse_expr_loop_no_brace(
             r.tokens.clone(),
@@ -17007,6 +16994,10 @@ pub fn parse_expr_bp_no_brace(
             tokens.clone(),
             min_bp.clone(),
         );
+        let leading_ident_brace = (match tok.clone() {
+            Some(t) => is_ident_shape(t.shape.clone()),
+            std::option::Option::None => false,
+        } && tok_is_lbrace(next));
         let stopped_at_infix = match infix_bp(parsed.tokens.clone(), ctx.env.clone()) {
             Some(_) => true,
             std::option::Option::None => false,
@@ -17015,46 +17006,37 @@ pub fn parse_expr_bp_no_brace(
             && !tok_is_lbrace(token_stream_first(parsed.tokens.clone())))
             && !stopped_at_infix.clone())
         {
-            parse_ident_before_branch_brace(tokens.clone(), ctx.clone(), min_bp.clone())
+            {
+                let span = token_span(tok.clone());
+                let minted = mint_parsed_node_identity(
+                    ctx.clone(),
+                    Rc::new(ParsedExtentAt::ConsumedWindow {
+                        from: tokens.clone(),
+                        to: token_stream_advance(tokens.clone(), 1),
+                    }),
+                );
+                let lhs = crate::v1_std_core::make_named_expr_node(
+                    minted.identity.clone(),
+                    tok.clone().unwrap().text.clone(),
+                    Rc::new(ExprData::ExprVar {
+                        binding_kind: std::option::Option::None,
+                    }),
+                    Rc::new(vec![]),
+                    std::option::Option::None,
+                    span.clone(),
+                    span.clone(),
+                );
+                parse_expr_loop_no_brace(
+                    token_stream_advance(tokens.clone(), 1),
+                    minted.ctx.clone(),
+                    lhs,
+                    tokens.clone(),
+                    min_bp.clone(),
+                )
+            }
         } else {
             parsed
         }
-    }
-}
-
-pub fn parse_ident_before_branch_brace(
-    tokens: Rc<TokenStream>,
-    ctx: Rc<ParseContext>,
-    min_bp: i64,
-) -> Rc<ExprResult> {
-    {
-        let tok = token_stream_first(tokens.clone());
-        let span = token_span(tok.clone());
-        let minted = mint_parsed_node_identity(
-            ctx,
-            Rc::new(ParsedExtentAt::ConsumedWindow {
-                from: tokens.clone(),
-                to: token_stream_advance(tokens.clone(), 1),
-            }),
-        );
-        let lhs = crate::v1_std_core::make_named_expr_node(
-            minted.identity.clone(),
-            tok.clone().unwrap().text.clone(),
-            Rc::new(ExprData::ExprVar {
-                binding_kind: std::option::Option::None,
-            }),
-            Rc::new(vec![]),
-            std::option::Option::None,
-            span.clone(),
-            span.clone(),
-        );
-        parse_expr_loop_no_brace(
-            token_stream_advance(tokens.clone(), 1),
-            minted.ctx.clone(),
-            lhs,
-            tokens.clone(),
-            min_bp,
-        )
     }
 }
 

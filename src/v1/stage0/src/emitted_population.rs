@@ -76,7 +76,6 @@
 // src/std_integer_interval.rs
 // src/std_integer_width_construction.rs
 // src/std_interface_summary.rs
-// src/std_kernel_spelling.rs
 // src/std_kernel_type_name.rs
 // src/std_keyed_roster.rs
 // src/std_keyed_row.rs
