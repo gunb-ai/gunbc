@@ -99,8 +99,22 @@ fn kernel_reading(modules: List<AcquiredModule>) -> KernelFold {
     Rejected { diagnostics: _ } => KernelFold { fixture_inferred: false, fixture_rows: 0, ambient_rows: 0, red_refused_unbound: false }
     Accepted { value: context, diagnostics: _ } =>
       let refusal_index = native_lane_file_refusal_index(refusals: context.file_refusals)
-      let fold = fold_list(
+      // only the two fixture modules are read; std modules ride in the closure index the carried
+      // context holds, and reading their census would pay their inference without testing anything
+      // here (witness_one_interface: the fixture is the interface).
+      let targets = fold_list(
         xs: native_census_modules(ingest: ingest),
+        empty: Empty,
+        cons: fn(acc, entry) {
+          if entry.module == fixture_module || entry.module == red_module {
+            Cons { head: entry, tail: acc }
+          } else {
+            acc
+          }
+        }
+      )
+      let fold = fold_list(
+        xs: targets,
         empty: KernelStep { context: context, fixture_inferred: false, fixture_rows: 0, ambient_rows: 0, red_refused_unbound: false },
         cons: fn(acc, entry) {
           let step = native_census_module_inference(context: acc.context, refusal_index: refusal_index, entry: entry)
