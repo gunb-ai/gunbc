@@ -1,0 +1,49 @@
+module gunbc.plans.interpreter_back_doors
+
+import std.dissolution { unbound_dissolution }
+import gunbc.plan { Plan, PlanRetiresWhen, PlanIsAuthorityOnly }
+import std.markdown { MarkdownBlock }
+import gunbc.markdown_helpers { h2, p, li, ul, quote }
+
+fn interpreter_back_doors_body() -> List<MarkdownBlock> {
+  [
+    quote(blocks: [
+      p(text: "**This plan is written as an intention** (`gunbc.design_argument::plans_are_intentions`). Its work items are the members of `interpreter-back-doors` in `gunbc.roadmap.roadmap_authority`, bound to this plan in `gunbc.roadmap.roadmap_intention_binding`. Each item is one pull request."),
+      p(text: "**Grounding:** `gunbc.design_ruling::a_function_has_a_body_or_a_native_segment_never_both` (2026-12-01) and `gunbc.design_ruling::interpreter_back_doors_dispositions_2026_12_03` (the dispositions D1 to D4, the D3 split, and compiler-generated reflection)."),
+    ]),
+    h2(text: "1. Intention"),
+    p(text: "**What:** the interpreter answers no `.dag` function from Rust. A function has a `.dag` body, or a native Rust literal authored once in the Rust emitter (`v1.compiler.emit_rust`) from which the interpreter's dispatch is generated. Never both, and never an interpreter-only override. The language refuses every other form."),
+    p(text: "**Why:** overriding a `.dag` function in the interpreter was a bootstrap habit. A body that never runs looks live; a missing roster row or handler gives a wrong answer or endless recursion (`gunbc.recurring_failure_mode::a_host_realized_seam_declaration_and_its_roster_row_cannot_land_in_one_heal_round`); and the interpreted and emitted program can disagree, because the interpreter's answer is not the program's."),
+    p(text: "**What this plan is not.** No new interpreter builtin or override is added at any step. The deleted host analyses are not ported. SHA-256 is not replaced by the pure `.dag` fold in `extdeps.crypto.sha2`: it takes an emitter literal like every other primitive (D4)."),
+    h2(text: "2. Sequence"),
+    p(text: "Layers are prerequisite depth. Items in one layer are independent and may run in parallel."),
+    ul(items: [
+      li(text: "**Layer 0, `interpreter-file-lookups-read-through-the-parser`** (D3, in flight on branch `interpreter-back-doors-2`, realized by the session that wrote this plan and not dispatched). The `v2.std.decl_index`, `v2.std.concept_index` and `v2.std.data_index` lookups stop being answered in Rust: single-file and small-pool readers read through `Filesystem.Read` and the v2 parser, and whole-corpus scans are deleted, each lost check listed on its pull request. Known cost: claims that now parse a module under the interpreter are slower; layer 1's reflection items remove the largest of those reads."),
+      li(text: "**Layer 1, `nullary-inhabitants-is-compiler-generated`.** `v2.std.node_reflection::coproduct_nullary_inhabitants` is answered by the compiler from the resolved declaration of its type argument; the interpreter's Rust handler is deleted."),
+      li(text: "**Layer 1, `running-program-closure-is-compiler-generated`.** The four `v2.lens.module_graph` interpreter builtins are deleted. The running program's closure is handed in by the compiler that loaded it; another entry's closure is compiler output, as a fixture's compile is."),
+      li(text: "**Layer 1, `emit-check-fixtures-are-compiled-by-the-test-runner`** (D2). Claims that call `gunbc.compile_diagnostic_census::compile_dag_rust_emit_check` become fixture rows that `gunbc test` compiles; `.dag` never calls the seed."),
+      li(text: "**Layer 2, `diagnostic-census-fixtures-are-compiled-by-the-test-runner`** (D2, after the emit-check item). The same route for `compile_dag_diagnostic_census` and the multi-module fixtures; the remaining seed tools reached from `.dag` are moved to that route or, with one to three users, deleted."),
+      li(text: "**Layer 3, `primitives-are-one-emitter-literal`** (D1, after every layer 1 and 2 item, so the generated dispatch covers only true primitives). The literal route, and the text and collection families moved onto it."),
+      li(text: "**Layer 4, `remaining-primitives-are-emitter-literals`** (D1 and D4). Bytes, symbols, discriminant, machine word, SIMD, observations, the seam-unreachable marker and SHA-256."),
+      li(text: "**Layer 5, `a-function-has-a-body-or-a-native-literal`** (the ban). The compile-time refusal, then deletion of every interpreter back door nothing reaches any more."),
+    ]),
+    h2(text: "3. Neighbours"),
+    p(text: "Three existing roadmap items touch the same code, and none of their criteria are edited here. `v1-interpreter-primitive-dispatch-authority` generates the interpreter's dispatch from a `.dag` roster; the layer 3 literal joins that roster's row rather than starting a second roster. The ban deletes the spelling fallback of `lookup_eval_builtin_inner`, which is one tier of `interpreter-evaluates-the-resolved-call-target`. Moving `trim` onto its literal in layer 3 removes the `name == trim` arm of `rust_host_string_op_fn_emit`, the first site of `spelling-is-not-identity`."),
+    h2(text: "4. Done when"),
+    p(text: "Each is assessed against the tree or a named claim run."),
+    ul(items: [
+      li(text: "No interpreter dispatch arm answers a `.dag` declaration that has a body, and every remaining arm is generated from an emitter literal."),
+      li(text: "A planted function with both a body and a literal, a planted self-call host body, and a planted interpreter-only override each refuse at compile time."),
+      li(text: "`v1_bridge_family_arms`, `v1_native_intercept_arms`, `v1_map_grounding_arms`, `try_resolved_declaration_realization` and `try_witness_evaluation_dispatch` have no definition in `src/v1/stage0`."),
+      li(text: "Every check lost along the way is listed on the pull request that removed it."),
+    ]),
+  ]
+}
+
+data interpreter_back_doors_plan: Plan = Plan {
+  projection: PlanIsAuthorityOnly,
+  slug: "interpreter-back-doors",
+  title: "The interpreter answers no .dag function from Rust",
+  body: interpreter_back_doors_body(),
+  retirement: PlanRetiresWhen { condition: unbound_dissolution(description: "Section 4 holds on the tree. Then this carrier is deleted.") },
+}
