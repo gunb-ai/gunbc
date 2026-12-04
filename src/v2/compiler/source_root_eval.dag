@@ -1436,6 +1436,19 @@ fn native_lane_refused<T>(reason: Symbol, detail: String) -> Outcome<T> {
   }
 }
 
+// SAME refusal, but the acquirer's carried member diagnostics are appended so the reported chain
+// still NAMES and LOCATES the member that refused, rather than only recording that acquisition said
+// something. The lane's own invariant-carrier head is kept (the lane-level fact), and the producer's
+// located diagnostics follow it.
+fn native_lane_refused_with_carried<T>(reason: Symbol, detail: String, carried: List<Diagnostic>) -> Outcome<T> {
+  Rejected {
+    diagnostics: NonEmptyDiagnostics {
+      head: native_lane_diagnostic(reason: reason),
+      tail: concat([native_lane_diagnostic(reason: symbol_intern_lexeme(lexeme: detail))], carried)
+    }
+  }
+}
+
 // THE MODULE NAME OF A SOURCE THAT CARRIES NO ACQUIRED NAME, READ FROM ITS HEADER TEXT. The
 // adjudicating lane no longer reads headers: it requests modules by name, and the acquirer
 // (v2.compiler.module_acquisition) confirms each file's `module` line against the name it was
@@ -2367,7 +2380,7 @@ fn native_lane_acquired(acquisition: NativeLaneAcquisition, pattern: TargetPatte
 // reason and located cause (R9): never a smaller set and never a wider one.
 fn native_lane_acquire_verified(verified: VerifiedAcquisition, population: List<String>) -> Outcome<NativeLaneAcquisition> {
   match verified {
-    AcquisitionNotVerified { reason: reason, cause: cause } => native_lane_refused(reason: reason, detail: cause)
+    AcquisitionNotVerified { reason: reason, cause: cause, carried: carried } => native_lane_refused_with_carried(reason: reason, detail: cause, carried: carried)
     AcquisitionVerified { modules: modules, reads: _, absent_probes: _ } =>
       outcome_accepted(value: NativeLaneAcquisition { modules: modules, population: population })
   }

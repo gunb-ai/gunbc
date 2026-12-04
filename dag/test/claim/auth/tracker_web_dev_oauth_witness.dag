@@ -25,7 +25,7 @@ import gunbc.auth.tracker_web_oauth_client {
   TrackerWebOidcServeConfigured, TrackerWebOidcConsoleReadbackUnsatisfied,
   tracker_web_oidc_config_document,
   tracker_web_test_lab_redirect_uri, tracker_web_test_oauth_client_secret_host_path,
-  tracker_web_test_oidc_config_host_path,
+  tracker_web_test_oidc_config_file_name, tracker_web_oidc_config_path,
   tracker_web_oauth_standing_for_environment,
   tracker_web_instance_environment, tracker_web_test_target_owned_domain,
   tracker_web_test_oauth_client_secret_ref,
@@ -53,7 +53,7 @@ import test.claim.live_deploy.apply_emission_projection { pipeline_steps_text, a
 import test.claim.live_deploy.deploy_release_fixture { deploy_witness_full_install_plan }
 import gunbc.live_deploy.release_locus { ReleaseRevisionBinding, RevisionBoundAtEmission }
 import gunbc.workspace_allocation_policy { workspace_operator_principal }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_dashboard_lab_id, srv1_dashboard_live_id, srv2_deploy_dashboard_id }
+import gunbc.roadmap.roadmap_dashboard_instance { srv1_dashboard_lab_id, srv1_dashboard_live_id, srv2_deploy_dashboard_id, srv1_live_dashboard_instance }
 import extdeps.systemd.unit_file { serialize_systemd_unit_file }
 import std.optional { Present, Absent }
 
@@ -332,9 +332,9 @@ test fn stage_srv1_live_spec_carries_the_stage_oidc_config_artifact() -> Bool {
 test fn stage_resolves_to_no_test_path_secret_or_readback() -> Bool {
   match tracker_web_oidc_serve_placement(instance_id: srv1_dashboard_live_id) {
     TrackerWebOidcServeReady { config: cfg } =>
-      (cfg.config_path as String) != (tracker_web_test_oidc_config_host_path as String)
+      !ends_with(s: cfg.config_path as String, suffix: tracker_web_test_oidc_config_file_name as String)
         && (cfg.secret_file as String) != (tracker_web_test_oauth_client_secret_host_path as String)
-        && (cfg.config_path as String) == (tracker_web_stage_environment_client.config_host_path as String)
+        && (cfg.config_path as String) == (tracker_web_oidc_config_path(instance_root: srv1_live_dashboard_instance().instance_root as String, file_name: tracker_web_stage_environment_client.config_file_name) as String)
         && (cfg.secret_file as String) == (tracker_web_stage_environment_client.secret_host_path as String)
         && (cfg.binding.client_id as String) == (tracker_web_stage_environment_client.client_id as String)
         && (cfg.binding.client_id as String) != (tracker_web_test_environment_client.client_id as String)

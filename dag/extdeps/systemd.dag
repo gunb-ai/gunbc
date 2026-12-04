@@ -146,6 +146,10 @@ type SystemdUnitProperty
   // transient unit accepts (systemd-run(1) --property), so the action belongs to the manager, not to a command.
   | SuccessActionProperty
   | FailureActionProperty
+  // systemd.exec(5) LimitFSIZE=: the RLIMIT_FSIZE of the unit's processes, the largest file a process may
+  // write (a write past it fails with EFBIG). A transient unit that writes a peer's bytes to a file bounds
+  // that file with it.
+  | LimitFSIZEProperty
 
 // THE WIRE SPELLING AS A SEALED WORD, SO THE CLOSED TYPE SURVIVES ALL THE WAY TO THE ARGV.
 //
@@ -244,6 +248,7 @@ fn systemd_unit_property_wire(property: SystemdUnitProperty) -> NonEmptyStr {
     ExecConditionProperty => "ExecCondition" as NonEmptyStr
     SuccessActionProperty => "SuccessAction" as NonEmptyStr
     FailureActionProperty => "FailureAction" as NonEmptyStr
+    LimitFSIZEProperty => "LimitFSIZE" as NonEmptyStr
   }
 }
 
@@ -328,6 +333,7 @@ fn systemd_property_carries_paths(property: SystemdUnitProperty) -> Bool {
     ExecConditionProperty => true
     SuccessActionProperty => false
     FailureActionProperty => false
+    LimitFSIZEProperty => false
   }
 }
 

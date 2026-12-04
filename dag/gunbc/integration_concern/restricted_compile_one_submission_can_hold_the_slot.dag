@@ -1,0 +1,50 @@
+module gunbc.integration_concern.restricted_compile_one_submission_can_hold_the_slot
+
+// One row of the integration-concern register; the roster derives it from this file. One of the restricted
+// compile route's accepted risks (gunbc.design_ruling restricted_compile_start_rule_operator_approved_2026_12_01),
+// recorded as the plan required: the risk, what limits it, and when it is revisited, with no host detail.
+// It is not a rung drop -- the route lowers no existing guarantee.
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import std.optional { Present }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, RequirementEstablished, SuspectedCapabilityGap, Triaged, restricted_compile_risks_accepted_revision }
+
+data restricted_compile_one_submission_can_hold_the_slot: IntegrationConcern = IntegrationConcern {
+  identity: "restricted_compile_one_submission_can_hold_the_slot",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "gunbc.compute.restricted_compile_units", decl_name: "restricted_compile_limits_within_maximums"),
+    requirement: "no submitter can keep others from building for longer than one build's limits",
+    standing: RequirementEstablished {
+      by: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.design_ruling", decl_name: "restricted_compile_start_rule_operator_approved_2026_12_01") },
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "gunbc.compute.restricted_compile_units", decl_name: "restricted_compile_limits_within_maximums"),
+    tail: [],
+  },
+  question: "One build slot exists. A submission can use it until its time runs out and then be sent again, blocking other users. Accepted for one host with the plan. What limits it: Per-command time limits and the stop time bound each hold, limits can only be lowered, and access can be withdrawn by stopping the socket.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: restricted_compile_risks_accepted_revision,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.design_ruling", decl_name: "restricted_compile_start_rule_operator_approved_2026_12_01") },
+        tail: [],
+      },
+      account: "Accepted by the operator with the restricted compile plan on 2026-12-01; recorded with the route that carries it.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: ExistingHome { model: decl_ref(module_path: "gunbc.compute.restricted_compile_units", decl_name: "restricted_compile_limits_within_maximums") },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "gunbc.compute.restricted_compile_units", decl_name: "restricted_compile_limits_within_maximums"),
+        control: Present { value: decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "w_limits_above_maximum_refuse") },
+        statement: "a limit that is zero or above its derived maximum refuses to render the units",
+      },
+    ],
+    next: climbs_when(capability: "revisit when people are repeatedly blocked, or the host gains more users"),
+  },
+}

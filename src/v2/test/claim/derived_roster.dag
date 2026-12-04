@@ -181,7 +181,7 @@ test fn a_row_under_another_name_than_its_stem_refuses() -> Bool {
 // gunbc.rung_drop.roster was in before this rule.
 test fn without_the_policy_row_the_roster_is_an_unknown_module() -> Bool {
   match acquire_verified(layout: fx_layout(rosters: []), bindings: fx_bindings(), entries: ["v2.fx.consumer"]) {
-    AcquisitionNotVerified { reason: _, cause: cause } => cause.contains(substring: "v2.fx.ledger.roster")
+    AcquisitionNotVerified { reason: _, cause: cause, carried: _ } => cause.contains(substring: "v2.fx.ledger.roster")
     AcquisitionVerified { modules: _, reads: _, absent_probes: _ } => false
   }
 }
@@ -191,7 +191,7 @@ test fn without_the_policy_row_the_roster_is_an_unknown_module() -> Bool {
 // never read.
 test fn a_compile_that_imports_the_roster_acquires_it_exactly() -> Bool {
   match acquire_verified(layout: fx_layout(rosters: [fx_ledger()]), bindings: fx_bindings(), entries: ["v2.fx.consumer"]) {
-    AcquisitionNotVerified { reason: _, cause: _ } => false
+    AcquisitionNotVerified { reason: _, cause: _, carried: _ } => false
     AcquisitionVerified { modules: modules, reads: reads, absent_probes: _ } =>
       match list_find_first(xs: modules, predicate: fn(m) { m.name == "v2.fx.ledger.roster" }) {
         Absent => false
@@ -209,7 +209,7 @@ test fn a_compile_that_imports_the_roster_acquires_it_exactly() -> Bool {
 // closure already holds, and the closure is still exact.
 test fn a_sibling_already_acquired_is_not_read_again() -> Bool {
   match acquire_verified(layout: fx_layout(rosters: [fx_ledger()]), bindings: fx_bindings(), entries: ["v2.fx.ledger.helper"]) {
-    AcquisitionNotVerified { reason: _, cause: _ } => false
+    AcquisitionNotVerified { reason: _, cause: _, carried: _ } => false
     AcquisitionVerified { modules: modules, reads: reads, absent_probes: _ } =>
       length(xs: filter(reads, key => key == "v2:fx/ledger/helper.dag")) == 1
         && length(xs: member_named(modules: modules, name: "v2.fx.ledger.roster")) == 1

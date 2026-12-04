@@ -324,10 +324,10 @@ pub fn map_from_entries<K: Clone + std::cmp::Eq + std::hash::Hash, V: Clone>(
 ) -> Rc<HashMap<K, V>> {
     {
         let entries_seed = v1_rt::rc_empty_map::<_, _>();
-        entries
-            .iter()
-            .cloned()
-            .fold(entries_seed.clone(), map_entry_insert)
+        entries.iter().cloned().fold(
+            entries_seed.clone(),
+            |acc: _, entry: Rc<MapIntroductionEntry<K, V>>| map_entry_insert(acc, entry.clone()),
+        )
     }
 }
 
