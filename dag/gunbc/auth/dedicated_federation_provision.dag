@@ -1,4 +1,4 @@
-module gunbc.auth.heal_publisher_provision
+module gunbc.auth.dedicated_federation_provision
 
 import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
 import std.types { NonEmptyStr, String, Secret, List, Bool, Map }
@@ -22,21 +22,14 @@ import gunbc.auth.access_token_source {
   AccessTokenSource, OperatorSuppliedToken, secret_access_token_path_env
 }
 import gunbc.auth.github_gcp_federation { fleet_secrets_project_id, github_wif_issuer_uri }
-import gunbc.auth.heal_publisher_federation {
-  HealPublisherFederation, public_heal_publisher_federation,
-  heal_publisher_wif_attribute_mapping, heal_publisher_federation_attribute_condition,
-  heal_publisher_federation_principal_set, heal_publisher_federation_service_account_member
-}
-import gunbc.auth.gcp_secret_access { SecretAccessGrant, secret_accessor_grant }
-import gunbc.auth.github_apps { gunbai_bot_app_pem_secret }
+import gunbc.auth.gcp_secret_access { SecretAccessGrant }
 import gunbc.gcp.gcp_estate_observation { role_iam_workload_identity_user, role_iam_service_account_token_creator }
 
-// ONE-TIME PROVISIONING OF THE PUBLISHER'S OWN IDENTITY, run by an operator with a control-plane
-// token (gunbc.auth.access_token_source secret_access_token_path_env). It handles no key material at
-// all: the App key already exists as gunbai-ci's, so this run creates the identity that may read it
-// and never touches the bytes.
+// ONE-TIME PROVISIONING OF A DEDICATED FEDERATION'S OWN IDENTITY, run by an operator with a
+// control-plane token (gunbc.auth.access_token_source secret_access_token_path_env). It handles no key
+// material: it creates the identity that may read a secret and never touches the bytes.
 //
-// NEITHER ENTRY IS A ONE-SHOT IN THE SENSE THAT MATTERS. Three creates cannot be one request, so a
+// THE ENTRY IS NOT A ONE-SHOT IN THE SENSE THAT MATTERS. Three creates cannot be one request, so a
 // failure at the third leaves the first two committed and the operator reruns. That rerun is the
 // case the shape below is built for: the run READS what exists before it writes anything, a subject
 // that exists and matches its declaration is taken as present, and one that exists and differs halts
@@ -54,12 +47,10 @@ fn rest_refusal_text(o: RestRefusal) -> String {
   }
 }
 
-// ONE DEDICATED FEDERATION, AS A RECORD. The heal publisher was the first job to get its own pool,
-// provider and service account; the managed-host boot (gunbc.auth.managed_host_boot_federation) is the
-// second. The provisioning below was written against the heal publisher's names, and a second copy
-// differing only in those names would be two authorities for one provisioning protocol (gunbc.design_argument::single_authority),
-// so the names are a record and each federation binds its own. Everything else -- the 409 handling,
-// the impersonation reconcile with readback, the grant last -- is the one protocol.
+// ONE DEDICATED FEDERATION, AS A RECORD. Each job with its own pool, provider and service account binds
+// its names in this record; a copy of the provisioning per federation would be two authorities for one
+// protocol (gunbc.design_argument::single_authority). Everything else -- the 409 handling, the
+// impersonation reconcile with readback, the grant last -- is the one protocol.
 // WHO MAY ACT AS A FEDERATION'S ACCOUNT. Every federation but one binds its whole pool standing: the
 // provider's attribute condition is the wall, and any token that passes it may impersonate. A
 // run-scoped federation binds nothing standing -- its pool admits branch dispatches, so a standing
@@ -92,48 +83,10 @@ type DedicatedFederation {
   secret_grants: List<SecretAccessGrant>
 }
 
-// EVERY PUBLISHER FEDERATION IS THE SAME PROTOCOL OVER ITS OWN RECORD, and both read the one
-// gunbai-bot key: the repositories differ in who may act, never in what the account may read.
-fn publisher_dedicated_federation(label: String, f: HealPublisherFederation) -> DedicatedFederation {
-  DedicatedFederation {
-    label: label,
-    pool_id: f.pool_id,
-    pool_display_name: f.pool_display_name,
-    provider_id: f.provider_id,
-    attribute_mapping: heal_publisher_wif_attribute_mapping,
-    attribute_condition: heal_publisher_federation_attribute_condition(f: f),
-    impersonation: StandingPoolImpersonation { principal_set: heal_publisher_federation_principal_set(f: f) },
-    service_account: f.service_account,
-    service_account_id: f.service_account_id,
-    service_account_display_name: f.service_account_display_name,
-    service_account_member: heal_publisher_federation_service_account_member(f: f),
-    secret_grants: [secret_accessor_grant(target: gunbai_bot_app_pem_secret)],
-  }
-}
-
-fn heal_publisher_dedicated_federation() -> DedicatedFederation {
-  publisher_dedicated_federation(label: "heal publisher provision", f: public_heal_publisher_federation())
-}
-
-// THE ONE CELL THIS ENTRY OWNS on the service account's own policy: who may act as it.
-//
-// THE MEMBER IS THE WHOLE POOL, AND THIS NOTE USED TO CLAIM MORE THAN THAT BUYS. It read "the only
-// identity that can impersonate this account is a token that already satisfied the provider's
-// condition" -- true only because the pool holds exactly one provider today. The member is
-// heal_publisher_wif_principal_set(), which ends in `/*`: every identity in the pool, not every
-// identity that satisfied heal_publisher_wif_attribute_condition. Adding a second provider to this
-// pool would widen impersonation silently, and the sentence above would have kept vouching for it.
-//
-// THE TIGHTENING IS AVAILABLE AND IS NOT TAKEN HERE. The provider maps attribute.repository_id and
-// attribute.workflow_ref, so the member could be scoped to one of those rather than to `/*`. It is
-// left as a stated frontier because narrowing a live impersonation binding is only safe when the
-// scoped value is verified to match what GitHub actually asserts: a value that is merely plausible
-// removes the publisher's ability to mint a token at all, which is heal broken rather than heal
-// tightened. TRIGGER: an observed federation receipt carrying the asserted attribute, compared
-// against the scoped member before the narrowed cell is written.
-//
-// Until then the pool is the honest description of the member, and the guard that actually holds is
-// the provider's attribute condition -- one provider, whose condition is the wall.
+// THE ONE STANDING CELL on the service account's own policy: who may act as it. The member is the whole
+// pool (a principal set ending in `/*`), not every identity that satisfied one provider's attribute
+// condition, so the condition is the wall only while the pool holds one provider; adding a second
+// provider to a pool widens who may impersonate its account.
 fn standing_impersonation_cell(principal_set: String) -> GcpIamBindingCell {
   GcpIamBindingCell {
     role: role_iam_workload_identity_user,
@@ -160,10 +113,6 @@ fn standing_principal_set(f: DedicatedFederation) -> String? {
   }
 }
 
-fn heal_publisher_impersonation_cell() -> GcpIamBindingCell {
-  standing_impersonation_cell(principal_set: heal_publisher_federation_principal_set(f: public_heal_publisher_federation()))
-}
-
 fn impersonation_owned(f: DedicatedFederation) -> GcpIamOwnedCellUniverse {
   GcpIamOwnedCellUniverse { cells: impersonation_cells(f: f) }
 }
@@ -172,10 +121,6 @@ fn impersonation_owned(f: DedicatedFederation) -> GcpIamOwnedCellUniverse {
 // so the write is followed by looking for that cell in what came back.
 fn impersonation_binding_present_for(f: DedicatedFederation, policy: GcpPolicy) -> Bool {
   all(impersonation_cells(f: f), c => gcp_cell_in(c: c, xs: gcp_policy_cells(p: policy)))
-}
-
-fn impersonation_binding_present(policy: GcpPolicy) -> Bool {
-  impersonation_binding_present_for(f: heal_publisher_dedicated_federation(), policy: policy)
 }
 
 fn bind_impersonation(f: DedicatedFederation, token: Secret) -> ProcessExit
@@ -597,9 +542,3 @@ fn dedicated_federation_provision_with_supplied_token(f: DedicatedFederation) ->
     SuppliedTokenReady { token: t } => provision_dedicated_federation(f: f, token: t)
   } }
 }
-
-fn heal_publisher_federation_provision_with_supplied_token() -> ProcessExit
-{
-  dedicated_federation_provision_with_supplied_token(f: heal_publisher_dedicated_federation())
-}
-

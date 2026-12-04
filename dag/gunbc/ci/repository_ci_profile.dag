@@ -10,11 +10,6 @@ import gunbc.ci.ci_run_step_target {
 }
 import v2.workflow.gunbc_invoke_step_emit { gunbc_run_step_target_entry_or_refusal }
 import v2.std.diagnostic { Outcome, Accepted, Rejected, outcome_accepted }
-// THE FEDERATION IS LEASED, NOT RE-SPELLED (gunbc.design_argument::conformance): the record of which workload identity provider,
-// which service account and which secret a publisher federates to belongs to this module's neighbour, so
-// the profile row names which federation a publisher uses and never carries those strings itself.
-import gunbc.auth.heal_publisher_federation { HealPublisherFederation }
-import extdeps.github.actions { PermissionLevel, PermWrite }
 import v2.std.node {
   Node
 }
@@ -23,14 +18,12 @@ import gunbc.ci.ci_runner_target {
   CiRunnerTarget,
   FleetSelfHostedInDeclaredGroup,
   DeclaredRunnerGroup,
-  GithubHostedRunner,
   selected_ci_runner_target,
 }
 import gunbc.runner.runner_group_restriction_ensure { restricted_runner_groups }
 import gunbc.required_ci_contract_epoch { required_ci_context_name }
 import gunbc.repo.repo_identity { gunbc_default_branch_name }
 import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import extdeps.github.hosted_runners { github_hosted_ubuntu_2404_arm_public_catalog }
 
 // ONE CI PROFILE ROW PER REPOSITORY, AND WHY THE ROW IS THE UNIT THAT SHARED CI MUST BE CUT FROM.
 //
@@ -38,7 +31,7 @@ import extdeps.github.hosted_runners { github_hosted_ubuntu_2404_arm_public_cata
 // carries rows the public repository may not hold. They actually differed in about two thousand lines of CI
 // EMITTER forked into the mirror, because every fact below was written into a public emitter as a constant -
 // which repository is checked out, which branch, which machine class, which entry runs the roster, whether a
-// compiler is built from another repository beside the one under test, whether a heal publisher exists at all.
+// compiler is built from another repository beside the one under test.
 // Forking an emitter to express a difference in data is the expensive version of the mistake
 // gunbc.design_argument::single_authority forbids (one authority per subject), and the dangerous version too:
 // the fork had already drifted from the authority it copies, so a fix to gunbc's required gate did not reach
@@ -49,8 +42,8 @@ import extdeps.github.hosted_runners { github_hosted_ubuntu_2404_arm_public_cata
 //
 // So the difference lives in a row. RepositoryCiProfile is the fact "what this repository's CI is", and the
 // workflow emitters are functions of it: gunbc.witness.compiler_gate_workflow::expected_compiler_gate_yml
-// and gunbc.heal_workflow::expected_heal_workflow_yml, gunbc.heal_publisher_workflow::expected_heal_publisher_workflow_yml
-// and gunbc.drift_watch_workflow::expected_drift_watch_workflow_yml render gunbc's own four workflows from
+// and gunbc.heal_workflow::expected_heal_workflow_yml and
+// gunbc.drift_watch_workflow::expected_drift_watch_workflow_yml render gunbc's own three workflows from
 // this module's own row. There is no second repository's row passed in from outside the public corpus.
 //
 // WHAT THIS ROW DELIBERATELY DOES NOT CARRY:
@@ -106,10 +99,8 @@ type RosterGate {
   source_roots: List<String>
 }
 
-// THE PROJECTION-DRIFT JOB: check every committed generated file against the bytes its authority emits,
-// and (optionally) seal a repair candidate at the same head. Both repositories run one; what differs is
-// whether it also seals. A repository that stops committing generated mirrors deletes the job by deleting
-// this row - which is the point of making the job's existence data rather than a file in .github.
+// THE PROJECTION-DRIFT JOB: check every committed generated file against the bytes its authority emits.
+// A repository that stops committing generated mirrors deletes the job by deleting this row - which is the point of making the job's existence data rather than a file in .github.
 type ProjectionDrift {
   workflow_file: NonEmptyStr
   workflow_name: NonEmptyStr
@@ -122,14 +113,11 @@ type ProjectionDrift {
   // drift is only ever checked at checkout, where the emitter adds no schedule trigger at all.
   cron: Optional<CronSchedule>
   check: Outcome<DagInvocation>
-  seal: Optional<HealSeal>
 }
 
-// THE HEAL JOB (gunbc's heal.yml): the phase that runs pull-request code, regenerates the committed
-// mirrors, and seals a candidate. A repository that commits no generated mirror declares Absent here and
-// gets no file emitted. It is distinct from a seal inside the drift job because the two repositories put
-// the seal in different places for different reasons, and that placement is exactly the kind of fact a
-// fork of an emitter would otherwise encode as a filename.
+// THE HEAL JOB (gunbc's heal.yml): the fixed-point check of the committed mirrors against the compiler the
+// pull request builds (gunbc.design_ruling heal_is_a_fixed_point_check_written_in_dag_2026_12_03). A
+// repository that commits no generated mirror declares Absent here and gets no file emitted.
 type HealWorkflowPolicy {
   workflow_file: NonEmptyStr
   workflow_name: NonEmptyStr
@@ -137,43 +125,6 @@ type HealWorkflowPolicy {
   job_display_name: NonEmptyStr
   runner: CiRunnerTarget
   timeout: Minute
-}
-
-// THE SEAL, living in the drift job rather than in a workflow of its own because the candidate must be
-// sealed at the head the check just ran against - and the publisher is a SEPARATE job so that no
-// credential is reachable from the run that produced the candidate.
-type HealSeal {
-  invocation: DagInvocation
-  seal_step_id: String
-  seal_step_name: NonEmptyStr
-  upload_step_name: NonEmptyStr
-  head_tree_dir_name: NonEmptyStr
-  head_link_name: NonEmptyStr
-  compose_dir_name: NonEmptyStr
-  banner: NonEmptyStr
-}
-
-// THE PUBLISHER: admit a sealed candidate with no credential, federate, fast-forward the branch. Absent
-// means the repository commits no generated mirror, so there is nothing to publish and no file to emit -
-// a publisher that can only ever fail is not a job, it is a red check with a name.
-// WHAT THE PUBLISHER RUNS IS ROWS. The two invocations are the admit and the publish subjects, so the
-// emitter never names a repository's module for them; which identity the job federates to and which
-// installation the token is minted for are the federation record, owned by gunbc.auth.heal_publisher_federation
-// (gunbc.design_argument::conformance leasing), so this row says WHICH one and never re-spells a provider path, a service account or
-// a secret name. What is deliberately NOT here: any credential-rendering shell, because the mint belongs in the
-// publish subject itself (gunbc.github_effect_perform mint_publisher_installation_token), never in a workflow step.
-type HealPublisherPolicy {
-  workflow_file: NonEmptyStr
-  workflow_name: NonEmptyStr
-  job_id: NonEmptyStr
-  job_display_name: NonEmptyStr
-  runner: CiRunnerTarget
-  timeout: Minute
-  trigger_workflow: NonEmptyStr
-  admit_invocation: Outcome<DagInvocation>
-  publish_invocation: Outcome<DagInvocation>
-  federation: HealPublisherFederation
-  pull_requests: PermissionLevel
 }
 
 // WHERE THE COMPILER THAT JUDGED THIS REPOSITORY'S ROWS CAME FROM. There is one honest answer now: this
@@ -187,31 +138,16 @@ type HealPublisherPolicy {
 type CompilerSource
   = Own_checkout_under_witness_floor { required_bins: List<NonEmptyStr> }
 
-// WHAT A PUBLISHER IS ALLOWED TO BE BUILT FROM -- the projection of `CompilerSource` that the heal-publisher
-// emitter consumes. Its admit and publish phases must run under the same compiler the repository's rows were
-// judged by; with one source there is one answer, this checkout's floor build.
-type PublisherCompilerSource
-  = PublisherBuildsItsOwnCheckout { required_bins: List<NonEmptyStr> }
-
-// THE ONE READING of that projection. Every well-formed profile builds its own checkout, so the reading is
-// total: a second CompilerSource would add its arm here, and the match below refuses to compile until it does.
-fn profile_publisher_compiler_source(profile: RepositoryCiProfile) -> PublisherCompilerSource {
-  match profile.source {
-    Own_checkout_under_witness_floor { required_bins: bins } => PublisherBuildsItsOwnCheckout { required_bins: bins }
-  }
-}
-
 type RepositoryCiProfile {
   repository: String
   default_branch: String
   roster: RosterGate
-  // ONE FIELD for where the compiler comes from. The seed, the overlay, the roster's route and the
+  // ONE FIELD for where the compiler comes from. The seed, the overlay, the roster's route and a
   // publisher's build route were four fields expressing one choice, and their agreement was carried by
   // predicates; the sum carries it now.
   source: CompilerSource
   heal: Optional<HealWorkflowPolicy>
   drift: Optional<ProjectionDrift>
-  publisher: Optional<HealPublisherPolicy>
 }
 
 // GUNBC'S OWN ROW. Every value is one the existing gunbc emitters already carry;
@@ -271,29 +207,22 @@ fn gunbc_repository_ci_profile() -> RepositoryCiProfile {
         },
         // THE CHECK SUBJECT, read from its authority (gunbc.ci.ci_run_step_target) rather than re-typed: the drift
         // watch and the CI spec must not hold two copies of which claim polices the generated files.
-        check: dag_invocation_of_run_step_target(target: gunbc_ci_tier_o_drift_check_target),
-        seal: Absent
+        check: dag_invocation_of_run_step_target(target: gunbc_ci_tier_o_drift_check_target)
       }
-    },
-    // NO PUBLISHER: heal checks and seals no candidate (gunbc.design_ruling heal_is_a_fixed_point_check_written_in_dag_2026_12_03),
-    // so there is nothing for one to publish; profile_heal_is_whole holds the two halves together.
-    publisher: Absent
+    }
   }
 }
 
 // THE NAMES THE TRIGGER AND THE FILE CARRY. Kept as rows rather than read from the emitter modules: the
-// emitters read THIS row (gunbc.heal_workflow, gunbc.heal_publisher_workflow and gunbc.drift_watch_workflow
+// emitters read THIS row (gunbc.heal_workflow and gunbc.drift_watch_workflow
 // take their job id, runner and timeout from here), so a rename is one edit here and the emitters follow,
 // instead of two authorities that a witness has to keep equal.
 data heal_workflow_authority_name: NonEmptyStr = "heal"
 
 data drift_watch_authority_name: NonEmptyStr = "drift-watch"
 
-data heal_publisher_authority_name: NonEmptyStr = "heal-publish"
-
-// THE ACCESSORS THE FOUR GUNBC EMITTERS READ. Each returns an Optional so an emitter that is asked to
-// render a job its repository has not declared REFUSES rather than inventing a default: a workflow that
-// fires with nothing to publish is exactly the shape these accessors make visible.
+// THE ACCESSORS THE GUNBC EMITTERS READ. Each returns an Optional so an emitter that is asked to
+// render a job its repository has not declared REFUSES rather than inventing a default.
 fn gunbc_roster_gate() -> RosterGate {
   gunbc_repository_ci_profile().roster
 }
@@ -308,8 +237,8 @@ fn gunbc_required_context_name() -> String {
 
 
 
-// THE ACCESSORS THE EMITTERS READ, TYPED AS PRESENCE. A repository that declares no heal job, no drift
-// job or no publisher gets `Absent`, and there is NOTHING ELSE those accessors can return: the fabricated
+// THE ACCESSORS THE EMITTERS READ, TYPED AS PRESENCE. A repository that declares no heal job or no drift
+// job gets `Absent`, and there is NOTHING ELSE those accessors can return: the fabricated
 // "no-heal-declared" rows this module used to hand back for an absent arm are deleted, because a row with a
 // real-looking job id, a fleet runner and a zero-minute timeout is exactly the fabricated default gunbc.design_argument::fail_closed
 // refuses, and nothing in the type stopped an emitter from rendering one if it forgot to ask first. Each
@@ -323,61 +252,6 @@ fn gunbc_heal_job() -> Optional<HealWorkflowPolicy> {
   gunbc_repository_ci_profile().heal
 }
 
-fn gunbc_heal_publisher_job() -> Optional<HealPublisherPolicy> {
-  gunbc_repository_ci_profile().publisher
-}
-
-// BOTH HALVES OR NEITHER, read as ONE match over the publisher rather than as an equality between two
-// presence Bools: a publisher is legitimate exactly when some job seals a candidate, and its absence is
-// legitimate exactly when none does. The seal and the publisher are one transaction split across two jobs
-// for credential isolation; one of them alone is a broken transaction, not a partial feature.
-fn profile_heal_is_whole(profile: RepositoryCiProfile) -> Bool {
-  match profile.publisher {
-    Absent => profile_seals_candidate(profile: profile) == false
-    Present { value: _ } => profile_seals_candidate(profile: profile)
-  }
-}
-
-// WHETHER ANY JOB IN THIS PROFILE SEALS A REPAIR CANDIDATE: only the seal inside a drift job (a mirror whose
-// projections are checked by projection-drift). A heal job checks and seals nothing
-// (gunbc.design_ruling heal_is_a_fixed_point_check_written_in_dag_2026_12_03). ASKED ONCE, HERE.
-fn profile_seals_candidate(profile: RepositoryCiProfile) -> Bool {
-  match profile.drift {
-    Present { value: d } => match d.seal {
-      Present { value: _ } => true
-      Absent => false
-    }
-    Absent => false
-  }
-}
-
-// THE PUBLISHER IS TRIGGERED BY THE NAME OF ANOTHER WORKFLOW, so a name no job in this profile emits is
-// a publisher that never runs - and the only symptom is a check that stayed pending forever.
-fn profile_publisher_trigger_is_declared(profile: RepositoryCiProfile) -> Bool {
-  match profile.publisher {
-    Absent => true
-    Present { value: publisher } => heals_under(profile: profile, trigger: publisher.trigger_workflow)
-      || drift_seals_under(profile: profile, trigger: publisher.trigger_workflow)
-  }
-}
-
-fn heals_under(profile: RepositoryCiProfile, trigger: NonEmptyStr) -> Bool {
-  match profile.heal {
-    Present { value: heal } => heal.workflow_name == trigger
-    Absent => false
-  }
-}
-
-fn drift_seals_under(profile: RepositoryCiProfile, trigger: NonEmptyStr) -> Bool {
-  match profile.drift {
-    Present { value: drift } => match drift.seal {
-      Present { value: _ } => drift.workflow_name == trigger
-      Absent => false
-    }
-    Absent => false
-  }
-}
-
 // gunbc's identity as CI sees it: the GitHub slug the required context and every cross-repository
 // checkout are compared against. Data rather than an inference from `origin`, because a runner's remote
 // is not an authority.
@@ -385,12 +259,6 @@ data gunbc_repository_slug: NonEmptyStr = "gunb-ai/gunbc"
 
 fn gunbc_repository_name() -> String {
   gunbc_repository_slug as String
-}
-
-// The hosted runner class the public publisher runs on, as a TARGET so its label stays a projection of
-// the catalog row (extdeps.github.hosted_runners) rather than a string this row repeats.
-fn github_hosted_publisher_runner_target() -> CiRunnerTarget {
-  GithubHostedRunner { row: github_hosted_ubuntu_2404_arm_public_catalog }
 }
 
 // A FLEET JOB CONFINED TO A DECLARED RUNNER GROUP. The repository naming its own group is the point of
@@ -408,23 +276,19 @@ fn profile_required_bins(profile: RepositoryCiProfile) -> List<NonEmptyStr> {
   }
 }
 
-// A PROFILE IS WELL FORMED when its halves agree and no job pins itself to a pool nothing ensures.
-// Called by every emitter before it renders a byte, so a mis-shapen row is a refusal at emit time rather
-// than a workflow that fails on a runner that was never created, or a seal no publisher will ever read.
+// A PROFILE IS WELL FORMED when no job pins itself to a pool nothing ensures and every job's timeout is
+// positive. Called by every emitter before it renders a byte, so a mis-shapen row is a refusal at emit time
+// rather than a workflow that fails on a runner that was never created.
 //
 // THE ORDER IS PART OF THE DIAGNOSTIC. The composition question - a row that composes an overlay must say
 // what it composes against - is asked BEFORE the build route, because a route is only interpretable once a
 // seed exists: asked the other way, a row missing its seed reports a route problem and sends an operator to
 // the wrong field.
 fn repository_ci_profile_refusal(profile: RepositoryCiProfile) -> Optional<NonEmptyStr> {
-  if profile_heal_is_whole(profile: profile) == false {
-    Present { value: "REFUSE: this profile seals repair candidates without a publisher to land them, or publishes candidates that no job sealed. Declare both halves or neither (gunbc.ci.repository_ci_profile profile_heal_is_whole): a seal with no publisher is a candidate no one can land, and a publisher with no seal is a job that can only fail." }
-  } else if any(runners_of(profile: profile), t => profile_runner_group_is_declared(target: t) == false) {
+  if any(runners_of(profile: profile), t => profile_runner_group_is_declared(target: t) == false) {
     Present { value: "REFUSE: a job pins itself to a runner group that gunbc.runner.runner_group_restriction_ensure does not declare. Ensure the group, or select another CiRunnerTarget (gunbc.ci.ci_runner_target FleetSelfHostedInDeclaredGroup)." }
-  } else if profile_publisher_trigger_is_declared(profile: profile) == false {
-    Present { value: "REFUSE: the publisher is triggered by the completion of a workflow this profile does not declare, so it can never run with anything to publish. Name the heal or drift workflow that seals the candidate (gunbc.ci.repository_ci_profile profile_publisher_trigger_is_declared)." }
   } else if profile_optional_job_timeouts_are_positive(profile: profile) == false {
-    Present { value: "REFUSE: a declared job carries a timeout that is not positive, so it would be killed before it could report a reason. The gate's timeout is refused at zero; heal, drift and publisher timeouts are held to the same bound (gunbc.ci.repository_ci_profile profile_optional_job_timeouts_are_positive)." }
+    Present { value: "REFUSE: a declared job carries a timeout that is not positive, so it would be killed before it could report a reason. The gate's timeout is refused at zero; heal and drift timeouts are held to the same bound (gunbc.ci.repository_ci_profile profile_optional_job_timeouts_are_positive)." }
   } else if minute_count(m: profile.roster.timeout) == 0 {
     Present { value: "REFUSE: the required gate declares a timeout that is not positive; it would be killed before it could report a reason." }
   } else {
@@ -444,16 +308,10 @@ fn runners_of(profile: RepositoryCiProfile) -> List<CiRunnerTarget> {
         Present { value: h } => [h.runner]
         Absent => []
       },
-      concat(
-        match profile.drift {
-          Present { value: d } => [d.runner]
-          Absent => []
-        },
-        match profile.publisher {
-          Present { value: p } => [p.runner]
-          Absent => []
-        }
-      )
+      match profile.drift {
+        Present { value: d } => [d.runner]
+        Absent => []
+      }
     )
   )
 }
@@ -469,13 +327,8 @@ fn profile_runner_group_is_declared(target: CiRunnerTarget) -> Bool {
   }
 }
 
-// BOTH HALVES OF AN INVOCATION ARE WRITABLE-BY-CONSTRUCTION. `DagInvocation`'s entry and function are
-// NonEmptyStrs, so an admit or publish phase cannot be declared with an empty half and there is no state
-// left for a predicate to catch (gunbc.design_argument::fail_closed: making a wrong state unwritable beats catching it). An
-// invocation whose module or function is absent is therefore a type error, not a runtime refusal.
-
 // A TIMEOUT OF ZERO KILLS A JOB BEFORE IT REPORTS WHY. The roster's own timeout has always been refused
-// at zero; the three optional jobs are the same kind of job and get the same bound, so declaring a job at
+// at zero; the optional jobs are the same kind of job and get the same bound, so declaring a job at
 // `minute(0)` cannot commit a step that is cancelled on arrival.
 fn profile_optional_job_timeouts_are_positive(profile: RepositoryCiProfile) -> Bool {
   match profile.heal {
@@ -484,10 +337,6 @@ fn profile_optional_job_timeouts_are_positive(profile: RepositoryCiProfile) -> B
   }
     && match profile.drift {
         Present { value: d } => minute_count(m: d.timeout) > 0
-        Absent => true
-      }
-    && match profile.publisher {
-        Present { value: p } => minute_count(m: p.timeout) > 0
         Absent => true
       }
 }
@@ -524,8 +373,7 @@ fn profile_with_roster_runner(profile: RepositoryCiProfile, runner: CiRunnerTarg
     },
     source: profile.source,
     heal: profile.heal,
-    drift: profile.drift,
-    publisher: profile.publisher
+    drift: profile.drift
   }
 }
 
@@ -548,8 +396,7 @@ fn profile_with_required_context(profile: RepositoryCiProfile, name: NonEmptyStr
     },
     source: profile.source,
     heal: profile.heal,
-    drift: profile.drift,
-    publisher: profile.publisher
+    drift: profile.drift
   }
 }
 
@@ -571,8 +418,7 @@ fn profile_with_heal_runner(profile: RepositoryCiProfile, runner: CiRunnerTarget
           timeout: job.timeout
         }
       },
-      drift: profile.drift,
-      publisher: profile.publisher
+      drift: profile.drift
     }
   }
 }
@@ -595,38 +441,7 @@ fn profile_with_drift_runner(profile: RepositoryCiProfile, runner: CiRunnerTarge
           runner: runner,
           timeout: job.timeout,
           cron: job.cron,
-          check: job.check,
-          seal: job.seal
-        }
-      },
-      publisher: profile.publisher
-    }
-  }
-}
-
-fn profile_with_publisher_runner(profile: RepositoryCiProfile, runner: CiRunnerTarget) -> RepositoryCiProfile {
-  match profile.publisher {
-    Absent => profile
-    Present { value: job } => RepositoryCiProfile {
-      repository: profile.repository,
-      default_branch: profile.default_branch,
-      roster: profile.roster,
-      source: profile.source,
-      heal: profile.heal,
-      drift: profile.drift,
-      publisher: Present {
-        value: HealPublisherPolicy {
-          workflow_file: job.workflow_file,
-          workflow_name: job.workflow_name,
-          job_id: job.job_id,
-          job_display_name: job.job_display_name,
-          runner: runner,
-          timeout: job.timeout,
-          trigger_workflow: job.trigger_workflow,
-          admit_invocation: job.admit_invocation,
-          publish_invocation: job.publish_invocation,
-          federation: job.federation,
-          pull_requests: job.pull_requests
+          check: job.check
         }
       }
     }
@@ -635,8 +450,7 @@ fn profile_with_publisher_runner(profile: RepositoryCiProfile, runner: CiRunnerT
 
 // A CONTROL'S SINGLE-FIELD EDIT, the same shape as the runner updaters above: a negative is built from a
 // valid row with ONLY the compiler's source changed, so the refusal a control observes belongs to that
-// field and not to some other conjunct. Applying it to a profile with no publisher changes nothing, and the
-// control that uses it asserts the publisher is declared first.
+// field and not to some other conjunct.
 fn profile_with_compiler_source(profile: RepositoryCiProfile, source: CompilerSource) -> RepositoryCiProfile {
   RepositoryCiProfile {
     repository: profile.repository,
@@ -644,7 +458,6 @@ fn profile_with_compiler_source(profile: RepositoryCiProfile, source: CompilerSo
     roster: profile.roster,
     source: source,
     heal: profile.heal,
-    drift: profile.drift,
-    publisher: profile.publisher
+    drift: profile.drift
   }
 }

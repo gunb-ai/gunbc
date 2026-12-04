@@ -8,7 +8,9 @@ import std.optional { Present, Absent }
 import v2.std.diagnostic { outcome_accepted_value }
 import extdeps.cloud.gcp.iam { GcpPolicy, GcpBinding, GcpIamBindingCell }
 import gunbc.auth.approval_decision_store { request_revision_of }
-import gunbc.auth.heal_publisher_provision { DedicatedFederation, FederationClassification, FederationClassified, FederationUnclassified, FederationPermissionDenied, PoolReading, PoolForbidden, AccountForbidden, PoolUnreadable, PoolObservedAbsent, AccountObservedAbsent, ProvidersObserved, classify_dedicated_federation, heal_publisher_dedicated_federation, impersonation_cells, heal_publisher_impersonation_cell }
+import gunbc.auth.dedicated_federation_provision { DedicatedFederation, FederationClassification, FederationClassified, FederationUnclassified, FederationPermissionDenied, PoolReading, PoolForbidden, AccountForbidden, PoolUnreadable, PoolObservedAbsent, AccountObservedAbsent, ProvidersObserved, classify_dedicated_federation, impersonation_cells, standing_impersonation_cell }
+import gunbc.namecheap.federation { namecheap_principal_set }
+import gunbc.namecheap.federation_provision { namecheap_dedicated_federation }
 import gunbc.auth.gcp_secret_access { SecretAccessGrant, secret_access_desired_cells }
 import extdeps.cloud.gcp.secret_ref { SecretRef, gcp_secret_resource_by_number }
 import gunbc.secret_provision { srv15_bmc_gunbc_secret_ref }
@@ -76,7 +78,9 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // and records by run id. Until it runs, these claims establish the decisions and nothing about the
 // provider's answers.
 
-data heal: DedicatedFederation = heal_publisher_dedicated_federation()
+// A SAMPLE TARGET: any standing-pool federation with one secret grant; the claims below are about the
+// protocol, not about this federation's names.
+data sample: DedicatedFederation = namecheap_dedicated_federation()
 
 fn empty_policy(etag: String) -> GcpPolicy {
   GcpPolicy { bindings: [], etag: etag, version: 1 }
@@ -90,14 +94,14 @@ fn policy_of(cells: List<GcpIamBindingCell>, etag: String) -> GcpPolicy {
   }
 }
 
-fn heal_secret_readings(reading: PolicyReading) -> List<GrantPolicyReading> {
-  map(heal.secret_grants, g => GrantPolicyReading { grant: g, reading: reading })
+fn sample_secret_readings(reading: PolicyReading) -> List<GrantPolicyReading> {
+  map(sample.secret_grants, g => GrantPolicyReading { grant: g, reading: reading })
 }
 
-fn heal_converged_secret_readings() -> List<GrantPolicyReading> {
-  map(heal.secret_grants, g => GrantPolicyReading {
+fn converged_secret_readings() -> List<GrantPolicyReading> {
+  map(sample.secret_grants, g => GrantPolicyReading {
     grant: g,
-    reading: PolicyObserved { policy: policy_of(cells: secret_access_desired_cells(member: heal.service_account_member, grant: g), etag: "s1") },
+    reading: PolicyObserved { policy: policy_of(cells: secret_access_desired_cells(member: sample.service_account_member, grant: g), etag: "s1") },
   })
 }
 
@@ -121,10 +125,10 @@ fn is_add_cells_on(e: GcpIamEffect, resource: String, etag: String) -> Bool {
 // so the refusal is the one typed pointer there and names no manual ceremony.
 test fn an_absent_pool_or_account_refuses_pointing_at_the_delta() -> Bool {
   match plan_dedicated_federation(
-    f: heal,
+    f: sample,
     classification: FederationClassified { create_pool: true, create_provider: true, create_account: true },
     account_policy: PolicyResourceAbsent,
-    secret_policies: heal_secret_readings(reading: PolicyObserved { policy: empty_policy(etag: "s0") }),
+    secret_policies: sample_secret_readings(reading: PolicyObserved { policy: empty_policy(etag: "s0") }),
   ) {
     GcpIamRefused { target: _, reasons: rs } => rs == [not_bootstrapped_refusal] && !string_contains(s: join(rs, ""), pattern: "iam_bootstrap_apply")
     _ => false
@@ -133,23 +137,23 @@ test fn an_absent_pool_or_account_refuses_pointing_at_the_delta() -> Bool {
 
 test fn a_missing_provider_alone_plans_the_provider_and_the_cells() -> Bool {
   let es = effects_of(p: plan_dedicated_federation(
-    f: heal,
+    f: sample,
     classification: FederationClassified { create_pool: false, create_provider: true, create_account: false },
     account_policy: PolicyObserved { policy: empty_policy(etag: "a0") },
-    secret_policies: heal_secret_readings(reading: PolicyObserved { policy: empty_policy(etag: "s0") }),
+    secret_policies: sample_secret_readings(reading: PolicyObserved { policy: empty_policy(etag: "s0") }),
   ))
-  es.length() == 2 + heal.secret_grants.length()
-    && any(es, e => is_add_cells_on(e: e, resource: service_account_resource(email: heal.service_account), etag: "a0"))
+  es.length() == 2 + sample.secret_grants.length()
+    && any(es, e => is_add_cells_on(e: e, resource: service_account_resource(email: sample.service_account), etag: "a0"))
 }
 
 // CONVERGED IS NOOP, and Noop asks nobody: the RED is a plan that files a request for a converged
 // estate, which would train the operator to tap through requests that change nothing.
 test fn a_converged_federation_plans_noop() -> Bool {
   match plan_dedicated_federation(
-    f: heal,
+    f: sample,
     classification: nothing_to_create,
-    account_policy: PolicyObserved { policy: policy_of(cells: impersonation_cells(f: heal), etag: "a1") },
-    secret_policies: heal_converged_secret_readings(),
+    account_policy: PolicyObserved { policy: policy_of(cells: impersonation_cells(f: sample), etag: "a1") },
+    secret_policies: converged_secret_readings(),
   ) {
     GcpIamNoop { target: _ } => true
     _ => false
@@ -160,10 +164,10 @@ test fn a_converged_federation_plans_noop() -> Bool {
 // does create) is admitted absent.
 test fn an_absent_secret_refuses_the_plan() -> Bool {
   match plan_dedicated_federation(
-    f: heal,
+    f: sample,
     classification: nothing_to_create,
-    account_policy: PolicyObserved { policy: policy_of(cells: impersonation_cells(f: heal), etag: "a1") },
-    secret_policies: heal_secret_readings(reading: PolicyResourceAbsent),
+    account_policy: PolicyObserved { policy: policy_of(cells: impersonation_cells(f: sample), etag: "a1") },
+    secret_policies: sample_secret_readings(reading: PolicyResourceAbsent),
   ) {
     GcpIamRefused { target: _, reasons: rs } => rs.length() > 0
     _ => false
@@ -173,22 +177,22 @@ test fn an_absent_secret_refuses_the_plan() -> Bool {
 // A PARTIAL POPULATION REFUSES: readings that omit a declared grant would show the operator a partial
 // diff as whole.
 test fn readings_missing_a_declared_grant_refuse_the_plan() -> Bool {
-  match plan_dedicated_federation(f: heal, classification: nothing_to_create, account_policy: PolicyResourceAbsent, secret_policies: []) {
-    GcpIamRefused { target: _, reasons: _ } => heal.secret_grants.length() > 0
+  match plan_dedicated_federation(f: sample, classification: nothing_to_create, account_policy: PolicyResourceAbsent, secret_policies: []) {
+    GcpIamRefused { target: _, reasons: _ } => sample.secret_grants.length() > 0
     _ => false
   }
 }
 
 // AN EXISTING, DIFFERING SUBJECT REFUSES with the classifier's reasons and plans nothing.
 test fn an_unclassified_federation_refuses_with_its_reasons() -> Bool {
-  match plan_dedicated_federation(f: heal, classification: FederationUnclassified { reasons: ["the pool is disabled"] }, account_policy: PolicyResourceAbsent, secret_policies: heal_converged_secret_readings()) {
+  match plan_dedicated_federation(f: sample, classification: FederationUnclassified { reasons: ["the pool is disabled"] }, account_policy: PolicyResourceAbsent, secret_policies: converged_secret_readings()) {
     GcpIamRefused { target: _, reasons: rs } => rs == ["the pool is disabled"]
     _ => false
   }
 }
 
 test fn an_unreadable_policy_refuses_the_plan() -> Bool {
-  match plan_dedicated_federation(f: heal, classification: nothing_to_create, account_policy: PolicyUnreadable { cause: "status 403" }, secret_policies: heal_converged_secret_readings()) {
+  match plan_dedicated_federation(f: sample, classification: nothing_to_create, account_policy: PolicyUnreadable { cause: "status 403" }, secret_policies: converged_secret_readings()) {
     GcpIamRefused { target: _, reasons: _ } => true
     _ => false
   }
@@ -197,7 +201,7 @@ test fn an_unreadable_policy_refuses_the_plan() -> Bool {
 // A REFUSING TARGET IS ISOLATED, NOT FATAL: the readable target still converges, the refused one is
 // carried by label and reasons, and an estate of Noops is Noop.
 test fn a_refusing_target_is_isolated_and_carried_as_partial() -> Bool {
-  let mixed = plan_estate(plans: [GcpIamApply { diff: heal_account_diff(etag: "e1") }, GcpIamRefused { target: "b", reasons: ["x"] }])
+  let mixed = plan_estate(plans: [GcpIamApply { diff: sample_account_diff(etag: "e1") }, GcpIamRefused { target: "b", reasons: ["x"] }])
   let noop = plan_estate(plans: [GcpIamNoop { target: "a" }, GcpIamNoop { target: "b" }])
   match mixed {
     GcpIamEstateApply { diff: d } => d.diffs.length() == 1 && d.refused == [GcpIamTargetRefusal { target: "b", reasons: ["x"] }]
@@ -222,7 +226,7 @@ test fn an_all_refused_estate_still_refuses() -> Bool {
 }
 
 fn partial_estate() -> GcpIamEstateDiff {
-  GcpIamEstateDiff { diffs: [heal_account_diff(etag: "e1")], refused: [GcpIamTargetRefusal { target: "unbootstrapped-target", reasons: ["not bootstrapped"] }] }
+  GcpIamEstateDiff { diffs: [sample_account_diff(etag: "e1")], refused: [GcpIamTargetRefusal { target: "unbootstrapped-target", reasons: ["not bootstrapped"] }] }
 }
 
 // APPROVING A PARTIAL ESTATE IS CONSENT TO "THESE TARGETS, AND NOT THOSE": the refused target is in
@@ -230,7 +234,7 @@ fn partial_estate() -> GcpIamEstateDiff {
 // partial), and the encoding version is the new one.
 test fn the_preimage_names_the_refused_target() -> Bool {
   let p = gcp_iam_estate_diff_preimage(d: partial_estate())
-  let without = gcp_iam_estate_diff_preimage(d: GcpIamEstateDiff { diffs: [heal_account_diff(etag: "e1")], refused: [] })
+  let without = gcp_iam_estate_diff_preimage(d: GcpIamEstateDiff { diffs: [sample_account_diff(etag: "e1")], refused: [] })
   string_contains(s: p, pattern: "unbootstrapped-target")
     && string_contains(s: p, pattern: "gunbc-gcp-iam-converge-diff/2")
     && !string_contains(s: without, pattern: "unbootstrapped-target")
@@ -240,7 +244,7 @@ test fn the_preimage_names_the_refused_target() -> Bool {
 // A 403 ON THE POOL IS ITS OWN TYPED ARM, never a reason string; a 404 stays absent and creatable, and
 // an unreadable cause keeps its own text.
 fn federation_reasons(pool: PoolReading) -> List<String> {
-  match classify_dedicated_federation(f: heal, pool: pool, providers: ProvidersObserved { providers: [] }, account: AccountObservedAbsent) {
+  match classify_dedicated_federation(f: sample, pool: pool, providers: ProvidersObserved { providers: [] }, account: AccountObservedAbsent) {
     FederationUnclassified { reasons: rs } => rs
     FederationPermissionDenied { pool: _, account: _, causes: _ } => []
     FederationClassified { create_pool: _, create_provider: _, create_account: _ } => []
@@ -248,9 +252,9 @@ fn federation_reasons(pool: PoolReading) -> List<String> {
 }
 
 test fn a_403_pool_reading_is_typed_permission_denied_and_the_plan_points_at_the_delta() -> Bool {
-  let c = classify_dedicated_federation(f: heal, pool: PoolForbidden { cause: "status 403: denied" }, providers: ProvidersObserved { providers: [] }, account: AccountObservedAbsent)
+  let c = classify_dedicated_federation(f: sample, pool: PoolForbidden { cause: "status 403: denied" }, providers: ProvidersObserved { providers: [] }, account: AccountObservedAbsent)
   (match c { FederationPermissionDenied { pool: p, account: a, causes: cs } => p && !a && count(cs) == 1  _ => false })
-    && match plan_dedicated_federation(f: heal, classification: c, account_policy: PolicyResourceAbsent, secret_policies: heal_secret_readings(reading: PolicyResourceAbsent)) {
+    && match plan_dedicated_federation(f: sample, classification: c, account_policy: PolicyResourceAbsent, secret_policies: sample_secret_readings(reading: PolicyResourceAbsent)) {
       GcpIamRefused { target: _, reasons: rs } => rs == [not_bootstrapped_refusal]
       _ => false
     }
@@ -271,13 +275,13 @@ test fn a_shared_label_still_refuses_the_whole_estate() -> Bool {
 // ── The consent binding ──────────────────────────────────────────────────────────────────────
 
 fn one_effect_estate(etag: String) -> GcpIamEstateDiff {
-  GcpIamEstateDiff { diffs: [heal_account_diff(etag: etag)], refused: [] }
+  GcpIamEstateDiff { diffs: [sample_account_diff(etag: etag)], refused: [] }
 }
 
-fn heal_account_diff(etag: String) -> GcpIamDiff {
+fn sample_account_diff(etag: String) -> GcpIamDiff {
   GcpIamDiff {
-    target: "heal publisher provision",
-    effects: [AddPolicyCells { subject: ServiceAccountPolicy { email: heal.service_account }, observed_etag: etag, cells: impersonation_cells(f: heal) }],
+    target: sample.label,
+    effects: [AddPolicyCells { subject: ServiceAccountPolicy { email: sample.service_account }, observed_etag: etag, cells: impersonation_cells(f: sample) }],
   }
 }
 
@@ -418,7 +422,7 @@ test fn the_deny_list_covers_payload_reads_and_token_minting_and_no_role_grants_
 
 data other_cell: GcpIamBindingCell = GcpIamBindingCell { role: "roles/secretmanager.secretAccessor", member: "serviceAccount:someone-else@gunbai-secrets.iam.gserviceaccount.com", condition: none }
 
-fn approved_cell() -> GcpIamBindingCell { heal_publisher_impersonation_cell() }
+fn approved_cell() -> GcpIamBindingCell { standing_impersonation_cell(principal_set: namecheap_principal_set()) }
 
 fn write_of(w: ApprovedPolicyWrite) -> GcpPolicy? {
   match w { WriteApprovedCells { policy: p } => Present { value: p }  ApprovedCellsRefused { reason: _ } => none }
@@ -522,14 +526,14 @@ fn in_project(g: SecretAccessGrant, project: String) -> SecretAccessGrant {
 
 test fn a_grant_outside_the_fleet_project_refuses_the_plan() -> Bool {
   let moved = DedicatedFederation {
-    label: heal.label, pool_id: heal.pool_id, pool_display_name: heal.pool_display_name, provider_id: heal.provider_id,
-    attribute_mapping: heal.attribute_mapping, attribute_condition: heal.attribute_condition, impersonation: heal.impersonation,
-    service_account: heal.service_account, service_account_id: heal.service_account_id, service_account_display_name: heal.service_account_display_name,
-    service_account_member: heal.service_account_member,
-    secret_grants: map(heal.secret_grants, g => in_project(g: g, project: "another-project")),
+    label: sample.label, pool_id: sample.pool_id, pool_display_name: sample.pool_display_name, provider_id: sample.provider_id,
+    attribute_mapping: sample.attribute_mapping, attribute_condition: sample.attribute_condition, impersonation: sample.impersonation,
+    service_account: sample.service_account, service_account_id: sample.service_account_id, service_account_display_name: sample.service_account_display_name,
+    service_account_member: sample.service_account_member,
+    secret_grants: map(sample.secret_grants, g => in_project(g: g, project: "another-project")),
   }
   let readings = map(moved.secret_grants, g => GrantPolicyReading { grant: g, reading: PolicyObserved { policy: empty_policy(etag: "s0") } })
-  match plan_dedicated_federation(f: moved, classification: nothing_to_create, account_policy: PolicyObserved { policy: policy_of(cells: impersonation_cells(f: heal), etag: "a1") }, secret_policies: readings) {
+  match plan_dedicated_federation(f: moved, classification: nothing_to_create, account_policy: PolicyObserved { policy: policy_of(cells: impersonation_cells(f: sample), etag: "a1") }, secret_policies: readings) {
     GcpIamRefused { target: _, reasons: rs } => any(rs, r => string_contains(s: r, pattern: "outside the fleet project"))
     _ => false
   }
@@ -726,7 +730,7 @@ fn iam_converge_holds_no_payload_read_on(secret: NonEmptyStr) -> Bool {
 // A target the upstream would refuse is refused before observation, naming its label, so consent is
 // never asked for a provider create that answers 400; a target within the caps plans as before.
 test fn a_target_with_a_refused_input_plans_refused_before_observation() -> Bool {
-  let f = heal_publisher_dedicated_federation()
+  let f = namecheap_dedicated_federation()
   let bad = DedicatedFederation { label: f.label, pool_id: f.pool_id, pool_display_name: f.pool_display_name, provider_id: "github-fleet-converge-dispatch-oidc" as NonEmptyStr,
     attribute_mapping: f.attribute_mapping, attribute_condition: f.attribute_condition, impersonation: f.impersonation,
     service_account: f.service_account, service_account_id: f.service_account_id, service_account_display_name: f.service_account_display_name,

@@ -53,7 +53,7 @@ import extdeps.cloud.gcp.error_info { gcp_safe_error_codes }
 import extdeps.transports.rest { RestRefusal, RestStatusRefused, RestTransportRefused, RestCredentialRefused, rest_credential_refusal_cause, RestBodyUndecodable }
 import extdeps.github.app { GitHubInstallationTokenPermissions, github_installation_token_permissions }
 import extdeps.github.effect { contents_write, pull_requests_write }
-import gunbc.auth.github_apps { gunbai_bot_declared, gunbai_bot_app_pem_secret, gunbai_bot_declared_installation_id, gunbai_bot_host_signing_key }
+import gunbc.auth.github_apps { gunbai_bot_declared, gunbai_bot_declared_installation_id, gunbai_bot_host_signing_key }
 import gunbc.repository { gunbc_repository }
 import std.integer { int_to_decimal_string }
 
@@ -495,24 +495,9 @@ fn update_runner_group_workflows_with(token: ControllerInstallationToken, organi
   }
 }
 
-// THE SECOND EFFECT: THE HEAL PUBLISHER'S CONTENTS-WRITE INSTALLATION TOKEN. Same two-step App path as
-// the JIT mint (sign an App JWT, exchange it), reached from a different credential: the App key is
-// not on the host but in Secret Manager, read under the publisher's own WIF access token
-// (gunbc.auth.heal_publisher_federation), and the exchange is DOWN-SCOPED at the mint to the one
-// repository and the one permission the publication needs (contents: write), so a leaked token is
-// that and nothing else for one hour.
-//
-// THE KEY HANDOFF IS A FILE, THE SMALLER HONEST ARM. jws_sign signs from a HostKeyFile through
-// openssl reading a file; a JwsSigningKeyRef arm for an in-memory Secret would be a new signer
-// realization (openssl would still need the bytes through a pipe or a file). So the Secret Manager
-// payload is written 0600 (Filesystem.WriteOwnerOnly, create-new) under the caller-named runner
-// temp path and deleted on EVERY arm after signing, refusals included; a delete that fails refuses
-// the mint rather than leaving a key behind. The JWT and the token are Secrets that live only inside
-// this call; only the scoped installation token is returned, to be presented to one fast-forward.
 // THE CONTROLLER APP'S KEY, STAGED FOR A RUN THAT HOLDS NO HOST KEY. A fleet-converge run federates to
-// GCP (WIF_ACCESS_TOKEN) and reads the gunbai-ci App key from Secret Manager, as the heal publisher
-// does for gunbai-bot. The key is written owner-only, signs the installation-token mint AND the
-// control-plane observation (both need the file), and is removed by the caller on every arm;
+// GCP (WIF_ACCESS_TOKEN) and reads the gunbai-ci App key from Secret Manager. The key is written
+// owner-only, signs the installation-token mint AND the control-plane observation (both need the file), and is removed by the caller on every arm;
 // remove_staged_controller_key reports a key that stayed, which the caller must not swallow.
 type ControllerKeyStaging
   = ControllerKeyStaged { key: JwsSigningKeyRef }
@@ -645,46 +630,14 @@ type PublisherJwtStaged
   = PublisherJwtReady { jwt: Secret }
   | PublisherJwtNotReady { cause: String }
 
-fn publisher_key_unreadable(refusal: RestRefusal) -> PublisherTokenMint {
-  PublisherTokenNotMinted { cause: concat("HealPublisherAppKeyUnreadable: ", publisher_refusal_text(refusal: refusal)) }
-}
-
 fn publisher_installation_token_refused(refusal: RestRefusal) -> PublisherTokenMint {
   PublisherTokenNotMinted { cause: concat("HealPublisherInstallationTokenRefused: ", publisher_refusal_text(refusal: refusal)) }
 }
 
-// The removal outcome is decided BEFORE the signing outcome is read, so a key that could not be
-// removed refuses the mint on every arm, a signed JWT included.
-fn publisher_jwt_after_removal(signed: JitMintAppJwt, removed: Bool, removal_error: String) -> PublisherJwtStaged {
-  if !removed {
-    PublisherJwtNotReady { cause: concat("HealPublisherAppKeyNotRemoved: ", removal_error) }
-  } else {
-    match signed {
-      AppJwtUnsigned { detail: d } => PublisherJwtNotReady { cause: concat("HealPublisherAppJwtUnsigned: ", d) }
-      AppJwtSigned { jwt: jwt } => PublisherJwtReady { jwt: secret_of_text(jwt as String) }
-    }
-  }
-}
-
-fn stage_sign_and_remove_publisher_key(key: Secret, key_path: NonEmptyStr) -> PublisherJwtStaged {
-  let written = Filesystem.WriteOwnerOnly(path: key_path, content: key as String)
-  if !written.success {
-    PublisherJwtNotReady { cause: concat("HealPublisherAppKeyUnstaged: ", written.error) }
-  } else {
-    let signed = sign_publisher_app_jwt(key_path: key_path)
-    let removed = Filesystem.Delete(path: key_path)
-    publisher_jwt_after_removal(signed: signed, removed: removed.success, removal_error: removed.error)
-  }
-}
-
-// THE JWT SIGNING SOURCE IS A PARAMETER, not a second mint. Heal stages a Secret Manager payload
-// onto a runner temp path and deletes it; the publication helper signs the already-placed host
-// file (extdeps.auth.jws HostKeyFile) and must not copy or remove it. One CreateScoped follows.
+// THE JWT SIGNING SOURCE. The publication helper signs the already-placed host file
+// (extdeps.auth.jws HostKeyFile) and must not copy or remove it. One CreateScoped follows.
 type PublisherJwtSigningSource
-  = StagedPublisherKey { key: Secret, staging_path: NonEmptyStr }
-  | HostCustodiedPublisherKey { key: JwsSigningKeyRef }
-
-data heal_publisher_installation_token_permissions: GitHubInstallationTokenPermissions = github_installation_token_permissions(perms: [contents_write])
+  = HostCustodiedPublisherKey { key: JwsSigningKeyRef }
 
 data publication_helper_installation_token_permissions: GitHubInstallationTokenPermissions = github_installation_token_permissions(perms: [contents_write, pull_requests_write])
 
@@ -703,8 +656,6 @@ fn publisher_jwt_from_host_key(key: JwsSigningKeyRef) -> PublisherJwtStaged {
 
 fn publisher_app_jwt_from_source(source: PublisherJwtSigningSource) -> PublisherJwtStaged {
   match source {
-    StagedPublisherKey { key: key, staging_path: staging_path } =>
-      stage_sign_and_remove_publisher_key(key: key, key_path: staging_path)
     HostCustodiedPublisherKey { key: key } => publisher_jwt_from_host_key(key: key)
   }
 }
@@ -725,14 +676,6 @@ fn mint_publisher_installation_token_from_source(source: PublisherJwtSigningSour
   }
 }
 
-fn mint_publisher_installation_token_with_key(key: Secret, key_path: NonEmptyStr, repository_name: String) -> PublisherTokenMint uses net: Network {
-  mint_publisher_installation_token_from_source(
-    source: StagedPublisherKey { key: key, staging_path: key_path },
-    repository_name: repository_name,
-    permissions: heal_publisher_installation_token_permissions,
-  )
-}
-
 fn mint_publication_helper_installation_token() -> PublisherTokenMint uses net: Network {
   mint_publisher_installation_token_from_source(
     source: HostCustodiedPublisherKey { key: gunbai_bot_host_signing_key },
@@ -741,29 +684,3 @@ fn mint_publication_helper_installation_token() -> PublisherTokenMint uses net: 
   )
 }
 
-// `cloud_access_token` is the credential heal_publisher_cloud_credential minted moments ago, NOT a step
-// environment token: the parameter used to be named wif_access_token because the workflow's federation
-// step handed one down, and that name became false the moment the exchange moved into the seed. The token
-// authorizes exactly one read, the App private key, and is dropped as soon as the JWT is signed.
-fn mint_publisher_installation_token(cloud_access_token: Secret, key_path: NonEmptyStr, repository_name: String) -> PublisherTokenMint uses net: Network {
-  match gcp.SecretManager.AccessVersion(
-    access_token: cloud_access_token,
-    project_id: gunbai_bot_app_pem_secret.project,
-    secret: gunbai_bot_app_pem_secret.secret,
-    version: gunbai_bot_app_pem_secret.version,
-  ) {
-    RestRefused { refusal } => publisher_key_unreadable(refusal: refusal)
-    RestAnswered { answer } =>
-      match decode_sm_access_version_secret_wire(data_b64: answer.data_b64) {
-        SmAccessVersionSecretDecodeRefused { cause: _ } =>
-          PublisherTokenNotMinted { cause: "HealPublisherAppKeyUnreadable: the Secret Manager payload did not decode" }
-        // A key stored as bytes that are not text is not an undecodable payload and is not a key: the
-        // bytes are exactly what was stored. Naming it separately keeps the PEM path's answer intact --
-        // this secret holds an app key, which may be any bytes the API returns -- and mints nothing.
-        SmAccessVersionSecretNotText =>
-          PublisherTokenNotMinted { cause: "HealPublisherAppKeyUnreadable: the Secret Manager payload is bytes that are not UTF-8 text" }
-        SmAccessVersionSecretDecoded { credential: key } =>
-          mint_publisher_installation_token_with_key(key: key, key_path: key_path, repository_name: repository_name)
-      }
-  }
-}
