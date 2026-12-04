@@ -340,6 +340,154 @@ fn record_call_env_depth(env: &Env) {
     });
 }
 
+// ── THE CHECKER'S RECORDED CALL TARGET, AND THE TIER LEDGER THAT RETIRES THE NAME SEARCH ──────
+//
+// ONE CALL, ONE ANSWER. `ExprData::ExprCall::call_semantics` carries the target the checker
+// resolved FOR THIS OCCURRENCE — the node is the key, its `occurrence_identity` says so — and
+// the Rust emitter consumes that record. `eval_call` answered the same head a second time from
+// spellings (its own ladder: lexical binding, site-relative declaration, the fold intercept,
+// the generated `lookup_eval_builtin_inner` table by spelling, then the bare `fn_nodes` slot
+// whose winner is chosen by module walk order). Two authorities, one question: the same call
+// could bind to two declarations, and which one depended on load order
+// (gunbc.recurring_failure_mode.an_unimported_bare_name_binds_differently_per_realization).
+//
+// THIS BLOCK IS THE READ, AND THE CENSUS THAT JUSTIFIES DELETING THE LADDER.
+// `recorded_call_semantics` is the read. The ledger underneath answers, per call site, WHICH
+// TIER answered it — recorded BEFORE any tier is deleted, so a tier's removal is justified by
+// an observed-empty population and not by an argument. Same default-off discipline as the
+// call-env-depth witness above: compiled only under `interp_test_witness`, and at run time
+// inert until `GUNBC_CALL_TARGET_TRACE=<ledger path>` is set.
+fn recorded_call_semantics(node: &Rc<Node>) -> Option<Rc<crate::v1_std_core::CallSemantics>> {
+    match node.expr_data.as_ref() {
+        ExprData::ExprCall {
+            call_semantics: Some(semantics),
+            ..
+        } => Some(semantics.clone()),
+        _ => None,
+    }
+}
+
+#[cfg(any(test, feature = "interp_test_witness"))]
+fn call_tier_trace_path() -> Option<&'static str> {
+    static PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        std::env::var("GUNBC_CALL_TARGET_TRACE")
+            .ok()
+            .filter(|path| !path.is_empty())
+    })
+    .as_deref()
+}
+
+#[cfg(any(test, feature = "interp_test_witness"))]
+thread_local! {
+    /// THE LEDGER, and the set of lines already written. One line per distinct
+    /// (site, head, recorded target, tier) rather than one per call: a fold that evaluates
+    /// `map` ten thousand times is one fact about a call site, and an unbounded ledger is a
+    /// measurement that changes what it measures.
+    static CALL_TIER_LEDGER: std::cell::RefCell<
+        Option<(std::fs::File, std::collections::HashSet<String>)>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+/// WHAT THE CHECKER SAID ABOUT THIS SITE, in the ledger's words. `not_recorded` and
+/// `undetermined` are named apart on purpose: the first is a call the elaboration never
+/// reached, the second a call it reached and could not settle. They retire differently.
+#[cfg(any(test, feature = "interp_test_witness"))]
+fn recorded_target_label(node: &Rc<Node>) -> String {
+    use crate::v1_std_core::{CallSemantics, CallTargetIdentity};
+    match recorded_call_semantics(node).as_deref() {
+        None => "not_recorded".to_string(),
+        Some(CallSemantics::FunctionValueCallSemantics) => "function_value".to_string(),
+        Some(semantics) => {
+            match crate::v1_std_core::call_semantics_target(Some(semantics.clone())).as_ref() {
+                CallTargetIdentity::SourceDeclarationCall {
+                    owner_module_path,
+                    decl_name,
+                } => format!("source_declaration({owner_module_path}.{decl_name})"),
+                CallTargetIdentity::RuntimePrimitiveCall {
+                    primitive_name,
+                    projected_from,
+                } => match projected_from {
+                    Some(from) => format!(
+                        "runtime_primitive({primitive_name} projected_from {}.{} )",
+                        from.owner_module_path, from.decl_name
+                    ),
+                    None => format!("runtime_primitive({primitive_name})"),
+                },
+                CallTargetIdentity::LocallyBoundCall { name } => {
+                    format!("locally_bound({name})")
+                }
+                CallTargetIdentity::CallableTargetUndetermined => "undetermined".to_string(),
+            }
+        }
+    }
+}
+
+#[cfg(any(test, feature = "interp_test_witness"))]
+fn record_call_tier(ctx: &InterpContext, node: &Rc<Node>, head: &str, tier: &str) {
+    use std::io::Write;
+    let Some(path) = call_tier_trace_path() else {
+        return;
+    };
+    let site = crate::v1_std_core::render_span_location(node.span.clone(), ctx.si());
+    let recorded = recorded_target_label(node);
+    CALL_TIER_LEDGER.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            *slot = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+                .ok()
+                .map(|file| (file, std::collections::HashSet::new()));
+        }
+        let Some((file, seen)) = slot.as_mut() else {
+            return;
+        };
+        let line = format!("{site}\thead={head}\trecorded={recorded}\ttier={tier}\n");
+        if seen.insert(line.clone()) {
+            let _ = file.write_all(line.as_bytes());
+        }
+    });
+}
+
+/// THE LADDER, ANSWERED AS A PREDICATE IN `eval_call_unshared`'s OWN ORDER, by the same
+/// functions the tiers call. It answers which tier WOULD serve this call, without serving it:
+/// a census that dispatches is a census that changes the thing it counts. The order is the
+/// whole content of the measurement — a site the builtin table could answer but that the
+/// site-relative tier answers first is NOT in the table's population, which is the difference
+/// between retiring an arm and breaking a claim.
+#[cfg(any(test, feature = "interp_test_witness"))]
+fn census_call_tier(
+    ctx: &InterpContext,
+    env: &Rc<Env>,
+    head: &str,
+    site_file: &str,
+    keyed_declaration: bool,
+) -> &'static str {
+    if keyed_declaration {
+        return "demand_share_keyed_declaration";
+    }
+    match env.lookup(ctx.sym(head)) {
+        Some(Value::Closure { .. }) => return "lexical_binding_closure",
+        Some(Value::Fn { .. }) => return "lexical_binding_fn_value",
+        _ => {}
+    }
+    if ctx.indexes.site_resolved_fn(site_file, head).is_some() {
+        return "site_resolved_declaration";
+    }
+    if crate::v1_interpreter_dispatch_generated::lookup_eval_call_native_intercept(head).is_some() {
+        return "native_intercept_by_spelling";
+    }
+    if crate::v1_interpreter_dispatch_generated::lookup_eval_builtin_inner(head).is_some() {
+        return "builtin_table_by_spelling";
+    }
+    if ctx.indexes.fn_nodes.get(head).is_some() {
+        return "bare_slot_by_spelling";
+    }
+    "refuse_unbound"
+}
+
 fn with_active_ctx<R>(ctx: &InterpContext, f: impl FnOnce() -> R) -> R {
     ACTIVE_CTX.with(|cell| {
         let prev = cell.replace(Some(ctx as *const InterpContext));
@@ -12876,6 +13024,22 @@ fn eval_call_unshared(
             fresh
         }
     };
+
+    // THE CENSUS, TAKEN BEFORE ANY TIER IS DELETED: which rung of this function's own name
+    // search would answer this call, set beside what the checker recorded for the occurrence.
+    // Taken BEFORE the arguments are evaluated, so a call that refuses mid-argument still says
+    // what its head would have been served by.
+    #[cfg(any(test, feature = "interp_test_witness"))]
+    if call_tier_trace_path().is_some() {
+        let tier = census_call_tier(
+            ctx,
+            env,
+            &func_name,
+            node.span.file.as_str(),
+            keyed_declaration.is_some(),
+        );
+        record_call_tier(ctx, node, &func_name, tier);
+    }
 
     let arg_nodes = &node.children;
 
