@@ -357,7 +357,10 @@ fn record_call_env_depth(env: &Env) {
 // by node identity). It is what justified the deletion in this change — a tier's removal rests on an
 // observed population, each site of which the record already covered, and not on an argument about
 // what would happen — and it is what keeps the remaining ladder honest: a spelling tier that
-// survives with a non-zero count is a second answerer that has not been retired. Same default-off
+// survives with a non-zero count is a second answerer that has not been retired. (The tiers named
+// above are gone from the CALL ladder only: a bare name used as a VALUE still resolves by spelling in
+// `eval_var`, through `InterpContext::lookup_fn_from` — `site_resolved_fn` then the bare slot — which
+// `census_value_reference` counts on this same ledger and the value-reference follow-up node cuts.) Same default-off
 // discipline as the call-env-depth witness above: compiled only under `interp_test_witness`, and at
 // run time inert until `GUNBC_CALL_TARGET_TRACE=<ledger path>` is set.
 fn recorded_call_semantics(node: &Rc<Node>) -> Option<Rc<crate::v1_std_core::CallSemantics>> {
@@ -601,6 +604,53 @@ fn census_answer_identity(ctx: &InterpContext, node: &Rc<Node>) -> String {
         Some(owner) => format!("{owner}.{}", node.name),
         None => format!("<no-module:{}.{}>", node.span.file, node.name),
     }
+}
+
+/// THE NAME SEARCH THIS NODE DID NOT CUT, COUNTED.
+///
+/// `eval_call` no longer reaches the site-relative reading or the bare-name `fn_nodes` slot — that is
+/// this node's deletion — but `eval_var` still asks `InterpContext::lookup_fn_from` for every bare
+/// name that is not a bound variable: a function taken as a VALUE, and a `data` item. Its two rungs
+/// are the two tiers the call ladder lost, so they are alive, answering by spelling, on a path this
+/// PR does not touch. Counted here rather than left to a reading of the code: the same ledger, the
+/// same `GUNBC_CALL_TARGET_TRACE` switch, tiers `value_ref_qualified_key` (a dotted reference reads
+/// the qualified key directly), `value_ref_site_resolved` (the site file's own module, then what its
+/// import line names), `value_ref_bare_slot` (the slot load order fills) and `value_ref_unbound`.
+///
+/// `recorded=` prints `not_recorded` for every one of these and `same=` prints `n/a`, and that is a
+/// fact about the record rather than a gap in the census: `CallTargetIdentity`
+/// (`v1_std_core::CallTargetIdentity`) records CALL targets, and a reference used as a value carries
+/// no `CallSemantics` at all. Nothing in the record can agree or disagree with a value reference, so
+/// the surviving population is reported as a count of sites per rung and the comparison is the
+/// follow-up node's subject, not this one's.
+#[cfg(any(test, feature = "interp_test_witness"))]
+fn census_value_reference(
+    ctx: &InterpContext,
+    node: &Rc<Node>,
+    name: &str,
+    answered: Option<&Rc<Node>>,
+) {
+    if call_tier_trace_path().is_none() {
+        return;
+    }
+    let site_file = node.span.file.as_str();
+    let tier = if name.contains('.') {
+        "value_ref_qualified_key"
+    } else if ctx.indexes.site_resolved_fn(site_file, name).is_some() {
+        "value_ref_site_resolved"
+    } else if ctx.indexes.fn_nodes.get(name).is_some() {
+        "value_ref_bare_slot"
+    } else {
+        "value_ref_unbound"
+    };
+    if !call_tier_is_new(node, tier) {
+        return;
+    }
+    let answer = match answered {
+        Some(declaration) => census_answer_identity(ctx, declaration),
+        None => String::new(),
+    };
+    record_call_tier(ctx, node, name, tier, &answer, "n/a");
 }
 
 /// THE LADDER, ANSWERED AS A PREDICATE IN `eval_call_unshared`'s OWN ORDER, by the same functions
@@ -10316,7 +10366,15 @@ fn eval_var(
     // in hash-seed order, so a `data` reference could be classified by a same-spelled `fn` in
     // another module and evaluate as `Value::Fn` on some runs and not others.
     let name = ctx.resolve(sym);
-    if let Some(fn_node) = ctx.lookup_fn_from(&name, node.span.file.as_str()) {
+    let value_reference = ctx.lookup_fn_from(&name, node.span.file.as_str());
+    // Counted, not changed: the two rungs below the record still answer a value reference. See
+    // `census_value_reference` for what the ledger says about them and why `same=` is `n/a` there.
+    #[cfg(any(test, feature = "interp_test_witness"))]
+    let value_reference = {
+        census_value_reference(ctx, node, &name, value_reference);
+        value_reference
+    };
+    if let Some(fn_node) = value_reference {
         match item_kind(fn_node.clone()) {
             ItemKind::DataItem => {
                 if let Some(ref body) = fn_node.body {
@@ -13553,12 +13611,24 @@ fn eval_call_unshared(
     //     `RuntimePrimitiveCall` with NO declaration in the record, where this tier supplied a
     //     callable the record had not named. That is the deficit this node exists to remove, so it is
     //     closed where the record is made: `resolved_declaration_call_target`
-    //     (`v1_compiler_infer_lookup.rs`) now records the seam declaration as the projection's
+    //     (`src/v1/04_lookup.dag`, whose emitted mirror is `v1_compiler_infer_lookup.rs`) now records
+    //     the seam declaration as the projection's
     //     `projected_from` for every seam, the same rule `std.algebra.length` has always carried. With
     //     the record complete the arm below serves those sites, and the tier goes.
     //
     // A call the record does not answer, and no lexical binder answers, REFUSES as unbound. It never
     // falls through to a spelling.
+    //
+    // WHAT SURVIVES BELOW THIS POINT IS STATED, NOT IMPLIED AWAY. These two tiers are gone from the
+    // call ladder only: `eval_var` still asks `InterpContext::lookup_fn_from` for every bare name that
+    // is not a bound variable — a function taken as a VALUE, and a `data` item — and that method is
+    // `PreparedScopeIndexes::site_resolved_fn` plus the bare-name `fn_nodes` slot. So the site-relative
+    // reading and the slot are alive and spelling-keyed on the value-reference path, where no
+    // `CallTargetIdentity` exists to bind a call's target (a reference carries no `CallSemantics`), and
+    // this PR neither cuts them nor claims they are cut. `census_value_reference` counts them on the
+    // same ledger — `tier=value_ref_site_resolved`, `value_ref_bare_slot`, `value_ref_qualified_key`,
+    // `value_ref_unbound`, `same=n/a` because the record names nothing to compare with — and the cut
+    // there is the value-reference follow-up node.
     //
     // WHAT A RECORDED PRIMITIVE THIS HOST CANNOT REALIZE RUNS INSTEAD: the declaration the record
     // names, when that declaration MODELS the operation — `length`, `empty_map`, ..., 900 sites in the
