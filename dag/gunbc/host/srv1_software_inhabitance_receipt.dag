@@ -243,3 +243,23 @@ data srv1_software_inhabitance_receipt: Srv1SoftwareInhabitanceReading = Srv1Sof
   timeout_path: "/usr/bin/timeout" as FilePath,
   systemd_run_path: "/usr/bin/systemd-run" as FilePath,
 }
+
+// THE CARGO THE LAB BUILDS WITH, OBSERVED (gunbc.roadmap.roadmap_dashboard_instance srv1_linux_toolchain
+// reads its path from here). A separate reading because it was observed separately: as briansrls over a
+// non-interactive login on 2026-12-03, where `command -v cargo` resolves nothing (the rustup bin directory is
+// not on that PATH), so the path is read directly and the binary at it answers --version. /opt/cargo/bin/cargo
+// does not exist on srv1 at the same reading. Next-rung trigger: the same executing probe route the receipt
+// above names, writing this row from live argv.
+type Srv1ToolPathReading {
+  observer_login: NonEmptyStr
+  observed_at: NonEmptyStr
+  path: FilePath
+  version_stdout: NonEmptyStr
+}
+
+data srv1_cargo_path_reading: Srv1ToolPathReading = Srv1ToolPathReading {
+  observer_login: "briansrls",
+  observed_at: "2026-12-03T06:53:47Z",
+  path: "/home/briansrls/.cargo/bin/cargo" as FilePath,
+  version_stdout: "cargo 1.93.0 (083ac5135 2025-12-15)",
+}

@@ -31,10 +31,7 @@ import gunbc.actions_run_binding {
   json_required_string_member,
   JsonStringMemberFound,
   JsonStringMemberRefused,
-  actions_variable_trimmed,
 }
-import gunbc.fleet.fleet_converge_plan_revision { fleet_converge_plan_pointer_env_name }
-import gunbc.fleet.fleet_plan_artifact_location { fleet_converge_plan_artifact_dir }
 import gunbc.fleet.fleet_converge_receipt {
   receipt_int_member,
   ReceiptIntFound,
@@ -493,127 +490,21 @@ fn live_deploy_pre_swap_admission(
   }
 }
 
-fn live_deploy_pre_swap_for_deployment(deployment: DesiredDeployment) -> PreSwapAdmission {
+// THE SWAP CONSUMES THE PLAN'S SERVE-ENTRY VERDICT BY IDENTITY, ALWAYS. There is one arm: the verdict
+// document under `verdict_dir`, read for this row's own address and admitted only when its source
+// revision, entry, argv digest and release-binary digest equal the candidate's. A missing document
+// refuses; nothing here compiles the serve entry. The cold serve-entry compile arm and the plan-pointer
+// predicate that chose it are deleted (gunbc.design_argument::single_authority, replacement migration):
+// the only route that took the cold arm was the operator-local deploy, which is deleted with it, and its
+// successor (gunbc.live_deploy.apply live_deploy_local_plan) records the same verdict document the CI
+// plan job records, into the directory it then hands the apply. The verdict directory is a parameter
+// because the two routes keep their plan artifacts in different places; the document and its identity
+// are one.
+fn live_deploy_pre_swap_for_deployment(deployment: DesiredDeployment, verdict_dir: String) -> PreSwapAdmission {
   pre_swap_from_checkout(
     standing: observe_checkout_for_admission(admitted: deployment.admitted_branch),
     admitted: deployment.admitted_branch,
-    compile: swap_serve_entry_compile_for(deployment: deployment),
-  )
-}
-
-// WHICH CHILD THE WET STEP RUNS FOR THE SERVE-ENTRY COMPILE, decided ONCE and as data.
-//
-// THE RULE, stated as the one fact it rests on: an operator-local deploy has NO plan job, so nothing
-// has ever compiled the served entry for it -- that route keeps the pre-gap mechanism, the cold
-// serve-entry compile, UNCHANGED, slowness and all. ANY transaction that carries an admitted plan
-// run pointer DID have a plan job, and that plan job recorded a serve-entry verdict for EVERY roster
-// row it can wet-deploy (gunbc.live_deploy.plan_serve_entry_verdict record_plan_serve_entry_compile_verdict),
-// so the swap consumes the plan's answer by identity instead of paying the ~22-minute cold resolve
-// again -- prod-role holder or lab row makes no difference.
-//
-// WHY THE POINTER AND NOT THE ROLE (the defect this retires): the exemption this file used to justify
-// with the operator-local fact was IMPLEMENTED as prod-role identity, so a lab row inside a CI
-// transaction -- which does have a plan job -- was exempted and took the cold compile arm, which is
-// how deploy2 run 45749803682 met the 60-minute bound. The pointer is the operator-local fact,
-// directly: it is a required deploy-mode dispatch input, admitted before the wet step by
-// admit_plan_run_pointer (gunbc.fleet.fleet_converge_plan_revision admit_plan_run_pointer), so its
-// presence IS "this transaction has an admitted plan".
-//
-// NO NEW ENV MARKER: the pointer text is read through the ONE constant the pointer admission itself
-// reads (gunbc.fleet.fleet_converge_plan_revision fleet_converge_plan_pointer_env_name), by the same
-// actions_variable_trimmed pattern its readers use (:137 resolve_plan_revision_admission, :379
-// admit_run_pointer_step). Nothing here invents a name, and nothing here infers CI-ness from a
-// variable that merely rides a CI event.
-type SwapServeEntryCompileArm
-  = SwapServeEntryCompileFromPlanVerdict { row: DesiredDeployment }
-  | SwapServeEntryCompileByColdResolve { row: DesiredDeployment }
-
-// The pointer's presence, as a fold over the supplied text so BOTH legs are witnessed; the wrapper
-// below is the only place this module touches the environment for it.
-fn admitted_plan_pointer_present_under(pointer: String) -> Bool {
-  trim(s: pointer) != ""
-}
-
-fn admitted_plan_pointer_present() -> Bool {
-  admitted_plan_pointer_present_under(
-    pointer: actions_variable_trimmed(name: fleet_converge_plan_pointer_env_name as NonEmptyStr),
-  )
-}
-
-// THE ONE DECISION, over supplied data: pointer present = the plan answered for this row; absent =
-// operator-local, cold compile. Each arm CARRIES the row whose child it will run, so the arm is what
-// a witness reads to prove which route a given deployment takes -- never a hand-written string.
-fn swap_serve_entry_compile_arm_under(pointer: String, deployment: DesiredDeployment) -> SwapServeEntryCompileArm {
-  if admitted_plan_pointer_present_under(pointer: pointer) {
-    SwapServeEntryCompileFromPlanVerdict { row: deployment }
-  } else {
-    SwapServeEntryCompileByColdResolve { row: deployment }
-  }
-}
-
-fn swap_serve_entry_compile_arm(deployment: DesiredDeployment) -> SwapServeEntryCompileArm {
-  swap_serve_entry_compile_arm_under(
-    pointer: actions_variable_trimmed(name: fleet_converge_plan_pointer_env_name as NonEmptyStr),
-    deployment: deployment,
-  )
-}
-
-// THE SCOPE PREDICATE, kept under its name and its caller: true exactly when the swap must consume
-// the plan's verdict for this row -- i.e. when the arm chosen for it is the verdict arm. Role
-// equality is gone, and with it the four fail-closed refusal arms of the old role lookup: the
-// pointer is either admitted or it is not, and both readings are witnessed rather than defaulted.
-fn deployment_requires_plan_serve_entry_verdict(deployment: DesiredDeployment) -> Bool {
-  match swap_serve_entry_compile_arm(deployment: deployment) {
-    SwapServeEntryCompileFromPlanVerdict { row: _ } => true
-    SwapServeEntryCompileByColdResolve { row: _ } => false
-  }
-}
-
-fn swap_serve_entry_compile_for(deployment: DesiredDeployment) -> ServeEntryCompileVerdict {
-  match swap_serve_entry_compile_arm(deployment: deployment) {
-    SwapServeEntryCompileFromPlanVerdict { row } => observe_plan_serve_entry_verdict(deployment: row)
-    SwapServeEntryCompileByColdResolve { row } => {
-      let spec = selected_deployment_spec(row: row)
-      let root = git.Inspect.Toplevel()
-      let root_path = root.path as String
-      let bin = witness_bin_release_path(root: root_path, bin_name: "gunbc")
-      observe_serve_entry_compile_clean(
-        repo_root: root_path,
-        bin_path: bin,
-        roots: deployment_serve_source_roots,
-        entry: spec.service.serve_entry as String,
-      )
-    }
-  }
-}
-
-// WHICH CHILD ACTUALLY RAN, as data, so the inhabitance witness can prove the arm and the child
-// agree instead of asserting a label. The verdict arm's child is the verdict DOCUMENT READ at this
-// path for this row's own address; the cold arm's child is the served-command SPAWN of this row's
-// own entry. Both carry the row's address, so a leg that mixed the arms up would name the wrong
-// child for the row it claims -- which is exactly the confusion the retired role predicate allowed.
-// Built from the arm's row and the SAME path/entry constants the arms call, never from a string a
-// leg could agree with either arm.
-type ServeEntryCompileChild
-  = CompileChildVerdictDocumentRead { path: String, subject_host: String, instance_id: String }
-  | CompileChildServeCommandSpawn { entry: String, subject_host: String, instance_id: String }
-
-fn swap_serve_entry_compile_child_under(pointer: String, deployment: DesiredDeployment) -> ServeEntryCompileChild {
-  let spec = selected_deployment_spec(row: deployment)
-  let subject_host = deployment.target.host.identity as String
-  let instance_id = instance_id_text(id: deployment.instance.instance_id)
-  match swap_serve_entry_compile_arm_under(pointer: pointer, deployment: deployment) {
-    SwapServeEntryCompileFromPlanVerdict { row: _ } =>
-      CompileChildVerdictDocumentRead { path: serve_entry_verdict_path(), subject_host: subject_host, instance_id: instance_id }
-    SwapServeEntryCompileByColdResolve { row: _ } =>
-      CompileChildServeCommandSpawn { entry: spec.service.serve_entry as String, subject_host: subject_host, instance_id: instance_id }
-  }
-}
-
-fn swap_serve_entry_compile_child_for(deployment: DesiredDeployment) -> ServeEntryCompileChild {
-  swap_serve_entry_compile_child_under(
-    pointer: actions_variable_trimmed(name: fleet_converge_plan_pointer_env_name as NonEmptyStr),
-    deployment: deployment,
+    compile: observe_plan_serve_entry_verdict(deployment: deployment, verdict_dir: verdict_dir),
   )
 }
 
@@ -646,8 +537,8 @@ fn swap_serve_entry_compile_child_for(deployment: DesiredDeployment) -> ServeEnt
 // with the typed schema mismatch below -- the expected behaviour across the cutover.
 data serve_entry_verdict_schema: String = "live-deploy-serve-entry-verdict/v2"
 
-fn serve_entry_verdict_path() -> String {
-  join([fleet_converge_plan_artifact_dir, "/serve_entry_verdict.json"], "")
+fn serve_entry_verdict_path(verdict_dir: String) -> String {
+  join([verdict_dir, "/serve_entry_verdict.json"], "")
 }
 
 type ServeEntryVerdictConsumption
@@ -1081,7 +972,7 @@ fn serve_entry_verdict_as_compile_verdict(consumption: ServeEntryVerdictConsumpt
     Consumed { compile } => compile
     ConsumedAbsent { detail } =>
       ServeEntryCompileUnobserved {
-        detail: join(["the plan run published no serve-entry verdict (", detail, "); refusing without a cold resolve -- re-run the plan"], ""),
+        detail: join(["the plan run published no serve-entry verdict (", detail, "); refusing: the swap never compiles the serve entry itself -- re-run the plan"], ""),
       }
     ConsumedSchemaMismatch { expected, seen } =>
       ServeEntryCompileUnobserved {
@@ -1106,9 +997,9 @@ fn serve_entry_verdict_as_compile_verdict(consumption: ServeEntryVerdictConsumpt
 // release binary the swap itself would promote, and admits only when THIS deployment's row is in
 // the document, the roster knows every row in it, and the four identity keys match that row.
 // No branch of this function compiles anything: that is the whole point.
-fn observe_plan_serve_entry_verdict(deployment: DesiredDeployment) -> ServeEntryCompileVerdict {
+fn observe_plan_serve_entry_verdict(deployment: DesiredDeployment, verdict_dir: String) -> ServeEntryCompileVerdict {
   let spec = selected_deployment_spec(row: deployment)
-  let path = serve_entry_verdict_path()
+  let path = serve_entry_verdict_path(verdict_dir: verdict_dir)
   let read = Filesystem.Read(path: path)
   if !read.success {
     serve_entry_verdict_as_compile_verdict(
@@ -1158,7 +1049,7 @@ type ServeEntryVerdictDirAdmission
 // THE VERDICT'S DESTINATION IS ADMITTED BEFORE THE WITNESS RUNS. The served-command witness costs
 // minutes; a destination that cannot take the verdict used to be discovered only at the final write,
 // after the witness had completed (pull/16891#issuecomment-7103879443). The probe outcome is read
-// from the same directory the verdict is written to (fleet_converge_plan_artifact_dir), so no second
+// from the same directory the verdict is written to (the caller's verdict_dir), so no second
 // location is decided here.
 fn serve_entry_verdict_dir_admission(dir: String, probe_success: Bool, probe_error: String) -> ServeEntryVerdictDirAdmission {
   if probe_success {
@@ -1172,10 +1063,10 @@ fn serve_entry_verdict_dir_refusal_text(dir: String, reason: String) -> String {
   join(["live_deploy: record_plan_serve_entry_compile_verdict — the verdict directory ", dir, " is not writable (", reason, "); refused before the served-command witness ran, so no verdict can be lost at the final write"], "")
 }
 
-fn probe_serve_entry_verdict_dir() -> ServeEntryVerdictDirAdmission {
-  let probe_path = join([fleet_converge_plan_artifact_dir, "/.serve_entry_verdict.probe"], "")
+fn probe_serve_entry_verdict_dir(verdict_dir: String) -> ServeEntryVerdictDirAdmission {
+  let probe_path = join([verdict_dir, "/.serve_entry_verdict.probe"], "")
   let probe = Filesystem.Write(path: probe_path, content: "")
-  let admission = serve_entry_verdict_dir_admission(dir: fleet_converge_plan_artifact_dir, probe_success: probe.success, probe_error: probe.error)
+  let admission = serve_entry_verdict_dir_admission(dir: verdict_dir, probe_success: probe.success, probe_error: probe.error)
   if probe.success {
     let _ = Filesystem.Delete(path: probe_path)
     admission

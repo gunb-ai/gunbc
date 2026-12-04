@@ -1,6 +1,7 @@
 module gunbc.live_deploy.apply
 
 import gunbc.fleet.fleet_converge_plan_revision { observe_actions_run_binding_at_checkout }
+import gunbc.fleet.fleet_plan_artifact_location { fleet_converge_plan_artifact_dir }
 import gunbc.workspace_artifact_policy { workspace_demo_image_identity }
 import gunbc.runner.workspace_guest_image { workspace_installed_image, WorkspaceImageVerified, WorkspaceImageRefused }
 
@@ -48,13 +49,12 @@ import gunbc.live_deploy.desired {
   DesiredRosterDuplicateInstanceId,
 }
 import gunbc.roadmap.roadmap_dashboard_instance { prod_role_realization_refusal_detail }
-import gunbc.deployment_risk { prod_role_selection, ProdRoleHeldBy, NoProdRole }
 import gunbc.live_deploy.role_singleton_convergence {
   assess_and_admit, role_singleton_refusal_detail, admitted_spec, admitted_decision,
   RoleSingletonAdmission, RoleSingletonAdmitted, RoleSingletonNotAdmitted,
   RoleSingletonNoop, RoleSingletonInPlace, RoleSingletonInstall, RoleSingletonRefused, RoleSingletonConvergence,
 }
-import gunbc.live_deploy.apply_warrant { warrant_live_deploy_apply }
+import gunbc.live_deploy.apply_warrant { warrant_live_deploy_apply, RouteApproval, RouteHoldsApproval, RouteHoldsNoApproval }
 import std.types { String, CommitSha, NonEmptyStr }
 import gunbc.live_deploy.candidate {
   CandidateRelease,
@@ -72,7 +72,6 @@ import gunbc.live_deploy.pre_swap_admission {
 import gunbc.ci.ci_deploy_access {
   ci_deploy_srv1_access,
   ci_deploy_srv1_operator_access,
-  ci_deploy_srv1_operator_local_access,
   DeployAccess,
   DeployAccessActor,
   deploy_access_preflight_pass_message,
@@ -181,10 +180,8 @@ import extdeps.tools.mkdir { mkdir_parents_command }
 import gunbc.command_runner { run_shell_commands }
 import gunbc.clock_read { clock_now_probed_at_or_unknown }
 import extdeps.languages.json.emit { serialize_json }
-import extdeps.github.actions_environment { github_output_variable_name }
 import gunbc.actions_run_binding {
   ActionsRunBinding, ActionsRunBound, ActionsRunUnbound,
-  ActionsVariablePresent, ActionsVariableAbsent, actions_variable_read, actions_variable_trimmed,
   admit_optional_expected_revision, RunRevisionAdmitted, RunRevisionRefused,
 }
 import gunbc.fleet.fleet_converge_receipt {
@@ -203,7 +200,6 @@ import gunbc.live_deploy.apply_receipt {
   LiveDeployRoleSingletonDisposition, RoleSingletonsNoop, RoleSingletonsInPlace, RoleSingletonsInstalled, RoleSingletonsRefusedBeforeApply,
   observe_candidate_root_tree_oid, CandidateTreeOidObserved, CandidateTreeOidUnobservable,
   live_deploy_apply_receipt_json, live_deploy_apply_receipt_dir_for, live_deploy_apply_receipt_artifact_path_for,
-  live_deploy_apply_receipt_artifact_name_for,
   LiveDeployTransactionRefusalReceipt, live_deploy_transaction_refusal_schema,
   live_deploy_transaction_refusal_json, live_deploy_transaction_refusal_path_for,
 }
@@ -367,18 +363,20 @@ fn live_deploy_apply_mutation_via_transport(
   admission: RoleSingletonAdmission,
   candidate: CandidateRelease,
   transport: HostEffectTransport,
-  access: DeployAccess
+  access: DeployAccess,
+  approval: RouteApproval,
 ) -> Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence> admit_callers: [
   decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_admitted_via_transport"),
 ] {
-  live_deploy_apply_member_plan_via_transport(spec: admitted_spec(admission: admission), candidate: candidate, transport: transport, access: access)
+  live_deploy_apply_member_plan_via_transport(spec: admitted_spec(admission: admission), candidate: candidate, transport: transport, access: access, approval: approval)
 }
 
 fn live_deploy_apply_member_plan_via_transport(
   spec: DeploymentSpec,
   candidate: CandidateRelease,
   transport: HostEffectTransport,
-  access: DeployAccess
+  access: DeployAccess,
+  approval: RouteApproval,
 ) -> Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence> admit_callers: [
   decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_mutation_via_transport"),
 ] {
@@ -392,7 +390,7 @@ fn live_deploy_apply_member_plan_via_transport(
       live_deploy_subject_of_fold(
         r: live_deploy_fold(
           spec: spec,
-          effect: LiveDeployApply { warrant: warrant_live_deploy_apply(spec: spec, candidate: candidate, plan: plan) },
+          effect: LiveDeployApply { warrant: warrant_live_deploy_apply(spec: spec, candidate: candidate, plan: plan, approval: approval) },
           transport: transport,
           access: access,
           fixture_actor: Absent,
@@ -606,7 +604,8 @@ fn live_deploy_apply_via_transport(
   deployment: DesiredDeployment,
   candidate: CandidateRelease,
   transport: HostEffectTransport,
-  access: DeployAccess
+  access: DeployAccess,
+  approval: RouteApproval,
 ) -> Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence> admit_callers: [
   decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_with_access"),
   decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_receipted_decided"),
@@ -617,7 +616,7 @@ fn live_deploy_apply_via_transport(
         reason: role_singleton_refusal_detail(cause: cause),
         applied: live_deploy_applied_subject(spec: selected_deployment_spec(row: deployment), candidate: candidate),
       }
-    RoleSingletonAdmitted { admission } => live_deploy_apply_admitted_via_transport(admission: admission, candidate: candidate, transport: transport, access: access)
+    RoleSingletonAdmitted { admission } => live_deploy_apply_admitted_via_transport(admission: admission, candidate: candidate, transport: transport, access: access, approval: approval)
   }
 }
 
@@ -625,7 +624,8 @@ fn live_deploy_apply_admitted_via_transport(
   admission: RoleSingletonAdmission,
   candidate: CandidateRelease,
   transport: HostEffectTransport,
-  access: DeployAccess
+  access: DeployAccess,
+  approval: RouteApproval,
 ) -> Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence> admit_callers: [
   decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_via_transport"),
   decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_receipted_decided"),
@@ -636,6 +636,7 @@ fn live_deploy_apply_admitted_via_transport(
     candidate: candidate,
     transport: transport,
     access: access,
+    approval: approval,
   )
   let readiness = if reconciliation_converged(r: mutation) {
     live_deploy_poll_until_service_ready_for_deploy(
@@ -741,6 +742,7 @@ fn live_deploy_access_preflight() -> Reconciliation<HostEffectIntent, HostEffect
 fn live_deploy_apply_with_access(
   deployment: DesiredDeployment,
   access: DeployAccess,
+  approval: RouteApproval,
   candidate: CandidateRelease,
 ) -> Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence> {
   live_deploy_apply_via_transport(
@@ -748,6 +750,7 @@ fn live_deploy_apply_with_access(
     candidate: candidate,
     transport: access.transport,
     access: access,
+    approval: approval,
   )
 }
 
@@ -806,18 +809,20 @@ fn live_deploy_reconciliation_exit<A>(r: Reconciliation<A, HostEffectEvidence>) 
 fn live_deploy_wet_with_access_for_realization(
   deployment: DesiredDeployment,
   access: DeployAccess,
+  approval: RouteApproval,
   realization: RepositoryTransitionRealization,
 ) -> ProcessExit {
   match repository_transition_admission(realization: realization) {
     LegacyGitFileSyncNotAdmitted { reason: why } => exit_failure(reason: why)
-    RepositoryTransitionAdmitted => live_deploy_admitted_wet_with_access(deployment: deployment, access: access)
+    RepositoryTransitionAdmitted => live_deploy_admitted_wet_with_access(deployment: deployment, access: access, approval: approval)
   }
 }
 
-fn live_deploy_wet_with_access(deployment: DesiredDeployment, access: DeployAccess) -> ProcessExit {
+fn live_deploy_wet_with_access(deployment: DesiredDeployment, access: DeployAccess, approval: RouteApproval) -> ProcessExit {
   live_deploy_wet_with_access_for_realization(
     deployment: deployment,
     access: access,
+    approval: approval,
     realization: deployed_tree_repository_transition,
   )
 }
@@ -829,15 +834,15 @@ fn live_deploy_wet_with_access(deployment: DesiredDeployment, access: DeployAcce
 // ancestry, on the same grounds the repository-transition admission above states for itself: a
 // wall that also blocked teardown would strand an operator with a host they could neither
 // converge nor take down.
-fn live_deploy_admitted_wet_with_access(deployment: DesiredDeployment, access: DeployAccess) -> ProcessExit {
+fn live_deploy_admitted_wet_with_access(deployment: DesiredDeployment, access: DeployAccess, approval: RouteApproval) -> ProcessExit {
   match observe_candidate_release() {
     CandidateUnobservable { cause: why } =>
       exit_failure(reason: candidate_unobservable_detail(cause: why))
     CandidateObserved { candidate: candidate } =>
-      match live_deploy_pre_swap_for_deployment(deployment: deployment) {
+      match live_deploy_pre_swap_for_deployment(deployment: deployment, verdict_dir: fleet_converge_plan_artifact_dir) {
         PreSwapRefused { reason } => exit_failure(reason: reason)
         PreSwapAdmitted =>
-          live_deploy_candidate_wet_with_access(deployment: deployment, access: access, candidate: candidate)
+          live_deploy_candidate_wet_with_access(deployment: deployment, access: access, approval: approval, candidate: candidate)
       }
   }
 }
@@ -852,6 +857,7 @@ fn live_deploy_admitted_wet_with_access(deployment: DesiredDeployment, access: D
 fn live_deploy_candidate_wet_with_access(
   deployment: DesiredDeployment,
   access: DeployAccess,
+  approval: RouteApproval,
   candidate: CandidateRelease,
 ) -> ProcessExit {
   let preflight = live_deploy_access_preflight_for(access: access)
@@ -859,7 +865,7 @@ fn live_deploy_candidate_wet_with_access(
     live_deploy_reconciliation_exit(r: preflight)
   } else {
     live_deploy_reconciliation_exit(
-      r: live_deploy_apply_with_access(deployment: deployment, access: access, candidate: candidate)
+      r: live_deploy_apply_with_access(deployment: deployment, access: access, approval: approval, candidate: candidate)
     )
   }
 }
@@ -1069,10 +1075,6 @@ fn approval_broker_dark_install_readback_exit(spec: DeploymentSpec, candidate: C
 // principal." An unrouted operator-local twin IS that relaxation, sitting in the tree for the next
 // person under time pressure to reach for. Deleted rather than routed, because routing it would
 // contradict the reasoning that put the ghrunner route there in the first place.
-//
-// The roadmap's live_deploy_apply_prod_role_operator_local_wet is NOT this case and stays: it has a real
-// consumer in gunbc.fleet.fleet_converge_plan_cli, so it is a routed entry rather than a dormant
-// second door.
 // ── THE microVM SLOT CONTROLLER INSTALL (the microvm_controller_install mode) ─────────────────
 //
 // ONE ADDITIVE EFFECT (gunbc.host.host_effect LiveDeployMicrovmControllerInstall) that writes the
@@ -1379,250 +1381,28 @@ fn live_deploy_prod_role_apply_selection_under(selected: ProdRoleDeployment, acc
   }
 }
 
-fn live_deploy_apply_desired_wet(instance_id: String, access: DeployAccess) -> ProcessExit {
-  match live_deploy_desired_apply_selection(instance_id: instance_id, access: access) {
-    DesiredApplyRefused { reason } => exit_failure(reason: reason)
-    DesiredApplySelected { deployment } => live_deploy_wet_with_access(deployment: deployment, access: access)
-  }
-}
-
-// THE ENV VAR THAT CARRIES THE PACKED '<host>:<instance_id>' SUBJECT TO A CI INSTANCE-SCOPED DEPLOY. A
-// generated run step passes a dispatch input to an entry ONLY through the environment (gunbc_run_command
-// carries no --arg), so the run's host-shaped `subject_host` input -- packed '<host>:<instance_id>' for
-// this mode -- is written to this variable by the step's env and parsed back here. One name, written by
-// the generator and read by this entry (gunbc.design_argument::single_authority).
-data live_deploy_ci_instance_subject_env_name: String = "GUNBC_DEPLOY_INSTANCE_SUBJECT"
-
-// THE CI TRANSACTION'S INSTANCE-SCOPED DEPLOY ENTRY. The generated `desired-instance-deploy` job calls
-// THIS (not live_deploy_apply_desired_wet) because a run step reaches an entry only through the
-// environment, never an argument: it reads the run's packed subject from the env and converges that ONE
-// roster row through the one CI deploy path (ci_deploy_srv1_access), by delegating every decision to
-// live_deploy_desired_instance_deploy_decide. An unset variable is a named refusal, never a fallback to
-// another instance (gunbc.design_argument::fail_closed): this entry has NO default instance, so the run
-// deploys exactly the named one or refuses.
-fn live_deploy_apply_desired_wet_from_ci() -> ProcessExit {
-  match actions_variable_read(name: live_deploy_ci_instance_subject_env_name) {
-    ActionsVariablePresent { value: packed } =>
-      match live_deploy_desired_instance_deploy_decide(packed: packed, access: ci_deploy_srv1_access) {
-        InstanceScopedDeployRefused { reason } => exit_failure(reason: reason)
-        InstanceScopedDeployAdmitted { deployment: deployment } =>
-          live_deploy_wet_with_access(deployment: deployment, access: ci_deploy_srv1_access)
-      }
-    ActionsVariableAbsent { variable, detail } =>
-      exit_failure(reason: join(["the CI instance-scoped deploy named no instance: ", variable, " is ", detail, " -- there is no default instance to deploy"], ""))
-  }
-}
-
-// THE CI RECEIPT-IDENTITY RESOLVER for the instance-scoped srv1 deploy. The wet fold writes its receipt to
-// the PER-INSTANCE live-deploy location (live_deploy_write_apply_receipt uses
-// live_deploy_apply_receipt_dir_for(the spec's instance_id)), so the job that uploads and asserts that
-// receipt must reference the SAME per-instance name and dir -- it must NOT reuse dashboard_deploy's
-// srv1-live-bound receipt identity (a lab deploy receipted under srv1-live is a receipt-honesty defect, and
-// the wrong artifact name). This entry reads the run's packed subject from the env, parses it with the ONE
-// typed parser, and writes instance_id / receipt_name / receipt_dir to GITHUB_OUTPUT as step outputs. The
-// name and dir come from the ONE authoritative helpers (live_deploy_apply_receipt_artifact_name_for and
-// live_deploy_apply_receipt_dir_for) and are NEVER re-derived here (gunbc.design_argument::single_authority).
-// An unparseable subject refuses with no default and sets no outputs (gunbc.design_argument::fail_closed),
-// so the job's upload/assert never silently fall back to another instance's receipt.
-fn live_deploy_ci_instance_receipt_identity_from_ci() -> ProcessExit {
-  match actions_variable_read(name: live_deploy_ci_instance_subject_env_name) {
-    ActionsVariablePresent { value: packed } =>
-      match live_deploy_parse_ci_instance_subject(packed: packed) {
-        CiInstanceSubjectParsed { host: _, instance_id: instance_id } => {
-          let path = actions_variable_trimmed(name: github_output_variable_name as NonEmptyStr)
-          if path == "" {
-            exit_failure(reason: "live_deploy desired_instance_deploy receipt identity: GITHUB_OUTPUT is unset; this entry runs only in a fleet-converge job")
-          } else {
-            let write = Filesystem.Write(
-              path: path,
-              content: join([
-                "instance_id=", instance_id, "\n",
-                "receipt_name=", live_deploy_apply_receipt_artifact_name_for(instance_id: instance_id), "\n",
-                "receipt_dir=", live_deploy_apply_receipt_dir_for(instance_id: instance_id), "\n",
-              ], ""),
-            )
-            if write.success { ExitSuccess } else { exit_failure(reason: join(["live_deploy desired_instance_deploy receipt identity: could not write the receipt-identity outputs: ", write.error], "")) }
-          }
-        }
-        CiInstanceSubjectRefused { reason } => exit_failure(reason: reason)
-      }
-    ActionsVariableAbsent { variable, detail } =>
-      exit_failure(reason: join(["the CI instance-scoped deploy named no instance: ", variable, " is ", detail, " -- there is no default instance to receipt"], ""))
-  }
-}
-
-// THE ONE TYPED PARSER for the packed '<host>:<instance_id>' value the instance-scoped srv1 deploy
-// carries on the host-shaped `subject_host` dispatch input (a colon cannot appear in a hostname nor in
-// an instance id, so a well-formed value splits into EXACTLY two non-empty parts). It returns a host and
-// an instance, or a typed refusal -- NEVER a default (gunbc.design_argument::fail_closed). This is the
-// single authority for the shape; the run step writes the raw field and this reads it back.
-type CiInstanceSubject
-  = CiInstanceSubjectParsed { host: String, instance_id: String }
-  | CiInstanceSubjectRefused { reason: String }
-
-data live_deploy_ci_instance_subject_delimiter: String = ":"
-
-data ci_subject_colon_code_point: Int = 58
-
-// First colon index, or -1 (jwt's colon-scan idiom -- a plain scan, no list coercion whose callee
-// identity the effect system cannot join).
-fn ci_subject_first_colon(s: String, i: Int, len: Int) -> Int {
-  if i >= len {
-    -1
-  } else if code_point(c: char_at(s, i)) == ci_subject_colon_code_point {
-    i
-  } else {
-    ci_subject_first_colon(s: s, i: i + 1, len: len)
-  }
-}
-
-// Is there any colon at or after index `i`? (used to reject a value with MORE than one colon).
-fn ci_subject_has_colon_from(s: String, i: Int, len: Int) -> Bool {
-  if i >= len {
-    false
-  } else if code_point(c: char_at(s, i)) == ci_subject_colon_code_point {
-    true
-  } else {
-    ci_subject_has_colon_from(s: s, i: i + 1, len: len)
-  }
-}
-
-fn live_deploy_parse_ci_instance_subject(packed: String) -> CiInstanceSubject {
-  let len = string_length(s: packed)
-  let colon = ci_subject_first_colon(s: packed, i: 0, len: len)
-  if colon < 0 {
-    CiInstanceSubjectRefused { reason: join(["the instance-scoped deploy value '", packed, "' is not '<host>:<instance_id>' (a colon cannot appear in a hostname or in an instance id)"], "") }
-  } else if ci_subject_has_colon_from(s: packed, i: colon + 1, len: len) {
-    CiInstanceSubjectRefused { reason: join(["the instance-scoped deploy value '", packed, "' carries more than one colon (a colon cannot appear in a hostname or in an instance id)"], "") }
-  } else {
-    let host = substring(s: packed, start: 0, end: colon)
-    let instance_id = substring(s: packed, start: colon + 1, end: len)
-    if string_length(s: host) == 0 {
-      CiInstanceSubjectRefused { reason: join(["the instance-scoped deploy value '", packed, "' carries an empty host"], "") }
-    } else if string_length(s: instance_id) == 0 {
-      CiInstanceSubjectRefused { reason: join(["the instance-scoped deploy value '", packed, "' carries an empty instance id"], "") }
-    } else {
-      CiInstanceSubjectParsed { host: host, instance_id: instance_id }
-    }
-  }
-}
-
-// THE ONE DECISION behind live_deploy_apply_desired_wet_from_ci, factored so a witness can drive it with
-// fixtures and no CI environment. It folds, in order: the typed parse; the one roster selection (an
-// unknown id, or a row whose host the access cannot reach, is refused BY NAME); the packed host MUST equal
-// the row's OWN host from the roster -- a host that does not match its instance is refused, so the host
-// field can never be pointed at a machine the instance does not live on; and the PROD-ROLE HOLDER is
-// refused -- this stays the single NON-prod-role srv1 deploy path (gunbc.design_argument::single_authority).
-// Every distinct condition carries its own reason; no arm defaults (gunbc.design_argument::fail_closed).
-type InstanceScopedDeployDecision
-  = InstanceScopedDeployAdmitted { deployment: DesiredDeployment }
-  | InstanceScopedDeployRefused { reason: String }
-
-fn live_deploy_desired_instance_deploy_decide(packed: String, access: DeployAccess) -> InstanceScopedDeployDecision {
-  match live_deploy_parse_ci_instance_subject(packed: packed) {
-    CiInstanceSubjectRefused { reason } => InstanceScopedDeployRefused { reason: reason }
-    CiInstanceSubjectParsed { host: host, instance_id: instance_id } =>
-      match live_deploy_desired_apply_selection(instance_id: instance_id, access: access) {
-        DesiredApplyRefused { reason } => InstanceScopedDeployRefused { reason: reason }
-        DesiredApplySelected { deployment: deployment } =>
-          if host != (deployment.target.host.identity as String) {
-            InstanceScopedDeployRefused { reason: join(["live_deploy desired_instance_deploy: packed host '", host, "' is not the roster host '", deployment.target.host.identity as String, "' of instance '", instance_id, "' -- the host field cannot name a machine the instance does not live on"], "") }
-          } else if deployment_is_prod_role_holder(deployment: deployment) {
-            InstanceScopedDeployRefused { reason: join(["live_deploy desired_instance_deploy: instance '", instance_id, "' is the prod-role holder; this mode converges only NON-prod-role srv1 rows (the holder deploys through the prod-role transaction) -- there is no second deploy path for production"], "") }
-          } else {
-            InstanceScopedDeployAdmitted { deployment: deployment }
-          }
-      }
-  }
-}
-
-// IS THIS ROW THE PROD-ROLE HOLDER? DERIVED from prod_role_selection (never a hand name). True means the
-// row is what live_deploy_apply_prod_role_transaction_wet converges, so the instance-scoped mode must
-// refuse it -- otherwise this would be a SECOND deploy path for production.
-fn deployment_is_prod_role_holder(deployment: DesiredDeployment) -> Bool {
-  match prod_role_selection {
-    ProdRoleHeldBy { deployment: holder } => deployment.instance.deployment == holder
-    NoProdRole => false
-  }
-}
-
-// The operator-local apply of any srv1 roster row, e.g.
-// `--function live_deploy_apply_desired_operator_local_wet --arg instance_id=srv1-lab-codex-feedback-v0`.
-fn live_deploy_apply_desired_operator_local_wet(instance_id: String) -> ProcessExit {
-  match live_deploy_desired_apply_selection(instance_id: instance_id, access: ci_deploy_srv1_operator_local_access) {
-    DesiredApplyRefused { reason } => exit_failure(reason: reason)
-    DesiredApplySelected { deployment } =>
-      live_deploy_operator_local_wet_with_access(deployment: deployment, access: ci_deploy_srv1_operator_local_access)
-  }
+// THE APPROVAL THE CI DEPLOY STEPS RUN BEHIND. live_deploy_apply_prod_role_wet and the receipted
+// transaction below are steps of the srv1 root-mutation job, which files its approval before any
+// root-mutating step (gunbc.design_ruling srv1_root_mutation_approval_is_filed_by_the_job). The operator's
+// plain entry holds none, so a production apply it reaches derives a witness and refuses at the selection.
+data live_deploy_srv1_root_mutation_job_approval: RouteApproval = RouteHoldsApproval {
+  route: "the srv1 root-mutation CI job",
+  approval: "the job-filed approval (gunbc.design_ruling srv1_root_mutation_approval_is_filed_by_the_job)",
 }
 
 fn live_deploy_apply_prod_role_wet() -> ProcessExit {
-  live_deploy_prod_role_wet_with_access(access: ci_deploy_srv1_access)
+  live_deploy_prod_role_wet_with_access(access: ci_deploy_srv1_access, approval: live_deploy_srv1_root_mutation_job_approval)
 }
 
 fn live_deploy_apply_prod_role_operator_wet() -> ProcessExit {
-  live_deploy_prod_role_wet_with_access(access: ci_deploy_srv1_operator_access)
+  live_deploy_prod_role_wet_with_access(access: ci_deploy_srv1_operator_access, approval: RouteHoldsNoApproval { route: "live_deploy_apply_prod_role_operator_wet" })
 }
 
-fn live_deploy_prod_role_wet_with_access(access: DeployAccess) -> ProcessExit {
+fn live_deploy_prod_role_wet_with_access(access: DeployAccess, approval: RouteApproval) -> ProcessExit {
   match live_deploy_prod_role_apply_selection(access: access) {
     DesiredApplyRefused { reason } => exit_failure(reason: reason)
-    DesiredApplySelected { deployment } => live_deploy_wet_with_access(deployment: deployment, access: access)
+    DesiredApplySelected { deployment } => live_deploy_wet_with_access(deployment: deployment, access: access, approval: approval)
   }
-}
-
-// The converge verb's deploy mode -- DISSOLVED (prod gap 1, F1). The selection, realization
-// admission and host checks below stay (a refusal must still be located: wrong host, wrong branch,
-// unadmitted realization each name themselves before the route retires), and the route ends in
-// live_deploy_operator_local_admitted's typed OperatorLocalDeployDissolved refusal naming the CI
-// transaction as the one deploy path.
-fn live_deploy_apply_prod_role_operator_local_wet() -> ProcessExit {
-  match live_deploy_prod_role_apply_selection(access: ci_deploy_srv1_operator_local_access) {
-    DesiredApplyRefused { reason } => exit_failure(reason: reason)
-    DesiredApplySelected { deployment } =>
-      live_deploy_operator_local_wet_with_access(deployment: deployment, access: ci_deploy_srv1_operator_local_access)
-  }
-}
-
-fn live_deploy_operator_local_wet_with_access(deployment: DesiredDeployment, access: DeployAccess) -> ProcessExit {
-  live_deploy_operator_local_wet_for_realization(
-    deployment: deployment,
-    access: access,
-    realization: deployed_tree_repository_transition,
-  )
-}
-
-fn live_deploy_operator_local_wet_for_realization(
-  deployment: DesiredDeployment,
-  access: DeployAccess,
-  realization: RepositoryTransitionRealization,
-) -> ProcessExit {
-  match repository_transition_admission(realization: realization) {
-    LegacyGitFileSyncNotAdmitted { reason: why } => exit_failure(reason: why)
-    RepositoryTransitionAdmitted => live_deploy_operator_local_admitted(deployment: deployment, access: access)
-  }
-}
-
-// THE OPERATOR-LOCAL DEPLOY ROUTE IS DISSOLVED (prod gap 1, F1: one deploy path).
-// The serve-entry compile verdict is a PLAN-JOB artifact -- produced beside the plan artifact by
-// record_plan_serve_entry_compile_verdict and consumed by identity in the swap. An operator-local
-// apply has no plan job, so its only "verdict" options were a cold recompile inside the swap (the
-// 10-minute resolve that took the deploy down: the exact symptom gunbc.design_argument::earliest_unjustified_boundary forbids treating at the
-// symptom link) or a file no operator host ever writes (always-refuse). Both are second-path
-// mechanisms the CI transaction already owns receipted. The route therefore retires here with a
-// typed refusal naming the surviving path -- not a silent widen, not a plausible default (gunbc.design_argument::fail_closed).
-fn operator_local_deploy_dissolved_refusal() -> String {
-  join([
-    "live_deploy: OperatorLocalDeployDissolved — the operator-local converge deploy route ",
-    "(gunbc converge --mode deploy) is retired; the CI dashboard_deploy transaction is the ONE ",
-    "deploy path (prod gap 1, F1). The serve-entry compile verdict travels with the plan artifact, ",
-    "which only the plan job writes. To deploy: dispatch fleet-converge dashboard_deploy (plan ",
-    "modes first, then the receipted apply) from GitHub. Nothing was mutated.",
-  ], "")
-}
-
-fn live_deploy_operator_local_admitted(deployment: DesiredDeployment, access: DeployAccess) -> ProcessExit {
-  exit_failure(reason: operator_local_deploy_dissolved_refusal())
 }
 
 fn live_deploy_retract_prod_role_wet() -> ProcessExit {
@@ -1702,10 +1482,22 @@ fn live_deploy_transaction_refused(
   detail: String,
   exit: ProcessExit,
 ) -> ProcessExit {
+  live_deploy_refused_with_receipt(transaction: live_deploy_transaction_name, deployment: deployment, arm: arm, detail: detail, exit: exit)
+}
+
+// THE REFUSAL RECEIPT OF ANY RECEIPTED DEPLOY ROUTE, naming the route that refused. The CI transaction
+// passes its own name above; the local apply passes its own (gunbc.live_deploy.local_deploy).
+fn live_deploy_refused_with_receipt(
+  transaction: String,
+  deployment: DesiredDeployment,
+  arm: String,
+  detail: String,
+  exit: ProcessExit,
+) -> ProcessExit {
   let spec = selected_deployment_spec(row: deployment)
   let receipt = LiveDeployTransactionRefusalReceipt {
     schema: live_deploy_transaction_refusal_schema,
-    transaction: live_deploy_transaction_name,
+    transaction: transaction,
     target: deployment_plan_host_identity(spec: spec),
     instance_id: spec.instance_id as String,
     arm: arm,
@@ -1775,6 +1567,7 @@ fn role_singleton_disposition_of_decision(decision: RoleSingletonConvergence) ->
 fn live_deploy_receipted_decided(
   deployment: DesiredDeployment,
   access: DeployAccess,
+  approval: RouteApproval,
   candidate: CandidateRelease,
   candidate_tree: String,
   provenance: LiveDeployApplyProvenance,
@@ -1798,7 +1591,7 @@ fn live_deploy_receipted_decided(
         )
       }
       RoleSingletonAdmitted { admission } => {
-        let applied = live_deploy_apply_admitted_via_transport(admission: admission, candidate: candidate, transport: access.transport, access: access)
+        let applied = live_deploy_apply_admitted_via_transport(admission: admission, candidate: candidate, transport: access.transport, access: access, approval: approval)
         let outcome = match applied {
           Converged { evidence: _, applied: _ } => LiveDeployApplyConverged
           NotConverged { reason: why, applied: _ } => LiveDeployApplyNotConverged { reason: why }
@@ -1814,15 +1607,18 @@ fn live_deploy_receipted_decided(
 }
 
 fn live_deploy_receipted_with_candidate(
+  transaction: String,
   deployment: DesiredDeployment,
   access: DeployAccess,
+  approval: RouteApproval,
   candidate: CandidateRelease,
   provenance: LiveDeployApplyProvenance,
 ) -> ProcessExit {
   match observe_candidate_root_tree_oid(repo: ".") {
     CandidateTreeOidUnobservable { detail: d } => {
       let why = join(["live_deploy apply: CandidateTreeUnobservable — ", d], "")
-      live_deploy_transaction_refused(
+      live_deploy_refused_with_receipt(
+        transaction: transaction,
         deployment: deployment,
         arm: "CandidateTreeUnobservable",
         detail: why,
@@ -1833,6 +1629,7 @@ fn live_deploy_receipted_with_candidate(
       live_deploy_receipted_decided(
         deployment: deployment,
         access: access,
+        approval: approval,
         candidate: candidate,
         candidate_tree: candidate_tree,
         provenance: provenance,
@@ -1858,7 +1655,7 @@ fn live_deploy_transaction_admitted(deployment: DesiredDeployment, access: Deplo
           exit: exit_failure(reason: join(["live_deploy transaction: CandidateNotExpected — the checkout is ", candidate.revision as String, " but R is ", expected], "")),
         )
       } else {
-        match live_deploy_pre_swap_for_deployment(deployment: deployment) {
+        match live_deploy_pre_swap_for_deployment(deployment: deployment, verdict_dir: fleet_converge_plan_artifact_dir) {
           PreSwapRefused { reason } =>
             live_deploy_transaction_refused(
               deployment: deployment,
@@ -1868,8 +1665,10 @@ fn live_deploy_transaction_admitted(deployment: DesiredDeployment, access: Deplo
             )
           PreSwapAdmitted =>
             live_deploy_receipted_with_candidate(
+              transaction: live_deploy_transaction_name,
               deployment: deployment,
               access: access,
+              approval: live_deploy_srv1_root_mutation_job_approval,
               candidate: candidate,
               provenance: FleetTransactionProvenance { run: run, expected_revision: expected, fleet: provenance },
             )
