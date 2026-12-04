@@ -25,6 +25,7 @@ module gunbc.compute.remote_build_serving_setup
 
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, EpochSecs }
 import std.optional { Present, Absent }
+import std.content_hash { lower_hex_40, lower_hex_64 }
 import std.list { first_where, distinct_by_key, list_member }
 import std.algebra { trim, skip, non_empty_to_list }
 import extdeps.linux.etc_group { etc_group_entries, etc_group_entry_named, etc_group_name_of, EtcGroupEntry }
@@ -2128,6 +2129,30 @@ fn serving_subject_value_text(v: ServingSubjectValue) -> String {
   }
 }
 
+// These are independent observations. The readiness assessment owns the comparison.
+fn serving_observed_digest_text(v: ServingSubjectValue, valid: fn(String) -> Bool) -> String {
+  match v {
+    SubjectValueRead { read: ObservationEstablished { observed } } =>
+      if valid(observed) { observed } else { "malformed" }
+    _ => "unavailable"
+  }
+}
+
+fn serving_installed_versions(o: ServingObserved) -> String {
+  let record = match o.serve_identity {
+    Present { value: ObservationEstablished { observed: SidecarRecorded { revision, sha256 } } } =>
+      if lower_hex_40(value: revision) && lower_hex_64(value: sha256) {
+        join(["revision=", revision, " sha256=", sha256], "")
+      } else { "malformed" }
+    Present { value: ObservationEstablished { observed: SidecarMalformed } } => "malformed"
+    Present { value: ObservationEstablished { observed: SidecarAbsent } } => "absent"
+    _ => "unavailable"
+  }
+  join(["  checkout.revision=", serving_observed_digest_text(v: o.checkout_revision, valid: lower_hex_40),
+    "\n  serve_binary.sha256=", serving_observed_digest_text(v: o.serve_binary_sha256, valid: lower_hex_64),
+    "\n  serve_binary.identity=", record, "\n"], "")
+}
+
 fn serving_opt_present_text(o: String?) -> String {
   match o { Present { value: _ } => "present"  Absent => "ABSENT" }
 }
@@ -2208,7 +2233,7 @@ fn serving_diagnostic_ledger_text(host_name: String, d: RemoteBuildServingDesire
   )
   let dev_lines = map(serving_assessment_deviation_list(a: a), x => concat("  DEV ", serving_deviation_text(dev: x), "\n"))
   let unk_lines = map(serving_assessment_unknown_list(a: a), u => concat("  UNREAD ", u.item, ": ", u.cause, "\n"))
-  concat(header, concat(items, concat(join(dev_lines, ""), join(unk_lines, ""))))
+  join([header, serving_installed_versions(o: o), items, join(dev_lines, ""), join(unk_lines, "")], "")
 }
 
 // The deviation / unknown LISTs (not just their names) for the ledger's verbatim dump, so every

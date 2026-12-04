@@ -3,7 +3,7 @@ module gunbc.roadmap.roadmap_belt_actuate
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptAlignmentBinding, AttemptAuditVerdict, AttemptCommitOutcomeLast, AttemptDiffWindow, AttemptDirectoryPublication, AttemptDirectoryReview, AttemptEnvironmentAdmission, AttemptKeyRecord, AttemptLaunchIdentity, AttemptOracleIdentity, AttemptOraclePinRefused, AttemptOracleRevision, AttemptProcessFingerprint, AttemptPublicationReceipt, AttemptReviewVerdict, AttemptSpawnFailure, AttemptSpawnOrigin, AttemptStateListingRead, AttemptStateListingUnreadable, AttemptStateMember, AttemptStateReady, AttemptStateUnready, AttemptValidationReceipt, AttemptVerificationReceipt, AttemptVerificationSelection, AttemptWorkerEvents, attempt_state_directory_presence, attempt_state_external_directory, attempt_log_member_path, attempt_log_member_text, attempt_state_list, attempt_state_observe, attempt_state_observe_at, attempt_state_observe_current, attempt_state_open, attempt_state_open_current, attempt_state_presence_at, attempt_state_presence_current, attempt_state_provision, attempt_state_provision_path, attempt_state_read_at, attempt_state_read_current, attempt_state_verification_receipt_read_at, attempt_state_verification_selection_observe_at, attempt_state_write, attempt_state_write_at, attempt_append_log_host_create, AttemptAppendLogCreateRefused, AttemptAppendLogHostUnready, AttemptAppendLogHostLegacyRefused, AttemptAppendLogCreated, AttemptAppendLogAlreadyExists, attempt_state_external_path, AttemptDirectoryVerification, AttemptVerificationRetryEntry, AttemptReviewRound }
 import gunbc.durable_append_log_store { LegacyFramingMismatch, LegacyDuplicateClaim }
 import gunbc.roadmap.dispatch_worker_unit_confinement { ClaudeCodeProvider, CodexDispatchProvider, CursorDispatchProvider, ReplayDispatchProvider, DispatchCliProvider, dispatch_attempt_private_git_dir, dispatch_worker_git_pointer_files, dispatch_worker_unit_properties_for_plan, dispatch_worktree_path_for_instance, session_process_bounds }
-import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection }
+import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection, roadmap_plan_projection_for_instance }
 import gunbc.roadmap.roadmap_attempt_request_binding {
   AttemptLaunchRequest, LaunchForClaim, LaunchAutonomous,
   attempt_request_binding_commit_for_instance, RequestBindingCommitted, RequestBindingCommitRefused,
@@ -45,7 +45,7 @@ import gunbc.roadmap.roadmap_review_function {
 }
 import gunbc.roadmap.roadmap_review_criteria { ReviewCriterion }
 import gunbc.roadmap.roadmap_goal_audit_role { goal_audit_criterion_key, goal_audit_approved, goal_audit_reconcile, goal_audit_brief }
-import gunbc.roadmap.roadmap_attempt_identity_store_root { attempt_identity_store, AttemptIdentityStoreReady, AttemptIdentityStoreUnready }
+import gunbc.roadmap.roadmap_attempt_identity_store_root { attempt_identity_store, AttemptIdentityStoreReady, AttemptIdentityStoreUnready, attempt_identity_first_standing_for_instance }
 import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_events_projection_argv_at }
 import gunbc.dispatch_credential_snapshot {
   TakenCredentialSnapshot,
@@ -107,25 +107,17 @@ import gunbc.roadmap.roadmap_belt {
 }
 import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, AutomaticReady, spawn_mode_label, spawn_mode_of_label }
 import gunbc.roadmap.roadmap_launch_admission {
-  LaunchCause, Operator, Timer,
-  LaunchRefusal,
-  LaunchNoActuatingInstance, LaunchInstanceActuationRefused, LaunchTransitionInhibited, LaunchRevisionUnobserved, LaunchRevisionNotLanded,
-  LaunchAuthorityUnobserved, LaunchNodeUnknown, LaunchNotReady, LaunchSessionsUnobservable,
-  LaunchAlreadyLive, LaunchStaleSession, LaunchLivenessUnobserved, LaunchSessionMultiplicityConflict,
-  LaunchNoCapacity, LaunchCauseNotPermitted, LaunchGateNotEvaluated, LaunchNoPlacementGrant, LaunchNodeRetired,
-  LaunchAdmission, LaunchAdmitted, LaunchRefused,
-  LaunchHostStanding, LaunchHostObserved, LaunchHostObserveOnly, LaunchHostHalted, LaunchHostUnobserved,
-  launch_host_halt_transition, launch_host_stage_revision, launch_gate_landed, LaunchHostRevisionStage, HostRevisionObserved, HostRevisionHalted, HostRevisionGate,
-  LaunchGateVerdict, GatePassed, GateRefused, GateNotReached,
-  launch_host_refusal,
-  LaunchSessionsStanding, LaunchSessionsObserved, LaunchSessionsUnobserved, LaunchSessionsPending,
-  launch_host_with_sessions, LaunchStagedAdmission, LaunchStageDecided, LaunchStageNeedsSessions, launch_admission_staged,
-  LaunchGraphStanding, LaunchGraphProjected, LaunchGraphUnobserved, launch_graph_of_projection, launch_graph_of_document,
-  LaunchIdentity, launch_identity_json, attempt_launch_record_json, launch_identity_of_json, LaunchIdentityDecode, LaunchIdentityDecoded, LaunchIdentityUnreadable,
-  launch_cause_label, LaunchCensusRow, occurrence_census_row,
-  launch_identity_exemplar,
-  launch_admission, launch_refusal_label, launch_refusal_reason, launch_refusal_exemplars,
+  LaunchRefusal, LaunchNoActuatingInstance, LaunchInstanceActuationRefused, LaunchTransitionInhibited, LaunchRevisionUnobserved, LaunchRevisionNotLanded, LaunchAuthorityUnobserved, LaunchNodeUnknown, LaunchNotReady, LaunchSessionsUnobservable, LaunchAlreadyLive, LaunchStaleSession, LaunchLivenessUnobserved, LaunchSessionMultiplicityConflict, LaunchNoCapacity, LaunchCauseNotPermitted, LaunchGateNotEvaluated, LaunchNoPlacementGrant, LaunchNodeRetired, LaunchOrderRefused, LaunchAdmission, LaunchAdmitted, LaunchRefused, LaunchHostStanding, LaunchHostObserved, LaunchHostObserveOnly, LaunchHostHalted, LaunchHostUnobserved, launch_host_halt_transition, launch_host_stage_revision, launch_gate_landed, LaunchHostRevisionStage, HostRevisionObserved, HostRevisionHalted, HostRevisionGate, LaunchGateVerdict, GatePassed, GateRefused, GateNotReached, launch_host_refusal, LaunchSessionsStanding, LaunchSessionsObserved, LaunchSessionsUnobserved, LaunchSessionsPending, launch_host_with_sessions, LaunchStagedAdmission, LaunchStageDecided, LaunchStageNeedsSessions, launch_admission_staged, LaunchGraphStanding, LaunchGraphProjected, LaunchGraphUnobserved, launch_graph_of_projection, launch_graph_of_document, LaunchIdentity, launch_identity_json, attempt_launch_record_json, launch_identity_of_json, LaunchIdentityDecode, LaunchIdentityDecoded, LaunchIdentityUnreadable, LaunchCensusRow, occurrence_census_row, launch_identity_exemplar, launch_admission, launch_refusal_label, launch_refusal_reason, launch_refusal_exemplars,
 }
+import gunbc.roadmap.roadmap_spawn_mode { LaunchCause, Operator, Timer, OperatorOrder, launch_cause_label, WithheldNotTheOrdersAttempt, WithheldNotTheFirstUnit }
+import gunbc.roadmap.roadmap_spawn_mode { WorkStart, LaunchPass, AutomaticAttemptWork, InstanceWork, Discovery, PublicationRequest, WorkGateVerdict, WorkPassed, WorkWithheldBy, WorkWithheld, work_withheld_text }
+import gunbc.roadmap.roadmap_spawn_mode { OperatorStepKind, StepCapture, StepVerify, StepReview, StepAudit, StepIntegrate, StepPublish, OperatorStep, operator_step_kind_label }
+import gunbc.roadmap.roadmap_operator_order {
+  OperatorOrderRow, WorkGateClock, GateClockRead, GateClockUnreadable, GateClockNotRead, operator_order_named, OrderRefused, OrderHonoured, operator_order_refusal_text,
+  operator_order_expiry_at, OrderUnexpired, OrderExpired, OrderExpiryUnorderable, first_attempt_standing_label,
+}
+import gunbc.roadmap.roadmap_work_gate_read { work_gate_admit_operator_step }
+import gunbc.roadmap.roadmap_work_gate_read { work_gate_for_instance, AdmittedAttemptStep, AttemptStepAdmission, AttemptStepAdmitted, AttemptStepWithheld, work_gate_admit_automatic_step, admitted_attempt_step_mismatch }
 import extdeps.languages.json.emit {
   JsonValue,
   JsonNull,
@@ -163,7 +155,9 @@ import gunbc.harness.harness_backend {
   HarnessBackendRoster, HarnessRosterServing, HarnessRosterNoneServing,
   harness_observe_roster, harness_declines_detail,
 }
-import gunbc.roadmap.roadmap_dispatch_actuator { HostExecArgv, DispatchLiveSession, DispatchSpawnCommands, DispatchSessionContainer, TmuxSessionContainer, SystemdUnitContainer, attempt_unit_observation, worker_process_from_attempt_unit, DispatchSpawnPlan, DispatchSpawnReady, DispatchSpawnRefused, dispatch_spawn_commands_for_launch, dispatch_attempt_key, dispatch_attempt_identity_mint, DispatchAttemptMinted, DispatchAttemptIdentityRefused, dispatch_verification_checkout_path_for_instance, git_worktree_add_detached_argv_for_instance, dispatch_current_attempt_events_projection_argv_for_instance, dispatch_branch_name, DispatchAttemptRef, dispatch_attempt_refs, dispatch_attempt_evidence, git_for_each_ref_dispatch_argv, git_for_each_ref_dispatch_argv_for_instance, dispatch_tmux_session_scope, dispatch_provider_label, dispatch_actuator_selection, DispatchActuatorSelection, DispatchActuatorSelectionOk, DispatchActuatorSelectionRefused, dispatch_tmux_session_name, tmux_ls_argv, tmux_ls_argv_for_instance, tmux_kill_session_argv, tmux_kill_session_argv_for_instance, dispatch_live_sessions_from_entries, dispatch_live_sessions_with_process, dispatch_session_cleanup_for_live_session, DispatchStopRunningProcess, DispatchClearRetainedSession, DispatchClearSignaledSession, DispatchCleanupRefused, dispatch_session_cleanup, dispatch_session_cleanup_action, dispatch_session_cleanup_allowed, dispatch_session_cleanup_detail, tmux_attempt_panes_argv_for_instance, worker_process_from_attempt_pane }
+import gunbc.roadmap.roadmap_dispatch_actuator { HostExecArgv, DispatchLiveSession, DispatchSpawnCommands, DispatchSessionContainer, TmuxSessionContainer, SystemdUnitContainer, attempt_unit_observation, worker_process_from_attempt_unit, DispatchSpawnPlan, DispatchSpawnReady, DispatchSpawnRefused, dispatch_spawn_commands_for_launch, dispatch_attempt_identity_mint, dispatch_attempt_identity_mint_for_order, DispatchAttemptMinted, DispatchAttemptIdentityRefused, dispatch_verification_checkout_path_for_instance, git_worktree_add_detached_argv_for_instance, dispatch_current_attempt_events_projection_argv_for_instance, dispatch_branch_name, DispatchAttemptRef, dispatch_attempt_refs, dispatch_attempt_evidence, git_for_each_ref_dispatch_argv, git_for_each_ref_dispatch_argv_for_instance, dispatch_tmux_session_scope, dispatch_provider_label, dispatch_actuator_selection, DispatchActuatorSelection, DispatchActuatorSelectionOk, DispatchActuatorSelectionRefused, dispatch_tmux_session_name, tmux_ls_argv, tmux_ls_argv_for_instance, tmux_kill_session_argv, tmux_kill_session_argv_for_instance, dispatch_live_sessions_from_entries, dispatch_live_sessions_with_process, dispatch_session_cleanup_for_live_session, DispatchStopRunningProcess, DispatchClearRetainedSession, DispatchClearSignaledSession, DispatchCleanupRefused, dispatch_session_cleanup, dispatch_session_cleanup_action, dispatch_session_cleanup_allowed, dispatch_session_cleanup_detail, tmux_attempt_panes_argv_for_instance, worker_process_from_attempt_pane }
+import gunbc.roadmap.roadmap_operator_order_rows { operator_order_evidence_now, operator_order_rows }
+import gunbc.roadmap.roadmap_attempt_key { dispatch_attempt_key, dispatch_first_attempt_ordinal }
 import extdeps.tmux {
   classify_tmux_session_list,
   TmuxSessionsListed,
@@ -622,7 +616,7 @@ import gunbc.roadmap.roadmap_belt_obligation {
   BeltInstanceObligationKind, belt_instance_obligation_kinds, belt_record_moved_obligation_kinds, belt_instance_obligation_kind_key, LaunchObligation,
   BeltOperatorAction, belt_operator_follow_up_kinds,
   belt_instance_obligation_unit_name, belt_discovery_attempt_bound, 
-  BeltObligationEnqueue, BeltObligationStarted, BeltObligationHeld, BeltObligationDeferred, BeltObligationEnqueueRefused,
+  BeltObligationEnqueue, BeltObligationStarted, BeltObligationHeld, BeltObligationDeferred, BeltObligationEnqueueRefused, BeltObligationWithheld,
   BeltObligationAdmission, BeltObligationRoomProceed, BeltObligationRoomDefer, BeltObligationRoomRefuse, belt_obligation_admission,
 }
 import gunbc.roadmap.roadmap_attempt_exit_spool {
@@ -639,12 +633,13 @@ import gunbc.roadmap.roadmap_attempt_exit_spool {
   AttemptExitRecord, attempt_exit_entry_decode, AttemptExitEntryDecoded, AttemptExitEntryMalformed,
 }
 import gunbc.spool_queue {
-  SpoolAttemptExit, SpoolStore, SpoolEntryKey, SpoolRole, RolePending, RoleHandedOff, RoleClaimed, RoleDone, RoleRefused, SpoolListing, SpoolListed, SpoolListingUnreadable,
+  SpoolAttemptExit, SpoolAttemptUnit, RoleDeferred, SpoolStore, SpoolEntryKey, SpoolRole, RolePending, RoleHandedOff, RoleClaimed, RoleDone, RoleRefused, RoleWithheld, SpoolListing, SpoolListed, SpoolListingUnreadable,
   SpoolOutcomeDone, SpoolKeyMinted, SpoolKeyRefused, SpoolClaimWon, SpoolClaimWonUnrecorded, SpoolClaimLost, SpoolClaimAbsentEntry, SpoolClaimNotDone, SpoolClaimUnmovable,
   SpoolCompleted, SpoolCompleteNotDone, SpoolCompleteUnmovable, SpoolRequeued, SpoolRequeueNotDone, SpoolRequeueUnmovable,
   SpoolForeignRefused, SpoolForeignIsAnEntry, SpoolForeignUnmovable,
   spool_open, spool_role_path, spool_entry_key_of_name, spool_queue_list, spool_queue_claim, spool_queue_complete,
   spool_queue_boot_evidence, spool_queue_requeue_on_evidence, spool_queue_refuse_foreign,
+  spool_queue_withhold, SpoolWithheld, SpoolWithholdNotDone, SpoolWithholdUnmovable,
 }
 import extdeps.tools.gnu_coreutils { mv_exact_destination_command }
 import extdeps.tools.stat { stat_mtime_epoch_command }
@@ -825,6 +820,20 @@ type BeltExecOutcome
 // travel this arm.
 // A store that is not Ready (the directory unlistable, or legacy flat identities still present) refuses the
 // spawn at step attempt-identity with the store's own detail; it is never read as an empty store.
+// THE ORDER'S MINT, for the belt: the node's first ordinal only, named for the order
+// (gunbc.roadmap.roadmap_dispatch_actuator dispatch_attempt_identity_mint_for_order). Reached only from the
+// order arm of belt_spawn_prepared_for_decision, after the decision was found to be StartInitial.
+fn belt_dispatch_attempt_identity_mint_for_order(instance: HostDashboardInstance, node_id: RoadmapNodeId, minted_at: String, order_id: NonEmptyStr) -> DispatchAttemptIdentity
+  admit_callers: [
+    decl_ref(module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "belt_spawn_order_key"),
+  ]
+{
+  match attempt_identity_store(instance: instance) {
+    AttemptIdentityStoreUnready { detail } => DispatchAttemptIdentityRefused { detail: detail }
+    AttemptIdentityStoreReady { store } => dispatch_attempt_identity_mint_for_order(store: store, node_id: node_id, minted_at: minted_at, order_id: order_id)
+  }
+}
+
 fn belt_dispatch_attempt_identity_mint(instance: HostDashboardInstance, node_id: RoadmapNodeId, minted_at: String) -> DispatchAttemptIdentity {
   match attempt_identity_store(instance: instance) {
     AttemptIdentityStoreUnready { detail } => DispatchAttemptIdentityRefused { detail: detail }
@@ -2540,6 +2549,37 @@ fn belt_spawn_attempt_key(instance: HostDashboardInstance, node: RoadmapNode, pr
   }
 }
 
+fn belt_continuation_decision_word(decision: ContinuationPlan) -> String {
+  match decision {
+    StartInitial { reason: _ } => "start-initial"
+    AlreadyRunning { reason: _, attempt_key: _ } => "already-running"
+    HoldUntil { reason: _, attempt_key: _, redeliver_at: _ } => "hold-until"
+    Resume { reason: _, attempt_key: _, ordinal: _, causes: _ } => "resume"
+    NextAttempt { reason: _, from_branch: _ } => "next-attempt"
+    Restore { reason: _, attempt_key: _, from_branch: _ } => "restore"
+    ReviewRetry { reason: _, attempt_key: _ } => "review-retry"
+    AlreadyComplete { reason: _ } => "already-complete"
+    Refuse { cause: _, reason: _ } => "refuse"
+  }
+}
+
+// P2, THE ORDER'S SPAWN KEY. An operator order permits exactly one thing: its node's first attempt. So the
+// continuation decision must be StartInitial -- a Resume, Restore, retry, next attempt or any refusal is
+// refused HERE, before anything is written, and leaves the order unused -- and only then is the first
+// ordinal claimed, with no advance: an occupied or lost slot refuses (the order is used, or another
+// dispatch won the slot), and nothing is minted at ordinal 2.
+fn belt_spawn_order_key(instance: HostDashboardInstance, node: RoadmapNode, probed_at: String, decision: ContinuationPlan, order_id: NonEmptyStr) -> BeltSpawnKey {
+  match decision {
+    StartInitial { reason: _ } =>
+      match belt_dispatch_attempt_identity_mint_for_order(instance: instance, node_id: node.node, minted_at: probed_at, order_id: order_id) {
+        DispatchAttemptIdentityRefused { detail } => BeltSpawnKeyRefused { detail: detail }
+        DispatchAttemptMinted { attempt_key: minted_key, ordinal: _ } => BeltSpawnKeyOf { attempt_key: minted_key }
+      }
+    _ =>
+      BeltSpawnKeyRefused { detail: join(["operator order ", order_id as String, " starts only a node's first attempt, and the continuation decision for ", node.node as String, " is ", belt_continuation_decision_word(decision: decision), "; nothing was written and the order is unused"], "") }
+  }
+}
+
 fn belt_spawn_minted_key(instance: HostDashboardInstance, node: RoadmapNode, probed_at: String) -> BeltSpawnKey {
   match belt_dispatch_attempt_identity_mint(instance: instance, node_id: node.node, minted_at: probed_at) {
     DispatchAttemptIdentityRefused { detail } => BeltSpawnKeyRefused { detail: detail }
@@ -2562,8 +2602,13 @@ fn belt_spawn_prepared_for_decision(
   probed_at: String,
   decision: ContinuationPlan,
   executor: DispatchExecutorRequest,
+  cause: LaunchCause,
 ) -> BeltSpawnPreparation {
-  match belt_spawn_attempt_key(instance: instance, node: node, probed_at: probed_at, decision: decision) {
+  match (match cause {
+    OperatorOrder { order_id } => belt_spawn_order_key(instance: instance, node: node, probed_at: probed_at, decision: decision, order_id: order_id)
+    Operator => belt_spawn_attempt_key(instance: instance, node: node, probed_at: probed_at, decision: decision)
+    Timer => belt_spawn_attempt_key(instance: instance, node: node, probed_at: probed_at, decision: decision)
+  }) {
     BeltSpawnKeyRefused { detail } =>
       BeltSpawnPreparationRefused {
         step: "attempt-identity",
@@ -2625,7 +2670,7 @@ fn belt_actuate_spawn_for_instance(
         launch: launch,
       }
     EnvironmentAdmitted { receipts, validation_summary } => {
-      match belt_spawn_prepared_for_decision(instance: instance, node: node, probed_at: probed_at, decision: decision, executor: executor) {
+      match belt_spawn_prepared_for_decision(instance: instance, node: node, probed_at: probed_at, decision: decision, executor: executor, cause: launch.cause) {
         BeltSpawnPreparationRefused { step, detail, provider } =>
           SpawnFailed {
             node_id: node.node as String,
@@ -3118,6 +3163,28 @@ fn belt_branch_head_observe(instance: HostDashboardInstance, branch: String) -> 
   )
 }
 
+// P3, THE ORDER'S BINDING AT PLACEMENT. An operator-order spawn places only the order's attempt -- the
+// node's first dispatch attempt key -- and only as the attempt's first worker run. Anything else would
+// place a worker the order did not permit, so it is refused before any placement is written.
+fn belt_spawn_order_binding(cause: LaunchCause, node_id: RoadmapNodeId, attempt_key: String, run: DispatchWorkerRun) -> LaunchRefusal? {
+  match cause {
+    OperatorOrder { order_id } => {
+      let order_key = dispatch_attempt_key(node_id: node_id, ordinal: dispatch_first_attempt_ordinal)
+      if attempt_key != order_key {
+        Present { value: LaunchOrderRefused { cause: WithheldNotTheOrdersAttempt { attempt_key: attempt_key as NonEmptyStr, order_attempt_key: order_key as NonEmptyStr } } }
+      } else {
+        match run {
+          DispatchWorkerFirst => none
+          DispatchWorkerResumed { ordinal } => Present { value: LaunchOrderRefused { cause: WithheldNotTheFirstUnit { ordinal: ordinal } } }
+          DispatchWorkerContinuedFrom { branch: _ } => Present { value: LaunchOrderRefused { cause: WithheldNotTheFirstUnit { ordinal: 0 } } }
+        }
+      }
+    }
+    Operator => none
+    Timer => none
+  }
+}
+
 fn belt_actuate_spawn_with_origin(
   workdir: String,
   admission_receipt: String,
@@ -3177,6 +3244,9 @@ fn belt_actuate_spawn_with_origin(
         refusal: LaunchNoPlacementGrant { detail: "the run is a resumed worker whose ordinal is not a positive placement index; a resume is the second-or-later placement, so clamping it would name the unit under the resumed role while opening the base-unit slot -- refused fail-closed" },
       }
     Present { value: placement_ordinal } =>
+      match belt_spawn_order_binding(cause: launch.cause, node_id: node.node, attempt_key: attempt_key, run: run) {
+        Present { value: refusal } => SpawnNotAdmitted { node_id: node.node as String, refusal: refusal }
+        Absent =>
       match belt_session_placement_for_container(instance: instance, node_id: node.node as String, attempt_key: attempt_key, ordinal: placement_ordinal, container: cmds.session_container) {
         BeltPlacementRefused { detail } =>
           SpawnNotAdmitted { node_id: node.node as String, refusal: LaunchNoPlacementGrant { detail: detail } }
@@ -3189,6 +3259,7 @@ fn belt_actuate_spawn_with_origin(
             launch: launch,
             outcome: belt_spawn_admitted(prepared: prepared, workdir: workdir, admission_receipt: admission_receipt, provider_wire_label: provider_wire_label, launch: launch, cmds: cmds, binding: binding, placement: Present { value: held }, request: request, process_fingerprint: process_fingerprint, run: run),
           )
+      }
       }
   }
   }
@@ -4633,7 +4704,7 @@ fn belt_tick_launch_pass(
       belt_tick_launch_pass_refused(standing: standing, state: state, frontier: frontier, graph: graph, merged: merged, host_refusal: r)
     Absent =>
       match standing {
-        LaunchHostObserved { instance_id: _, actuation: _, transition: _, revision: _, sessions, capacity, mode: _ } =>
+        LaunchHostObserved { instance_id: _, actuation: _, transition: _, revision: _, sessions, capacity, mode: _, orders: _ } =>
           match sessions {
             LaunchSessionsObserved { live: _ } =>
               belt_tick_launch_pass_observed(standing: standing, capacity: capacity, state: state, frontier: frontier, graph: graph, merged: merged, live: tmux_live)
@@ -4659,7 +4730,7 @@ fn belt_tick_wholesale_of(standing: LaunchHostStanding) -> BeltTickWholesale {
         HostTransitionGate => TickPassesWithheld { refusal: refusal }
         HostRevisionGate => TickPassesRun
       }
-    LaunchHostObserved { instance_id: _, actuation: _, transition: _, revision: _, sessions: _, capacity: _, mode: _ } => TickPassesRun
+    LaunchHostObserved { instance_id: _, actuation: _, transition: _, revision: _, sessions: _, capacity: _, mode: _, orders: _ } => TickPassesRun
     LaunchHostObserveOnly { instance_id: _ } => TickPassesRun
     LaunchHostUnobserved { reason: _ } => TickPassesRun
   }
@@ -4894,6 +4965,8 @@ fn belt_spawn_tally(outcomes: List<BeltSpawnOutcome>) -> BeltSpawnTally {
           BeltSpawnTally { spawned: acc.spawned, failed: acc.failed, not_admitted: acc.not_admitted + 1, deferred: acc.deferred, pending: acc.pending }
         LaunchCauseNotPermitted { cause: _, mode: _ } =>
           BeltSpawnTally { spawned: acc.spawned, failed: acc.failed, not_admitted: acc.not_admitted + 1, deferred: acc.deferred, pending: acc.pending }
+        LaunchOrderRefused { cause: _ } =>
+          BeltSpawnTally { spawned: acc.spawned, failed: acc.failed, not_admitted: acc.not_admitted + 1, deferred: acc.deferred, pending: acc.pending }
         LaunchGateNotEvaluated { gate: _ } =>
           BeltSpawnTally { spawned: acc.spawned, failed: acc.failed, not_admitted: acc.not_admitted + 1, deferred: acc.deferred, pending: acc.pending }
         LaunchNoPlacementGrant { detail: _ } =>
@@ -4924,7 +4997,24 @@ fn belt_tick_teardown_ok_count(t: BeltTickResult) -> Int {
 // hands each to its own unit (belt_discover_for_instance) -- it no longer captures, verifies, reviews
 // or publishes anything itself (dogfood intervention #6). Idempotent: a spawned session is observed
 // live next tick and reconciles to noop, and a queued obligation whose unit is loaded is held.
+// G3c, THE TICK'S ENTRY GATE. A tick is the launch pass, and it is also the only route to settlement, teardown, the
+// slot cutover and the refused-projection discovery, so the gate is asked before ANY of them reads or writes:
+// a withheld tick is BeltTickGated, carries no result, and its callers write no receipt.
+type BeltTickRun
+  = BeltTickRan { result: BeltTickResult }
+  | BeltTickGated { withheld: WorkWithheld }
+
 fn belt_run_once_in(
+  instance: HostDashboardInstance,
+  spawn_workdir: String,
+) -> BeltTickRun {
+  match work_gate_for_instance(instance: instance, work: LaunchPass) {
+    WorkWithheldBy { withheld } => BeltTickGated { withheld: withheld }
+    WorkPassed => BeltTickRan { result: belt_run_once_admitted_in(instance: instance, spawn_workdir: spawn_workdir) }
+  }
+}
+
+fn belt_run_once_admitted_in(
   instance: HostDashboardInstance,
   spawn_workdir: String,
 ) -> BeltTickResult {
@@ -8629,8 +8719,16 @@ fn belt_metering_pass_outcome_from(outcomes: List<MeteringPersist>) -> BeltPassO
   }
 }
 
-fn belt_commit_attempt_for_instance(
-  instance: HostDashboardInstance,
+// G4: the step runs only under an admission decided for this instance and attempt (admitted_attempt_step_mismatch).
+fn belt_commit_attempt_for_instance(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, progress: WorkflowAttemptProgress) -> BeltCommitOutcome {
+  match admitted_attempt_step_mismatch(admitted: admitted, instance: instance, node_id: progress.node_id, attempt_key: progress.attempt_key) {
+    Present { value: why } => CommitSubjectUnaddressable { node_id: progress.node_id, reason: why }
+    Absent => belt_commit_attempt_for_instance_bound(instance: instance, admitted: admitted, progress: progress)
+  }
+}
+
+fn belt_commit_attempt_for_instance_bound(
+  instance: HostDashboardInstance, admitted: AdmittedAttemptStep,
   progress: WorkflowAttemptProgress,
 ) -> BeltCommitOutcome {
   belt_commit_outcome_persist(
@@ -9957,8 +10055,16 @@ fn belt_verify_terminal_attempt(
   }
 }
 
-fn belt_verify_attempt_for_instance(
-  instance: HostDashboardInstance,
+// G4: the step runs only under an admission decided for this instance and attempt (admitted_attempt_step_mismatch).
+fn belt_verify_attempt_for_instance(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, progress: WorkflowAttemptProgress, mode: BeltVerifyMode) -> BeltVerifyOutcome {
+  match admitted_attempt_step_mismatch(admitted: admitted, instance: instance, node_id: progress.node_id, attempt_key: progress.attempt_key) {
+    Present { value: why } => VerifyRefused { node_id: progress.node_id, cause: why }
+    Absent => belt_verify_attempt_for_instance_bound(instance: instance, admitted: admitted, progress: progress, mode: mode)
+  }
+}
+
+fn belt_verify_attempt_for_instance_bound(
+  instance: HostDashboardInstance, admitted: AdmittedAttemptStep,
   progress: WorkflowAttemptProgress,
   mode: BeltVerifyMode,
 ) -> BeltVerifyOutcome {
@@ -10548,7 +10654,10 @@ type BeltVerifyOneResult
 // only an absent receipt runs the shared verify machinery (belt_verify_attempt_for_instance,
 // unchanged). The operation touches no sibling attempt and no envelope.
 fn belt_verify_one_for_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> BeltVerifyOneResult {
-  belt_verify_one_gated(instance: instance, node_id: node_id, attempt_key: attempt_key, mode: VerifyAsBelt)
+  match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+    AttemptStepWithheld { withheld } => VerifyOneRefused { reason: work_withheld_text(w: withheld) }
+    AttemptStepAdmitted { admitted } => belt_verify_one_gated(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, mode: VerifyAsBelt)
+  }
 }
 
 // The refused cause of a receipt read through the file source: only a present receipt carries one,
@@ -10579,7 +10688,7 @@ fn belt_verify_one_recorded_route(mode: BeltVerifyMode, verdict_key: String, det
   }
 }
 
-fn belt_verify_one_gated(instance: HostDashboardInstance, node_id: String, attempt_key: String, mode: BeltVerifyMode) -> BeltVerifyOneResult {
+fn belt_verify_one_gated(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, mode: BeltVerifyMode) -> BeltVerifyOneResult {
   let nid = node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
   let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: nid, attempt_key: attempt_key)
   match belt_worktree_head_observe(instance: instance, worktree: worktree) {
@@ -10598,8 +10707,8 @@ fn belt_verify_one_gated(instance: HostDashboardInstance, node_id: String, attem
             head: revision as CommitSha,
             selection: selection,
           ) {
-            VerificationSubjectAwaitingSelection => belt_verify_one_run(instance: instance, node_id: node_id, attempt_key: attempt_key, mode: mode)
-            VerificationSubjectUnobserved { reason: _ } => belt_verify_one_run(instance: instance, node_id: node_id, attempt_key: attempt_key, mode: mode)
+            VerificationSubjectAwaitingSelection => belt_verify_one_run(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, mode: mode)
+            VerificationSubjectUnobserved { reason: _ } => belt_verify_one_run(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, mode: mode)
             VerificationSubjectObserved { subject } =>
               {
                 let receipt_source = belt_verification_receipt_source(instance: instance, node_id: nid, attempt_key: attempt_key, selection: selection)
@@ -10609,10 +10718,10 @@ fn belt_verify_one_gated(instance: HostDashboardInstance, node_id: String, attem
                   VerifyOneNoOp { verdict_key, detail } =>
                     match belt_verify_one_recorded_route(mode: mode, verdict_key: verdict_key, detail: detail, source: receipt_source) {
                       RecordedAnswers { result } => result
-                      RecordedReruns => belt_verify_one_run(instance: instance, node_id: node_id, attempt_key: attempt_key, mode: mode)
+                      RecordedReruns => belt_verify_one_run(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, mode: mode)
                     }
                   VerifyOneRefuse { reason } => VerifyOneRefused { reason: reason }
-                  VerifyOneRun => belt_verify_one_run(instance: instance, node_id: node_id, attempt_key: attempt_key, mode: mode)
+                  VerifyOneRun => belt_verify_one_run(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, mode: mode)
                 }
               }
           }
@@ -10627,10 +10736,13 @@ fn belt_verify_one_gated(instance: HostDashboardInstance, node_id: String, attem
 // belt_verify_one_for_instance: a passed or failed verdict answers VerifyOneAlreadyRecorded, and only a
 // recorded refused cause is re-run.
 fn belt_verify_resume_for_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> BeltVerifyOneResult {
-  belt_verify_one_gated(instance: instance, node_id: node_id, attempt_key: attempt_key, mode: VerifyAsOperatorResume)
+  match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+    AttemptStepWithheld { withheld } => VerifyOneRefused { reason: work_withheld_text(w: withheld) }
+    AttemptStepAdmitted { admitted } => belt_verify_one_gated(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, mode: VerifyAsOperatorResume)
+  }
 }
 
-fn belt_verify_one_run(instance: HostDashboardInstance, node_id: String, attempt_key: String, mode: BeltVerifyMode) -> BeltVerifyOneResult {
+fn belt_verify_one_run(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, mode: BeltVerifyMode) -> BeltVerifyOneResult {
   match belt_progress_for_one_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key) {
     OneAttemptNotCurrent { named, current } =>
       VerifyOneRefused {
@@ -10640,7 +10752,7 @@ fn belt_verify_one_run(instance: HostDashboardInstance, node_id: String, attempt
         ], ""),
       }
     OneAttemptProgress { progress } =>
-      VerifyOneVerdictRecorded { outcome: belt_verify_attempt_for_instance(instance: instance, progress: progress, mode: mode) }
+      VerifyOneVerdictRecorded { outcome: belt_verify_attempt_for_instance(instance: instance, admitted: admitted, progress: progress, mode: mode) }
   }
 }
 
@@ -11188,7 +11300,10 @@ fn belt_run_once_json_in(spawn_workdir: String) -> String {
     DashboardInstanceRootUnknown { repo_root: w } =>
       join(["{\"refused\": \"spawn workdir does not match a known dashboard instance repo root: ", w, "\"}"], "")
     DashboardInstanceResolved { instance } =>
-      serialize_json(v: belt_tick_result_json_value(t: belt_run_once_in(instance: instance, spawn_workdir: spawn_workdir)))
+      match belt_run_once_in(instance: instance, spawn_workdir: spawn_workdir) {
+        BeltTickRan { result } => serialize_json(v: belt_tick_result_json_value(t: result))
+        BeltTickGated { withheld } => serialize_json(v: json_object(members: [json_kv(key: "withheld", value: json_string(s: work_withheld_text(w: withheld)))]))
+      }
   }
 }
 
@@ -11407,6 +11522,7 @@ fn belt_launch_host_standing_for_instance_with_capacity(
                         sessions: LaunchSessionsPending,
                         capacity: capacity,
                         mode: mode,
+                        orders: operator_order_evidence_now(),
                       }
                     GateRefused { refusal } =>
                       LaunchHostHalted { instance_id: instance_id, gate: HostRevisionGate, refusal: refusal }
@@ -11448,7 +11564,7 @@ fn belt_launch_sessions_for_instance(instance: HostDashboardInstance) -> LaunchS
 // unchanged — nothing to complete, nothing read.
 fn belt_launch_host_standing_complete(instance: HostDashboardInstance, standing: LaunchHostStanding) -> LaunchHostStanding {
   match standing {
-    LaunchHostObserved { instance_id: _, actuation: _, transition: _, revision: _, sessions, capacity: _, mode: _ } =>
+    LaunchHostObserved { instance_id: _, actuation: _, transition: _, revision: _, sessions, capacity: _, mode: _, orders: _ } =>
       match sessions {
         LaunchSessionsPending => launch_host_with_sessions(standing: standing, sessions: belt_launch_sessions_for_instance(instance: instance))
         LaunchSessionsObserved { live: _ } => standing
@@ -11571,6 +11687,7 @@ fn belt_dispatch_node_for_instance_over(
   node_id: String,
   request: AttemptLaunchRequest,
   executor: DispatchExecutorRequest,
+  cause: LaunchCause,
 ) -> BeltSpawnOutcome {
   // The lineage-terminality gate (belt_node_launch_refusal) runs FIRST, before the plan is forced: a
   // closed or RETIRED node spawns nothing under either operator verb, and an unreadable terminality is
@@ -11592,6 +11709,7 @@ fn belt_dispatch_node_for_instance_over(
         node_id: node_id,
         request: request,
         executor: executor,
+        cause: cause,
       )
     }
   }
@@ -11615,9 +11733,13 @@ fn belt_dispatch_node_staged(
     node_id: node_id,
     request: LaunchAutonomous,
     executor: ExecutorDefault,
+    cause: Operator,
   )
 }
 
+// The cause is the caller's: Operator from the web and agent door, OperatorOrder from the order dispatch
+// command (gunbc.roadmap.roadmap_belt_tick_cli belt_operator_order_dispatch_cli). The admission and the
+// spawn are the same for both; the cause decides the gate's arm and, for an order, the no-advance mint.
 fn belt_dispatch_node_staged_over(
   instance: HostDashboardInstance,
   standing: LaunchHostStanding,
@@ -11626,12 +11748,13 @@ fn belt_dispatch_node_staged_over(
   node_id: String,
   request: AttemptLaunchRequest,
   executor: DispatchExecutorRequest,
+  cause: LaunchCause,
 ) -> BeltSpawnOutcome {
-  match (match launch_admission_staged(cause: Operator, standing: standing, graph: graph, merged: merged, node_id: node_id, reserved: 0) {
+  match (match launch_admission_staged(cause: cause, standing: standing, graph: graph, merged: merged, node_id: node_id, reserved: 0) {
     LaunchStageDecided { admission } => admission
     LaunchStageNeedsSessions =>
       launch_admission(
-        cause: Operator,
+        cause: cause,
         standing: belt_launch_host_standing_complete(instance: instance, standing: standing),
         graph: graph,
         merged: merged,
@@ -11739,6 +11862,7 @@ fn launch_refusal_band(r: LaunchRefusal) -> DispatchBand {
     LaunchNotReady { missing: _ } => BandFail
     LaunchNoCapacity { occupied: _, max_concurrent: _ } => BandFail
     LaunchCauseNotPermitted { cause: _, mode: _ } => BandFail
+    LaunchOrderRefused { cause: _ } => BandFail
     LaunchTransitionInhibited { reason: _ } => BandLoud
     LaunchNodeRetired { by: _, reason: _ } => BandLoud
     LaunchRevisionUnobserved { cause: _ } => BandLoud
@@ -12254,12 +12378,12 @@ fn belt_audit_evidence(
   } ]
 }
 
-fn belt_audit_attempt_for_instance(instance: HostDashboardInstance, progress: WorkflowAttemptProgress) -> BeltReviewOutcome {
+fn belt_audit_attempt_for_instance(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, progress: WorkflowAttemptProgress) -> BeltReviewOutcome {
   match workflow_segment_of_kind(segments: progress.segments, kind: VerificationWorkflowSegment) {
     Absent => ReviewSkipped { node_id: progress.node_id, criterion: goal_audit_criterion_key, reason: "the attempt carries no verification segment" }
     Present { value: v } =>
       match v.state {
-        WorkflowSegmentComplete => belt_audit_verified_attempt(instance: instance, progress: progress, verification_detail: v.detail)
+        WorkflowSegmentComplete => belt_audit_verified_attempt(instance: instance, admitted: admitted, progress: progress, verification_detail: v.detail)
         WorkflowSegmentPending => ReviewSkipped { node_id: progress.node_id, criterion: goal_audit_criterion_key, reason: "verification has not passed for this head" }
         WorkflowSegmentActive => ReviewSkipped { node_id: progress.node_id, criterion: goal_audit_criterion_key, reason: "verification has not passed for this head" }
         WorkflowSegmentFailed => ReviewSkipped { node_id: progress.node_id, criterion: goal_audit_criterion_key, reason: "verification has not passed for this head" }
@@ -12269,7 +12393,7 @@ fn belt_audit_attempt_for_instance(instance: HostDashboardInstance, progress: Wo
   }
 }
 
-fn belt_audit_verified_attempt(instance: HostDashboardInstance, progress: WorkflowAttemptProgress, verification_detail: String) -> BeltReviewOutcome {
+fn belt_audit_verified_attempt(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, progress: WorkflowAttemptProgress, verification_detail: String) -> BeltReviewOutcome {
   let node_id = progress.node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
   let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: node_id, attempt_key: progress.attempt_key)
   let git = dispatch_capability_program(environment: instance.execution_environment, cap: GitWorkspaceCapability)
@@ -12292,7 +12416,7 @@ fn belt_audit_verified_attempt(instance: HostDashboardInstance, progress: Workfl
                 WorkerProcessSignaled { signal, last_command: _ } =>
                   ReviewFailed { node_id: progress.node_id, criterion: goal_audit_criterion_key, detail: join(["the auditor was killed by ", linux_standard_signal_render(n: signal), " without writing a verdict; it is not respawned"], "") }
                 WorkerProcessUnobserved { reason } => ReviewDeferred { node_id: progress.node_id, criterion: goal_audit_criterion_key, reason: reason as String }
-                WorkerProcessAbsent => belt_audit_spawn(instance: instance, progress: progress, worktree: worktree, head: head, verification_detail: verification_detail)
+                WorkerProcessAbsent => belt_audit_spawn(instance: instance, admitted: admitted, progress: progress, worktree: worktree, head: head, verification_detail: verification_detail)
               }
           }
       }
@@ -12516,7 +12640,15 @@ fn belt_review_call_needs_launch(instance: HostDashboardInstance, node_id: Strin
 // against the one slice-room authority; a full slice DEFERS and an unreadable slice REFUSES, both starting
 // NO unit -- refuse at admission, not OOM (srv1 #15822). The funnel that consults it is belt_obligation_enqueue below.
 
-fn belt_audit_spawn(instance: HostDashboardInstance, progress: WorkflowAttemptProgress, worktree: String, head: String, verification_detail: String) -> BeltReviewOutcome {
+// G4: the step runs only under an admission decided for this instance and attempt (admitted_attempt_step_mismatch).
+fn belt_audit_spawn(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, progress: WorkflowAttemptProgress, worktree: String, head: String, verification_detail: String) -> BeltReviewOutcome {
+  match admitted_attempt_step_mismatch(admitted: admitted, instance: instance, node_id: progress.node_id, attempt_key: progress.attempt_key) {
+    Present { value: why } => ReviewFailed { node_id: progress.node_id, criterion: goal_audit_criterion_key, detail: why }
+    Absent => belt_audit_spawn_bound(instance: instance, admitted: admitted, progress: progress, worktree: worktree, head: head, verification_detail: verification_detail)
+  }
+}
+
+fn belt_audit_spawn_bound(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, progress: WorkflowAttemptProgress, worktree: String, head: String, verification_detail: String) -> BeltReviewOutcome {
   let node_id = progress.node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
   match belt_lookup_node(node_id: progress.node_id) {
     AuthorityProjectionRefused { detail } => ReviewDeferred { node_id: progress.node_id, criterion: goal_audit_criterion_key, reason: join(["roadmap authority projection refused: ", detail], "") }
@@ -12851,12 +12983,12 @@ type BeltReviewOutcome
   | ReviewFailed { node_id: String, criterion: String, detail: String }
   | ReviewPlanSuperseded { node_id: String, stale_verdicts: Int, revision: String }
 
-fn belt_review_attempt_for_instance(instance: HostDashboardInstance, progress: WorkflowAttemptProgress) -> List<BeltReviewOutcome> {
+fn belt_review_attempt_for_instance(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, progress: WorkflowAttemptProgress) -> List<BeltReviewOutcome> {
   match workflow_segment_of_kind(segments: progress.segments, kind: VerificationWorkflowSegment) {
     Absent => [ ReviewSkipped { node_id: progress.node_id, criterion: "", reason: "the attempt carries no verification segment" } ]
     Present { value: v } =>
       match v.state {
-        WorkflowSegmentComplete => belt_review_verified_attempt(instance: instance, progress: progress, verification_detail: v.detail)
+        WorkflowSegmentComplete => belt_review_verified_attempt(instance: instance, admitted: admitted, progress: progress, verification_detail: v.detail)
         WorkflowSegmentPending => [ ReviewSkipped { node_id: progress.node_id, criterion: "", reason: "verification has not passed for this head" } ]
         WorkflowSegmentActive => [ ReviewSkipped { node_id: progress.node_id, criterion: "", reason: "verification has not passed for this head" } ]
         WorkflowSegmentFailed => [ ReviewSkipped { node_id: progress.node_id, criterion: "", reason: "verification has not passed for this head" } ]
@@ -12866,13 +12998,13 @@ fn belt_review_attempt_for_instance(instance: HostDashboardInstance, progress: W
   }
 }
 
-fn belt_review_verified_attempt(instance: HostDashboardInstance, progress: WorkflowAttemptProgress, verification_detail: String) -> List<BeltReviewOutcome> {
+fn belt_review_verified_attempt(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, progress: WorkflowAttemptProgress, verification_detail: String) -> List<BeltReviewOutcome> {
   // The shared review pass runs at the CURRENT round. It is deliberately NOT advanced here: advancing a
   // review round re-spawns every criterion's metered reviewer, and the autonomous wake must not do that
   // against a possibly-still-broken host (the thrash the verification CANDIDATE path also refuses). The
   // round is advanced ONLY by the operator verb belt_review_resume_for_instance, after the host is fixed --
   // the symmetric disposition to belt_verify_resume_for_instance re-running a recorded refused verification.
-  belt_review_head_for_instance(instance: instance, node_id: progress.node_id, attempt_key: progress.attempt_key, verification_detail: verification_detail)
+  belt_review_head_for_instance(instance: instance, admitted: admitted, node_id: progress.node_id, attempt_key: progress.attempt_key, verification_detail: verification_detail)
 }
 
 // THE CURRENT HEAD of an attempt's worktree, if it can be observed -- for the round advance, which must
@@ -12916,7 +13048,15 @@ type BeltReviewResumeResult
 // driven (Exhausted): a review that produced a real verdict (OperatorOnly) is about the candidate and a
 // re-run would be the loop the manual-resume ruling refuses, and a review whose standing is Unreadable is
 // not touched -- the operator is told why rather than a reviewer being spent blindly.
+// G4: the resume advances the review round (a write) before it reviews, so the gate is asked before either.
 fn belt_review_resume_for_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> BeltReviewResumeResult {
+  match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+    AttemptStepWithheld { withheld } => BeltReviewResumeRefused { node_id: node_id, attempt_key: attempt_key, reason: work_withheld_text(w: withheld) }
+    AttemptStepAdmitted { admitted } => belt_review_resume_admitted(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key)
+  }
+}
+
+fn belt_review_resume_admitted(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String) -> BeltReviewResumeResult {
   let nid = node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
   match belt_review_head_of_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) {
     Absent =>
@@ -12924,12 +13064,12 @@ fn belt_review_resume_for_instance(instance: HostDashboardInstance, node_id: Str
     Present { value: head } =>
       match belt_review_retry_standing_of_refused(instance: instance, node_id: nid, attempt_key: attempt_key) {
             RefusedRetryOwed { ordinal: _ } =>
-              match belt_review_round_advance_and_review(instance: instance, node_id: nid, attempt_key: attempt_key, head: head) {
+              match belt_review_round_advance_and_review(instance: instance, admitted: admitted, node_id: nid, attempt_key: attempt_key, head: head) {
                 ReviewRoundAdvanced { round } => BeltReviewResumed { node_id: node_id, attempt_key: attempt_key, round: round, report: belt_review_report_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) }
                 ReviewRoundAdvanceRefused { reason } => BeltReviewResumeRefused { node_id: node_id, attempt_key: attempt_key, reason: reason }
               }
             RefusedRetryExhausted { attempts: _ } =>
-              match belt_review_round_advance_and_review(instance: instance, node_id: nid, attempt_key: attempt_key, head: head) {
+              match belt_review_round_advance_and_review(instance: instance, admitted: admitted, node_id: nid, attempt_key: attempt_key, head: head) {
                 ReviewRoundAdvanced { round } => BeltReviewResumed { node_id: node_id, attempt_key: attempt_key, round: round, report: belt_review_report_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) }
                 ReviewRoundAdvanceRefused { reason } => BeltReviewResumeRefused { node_id: node_id, attempt_key: attempt_key, reason: reason }
               }
@@ -12943,12 +13083,12 @@ fn belt_review_resume_for_instance(instance: HostDashboardInstance, node_id: Str
 
 // Advance the round and run the shared review pass at it. Returns the round now in force (the fresh count),
 // which the operator report reads back so the number they see is the store's, never a trusted local value.
-fn belt_review_round_advance_and_review(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, head: String) -> ReviewRoundAdvance {
+fn belt_review_round_advance_and_review(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: RoadmapNodeId, attempt_key: String, head: String) -> ReviewRoundAdvance {
   match belt_review_round_advance(instance: instance, node_id: node_id, attempt_key: attempt_key, head: head) {
     // Only re-run the reviewers once the round has actually advanced; a refused advance must not run the
     // pass at the OLD round (it would re-report the dead reviewers' records and spawn no one).
     ReviewRoundAdvanced { round } => {
-      belt_review_head_for_instance(instance: instance, node_id: node_id as String, attempt_key: attempt_key, verification_detail: "")
+      belt_review_head_for_instance(instance: instance, admitted: admitted, node_id: node_id as String, attempt_key: attempt_key, verification_detail: "")
       ReviewRoundAdvanced { round: round }
     }
     ReviewRoundAdvanceRefused { reason } => ReviewRoundAdvanceRefused { reason: reason }
@@ -12958,7 +13098,7 @@ fn belt_review_round_advance_and_review(instance: HostDashboardInstance, node_id
 // REVIEW ONE ATTEMPT'S HEAD: the one path the tick takes after verification and the operator takes on
 // demand (gunbc.roadmap.roadmap_belt_tick_cli belt_review_head_cli). It reads the head, builds the plan, reports
 // a superseded earlier roster, and realizes plan.calls; nothing here enumerates criteria.
-fn belt_review_head_for_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String, verification_detail: String) -> List<BeltReviewOutcome> {
+fn belt_review_head_for_instance(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, verification_detail: String) -> List<BeltReviewOutcome> {
   let nid = node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
   let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: nid, attempt_key: attempt_key)
   let git = dispatch_capability_program(environment: instance.execution_environment, cap: GitWorkspaceCapability)
@@ -12996,7 +13136,7 @@ fn belt_review_head_for_instance(instance: HostDashboardInstance, node_id: Strin
               concat(
                 superseded,
                 map(plan.calls, call => belt_review_call(
-                  instance: instance,
+                  instance: instance, admitted: admitted,
                   node_id: node_id,
                   attempt_key: attempt_key,
                   worktree: worktree,
@@ -13109,7 +13249,7 @@ fn belt_review_supersession(
 // (roadmap_review_role criterion_standing), so neither the #16401 environment-refused route nor a
 // refused-segment transition can fire on a deferral. The receipt/process reads below still rule: whatever
 // appeared since the census skips this call without spending room.
-fn belt_review_call(instance: HostDashboardInstance, node_id: String, attempt_key: String, worktree: String, head: String, plan: ReviewPlan, call: ReviewCall, round: Int, room: ReviewLaunchRoom) -> BeltReviewOutcome {
+fn belt_review_call(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, worktree: String, head: String, plan: ReviewPlan, call: ReviewCall, round: Int, room: ReviewLaunchRoom) -> BeltReviewOutcome {
   let nid = node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
   let key = belt_review_call_key(plan: plan, call: call, round: round)
   match belt_review_receipt_source(instance: instance, node_id: nid, attempt_key: attempt_key, head_sha: head, criterion_key: key) {
@@ -13131,7 +13271,7 @@ fn belt_review_call(instance: HostDashboardInstance, node_id: String, attempt_ke
             _ =>
               match room {
                 ReviewLaunchAdmitted =>
-                  belt_review_spawn(instance: instance, node_id: node_id, attempt_key: attempt_key, worktree: worktree, head: head, plan: plan, call: call, round: round)
+                  belt_review_spawn(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, worktree: worktree, head: head, plan: plan, call: call, round: round)
                 // WAITING, not failed: the criterion has no unit, no exit record and no verdict -- and none is
                 // fabricated. The next belt sweep censuses the cohort again and admits what fits then.
                 ReviewLaunchWaiting { reason } => ReviewDeferred { node_id: node_id, criterion: call.id, reason: join(["the reviewer is waiting for slice room: ", reason], "") }
@@ -13141,7 +13281,15 @@ fn belt_review_call(instance: HostDashboardInstance, node_id: String, attempt_ke
   }
 }
 
-fn belt_review_spawn(instance: HostDashboardInstance, node_id: String, attempt_key: String, worktree: String, head: String, plan: ReviewPlan, call: ReviewCall, round: Int) -> BeltReviewOutcome {
+// G4: the step runs only under an admission decided for this instance and attempt (admitted_attempt_step_mismatch).
+fn belt_review_spawn(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, worktree: String, head: String, plan: ReviewPlan, call: ReviewCall, round: Int) -> BeltReviewOutcome {
+  match admitted_attempt_step_mismatch(admitted: admitted, instance: instance, node_id: node_id, attempt_key: attempt_key) {
+    Present { value: why } => ReviewFailed { node_id: node_id, criterion: call.id, detail: why }
+    Absent => belt_review_spawn_bound(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, worktree: worktree, head: head, plan: plan, call: call, round: round)
+  }
+}
+
+fn belt_review_spawn_bound(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, worktree: String, head: String, plan: ReviewPlan, call: ReviewCall, round: Int) -> BeltReviewOutcome {
   let nid = node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
   let key = belt_review_call_key(plan: plan, call: call, round: round)
   match instance.toolchain.systemd_run {
@@ -14030,8 +14178,16 @@ type BeltRecapture
   | RecaptureRefused { detail: String }
   | RecapturePoisoned { detail: String }
 
-fn belt_scm_recapture(
-  instance: HostDashboardInstance,
+// G4: the step runs only under an admission decided for this instance and attempt (admitted_attempt_step_mismatch).
+fn belt_scm_recapture(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, project_key: String, node_id: String, attempt_key: String) -> BeltRecapture {
+  match admitted_attempt_step_mismatch(admitted: admitted, instance: instance, node_id: node_id, attempt_key: attempt_key) {
+    Present { value: why } => RecapturePoisoned { detail: why }
+    Absent => belt_scm_recapture_bound(instance: instance, admitted: admitted, project_key: project_key, node_id: node_id, attempt_key: attempt_key)
+  }
+}
+
+fn belt_scm_recapture_bound(
+  instance: HostDashboardInstance, admitted: AdmittedAttemptStep,
   project_key: String,
   node_id: String,
   attempt_key: String,
@@ -14124,8 +14280,16 @@ data belt_recapture_receipt_schema: String = "gunbc-belt-recapture/v1"
 fn belt_scm_recapture_cli(project_key: String, node_id: String, attempt_key: String, receipt_path: String) -> ProcessExit {
   match belt_dispatch_instance_cli() {
     Absent => exit_failure(reason: "belt_scm_recapture_cli: GUNBC_BELT_INSTANCE_ID names no admitted instance (fail-closed)")
-    Present { value: instance } => {
-      let outcome = belt_scm_recapture(instance: instance, project_key: project_key, node_id: node_id, attempt_key: attempt_key)
+    Present { value: instance } =>
+      match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+        AttemptStepWithheld { withheld } => exit_failure(reason: join(["belt_scm_recapture_cli: withheld, nothing read or written: ", work_withheld_text(w: withheld)], ""))
+        AttemptStepAdmitted { admitted } => belt_scm_recapture_cli_admitted(instance: instance, admitted: admitted, project_key: project_key, node_id: node_id, attempt_key: attempt_key, receipt_path: receipt_path)
+      }
+  }
+}
+
+fn belt_scm_recapture_cli_admitted(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, project_key: String, node_id: String, attempt_key: String, receipt_path: String) -> ProcessExit {
+      let outcome = belt_scm_recapture(instance: instance, admitted: admitted, project_key: project_key, node_id: node_id, attempt_key: attempt_key)
       let document = serialize_json(v: match outcome {
         Recaptured { commit_ordinal, repository_path } =>
           json_object(members: [
@@ -14157,8 +14321,6 @@ fn belt_scm_recapture_cli(project_key: String, node_id: String, attempt_key: Str
           Recaptured { commit_ordinal: _, repository_path: _ } => ExitSuccess
         }
       }
-    }
-  }
 }
 
 fn belt_integrate_into_envelope(
@@ -14347,8 +14509,16 @@ fn belt_integration_capture_gate(capture: SubmissionCaptureObservation) -> BeltI
 // first: a recorded verdict there is durable (the same head merges to the same answer), so a
 // repeat wake-up is a typed no-op that never touches the project envelope. Only an un-integrated
 // candidate pays the envelope load, and only its own project's.
-fn belt_integrate_candidate_core_for_instance(
-  instance: HostDashboardInstance,
+// G4: the step runs only under an admission decided for this instance and attempt (admitted_attempt_step_mismatch).
+fn belt_integrate_candidate_core_for_instance(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String) -> BeltIntegrationCoreStep {
+  match admitted_attempt_step_mismatch(admitted: admitted, instance: instance, node_id: node_id, attempt_key: attempt_key) {
+    Present { value: why } => IntegrationCoreUnreadable { detail: why }
+    Absent => belt_integrate_candidate_core_for_instance_bound(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key)
+  }
+}
+
+fn belt_integrate_candidate_core_for_instance_bound(
+  instance: HostDashboardInstance, admitted: AdmittedAttemptStep,
   node_id: String,
   attempt_key: String,
 ) -> BeltIntegrationCoreStep {
@@ -14439,11 +14609,11 @@ attempt_key: attempt_key,
 }
 
 fn belt_integrate_candidate_for_instance(
-  instance: HostDashboardInstance,
+  instance: HostDashboardInstance, admitted: AdmittedAttemptStep,
   node_id: String,
   attempt_key: String,
 ) -> BeltIntegrationStep {
-  match belt_integrate_candidate_core_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+  match belt_integrate_candidate_core_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key) {
     IntegrationCoreDeferred { reason } => IntegrationStepDeferred { reason: reason }
     IntegrationCoreUnreadable { detail } => IntegrationStepUnreadable { detail: detail }
     IntegrationCoreBlocked { detail } => IntegrationStepBlocked { detail: detail }
@@ -14545,12 +14715,20 @@ type MemberCensus
 // envelope selection to the base only so the candidate could descend from the shared base and
 // then restored it: between belt operations checked_out IS the integration head, which is what
 // makes restart recovery a pure derivation from the envelope.
-fn belt_publish_attempt_for_instance(
-  instance: HostDashboardInstance,
+// G4: the step runs only under an admission decided for this instance and attempt (admitted_attempt_step_mismatch).
+fn belt_publish_attempt_for_instance(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String) -> BeltPublishOutcome {
+  match admitted_attempt_step_mismatch(admitted: admitted, instance: instance, node_id: node_id, attempt_key: attempt_key) {
+    Present { value: why } => PublishEvidenceUnreadable { node_id: node_id, detail: why }
+    Absent => belt_publish_attempt_for_instance_bound(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key)
+  }
+}
+
+fn belt_publish_attempt_for_instance_bound(
+  instance: HostDashboardInstance, admitted: AdmittedAttemptStep,
   node_id: String,
   attempt_key: String,
 ) -> BeltPublishOutcome {
-  match belt_integrate_candidate_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+  match belt_integrate_candidate_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key) {
     IntegrationStepDeferred { reason } => PublishDeferred { node_id: node_id, reason: reason }
     IntegrationStepUnreadable { detail } => PublishEvidenceUnreadable { node_id: node_id, detail: detail }
     IntegrationStepBlocked { detail } =>
@@ -14568,7 +14746,7 @@ fn belt_publish_attempt_for_instance(
         match node_project_membership(node_id: node_id, memberships: roadmap_memberships()) {
           MembershipMember { arc } =>
             belt_publish_project_for_instance(
-              instance: instance,
+              instance: instance, admitted: admitted,
               node_id: node_id,
               attempt_key: attempt_key,
               project_key: arc,
@@ -15029,8 +15207,16 @@ fn belt_publish_head_delta(
             }
 }
 
-fn belt_publish_project_for_instance(
-  instance: HostDashboardInstance,
+// G4: the step runs only under an admission decided for this instance and attempt (admitted_attempt_step_mismatch).
+fn belt_publish_project_for_instance(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, project_key: String) -> BeltPublishOutcome {
+  match admitted_attempt_step_mismatch(admitted: admitted, instance: instance, node_id: node_id, attempt_key: attempt_key) {
+    Present { value: why } => PublishEvidenceUnreadable { node_id: node_id, detail: why }
+    Absent => belt_publish_project_for_instance_bound(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, project_key: project_key)
+  }
+}
+
+fn belt_publish_project_for_instance_bound(
+  instance: HostDashboardInstance, admitted: AdmittedAttemptStep,
   node_id: String,
   attempt_key: String,
   project_key: String,
@@ -15120,11 +15306,14 @@ fn belt_publish_project_for_instance(
                                                         expected_base: subject.expected_base,
                                                         expected_head: revision as CommitSha,
                                                       }
-                                                      match publication_answer_standing(
-                                                        instance_root: instance.instance_root as String,
+                                                      match belt_publication_answer_standing(
+                                                        instance: instance,
                                                         subject: project_subject,
-                                                        worktree: worktree,
                                                       ) {
+                                                        BeltPublicationWithheld { withheld } =>
+                                                          PublishDeferred { node_id: node_id, reason: work_withheld_text(w: withheld) }
+                                                        BeltPublicationAsked { standing } =>
+                                                      match standing {
                                                         AnswerSpoolRefused { reason } =>
                                                           PublishEvidenceUnreadable {
                                                             node_id: node_id,
@@ -15161,6 +15350,7 @@ fn belt_publish_project_for_instance(
                                                           }
                                                         }
                                                       }
+                                                      }
                                                     }
                                                   }
                                               }
@@ -15173,6 +15363,20 @@ fn belt_publish_project_for_instance(
           }
         }
     }
+  }
+}
+
+// G6, THE BELT'S PUBLICATION ASK. Every publication request the belt writes goes through here, so the gate is
+// asked for the subject's node and attempt before the answer is read or a request is written: under the hold only
+// the operator order's attempt is asked for, and a withheld ask writes nothing and reads nothing.
+type BeltPublicationAsk
+  = BeltPublicationAsked { standing: PublicationAnswerStanding }
+  | BeltPublicationWithheld { withheld: WorkWithheld }
+
+fn belt_publication_answer_standing(instance: HostDashboardInstance, subject: RoadmapPublicationSubject) -> BeltPublicationAsk {
+  match work_gate_for_instance(instance: instance, work: PublicationRequest { node_id: subject.node_id as NonEmptyStr, attempt_key: subject.attempt_key as NonEmptyStr }) {
+    WorkWithheldBy { withheld } => BeltPublicationWithheld { withheld: withheld }
+    WorkPassed => BeltPublicationAsked { standing: publication_answer_standing(instance_root: instance.instance_root as String, subject: subject) }
   }
 }
 
@@ -15256,11 +15460,14 @@ fn belt_publish_attempt_adjudicate(
             ) {
               PublishHalted { outcome } => outcome
               PublishProceed =>
-                match publication_answer_standing(
-                  instance_root: instance.instance_root as String,
+                match belt_publication_answer_standing(
+                  instance: instance,
                   subject: subject,
-                  worktree: attempt_worktree,
                 ) {
+                  BeltPublicationWithheld { withheld } =>
+                    PublishDeferred { node_id: node_id, reason: work_withheld_text(w: withheld) }
+                  BeltPublicationAsked { standing } =>
+                match standing {
                   AnswerSpoolRefused { reason } =>
                     PublishEvidenceUnreadable {
                       node_id: node_id,
@@ -15278,6 +15485,7 @@ fn belt_publish_attempt_adjudicate(
                   AnswerReady { receipt } => {
                     belt_publish_attempt_receipt(instance: instance, node_id: node_id, attempt_key: attempt_key, subject: subject, receipt: receipt)
                   }
+                }
                 }
             }
           }
@@ -15518,11 +15726,16 @@ fn belt_publish_node_for_instance(
               reason: "this node has no current attempt, so there is no branch or head for publication to be about",
             }
           } else {
-            belt_publish_attempt_for_instance(
-              instance: instance,
-              node_id: node_id,
-              attempt_key: trim(content),
-            )
+            // G4: the web publish asks the gate as the attempt's own work before anything is read for it.
+            match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: trim(content)) {
+              AttemptStepWithheld { withheld } => PublishDeferred { node_id: node_id, reason: work_withheld_text(w: withheld) }
+              AttemptStepAdmitted { admitted } =>
+                belt_publish_attempt_for_instance(
+                  instance: instance, admitted: admitted,
+                  node_id: node_id,
+                  attempt_key: trim(content),
+                )
+            }
           }
       }
     }
@@ -15700,26 +15913,26 @@ fn belt_review_pass_outcome_from(outcomes: List<BeltReviewOutcome>) -> BeltPassO
   }
 }
 
-fn belt_attempt_obligation_step(instance: HostDashboardInstance, progress: WorkflowAttemptProgress, kind: BeltAttemptObligationKind) -> BeltAttemptObligationStep {
+fn belt_attempt_obligation_step(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, progress: WorkflowAttemptProgress, kind: BeltAttemptObligationKind) -> BeltAttemptObligationStep {
   match kind {
     CaptureObligation => {
-      let o = belt_commit_attempt_for_instance(instance: instance, progress: progress)
+      let o = belt_commit_attempt_for_instance(instance: instance, admitted: admitted, progress: progress)
       BeltAttemptObligationStep { kind: kind, pass: belt_commit_pass_outcome_from(outcomes: [o]), detail: belt_commit_outcome_json_value(o: o) }
     }
     VerifyObligation => {
-      let o = belt_verify_attempt_for_instance(instance: instance, progress: progress, mode: VerifyAsBelt)
+      let o = belt_verify_attempt_for_instance(instance: instance, admitted: admitted, progress: progress, mode: VerifyAsBelt)
       BeltAttemptObligationStep { kind: kind, pass: belt_verify_pass_outcome_from(outcomes: [o]), detail: belt_verify_outcome_json(o: o) }
     }
     ReviewObligation => {
-      let os = belt_review_attempt_for_instance(instance: instance, progress: progress)
+      let os = belt_review_attempt_for_instance(instance: instance, admitted: admitted, progress: progress)
       BeltAttemptObligationStep { kind: kind, pass: belt_review_pass_outcome_from(outcomes: os), detail: json_array(elements: os |> map(o => belt_review_outcome_json(o: o))) }
     }
     AuditObligation => {
-      let o = belt_audit_attempt_for_instance(instance: instance, progress: progress)
+      let o = belt_audit_attempt_for_instance(instance: instance, admitted: admitted, progress: progress)
       BeltAttemptObligationStep { kind: kind, pass: belt_review_pass_outcome_from(outcomes: [o]), detail: belt_review_outcome_json(o: o) }
     }
     PublishObligation => {
-      let o = belt_publish_attempt_for_instance(instance: instance, node_id: progress.node_id, attempt_key: progress.attempt_key)
+      let o = belt_publish_attempt_for_instance(instance: instance, admitted: admitted, node_id: progress.node_id, attempt_key: progress.attempt_key)
       BeltAttemptObligationStep { kind: kind, pass: belt_publish_pass_outcome_from(outcomes: [o]), detail: belt_publish_outcome_json_value(o: o) }
     }
   }
@@ -15752,7 +15965,7 @@ fn belt_verify_retry_wakes(instance: HostDashboardInstance, progress: WorkflowAt
   }
 }
 
-fn belt_attempt_obligations_run(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> BeltAttemptObligationRun {
+fn belt_attempt_obligations_run(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String) -> BeltAttemptObligationRun {
   // The acceptance history depends only on the store: load it ONCE for this pass and hand the
   // loaded value to the terminality read (review 90991; gunbc.design_argument::minimize_redundancy shared-value rule).
   let history = roadmap_operator_close_history(layout: roadmap_event_carrier_layout_for_instance(instance: instance))
@@ -15766,7 +15979,7 @@ fn belt_attempt_obligations_run(instance: HostDashboardInstance, node_id: String
       BeltAttemptProgressFound { progress } =>
         if belt_attempt_obligation_outstanding(kind: kind, provider: progress.provider, segments: progress.segments)
           || belt_verify_retry_wakes(instance: instance, progress: progress, kind: kind) {
-          let step = belt_attempt_obligation_step(instance: instance, progress: progress, kind: kind)
+          let step = belt_attempt_obligation_step(instance: instance, admitted: admitted, progress: progress, kind: kind)
           BeltAttemptObligationsFold { read: belt_attempt_progress_read(instance: instance, node_id: node_id, attempt_key: attempt_key), steps: concat(acc.steps, [step]) }
         } else {
           acc
@@ -15942,7 +16155,17 @@ fn belt_obligation_hold_decision(observation: AttemptUnitObservation) -> BeltObl
   }
 }
 
-fn belt_obligation_enqueue(instance: HostDashboardInstance, unit: NonEmptyStr, function: String, args: List<String>, stop_hook: NonEmptyStr?, run_bound: Second) -> BeltObligationEnqueue {
+// G2: THE WORK GATE IS ASKED FIRST, before the unit is looked up and before the room check -- every
+// attempt and instance obligation is queued through here (discovery, the exit and answer drains, the
+// operator follow-ups), so a paused instance hands nothing to a unit, and says so as Withheld.
+fn belt_obligation_enqueue(instance: HostDashboardInstance, work: WorkStart, unit: NonEmptyStr, function: String, args: List<String>, stop_hook: NonEmptyStr?, run_bound: Second) -> BeltObligationEnqueue {
+  match work_gate_for_instance(instance: instance, work: work) {
+    WorkWithheldBy { withheld } => BeltObligationWithheld { unit: unit, withheld: withheld }
+    WorkPassed => belt_obligation_enqueue_admitted(instance: instance, unit: unit, function: function, args: args, stop_hook: stop_hook, run_bound: run_bound)
+  }
+}
+
+fn belt_obligation_enqueue_admitted(instance: HostDashboardInstance, unit: NonEmptyStr, function: String, args: List<String>, stop_hook: NonEmptyStr?, run_bound: Second) -> BeltObligationEnqueue {
   match belt_obligation_hold_decision(observation: attempt_unit_observation(unit: unit)) {
     BeltObligationIsHeld => BeltObligationHeld { unit: unit }
     BeltObligationHoldUnread { reason } => BeltObligationEnqueueRefused { unit: unit, reason: join(["the user manager could not be asked whether the unit is loaded: ", reason], "") }
@@ -15988,6 +16211,7 @@ fn belt_attempt_obligations_enqueue(instance: HostDashboardInstance, node_id: St
     AttemptExitHookRendered { exec_line } =>
       belt_obligation_enqueue(
         instance: instance,
+        work: AutomaticAttemptWork { node_id: node_id as NonEmptyStr, attempt_key: attempt_key as NonEmptyStr },
         unit: unit,
         function: belt_attempt_obligations_function,
         args: [join(["node_id=", node_id], ""), join(["attempt_key=", attempt_key], "")],
@@ -16000,12 +16224,21 @@ fn belt_attempt_obligations_enqueue(instance: HostDashboardInstance, node_id: St
 fn belt_instance_obligation_enqueue(instance: HostDashboardInstance, kind: BeltInstanceObligationKind) -> BeltObligationEnqueue {
   belt_obligation_enqueue(
     instance: instance,
+    work: belt_instance_obligation_work(kind: kind),
     unit: belt_instance_obligation_unit_name(instance_id: instance.instance_id as String, kind: kind),
     function: belt_instance_obligation_function,
     args: [join(["kind=", belt_instance_obligation_kind_key(kind: kind)], "")],
     stop_hook: Absent,
     run_bound: instance_obligation_run_bound(kind: kind),
   )
+}
+
+// The launch obligation is the launch pass; every other instance obligation is instance work by its kind.
+fn belt_instance_obligation_work(kind: BeltInstanceObligationKind) -> WorkStart {
+  match kind {
+    LaunchObligation => LaunchPass
+    _ => InstanceWork { kind: belt_instance_obligation_kind_key(kind: kind) as NonEmptyStr }
+  }
 }
 
 fn belt_enqueue_operator_follow_ups(instance: HostDashboardInstance, action: BeltOperatorAction) -> List<BeltObligationEnqueue> {
@@ -16018,6 +16251,7 @@ fn belt_obligation_enqueue_json(e: BeltObligationEnqueue) -> JsonValue {
     BeltObligationHeld { unit } => json_object(members: [json_kv(key: "unit", value: json_string(s: unit as String)), json_kv(key: "outcome", value: json_string(s: "held"))])
     BeltObligationDeferred { unit, reason } => json_object(members: [json_kv(key: "unit", value: json_string(s: unit as String)), json_kv(key: "outcome", value: json_string(s: "deferred")), json_kv(key: "reason", value: json_string(s: reason))])
     BeltObligationEnqueueRefused { unit, reason } => json_object(members: [json_kv(key: "unit", value: json_string(s: unit as String)), json_kv(key: "outcome", value: json_string(s: "refused")), json_kv(key: "reason", value: json_string(s: reason))])
+    BeltObligationWithheld { unit, withheld } => json_object(members: [json_kv(key: "unit", value: json_string(s: unit as String)), json_kv(key: "outcome", value: json_string(s: "withheld")), json_kv(key: "reason", value: json_string(s: work_withheld_text(w: withheld)))])
   }
 }
 
@@ -16027,6 +16261,7 @@ fn belt_obligation_enqueue_pass(enqueues: List<BeltObligationEnqueue>) -> BeltPa
     BeltObligationStarted { unit: _ } => [] as List<String>
     BeltObligationHeld { unit: _ } => [] as List<String>
     BeltObligationDeferred { unit: _, reason: _ } => [] as List<String>
+    BeltObligationWithheld { unit: _, withheld: _ } => [] as List<String>
   })
   match refused.first() {
     Present { value: r } => BeltPassFailed { reason: join([to_string(count(refused)), " obligation(s) could not be handed to their unit; first: ", r], "") }
@@ -16047,6 +16282,8 @@ fn belt_obligation_enqueue_pass(enqueues: List<BeltObligationEnqueue>) -> BeltPa
 type BeltDiscovery
   = BeltDiscovered { owed: Int, enqueues: List<BeltObligationEnqueue> }
   | BeltDiscoveryRefused { reason: String }
+  // G3d: the work gate withheld discovery, so the attempts ledger was not read and nothing was queued.
+  | BeltDiscoveryWithheld { withheld: WorkWithheld }
 
 // PURE: which attempts are owed something, in observation order, and the bounded prefix to queue.
 // THE ONE TERMINALITY RULE rules discovery too: a terminal lineage has nothing to discover, and an
@@ -16058,6 +16295,13 @@ fn belt_discovery_owed(instance: HostDashboardInstance, attempts: List<WorkflowA
 }
 
 fn belt_discover_for_instance(instance: HostDashboardInstance) -> BeltDiscovery {
+  match work_gate_for_instance(instance: instance, work: Discovery) {
+    WorkWithheldBy { withheld } => BeltDiscoveryWithheld { withheld: withheld }
+    WorkPassed => belt_discover_admitted(instance: instance)
+  }
+}
+
+fn belt_discover_admitted(instance: HostDashboardInstance) -> BeltDiscovery {
   match belt_workflow_attempts_observe_for_instance(instance: instance) {
     WorkflowAttemptsRefused { reason } => BeltDiscoveryRefused { reason: join(["the attempts ledger is unobservable, so no outstanding obligation can be discovered: ", reason], "") }
     WorkflowAttemptsObserved { attempts } => {
@@ -16098,6 +16342,11 @@ fn belt_discovery_json(discovery: BeltDiscovery) -> JsonValue {
         json_kv(key: "standing", value: json_string(s: "refused")),
         json_kv(key: "reason", value: json_string(s: reason)),
       ])
+    BeltDiscoveryWithheld { withheld } =>
+      json_object(members: [
+        json_kv(key: "standing", value: json_string(s: "withheld")),
+        json_kv(key: "reason", value: json_string(s: work_withheld_text(w: withheld))),
+      ])
   }
 }
 
@@ -16108,6 +16357,9 @@ fn belt_discovery_pass_outcome(discovery: BeltDiscovery) -> BeltPassOutcome {
   match discovery {
     BeltDiscoveryRefused { reason } => BeltPassRefused { reason: reason }
     BeltDiscovered { owed: _, enqueues } => belt_obligation_enqueue_pass(enqueues: enqueues)
+    // The tick receipt's pass vocabulary has no withheld word; a tick reaches this arm only when the gate
+    // passed the tick's launch pass and withheld its discovery, and the reason says withheld in words.
+    BeltDiscoveryWithheld { withheld } => BeltPassRefused { reason: join(["withheld: ", work_withheld_text(w: withheld)], "") }
   }
 }
 
@@ -16273,6 +16525,9 @@ type BeltExitDrainEntry
   | BeltExitObligationEnded { entry: String }
   | BeltExitEntryRefused { entry: String, reason: String }
   | BeltExitEntryUnmovable { entry: String, step: SpoolStallStep, cause: String }
+  // HELD: the work gate withholds the work this record would start, so the record left the chain for the
+  // spool's unwatched `withheld` stage. It is recorded, not handed, claimed, completed or refused.
+  | BeltExitEntryWithheld { entry: String, reason: String }
 
 type BeltExitDrain
   = BeltExitDrained { entries: List<BeltExitDrainEntry>, launch: BeltObligationEnqueue? }
@@ -16357,6 +16612,16 @@ fn belt_exit_keyed_move(store: SpoolStore, entry: String, from: SpoolRole, to: S
           SpoolRequeueNotDone { assessment: _ } => Present { value: "no evidence that the claimant is dead, so the claimed entry stays claimed" }
           SpoolRequeueUnmovable { cause } => Present { value: cause }
         }
+      } else if (to == RoleWithheld) {
+        // No claimant-dead evidence is asked for here, unlike the requeue above: the requeue hands a claim to a
+        // NEW run, so a claimant that is in fact alive would race it; the held stage hands the record to nothing
+        // and nothing moves it out, so a claimant that is in fact alive finds its claim gone and its own settle
+        // refuses, located, rather than two runs consuming one record.
+        match spool_queue_withhold(store: store, key: key) {
+          SpoolWithheld { from: at, into: _ } => if (at == from) { none } else { Present { value: "the entry was withheld from another stage than the one the drain read it in" } }
+          SpoolWithholdNotDone { assessment: _ } => Present { value: "the entry is not withholdable from where it stands" }
+          SpoolWithholdUnmovable { from: _, into: _, cause } => Present { value: cause }
+        }
       } else {
         Present { value: "the exit spool declares no operation for this transition" }
       }
@@ -16414,7 +16679,7 @@ fn belt_exit_entry_is_worker(entry: String) -> Bool {
 // hook's `obligation` entry (the unit ended while the manager was up) and the drain's own start (boot,
 // where no hook ran) -- so a lone orphaned claim recovers with no exit, answer, launch or operator
 // action. A live unit keeps its claim; an unreadable manager leaves it and says so.
-fn belt_exit_running_reconcile_at(root: String, observe: fn(String, String) -> AttemptUnitObservation, move: fn(String, String, SpoolRole, SpoolRole) -> String?) -> List<BeltExitDrainEntry> {
+fn belt_exit_running_reconcile_at(root: String, observe: fn(String, String) -> AttemptUnitObservation, move: fn(String, String, SpoolRole, SpoolRole) -> String?, attempt_gate: fn(String, String) -> WorkGateVerdict) -> List<BeltExitDrainEntry> {
   match belt_exit_role_list(root: root, role: RoleClaimed) {
     SpoolListingUnreadable { reason } => [BeltExitEntryRefused { entry: "running", reason: reason }]
     SpoolListed { names } =>
@@ -16425,8 +16690,8 @@ fn belt_exit_running_reconcile_at(root: String, observe: fn(String, String) -> A
             match observe(node_id, attempt_key) {
               AttemptUnitActive => [] as List<BeltExitDrainEntry>
               AttemptUnitUnreadable { reason } => [BeltExitEntryRefused { entry: n, reason: join(["the user manager could not say whether the claiming unit is live: ", reason], "") }]
-              AttemptUnitAbsent => belt_exit_orphan_requeue_at(root: root, entry: n, move: move)
-              AttemptUnitFinished { exit_status: _ } => belt_exit_orphan_requeue_at(root: root, entry: n, move: move)
+              AttemptUnitAbsent => belt_exit_orphan_settle_at(root: root, entry: n, from: RoleClaimed, verdict: attempt_gate(node_id, attempt_key), move: move)
+              AttemptUnitFinished { exit_status: _ } => belt_exit_orphan_settle_at(root: root, entry: n, from: RoleClaimed, verdict: attempt_gate(node_id, attempt_key), move: move)
             }
           // A COMPUTE SEAT'S RECORD IS NOT THIS BELT'S TO DRAIN. It sits in the roadmap spool, where no
           // route writes it, and its identity is not an attempt coordinate: refused by name and left in
@@ -16435,6 +16700,34 @@ fn belt_exit_running_reconcile_at(root: String, observe: fn(String, String) -> A
             [BeltExitEntryRefused { entry: n, reason: join(["the exit record names compute seat identity ", identity, ", which the roadmap belt does not own and cannot resolve to an attempt"], "") }]
         }
       })
+  }
+}
+
+// UNDER THE HOLD AN ORPHANED CLAIM IS WITHHELD, NEVER REQUEUED: running -> withheld, so no new run adopts it. A live
+// unit keeps its claim either way (the caller returns before this for an active unit).
+fn belt_exit_orphan_settle_at(root: String, entry: String, from: SpoolRole, verdict: WorkGateVerdict, move: fn(String, String, SpoolRole, SpoolRole) -> String?) -> List<BeltExitDrainEntry> {
+  match verdict {
+    WorkPassed => belt_exit_orphan_requeue_at(root: root, entry: entry, move: move)
+    WorkWithheldBy { withheld } => [belt_exit_entry_withhold_at(root: root, entry: entry, from: from, withheld: withheld, move: move)]
+  }
+}
+
+fn belt_exit_entry_withhold_at(root: String, entry: String, from: SpoolRole, withheld: WorkWithheld, move: fn(String, String, SpoolRole, SpoolRole) -> String?) -> BeltExitDrainEntry {
+  match move(root, entry, from, RoleWithheld) {
+    Absent => BeltExitEntryWithheld { entry: entry, reason: work_withheld_text(w: withheld) }
+    Present { value: why } => BeltExitEntryUnmovable { entry: entry, step: SpoolStallMove { from: from, to: RoleWithheld }, cause: why }
+  }
+}
+
+// THE GATE FOR ONE EXIT RECORD: the attempt work it would start. A record that names no attempt (a compute seat's,
+// or a malformed name) is decided by its existing refusal, not by the gate.
+fn belt_exit_record_gate(entry: String, attempt_gate: fn(String, String) -> WorkGateVerdict) -> WorkGateVerdict {
+  match attempt_exit_entry_decode(entry_name: entry) {
+    AttemptExitEntryDecoded { record } => match record.subject {
+      RoadmapAttemptExit { node_id, attempt_key, role: _ } => attempt_gate(node_id, attempt_key)
+      ComputeAttemptExit { identity: _, attempt: _ } => WorkPassed
+    }
+    AttemptExitEntryMalformed { entry_name: _, reason: _ } => WorkPassed
   }
 }
 
@@ -16459,7 +16752,7 @@ fn belt_exit_entry_is_obligation(entry: String) -> Bool {
 // THE OBLIGATION ENTRY IS A WAKE-UP, NOT A HAND-OFF. Consumed (inbox -> done) only once its attempt's unit
 // is gone -- the hook writes while the unit is still stopping, and consuming it then would lose the very
 // rescue it exists for; a live unit leaves it in the inbox and the level fires again. It is never enqueued.
-fn belt_exit_obligation_entry_at(root: String, entry: String, observe: fn(String, String) -> AttemptUnitObservation, move: fn(String, String, SpoolRole, SpoolRole) -> String?) -> List<BeltExitDrainEntry> {
+fn belt_exit_obligation_entry_at(root: String, entry: String, observe: fn(String, String) -> AttemptUnitObservation, move: fn(String, String, SpoolRole, SpoolRole) -> String?, attempt_gate: fn(String, String) -> WorkGateVerdict) -> List<BeltExitDrainEntry> {
   match attempt_exit_entry_decode(entry_name: entry) {
     AttemptExitEntryMalformed { entry_name: _, reason } => [BeltExitEntryRefused { entry: entry, reason: reason }]
     AttemptExitEntryDecoded { record } => match record.subject {
@@ -16467,8 +16760,8 @@ fn belt_exit_obligation_entry_at(root: String, entry: String, observe: fn(String
         match observe(node_id, attempt_key) {
           AttemptUnitActive => [] as List<BeltExitDrainEntry>
           AttemptUnitUnreadable { reason } => [BeltExitEntryRefused { entry: entry, reason: join(["the user manager could not say whether the unit is live: ", reason], "") }]
-          AttemptUnitAbsent => belt_exit_obligation_entry_consume_at(root: root, entry: entry, owes_discharge: belt_exit_record_ended_unsettled(record: record), move: move)
-          AttemptUnitFinished { exit_status: _ } => belt_exit_obligation_entry_consume_at(root: root, entry: entry, owes_discharge: belt_exit_record_ended_unsettled(record: record), move: move)
+          AttemptUnitAbsent => belt_exit_obligation_entry_settle_at(root: root, entry: entry, owes_discharge: belt_exit_record_ended_unsettled(record: record), verdict: attempt_gate(node_id, attempt_key), move: move)
+          AttemptUnitFinished { exit_status: _ } => belt_exit_obligation_entry_settle_at(root: root, entry: entry, owes_discharge: belt_exit_record_ended_unsettled(record: record), verdict: attempt_gate(node_id, attempt_key), move: move)
         }
           // A COMPUTE SEAT'S RECORD IS NOT THIS BELT'S TO DRAIN. It sits in the roadmap spool, where no
           // route writes it, and its identity is not an attempt coordinate: refused by name and left in
@@ -16493,6 +16786,15 @@ fn belt_exit_record_ended_unsettled(record: AttemptExitRecord) -> Bool {
   }
 }
 
+// Under the hold the wake-up is withheld rather than consumed: consuming writes `done` and owes a launch pass,
+// and neither may happen while the work gate withholds.
+fn belt_exit_obligation_entry_settle_at(root: String, entry: String, owes_discharge: Bool, verdict: WorkGateVerdict, move: fn(String, String, SpoolRole, SpoolRole) -> String?) -> List<BeltExitDrainEntry> {
+  match verdict {
+    WorkPassed => belt_exit_obligation_entry_consume_at(root: root, entry: entry, owes_discharge: owes_discharge, move: move)
+    WorkWithheldBy { withheld } => [belt_exit_entry_withhold_at(root: root, entry: entry, from: RolePending, withheld: withheld, move: move)]
+  }
+}
+
 fn belt_exit_obligation_entry_consume_at(root: String, entry: String, owes_discharge: Bool, move: fn(String, String, SpoolRole, SpoolRole) -> String?) -> List<BeltExitDrainEntry> {
   match move(root, entry, RolePending, RoleDone) {
     Absent => if owes_discharge { [BeltExitObligationEnded { entry: entry }] } else { [] as List<BeltExitDrainEntry> }
@@ -16500,23 +16802,31 @@ fn belt_exit_obligation_entry_consume_at(root: String, entry: String, owes_disch
   }
 }
 
-fn belt_exit_drain_at(root: String, enqueue: fn(String, String) -> BeltObligationEnqueue, launch: fn() -> BeltObligationEnqueue, observe: fn(String, String) -> AttemptUnitObservation) -> BeltExitDrain {
-  belt_exit_drain_moving_at(root: root, enqueue: enqueue, launch: launch, observe: observe, move: (r, e, from, to) => belt_exit_entry_move_at(root: r, entry: e, from: from, to: to))
+fn belt_exit_drain_at(root: String, enqueue: fn(String, String) -> BeltObligationEnqueue, launch: fn() -> BeltObligationEnqueue, observe: fn(String, String) -> AttemptUnitObservation, attempt_gate: fn(String, String) -> WorkGateVerdict) -> BeltExitDrain {
+  belt_exit_drain_moving_at(root: root, enqueue: enqueue, launch: launch, observe: observe, move: (r, e, from, to) => belt_exit_entry_move_at(root: r, entry: e, from: from, to: to), attempt_gate: attempt_gate)
 }
 
 // The sweep runs after every claim in this pass: the claims are bound first, and the sweep lists `queued`
 // afterwards, so a claimed entry is handed in the pass that claimed it. A worker's launch is owed only for
 // a worker entry whose claim succeeded.
-fn belt_exit_drain_moving_at(root: String, enqueue: fn(String, String) -> BeltObligationEnqueue, launch: fn() -> BeltObligationEnqueue, observe: fn(String, String) -> AttemptUnitObservation, move: fn(String, String, SpoolRole, SpoolRole) -> String?) -> BeltExitDrain {
-  let reconciled = belt_exit_running_reconcile_at(root: root, observe: observe, move: move)
+//
+// UNDER THE HOLD (the work gate withholds the attempt work a record would start) every record still moves -- the exit
+// is recorded and leaves the watched stages -- but into the unwatched `withheld` stage: from the inbox, from an old
+// `queued`, and an orphaned `running` claim. Nothing is handed to a unit, no launch is owed, and nothing is written to
+// `done`. The gate is asked per record, when the drain reaches it.
+fn belt_exit_drain_moving_at(root: String, enqueue: fn(String, String) -> BeltObligationEnqueue, launch: fn() -> BeltObligationEnqueue, observe: fn(String, String) -> AttemptUnitObservation, move: fn(String, String, SpoolRole, SpoolRole) -> String?, attempt_gate: fn(String, String) -> WorkGateVerdict) -> BeltExitDrain {
+  let reconciled = belt_exit_running_reconcile_at(root: root, observe: observe, move: move, attempt_gate: attempt_gate)
   match belt_exit_role_list(root: root, role: RolePending) {
     SpoolListingUnreadable { reason } => BeltExitDrainRefused { reason: reason }
     SpoolListed { names: inbox } => {
       let rescues = inbox |> filter(n => belt_exit_entry_is_obligation(entry: n))
       let names = inbox |> filter(n => !belt_exit_entry_is_obligation(entry: n))
-      let rescued = rescues |> flat_map(n => belt_exit_obligation_entry_at(root: root, entry: n, observe: observe, move: move))
-      let claims = names |> map(n => belt_exit_entry_drain_at(root: root, entry: n, move: move))
-      let swept = belt_exit_queued_sweep_at(root: root, enqueue: enqueue)
+      let rescued = rescues |> flat_map(n => belt_exit_obligation_entry_at(root: root, entry: n, observe: observe, move: move, attempt_gate: attempt_gate))
+      let claims = names |> map(n => match belt_exit_record_gate(entry: n, attempt_gate: attempt_gate) {
+        WorkPassed => belt_exit_entry_drain_at(root: root, entry: n, move: move)
+        WorkWithheldBy { withheld } => belt_exit_entry_withhold_at(root: root, entry: n, from: RolePending, withheld: withheld, move: move)
+      })
+      let swept = belt_exit_queued_sweep_at(root: root, enqueue: enqueue, move: move, attempt_gate: attempt_gate)
       let claimed_a_worker = any(claims, c => match c {
         BeltExitEntryClaimed { entry } => belt_exit_entry_is_worker(entry: entry)
         _ => false
@@ -16539,6 +16849,7 @@ fn belt_exit_drain_for_instance(instance: HostDashboardInstance) -> BeltExitDrai
     enqueue: (node_id, attempt_key) => belt_attempt_obligations_enqueue(instance: instance, node_id: node_id, attempt_key: attempt_key),
     launch: fn() { belt_instance_obligation_enqueue(instance: instance, kind: LaunchObligation) },
     observe: (node_id, attempt_key) => attempt_unit_observation(unit: belt_attempt_obligation_unit_name(node_id: node_id, attempt_key: attempt_key)),
+    attempt_gate: (node_id, attempt_key) => work_gate_for_instance(instance: instance, work: AutomaticAttemptWork { node_id: node_id as NonEmptyStr, attempt_key: attempt_key as NonEmptyStr }),
   )
 }
 
@@ -16549,6 +16860,7 @@ fn belt_exit_drain_entry_json(e: BeltExitDrainEntry) -> JsonValue {
     BeltExitObligationEnded { entry } => json_object(members: [json_kv(key: "entry", value: json_string(s: entry)), json_kv(key: "obligation_ended", value: json_string(s: "done"))])
     BeltExitEntryRefused { entry, reason } => json_object(members: [json_kv(key: "entry", value: json_string(s: entry)), json_kv(key: "refused", value: json_string(s: reason))])
     BeltExitEntryUnmovable { entry, step, cause } => json_object(members: [json_kv(key: "entry", value: json_string(s: entry)), json_kv(key: "unmovable", value: json_object(members: [json_kv(key: "step", value: json_string(s: spool_stall_step_text(step: step))), json_kv(key: "cause", value: json_string(s: cause))]))])
+    BeltExitEntryWithheld { entry, reason } => json_object(members: [json_kv(key: "entry", value: json_string(s: entry)), json_kv(key: "withheld", value: json_string(s: reason))])
   }
 }
 
@@ -16576,12 +16888,14 @@ fn belt_exit_drain_failures(d: BeltExitDrain) -> List<String> {
           BeltExitEntryClaimed { entry: _ } => [] as List<String>
           BeltExitObligationEnded { entry: _ } => [] as List<String>
           BeltExitEntryHanded { entry: _, enqueue: _ } => [] as List<String>
+          BeltExitEntryWithheld { entry: _, reason: _ } => [] as List<String>
         }),
         match launch {
           Present { value: BeltObligationEnqueueRefused { unit, reason } } => [join(["launch ", unit as String, ": ", reason], "")]
           Present { value: BeltObligationStarted { unit: _ } } => [] as List<String>
           Present { value: BeltObligationHeld { unit: _ } } => [] as List<String>
           Present { value: BeltObligationDeferred { unit: _, reason: _ } } => [] as List<String>
+          Present { value: BeltObligationWithheld { unit: _, withheld: _ } } => [] as List<String>
           Absent => [] as List<String>
         },
       )
@@ -16607,6 +16921,7 @@ fn belt_exit_stall_verdict(d: BeltExitDrain) -> BeltExitStallVerdict {
       let claimed = entries |> filter(e => match e {
         BeltExitEntryClaimed { entry: _ } => true
         BeltExitObligationEnded { entry: _ } => true
+        BeltExitEntryWithheld { entry: _, reason: _ } => true
         _ => false
       })
       let unmovable = entries |> flat_map(e => match e {
@@ -17001,7 +17316,7 @@ fn belt_exit_entries_pending_at(root: String, node_id: String, attempt_key: Stri
 // is enqueued -- the sole hand-off, run in the pass that claimed the entry -- a held unit is a no-op (its own re-check or
 // the next drain picks the entry up), a gone unit is started and its run claims the entry. One enqueue
 // per attempt, whatever its entry count.
-fn belt_exit_queued_sweep_at(root: String, enqueue: fn(String, String) -> BeltObligationEnqueue) -> List<BeltExitDrainEntry> {
+fn belt_exit_queued_sweep_at(root: String, enqueue: fn(String, String) -> BeltObligationEnqueue, move: fn(String, String, SpoolRole, SpoolRole) -> String?, attempt_gate: fn(String, String) -> WorkGateVerdict) -> List<BeltExitDrainEntry> {
   match belt_exit_role_list(root: root, role: RoleHandedOff) {
     SpoolListingUnreadable { reason } => [BeltExitEntryRefused { entry: "queued", reason: reason }]
     SpoolListed { names } =>
@@ -17010,6 +17325,9 @@ fn belt_exit_queued_sweep_at(root: String, enqueue: fn(String, String) -> BeltOb
         AttemptExitEntryDecoded { record } => match record.subject {
           RoadmapAttemptExit { node_id, attempt_key, role: _ } => {
             let key = join([node_id, "/", attempt_key], "")
+            match attempt_gate(node_id, attempt_key) {
+              WorkWithheldBy { withheld } => concat(acc, [belt_exit_entry_withhold_at(root: root, entry: n, from: RoleHandedOff, withheld: withheld, move: move)])
+              WorkPassed =>
             if any(acc, e => match e { BeltExitEntryHanded { entry, enqueue: _ } => belt_exit_entry_is_for(entry: entry, node_id: node_id, attempt_key: attempt_key) _ => false }) {
               acc
             } else {
@@ -17019,7 +17337,10 @@ fn belt_exit_queued_sweep_at(root: String, enqueue: fn(String, String) -> BeltOb
                 BeltObligationStarted { unit: _ } => concat(acc, [BeltExitEntryHanded { entry: n, enqueue: handed }])
                 BeltObligationHeld { unit: _ } => concat(acc, [BeltExitEntryHanded { entry: n, enqueue: handed }])
                 BeltObligationDeferred { unit: _, reason: _ } => concat(acc, [BeltExitEntryHanded { entry: n, enqueue: handed }])
+                // A WITHHELD hand-off leaves the entry where it is: the work gate did not admit it now.
+                BeltObligationWithheld { unit: _, withheld } => concat(acc, [BeltExitEntryWithheld { entry: n, reason: work_withheld_text(w: withheld) }])
               }
+            }
             }
           }
           // A QUEUED RECORD FOR A COMPUTE SEAT IS NOT AN OBLIGATION HAND-OFF. There is no attempt to
@@ -17097,6 +17418,270 @@ fn belt_exit_spool_times(instance: HostDashboardInstance) -> BeltExitSpoolTimes 
             BeltExitSpoolTimesUnreadable { reason } => BeltExitSpoolTimesUnreadable { reason: reason }
             BeltExitSpoolTimesRead { entries: running } => BeltExitSpoolTimesRead { entries: concat(inbox, concat(queued, running)) }
           }
+      }
+  }
+}
+
+// ── THE OPERATOR'S HAND-RUN STEPS AND THE ORDER'S DISPATCH ─────────────────────────────────────
+//
+// A paused instance withholds all automatic work. What it admits is one reviewed operator order -- the first
+// dispatch of one node -- and steps the operator starts by hand on that order's attempt. The two entries
+// below are those steps: START asks the gate, binds the exact attempt and its current head, and starts ONE run
+// under the attempt's own obligation-unit name, so a hand step never runs beside automatic work on that
+// attempt and keeps the unit's memory and time bounds; RUN asks again, runs the existing step code once, writes
+// the attempt's obligation receipt with no claimed exit records, and ends. There is no loop, no exit claim, no
+// next step and no retry, and the run has no stop hook because it claims nothing a hook would rescue.
+// Integration is its own step: publish requires the integration receipt at the head it publishes.
+
+type BeltOperatorStepRun
+  = OperatorStepRan { step: BeltAttemptObligationStep, receipt: BeltPassOutcome }
+  | OperatorStepIntegrated { result: BeltIntegrationCoreStep }
+  | OperatorStepRefused { reason: String }
+
+type BeltOperatorStepStart
+  = OperatorStepStarted { unit: NonEmptyStr }
+  | OperatorStepNotStarted { reason: String }
+
+data belt_operator_step_run_function: String = "belt_operator_step_run_cli"
+
+// The obligation a hand-run step runs; integration has none (it is the integrate core, below).
+fn belt_operator_step_obligation(step: OperatorStepKind) -> BeltAttemptObligationKind? {
+  match step {
+    StepCapture => Present { value: CaptureObligation }
+    StepVerify => Present { value: VerifyObligation }
+    StepReview => Present { value: ReviewObligation }
+    StepAudit => Present { value: AuditObligation }
+    StepPublish => Present { value: PublishObligation }
+    StepIntegrate => none
+  }
+}
+
+// THE EXACT HEAD: the step names the head the operator read, and runs only while the attempt's worktree is at it.
+fn belt_operator_step_head_mismatch(instance: HostDashboardInstance, node_id: String, attempt_key: String, expected_head: String) -> String? {
+  match belt_worktree_head_observe(instance: instance, worktree: dispatch_worktree_path_for_instance(instance: instance, node_id: node_id as RoadmapNodeId, attempt_key: attempt_key)) {
+    WorktreeHeadUnobserved { reason } => Present { value: join(["the attempt's worktree head cannot be observed, so the named head cannot be confirmed: ", reason], "") }
+    WorktreeHeadObserved { revision } =>
+      if (revision as String) == expected_head { none } else { Present { value: join(["the attempt's worktree is at ", revision as String, ", not at the named head ", expected_head, "; nothing was run"], "") } }
+  }
+}
+
+// PUBLISH REQUIRES THE INTEGRATION RECEIPT at the head it publishes; the publish step never integrates.
+fn belt_operator_step_integration_missing(instance: HostDashboardInstance, node_id: String, attempt_key: String, head: String) -> String? {
+  match belt_integration_receipt_observe(
+    instance: instance,
+    worktree: dispatch_worktree_path_for_instance(instance: instance, node_id: node_id as RoadmapNodeId, attempt_key: attempt_key),
+    node_id: node_id as RoadmapNodeId,
+    attempt_key: attempt_key,
+    head_sha: head,
+  ) {
+    IntegrationReceiptForHead { receipt } =>
+      match receipt.state {
+        IntegrationIntegrated => none
+        IntegrationBlocked { detail } => Present { value: join(["the integration receipt at this head is blocked, so there is nothing to publish: ", detail], "") }
+      }
+    IntegrationReceiptAbsent => Present { value: "no integration receipt exists at this head; run the integrate step first" }
+    IntegrationReceiptUnreadable { reason } => Present { value: join(["the integration receipt at this head is unreadable: ", reason], "") }
+  }
+}
+
+fn belt_operator_step_precondition(instance: HostDashboardInstance, kind: BeltAttemptObligationKind, node_id: String, attempt_key: String, head: String) -> String? {
+  match kind {
+    PublishObligation => belt_operator_step_integration_missing(instance: instance, node_id: node_id, attempt_key: attempt_key, head: head)
+    CaptureObligation => none
+    VerifyObligation => none
+    ReviewObligation => none
+    AuditObligation => none
+  }
+}
+
+fn belt_operator_step_run_admitted(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, step: OperatorStepKind, expected_head: String) -> BeltOperatorStepRun {
+  match belt_operator_step_obligation(step: step) {
+    Absent => OperatorStepIntegrated { result: belt_integrate_candidate_core_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key) }
+    Present { value: kind } =>
+      match belt_attempt_progress_read(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+        BeltAttemptNotCurrent { reason } => OperatorStepRefused { reason: join(["the attempt is not the node's current attempt: ", reason], "") }
+        BeltAttemptProgressRefused { reason } => OperatorStepRefused { reason: join(["the attempt's evidence could not be observed: ", reason], "") }
+        BeltAttemptProgressFound { progress } =>
+          // The normal outstanding test, WITHOUT belt_verify_retry_wakes: a hand step never retries.
+          if !belt_attempt_obligation_outstanding(kind: kind, provider: progress.provider, segments: progress.segments) {
+            OperatorStepRefused { reason: join(["the ", belt_attempt_obligation_kind_key(kind: kind), " step is not outstanding for this attempt; nothing was run"], "") }
+          } else {
+            match belt_operator_step_precondition(instance: instance, kind: kind, node_id: node_id, attempt_key: attempt_key, head: expected_head) {
+              Present { value: why } => OperatorStepRefused { reason: why }
+              Absent => {
+                let ran = belt_attempt_obligation_step(instance: instance, admitted: admitted, progress: progress, kind: kind)
+                OperatorStepRan {
+                  step: ran,
+                  receipt: belt_attempt_obligation_receipt_write(instance: instance, run: BeltAttemptObligationsRan { node_id: node_id, attempt_key: attempt_key, steps: [ran] }, node_id: node_id, attempt_key: attempt_key, observed_at: belt_tick_observed_at(), claimed: []),
+                }
+              }
+            }
+          }
+      }
+  }
+}
+
+fn belt_operator_step_run_for_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String, step: OperatorStepKind, expected_head: String) -> BeltOperatorStepRun {
+  match work_gate_admit_operator_step(instance: instance, node_id: node_id, attempt_key: attempt_key, step: step, expected_head: expected_head) {
+    AttemptStepWithheld { withheld } => OperatorStepRefused { reason: work_withheld_text(w: withheld) }
+    AttemptStepAdmitted { admitted } =>
+      match belt_operator_step_head_mismatch(instance: instance, node_id: node_id, attempt_key: attempt_key, expected_head: expected_head) {
+        Present { value: why } => OperatorStepRefused { reason: why }
+        Absent => belt_operator_step_run_admitted(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, step: step, expected_head: expected_head)
+      }
+  }
+}
+
+fn belt_operator_step_run_json(r: BeltOperatorStepRun) -> JsonValue {
+  match r {
+    OperatorStepRan { step, receipt } => json_object(members: [json_kv(key: "standing", value: json_string(s: "ran")), json_kv(key: "step", value: belt_attempt_obligation_step_json(step: step)), json_kv(key: "receipt", value: belt_pass_outcome_json(o: receipt))])
+    OperatorStepIntegrated { result } => json_object(members: [json_kv(key: "standing", value: json_string(s: "integrate")), json_kv(key: "result", value: json_string(s: belt_integration_core_step_text(r: result)))])
+    OperatorStepRefused { reason } => json_object(members: [json_kv(key: "standing", value: json_string(s: "refused")), json_kv(key: "reason", value: json_string(s: reason))])
+  }
+}
+
+fn belt_integration_core_step_text(r: BeltIntegrationCoreStep) -> String {
+  match r {
+    IntegrationCoreDeferred { reason } => join(["deferred: ", reason], "")
+    IntegrationCoreUnreadable { detail } => join(["unreadable: ", detail], "")
+    IntegrationCoreBlocked { detail } => join(["blocked: ", detail], "")
+    IntegrationCoreIntegrated { project_key } => join(["integrated into ", project_key], "")
+  }
+}
+
+// The run's own verdict: it succeeded only when the step recorded and its receipt was written, or the
+// integration answered Integrated. Everything else is reported, never read as done.
+fn belt_operator_step_run_succeeded(r: BeltOperatorStepRun) -> Bool {
+  match r {
+    OperatorStepRan { step, receipt } => belt_pass_is_recorded(o: step.pass) && belt_pass_is_recorded(o: receipt)
+    OperatorStepIntegrated { result } =>
+      match result {
+        IntegrationCoreIntegrated { project_key: _ } => true
+        IntegrationCoreDeferred { reason: _ } => false
+        IntegrationCoreUnreadable { detail: _ } => false
+        IntegrationCoreBlocked { detail: _ } => false
+      }
+    OperatorStepRefused { reason: _ } => false
+  }
+}
+
+fn belt_pass_is_recorded(o: BeltPassOutcome) -> Bool {
+  match o {
+    BeltPassRecorded => true
+    BeltPassDeferred { reason: _ } => false
+    BeltPassRefused { reason: _ } => false
+    BeltPassFailed { reason: _ } => false
+  }
+}
+
+fn belt_operator_step_start_for_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String, step: OperatorStepKind, expected_head: String) -> BeltOperatorStepStart {
+  match work_gate_admit_operator_step(instance: instance, node_id: node_id, attempt_key: attempt_key, step: step, expected_head: expected_head) {
+    AttemptStepWithheld { withheld } => OperatorStepNotStarted { reason: work_withheld_text(w: withheld) }
+    AttemptStepAdmitted { admitted: _ } =>
+      match belt_operator_step_head_mismatch(instance: instance, node_id: node_id, attempt_key: attempt_key, expected_head: expected_head) {
+        Present { value: why } => OperatorStepNotStarted { reason: why }
+        Absent =>
+          match belt_obligation_enqueue(
+            instance: instance,
+            work: OperatorStep { node_id: node_id as NonEmptyStr, attempt_key: attempt_key as NonEmptyStr, step: step, expected_head: expected_head as NonEmptyStr },
+            unit: belt_attempt_obligation_unit_name(node_id: node_id, attempt_key: attempt_key),
+            function: belt_operator_step_run_function,
+            args: [join(["node_id=", node_id], ""), join(["attempt_key=", attempt_key], ""), join(["step=", operator_step_kind_label(k: step)], ""), join(["expected_head=", expected_head], "")],
+            stop_hook: Absent,
+            run_bound: belt_attempt_obligation_unit_run_bound(),
+          ) {
+            BeltObligationStarted { unit } => OperatorStepStarted { unit: unit }
+            BeltObligationHeld { unit } => OperatorStepNotStarted { reason: join(["the attempt's unit ", unit as String, " is already loaded, so a hand step would run beside it; nothing was started"], "") }
+            BeltObligationDeferred { unit: _, reason } => OperatorStepNotStarted { reason: join(["the obligation slice has no room now; nothing was started: ", reason], "") }
+            BeltObligationEnqueueRefused { unit: _, reason } => OperatorStepNotStarted { reason: reason }
+            BeltObligationWithheld { unit: _, withheld } => OperatorStepNotStarted { reason: work_withheld_text(w: withheld) }
+          }
+      }
+  }
+}
+
+// THE ORDER'S DISPATCH: the order row names its node, and the dispatch is the operator's own launch route with
+// the order as its cause, so the admission, the first-attempt mint with no advance (belt_spawn_order_key) and
+// the placement binding (belt_spawn_order_binding) all decide on it. An order id that names no row is refused
+// here, before any read of the host. The node is resolved in THIS instance's plan, read from its own carrier
+// (roadmap_plan_projection_for_instance), exactly as the served operator dispatch resolves it, so a derived
+// closing-contract task resolves when, and only when, that instance's plan derives it.
+type BeltOperatorOrderDispatch
+  = OrderDispatchRefused { reason: String }
+  | OrderDispatched { outcome: BeltSpawnOutcome }
+
+fn belt_operator_order_dispatch_for_instance(instance: HostDashboardInstance, order_id: String) -> BeltOperatorOrderDispatch {
+  if string_length(s: order_id) == 0 {
+    OrderDispatchRefused { reason: "no order id was named" }
+  } else {
+    match operator_order_named(order_id: order_id as NonEmptyStr, orders: operator_order_rows) {
+      OrderRefused { refusal } => OrderDispatchRefused { reason: operator_order_refusal_text(r: refusal) }
+      OrderHonoured { order } =>
+        OrderDispatched {
+          outcome: belt_dispatch_node_for_instance_over(
+            instance: instance,
+            plan: fn() { roadmap_plan_projection_for_instance(instance: instance) },
+            node_id: order.node_id as String,
+            request: LaunchAutonomous,
+            executor: ExecutorDefault,
+            cause: OperatorOrder { order_id: order.order_id },
+          ),
+        }
+    }
+  }
+}
+
+// ── THE READ-ONLY POLICY REPORT ────────────────────────────────────────────────────────────────
+//
+// What the hold is, as this instance reads it now: its spawn mode, the clock, every order row for it with its
+// expiry at the clock and the standing of its node's first attempt slot, and what the hold is keeping: the exit
+// records in the attempt-exit spool's `withheld` stage and the attempt-unit requests in `deferred`. It reads and
+// never writes, starts or moves anything.
+fn belt_operator_policy_report_json(instance: HostDashboardInstance) -> JsonValue {
+  let evidence = operator_order_evidence_now()
+  let mine = evidence.orders |> filter(o => o.instance_id == instance.instance_id)
+  json_object(members: [
+    json_kv(key: "instance", value: json_string(s: instance.instance_id as String)),
+    json_kv(key: "spawn_mode", value: json_string(s: spawn_mode_label(m: instance.belt_spawn_mode))),
+    json_kv(key: "clock", value: json_string(s: belt_operator_policy_clock_text(clock: evidence.clock))),
+    json_kv(key: "orders", value: json_array(elements: mine |> map(o => json_object(members: [
+      json_kv(key: "order_id", value: json_string(s: o.order_id as String)),
+      json_kv(key: "node_id", value: json_string(s: o.node_id as String)),
+      json_kv(key: "granted_by", value: json_string(s: o.granted_by as String)),
+      json_kv(key: "granted_at", value: json_string(s: o.granted_at as String)),
+      json_kv(key: "expires_at", value: json_string(s: o.expires_at as String)),
+      json_kv(key: "expiry", value: json_string(s: belt_operator_policy_expiry_text(order: o, clock: evidence.clock))),
+      json_kv(key: "first_attempt", value: json_string(s: first_attempt_standing_label(s: attempt_identity_first_standing_for_instance(instance: instance, node_id: o.node_id as String)))),
+    ])))),
+    json_kv(key: "withheld_exit_records", value: belt_operator_policy_listing_json(listing: spool_queue_list(store: spool_open(kind: SpoolAttemptExit, instance_root: instance.instance_root as String), role: RoleWithheld))),
+    json_kv(key: "deferred_unit_requests", value: belt_operator_policy_listing_json(listing: spool_queue_list(store: spool_open(kind: SpoolAttemptUnit, instance_root: instance.instance_root as String), role: RoleDeferred))),
+  ])
+}
+
+fn belt_operator_policy_listing_json(listing: SpoolListing) -> JsonValue {
+  match listing {
+    SpoolListed { names } => json_object(members: [json_kv(key: "count", value: json_int(n: count(names))), json_kv(key: "names", value: json_array(elements: names |> map(n => json_string(s: n))))])
+    SpoolListingUnreadable { reason } => json_object(members: [json_kv(key: "unreadable", value: json_string(s: reason))])
+  }
+}
+
+fn belt_operator_policy_clock_text(clock: WorkGateClock) -> String {
+  match clock {
+    GateClockRead { at } => at as String
+    GateClockUnreadable { detail } => join(["unreadable: ", detail as String], "")
+    GateClockNotRead => "not read"
+  }
+}
+
+fn belt_operator_policy_expiry_text(order: OperatorOrderRow, clock: WorkGateClock) -> String {
+  match clock {
+    GateClockUnreadable { detail: _ } => "undecided: the clock is unreadable"
+    GateClockNotRead => "undecided: the clock was not read"
+    GateClockRead { at } =>
+      match operator_order_expiry_at(order: order, at: at) {
+        OrderUnexpired => "unexpired"
+        OrderExpired => "expired"
+        OrderExpiryUnorderable { detail } => join(["undecided: ", detail as String], "")
       }
   }
 }

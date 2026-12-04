@@ -1,0 +1,60 @@
+module gunbc.roadmap.roadmap_operator_order_rows
+
+import std.types { String, List, NonEmptyStr }
+import std.optional { Present, Absent }
+import extdeps.time.rfc3339 { Rfc3339Timestamp }
+import gunbc.clock_read { clock_now_probed_at }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_operator_order { OperatorOrderRow, OperatorOrderEvidence, WorkGateClock, GateClockRead, GateClockUnreadable }
+
+// THE REVIEWED OPERATOR ORDER ROWS (gunbc.roadmap.roadmap_operator_order OperatorOrderRow). An order exists
+// only as a row here, so it is authored, reviewed and deployed like every other source change, and no
+// web, agent-door or worker request has a write route to it. Each row names one instance, one node, the
+// purpose FirstDispatch and an expiry written when the row is authored; an unused order that expired is
+// replaced by a new row, and a used one does nothing (its node's first attempt slot already exists).
+// A paused instance honours at most one unexpired order.
+//
+// THE ONE ORDER (gunbc.design_ruling::lab_is_paused_under_one_operator_order_2026_12_02). On 2026-12-02 the lead
+// session asked the operator whether the one dispatch goes in a reviewed source row naming one node; the operator
+// answered, verbatim, "2. yes, approved." The node was chosen by the lead session, not named by the operator. It is a
+// derived closing-contract task (gunbc.roadmap.roadmap_authority closing_contract_task_for, parent
+// Closes roadmap-schedule-barrier-through-empty-stages), not a declared row: the order matches the dispatched node by
+// its id, and the dispatch resolves that id in the lab's own plan, so the order starts the task only while the lab's
+// plan derives it.
+//
+// THE SECOND ORDER (operator, 2026-12-04, choosing "New order, new node"). The first order was used without starting a
+// worker: its dispatch minted the node's first attempt slot and then refused at provider selection (the operator
+// route's router had moved off the address its row named), so that node can take no further order dispatch. The
+// first row is expired at the time of the second grant, so one unexpired order remains, and the second names another
+// derived closing-contract task the lead session chose the same way (parent Closes list-append-refuses-an-element-argument).
+data operator_order_rows: List<OperatorOrderRow> = [
+  OperatorOrderRow {
+    order_id: "srv1-lab-first-rehearsal-1" as NonEmptyStr,
+    instance_id: "srv1-lab-codex-feedback-v0" as NonEmptyStr,
+    node_id: "roadmap-schedule-barrier-through-empty-stages-closing-contract" as RoadmapNodeId,
+    granted_by: "operator" as NonEmptyStr,
+    granted_at: "2026-12-02T22:00:00Z" as Rfc3339Timestamp,
+    expires_at: "2026-12-04T00:00:00Z" as Rfc3339Timestamp,
+  },
+  OperatorOrderRow {
+    order_id: "srv1-lab-first-rehearsal-2" as NonEmptyStr,
+    instance_id: "srv1-lab-codex-feedback-v0" as NonEmptyStr,
+    node_id: "list-append-refuses-an-element-argument-closing-contract" as RoadmapNodeId,
+    granted_by: "operator" as NonEmptyStr,
+    granted_at: "2026-12-04T00:10:00Z" as Rfc3339Timestamp,
+    expires_at: "2026-12-07T12:00:00Z" as Rfc3339Timestamp,
+  },
+]
+
+// THE ORDER EVIDENCE AT THIS MOMENT: the compiled rows and one clock read. A clock that cannot be read
+// is carried as a value that refuses every check needing time.
+fn operator_order_evidence_now() -> OperatorOrderEvidence {
+  OperatorOrderEvidence { orders: operator_order_rows, clock: operator_order_clock_now() }
+}
+
+fn operator_order_clock_now() -> WorkGateClock {
+  match clock_now_probed_at() {
+    Present { value: at } => GateClockRead { at: at as Rfc3339Timestamp }
+    Absent => GateClockUnreadable { detail: "the host clock returned no reading" as NonEmptyStr }
+  }
+}

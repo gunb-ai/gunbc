@@ -2505,4 +2505,64 @@ mod tests {
         );
         assert_ne!(red_value, "Bool(true)");
     }
+
+    /// THE EQUALITY KEY CENSUS IS AN ANALYSIS OF THE GATING ROUTES, NOT OF THE RUN SETTLE. One fixture
+    /// whose declared field type keys a Map by `v2.std.node` Node (a routed equality declaration) is
+    /// settled twice through the SAME demand acquisition: once by the production run resolve
+    /// (`resolve_entry_graph_demand_acquired_scoped`, which selects
+    /// `v1.compiler.compile` `run_settle_compile_options`), once under
+    /// `default_compile_pipeline_options` (the compile / typecheck / claim census route). The census
+    /// row must be present on the second and absent on the first, so what decides it is the route's
+    /// option row and not the fixture. RED: a run settle that still walks the census reports the row.
+    #[test]
+    fn the_run_settle_skips_the_equality_key_census_its_resolve_never_reads() {
+        let ws = repo_root();
+        let dir = fixture_dir();
+        fs::create_dir_all(dir.join("qp")).expect("fixture qp dir");
+        let entry = dir.join("qp/census_key.dag");
+        fs::write(
+            &entry,
+            "module qp.census_key\nimport std.types { Map, Int }\nimport v2.std.node { Node }\ntype Keyed { by_node: Map<Node, Int> }\n\nfn main() -> Bool { true }\n",
+        )
+        .expect("entry");
+        let roots = vec![
+            dir.to_string_lossy().into_owned(),
+            ws.join("dag").to_string_lossy().into_owned(),
+            ws.join("src/v2").to_string_lossy().into_owned(),
+        ];
+        let entry = entry.to_string_lossy().into_owned();
+        let census_rows = |diags: &mut dyn Iterator<Item = &Rc<crate::v1_std_core::ErrorNode>>| {
+            diags
+                .filter(|d| {
+                    matches!(
+                        &*d.diagnostic,
+                        crate::v1_std_core::CompilerDiagnostic::CollectionKeyReachesEqualityRoute { .. }
+                    )
+                })
+                .count()
+        };
+        let run = super::resolve_entry_graph_demand_acquired_scoped(&roots, &entry, &[]);
+        let gating = demand_acquired_entry_resolved(
+            &roots,
+            &entry,
+            CustomRootDuplicate::Refuse,
+            v1_compiler_compile::default_compile_pipeline_options(),
+        );
+        let _ = fs::remove_dir_all(&dir);
+        let (run_graph, _) = run.expect("the run resolve settles the fixture");
+        let (_, gating) = gating.expect("the gating settle reaches a result");
+        let gating_graph = gating
+            .graph
+            .clone()
+            .expect("the gating settle types the fixture");
+        assert!(
+            census_rows(&mut gating_graph.diagnostics.iter()) >= 1,
+            "the gating route must still take the census"
+        );
+        assert_eq!(
+            census_rows(&mut run_graph.diagnostics.iter()),
+            0,
+            "the run settle must not take the census its resolve never reads"
+        );
+    }
 }

@@ -186,6 +186,8 @@ type FabricWriterRefusal
   | WriterLoginUnrostered { login: NonEmptyStr }
   | WriterPeerUnrostered { account: NonEmptyStr }
   | WriterPeerUnattested
+  // A rostered local writer whose grant is one head, asking to advance another.
+  | WriterPeerOutsidePartition { account: NonEmptyStr, head: NonEmptyStr }
 
 type FabricPut
   = FabricObjectStored { object: FabricObjectRef }
@@ -265,6 +267,7 @@ fn fabric_storage_fault_wire(fault: FabricStorageFault) -> String {
       WriterLoginUnrostered { login: l } => join(["writer refused: login ", l as String, " is not a rostered fabric writer"], "")
       WriterPeerUnrostered { account: a } => join(["writer refused: local account ", a as String, " is not a rostered fabric writer"], "")
       WriterPeerUnattested => "writer refused: no kernel-attested peer"
+      WriterPeerOutsidePartition { account: a, head: h } => join(["writer refused: local account ", a as String, " may not advance head ", h as String, ", which is outside the partition it writes"], "")
     }
   }
 }

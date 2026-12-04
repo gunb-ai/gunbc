@@ -274,14 +274,26 @@ import gunbc.live_deploy.retract_legs {
   RetractServeOff, RetractDisableIfLoaded, RetractRemoveForce, RetractRemoveEmptyDirectory, RetractRemoveRecursive, RetractDaemonReload, RetractUnitGoneReadback,
 }
 import extdeps.git.partial_clone { ObjectSourceServeAdmission, ObjectSourceCanServe, ObjectSourceCannotServe, ObjectSourceServeDecideAtApplyPwd, observe_object_source_serve, object_source_serve_refusal_text }
+import gunbc.host.host_cli_dependency { first_absent_host_cli_dependency }
 import gunbc.live_deploy.apply_legs {
   DeployApplyLeg, DeployApplyPlan, ApplyPlanReady, ApplyPlanRefused, deploy_apply_plan_legs, deploy_apply_leg_step,
-  ApplyLegEnsureDirectory, ApplyLegRepairDirectoryEntries, ApplyLegCommand, ApplyLegInstallFile, ApplyLegReport, ApplyLegBrokerStateDirectories, ApplyLegObjectSource, ApplyLegDigestVerify, ApplyLegDiagnosedCommand,
+  deploy_apply_host_cli_requirements, deploy_apply_plan_after_host_cli_requirements,
+  ApplyLegEnsureDirectory, ApplyLegRepairDirectoryEntries, ApplyLegCommand, ApplyLegInstallFile, ApplyLegReport, ApplyLegBrokerStateDirectories, ApplyLegObjectSource, ApplyLegDigestVerify, ApplyLegDiagnosedCommand, ApplyLegAclGrant,
   ApplyLegSystemctl, ApplyLegDiagnosedSystemctl, systemctl_leg_render_command, systemctl_leg_render_diagnosis,
   ApplyLegRootHelperSnapshot, HelperSnapshotAction, HelperSnapshotInstall, HelperSnapshotRetireSuperseded, ApplyLegBrokerTree, ApplyLegRetract, ApplyLegDependency, ApplyLegDigestEnvFile,
   ApplyLegCredstoreCopy, CredstoreCopyBracket, CredstoreCopyCompleted, CredstoreCopyCompletedResidueRemains, CredstoreCopyNotEntered, CredstoreCopyNotEnteredResidueRemains,
   credstore_copy_stage_command, credstore_copy_commands,
+  ApplyLegHostProvision, ApplyLegProvisionedReadback, deploy_apply_leg_selection, ApplyWithoutWitness, ApplyUnderApproval, ApplyRefusedWithoutApproval,
 }
+import gunbc.live_deploy.provisioned_host_fact {
+  ProvisionedHostFact, ProvisionedFactReading, ProvisionedFactUnobservable, provisioned_fact_refusal, provisioned_fact_reading_without_read,
+  provisioned_host_fact_ls_path, provisioned_host_fact_ls_command, provisioned_fact_reading_of_ls, provisioned_fact_reading_of_file,
+}
+import gunbc.deployment_risk { DeploymentRiskClass, ProdRisk }
+import gunbc.live_deploy.apply_warrant { RouteApproval }
+import gunbc.live_deploy.provisioned_host_fact { HostFileHolds, HostDirectoryHolds, HostPathAbsentHolds, HostOwnedDirectoryHolds, HostMemberObservedUnconverged, HostProvisionConsequence }
+import gunbc.roadmap.roadmap_dashboard_instance { dashboard_instance_for_id, DashboardInstanceForId, DashboardInstanceIdUnknown, dashboard_instance_risk_class }
+import extdeps.filesystem.filesystem_io { filesystem_read_outcome }
 import gunbc.systemctl_show_read { systemctl_show_load_state_read, SystemdPropertyCapture, SystemdPropertyCaptured, SystemdPropertyBlank, SystemdPropertyCaptureRefused }
 import extdeps.systemd { systemd_unit_load_state_not_found_wire }
 import extdeps.systemd.systemctl {
@@ -569,6 +581,8 @@ import gunbc.owned_directory {
   owned_directory_outcome_converged, owned_directory_outcome_detail,
   ObserverRead, ObserverReadOut, ObserverReadFailed,
   ObserverTransportRefused, ObserverExited,
+  DirectoryAclGrant, directory_acl_grant_set_command, directory_acl_grant_readback_command,
+  directory_acl_grant_readback_refusal, directory_acl_grant_path,
 }
 import gunbc.ensure { EnsureMayApply, EnsureObservation }
 import gunbc.executor_privileged_operation {
@@ -671,7 +685,7 @@ type ResolvedHostEffectCell =
   | EffectivePrincipalReadOnHost { node: ComputeHost, read: EffectivePosixPrincipalRead }
   | SudoNopasswdExecuteProbeOnHost { node: ComputeHost, probe: SudoNopasswdExecuteProbeShape }
   | SudoNopasswdGrantListProbeOnHost { node: ComputeHost, probe: SudoNopasswdGrantListProbeShape }
-  | LiveDeployApplyOnHost { node: ComputeHost, spec: DeploymentSpec, candidate: CandidateRelease, plan: ReleaseEffectPlan }
+  | LiveDeployApplyOnHost { node: ComputeHost, spec: DeploymentSpec, candidate: CandidateRelease, plan: ReleaseEffectPlan, approval: RouteApproval }
   | LiveDeployRetractOnHost { node: ComputeHost, spec: DeploymentSpec }
   | LiveDeployApprovalBrokerDarkInstallOnHost { node: ComputeHost, spec: DeploymentSpec, candidate: CandidateRelease }
   | LiveDeployMicrovmControllerInstallOnHost { node: ComputeHost, candidate: CandidateRelease, elevated: HostEffectTransport }
@@ -757,7 +771,7 @@ fn resolve_host_os_effect_cell_after_direct_arms(n: ComputeHost, effect: HostEff
     HostIdentityShortHostnameRead =>
       HostnameReadOnHost { node: n }
     LiveDeployApply { warrant: w } =>
-      LiveDeployApplyOnHost { node: n, spec: w.spec, candidate: w.candidate, plan: w.plan }
+      LiveDeployApplyOnHost { node: n, spec: w.spec, candidate: w.candidate, plan: w.plan, approval: w.approval }
     LiveDeployRetract { spec: s } =>
       LiveDeployRetractOnHost { node: n, spec: s }
     LiveDeployApprovalBrokerDarkInstall { spec: s, candidate: c } =>
@@ -941,7 +955,7 @@ fn resolve_host_effect_cell(target: NodeControlPlane, effect: HostEffect) -> Res
         Srv3BmcwebTokenExtract =>
           BmcwebTokenExtractOnHost { node: n }
         LiveDeployApply { warrant: w } =>
-          LiveDeployApplyOnHost { node: n, spec: w.spec, candidate: w.candidate, plan: w.plan }
+          LiveDeployApplyOnHost { node: n, spec: w.spec, candidate: w.candidate, plan: w.plan, approval: w.approval }
         LiveDeployRetract { spec: s } =>
           LiveDeployRetractOnHost { node: n, spec: s }
         LiveDeployApprovalBrokerDarkInstall { spec: s, candidate: c } =>
@@ -5780,17 +5794,45 @@ fn realize_live_deploy_apply_on_host(
   spec: DeploymentSpec,
   candidate: CandidateRelease,
   plan: ReleaseEffectPlan,
+  approval: RouteApproval,
   transport: HostEffectTransport,
   intent: HostEffectIntent,
   access: DeployAccess,
 ) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
   live_deploy_apply_orchestrate(
     locus_refusal: live_deploy_apply_candidate_locus_refusal(transport: transport),
-    prepare: fn() { live_deploy_apply_prepared_on_host(spec: spec, plan: plan, transport: transport, intent: intent, access: access) },
+    prepare: fn() { live_deploy_apply_prepared_on_host(spec: spec, plan: plan, approval: approval, transport: transport, intent: intent, access: access) },
     principal: spec.names.publication_principal,
-    preamble: fn(principal) { live_deploy_apply_preamble_on_host(access: access, principal: principal) },
+    preamble: fn(principal, provisioning) {
+      match provisioning {
+        ProvisionHostUnderApproval => live_deploy_apply_preamble_on_host(access: access, principal: principal)
+        ReadBackHostProvisioning => live_deploy_apply_preamble_read_back_on_host(access: access, principal: principal)
+      }
+    },
     host: spec.target.host.identity,
     intent: intent,
+  )
+}
+
+// THE PREAMBLE OF AN APPLY THAT HOLDS NO HOST-WIDE APPROVAL. The deploy drop-in and the publication
+// account are host-wide provisioning (gunbc.design_ruling
+// labs_derive_no_approval_from_risk_class_and_confined_reach_2026_12_03), so this preamble installs
+// neither: it probes every roster grant against the drop-in already on the host -- the same typed probe
+// effects the installing preamble runs after its install -- and checks the account exists, refusing on a
+// miss rather than creating it. No scratch is acquired because nothing is staged.
+fn live_deploy_apply_preamble_read_back_on_host(access: DeployAccess, principal: NonEmptyStr) -> LiveDeployPreambleVerdict {
+  let grant_legs = list_map(
+    xs: access.privileged_commands,
+    f: pc => PreambleEffect { step: GrantAdmission, effect: deploy_access_sudo_probe_effect(cmd: pc) },
+  )
+  let legs = list_append(left: grant_legs, right: [PreambleArgv { step: PrincipalCheck, command: id_uid_of_command(user: principal) }])
+  let run = live_deploy_preamble_run_legs(legs: legs, access: access)
+  let state = match run { LiveDeployPreambleRun { state: st, observations: _ } => st }
+  live_deploy_preamble_verdict(
+    state: state,
+    cleanup_failure: Absent,
+    scratch: "",
+    principal: grounded_posix_principal_name(p: access.principal) as String,
   )
 }
 
@@ -5800,22 +5842,81 @@ fn realize_live_deploy_apply_on_host(
 // every install reads from. An instance's apply observes no slot census or retirement standing: the
 // runner-unit caps and the slice control are host facts, not instance members, and their owners are
 // gunbc.runner.runner_host_file_converge and the approval broker's dark install.
+// THE HOST'S TOOLS, READ ONCE THE PLAN IS READY AND BEFORE ANYTHING RUNS. The apply's locus is local
+// (live_deploy_apply_candidate_locus_refusal admits only LocalShell), so the roster's local probe reads the host
+// the legs will run on. A refused plan probes nothing; the decision is the pure
+// deploy_apply_plan_after_host_cli_requirements over the reading.
+fn deploy_apply_plan_host_cli_requirements_observed(plan: DeployApplyPlan) -> DeployApplyPlan {
+  match plan {
+    ApplyPlanRefused { step: s, reason: r } => ApplyPlanRefused { step: s, reason: r }
+    ApplyPlanReady { legs: legs } =>
+      deploy_apply_plan_after_host_cli_requirements(
+        plan: ApplyPlanReady { legs: legs },
+        absence: first_absent_host_cli_dependency(tools: deploy_apply_host_cli_requirements(legs: legs)),
+      )
+  }
+}
+
 fn live_deploy_apply_prepared_on_host(
   spec: DeploymentSpec,
   plan: ReleaseEffectPlan,
+  approval: RouteApproval,
   transport: HostEffectTransport,
   intent: HostEffectIntent,
   access: DeployAccess,
 ) -> DeployApplyPrepared {
   let source_root = git.Inspect.Toplevel().path as String
-  DeployApplyPrepared {
-    plan: deploy_apply_plan_legs(
+  // The host-tool requirements are read over the full plan, before the selection: the selection only
+  // replaces host-provisioning legs with readbacks, and no such leg carries a requirement.
+  let selected = deploy_apply_selected_plan(
+    spec: spec,
+    approval: approval,
+    plan: deploy_apply_plan_host_cli_requirements_observed(plan: deploy_apply_plan_legs(
       spec: spec,
       plan: plan,
       source_root: source_root,
       oidc_now: tracker_web_oidc_deploy_now_epoch(),
-    ),
+    )),
+  )
+  DeployApplyPrepared {
+    plan: selected.plan,
+    provisioning: selected.provisioning,
     ports: deploy_apply_ports_on_host(spec: spec, principal: access.principal, source_root: source_root, transport: transport, intent: intent),
+  }
+}
+
+// THE DEPLOYMENT'S RISK CLASS, DERIVED (gunbc.roadmap.roadmap_dashboard_instance dashboard_instance_risk_class).
+// An instance the roster does not know is ProdRisk: a class that cannot be derived owes the witness.
+fn deploy_apply_spec_risk_class(spec: DeploymentSpec) -> DeploymentRiskClass {
+  match dashboard_instance_for_id(instance_id: spec.instance_id as String) {
+    DashboardInstanceForId { instance: i } => dashboard_instance_risk_class(instance: i)
+    DashboardInstanceIdUnknown { instance_id: _ } => ProdRisk
+  }
+}
+
+type DeployApplyProvisioning
+  = ProvisionHostUnderApproval
+  | ReadBackHostProvisioning
+
+type DeployApplySelectedPlan {
+  plan: DeployApplyPlan
+  provisioning: DeployApplyProvisioning
+}
+
+// THE ONE WITNESS DECISION, APPLIED TO THE PLAN (gunbc.live_deploy.apply_legs deploy_apply_leg_selection):
+// a plan whose read-back legs derive no witness runs them and reads the preamble back; one that derives a
+// witness runs in full under the approval the route holds, and is REFUSED when the route holds none -- a
+// refused plan, so the orchestration stops before the preamble and before any leg, and the refusal reaches
+// the apply receipt as the fold's NotConverged reason.
+fn deploy_apply_selected_plan(spec: DeploymentSpec, approval: RouteApproval, plan: DeployApplyPlan) -> DeployApplySelectedPlan {
+  match plan {
+    ApplyPlanRefused { step: s, reason: r } => DeployApplySelectedPlan { plan: ApplyPlanRefused { step: s, reason: r }, provisioning: ProvisionHostUnderApproval }
+    ApplyPlanReady { legs: legs } =>
+      match deploy_apply_leg_selection(instance_id: spec.instance_id, legs: legs, risk: deploy_apply_spec_risk_class(spec: spec), approval: approval) {
+        ApplyWithoutWitness { legs: read_back } => DeployApplySelectedPlan { plan: ApplyPlanReady { legs: read_back }, provisioning: ReadBackHostProvisioning }
+        ApplyUnderApproval { legs: full, effect: _ } => DeployApplySelectedPlan { plan: ApplyPlanReady { legs: full }, provisioning: ProvisionHostUnderApproval }
+        ApplyRefusedWithoutApproval { reason: why } => DeployApplySelectedPlan { plan: ApplyPlanRefused { step: "route-approval", reason: why }, provisioning: ProvisionHostUnderApproval }
+      }
   }
 }
 
@@ -6140,6 +6241,7 @@ fn live_deploy_retract_run_legs_from(legs: List<DeployRetractLeg>, ports: Deploy
 // outcomes. The runner is a pure fold over them, so a leg after a failed one is never dispatched.
 type DeployApplyPorts {
   command: fn(ArgvCommand) -> RunArgvTransportOutcome
+  provisioned: fn(ProvisionedHostFact) -> ProvisionedFactReading
   stdin: fn(ArgvCommand, String) -> RunArgvTransportOutcome
   ensure_directory: fn(OwnedDirectoryTarget) -> OwnedDirectoryEnsureOutcome
   state_directories: fn(ReleaseRevisionBinding) -> Optional<String>
@@ -6154,12 +6256,14 @@ type DeployApplyPorts {
 // orchestration takes them deferred, so a locus refusal is decided before either exists.
 type DeployApplyPrepared {
   plan: DeployApplyPlan
+  provisioning: DeployApplyProvisioning
   ports: DeployApplyPorts
 }
 
 fn deploy_apply_ports_on_host(spec: DeploymentSpec, principal: GroundedPosixPrincipal, source_root: String, transport: HostEffectTransport, intent: HostEffectIntent) -> DeployApplyPorts {
   DeployApplyPorts {
     command: fn(c) { run_argv_over_host_effect_transport(command: c, transport: transport) },
+    provisioned: fn(f) { live_deploy_apply_provisioned_fact_on_host(fact: f, transport: transport) },
     stdin: fn(c, p) { run_argv_stdin_over_host_effect_transport(command: c, stdin_payload: p, transport: transport) },
     ensure_directory: fn(t) { live_deploy_apply_ensure_directory_on_host(target: t, transport: transport) },
     state_directories: fn(r) { live_deploy_apply_state_directories_on_host(spec: spec, revision: r, principal: principal, source_root: source_root, transport: transport) },
@@ -6168,6 +6272,35 @@ fn deploy_apply_ports_on_host(spec: DeploymentSpec, principal: GroundedPosixPrin
     dependency: fn(d) { live_deploy_apply_dependency_on_host(dep: d, transport: transport, intent: intent) },
     retract: deploy_retract_ports_on_host(transport: transport),
     object_source: fn() { observe_object_source_serve(source: source_root) },
+  }
+}
+
+// ONE PROVISIONED FACT, READ AS THE DEPLOY PRINCIPAL (gunbc.live_deploy.provisioned_host_fact): a
+// membership or consequence fact needs no read, a path fact is one unprivileged `ls -lnd`, a file fact is
+// the file's bytes. Nothing here elevates.
+fn live_deploy_apply_provisioned_fact_on_host(fact: ProvisionedHostFact, transport: HostEffectTransport) -> ProvisionedFactReading {
+  match provisioned_fact_reading_without_read(fact: fact) {
+    Present { value: r } => r
+    Absent =>
+      match provisioned_host_fact_ls_path(fact: fact) {
+        Present { value: path } =>
+          match run_argv_over_host_effect_transport(command: provisioned_host_fact_ls_command(path: path), transport: transport) {
+            RunArgvTransportRefused { reason: r } => ProvisionedFactUnobservable { detail: r }
+            RunArgvTransportObserved { observed: o } => provisioned_fact_reading_of_ls(fact: fact, exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr)
+          }
+        Absent =>
+          match fact {
+            HostFileHolds { path: p, content: _ } => {
+              let read = Filesystem.Read(path: p as String)
+              provisioned_fact_reading_of_file(fact: fact, read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error))
+            }
+            HostDirectoryHolds { path: _ } => ProvisionedFactUnobservable { detail: "no reading route for this fact" }
+            HostPathAbsentHolds { path: _ } => ProvisionedFactUnobservable { detail: "no reading route for this fact" }
+            HostOwnedDirectoryHolds { target: _ } => ProvisionedFactUnobservable { detail: "no reading route for this fact" }
+            HostMemberObservedUnconverged { member: _ } => ProvisionedFactUnobservable { detail: "no reading route for this fact" }
+            HostProvisionConsequence { what: _ } => ProvisionedFactUnobservable { detail: "no reading route for this fact" }
+          }
+      }
   }
 }
 
@@ -6408,6 +6541,35 @@ fn deploy_apply_digest_failure(path: String, digest: Digest, outcome: RunArgvTra
   }
 }
 
+// AN ACCESS-CONTROL GRANT, SET THEN READ BACK. The set runs as the applying principal; the readback is getfacl's
+// numeric listing judged by the grant, so a set that exited zero and left no effective entry -- an account whose
+// ID is not the declared one, or a mask that excludes the entry -- refuses here.
+fn deploy_apply_acl_grant_failure(grant: DirectoryAclGrant, command: fn(ArgvCommand) -> RunArgvTransportOutcome) -> Optional<String> {
+  match directory_acl_grant_set_command(g: grant) {
+    Absent => match directory_acl_grant_readback_refusal(g: grant, receipt: "") {
+      Present { value: why } => Present { value: why as String }
+      Absent => Present { value: join(["the access-control grant on ", directory_acl_grant_path(g: grant) as String, " has no command to set it"], "") }
+    }
+    Present { value: set } =>
+      match deploy_retract_command_failure(outcome: command(set)) {
+        Present { value: why } => Present { value: why }
+        Absent =>
+          match command(directory_acl_grant_readback_command(g: grant)) {
+            RunArgvTransportRefused { reason: r } => Present { value: r }
+            RunArgvTransportObserved { observed: o } =>
+              if o.exit_code != 0 {
+                Present { value: join(["getfacl could not read ", directory_acl_grant_path(g: grant) as String, ": exit ", to_string(o.exit_code), ": ", o.stderr], "") }
+              } else {
+                match directory_acl_grant_readback_refusal(g: grant, receipt: o.stdout) {
+                  Present { value: why } => Present { value: why as String }
+                  Absent => Absent
+                }
+              }
+          }
+      }
+  }
+}
+
 fn deploy_apply_run_leg(leg: DeployApplyLeg, ports: DeployApplyPorts) -> Optional<String> {
   let command = ports.command
   let ensure = ports.ensure_directory
@@ -6445,6 +6607,12 @@ fn deploy_apply_run_leg(leg: DeployApplyLeg, ports: DeployApplyPorts) -> Optiona
     ApplyLegDependency { dep: d } => ports.dependency(d)
     ApplyLegDigestEnvFile { step: _, binary: b, env_name: n, dest: d, owner: o } => deploy_apply_digest_env_failure(binary: b, env_name: n, dest: d, owner: o, ports: ports)
     ApplyLegCredstoreCopy { step: _, source: s, dest: d, file_name: f } => credstore_copy_failure(bracket: credstore_copy_bracket(source: s, dest: d, file_name: f, run: command))
+    ApplyLegAclGrant { step: _, grant: g } => deploy_apply_acl_grant_failure(grant: g, command: command)
+    ApplyLegHostProvision { fact: _, leg: inner } => deploy_apply_run_leg(leg: inner, ports: ports)
+    ApplyLegProvisionedReadback { step: _, fact: f } => {
+      let read = ports.provisioned
+      provisioned_fact_refusal(fact: f, reading: read(f))
+    }
     ApplyLegObjectSource => {
       let observe = ports.object_source
       match observe() {
@@ -6477,6 +6645,9 @@ fn deploy_apply_leg_report(leg: DeployApplyLeg) -> List<String> {
     ApplyLegObjectSource => []
     ApplyLegDigestVerify { step: _, path: _, digest: _ } => []
     ApplyLegDiagnosedCommand { step: _, command: _, diagnosis: _ } => []
+    ApplyLegAclGrant { step: _, grant: _ } => []
+    ApplyLegHostProvision { fact: _, leg: inner } => deploy_apply_leg_report(leg: inner)
+    ApplyLegProvisionedReadback { step: _, fact: _ } => []
   }
 }
 
@@ -6525,7 +6696,7 @@ fn live_deploy_apply_orchestrate(
   locus_refusal: Optional<String>,
   prepare: fn() -> DeployApplyPrepared,
   principal: NonEmptyStr,
-  preamble: fn(NonEmptyStr) -> LiveDeployPreambleVerdict,
+  preamble: fn(NonEmptyStr, DeployApplyProvisioning) -> LiveDeployPreambleVerdict,
   host: NonEmptyStr,
   intent: HostEffectIntent,
 ) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
@@ -6537,7 +6708,7 @@ fn live_deploy_apply_orchestrate(
         ApplyPlanRefused { step: s, reason: r } =>
           NotConverged { reason: join(["live_deploy apply refused at step ", s, ": ", r], ""), applied: intent }
         ApplyPlanReady { legs: legs } =>
-          match preamble(principal) {
+          match preamble(principal, prepared.provisioning) {
             PreambleRefused { step: ps, reason: pr, legs_consumed: _ } =>
               NotConverged {
                 reason: join(["live_deploy apply refused at preamble step ", live_deploy_preamble_step_name(step: ps), ": ", pr], ""),
@@ -9104,7 +9275,7 @@ fn host_effect_apply(target: NodeControlPlane, effect: HostEffect, evidence: Ide
       realize_sudo_nopasswd_execute_probe_on_host(probe: p, transport: transport, intent: intent)
     SudoNopasswdGrantListProbeOnHost { node: _, probe: p } =>
       realize_sudo_nopasswd_grant_list_probe_on_host(probe: p, transport: transport, intent: intent)
-    LiveDeployApplyOnHost { node: _, spec: _, candidate: _, plan: _ } =>
+    LiveDeployApplyOnHost { node: _, spec: _, candidate: _, plan: _, approval: _ } =>
       NotConverged { reason: ungated_live_deploy_emission_refusal, applied: intent }
     LiveDeployRetractOnHost { node: _, spec: _ } =>
       NotConverged { reason: ungated_live_deploy_emission_refusal, applied: intent }
@@ -9360,8 +9531,8 @@ fn host_effect_apply_gated(
           realize_sudo_nopasswd_execute_probe_on_host(probe: p, transport: transport, intent: intent)
         SudoNopasswdGrantListProbeOnHost { node: _, probe: p } =>
           realize_sudo_nopasswd_grant_list_probe_on_host(probe: p, transport: transport, intent: intent)
-        LiveDeployApplyOnHost { node: _, spec: s, candidate: c, plan: p } =>
-          realize_live_deploy_apply_on_host(spec: s, candidate: c, plan: p, transport: transport, intent: intent, access: access)
+        LiveDeployApplyOnHost { node: _, spec: s, candidate: c, plan: p, approval: a } =>
+          realize_live_deploy_apply_on_host(spec: s, candidate: c, plan: p, approval: a, transport: transport, intent: intent, access: access)
         LiveDeployRetractOnHost { node: _, spec: s } =>
           realize_live_deploy_retract_on_host(spec: s, transport: transport, intent: intent, access: access)
         LiveDeployApprovalBrokerDarkInstallOnHost { node: _, spec: s, candidate: c } =>
@@ -9449,7 +9620,7 @@ fn host_effect_drive_directive(r: Reconciliation<HostEffectIntent, HostEffectEvi
             EffectivePrincipalReadOnHost { node: _, read: _ } => not_converged_directive(drive: host_effect_drive(intent: intent))
             SudoNopasswdExecuteProbeOnHost { node: _, probe: _ } => not_converged_directive(drive: host_effect_drive(intent: intent))
             SudoNopasswdGrantListProbeOnHost { node: _, probe: _ } => not_converged_directive(drive: host_effect_drive(intent: intent))
-            LiveDeployApplyOnHost { node: _, spec: _, candidate: _, plan: _ } => not_converged_directive(drive: host_effect_drive(intent: intent))
+            LiveDeployApplyOnHost { node: _, spec: _, candidate: _, plan: _, approval: _ } => not_converged_directive(drive: host_effect_drive(intent: intent))
             LiveDeployRetractOnHost { node: _, spec: _ } => not_converged_directive(drive: host_effect_drive(intent: intent))
             LiveDeployApprovalBrokerDarkInstallOnHost { node: _, spec: _, candidate: _ } => not_converged_directive(drive: host_effect_drive(intent: intent))
             LiveDeployMicrovmControllerInstallOnHost { node: _, candidate: _ } => not_converged_directive(drive: host_effect_drive(intent: intent))

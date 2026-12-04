@@ -42,3 +42,13 @@ test fn a_child_spawn_refusal_releases_the_staging_directory() -> Bool {
   )
   check.success
 }
+
+test fn an_interrupted_or_stalled_transfer_refuses_before_handoff_and_releases_the_stage() -> Bool {
+  let check = gunbc.WitnessBin.Run(
+    workdir: "." as FilePath,
+    bin_path: "test/remote_build_receiver/check.py" as FilePath,
+    args: ["incomplete"],
+    expect: OutcomeIsData,
+  )
+  check.success
+}

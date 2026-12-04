@@ -61,6 +61,10 @@ type SpoolKind
 // done = RoleDone, refused = RoleRefused for the exit spool). HostSpoolStage, the exit spool's former private enum, is deleted.
 // RoleDeferred is a PARKING stage off the chain: the attempt-unit spool moves a request out of the watched pending
 // directory into it while the slice's byte bound cannot admit the request, and back (gunbc.roadmap.attempt_worker_byte_admission).
+// RoleWithheld is a HELD stage off the chain: the attempt-exit spool's drain moves a record out of any chain stage into
+// it when the work gate (gunbc.roadmap.roadmap_spawn_mode work_gate) withholds the work that record would start. It is
+// unwatched, nothing in the corpus moves an entry out of it, and it is not a terminal: a held record is neither done nor
+// refused, and its later disposition belongs to a separate reviewed release.
 type SpoolRole
   = RolePending
   | RoleHandedOff
@@ -68,6 +72,7 @@ type SpoolRole
   | RoleDone
   | RoleRefused
   | RoleDeferred
+  | RoleWithheld
 
 // Who may perform a verb. ExternalHook is a writer the corpus does not execute (a systemd ExecStopPost mkdir).
 type SpoolPrincipal
@@ -78,7 +83,9 @@ type SpoolPrincipal
 // chain: the non-terminal roles in order. A claim advances an entry ONE step along it; there is no step back.
 // terminals: the roles an entry can finish in.
 // parked: the roles an entry is moved OUT to from the first chain role and BACK from, by the claimant, without being
-// claimed (the only two moves: first chain role -> parked, parked -> first chain role). A role in none of the three lists is not declared for the spool.
+// claimed (the only two moves: first chain role -> parked, parked -> first chain role).
+// held: the roles an entry is moved INTO from any chain role, by the claimant, when the work it would start is withheld;
+// there is no move out. A role in none of the four lists is not declared for the spool.
 // entry_kind: what one entry IS on disk. The exit and unit spools are directory NAMES (payload-less, claimed by
 // shell.Move.NoReplaceDirectory); the publication spool holds FILES WITH BODIES (written create-new, retired by
 // Move.File). A file entry carries its extension on the variant; a directory name has none to carry.
@@ -113,6 +120,7 @@ type SpoolDeclaration {
   chain: List<SpoolStage>
   terminals: List<SpoolStage>
   parked: List<SpoolStage>
+  held: List<SpoolStage>
   enqueuer: SpoolPrincipal
   claimant: SpoolPrincipal
   key_separator: String
@@ -128,6 +136,7 @@ fn spool_declaration(kind: SpoolKind) -> SpoolDeclaration {
       chain: [SpoolStage { role: RolePending, directory: "requests" }, SpoolStage { role: RoleClaimed, directory: "claimed" }],
       terminals: [],
       parked: [SpoolStage { role: RoleDeferred, directory: "deferred" }],
+      held: [],
       enqueuer: PrincipalRequester,
       claimant: PrincipalDrainer,
       key_separator: "+",
@@ -139,6 +148,7 @@ fn spool_declaration(kind: SpoolKind) -> SpoolDeclaration {
       chain: [SpoolStage { role: RolePending, directory: "inbox" }, SpoolStage { role: RoleHandedOff, directory: "queued" }, SpoolStage { role: RoleClaimed, directory: "running" }],
       terminals: [SpoolStage { role: RoleDone, directory: "done" }, SpoolStage { role: RoleRefused, directory: "refused" }],
       parked: [],
+      held: [SpoolStage { role: RoleWithheld, directory: "withheld" }],
       enqueuer: PrincipalExternalHook,
       claimant: PrincipalDrainer,
       key_separator: "+",
@@ -150,6 +160,7 @@ fn spool_declaration(kind: SpoolKind) -> SpoolDeclaration {
       chain: [SpoolStage { role: RolePending, directory: "requests" }],
       terminals: [SpoolStage { role: RoleRefused, directory: "requests-refused" }],
       parked: [],
+      held: [],
       enqueuer: PrincipalRequester,
       claimant: PrincipalDrainer,
       key_separator: "-",
@@ -171,7 +182,11 @@ fn spool_role_dir(kind: SpoolKind, role: SpoolRole) -> Optional<NonEmptyStr> {
         Absent =>
           match spool_stage_of(stages: spool_declaration(kind: kind).parked, role: role) {
             Present { value: s } => Present { value: s.directory }
-            Absent => Absent
+            Absent =>
+              match spool_stage_of(stages: spool_declaration(kind: kind).held, role: role) {
+                Present { value: s } => Present { value: s.directory }
+                Absent => Absent
+              }
           }
       }
   }
@@ -222,6 +237,7 @@ fn spool_role_writers(kind: SpoolKind, role: SpoolRole) -> List<SpoolPrincipal> 
       RoleDone => [spool_declaration(kind: kind).claimant]
       RoleRefused => [spool_declaration(kind: kind).claimant]
       RoleDeferred => [spool_declaration(kind: kind).claimant]
+      RoleWithheld => [spool_declaration(kind: kind).claimant]
     }
   }
 }
@@ -310,6 +326,34 @@ fn spool_role_is_parked(kind: SpoolKind, role: SpoolRole) -> Bool {
   spool_declaration(kind: kind).parked |> any(s => s.role == role)
 }
 
+fn spool_role_is_held(kind: SpoolKind, role: SpoolRole) -> Bool {
+  spool_declaration(kind: kind).held |> any(s => s.role == role)
+}
+
+// WITHHOLD: the one move a held stage admits. An entry standing in ANY chain role (pending, handed off, or claimed by a
+// run that is gone) leaves the chain for the held stage, without being claimed or completed, so nothing it would start
+// starts and nothing reads it as done. A spool that declares no held role refuses, typed; an entry already held, or
+// in a terminal or parked stage, is not applicable.
+type SpoolWithholdAssessment
+  = WithholdEligible { from: SpoolRole, into: SpoolRole }
+  | WithholdNotApplicable { state: SpoolEntryState }
+  | WithholdNotDeclared
+  | WithholdRefused { detail: String }
+
+fn spool_withhold_assess(kind: SpoolKind, observed: SpoolEntryState) -> SpoolWithholdAssessment {
+  match spool_declaration(kind: kind).held |> map(s => s.role) |> first() {
+    Absent => WithholdNotDeclared
+    Present { value: held } =>
+      match observed {
+        EntryStanding { role: r } =>
+          if spool_declaration(kind: kind).chain |> any(s => s.role == r) { WithholdEligible { from: r, into: held } } else { WithholdNotApplicable { state: observed } }
+        EntryAbsent => WithholdNotApplicable { state: observed }
+        EntryAmbiguous { roles: _ } => WithholdRefused { detail: "the entry stands in two stages" }
+        EntryObservationUnavailable { detail: d } => WithholdRefused { detail: d }
+      }
+  }
+}
+
 // DEFER AND UNDEFER: the two moves a parking stage admits, and the only ones. DEFER leaves the FIRST chain role for the
 // parked role, and only an entry standing in it (never a claimed entry: Claimed -> anything but a terminal or the
 // evidenced requeue does not exist). UNDEFER returns a parked entry to the first chain role. Neither claims, so
@@ -392,6 +436,7 @@ type SpoolClaimAssessment
   | ClaimRoleUndeclared { role: SpoolRole }
   | ClaimNotRealized
   | ClaimParked { role: SpoolRole }
+  | ClaimWithheld { role: SpoolRole }
   | ClaimRefused { detail: String }
 
 fn spool_claim_assess(kind: SpoolKind, observed: SpoolEntryState) -> SpoolClaimAssessment {
@@ -412,6 +457,8 @@ fn spool_claim_over(kind: SpoolKind, observed: SpoolEntryState) -> SpoolClaimAss
         ClaimTerminal { state: observed }
       } else if spool_role_is_parked(kind: kind, role: r) {
         ClaimParked { role: r }
+      } else if spool_role_is_held(kind: kind, role: r) {
+        ClaimWithheld { role: r }
       } else {
         if !optional_is_absent(opt: spool_role_dir(kind: kind, role: r)) {
           match spool_chain_successor(kind: kind, role: r) {
@@ -466,7 +513,7 @@ fn spool_role_is_last(kind: SpoolKind, role: SpoolRole) -> Bool {
 // the key has at least one part. (Parked roles are in the uniqueness set too.) NEXT-RUNG TRIGGER: an indexed/dependent list type (strictly-ordered, disjoint stage
 // lists) in the substrate; then the overlapping declaration has no constructor and this decision dissolves.
 fn spool_declaration_wellformed(declaration: SpoolDeclaration) -> Bool {
-  let roles = list_append(left: list_append(left: declaration.chain |> map(s => s.role), right: declaration.terminals |> map(s => s.role)), right: declaration.parked |> map(s => s.role))
+  let roles = list_append(left: list_append(left: list_append(left: declaration.chain |> map(s => s.role), right: declaration.terminals |> map(s => s.role)), right: declaration.parked |> map(s => s.role)), right: declaration.held |> map(s => s.role))
   unique(xs: roles, eq: fn(a, b) { a == b }) && declaration.key_part_count > 0
 }
 
@@ -577,6 +624,7 @@ fn spool_role_label(kind: SpoolKind, role: SpoolRole) -> String {
         RoleDone => "done"
         RoleRefused => "refused"
         RoleDeferred => "deferred"
+        RoleWithheld => "withheld"
       }
   }
 }
@@ -709,7 +757,7 @@ fn spool_role_presence(store: SpoolStore, role: SpoolRole, key: SpoolEntryKey) -
 }
 
 fn spool_declared_roles(kind: SpoolKind) -> List<SpoolRole> {
-  [RolePending, RoleHandedOff, RoleClaimed, RoleDone, RoleRefused, RoleDeferred] |> filter(r => !optional_is_absent(opt: spool_role_dir(kind: kind, role: r)))
+  [RolePending, RoleHandedOff, RoleClaimed, RoleDone, RoleRefused, RoleDeferred, RoleWithheld] |> filter(r => !optional_is_absent(opt: spool_role_dir(kind: kind, role: r)))
 }
 
 // THE ROLES A PATH UNIT WATCHES, by kind, as a LEVEL: non-empty means an entry no drain has claimed.
@@ -906,6 +954,22 @@ fn spool_park_move(store: SpoolStore, key: SpoolEntryKey, assessment: SpoolParkA
         SpoolMoveRefused { detail: why } => SpoolParkUnmovable { from: from, into: into, cause: why }
       }
     other => SpoolParkNotDone { assessment: other }
+  }
+}
+
+type SpoolWithholdOutcome
+  = SpoolWithheld { from: SpoolRole, into: SpoolRole }
+  | SpoolWithholdNotDone { assessment: SpoolWithholdAssessment }
+  | SpoolWithholdUnmovable { from: SpoolRole, into: SpoolRole, cause: String }
+
+fn spool_queue_withhold(store: SpoolStore, key: SpoolEntryKey) -> SpoolWithholdOutcome {
+  match spool_withhold_assess(kind: store.kind, observed: spool_queue_observe(store: store, key: key)) {
+    WithholdEligible { from, into } =>
+      match spool_move_between(store: store, key: key, from: from, into: into) {
+        SpoolMoved => SpoolWithheld { from: from, into: into }
+        SpoolMoveRefused { detail: why } => SpoolWithholdUnmovable { from: from, into: into, cause: why }
+      }
+    other => SpoolWithholdNotDone { assessment: other }
   }
 }
 

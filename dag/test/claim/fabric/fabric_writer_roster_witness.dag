@@ -14,12 +14,12 @@ import gunbc.fabric.fabric_writer_roster {
   fabric_door_principal_of, fabric_door_local_roster,
 }
 import gunbc.fabric.fabric_writer_admission {
-  fabric_door_writer_admission_over, FabricDoorWriterAdmitted, FabricDoorWriterRefused,
+  fabric_door_writer_admission_over, FabricDoorWriterAdmitted, FabricDoorWriterRefused, fabric_door_whole_door_locals,
 }
 import gunbc.fabric.fabric_storage_placement { fabric_storage_directory, fabric_storage_store_root, fabric_storage_door_directory }
 import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
 import gunbc.managed_directory { ManagedDirectory, managed_directory_permissions, dependent_class_of, OwnerClass, GroupClass, OtherClass }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_operator_user, fleet_posix_ci_runner_user }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_operator_user, fleet_posix_ci_runner_user, fleet_posix_srv1_publication_user }
 
 // ── THE SERVED ROSTER IS DERIVED FROM READINGS OF THE DOOR ───────────────────────────────────
 // Supplied receipts, one per ground arm: a presented login enters the roster, and an absent login,
@@ -89,7 +89,7 @@ test fn the_door_reads_the_login_header_only_from_the_proxy_peer() -> Bool {
 test fn the_production_served_door_refuses_a_login_no_reading_observed() -> Bool {
   match fabric_served_writer_roster() {
     ServedWriterRosterUnread { detail: _ } => true
-    ServedWriterRosterListed { logins: l } => admitted(a: fabric_door_writer_admission_over(logins: l, locals: fabric_door_local_roster(), principal: DoorProxied { identity: TailnetUser { login: "unobserved@example.ts.net" as NonEmptyStr } })) == false
+    ServedWriterRosterListed { logins: l } => admitted(a: fabric_door_writer_admission_over(logins: l, locals: fabric_door_whole_door_locals(locals: fabric_door_local_roster()), principal: DoorProxied { identity: TailnetUser { login: "unobserved@example.ts.net" as NonEmptyStr } })) == false
   }
 }
 
@@ -122,11 +122,14 @@ fn class_writes(d: ManagedDirectory, who: PosixUser) -> Bool {
   }
 }
 
+// The publication principal is in no class that traverses: it connects through a named grant, never by a class
+// widened for it, and it is not among the accounts that write every head.
 test fn the_door_admits_the_operator_and_the_ci_runner_locally_and_no_one_else() -> Bool {
   let door = fabric_storage_door_directory(instance: srv1_live_dashboard_instance())
-  let roster = fabric_door_local_roster()
+  let roster = fabric_door_whole_door_locals(locals: fabric_door_local_roster())
   class_traverses(d: door, who: fleet_posix_operator_user) && class_traverses(d: door, who: fleet_posix_ci_runner_user)
     && class_traverses(d: door, who: outsider()) == false
+    && class_traverses(d: door, who: fleet_posix_srv1_publication_user) == false
     && length(roster) == 2
     && any(roster, n => (n as String) == (fleet_posix_operator_user.name as String))
     && any(roster, n => (n as String) == (fleet_posix_ci_runner_user.name as String))

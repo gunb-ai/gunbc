@@ -11,7 +11,6 @@ import gunbc.roadmap.roadmap_publish_actuate {
   stage_captured_candidate_sha, CapturedShaStaged, CapturedShaStageRefused,
   push_captured_sha_from_bare_mirror,
   CapturedShaPushed, CapturedShaPushRefused, CapturedShaPushNetrcResidueRemains,
-  publication_source_git_dir, PublicationGitDirResolved, PublicationGitDirRefused,
   publication_mirror_ref,
 }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -51,7 +50,13 @@ fn with_scratch(scenario: fn(FilePath) -> Bool) -> Bool {
   dir.success && observed && cleaned.success
 }
 
-fn with_seeded_linked_and_mirror(scenario: fn(FilePath, FilePath, FilePath, String) -> Bool) -> Bool {
+// THE SOURCE IS THE REPOSITORY'S OWN GIT DIRECTORY, and the candidate is a commit made on a linked worktree of
+// it -- the shape an attempt's commit has in the instance's declared repository.
+fn source_git_dir(source: FilePath) -> NonEmptyStr {
+  concat(source as String, "/.git") as NonEmptyStr
+}
+
+fn with_seeded_linked_and_mirror(scenario: fn(FilePath, NonEmptyStr, FilePath, String) -> Bool) -> Bool {
   with_scratch(scenario: fn(scratch) {
     let source = scratch_child(root: scratch, name: "source")
     let linked = scratch_child(root: scratch, name: "linked")
@@ -59,21 +64,24 @@ fn with_seeded_linked_and_mirror(scenario: fn(FilePath, FilePath, FilePath, Stri
     let prepared = mkdir_for_git_c(path: source)
       && seed_source_repository(repo: source)
       && mkdir_for_git_c(path: mirror)
-    let sha = source_head(repo: source)
     let added = git.Core.WorktreeAddInRepo(repo: source, path: linked, start_point: "HEAD").exit_code
-    prepared && added == 0 && scenario(scratch, linked, mirror, sha)
+    let candidate = write_file(repo: linked, name: "candidate.txt", content: "two\n")
+      && git.Core.AddAllInRepo(repo: linked).exit_code == 0
+      && git.Core.CommitInRepo(repo: linked, message: "candidate on the linked worktree").exit_code == 0
+    let sha = source_head(repo: linked)
+    prepared && added == 0 && candidate && scenario(scratch, source_git_dir(source: source), mirror, sha)
   })
 }
 
 test fn stage_linked_worktree_into_persistent_mirror_by_real_execution() -> Bool {
-  with_seeded_linked_and_mirror(scenario: fn(_scratch, linked, mirror, sha) {
+  with_seeded_linked_and_mirror(scenario: fn(_scratch, source, mirror, sha) {
     let first = stage_captured_candidate_sha(
-      source_worktree: linked,
+      source_git_dir: source,
       mirror: mirror,
       expected_head: sha as CommitSha,
     )
     let second = stage_captured_candidate_sha(
-      source_worktree: linked,
+      source_git_dir: source,
       mirror: mirror,
       expected_head: sha as CommitSha,
     )
@@ -83,11 +91,11 @@ test fn stage_linked_worktree_into_persistent_mirror_by_real_execution() -> Bool
 }
 
 test fn push_from_bare_mirror_to_a_file_remote_by_real_execution() -> Bool {
-  with_seeded_linked_and_mirror(scenario: fn(scratch, linked, mirror, sha) {
+  with_seeded_linked_and_mirror(scenario: fn(scratch, source, mirror, sha) {
     let remote = scratch_child(root: scratch, name: "remote.git")
     let placed = mkdir_for_git_c(path: remote)
     let staged = stage_captured_candidate_sha(
-      source_worktree: linked,
+      source_git_dir: source,
       mirror: mirror,
       expected_head: sha as CommitSha,
     )
@@ -110,9 +118,9 @@ test fn push_from_bare_mirror_to_a_file_remote_by_real_execution() -> Bool {
 }
 
 test fn refused_push_to_a_missing_remote_shreds_by_real_execution() -> Bool {
-  with_seeded_linked_and_mirror(scenario: fn(scratch, linked, mirror, sha) {
+  with_seeded_linked_and_mirror(scenario: fn(scratch, source, mirror, sha) {
     let staged = stage_captured_candidate_sha(
-      source_worktree: linked,
+      source_git_dir: source,
       mirror: mirror,
       expected_head: sha as CommitSha,
     )
@@ -132,12 +140,18 @@ test fn refused_push_to_a_missing_remote_shreds_by_real_execution() -> Bool {
   })
 }
 
-test fn a_worktree_without_a_gitdir_file_or_directory_refuses_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let observed = match publication_source_git_dir(source_worktree: dir.path) {
-    PublicationGitDirRefused { stderr: _ } => true
-    PublicationGitDirResolved { git_dir: _ } => false
-  }
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
-  dir.success && observed && cleaned.success
+// A declared source that is not a repository refuses at the fetch, and the mirror holds nothing. RED if staging
+// reports a candidate it could not fetch.
+test fn a_declared_source_that_is_not_a_repository_refuses_by_real_execution() -> Bool {
+  with_scratch(scenario: fn(scratch) {
+    let empty = scratch_child(root: scratch, name: "empty")
+    let mirror = scratch_child(root: scratch, name: "mirror.git")
+    let made = mkdir_for_git_c(path: empty) && mkdir_for_git_c(path: mirror)
+    let staged = stage_captured_candidate_sha(
+      source_git_dir: source_git_dir(source: empty),
+      mirror: mirror,
+      expected_head: "1111111111111111111111111111111111111111" as CommitSha,
+    )
+    made && match staged { CapturedShaStageRefused { exit_code: _, stderr: _ } => true  CapturedShaStaged => false }
+  })
 }

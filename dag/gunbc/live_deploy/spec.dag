@@ -52,6 +52,7 @@ import gunbc.fleet.fleet_intent_network {
   fleet_intent_network,
 }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_publication_principal_label }
 import gunbc.codex_runtime_paths { srv1_codex_runtime_release_root }
 import std.materialization_store_grant { materialization_store_root_path, materialization_store_staging_root_path }
 import gunbc.host.host_layout {
@@ -60,9 +61,9 @@ import gunbc.host.host_layout {
   srv1_gunbc_serve_binary,
   srv1_devboot_artifact_store_root,
 }
-import gunbc.fabric.fabric_storage_placement { fabric_storage_https_port, fabric_storage_door_socket, FabricStorageOwnershipMarkerSpec, fabric_storage_ownership_marker_spec }
+import gunbc.fabric.fabric_storage_placement { fabric_storage_https_port, fabric_storage_door_socket, FabricStorageOwnershipMarkerSpec, fabric_storage_ownership_marker_spec, fabric_storage_door_connect_grants }
 import gunbc.managed_directory { DirectoryOwnerAllEveryoneTraverse }
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, owned_directory_path }
+import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, owned_directory_path, DirectoryAclGrant, directory_acl_grant_path }
 import extdeps.posix.identity { PosixOwnerNames }
 import gunbc.roadmap.dashboard_instance_directories { dashboard_instance_directory_demands }
 import gunbc.roadmap.roadmap_dashboard_instance {
@@ -954,7 +955,7 @@ fn deployment_belt_standings_refresh_timer_unit_name(names: DeploymentNames) -> 
 // them, so account creation is an operator action exactly as placing the token is. That is not a
 // gap this member papers over: `install -o` against a name no account holds FAILS, loudly, naming
 // the account, which is the located refusal a missing precondition should produce.
-data gunbc_publication_principal_name: NonEmptyStr = "gunbc-publication"
+data gunbc_publication_principal_name: NonEmptyStr = fleet_posix_publication_principal_label
 
 fn deployment_publication_service_unit_name(names: DeploymentNames) -> NonEmptyStr {
   join([deployment_belt_unit_stem(names: names), "-publication.service"], "") as NonEmptyStr
@@ -1591,6 +1592,21 @@ fn deployment_ensured_steps(target: DeploymentHostTarget, holding: RoleSingleton
 // read back cannot be two lists.
 fn deployment_directory_demands(spec: DeploymentSpec) -> List<OwnedDirectoryTarget> {
   concat(spec.directories, spec.target.host_directories)
+}
+
+// THE NAMED ACCESS-CONTROL GRANTS ON THIS DEPLOYMENT'S DIRECTORIES, beside their modes (gunbc.owned_directory
+// DirectoryAclGrant). Today one directory carries them: the fabric storage door's, on the deployment that holds
+// the placement -- the same deployment whose directory list demands the door (fabric_storage_directory_demands).
+// The apply sets each after its directory's install and the readback reads each as part of that directory.
+fn deployment_directory_acl_grants(spec: DeploymentSpec) -> List<DirectoryAclGrant> {
+  match spec.role_singletons {
+    HoldsProdRoleSingletons { holder } => fabric_storage_door_connect_grants(instance: holder.instance)
+    HoldsNoRoleSingleton => []
+  }
+}
+
+fn deployment_directory_acl_grants_at(spec: DeploymentSpec, path: String) -> List<DirectoryAclGrant> {
+  filter(xs: deployment_directory_acl_grants(spec: spec), predicate: g => (directory_acl_grant_path(g: g) as String) == path)
 }
 // Apply order is dependency-honest: the binary lands before the tree, because the tree is published
 // by a service-user oneshot that RUNS the admitted binary (gunbc.live_deploy.repository_convergence_placement

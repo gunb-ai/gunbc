@@ -15,6 +15,7 @@ import gunbc.roadmap.roadmap_session_attempt_slots_cutover {
 import gunbc.roadmap.roadmap_nesting { roadmap_memberships }
 import extdeps.filesystem.filesystem_io { filesystem_read_outcome, filesystem_file_observation, filesystem_listing_observation, FilesystemReadRefused, FilesystemFileObservation, filesystem_exact_read }
 import gunbc.harness.harness_session_recovery { SessionRecoveryNone, SessionRecoveryUnreadable }
+import gunbc.roadmap.roadmap_work_gate_read { AttemptStepAdmitted, AttemptStepWithheld, work_gate_admit_automatic_step }
 import gunbc.roadmap.roadmap_belt_actuate {
   belt_spawn_outcome_with_release, belt_commit_git_argv,
   belt_commit_gitfile_points_at, belt_commit_commondir_points_at,
@@ -145,7 +146,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   BeltTickReceiptAbsent,
   BeltTickReceiptPresent,
   BeltTickReceiptUnreadable,
-  BeltVerifyOutcome,
+  BeltVerifyOutcome, BeltVerifyMode,
   VerifyDeferred,
   VerifyRecorded,
   VerifyWriteFailed,
@@ -196,7 +197,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_dispatch_node_staged_over,
 }
 import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
-import gunbc.roadmap.roadmap_spawn_mode { ManualReady }
+import gunbc.roadmap.roadmap_spawn_mode { ManualReady, work_withheld_text }
 import gunbc.roadmap.roadmap_refused_retry { RefusedRetryOperatorOnly }
 import gunbc.roadmap.roadmap_attempt_continuation {
   PriorExecutionObservation,
@@ -859,7 +860,7 @@ test fn witness_dispatch_status_labels_pin_wire_contract() -> Bool {
     && belt_dispatch_status_label(r: not_admitted(r: LaunchAuthorityUnobserved { detail: "x" })) == "authority_refused"
     && belt_dispatch_status_label(r: SpawnFailed { node_id: "a", step: "git", detail: "x", provider: "codex", launch: launch_identity_exemplar() }) == "spawn_failed"
     && belt_dispatch_status_label(r: not_admitted(r: LaunchNotReady { missing: [GapDependencies { blockers: ["p"] }] })) == "not_ready"
-    && belt_dispatch_status_label(r: not_admitted(r: LaunchCauseNotPermitted { cause: gunbc.roadmap.roadmap_launch_admission.Timer, mode: ManualReady })) == "cause_not_permitted_by_mode"
+    && belt_dispatch_status_label(r: not_admitted(r: LaunchCauseNotPermitted { cause: gunbc.roadmap.roadmap_spawn_mode.Timer, mode: ManualReady })) == "cause_not_permitted_by_mode"
 }
 
 test fn witness_fresh_spawn_wire_names_selected_provider() -> Bool {
@@ -1373,8 +1374,16 @@ test fn verify_without_observable_subject_defers_instead_of_rerunning() -> Bool 
   }
 }
 
+// The admission is asked the way the belt's own pass asks it (G4); srv2's preview instance is not paused.
+fn verify_attempt_admitted(instance: HostDashboardInstance, progress: WorkflowAttemptProgress, mode: BeltVerifyMode) -> BeltVerifyOutcome {
+  match work_gate_admit_automatic_step(instance: instance, node_id: progress.node_id, attempt_key: progress.attempt_key) {
+    AttemptStepWithheld { withheld } => VerifyRefused { node_id: progress.node_id, cause: work_withheld_text(w: withheld) }
+    AttemptStepAdmitted { admitted } => belt_verify_attempt_for_instance(instance: instance, admitted: admitted, progress: progress, mode: mode)
+  }
+}
+
 test fn agent_incomplete_attempt_defers_verification() -> Bool {
-  match belt_verify_attempt_for_instance(
+  match verify_attempt_admitted(
     instance: srv2_preview_dashboard_instance(),
     progress: workflow_attempt_progress(evidence: WorkflowAttemptEvidence {
       node_id: "belt-verify-running-node",
@@ -2569,6 +2578,7 @@ fn staged_post_over_canary(graph: LaunchGraphStanding, standing: LaunchHostStand
     node_id: node_id,
     request: LaunchAutonomous,
     executor: ExecutorDefault,
+    cause: Operator,
   )
 }
 

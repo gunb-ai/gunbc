@@ -4,8 +4,8 @@ module test.claim.live_deploy.oidc_config_member_placement_witness
 // side, under a deploy-owned world-traversable root, never inside the operator-only /etc/gunbc-oidc.
 //
 // WHAT IT PROVES (Pure): deployment_oidc_config_steps derives exactly the ComposeOwned OidcConfigArtifact
-// member whose path is projected from gunbc.host.host_layout srv1_gunbc_oidc_config_root, and that path is
-// not under the custody directory. This is the spec-level discriminator for the fix: the host-arm observation
+// member whose path is placed under the instance's own root by gunbc.auth.tracker_web_oauth_client
+// tracker_web_oidc_config_path, and that path is not under the custody directory. This is the spec-level discriminator for the fix: the host-arm observation
 // (gunbc.live_deploy.member_observe observe_oidc_config_file) reads the member as the runner principal, which
 // can only reach a world-traversable parent — the 0700 briansrls operator directory is out of reach, which is
 // exactly the production refusal this PR repairs.
@@ -25,7 +25,7 @@ import std.algebra { string_contains }
 import std.list { first_where }
 import gunbc.live_deploy.spec { deployment_oidc_config_steps, OidcConfigArtifact }
 import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
-import gunbc.host.host_layout { srv1_gunbc_oidc_config_root }
+import gunbc.auth.tracker_web_oauth_client { tracker_web_oidc_config_child_name }
 
 test fn the_srv1_oidc_config_member_is_placed_under_the_deploy_owned_config_root() -> Bool {
   let oc = first_where(
@@ -35,7 +35,7 @@ test fn the_srv1_oidc_config_member_is_placed_under_the_deploy_owned_config_root
   match oc {
     Present { value: s } =>
       let p = s.path as String
-      string_contains(s: p, pattern: srv1_gunbc_oidc_config_root as String)
+      starts_with(s: p, prefix: join([srv1_live_dashboard_instance().instance_root as String, "/", tracker_web_oidc_config_child_name as String, "/"], ""))
         && !string_contains(s: p, pattern: "/etc/gunbc-oidc")
     Absent => false
   }

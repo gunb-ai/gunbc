@@ -348,6 +348,25 @@ type SystemdServiceDirective
   // notation." The mask is the bits REMOVED from every file the unit's processes create, so it is carried
   // as the mode whose set bits are masked and rendered in chmod's four-digit spelling.
   | ServiceUMask { mask: FileMode }
+  // systemd.exec(5) (v255), "Sandboxing", TemporaryFileSystem=: "Takes a space-separated list of mount
+  // points for temporary file systems (tmpfs). If set, a new file system namespace is set up for executed
+  // processes, and a temporary file system is mounted on each mount point." Each mount point "may optionally
+  // be suffixed with a colon (":") and mount options such as "size=10%" or "ro"", and by default each is
+  // mounted "nodev,strictatime,mode=0755". Upstream's own example pairs it with BindReadOnlyPaths= to hide
+  // everything under a directory except the paths bound back onto it. One mount point per directive (systemd
+  // accumulates repeated assignments); `read_only` is the `ro` mount option, the one option modeled.
+  | TemporaryFileSystem { mount_point: NonEmptyStr, read_only: Bool }
+  // systemd.exec(5) (v255), BindPaths= / BindReadOnlyPaths=: "Configures unit-specific bind mounts. A bind
+  // mount makes a particular file or directory available at an additional place in the unit's view of the
+  // file system." Entries are SOURCE[:DESTINATION[:OPTIONS]]; "If the destination path is omitted, a bind
+  // mount is set up from the source path to the same path", which is the only form modeled. BindPaths= is
+  // writable, BindReadOnlyPaths= read-only; a missing source fails the unit's start (no "-" prefix modeled).
+  | BindPaths { source: NonEmptyStr }
+  | BindReadOnlyPaths { source: NonEmptyStr }
+  // systemd.exec(5) (v255), PrivateTmp=: "If true, sets up a new file system namespace for the executed
+  // processes and mounts private /tmp/ and /var/tmp/ directories inside it that are not shared by processes
+  // outside of the namespace."
+  | PrivateTmp { private: Bool }
 
 
 // THE THREE RESOURCE-DISCIPLINE DIRECTIVES, AND WHY THE MIDDLE ONE IS A COPRODUCT AND NOT A STRING.
@@ -854,6 +873,10 @@ fn systemd_service_directive_line(directive: SystemdServiceDirective) -> String 
     ServiceResourceControl { directive: d } => systemd_service_resource_directive_line(directive: d)
     TimeoutStopSec { duration: v } => join(["TimeoutStopSec=", v as String], "")
     ServiceUMask { mask: m } => join(["UMask=", file_mode_octal(mode: m)], "")
+    TemporaryFileSystem { mount_point: p, read_only: ro } => join(["TemporaryFileSystem=", p as String, if ro { ":ro" } else { "" }], "")
+    BindPaths { source: s } => join(["BindPaths=", s as String], "")
+    BindReadOnlyPaths { source: s } => join(["BindReadOnlyPaths=", s as String], "")
+    PrivateTmp { private: v } => join(["PrivateTmp=", if v { "yes" } else { "no" }], "")
   }
 }
 

@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 repo = Path(__file__).resolve().parents[2]
 fixture = repo / "dag/test/fixture/remote_build_receiver"
@@ -25,7 +26,17 @@ def run(*args, **kwargs):
 
 def child(argv):
     path = Path(next(arg.split("=", 1)[1] for arg in argv if arg.startswith("staged_payload=")))
-    Path(os.environ["RECEIVER_STAGE_RECORD"]).write_text(str(path))
+    record = Path(os.environ["RECEIVER_STAGE_RECORD"])
+    ready = record.with_suffix(".writing")
+    ready.write_text(str(path))
+    ready.replace(record)
+    if "RECEIVER_RELEASE" in os.environ:
+        # A real handoff child holding its staged stdin may outlive a killed door.
+        release = Path(os.environ["RECEIVER_RELEASE"])
+        wait_for_file(release)
+        os.close(0)
+        release.with_suffix(".done").touch()
+        return 0
     # First bind the exact arguments against the production entry. An unknown host must
     # return its typed refusal before that entry can read any local principal or ledger.
     production = subprocess.run([gunbc, *argv], capture_output=True)
@@ -76,34 +87,92 @@ def check():
 def spawn_refused():
     with tempfile.TemporaryDirectory(prefix="gunbc-spawn-refusal-") as directory:
         root = Path(directory)
-        record = root / "allocated"
-        # mktemp records the exact allocation, rm is available, and the handoff launcher
-        # (env) is deliberately missing. No enumeration of shared /tmp is needed.
-        (root / "mktemp").write_text(
-            '#!/bin/sh\npath=$(/usr/bin/mktemp "$@") || exit 1\n'
-            'echo "$path" > "$RECEIVER_STAGE_RECORD"\necho "$path"\n'
-        )
-        (root / "mktemp").chmod(0o700)
-        (root / "rm").symlink_to(shutil.which("rm"))
+        # An isolated TMPDIR owns this process's entire payload pool. Supply date for
+        # the host clock, while omitting the child launcher (env) from PATH.
+        (root / "date").symlink_to(shutil.which("date"))
         command = "remote-build-bytes-v1 1 remote-build-v2"
         answer = subprocess.run([
             gunbc, "run", "--source-root", repo / "dag", "--source-root", repo / "src/v2",
             "--entry", fixture / "door.dag", "--function", "receive", "--arg", f"command={command}",
             "--arg", f"repo={repo}", "--arg", f"program={gunbc}", "--arg", "host=unused",
-        ], input=b"x", capture_output=True, env={**os.environ, "PATH": str(root), "RECEIVER_STAGE_RECORD": str(record)})
-        allocated = Path(record.read_text().strip()) if record.exists() else None
-        try:
-            if (answer.returncode == 5 and b"could not start env" in answer.stdout
-                    and allocated is not None and not allocated.exists()):
-                return 0
-            sys.stderr.buffer.write(answer.stdout + answer.stderr)
-            return 1
-        finally:
-            if allocated is not None and allocated.is_dir():
-                shutil.rmtree(allocated)
+        ], input=b"x", capture_output=True, env={**os.environ, "PATH": str(root), "TMPDIR": str(root)})
+        [pool] = root.glob("gunbc-remote-build-payload-*")
+        if answer.returncode == 5 and b"could not start env" in answer.stdout and not any(pool.iterdir()):
+            return 0
+        sys.stderr.buffer.write(answer.stdout + answer.stderr)
+        return 1
+
+
+def wait_for_file(path, process=None):
+    deadline = time.monotonic() + 180
+    while not path.exists():
+        if process is not None and process.poll() is not None:
+            raise RuntimeError(f"receiver exited before publishing {path.name}")
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"waiting for {path.name}")
+        time.sleep(0.05)
+
+
+def incomplete():
+    with tempfile.TemporaryDirectory(prefix="gunbc-incomplete-transfer-") as directory:
+        root = Path(directory)
+        command = "remote-build-bytes-v1 2 remote-build-v2"
+        argv = [
+            gunbc, "run", "--source-root", repo / "dag", "--source-root", repo / "src/v2",
+            "--entry", fixture / "door.dag", "--function", "receive", "--arg", f"command={command}",
+            "--arg", f"repo={repo}", "--arg", f"program={__file__}", "--arg", "host=unused",
+        ]
+        env = {**fixture_environment(), "TMPDIR": directory}
+        # A disconnect with too few bytes refuses the request immediately. A peer
+        # holding the channel open after exactly two bytes expires during lookahead.
+        record = root / "stage-path"
+        release = root / "release"
+        with subprocess.Popen(argv, env={**env, "RECEIVER_STAGE_RECORD": str(record),
+                              "RECEIVER_RELEASE": str(release)}, stdin=subprocess.PIPE,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as owner:
+            try:
+                owner.stdin.write(b"xy")
+                owner.stdin.close()
+                wait_for_file(record, owner)
+                borrowed = Path(record.read_text())
+                owner.kill()
+                owner.wait(timeout=10)
+                early = subprocess.run(argv, env=env, input=b"x", capture_output=True, timeout=180)
+                if b"payload ended before its declared byte count" not in early.stdout:
+                    sys.stderr.buffer.write(early.stdout + early.stderr)
+                    return 1
+                if borrowed.read_bytes() != b"xy":
+                    raise RuntimeError("another allocation removed the orphan child's live stage")
+            finally:
+                if owner.poll() is None:
+                    owner.kill()
+                release.touch()
+        wait_for_file(release.with_suffix(".done"))
+        # Keep the peer open while waiting for its reply. Spool both output
+        # channels so slow/full diagnostic pipes cannot masquerade as a stalled read.
+        with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+            with subprocess.Popen([*argv, "--arg", "budget_seconds=2"], env=env,
+                                  stdin=subprocess.PIPE, stdout=stdout, stderr=stderr) as stalled:
+                stalled.stdin.write(b"xy")
+                stalled.stdin.flush()
+                try:
+                    stalled.wait(timeout=180)
+                except subprocess.TimeoutExpired:
+                    stalled.kill()
+                    raise
+            stdout.seek(0)
+            stderr.seek(0)
+            out, err = stdout.read(), stderr.read()
+        [pool] = root.glob("gunbc-remote-build-payload-*")
+        if stalled.returncode == 3 and b"pre-seat deadline expired while receiving" in out and not any(pool.iterdir()):
+            return 0
+        sys.stderr.buffer.write(out + err)
+        return 1
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["incomplete"]:
+        sys.exit(incomplete())
     if sys.argv[1:] == ["spawn-refused"]:
         sys.exit(spawn_refused())
     sys.exit(child(sys.argv[1:]) if sys.argv[1:] else check())

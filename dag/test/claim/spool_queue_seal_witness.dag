@@ -18,7 +18,7 @@ import gunbc.spool_queue {
 }
 import gunbc.spool_queue {
   spool_open, spool_entry_path, SpoolEntryPathReady, SpoolEntryRoleUndeclared, SpoolEntryKindRefused, spool_queue_observe, spool_queue_claim, spool_queue_complete, spool_queue_requeue_on_evidence,
-  spool_defer_assess, spool_undefer_assess, ParkEligible, ParkNotApplicable, ParkNotDeclared, ClaimParked,
+  spool_defer_assess, spool_undefer_assess, ParkEligible, ParkNotApplicable, ParkNotDeclared, ClaimParked, ClaimWithheld,
    SpoolClaimNotDone, SpoolCompleteNotDone, SpoolRequeueNotDone, EntryObservationUnavailable, CompleteRefused,
 }
 import gunbc.spool_queue { SpoolComputeExit, partitioned_spool_base_dir, partitioned_spool_uid_dir, partitioned_spool_done_dir }
@@ -235,6 +235,7 @@ test fn a_claim_over_a_pending_entry_is_eligible() -> ProcessExit {
     ClaimRoleUndeclared { role: _ } => exit_failure(reason: "a pending entry reads as undeclared")
     ClaimNotRealized => exit_failure(reason: "claim reads as not realized")
     ClaimParked { role: _ } => exit_failure(reason: "the entry reads as parked")
+    ClaimWithheld { role: _ } => exit_failure(reason: "the entry reads as withheld")
   }
 }
 
@@ -350,6 +351,7 @@ test fn a_lost_election_is_already_claimed_not_absent() -> ProcessExit {
     ClaimRoleUndeclared { role: _ } => exit_failure(reason: "undeclared role: a claimed entry reads as terminal")
     ClaimNotRealized => exit_failure(reason: "claim reads as not realized")
     ClaimParked { role: _ } => exit_failure(reason: "the entry reads as parked")
+    ClaimWithheld { role: _ } => exit_failure(reason: "the entry reads as withheld")
     ClaimRefused { detail: _ } => exit_failure(reason: "a claimed entry is refused")
   }
 }
@@ -364,6 +366,7 @@ test fn an_entry_in_two_stages_is_refused_never_picked() -> ProcessExit {
     ClaimRoleUndeclared { role: _ } => exit_failure(reason: "undeclared role: an ambiguous entry was resolved to terminal")
     ClaimNotRealized => exit_failure(reason: "claim reads as not realized")
     ClaimParked { role: _ } => exit_failure(reason: "the entry reads as parked")
+    ClaimWithheld { role: _ } => exit_failure(reason: "the entry reads as withheld")
   }
 }
 
@@ -422,6 +425,7 @@ test fn a_pending_exit_entry_advances_to_handed_off_not_claimed() -> ProcessExit
     ClaimRoleUndeclared { role: _ } => exit_failure(reason: "undeclared role: pending read as terminal")
     ClaimNotRealized => exit_failure(reason: "claim reads as not realized")
     ClaimParked { role: _ } => exit_failure(reason: "the entry reads as parked")
+    ClaimWithheld { role: _ } => exit_failure(reason: "the entry reads as withheld")
     ClaimRefused { detail: _ } => exit_failure(reason: "pending was refused")
   }
 }
@@ -436,6 +440,7 @@ test fn a_refused_entry_is_terminal_and_never_claimable_again() -> ProcessExit {
     ClaimRoleUndeclared { role: _ } => exit_failure(reason: "undeclared role")
     ClaimNotRealized => exit_failure(reason: "claim reads as not realized")
     ClaimParked { role: _ } => exit_failure(reason: "the entry reads as parked")
+    ClaimWithheld { role: _ } => exit_failure(reason: "the entry reads as withheld")
   }
 }
 
@@ -567,8 +572,8 @@ test fn every_declared_spool_has_a_wellformed_stage_graph() -> ProcessExit {
 // are each refused by the same decision.
 test fn a_malformed_stage_graph_is_refused() -> ProcessExit {
   let base = spool_declaration(kind: SpoolAttemptUnit)
-  let overlapping = SpoolDeclaration { exclusion: base.exclusion, entry_kind: base.entry_kind, chain: base.chain, terminals: [SpoolStage { role: RoleClaimed, directory: "claimed2" }], parked: base.parked, enqueuer: PrincipalRequester, claimant: PrincipalDrainer, key_separator: "-", key_part_count: 2 }
-  let keyless = SpoolDeclaration { exclusion: base.exclusion, entry_kind: base.entry_kind, chain: base.chain, terminals: [], parked: base.parked, enqueuer: PrincipalRequester, claimant: PrincipalDrainer, key_separator: "-", key_part_count: 0 }
+  let overlapping = SpoolDeclaration { exclusion: base.exclusion, entry_kind: base.entry_kind, chain: base.chain, terminals: [SpoolStage { role: RoleClaimed, directory: "claimed2" }], parked: base.parked, held: base.held, enqueuer: PrincipalRequester, claimant: PrincipalDrainer, key_separator: "-", key_part_count: 2 }
+  let keyless = SpoolDeclaration { exclusion: base.exclusion, entry_kind: base.entry_kind, chain: base.chain, terminals: [], parked: base.parked, held: base.held, enqueuer: PrincipalRequester, claimant: PrincipalDrainer, key_separator: "-", key_part_count: 0 }
   if spool_declaration_wellformed(declaration: overlapping) || spool_declaration_wellformed(declaration: keyless) {
     exit_failure(reason: "a malformed stage graph was admitted")
   } else {
@@ -704,7 +709,7 @@ test fn the_parked_stage_is_declared_by_the_attempt_unit_spool_alone() -> Proces
 
 test fn a_parked_role_in_the_chain_is_refused() -> ProcessExit {
   let base = spool_declaration(kind: SpoolAttemptUnit)
-  let doubled = SpoolDeclaration { exclusion: base.exclusion, entry_kind: base.entry_kind, chain: base.chain, terminals: base.terminals, parked: [SpoolStage { role: RolePending, directory: "deferred" }], enqueuer: PrincipalRequester, claimant: PrincipalDrainer, key_separator: base.key_separator, key_part_count: base.key_part_count }
+  let doubled = SpoolDeclaration { exclusion: base.exclusion, entry_kind: base.entry_kind, chain: base.chain, terminals: base.terminals, parked: [SpoolStage { role: RolePending, directory: "deferred" }], held: base.held, enqueuer: PrincipalRequester, claimant: PrincipalDrainer, key_separator: base.key_separator, key_part_count: base.key_part_count }
   if spool_declaration_wellformed(declaration: doubled) {
     exit_failure(reason: "a parked role standing in the chain was admitted")
   } else {
