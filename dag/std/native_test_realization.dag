@@ -309,6 +309,7 @@ type NativeModuleEmittedFnManifest sole_constructor {
 }
 
 type EmittedFnManifestRefusal =
+  | EmptyManifest
   | EmptyTestName
   | EmptyEmittedFnName
   | DuplicateTestBinding
@@ -317,6 +318,17 @@ type EmittedFnManifestRefusal =
 type EmittedFnManifestAdmission
   = EmittedFnManifestAdmitted { manifest: NativeModuleEmittedFnManifest }
   | EmittedFnManifestRefused { cause: EmittedFnManifestRefusal }
+
+// A roster with no rows binds no test at all: the executing endpoint would run nothing and still report
+// success. Measured on real emitted bytes (2026-12-04): the native lane emits NO declaration-grain
+// #[test] fn anywhere -- the emitted crate is the compiler closure (279 files, src/v1 runtime + the
+// source_root_eval driver), its only cargo step is `build`, and adjudication happens in a second
+// process that writes driver rows at declaration grain with no emitted fn field. So an empty roster is
+// exactly what the current route can hand back, and the four predicates below are all vacuously true
+// over it. Admitting it would let "a manifest was minted" be satisfied by nothing.
+fn emitted_fn_rows_are_not_empty(rows: List<PerTestEmittedFnBinding>) -> Bool {
+  length(xs: rows) > 0
+}
 
 // Every row carries a non-blank test name.
 fn emitted_fn_rows_have_tests(rows: List<PerTestEmittedFnBinding>) -> Bool {
@@ -344,7 +356,9 @@ fn mint_native_module_emitted_fn_manifest(
 ) -> EmittedFnManifestAdmission admit_callers: [
   decl_ref(module_path: "test.claim.native_test_realization_witness", decl_name: "ntr_emitted_fn_manifest")
 ] {
-  if !(emitted_fn_rows_have_tests(rows: rows)) {
+  if !(emitted_fn_rows_are_not_empty(rows: rows)) {
+    EmittedFnManifestRefused { cause: EmptyManifest }
+  } else if !(emitted_fn_rows_have_tests(rows: rows)) {
     EmittedFnManifestRefused { cause: EmptyTestName }
   } else if !(emitted_fn_rows_have_fns(rows: rows)) {
     EmittedFnManifestRefused { cause: EmptyEmittedFnName }

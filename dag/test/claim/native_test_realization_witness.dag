@@ -42,6 +42,7 @@ import std.native_test_realization {
   EmittedFnManifestAdmission,
   EmittedFnManifestAdmitted,
   EmittedFnManifestRefused,
+  EmptyManifest,
   EmptyTestName,
   EmptyEmittedFnName,
   DuplicateTestBinding,
@@ -358,4 +359,26 @@ test fn the_emitted_fn_never_enters_the_test_evaluation_identity() -> Bool {
     EmittedFnManifestRefused { cause: _ } => false
   }
   roster_carries_the_fn && !(string_contains(s: e_text, pattern: fn_name))
+}
+
+// (14) RED: AN EMPTY ROSTER REFUSES. This is the vacuity red, and it is the one the current lane can
+// actually hand me: measured on real emitted bytes (2026-12-04), the native lane emits no
+// declaration-grain #[test] fn anywhere -- the emitted crate is the compiler closure (279 files, src/v1
+// runtime + the source_root_eval driver), its only cargo step is `build`, and adjudication runs in a
+// second process writing driver rows at declaration grain with no emitted fn field. So the only roster
+// the route could produce today is an EMPTY one, and all four per-row predicates are vacuously true over
+// it. A manifest that binds nothing must not admit, or "a manifest was minted" is satisfied by nothing.
+// POSITIVE CONTROL, the other half of the pair: the boundary is pinned at zero, so a one-row roster --
+// the smallest lawful roster -- still admits. Claim (9) holds the two-row case.
+test fn an_empty_roster_refuses_and_a_single_row_admits() -> Bool {
+  let empty_refuses = match ntr_emitted_fn_manifest(module: "m", rows: []) {
+    EmittedFnManifestAdmitted { manifest: _ } => false
+    EmittedFnManifestRefused { cause: EmptyManifest } => true
+    EmittedFnManifestRefused { cause: _ } => false
+  }
+  let one_row_admits = match ntr_emitted_fn_manifest(module: "m", rows: [ntr_fn_row(test: "t1", emitted_fn: "test_t1")]) {
+    EmittedFnManifestAdmitted { manifest: mm } => length(xs: mm.rows) == 1
+    EmittedFnManifestRefused { cause: _ } => false
+  }
+  empty_refuses && one_row_admits
 }
