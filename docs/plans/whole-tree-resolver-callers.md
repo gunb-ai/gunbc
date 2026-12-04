@@ -32,7 +32,7 @@ The candidate call-edge census lost both public producers in [#16280](https://gi
 
 ## Source inventory
 
-The tab-separated inventory records 882 syntax sites for 166 symbols in 57 files at implementation commit `d973420ff483`, on the head of [#17408](https://github.com/gunb-ai/gunbc/pull/17408). The scan covered all 332 tracked Rust files. Of 621 call expressions, including calls inside macros, 318 appear in ordinary builds. Definitions, imports, re-exports and other references have separate rows. Columns identify the file, one-based line and byte column, enclosing caller, build context and disposition. The four ordinary Cargo witness binaries are included. [Complete caller inventory](whole-tree-resolver-sites.tsv)
+The tab-separated inventory records 882 syntax sites for 166 symbols in 57 files in this PR, based on [#17408](https://github.com/gunb-ai/gunbc/pull/17408). The scan covered all 332 tracked Rust files. Of 621 call expressions, including calls inside macros, 318 appear in ordinary builds. Definitions, imports, re-exports and other references have separate rows. Columns identify the file, one-based line and byte column, enclosing caller, build context and disposition. The four ordinary Cargo witness binaries are included. [Complete caller inventory](whole-tree-resolver-sites.tsv)
 
 To list the ordinary-build calls that still enumerate a population or use an independent oracle, run
 

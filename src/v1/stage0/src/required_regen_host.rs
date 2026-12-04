@@ -5290,9 +5290,8 @@ fn regen_convergence_journal_path(workspace: &Path) -> PathBuf {
     workspace.join(REGEN_CONVERGENCE_JOURNAL_REL)
 }
 
-/// THE ONE PRODUCER of a round's checkpoint subject. Its source digest is taken over the stage0 input
-/// closure (`regen_input_sources`), which builds the whole-tree `build_multi_entry_index`, so only the
-/// checkpoint-subject child calls it (`run_checkpoint_subject`); the orchestrator consumes the value.
+/// The checkpoint-subject child hashes the stage0 seed sources and their acquired providers.
+/// The orchestrator carries this subject across the round.
 fn current_convergence_checkpoint_subject(
     workspace: &Path,
 ) -> Result<RegenConvergenceCheckpointSubject, String> {
@@ -7219,8 +7218,8 @@ fn partition_move_explanation_child(
 }
 
 /// THE SCOPED ROUND'S EMISSION SCOPE, COMPUTED IN A CHILD (gunbc.plans.read_set_convergence P2). The scope
-/// needs the whole-pool edge index (`regen_module_edges`) and the model's process-shared index, and an
-/// orchestrator that built them in-process kept them resident into generation 0: on heal for
+/// needs the reverse-dependency graph (`regen_module_edges`) and the scoped policy's entry closure.
+/// An orchestrator that built the old population indices kept them resident into generation 0: on heal for
 /// gunbc#16198 the orchestrator held 13.5 GB when the first generation began, and the slot thrashed
 /// (MemoryStallRefusedPageThrash). So the scope is one more question asked through `answer_in_child`:
 /// the child computes it with the index resident in ITS process, writes this receipt and exits, and
@@ -7483,8 +7482,7 @@ impl ChildAnswer for CheckpointSubjectReceipt {
     }
 }
 
-/// The child's entry (`claim_executor --regen-checkpoint-subject`): produce the round's checkpoint
-/// subject with the whole-tree index resident in THIS process, write it, and exit.
+/// The checkpoint-subject child acquires the seed closure and writes the resulting receipt.
 pub fn run_checkpoint_subject(receipt_rel: &str) -> Result<CheckpointSubjectReceipt, String> {
     let workspace = workspace_root();
     let schema = CHECKPOINT_SUBJECT_SCHEMA.to_string();
@@ -16172,33 +16170,47 @@ mod orchestrator_model_load_tests {
         );
     }
 
-    /// RED for the discriminator, on the SUBJECT PRODUCER'S OWN ROUTE: `regen_input_sources`, which
-    /// the checkpoint subject's digest calls unconditionally, is seen as a whole-pool build -- here
-    /// over a one-module fixture root, because the real corpus costs about 7.5 GB.
     #[test]
-    fn the_subject_producers_closure_build_is_seen_by_the_counter() {
+    fn the_checkpoint_subject_acquires_only_its_seed_and_imported_provider() {
         let root = workspace_root().join(format!(
-            "target/gunbc-subject-producer-red-{}",
+            "target/gunbc-subject-producer-{}",
             std::process::id()
         ));
-        fs::create_dir_all(root.join("probe")).unwrap();
+        let seed = root.join("seed");
+        let pool = root.join("pool");
+        fs::create_dir_all(seed.join("probe")).unwrap();
+        fs::create_dir_all(pool.join("provider")).unwrap();
+        let entry = seed.join("probe/fixture.dag");
+        let imported = pool.join("provider/used.dag");
+        let entry_source = "module probe.fixture\n\nimport provider.used { answer }\n\ndata result: Int = answer\n";
+        let provider_source = "module provider.used\n\ndata answer: Int = 41\n";
+        fs::write(&entry, entry_source).unwrap();
+        fs::write(&imported, provider_source).unwrap();
         fs::write(
-            root.join("probe/fixture.dag"),
-            "module probe.fixture\n\nimport std.types { Int }\n\ndata fixture_value: Int = 1\n",
+            pool.join("provider/other.dag"),
+            "module provider.other\n\ndata unused: Int = 0\n",
         )
         .unwrap();
+
+        let roots = [
+            seed.to_string_lossy().into_owned(),
+            pool.to_string_lossy().into_owned(),
+        ];
         let before = super::super::entry_resolve::whole_pool_index_builds_on_this_thread();
-        let sources = super::super::regen_input_sources_over_roots(
-            &root,
-            &[root.to_string_lossy().into_owned()],
-        );
+        let sources = super::super::regen_input_sources_over_roots(&seed, &roots);
         let builds = super::super::entry_resolve::whole_pool_index_builds_on_this_thread() - before;
-        let _ = fs::remove_dir_all(&root);
-        assert!(sources.is_ok(), "the fixture closure resolves: {sources:?}");
-        assert!(
-            builds >= 1,
-            "the counter did not see the subject producer's whole-pool build"
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(
+            sources.unwrap(),
+            vec![
+                (
+                    super::super::repo_rel(&imported),
+                    provider_source.to_owned()
+                ),
+                (super::super::repo_rel(&entry), entry_source.to_owned()),
+            ]
         );
+        assert_eq!(builds, 0, "the checkpoint subject built a whole-pool index");
     }
 
     /// RED for the discriminator: a shared-index build, here over a one-module fixture root, is seen.

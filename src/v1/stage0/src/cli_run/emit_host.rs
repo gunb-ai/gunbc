@@ -92,15 +92,9 @@ use crate::v1_std_core::{
 };
 use serde::Serialize;
 
-// CENSUS COST COUNTERS (census cost-shape fix). One process-wide set of atomic counters at the
-// seams where a census call can pay for the corpus: (1) the module-path index entry (which used
-// to clone the whole corpus index on every cache hit -- asserted at zero by
-// tests/census_cost_step0_measurement.rs, a LOCAL cargo test: the required path runs no v1 unit
-// tests (gunbc.rung_drop v1_required_lanes_withdrawn), so the assertion holds when that file is
-// executed and is not what a green required job establishes), (2) the scratch's source-file map clone, and
-// (3) every real disk read the census's resolve path performs. Exposed as a pub fn read by an
-// in-process observer, so a receipt is process-differential (deltas around calls in one
-// process), never a claim about another process.
+/// Process-wide counts of corpus-index clones and entries, scratch-map clones and entries,
+/// disk reads and bytes, and source-identity refusals. The local census cost test brackets
+/// each series of calls with a reset and checks the counters alongside the actual diagnostics.
 pub fn compile_dag_diagnostic_census_cost_counts() -> (u64, u64, u64, u64, u64, u64, u64) {
     (
         crate::cli_run::CENSUS_COST_INDEX_CLONES.load(std::sync::atomic::Ordering::Relaxed),
@@ -109,10 +103,6 @@ pub fn compile_dag_diagnostic_census_cost_counts() -> (u64, u64, u64, u64, u64, 
         crate::cli_run::CENSUS_COST_SHARED_VEC_LEN.load(std::sync::atomic::Ordering::Relaxed),
         crate::cli_run::CENSUS_COST_DISK_READS.load(std::sync::atomic::Ordering::Relaxed),
         crate::cli_run::CENSUS_COST_DISK_READ_BYTES.load(std::sync::atomic::Ordering::Relaxed),
-        // The identity proof's verdict, as an OBSERVABLE: zero over warm calls is what says the
-        // read-through is actually being taken (a false refusal would silently put the ~10 s back
-        // and only show up here), and the drifted-facts RED in cli_run's own tests drives it
-        // nonzero -- which is what keeps the proof from being code that never runs.
         crate::cli_run::CENSUS_COST_IDENTITY_REFUSALS.load(std::sync::atomic::Ordering::Relaxed),
     )
 }
@@ -132,50 +122,9 @@ pub fn reset_compile_dag_diagnostic_census_cost_counts() -> (u64, u64, u64, u64,
     )
 }
 
-/// THIS IS THE BUILTIN'S ONLY ENTRY POINT, and there is no separate uncached body. It used to be
-/// a memoized wrapper over a `pub(crate)` `_uncached` function, and BOTH halves of that split are
-/// gone: the memo is deleted (see the deletion story below), and a wrapper that only forwards is
-/// authored duplication (gunbc.design_argument::single_authority, one fact one home; the sibling `compile_dag_rust_emit_check` keeps
-/// its split for a reason this one never had -- its `_uncached` returns `EmitCheckRead`, a
-/// different type, while these two had identical signatures).
-///
-/// THE DELETION STORY, because a future reader must not re-add what is deleted here. A memo
-/// once sat on top of this function, and it was NOT arbitrary caching: it was the repair for a
-/// measured cost-shape defect (when that memo was written, the sibling `compile_dag_rust_emit_check`
-/// had a live memo and this did not, so `neither_green_source_refuses_and_neither_mis_resolves` in
-/// `test.claim.callable_candidate_ambiguity_witness` recomputed half its compiles -- 5437 ms CPU
-/// against the then-standing 5000 ms claim CPU refusal). The memo then lost its soundness
-/// precondition: it keyed on source PLUS the floor's prepared-inventory content digest, because
-/// `build_module_path_index_from_witness_roots` reads those bytes. When `run_required_floor` was
-/// deleted (in the earlier floor-residue chain-delete, not on this branch) the guard went with it
-/// and the cell stopped being consulted AT THAT POINT; what reached this PR was the residue -- a
-/// `HashMap` nobody consulted, two atomics still reporting (0, 0), and an entry point whose only
-/// job was forwarding. And the work each call redid is measured here rather than guessed: it was
-/// CPU-bound pool-cache rebuild (~10 s of a 12.9 s warm call), NOT disk -- the fixture's import
-/// closure reads 3 files and 89,436 bytes, closure-scale, identical before and after
-/// (`census_cost_step0_measurement`).
-///
-/// WHY DELETION AND NOT A RE-ARMED GUARD. The deleted key was complete ONLY under the frozen
-/// floor snapshot -- with the snapshot gone, a content-keyed memo would have to declare every
-/// input it reads (corpus bytes, floor inventory, and the process-level cache state this
-/// function now reads through), which is a stronger claim than anything here can establish.
-/// DESIGN's cache-impurity rule forbids a hit that asserts a fact about its inputs that nothing
-/// established. So the recomputation is not
-/// cached, it is DELETED at its two sources, which is the same defect class the memo was
-/// invented for and is strictly cheaper than the memo ever was: a warm census call measured
-/// 12.9 s before this change and 0.34 s after it (Step 0 series, `census_cost_step0_measurement`,
-/// which asserts the corpus-index clone count at zero -- executed locally, not on the required
-/// path; see that file's execution-locus block). Where the memo made the repeat call
-/// free by asserting its key was complete, these make the repeat call cheap by not doing the work.
-/// The `hits/misses` atomics and the memo cell went with it; nothing ever branched on them.
-///
-/// THE SIBLING IS NOT CITED AS A HEALTHY MIRROR. It is in the state this function was in: its
-/// entry point forwards to `compile_dag_rust_emit_check_uncached`, its `..._MEMO` cell is declared
-/// and `forget`-ed but never consulted, and its two atomics are read only by
-/// `compile_dag_rust_emit_check_memo_counts`. That residue is pre-existing and outside this PR's
-/// named accusation (the census's cost shape), and it is declared here rather than left for a
-/// reader to find it contradicting the asymmetry above. The sibling's split survives on its own
-/// merits (the different return type); its cache does not exist.
+/// Each call compiles the supplied source and its demand-acquired closure. The local
+/// `census_cost_step0_measurement` test measures repeated calls and checks that a
+/// virtual module sharing an existing module's name cannot change the next fixture's result.
 ///
 /// Host realization backing the `compile_dag_diagnostic_census` builtin: compile an in-memory
 /// `.dag` program through the v1 pipeline to the Rust render target (the same pipeline
