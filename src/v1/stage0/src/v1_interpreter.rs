@@ -351,12 +351,15 @@ fn record_call_env_depth(env: &Env) {
 // could bind to two declarations, and which one depended on load order
 // (gunbc.recurring_failure_mode.an_unimported_bare_name_binds_differently_per_realization).
 //
-// THIS BLOCK IS THE READ, AND THE CENSUS THAT JUSTIFIES DELETING THE LADDER.
-// `recorded_call_semantics` is the read. The ledger underneath answers, per call site, WHICH
-// TIER answered it — recorded BEFORE any tier is deleted, so a tier's removal is justified by
-// an observed-empty population and not by an argument. Same default-off discipline as the
-// call-env-depth witness above: compiled only under `interp_test_witness`, and at run time
-// inert until `GUNBC_CALL_TARGET_TRACE=<ledger path>` is set.
+// THIS BLOCK IS THE READ, AND THE INSTRUMENT THAT POLICES WHO ANSWERS.
+// `recorded_call_semantics` is the read. The ledger underneath answers, per call site, WHICH TIER
+// answered it and whether that tier's declaration is the one the checker recorded (`same=`, compared
+// by node identity). It is what justified the deletion in this change — a tier's removal rests on an
+// observed population, each site of which the record already covered, and not on an argument about
+// what would happen — and it is what keeps the remaining ladder honest: a spelling tier that
+// survives with a non-zero count is a second answerer that has not been retired. Same default-off
+// discipline as the call-env-depth witness above: compiled only under `interp_test_witness`, and at
+// run time inert until `GUNBC_CALL_TARGET_TRACE=<ledger path>` is set.
 fn recorded_call_semantics(node: &Rc<Node>) -> Option<Rc<crate::v1_std_core::CallSemantics>> {
     match node.expr_data.as_ref() {
         ExprData::ExprCall {
@@ -25936,6 +25939,14 @@ fn emit_host_run_transport_in_workspace(
     ))
 }
 
+/// THE RUNTIME-OPERATION TABLE, entered by a NAME THE CALLER SUPPLIES.
+///
+/// No caller reaches it with a call head's spelling any more: the two call-target rungs in
+/// `eval_call` pass the `primitive_name` the checker recorded for the occurrence (here, and in the
+/// pointer-keyed rung above it), and the method-dispatch sites below pass the operation they are
+/// implementing — whose remaining by-spelling family is `spelling-is-not-identity`'s, not this
+/// node's. Which arm runs is therefore the checker's answer and not a property of how the call
+/// happened to be written.
 fn eval_builtin(
     name: &str,
     args: &[(Option<String>, Value)],
