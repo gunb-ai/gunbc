@@ -294,7 +294,8 @@ pub(super) fn resolve_required_lane_entry(
     path: &str,
 ) -> Result<ResolvedEntry, String> {
     let session = DemandAcquisition::for_entry(roots, CustomRootDuplicate::Refuse)?;
-    session.resolve_required_path(path)
+    let (module, source) = read_entry(path).map_err(|e| e.message().to_owned())?;
+    session.resolve_required(&module, &source, |_| {})
 }
 
 /// A missing path can acquire a binding later. A located, unreadable source refuses.
@@ -679,11 +680,6 @@ impl DemandAcquisition {
             )
             .map_err(EntryResolveRefusal::from)?;
         resolved_entry(sources, resolved)
-    }
-
-    pub(super) fn resolve_required_path(&self, path: &str) -> Result<ResolvedEntry, String> {
-        let (module, source) = read_entry(path).map_err(|e| e.message().to_owned())?;
-        self.resolve_required(&module, &source, |_| {})
     }
 
     pub(super) fn resolve_required(

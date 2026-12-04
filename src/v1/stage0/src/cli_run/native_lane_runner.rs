@@ -3697,8 +3697,7 @@ fn feed_runtime_crate(hasher: &mut sha2::Sha256, workspace: &Path) -> Result<(),
     Ok(())
 }
 
-/// Source import_closure_live of tokenize+parse+schema, plus emitted Rust for those
-/// modules, the v1-stage0-runtime crate, and rustc identity.
+/// Retain the source bytes of the declared-import closure in path order.
 fn parse_compiler_import_sources(
     workspace: &Path,
     source_roots: &[String],
@@ -3740,6 +3739,8 @@ fn parse_compiler_import_sources(
     Ok(sources)
 }
 
+/// Hash the tokenize, parse and schema sources and their emitted Rust, followed by
+/// the runtime crate and rustc identity.
 fn parse_compiler_identity_digest(
     source_roots: &[String],
     workspace: &Path,

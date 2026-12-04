@@ -4665,8 +4665,8 @@ pub fn regen_source_roots() -> RegenSourceRoots {
 
 /// Every `(repo-relative path, source text)` in the stage0 compile closure.
 ///
-/// Seeds every `.dag` under `src/v1`; walks imports through `build_module_path_index`
-/// over `regen_source_roots()` so reachable `dag/` modules are included.
+/// Start with the modules under `src/v1` and acquire their imports and reference
+/// providers from the regeneration roots.
 pub fn regen_input_sources(workspace: &Path) -> Result<Vec<(String, String)>, String> {
     let roots = regen_source_roots();
     let abs_roots: Vec<String> = roots
@@ -21285,12 +21285,9 @@ pub fn dependency_resolution_facts(
 /// `reference_edges_as_import_facts` and unioned by `union_dedup_import_facts_reference_first`.
 /// Any row returned is the row the population read carries for that path, in the same order.
 ///
-/// WHAT IT DOES NOT DEMAND is the corpus. The declared-module index is the process-cached
-/// `build_module_path_index` the population read also consults; the reference half's pool name
-/// index is built for every readable importer, since a reference edge depends on other files'
-/// names whether or not the importer carries `import` lines. An importer the population would not walk -- outside every
-/// pool root, or matched by an exclusion -- answers the empty list, as the population carries no
-/// row for it; so does an unreadable one, whose import half the population walk also skips.
+/// Import membership is keyed by module. Bare-reference classification requires the
+/// pool's full name population. Excluded, out-of-root and unreadable importers
+/// contribute no rows, as in the population query.
 pub fn dependency_resolution_facts_at(
     pool_roots: &[String],
     importer_path: &str,
