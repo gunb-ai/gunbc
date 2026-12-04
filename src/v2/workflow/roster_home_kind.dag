@@ -11,14 +11,11 @@ import std.occurrence_identity {
   TypeAnnotationPosition,
   ValuePosition
 }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value, module_root_bindings }
-import v2.compiler.normalize { normalize_with, NormalizeWithIsolatedAllocator }
-import v2.compiler.parse { parse_artifact_span_index, PreparedGrammar, parse_module_prepared }
-import v2.compiler.tokenize { PreparedLexRules, tokenize_prepared }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.namespace_alias { AliasBindingRow }
-import v2.std.node { Node, symbol_intern_lexeme, symbol_lexeme }
+import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_bindings_named, home_module_read, roster_home_file }
+import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.tokenize { PreparedLexRules }
+import v2.std.node { symbol_lexeme }
 import v2.compiler.reference_site_collector {
   HeadBoundAtRootValue,
   HeadBoundInFrame,
@@ -27,8 +24,6 @@ import v2.compiler.reference_site_collector {
   ScopedReferenceSite,
   SiteHeadBinding
 }
-import v2.cli.repository_layout { repository_path_of_module_file, repository_storage_layout }
-import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, module_file }
 
 // THE POSITION-TO-HOME-KIND RULE (tidy-ant-251's roster correction on #14435, msg_66a5409b). A site needs its home's
 // import when its head is unbound AND its reference position is compatible with the KIND its home declaration declares
@@ -167,50 +162,6 @@ type RosterHomeAsk {
   import_name: String
 }
 
-// A HOME MODULE'S ROOT DECLARATIONS, read from its own file through the compiler's front end: Filesystem.Read, then
-// tokenize, parse and normalize exactly as the compiler does, then the module root's bindings. A home that derives no
-// file, or whose file does not read, tokenize, parse or normalize, is carried as unread WITH ITS CAUSE and classifies
-// nothing -- never an empty module that would answer "declares no such name". v2.workflow.roster_rehome reads its
-// pair's two homes through this same read.
-type HomeModuleRead
-  = HomeModuleParsed { home: String, file: String, root: Node, imported: List<AliasBindingRow>, bindings: List<ModuleRootBinding> }
-  | HomeModuleUnread { home: String, cause: String }
-
-fn home_module_read(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HomeModuleRead {
-  match roster_home_file(home: home) {
-    Absent => HomeModuleUnread { home: home, cause: "no-home-file " + home }
-    Present { value: file } => {
-      let read = Filesystem.Read(path: file)
-      if !read.success { HomeModuleUnread { home: home, cause: "unreadable " + file } } else { home_module_text_read(home: home, file: file, text: read.content, prepared: prepared, lex: lex) }
-    }
-  }
-}
-
-fn home_module_text_read(home: String, file: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HomeModuleRead {
-  match tokenize_prepared(text: text, file: symbol_intern_lexeme(lexeme: file), prepared: lex) {
-    Rejected { diagnostics: _ } => HomeModuleUnread { home: home, cause: "tokenize " + file }
-    Accepted { value: stream, diagnostics: _ } =>
-      match parse_module_prepared(tokens: stream, prepared: prepared) {
-        Rejected { diagnostics: _ } => HomeModuleUnread { home: home, cause: "parse " + file }
-        Accepted { value: artifact, diagnostics: _ } =>
-          match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parse_artifact_span_index(artifact: artifact)) {
-            Rejected { diagnostics: _ } => HomeModuleUnread { home: home, cause: "normalize " + file }
-            Accepted { value: scoped, diagnostics: _ } =>
-              HomeModuleParsed { home: home, file: file, root: scoped.tree.root, imported: scoped.tree.import_bindings, bindings: module_root_bindings(root: scoped.tree.root) }
-          }
-      }
-  }
-}
-
-// The root bindings of a read home spelled `name`, in the order the module binds them.
-fn home_module_bindings_named(read: HomeModuleRead, name: String) -> List<ModuleRootBinding> {
-  match read {
-    HomeModuleUnread { home: _, cause: _ } => []
-    HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: bs } =>
-      fold_list(xs: bs, empty: [], cons: fn(acc, b) { if symbol_lexeme(sym: b.name) == name { list_snoc_item(xs: acc, item: b) } else { acc } })
-  }
-}
-
 // WHICH SIDE OF THE RULE A HOME'S DECLARATION SITS ON -- the ONE classification of the bindings the home's own file
 // gives <home>.<import_name>. One fold, one pass, one answer. No binding, or a home that did not read, gives SideNeither,
 // which the verdict tables read as KindUnclassified -- a refusal, never a silent no-import (review 83187). A name the
@@ -300,14 +251,6 @@ fn roster_home_side_is_value(side: HomeKindSide) -> Bool {
     SideBoth => true
     SideType => false
     SideNeither => false
-  }
-}
-
-// THE HOME'S FILE (see the header): the one file the layout assigns <home>, and the only file read to classify it.
-fn roster_home_file(home: String) -> Optional<String> {
-  match module_file(layout: repository_storage_layout(), name: home) {
-    ModuleFileDerived { file: f } => Present { value: repository_path_of_module_file(file: f) }
-    ModuleNameUnderivable { name: _, cause: _ } => Absent
   }
 }
 

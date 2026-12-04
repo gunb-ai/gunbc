@@ -5,7 +5,7 @@ import v2.compiler.normalize { normalize_with, NormalizeWithIsolatedAllocator }
 import v2.compiler.parse { parse_artifact_span_index, PreparedGrammar, parse_module_prepared }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value, module_root_bindings }
-import v2.workflow.roster_home_kind { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_bindings_named, home_module_read, home_module_text_read }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_bindings_named, home_module_read, home_module_text_read }
 import v2.compiler.reference_site_collector { HeadBindingUndecided, HeadBoundAtRootValue, HeadBoundInFrame, HeadLexicallyUnbound, ScopedReferenceSite, SiteHeadBinding, collect_scoped_module_reference_sites }
 import v2.compiler.resolution_provenance { reference_site_scope_path }
 import v2.compiler.tokenize { PreparedLexRules, tokenize_prepared }
@@ -182,7 +182,7 @@ type RehomePairVerdict
   = RehomePairSame
   | RehomePairRefused { reason: RehomeRefusal }
 
-// THE PAIR IS READ FROM THE TWO HOMES' OWN FILES through the one home read (v2.workflow.roster_home_kind
+// THE PAIR IS READ FROM THE TWO HOMES' OWN FILES through the one home read (v2.compiler.module_file_read
 // home_module_read: the file module_file derives, tokenized, parsed and normalized by the compiler's front end), each once.
 // Exactly one root binding of the name answers a home; none refuses rehome-target-unresolved and several refuse
 // rehome-target-ambiguous. A home that does not read refuses with the read's own cause.

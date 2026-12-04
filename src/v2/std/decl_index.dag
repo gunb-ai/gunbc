@@ -24,13 +24,6 @@ type DeclFact {
   rel_path: String
 }
 
-// The type-name join over rows a keyed read returned: the TYPE declarations spelled `type_name`,
-// in the order the read returned them. Kind is part of the key, as it is on the host side, so a
-// function or data row sharing the spelling is never a type candidate.
-fn decl_facts_declaring_type(type_name: String, facts: List<DeclFact>) -> List<DeclFact> {
-  filter(xs: facts, predicate: fn(f) { f.kind == TypeItem && f.name == type_name })
-}
-
 // The host's shape is exactly an Arrow whose OUTER children are two Positional edges, [domain, return],
 // with the domain a Conj of Named edges. Anything else REFUSES at the node's locus rather than passing
 // through: a node of another connective is never relabelled an Arrow, an extra outer edge (Named or
