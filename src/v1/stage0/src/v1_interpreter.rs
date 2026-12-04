@@ -400,15 +400,23 @@ fn eval_uses_recorded_call_target() -> bool {
 /// resolved it in a scope this run does not carry, and answering that from a spelling is the
 /// defect this node retires, not a second opinion to try.
 fn recorded_call_declaration(ctx: &InterpContext, node: &Rc<Node>) -> Option<Rc<Node>> {
+    use crate::v1_std_core::{CallSemantics, CallTargetIdentity};
     let semantics = recorded_call_semantics(node)?;
-    let target = semantics.target.as_ref()?.clone();
+    let target = match semantics.as_ref() {
+        CallSemantics::PlainCallSemantics { target }
+        | CallSemantics::ResolvedDirectCallSemantics { target, .. }
+        | CallSemantics::LookupCallSemantics { target } => target.clone(),
+        // `FunctionValueCallSemantics` carries no target to execute, and it is the checker saying
+        // the head is a value in hand: the binding tier above is the answer, not a declaration.
+        CallSemantics::FunctionValueCallSemantics => return None,
+    };
     match target.as_ref() {
         CallTargetIdentity::SourceDeclarationCall {
             owner_module_path,
             decl_name,
         } => ctx
             .indexes
-            .recorded_target_fn(owner_module_path, decl_name)
+            .recorded_target_fn(owner_module_path.as_str(), decl_name.as_str())
             .cloned(),
         CallTargetIdentity::RuntimePrimitiveCall { .. }
         | CallTargetIdentity::LocallyBoundCall { .. }
