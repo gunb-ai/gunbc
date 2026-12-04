@@ -13363,6 +13363,12 @@ mod recorded_primitive_disposition_tests {
             ("std.algebra", "list_push"),
             ("std.host_text", "text_of_chars"),
             ("std.host_text", "chars"),
+            // The one this repo CANNOT realize: `sha256_hex_of_text` has no row in
+            // `rt_function_registry`, so its seam declaration is the only thing the record could
+            // name -- and calling it would be the self-call that hangs. Both realizations ask this
+            // same row instead of trusting a name; the emitter's refusal is pinned by
+            // `dag/test/claim/sha256_hex_of_text_declared_home_witness.dag`.
+            ("std.content_hash", "sha256_hex_of_text"),
         ] {
             assert!(
                 declaration_is_host_seam(module, decl),

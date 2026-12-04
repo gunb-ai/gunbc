@@ -35,7 +35,7 @@ pub use crate::std_literal_elaboration::{kernel_grounding_for, kernel_mint_owner
 pub use crate::std_measure::{millisecond_count};
 pub use crate::std_occurrence_identity::{authored_occurrence_of, NodeOccurrenceIdentity};
 pub use crate::std_operator_realization::{OperatorRealization, OperandRealization, OperandShapeFacts, OperandDeclaration, StructuralOrderingBinding, OrderingTest, OperandDemand, operator_realization_for, operator_realization_refusal_message, operand_demand, binop_label, HostRealizationReason};
-pub use crate::std_primitive_projection::{primitive_identity_runtime_name, primitive_projection_row_for_declaration, never_type_declaration, never_eliminator_declaration, never_projection_declarations};
+pub use crate::std_primitive_projection::{primitive_identity_runtime_name, primitive_projection_row_for_declaration, ProjectionFidelity, never_type_declaration, never_eliminator_declaration, never_projection_declarations};
 pub use crate::std_repair_input_origin::{repair_input_origin_candidates, repair_input_origin_compatibility_names, qualified_item_emit_surface_compatibility_names};
 pub use crate::std_serialization::{CoproductWireContract, VariantEncoding, VariantNaming};
 pub use crate::std_syntax::{LiteralValue, BinOp, AlgebraFieldKind};
@@ -91,6 +91,7 @@ use crate::std_operator_realization::OperandDemand::{DemandsBothOperands, Demand
 use crate::std_operator_realization::OperandRealization::{HostNumericOperand, StructuralOperand, OperandIdentityUnavailable, HostRealizedOperand};
 use crate::std_operator_realization::OperatorRealization::{HostOperator, StructuralEquality, StructuralComparison, OperatorRealizationRefused};
 use crate::std_operator_realization::OrderingTest::{OrderingIs, OrderingIsNot};
+use crate::std_primitive_projection::ProjectionFidelity::{HostRealizedSeam};
 use crate::std_serialization::VariantEncoding::*;
 use crate::std_serialization::VariantNaming::*;
 use crate::std_syntax::AlgebraFieldKind::*;
@@ -21027,6 +21028,36 @@ pub fn rust_host_seam_is_unrealized(
             == false))
 }
 
+pub fn projected_declaration_is_the_primitives_seam(
+    declared: Rc<DeclaredCallableIdentity>,
+    primitive_name: String,
+) -> bool {
+    match crate::std_primitive_projection::primitive_projection_row_for_declaration(
+        crate::std_decl_ref::decl_ref(
+            declared.owner_module_path.clone(),
+            declared.decl_name.clone(),
+        ),
+    ) {
+        Some(row) => match (*row.fidelity.clone()).clone() {
+            ProjectionFidelity::HostRealizedSeam => {
+                (crate::std_primitive_projection::primitive_identity_runtime_name(
+                    row.primitive.clone(),
+                ) == primitive_name.clone())
+            }
+            _ => false,
+        },
+        std::option::Option::None => (declared.decl_name.clone() == primitive_name.clone()),
+    }
+}
+
+pub fn unrealized_seam_emission_refusal(
+    scope_module: String,
+    primitive_name: String,
+    declared: Rc<DeclaredCallableIdentity>,
+) -> String {
+    emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat(v1_rt::concat("EMIT REFUSED: ".to_string(), scope_module.clone()), " calls primitive ".to_string()), v1_rt::concat(v1_rt::concat(v1_rt::concat(primitive_name.clone(), " which this target does not realize; its only declaration is the seam ".to_string()), v1_rt::concat(v1_rt::concat(declared.owner_module_path.clone(), ".".to_string()), declared.decl_name.clone())), " whose body re-enters the primitive: give it a row in extdeps.languages.rust.emit rt_function_registry and a body in v1.runtime_rust, or delete this call".to_string())))
+}
+
 pub fn emit_fn_def(
     name: String,
     params: Rc<Vec<Rc<Node>>>,
@@ -27317,7 +27348,10 @@ pub fn call_target_is_unrealized_primitive(target: Rc<CallTargetIdentity>) -> bo
                 false
             } else {
                 match call_target_projected_declaration(target.clone()) {
-                    Some(_) => false,
+                    Some(declared) => projected_declaration_is_the_primitives_seam(
+                        declared.clone(),
+                        primitive_name.clone(),
+                    ),
                     std::option::Option::None => true,
                 }
             }
@@ -29818,27 +29852,38 @@ pub fn emit_typed_call(
                     ..
                 } => match projected_from.clone() {
                     Some(declared) => {
-                        if (declared.owner_module_path.clone() == scope.module_name.clone()) {
-                            crate::v1_compiler_emit::emit_ident(
-                                declared.decl_name.clone(),
-                                RenderTarget::Rust,
+                        if projected_declaration_is_the_primitives_seam(
+                            declared.clone(),
+                            unbridged_primitive.clone(),
+                        ) {
+                            unrealized_seam_emission_refusal(
+                                scope.module_name.clone(),
+                                unbridged_primitive.clone(),
+                                declared.clone(),
                             )
                         } else {
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        "crate::".to_string(),
-                                        crate::gunbc_rust_emitted_edge::module_to_filename(
-                                            declared.owner_module_path.clone(),
-                                        ),
-                                    ),
-                                    "::".to_string(),
-                                ),
+                            if (declared.owner_module_path.clone() == scope.module_name.clone()) {
                                 crate::v1_compiler_emit::emit_ident(
                                     declared.decl_name.clone(),
                                     RenderTarget::Rust,
-                                ),
-                            )
+                                )
+                            } else {
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            "crate::".to_string(),
+                                            crate::gunbc_rust_emitted_edge::module_to_filename(
+                                                declared.owner_module_path.clone(),
+                                            ),
+                                        ),
+                                        "::".to_string(),
+                                    ),
+                                    crate::v1_compiler_emit::emit_ident(
+                                        declared.decl_name.clone(),
+                                        RenderTarget::Rust,
+                                    ),
+                                )
+                            }
                         }
                     }
                     std::option::Option::None => crate::v1_compiler_emit::emit_error_expr(
