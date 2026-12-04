@@ -4228,7 +4228,7 @@ fn body_lower_last_child_fold_step(_acc: Optional<Node>, e: Edge) -> Optional<No
 }
 
 fn body_lower_last_child_optional(n: Node) -> Optional<Node> {
-  fold(n.children, init: body_lower_eq_body_fold_init(), f: fn(acc, e) { body_lower_last_child_fold_step(_acc: acc, e: e) })
+  fold(n.children, init: body_lower_eq_body_fold_init(), f: body_lower_last_child_fold_step)
 }
 
 fn body_lower_atom_body_read(expr: Node) -> OperandRefRead {
@@ -4304,7 +4304,7 @@ fn body_lower_eq_body_fold_step(acc: Optional<Node>, e: Edge) -> Optional<Node> 
 }
 
 fn body_lower_body_after_eq_token(captured: Node) -> Optional<Node> {
-  match fold(captured.children, init: body_lower_eq_body_fold_init(), f: fn(acc, e) { body_lower_eq_body_fold_step(acc: acc, e: e) }) {
+  match fold(captured.children, init: body_lower_eq_body_fold_init(), f: body_lower_eq_body_fold_step) {
     Absent => optional_absent()
     Present { value: n } =>
       if body_lower_node_is_eq_token(n: n) {
