@@ -665,6 +665,8 @@ The roster *Conformance* reviews against, from `gunbc.design_argument` `conforma
   - `gunbc.auth.access_request::AccessRequest`
   - `gunbc.auth.approval_capability::ApprovalCapability`
   - `gunbc.auth.approval_device_redemption::redeem_device_over_store`
+- **Approved-rule access** — an operator-approved ruling that admits a recurring, confined, reversible effect class
+  - `gunbc.auth.approved_rule::ApprovedRule`
 
 ### Fabric / compute
 
