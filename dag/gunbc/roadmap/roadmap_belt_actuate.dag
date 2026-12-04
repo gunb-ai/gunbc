@@ -263,6 +263,8 @@ import gunbc.deploy_transition {
 import gunbc.deploy_transition_store { transition_inhibition_store }
 import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance,
+  WorkerIsServiceUser,
+  WorkerDedicatedAccount,
   DashboardObserveOnly,
   DashboardActuating,
   dashboard_instance_for_id,
@@ -3489,6 +3491,22 @@ fn belt_worker_git_entry_grant_readback(
   }
 }
 
+// THE READBACK PROVES THE GRANT THE SPAWN MADE, so it is owed exactly where the grant is: a dedicated-account
+// worker's entry is installed and swept (dispatch_attempt_worker_git_entry_migration) and then read back; a
+// service-user worker owns its entry, gets no grant step, and has nothing to prove -- reading back a grant that
+// was never made refuses every service-user spawn (srv1 lab, 2026-12-04, all five spawns at worker-git-entry-readback).
+fn belt_worker_git_entry_grant_readback_for(
+  instance: HostDashboardInstance,
+  cmds: DispatchSpawnCommands,
+  workdir: String,
+  group: NonEmptyStr,
+) -> BeltExecStepsOutcome {
+  match instance.worker {
+    WorkerIsServiceUser => ExecStepsOk
+    WorkerDedicatedAccount => belt_worker_git_entry_grant_readback(cmds: cmds, workdir: workdir, group: group)
+  }
+}
+
 // THE ADMITTED SPAWN'S HOST STEPS, carrying the session's placement grant when its container holds
 // one. Extracted from belt_actuate_spawn_with_origin so the grant's release-unless-spawned rule
 // wraps ONE outcome rather than every SpawnFailed arm separately. It addresses the prepared launch's
@@ -3659,7 +3677,7 @@ fn belt_spawn_stage(
         ) {
           ExecStepFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
           ExecStepsOk =>
-            match belt_worker_git_entry_grant_readback(cmds: cmds, workdir: workdir, group: fleet_posix_worker_shared_group_name) {
+            match belt_worker_git_entry_grant_readback_for(instance: instance, cmds: cmds, workdir: workdir, group: fleet_posix_worker_shared_group_name) {
               ExecStepFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
               ExecStepsOk =>
                 match belt_attempt_worktree_observe(instance: instance, node_id: node.node, attempt_key: attempt_key) {
