@@ -11,7 +11,7 @@ use self::OperatorRealization::*;
 use self::OperatorRealizationRefusal::*;
 use self::OrderingTest::*;
 use self::StructuralOrderingLookup::*;
-pub use crate::std_algebra::{collection_concat_shape, collection_count_shape};
+pub use crate::std_algebra::{collection_concat_shape, collection_count_shape, list_head};
 pub use crate::std_coercion::TypeDeclarationProvenance;
 use crate::std_coercion::TypeDeclarationProvenance::{
     CorpusDeclared, DeclarationIdentityAbsent, KernelMinted,
@@ -175,7 +175,7 @@ pub fn structural_ordering_for(
             Rc::new(StructuralOrderingLookup::StructuralOrderingAbsent)
         } else {
             if (n.clone() == 1) {
-                match matching.clone().first().cloned() {
+                match crate::std_algebra::list_head(matching.clone()) {
                     Some(row) => Rc::new(StructuralOrderingLookup::StructuralOrderingFound {
                         row: row.clone(),
                     }),

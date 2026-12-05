@@ -1,7 +1,7 @@
 module std.fermi
 
 import std.types { FermiDepth, L, List, M, Milliseconds, S, Xl, Xs }
-import std.algebra { BoundedLattice, fold_list }
+import std.algebra { BoundedLattice, fold_list, list_head }
 import std.optional { Absent, Present }
 
 fn fermi_ordinal(depth: FermiDepth) -> Int {
@@ -69,7 +69,7 @@ data fermi_timeouts: List<FermiTimeout> = [
 
 fn timeout_for_depth(depth: FermiDepth) -> Milliseconds? {
   let matches = filter(fermi_timeouts, t => t.depth == depth)
-  match matches |> first {
+  match list_head(xs: matches) {
     Present { value: t } => Present { value: t.timeout_ms }
     Absent => none
   }
