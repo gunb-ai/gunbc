@@ -1,8 +1,8 @@
 module test.claim.ambient_binding_census_dumper
 
-import std.types { Bool, Char, Int, List, String }
+import std.types { Bool, Char, Int, List }
 import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, fold_list, length, empty_map }
-import v2.std.text { string_join, string_split }
+import v2.std.text { String, string_join, string_split }
 import std.coercion { unicode_scalar_fold }
 import std.resources { Filesystem }
 import v2.compiler.module_acquisition {
@@ -97,8 +97,8 @@ type AmbientReading {
   kernel_canonical_symbol_rows: Int
   primitive_authority_rows: Int
   collection_roster_rows: Int
-  lines: List<v2.std.text.String>
-  unbound: List<v2.std.text.String>
+  lines: List<String>
+  unbound: List<String>
 }
 
 fn row_source(row: OccurrenceResolutionCensusRow) -> FreeMonoid<Char> {
@@ -110,7 +110,7 @@ fn row_source(row: OccurrenceResolutionCensusRow) -> FreeMonoid<Char> {
 
 type ReadingTally {
   rows: List<OccurrenceResolutionCensusRow>
-  unbound: List<v2.std.text.String>
+  unbound: List<String>
   resolved: Int
   refused: Int
 }
@@ -120,7 +120,7 @@ type ReadingTally {
 type ReadingStep {
   context: NativeTestContext
   rows: List<OccurrenceResolutionCensusRow>
-  unbound: List<v2.std.text.String>
+  unbound: List<String>
   resolved: Int
   refused: Int
 }
@@ -129,7 +129,7 @@ fn snoc_rows(base: List<OccurrenceResolutionCensusRow>, add: List<OccurrenceReso
   fold_list(xs: add, empty: base, cons: fn(a, r) { Cons { head: r, tail: a } })
 }
 
-fn snoc_lines(base: List<v2.std.text.String>, add: List<v2.std.text.String>) -> List<v2.std.text.String> {
+fn snoc_lines(base: List<String>, add: List<String>) -> List<String> {
   fold_list(xs: add, empty: base, cons: fn(a, r) { Cons { head: r, tail: a } })
 }
 
