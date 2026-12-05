@@ -170,6 +170,24 @@ fn dispatch_model_driven_privilege_confinement_properties(launch_route: UnitLaun
   }
 }
 
+// LAB ONLY: a service-user worker compiles in its own process, and the compute subject's `git worktree add`
+// under core.sharedRepository=group chmods the new worktree directory to a setgid mode. compute/subject is
+// not a setgid parent, so the umask route below cannot avoid the chmod, and RestrictSUIDSGID=yes refuses it
+// with EPERM ("could not create leading directories of .../src/.git: Operation not permitted"). The
+// service-user worker keeps NoNewPrivileges and the bounding set; a dedicated worker keeps the full set.
+fn dispatch_worker_privilege_confinement_properties(instance: HostDashboardInstance, launch_route: UnitLaunchManagerRoute) -> List<SystemdRunProperty> {
+  match instance.worker {
+    WorkerDedicatedAccount => dispatch_model_driven_privilege_confinement_properties(launch_route: launch_route)
+    WorkerIsServiceUser => {
+      let base = [NamedUnitSetting { property: NoNewPrivilegesProperty, value: "yes" as NonEmptyStr }]
+      match launch_route {
+        UnitRunOnSystemManager => concat(base, [EmptyCapabilityBoundingSet])
+        UnitRunOnUserManager => base
+      }
+    }
+  }
+}
+
 // THE DEDICATED WORKER CREATES GROUP-WRITABLE ENTRIES, BECAUSE ITS CONFINEMENT FORBIDS THE CHMOD GIT WOULD ISSUE.
 // The shared repository runs git with core.sharedRepository=group, so a directory git creates (an object fan-out,
 // a new ref directory) is created and then chmod-ed to 02775 -- setgid included. The worker unit's
@@ -319,7 +337,7 @@ fn dispatch_worker_unit_stream_properties(
       // The agent-session unit carries no lease bound: its seat is QuiescenceRequired (gunbc.compute.host_capacity
       // agent_session_release_law), so its lifetime is governed by its settlement, not by a term the ledger frees.
       compute_grant_unit_properties(granted: granted, working_directory: dispatch_worker_set_working_directory(set: set), process_bounds: Present { value: process_bounds }),
-      concat(dispatch_model_driven_privilege_confinement_properties(launch_route: launch_route), dispatch_worker_umask_properties(instance: instance)),
+      concat(dispatch_worker_privilege_confinement_properties(instance: instance, launch_route: launch_route), dispatch_worker_umask_properties(instance: instance)),
     ),
     concat(
       [
