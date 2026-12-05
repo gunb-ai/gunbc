@@ -226,7 +226,7 @@ import v1.compiler.infer_sigs { ResolvedFuncEnv }
 import v1.compiler.infer_items {
   ItemLookup, ItemFound, ItemLeafAmbiguous, ItemNotFound,
   ResolvedGraph, TypedModule,
-  ItemInfo, DataItem, TypeItem, OtherItem,
+  ItemInfo, DataItem, TypeItem, ResourceItem, OtherItem,
   item_kind, item_is_effectful_callee
 }
 import v1.compiler.infer_service {
@@ -6261,7 +6261,7 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
       && authored_name_at(source_indices: scope.type_env.source_indices, node: i) == "wire_contract")
     |> first
   let items_str = typed_module.items
-    |> map(item => emit_typed_item(item: item, module_name: authored_name(env: scope.type_env, node: m), registry: registry, scope: scope, shared_types: shared_types, emit_info: emit_info, wire_contract_item: wire_contract_item, data_items: scoped_data_items, module_items: wire_context_items, imports: wire_context_imports, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index))
+    |> map(item => emit_typed_item(item: item, module_name: authored_name(env: scope.type_env, node: m), registry: registry, scope: scope, shared_types: shared_types, emit_info: emit_info, wire_contract_item: wire_contract_item, data_items: scoped_data_items, module_items: wire_context_items, imports: wire_context_imports, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index, svc_module_map: svc_module_map))
     |> join(separator: "\n\n")
   let prelude = emit_prelude(module_name: this_module_name)
   let rendered_imports = emit_imports(imports: module_imports(n: m), emit_info: emit_info, registry: registry, local_names: local_type_names, export_sets: export_sets, typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index, supplement_items: typed_module.items, module_env: Present { value: scope.type_env }, from_module: rust_module_emit_filename(module_name: this_module_name), applied_type_argument_names: applied_type_argument_names)
@@ -8250,7 +8250,7 @@ fn rust_kernel_grounded_type_decl(module_name: String, item_text: String) -> Str
 // carry, and which therefore stay as walls: the TYPE STRUCTURE axis (Conj/Disj vs leaf vs opaque),
 // which splits one kind and keeps its predicates; and the PRESENCE of body / type_annotation, which
 // stays optional on Node, so the function and data arms match rather than unwrap.
-fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemInfo>, scope: InferScope, shared_types: Set<String>, emit_info: EmitGraphInfo, wire_contract_item: Node?, data_items: Map<String, List<Node>>, module_items: List<Node>, imports: List<Node>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex) -> String {
+fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemInfo>, scope: InferScope, shared_types: Set<String>, emit_info: EmitGraphInfo, wire_contract_item: Node?, data_items: Map<String, List<Node>>, module_items: List<Node>, imports: List<Node>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex, svc_module_map: Map<String, String>) -> String {
   let env = scope.type_env
   let qualified_name = concat(module_name, ".", authored_name(env: env, node: item))
   let item_text = authored_name(env: env, node: item)
@@ -8422,7 +8422,7 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
             Absent => false
           }
           if is_effectful {
-            emit_func_def(name: item_text, params: item.params, inferred: resolved_type(n: item), uses: item.uses, body: fn_body, registry: registry, scope: scope, shared_types: shared_types, emit_info: fn_emit_info)
+            emit_func_def(name: item_text, params: item.params, inferred: resolved_type(n: item), uses: item.uses, body: fn_body, registry: registry, scope: scope, shared_types: shared_types, emit_info: fn_emit_info, svc_module_map: svc_module_map)
           } else {
             emit_fn_def(name: item_text, params: item.params, inferred: resolved_type(n: item), body: fn_body, registry: registry, scope: scope, shared_types: shared_types, emit_info: fn_emit_info)
           }
@@ -10813,7 +10813,8 @@ fn emit_func_def(
   registry: Map<String, ItemInfo>,
   scope: InferScope,
   shared_types: Set<String>,
-  emit_info: EmitGraphInfo
+  emit_info: EmitGraphInfo,
+  svc_module_map: Map<String, String>
 ) -> String {
 
   if function_type_params(params: params) |> count > 0 {
@@ -10824,7 +10825,7 @@ fn emit_func_def(
     Present { value: info } => info.service_names
     Absent => []
   }
-  let params_str = emit_func_params(params: params, uses: uses, service_names: service_names, shared_types: shared_types, source_indices: scope.type_env.source_indices, read_only_params: emit_info.read_only_params, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env)
+  let params_str = emit_func_params(params: params, uses: uses, service_names: service_names, shared_types: shared_types, source_indices: scope.type_env.source_indices, read_only_params: emit_info.read_only_params, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env, registry: registry, svc_module_map: svc_module_map)
   let ret_str = emit_func_inferred(inferred: inferred, shared_types: shared_types, source_indices: scope.type_env.source_indices, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env)
   let body_scope = build_params_scope(scope: with(scope, { caller_decl_name: name }), params: params)
   let si = scope.type_env.source_indices
@@ -10834,7 +10835,7 @@ fn emit_func_def(
   let use_tco = is_tco_eligible(id: DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, registry: registry, source_indices: si)
   if use_tco {
     let value_params = emit_tco_params(params: params, generic_param_names: [], shared_types: shared_types, source_indices: si, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env)
-    let effect_params = emit_func_params(params: [], uses: uses, service_names: service_names, shared_types: shared_types, source_indices: si, read_only_params: emit_info.read_only_params, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env)
+    let effect_params = emit_func_params(params: [], uses: uses, service_names: service_names, shared_types: shared_types, source_indices: si, read_only_params: emit_info.read_only_params, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env, registry: registry, svc_module_map: svc_module_map)
     let all_params = [value_params, effect_params] |> filter(part => part != "") |> join(separator: ", ")
     let loop_body = emit_typed_tco_body(texpr: body, fn_name: name, params: params, registry: registry, scope: body_scope, depth: depth + 1, shared_types: shared_types, emit_info: emit_info)
     return concat(rust_visibility_prefix(), rust_items().async_prefix, rust_items().func_keyword, " ", emit_ident(name: name, target: Rust),
@@ -10902,16 +10903,47 @@ fn emit_tco_param(param: Node, generic_param_names: List<String>, shared_types: 
   concat("mut ", emit_ident(name: tco_loop_slot_name(param_name: param_node_name_at(n: param, source_indices: source_indices)), target: Rust), rust_items().param_type_sep, ty)
 }
 
-fn emit_func_params(params: List<Node>, uses: List<Node>, service_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, read_only_params: Set<String>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
+fn emit_func_params(params: List<Node>, uses: List<Node>, service_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, read_only_params: Set<String>, variant_to_enum: Map<String, String>, env: TypeEnv, registry: Map<String, ItemInfo>, svc_module_map: Map<String, String>) -> String {
   let param_strs = params |> map(p => emit_param(param: p, generic_param_names: [], shared_types: shared_types, source_indices: source_indices, read_only_params: read_only_params, variant_to_enum: variant_to_enum, env: env, fn_param_needs_static: false))
   let resource_strs = uses |> map(u =>
-    concat(emit_ident(name: resource_use_name_at(n: u, source_indices: source_indices), target: Rust), ": &", render_rust_type(n: resource_use_resource(n: u), shared_types: shared_types, source_indices: source_indices, emit_info: empty_emit_graph_info()))
+    let resource = resource_use_resource(n: u)
+    let rendered = render_rust_type(n: resource, shared_types: shared_types, source_indices: source_indices, emit_info: empty_emit_graph_info())
+    concat(emit_ident(name: resource_use_name_at(n: u, source_indices: source_indices), target: Rust), ": &", rust_resource_use_type_spelling(n: resource, rendered: rendered, source_indices: source_indices, env: env, registry: registry))
   )
   let service_strs = service_names |> map(sn =>
-    concat(service_var_name(service_name: sn), ": &", sanitize_service_name(name: sn))
+    concat(service_var_name(service_name: sn), ": &", rust_service_param_type_spelling(service_name: sn, svc_module_map: svc_module_map, this_module_path: env.module_path))
   )
   let all_params = concat(param_strs, resource_strs, service_strs)
   all_params |> join(separator: ", ")
+}
+
+fn rust_service_param_type_spelling(service_name: String, svc_module_map: Map<String, String>, this_module_path: String) -> String {
+  match map_get(svc_module_map, service_name) {
+    Present { value: mod_file } =>
+      if mod_file == module_to_filename(name: this_module_path) { sanitize_service_name(name: service_name) }
+      else { concat("crate::", mod_file, "::", sanitize_service_name(name: service_name)) }
+    Absent => sanitize_service_name(name: service_name)
+  }
+}
+
+fn rust_resource_use_type_spelling(n: Node, rendered: String, source_indices: Map<String, NewlineIndex>, env: TypeEnv, registry: Map<String, ItemInfo>) -> String {
+  let leaf = qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: n))
+  match map_get(env.symbol_index.file_modules, n.span.file) {
+    Present { value: declaring } =>
+      if declaring == env.module_path || rendered != leaf {
+        rust_qualified_type_reference_spelling(n: n, rendered: rendered, source_indices: source_indices, env: env)
+      } else {
+        match lookup_item_by_identity(registry: registry, id: DeclaredCallableIdentity { owner_module_path: declaring, decl_name: leaf }) {
+          Present { value: info } =>
+            match info.kind {
+              ResourceItem => concat("crate::", module_to_filename(name: declaring), "::", leaf)
+              _ => rust_qualified_type_reference_spelling(n: n, rendered: rendered, source_indices: source_indices, env: env)
+            }
+          Absent => rust_qualified_type_reference_spelling(n: n, rendered: rendered, source_indices: source_indices, env: env)
+        }
+      }
+    Absent => rust_qualified_type_reference_spelling(n: n, rendered: rendered, source_indices: source_indices, env: env)
+  }
 }
 
 // AN EFFECTFUL FUNCTION'S RETURN IS RENDERED BY THE SAME AUTHORITY AS A PURE ONE'S, against the

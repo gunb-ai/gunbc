@@ -198,7 +198,7 @@ import v1.compiler.infer_resolve {
 import v1.compiler.infer_sigs {
   ResolvedFuncSig, ResolvedFuncEnv, ResolveFuncSigsResult,
   DeclarationBoundFormals, KernelGroundedFormals, LocalFormalsAwaitingModuleContext,
-  resolve_func_sigs, flatten_parent_envs,
+  resolve_func_sigs, flatten_parent_envs, merge_func_env_views_by_owner,
   FuncSigLookup, FuncSigResolved, FuncSigUnresolved, FuncSigAmbiguous,
   CallableCandidate, CallableIdentity, DeclaredCallable, BuiltinCallable,
   callable_identity_label, callable_candidate_labels,
@@ -21059,55 +21059,6 @@ fn func_env_views_for_import(parent: ResolvedFuncEnv, is_all: Bool, specific_nam
     concat([parent], parent.parents)
       |> map(env => selective_func_env_view(env: env, names: specific_names))
   }
-}
-
-type FuncEnvViewMerge {
-  by_owner: Map<String, ResolvedFuncEnv>
-  owner_order: List<String>
-}
-
-fn merge_func_sig_maps(base: Map<String, ResolvedFuncSig>, incoming: Map<String, ResolvedFuncSig>) -> Map<String, ResolvedFuncSig> {
-  fold(map_keys(incoming), init: base, f: (acc, name) =>
-    match map_get(incoming, name) {
-      Present { value: sig } => map_insert(acc, name, sig)
-      Absent => acc
-    }
-  )
-}
-
-// UNION BEFORE DEDUPLICATION, AND THE ORDER IS THE WHOLE POINT.
-//
-// Two separate direct imports can reach the SAME real owner through different flattened
-// closures, so one selective view of that owner can be empty while another carries the name the
-// author listed. Deduplicating by owner first would keep whichever view came first and discard
-// the other, silently suppressing an EXPLICITLY imported name -- a narrowing defect, not a
-// widening one. Union the admitted locals per real owner, then deduplicate; the result is a
-// function of the view SET rather than of import order.
-fn merge_func_env_views_by_owner(views: List<ResolvedFuncEnv>) -> List<ResolvedFuncEnv> {
-  let merged = fold(views, init: FuncEnvViewMerge { by_owner: empty_map(), owner_order: [] }, f: (acc, view) =>
-    match map_get(acc.by_owner, view.name) {
-      Present { value: existing } =>
-        FuncEnvViewMerge {
-          by_owner: map_insert(
-            acc.by_owner,
-            view.name,
-            ResolvedFuncEnv { name: view.name, local: merge_func_sig_maps(base: existing.local, incoming: view.local), parents: [] }
-          ),
-          owner_order: acc.owner_order
-        }
-      Absent =>
-        FuncEnvViewMerge {
-          by_owner: map_insert(acc.by_owner, view.name, view),
-          owner_order: list_push(acc.owner_order, view.name)
-        }
-    }
-  )
-  merged.owner_order |> flat_map(owner =>
-    match map_get(merged.by_owner, owner) {
-      Present { value: env } => [env]
-      Absent => []
-    }
-  )
 }
 
 fn bind_local_func_conformance(func_env: ResolvedFuncEnv, env: TypeEnv, module_name: String) -> ResolvedFuncEnv {
