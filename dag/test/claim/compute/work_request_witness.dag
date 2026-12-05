@@ -69,6 +69,7 @@ import std.materialization_object {
 }
 import extdeps.realization.materialization_store_local { LocalStorePartsLookup }
 import std.content_hash { content_hash_tagged_structural }
+import gunbc.materialization_store_budgets { materialization_store_durable_family_budgets }
 import gunbc.compute.work_request { WorkLeaseExpired, ExpiredWhileRunning,
   ClaimDiffWindow, GunbcDriver, WorkSubject, GitTreeProvenance, WorkToolchainRequirement, AdmittedToolchain, work_toolchain_admitted, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, CargoRelease, CargoDebug,
   WorkToolchainIdentity, work_toolchain_observed, work_default_build, work_declared_outputs,
@@ -184,7 +185,7 @@ test fn colliding_display_text_and_every_execution_axis_key_apart() -> Bool {
 }
 
 fn exec_of(r: ArtifactRequest, occurrence: String) -> String {
-  match compute_materialization_plan(req: r) {
+  match compute_materialization_plan(budgets: materialization_store_durable_family_budgets, req: r) {
     ComputeMaterializationPlanned { plan } => compute_execution_identity(identity: "k", plan: plan, occurrence: occurrence)
     ComputeMaterializationRefused { detail: _ } => ""
   }
@@ -791,7 +792,7 @@ test fn a_refused_spawn_is_a_property_not_queried_and_never_a_reading() -> Bool 
 }
 
 fn plan_word(req: ArtifactRequest) -> String {
-  match compute_materialization_plan(req: req) {
+  match compute_materialization_plan(budgets: materialization_store_durable_family_budgets, req: req) {
     ComputeMaterializationRefused { detail: _ } => "refused"
     ComputeMaterializationPlanned { plan } => match plan { ComputeMemoized => "memoized"  ComputeRecomputed { verdict: _ } => "recomputed" }
   }
