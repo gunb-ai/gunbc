@@ -20,3 +20,12 @@ provenance (or full-path the head to the row path).
 
 Census of "none" sites by head (population the homing lane must clear, roster_none_sites.tsv):
 fold 540, concat 207, count 91, any 40, filter 40, map 23, all 6 — 947 sites over 163 files.
+
+## Addendum 2026-12-05 (post-rung, same lane): roster-table heads OUTSIDE the seven
+
+The census above counts only the seven rung heads (fold 540, concat 207, count 91, any 40, filter 40, map 23, all 6). The collection roster table carries more spellings (std.algebra AlgebraFieldTemplate rows beyond the seven), and bare sites of those exist in the native-seven read set too — the census head list misses them:
+
+- `first` (std.algebra collection_first_shape, dag/std/algebra.dag:478, in the template row list at :1137): bare at dag/extdeps/uri_path.dag 7872..7877 (`raw |> split(delimiter: "?") |> first`) — EXECUTED refusal at head bd2d5a54dbf (native n7 prepare, resolve_reason_unbound_symbol), a site the pre-deletion base answers through the all-row roster arm.
+- `flat_map` (collection_flat_map_shape): pinned as the refused eighth spelling by the claim control the_rung_admits_only_the_seven (parsed at head; claim-route prepare blocked at map_introduction's bare fold, roster population).
+
+The homing lane needs the full roster-table head list (from fold_lowering collection_roster_rows / std.algebra AlgebraFieldTemplate rows), not just the seven, before a one-cut qualification. Same-name module conflation caveat applies unchanged.
