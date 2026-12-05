@@ -1,0 +1,94 @@
+module test.claim.compute.worktree_snapshot_private_index_wet_witness
+
+import std.types { Bool, String, List }
+import std.optional { Absent, Present }
+import std.algebra { trim }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.compute.test_run { snapshot_worktree, SnapshotResolved, SnapshotRefused, test_exec }
+import gunbc.compute.work_provider_local { ComputeExecOk, ComputeExecFailed, compute_exec }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+// THE SNAPSHOT IS AN OBSERVATION OF THE WORKTREE, SO THE WORKTREE'S INDEX IS EXACTLY AS IT WAS AFTER IT
+// (gunbc.compute.test_run snapshot_worktree). A throwaway repository holds one committed file, a
+// staged change to it, a further unstaged change on top, and an untracked file. After the snapshot:
+//   - the index still holds the staged change and nothing else -- `git diff --cached --name-status` and
+//     `git status --porcelain` read the same before and after, and the untracked file is still untracked;
+//   - the snapshot's tree is the worktree as it stands: the committed file at its unstaged bytes and the
+//     untracked file present;
+//   - no private index directory is left under the git directory.
+// RED CONTROL, run: staging with `git add -A` against the worktree's own index (the code before this
+// claim) leaves the untracked file staged and the status changed, and this claim does not hold.
+
+fn wet_git(repo: String, args: List<String>) -> String? {
+  match test_exec(git: "git", workdir: repo, args: args) {
+    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+    ComputeExecOk { stdout, stderr: _ } => Present { value: stdout }
+  }
+}
+
+fn wet_git_ok(repo: String, args: List<String>) -> Bool {
+  match wet_git(repo: repo, args: args) { Present { value: _ } => true  Absent => false }
+}
+
+fn wet_index_reading(repo: String) -> String {
+  match wet_git(repo: repo, args: ["diff", "--cached", "--name-status"]) {
+    Absent => "unread"
+    Present { value: cached } => match wet_git(repo: repo, args: ["status", "--porcelain"]) {
+      Absent => "unread"
+      Present { value: status } => join([trim(s: cached), "--", trim(s: status)], "")
+    }
+  }
+}
+
+fn wet_trimmed(text: String?) -> String {
+  match text { Present { value: t } => trim(s: t)  Absent => "absent" }
+}
+
+fn wet_seeded(repo: String) -> Bool {
+  wet_git_ok(repo: repo, args: ["init", "--quiet"])
+    && Filesystem.Write(path: concat(repo, "/a.txt"), content: "committed\n").success
+    && wet_git_ok(repo: repo, args: ["add", "a.txt"])
+    && wet_git_ok(repo: repo, args: ["-c", "user.name=fixture", "-c", "user.email=fixture@invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "base"])
+    && Filesystem.Write(path: concat(repo, "/a.txt"), content: "staged\n").success
+    && wet_git_ok(repo: repo, args: ["add", "a.txt"])
+    && Filesystem.Write(path: concat(repo, "/a.txt"), content: "unstaged\n").success
+    && Filesystem.Write(path: concat(repo, "/b.txt"), content: "untracked\n").success
+}
+
+fn wet_snapshot_holds(repo: String) -> Bool {
+  let before = wet_index_reading(repo: repo)
+  match snapshot_worktree(git: "git", worktree: repo) {
+    SnapshotRefused { step: _, detail: _ } => false
+    SnapshotResolved { commit } => {
+      let after = wet_index_reading(repo: repo)
+      let a = wet_git(repo: repo, args: ["show", concat(commit, ":a.txt")])
+      let b = wet_git(repo: repo, args: ["show", concat(commit, ":b.txt")])
+      let leftovers = match wet_git(repo: repo, args: ["rev-parse", "--absolute-git-dir"]) {
+        Absent => "unread"
+        Present { value: git_dir } => match compute_exec(program: "/usr/bin/env", workdir: repo, args: ["find", trim(s: git_dir), "-maxdepth", "1", "-name", "gunbc-snapshot-index.*"]) {
+          ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => "unread"
+          ComputeExecOk { stdout, stderr: _ } => trim(s: stdout)
+        }
+      }
+      before != "unread"
+        && before == after
+        && before == "M\ta.txt--MM a.txt\n?? b.txt"
+        && wet_trimmed(text: a) == "unstaged"
+        && wet_trimmed(text: b) == "untracked"
+        && leftovers == ""
+    }
+  }
+}
+
+test fn a_snapshot_leaves_the_worktree_index_as_it_was_and_holds_the_worktree() -> Bool {
+  let stage = shell.Mktemp.Dir()
+  if stage.success == false { false } else {
+    let repo = stage.path as String
+    let held = wet_seeded(repo: repo) && wet_snapshot_holds(repo: repo)
+    let removed = shell.Remove.RecursiveForce(path: stage.path)
+    held && removed.success
+  }
+}
