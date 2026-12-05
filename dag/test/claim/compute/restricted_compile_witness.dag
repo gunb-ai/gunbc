@@ -112,16 +112,16 @@ fn w_unit_text(units: List<RestrictedCompileUnitText>, name: NonEmptyStr) -> Str
 // ── THE ROUTE'S ROWS NAME ITS INTENDED HOSTS ────────────────────────────────────────────────────────
 //
 // The intended hosts are butch, srv4 and srv3, in cutover order; the row (the cutover) names only intended
-// hosts, and today only butch; the bundle and limits rows make the route approved. RED: srv3 and srv4 are
-// intended but not yet on the row, and srv1 is neither.
+// hosts, and today butch and srv4; the bundle and limits rows make the route approved. RED: srv3 is intended
+// but not yet on the row, and srv1 is neither.
 test fn the_restricted_route_names_its_intended_hosts_and_is_approved() -> Bool {
   (remote_build_restricted_compile_intended_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String]
     && !(remote_build_restricted_compile_hosts() |> any(h => !remote_build_host_is_restricted_compile_intended(host: h)))
-    && (remote_build_restricted_compile_hosts() |> map(h => h as String)) == [operator_host_srv14 as String]
+    && (remote_build_restricted_compile_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String]
     && remote_build_host_is_restricted_compile_intended(host: operator_host_srv3)
     && !remote_build_host_is_restricted_compile(host: operator_host_srv3)
     && remote_build_host_is_restricted_compile_intended(host: operator_host_srv4)
-    && !remote_build_host_is_restricted_compile(host: operator_host_srv4)
+    && remote_build_host_is_restricted_compile(host: operator_host_srv4)
     && !remote_build_host_is_restricted_compile_intended(host: operator_host_srv1)
     && !remote_build_host_is_restricted_compile(host: operator_host_srv1)
     && match restricted_compile_standing() { RestrictedCompileApproved { bundle: _, limits: _ } => true  RestrictedCompileUnapproved { reason: _ } => false }
@@ -157,7 +157,7 @@ test fn setup_admits_an_intended_host_before_its_row() -> Bool {
     && restricted_compile_host_admitted(host: "srv4")
     && restricted_compile_host_admitted(host: "srv3")
     && !restricted_compile_host_admitted(host: "srv1")
-    && match restricted_compile_setup_plan(host: operator_host_srv4, bundle: w_bundle, units: w_units(limits: restricted_compile_limit_maximums())) {
+    && match restricted_compile_setup_plan(host: operator_host_srv3, bundle: w_bundle, units: w_units(limits: restricted_compile_limit_maximums())) {
       RestrictedCompileSetupUnplannable { reason: _ } => true
       RestrictedCompileSetupPlanned { steps: _ } => false
     }
@@ -611,6 +611,35 @@ test fn butchs_rows_reach_the_derivation() -> Bool {
     && (match restricted_compile_cpu_budget_for(host: operator_host_srv14) { Present { value: t } => hardware_thread_count_value(t: t) == 72  Absent => false })
     && restricted_compile_slots_for_host(host: operator_host_srv14) == w_concurrency(pool: w_pool_192gib, threads: 72).slots
     && build_pool_ruled_seat_count_for_host(host: operator_host_srv14) == Present { value: restricted_compile_slots_for_host(host: operator_host_srv14) }
+}
+
+// srv4: ONE BUILD AT ONCE, IN THE POOL ITS RULING KEPT. srv4's ruled pool keeps its bytes on the route
+// (gunbc.design_ruling remote_build_srv3_srv4_pool_sizes_kept_for_restricted_compile_operator_approved_2026_12_04):
+// one fleet seat priced at the engine bound plus the census headroom, 30,903,699,861 bytes. Its serving residency
+// is butch's measured read, borrowed until srv4's own (gunbc.live_deploy.serving_child_observations
+// serving_child_host_overrides). Memory fits 1 (30,474,203,131 bytes of room over the same 16,157,945,851-byte
+// footprint), CPU fits 13 (128 threads less 8 held back, over 9 a request), so the count is 1 -- the one the
+// ruling expected. RED, both directions the pool could drift: priced at the 6 GiB engine bound instead of the
+// borrowed read the same pool would admit 2, a build the slice cannot hold; and a pool that re-priced itself on
+// the raised residency would also admit 2, re-sizing the pool the ruling kept.
+data w_pool_srv4_ruled: ByteSize = byte_size(count: 30903699861)
+
+test fn srv4s_rows_reach_one_build_at_once_in_its_kept_pool() -> Bool {
+  let c = w_concurrency(pool: w_pool_srv4_ruled, threads: 120)
+  let at_engine_bound = restricted_compile_concurrency_of(limits: w_approved(), pool: w_pool_srv4_ruled, serving_residency: byte_size(count: 6442450944), cpu_budget: hardware_thread_count(count: 120))
+  let repriced = w_concurrency(pool: byte_size(count: 33767311765), threads: 120)
+  byte_size_count(b: host_build_pool_reservation(host: operator_host_srv4)) == byte_size_count(b: w_pool_srv4_ruled)
+    && byte_size_count(b: serving_child_residency(host: operator_host_srv4)) == byte_size_count(b: w_serving_measured)
+    && (match restricted_compile_cpu_budget_for(host: operator_host_srv4) { Present { value: t } => hardware_thread_count_value(t: t) == 120  Absent => false })
+    && c.memory_fit == 1 && c.cpu_fit == 13 && c.slots == 1
+    && restricted_compile_slots_for_host(host: operator_host_srv4) == 1
+    && build_pool_ruled_seat_count_for_host(host: operator_host_srv4) == Present { value: 1 }
+    && at_engine_bound.slots == 2
+    && repriced.slots == 2
+    // the serving slice holds the one build's serving side and the headroom, root's build slice the unit:
+    // together within the kept pool, never the pool twice.
+    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv4)) == byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: w_serving_measured, slots: 1))
+    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv4)) + byte_size_count(b: restricted_compile_slice_bounds(limits: w_approved(), slots: 1).memory) <= byte_size_count(b: w_pool_srv4_ruled)
 }
 
 // THE LEDGER ADMITS EXACTLY THE COUNT, AND THE NEXT IS FULL. Each request reserves the host's seat --

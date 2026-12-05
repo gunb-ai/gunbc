@@ -40,6 +40,7 @@ import gunbc.compute.host_capacity {
 import gunbc.roadmap.roadmap_dashboard_instance { host_capacity_ledger_home, compute_build_memory_ceiling_default }
 import gunbc.live_deploy.serving_child_observations {
   serving_child_residency,
+  serving_child_engine_bound,
   user_work_request_footprint_of,
   user_work_serving_census_headroom,
   user_work_slice_fits,
@@ -407,12 +408,14 @@ test fn ken_is_retired_from_remote_build_and_holds_no_pool() -> Bool {
 // property of every seat-driven row, so it is pinned on the one-seat row that remains (srv4's, gunbc.design_ruling
 // remote_build_capacity_ruling_srv4_seat_card_default_approved_2026_11_27): the pool is one footprint plus the
 // census headroom, a second footprint does not fit, a zero-seat conversion reserves nothing rather than inventing
-// a seat, and a ruled pool outranks the carve.
+// a seat, and a ruled pool outranks the carve. srv4 is on the restricted compile row, so its seat-driven pool is
+// priced at the engine bound its ruling was priced at, not at its raised residency (gunbc.runner.runner_slot_desired
+// ruled_seats_driven_pool; the restricted count over that pool is pinned in test.claim.compute.restricted_compile_witness).
 test fn a_one_seat_ruled_pool_fits_one_footprint_and_not_two() -> Bool {
   let pool = ruled_seats_driven_pool(host: operator_host_srv4, seats: 1)
   let fp = user_work_request_footprint_of(
     unit_memory_max: compute_build_memory_ceiling_default,
-    child_residency: serving_child_residency(host: operator_host_srv4),
+    child_residency: serving_child_engine_bound.bytes,
   )
   match host_ruled_build_pool_seat_count(host: operator_host_srv4) {
     Present { value: n } => n == 1

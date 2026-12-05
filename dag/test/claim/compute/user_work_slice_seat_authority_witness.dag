@@ -48,10 +48,13 @@ fn ceiling_is_the_reservation(host: HostIdentity) -> Bool {
     && byte_size_count(b: user_work_slice_memory_max_for_host(host: host)) > 0
 }
 
+// srv4 is not asserted here: it is on the restricted compile row, where the serving slice holds only the count's
+// serving sides and root's build slice holds the units (gunbc.compute.host_capacity user_work_slice_memory_max_for_host,
+// restricted arm), so its ceiling is deliberately NOT its whole reservation; that split is pinned for srv4 in
+// test.claim.compute.restricted_compile_witness srv4s_rows_reach_one_build_at_once_in_its_kept_pool.
 test fn a_carved_host_ceiling_is_exactly_its_build_pool_reservation() -> Bool {
   build_pool_carve_is_due(rostered: true, carries_own_ledger: false)
     && ceiling_is_the_reservation(host: operator_host_srv3)
-    && ceiling_is_the_reservation(host: operator_host_srv4)
 }
 
 // THE ANTI-DOUBLE-COUNT (sleek-koi's invariant, count side) UNDER FOOTPRINT PRICING. The reservation
@@ -93,9 +96,11 @@ test fn srv1s_pinned_seat_count_closes_the_standing_pool() -> Bool {
          == byte_size_count(b: standing) - byte_size_count(b: user_work_serving_census_headroom)
 }
 
+// srv4 is not asserted here for the same reason: its seat is the restricted request's footprint at its own
+// residency, not the fleet footprint, while its kept pool stays priced at the engine bound
+// (gunbc.runner.runner_slot_desired ruled_seats_driven_pool), so the fleet closure does not describe it.
 test fn the_seat_times_the_pool_count_reproduces_the_reservation() -> Bool {
   seat_count_closes_on_reservation(host: operator_host_srv3)
-    && seat_count_closes_on_reservation(host: operator_host_srv4)
 }
 
 // SRV1 IS NEVER SIZED AT THE CARVE, AND THE CARVE IS NEVER SIZED AT SRV1. srv1 carries its own ledger,
