@@ -16,7 +16,7 @@ import v2.std.qualified_name { QualifiedName, qualified_name_to_dotted_string, d
 import v2.compiler.resolve {
   ResolvedTree, OccurrenceResolution, OccurrenceResolutionRecord, OccurrenceResolutionEntry, occurrence_resolution_duplicates, ResolvedReferenceIdentity,
   ResolvedToKernelSymbol, ResolvedToDeclaration,
-  BoundByLexicalBinder, BoundToParameter, BoundToTypeParameter, BoundToDeclaration, BoundAdmittedKernelName, BoundByGrammarTokenClass, BoundByExpectedType, BoundByGeneratedReference
+  BoundByLexicalBinder, BoundToParameter, BoundToTypeParameter, BoundToDeclaration, BoundAdmittedKernelName, BoundByGrammarTokenClass, BoundByLanguageModelMint, BoundByExpectedType, BoundByGeneratedReference
 }
 
 // THE PER-MODULE BINDING CENSUS: one row for every reference occurrence resolve recorded, read off the
@@ -44,6 +44,9 @@ type BindingSourceClass
   // THE GRAMMAR'S OWN AUTHORITY: the atom's identity is a token class of the language model's lex
   // rules (a keyword class atom, source-lexed or compiler-minted); it is grammar, not a name.
   | SourceGrammarTokenClass
+  // THE MODEL'S OWN MINT DECLARATION: the atom is a node the language model's producers mint with a
+  // compiler-selected identity (measure atoms, pick-literal atoms); it names nothing.
+  | SourceLanguageModelMint
   | SourceExpectedType
   | SourceGeneratedReference
 
@@ -106,6 +109,7 @@ fn binding_source_label(source: BindingSourceClass) -> String {
     SourceDeclared => "declared"
     SourceAdmittedKernelName => "kernel_name"
     SourceGrammarTokenClass => "grammar_token_class"
+    SourceLanguageModelMint => "lm_minted_atom"
     SourceExpectedType => "expected_type"
     SourceGeneratedReference => "generated"
   }
@@ -130,6 +134,7 @@ fn occurrence_resolution_source(binding: OccurrenceResolution) -> BindingSourceC
     BoundToDeclaration { identity: _ } => SourceDeclared
     BoundAdmittedKernelName { identity: _ } => SourceAdmittedKernelName
     BoundByGrammarTokenClass { token_class: _ } => SourceGrammarTokenClass
+    BoundByLanguageModelMint { identity: _ } => SourceLanguageModelMint
     BoundByExpectedType { identity: _ } => SourceExpectedType
     BoundByGeneratedReference { identity: _ } => SourceGeneratedReference
   }
@@ -144,6 +149,8 @@ fn occurrence_resolution_target(binding: OccurrenceResolution) -> String {
     BoundAdmittedKernelName { identity: i } => resolved_identity_target(identity: i)
     // The target of a grammar token class is its class identity's lexeme: grammar, read from the rules.
     BoundByGrammarTokenClass { token_class: c } => symbol_lexeme(sym: c)
+    // The target of a minted atom is its minted identity's lexeme: the identity consumers read.
+    BoundByLanguageModelMint { identity: i } => symbol_lexeme(sym: i)
     BoundByExpectedType { identity: i } => resolved_identity_target(identity: i)
     BoundByGeneratedReference { identity: i } => resolved_identity_target(identity: i)
   }
@@ -336,6 +343,8 @@ fn occurrence_resolution_is_module_level(binding: OccurrenceResolution) -> Bool 
     // A grammar token class is a module-level answer: the same population the deleted canonical-symbol
     // arm carried, now labelled by the lex rules it is a class of.
     BoundByGrammarTokenClass { token_class: _ } => true
+    // A model-minted atom is likewise a module-level answer: the minted half of that same deleted arm.
+    BoundByLanguageModelMint { identity: _ } => true
     // An elided head is bound by the expected type's head after alias unfolding, so a wave that retargets
     // an alias moves it while the annotation's own row stays put: it is a row of its own.
     BoundByExpectedType { identity: _ } => true

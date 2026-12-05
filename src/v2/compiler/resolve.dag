@@ -11,7 +11,7 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.occurrence_identity { CallableOccurrence, ConstructorOccurrence, FieldOccurrence, LexicalValueOccurrence, MethodOccurrence, NamespaceSegmentOccurrence, OccurrenceCategory, TypeOccurrence, NodeOccurrenceIdentity, OccurrenceId, OccurrenceMinted, OccurrenceProjected, OccurrenceSynthetic, OccurrencePending }
 import std.occurrence_binding_resolve { OccurrenceCategoryBindingAdmissible, OccurrenceCategoryBindingInadmissible, occurrence_category_binding_verdict }
 import v2.std.compilers.lexing { ModeledLexRules, VoidLexRules, lex_rule_set_token_class_map }
-import v2.extdeps.languages.dag { dag_kernel_string_type_spelling, dag_string_literal_value_optional, dag_kernel_type_binding_optional, dag_kernel_type_declaration_binding_optional, dag_kernel_type_foreign_declaration, dag_node_is_float_literal_atom, dag_node_is_int_literal_atom, dag_symbol_literal_name_optional, dag_string_literal_value_symbol_optional, dag_node_is_module_root_conj, dag_resolve_preserve_module_metadata_subtree, dag_surface_module_header_metadata_edge, dag_surface_operator_canonicalization_lookup, namespace_graft_spine_body_optional, qualified_name_from_module_node }
+import v2.extdeps.languages.dag { dag_language_model_minted_atom_map, dag_kernel_string_type_spelling, dag_string_literal_value_optional, dag_kernel_type_binding_optional, dag_kernel_type_declaration_binding_optional, dag_kernel_type_foreign_declaration, dag_node_is_float_literal_atom, dag_node_is_int_literal_atom, dag_symbol_literal_name_optional, dag_string_literal_value_symbol_optional, dag_node_is_module_root_conj, dag_resolve_preserve_module_metadata_subtree, dag_surface_module_header_metadata_edge, dag_surface_operator_canonicalization_lookup, namespace_graft_spine_body_optional, qualified_name_from_module_node }
 import std.kernel_spelling { ForeignDeclarationBinds, ForeignDeclarationRefuses }
 import v2.compiler.parse { parse_tree_projection_edge }
 import v2.std.anonymous_binder { is_anonymous_param_label }
@@ -464,6 +464,11 @@ fn occurrence_resolution_equal(a: OccurrenceResolution, b: OccurrenceResolution)
         BoundByGrammarTokenClass { token_class: tb } => ta == tb
         _ => false
       }
+    BoundByLanguageModelMint { identity: ia } =>
+      match b {
+        BoundByLanguageModelMint { identity: ib } => ia == ib
+        _ => false
+      }
     BoundByExpectedType { identity: ia } =>
       match b {
         BoundByExpectedType { identity: ib } => ia == ib
@@ -641,6 +646,11 @@ type OccurrenceResolution
   // second list, and it binds no names: an identity that is not a token class still refuses as the
   // typed unbound-symbol refusal.
   | BoundByGrammarTokenClass { token_class: Symbol }
+  // MINTED IDENTITY, NOT A NAME: a node the language model's producers mint with the identity the
+  // compiler selected (loop bound measure, fold iteration measure, pick-literal atoms). Consumers
+  // read it by that identity; resolution admits it as already resolved, reading the model's own
+  // mint declaration (v2.extdeps.languages.dag dag_language_model_minted_atom_map) by identity.
+  | BoundByLanguageModelMint { identity: Symbol }
   // AN ELIDED HEAD: a headless record literal `{ .. }` takes its declaration from the expected type's
   // head (resolve_elided_construct_walk), so the head occurrence is answered by that
   // expectation, not by a name the author wrote. Its own source is recorded so every reference carries
@@ -2366,6 +2376,16 @@ fn resolve_atom_unbound_after_declarer(ctx: ResolveContext, n: Node, identity: S
       ),
       diagnostics: pending
     }
+  } else if resolve_language_model_mint_holds(identity: identity) {
+    // The declarer refused and the identity is a model-minted atom: it names nothing to declare.
+    Accepted {
+      value: resolved_atom_recorded(
+        node: canonical_atom(identity: identity, occurrence_id: n.occurrence_id),
+        at: n,
+        binding: BoundByLanguageModelMint { identity: identity }
+      ),
+      diagnostics: pending
+    }
   } else {
     Rejected {
       diagnostics: rejected_with_pending(
@@ -2663,9 +2683,20 @@ fn resolve_grammar_token_class_holds(ctx: ResolveContext, identity: Symbol) -> B
   }
 }
 
+// THE MINT DECLARATION, READ BY IDENTITY: is this identity an atom the language model's producers
+// mint themselves (measure atoms, pick-literal atoms)? The declaration is the model's own row, it
+// binds no names and holds no kernel bindings (those live in std.kernel_spelling); this is not a
+// second canonical table. An identity that is neither a lex class nor a mint still refuses unbound.
+fn resolve_language_model_mint_holds(identity: Symbol) -> Bool {
+  match map_lookup(m: dag_language_model_minted_atom_map(m: empty_map()), key: identity) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
 // THE GRAMMAR DOOR, SHARED BY BOTH UNBOUND FALL-THROUGHS: an atom whose identity is a token class of
-// the lex rules is accepted as already resolved to that grammar identity; anything else keeps the
-// typed unbound-symbol refusal.
+// the lex rules, or a node the language model's producers mint with a compiler-selected identity, is
+// accepted as already resolved; anything else keeps the typed unbound-symbol refusal.
 fn resolve_atom_grammar_or_unbound(ctx: ResolveContext, n: Node, identity: Symbol, pending: Diagnostics) -> Outcome<ResolvedAtom> {
   if resolve_grammar_token_class_holds(ctx: ctx, identity: identity) {
     Accepted {
@@ -2673,6 +2704,15 @@ fn resolve_atom_grammar_or_unbound(ctx: ResolveContext, n: Node, identity: Symbo
         node: canonical_atom(identity: identity, occurrence_id: n.occurrence_id),
         at: n,
         binding: BoundByGrammarTokenClass { token_class: identity }
+      ),
+      diagnostics: pending
+    }
+  } else if resolve_language_model_mint_holds(identity: identity) {
+    Accepted {
+      value: resolved_atom_recorded(
+        node: canonical_atom(identity: identity, occurrence_id: n.occurrence_id),
+        at: n,
+        binding: BoundByLanguageModelMint { identity: identity }
       ),
       diagnostics: pending
     }
@@ -4263,6 +4303,8 @@ fn resolve_binder_site_read(site: NodeOccurrenceIdentity, bindings: List<Occurre
       BoundAdmittedKernelName { identity: _identity } => false
       // A grammar token class names no binder site either: a keyword is grammar, not a binder.
       BoundByGrammarTokenClass { token_class: _ } => false
+      // Nor does a minted identity: the producer minted the node, no binder introduced it.
+      BoundByLanguageModelMint { identity: _ } => false
       BoundByExpectedType { identity: _ } => false
       BoundByGeneratedReference { identity: _ } => false
     }

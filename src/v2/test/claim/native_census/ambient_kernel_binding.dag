@@ -68,6 +68,12 @@ fn label_of(row: OccurrenceResolutionCensusRow) -> FreeMonoid<Char> {
   }
 }
 
+// The mint declaration's census label: the loop bound measure the language model mints rides the
+// same by-identity door as the lex classes and must show here, never unbound, never under a table.
+fn label_is_lm_minted(label: FreeMonoid<Char>) -> Bool {
+  label == "lm_minted_atom"
+}
+
 // The grammar door's own census label: an atom accepted as a token class of the language model's
 // lex rules carries it, and it is the witness that the keyword constants bound as grammar and not as
 // names (nor through any table -- the ambient labels above must stay at zero).
@@ -87,6 +93,7 @@ type KernelFold {
   fixture_rows: Int
   ambient_rows: Int
   grammar_rows: Int
+  mint_rows: Int
   red_refused_unbound: Bool
 }
 
@@ -99,13 +106,14 @@ type KernelStep {
   fixture_rows: Int
   ambient_rows: Int
   grammar_rows: Int
+  mint_rows: Int
   red_refused_unbound: Bool
 }
 
 fn kernel_reading(modules: List<AcquiredModule>) -> KernelFold {
   let ingest = census_acquisition_ingest(modules: modules, blocks: [])
   match native_test_context_from_ingest(ingest: ingest) {
-    Rejected { diagnostics: _ } => KernelFold { fixture_inferred: false, fixture_rows: 0, ambient_rows: 0, grammar_rows: 0, red_refused_unbound: false }
+    Rejected { diagnostics: _ } => KernelFold { fixture_inferred: false, fixture_rows: 0, ambient_rows: 0, grammar_rows: 0, mint_rows: 0, red_refused_unbound: false }
     Accepted { value: context, diagnostics: _ } =>
       let refusal_index = native_lane_file_refusal_index(refusals: context.file_refusals)
       // only the two fixture modules are read; std modules ride in the closure index the carried
@@ -124,7 +132,7 @@ fn kernel_reading(modules: List<AcquiredModule>) -> KernelFold {
       )
       let fold = fold_list(
         xs: targets,
-        empty: KernelStep { context: context, fixture_inferred: false, fixture_rows: 0, ambient_rows: 0, grammar_rows: 0, red_refused_unbound: false },
+        empty: KernelStep { context: context, fixture_inferred: false, fixture_rows: 0, ambient_rows: 0, grammar_rows: 0, mint_rows: 0, red_refused_unbound: false },
         cons: fn(acc, entry) {
           let step = native_census_module_inference(context: acc.context, refusal_index: refusal_index, entry: entry)
           if entry.module == red_module {
@@ -136,6 +144,7 @@ fn kernel_reading(modules: List<AcquiredModule>) -> KernelFold {
                   fixture_rows: acc.fixture_rows,
                   ambient_rows: acc.ambient_rows,
                   grammar_rows: acc.grammar_rows,
+                  mint_rows: acc.mint_rows,
                   red_refused_unbound: f.head.reason == ^resolve_reason_unbound_symbol
                 }
               _ => KernelStep {
@@ -144,6 +153,7 @@ fn kernel_reading(modules: List<AcquiredModule>) -> KernelFold {
                 fixture_rows: acc.fixture_rows,
                 ambient_rows: acc.ambient_rows,
                 grammar_rows: acc.grammar_rows,
+                mint_rows: acc.mint_rows,
                 red_refused_unbound: false
               }
             }
@@ -160,6 +170,7 @@ fn kernel_reading(modules: List<AcquiredModule>) -> KernelFold {
                   fixture_rows: acc.fixture_rows,
                   ambient_rows: acc.ambient_rows,
                   grammar_rows: acc.grammar_rows,
+                  mint_rows: acc.mint_rows,
                   red_refused_unbound: acc.red_refused_unbound
                 }
               NativeInferCensusFileRefused =>
@@ -169,6 +180,7 @@ fn kernel_reading(modules: List<AcquiredModule>) -> KernelFold {
                   fixture_rows: acc.fixture_rows,
                   ambient_rows: acc.ambient_rows,
                   grammar_rows: acc.grammar_rows,
+                  mint_rows: acc.mint_rows,
                   red_refused_unbound: acc.red_refused_unbound
                 }
             }
@@ -180,6 +192,7 @@ fn kernel_reading(modules: List<AcquiredModule>) -> KernelFold {
         fixture_rows: fold.fixture_rows,
         ambient_rows: fold.ambient_rows,
         grammar_rows: fold.grammar_rows,
+        mint_rows: fold.mint_rows,
         red_refused_unbound: fold.red_refused_unbound
       }
   }
@@ -201,6 +214,11 @@ fn count_rows(acc: KernelStep, tree: v2.compiler.resolve.ResolvedTree) -> Kernel
       empty: 0,
       cons: fn(n, row) { if label_is_grammar_token_class(label: label_of(row: row)) { n + 1 } else { n } }
     ),
+    mint_rows: acc.mint_rows + fold_list(
+      xs: contribution.rows,
+      empty: 0,
+      cons: fn(n, row) { if label_is_lm_minted(label: label_of(row: row)) { n + 1 } else { n } }
+    ),
     red_refused_unbound: acc.red_refused_unbound
   }
 }
@@ -213,7 +231,7 @@ test fn kernel_fixture_binds_no_site_through_a_table() -> Bool {
   ) {
     AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
       let reading = kernel_reading(modules: modules)
-      reading.fixture_inferred && reading.fixture_rows >= 4 && reading.ambient_rows == 0 && reading.grammar_rows >= 1 && reading.red_refused_unbound
+      reading.fixture_inferred && reading.fixture_rows >= 4 && reading.ambient_rows == 0 && reading.grammar_rows >= 1 && reading.mint_rows >= 1 && reading.red_refused_unbound
     AcquisitionRefused { refusal: _, reads: _ } => false
   }
 }
