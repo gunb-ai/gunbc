@@ -8,6 +8,8 @@ import v2.std.language_model { LanguageModel }
 
 import v2.std.host_transport { target_emit_host_runtime_row_unconfigured, TargetEmitHostRuntimeRow }
 
+import std.kernel_spelling { KernelSpelling, KernelSpellingForeignDeclaration, ForeignDeclarationRefuses, ForeignDeclarationBinds, kernel_spelling_int, kernel_spelling_bool, kernel_spelling_symbol, kernel_spelling_string }
+import std.decl_ref { DeclarationRef }
 import std.optional {
   Absent,
   Optional,
@@ -5130,62 +5132,40 @@ fn dag_add_param_binding_ids() -> List<Symbol> {
 // declaration of its spelling.
 type KernelValueType {
   value_type: Node
-  spelling: Optional<String>
-  declarations: List<QualifiedName>
+  kernel: Optional<KernelSpelling>
   converges_on: Optional<QualifiedName>
-  foreign_declaration: KernelSpellingForeignDeclaration
 }
 
 data dag_kernel_value_type_roster: List<KernelValueType> = [
   KernelValueType {
     value_type: integer_int_type_node(),
-    spelling: optional_present(value: "Int"),
-    declarations: [
-      qualified_name_from_dotted_string(dotted: "v2.std.integer.Int"),
-      qualified_name_from_dotted_string(dotted: "std.integer.Int")
-    ],
+    kernel: optional_present(value: kernel_spelling_int),
     converges_on: optional_absent()
-    foreign_declaration: ForeignDeclarationRefuses
   },
   KernelValueType {
     value_type: bool_node(),
-    spelling: optional_present(value: "Bool"),
-    declarations: [qualified_name_from_dotted_string(dotted: "std.types.Bool")],
+    kernel: optional_present(value: kernel_spelling_bool),
     converges_on: optional_absent()
-    foreign_declaration: ForeignDeclarationRefuses
   },
   KernelValueType {
     value_type: symbol_type_node(),
-    spelling: optional_present(value: "Symbol"),
-    declarations: [qualified_name_from_dotted_string(dotted: "v2.std.node.Symbol")],
+    kernel: optional_present(value: kernel_spelling_symbol),
     converges_on: optional_absent()
-    foreign_declaration: ForeignDeclarationRefuses
   },
   KernelValueType {
     value_type: host_text_type_node(),
-    spelling: optional_present(value: "String"),
-    // std.host_text HostText is the carrier's declaration (operator ruling H2, 2026-10-17); the
-    // v2.std.node String row is its migration-time projection, kept until the String-to-HostText
-    // wave respells every authored String and deletes it. Both name ONE kernel value type, so a
-    // literal and a HostText formal agree without an alias between them. The projection stays
-    // first: what the bare spelling binds to is that wave's change, not this one.
-    declarations: [qualified_name_from_dotted_string(dotted: "v2.std.node.String"), qualified_name_from_dotted_string(dotted: "std.host_text.HostText")],
-    converges_on: optional_absent(),
-    foreign_declaration: ForeignDeclarationBinds
+    kernel: optional_present(value: kernel_spelling_string),
+    converges_on: optional_absent()
   },
   KernelValueType {
     value_type: symbol_kernel_type_node(),
-    spelling: optional_absent(),
-    declarations: [],
+    kernel: optional_absent(),
     converges_on: optional_present(value: qualified_name_from_dotted_string(dotted: "v2.std.node.Symbol"))
-    foreign_declaration: ForeignDeclarationRefuses
   },
   KernelValueType {
     value_type: char_kernel_type_node(),
-    spelling: optional_absent(),
-    declarations: [],
+    kernel: optional_absent(),
     converges_on: optional_present(value: qualified_name_from_dotted_string(dotted: "std.types.Char"))
-    foreign_declaration: ForeignDeclarationRefuses
   }
 ]
 
@@ -5299,8 +5279,19 @@ fn dag_kernel_value_type_bindings() -> List<Symbol> {
 }
 
 fn dag_kernel_value_type_spelled(row: KernelValueType, sym: Symbol) -> Bool {
-  match row.spelling {
-    Present { value: spelling } => symbol_lexeme(sym: sym) == spelling
+  match row.kernel {
+    Present { value: kernel } => symbol_lexeme(sym: sym) == kernel.spelling
+    Absent => false
+  }
+}
+
+fn dag_kernel_declaration_path(declared: DeclarationRef) -> QualifiedName {
+  qualified_name_from_dotted_string(dotted: concat(declared.module_path as String, ".", declared.decl_name as String))
+}
+
+fn dag_kernel_value_type_declares(row: KernelValueType, path: QualifiedName) -> Bool {
+  match row.kernel {
+    Present { value: kernel } => kernel.declarations |> any(fn(declared) { dag_kernel_declaration_path(declared: declared) == path })
     Absent => false
   }
 }
@@ -5354,13 +5345,13 @@ fn dag_kernel_type_binding_optional(sym: Symbol) -> Optional<Symbol> {
 // author reached binds THAT declaration, and the kernel host text applies only where none is visible
 // (neat-boar-16's ruling, decision A). Representation is decided by declaration identity, never by
 // the spelling.
-type KernelSpellingForeignDeclaration
-  = ForeignDeclarationRefuses
-  | ForeignDeclarationBinds
-
 fn dag_kernel_type_foreign_declaration(canonical: Symbol) -> KernelSpellingForeignDeclaration {
   match dag_kernel_value_type_first(select: fn(_row, binding) { canonical == binding }) {
-    Present { value: row } => row.foreign_declaration
+    Present { value: row } =>
+      match row.kernel {
+        Present { value: kernel } => kernel.foreign_declaration
+        Absent => ForeignDeclarationRefuses
+      }
     Absent => ForeignDeclarationRefuses
   }
 }
@@ -5381,7 +5372,7 @@ fn dag_kernel_string_type_spelling(sym: Symbol) -> Bool {
 fn dag_kernel_type_declaration_binding_optional(path: QualifiedName) -> Optional<Symbol> {
   dag_kernel_value_type_row_binding(
     found: dag_kernel_value_type_first(select: fn(row, _binding) {
-      row.declarations |> any(fn(declared) { declared == path })
+      dag_kernel_value_type_declares(row: row, path: path)
     })
   )
 }

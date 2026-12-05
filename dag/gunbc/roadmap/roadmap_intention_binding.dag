@@ -54,8 +54,18 @@ data findings_reach_a_replan_intention: String = "gunbc.plans.findings_reach_a_r
 data remote_build_bandwidth_intention: String = "gunbc.plans.remote_build_bandwidth"
 data demand_graph_minimization_intention: String = "gunbc.plans.demand_graph_minimization"
 data native_build_pays_once_per_fact_intention: String = "gunbc.plans.native_build_pays_once_per_fact"
+data interpreter_back_doors_intention: String = "gunbc.plans.interpreter_back_doors"
 
 data roadmap_intention_bindings: List<IntentionBinding> = [
+  // #gunbc.plans.interpreter_back_doors::interpreter_back_doors_plan. Layers are prerequisite depth (plan section 2).
+  serves(node: "interpreter-file-lookups-read-through-the-parser", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 0),
+  serves(node: "nullary-inhabitants-is-compiler-generated", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 1),
+  serves(node: "running-program-closure-is-compiler-generated", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 1),
+  serves(node: "emit-check-fixtures-are-compiled-by-the-test-runner", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 1),
+  serves(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 2),
+  serves(node: "primitives-are-one-emitter-literal", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 3),
+  serves(node: "remaining-primitives-are-emitter-literals", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 4),
+  serves(node: "a-function-has-a-body-or-a-native-literal", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 5),
   // #gunbc.plans.native_build_pays_once_per_fact::native_build_pays_once_per_fact_plan. Both items are independent.
   serves(node: "seed-generic-call-infers-each-argument-once", module_path: native_build_pays_once_per_fact_intention, plan: "native_build_pays_once_per_fact_plan", layer: 0),
   serves(node: "discriminating-red-builds-the-fault-first", module_path: native_build_pays_once_per_fact_intention, plan: "native_build_pays_once_per_fact_plan", layer: 0),
@@ -88,7 +98,6 @@ data roadmap_intention_bindings: List<IntentionBinding> = [
   serves(node: "remote-build-census-reports-every-unknown", module_path: remote_build_bandwidth_intention, plan: "remote_build_bandwidth_plan", layer: 0),
   serves(node: "remote-build-request-host-wall-bounds", module_path: remote_build_bandwidth_intention, plan: "remote_build_bandwidth_plan", layer: 0),
   serves(node: "serving-capacity-ledger-owner-per-host", module_path: remote_build_bandwidth_intention, plan: "remote_build_bandwidth_plan", layer: 0),
-  serves(node: "remote-build-shadow-gate-remote-steps-run", module_path: remote_build_bandwidth_intention, plan: "remote_build_bandwidth_plan", layer: 0),
   serves(node: "remote-build-serving-precondition-survey-route", module_path: remote_build_bandwidth_intention, plan: "remote_build_bandwidth_plan", layer: 0),
   serves(node: "fleet-converge-dispatch-admission-step-slim-entry", module_path: remote_build_bandwidth_intention, plan: "remote_build_bandwidth_plan", layer: 0),
   serves(node: "serving-observe-assesses-installed-revision", module_path: remote_build_bandwidth_intention, plan: "remote_build_bandwidth_plan", layer: 0),
@@ -371,6 +380,7 @@ type IntentionTerminals {
 }
 
 data intention_terminals: List<IntentionTerminals> = [
+  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.interpreter_back_doors", decl_name: "interpreter_back_doors_plan"), terminals: [nid(s: "a-function-has-a-body-or-a-native-literal")] },
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.native_build_pays_once_per_fact", decl_name: "native_build_pays_once_per_fact_plan"), terminals: [nid(s: "seed-generic-call-infers-each-argument-once"), nid(s: "discriminating-red-builds-the-fault-first")] },
   // demand_graph_minimization's terminals are every bound item no other bound item waits on; the four it has
   // (the ancestor-chain, variant-alias and declaration-scope items, and the claim-route move) reach
