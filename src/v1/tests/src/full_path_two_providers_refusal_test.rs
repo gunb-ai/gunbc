@@ -95,3 +95,30 @@ fn one_provider_per_full_path_is_accepted() {
         "accepted twin must not be refused by the census; got {msgs:?}"
     );
 }
+
+/// The intra-module case, now owned by the SAME census authority after the root cutover:
+/// the former per-module `check_duplicate_declarations` (03_resolve) handled two items of one
+/// name in ONE module; it is deleted so the census is the single authority for one fact. This
+/// case pins that the census still refuses it (one module, two `type Thing`, distinct spans ->
+/// two providers of `dup.c.Thing`), naming both. Without the census subsuming it, the deletion
+/// would silently reopen the intra-module duplicate hole.
+#[test]
+fn intra_module_two_declarations_of_one_name_are_refused_by_the_census() {
+    let msgs = error_diag_messages(vec![src(
+        "dup_c.dag",
+        "module dup.c\ntype Thing { x: Int }\ntype Thing { y: Int }\n",
+    )]);
+    eprintln!("[intra_module] error messages:\n{}", msgs.join("\n"));
+
+    let named: Vec<&String> = msgs
+        .iter()
+        .filter(|m| {
+            m.contains("duplicate declaration") && m.contains("Thing") && m.contains("dup.c")
+        })
+        .collect();
+
+    assert!(
+        !named.is_empty(),
+        "the census must refuse the intra-module duplicate after the cutover; got {msgs:?}"
+    );
+}
