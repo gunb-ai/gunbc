@@ -91,16 +91,16 @@ fn w_unit_text(units: List<RestrictedCompileUnitText>, name: NonEmptyStr) -> Str
 // ── THE ROUTE'S ROWS NAME ITS INTENDED HOSTS ────────────────────────────────────────────────────────
 //
 // The intended hosts are butch, srv4 and srv3, in cutover order; the row (the cutover) names only intended
-// hosts, and today only butch; the bundle and limits rows make the route approved. RED: srv3 and srv4 are
-// intended but not yet on the row, and srv1 is neither.
+// hosts, and today butch and srv4; the bundle and limits rows make the route approved. RED: srv3 is intended
+// but not yet on the row, and srv1 is neither.
 test fn the_restricted_route_names_its_intended_hosts_and_is_approved() -> Bool {
   (remote_build_restricted_compile_intended_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String]
     && !(remote_build_restricted_compile_hosts() |> any(h => !remote_build_host_is_restricted_compile_intended(host: h)))
-    && (remote_build_restricted_compile_hosts() |> map(h => h as String)) == [operator_host_srv14 as String]
+    && (remote_build_restricted_compile_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String]
     && remote_build_host_is_restricted_compile_intended(host: operator_host_srv3)
     && !remote_build_host_is_restricted_compile(host: operator_host_srv3)
     && remote_build_host_is_restricted_compile_intended(host: operator_host_srv4)
-    && !remote_build_host_is_restricted_compile(host: operator_host_srv4)
+    && remote_build_host_is_restricted_compile(host: operator_host_srv4)
     && !remote_build_host_is_restricted_compile_intended(host: operator_host_srv1)
     && !remote_build_host_is_restricted_compile(host: operator_host_srv1)
     && match restricted_compile_standing() { RestrictedCompileApproved { bundle: _, limits: _ } => true  RestrictedCompileUnapproved { reason: _ } => false }
@@ -136,7 +136,7 @@ test fn setup_admits_an_intended_host_before_its_row() -> Bool {
     && restricted_compile_host_admitted(host: "srv4")
     && restricted_compile_host_admitted(host: "srv3")
     && !restricted_compile_host_admitted(host: "srv1")
-    && match restricted_compile_setup_plan(host: operator_host_srv4, bundle: w_bundle, units: w_units(limits: restricted_compile_limit_maximums())) {
+    && match restricted_compile_setup_plan(host: operator_host_srv3, bundle: w_bundle, units: w_units(limits: restricted_compile_limit_maximums())) {
       RestrictedCompileSetupUnplannable { reason: _ } => true
       RestrictedCompileSetupPlanned { steps: _ } => false
     }
