@@ -283,8 +283,9 @@ fn evaluate_application(
         }
     };
     let roots: Vec<String> = source_roots.iter().map(|r| anchored(r)).collect();
-    let (graph, indices) = resolve_entry_graph_shared(&roots, &anchored(CHECKER_SUBJECT_AUTHORITY))
-        .map_err(|e| format!("checker subject authority resolve: {e}"))?;
+    let (graph, indices) =
+        resolve_required_lane_graph(&roots, &anchored(CHECKER_SUBJECT_AUTHORITY))
+            .map_err(|e| format!("checker subject authority resolve: {e}"))?;
     let ctx = make_eval_context(&graph, indices, v1_interpreter::ExecutionMode::Hermetic);
     let list = |items: &[String]| {
         v1_interpreter::list_value(

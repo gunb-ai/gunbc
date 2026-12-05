@@ -126,9 +126,9 @@ pub fn required_lane_judged_module_identities_for_ci() -> Vec<String> {
 }
 
 pub use entry_resolve::{
-    load_sources_for_entry, process_shared_index_or_refuse, resolve_entry_graph,
-    resolve_entry_with_index, resolve_entry_with_index_typed, resolve_seeded_compile_closure,
-    resolve_stage_totals, whole_tree_resolved_ctx, EntryResolveRefusal,
+    process_shared_index_or_refuse, resolve_entry_graph, resolve_entry_with_index,
+    resolve_entry_with_index_typed, resolve_seeded_compile_closure, resolve_stage_totals,
+    whole_tree_resolved_ctx, EntryResolveRefusal,
 };
 mod p1_cohort;
 pub(crate) use census_heads::*;
@@ -3659,28 +3659,7 @@ fn refuse_module_index(refusals: &[ModuleIndexRefusal]) {
     std::process::exit(1);
 }
 
-/// Scratch index for one fixture-closure extension. Same `source_files` as the process-shared
-/// slot; own caches, dropped with the loader. Reads fall through to the shared slot; writes stay
-/// on the scratch (MegaRAC rows never land on the fold's index and do not outlive the compile).
-/// parse_cache is not underlaid: those rows are intern-paired with the slot that parsed them.
-/// RFM `fixture_compile_retained_on_the_process_shared_index`.
-fn scratch_index_for_fixture_closure_extension() -> Result<MultiEntryIndex, String> {
-    let layers = witness_layer_roots();
-    let shared = entry_resolve::try_process_shared_index(&layers)?;
-    // STEP 0 (census cost): per-call clone of the corpus-length source-file vec.
-    CENSUS_COST_SHARED_VEC_CLONES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    CENSUS_COST_SHARED_VEC_LEN.fetch_add(
-        shared.source_files.len() as u64,
-        std::sync::atomic::Ordering::Relaxed,
-    );
-    let scratch = entry_resolve::new_multi_entry_index_scratch_over(
-        shared.source_files.clone(),
-        &shared.source_roots,
-    );
-    *scratch.scratch_underlay.borrow_mut() = Some(shared);
-    Ok(scratch)
-}
-
+#[cfg(test)]
 fn fixture_module_provider_path(
     ws: &Path,
     module_path: &str,
@@ -3694,6 +3673,7 @@ fn fixture_module_provider_path(
     ws.join(&rel_path).is_file().then_some(rel_path)
 }
 
+#[cfg(test)]
 fn fixture_demanded_module_paths(
     content: &str,
     ws: &Path,
@@ -3721,6 +3701,7 @@ const FIXTURE_DEMAND_SOURCE_PATH: &str = "fixture_demand.dag";
 /// Authored seeds of an in-memory fixture: the corpus modules its `import` lines and qualified
 /// references demand, read through `module_index`. The both-closure fixpoint is applied by the
 /// caller on a chosen index, so GREEN (scratch) and RED (process-shared) differ only by that index.
+#[cfg(test)]
 fn fixture_imported_corpus_sources(
     entry_content: &str,
     module_index: &HashMap<String, String>,
@@ -3764,6 +3745,7 @@ fn fixture_imported_corpus_sources(
     Ok(seen.into_iter().map(|(_, v)| v).collect())
 }
 
+#[cfg(test)]
 fn close_fixture_imported_corpus(
     imported: Vec<Rc<v1_compiler_compile::SourceFile>>,
     index: &MultiEntryIndex,
@@ -3802,47 +3784,6 @@ pub(crate) fn extend_fixture_imports_on_process_shared_index(
     let layers = witness_layer_roots();
     let index = entry_resolve::try_index_for_run_or_owned_pool(&layers)?;
     close_fixture_imported_corpus(imported, &index)
-}
-
-/// The closure an in-memory (not-on-disk) fixture entry compiles against: the corpus modules its
-/// authored `import` lines name, read from the workspace through `module_index`, CLOSED BY THE
-/// ONE CLOSURE AUTHORITY (`extend_sources_to_both_closure_fixpoint`), then the entry itself.
-///
-/// WHY NOT THE IMPORT EDGES ALONE (gunbc.design_argument::single_authority, gunbc.design_argument::earliest_unjustified_boundary). This walker used to stop at `import` lines,
-/// a fourth closure rule beside the one the gate, the witness loader and regen share. An `import`
-/// line, a qualified reference and a bare reference are the same dependency edge, so the
-/// import-only walk was not a narrower closure but a blind one: `std.syllogism` reaches
-/// `std.graph` by the bare name `GraphEdge` and `v2.std.artifact` reaches `v2.std.refinement` by
-/// qualified reference, so a fixture whose imports reached either compiled it WITHOUT its
-/// provider and reported `unresolved type` / `undefined variable 'v2'` against a module that
-/// resolves in every closure the corpus authority builds. #13195's union render made that
-/// fork refuse the floor (46 such diagnostics on #13420's run, none in its own modules).
-///
-/// The extension is seeded from the corpus modules only. The entry is the fixture's subject,
-/// authored with an explicit import manifest a witness may be probing (an unlisted use, a
-/// refused import), so its own spelling stays exactly what it declares; every module it reaches
-/// is closed as the corpus closes it. An extension failure is returned, never widened past.
-/// The fixpoint mutates a scratch index (dropped with the loader), never the process-shared
-/// slot the claim fold reads.
-pub(crate) fn resolve_virtual_source_with_imports(
-    entry_path: &str,
-    entry_content: &str,
-    module_index: &HashMap<String, String>,
-) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-    let imported = fixture_imported_corpus_sources(entry_content, module_index)?;
-    let mut sources = if imported.is_empty() {
-        imported
-    } else {
-        let index = scratch_index_for_fixture_closure_extension()?;
-        close_fixture_imported_corpus(imported, &index)?
-    };
-    sources.sort_by(|a, b| a.path.cmp(&b.path));
-    sources.dedup_by(|a, b| a.path == b.path);
-    sources.push(Rc::new(v1_compiler_compile::SourceFile {
-        path: entry_path.to_string(),
-        content: entry_content.to_string(),
-    }));
-    Ok(sources)
 }
 
 #[cfg(test)]
@@ -4724,8 +4665,8 @@ pub fn regen_source_roots() -> RegenSourceRoots {
 
 /// Every `(repo-relative path, source text)` in the stage0 compile closure.
 ///
-/// Seeds every `.dag` under `src/v1`; walks imports through `build_module_path_index`
-/// over `regen_source_roots()` so reachable `dag/` modules are included.
+/// Start with the modules under `src/v1` and acquire their imports and reference
+/// providers from the regeneration roots.
 pub fn regen_input_sources(workspace: &Path) -> Result<Vec<(String, String)>, String> {
     let roots = regen_source_roots();
     let abs_roots: Vec<String> = roots
@@ -4739,64 +4680,9 @@ pub fn regen_input_sources(workspace: &Path) -> Result<Vec<(String, String)>, St
         })
         .collect();
     let entry_root = workspace.join(roots.entry().repo_relative_path());
-    regen_input_sources_over_roots(&entry_root, &abs_roots)
-}
-
-/// `regen_input_sources` with its roots supplied rather than derived from the
-/// repository layout — the seam the regression test drives with a controlled
-/// fixture. The production entry point above is the only caller that computes
-/// the roots; everything below this line is root-agnostic, so the test exercises
-/// THE SAME code path production does rather than a re-implementation of it.
-fn regen_input_sources_over_roots(
-    entry_root: &Path,
-    abs_roots: &[String],
-) -> Result<Vec<(String, String)>, String> {
-    let mut entry_paths = Vec::new();
-    collect_dag_files_result(entry_root, &mut entry_paths)?;
-
-    // Seed: every `.dag` under the entry root that declares a module path.
-    let mut seeds: Vec<Rc<v1_compiler_compile::SourceFile>> = Vec::new();
-    for source in &entry_paths {
-        let path = source.path();
-        let content = source
-            .read()
-            .map_err(|e| format!("read {}: {e}", path.display()))?;
-        let rel = workspace_relative_repo_path(&path.to_string_lossy());
-        if extract_module_path(&content).is_some() {
-            seeds.push(Rc::new(v1_compiler_compile::SourceFile {
-                path: rel,
-                content,
-            }));
-        }
-    }
-
-    // Grow the closure through `extend_sources_to_both_closure_fixpoint` — import edges PLUS
-    // dotted-reference PLUS bare-reference modules, to a joint fixpoint — not the import-only
-    // walk this function used to run.
-    //
-    // WHY (gunbc.design_argument::single_authority de-fork). An `import` line and a qualified or bare reference are the SAME
-    // dependency edge, so an import-only walk is not a narrower closure but one that goes BLIND
-    // when a module spells a dependency any other way. That function's doc-comment calls itself
-    // "The ONE closure-extension authority" and names "Both source loaders — the per-entry
-    // witness loader and the affected-set compile-clean gate loader". There are THREE; this was
-    // the third, and its subject feeds regeneration of the seed itself. The single-authority
-    // claim was true of its own enumeration and false of the concept — the prose asserting the
-    // fork's absence was load-bearing and never re-audited against the call graph.
-    //
-    // The same class was repaired once for the gate loader, which ran only
-    // `extend_with_reference_closure` and dropped providers reached purely by bare name (ARM1
-    // ref-only = 3 unresolved-type diags; +bare = 0).
-    //
-    // LATENT HERE, FATAL NEXT DOOR. On this branch every seed dependency is still spelled as an
-    // import, so the import-only walk reaches everything and the defect is unobservable from the
-    // corpus alone. On `integration/namespace-cut`, where the `dag/` imports are deleted, the
-    // identical code admits `src/v1` and NOTHING else: the queue drains on its first pass and
-    // regen refuses with `unresolved type 'std.types.SourceSpan'` while `std.types` sits present
-    // in the authority. The regression test below fixes the behaviour independently of either
-    // corpus.
-    let mei = build_multi_entry_index(abs_roots);
-    let closure = extend_sources_to_both_closure_fixpoint(seeds, &mei)?;
-
+    let session =
+        DemandAcquisition::for_entry(&abs_roots, demand_acquire::CustomRootDuplicate::Refuse)?;
+    let closure = session.seed_root_closure(&entry_root)?;
     let mut result: Vec<(String, String)> = closure
         .into_iter()
         .map(|s| (s.path.clone(), s.content.clone()))
@@ -6989,6 +6875,7 @@ fn parsed_file_references_of(
     // the located Err, the census reports NotRunnable, CI goes red) rather than proceeding on a
     // guess. The pre-underlay behavior of parsing it here is what an index with NO underlay
     // still does; that path is the `Ok(None)` branch of the gate, not a refusal.
+    #[cfg(test)]
     if let Some(base) = scratch_underlay_if_proven(index)? {
         if let Some(hit) = base.parsed_references.borrow().get(&file) {
             return hit.clone();
@@ -7368,6 +7255,7 @@ fn admit_bare_references_of_file(
     // `scratch_underlay_if_proven`). A refusal propagates via `?` rather than falling through to
     // computing this index's own verdict below -- fail-closed, gunbc.design_argument::fail_closed; the fall-through below is only
     // reached by an index with no underlay (the gate's `Ok(None`).
+    #[cfg(test)]
     if let Some(base) = scratch_underlay_if_proven(index)? {
         if let Some(verdict) = base.bare_reference_admission.borrow().get(&file) {
             return verdict.clone();
@@ -7931,6 +7819,7 @@ fn build_both_closure_edge_index(
     // edge index, because a scratch that cannot prove its pool is exactly the state where "build
     // it yourself from local data" would answer the wrong question. The build-below path is for
     // an index with no underlay at all.
+    #[cfg(test)]
     if let Some(base) = scratch_underlay_if_proven(index)? {
         if let Some(hit) = edge_index_memo(&base, shape).borrow().as_ref() {
             if hit.ref_out.contains_key(&file) {
@@ -10622,6 +10511,7 @@ pub struct MultiEntryIndex {
     // Kept apart from `both_closure_edges` so neither consumer can be served the other's shape.
     generator_edges: RefCell<Option<Rc<BothClosureEdgeIndex>>>,
     /// Fixture-scratch read-through: the process-shared index. Writes stay on this index.
+    #[cfg(test)]
     scratch_underlay: RefCell<Option<Rc<MultiEntryIndex>>>,
     /// Memoized verdict of `scratch_underlay_identity_proof` for THIS scratch: `None` = not yet
     /// computed, `Some(None)` = proven, `Some(Some(reason))` = refused. Memoized because the
@@ -10629,6 +10519,7 @@ pub struct MultiEntryIndex {
     /// (`parsed_file_references_of`) runs once per DEMANDED FILE -- recomputing it per file would
     /// cost more than the read-through saves. A scratch is per census call, so it is one proof
     /// per call.
+    #[cfg(test)]
     underlay_identity: RefCell<Option<Option<String>>>,
     /// Admission and edge selection need declaration heads, not resolved signatures.
     /// None identifies the whole-pool name census; Some(root) the existing tree/import view.
@@ -10902,6 +10793,7 @@ fn next_index_generation() -> u64 {
 /// COST: O(#pool files) pointer comparisons, once per census call (a scratch is built per call),
 /// against the ~336 ms a warm call takes -- and it is what lets the two read-throughs below
 /// delete the pool rebuilds instead of paying them.
+#[cfg(test)]
 pub(crate) fn scratch_underlay_identity_proof(
     scratch: &MultiEntryIndex,
     base: &MultiEntryIndex,
@@ -10957,6 +10849,7 @@ pub(crate) fn scratch_underlay_identity_proof(
 /// avoid; and it is not silently downgraded to "rebuild it yourself", because a false refusal on
 /// a legitimate scratch should be LOUD (the builtin refuses, CI goes red) rather than invisible
 /// (the fix quietly stops applying and the census just gets slow again).
+#[cfg(test)]
 pub(crate) fn scratch_underlay_if_proven(
     index: &MultiEntryIndex,
 ) -> Result<Option<Rc<MultiEntryIndex>>, String> {
@@ -11368,22 +11261,6 @@ fn seed_kernel_intern_names(table: Rc<InternTable>) -> Rc<InternTable> {
     t
 }
 
-/// Primary-precedence pool for affected-set attribution of `src/v1/*.dag` edits:
-/// witness_layer_roots (dag + src/v2) cannot resolve v1.compiler.* modules alone.
-#[track_caller]
-fn build_v1_attribution_multi_entry_index() -> MultiEntryIndex {
-    let roots = vec![
-        "dag".to_string(),
-        "src/v2".to_string(),
-        "src/v1".to_string(),
-    ];
-    new_multi_entry_index_shell(
-        try_build_module_index_primary_precedence(&roots)
-            .unwrap_or_else(|refusal| refuse_module_index_build(&refusal)),
-        &roots,
-    )
-}
-
 /// Per-entry stage attribution for the one-lump `resolve_nanos` (run-stability
 /// throughline): per-entry resolve cost
 /// was a single undifferentiated number, so which stage to memoize at module grain
@@ -11783,7 +11660,7 @@ pub(crate) const CLI_RUN_EXCLUSIVE_COST_PARTITION_SCAFFOLD_MARKER: &str =
 ///
 /// Why this exists (entry-graph-union slice 1 / lane ci-cost): the stage rows are
 /// accumulated over EVERY resolve this thread runs — witness entries and machinery
-/// entries alike (`resolve_entry_graph_shared` → `resolve_entry_with_index` →
+/// entries alike (`resolve_entry_with_index` →
 /// here, for the discovery producer, `floor_diff_observe`, the module-graph facts) —
 /// while the receipts that printed them quoted a parent measuring only ONE of those
 /// universes (`claim_batch`'s `[resolve-summary]` counts witness-entry resolves;
@@ -13093,6 +12970,7 @@ fn pool_parse(index: &MultiEntryIndex) -> Result<Rc<PoolParse>, String> {
     // nothing to it -- the fixture's writes stay on the scratch's own parse/typed caches
     // (RFM `fixture_compile_retained_on_the_process_shared_index`). The digest-equality,
     // collision-stability and RFM arbiters in tests/census_cost_step0_measurement.rs judge it.
+    #[cfg(test)]
     if let Some(base) = scratch_underlay_if_proven(index)? {
         return pool_parse(&base);
     }
@@ -13370,6 +13248,7 @@ fn closure_name_census(
     // guard used to be two `debug_assert_eq!`s here and at `pool_parse`; those compiled out in
     // `--release`, which is the only profile the census ever runs in, and a guard that never
     // executes where the thing it guards runs is a decoration (gunbc.design_argument::guarantee_ladder).
+    #[cfg(test)]
     if let Some(base) = scratch_underlay_if_proven(index)? {
         return closure_name_census(&base, root);
     }
@@ -14730,414 +14609,6 @@ pub fn run_dag_parse_sweep(workspace: &Path, roots: &[&str]) -> Result<DagParseS
             .into_inner(),
         index,
     })
-}
-
-/// WHY THE OUTPUT POLICY CANNOT BE INSTALLED, AS A TYPED CAUSE.
-///
-/// Every arm here used to be a bare `return` or a `let … else { return }`: the policy was
-/// silently not installed and the run proceeded at the pre-funnel default, which is
-/// `Full` on every channel — the exact shape the funnel exists to replace. A run that
-/// never installed the policy is therefore indistinguishable from a run whose policy
-/// CHOSE `Full`, so the deficit's frequency was zero by construction and nothing ever
-/// ranked it for fixing (gunbc.design_argument::fail_closed, the absorbing fallback and its fabricated-plausible-
-/// output twin). The three causes are kept apart because their remedies are different:
-/// the authority is not in this run's source roots (fix the invocation), the authority is
-/// there but its entry point does not evaluate (fix the module), and it evaluates to
-/// something that is not the record of channel decisions (fix the seed/authority
-/// disagreement). Collapsing them into one message would be the not-applicable-versus-
-/// malformed conflation in the diagnostic that reports it.
-#[derive(Debug)]
-enum OutputPolicyInstallRefusal {
-    /// `dag/gunbc/output_policy.dag` did not resolve in the source roots this run was given.
-    AuthorityUnresolved {
-        entry: String,
-        source_roots: Vec<String>,
-        cause: String,
-    },
-    /// The module resolved, but `resolve_channel_policy` did not evaluate.
-    ChannelPolicyEvaluationFailed { cause: String },
-    /// It evaluated, to something other than the `ChannelPolicy` record.
-    ChannelPolicyNotARecord { observed_shape: &'static str },
-}
-
-/// The observed shape of a `Value`, for a refusal that must say what it got without
-/// printing an arbitrarily large value into the log.
-fn output_policy_value_shape(value: &v1_interpreter::Value) -> &'static str {
-    use v1_interpreter::Value;
-    match value {
-        Value::Null => "Null",
-        Value::Bool(_) => "Bool",
-        Value::Int(_) => "Int",
-        Value::Float(_) => "Float",
-        Value::Str(_) => "Str",
-        Value::List(_) => "List",
-        Value::Map(_) => "Map",
-        Value::Set(_) => "Set",
-        Value::Record { .. } => "Record",
-        Value::Variant { .. } => "Variant",
-        Value::Closure { .. } => "Closure",
-        Value::Fn { .. } => "Fn",
-        Value::Unit => "Unit",
-    }
-}
-
-/// THE REFUSAL TEXT, SEPARATED FROM THE ACT OF STOPPING, AND THAT SPLIT IS THE MERGE.
-///
-/// Two lanes made this class fail closed from opposite ends and both repairs are kept. `main`
-/// partitioned the causes and located each one; #9046 changed the STANDALONE entry point's
-/// signature so a caller can receive the refusal instead of the process ending underneath it.
-/// Those are not competing designs — the message is one fact and the disposition is another, so
-/// the message is built here once and each caller chooses how the line stops. Fusing them (a
-/// renderer that also exits) is what forced the choice in the first place.
-fn output_policy_install_refusal_message(refusal: OutputPolicyInstallRefusal) -> String {
-    match refusal {
-        OutputPolicyInstallRefusal::AuthorityUnresolved {
-            entry,
-            source_roots,
-            cause,
-        } => format!(
-            "gunbc.output_policy ({entry}) did not resolve in this run's source roots \
-             [{roots}]: {cause}. Refusing rather than running with the policy uninstalled, \
-             which prints every channel at Full and is indistinguishable from a policy that \
-             chose Full. Remedy: invoke with a --source-root containing {entry}.",
-            roots = source_roots.join(", "),
-        ),
-        OutputPolicyInstallRefusal::ChannelPolicyEvaluationFailed { cause } => format!(
-            "gunbc.output_policy `resolve_channel_policy` did not evaluate: {cause}. \
-             Refusing rather than running with the policy uninstalled."
-        ),
-        OutputPolicyInstallRefusal::ChannelPolicyNotARecord { observed_shape } => format!(
-            "gunbc.output_policy `resolve_channel_policy` answered a {observed_shape}, not the \
-             ChannelPolicy record this seed decodes. The .dag authority and its seed \
-             realization disagree; refusing rather than running with the policy uninstalled."
-        ),
-    }
-}
-
-/// Stop the line, located at the module and symbol that could not answer.
-///
-/// This is the remedy for the arms reached from `install_output_policy_in`, which is called from
-/// contexts holding a prepared subject and has no caller-side arm to return into. The standalone
-/// entry point below returns the same message as `Err` instead — same class, same text, different
-/// disposition, and `node://adhoc-4456c93f-bf3` tracks converting these arms too.
-fn refuse_output_policy_install(refusal: OutputPolicyInstallRefusal) -> ! {
-    eprintln!(
-        "::error::output policy install refused: {}",
-        output_policy_install_refusal_message(refusal)
-    );
-    std::process::exit(1);
-}
-
-/// FAILS CLOSED, and the signature is the reason it can (review 55298).
-///
-/// This function answered its failure modes with `Err(_) => return`: an unreadable or unresolvable
-/// policy was indistinguishable from a valid policy decision, and the process continued under
-/// whatever output behaviour was in force. That is the gunbc.design_argument::fail_closed silent widen — the deficit's frequency is
-/// zero by construction, so it never ranks for fixing. The repair is the signature, not a check: a
-/// typed located refusal nobody can receive is not a refusal, and while this returned `()` there
-/// was no arm a caller could take. Both callers now stop the line.
-///
-/// THE SILENT ARM WAS HIDING A LIVE DEFECT, WHICH IS THE WHOLE ARGUMENT FOR gunbc.design_argument::fail_closed IN ONE RECEIPT.
-/// A change landed here that resolved the policy through its own IMPORT closure
-/// instead of `resolve_entry_graph_shared`, to stop this
-/// five-decision read from being the accidental first toucher of the bare-reference edge index.
-/// The intent was right and the mechanism cannot work: that helper walks `extract_import_paths`,
-/// i.e. explicit import edges only, while this corpus resolves BARE references through the tree
-/// census (namespace Rule-1) — which is exactly what `extend_sources_to_both_closure_fixpoint`
-/// exists to do. `dag/std/observation.dag` reaches `fold_list` with no import for it, so the narrow
-/// closure typechecked to `function 'fold_list' not found in scope` and this function returned
-/// silently. Measured: `OUTPUT-POLICY REFUSAL cause=PolicyResolveFailed ... observation.dag:1231:3`,
-/// surfaced the moment the arm was made to refuse, having been invisible before it.
-///
-/// So the resolve is back on `resolve_entry_graph_shared`, which runs the both-closure fixpoint and
-/// resolves bare references. The first-toucher concern it was trying to answer is answered instead
-/// by `warm_bare_reference_edge_index` running ahead of this call — attribution fixed at the owner
-/// rather than by narrowing a closure that cannot be narrowed.
-///
-/// SCOPE, DECLARED: this fixes the STANDALONE form only. `install_output_policy_in` below carries
-/// the same silent pattern in further arms and reaches the required floor's path — a different
-/// blast radius, tracked separately as `node://adhoc-4456c93f-bf3`.
-pub fn install_output_policy(source_roots: &[String]) -> Result<(), String> {
-    let entry = "dag/gunbc/output_policy.dag";
-    let (graph, indices) = resolve_entry_graph_shared(source_roots, entry).map_err(|cause| {
-        format!(
-            "OUTPUT-POLICY REFUSAL cause=PolicyResolveFailed — {}",
-            output_policy_install_refusal_message(
-                OutputPolicyInstallRefusal::AuthorityUnresolved {
-                    entry: entry.to_string(),
-                    source_roots: source_roots.to_vec(),
-                    cause,
-                }
-            )
-        )
-    })?;
-    let ctx = make_eval_context(&graph, indices, v1_interpreter::ExecutionMode::Wet);
-    install_output_policy_in(&ctx, source_roots);
-    Ok(())
-}
-
-/// INSTALL THE POLICY FROM AN ALREADY-PREPARED CONTEXT.
-///
-/// `install_output_policy` above resolves `dag/gunbc/output_policy.dag`'s own import closure when
-/// no prepared subject exists. The required floor calls this form with the one prepared repository
-/// instead: the policy module is already in the subject, so reading it is an evaluation and
-/// nothing more.
-///
-/// The two forms share every decision below deliberately — a second copy of the decode would be
-/// a second policy, and the divergence would show up as two runs disagreeing about what
-/// "Normal" prints.
-pub fn install_output_policy_in(ctx: &v1_interpreter::InterpContext, _source_roots: &[String]) {
-    use v1_interpreter::{OutputDecision, Value};
-    let (verbose, quiet) = match v1_interpreter::cli_verbosity() {
-        v1_interpreter::Verbosity::Verbose => (true, false),
-        v1_interpreter::Verbosity::Quiet => (false, true),
-        v1_interpreter::Verbosity::Normal => (false, false),
-    };
-    let policy = match v1_interpreter::run_in_context_with_args(
-        ctx,
-        "resolve_channel_policy",
-        &[
-            (Some("verbose".to_string()), Value::Bool(verbose)),
-            (Some("quiet".to_string()), Value::Bool(quiet)),
-        ],
-        false,
-    ) {
-        Ok(v) => v,
-        Err(cause) => refuse_output_policy_install(
-            OutputPolicyInstallRefusal::ChannelPolicyEvaluationFailed {
-                cause: cause.to_string(),
-            },
-        ),
-    };
-    let Value::Record { fields, .. } = &policy else {
-        refuse_output_policy_install(OutputPolicyInstallRefusal::ChannelPolicyNotARecord {
-            observed_shape: output_policy_value_shape(&policy),
-        });
-    };
-    let decision = |name: &str| -> OutputDecision {
-        let observed = match ctx.field(fields, name) {
-            Some(Value::Variant { variant_name, .. }) => {
-                if ctx.sym_eq(*variant_name, "Suppressed") {
-                    Some("Suppressed")
-                } else if ctx.sym_eq(*variant_name, "Condensed") {
-                    Some("Condensed")
-                } else if ctx.sym_eq(*variant_name, "Full") {
-                    Some("Full")
-                } else {
-                    None
-                }
-            }
-            _ => None,
-        };
-        match decode_output_decision(name, observed) {
-            Ok(d) => d,
-            Err(diagnostic) => {
-                eprintln!("::error::{diagnostic}");
-                std::process::exit(1);
-            }
-        }
-    };
-    v1_interpreter::set_output_policy([
-        decision("diagnostic"),
-        decision("claim_result"),
-        decision("progress"),
-        decision("shell_trace"),
-        decision("instrumentation"),
-    ]);
-
-    // Ask the policy in a form with exactly two readings. An earlier revision called
-    // `routine_rollup_grain_for` — whose parameter is a `Verbosity`, not the two Bools passed —
-    // so every call errored and the catch-all arm read the error as "do not fold". CI duly ran
-    // with 5,310 per-witness lines and every witness green, because a policy read that fails
-    // closed to the OLD behaviour is indistinguishable from a policy that chose it.
-    let folds = match v1_interpreter::run_in_context_with_args(
-        ctx,
-        "routine_rollup_folds",
-        &[
-            (Some("verbose".to_string()), Value::Bool(verbose)),
-            (Some("quiet".to_string()), Value::Bool(quiet)),
-        ],
-        false,
-    ) {
-        Ok(Value::Bool(b)) => b,
-        // Counted, not absorbed: the run still prints every line (the safe direction), but it says
-        // so, so a policy that stopped being readable cannot present as a policy that said leaf.
-        other => {
-            eprintln!(
-                "::warning::output policy drift: gunbc.output_policy `routine_rollup_folds` did \
-                 not answer a Bool ({}); routine observation folding is DISABLED for this run and \
-                 every per-witness line will print",
-                match other {
-                    Ok(_) => "returned a non-Bool value".to_string(),
-                    Err(e) => format!("evaluation failed: {e}"),
-                }
-            );
-            false
-        }
-    };
-    let _ = ROUTINE_ROLLUP_FOLD.set(folds);
-    // Two evaluations per process, not one per witness: the density of a concluded outcome depends
-    // only on its class, so the projection's verdict is resolved here and carried.
-    // The cause travels with the failure, symmetrically with `routine_rollup_folds` above. An
-    // earlier revision matched `_ => None` here, so the two distinguishable failures — the policy
-    // answered something that is not a Bool, and the policy could not be evaluated in this entry's
-    // closure at all — arrived as one indistinguishable warning. That is the same conflation this
-    // whole lane is about, in the diagnostic that reports it: "the policy is wrong" and "the policy
-    // is not loaded here" have different remedies, and only the first is drift.
-    let ask_fold = |passed: bool| -> Result<bool, String> {
-        match v1_interpreter::run_in_context_with_args(
-            ctx,
-            "concluded_outcome_folds",
-            &[(Some("passed".to_string()), Value::Bool(passed))],
-            false,
-        ) {
-            Ok(Value::Bool(b)) => Ok(b),
-            Ok(_) => Err(format!("passed={passed}: returned a non-Bool value")),
-            Err(e) => Err(format!("passed={passed}: evaluation failed: {e}")),
-        }
-    };
-    match (ask_fold(true), ask_fold(false)) {
-        (Ok(p), Ok(f)) => {
-            let _ = CONCLUDED_OUTCOME_FOLD.set((p, f));
-        }
-        (p, f) => {
-            let causes: Vec<String> = [p.err(), f.err()].into_iter().flatten().collect();
-            eprintln!(
-                "::warning::output policy drift: gunbc.observation_ci_render \
-                 `concluded_outcome_folds` did not answer a Bool ({}); per-witness folding is \
-                 DISABLED for this run and every witness line will print",
-                causes.join("; ")
-            );
-        }
-    }
-
-    install_effect_stream_policy(ctx, verbose, quiet);
-}
-
-/// Evaluate `gunbc.output_policy.resolve_shell_trace_stream_policy` from the same
-/// authority module `install_output_policy` already resolved, and install the four
-/// (expected × observed) corners plus the subject-line guard literal. Like its
-/// sibling, this transports evaluated verdicts only — the divergence rule and the
-/// neutralization guard stay the .dag authority's. Best-effort: on any failure the
-/// funnel keeps its documented fallback table (behaviour-preserving at the
-/// migration default).
-fn install_effect_stream_policy(ctx: &v1_interpreter::InterpContext, verbose: bool, quiet: bool) {
-    use v1_interpreter::{InstalledEffectStreamPolicy, StreamDisposition, Value};
-    let policy = match v1_interpreter::run_in_context_with_args(
-        ctx,
-        "resolve_shell_trace_stream_policy",
-        &[
-            (Some("verbose".to_string()), Value::Bool(verbose)),
-            (Some("quiet".to_string()), Value::Bool(quiet)),
-        ],
-        false,
-    ) {
-        Ok(v) => v,
-        Err(_) => return,
-    };
-    let Value::Record { fields, .. } = &policy else {
-        return;
-    };
-    let disposition = |name: &str| -> Option<StreamDisposition> {
-        match ctx.field(fields, name) {
-            Some(Value::Variant { variant_name, .. }) => {
-                if ctx.sym_eq(*variant_name, "SurfaceContent") {
-                    Some(StreamDisposition::SurfaceContent)
-                } else if ctx.sym_eq(*variant_name, "SummarizeCounts") {
-                    Some(StreamDisposition::SummarizeCounts)
-                } else if ctx.sym_eq(*variant_name, "StreamSuppressed") {
-                    Some(StreamDisposition::StreamSuppressed)
-                } else {
-                    None
-                }
-            }
-            _ => None,
-        }
-    };
-    // Fail-closed on a partial read: an unrecognised arm or a missing field would
-    // otherwise be silently defaulted, which is the fabricated-plausible-output the
-    // funnel exists to avoid. Leave the policy uninstalled instead — the documented
-    // fallback table is honest about being a fallback.
-    let (Some(ess), Some(esf), Some(efs), Some(eff), Some(ods), Some(odf)) = (
-        disposition("expect_success_observed_success"),
-        disposition("expect_success_observed_failure"),
-        disposition("expect_failure_observed_success"),
-        disposition("expect_failure_observed_failure"),
-        disposition("outcome_is_data_observed_success"),
-        disposition("outcome_is_data_observed_failure"),
-    ) else {
-        return;
-    };
-    let Some(Value::Str(guard)) = ctx.field(fields, "subject_line_guard") else {
-        return;
-    };
-    v1_interpreter::set_effect_stream_policy(InstalledEffectStreamPolicy {
-        dispositions: [ess, esf, efs, eff, ods, odf],
-        subject_line_guard: guard.to_string(),
-    });
-}
-
-/// Evaluate `extdeps.render.surface.resolve_group_syntax(github_actions)` from the
-/// .dag authority and install the per-target group-marker strings for the host-effect
-/// trace grouping (`v1_interpreter::group_begin`/`group_end`). `github_actions` is
-/// read from the environment (`GITHUB_ACTIONS=true`, the runner's own signal) — the
-/// ONLY seed-side fact; which markers that target implies stays the .dag authority's.
-/// Best-effort: if the module can't resolve/evaluate, grouping stays off (ungrouped,
-/// pre-grouping behavior).
-pub fn install_group_syntax(source_roots: &[String]) {
-    use v1_interpreter::{InstalledGroupSyntax, Value};
-    let github_actions = std::env::var("GITHUB_ACTIONS")
-        .map(|v| v == "true")
-        .unwrap_or(false);
-    let entry = "dag/extdeps/render/surface.dag";
-    let (graph, indices) = match resolve_entry_graph_shared(source_roots, entry) {
-        Ok(g) => g,
-        Err(_) => return,
-    };
-    let ctx = make_eval_context(&graph, indices, v1_interpreter::ExecutionMode::Wet);
-    let syntax = match v1_interpreter::run_in_context_with_args(
-        &ctx,
-        "resolve_group_syntax",
-        &[(
-            Some("github_actions".to_string()),
-            Value::Bool(github_actions),
-        )],
-        false,
-    ) {
-        Ok(v) => v,
-        Err(_) => return,
-    };
-    let Value::Record { fields, .. } = &syntax else {
-        return;
-    };
-    let str_field = |name: &str| -> Option<String> {
-        match ctx.field(fields, name) {
-            Some(Value::Str(s)) => Some(s.to_string()),
-            _ => None,
-        }
-    };
-    let (Some(open_prefix), Some(open_suffix)) =
-        (str_field("open_prefix"), str_field("open_suffix"))
-    else {
-        return;
-    };
-    // close_line is an Optional: Present { value: "::endgroup::" } | Absent (none).
-    let close_line = match ctx.field(fields, "close_line") {
-        Some(Value::Variant {
-            variant_name,
-            fields: vf,
-            ..
-        }) if ctx.sym_eq(*variant_name, "Present") => match ctx.field(vf, "value") {
-            Some(Value::Str(s)) => Some(s.to_string()),
-            _ => None,
-        },
-        _ => None,
-    };
-    v1_interpreter::set_group_syntax(InstalledGroupSyntax {
-        open_prefix,
-        open_suffix,
-        close_line,
-    });
 }
 
 fn dag_source_roots(source_roots: &[String]) -> Vec<String> {
@@ -17736,407 +17207,6 @@ pub struct WitnessRowCost {
     pub warm_nanos: u128,
     pub outcome: String,
     pub detail: String,
-}
-
-/// Construct the production N+1 `std.observation.ObservationEvent` stream and execute
-/// `gunbc.witness.witness_row_cost.project_witness_cost_receipt`.
-///
-/// The projector is invoked once per entry-sized group, rather than once for the whole
-/// discovery corpus: its authored fold performs cardinality checks against the supplied
-/// stream, so this keeps work proportional to the sum of each entry's witness-group size.
-/// Rust transports only facts measured by discovery and decodes the accepted projection
-/// into an unnamed presentation-edge tuple:
-/// `(entry, declaration, eval_nanos, resolve_nanos, warm_nanos, outcome_variant, outcome_detail)`.
-/// Deliberately do not introduce another named timing-row carrier.
-pub fn project_witness_cost_receipt(
-    source_roots: &[String],
-    summary: &DiscoverySummary,
-) -> Result<Vec<WitnessRowCost>, String> {
-    use v1_interpreter::{run_in_context_with_args, ExecutionMode, Value};
-
-    if summary.performance_receipts.len() != summary.witness_outcomes.len() {
-        return Err(format!(
-            "[witness-row-cost] REFUSED: timing/outcome cardinality mismatch ({}/{})",
-            summary.performance_receipts.len(),
-            summary.witness_outcomes.len()
-        ));
-    }
-
-    let entry = source_roots
-        .iter()
-        .map(|root| Path::new(root).join("gunbc/witness/witness_row_cost.dag"))
-        .find(|path| path.is_file())
-        .ok_or_else(|| {
-            "[witness-row-cost] REFUSED: gunbc/witness/witness_row_cost.dag is absent from source roots"
-                .to_string()
-        })?
-        .to_string_lossy()
-        .into_owned();
-    let (graph, indices) = resolve_entry_graph_shared(source_roots, &entry)
-        .map_err(|e| format!("[witness-row-cost] REFUSED: resolve failed for {entry}:\n{e}"))?;
-    let ctx = make_eval_context(&graph, indices, ExecutionMode::Hermetic);
-
-    // Discovery walks entries contiguously, but preserve first-seen order explicitly rather
-    // than relying on that implementation detail.
-    let mut entry_order = Vec::new();
-    let mut groups: HashMap<String, Vec<usize>> = HashMap::new();
-    for (index, outcome) in summary.witness_outcomes.iter().enumerate() {
-        let group = groups.entry(outcome.entry.clone()).or_insert_with(|| {
-            entry_order.push(outcome.entry.clone());
-            Vec::new()
-        });
-        group.push(index);
-    }
-    let mut resolve_groups: HashMap<String, Vec<&EntryResolveReceipt>> = HashMap::new();
-    for receipt in &summary.entry_resolve_receipts {
-        resolve_groups
-            .entry(receipt.entry.clone())
-            .or_default()
-            .push(receipt);
-        if !groups.contains_key(&receipt.entry) {
-            entry_order.push(receipt.entry.clone());
-            groups.insert(receipt.entry.clone(), Vec::new());
-        }
-    }
-
-    let mut projected_rows = Vec::with_capacity(summary.witness_outcomes.len());
-    for entry_name in entry_order {
-        let indices = groups
-            .remove(&entry_name)
-            .expect("entry_order is derived from groups");
-        let resolve_receipts = resolve_groups.remove(&entry_name).unwrap_or_default();
-        let mut events = Vec::with_capacity(indices.len() + resolve_receipts.len());
-        for receipt in resolve_receipts {
-            let entry_wall = witness_cost_nanosecond_value(&ctx, receipt.resolve_nanos)?;
-            events.push(
-                run_in_context_with_args(
-                    &ctx,
-                    "witness_cost_entry_resolve_event",
-                    &[
-                        (Some("entry".to_string()), str_value(entry_name.clone())),
-                        (Some("resolve".to_string()), entry_wall),
-                    ],
-                    false,
-                )
-                .map_err(|e| {
-                    format!("[witness-row-cost] REFUSED: entry event construction failed: {e}")
-                })?,
-            );
-        }
-        for index in indices {
-            let outcome = &summary.witness_outcomes[index];
-            let eval = witness_cost_eval_durations(
-                &ctx,
-                summary.performance_receipts[index].cpu_nanos,
-                summary.performance_receipts[index].wall_nanos,
-            )?;
-            let mut args = vec![
-                (Some("entry".to_string()), str_value(outcome.entry.clone())),
-                (
-                    Some("module_path".to_string()),
-                    str_value(outcome.module_path.clone()),
-                ),
-                (
-                    Some("function".to_string()),
-                    str_value(outcome.function.clone()),
-                ),
-                (Some("eval".to_string()), eval),
-            ];
-            let constructor = match &outcome.outcome {
-                ClaimOutcome::Pass => "witness_cost_seed_done_event",
-                ClaimOutcome::Fail => {
-                    args.push((
-                        Some("error".to_string()),
-                        str_value("returned Bool(false)".to_string()),
-                    ));
-                    "witness_cost_seed_failed_event"
-                }
-                ClaimOutcome::NotBool { got } => {
-                    args.push((
-                        Some("diagnostic".to_string()),
-                        str_value(format!("returned `{got}`, not Bool")),
-                    ));
-                    "witness_cost_seed_refused_event"
-                }
-                ClaimOutcome::RuntimeError { message, .. } => {
-                    args.push((
-                        Some("error".to_string()),
-                        str_value(format!("runtime error: {message}")),
-                    ));
-                    "witness_cost_seed_failed_event"
-                }
-                // A TYPED REFUSAL IS A FAILED EVENT, like `Fail` and `RuntimeError`: the claim
-                // reached its subject and the verdict is "refused", with the `.dag`-authored
-                // reason as the error it reports.
-                ClaimOutcome::ExitFailure { code, reason } => {
-                    args.push((
-                        Some("error".to_string()),
-                        str_value(format!(
-                            "ProcessExit::ExitFailure (code {}): {}",
-                            code,
-                            reason.clone().unwrap_or_else(|| "(no reason)".to_string())
-                        )),
-                    ));
-                    "witness_cost_seed_failed_event"
-                }
-                ClaimOutcome::HostToolUnresolved { name, probed } => {
-                    args.push((
-                        Some("error".to_string()),
-                        str_value(format!(
-                            "host tool unresolved: {name:?} (probed: {})",
-                            probed.join(", ")
-                        )),
-                    ));
-                    "witness_cost_seed_refused_event"
-                }
-                ClaimOutcome::HostEffectRefused { operation, ground } => {
-                    args.push((
-                        Some("error".to_string()),
-                        str_value(format!(
-                            "{} {operation} ({})",
-                            crate::v1_compiler_expected_red_roster_join::effect_refusal_mode_label(
-                                crate::v1_compiler_expected_red_roster_join::effect_refusal_mode(
-                                    effect_refusal_ground_verdict(ground)
-                                )
-                            ),
-                            crate::v1_compiler_expected_red_roster_join::effect_refusal_ground_label(
-                                effect_refusal_ground_verdict(ground)
-                            )
-                        )),
-                    ));
-                    "witness_cost_seed_refused_event"
-                }
-                // AN UNWIND IS A REFUSAL EVENT, NOT A FAILED ONE. `failed` carries a semantic
-                // verdict the claim reached; neither of these reached one, so they take the
-                // refused constructor with the fact that distinguishes them as the diagnostic.
-                ClaimOutcome::Panicked { payload, .. } => {
-                    args.push((
-                        Some("diagnostic".to_string()),
-                        str_value(format!("panicked during evaluation: {payload}")),
-                    ));
-                    "witness_cost_seed_refused_event"
-                }
-                ClaimOutcome::NotAttempted { halted_by } => {
-                    args.push((
-                        Some("diagnostic".to_string()),
-                        str_value(format!(
-                            "planned and never attempted; {halted_by} panicked and stopped the fold"
-                        )),
-                    ));
-                    "witness_cost_seed_refused_event"
-                }
-                // A deadline-killed row is TimedOut, never Failed: its recorded wall is a
-                // CEILING, not a cost, and anything reading it as a completed duration
-                // reads a fabricated value. Both Millisecond carriers are built by calling
-                // the authored `millisecond` constructor across the boundary rather than
-                // assembling a Value::Record here, so the constructor stays the single
-                // authority for the carrier's shape.
-                // THE ONE DELIBERATE DROP — and per gunbc.design_argument::fail_closed it is AcknowledgePreexistingDebt,
-                // not new debt, which is a distinction worth naming rather than leaving to a
-                // reader's charity. `std.observation` `TimedOut` never carried this axis, so the
-                // gap predates this change; what the change did was make it VISIBLE by creating
-                // an axis there was previously nothing to drop. Filing that as newly-introduced
-                // debt would teach the next author that surfacing a gap costs an approval, and
-                // the cheap move becomes leaving it unsurfaced — which is the incentive that
-                // verdict exists to remove.
-                // `std.observation` `TimedOut` carries { basis, budget, elapsed } and has no
-                // completion field yet, so there is nowhere on the carrier to put it — and
-                // fabricating a value to reach a more specific arm is exactly what the floor
-                // component receipt note already forbids for the first pair. It dissolves when
-                // that std arm gains `completion` beside `basis`, at which point this or-pattern
-                // splits into two arms; every other consumer now reads the axis.
-                //
-                // THE DROP IS NOW WRITTEN, NOT WILDCARDED: both arms are named in the head, so
-                // this projection cannot silently acquire a third budget arm the way a
-                // `TimedOut { .. }` would have.
-                ClaimOutcome::BudgetInterrupted {
-                    elapsed_at_least_ms: elapsed_ms,
-                    budget_ms,
-                    kind,
-                }
-                | ClaimOutcome::CompletedOverBudget {
-                    elapsed_ms,
-                    budget_ms,
-                    kind,
-                } => {
-                    // The clock the deadline was enforced on travels WITH the pair, so a
-                    // reader of the event can tell a thread-CPU fail-stop from a wall
-                    // ceiling. The seed already held this fact as `BudgetKind` and used to
-                    // spend it on a prose label; `std.observation.TimedOut` now carries it.
-                    // The basis is selected by matching the typed enum and calling the
-                    // corresponding authored constructor — never recovered from a string.
-                    let basis_constructor = match kind {
-                        BudgetKind::Cpu => "clock_basis_cpu",
-                        BudgetKind::Wall => "clock_basis_wall",
-                    };
-                    let basis = run_in_context_with_args(&ctx, basis_constructor, &[], false)
-                        .map_err(|e| {
-                            format!(
-                                "[witness-row-cost] REFUSED: {basis_constructor} failed on \
-                                 {}::{}: {e}",
-                                outcome.entry, outcome.function
-                            )
-                        })?;
-                    args.push((Some("basis".to_string()), basis));
-                    for (name, ms) in [("budget", *budget_ms), ("elapsed", *elapsed_ms)] {
-                        let carrier = run_in_context_with_args(
-                            &ctx,
-                            "millisecond",
-                            &[(Some("count".to_string()), Value::Int(ms as i64))],
-                            false,
-                        )
-                        .map_err(|e| {
-                            format!(
-                                "[witness-row-cost] REFUSED: millisecond({ms}) for {name} failed \
-                                 on {}::{}: {e}",
-                                outcome.entry, outcome.function
-                            )
-                        })?;
-                        args.push((Some(name.to_string()), carrier));
-                    }
-                    "witness_cost_seed_timed_out_event"
-                }
-            };
-            events.push(
-                run_in_context_with_args(&ctx, constructor, &args, false).map_err(|e| {
-                    format!(
-                        "[witness-row-cost] REFUSED: declaration event construction failed for {}::{}: {e}",
-                        outcome.entry, outcome.function
-                    )
-                })?,
-            );
-        }
-
-        let projection = run_in_context_with_args(
-            &ctx,
-            "project_witness_cost_receipt",
-            &[(
-                Some("events".to_string()),
-                Value::List(Rc::new(events.into())),
-            )],
-            false,
-        )
-        .map_err(|e| format!("[witness-row-cost] REFUSED: authored projector failed: {e}"))?;
-        let Value::Variant {
-            variant_name,
-            ref fields,
-            ..
-        } = projection
-        else {
-            return Err(
-                "[witness-row-cost] REFUSED: authored projector returned a non-projection value"
-                    .to_string(),
-            );
-        };
-        if ctx.sym_eq(variant_name, "WitnessCostProjectionRefused") {
-            let cause = witness_cost_string_field(&ctx, &fields, "cause")?;
-            return Err(format!("[witness-row-cost] REFUSED: {cause}"));
-        }
-        if !ctx.sym_eq(variant_name, "WitnessCostProjectionComplete") {
-            return Err(format!(
-                "[witness-row-cost] REFUSED: authored projector returned unknown variant {}",
-                ctx.resolve(variant_name)
-            ));
-        }
-        let Some(Value::List(rows)) = ctx.field(&fields, "rows") else {
-            return Err(
-                "[witness-row-cost] REFUSED: complete projection lacks receipt rows".to_string(),
-            );
-        };
-        for row in rows.iter() {
-            let Value::Record { fields, .. } = row else {
-                return Err(
-                    "[witness-row-cost] REFUSED: projected receipt contains a non-row".to_string(),
-                );
-            };
-            let row_entry = witness_cost_string_field(&ctx, fields, "entry")?;
-            let declaration = match ctx.field(fields, "declaration") {
-                Some(Value::Record { fields, .. }) => fields,
-                _ => {
-                    return Err(
-                        "[witness-row-cost] REFUSED: projected row lacks DeclarationRef"
-                            .to_string(),
-                    )
-                }
-            };
-            let function = witness_cost_string_field(&ctx, declaration, "decl_name")?;
-            let eval = ctx.field(fields, "eval").cloned().ok_or_else(|| {
-                "[witness-row-cost] REFUSED: projected row lacks eval".to_string()
-            })?;
-            let resolve = ctx.field(fields, "resolve").cloned().ok_or_else(|| {
-                "[witness-row-cost] REFUSED: projected row lacks resolve".to_string()
-            })?;
-            let warm = ctx.field(fields, "warm").cloned().ok_or_else(|| {
-                "[witness-row-cost] REFUSED: projected row lacks warm".to_string()
-            })?;
-            let (outcome, outcome_detail) = match ctx.field(fields, "outcome") {
-                Some(Value::Variant { variant_name, .. }) if ctx.sym_eq(*variant_name, "Done") => {
-                    ("Done".to_string(), String::new())
-                }
-                Some(Value::Variant {
-                    variant_name,
-                    fields,
-                    ..
-                }) if ctx.sym_eq(*variant_name, "Refused") => (
-                    "Refused".to_string(),
-                    witness_cost_string_field(&ctx, fields, "diagnostic")?,
-                ),
-                Some(Value::Variant {
-                    variant_name,
-                    fields,
-                    ..
-                }) if ctx.sym_eq(*variant_name, "Failed") => (
-                    "Failed".to_string(),
-                    witness_cost_string_field(&ctx, fields, "error")?,
-                ),
-                Some(Value::Variant { variant_name, .. }) => {
-                    (ctx.resolve(*variant_name).to_string(), String::new())
-                }
-                _ => {
-                    return Err(
-                        "[witness-row-cost] REFUSED: projected row lacks ObservationOutcome"
-                            .to_string(),
-                    )
-                }
-            };
-            // The receipt's cost column is WALL — the clock the witness threshold is stated
-            // on (operator ruling 2026-08-05) — and it is now SAID rather than assumed. The
-            // authored projection already refuses a witness whose wall figure is
-            // unavailable, so `None` here would mean the row reached this point without the
-            // one measurement the receipt exists to carry; that refuses rather than
-            // defaulting.
-            let eval_wall_nanos = witness_cost_clock_nanos(&ctx, &eval, "clock_basis_wall")?
-                .ok_or_else(|| {
-                    format!(
-                        "[witness-row-cost] REFUSED: projected row {row_entry}::{function} \
-                         carries no wall duration"
-                    )
-                })?;
-            // The CPU figure is read the same way and is allowed to be absent: production
-            // rows carry it because `run_claim_measured` samples both clocks from one run,
-            // and a producer that genuinely sampled only wall says so by omission rather
-            // than by a zero.
-            let eval_cpu_nanos = witness_cost_clock_nanos(&ctx, &eval, "clock_basis_cpu")?;
-            projected_rows.push(WitnessRowCost {
-                entry: row_entry,
-                function,
-                eval_wall_nanos,
-                eval_cpu_nanos,
-                resolve_nanos: witness_cost_nanosecond_count(&ctx, resolve, "resolve")?,
-                warm_nanos: witness_cost_nanosecond_count(&ctx, warm, "warm")?,
-                outcome,
-                detail: outcome_detail,
-            });
-        }
-    }
-    if projected_rows.len() != summary.witness_outcomes.len() {
-        return Err(format!(
-            "[witness-row-cost] REFUSED: authored projector returned {} rows for {} outcomes",
-            projected_rows.len(),
-            summary.witness_outcomes.len()
-        ));
-    }
-    Ok(projected_rows)
 }
 
 pub fn top_n_slowest_witnesses(rows: &[WitnessRowCost], n: usize) -> Vec<WitnessRowCost> {
@@ -21718,9 +20788,9 @@ mod moduleless_entry_skip_tests {
 #[cfg(test)]
 mod discovery_summary_merge_tests {
     use super::{
-        compute_histogram_data, project_witness_cost_receipt, repo_relative_dag_path,
-        top_n_slowest_witnesses, ClaimOutcome, DiscoveryRow, DiscoverySummary,
-        DiscoveryWitnessOutcome, EntryResolveReceipt, ResolveStageNanos,
+        compute_histogram_data, repo_relative_dag_path, top_n_slowest_witnesses, ClaimOutcome,
+        DiscoveryRow, DiscoverySummary, DiscoveryWitnessOutcome, EntryResolveReceipt,
+        ResolveStageNanos,
     };
     use crate::v1_interpreter::{ExecutionMode, PerformanceReceipt};
 
@@ -21992,12 +21062,9 @@ pub fn dependency_resolution_facts(
 /// `reference_edges_as_import_facts` and unioned by `union_dedup_import_facts_reference_first`.
 /// Any row returned is the row the population read carries for that path, in the same order.
 ///
-/// WHAT IT DOES NOT DEMAND is the corpus. The declared-module index is the process-cached
-/// `build_module_path_index` the population read also consults; the reference half's pool name
-/// index is built for every readable importer, since a reference edge depends on other files'
-/// names whether or not the importer carries `import` lines. An importer the population would not walk -- outside every
-/// pool root, or matched by an exclusion -- answers the empty list, as the population carries no
-/// row for it; so does an unreadable one, whose import half the population walk also skips.
+/// Import membership is keyed by module. Bare-reference classification requires the
+/// pool's full name population. Excluded, out-of-root and unreadable importers
+/// contribute no rows, as in the population query.
 pub fn dependency_resolution_facts_at(
     pool_roots: &[String],
     importer_path: &str,
@@ -22017,8 +21084,8 @@ pub fn dependency_resolution_facts_at(
     let Ok(content) = std::fs::read_to_string(&file) else {
         return Vec::new();
     };
-    let import_edges = with_module_path_index(&abs_pool_roots, |index| {
-        entry_resolve::import_facts_for_file(importer_path, &content, |m| index.contains_key(m))
+    let import_edges = entry_resolve::import_facts_for_file(importer_path, &content, |module| {
+        keyed_module_lookup::keyed_module_path(&abs_pool_roots, module).is_some()
     });
     let reference_edges = match entry_resolve::reference_edges_for_file_on_demand(
         importer_path,
@@ -25199,7 +24266,7 @@ fn serialize_untagged_variant(
 mod import_closure_equivalence_tests {
     use super::{
         build_module_graph_facts_live, build_multi_entry_index, closure_subject_for_entry,
-        default_source_roots, import_closure_live_paths, load_sources_for_entry_with_index,
+        default_source_roots, load_sources_for_entry_with_index,
         module_graph_facts_build_count_for_test, reset_module_graph_facts_build_count_for_test,
         resolve_entry_with_index, resolve_transitively, resolve_transitively_bfs_legacy,
         try_build_module_index, witness_layer_roots, workspace_relative_repo_path,
@@ -25307,28 +24374,20 @@ mod process_resolve_store_tests {
         let roots = vec![dir.to_string_lossy().into_owned()];
         let entry = dir.join("store_probe.dag").to_string_lossy().into_owned();
 
-        let (g1, i1) = resolve_entry_graph_shared(&roots, &entry).expect("first resolve");
-        let (g2, i2) = resolve_entry_graph_shared(&roots, &entry).expect("second resolve");
-        assert!(
-            Rc::ptr_eq(&g1, &g2),
-            "second resolve must be the stored graph (Rc identity), not a recompute"
+        let before = entry_resolve::whole_pool_index_builds_on_this_thread();
+        let (first, indices) = resolve_required_lane_graph(&roots, &entry).expect("cold demand");
+        assert_eq!(
+            entry_resolve::whole_pool_index_builds_on_this_thread(),
+            before
         );
-        assert!(Rc::ptr_eq(&i1, &i2), "source indices must be stored too");
 
-        let demand = FixedEntryResolver::RequiredLaneDemand;
-        let (d1, di1) = demand.resolve(&roots, &entry).expect("demand resolve");
-        assert!(
-            !Rc::ptr_eq(&g1, &d1),
-            "each resolver must produce its own graph"
-        );
-        let (d2, di2) = demand
-            .resolve(&roots, &entry)
-            .expect("second demand resolve");
-        assert!(Rc::ptr_eq(&d1, &d2) && Rc::ptr_eq(&di1, &di2));
-        let (pool, _) =
-            resolve_entry_graph_shared(&roots, &entry).expect("pool graph still cached");
-        assert!(Rc::ptr_eq(&g1, &pool));
-
+        let (oracle, _) =
+            resolve_entry_graph(&roots, &entry).expect("independent whole-pool resolve");
+        assert!(!Rc::ptr_eq(&first, &oracle));
+        let (again, again_indices) =
+            resolve_required_lane_graph(&roots, &entry).expect("warm demand");
+        assert!(Rc::ptr_eq(&first, &again));
+        assert!(Rc::ptr_eq(&indices, &again_indices));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

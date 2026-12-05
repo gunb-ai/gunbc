@@ -1303,6 +1303,39 @@ fn report_cgroup_memory_diagnostic(phase: &str) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_reference_emitter_acquires_its_seed_and_imported_provider() {
+        let root =
+            workspace_root().join(format!("target/emit-generated-seed-{}", std::process::id()));
+        let seed = root.join("src/v1/fixture.dag");
+        let provider = root.join("dag/provider/used.dag");
+        fs::create_dir_all(seed.parent().unwrap()).unwrap();
+        fs::create_dir_all(provider.parent().unwrap()).unwrap();
+        let seed_text =
+            "module probe.fixture\nimport provider.used { answer }\n\ndata result: Int = answer\n";
+        let provider_text = "module provider.used\n\ndata answer: Int = 41\n";
+        fs::write(&seed, seed_text).unwrap();
+        fs::write(&provider, provider_text).unwrap();
+        fs::write(
+            root.join("dag/provider/other.dag"),
+            "module provider.other\n\ndata unused: Int = 0\n",
+        )
+        .unwrap();
+
+        let before = super::super::entry_resolve::whole_pool_index_builds_on_this_thread();
+        let sources = super::super::regen_input_sources(&root);
+        let builds = super::super::entry_resolve::whole_pool_index_builds_on_this_thread() - before;
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!(
+            sources.unwrap(),
+            [
+                (super::super::repo_rel(&provider), provider_text.to_owned()),
+                (super::super::repo_rel(&seed), seed_text.to_owned()),
+            ]
+        );
+        assert_eq!(builds, 0, "the reference emitter built a whole-pool index");
+    }
+
     /// An occupied output directory refuses before anything is emitted, and what it held survives;
     /// an absent one is created.
     #[test]

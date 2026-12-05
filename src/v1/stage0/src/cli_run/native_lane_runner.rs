@@ -3700,8 +3700,50 @@ fn feed_runtime_crate(hasher: &mut sha2::Sha256, workspace: &Path) -> Result<(),
     Ok(())
 }
 
-/// Source import_closure_live of tokenize+parse+schema, plus emitted Rust for those
-/// modules, the v1-stage0-runtime crate, and rustc identity.
+/// Retain the source bytes of the declared-import closure in path order.
+fn parse_compiler_import_sources(
+    workspace: &Path,
+    source_roots: &[String],
+    entries: &[&str],
+) -> Result<std::collections::BTreeMap<String, Vec<u8>>, String> {
+    let roots = super::pool_roots_abs(source_roots);
+    let mut sources = std::collections::BTreeMap::new();
+    let mut pending: Vec<_> = entries.iter().copied().map(str::to_owned).collect();
+    while let Some(rel) = pending.pop() {
+        if sources.contains_key(&rel) {
+            continue;
+        }
+        let path = workspace.join(&rel);
+        let bytes = std::fs::read(&path).map_err(|e| {
+            format!(
+                "V2-NATIVE REFUSAL cause=IdentityUnknown: read parse-closure source {}: {e}",
+                path.display()
+            )
+        })?;
+        super::demand_acquire::read_set_record("file", &rel);
+        // The module graph carries declared imports of files in these roots. A named
+        // entry outside them still contributes its own bytes, as the old closure did.
+        if roots.iter().any(|root| path.starts_with(root)) {
+            let content = std::str::from_utf8(&bytes).map_err(|e| {
+                format!(
+                    "V2-NATIVE REFUSAL cause=IdentityUnknown: read parse-closure source {}: {e}",
+                    path.display()
+                )
+            })?;
+            for module in super::extract_import_paths(content) {
+                if let Some(target) = super::keyed_module_lookup::keyed_module_path(&roots, &module)
+                {
+                    pending.push(target);
+                }
+            }
+        }
+        sources.insert(rel, bytes);
+    }
+    Ok(sources)
+}
+
+/// Hash the tokenize, parse and schema sources and their emitted Rust, followed by
+/// the runtime crate and rustc identity.
 fn parse_compiler_identity_digest(
     source_roots: &[String],
     workspace: &Path,
@@ -3709,31 +3751,11 @@ fn parse_compiler_identity_digest(
     rustc_identity: &str,
 ) -> Result<String, String> {
     use sha2::Digest;
-    let mut paths: Vec<String> = Vec::new();
-    for entry in parse_compiler_identity_entries() {
-        let mut closure = super::entry_resolve::import_closure_live_paths(entry, source_roots)
-            .map_err(|e| {
-                format!("V2-NATIVE REFUSAL cause=IdentityUnknown: import_closure_live {entry}: {e}")
-            })?;
-        paths.append(&mut closure);
-    }
-    paths.sort();
-    paths.dedup();
+    let sources =
+        parse_compiler_import_sources(workspace, source_roots, &parse_compiler_identity_entries())?;
     let mut hasher = sha2::Sha256::new();
-    for rel in &paths {
-        let path = workspace.join(rel);
-        let bytes = std::fs::read(&path).map_err(|e| {
-            format!(
-                "V2-NATIVE REFUSAL cause=IdentityUnknown: read parse-closure source {}: {e}",
-                path.display()
-            )
-        })?;
-        feed_identity_file(&mut hasher, rel, &bytes);
-        // The parse compiler identity hashes exactly these closure files, so they are inputs of
-        // the operation a reuse decision would skip (gunbc.design_ruling seed_read_set_receipt_is_admitted).
-        // The module-graph build that FOUND the closure walks the pool, but closure membership is a
-        // function of the members' own import lines under the layout rule, so the files are the read set.
-        super::demand_acquire::read_set_record("file", rel);
+    for (rel, bytes) in &sources {
+        feed_identity_file(&mut hasher, rel, bytes);
         if let Some(emitted) = emitted {
             let Some(module_name) = dag_module_name_from_path(rel) else {
                 return Err(format!(
@@ -4849,6 +4871,50 @@ fn run_required_v2_native_inner(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn parse_compiler_identity_reads_only_declared_imports_and_hashes_their_current_bytes() {
+        let workspace = super::super::workspace_root();
+        let relative = format!("target/native-parse-imports-{}", std::process::id());
+        let dir = workspace.join(&relative);
+        std::fs::create_dir_all(&dir).unwrap();
+        let entry = format!("{relative}/entry.dag");
+        let imported = format!("{relative}/dep.dag");
+        let outside = dir.join("outside.dag");
+        let roots = [dir.display().to_string()];
+        std::fs::write(workspace.join(&entry), "module fx.native.entry\nimport fx.native.dep { dep }\nfn use_dep() -> Int { fx.native.outside.unused() }\n").unwrap();
+        std::fs::write(
+            workspace.join(&imported),
+            "module fx.native.dep\nfn dep() -> Int { 1 }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &outside,
+            "module fx.native.outside\nfn unused() -> Int { 2 }\n",
+        )
+        .unwrap();
+        let read = || parse_compiler_import_sources(&workspace, &roots, &[&entry]).unwrap();
+        let baseline = read();
+        let oracle = super::super::entry_resolve::build_module_graph_facts_live(&roots);
+        assert_eq!(
+            baseline.keys().cloned().collect::<Vec<_>>(),
+            super::super::entry_resolve::import_closure_live_paths_with_facts(&entry, &oracle)
+        );
+        assert_eq!(baseline.len(), 2);
+        std::fs::write(
+            &outside,
+            "module fx.native.outside\nfn unused() -> Int { 3 }\n",
+        )
+        .unwrap();
+        assert_eq!(read(), baseline);
+        std::fs::write(
+            workspace.join(&imported),
+            "module fx.native.dep\nfn dep() -> Int { 4 }\n",
+        )
+        .unwrap();
+        assert_ne!(read()[&imported], baseline[&imported]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// THE IDENTITY IS THE WORKSPACE'S FILES, NOT ITS MODULE DIRECTORY. Relocating identical files
     /// keeps it; changing only the binary's entry, or only a crate root outside the module
     /// directory, changes it. The last two are what an identity over the module directory alone

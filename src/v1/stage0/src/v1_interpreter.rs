@@ -28843,7 +28843,7 @@ mod file_effect_trace_tests {
             .join("dag/gunbc/observation_seed_render.dag")
             .to_string_lossy()
             .into_owned();
-        let (graph, indices) = crate::cli_run::resolve_entry_graph_shared(&roots, &entry)
+        let (graph, indices) = crate::cli_run::resolve_entry_graph(&roots, &entry)
             .expect("observation_seed_render resolves");
         crate::cli_run::make_eval_context(&graph, indices, super::ExecutionMode::Hermetic)
     }
