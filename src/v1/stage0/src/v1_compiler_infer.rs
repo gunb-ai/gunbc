@@ -3176,11 +3176,17 @@ pub fn template_field_carrier(sf: Rc<Node>) -> Option<Rc<Node>> {
     }
 }
 
-pub fn record_lit_instantiated_fields(
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct RecordLitExpectedInstantiation {
+    pub template_fields: Rc<Vec<Rc<Node>>>,
+    pub owner_subst: Rc<HashMap<String, Rc<Node>>>,
+}
+
+pub fn record_lit_expected_instantiation(
     type_name: Option<String>,
     expected: Option<Rc<Node>>,
     scope: Rc<InferScope>,
-) -> Option<Rc<Vec<Rc<Node>>>> {
+) -> Option<Rc<RecordLitExpectedInstantiation>> {
     match type_name.clone() {
         Some(tn) => {
             match expected.clone() {
@@ -3230,20 +3236,48 @@ pub fn record_lit_instantiated_fields(
                                             }
                                         };
                                         match template_fields_opt.clone() {
-                                            std::option::Option::None => std::option::Option::None,
-                                            Some(template_fields) => {
-                                                let subst = Rc::new(decl.params.clone().iter().cloned().enumerate().map(|(i, v)| (i as i64, v)).collect::<Vec<_>>()).iter().cloned().fold(v1_rt::rc_empty_map::<String, Rc<Node>>(), |acc: Rc<HashMap<String, Rc<Node>>>, pair: (i64, Rc<Node>)| {
-                        let slot = crate::v1_std_core::authored_name_at(si.clone(), pair.1.clone());
+    std::option::Option::None => std::option::Option::None,
+    Some(template_fields) => Some(Rc::new(RecordLitExpectedInstantiation {
+    template_fields: template_fields.clone(),
+    owner_subst: Rc::new(decl.params.clone().iter().cloned().enumerate().map(|(i, v)| (i as i64, v)).collect::<Vec<_>>()).iter().cloned().fold(v1_rt::rc_empty_map::<String, Rc<Node>>(), |acc: Rc<HashMap<String, Rc<Node>>>, pair: (i64, Rc<Node>)| {
+                    let slot = crate::v1_std_core::authored_name_at(si.clone(), pair.1.clone());
 match exp.children.clone().get((pair.0.clone()) as usize).cloned() {
     Some(arg) => v1_rt::rc_map_insert(acc.clone(), slot.clone(), crate::v1_compiler_infer_types::child_type_node(arg.clone())),
     std::option::Option::None => acc.clone(),
 }
-});
-                                                Some(Rc::new({
-                                                    let mut __result = Vec::new();
-                                                    for sf in template_fields.iter().cloned() {
-                                                        __result.push({
-                        let applied = template_field_carrier(sf.clone());
+}),
+})),
+}
+                                    }
+                                }
+                            }
+                            std::option::Option::None => std::option::Option::None,
+                        }
+                    }
+                }
+                std::option::Option::None => std::option::Option::None,
+            }
+        }
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
+pub fn record_lit_instantiated_fields(
+    type_name: Option<String>,
+    expected: Option<Rc<Node>>,
+    scope: Rc<InferScope>,
+) -> Option<Rc<Vec<Rc<Node>>>> {
+    {
+        let si = scope.type_env.source_indices.clone();
+        match record_lit_expected_instantiation(type_name, expected, scope.clone()) {
+            std::option::Option::None => std::option::Option::None,
+            Some(inst) => {
+                let subst = inst.owner_subst.clone();
+                Some(Rc::new({
+                    let mut __result = Vec::new();
+                    for sf in inst.template_fields.clone().iter().cloned() {
+                        __result.push({
+                let applied = template_field_carrier(sf.clone());
 Rc::new(Node {
     ident: std::option::Option::None,
     occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
@@ -3277,22 +3311,11 @@ Rc::new(Node {
     expr_data: sf.expr_data.clone(),
 })
 });
-                                                    }
-                                                    __result
-                                                }))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            std::option::Option::None => std::option::Option::None,
-                        }
                     }
-                }
-                std::option::Option::None => std::option::Option::None,
+                    __result
+                }))
             }
         }
-        std::option::Option::None => std::option::Option::None,
     }
 }
 
@@ -4606,17 +4629,14 @@ pub fn match_arm_body_is_present_payload_binding(
     }
 }
 
-pub fn type_is_kernel_optional_declaration(t: Rc<Node>, owner: Option<Rc<Node>>) -> bool {
-    match owner.clone() {
-        Some(o) => ((t.connective.clone() == Connective::Disj) && (t.clone() == o.clone())),
-        std::option::Option::None => false,
-    }
+pub fn type_is_std_optional_declaration(t: Rc<Node>, scope: Rc<InferScope>) -> bool {
+    ((t.connective.clone() == Connective::Disj) && node_is_std_optional(t.clone(), scope))
 }
 
 pub fn arm_is_bare_declaration_of_sibling(
     t: Rc<Node>,
     siblings: Rc<Vec<Rc<Node>>>,
-    optional_owner: Option<Rc<Node>>,
+    scope: Rc<InferScope>,
 ) -> bool {
     ((t.connective.clone() == Connective::Disj) && {
         let mut __found = false;
@@ -4625,7 +4645,7 @@ pub fn arm_is_bare_declaration_of_sibling(
                 && (t.declaration.clone() != std::option::Option::None))
                 && (s.declaration.clone() == t.declaration.clone()))
                 || ((s.return_cardinality.clone() == Cardinality::CardOptional)
-                    && type_is_kernel_optional_declaration(t.clone(), optional_owner.clone())))
+                    && type_is_std_optional_declaration(t.clone(), scope.clone())))
             {
                 __found = true;
                 break;
@@ -4637,16 +4657,10 @@ pub fn arm_is_bare_declaration_of_sibling(
 
 pub fn inhabited_join_types(types: Rc<Vec<Rc<Node>>>, scope: Rc<InferScope>) -> Rc<Vec<Rc<Node>>> {
     {
-        let optional_owner =
-            kernel_optional_owner_declaring(scope.type_env.clone(), "Absent".to_string());
         let kept = Rc::new({
             let mut __result = Vec::new();
             for t in types.clone().iter().cloned() {
-                if !arm_is_bare_declaration_of_sibling(
-                    t.clone(),
-                    types.clone(),
-                    optional_owner.clone(),
-                ) {
+                if !arm_is_bare_declaration_of_sibling(t.clone(), types.clone(), scope.clone()) {
                     __result.push(t);
                 }
             }
@@ -4670,7 +4684,7 @@ pub fn fold_init_joined_with_expected(
             if arm_is_bare_declaration_of_sibling(
                 init_type.clone(),
                 Rc::new(vec![exp.clone()]),
-                kernel_optional_owner_declaring(scope.type_env.clone(), "Absent".to_string()),
+                scope,
             ) {
                 exp.clone()
             } else {
@@ -23852,10 +23866,36 @@ pub fn infer_record_fields_lambdas_last(
             }),
             std::option::Option::None => Rc::new(vec![]),
         };
+        let caller_owner_subst = match record_lit_expected_instantiation(
+            ctx.type_name.clone(),
+            ctx.expected.clone(),
+            ctx.scope.clone(),
+        ) {
+            Some(inst) => Rc::new(v1_rt::map_keys(&inst.owner_subst.clone()))
+                .iter()
+                .cloned()
+                .fold(
+                    v1_rt::rc_empty_map::<String, Rc<Node>>(),
+                    |acc: Rc<HashMap<String, Rc<Node>>>, k: String| match v1_rt::map_get(
+                        &inst.owner_subst.clone(),
+                        k.clone(),
+                    ) {
+                        Some(v) => {
+                            if unify_binding_is_concrete(v.clone(), si.clone()) {
+                                v1_rt::rc_map_insert(acc.clone(), k.clone(), v.clone())
+                            } else {
+                                acc.clone()
+                            }
+                        }
+                        std::option::Option::None => acc.clone(),
+                    },
+                ),
+            std::option::Option::None => v1_rt::rc_empty_map::<String, Rc<Node>>(),
+        };
         let settled = field_inits.iter().cloned().fold(
             Rc::new(ScheduledRecordFieldFold {
                 slots: Rc::new(vec![]),
-                owner_subst: v1_rt::rc_empty_map::<String, Rc<Node>>(),
+                owner_subst: caller_owner_subst.clone(),
             }),
             |st: Rc<ScheduledRecordFieldFold>, fi: Rc<Node>| {
                 if is_lambda_expr(crate::v1_std_core::field_init_node_value(fi.clone())) {
