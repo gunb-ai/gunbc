@@ -8,8 +8,8 @@ import std.list { first_where }
 import std.decl_ref { DeclarationRef }
 import product.host_identity { HostIdentity }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_restricted_compile }
-import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_e2d4b7, operator_host_srv3, operator_host_srv4 }
-import gunbc.design_ruling { srv14_serving_memory_charge_retirement_operator_approved_2026_11_24, remote_build_capacity_ruling_default_approved_2026_11_27, remote_build_capacity_ruling_ci_cost_option_a_default_approved_2026_11_27, remote_build_capacity_ruling_srv4_seat_card_default_approved_2026_11_27 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_srv3, operator_host_srv4 }
+import gunbc.design_ruling { srv14_serving_memory_charge_retirement_operator_approved_2026_11_24, remote_build_capacity_ruling_ci_cost_option_a_default_approved_2026_11_27, remote_build_capacity_ruling_srv4_seat_card_default_approved_2026_11_27 }
 import gunbc.roadmap.roadmap_dashboard_instance { dashboard_instance_for_host, DashboardInstanceForHost, DashboardInstanceHostUnknown, compute_build_memory_ceiling_default }
 import gunbc.live_deploy.serving_child_observations { serving_child_residency, serving_child_engine_bound, user_work_request_footprint_of, user_work_serving_census_headroom }
 
@@ -365,21 +365,6 @@ data ruled_build_pool_reservations: List<RuledBuildPoolReservation> = [
     // instrument raised to 6.0 GiB; the ruling row records the supersession). The pool is the
     // operator's explicit number and does NOT move: seats derive, the pool yields nothing.
     size: RuledPoolNamed { bytes: byte_size(206158430208) },
-  },
-  RuledBuildPoolReservation {
-    host: operator_host_e2d4b7,
-    // The capacity ruling re-priced ken's seat (one seat at footprint + census headroom, ~29 GiB
-    // today) and is the authority the row cites for its CURRENT shape; its seat count of ONE
-    // originates in gunbc.design_ruling::ken_build_pool_one_seat_default_approved_2026_11_26
-    // (option A, itself default-approved) and was kept by the capacity ruling ("ken 1@26.2" --
-    // the 26.2 is that text's 3.4-GiB-residency figure, superseded by the rows below).
-    ruling: remote_build_capacity_ruling_default_approved_2026_11_27.reference,
-    // ONE seat. The pool is not written here: it resolves as 1 x footprint + census headroom
-    // from the authority rows (ruled_seats_driven_pool), the seat riding beside its resident
-    // serving child and the synchronous door -- the shape that fits the measured 18.2 GiB build
-    // peak with real room, where the old literal 22 GiB sat UNDER the resident-inclusive need and
-    // was the srv3 OOM defect class in miniature. Fires only once the roster admits ken.
-    size: RuledSeatsNamed { seats: Succ { prev: Zero } },
   },
   RuledBuildPoolReservation {
     host: operator_host_srv3,

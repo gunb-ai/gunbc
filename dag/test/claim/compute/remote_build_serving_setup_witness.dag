@@ -1912,10 +1912,10 @@ fn settled_slice_high(ceiling: ByteSize) -> ObservationAttempt<CgroupMemoryLimit
   }
 }
 
-// THE CANDIDATE ROW AND THE LIVE DISPATCH GATE ARE SEPARATE ROWS. ken (operator_host_e2d4b7) and butch
-// (operator_host_srv14) are in the candidate set AND on gunbc.compute.remote_build_hosts::remote_build_serving_hosts
-// -- each admitted only AFTER his serving setup converged (ken: settle receipt 46129726881; butch: settle run
-// 46222110898), so neither candidacy leaked into the roster: the admissions were earned separately, and
+// THE CANDIDATE ROW AND THE LIVE DISPATCH GATE ARE SEPARATE ROWS. butch (operator_host_srv14) is in the
+// candidate set AND on gunbc.compute.remote_build_hosts::remote_build_serving_hosts -- admitted only AFTER his
+// serving setup converged (settle run 46222110898; ken was admitted the same way and has since been retired
+// from both rows), so candidacy did not leak into the roster: the admissions were earned separately, and
 // remote_build_host_is_serving (the ONE live dispatch gate) reads the roster, not the candidate row. The
 // candidate/roster distinction stays live and needs a red control, which srv2 (operator_host_srv2) now carries:
 // it is in the candidate set (the provisioning authority its ledger posture follows) but is NOT on the roster
@@ -1923,8 +1923,10 @@ fn settled_slice_high(ceiling: ByteSize) -> ObservationAttempt<CgroupMemoryLimit
 // serving, so the candidate arm is not vacuously true; if candidacy ever leaked straight into the roster,
 // srv2's !remote_build_host_is_serving goes red.
 test fn the_candidate_row_is_separate_from_the_live_gate() -> Bool {
-  any(remote_build_serving_candidate_hosts(), h => h == operator_host_e2d4b7)
-    && remote_build_host_is_serving(host: operator_host_e2d4b7)
+  // ken (operator_host_e2d4b7) left BOTH rows together on 2026-12-04 (gunbc.design_ruling
+  // remote_build_ken_retired_no_x86_remote_builds_2026_12_04): a retirement is never a dispatch-only removal.
+  !any(remote_build_serving_candidate_hosts(), h => h == operator_host_e2d4b7)
+    && !remote_build_host_is_serving(host: operator_host_e2d4b7)
     && any(remote_build_serving_candidate_hosts(), h => h == operator_host_srv14)
     && remote_build_host_is_serving(host: operator_host_srv14)
     && any(remote_build_serving_candidate_hosts(), h => h == operator_host_srv2)

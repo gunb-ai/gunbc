@@ -382,15 +382,16 @@ test fn srv3_and_srv4_ledger_owner_is_legacy_operator_preserving_byte_identity()
 fn owner_is_build_account(o: PosixOwnerNames) -> Bool { (o.user as String) == (fleet_posix_remote_build_user.name as String) }
 fn owner_is_operator(o: PosixOwnerNames) -> Bool { (o.user as String) == (fleet_posix_operator_user.name as String) }
 
-// Discriminating control: ken and butch ARE serving candidates (remote_build_host_is_serving_candidate is
-// true — that is the very status that "flips on admission"), yet their owner is their serving account
+// Discriminating control: butch IS a serving candidate (remote_build_host_is_serving_candidate is true —
+// that is the very status that "flips on admission") and ken no longer is, yet each owner is its serving account
 // (the remote-build account for ken, the restricted compile account for butch), NOT the operator. An implementation keyed on remote_build_host_is_serving_candidate would return the
 // operator for them and go red here. And srv3/srv4 — which ARE on the live roster AND in the frontier —
 // resolve to the operator only because they are in the frontier. So the owner is the operator iff the
 // host is in the frontier (and carries no dashboard instance); candidate/roster status never decides it.
 test fn the_owner_discriminator_is_the_frontier_not_the_candidate_or_roster_row() -> Bool {
-  // ken/butch are serving CANDIDATES, yet not operator-owned — candidate/roster status does not decide.
-  remote_build_host_is_serving_candidate(host: operator_host_e2d4b7)
+  // butch is a serving CANDIDATE, yet not operator-owned; ken, retired from both rows on 2026-12-04, is no
+  // candidate and is not operator-owned either -- candidate/roster status does not decide, in either direction.
+  !remote_build_host_is_serving_candidate(host: operator_host_e2d4b7)
     && remote_build_host_is_serving_candidate(host: operator_host_srv14)
     && owner_is_build_account(capacity_ledger_directory_owner(host: "host-e2d4b7" as NonEmptyStr))
     && !owner_is_operator(capacity_ledger_directory_owner(host: "srv14" as NonEmptyStr))
