@@ -34,7 +34,6 @@ import gunbc.roadmap.roadmap_validation_oracle {
   OracleAmbiguous,
   OracleDependsOnUnpinnedOracle,
 }
-import std.content_hash { content_hash_atom }
 import gunbc.roadmap.roadmap_closing_contract_authoring {
   ClosingContractAuthoringVerdict,
   ClosingContractAuthored,
@@ -79,7 +78,6 @@ fn resolving_oracle() -> ValidationOracleRef {
 fn found_observation() -> OracleObservation {
   OracleFound {
     oracle: resolving_oracle(),
-    identity: content_hash_atom(value: "example-oracle" as NonEmptyStr),
   }
 }
 
@@ -189,7 +187,7 @@ test fn a_validation_whose_oracle_is_missing_refuses() -> Bool {
       (t as String) == "example-node"
         && match blocking {
           OracleMissing { oracle: _, detail: _ } => true
-          OracleFound { oracle: _, identity: _ } => false
+          OracleFound { oracle: _ } => false
           OracleAmbiguous { oracle: _, declaration_count: _ } => false
           OracleDependsOnUnpinnedOracle { oracle: _, imports: _ } => false
         }

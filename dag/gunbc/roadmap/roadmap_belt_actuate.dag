@@ -1,6 +1,6 @@
 module gunbc.roadmap.roadmap_belt_actuate
 
-import gunbc.roadmap.roadmap_attempt_state_store { AttemptAlignmentBinding, AttemptAuditVerdict, AttemptCommitOutcomeLast, AttemptDiffWindow, AttemptDirectoryPublication, AttemptDirectoryReview, AttemptEnvironmentAdmission, AttemptKeyRecord, AttemptLaunchIdentity, AttemptOracleIdentity, AttemptOraclePinRefused, AttemptOracleRevision, AttemptProcessFingerprint, AttemptPublicationReceipt, AttemptReviewVerdict, AttemptSpawnFailure, AttemptSpawnOrigin, AttemptStateListingRead, AttemptStateListingUnreadable, AttemptStateMember, AttemptStateReady, AttemptStateUnready, AttemptValidationReceipt, AttemptVerificationReceipt, AttemptVerificationSelection, AttemptWorkerEvents, attempt_state_directory_presence, attempt_state_external_directory, attempt_log_member_path, attempt_log_member_text, attempt_state_list, attempt_state_observe, attempt_state_observe_at, attempt_state_observe_current, attempt_state_open, attempt_state_open_current, attempt_state_presence_at, attempt_state_presence_current, attempt_state_provision, attempt_state_provision_path, attempt_state_read_at, attempt_state_read_current, attempt_state_verification_receipt_read_at, attempt_state_verification_selection_observe_at, attempt_state_write, attempt_state_write_at, attempt_append_log_host_create, AttemptAppendLogCreateRefused, AttemptAppendLogHostUnready, AttemptAppendLogHostLegacyRefused, AttemptAppendLogCreated, AttemptAppendLogAlreadyExists, attempt_state_external_path, AttemptDirectoryVerification, AttemptVerificationRetryEntry, AttemptReviewRound }
+import gunbc.roadmap.roadmap_attempt_state_store { AttemptAlignmentBinding, AttemptAuditVerdict, AttemptCommitOutcomeLast, AttemptDiffWindow, AttemptDirectoryPublication, AttemptDirectoryReview, AttemptEnvironmentAdmission, AttemptKeyRecord, AttemptLaunchIdentity, AttemptOraclePinRefused, AttemptOracleRevision, AttemptProcessFingerprint, AttemptPublicationReceipt, AttemptReviewVerdict, AttemptSpawnFailure, AttemptSpawnOrigin, AttemptStateListingRead, AttemptStateListingUnreadable, AttemptStateMember, AttemptStateReady, AttemptStateUnready, AttemptValidationReceipt, AttemptVerificationReceipt, AttemptVerificationSelection, AttemptWorkerEvents, attempt_state_directory_presence, attempt_state_external_directory, attempt_log_member_path, attempt_log_member_text, attempt_state_list, attempt_state_observe, attempt_state_observe_at, attempt_state_observe_current, attempt_state_open, attempt_state_open_current, attempt_state_presence_at, attempt_state_presence_current, attempt_state_provision, attempt_state_provision_path, attempt_state_read_at, attempt_state_read_current, attempt_state_verification_receipt_read_at, attempt_state_verification_selection_observe_at, attempt_state_write, attempt_state_write_at, attempt_append_log_host_create, AttemptAppendLogCreateRefused, AttemptAppendLogHostUnready, AttemptAppendLogHostLegacyRefused, AttemptAppendLogCreated, AttemptAppendLogAlreadyExists, attempt_state_external_path, AttemptDirectoryVerification, AttemptVerificationRetryEntry, AttemptReviewRound }
 import gunbc.durable_append_log_store { LegacyFramingMismatch, LegacyDuplicateClaim }
 import gunbc.roadmap.dispatch_worker_unit_confinement { ClaudeCodeProvider, CodexDispatchProvider, CursorDispatchProvider, ReplayDispatchProvider, DispatchCliProvider, dispatch_attempt_private_git_dir, dispatch_worker_git_pointer_files, dispatch_worker_unit_properties_for_plan, dispatch_worktree_path_for_instance, session_process_bounds }
 import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection, roadmap_plan_projection_for_instance }
@@ -11,6 +11,8 @@ import gunbc.roadmap.roadmap_attempt_request_binding {
 import gunbc.roadmap.roadmap_nesting { roadmap_memberships }
 
 import std.algebra { trim, skip, list_append }
+import std.env_binding { EnvBinding, EnvSet }
+import extdeps.tools.env { env_absolute_program, env_prefixed_args }
 import std.durable_compare_and_set { cas_generation_count }
 import extdeps.sudo.elevation { sudo_elevate, ElevatedInvocation }
 import extdeps.systemd.systemctl { systemctl_start_argv, systemctl_reset_failed_argv, systemctl_show_user_property_argv, systemctl_list_user_units_argv }
@@ -363,7 +365,7 @@ import gunbc.roadmap.roadmap_refused_retry {
   refused_retry_exhausted_reason, refused_retry_bound, refusal_cause_class,
   RefusedRetryVerdict, RefusedRetryPassThrough, RefusedRetryRun, RefusedRetryStop, belt_verification_retry_verdict,
 }
-import gunbc.roadmap.roadmap_verification_receipt { belt_verification_refused_cause, verification_file_evidence_for, VerificationFileDecoded, VerificationFileUnreadable, VerificationFileAbsent,
+import gunbc.roadmap.roadmap_verification_receipt { belt_verification_refused_cause, VerificationEvidenceRetiredOracleFingerprint, verification_file_evidence_for, VerificationFileDecoded, VerificationFileUnreadable, VerificationFileAbsent,
   SharedComputationCitation, ComputationAttached, ComputationComputed,
   VerificationEvidence, VerificationEvidenceForSubject,
   VerificationSubject,
@@ -451,9 +453,21 @@ import gunbc.roadmap.roadmap_validation_oracle { ValidationRefusalCause,
   validation_oracle_observe_from_source,
   validation_oracle_set_observe,
   validation_oracle_gate,
-  validation_oracle_parse_pinned_identity_wire,
   validation_oracle_parse_pinned_revision_wire,
-  validation_oracle_pin_recorded,
+  PinnedOracleAtHead,
+  PinnedOracleUnchangedAtHead,
+  PinnedOracleEditedAtHead,
+  PinnedOracleDeletedAtHead,
+  PinnedOracleRestore,
+  PinnedOracleDerivationOutcome,
+  PinnedOracleCommitDerived,
+  PinnedOracleDerivationRefused,
+  OracleBaseStanding,
+  OracleBaseRecorded,
+  OracleBaseUnrecorded,
+  ValidationOracleMissing,
+  ValidationPinReceiptUnreadable,
+  pinned_oracle_entries,
   validation_verdict_key,
   validation_verdict_detail,
   validation_receipt_json,
@@ -491,7 +505,7 @@ import gunbc.fleet.origin_main_revision_observe {
   LocalTreeRevisionObserved, LocalTreeRevisionUnobserved,
 }
 import extdeps.git {
-  shape_git_rev_parse_head_args, shape_git_rev_parse_verify_quiet_argv, shape_git_status_porcelain_nul_args, shape_git_add_all_args,
+  shape_git_rev_parse_head_args, shape_git_diff_quiet_commits_path_args, shape_git_cat_file_exists_path_args, shape_git_ls_tree_path_args, shape_git_read_tree_args, shape_git_update_index_cacheinfo_args, shape_git_write_tree_args, shape_git_commit_tree_args, shape_git_rev_parse_verify_quiet_argv, shape_git_status_porcelain_nul_args, shape_git_add_all_args,
   shape_git_commit_message_args, git_pathspec_literal, git_command_config_inert_args,
   git_dir_path_from_gitfile, git_untrusted_config_env_words,
   git_worktree_commondir_relative, git_dir_flag_prefix, git_work_tree_flag_prefix,
@@ -1147,7 +1161,6 @@ fn belt_persist_spawn_origin_for_instance(
 // the live spawn caller. Verify-side validation_oracle_gate is unchanged.
 type AttemptOraclePinCapture
   = OraclePinRecorded {
-      identity: ContentHash,
       revision: String,
     }
   | OraclePinNotRecorded { reason: String }
@@ -1370,7 +1383,7 @@ fn belt_spawn_oracle_pin_standing(
         SpawnOraclePinRefused {
           reason: belt_oracle_pin_not_observable_reason(tree: tree),
         }
-      OracleSetObserved { identity: _, observations: _ } =>
+      OracleSetObserved { observations: _ } =>
         SpawnOraclePinAdmitted
     }
   }
@@ -1402,7 +1415,7 @@ fn belt_attempt_oracle_pin_capture_for_instance(
         OraclePinNotRecorded {
           reason: belt_oracle_pin_not_observable_reason(tree: worktree),
         }
-      OracleSetObserved { identity, observations: _ } => {
+      OracleSetObserved { observations: _ } => {
         let revision = belt_worktree_head_revision(
           instance: instance,
           worktree: worktree,
@@ -1413,7 +1426,6 @@ fn belt_attempt_oracle_pin_capture_for_instance(
           }
         } else {
           OraclePinRecorded {
-            identity: identity,
             revision: revision,
           }
         }
@@ -1447,18 +1459,11 @@ fn belt_persist_oracle_pin_for_instance(
           }
       }
     }
-    OraclePinRecorded { identity, revision } => {
-      let identity_write = attempt_state_write_at(instance: instance, node: node.node as String, attempt_key: attempt_key, member: AttemptOracleIdentity, content: serialize_content_hash(hash: identity) as String)
-      let revision_write = attempt_state_write_at(instance: instance, node: node.node as String, attempt_key: attempt_key, member: AttemptOracleRevision, content: revision)
-      match identity_write {
-        FilesystemWritten { path: _ } =>
-          match revision_write {
-            FilesystemWritten { path: _ } => OraclePinPersisted
-            FilesystemWriteRefused { path: _, error: _ } => OraclePinPersistWriteFailed { detail: belt_oracle_pin_write_failure_detail }
-          }
+    OraclePinRecorded { revision } =>
+      match attempt_state_write_at(instance: instance, node: node.node as String, attempt_key: attempt_key, member: AttemptOracleRevision, content: revision) {
+        FilesystemWritten { path: _ } => OraclePinPersisted
         FilesystemWriteRefused { path: _, error: _ } => OraclePinPersistWriteFailed { detail: belt_oracle_pin_write_failure_detail }
       }
-    }
   }
 }
 
@@ -9460,15 +9465,16 @@ fn belt_run_validation_operations(
   subject: VerificationSubject,
   validations: List<ValidationOperation>,
   worktree: String,
-  oracle_identity: ContentHash,
+  run_commit: String,
+  oracle_base: String,
   diff_window_path: String?,
   source_roots: ClaimSourceRootLayout,
 ) -> BeltValidationRun {
   match belt_verify_bound_of(validations: validations) {
     VerifyRunBounded { bound: _, entries: _ } =>
-      belt_run_bounded_validation_units(instance: instance, subject: subject, validations: validations, worktree: worktree, oracle_identity: oracle_identity, diff_window_path: diff_window_path, source_roots: source_roots)
+      belt_run_bounded_validation_units(instance: instance, subject: subject, validations: validations, worktree: worktree, run_commit: run_commit, oracle_base: oracle_base, diff_window_path: diff_window_path, source_roots: source_roots)
     VerifyRunProvisional { bound: _, entries: _, unsampled: _, borrowed_entry: _, borrowed_seconds: _ } =>
-      belt_run_bounded_validation_units(instance: instance, subject: subject, validations: validations, worktree: worktree, oracle_identity: oracle_identity, diff_window_path: diff_window_path, source_roots: source_roots)
+      belt_run_bounded_validation_units(instance: instance, subject: subject, validations: validations, worktree: worktree, run_commit: run_commit, oracle_base: oracle_base, diff_window_path: diff_window_path, source_roots: source_roots)
     VerifyRunOverCeiling { entries: n, ceiling } =>
       BeltValidationRun {
         executions: [],
@@ -9493,7 +9499,8 @@ fn belt_run_bounded_validation_units(
   subject: VerificationSubject,
   validations: List<ValidationOperation>,
   worktree: String,
-  oracle_identity: ContentHash,
+  run_commit: String,
+  oracle_base: String,
   diff_window_path: String?,
   source_roots: ClaimSourceRootLayout,
 ) -> BeltValidationRun {
@@ -9503,7 +9510,7 @@ fn belt_run_bounded_validation_units(
       executions: [],
       verdict: ValidationPassed {
         command: "",
-        oracle_identity: oracle_identity,
+        oracle_base: oracle_base,
       },
     },
     f: fn(acc, validation) {
@@ -9511,7 +9518,7 @@ fn belt_run_bounded_validation_units(
         ValidationNotRun => acc
         ValidationFailed { command: _, exit_code: _, detail: _ } => acc
         ValidationRefused { cause: _ } => acc
-        ValidationPassed { command: prior, oracle_identity: _ } =>
+        ValidationPassed { command: prior, oracle_base: _ } =>
           match validation {
           GunbcClaimValidation { entry, function } =>
             belt_run_claim_through_compute(
@@ -9521,7 +9528,8 @@ fn belt_run_bounded_validation_units(
               prior: prior,
               covered: belt_claims_of_entry(validations: validations, entry: entry),
               entry: entry,
-              oracle_identity: oracle_identity,
+              run_commit: run_commit,
+              oracle_base: oracle_base,
               diff_window_path: diff_window_path,
             )
           _ =>
@@ -9597,7 +9605,7 @@ fn belt_run_bounded_validation_units(
                       } else {
                         join([prior, "; ", wire], "")
                       },
-                      oracle_identity: oracle_identity,
+                      oracle_base: oracle_base,
                     },
                   }
                 ExecFailed { program: _, exit_code, stderr } =>
@@ -9656,6 +9664,13 @@ fn belt_run_bounded_validation_units(
 // tree the work ran on, and whether it attached or computed. A run whose citation cannot be built
 // REFUSES -- it is never recorded as a compute execution without one, and never passes. A host-record loss is not a verdict
 // about the work, but it is not a clean verification either, so it refuses rather than passing.
+// THE COMMIT A CLAIM RUN IS HANDED: the derived verify commit (the head's tree with each pinned oracle
+// taken from the base), never the subject head. Named so the route's one choice is one function a
+// witness can hand to the provider's own subject resolution.
+fn belt_claim_run_commit(run_commit: String) -> String {
+  run_commit
+}
+
 fn belt_run_claim_through_compute(
   instance: HostDashboardInstance,
   subject: VerificationSubject,
@@ -9663,7 +9678,8 @@ fn belt_run_claim_through_compute(
   prior: String,
   covered: List<ValidationOperation>,
   entry: FilePath,
-  oracle_identity: ContentHash,
+  run_commit: String,
+  oracle_base: String,
   diff_window_path: String?,
 ) -> BeltValidationRun {
   let function = join(belt_claim_function_names(covered: covered), ",") as NonEmptyStr
@@ -9703,7 +9719,7 @@ fn belt_run_claim_through_compute(
       ),
     }
     let wire = modeled_validation_command_wire(command: command)
-    let result = compute_provide(target: TargetIsExecutingHost, instance: instance, owner: DispatchOwned { node_id: subject.node_identity as String, attempt_key: subject.attempt_key }, commit: subject.head_sha as String, op: op, isolation: compute_shared_os_isolation)
+    let result = compute_provide(target: TargetIsExecutingHost, instance: instance, owner: DispatchOwned { node_id: subject.node_identity as String, attempt_key: subject.attempt_key }, commit: belt_claim_run_commit(run_commit: run_commit), op: op, isolation: compute_shared_os_isolation)
     let document = provide_result_document(r: result)
     let citation = match stored_outcome_subject_tree(document: document) {
       Present { value: tree } =>
@@ -9769,7 +9785,7 @@ fn belt_run_claim_through_compute(
                   executions: concat(acc.executions, executions),
                   verdict: ValidationPassed {
                     command: if prior == "" { wire } else { join([prior, "; ", wire], "") },
-                    oracle_identity: oracle_identity,
+                    oracle_base: oracle_base,
                   },
                 }
               } else {
@@ -10513,6 +10529,291 @@ fn belt_provider_is_terminal(provider: ProviderExecutionState) -> Bool {
   }
 }
 
+// WHAT THE CANDIDATE HEAD DID TO A PINNED ENTRY, asked of version control (diff of the entry between
+// the base and head commits, then whether it still exists at head). It names the edit on the receipt;
+// it never decides what runs -- the derived commit below does.
+fn belt_git_in_checkout(instance: HostDashboardInstance, args: List<String>, checkout: String) -> BeltExecOutcome {
+  belt_exec(
+    cmd: host_exec_argv(
+      program: dispatch_capability_program(
+        environment: instance.execution_environment,
+        cap: GitWorkspaceCapability,
+      ),
+      args: args,
+    ),
+    workdir: checkout,
+  )
+}
+
+fn belt_pinned_oracle_at_head(instance: HostDashboardInstance, checkout: String, base: String, head: String, entry: String) -> PinnedOracleAtHeadRead {
+  match belt_git_in_checkout(instance: instance, args: shape_git_diff_quiet_commits_path_args(from: base, to: head, path: entry), checkout: checkout) {
+    ExecOk { stdout: _ } => PinnedOracleAtHeadObserved { at_head: PinnedOracleUnchangedAtHead }
+    ExecFailed { program, exit_code, stderr } =>
+      if exit_code == 1 {
+        match belt_git_in_checkout(instance: instance, args: shape_git_cat_file_exists_path_args(commit: head, path: entry), checkout: checkout) {
+          ExecOk { stdout: _ } => PinnedOracleAtHeadObserved { at_head: PinnedOracleEditedAtHead }
+          ExecFailed { program: _, exit_code: _, stderr: _ } => PinnedOracleAtHeadObserved { at_head: PinnedOracleDeletedAtHead }
+          ExecRefused { program: p, reason } => PinnedOracleAtHeadUnread { cause: ValidationCommandRefused { program: p, reason: reason } }
+        }
+      } else {
+        PinnedOracleAtHeadUnread {
+          cause: ValidationCommandRefused {
+            program: program,
+            reason: join(["could not compare pinned oracle ", entry, " between the base ", base, " and the head ", head, " (exit ", to_string(exit_code), "): ", stderr], ""),
+          },
+        }
+      }
+    ExecRefused { program, reason } => PinnedOracleAtHeadUnread { cause: ValidationCommandRefused { program: program, reason: reason } }
+  }
+}
+
+type PinnedOracleAtHeadRead
+  = PinnedOracleAtHeadObserved { at_head: PinnedOracleAtHead }
+  | PinnedOracleAtHeadUnread { cause: ValidationRefusalCause }
+
+type PinnedOracleBaseBlobRead
+  = PinnedOracleBaseBlobFound { mode: String, object: String }
+  | PinnedOracleBaseBlobAbsent
+  | PinnedOracleBaseBlobUnread { cause: ValidationRefusalCause }
+
+// THE ENTRY'S BLOB AT THE BASE, read by `git ls-tree <base> -- <entry>`: one `<mode> blob <object>\t<path>`
+// line, or no output when the base has no such entry. A tree or a malformed line is a fault, not a blob.
+fn belt_pinned_oracle_base_blob(instance: HostDashboardInstance, base: String, entry: String) -> PinnedOracleBaseBlobRead {
+  match belt_git_in_checkout(instance: instance, args: shape_git_ls_tree_path_args(commit: base, path: entry), checkout: instance.repo_root as String) {
+    ExecOk { stdout } =>
+      if trim(stdout) == "" {
+        PinnedOracleBaseBlobAbsent
+      } else {
+        let head_fields = split(s: trim(stdout), delimiter: "\t") |> first
+        let words = match head_fields { Present { value: h } => split(s: h, delimiter: " ")  Absent => [] as List<String> }
+        if count(words) == 3 && (match words |> skip(n: 1) |> first { Present { value: t } => t == "blob"  Absent => false }) {
+          PinnedOracleBaseBlobFound {
+            mode: match words |> first { Present { value: m } => m  Absent => "" },
+            object: match words |> skip(n: 2) |> first { Present { value: o } => o  Absent => "" },
+          }
+        } else {
+          PinnedOracleBaseBlobUnread {
+            cause: ValidationCommandRefused {
+              program: "git",
+              reason: join(["the pinned oracle ", entry, " at the dispatch base ", base, " is not a single blob entry: ", trim(stdout)], ""),
+            },
+          }
+        }
+      }
+    ExecFailed { program, exit_code, stderr } =>
+      PinnedOracleBaseBlobUnread {
+        cause: ValidationCommandRefused {
+          program: program,
+          reason: join(["could not read pinned oracle ", entry, " at the dispatch base ", base, " (exit ", to_string(exit_code), "): ", stderr], ""),
+        },
+      }
+    ExecRefused { program, reason } => PinnedOracleBaseBlobUnread { cause: ValidationCommandRefused { program: program, reason: reason } }
+  }
+}
+
+type PinnedOracleEntryPlan {
+  restore: PinnedOracleRestore
+  mode: String
+  object: String
+}
+
+type PinnedOracleEntryPlans
+  = PinnedOracleEntriesPlanned { plans: List<PinnedOracleEntryPlan> }
+  | PinnedOracleEntriesRefused { cause: ValidationRefusalCause }
+
+fn belt_plan_one_pinned_oracle(instance: HostDashboardInstance, base: String, head: String, oracle: ValidationOracleRef) -> PinnedOracleEntryPlans {
+  let entry = oracle.entry as String
+  match belt_pinned_oracle_at_head(instance: instance, checkout: instance.repo_root as String, base: base, head: head, entry: entry) {
+    PinnedOracleAtHeadUnread { cause } => PinnedOracleEntriesRefused { cause: cause }
+    PinnedOracleAtHeadObserved { at_head } =>
+      match belt_pinned_oracle_base_blob(instance: instance, base: base, entry: entry) {
+        PinnedOracleBaseBlobUnread { cause } => PinnedOracleEntriesRefused { cause: cause }
+        PinnedOracleBaseBlobAbsent =>
+          PinnedOracleEntriesRefused {
+            cause: ValidationOracleMissing {
+              entry: entry,
+              function: oracle.function as String,
+              detail: join(["the pinned validation oracle ", entry, " does not exist at the dispatch base ", base, ", so there is no oracle to run"], ""),
+            },
+          }
+        PinnedOracleBaseBlobFound { mode, object } =>
+          PinnedOracleEntriesPlanned { plans: [PinnedOracleEntryPlan { restore: PinnedOracleRestore { entry: oracle.entry, at_head: at_head }, mode: mode, object: object }] }
+      }
+  }
+}
+
+// THE DERIVED COMMIT IS A FUNCTION OF (head, base, entries): a fixed author, committer and date, and a
+// message naming both inputs, so deriving it twice writes the same object.
+data belt_pinned_oracle_commit_identity: List<EnvBinding> = [
+  EnvSet { name: "GIT_AUTHOR_NAME", value: "gunbc-verify" },
+  EnvSet { name: "GIT_AUTHOR_EMAIL", value: "verify@gunbc.invalid" },
+  EnvSet { name: "GIT_AUTHOR_DATE", value: "@0 +0000" },
+  EnvSet { name: "GIT_COMMITTER_NAME", value: "gunbc-verify" },
+  EnvSet { name: "GIT_COMMITTER_EMAIL", value: "verify@gunbc.invalid" },
+  EnvSet { name: "GIT_COMMITTER_DATE", value: "@0 +0000" },
+]
+
+fn belt_git_with_index(instance: HostDashboardInstance, index_path: String, extra: List<EnvBinding>, args: List<String>) -> BeltExecOutcome {
+  belt_exec(
+    cmd: host_exec_argv(
+      program: env_absolute_program().invocation as String,
+      args: env_prefixed_args(
+        bindings: concat([EnvSet { name: "GIT_INDEX_FILE", value: index_path }] as List<EnvBinding>, extra),
+        command_argv: concat(
+          [dispatch_capability_program(environment: instance.execution_environment, cap: GitWorkspaceCapability)],
+          args,
+        ),
+      ),
+    ),
+    workdir: instance.repo_root as String,
+  )
+}
+
+fn belt_git_step_refusal(step: String, outcome: BeltExecOutcome) -> ValidationRefusalCause? {
+  match outcome {
+    ExecOk { stdout: _ } => none
+    ExecFailed { program, exit_code, stderr } =>
+      Present { value: ValidationCommandRefused { program: program, reason: join(["deriving the verify commit: ", step, " exited ", to_string(exit_code), ": ", stderr], "") } }
+    ExecRefused { program, reason } => Present { value: ValidationCommandRefused { program: program, reason: reason } }
+  }
+}
+
+fn belt_no_git_step_refusal() -> ValidationRefusalCause? {
+  none
+}
+
+fn belt_exec_stdout(outcome: BeltExecOutcome) -> String {
+  match outcome {
+    ExecOk { stdout } => trim(stdout)
+    ExecFailed { program: _, exit_code: _, stderr: _ } => ""
+    ExecRefused { program: _, reason: _ } => ""
+  }
+}
+
+// THE COMMIT VERIFY RUNS (operator ruling 2026-11-29: delegate the fingerprint to version control; the
+// worker's changes are separated from where the test runs). Git object operations only, over an index
+// file of verify's own (GIT_INDEX_FILE), never a working tree: read the head's tree into that index,
+// replace each pinned entry by its base blob, write the tree, and commit it with the head as parent.
+// The commit lands in the instance repository's object store, which is where compute resolves the
+// commit it is handed (gunbc.compute.work_provider_local compute_resolve_subject), so the sha alone
+// names the run. A contract that pins nothing runs the head itself.
+fn belt_derive_pinned_oracle_commit(instance: HostDashboardInstance, contract: WorkItemExecutionContract, index_path: String, base: String, head: String) -> PinnedOracleDerivationOutcome {
+  let planned = fold(pinned_oracle_entries(contract: contract), init: PinnedOracleEntriesPlanned { plans: [] }, f: fn(acc, oracle) {
+    match acc {
+      PinnedOracleEntriesRefused { cause: _ } => acc
+      PinnedOracleEntriesPlanned { plans: done } =>
+        match belt_plan_one_pinned_oracle(instance: instance, base: base, head: head, oracle: oracle) {
+          PinnedOracleEntriesRefused { cause } => PinnedOracleEntriesRefused { cause: cause }
+          PinnedOracleEntriesPlanned { plans: one } => PinnedOracleEntriesPlanned { plans: concat(done, one) }
+        }
+    }
+  })
+  match planned {
+    PinnedOracleEntriesRefused { cause } => PinnedOracleDerivationRefused { cause: cause }
+    PinnedOracleEntriesPlanned { plans } =>
+      if count(plans) == 0 {
+        PinnedOracleCommitDerived { commit: head, restores: [] }
+      } else {
+        let read = belt_git_with_index(instance: instance, index_path: index_path, extra: [], args: shape_git_read_tree_args(tree_ish: head))
+        match belt_git_step_refusal(step: "read-tree of the head", outcome: read) {
+          Present { value: cause } => PinnedOracleDerivationRefused { cause: cause }
+          Absent => {
+            let updated = fold(plans, init: belt_no_git_step_refusal(), f: fn(acc, plan) {
+              match acc {
+                Present { value: _ } => acc
+                Absent =>
+                  belt_git_step_refusal(
+                    step: join(["update-index of ", plan.restore.entry as String], ""),
+                    outcome: belt_git_with_index(instance: instance, index_path: index_path, extra: [], args: shape_git_update_index_cacheinfo_args(mode: plan.mode, object: plan.object, path: plan.restore.entry as String)),
+                  )
+              }
+            })
+            match updated {
+              Present { value: cause } => PinnedOracleDerivationRefused { cause: cause }
+              Absent => {
+                let tree = belt_git_with_index(instance: instance, index_path: index_path, extra: [], args: shape_git_write_tree_args())
+                match belt_git_step_refusal(step: "write-tree", outcome: tree) {
+                  Present { value: cause } => PinnedOracleDerivationRefused { cause: cause }
+                  Absent => {
+                    let commit = belt_git_with_index(
+                      instance: instance, index_path: index_path, extra: belt_pinned_oracle_commit_identity,
+                      args: shape_git_commit_tree_args(
+                        tree: belt_exec_stdout(outcome: tree),
+                        parent: head,
+                        message: join(["verify: ", head, " with pinned oracles from ", base], ""),
+                      ),
+                    )
+                    match belt_git_step_refusal(step: "commit-tree", outcome: commit) {
+                      Present { value: cause } => PinnedOracleDerivationRefused { cause: cause }
+                      Absent =>
+                        if belt_exec_stdout(outcome: commit) == "" {
+                          PinnedOracleDerivationRefused { cause: ValidationCommandRefused { program: "git", reason: "commit-tree printed no commit for the verify commit" } }
+                        } else {
+                          PinnedOracleCommitDerived { commit: belt_exec_stdout(outcome: commit), restores: plans |> map(p => p.restore) }
+                        }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+  }
+}
+
+fn belt_pinned_oracle_index_path(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, head_sha: String) -> String {
+  join([
+    dispatch_verification_checkout_path_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key, head_sha: head_sha),
+    ".pinned-oracle-index",
+  ], "")
+}
+
+fn belt_verify_receipt_persist(
+  instance: HostDashboardInstance,
+  node: RoadmapNode,
+  progress: WorkflowAttemptProgress,
+  subject: VerificationSubject,
+  oracle_base: OracleBaseStanding,
+  pinned_oracles: List<PinnedOracleRestore>,
+  run_commit: String?,
+  run: BeltValidationRun,
+) -> BeltVerifyOutcome {
+  let receipt = VerificationReceipt {
+    subject: subject,
+    oracle_base: oracle_base,
+    pinned_oracles: pinned_oracles,
+    run_commit: run_commit,
+    executions: run.executions,
+    verdict: run.verdict,
+  }
+  match attempt_state_write_at(
+    instance: instance,
+    node: progress.node_id as String,
+    attempt_key: progress.attempt_key,
+    member: AttemptVerificationReceipt {
+      head_sha: subject.head_sha as String,
+      window_identity_hex: git_diff_window_identity_hex(identity: subject.change_window_identity),
+    },
+    content: verification_receipt_json(receipt: receipt),
+  ) {
+    FilesystemWritten { path: _ } =>
+      VerifyRecorded {
+        node_id: progress.node_id,
+        verdict_key: validation_verdict_key(verdict: run.verdict),
+        detail: match belt_verify_provisional_note(contract: node.execution) {
+          "" => validation_verdict_detail(verdict: run.verdict)
+          note => join([note, "; ", validation_verdict_detail(verdict: run.verdict)], "")
+        },
+      }
+    FilesystemWriteRefused { path: _, error: e } =>
+      VerifyWriteFailed {
+        node_id: progress.node_id,
+        detail: e,
+      }
+  }
+}
+
 fn belt_verify_run_and_persist(
   instance: HostDashboardInstance,
   node: RoadmapNode,
@@ -10522,225 +10823,151 @@ fn belt_verify_run_and_persist(
   change_window_refusal: ChangeWindowPreparationRefusal?,
 ) -> BeltVerifyOutcome {
   let node_id = progress.node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
-  let identity_hex = git_diff_window_identity_hex(
-    identity: subject.change_window_identity,
-  )
   let worktree = belt_verify_detached_worktree(
     instance: instance,
     node_id: node_id,
     attempt_key: progress.attempt_key,
     head_sha: subject.head_sha as String,
   )
-  // A pin record that is absent or unreadable leaves the pin unrecorded (Absent) and the oracle gate refuses on it;
-  // the refusal is carried in the pin-read detail below, never projected to an empty string.
-  let pinned_identity = match attempt_state_read_current(instance: instance, node: node_id as String, member: AttemptOracleIdentity) {
-    FilesystemReadSucceeded { content: c } => validation_oracle_parse_pinned_identity_wire(text: trim(c))
-    FilesystemReadRefused { error: _ } => Absent
-  }
+  // THE PIN IS THE DISPATCH BASE REVISION ALONE. A record that is absent or unreadable leaves the base
+  // unrecorded and the oracle gate refuses on it, carrying the read detail; never an empty string.
   let pinned_revision = match attempt_state_read_current(instance: instance, node: node_id as String, member: AttemptOracleRevision) {
     FilesystemReadSucceeded { content: c } => validation_oracle_parse_pinned_revision_wire(text: trim(c))
     FilesystemReadRefused { error: _ } => Absent
   }
-  let pin_refusal = attempt_state_read_current(instance: instance, node: node_id as String, member: AttemptOraclePinRefused)
-  let pin_recorded = validation_oracle_pin_recorded(
-    identity: pinned_identity,
-    revision: pinned_revision,
-  )
+  let pin_read_detail = match attempt_state_read_current(instance: instance, node: node_id as String, member: AttemptOraclePinRefused) {
+    FilesystemReadSucceeded { content: c } =>
+      if trim(c) == "" {
+        "no oracle base revision was recorded for this attempt at dispatch"
+      } else {
+        trim(c)
+      }
+    FilesystemReadRefused { error: e } => join(["no oracle base revision was recorded for this attempt at dispatch, and its refusal record could not be read: ", e], "")
+  }
+  let oracle_base = match pinned_revision {
+    Present { value: revision } => OracleBaseRecorded { revision: revision as String }
+    Absent => OracleBaseUnrecorded { detail: pin_read_detail }
+  }
   if worktree == "" {
-    let run = BeltValidationRun {
-      executions: [],
-      verdict: ValidationRefused {
-        cause: ValidationCommandRefused {
-          program: "git",
-          reason: belt_verify_detached_worktree_refusal(
-            instance: instance,
-            node_id: node_id,
-            attempt_key: progress.attempt_key,
-            head_sha: subject.head_sha as String,
-          ),
+    belt_verify_receipt_persist(
+      instance: instance, node: node, progress: progress, subject: subject,
+      oracle_base: oracle_base, pinned_oracles: [], run_commit: none,
+      run: BeltValidationRun {
+        executions: [],
+        verdict: ValidationRefused {
+          cause: ValidationCommandRefused {
+            program: "git",
+            reason: belt_verify_detached_worktree_refusal(
+              instance: instance,
+              node_id: node_id,
+              attempt_key: progress.attempt_key,
+              head_sha: subject.head_sha as String,
+            ),
+          },
         },
       },
-    }
-    let receipt = VerificationReceipt {
-      subject: subject,
-      oracle_identity: match pinned_identity {
-        Present { value: identity } => identity
-        Absent =>
-          as_content_hash_structural(
-            structural: content_hash_atom(value: "oracle-pin-unreadable")
-          )
-      },
-      executions: run.executions,
-      verdict: run.verdict,
-    }
-    let write = attempt_state_write_at(
-  instance: instance,
-  node: node_id as String,
-  attempt_key: progress.attempt_key,
-  member: AttemptVerificationReceipt { head_sha: subject.head_sha as String, window_identity_hex: identity_hex },
-  content: verification_receipt_json(receipt: receipt),
-)
-    match write {
-      FilesystemWritten { path: _ } =>
-        VerifyRecorded {
-          node_id: progress.node_id,
-          verdict_key: validation_verdict_key(verdict: run.verdict),
-          detail: validation_verdict_detail(verdict: run.verdict),
-        }
-      FilesystemWriteRefused { path: _, error: e } =>
-        VerifyWriteFailed {
-          node_id: progress.node_id,
-          detail: e,
-        }
-    }
+    )
   } else {
     match change_window_refusal {
-      Present { value: cause } => {
-        let run = BeltValidationRun {
-          executions: [],
-          verdict: ValidationRefused {
-            cause: ValidationChangeWindowRefused { cause: cause },
+      Present { value: cause } =>
+        belt_verify_receipt_persist(
+          instance: instance, node: node, progress: progress, subject: subject,
+          oracle_base: oracle_base, pinned_oracles: [], run_commit: none,
+          run: BeltValidationRun {
+            executions: [],
+            verdict: ValidationRefused { cause: ValidationChangeWindowRefused { cause: cause } },
           },
-        }
-        let receipt = VerificationReceipt {
-          subject: subject,
-          oracle_identity: match pinned_identity {
-            Present { value: identity } => identity
-            Absent =>
-              as_content_hash_structural(
-                structural: content_hash_atom(value: "oracle-pin-unreadable")
-              )
-          },
-          executions: run.executions,
-          verdict: run.verdict,
-        }
-        let write = attempt_state_write_at(
-  instance: instance,
-  node: node_id as String,
-  attempt_key: progress.attempt_key,
-  member: AttemptVerificationReceipt { head_sha: subject.head_sha as String, window_identity_hex: identity_hex },
-  content: verification_receipt_json(receipt: receipt),
-)
-        match write {
-          FilesystemWritten { path: _ } =>
-            VerifyRecorded {
-              node_id: progress.node_id,
-              verdict_key: validation_verdict_key(verdict: run.verdict),
-              detail: validation_verdict_detail(verdict: run.verdict),
-            }
-          FilesystemWriteRefused { path: _, error: e } =>
-            VerifyWriteFailed {
-              node_id: progress.node_id,
-              detail: e,
-            }
-        }
-      }
-      Absent => {
-    let observations = belt_oracle_observations_in_worktree(
-      contract: node.execution,
-      worktree: worktree,
-    )
-    let run = match validation_oracle_gate(
-      contract: node.execution,
-      observations: observations,
-      pin_recorded: pin_recorded,
-      expected_identity: match pinned_identity {
-        Present { value: identity } => identity
-        Absent =>
-          as_content_hash_structural(
-            structural: content_hash_atom(value: "oracle-pin-unreadable")
-          )
-      },
-      revision: match pinned_revision {
-        Present { value: revision } => revision
-        Absent => "oracle-pin-unreadable" as NonEmptyStr as VersionIdentity
-      },
-      pin_read_detail: match pin_refusal {
-        FilesystemReadSucceeded { content: c } =>
-          if trim(c) == "" {
-            "no oracle identity was recorded for this attempt at dispatch"
-          } else {
-            trim(c)
-          }
-        FilesystemReadRefused { error: e } => join(["the oracle pin refusal record could not be read: ", e], "")
-      },
-    ) {
-      ValidationOracleGateRefused { cause } =>
-        BeltValidationRun {
-          executions: [],
-          verdict: ValidationRefused { cause: cause },
-        }
-      ValidationOracleAdmitted { identity } =>
-        match contract_closure(contract: node.execution) {
-          ContractDeclaresNoValidation =>
-            BeltValidationRun {
-              executions: [],
-              verdict: ValidationRefused {
-                cause: ValidationContractUnspecified,
+        )
+      Absent =>
+        match pinned_revision {
+          // No recorded base: the gate refuses on it and names why; there is no commit to derive.
+          Absent =>
+            belt_verify_receipt_persist(
+              instance: instance, node: node, progress: progress, subject: subject,
+              oracle_base: oracle_base, pinned_oracles: [], run_commit: none,
+              run: match validation_oracle_gate(
+                contract: node.execution,
+                observations: belt_oracle_observations_in_worktree(contract: node.execution, worktree: worktree),
+                base: pinned_revision,
+                pin_read_detail: pin_read_detail,
+              ) {
+                ValidationOracleGateRefused { cause } => BeltValidationRun { executions: [], verdict: ValidationRefused { cause: cause } }
+                ValidationOracleAdmitted { base: _ } =>
+                  BeltValidationRun { executions: [], verdict: ValidationRefused { cause: ValidationPinReceiptUnreadable { detail: pin_read_detail } } }
               },
-            }
-          ContractNotAgentWork { mode } =>
-            BeltValidationRun {
-              executions: [],
-              verdict: ValidationRefused {
-                cause: ValidationNotAgentWork { mode: mode },
-              },
-            }
-          ContractClosesNothing =>
-            BeltValidationRun {
-              executions: [],
-              verdict: ValidationRefused {
-                cause: ValidationContractClosesNothing,
-              },
-            }
-          ContractCloses { validations } =>
-            belt_run_validation_operations(
-              instance: instance,
-              subject: subject,
-              validations: validations,
-              worktree: worktree,
-              oracle_identity: identity,
-              diff_window_path: diff_window_path,
-              source_roots: contract_source_roots(contract: node.execution),
             )
+          Present { value: revision } =>
+            match belt_derive_pinned_oracle_commit(
+              instance: instance,
+              contract: node.execution,
+              index_path: belt_pinned_oracle_index_path(instance: instance, node_id: node_id, attempt_key: progress.attempt_key, head_sha: subject.head_sha as String),
+              base: revision as String,
+              head: subject.head_sha as String,
+            ) {
+              PinnedOracleDerivationRefused { cause } =>
+                belt_verify_receipt_persist(
+                  instance: instance, node: node, progress: progress, subject: subject,
+                  oracle_base: oracle_base, pinned_oracles: [], run_commit: none,
+                  run: BeltValidationRun { executions: [], verdict: ValidationRefused { cause: cause } },
+                )
+              PinnedOracleCommitDerived { commit, restores } => {
+                // EVERY VALIDATION RUNS AGAINST THE DERIVED COMMIT: claims are handed its sha (compute
+                // resolves it in its own checkout), and command validations and the oracle observations
+                // read a detached checkout OF THAT SHA -- the head's own checkout is never what runs.
+                let run_checkout = if commit == (subject.head_sha as String) {
+                  worktree
+                } else {
+                  belt_verify_detached_worktree(instance: instance, node_id: node_id, attempt_key: progress.attempt_key, head_sha: commit)
+                }
+                let run = if run_checkout == "" {
+                  BeltValidationRun {
+                    executions: [],
+                    verdict: ValidationRefused {
+                      cause: ValidationCommandRefused {
+                        program: "git",
+                        reason: belt_verify_detached_worktree_refusal(instance: instance, node_id: node_id, attempt_key: progress.attempt_key, head_sha: commit),
+                      },
+                    },
+                  }
+                } else {
+                  match validation_oracle_gate(
+                    contract: node.execution,
+                    observations: belt_oracle_observations_in_worktree(contract: node.execution, worktree: run_checkout),
+                    base: pinned_revision,
+                    pin_read_detail: pin_read_detail,
+                  ) {
+                    ValidationOracleGateRefused { cause } =>
+                      BeltValidationRun { executions: [], verdict: ValidationRefused { cause: cause } }
+                    ValidationOracleAdmitted { base } =>
+                      match contract_closure(contract: node.execution) {
+                        ContractDeclaresNoValidation =>
+                          BeltValidationRun { executions: [], verdict: ValidationRefused { cause: ValidationContractUnspecified } }
+                        ContractNotAgentWork { mode } =>
+                          BeltValidationRun { executions: [], verdict: ValidationRefused { cause: ValidationNotAgentWork { mode: mode } } }
+                        ContractClosesNothing =>
+                          BeltValidationRun { executions: [], verdict: ValidationRefused { cause: ValidationContractClosesNothing } }
+                        ContractCloses { validations } =>
+                          belt_run_validation_operations(
+                            instance: instance,
+                            subject: subject,
+                            validations: validations,
+                            worktree: run_checkout,
+                            run_commit: commit,
+                            oracle_base: base as String,
+                            diff_window_path: diff_window_path,
+                            source_roots: contract_source_roots(contract: node.execution),
+                          )
+                      }
+                  }
+                }
+                belt_verify_receipt_persist(
+                  instance: instance, node: node, progress: progress, subject: subject,
+                  oracle_base: oracle_base, pinned_oracles: restores, run_commit: Present { value: commit },
+                  run: run,
+                )
+              }
+            }
         }
-    }
-    let receipt = VerificationReceipt {
-      subject: subject,
-      oracle_identity: match pinned_identity {
-        Present { value: identity } => identity
-        Absent =>
-          as_content_hash_structural(
-            structural: content_hash_atom(value: "oracle-pin-unreadable")
-          )
-      },
-      executions: run.executions,
-      verdict: run.verdict,
-    }
-    let write = attempt_state_write_at(
-  instance: instance,
-  node: node_id as String,
-  attempt_key: progress.attempt_key,
-  member: AttemptVerificationReceipt { head_sha: subject.head_sha as String, window_identity_hex: identity_hex },
-  content: verification_receipt_json(receipt: receipt),
-)
-    match write {
-      FilesystemWritten { path: _ } =>
-        VerifyRecorded {
-          node_id: progress.node_id,
-          verdict_key: validation_verdict_key(verdict: run.verdict),
-          detail: match belt_verify_provisional_note(contract: node.execution) {
-            "" => validation_verdict_detail(verdict: run.verdict)
-            note => join([note, "; ", validation_verdict_detail(verdict: run.verdict)], "")
-          },
-        }
-      FilesystemWriteRefused { path: _, error: e } =>
-        VerifyWriteFailed {
-          node_id: progress.node_id,
-          detail: e,
-        }
-    }
-      }
     }
   }
 }
@@ -10785,6 +11012,7 @@ type VerifyOneReceiptObservation
   = VerifyOneReceiptAbsent
   | VerifyOneReceiptRecorded { verdict_key: String, detail: String }
   | VerifyOneReceiptUnreadable { reason: String }
+  | VerifyOneReceiptRetired { verdict_key: String }
 
 type VerifyOneGate
   = VerifyOneRun
@@ -10796,6 +11024,7 @@ fn belt_verify_one_gate(observation: VerifyOneReceiptObservation) -> VerifyOneGa
     VerifyOneReceiptAbsent => VerifyOneRun
     VerifyOneReceiptRecorded { verdict_key, detail } => VerifyOneNoOp { verdict_key: verdict_key, detail: detail }
     VerifyOneReceiptUnreadable { reason } => VerifyOneRefuse { reason: reason }
+    VerifyOneReceiptRetired { verdict_key: _ } => VerifyOneRun
   }
 }
 
@@ -10817,6 +11046,7 @@ fn belt_verify_one_receipt_observation_of(evidence: VerificationFileEvidence) ->
         VerificationEvidenceLegacyAttemptLevel { verdict_key: _ } => VerifyOneReceiptUnreadable { reason: "the receipt at this head's address is not an exact-subject v2 receipt, so it does not settle this head" }
         VerificationEvidenceUnreadable { reason: _ } => VerifyOneReceiptUnreadable { reason: "the receipt at this head's address is not an exact-subject v2 receipt, so it does not settle this head" }
         VerificationEvidenceV1LegacyExactHead { legacy: _ } => VerifyOneReceiptUnreadable { reason: "the receipt at this head's address is not an exact-subject v2 receipt, so it does not settle this head" }
+        VerificationEvidenceRetiredOracleFingerprint { verdict_key } => VerifyOneReceiptRetired { verdict_key: verdict_key }
       }
   }
 }

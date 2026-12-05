@@ -1755,6 +1755,46 @@ fn shape_git_rev_parse_head_args() -> List<String> {
   ["rev-parse", "HEAD"]
 }
 
+// `git diff --quiet <from> <to> -- <path>`: exit 0 when the path is identical at both commits, exit 1
+// when it differs (including when it exists at only one of them), any other exit a fault. Upstream:
+// git-diff(1), --quiet implies --exit-code.
+fn shape_git_diff_quiet_commits_path_args(from: String, to: String, path: String) -> List<String> {
+  ["diff", "--quiet", from, to, "--", path]
+}
+
+// `git cat-file -e <commit>:<path>`: exit 0 when the object exists, nonzero when it does not.
+// Upstream: git-cat-file(1) -e.
+fn shape_git_cat_file_exists_path_args(commit: String, path: String) -> List<String> {
+  ["cat-file", "-e", concat(concat(commit, ":"), path)]
+}
+
+// `git ls-tree <commit> -- <path>`: one line `<mode> SP <type> SP <object> TAB <path>` when the path
+// is a tree entry at <commit>, empty output when it is not. Upstream: git-ls-tree(1).
+fn shape_git_ls_tree_path_args(commit: String, path: String) -> List<String> {
+  ["ls-tree", commit, "--", path]
+}
+
+// THE OBJECT-ONLY COMMIT DERIVATION, each step a plumbing command over an index named by
+// GIT_INDEX_FILE (the caller's binding), never the work tree: read-tree loads a tree-ish into that
+// index, update-index --add --cacheinfo replaces one entry by (mode, object, path), write-tree writes
+// the index as a tree object, commit-tree writes a commit over it. Upstream: git-read-tree(1),
+// git-update-index(1), git-write-tree(1), git-commit-tree(1).
+fn shape_git_read_tree_args(tree_ish: String) -> List<String> {
+  ["read-tree", tree_ish]
+}
+
+fn shape_git_update_index_cacheinfo_args(mode: String, object: String, path: String) -> List<String> {
+  ["update-index", "--add", "--cacheinfo", join([mode, object, path], ",")]
+}
+
+fn shape_git_write_tree_args() -> List<String> {
+  ["write-tree"]
+}
+
+fn shape_git_commit_tree_args(tree: String, parent: String, message: String) -> List<String> {
+  ["commit-tree", tree, "-p", parent, "-m", message]
+}
+
 // A worktree removal WITHOUT force: git itself refuses a tree with uncommitted changes, so the
 // release's own cleanliness check is backed by the tool's.
 fn shape_git_worktree_remove_argv(path: FilePath) -> List<String> {

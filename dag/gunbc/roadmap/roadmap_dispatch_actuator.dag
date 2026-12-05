@@ -31,6 +31,7 @@ import gunbc.roadmap.roadmap_spawner { dispatch_brief_template }
 import gunbc.roadmap.roadmap_attempt_occurrence { UnitLaunchManagerRoute, UnitRunOnSystemManager, UnitRunOnUserManager, occurrence_unit_launch_manager_route }
 import gunbc.roadmap.roadmap_status { node_title, line_ticket }
 import gunbc.roadmap.roadmap_dispatch_orientation { dispatch_orientation_preamble }
+import gunbc.roadmap.roadmap_validation_oracle { pinned_oracle_brief_note }
 import gunbc.roadmap.roadmap_alignment {
   AlignmentResolution, AlignmentReady, AlignmentUnresolved, alignment_refusal_reason,
   alignment_chain_fingerprint, alignment_chain_render,
@@ -1748,9 +1749,22 @@ fn fill_dispatch_brief(template: String, fields: DispatchBriefFields) -> String 
 }
 
 fn filled_dispatch_brief_for_node(instance: HostDashboardInstance, node: RoadmapNode) -> String {
-  dispatch_brief_with_orientation(
+  dispatch_brief_for_node_fields(
+    node: node,
     fields: dispatch_brief_fields_for_environment(node: node, environment: instance.execution_environment),
   )
+}
+
+// THE NODE'S BRIEF: the orientation and ticket fields, then the node's pinned-oracle rule naming its own
+// pinned files (gunbc.roadmap.roadmap_validation_oracle pinned_oracle_brief_note). Both dispatch routes
+// assemble through here, so a worker is never dispatched without the rule its verification applies.
+fn dispatch_brief_for_node_fields(node: RoadmapNode, fields: DispatchBriefFields) -> String {
+  let note = pinned_oracle_brief_note(contract: node.execution)
+  if note == "" {
+    dispatch_brief_with_orientation(fields: fields)
+  } else {
+    join([dispatch_brief_with_orientation(fields: fields), "\n\n", note], "")
+  }
 }
 
 // EVERY DISPATCHED BRIEF CARRIES THE SHARED ORIENTATION PREAMBLE EXACTLY ONCE, then the node's own
@@ -3207,7 +3221,7 @@ fn dispatch_spawn_commands_for_admitted_run(
     node: node,
     environment: instance.execution_environment,
   )
-  let brief = dispatch_brief_with_orientation(fields: fields)
+  let brief = dispatch_brief_for_node_fields(node: node, fields: fields)
   let session_name = dispatch_tmux_session_name(node_id: node.node)
   let worktree_path = dispatch_worktree_path_for_instance(
     instance: instance,

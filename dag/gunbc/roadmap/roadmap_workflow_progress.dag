@@ -101,6 +101,7 @@ import gunbc.roadmap.roadmap_verification_receipt {
   VerificationEvidenceForSubject,
   VerificationEvidenceForAnotherSubject,
   VerificationEvidenceLegacyAttemptLevel,
+  VerificationEvidenceRetiredOracleFingerprint,
   VerificationEvidenceUnreadable,
   VerificationEvidenceV1LegacyExactHead,
   VerificationFileEvidence,
@@ -799,6 +800,7 @@ fn handoff_verification_standing(
                 ], ""),
               }
             VerificationEvidenceLegacyAttemptLevel { verdict_key: _ } => VerificationOutstanding
+            VerificationEvidenceRetiredOracleFingerprint { verdict_key: _ } => VerificationOutstanding
             VerificationEvidenceUnreadable { reason } =>
               VerificationStandingRefused { reason: reason }
             VerificationEvidenceV1LegacyExactHead { legacy: _ } =>
@@ -1088,6 +1090,16 @@ fn verification_evidence_segment(
             kind: VerificationWorkflowSegment,
             state: WorkflowSegmentRefused,
             detail: "a v1 exact-head receipt at the exact path lacks change_window_identity and cannot satisfy the selected v2 subject",
+          }
+        VerificationEvidenceRetiredOracleFingerprint { verdict_key } =>
+          WorkflowSegment {
+            kind: VerificationWorkflowSegment,
+            state: WorkflowSegmentPending,
+            detail: join([
+              "the receipt at this head was adjudicated under the retired oracle-fingerprint pin (verdict ",
+              verdict_key,
+              "); verification with every pinned oracle run from the dispatch base is owed",
+            ], ""),
           }
       }
   }
