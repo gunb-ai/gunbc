@@ -63,7 +63,8 @@ fn test_exec(git: String, workdir: String, args: List<String>) -> gunbc.compute.
 // worktree's index made for this one snapshot. Copying -- rather than reading HEAD into an empty one --
 // keeps every bit the worktree's index carries (skip-worktree entries of a sparse checkout, the stat
 // cache), so the tree written is exactly the tree `git add -A` on the real index wrote before; a
-// worktree that has no index yet starts the private one empty, which is also what `add -A` did. The
+// worktree that has no index yet starts the private one empty, which is also what `add -A` did, and
+// only an absent index does: one that exists and could not be copied refuses. The
 // copy lives in a fresh directory under the repository's own git directory, so it is never a shared
 // name and never appears in the worktree, and it is removed on every path; one that cannot be removed
 // refuses the snapshot rather than leave a stray index behind.
@@ -98,7 +99,6 @@ fn snapshot_private_index(git: String, worktree: String) -> SnapshotPrivateIndex
               match snapshot_tool(workdir: worktree, args: ["cp", "-p", "--", trim(s: own_index), index]) {
                 gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => SnapshotIndexReady { directory: directory, index: index }
                 gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } =>
-                  // ONLY AN ABSENT INDEX STARTS EMPTY; one that exists and could not be copied refuses.
                   match snapshot_tool(workdir: worktree, args: ["test", "-e", trim(s: own_index)]) {
                     gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => SnapshotIndexReady { directory: directory, index: index }
                     gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => {
