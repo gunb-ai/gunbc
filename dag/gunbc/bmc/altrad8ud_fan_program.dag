@@ -1,0 +1,447 @@
+module gunbc.bmc.altrad8ud_fan_program
+
+import std.algebra { trim }
+import std.content_hash { sha256_hex_of_text }
+import std.measure { Celsius, Percent, celsius, celsius_count, percent, percent_count }
+import std.process { ProcessExit, ExitSuccess, exit_failure }
+import std.types { Bool, Int, List, NonEmptyStr, Secret, String }
+import extdeps.bmc.openbmc { openbmc_factory_login }
+import extdeps.bmc.openbmc_fan_control {
+  OpenBmcDigestObserved,
+  OpenBmcDigestRefused,
+  OpenBmcPathObserved,
+  OpenBmcPathRefused,
+  openbmc_file_sha256,
+  openbmc_rename_replace,
+  openbmc_resolve_path,
+  openbmc_synchronize_filesystems,
+  openbmc_systemd_restart,
+  openbmc_upload_file,
+}
+import extdeps.cloud.gcp.secret_ref { HashPending, SecretRef }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.languages.json.emit {
+  JsonKeyValue,
+  JsonValue,
+  json_array,
+  json_bool,
+  json_int,
+  json_kv,
+  json_object,
+  json_string,
+  serialize_json,
+}
+import extdeps.ssh.password_session { PasswordSshSession }
+import gunbc.auth.access_token_source { GcloudPrintToken, access_token_upsert_required_reason }
+import gunbc.auth.secret_ref_credential {
+  SecretCredentialAccessUpsertRequired,
+  SecretCredentialFetchRefused,
+  SecretCredentialReady,
+  SecretCredentialResolvedVersionMismatch,
+  SecretCredentialWireDecodeRefused,
+  fetch_secret_ref_credential,
+}
+import gunbc.bmc.bmc_onboarding { bmc_admin_secret_id }
+import gunbc.fleet.fleet_intent {
+  ComputeHost,
+  srv1_baseboard,
+  srv1_host,
+  srv2_baseboard,
+  srv2_host,
+  srv3_baseboard,
+  srv3_host,
+  srv4_baseboard,
+  srv4_host,
+  srv14_baseboard,
+  srv14_host,
+}
+import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
+import gunbc.host.host_cli_dependency {
+  first_absent_password_session_host_cli_dependency,
+  host_dependency_absent_wire,
+}
+import gunbc.host.host_layout { bmc_known_hosts_path }
+
+// THE FLEET FAN PROGRAM FOR THE ASROCK ALTRAD8UD-1L2T, declared once and generated per host.
+//
+// The board's OpenBMC runs swampd (phosphor-pid-control) from /usr/share/swampd/config.json. At every
+// BMC boot ASRock's platform_asrr.sh re-runs `ln -sf config-asrr.json config.json` (chassis ID "ASRR"),
+// so a program written to any other file is undone on the next boot, and the only file whose content
+// survives is config-asrr.json itself (it lives in the jffs2 overlay). This module therefore writes the
+// program INTO config-asrr.json and treats a config.json that resolves anywhere else as drift. A
+// firmware update or factory reset that wipes the overlay brings the stock program back; `check`
+// reports that as drift and `apply` restores it.
+//
+// The program (operator, 2026-12-05: "match srv4/srv3", then "move srv1 and srv2 as well"): one zone
+// whose demand is a TEMP_SOC stepwise curve; the CPU header FAN1 follows that demand minus 8 points;
+// the chassis headers are pinned at 100 %; both groups slew at most 3 %/s; the zone never asks for less
+// than 30 %. The only per-host fact is which headers carry chassis fans.
+
+type SocCurvePoint {
+  reading: Celsius
+  duty: Percent
+}
+
+data altrad8ud_soc_curve: List<SocCurvePoint> = [
+  SocCurvePoint { reading: celsius(count: 40), duty: percent(count: 22) },
+  SocCurvePoint { reading: celsius(count: 60), duty: percent(count: 30) },
+  SocCurvePoint { reading: celsius(count: 70), duty: percent(count: 38) },
+  SocCurvePoint { reading: celsius(count: 75), duty: percent(count: 44) },
+  SocCurvePoint { reading: celsius(count: 79), duty: percent(count: 52) },
+  SocCurvePoint { reading: celsius(count: 83), duty: percent(count: 62) },
+  SocCurvePoint { reading: celsius(count: 87), duty: percent(count: 75) },
+  SocCurvePoint { reading: celsius(count: 90), duty: percent(count: 88) },
+  SocCurvePoint { reading: celsius(count: 93), duty: percent(count: 100) },
+]
+
+type FanProgram {
+  zone_floor: Percent
+  zone_failsafe: Percent
+  soc_failsafe: Percent
+  rising_hysteresis: Int
+  falling_hysteresis: Int
+  curve: List<SocCurvePoint>
+  cpu_offset: Int
+  cpu_minimum: Percent
+  chassis_duty: Percent
+  slew_per_second: Int
+}
+
+data altrad8ud_fleet_fan_program: FanProgram = FanProgram {
+  zone_floor: percent(count: 30),
+  zone_failsafe: percent(count: 30),
+  soc_failsafe: percent(count: 75),
+  rising_hysteresis: 2,
+  falling_hysteresis: 3,
+  curve: altrad8ud_soc_curve,
+  cpu_offset: -8,
+  cpu_minimum: percent(count: 3),
+  chassis_duty: percent(count: 100),
+  slew_per_second: 3,
+}
+
+// ONE ROW PER BOARD. The BMC address comes from the host's baseboard row; chassis_fans names the
+// headers that carry chassis fans on that machine (FAN1 is always the CPU cooler).
+type FanHost {
+  host: ComputeHost
+  bmc_host: NonEmptyStr
+  chassis_fans: List<NonEmptyStr>
+}
+
+data srv1_fan_host: FanHost = FanHost { host: srv1_host, bmc_host: srv1_baseboard.bmc.host, chassis_fans: ["FAN2", "FAN3", "FAN4", "FAN5"] }
+data srv2_fan_host: FanHost = FanHost { host: srv2_host, bmc_host: srv2_baseboard.bmc.host, chassis_fans: ["FAN2", "FAN3", "FAN4", "FAN5"] }
+data srv3_fan_host: FanHost = FanHost { host: srv3_host, bmc_host: srv3_baseboard.bmc.host, chassis_fans: ["FAN3", "FAN4", "FAN5"] }
+data srv4_fan_host: FanHost = FanHost { host: srv4_host, bmc_host: srv4_baseboard.bmc.host, chassis_fans: ["FAN2", "FAN3", "FAN4"] }
+data butch_fan_host: FanHost = FanHost { host: srv14_host, bmc_host: srv14_baseboard.bmc.host, chassis_fans: ["FAN2", "FAN3", "FAN4"] }
+
+data altrad8ud_fan_hosts: List<FanHost> = [srv1_fan_host, srv2_fan_host, srv3_fan_host, srv4_fan_host, butch_fan_host]
+
+data swampd_dir: NonEmptyStr = "/usr/share/swampd"
+data swampd_selected_config: NonEmptyStr = "/usr/share/swampd/config.json"
+data swampd_board_config: NonEmptyStr = "/usr/share/swampd/config-asrr.json"
+data swampd_staged_config: NonEmptyStr = "/usr/share/swampd/config-asrr.json.new"
+data swampd_service: NonEmptyStr = "phosphor-pid-control.service"
+
+// THE SENSOR ENTRIES ARE ASROCK'S OWN, kept as shipped: FAN1-FAN5 on the AST2500 PWM/tach controller
+// and TEMP_SOC from D-Bus. FAN4 ships without ignoreDbusMinMax on every firmware read (2.07 and 3.22),
+// and the program keeps that rather than change a behaviour nobody has asked to change.
+data altrad8ud_pwm_path_prefix: String = "/sys/devices/platform/ahb/ahb:apb/1e786000.pwm-tacho-controller/hwmon/**/pwm"
+
+fn fan_sensor_json(header: Int) -> JsonValue {
+  let name = concat("FAN", to_string(header))
+  let base = [
+    json_kv(key: "name", value: json_string(s: name)),
+    json_kv(key: "type", value: json_string(s: "fan")),
+    json_kv(key: "readPath", value: json_string(s: concat("/xyz/openbmc_project/sensors/fan_tach/", name))),
+    json_kv(key: "writePath", value: json_string(s: concat(altrad8ud_pwm_path_prefix, to_string(header)))),
+    json_kv(key: "min", value: json_int(n: 0)),
+    json_kv(key: "max", value: json_int(n: 255)),
+  ]
+  if header == 4 {
+    json_object(members: base)
+  } else {
+    json_object(members: base.append(json_kv(key: "ignoreDbusMinMax", value: json_bool(b: true))))
+  }
+}
+
+fn soc_sensor_json() -> JsonValue {
+  json_object(members: [
+    json_kv(key: "name", value: json_string(s: "TEMP_SOC")),
+    json_kv(key: "type", value: json_string(s: "temp")),
+    json_kv(key: "readPath", value: json_string(s: "/xyz/openbmc_project/sensors/temperature/TEMP_SOC")),
+    json_kv(key: "ignoreDbusMinMax", value: json_bool(b: true)),
+    json_kv(key: "timeout", value: json_int(n: 0)),
+  ])
+}
+
+// A swampd "fan" controller with zero gains passes the zone's demand through as
+// clamp(demand * feedFwdGain + feedFwdOffset, outLim_min, outLim_max), slewed.
+fn passthrough_controller_json(
+  name: String,
+  inputs: List<NonEmptyStr>,
+  program: FanProgram,
+  offset: Int,
+  minimum: Percent,
+  maximum: Percent,
+) -> JsonValue {
+  json_object(members: [
+    json_kv(key: "name", value: json_string(s: name)),
+    json_kv(key: "type", value: json_string(s: "fan")),
+    json_kv(key: "inputs", value: json_array(elements: inputs |> map(i => json_string(s: i as String)))),
+    json_kv(key: "setpoint", value: json_int(n: percent_count(program.zone_floor))),
+    json_kv(key: "pid", value: json_object(members: [
+      json_kv(key: "samplePeriod", value: json_int(n: 1)),
+      json_kv(key: "proportionalCoeff", value: json_int(n: 0)),
+      json_kv(key: "derivativeCoeff", value: json_int(n: 0)),
+      json_kv(key: "integralCoeff", value: json_int(n: 0)),
+      json_kv(key: "feedFwdOffsetCoeff", value: json_int(n: offset)),
+      json_kv(key: "feedFwdGainCoeff", value: json_int(n: 1)),
+      json_kv(key: "integralLimit_min", value: json_int(n: 0)),
+      json_kv(key: "integralLimit_max", value: json_int(n: 0)),
+      json_kv(key: "outLim_min", value: json_int(n: percent_count(minimum))),
+      json_kv(key: "outLim_max", value: json_int(n: percent_count(maximum))),
+      json_kv(key: "slewNeg", value: json_int(n: 0 - program.slew_per_second)),
+      json_kv(key: "slewPos", value: json_int(n: program.slew_per_second)),
+    ])),
+  ])
+}
+
+fn indexed_json_map(values: List<Int>) -> JsonValue {
+  json_object(members: fold(
+    values,
+    init: [],
+    f: (acc, v) => acc.append(json_kv(key: to_string(count(acc)), value: json_int(n: v))),
+  ))
+}
+
+fn soc_stepwise_json(program: FanProgram) -> JsonValue {
+  json_object(members: [
+    json_kv(key: "name", value: json_string(s: "TEMP_SOC")),
+    json_kv(key: "type", value: json_string(s: "stepwise")),
+    json_kv(key: "inputs", value: json_array(elements: [json_string(s: "TEMP_SOC")])),
+    json_kv(key: "setpoint", value: json_int(n: percent_count(program.zone_floor))),
+    json_kv(key: "failsafePercent", value: json_int(n: percent_count(program.soc_failsafe))),
+    json_kv(key: "pid", value: json_object(members: [
+      json_kv(key: "samplePeriod", value: json_int(n: 1)),
+      json_kv(key: "positiveHysteresis", value: json_int(n: program.rising_hysteresis)),
+      json_kv(key: "negativeHysteresis", value: json_int(n: program.falling_hysteresis)),
+      json_kv(key: "isCeiling", value: json_bool(b: false)),
+      json_kv(key: "reading", value: indexed_json_map(values: program.curve |> map(p => celsius_count(p.reading)))),
+      json_kv(key: "output", value: indexed_json_map(values: program.curve |> map(p => percent_count(p.duty) as Int))),
+    ])),
+  ])
+}
+
+// THE GENERATED config-asrr.json for one host: the bytes `apply` writes and `check` hashes.
+fn altrad8ud_fan_program_json(program: FanProgram, chassis_fans: List<NonEmptyStr>) -> String {
+  let doc = json_object(members: [
+    json_kv(key: "sensors", value: json_array(elements: [
+      fan_sensor_json(header: 1),
+      fan_sensor_json(header: 2),
+      fan_sensor_json(header: 3),
+      fan_sensor_json(header: 4),
+      fan_sensor_json(header: 5),
+      soc_sensor_json(),
+    ])),
+    json_kv(key: "zones", value: json_array(elements: [
+      json_object(members: [
+        json_kv(key: "id", value: json_int(n: 0)),
+        json_kv(key: "minThermalOutput", value: json_int(n: percent_count(program.zone_floor))),
+        json_kv(key: "failsafePercent", value: json_int(n: percent_count(program.zone_failsafe))),
+        json_kv(key: "cycleIntervalTimeMS", value: json_int(n: 1000)),
+        json_kv(key: "updateThermalsTimeMS", value: json_int(n: 1000)),
+        json_kv(key: "pids", value: json_array(elements: [
+          passthrough_controller_json(
+            name: "FAN1",
+            inputs: ["FAN1"],
+            program: program,
+            offset: program.cpu_offset,
+            minimum: program.cpu_minimum,
+            maximum: percent(count: 100),
+          ),
+          passthrough_controller_json(
+            name: "CHASSIS",
+            inputs: chassis_fans,
+            program: program,
+            offset: 0,
+            minimum: program.chassis_duty,
+            maximum: program.chassis_duty,
+          ),
+          soc_stepwise_json(program: program),
+        ])),
+      ]),
+    ])),
+  ])
+  concat(serialize_json(v: doc), "\n")
+}
+
+fn fan_host_program(host: FanHost) -> String {
+  altrad8ud_fan_program_json(program: altrad8ud_fleet_fan_program, chassis_fans: host.chassis_fans)
+}
+
+fn fan_host_label(host: FanHost) -> String {
+  concat(host.host.identity as String, concat(" (BMC ", concat(host.bmc_host as String, ")")))
+}
+
+// ---------------------------------------------------------------------------------------------
+// The BMC session: root password from Secret Manager (bmc-<name>-admin), host key pinned by
+// /etc/gunbc/bmc-known-hosts/<name>, password on sshpass fd 0.
+
+type FanSession
+  = FanSessionOpen { session: PasswordSshSession }
+  | FanSessionRefused { reason: String }
+
+fn fan_session_with_password(host: FanHost, known_hosts: NonEmptyStr, password: Secret) -> FanSession {
+  FanSessionOpen { session: PasswordSshSession {
+    host: host.bmc_host,
+    username: openbmc_factory_login.username,
+    password: password,
+    known_hosts_path: known_hosts,
+  } }
+}
+
+fn fan_session(host: FanHost) -> FanSession {
+  match first_absent_password_session_host_cli_dependency() {
+    Present { value: absence } =>
+      FanSessionRefused { reason: host_dependency_absent_wire(tool: absence.tool, hint: absence.hint) as String }
+    Absent =>
+      match bmc_known_hosts_path(machine: host.host.identity) {
+        Absent => FanSessionRefused { reason: "the machine has no entry in the hostname registry" }
+        Present { value: known_hosts } =>
+          match bmc_admin_secret_id(machine: host.host.identity) {
+            Absent => FanSessionRefused { reason: "the machine has no BMC admin secret" }
+            Present { value: secret } =>
+              match fetch_secret_ref_credential(
+                secret_ref: SecretRef {
+                  project: fleet_secrets_gcp_project,
+                  secret: secret,
+                  version: "latest",
+                  hash_state: HashPending,
+                },
+                token_source: GcloudPrintToken,
+              ) {
+                SecretCredentialReady { credential: password, resolved_version: _ } =>
+                  fan_session_with_password(host: host, known_hosts: known_hosts, password: password)
+                SecretCredentialAccessUpsertRequired { plan: plan } =>
+                  FanSessionRefused { reason: access_token_upsert_required_reason(plan: plan) as String }
+                SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } =>
+                  FanSessionRefused { reason: "secret manager access version wire decode refused" }
+                SecretCredentialResolvedVersionMismatch { requested: _, resolved: _ } =>
+                  FanSessionRefused { reason: "secret manager answered about a different version" }
+                SecretCredentialFetchRefused { reason: reason } =>
+                  FanSessionRefused { reason: reason as String }
+              }
+          }
+      }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// check: does the BMC run the generated program, and will it still after a reboot?
+
+type FanCheck
+  = FanProgramCurrent
+  | FanProgramDrift { reason: String }
+  | FanCheckRefused { reason: String }
+
+fn fan_check_session(host: FanHost, session: PasswordSshSession) -> FanCheck {
+  match openbmc_resolve_path(session: session, path: swampd_selected_config) {
+    OpenBmcPathRefused { reason: reason } =>
+      FanCheckRefused { reason: concat("config.json did not resolve: ", reason) }
+    OpenBmcPathObserved { path: selected } =>
+      if selected != swampd_board_config {
+        FanProgramDrift { reason: concat("config.json resolves to ", concat(selected as String, ", not config-asrr.json")) }
+      } else {
+        match openbmc_file_sha256(session: session, path: swampd_board_config) {
+          OpenBmcDigestRefused { reason: reason } =>
+            FanCheckRefused { reason: concat("config-asrr.json could not be hashed: ", reason) }
+          OpenBmcDigestObserved { digest: live } => {
+            let wanted = sha256_hex_of_text(text: fan_host_program(host: host))
+            if (live.hex as String) == wanted {
+              FanProgramCurrent
+            } else {
+              FanProgramDrift { reason: concat("config-asrr.json is ", concat(live.hex as String, concat(", generated program is ", wanted))) }
+            }
+          }
+        }
+      }
+  }
+}
+
+fn fan_check(host: FanHost) -> FanCheck {
+  match fan_session(host: host) {
+    FanSessionRefused { reason: reason } => FanCheckRefused { reason: reason }
+    FanSessionOpen { session: session } => fan_check_session(host: host, session: session)
+  }
+}
+
+fn fan_check_line(host: FanHost) -> String? {
+  match fan_check(host: host) {
+    FanProgramCurrent => Absent
+    FanProgramDrift { reason: reason } => Present { value: concat(fan_host_label(host: host), concat(": drift: ", reason)) }
+    FanCheckRefused { reason: reason } => Present { value: concat(fan_host_label(host: host), concat(": not checked: ", reason)) }
+  }
+}
+
+// Checks every board; exits 0 only when all run the generated program from config-asrr.json.
+fn altrad8ud_fan_check() -> ProcessExit {
+  let problems = altrad8ud_fan_hosts |> flat_map(h => match fan_check_line(host: h) {
+    Absent => []
+    Present { value: line } => [line]
+  })
+  if count(problems) == 0 {
+    ExitSuccess
+  } else {
+    exit_failure(reason: join(problems, "\n"))
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// apply: stage the generated bytes beside config-asrr.json, rename over it, sync, restart swampd,
+// then re-run check. Any failed step stops the run with its stderr.
+
+fn fan_step(label: String, ok: Bool, stderr: String) -> String? {
+  if ok { Absent } else { Present { value: concat(label, concat(": ", trim(stderr))) } }
+}
+
+fn fan_apply_session(host: FanHost, session: PasswordSshSession) -> ProcessExit {
+  let local = concat("/tmp/gunbc-altrad8ud-fan-", concat(host.host.identity as String, ".json"))
+  let wrote = Filesystem.Write(path: local, content: fan_host_program(host: host))
+  if !wrote.success {
+    return exit_failure(reason: concat("writing the generated program locally failed: ", wrote.error))
+  }
+  let up = openbmc_upload_file(session: session, local_path: local as NonEmptyStr, remote_path: swampd_staged_config)
+  if !up.success {
+    return exit_failure(reason: concat("upload failed: ", trim(up.stderr)))
+  }
+  let moved = openbmc_rename_replace(session: session, source_path: swampd_staged_config, destination_path: swampd_board_config)
+  if !moved.success {
+    return exit_failure(reason: concat("rename over config-asrr.json failed: ", trim(moved.stderr)))
+  }
+  let synced = openbmc_synchronize_filesystems(session: session)
+  if !synced.success {
+    return exit_failure(reason: concat("sync failed: ", trim(synced.stderr)))
+  }
+  let restarted = openbmc_systemd_restart(session: session, service: swampd_service)
+  if !restarted.success {
+    return exit_failure(reason: concat("restarting swampd failed: ", trim(restarted.stderr)))
+  }
+  match fan_check_session(host: host, session: session) {
+    FanProgramCurrent => ExitSuccess
+    FanProgramDrift { reason: reason } => exit_failure(reason: concat("readback after apply: ", reason))
+    FanCheckRefused { reason: reason } => exit_failure(reason: concat("readback after apply refused: ", reason))
+  }
+}
+
+fn fan_apply(host: FanHost) -> ProcessExit {
+  match fan_session(host: host) {
+    FanSessionRefused { reason: reason } => exit_failure(reason: reason)
+    FanSessionOpen { session: session } => fan_apply_session(host: host, session: session)
+  }
+}
+
+fn srv1_fan_apply() -> ProcessExit { fan_apply(host: srv1_fan_host) }
+fn srv2_fan_apply() -> ProcessExit { fan_apply(host: srv2_fan_host) }
+fn srv3_fan_apply() -> ProcessExit { fan_apply(host: srv3_fan_host) }
+fn srv4_fan_apply() -> ProcessExit { fan_apply(host: srv4_fan_host) }
+fn butch_fan_apply() -> ProcessExit { fan_apply(host: butch_fan_host) }
