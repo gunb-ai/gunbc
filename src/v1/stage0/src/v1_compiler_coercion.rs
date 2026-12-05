@@ -38,6 +38,7 @@ pub use crate::std_coercion::{
     TypeCheckpoint, TypeDeclarationProvenance, TypeRealizationDecision,
 };
 pub use crate::std_decl_ref::DeclarationRef;
+pub use crate::std_kernel_spelling::kernel_spelling_holds_home;
 use crate::std_target_representation::ExactBindingResolution::{
     ExactBindingAbsent, ExactBindingAmbiguous, ExactSourceIdentityUnavailable, ResolvedExactBinding,
 };
@@ -344,11 +345,43 @@ pub fn type_reference_realization(
     dag_name: String,
     target: RenderTarget,
 ) -> Rc<TypeRealizationDecision> {
-    type_realization_decision(
-        target,
-        dag_name,
-        crate::v1_std_core::type_reference_provenance(n),
-    )
+    match n.declaration.clone() {
+        Some(d) => {
+            if (target_has_checkpoint_row(target.clone(), dag_name.clone())
+                && !crate::std_kernel_spelling::kernel_spelling_holds_home(
+                    d.module_path.clone(),
+                    d.decl_name.clone(),
+                ))
+            {
+                Rc::new(TypeRealizationDecision::Unrealized)
+            } else {
+                type_realization_decision(
+                    target.clone(),
+                    dag_name.clone(),
+                    crate::v1_std_core::type_reference_provenance(n.clone()),
+                )
+            }
+        }
+        std::option::Option::None => type_realization_decision(
+            target.clone(),
+            dag_name.clone(),
+            crate::v1_std_core::type_reference_provenance(n.clone()),
+        ),
+    }
+}
+
+pub fn target_has_checkpoint_row(target: RenderTarget, name: String) -> bool {
+    ((Rc::new({
+        let mut __result = Vec::new();
+        for cp in target_checkpoints(target).iter().cloned() {
+            if (cp.dag_name.clone() == name.clone()) {
+                __result.push(cp);
+            }
+        }
+        __result
+    })
+    .len() as i64)
+        > 0)
 }
 
 pub fn declaration_realization(

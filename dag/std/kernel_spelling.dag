@@ -63,3 +63,19 @@ data kernel_spelling_rows: List<KernelSpelling> = [
 fn is_kernel_spelling(name: String) -> Bool {
   kernel_spelling_rows |> filter(row => row.spelling == name) |> count > 0
 }
+
+// THE IDENTITY LOOKUP for the bare-name target checkpoint table. A reference that CARRIES its
+// declaration realizes as a checkpoint row only when that declaration IS one of the row's kernel
+// homes: the (module_path, decl_name) that std.kernel_spelling lists for the spelling. This is
+// membership over the home set -- there is no leaf-spelling test standing in the rule, and no name
+// is exempt: a carried declaration that is not a listed home of any kernel spelling is not
+// realized through the table, so it renders as its named declaration (fx.shadow::Bool, a user
+// Bool, is not Bool's home std.types::Bool and so is not the kernel primitive). It lives beside
+// kernel_spelling_rows so the home set keeps exactly one authority. Reads the carried declaration
+// (a dotted module path + declaration name), which is why no file<->module mapping is involved.
+fn kernel_spelling_holds_home(module_path: String, decl_name: String) -> Bool {
+  kernel_spelling_rows
+    |> filter(row =>
+        row.declarations |> filter(d => (d.module_path as String) == module_path && (d.decl_name as String) == decl_name) |> count > 0)
+    |> count > 0
+}

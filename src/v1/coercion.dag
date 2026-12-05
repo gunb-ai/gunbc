@@ -14,6 +14,7 @@ import std.coercion {
 }
 
 import std.decl_ref { DeclarationRef }
+import std.kernel_spelling { kernel_spelling_holds_home }
 
 import std.target_representation {
   ExactBindingResolution, ResolvedExactBinding, ExactBindingAbsent, ExactBindingAmbiguous, ExactSourceIdentityUnavailable,
@@ -437,7 +438,34 @@ fn type_realization_decision(
 // is a fact the SITE holds and this function cannot derive; guessing it would be a heuristic
 // standing exactly where a richer source was available.
 fn type_reference_realization(n: Node, dag_name: String, target: RenderTarget) -> TypeRealizationDecision {
-  type_realization_decision(target: target, dag_name: dag_name, provenance: type_reference_provenance(n: n))
+  // THE IDENTITY GATE. The bare-name checkpoint table (target_checkpoints keyed by dag_name) is
+  // the only place a realization is decided by SPELLING rather than by identity, and it is the
+  // root of gunbc.recurring_failure_mode alias_resolution_collides_with_kernel_spelling: a
+  // reference to a user declaration whose leaf names a kernel type collapses silently to the
+  // kernel primitive (a `fx.shadow.Bool` formal emitted as `bool`). A reference that CARRIES its
+  // declaration may realize from that table only when its declaration is one of the row's
+  // std.kernel_spelling homes; any other carried declaration renders as its named declaration.
+  // When no declaration is carried (a bare kernel use) the table answers by name exactly as
+  // before -- that population is declaration-identity-switchover's, not this slice's, and its
+  // counts are stated as a divergence in the PR body. A name with no checkpoint row at all
+  // (Nat, Hash, ...) never reaches the table and is left untouched: its host-numeric/structural
+  // realization is the declaration's own fact, preserved unchanged.
+  match n.declaration {
+    Present { value: d } =>
+      if target_has_checkpoint_row(target: target, name: dag_name) && !kernel_spelling_holds_home(module_path: (d.module_path as String), decl_name: (d.decl_name as String)) {
+        Unrealized
+      } else {
+        type_realization_decision(target: target, dag_name: dag_name, provenance: type_reference_provenance(n: n))
+      }
+    Absent => type_realization_decision(target: target, dag_name: dag_name, provenance: type_reference_provenance(n: n))
+  }
+}
+
+// Whether a target spells this name through the bare-name checkpoint table at all. The identity
+// gate keys on it so a name with no row (a host numeric, a structural container, a seed-runtime
+// coincidence like Hash) is never sent down the gate -- it never consulted the table to begin with.
+fn target_has_checkpoint_row(target: RenderTarget, name: String) -> Bool {
+  target_checkpoints(target: target) |> filter(cp => cp.dag_name == name) |> count > 0
 }
 
 // The declaration-site counterpart, for a caller holding the declaration item itself rather than a
