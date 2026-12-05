@@ -1,7 +1,7 @@
 module test.claim.compute.seat_stop_record_attempt_witness
 
 import std.types { Bool, String, NonEmptyStr, List }
-import std.algebra { string_contains }
+import std.algebra { string_contains, list_at_optional }
 import std.optional { Optional, Present, Absent }
 import extdeps.posix.identity { PosixOwnerNames }
 import gunbc.spool_queue { SpoolListing, SpoolListed }
@@ -137,8 +137,22 @@ fn basename_of(path: String) -> String {
   fold(path.split(sep: "/"), init: path, f: (acc, part) => if part == "" { acc } else { part })
 }
 
+// THE OPERAND THE HOOK'S SHELL COMPOSES: the one double-quoted word of `exec "$@" "<operand>"`, with the four
+// stop variables read as the shell reads them from the hook's environment.
+fn hook_operand_with_environment(line: String) -> String {
+  let expanded = line
+    .replace(from: "$INVOCATION_ID", to: "77ddd9141b4a48409ee230096d1ed632")
+    .replace(from: "$SERVICE_RESULT", to: "exit-code")
+    .replace(from: "$EXIT_CODE", to: "exited")
+    .replace(from: "$EXIT_STATUS", to: "1")
+  match list_at_optional(xs: expanded.split(sep: "\""), index: 3) {
+    Present { value: operand } => operand
+    Absent => ""
+  }
+}
+
 // INHABITANCE, ASSERTING THE ROUTE: the REAL hook render names the attempt, and the name it leaves -- with
-// the manager's substitution of the four stop variables applied -- is the record the census reader finds
+// the four stop variables read from the hook's environment -- is the record the census reader finds
 // for that attempt and for no other. A hook that dropped the reference, or a reader keyed on the identity
 // alone, turns this red.
 test fn the_real_hook_names_the_attempt_and_the_reader_finds_it() -> Bool {
@@ -147,12 +161,7 @@ test fn the_real_hook_names_the_attempt_and_the_reader_finds_it() -> Bool {
     Present { value: store } => match compute_attempt_exit_hook(store: store, identity: receipt_identity, reference: receipt_first_attempt, record_owner: hook_owner()) {
       AttemptExitHookRefused { reason: _ } => false
       AttemptExitHookRendered { exec_line } => {
-        let substituted = (exec_line as String)
-          .replace(from: "$\{INVOCATION_ID}", to: "77ddd9141b4a48409ee230096d1ed632")
-          .replace(from: "$\{SERVICE_RESULT}", to: "exit-code")
-          .replace(from: "$\{EXIT_CODE}", to: "exited")
-          .replace(from: "$\{EXIT_STATUS}", to: "1")
-        let name = basename_of(path: substituted)
+        let name = basename_of(path: hook_operand_with_environment(line: exec_line as String))
         name == named_first
           && found_under(r: read_first(names: [name]), invocation: "77ddd9141b4a48409ee230096d1ed632")
           && (match compute_seat_stop_record_from_listing(identity_hex: receipt_identity, reference: receipt_second_attempt, listing: SpoolListed { names: [name] }) {

@@ -28,8 +28,7 @@ import gunbc.roadmap.roadmap_execution_contract { GunbcClaimValidation, CargoFmt
 
 import gunbc.roadmap.roadmap_submission { CaptureAbsent }
 import gunbc.roadmap.roadmap_fanin { IntegrationReceiptAbsent }
-import gunbc.roadmap.roadmap_event_log { RoadmapEventId }
-import gunbc.roadmap.roadmap_attempt_request_binding { LaunchForClaim }
+import gunbc.roadmap.roadmap_spawn_mode { Operator, Timer, OperatorOrder, Paused }
 
 import gunbc.repository { gunbc_repository }
 import gunbc.roadmap.roadmap_review_function { review_report_absent }
@@ -195,6 +194,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   BeltTickResult,
   BeltTickWholesale, TickPassesRun, TickPassesWithheld,
   belt_dispatch_node_staged_over,
+  belt_dispatch_node_staged, belt_actuate_spawn_exec_modeled,
 }
 import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
 import gunbc.roadmap.roadmap_spawn_mode { ManualReady, work_withheld_text }
@@ -253,13 +253,14 @@ import gunbc.roadmap.roadmap_launch_admission {
   launch_gate_live, launch_gate_revision, launch_gate_landed,
   launch_identity_exemplar, launch_refusal_exemplars,
   LaunchHostStanding, LaunchGraphStanding, launch_graph_of_document,
+  LaunchIdentity,
 }
 import gunbc.roadmap.roadmap_readiness { ReadinessGap, GapInReview, GapDependencies, GapContract, readiness_gap_label }
 import test.claim.roadmap.roadmap_launch_admission_fixture {
-  launch_fixture_standing_pending, launch_fixture_standing_halt_transition,
+  launch_fixture_standing_pending, launch_fixture_standing_halt_transition, launch_fixture_standing_clear,
 }
 import gunbc.roadmap.roadmap_launch_canary {
-  roadmap_launch_canary_child_identity, roadmap_launch_canary_child_node_id,
+  roadmap_launch_canary_child_identity, roadmap_launch_canary_child_node_id, roadmap_launch_canary_parent_node_id,
   roadmap_launch_canary_edge, roadmap_launch_canary_execution_contract,
 }
 import test.claim.roadmap.roadmap_launch_canary_witness { canary_node, canary_parent, canary_child, canary_doc }
@@ -294,6 +295,13 @@ import gunbc.dispatch_attempt { DispatchAttempt }
 import gunbc.dispatch_attempt_launch { SnapshotFreeLaunch, CodexWithoutSnapshot }
 import extdeps.llm.cli { ReasoningMedium, ProviderAccountDefaultModel }
 import test.claim.roadmap.roadmap_dispatch_actuator_witness { fx_prepared_launch, sized_derivable, fixture_ready_resolution }
+import gunbc.roadmap.roadmap_belt_actuate { belt_worker_git_entry_grant_readback, belt_worker_git_entry_grant_steps }
+import gunbc.roadmap.roadmap_dispatch_actuator {
+  DispatchSpawnCommands, DispatchWorkerGitEntryGrant, dispatch_attempt_worker_git_entry_grant,
+  dispatch_attempt_worker_git_entry_readback_command, dispatch_git_owned_host_step_argv,
+}
+import gunbc.roadmap.roadmap_dashboard_instance { srv1_lab_dashboard_instance }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_shared_group_name }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -2849,44 +2857,115 @@ test fn the_per_item_receipts_render_their_own_statuses() -> Bool {
 // no spawn command to reach for; StartInitial reaches a worker off the base ref and NextAttempt
 // (CONTINUE) reaches a restore-from-branch spawn -- and nothing else does.
 test fn no_spawn_command_is_reachable_from_an_unresolved_lineage() -> Bool {
-  let joined = belt_spawn_route_for_decision(decision: AlreadyRunning { reason: "the prior attempt is live", attempt_key: "a1" }, request: LaunchAutonomous)
-  let complete = belt_spawn_route_for_decision(decision: AlreadyComplete { reason: "the lineage is complete" }, request: LaunchAutonomous)
-  let refused = belt_spawn_route_for_decision(decision: Refuse { cause: BranchAbsent, reason: "x" }, request: LaunchAutonomous)
-  // CONTINUE (NextAttempt) is discriminated by WHO REQUESTED the launch, which is the control that keeps
-  // the autonomous wake from flapping: the operator's claim starts the next attempt from the branch head;
-  // the belt's own autonomous wake must NOT (DESIGN §5: a flapping engine is bounded; the operator chooses,
-  // so a lineage is never continued against its evidence). Same decision, same from_branch, opposite route.
-  let claim = LaunchForClaim { node: "n1" as RoadmapNodeId, claim: "0000000000000000" as RoadmapEventId }
-  let next_attempt_claim = belt_spawn_route_for_decision(decision: NextAttempt { reason: "review requested changes", from_branch: "roadmap/n1/a1" }, request: claim)
-  let next_attempt_autonomous = belt_spawn_route_for_decision(decision: NextAttempt { reason: "review requested changes", from_branch: "roadmap/n1/a1" }, request: LaunchAutonomous)
-  let fresh = belt_spawn_route_for_decision(decision: StartInitial { reason: "no prior" }, request: LaunchAutonomous)
+  let joined = belt_spawn_route_for_decision(decision: AlreadyRunning { reason: "the prior attempt is live", attempt_key: "a1" }, cause: Timer)
+  let complete = belt_spawn_route_for_decision(decision: AlreadyComplete { reason: "the lineage is complete" }, cause: Operator)
+  let refused = belt_spawn_route_for_decision(decision: Refuse { cause: BranchAbsent, reason: "x" }, cause: Operator)
+  let fresh = belt_spawn_route_for_decision(decision: StartInitial { reason: "no prior" }, cause: Timer)
   (match joined { SpawnRouteNone { step, detail: _ } => step == "continuation-already-running"  _ => false })
     && (match complete { SpawnRouteNone { step, detail: _ } => step == "continuation-complete"  _ => false })
     && (match refused { SpawnRouteNone { step, detail: _ } => step == "continuation"  _ => false })
-    && (match next_attempt_claim { SpawnRouteNextAttempt { from_branch } => from_branch == "roadmap/n1/a1"  _ => false })
-    && (match next_attempt_autonomous { SpawnRouteNone { step, detail: _ } => step == "continuation-await-operator"  _ => false })
     && (match fresh { SpawnRouteWorker => true  _ => false })
-    && (match belt_spawn_route_for_decision(decision: Resume { reason: "r", attempt_key: "a1", ordinal: 2, causes: ["c"] }, request: LaunchAutonomous) {
+    && (match belt_spawn_route_for_decision(decision: Resume { reason: "r", attempt_key: "a1", ordinal: 2, causes: ["c"] }, cause: Timer) {
       SpawnRouteResume { attempt_key, ordinal } => attempt_key == "a1" && ordinal == 2
       _ => false
     })
 }
 
-// RESTORE ALWAYS RECOVERS THE SAME ATTEMPT, ON EITHER REQUEST. A still-resumable attempt whose worktree was
-// reaped from a live branch is recovered by BOTH the autonomous wake and the operator's CONTINUE (unlike
-// NextAttempt, which the autonomous wake suppresses): losing a live attempt's tree is a defect to repair, not
+// CONTINUE (NextAttempt) IS DISCRIMINATED BY WHO ASKED -- THE LAUNCH'S CAUSE. The operator's dispatch
+// starts the next attempt from the branch head; the timer's wake must NOT (DESIGN §5: a flapping engine is
+// bounded; the operator chooses, so a lineage is never continued against its evidence). Same decision, same
+// from_branch, opposite route. RED before the cause-keyed gate: the route read the AttemptLaunchRequest, and
+// every production dispatch -- the operator's included -- carries LaunchAutonomous, so the operator's arm was
+// the timer's continuation-await-operator refusal (srv1 lab, 2026-12-04). An order is admitted on the same
+// principal ground (its first-attempt scope is refused earlier, at belt_spawn_order_key).
+test fn the_operators_dispatch_continues_a_lineage_the_timer_may_not() -> Bool {
+  let ended = NextAttempt { reason: "review requested changes", from_branch: "roadmap/n1/a1" }
+  let by_operator = belt_spawn_route_for_decision(decision: ended, cause: Operator)
+  let by_order = belt_spawn_route_for_decision(decision: ended, cause: OperatorOrder { order_id: "order-1" as NonEmptyStr })
+  let by_timer = belt_spawn_route_for_decision(decision: ended, cause: Timer)
+  (match by_operator { SpawnRouteNextAttempt { from_branch } => from_branch == "roadmap/n1/a1"  _ => false })
+    && (match by_order { SpawnRouteNextAttempt { from_branch } => from_branch == "roadmap/n1/a1"  _ => false })
+    && (match by_timer {
+      SpawnRouteNone { step, detail } => step == "continuation-await-operator" && string_contains(s: detail, pattern: "review requested changes")
+      _ => false
+    })
+}
+
+// THE OPERATOR'S CLI DISPATCH REACHES THE CONTINUATION GATE AS THE OPERATOR (inhabitance: the route, not the
+// shape). belt_dispatch_node_cli -> belt_dispatch_node_for_instance -> belt_dispatch_node_staged is the real
+// path; here it runs over the canary graph with a clear host in Paused mode, so the shared admission's last
+// gate refuses and its refusal NAMES the cause the CLI path launched under -- no tmux, clock or worktree is
+// reached. That same cause is what the admitted LaunchIdentity carries into the spawn, and fed to the
+// continuation gate it must CONTINUE the ended lineage. RED: a CLI path launching under any cause the gate
+// routes to the timer's refusal fails the second conjunct; one whose cause is not the operator's fails the
+// first.
+test fn the_operator_cli_dispatch_continues_an_ended_lineage() -> Bool {
+  match belt_dispatch_node_staged(
+    instance: srv1_live_dashboard_instance(),
+    standing: launch_fixture_standing_clear(mode: Paused),
+    graph: launch_fixture_canary_graph(),
+    node_id: roadmap_launch_canary_parent_node_id() as String,
+  ) {
+    SpawnNotAdmitted { node_id: _, refusal: LaunchCauseNotPermitted { cause, mode: _ } } =>
+      (match cause { Operator => true  _ => false })
+        && (match belt_spawn_route_for_decision(decision: NextAttempt { reason: "review requested changes", from_branch: "roadmap/n1/a1" }, cause: cause) {
+          SpawnRouteNextAttempt { from_branch } => from_branch == "roadmap/n1/a1"
+          _ => false
+        })
+    _ => false
+  }
+}
+
+// THE SPAWN FOLD READS THE GATE'S PRINCIPAL OFF THE LAUNCH IT CARRIES. belt_actuate_spawn_exec_modeled routes
+// on launch.cause, and a timer launch over an ended lineage stops at the gate with the typed step -- before any
+// worktree, state or unit effect, which is why this arm is witnessable over a fixture prepared launch.
+test fn the_spawn_fold_refuses_the_timers_continue_at_the_gate() -> Bool {
+  let attempt = DispatchAttempt {
+    instance: srv2_lab_dashboard_instance(),
+    node: sized_derivable(id: "belt-continue-node", prs: [], title: "Belt continue"),
+    attempt_key: "feedfacefeedface",
+  }
+  let ex = launch_identity_exemplar()
+  match fx_prepared_launch(
+    requested: attempt,
+    launch: SnapshotFreeLaunch { attempt: attempt, executor: CodexWithoutSnapshot },
+    effort: ReasoningMedium,
+    model: ProviderAccountDefaultModel,
+  ) {
+    none => false
+    Present { value: prepared } =>
+      match belt_actuate_spawn_exec_modeled(
+        probed_at: "2026-12-04T00:00:00Z",
+        workdir: "/nonexistent-witness-workdir",
+        admission_receipt: "",
+        provider_wire_label: "codex",
+        launch: LaunchIdentity { node_id: ex.node_id, cause: Timer, mode: ex.mode, instance_id: ex.instance_id, revision: ex.revision },
+        prepared: prepared,
+        request: LaunchAutonomous,
+        decision: NextAttempt { reason: "review requested changes", from_branch: "roadmap/belt-continue-node/a1" },
+      ) {
+        SpawnFailed { node_id, step, detail: _, provider: _, launch } =>
+          node_id == "belt-continue-node" && step == "continuation-await-operator"
+            && (match launch.cause { Timer => true  _ => false })
+        _ => false
+      }
+  }
+}
+
+// RESTORE ALWAYS RECOVERS THE SAME ATTEMPT, WHOEVER ASKED. A still-resumable attempt whose worktree was
+// reaped from a live branch is recovered by BOTH the timer's wake and the operator's CONTINUE (unlike
+// NextAttempt, which the timer's wake suppresses): losing a live attempt's tree is a defect to repair, not
 // work the operator withheld (operator ruling D3). It carries the SAME key it restores and the branch it
 // restores from -- it is never a fresh-attempt route and never a no-spawn. RED controls: if Restore were
-// routed to NextAttempt the same-key claim fails; if routed to None on the autonomous wake the autonomous arm
+// routed to NextAttempt the same-key claim fails; if routed to None on the timer's wake the timer arm
 // fails; if it minted a new key the attempt_key check fails.
 test fn restore_always_rebuilds_the_same_attempt_on_either_request() -> Bool {
-  let claim = LaunchForClaim { node: "n1" as RoadmapNodeId, claim: "0000000000000000" as RoadmapEventId }
-  let by_claim = belt_spawn_route_for_decision(decision: Restore { reason: "live, reaped, resumable", attempt_key: "a1", from_branch: "roadmap/n1/a1" }, request: claim)
-  let by_auto = belt_spawn_route_for_decision(decision: Restore { reason: "live, reaped, resumable", attempt_key: "a1", from_branch: "roadmap/n1/a1" }, request: LaunchAutonomous)
-  (match by_claim { SpawnRouteRestore { attempt_key, from_branch } => attempt_key == "a1" && from_branch == "roadmap/n1/a1"  _ => false })
-    && (match by_auto { SpawnRouteRestore { attempt_key, from_branch } => attempt_key == "a1" && from_branch == "roadmap/n1/a1"  _ => false })
-    && !(match by_auto { SpawnRouteNone { step: _, detail: _ } => true  _ => false })
-    && !(match by_claim { SpawnRouteNextAttempt { from_branch: _ } => true  _ => false })
+  let by_operator = belt_spawn_route_for_decision(decision: Restore { reason: "live, reaped, resumable", attempt_key: "a1", from_branch: "roadmap/n1/a1" }, cause: Operator)
+  let by_timer = belt_spawn_route_for_decision(decision: Restore { reason: "live, reaped, resumable", attempt_key: "a1", from_branch: "roadmap/n1/a1" }, cause: Timer)
+  (match by_operator { SpawnRouteRestore { attempt_key, from_branch } => attempt_key == "a1" && from_branch == "roadmap/n1/a1"  _ => false })
+    && (match by_timer { SpawnRouteRestore { attempt_key, from_branch } => attempt_key == "a1" && from_branch == "roadmap/n1/a1"  _ => false })
+    && !(match by_timer { SpawnRouteNone { step: _, detail: _ } => true  _ => false })
+    && !(match by_operator { SpawnRouteNextAttempt { from_branch: _ } => true  _ => false })
 }
 
 // RED control for the branch-head check: a FAILED git command must never be reported as the fact that the
@@ -2958,7 +3037,7 @@ test fn an_active_systemd_worker_blocks_the_launch_and_the_spawn_alike() -> Bool
   live_refusal
     && (match decision {
       AlreadyRunning { reason: _, attempt_key: _ } =>
-        match belt_spawn_route_for_decision(decision: decision, request: LaunchAutonomous) {
+        match belt_spawn_route_for_decision(decision: decision, cause: Timer) {
           SpawnRouteNone { step, detail: _ } => step == "continuation-already-running"
           _ => false
         }
@@ -3309,6 +3388,96 @@ test fn the_belt_addresses_the_attempt_its_spawn_commands_were_built_for() -> Bo
   }
 }
 
+// THE SPAWN COMMANDS FOR A SERVICE-USER WORKER, through the production producer: the codex spawn on the srv2 lab
+// (WorkerIsServiceUser), which needs no credential snapshot. Absent only if the fixture could not prepare it.
+fn service_user_spawn_commands() -> DispatchSpawnCommands? {
+  let attempt = DispatchAttempt {
+    instance: srv2_lab_dashboard_instance(),
+    node: sized_derivable(id: "entry-readback-node", prs: [], title: "Entry readback"),
+    attempt_key: "feedfacefeedface",
+  }
+  match fx_prepared_launch(
+    requested: attempt,
+    launch: SnapshotFreeLaunch { attempt: attempt, executor: CodexWithoutSnapshot },
+    effort: ReasoningMedium,
+    model: ProviderAccountDefaultModel,
+  ) {
+    none => none
+    Present { value: prepared } =>
+      match dispatch_spawn_commands_for_launch(
+        prepared: prepared,
+        session_uuid: "00000000-0000-4000-8000-00000000000a",
+        resolution: fixture_ready_resolution(node_id: "entry-readback-node", project_ids: []),
+        run: DispatchWorkerFirst,
+      ) {
+        DispatchSpawnRefused { step: _, detail: _ } => none
+        DispatchSpawnReady { commands } => Present { value: commands }
+      }
+  }
+}
+
+fn spawn_commands_with_entry_grant(cmds: DispatchSpawnCommands, grant: DispatchWorkerGitEntryGrant?) -> DispatchSpawnCommands {
+  DispatchSpawnCommands {
+    worktree_add: cmds.worktree_add,
+    worker_git_entry_grant: grant,
+    worker_worktree_grant: cmds.worker_worktree_grant,
+    attempt_state_prepare: cmds.attempt_state_prepare,
+    attempt_current_pointer: cmds.attempt_current_pointer,
+    session_container: cmds.session_container,
+  }
+}
+
+// A SERVICE-USER SPAWN OWES NO ENTRY READBACK, BECAUSE IT MADE NO GRANT. The worker owns its private git entry, so
+// the production bundle carries no grant, the belt runs no grant step, and the readback step passes without
+// reading anything back. RED on the defect this closes: a readback carried beside an empty grant refused every
+// service-user spawn at worker-git-entry-readback (the srv1 lab, 2026-12-04, all five spawns).
+test fn a_service_user_spawn_carries_no_entry_grant_and_passes_the_readback_step() -> Bool {
+  match service_user_spawn_commands() {
+    none => false
+    Present { value: cmds } =>
+      (match cmds.worker_git_entry_grant {
+        Absent => true
+        Present { value: _ } => false
+      })
+        && belt_worker_git_entry_grant_steps(cmds: cmds).length() == 0
+        && (match belt_worker_git_entry_grant_readback(cmds: cmds, workdir: "/", group: fleet_posix_worker_shared_group_name) {
+          ExecStepsOk => true
+          ExecStepFailed { step: _, detail: _ } => false
+        })
+  }
+}
+
+// A DEDICATED-ACCOUNT SPAWN OWES THE READBACK, BESIDE THE GRANT IT MAKES. The producer the spawn calls carries the
+// grant and its proof together for the lab row (WorkerDedicatedAccount): the readback is the production walk over
+// the attempt's private entry, and the belt turns the grant commands into worker-git-entry-grant steps. The bundle
+// is the production service-user bundle with only this grant set, so the one difference the belt sees is the
+// grant. The gate's EXECUTION over a present readback is not hermetic (it runs the walk) and is executed by
+// test.claim.roadmap.worker_git_subtree_apply_spawn_wet_witness
+// the_spawn_grants_the_attempt_entry_and_refuses_to_start_the_unit_without_it, which hands the gate this same
+// optional.
+test fn a_dedicated_spawn_owes_its_entry_readback_beside_its_grant() -> Bool {
+  let lab = srv1_lab_dashboard_instance()
+  let worktree = "/wt/attempts/n-ak"
+  match service_user_spawn_commands() {
+    none => false
+    Present { value: cmds } =>
+      match dispatch_attempt_worker_git_entry_grant(instance: lab, attempt_worktree: worktree, group: fleet_posix_worker_shared_group_name) {
+        Absent => false
+        Present { value: grant } => {
+          let production_readback = dispatch_git_owned_host_step_argv(
+            command: dispatch_attempt_worker_git_entry_readback_command(instance: lab, attempt_worktree: worktree),
+          )
+          let dedicated = spawn_commands_with_entry_grant(cmds: cmds, grant: Present { value: grant })
+          (grant.readback.program == production_readback.program)
+            && (join(grant.readback.args, separator: "\0") == join(production_readback.args, separator: "\0"))
+            && grant.commands.length() > 0
+            && belt_worker_git_entry_grant_steps(cmds: dedicated).length() == grant.commands.length()
+            && all(belt_worker_git_entry_grant_steps(cmds: dedicated), st => st.step == "worker-git-entry-grant")
+        }
+      }
+  }
+}
+
 // A worker-planted post-commit hook must not be the hooksPath belt_commit_git uses: command-line
 // `-c core.hooksPath=/dev/null` wins over repository and worktree config (git-config(1)).
 test fn belt_commit_git_does_not_use_a_worker_planted_hooks_path() -> Bool {
@@ -3487,19 +3656,18 @@ fn belt_claim_passes_beside_a_longer_name_that_fails() -> Bool {
     && !string_contains(s: belt_claim_stdout(document: doc, function: "holds" as NonEmptyStr), pattern: "FAIL")
 }
 
-// D1: AN AUTONOMOUS TICK PAST THE REFUSED-VERIFICATION RETRY BOUND SPAWNS NOTHING. UNEXECUTED (sf84-r9: shared
+// D1: A TIMER TICK PAST THE REFUSED-VERIFICATION RETRY BOUND SPAWNS NOTHING. UNEXECUTED (sf84-r9: shared
 // main closure refusals at host_effect:248 and fleet_physical_inventory:367). RED CONTROLS: the spent bound and
-// the unreadable ledger route to SpawnRouteNone "continuation" under BOTH the autonomous wake and an operator
-// claim (never a worker, resume, next-attempt or restore spawn); the control arm, a Resume under the same
-// autonomous request, DOES reach a spawn route, so the witness is not green by routing everything to None.
+// the unreadable ledger route to SpawnRouteNone "continuation" under BOTH the timer's wake and the operator's
+// dispatch (never a worker, resume, next-attempt or restore spawn); the control arm, a Resume under the same
+// timer cause, DOES reach a spawn route, so the witness is not green by routing everything to None.
 test fn a_tick_past_the_retry_bound_or_with_an_unreadable_ledger_spawns_nothing() -> Bool {
-  let claim = LaunchForClaim { node: "n1" as RoadmapNodeId, claim: "0000000000000000" as RoadmapEventId }
   let spent = Refuse { cause: RetryExhausted { attempts: 3 }, reason: "spent" }
   let torn = Refuse { cause: RetryLedgerUnreadable { reason: "torn" }, reason: "torn" }
-  (match belt_spawn_route_for_decision(decision: spent, request: LaunchAutonomous) { SpawnRouteNone { step, detail: _ } => step == "continuation"  _ => false })
-    && (match belt_spawn_route_for_decision(decision: spent, request: claim) { SpawnRouteNone { step, detail: _ } => step == "continuation"  _ => false })
-    && (match belt_spawn_route_for_decision(decision: torn, request: LaunchAutonomous) { SpawnRouteNone { step, detail: _ } => step == "continuation"  _ => false })
-    && (match belt_spawn_route_for_decision(decision: Resume { reason: "r", attempt_key: "a1", ordinal: 2, causes: ["c"] }, request: LaunchAutonomous) {
+  (match belt_spawn_route_for_decision(decision: spent, cause: Timer) { SpawnRouteNone { step, detail: _ } => step == "continuation"  _ => false })
+    && (match belt_spawn_route_for_decision(decision: spent, cause: Operator) { SpawnRouteNone { step, detail: _ } => step == "continuation"  _ => false })
+    && (match belt_spawn_route_for_decision(decision: torn, cause: Timer) { SpawnRouteNone { step, detail: _ } => step == "continuation"  _ => false })
+    && (match belt_spawn_route_for_decision(decision: Resume { reason: "r", attempt_key: "a1", ordinal: 2, causes: ["c"] }, cause: Timer) {
       SpawnRouteResume { attempt_key: _, ordinal: _ } => true
       _ => false
     })

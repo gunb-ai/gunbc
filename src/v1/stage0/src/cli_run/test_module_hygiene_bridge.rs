@@ -78,7 +78,7 @@ fn repo_relative(path: &Path, ws: &Path) -> String {
 
 fn resolve_hygiene_ctx(source_roots: &[String]) -> Result<InterpContext, String> {
     let entry = hygiene_entry_file();
-    let (graph, indices) = super::resolve_entry_graph_shared(source_roots, &entry)
+    let (graph, indices) = super::resolve_required_lane_graph(source_roots, &entry)
         .map_err(|e| format!("test_module_hygiene resolve: {e}"))?;
     Ok(super::make_eval_context(
         &graph,
@@ -96,45 +96,16 @@ pub enum FailureReceiptCompanionLookup {
 pub(crate) fn failure_receipt_companion_from_authority(
     function: &str,
 ) -> FailureReceiptCompanionLookup {
-    let roots = super::default_source_roots();
-    let ctx = match resolve_hygiene_ctx(&roots) {
-        Ok(ctx) => ctx,
-        Err(detail) => {
-            return FailureReceiptCompanionLookup::AuthorityRefused { cause: detail };
-        }
-    };
-    let args = [(
-        Some("function".to_string()),
-        str_value(function.to_string()),
-    )];
-    let result = match v1_interpreter::run_in_context_with_args(
-        &ctx,
-        "failure_receipt_companion",
-        &args,
-        false,
-    ) {
-        Ok(value) => value,
-        Err(detail) => {
-            return FailureReceiptCompanionLookup::AuthorityRefused {
-                cause: detail.to_string(),
-            };
-        }
-    };
-    // The authority's projection is TOTAL: it returns String, so there is no Absent to
-    // decode and no not-declared arm to fall through. A witness whose companion does not
-    // exist is distinguished later, by the companion lookup itself returning empty -- not
-    // here, by its name.
-    match &result {
-        Value::Str(companion) => FailureReceiptCompanionLookup::Declared(companion.to_string()),
-        other => FailureReceiptCompanionLookup::AuthorityRefused {
-            cause: format!("returned {}, expected String", ctx.format_value(other)),
-        },
-    }
+    companion_from_authority("failure_receipt_companion", function)
 }
 
 pub(crate) fn witness_verdict_diagnostic_companion_from_authority(
     function: &str,
 ) -> FailureReceiptCompanionLookup {
+    companion_from_authority("witness_verdict_diagnostic_companion", function)
+}
+
+fn companion_from_authority(projection: &str, function: &str) -> FailureReceiptCompanionLookup {
     let roots = super::default_source_roots();
     let ctx = match resolve_hygiene_ctx(&roots) {
         Ok(ctx) => ctx,
@@ -146,12 +117,7 @@ pub(crate) fn witness_verdict_diagnostic_companion_from_authority(
         Some("function".to_string()),
         str_value(function.to_string()),
     )];
-    let result = match v1_interpreter::run_in_context_with_args(
-        &ctx,
-        "witness_verdict_diagnostic_companion",
-        &args,
-        false,
-    ) {
+    let result = match v1_interpreter::run_in_context_with_args(&ctx, projection, &args, false) {
         Ok(value) => value,
         Err(detail) => {
             return FailureReceiptCompanionLookup::AuthorityRefused {

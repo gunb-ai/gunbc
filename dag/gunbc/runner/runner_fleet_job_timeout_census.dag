@@ -74,7 +74,6 @@ import gunbc.generated_artifact {
   DriftWatchWorkflowYamlArtifact,
   GunbAiPagesWorkflowYamlArtifact,
   BranchRunGrantBrokerWorkflowYamlArtifact,
-  HostedRunnerShadowGateYamlArtifact,
   ReleaseBinsConsumerCheckScriptArtifact,
 }
 import gunbc.generated_artifact_registry { committed_generated_artifacts }
@@ -264,10 +263,6 @@ fn fleet_workflow_census_omissions() -> List<FleetWorkflowCensusOmission> {
     FleetWorkflowCensusOmission {
       artifact: ReleaseBinsConsumerCheckScriptArtifact,
       reason: "not a workflow: a bash script (#16426) that fleet-converge's release-bins consumer step runs (bash -e on its committed path). Its commit policy names GithubActionsWorkflow as its CONSUMER, which is why it is in this domain, but it declares no jobs and no trigger, so it holds nothing GitHub assigns to a runner slot; the time it runs is inside the fleet-converge step that runs it, and that step's job is in fleet-converge's own accounting.",
-    },
-    FleetWorkflowCensusOmission {
-      artifact: HostedRunnerShadowGateYamlArtifact,
-      reason: "the shadow gate runs on a GitHub-hosted runner (HostedRunner { label: Ubuntu2404 }), not on the fleet pool; it is a non-required shadow job admitted by the operator ruling of 2026-11-19 and dissolves at cutover. It is not censused against the fleet job timeout bound because it never occupies a fleet runner slot.",
     },
   ]
 }

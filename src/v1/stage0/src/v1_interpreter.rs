@@ -11220,6 +11220,15 @@ fn admit_modeled_realization(
             .get(&format!("{service}.{operation}"))
             .is_some_and(|(_, op_node)| op_node.span.file.as_ref() as &str == path.as_str());
         if !resolves {
+            // A LOADER OMISSION IS NOT A VERDICT. An operation this run's program declares at that
+            // path, but which the run did not realize, is no observation that the binding is
+            // invalid: it leaves the frame as the unloaded-declaration error, never as the
+            // `WitnessRefused` value a claim can map to false.
+            if operation_declared_but_unloaded(ctx, &path, &service, &operation) {
+                return Err(InterpError::NoSuchFunction {
+                    name: format!("{service}.{operation} (declared at {path})"),
+                });
+            }
             return Err(modeled_refused(
                 "(frame)",
                 format!(
@@ -11255,6 +11264,33 @@ fn admit_modeled_realization(
         route: Vec::new(),
         interrupted: None,
     }))
+}
+
+/// Whether this run's program declares `service.operation` in the file `path` -- read from every
+/// declaration of the run's modules, realized or not, under the two spellings `service_ops` keys a
+/// service by. Asked only after the loaded index missed, so the answer separates a declaration the
+/// run did not load from a binding whose identity names no declaration at all.
+fn operation_declared_but_unloaded(
+    ctx: &InterpContext,
+    path: &str,
+    service: &str,
+    operation: &str,
+) -> bool {
+    let si = &ctx.indexes.source_indices;
+    ctx.indexes.modules.iter().any(|module| {
+        crate::v1_std_core::module_items(module.module.clone())
+            .iter()
+            .any(|item| {
+                item.span.file.as_ref() as &str == path
+                    && item_kind(item.clone()) == ItemKind::ServiceItem
+                    && (authored_name_at(si.clone(), item.clone()) == service
+                        || item.name == service)
+                    && item
+                        .children
+                        .iter()
+                        .any(|op| authored_name_at(si.clone(), op.clone()) == operation)
+            })
+    })
 }
 
 fn op_declared_readonly(op_node: &Rc<Node>, ctx: &InterpContext) -> bool {
@@ -28843,7 +28879,7 @@ mod file_effect_trace_tests {
             .join("dag/gunbc/observation_seed_render.dag")
             .to_string_lossy()
             .into_owned();
-        let (graph, indices) = crate::cli_run::resolve_entry_graph_shared(&roots, &entry)
+        let (graph, indices) = crate::cli_run::resolve_entry_graph(&roots, &entry)
             .expect("observation_seed_render resolves");
         crate::cli_run::make_eval_context(&graph, indices, super::ExecutionMode::Hermetic)
     }

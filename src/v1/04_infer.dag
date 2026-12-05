@@ -198,7 +198,7 @@ import v1.compiler.infer_resolve {
 import v1.compiler.infer_sigs {
   ResolvedFuncSig, ResolvedFuncEnv, ResolveFuncSigsResult,
   DeclarationBoundFormals, KernelGroundedFormals, LocalFormalsAwaitingModuleContext,
-  resolve_func_sigs, flatten_parent_envs,
+  resolve_func_sigs, flatten_parent_envs, merge_func_env_views_by_owner,
   FuncSigLookup, FuncSigResolved, FuncSigUnresolved, FuncSigAmbiguous,
   CallableCandidate, CallableIdentity, DeclaredCallable, BuiltinCallable,
   callable_identity_label, callable_candidate_labels,
@@ -17770,6 +17770,7 @@ type RuntimeKeyReader =
     WireContractShape { name: String }
   | DeclaredKeyRow { name: String, reader_module: String, row_name: String }
   | RestCarrier { name: String }
+  | OperationReference { name: String }
 
 // THE REGISTRY. `wire_contract_index` (#16241, the first instance): the interpreter decodes a
 // coproduct through the wire-contract row keyed by its `coproduct` DeclarationRef -- the category
@@ -17799,6 +17800,17 @@ type RuntimeKeyReader =
 // PATH. A key written as a full path designates one declaration, so it must name one: the audit
 // refuses an undeclared path (UnresolvedQualifiedReference) rather than skipping it, and the seed
 // adds every form the path resolves under, because realization is keyed by authored name.
+// `operation_reference_service`: a witness frame admits each binding by the `std.operation_argv`
+// `OperationRef` it carries -- declaring path, service, operation -- looked up in the run's service
+// operations, so the service it names must be realized although no declaration spells it as a call.
+// The key is the record literal's own `service` field, read from the declaration that writes the
+// literal: a run realizes it whenever it demands a declaration that writes such a literal, and a run
+// that reaches no literal reference gains no edge here. That is wider than frame admission needs:
+// the edge is added whether the reference becomes a frame binding or is only read, as
+// `gunbc.roadmap.roadmap_publish` `render_pull_request_read_failure` reads `pulls_list_operation`
+// solely to format its label and so realizes `github.Pulls`. Path and operation stay with admission, which refuses a binding
+// whose identity names no declared operation; a service field that is not a literal is no key here,
+// and admission tells a service this run declared but did not load from one that names nothing.
 data runtime_key_readers: List<RuntimeKeyReader> = [
   WireContractShape { name: "wire_contract_index" },
   DeclaredKeyRow { name: "loaded_index_keyed_call", reader_module: "gunbc.http_ingress", row_name: "http_ingress_host_read_folds" },
@@ -17808,6 +17820,7 @@ data runtime_key_readers: List<RuntimeKeyReader> = [
   DeclaredKeyRow { name: "loaded_index_runtime_named_handler_serve_seam", reader_module: "test.fixture.serve_seam_ingress", row_name: "serve_seam_ingress_served_handlers" },
   DeclaredKeyRow { name: "witness_frame_host_reads", reader_module: "v2.std.witness_evaluation", row_name: "witness_frame_host_reads" },
   RestCarrier { name: "rest_result_carrier" },
+  OperationReference { name: "operation_reference_service" },
 ]
 
 // The declared-key row of this class, when the module that owns it is in THIS graph: a run that
@@ -17895,6 +17908,9 @@ fn runtime_key_reader_seed_names(modules: List<ResolvedModule>, source_indices: 
         } else {
           acc
         }
+      // AN OPERATION REFERENCE SEEDS NOTHING: its key lives in the declaration that writes it, so it
+      // enters through that declaration's edges when the run demands it, never as a category.
+      OperationReference { name: _ } => acc
     })
 }
 
@@ -17927,7 +17943,33 @@ fn runtime_key_reader_row_edges(item: Node, source_indices: Map<String, NewlineI
         } else {
           acc
         }
+      OperationReference { name: name } =>
+        fold(operation_reference_literals(n: item, source_indices: source_indices, acc: []), init: acc, f: (a, literal) =>
+          match realization_record_string_field(record: literal, field_name: "service", source_indices: source_indices) {
+            Present { value: service } => list_push(acc: a, item: RealizationEdge { reader: name, name: service, span: literal.span })
+            Absent => a
+          })
     })
+}
+
+// The `OperationRef` record literals one declaration writes, anywhere in its children, parameters,
+// properties and body. The literal is recognized by the type it spells, read through its last
+// segment as the wire-contract row test reads `CoproductWireContract`: before inference no literal
+// carries its resolved declaration, and a homonym could only add a service to the realized set,
+// never leave one out.
+fn operation_reference_literals(n: Node, source_indices: Map<String, NewlineIndex>, acc: List<Node>) -> List<Node> {
+  let spelled = authored_name_at(source_indices: source_indices, node: n)
+  let own = match n.expr_data {
+    ExprRecordLit { parent_enum: _ } =>
+      if realization_last_segment(name: spelled, pos: 0, length: string_length(s: spelled)) == "OperationRef" {
+        list_push(acc: acc, item: n)
+      } else { acc }
+    _ => acc
+  }
+  let own = fold(n.children, init: own, f: (a, c) => operation_reference_literals(n: c, source_indices: source_indices, acc: a))
+  let own = fold(n.params, init: own, f: (a, c) => operation_reference_literals(n: c, source_indices: source_indices, acc: a))
+  let own = fold(n.properties, init: own, f: (a, c) => operation_reference_literals(n: c, source_indices: source_indices, acc: a))
+  match n.body { Present { value: b } => operation_reference_literals(n: b, source_indices: source_indices, acc: own)  Absent => own }
 }
 
 // An edge from a declared-key row whose key is a full path: the path designates exactly one
@@ -17938,6 +17980,7 @@ fn runtime_key_reader_designates(edge: RealizationEdge) -> Bool {
        DeclaredKeyRow { name: n, reader_module: _, row_name: _ } => n == edge.reader
        WireContractShape { name: _ } => false
        RestCarrier { name: _ } => false
+       OperationReference { name: _ } => false
      })
 }
 
@@ -21001,55 +21044,6 @@ fn func_env_views_for_import(parent: ResolvedFuncEnv, is_all: Bool, specific_nam
     concat([parent], parent.parents)
       |> map(env => selective_func_env_view(env: env, names: specific_names))
   }
-}
-
-type FuncEnvViewMerge {
-  by_owner: Map<String, ResolvedFuncEnv>
-  owner_order: List<String>
-}
-
-fn merge_func_sig_maps(base: Map<String, ResolvedFuncSig>, incoming: Map<String, ResolvedFuncSig>) -> Map<String, ResolvedFuncSig> {
-  fold(map_keys(incoming), init: base, f: (acc, name) =>
-    match map_get(incoming, name) {
-      Present { value: sig } => map_insert(acc, name, sig)
-      Absent => acc
-    }
-  )
-}
-
-// UNION BEFORE DEDUPLICATION, AND THE ORDER IS THE WHOLE POINT.
-//
-// Two separate direct imports can reach the SAME real owner through different flattened
-// closures, so one selective view of that owner can be empty while another carries the name the
-// author listed. Deduplicating by owner first would keep whichever view came first and discard
-// the other, silently suppressing an EXPLICITLY imported name -- a narrowing defect, not a
-// widening one. Union the admitted locals per real owner, then deduplicate; the result is a
-// function of the view SET rather than of import order.
-fn merge_func_env_views_by_owner(views: List<ResolvedFuncEnv>) -> List<ResolvedFuncEnv> {
-  let merged = fold(views, init: FuncEnvViewMerge { by_owner: empty_map(), owner_order: [] }, f: (acc, view) =>
-    match map_get(acc.by_owner, view.name) {
-      Present { value: existing } =>
-        FuncEnvViewMerge {
-          by_owner: map_insert(
-            acc.by_owner,
-            view.name,
-            ResolvedFuncEnv { name: view.name, local: merge_func_sig_maps(base: existing.local, incoming: view.local), parents: [] }
-          ),
-          owner_order: acc.owner_order
-        }
-      Absent =>
-        FuncEnvViewMerge {
-          by_owner: map_insert(acc.by_owner, view.name, view),
-          owner_order: list_push(acc.owner_order, view.name)
-        }
-    }
-  )
-  merged.owner_order |> flat_map(owner =>
-    match map_get(merged.by_owner, owner) {
-      Present { value: env } => [env]
-      Absent => []
-    }
-  )
 }
 
 fn bind_local_func_conformance(func_env: ResolvedFuncEnv, env: TypeEnv, module_name: String) -> ResolvedFuncEnv {

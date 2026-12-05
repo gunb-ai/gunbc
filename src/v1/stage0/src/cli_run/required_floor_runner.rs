@@ -217,8 +217,7 @@ pub(crate) fn floor_discovery_rows_over_sources<'a>(
 
 fn floor_diff_context() -> Result<v1_interpreter::InterpContext, String> {
     let entry = "src/v2/workflow/floor_diff_observe.dag";
-    let (graph, indices) = FixedEntryResolver::RequiredLaneDemand
-        .resolve(&default_source_roots(), entry)
+    let (graph, indices) = resolve_required_lane_graph(&default_source_roots(), entry)
         .map_err(|e| format!("floor_diff_observe resolve: {e}"))?;
     Ok(make_eval_context(
         &graph,
@@ -227,70 +226,7 @@ fn floor_diff_context() -> Result<v1_interpreter::InterpContext, String> {
     ))
 }
 
-pub(crate) fn floor_git_diff_range() -> Result<String, String> {
-    use v1_interpreter::Value;
-    let ctx = floor_diff_context()?;
-    let result =
-        v1_interpreter::run_in_context(&ctx, "floor_observe_git_diff_unified_for_ci", false)
-            .map_err(|e| format!("floor_observe_git_diff_unified_for_ci: {e}"))?;
-    match &result {
-        Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } if ctx.sym_eq(*variant_name, "UnifiedDiffOk") => match ctx.field(fields, "text") {
-            Some(Value::Str(s)) => Ok(s.to_string()),
-            _ => Err("UnifiedDiffOk missing `text` field".to_string()),
-        },
-        Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } if ctx.sym_eq(*variant_name, "UnifiedDiffFail") => match ctx.field(fields, "reason") {
-            Some(Value::Str(r)) => Err(r.to_string()),
-            _ => Err("git diff observation failed (no reason)".to_string()),
-        },
-        // THE BASE COULD NOT BE NAMED: the model refused, and the refusal is carried to the
-        // caller verbatim rather than folded into the catch-all below. The round stops here --
-        // this arm is reached before the scope has selected a mirror, so nothing has been
-        // written. gunbc.design_argument::fail_closed: a missing input is a located refusal, never a scope.
-        Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } if ctx.sym_eq(*variant_name, "UnifiedBaseRefUnresolvable") => {
-            match ctx.field(fields, "reason") {
-                Some(Value::Str(r)) => Err(r.to_string()),
-                _ => Err(
-                    "the changed-mirror scope's base ref could not be resolved in this clone; \
-                     the round refuses rather than computing a scope from a base it cannot name"
-                        .to_string(),
-                ),
-            }
-        }
-        other => Err(format!(
-            "floor_observe_git_diff_unified_for_ci returned `{}`, expected FloorUnifiedDiffResult",
-            ctx.format_value(other)
-        )),
-    }
-}
-
-/// Read back the baseline the affected-set diff was taken against — a PROJECTION of
-/// `resolve_diff_baseline` (`v2.workflow.floor_diff_observe`
-/// `floor_observe_diff_baseline_readout_for_ci`), never a second derivation. Used only
-/// to LOCATE the no-observed-change diagnostic: a receipt that says "zero changed paths"
-/// without naming the base it compared against cannot be acted on, because the
-/// interesting case is precisely a base that names the head commit itself. Failure to
-/// read it is not fatal here — the diagnostic degrades to an unnamed baseline and says
-/// so, rather than suppressing the state.
-/// Read the resolved COMPARISON WINDOW — base, head and relation — from
-/// `v2.workflow.floor_diff_observe` `floor_observe_diff_comparison_readout_for_ci`. A projection of
-/// `resolve_diff_baseline`, never a second derivation.
-///
-/// Distinct from `floor_diff_baseline_readout` beside it, and the distinction is the point: that one
-/// answers "which ref" for a diagnostic, and a DECIDING consumer that takes it has to invent the
-/// missing head and relation. Inventing them is what shipped the merge-base-on-every-arm fail-open,
-/// so the deciding consumers read this one and a `ComparisonReadoutRefused` propagates.
+/// Read the base, head and relation from the authored comparison-window observer.
 pub(crate) fn floor_diff_comparison_readout() -> Result<FreezeBaselineComparison, String> {
     use v1_interpreter::Value;
     let ctx = floor_diff_context()?;
@@ -366,6 +302,7 @@ pub(crate) fn floor_diff_comparison_readout() -> Result<FreezeBaselineComparison
     }
 }
 
+#[cfg(test)]
 pub(crate) fn floor_diff_baseline_readout() -> Result<(String, String), String> {
     use v1_interpreter::Value;
     let ctx = floor_diff_context()?;
@@ -399,62 +336,6 @@ pub(crate) fn floor_diff_baseline_readout() -> Result<(String, String), String> 
         },
         other => Err(format!(
             "floor_observe_diff_baseline_readout_for_ci returned `{}`, expected FloorDiffBaselineReadout",
-            ctx.format_value(other)
-        )),
-    }
-}
-
-pub(crate) fn floor_git_diff_name_status_range() -> Result<(Vec<String>, HashSet<String>), String> {
-    use v1_interpreter::Value;
-    let ctx = floor_diff_context()?;
-    let result =
-        v1_interpreter::run_in_context(&ctx, "floor_observe_git_diff_name_status_for_ci", false)
-            .map_err(|e| format!("floor_observe_git_diff_name_status_for_ci: {e}"))?;
-    match &result {
-        Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } if ctx.sym_eq(*variant_name, "NameStatusDiffOk") => {
-            let changed = match ctx.field(fields, "changed_paths") {
-                Some(v) => string_list_from_value(v, "changed_paths")?,
-                None => return Err("NameStatusDiffOk missing `changed_paths` field".to_string()),
-            };
-            let departed = match ctx.field(fields, "departed_paths") {
-                Some(v) => string_list_from_value(v, "departed_paths")?,
-                None => return Err("NameStatusDiffOk missing `departed_paths` field".to_string()),
-            };
-            Ok((
-                changed.iter().map(|p| normalize_repo_path(p)).collect(),
-                departed.iter().map(|p| normalize_repo_path(p)).collect(),
-            ))
-        }
-        Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } if ctx.sym_eq(*variant_name, "NameStatusDiffFail") => match ctx.field(fields, "reason") {
-            Some(Value::Str(r)) => Err(r.to_string()),
-            _ => Err("git diff --name-status observation failed (no reason)".to_string()),
-        },
-        // THE BASE COULD NOT BE NAMED (see the unified sibling above): the located refusal is
-        // carried through, and the round stops before it selects or writes anything.
-        Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } if ctx.sym_eq(*variant_name, "NameStatusBaseRefUnresolvable") => {
-            match ctx.field(fields, "reason") {
-                Some(Value::Str(r)) => Err(r.to_string()),
-                _ => Err(
-                    "the changed-mirror scope's base ref could not be resolved in this clone; \
-                     the round refuses rather than computing a scope from a base it cannot name"
-                        .to_string(),
-                ),
-            }
-        }
-        other => Err(format!(
-            "floor_observe_git_diff_name_status_for_ci returned `{}`, expected FloorNameStatusDiffResult",
             ctx.format_value(other)
         )),
     }
