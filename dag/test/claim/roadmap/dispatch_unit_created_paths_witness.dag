@@ -94,7 +94,8 @@ test fn the_real_lab_census_holds_and_the_real_hook_creates_the_record_owned_by_
   })
     && (match attempt_exit_hook(instance_root: inst.instance_root as String, node_id: "n", attempt_key: "k", role: AttemptWorkerRole, record_owner: inst.directory_owner) {
       AttemptExitHookRendered { exec_line } =>
-        starts_with(s: exec_line as String, prefix: "+install -d")
+        starts_with(s: exec_line as String, prefix: "+:sh -c ")
+          && string_contains(s: exec_line as String, pattern: " sh install -d ")
           && string_contains(s: exec_line as String, pattern: join(["-o ", inst.directory_owner.user as String, " -g ", inst.directory_owner.group as String], ""))
       AttemptExitHookRefused { reason: _ } => false
     })

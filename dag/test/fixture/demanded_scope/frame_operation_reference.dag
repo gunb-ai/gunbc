@@ -1,0 +1,92 @@
+module test.fixture.demanded_scope.frame_operation_reference
+
+import std.types { Bool, Int, List, NonEmptyStr, String }
+import std.optional { Absent, Present }
+import std.algebra { string_contains }
+import std.materialization_ladder { Frame, SharedStateFrame }
+import std.effect_grant { Read, ServiceOpTree, NamespacePosition, ModeledRealization, LifecycleByConstruction, Grant, Envelope }
+import std.operation_argv { OperationRef }
+import v2.std.operation_realization {
+  OperationRealization, OperationBinding, OperationCall, OperationStep, OperationHarnessFault, virtual_clock_origin,
+}
+import v2.std.witness_evaluation {
+  WitnessEvaluationFrame, WitnessReturned, WitnessRefused, WitnessInterrupted,
+  evaluate_in_witness_frame, witness_diagnostic_rendered_reason,
+}
+import extdeps.shell
+
+// Each root below is demanded ALONE by v1_compiler.cli_run demanded_typecheck_equivalence, so what
+// it realizes is decided by what it writes: the operation reference's own literal, or nothing.
+
+data move_service: String = "shell.Move"
+
+fn never_dispatched(state: Int, call: OperationCall) -> OperationStep<Int> {
+  OperationHarnessFault { reason: "no subject here issues an operation" as NonEmptyStr }
+}
+
+fn frame_binding(bindings: List<OperationRef>) -> WitnessEvaluationFrame<Int> {
+  WitnessEvaluationFrame {
+    envelope: Envelope {
+      frame: Frame { name: "frame-operation-reference", kind: SharedStateFrame }
+      grants: [
+        Grant {
+          verb: Read
+          root: NamespacePosition { tree: ServiceOpTree { service: "shell.Move" }, path: [] }
+          binding: ModeledRealization { realization: "frame-operation-reference" }
+          lifecycle: LifecycleByConstruction
+        },
+      ]
+    }
+    rest_fixtures: []
+    realization: Present {
+      value: OperationRealization {
+        identity: "frame-operation-reference" as NonEmptyStr,
+        initial: 0,
+        epoch: virtual_clock_origin(),
+        bindings: bindings |> map(at => OperationBinding { at: at, handler: never_dispatched }),
+        advance: fn(s, now) { s },
+      }
+    }
+  }
+}
+
+fn admitted(bindings: List<OperationRef>) -> Bool {
+  match evaluate_in_witness_frame(frame: frame_binding(bindings: bindings), subject: fn(_scope) { true }) {
+    WitnessReturned { value } => value
+    _ => false
+  }
+}
+
+fn refused_with(bindings: List<OperationRef>, reason_part: String) -> Bool {
+  match evaluate_in_witness_frame(frame: frame_binding(bindings: bindings), subject: fn(_scope) { true }) {
+    WitnessRefused { diagnostic, route, state } => string_contains(s: witness_diagnostic_rendered_reason(diagnostic: diagnostic), pattern: reason_part)
+    _ => false
+  }
+}
+
+fn a_literal_reference_is_admitted() -> Bool {
+  admitted(bindings: [OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Move", operation: "File" }])
+}
+
+fn a_computed_reference_is_admitted() -> Bool {
+  admitted(bindings: [OperationRef { path: "dag/extdeps/shell.dag", service: move_service, operation: "File" }])
+}
+
+fn a_reference_naming_no_service_is_refused() -> Bool {
+  refused_with(bindings: [OperationRef { path: "dag/extdeps/shell.dag", service: "shell.NoSuchService", operation: "File" }], reason_part: "resolves to no declared operation")
+}
+
+fn a_reference_at_the_wrong_path_is_refused() -> Bool {
+  refused_with(bindings: [OperationRef { path: "dag/extdeps/transports/shell.dag", service: "shell.Move", operation: "File" }], reason_part: "resolves to no declared operation")
+}
+
+fn a_duplicate_reference_is_refused() -> Bool {
+  refused_with(bindings: [
+    OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Move", operation: "File" },
+    OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Move", operation: "File" },
+  ], reason_part: "binds one operation identity twice")
+}
+
+fn unrelated() -> Bool {
+  true
+}
