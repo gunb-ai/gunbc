@@ -4,6 +4,8 @@ import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.optional { Optional, Present, Absent }
 import std.algebra { skip, string_contains }
 import std.measure { ByteSize, byte_size, byte_size_count, HardwareThreadCount, hardware_thread_count, hardware_thread_count_value, second_count }
+import std.nat { Nat }
+import std.decimal { decimal_digits_only }
 import std.checked_arithmetic { checked_int_to_nat }
 import extdeps.access.posix { FileMode, PermissionBits }
 import extdeps.cpu { cpu_facts_threads }
@@ -12,7 +14,7 @@ import extdeps.rust.cargo_build { cargo_build_release_bin_offline_command }
 import extdeps.tools.tar { tar_extract_stdin_unowned_arguments }
 import extdeps.tools.findutils { xargs_each_nul_item_appended_arguments, xargs_each_nul_item_replaced_arguments, xargs_replace_token }
 import extdeps.tools.grep { grep_whole_line_quiet_arguments }
-import extdeps.tools.gnu_coreutils { printenv_arguments, test_path_absent_arguments, test_path_not_writable_arguments, echo_arguments }
+import extdeps.tools.gnu_coreutils { printenv_arguments, test_path_absent_arguments, test_path_not_writable_arguments, echo_arguments, cat_file_command }
 import extdeps.tools.diffutils { cmp_bytes_arguments }
 import extdeps.tools.netcat_openbsd { nc_unix_stream_half_close_arguments }
 import extdeps.systemd { SystemdUnitProperty, StandardInputProperty, StandardOutputProperty, LimitFSIZEProperty, RuntimeMaxSecProperty }
@@ -39,12 +41,19 @@ import gunbc.roadmap.roadmap_dashboard_instance { compute_build_memory_ceiling_d
 import gunbc.compute.compute_seat_term { compute_reservation_term_seconds }
 import gunbc.compute.unit_bounds { compute_unit_lease_margin, compute_unit_stop_timeout }
 import gunbc.cli_run_workspace_root_scaffold { gunbc_workspace_root_env_name, release_locus_tree_receipt_name }
+import gunbc.compute.restricted_compile_capacity {
+  RestrictedCompileLimits, restricted_compile_approved_limits, restricted_compile_reserved_threads,
+  RestrictedCompileSliceBounds, restricted_compile_slice_bounds,
+}
 
 // THE RESTRICTED COMPILE ROUTE'S UNITS: THE START RULE AS FILES ROOT INSTALLS.
 //
 // The rule (gunbc.design_ruling restricted_compile_start_rule_operator_approved_2026_12_01): the restricted
 // compile account may open ONE root-owned local socket; each connection starts ONE fixed unit under a
-// temporary account that builds gunbc from the submitted source and compiles one checked file. Every
+// temporary account that builds gunbc from the submitted source and compiles one checked file. Since the
+// operator's 2026-12-04 approval (gunbc.design_ruling restricted_compile_concurrent_builds_operator_approved_2026_12_04)
+// the socket admits several connections at once, as many as restricted_compile_concurrency_of derives from
+// the host's capacity and one request's footprint, and root's slice holds that many builds' limits. Every
 // fact the rule fixes -- the command, the account, the permissions and the limits -- is in these three
 // files, which root installs and the service account cannot write. The service supplies only the
 // archive on the connection: the source, its identity file and its path file.
@@ -135,6 +144,49 @@ data restricted_compile_tree_identity_variable: NonEmptyStr = "GUNBC_MATERIALIZE
 data restricted_compile_start_marker_variable: NonEmptyStr = "INVOCATION_ID"
 data restricted_compile_end_marker_variables: List<NonEmptyStr> = ["SERVICE_RESULT", "EXIT_CODE", "EXIT_STATUS"]
 
+// THE ANSWER'S FIRST LINE NAMES THE BUILD'S OWN UNIT. With several builds running at once, a service that
+// asks whether ITS build is over must ask about its own instance, not about every instance of the
+// template: another request's build still running says nothing about this one. Accept=yes names each
+// instance after the connection (systemd.socket(5)), a name the service cannot know in advance, so the
+// unit's first command prints the cgroup the manager placed it in (/proc/self/cgroup, cgroup v2's single
+// `0::<path>` line). Root's command prints it before any start check and before any submitted byte is
+// read, so the submitted code cannot write it; the service reads the unit's name back from it
+// (restricted_compile_unit_of_attribution) and confirms that unit's own end
+// (gunbc.compute.restricted_compile_serve restricted_compile_build_end_decide).
+data restricted_compile_cat_program: NonEmptyStr = "/usr/bin/cat"
+data restricted_compile_own_cgroup_file: NonEmptyStr = "/proc/self/cgroup"
+
+fn restricted_compile_attribution_command() -> List<String> {
+  concat([restricted_compile_cat_program as String], skip(xs: argv_words(command: cat_file_command(path: restricted_compile_own_cgroup_file as String)), n: 1))
+}
+
+fn restricted_compile_slice_cgroup_dir() -> String { join(["/sys/fs/cgroup/", restricted_compile_slice_unit_name as String], "") }
+
+// THE LINE THE ATTRIBUTION PRINTS for a unit in the build slice: cgroup v2's hierarchy id 0, an empty
+// controller list, then the unit's path under the root.
+fn restricted_compile_attribution_prefix() -> String { join(["0::/", restricted_compile_slice_unit_name as String, "/"], "") }
+
+// THE INSTANCE NAME OF ONE CONNECTION: the template's stem, "@", the connection's own instance and the
+// template's suffix. For a Unix socket systemd names the instance <connection number>-<peer pid>-<peer uid>
+// (gunbc-compile@<n>-<pid>-<uid>.service), so the instance is three decimal fields.
+// Anything else is not a unit this socket started, and names nothing.
+fn restricted_compile_unit_of_attribution(line: String) -> NonEmptyStr? {
+  let stem = match split(s: restricted_compile_service_template_name as String, delimiter: "@") |> first { Present { value: x } => concat(x, "@")  Absent => "" }
+  let suffix = ".service"
+  let prefix = restricted_compile_attribution_prefix()
+  if stem == "" || !starts_with(s: line, prefix: prefix) {
+    none
+  } else {
+    let unit = substring(s: line, start: string_length(s: prefix), end: string_length(s: line))
+    if !starts_with(s: unit, prefix: stem) || !ends_with(s: unit, suffix: suffix) || string_length(s: unit) <= string_length(s: stem) + string_length(s: suffix) {
+      none
+    } else {
+      let fields = split(s: substring(s: unit, start: string_length(s: stem), end: string_length(s: unit) - string_length(s: suffix)), delimiter: "-")
+      if count(fields) == 3 && all(fields, f => f != "" && decimal_digits_only(s: f)) { Present { value: unit as NonEmptyStr } } else { none }
+    }
+  }
+}
+
 // THE PROGRAMS THE UNIT RUNS, BY ABSOLUTE PATH. The unit's PATH is fixed too, but a command line names
 // its program absolutely so nothing resolves it. These paths are host facts the environment digest
 // covers through the package versions (gunbc.compute.restricted_compile_environment).
@@ -159,20 +211,11 @@ data restricted_compile_cc_program: NonEmptyStr = "/usr/bin/gcc"
 // three slow commands (unpack, build, compile) inside one term; the stop time is the compute unit's; the
 // CPU leaves eight of the host's threads free; the task count and the returned-output bound are the
 // plan's suggestions, unmeasured. The final values are set after measurement and operator approval
-// (restricted_compile_approved_limits below), never above these.
+// (gunbc.compute.restricted_compile_capacity restricted_compile_approved_limits), never above these.
 //
 // THE FREE-DISK FLOOR RUNS THE OTHER WAY. It is the space that must be free before a new build is admitted
 // (the plan's section 5), so its bound is the LEAST floor that may be approved and the final value may
 // only be higher: a lowered floor admits a build into less room than one build was measured to use.
-type RestrictedCompileLimits {
-  memory: ByteSize
-  cpu: HardwareThreadCount
-  tasks: Int
-  command_seconds: Int
-  stop_seconds: Int
-  output_bytes: Int
-  free_disk_floor: ByteSize
-}
 
 // THE LEAST FREE-DISK FLOOR: twice one build's measured disk use on the test machine (about 1.29 GB in
 // the request's private directory and the unit's private /tmp and /var/tmp together, three builds),
@@ -180,7 +223,6 @@ type RestrictedCompileLimits {
 // exceeds half of it raises it.
 data restricted_compile_least_free_disk_floor: ByteSize = byte_size(count: 2600000000)
 
-data restricted_compile_reserved_threads: Int = 8
 data restricted_compile_slow_commands: Int = 3
 
 fn restricted_compile_limit_maximums() -> RestrictedCompileLimits {
@@ -213,16 +255,11 @@ fn restricted_compile_limits_within_maximums(limits: RestrictedCompileLimits) ->
 // ── THE APPROVED VALUES ─────────────────────────────────────────────────────────────────────────────
 //
 // THE BUNDLE AND THE FINAL LIMITS ARE SEPARATE APPROVALS (the plan's approvals 4 and 11). Each is absent
-// until its approval lands as a change to this row; no default stands in for either. They live beside the
-// limits they bound, so the serving entry reads its standing without loading the setup's host work
-// (gunbc.compute.restricted_compile_setup).
+// until its approval lands as a change to its row; no default stands in for either. The bundle lives here,
+// so the serving entry reads its standing without loading the setup's host work
+// (gunbc.compute.restricted_compile_setup). The final limits live below the capacity ledger, which prices a
+// host's seats by them (gunbc.compute.restricted_compile_capacity restricted_compile_approved_limits).
 data restricted_compile_approved_bundle: RestrictedCompileBundle? = Present { value: RestrictedCompileBundle { version: "v1-8e666aeb6e9b" } }
-// THE FINAL LIMITS, OPERATOR-APPROVED 2026-12-04, from three measured builds on the host by the plan's
-// formula: memory is the highest peak plus 25%, rounded up to a GiB; the per-command time is the slowest
-// build plus 25%; tasks are twice the highest process count; the returned output is four times the largest
-// answer. The CPU, stop time and free-disk floor are unchanged: the build used about two threads, the stop
-// was not exercised, and twice the measured disk use stays within the least floor.
-data restricted_compile_approved_limits: RestrictedCompileLimits? = Present { value: RestrictedCompileLimits { memory: byte_size(count: 6442450944), cpu: hardware_thread_count(count: 8), tasks: 42, command_seconds: 603, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) } }
 
 type RestrictedCompileStanding
   = RestrictedCompileApproved { bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits }
@@ -233,7 +270,7 @@ fn restricted_compile_standing_of(bundle: RestrictedCompileBundle?, limits: Rest
     Absent => RestrictedCompileUnapproved { reason: "no bundle is approved (gunbc.compute.restricted_compile_units restricted_compile_approved_bundle)" }
     Present { value: b } =>
       match limits {
-        Absent => RestrictedCompileUnapproved { reason: "no final limits are approved (gunbc.compute.restricted_compile_units restricted_compile_approved_limits)" }
+        Absent => RestrictedCompileUnapproved { reason: "no final limits are approved (gunbc.compute.restricted_compile_capacity restricted_compile_approved_limits)" }
         Present { value: l } =>
           if !restricted_compile_limits_within_maximums(limits: l) {
             RestrictedCompileUnapproved { reason: "an approved limit is zero or above its maximum, or the free-disk floor is below its least" }
@@ -246,6 +283,19 @@ fn restricted_compile_standing_of(bundle: RestrictedCompileBundle?, limits: Rest
 
 fn restricted_compile_standing() -> RestrictedCompileStanding {
   restricted_compile_standing_of(bundle: restricted_compile_approved_bundle, limits: restricted_compile_approved_limits)
+}
+
+// ── HOW MANY BUILDS AT ONCE ─────────────────────────────────────────────────────────────────────────
+//
+// THE COUNT AND ROOT'S SLICE FOR IT ARE DERIVED IN gunbc.compute.restricted_compile_capacity
+// (restricted_compile_concurrency_of, restricted_compile_slice_bounds), below the capacity ledger that
+// prices a host's seats by the same derivation.
+//
+// A COUNT THE UNITS MAY CARRY: at least one. The count is the host's derivation
+// (gunbc.compute.host_capacity build_pool_ruled_seat_count_for_host); a zero count -- a host with no budget,
+// or a pool too small for one request -- is no build at all and renders nothing.
+fn restricted_compile_slots_admitted(slots: Nat) -> Bool {
+  slots > 0
 }
 
 // THE TRANSFER'S RUN BOUND: every slow command at its full time plus the stop, so a transfer outlives a
@@ -317,9 +367,10 @@ fn rc_step(name: NonEmptyStr, command: List<String>) -> RestrictedCompileStartSt
 // Root sets them in the unit, so the service cannot skip them (Seccomp: 2 shows a filter is on, not
 // that every rule works -- the plan's caveat, carried by the risk records). The path checks read the
 // unit's own root: the host's homes, accounts, sockets and processes are absent, and /dev/shm is a
-// read-only private tmpfs this build cannot write, so nothing it leaves there reaches a later build.
-fn restricted_compile_check_commands(limits: RestrictedCompileLimits) -> List<RestrictedCompileStartStep> {
-  let slice_dir = join(["/sys/fs/cgroup/", restricted_compile_slice_unit_name as String], "")
+// read-only private tmpfs this build cannot write, so nothing it leaves there reaches a later build. The
+// slice checks read root's copy of the limits for all the builds at once (restricted_compile_slice_bounds).
+fn restricted_compile_check_commands(slice: RestrictedCompileSliceBounds) -> List<RestrictedCompileStartStep> {
+  let slice_dir = restricted_compile_slice_cgroup_dir()
   [
     rc_step(name: "net-dev", command: rc_cmp(a: "/proc/net/dev", b: restricted_compile_approved_net_dev())),
     rc_step(name: "kernel-release", command: rc_cmp(a: "/proc/sys/kernel/osrelease", b: restricted_compile_approved_kernel_release())),
@@ -333,10 +384,10 @@ fn restricted_compile_check_commands(limits: RestrictedCompileLimits) -> List<Re
     rc_step(name: "shm-not-writable", command: rc_not_writable(path: "/dev/shm")),
     rc_step(name: "no-new-privileges", command: rc_line(pattern: "NoNewPrivs:[[:space:]]+1", path: "/proc/self/status")),
     rc_step(name: "seccomp", command: rc_line(pattern: "Seccomp:[[:space:]]+2", path: "/proc/self/status")),
-    rc_step(name: "slice-memory", command: rc_line(pattern: to_string(value: byte_size_count(b: limits.memory)), path: concat(slice_dir, "/memory.max"))),
+    rc_step(name: "slice-memory", command: rc_line(pattern: to_string(value: byte_size_count(b: slice.memory)), path: concat(slice_dir, "/memory.max"))),
     rc_step(name: "slice-swap", command: rc_line(pattern: "0", path: concat(slice_dir, "/memory.swap.max"))),
-    rc_step(name: "slice-cpu", command: rc_line(pattern: join([to_string(value: hardware_thread_count_value(t: limits.cpu) * 100000), "[[:space:]]100000"], ""), path: concat(slice_dir, "/cpu.max"))),
-    rc_step(name: "slice-tasks", command: rc_line(pattern: to_string(value: limits.tasks), path: concat(slice_dir, "/pids.max"))),
+    rc_step(name: "slice-cpu", command: rc_line(pattern: join([to_string(value: hardware_thread_count_value(t: slice.cpu) * 100000), "[[:space:]]100000"], ""), path: concat(slice_dir, "/cpu.max"))),
+    rc_step(name: "slice-tasks", command: rc_line(pattern: to_string(value: slice.tasks), path: concat(slice_dir, "/pids.max"))),
   ]
 }
 
@@ -345,9 +396,11 @@ fn restricted_compile_unpack_step() -> RestrictedCompileStartStep {
   rc_step(name: "unpack", command: concat([restricted_compile_tar_program as String], tar_extract_stdin_unowned_arguments(into_directory: restricted_compile_unpack_dir as String)))
 }
 
-// EVERY STEP'S NAME, IN THE ORDER THE UNIT RUNS THEM: the labels a complete answer opens with.
-fn restricted_compile_start_step_names(limits: RestrictedCompileLimits) -> List<String> {
-  map(concat(restricted_compile_check_commands(limits: limits), [restricted_compile_unpack_step()]), st => st.name as String)
+// EVERY STEP'S NAME, IN THE ORDER THE UNIT RUNS THEM: the labels a complete answer opens with. The names do
+// not depend on the bounds the checks compare against, so any bounds list them; one build's are used.
+fn restricted_compile_start_step_names() -> List<String> {
+  let one = restricted_compile_slice_bounds(limits: restricted_compile_limit_maximums(), slots: 1)
+  map(concat(restricted_compile_check_commands(slice: one), [restricted_compile_unpack_step()]), st => st.name as String)
 }
 
 // THE COMMANDS THAT RUN AFTER THE UNPACK: start marker, build, compile.
@@ -390,9 +443,10 @@ data restricted_compile_socket_mode: FileMode = FileMode {
   sticky: false,
 }
 
-// THE SOCKET: root-owned, the restricted compile account its only non-root opener, one connection at a
-// time, one service instance per connection, and no [Install] section -- it never starts at boot.
-fn restricted_compile_socket_unit() -> SystemdUnitFile {
+// THE SOCKET: root-owned, the restricted compile account its only non-root opener, at most the derived
+// count of connections at once (MaxConnections= refuses the next until one ends, systemd.socket(5)), one
+// service instance per connection, and no [Install] section -- it never starts at boot.
+fn restricted_compile_socket_unit(slots: Nat) -> SystemdUnitFile {
   SocketUnitFile {
     unit: [Description { text: "gunbc restricted compile: one build per connection" }],
     socket: [
@@ -400,21 +454,22 @@ fn restricted_compile_socket_unit() -> SystemdUnitFile {
       SocketUser { name: fleet_posix_restricted_compile_user.name },
       SocketMode { mode: restricted_compile_socket_mode },
       SocketAccept { per_connection: true },
-      SocketMaxConnections { count: 1 },
+      SocketMaxConnections { count: slots as Int },
     ],
     install: NotInstallable,
   }
 }
 
-// THE SLICE: root's own copy of the memory, swap, CPU and task limits, which the start checks read back.
-fn restricted_compile_slice_unit(limits: RestrictedCompileLimits) -> SystemdUnitFile {
+// THE SLICE: root's own copy of the memory, swap, CPU and task limits for all the builds at once, which the
+// start checks read back.
+fn restricted_compile_slice_unit(slice: RestrictedCompileSliceBounds) -> SystemdUnitFile {
   SliceUnitFile {
     unit: [Description { text: "gunbc restricted compile builds" }],
     slice: [
-      slice_memory_max(bytes: limits.memory),
+      slice_memory_max(bytes: slice.memory),
       slice_memory_swap_max(bytes: byte_size(count: 0)),
-      slice_cpu_quota(threads: limits.cpu),
-      slice_tasks_max(count: limits.tasks),
+      slice_cpu_quota(threads: slice.cpu),
+      slice_tasks_max(count: slice.tasks),
     ],
     install: NotInstallable,
   }
@@ -506,8 +561,8 @@ fn rc_labelled(step: RestrictedCompileStartStep) -> List<List<String>> {
   [restricted_compile_step_label_command(step: step), step.command]
 }
 
-fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> RestrictedCompileServiceRendering {
-  let checks = flat_map(restricted_compile_check_commands(limits: limits), st => rc_labelled(step: st))
+fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, slots: Nat) -> RestrictedCompileServiceRendering {
+  let checks = concat([restricted_compile_attribution_command()], flat_map(restricted_compile_check_commands(slice: restricted_compile_slice_bounds(limits: limits, slots: slots)), st => rc_labelled(step: st)))
   let mains = concat(rc_labelled(step: restricted_compile_unpack_step()), restricted_compile_main_commands(bundle: bundle))
   let all_commands = concat(concat(checks, mains), [restricted_compile_end_command()])
   match all_commands |> filter(ws => match restricted_compile_command_line(words: ws) { Absent => true  Present { value: _ } => false }) |> first {
@@ -576,16 +631,18 @@ type RestrictedCompileUnitsRendering
   = RestrictedCompileUnitsRendered { units: List<RestrictedCompileUnitText> }
   | RestrictedCompileUnitsRefused { reason: String }
 
-fn restricted_compile_unit_texts(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> RestrictedCompileUnitsRendering {
+fn restricted_compile_unit_texts(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, slots: Nat) -> RestrictedCompileUnitsRendering {
   if !restricted_compile_limits_within_maximums(limits: limits) {
     RestrictedCompileUnitsRefused { reason: "a limit is zero or above its maximum (restricted_compile_limit_maximums)" }
+  } else if !restricted_compile_slots_admitted(slots: slots) {
+    RestrictedCompileUnitsRefused { reason: "the count of builds at once is zero (restricted_compile_concurrency_of)" }
   } else {
-    match restricted_compile_service_unit(bundle: bundle, limits: limits) {
+    match restricted_compile_service_unit(bundle: bundle, limits: limits, slots: slots) {
       RestrictedCompileServiceUnrenderable { command } => RestrictedCompileUnitsRefused { reason: concat("a command line carries a word systemd would reinterpret: ", command) }
       RestrictedCompileServiceRendered { file } => RestrictedCompileUnitsRendered { units: [
-        RestrictedCompileUnitText { name: restricted_compile_socket_unit_name, text: serialize_systemd_unit_file(file: restricted_compile_socket_unit()) },
+        RestrictedCompileUnitText { name: restricted_compile_socket_unit_name, text: serialize_systemd_unit_file(file: restricted_compile_socket_unit(slots: slots)) },
         RestrictedCompileUnitText { name: restricted_compile_service_template_name, text: serialize_systemd_unit_file(file: file) },
-        RestrictedCompileUnitText { name: restricted_compile_slice_unit_name, text: serialize_systemd_unit_file(file: restricted_compile_slice_unit(limits: limits)) },
+        RestrictedCompileUnitText { name: restricted_compile_slice_unit_name, text: serialize_systemd_unit_file(file: restricted_compile_slice_unit(slice: restricted_compile_slice_bounds(limits: limits, slots: slots))) },
       ] }
     }
   }
