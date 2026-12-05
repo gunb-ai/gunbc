@@ -325,7 +325,7 @@ fn dispatch_worker_unit_stream_properties(
       [
         NamedUnitSetting { property: StandardOutputProperty, value: dispatch_worker_set_stream_wire(set: set, stdout: true) as NonEmptyStr },
         NamedUnitSetting { property: StandardErrorProperty, value: dispatch_worker_set_stream_wire(set: set, stdout: false) as NonEmptyStr },
-        NamedUnitSetting { property: ProtectSystemProperty, value: "strict" as NonEmptyStr },
+        NamedUnitSetting { property: ProtectSystemProperty, value: dispatch_worker_protect_system(instance: instance) },
         NamedUnitSetting { property: ProtectHomeProperty, value: "read-only" as NonEmptyStr },
         NamedUnitSetting { property: PrivateTmpProperty, value: "yes" as NonEmptyStr },
         NamedUnitSetting { property: ReadWritePathsProperty, value: dispatch_worker_set_read_write_wire(set: set) as NonEmptyStr },
@@ -336,6 +336,18 @@ fn dispatch_worker_unit_stream_properties(
       dispatch_worker_set_credential_settings(set: set),
     ),
   )
+}
+
+// LAB ONLY: a service-user worker compiles and tests in its own process (compute_provide), which writes
+// the instance's compute root, materialization store and the host capacity ledger. Under
+// ProtectSystem=strict those are read-only, so every compile refused at "subject scratch directory could
+// not be made". ProtectSystem=full keeps /usr, /boot and /etc read-only and leaves /opt to file
+// permissions, which the service user already holds. A dedicated worker keeps strict.
+fn dispatch_worker_protect_system(instance: HostDashboardInstance) -> NonEmptyStr {
+  match instance.worker {
+    WorkerIsServiceUser => "full" as NonEmptyStr
+    WorkerDedicatedAccount => "strict" as NonEmptyStr
+  }
 }
 
 // THE HANDED SET, BUILT ONCE PER PLAN from the instance and the plan's own fields: the working
