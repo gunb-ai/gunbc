@@ -1,0 +1,164 @@
+module gunbc.compute.restricted_compile_source_subject
+
+import std.types { String, Bool, Int, List, NonEmptyStr }
+import std.optional { Present, Absent }
+import std.algebra { skip }
+import std.content_hash { Sha256Digest, sha256_hex_digest }
+import std.judgment_contract { output_source_subject }
+import std.materialization_provider { ArtifactRequest, SourceSubjectRequest }
+import std.materialization_object { ArtifactPayload, StoreLookupHit, StoreLookupMiss, StoreLookupRefused, StoreCommitSettled, StoreCommitRefused, store_lookup_payload }
+import extdeps.git.object_store { GitObjectId }
+import extdeps.realization.materialization_store_local { local_store_lookup, local_store_commit, LocalStoreOpened, LocalStoreUnavailable }
+import gunbc.compute.work_request { WorkToolchainIdentity }
+import gunbc.compute.work_provider_local {
+  ComputeStore, compute_store_open, ComputeStoreOpened, ComputeStoreOpenRefused,
+  compute_materialization_plan, ComputeMaterializationPlanned, ComputeMaterializationRefused, ComputeMemoized, ComputeRecomputed,
+  compute_store_unavailable_detail, compute_store_lookup_refusal_detail, compute_store_commit_refusal_detail,
+}
+
+// ── WHAT A SUBMITTED TREE DERIVES TO ───────────────────────────────────────────────────────────────
+//
+// THE DECLARED SOURCE OF ONE TREE, ONCE DERIVED: the admitted files narrowed to the declared composition, in
+// the listing order the archive keeps (gunbc.compute.restricted_compile_source restricted_compile_archive_members),
+// and the two manifest digests computed over their checked-out bytes (gunbc.compute.work_provider_local
+// compute_subject_manifests). Deriving it lists and decodes the whole tree, admits every entry and digests
+// every declared file, which is most of what a request costs before any build; the record keeps the answer
+// under std.materialization_provider SourceSubjectRequest, so a tree already derived under the same program
+// and environment is not derived again.
+type RestrictedCompileSourceSubject {
+  manifest: Sha256Digest
+  build_manifest: Sha256Digest
+  paths: List<String>
+}
+
+// THE REQUEST, FROM THE TREE AND THE READINGS THE ROUTE KEYS ON. The restricted route always observes its
+// environment; an identity without one names no record, so there is no request rather than one with a hole.
+fn restricted_compile_source_subject_request(tree: GitObjectId, observed: WorkToolchainIdentity) -> ArtifactRequest? {
+  match observed.environment {
+    Absent => none
+    Present { value: environment } => Present { value: SourceSubjectRequest { tree: tree, provider_revision: observed.provider_revision, environment: environment } }
+  }
+}
+
+// ── THE RECORD'S ONE PART ───────────────────────────────────────────────────────────────────────────
+//
+// LINES, BECAUSE THE PATH SET ADMITS NO NEWLINE (restricted_compile_source refuses one at admission): the
+// manifest line, the build manifest line, then one declared path per line, every line ending in a newline.
+// The decoder accepts exactly the encoder's image: the two headed lines first, each 64 lowercase hex digits,
+// then at least one path, none empty, and a final newline. Anything else refuses, never reads as a miss.
+data restricted_compile_source_subject_manifest_head: String = "manifest "
+data restricted_compile_source_subject_build_head: String = "build_manifest "
+
+fn restricted_compile_source_subject_text(subject: RestrictedCompileSourceSubject) -> String {
+  concat(join(concat([
+    concat(restricted_compile_source_subject_manifest_head, subject.manifest.hex as String),
+    concat(restricted_compile_source_subject_build_head, subject.build_manifest.hex as String),
+  ], subject.paths), "\n"), "\n")
+}
+
+type RestrictedCompileSourceSubjectDecode
+  = RestrictedCompileSourceSubjectDecoded { subject: RestrictedCompileSourceSubject }
+  | RestrictedCompileSourceSubjectUndecodable { reason: String }
+
+fn restricted_compile_source_subject_headed(line: String, head: String) -> Sha256Digest? {
+  if !starts_with(s: line, prefix: head) { none } else { sha256_hex_digest(hex: substring(s: line, start: string_length(s: head), end: string_length(s: line))) }
+}
+
+fn restricted_compile_source_subject_decode(text: String) -> RestrictedCompileSourceSubjectDecode {
+  if !ends_with(s: text, suffix: "\n") {
+    RestrictedCompileSourceSubjectUndecodable { reason: "the record does not end with a complete line" }
+  } else {
+    let lines = split(s: substring(s: text, start: 0, end: string_length(s: text) - 1), delimiter: "\n")
+    let head = match lines |> first { Present { value: l } => l  Absent => "" }
+    let second = match lines |> skip(n: 1) |> first { Present { value: l } => l  Absent => "" }
+    let paths = lines |> skip(n: 2)
+    match restricted_compile_source_subject_headed(line: head, head: restricted_compile_source_subject_manifest_head) {
+      Absent => RestrictedCompileSourceSubjectUndecodable { reason: "the record's first line is not its manifest digest" }
+      Present { value: manifest } =>
+        match restricted_compile_source_subject_headed(line: second, head: restricted_compile_source_subject_build_head) {
+          Absent => RestrictedCompileSourceSubjectUndecodable { reason: "the record's second line is not its build manifest digest" }
+          Present { value: build_manifest } =>
+            if count(paths) == 0 {
+              RestrictedCompileSourceSubjectUndecodable { reason: "the record declares no source path" }
+            } else if any(paths, p => p == "") {
+              RestrictedCompileSourceSubjectUndecodable { reason: "the record carries an empty path" }
+            } else {
+              RestrictedCompileSourceSubjectDecoded { subject: RestrictedCompileSourceSubject { manifest: manifest, build_manifest: build_manifest, paths: paths } }
+            }
+        }
+    }
+  }
+}
+
+// ── READ AND COMMIT, THROUGH THE LADDER ─────────────────────────────────────────────────────────────
+//
+// THE LADDER DECIDES WHETHER THE STORE MAY ANSWER (std.materialization_ladder, judged against the provider
+// the store's own catalog declares, gunbc.compute.work_provider_local compute_materialization_plan). A store
+// whose catalog does not declare the family has no provider, and the ladder refuses: the record is read and
+// written only where its catalog says it lives. A refusal or an undecodable record refuses; neither is a miss.
+type RestrictedCompileSourceSubjectRead
+  = RestrictedCompileSourceSubjectFound { subject: RestrictedCompileSourceSubject }
+  | RestrictedCompileSourceSubjectAbsent
+  | RestrictedCompileSourceSubjectRefused { detail: String }
+
+fn restricted_compile_source_subject_read(store: ComputeStore, request: ArtifactRequest) -> RestrictedCompileSourceSubjectRead {
+  match compute_materialization_plan(budgets: store.budgets, req: request) {
+    ComputeMaterializationRefused { detail } => RestrictedCompileSourceSubjectRefused { detail: detail }
+    ComputeMaterializationPlanned { plan } =>
+      match plan {
+        ComputeRecomputed { verdict } => RestrictedCompileSourceSubjectRefused { detail: join(["the materialization ladder answers ", verdict, " for a source subject, which this route stores"], "") }
+        ComputeMemoized =>
+          match compute_store_open(store: store) {
+            ComputeStoreOpenRefused { detail } => RestrictedCompileSourceSubjectRefused { detail: detail }
+            ComputeStoreOpened { opening } =>
+              match opening {
+                LocalStoreUnavailable { root_path, cause } => RestrictedCompileSourceSubjectRefused { detail: join(["the materialization store at ", root_path, " is unavailable: ", compute_store_unavailable_detail(c: cause)], "") }
+                LocalStoreOpened { capability, durability: _ } => restricted_compile_source_subject_read_decide(lookup: local_store_lookup(capability: capability, req: request))
+              }
+          }
+      }
+  }
+}
+
+fn restricted_compile_source_subject_read_decide(lookup: std.materialization_object.StoreLookup) -> RestrictedCompileSourceSubjectRead {
+  match lookup {
+    StoreLookupMiss { key: _ } => RestrictedCompileSourceSubjectAbsent
+    StoreLookupRefused { key: _, refusal } => RestrictedCompileSourceSubjectRefused { detail: join(["the materialization store refused this source subject record: ", compute_store_lookup_refusal_detail(r: refusal)], "") }
+    StoreLookupHit { artifact: _, payloads: _, blobs: _, receipt: _, evaluation_identity: _ } =>
+      match store_lookup_payload(l: lookup, id: output_source_subject) {
+        Absent => RestrictedCompileSourceSubjectRefused { detail: "a served source subject record carried no subject part" }
+        Present { value: text } =>
+          match restricted_compile_source_subject_decode(text: text) {
+            RestrictedCompileSourceSubjectUndecodable { reason } => RestrictedCompileSourceSubjectRefused { detail: concat("a served source subject record is unreadable: ", reason) }
+            RestrictedCompileSourceSubjectDecoded { subject } => RestrictedCompileSourceSubjectFound { subject: subject }
+          }
+      }
+  }
+}
+
+type RestrictedCompileSourceSubjectCommit
+  = RestrictedCompileSourceSubjectCommitted
+  | RestrictedCompileSourceSubjectCommitRefused { detail: String }
+
+fn restricted_compile_source_subject_commit(store: ComputeStore, request: ArtifactRequest, subject: RestrictedCompileSourceSubject) -> RestrictedCompileSourceSubjectCommit {
+  match compute_materialization_plan(budgets: store.budgets, req: request) {
+    ComputeMaterializationRefused { detail } => RestrictedCompileSourceSubjectCommitRefused { detail: detail }
+    ComputeMaterializationPlanned { plan } =>
+      match plan {
+        ComputeRecomputed { verdict } => RestrictedCompileSourceSubjectCommitRefused { detail: join(["the materialization ladder answers ", verdict, " for a source subject, which this route stores"], "") }
+        ComputeMemoized =>
+          match compute_store_open(store: store) {
+            ComputeStoreOpenRefused { detail } => RestrictedCompileSourceSubjectCommitRefused { detail: detail }
+            ComputeStoreOpened { opening } =>
+              match opening {
+                LocalStoreUnavailable { root_path, cause } => RestrictedCompileSourceSubjectCommitRefused { detail: join(["the materialization store at ", root_path, " is unavailable: ", compute_store_unavailable_detail(c: cause)], "") }
+                LocalStoreOpened { capability, durability: _ } =>
+                  match local_store_commit(capability: capability, req: request, payloads: [ArtifactPayload { id: output_source_subject, content: restricted_compile_source_subject_text(subject: subject) }], parts: []).commit {
+                    StoreCommitSettled { receipt: _ } => RestrictedCompileSourceSubjectCommitted
+                    StoreCommitRefused { key: _, refusal } => RestrictedCompileSourceSubjectCommitRefused { detail: compute_store_commit_refusal_detail(r: refusal) }
+                  }
+              }
+          }
+      }
+  }
+}
