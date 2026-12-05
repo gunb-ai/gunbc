@@ -20,13 +20,11 @@ pub(super) fn closure_of_scoped(
     entry: &str,
     source_roots: &[String],
 ) -> Vec<Rc<crate::v1_compiler_compile::SourceFile>> {
-    let root = std::env::current_dir()
-        .unwrap()
-        .ancestors()
-        .find(|d| d.join("dag").exists() && d.join("Cargo.toml").exists())
-        .unwrap()
-        .to_path_buf();
-    std::env::set_current_dir(&root).unwrap();
+    // NO chdir: the working directory is process-global and cargo runs tests in parallel, so a
+    // helper that moved it would redirect a sibling test's relative reads (the race recorded at
+    // `cli_run` `entry_admission_tests`). The entry is read at the corpus root and keeps its
+    // workspace-relative path as its identity; the pool roots anchor at the workspace root.
+    let root = corpus_root();
     let seed = Rc::new(crate::v1_compiler_compile::SourceFile {
         path: entry.to_string(),
         content: std::fs::read_to_string(root.join(entry)).unwrap(),
@@ -1295,7 +1293,7 @@ fn scan_by_name_literals(text: &str) -> std::collections::BTreeSet<String> {
 }
 
 fn declared_key_row_names() -> std::collections::BTreeSet<String> {
-    let text = std::fs::read_to_string("dag/gunbc/http_ingress.dag")
+    let text = std::fs::read_to_string(corpus_root().join("dag/gunbc/http_ingress.dag"))
         .expect("the declaring .dag file must exist");
     let start = text
         .find("data http_ingress_host_read_folds: List<String> = [")
@@ -1786,8 +1784,10 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
 /// visible). Neither direction is caught by anything else.
 #[test]
 fn the_host_by_name_call_sites_equal_the_declared_key_row() {
-    let host = std::fs::read_to_string("src/v1/stage0/src/cli_run/http_ingress_host.rs")
-        .expect("the ingress host source must exist");
+    let host = std::fs::read_to_string(
+        corpus_root().join("src/v1/stage0/src/cli_run/http_ingress_host.rs"),
+    )
+    .expect("the ingress host source must exist");
     let host_lits = scan_by_name_literals(&host);
     let row = declared_key_row_names();
     let host_only: Vec<&String> = host_lits.difference(&row).collect();
@@ -1816,8 +1816,10 @@ fn the_host_by_name_call_sites_equal_the_declared_key_row() {
 /// can establish, and says so.
 #[test]
 fn the_startup_key_set_check_precedes_the_first_fallible_consult() {
-    let host = std::fs::read_to_string("src/v1/stage0/src/cli_run/http_ingress_host.rs")
-        .expect("the ingress host source must exist");
+    let host = std::fs::read_to_string(
+        corpus_root().join("src/v1/stage0/src/cli_run/http_ingress_host.rs"),
+    )
+    .expect("the ingress host source must exist");
     let reader_consult = host
         .find("fold(ctx, \"http_ingress_host_read_folds_reader\"")
         .expect("the fail-fast must read the key set through the declared reader fold");
@@ -2225,17 +2227,15 @@ fn with_frame_reference_run(
     std::thread::Builder::new()
         .stack_size(512 << 20)
         .spawn(move || {
-            let repo = std::env::current_dir()
-                .unwrap()
-                .ancestors()
-                .find(|d| d.join("dag").exists() && d.join("Cargo.toml").exists())
-                .unwrap()
-                .to_path_buf();
-            std::env::set_current_dir(&repo).unwrap();
+            // The entry is passed anchored at the corpus root, never by moving the process-global
+            // working directory: the entry reader opens the anchored path and records its
+            // workspace-relative filename, so the declaring-path identity admission checks
+            // (`dag/extdeps/shell.dag`) is the one the run route sees from any directory.
+            let entry = corpus_root().join(FRAME_REFERENCE_FIXTURE);
             let (graph, source_indices) =
                 match crate::cli_run::resolve_entry_graph_demand_acquired_scoped(
                     &frame_reference_roots(),
-                    FRAME_REFERENCE_FIXTURE,
+                    &entry.to_string_lossy(),
                     &[root.to_string()],
                 ) {
                     Ok(pair) => pair,
@@ -2253,10 +2253,12 @@ fn with_frame_reference_run(
         .unwrap();
 }
 
-/// A demanded frame binding brings in the service its literal names, and only a demanded one does:
-/// the failing modeled-filesystem claim realizes every shell service `filesystem_bindings` names;
-/// in the fixture, a root that writes a literal reference realizes its service, while a root that
-/// writes no reference, or one whose service is not a literal, realizes none.
+/// A demanded frame binding brings in the service its literal names: the failing modeled-filesystem
+/// claim realizes every shell service `filesystem_bindings` names; in the fixture, a root that writes
+/// a literal reference realizes its service, while a root that reaches no literal reference, or one
+/// whose service is not a literal, gains no service from this reader. The edge does not ask whether
+/// the reference becomes a binding, so a root that only reads a literal reference still realizes
+/// its service; this control does not claim otherwise.
 #[test]
 fn a_demanded_frame_binding_realizes_the_service_its_reference_names() {
     std::thread::Builder::new()
@@ -2294,7 +2296,7 @@ fn a_demanded_frame_binding_realizes_the_service_its_reference_names() {
             );
             assert!(
                 !realizes_move("unrelated"),
-                "a root that reaches no binding stays narrow"
+                "a root that reaches no literal reference gains no service from this reader"
             );
             assert!(
                 !realizes_move("a_computed_reference_is_admitted"),

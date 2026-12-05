@@ -17804,8 +17804,11 @@ type RuntimeKeyReader =
 // `OperationRef` it carries -- declaring path, service, operation -- looked up in the run's service
 // operations, so the service it names must be realized although no declaration spells it as a call.
 // The key is the record literal's own `service` field, read from the declaration that writes the
-// literal: a run realizes it exactly when it demands that declaration, and a run that never reaches
-// a binding realizes nothing extra. Path and operation stay with admission, which refuses a binding
+// literal: a run realizes it whenever it demands a declaration that writes such a literal, and a run
+// that reaches no literal reference gains no edge here. That is wider than frame admission needs:
+// the edge is added whether the reference becomes a frame binding or is only read, as
+// `gunbc.roadmap.roadmap_publish` `render_pull_request_read_failure` reads `pulls_list_operation`
+// solely to format its label and so realizes `github.Pulls`. Path and operation stay with admission, which refuses a binding
 // whose identity names no declared operation; a service field that is not a literal is no key here,
 // and admission tells a service this run declared but did not load from one that names nothing.
 data runtime_key_readers: List<RuntimeKeyReader> = [
