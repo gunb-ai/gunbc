@@ -37,7 +37,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   belt_reviewer_memory_max_default, belt_max_concurrent_default,
   IsolatedJobToolchainHomes, fleet_compute_hermetic_toolchain,
 }
-import gunbc.compute.remote_build_hosts { remote_build_serving_hosts }
+import gunbc.compute.remote_build_hosts { remote_build_serving_hosts, remote_build_host_is_restricted_compile }
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance, RemoteBuildHostRow }
 import gunbc.compute.remote_build_wire {
   remote_build_retry_after_word, remote_build_capacity_retry_floor, remote_build_capacity_body,
@@ -48,7 +48,7 @@ import gunbc.compute.remote_build_wire {
   openssh_connection_failed_exit_code, remote_build_split_answer, remote_build_serve_cli_function,
   remote_build_ending_of_answer, remote_build_held_snapshot_word,
   remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_compile_word,
-  remote_build_entry_admitted,
+  remote_build_entry_admitted, remote_build_restricted_words_refusal,
 }
 import product.fabric.work {
   ExecutionRequirements, Shape, HardRequirements, CapacityClass, ControlPlaneCapacity,
@@ -808,6 +808,13 @@ type RemoteBuildHostAnswer
   // host runs; the detail is that verdict rendered for the ledger, produced by
   // gunbc.fabric.fabric_executor_class::execution_class_admission_wire and never re-spelled here.
   | HostExecutionClassRefused { admission: ExecutionClassAdmission, detail: String }
+  // THE HOST'S ROUTE DOES NOT SERVE THIS REQUEST, concluded before the host is touched. A restricted
+  // compile host (gunbc.compute.remote_build_hosts remote_build_host_is_restricted_compile) serves only the
+  // one-entry compile request, and whether these words are that request is the door's own pure predicate
+  // (gunbc.compute.remote_build_wire remote_build_restricted_words_refusal), so the client asks it rather than
+  // sending words the door would refuse. Like the execution-class refusal it is a fact about this host's
+  // route, not about the request: the next host may serve it, so the walk moves on, and nothing was sent.
+  | HostRouteDoesNotServe { detail: String }
 
 type RemoteBuildAttempt {
   host: HostIdentity
@@ -837,6 +844,9 @@ fn remote_build_answer_moves_on(a: RemoteBuildHostAnswer) -> Bool {
     // roster exists. The wrong-architecture refusal moves on; it is not the request's fault and the
     // work has not started anywhere.
     HostExecutionClassRefused { admission: _, detail: _ } => true
+    // The same reasoning for a host whose route serves a narrower request: it says nothing about the
+    // next host, and nothing was sent to it.
+    HostRouteDoesNotServe { detail: _ } => true
   }
 }
 
@@ -940,6 +950,25 @@ fn remote_build_host_placement(
           detail: execution_class_admission_wire(admission: admission),
         },
       }
+  }
+}
+
+// THE HOST'S ROUTE, ASKED BEFORE THE HOST IS. A host on the shared serving route serves every request this
+// contract can say, so it has nothing to add here. A restricted compile host serves only the one-entry compile
+// request over a bundle, so the request is rendered as the words that host would be sent and the door's predicate is
+// asked of them. The delivery is the one the request's handler would choose there: a restricted host's ready probe
+// lists no held snapshot (gunbc.compute.remote_build_serve_front_door remote_build_restricted_probe_answer), so a
+// bundle-handled request is sent as a bundle and a GitHub-handled one names the GitHub ref. The commit word is the
+// snapshot's own id, since the shape reads only that a commit is named. Absent means the walk tries the host as it always has;
+// this adds a refusal, never a permission the roster did not already give.
+fn remote_build_host_route_placement(request: RemoteBuildRequest, host: HostIdentity) -> RemoteBuildHostAnswer? {
+  if !remote_build_host_is_restricted_compile(host: host) {
+    none
+  } else {
+    match remote_build_restricted_words_refusal(words: remote_build_request_words(r: remote_build_request_work(r: request, commit: request.snapshot.worktree_commit, delivery: match request.handler { SourceOverSshBundle => DeliverSourceBundle  SourceThroughGithubRef => DeliverGithubRef }))) {
+      Absent => none
+      Present { value: reason } => Present { value: HostRouteDoesNotServe { detail: concat("this host serves only the restricted compile request: ", reason) } }
+    }
   }
 }
 
@@ -1055,6 +1084,9 @@ data remote_build_client_key_session: RemoteBuildClientKey = RemoteBuildClientKe
 // material prints exactly this fingerprint, and the serve witness
 // (test.claim.compute.remote_build_serve_witness::the_ci_key_has_the_relayed_fingerprint) re-derives it
 // from the material, so a mistyped key and a mistyped fingerprint cannot both stand.
+// THE GATE THIS SERVED WAS DELETED (gunbc.design_ruling
+// hosted_runner_shadow_gate_deleted_with_the_old_remote_build_route_2026_12_04); this credential is deleted with the
+// old remote-build route, and until then no run can obtain it.
 data remote_build_client_key_ci: RemoteBuildClientKey = RemoteBuildClientKey {
   label: "hosted-ci",
   public_key: SshPublicKey {

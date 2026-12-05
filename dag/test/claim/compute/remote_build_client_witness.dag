@@ -38,6 +38,14 @@ import gunbc.compute.remote_build {
 import gunbc.compute.remote_build_hosts {
   remote_build_serving_hosts, remote_build_serving_candidate_hosts,
 }
+import gunbc.compute.remote_build {
+  RemoteRunClaims, RemoteBuildTryHost, remote_build_next_step, HostRouteDoesNotServe, remote_build_host_route_placement,
+  remote_build_request_words, remote_build_request_work, DeliverSourceBundle,
+  remote_build_execution_requirements_isolated, remote_build_dedicated_kernel_isolation,
+}
+import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile }
+import gunbc.compute.remote_build_wire { remote_build_restricted_request_shape, remote_build_raw_payload_words, RestrictedCompileShape, RestrictedShapeRefused }
+import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv14 }
 import gunbc.compute.test_run {
   snapshot_commit_tree_args, compute_snapshot_author_name, compute_snapshot_author_email,
 }
@@ -813,4 +821,86 @@ test fn a_wait_bound_that_cannot_be_honoured_refuses_rather_than_being_dropped()
   }
   let none_declared = match remote_build_caller_deadline(started: none) { CallerDeadlinePlaced { deadline: Absent } => true  _ => false }
   refused_zero && refused_word && refused_negative && bounded && unbounded && unplaceable && placed && none_declared
+}
+
+// ── A RESTRICTED HOST IS OFFERED ONLY WHAT ITS DOOR SERVES ─────────────────────────────────────────────
+//
+// The client asks the restricted door's own predicate of the words it would send, before it touches the host. The
+// claim asserts the ROUTE, not only the answer: the words the client judged are the words the door judges, so for
+// each request below the client's verdict and the door's verdict over the same raw envelope agree.
+fn w_route_request(op_claims: Bool, dedicated: Bool) -> RemoteBuildRequest? {
+  match w_request(handler: SourceOverSshBundle) {
+    Absent => none
+    Present { value: r } => Present { value: RemoteBuildRequest {
+      snapshot: r.snapshot, source: r.source, handler: r.handler,
+      operation: if op_claims { RemoteRunClaims { entry: "dag/x.dag" as FilePath, functions: ["a_claim" as NonEmptyStr] } } else { r.operation },
+      requirements: if dedicated { remote_build_execution_requirements_isolated(architecture: none, isolation: remote_build_dedicated_kernel_isolation) } else { r.requirements },
+    } }
+  }
+}
+
+fn w_door_serves(r: RemoteBuildRequest) -> Bool {
+  let words = remote_build_request_words(r: remote_build_request_work(r: r, commit: r.snapshot.worktree_commit, delivery: DeliverSourceBundle))
+  match remote_build_restricted_request_shape(command: join(remote_build_raw_payload_words(byte_count: 1, request_words: words), " ")) {
+    RestrictedCompileShape { commit_word: _, source_word: _, entry: _, byte_count: _ } => true
+    RestrictedShapeRefused { reason: _ } => false
+  }
+}
+
+fn w_client_offers(r: RemoteBuildRequest, host: HostIdentity) -> Bool {
+  match remote_build_host_route_placement(request: r, host: host) {
+    Absent => true
+    Present { value: HostRouteDoesNotServe { detail: _ } } => false
+    Present { value: _ } => false
+  }
+}
+
+// GREEN: the one-entry compile over shared-os is offered to the restricted host, and its door serves it. RED: a
+// claims request and a dedicated-kernel compile are not offered there, and its door would refuse both. A host on the
+// shared route is offered all three, since its route serves every request this contract can say.
+test fn a_restricted_host_is_offered_exactly_what_its_door_serves() -> Bool {
+  match w_route_request(op_claims: false, dedicated: false) {
+    Absent => false
+    Present { value: compile } => match w_route_request(op_claims: true, dedicated: false) {
+      Absent => false
+      Present { value: claims } => match w_route_request(op_claims: false, dedicated: true) {
+        Absent => false
+        Present { value: dedicated } =>
+          remote_build_host_is_restricted_compile(host: operator_host_srv14)
+            && !remote_build_host_is_restricted_compile(host: operator_host_srv3)
+            && w_client_offers(r: compile, host: operator_host_srv14) && w_door_serves(r: compile)
+            && !w_client_offers(r: claims, host: operator_host_srv14) && !w_door_serves(r: claims)
+            && !w_client_offers(r: dedicated, host: operator_host_srv14) && !w_door_serves(r: dedicated)
+            && w_client_offers(r: claims, host: operator_host_srv3)
+            && w_client_offers(r: dedicated, host: operator_host_srv3)
+            // A compile whose source goes through a GitHub ref is not the bundle request the door serves.
+            && match w_request(handler: SourceThroughGithubRef) {
+                 Absent => false
+                 Present { value: github } => !w_client_offers(r: github, host: operator_host_srv14) && w_client_offers(r: github, host: operator_host_srv3)
+               }
+      }
+    }
+  }
+}
+
+// THE ROUTE REFUSAL MOVES THE WALK ON; A REQUEST'S OWN REFUSAL STILL SETTLES IT. A host whose route does not serve
+// the request says nothing about the next host, so the next candidate is tried. A refusal the request caused is
+// unchanged: every host on one contract would refuse the same words, so it settles the walk where it was given. RED:
+// treating the route refusal as the request's own fault would stop the walk at the restricted host.
+test fn a_route_refusal_moves_the_walk_on_and_a_request_refusal_settles_it() -> Bool {
+  let roster = remote_build_pinned_candidates(pin: none)
+  let candidates = concat(roster |> filter(c => c.host == operator_host_srv14), roster |> filter(c => c.host == operator_host_srv3))
+  let route = HostRouteDoesNotServe { detail: "this host serves only the restricted compile request: not the compile operation" }
+  count(candidates) == 2
+    && remote_build_answer_moves_on(a: route)
+    && remote_build_answer_word(a: route) == "route-does-not-serve"
+    && remote_gate_step_outcome(s: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: route }] }) == GateNoHostAdmitted
+    && match remote_build_next_step(candidates: candidates, attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: route }]) {
+         RemoteBuildTryHost { candidate } => candidate.host == operator_host_srv3
+         _ => false
+       }
+    && match remote_build_next_step(candidates: candidates, attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: HostRefusedRequest { detail: "the request names an empty commit or source id" } }]) {
+         RemoteBuildAnswered { host, answer: HostRefusedRequest { detail: _ } } => host == operator_host_srv14
+         _ => false
+       }
 }
