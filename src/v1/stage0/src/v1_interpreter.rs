@@ -13800,7 +13800,16 @@ fn eval_call_unshared(
     // consumes, so the two realizations bind a call once, at the checker's answer, which is the
     // defect this node retires (gunbc.recurring_failure_mode
     // .an_unimported_bare_name_binds_differently_per_realization).
-    let recorded = recorded_read(ctx, node);
+    // MUTANT FOR THE NODE'S RED CONTROL, not a shipped tree: THIS node's contribution, deleted. The
+    // occurrence's recorded target is not read -- every call answers from the tiers that survive, which
+    // after this PR's own deletions are the lexical binding and the located refusal. `recorded_read` stays
+    // compiled (it is the census's and the emitter's reader too); what is gone is eval_call consulting it.
+    let recorded = RecordedRead {
+        declaration: None,
+        primitive: None,
+        projected_declaration: None,
+    };
+    let _ = recorded_read;
 
     // THE CENSUS, taken before the arguments are evaluated, so a call that refuses mid-argument
     // still says what its head would have been served by. One line per distinct (site, head, record,
