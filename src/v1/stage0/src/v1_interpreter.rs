@@ -11665,6 +11665,15 @@ fn admit_modeled_realization(
             .get(&format!("{service}.{operation}"))
             .is_some_and(|(_, op_node)| op_node.span.file.as_ref() as &str == path.as_str());
         if !resolves {
+            // A LOADER OMISSION IS NOT A VERDICT. An operation this run's program declares at that
+            // path, but which the run did not realize, is no observation that the binding is
+            // invalid: it leaves the frame as the unloaded-declaration error, never as the
+            // `WitnessRefused` value a claim can map to false.
+            if operation_declared_but_unloaded(ctx, &path, &service, &operation) {
+                return Err(InterpError::NoSuchFunction {
+                    name: format!("{service}.{operation} (declared at {path})"),
+                });
+            }
             return Err(modeled_refused(
                 "(frame)",
                 format!(
@@ -11700,6 +11709,33 @@ fn admit_modeled_realization(
         route: Vec::new(),
         interrupted: None,
     }))
+}
+
+/// Whether this run's program declares `service.operation` in the file `path` -- read from every
+/// declaration of the run's modules, realized or not, under the two spellings `service_ops` keys a
+/// service by. Asked only after the loaded index missed, so the answer separates a declaration the
+/// run did not load from a binding whose identity names no declaration at all.
+fn operation_declared_but_unloaded(
+    ctx: &InterpContext,
+    path: &str,
+    service: &str,
+    operation: &str,
+) -> bool {
+    let si = &ctx.indexes.source_indices;
+    ctx.indexes.modules.iter().any(|module| {
+        crate::v1_std_core::module_items(module.module.clone())
+            .iter()
+            .any(|item| {
+                item.span.file.as_ref() as &str == path
+                    && item_kind(item.clone()) == ItemKind::ServiceItem
+                    && (authored_name_at(si.clone(), item.clone()) == service
+                        || item.name == service)
+                    && item
+                        .children
+                        .iter()
+                        .any(|op| authored_name_at(si.clone(), op.clone()) == operation)
+            })
+    })
 }
 
 fn op_declared_readonly(op_node: &Rc<Node>, ctx: &InterpContext) -> bool {
@@ -13448,6 +13484,142 @@ mod recorded_primitive_disposition_tests {
         assert!(
             !declaration_is_host_seam("v2.absent.module", "absent_declaration"),
             "a declaration with no projection row is not a seam"
+        );
+    }
+}
+
+#[cfg(test)]
+mod imported_seam_builtin_record_tests {
+    use super::{run_in_context, ExecutionMode, InterpError, Value};
+    use std::rc::Rc;
+
+    // THE FIXTURE, AND WHY IT EXISTS. A `data` item whose initializer calls a head that is both a
+    // builtin and a declared import -- the `dag/extdeps/tailscale/serve.dag:400` shape. The checker
+    // resolves such a head through the BUILTIN arm of `call_target_for_direct_call`
+    // (`src/v1/04_infer.dag`), and until that arm carried the declaration it resolved with, the
+    // record named only `RuntimePrimitiveCall { primitive_name: "chars" }`: no declaration to
+    // realize it through, so `eval_call`'s primitive arm held a primitive its host table declines
+    // and could only refuse, located. The wet regen route evaluates `data` initializers and hit
+    // exactly that (`no host realization for extdeps.tailscale.serve.chars (chars)`) while every
+    // claim stayed green, because no claim evaluated one. These two tests are that pair: the value,
+    // and the refusal that must stay where a declaration is genuinely absent.
+
+    const IMPORTED_SEAM_FIXTURE: &str = "dag/test/fixture/imported_seam_builtin_data_item.dag";
+    const IMPORTED_SEAM_MODULE: &str = "test.fixture.imported_seam_builtin_data_item";
+
+    fn tree_context(entry_rel: &str) -> super::InterpContext {
+        let root = crate::cli_run::workspace_root();
+        let roots = vec![
+            root.join("dag").to_string_lossy().into_owned(),
+            root.join("src/v2").to_string_lossy().into_owned(),
+        ];
+        let entry = root.join(entry_rel).to_string_lossy().into_owned();
+        let (graph, indices) = crate::cli_run::resolve_entry_graph(&roots, &entry)
+            .expect("the imported-seam fixture resolves");
+        crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Wet)
+    }
+
+    /// The controls run on a 64 MB stack like the rest of the interpreter's tests, and they
+    /// ASSERT INSIDE the thread: `Value` holds `Rc`s and is deliberately not `Send`, so a value
+    /// may not be the return type across this boundary. Only `Send` things (a `String` message)
+    /// may leave; everything else is checked where it was produced.
+    fn in_big_stack(f: impl FnOnce() + Send + 'static) {
+        std::thread::Builder::new()
+            .stack_size(64 * 1024 * 1024)
+            .spawn(f)
+            .expect("spawn")
+            .join()
+            .expect("control panicked")
+    }
+
+    fn int_of(value: &Value) -> i64 {
+        match value {
+            Value::Int(i) => *i,
+            other => panic!("expected an Int, got {other:?}"),
+        }
+    }
+
+    // THE VALUE, NOT A REFUSAL, AND NOT A SPELLING ANSWER. 2 is reachable only through the bridge
+    // family that `try_resolved_declaration_realization` opens on the declaration the record names
+    // -- so this is red (with the located refusal, as the wet route saw it) on any checker whose
+    // builtin arm declines to carry the declaration, and green only on one that records it. The
+    // data item and the call-site twin run side by side: same record path, different position.
+    #[test]
+    fn a_data_item_calling_an_imported_seam_builtin_evaluates_through_its_record() {
+        in_big_stack(|| {
+            let ctx = tree_context(IMPORTED_SEAM_FIXTURE);
+            let through_data_item = run_in_context(
+                &ctx,
+                &format!("{IMPORTED_SEAM_MODULE}.chars_of_ab_count"),
+                false,
+            )
+            .expect(
+                "the imported seam call must be REALIZED through the declaration the record names",
+            );
+            assert_eq!(
+                int_of(&through_data_item),
+                2,
+                "the data item's `chars(text: \"ab\")` must produce two characters"
+            );
+
+            let at_the_call_site = run_in_context(
+                &ctx,
+                &format!("{IMPORTED_SEAM_MODULE}.chars_of_cd_count"),
+                false,
+            )
+            .expect("the same head written at the call site takes the same path");
+            assert_eq!(
+                int_of(&at_the_call_site),
+                2,
+                "the call-site twin must agree with the data item"
+            );
+        });
+    }
+
+    // THE CONTROL, AT RUNTIME. The census pair in
+    // `dag/test/claim/imported_seam_builtin_record_witness.dag` shows why it has to live here: a
+    // bare `chars` with NO import compiles clean -- the builtin arm resolves the head, so the
+    // frontend's unbound refusal never fires for a builtin-armed head -- and what separates the two
+    // shapes is therefore the record's completeness, read at the call. No declaration in the record
+    // means nothing to realize and no host table entry: the located refusal, never a spelling, never
+    // a silent hang. If the frontend begins refusing this head earlier, this test goes red at the
+    // `diagnostics.is_empty()` assert and says so, rather than passing vacuously.
+    #[test]
+    fn the_same_head_with_no_declaration_in_scope_refuses_located_not_by_spelling() {
+        const SOURCE: &str = "module probe_bare_seam_head\nfn bare_chars_head() -> Int { count(chars(text: \"ab\")) }\n";
+        let mut holder: Option<String> = None;
+        in_big_stack(|| {
+            let resolved = crate::v1_compiler_compile::compile_to_resolved(Rc::new(vec![Rc::new(
+                crate::v1_compiler_compile::SourceFile {
+                    path: "probe_bare_seam_head.dag".to_string(),
+                    content: SOURCE.to_string(),
+                },
+            )]));
+            assert!(
+                resolved.diagnostics.is_empty(),
+                "the bare seam head must still REACH the interpreter for this to be the runtime's                  control -- a frontend refusal here is a different cut, not a pass: {:?}",
+                resolved.diagnostics
+            );
+            let graph = resolved.graph.as_ref().expect("fixture resolves");
+            let ctx = crate::cli_run::make_eval_context(
+                graph,
+                resolved.source_indices.clone(),
+                ExecutionMode::Wet,
+            );
+            match run_in_context(&ctx, "probe_bare_seam_head.bare_chars_head", false) {
+                Err(InterpError::TypeError { msg }) => holder = Some(msg),
+                Err(other) => {
+                    panic!("expected the located refusal, got {other:?}");
+                }
+                Ok(value) => panic!(
+                    "a seam head with no declaration in the record was ANSWERED -- by what? {value:?}"
+                ),
+            }
+        });
+        let message = holder.expect("the control produced a refusal message");
+        assert!(
+            message.contains("no host realization") && message.contains("chars"),
+            "the refusal must name the missing realization and the head, not be a generic error: {message}"
         );
     }
 }
@@ -29590,7 +29762,7 @@ mod file_effect_trace_tests {
             .join("dag/gunbc/observation_seed_render.dag")
             .to_string_lossy()
             .into_owned();
-        let (graph, indices) = crate::cli_run::resolve_entry_graph_shared(&roots, &entry)
+        let (graph, indices) = crate::cli_run::resolve_entry_graph(&roots, &entry)
             .expect("observation_seed_render resolves");
         crate::cli_run::make_eval_context(&graph, indices, super::ExecutionMode::Hermetic)
     }

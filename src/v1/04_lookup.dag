@@ -381,7 +381,9 @@ fn resolved_plain_call_target_for_outcome(outcome: CallTargetOutcome) -> CallTar
   match outcome {
     DeclaredCallableResolved { sig: _, declared: d } => resolved_declaration_call_target(declared: d)
     DeclaredCallableIdentityResolved { declared: d } => resolved_declaration_call_target(declared: d)
-    BuiltinCallableResolved { primitive_name: n } => RuntimePrimitiveCall { primitive_name: n, projected_from: none }
+    // THE BUILTIN ARM CARRIES THE DECLARATION THE PRODUCER FOUND, when it found one: same field, same
+    // meaning as the seam rule above, so one answer is shared by the interpreter and the Rust emitter.
+    BuiltinCallableResolved { primitive_name: n, declared: d } => RuntimePrimitiveCall { primitive_name: n, projected_from: d }
     LocallyBoundCallee { name: n, binding: _ } => LocallyBoundCall { name: n }
     CallableUnresolved { name: _ } => CallableTargetUndetermined
     CallableAmbiguous { candidates: _ } => CallableTargetUndetermined

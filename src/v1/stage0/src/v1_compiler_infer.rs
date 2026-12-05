@@ -343,9 +343,9 @@ use crate::v1_compiler_infer_sigs::ResolvedFormals::{
 pub use crate::v1_compiler_infer_sigs::{
     call_target_declared_sig, call_target_is_locally_bound, call_target_local_binding,
     callable_candidate_labels, callable_identity_label, flatten_parent_envs,
-    func_sig_for_derivation, resolve_func_sigs, CallTargetOutcome, CallableCandidate,
-    CallableIdentity, DerivedCalleeSig, FuncSigLookup, NoDerivableSigReason, ResolveFuncSigsResult,
-    ResolvedFormals, ResolvedFuncEnv, ResolvedFuncSig,
+    func_sig_for_derivation, merge_func_env_views_by_owner, resolve_func_sigs, CallTargetOutcome,
+    CallableCandidate, CallableIdentity, DerivedCalleeSig, FuncSigLookup, NoDerivableSigReason,
+    ResolveFuncSigsResult, ResolvedFormals, ResolvedFuncEnv, ResolvedFuncSig,
 };
 use crate::v1_compiler_infer_types::TextJudgment::{TextJudgedIn, TextNotAsked};
 use crate::v1_compiler_infer_types::TextNotAskedReason::TextNotAskedInVariantFieldSummary;
@@ -2132,9 +2132,7 @@ pub fn constructor_call_admission_diags_for_outcome(
                     span.clone(),
                 )
             }
-            CallTargetOutcome::BuiltinCallableResolved {
-                primitive_name: _, ..
-            } => Rc::new(vec![]),
+            CallTargetOutcome::BuiltinCallableResolved { .. } => Rc::new(vec![]),
             CallTargetOutcome::LocallyBoundCallee { .. } => Rc::new(vec![]),
             CallTargetOutcome::CallableUnresolved { name: _, .. } => Rc::new(vec![]),
             CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => Rc::new(vec![]),
@@ -18444,10 +18442,7 @@ Rc::new(InferResult {
                                 }
                             }
                             CallTargetOutcome::DeclaredCallableIdentityResolved { .. } => false,
-                            CallTargetOutcome::BuiltinCallableResolved {
-                                primitive_name: _,
-                                ..
-                            } => true,
+                            CallTargetOutcome::BuiltinCallableResolved { .. } => true,
                             CallTargetOutcome::LocallyBoundCallee { .. } => true,
                             CallTargetOutcome::CallableUnresolved { name: _, .. } => false,
                             CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => false,
@@ -18468,7 +18463,7 @@ Rc::new(InferResult {
     ResolvedFormals::LocalFormalsAwaitingModuleContext => "local declaration has not passed through build_module_context".to_string(),
 },
     CallTargetOutcome::DeclaredCallableIdentityResolved { .. } => "the callee's declaration identity is known but no declaration-bound signature was available".to_string(),
-    CallTargetOutcome::BuiltinCallableResolved { primitive_name: _, .. } => "".to_string(),
+    CallTargetOutcome::BuiltinCallableResolved { .. } => "".to_string(),
     CallTargetOutcome::LocallyBoundCallee { .. } => "".to_string(),
     CallTargetOutcome::CallableUnresolved { name: n, .. } => v1_rt::concat("no declaration, builtin or local binding answers the call to ".to_string(), n.clone()),
     CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => "several declarations answer this call".to_string(),
@@ -18509,10 +18504,7 @@ Rc::new(InferResult {
                                 !formal_authority_available.clone()
                             }
                             CallTargetOutcome::DeclaredCallableIdentityResolved { .. } => false,
-                            CallTargetOutcome::BuiltinCallableResolved {
-                                primitive_name: _,
-                                ..
-                            } => false,
+                            CallTargetOutcome::BuiltinCallableResolved { .. } => false,
                             CallTargetOutcome::LocallyBoundCallee { .. } => false,
                             CallTargetOutcome::CallableUnresolved { name: _, .. } => false,
                             CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => false,
@@ -30741,6 +30733,9 @@ pub enum RuntimeKeyReader {
     RestCarrier {
         name: String,
     },
+    OperationReference {
+        name: String,
+    },
 }
 impl RuntimeKeyReader {
     pub fn name(&self) -> String {
@@ -30748,6 +30743,7 @@ impl RuntimeKeyReader {
             RuntimeKeyReader::WireContractShape { name: __val, .. } => __val.clone(),
             RuntimeKeyReader::DeclaredKeyRow { name: __val, .. } => __val.clone(),
             RuntimeKeyReader::RestCarrier { name: __val, .. } => __val.clone(),
+            RuntimeKeyReader::OperationReference { name: __val, .. } => __val.clone(),
         }
     }
 }
@@ -30783,6 +30779,8 @@ pub fn runtime_key_readers() -> Rc<Vec<Rc<RuntimeKeyReader>>> {
         row_name: "witness_frame_host_reads".to_string(),
     }), Rc::new(RuntimeKeyReader::RestCarrier {
         name: "rest_result_carrier".to_string(),
+    }), Rc::new(RuntimeKeyReader::OperationReference {
+        name: "operation_reference_service".to_string(),
     })])
             };
         }
@@ -30961,6 +30959,7 @@ pub fn runtime_key_reader_seed_names(
                     acc.clone()
                 }
             }
+            RuntimeKeyReader::OperationReference { name: _, .. } => acc.clone(),
         },
     )
 }
@@ -31016,8 +31015,77 @@ pub fn runtime_key_reader_row_edges(
                     acc.clone()
                 }
             }
+            RuntimeKeyReader::OperationReference { name: name, .. } => {
+                operation_reference_literals(item.clone(), source_indices.clone(), Rc::new(vec![]))
+                    .iter()
+                    .cloned()
+                    .fold(
+                        acc.clone(),
+                        |a: Rc<Vec<Rc<RealizationEdge>>>, literal: Rc<Node>| {
+                            match realization_record_string_field(
+                                literal.clone(),
+                                "service".to_string(),
+                                source_indices.clone(),
+                            ) {
+                                Some(service) => v1_rt::rc_list_push(
+                                    a.clone(),
+                                    Rc::new(RealizationEdge {
+                                        reader: name.clone(),
+                                        name: service.clone(),
+                                        span: literal.span.clone(),
+                                    }),
+                                ),
+                                std::option::Option::None => a.clone(),
+                            }
+                        },
+                    )
+            }
         },
     )
+}
+
+pub fn operation_reference_literals(
+    n: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    acc: Rc<Vec<Rc<Node>>>,
+) -> Rc<Vec<Rc<Node>>> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let spelled = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
+        let own = match (*n.expr_data.clone()).clone() {
+            ExprData::ExprRecordLit { parent_enum: _, .. } => {
+                if (realization_last_segment(spelled.clone(), 0, v1_rt::string_length(&spelled))
+                    == "OperationRef".to_string())
+                {
+                    v1_rt::rc_list_push(acc.clone(), n.clone())
+                } else {
+                    acc.clone()
+                }
+            }
+            _ => acc.clone(),
+        };
+        let own = n.children.clone().iter().cloned().fold(
+            own.clone(),
+            |a: Rc<Vec<Rc<Node>>>, c: Rc<Node>| {
+                operation_reference_literals(c.clone(), source_indices.clone(), a)
+            },
+        );
+        let own = n.params.clone().iter().cloned().fold(
+            own.clone(),
+            |a: Rc<Vec<Rc<Node>>>, c: Rc<Node>| {
+                operation_reference_literals(c.clone(), source_indices.clone(), a)
+            },
+        );
+        let own = n.properties.clone().iter().cloned().fold(
+            own.clone(),
+            |a: Rc<Vec<Rc<Node>>>, c: Rc<Node>| {
+                operation_reference_literals(c.clone(), source_indices.clone(), a)
+            },
+        );
+        match n.body.clone() {
+            Some(b) => operation_reference_literals(b.clone(), source_indices.clone(), own.clone()),
+            std::option::Option::None => own.clone(),
+        }
+    })
 }
 
 pub fn runtime_key_reader_designates(edge: Rc<RealizationEdge>) -> bool {
@@ -31035,6 +31103,7 @@ pub fn runtime_key_reader_designates(edge: Rc<RealizationEdge>) -> bool {
                     }
                     RuntimeKeyReader::WireContractShape { name: _, .. } => false,
                     RuntimeKeyReader::RestCarrier { name: _, .. } => false,
+                    RuntimeKeyReader::OperationReference { name: _, .. } => false,
                 })
             },
         ))
@@ -32462,10 +32531,21 @@ pub fn call_target_for_direct_call(
     FuncSigLookup::FuncSigUnresolved => match crate::v1_compiler_infer_method::bare_call_non_declaration_binding(func_name.clone()) {
     NonDeclarationBinding::EmptyCollectionConstructor => Rc::new(CallTargetOutcome::BuiltinCallableResolved {
     primitive_name: func_name.clone(),
+    declared: std::option::Option::None,
 }),
-    NonDeclarationBinding::BuiltinFunction => Rc::new(CallTargetOutcome::BuiltinCallableResolved {
+    NonDeclarationBinding::BuiltinFunction => match crate::v1_compiler_infer_lookup::census_declaration_identity(scope.type_env.clone(), func_name.clone()) {
+    Some(bd) => Rc::new(CallTargetOutcome::BuiltinCallableResolved {
     primitive_name: func_name.clone(),
+    declared: Some(Rc::new(DeclaredCallableIdentity {
+    owner_module_path: bd.owner_module_path.clone(),
+    decl_name: crate::v1_std_core::qualified_last_segment(func_name.clone()),
+})),
 }),
+    std::option::Option::None => Rc::new(CallTargetOutcome::BuiltinCallableResolved {
+    primitive_name: func_name.clone(),
+    declared: std::option::Option::None,
+}),
+},
     NonDeclarationBinding::KernelMethodOnly => match crate::v1_compiler_infer_lookup::census_declaration_identity(scope.type_env.clone(), func_name.clone()) {
     Some(bd) => Rc::new(CallTargetOutcome::DeclaredCallableIdentityResolved {
     declared: Rc::new(DeclaredCallableIdentity {
@@ -38203,80 +38283,6 @@ pub fn func_env_views_for_import(
     }
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct FuncEnvViewMerge {
-    pub by_owner: Rc<HashMap<String, Rc<ResolvedFuncEnv>>>,
-    pub owner_order: Rc<Vec<String>>,
-}
-
-pub fn merge_func_sig_maps(
-    base: Rc<HashMap<String, Rc<ResolvedFuncSig>>>,
-    incoming: Rc<HashMap<String, Rc<ResolvedFuncSig>>>,
-) -> Rc<HashMap<String, Rc<ResolvedFuncSig>>> {
-    Rc::new(v1_rt::map_keys(&incoming)).iter().cloned().fold(
-        base.clone(),
-        |acc: Rc<HashMap<String, Rc<ResolvedFuncSig>>>, name: String| match v1_rt::map_get(
-            &incoming,
-            name.clone(),
-        ) {
-            Some(sig) => v1_rt::rc_map_insert(acc.clone(), name.clone(), sig.clone()),
-            std::option::Option::None => acc.clone(),
-        },
-    )
-}
-
-pub fn merge_func_env_views_by_owner(
-    views: Rc<Vec<Rc<ResolvedFuncEnv>>>,
-) -> Rc<Vec<Rc<ResolvedFuncEnv>>> {
-    {
-        let merged = views.iter().cloned().fold(
-            Rc::new(FuncEnvViewMerge {
-                by_owner: v1_rt::rc_empty_map::<String, Rc<ResolvedFuncEnv>>(),
-                owner_order: Rc::new(vec![]),
-            }),
-            |acc: Rc<FuncEnvViewMerge>, view: Rc<ResolvedFuncEnv>| match v1_rt::map_get(
-                &acc.by_owner.clone(),
-                view.name.clone(),
-            ) {
-                Some(existing) => Rc::new(FuncEnvViewMerge {
-                    by_owner: v1_rt::rc_map_insert(
-                        acc.by_owner.clone(),
-                        view.name.clone(),
-                        Rc::new(ResolvedFuncEnv {
-                            name: view.name.clone(),
-                            local: merge_func_sig_maps(existing.local.clone(), view.local.clone()),
-                            parents: Rc::new(vec![]),
-                        }),
-                    ),
-                    owner_order: acc.owner_order.clone(),
-                }),
-                std::option::Option::None => Rc::new(FuncEnvViewMerge {
-                    by_owner: v1_rt::rc_map_insert(
-                        acc.by_owner.clone(),
-                        view.name.clone(),
-                        view.clone(),
-                    ),
-                    owner_order: v1_rt::rc_list_push(acc.owner_order.clone(), view.name.clone()),
-                }),
-            },
-        );
-        Rc::new({
-            let mut __result = Vec::new();
-            for owner in merged.owner_order.clone().iter().cloned() {
-                __result.extend(
-                    (*match v1_rt::map_get(&merged.by_owner.clone(), owner.clone()) {
-                        Some(env) => Rc::new(vec![env.clone()]),
-                        std::option::Option::None => Rc::new(vec![]),
-                    })
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        })
-    }
-}
-
 pub fn bind_local_func_conformance(
     func_env: Rc<ResolvedFuncEnv>,
     env: Rc<TypeEnv>,
@@ -38453,7 +38459,7 @@ pub fn build_module_context(
             v1_rt::rc_map_merge(census_registry.clone(), local.svc_registry.clone()),
             local.svc_locals.clone(),
         );
-        let parent_envs = merge_func_env_views_by_owner(Rc::new({
+        let parent_envs = crate::v1_compiler_infer_sigs::merge_func_env_views_by_owner(Rc::new({
             let mut __result = Vec::new();
             for imp in resolved_imports.iter().cloned() {
                 __result.extend(
@@ -44435,34 +44441,35 @@ pub fn rewire_func_env_parent_links(
         let mut __result = Vec::new();
         for m in modules.iter().cloned() {
             __result.push({
-                let parents = merge_func_env_views_by_owner(Rc::new({
-                    let mut __result = Vec::new();
-                    for imp in crate::v1_std_core::module_imports(m.module.clone())
-                        .iter()
-                        .cloned()
-                    {
-                        __result.extend(
-                            (*{
-                                let path =
-                                    import_module_path_at(imp.clone(), source_indices.clone());
-                                match v1_rt::map_get(&index, path.clone()) {
-                                    Some(parent) => func_env_views_for_import(
-                                        parent.func_env.clone(),
-                                        crate::v1_std_core::import_is_all(imp.clone()),
-                                        crate::v1_std_core::import_specific_names_at(
-                                            imp.clone(),
-                                            source_indices.clone(),
-                                        ),
-                                    ),
-                                    std::option::Option::None => Rc::new(vec![]),
-                                }
-                            })
+                let parents =
+                    crate::v1_compiler_infer_sigs::merge_func_env_views_by_owner(Rc::new({
+                        let mut __result = Vec::new();
+                        for imp in crate::v1_std_core::module_imports(m.module.clone())
                             .iter()
-                            .cloned(),
-                        );
-                    }
-                    __result
-                }));
+                            .cloned()
+                        {
+                            __result.extend(
+                                (*{
+                                    let path =
+                                        import_module_path_at(imp.clone(), source_indices.clone());
+                                    match v1_rt::map_get(&index, path.clone()) {
+                                        Some(parent) => func_env_views_for_import(
+                                            parent.func_env.clone(),
+                                            crate::v1_std_core::import_is_all(imp.clone()),
+                                            crate::v1_std_core::import_specific_names_at(
+                                                imp.clone(),
+                                                source_indices.clone(),
+                                            ),
+                                        ),
+                                        std::option::Option::None => Rc::new(vec![]),
+                                    }
+                                })
+                                .iter()
+                                .cloned(),
+                            );
+                        }
+                        __result
+                    }));
                 Rc::new(TypedModule {
                     progress: m.progress.clone(),
                     module: m.module.clone(),

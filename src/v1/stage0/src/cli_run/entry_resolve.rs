@@ -261,8 +261,7 @@ pub(crate) fn import_closure_dag_files(
         .iter()
         .map(|p| p.to_string_lossy().into_owned())
         .collect();
-    let mei = try_index_for_run_or_owned_pool(&root_strings)?;
-    let closed = extend_sources_to_both_closure_fixpoint(seeds, &mei)?;
+    let closed = resolve_seeded_compile_closure(seeds, &root_strings)?;
     Ok(closed
         .into_iter()
         .map(|source| normalize_repo_path(&module_index_path_key(Path::new(&source.path))))
@@ -283,8 +282,8 @@ pub fn resolve_seeded_compile_closure(
     seeds: Vec<Rc<v1_compiler_compile::SourceFile>>,
     pool_roots: &[String],
 ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-    let mei = try_index_for_run_or_owned_pool(pool_roots)?;
-    extend_sources_to_both_closure_fixpoint(seeds, &mei)
+    DemandAcquisition::for_entry(pool_roots, demand_acquire::CustomRootDuplicate::Refuse)?
+        .seeded_closure(seeds)
 }
 
 /// Compile-subject closure of an in-memory (or on-disk) entry over an explicit pool:
@@ -507,6 +506,35 @@ fn broken() -> Int { no_such_function_anywhere() }\n";
         std::fs::write(dir.join(PROVIDER), PROVIDER_SRC).unwrap();
         std::fs::write(dir.join(BROKEN), BROKEN_SRC).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_supplied_seed_owns_its_module_when_an_import_reaches_it_again() {
+        let dir = fixture_tree();
+        let virtual_body =
+            "module virtual.entry.closure.provider\nfn virtual_only() -> Int { 5 }\n";
+        let seeds = vec![
+            Rc::new(v1_compiler_compile::SourceFile {
+                path: dir.join(MID).display().to_string(),
+                content: MID_SRC.into(),
+            }),
+            Rc::new(v1_compiler_compile::SourceFile {
+                path: "virtual-provider.dag".into(),
+                content: virtual_body.into(),
+            }),
+        ];
+        let roots = [dir.display().to_string()];
+        let sources = resolve_seeded_compile_closure(seeds, &roots).unwrap();
+        let providers: Vec<_> = sources
+            .iter()
+            .filter(|s| {
+                extract_module_path(&s.content).as_deref() == Some("virtual.entry.closure.provider")
+            })
+            .collect();
+        assert_eq!(providers.len(), 1);
+        assert_eq!(providers[0].path, "virtual-provider.dag");
+        assert_eq!(providers[0].content, virtual_body);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn provider_in(sources: &[Rc<v1_compiler_compile::SourceFile>]) -> bool {
@@ -808,63 +836,11 @@ pub fn build_module_graph_facts_live(pool_roots: &[String]) -> ModuleGraphFactsL
     })
 }
 
-/// Host realization of `v2.lens.module_graph.import_closure_live`.
-pub fn import_closure_live_paths(
-    entry_path: &str,
-    pool_roots: &[String],
-) -> Result<Vec<String>, String> {
-    let facts = build_module_graph_facts_live(pool_roots);
-    Ok(import_closure_live_paths_with_facts(entry_path, &facts))
-}
-
 pub fn import_closure_live_paths_with_facts(
     entry_path: &str,
     facts: &ModuleGraphFactsLive,
 ) -> Vec<String> {
     import_closure_from_adjacency(entry_path, &facts.adjacency)
-}
-
-pub fn load_sources_for_entry(
-    source_roots: &[String],
-    entry_path: &str,
-) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-    let index = process_shared_index_or_refuse(source_roots);
-    load_sources_for_entry_with_pool(&index, entry_path)
-}
-
-/// Pool-index-aware variant of `load_sources_for_entry`: builds the closure
-/// index with the SAME dependency-pool policy the census pool uses, so the
-/// reference-derived closure and the whole-tree name census agree on which root
-/// provides a cross-root homonym module (gunbc.design_argument::single_authority single authority — the two
-/// membership authorities must not fork on a duplicated module path). Without
-/// this the `--entry` compile built its closure strict (all roots compete,
-/// duplicate module path panics) while the census honored
-/// `--dependency-pool-index primary-precedence` (root[0] wins, later roots fill
-/// only absent modules), so the requested pool policy was silently ignored on
-/// the closure side. `primary_precedence=true` selects root[0]-wins; `false`
-/// keeps strict.
-pub fn load_sources_for_entry_with_pool_index(
-    source_roots: &[String],
-    entry_path: &str,
-    primary_precedence: bool,
-) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-    if primary_precedence {
-        let index = build_multi_entry_index_primary_precedence(source_roots);
-        return load_sources_for_entry_with_pool(&index, entry_path);
-    }
-    // Strict pool policy routes through the process-shared index (gunbc.design_argument::single_authority —
-    // one index authority per (thread, canonical roots)). Before this, a
-    // `gunbc compile --entry` process built its closure index here, dropped it,
-    // and then the first compile-clean diagnostic classification rebuilt the
-    // SAME index inside resolve_entry_graph_shared to evaluate the
-    // compile_clean_diagnostic_policy row — a second full pool_parse of the
-    // corpus (measured: 5,450 pool_parse files for a 2,725-module pool, two
-    // tree censuses per root) to read one policy Bool. Same construction fn
-    // (build_multi_entry_index), same canonical roots key, so sharing is a
-    // cache hit, not a behavior change; primary-precedence keeps its own
-    // fresh build (process_shared_index only builds strict).
-    let index = process_shared_index_or_refuse(source_roots);
-    load_sources_for_entry_with_pool(&index, entry_path)
 }
 
 // ── THE V2 EMISSION TRANSACTION: ONE PRODUCER, TWO CONSUMERS ─────────────────
@@ -996,7 +972,7 @@ pub fn resolve_entry_graph(
     ),
     String,
 > {
-    // Route through the same loader engine as `resolve_entry_graph_shared`
+    // Keep the independent whole-pool route for resolver equivalence controls
     // (proven behaviorally identical to the cold import-adjacency resolve by
     // resolve_typed_cache_equivalence_test): with imports stripped (namespace
     // wave 1) an entry's dependencies are name-derived, and the old
@@ -1011,31 +987,14 @@ type EntryGraph = (
     Rc<HashMap<String, Rc<NewlineIndex>>>,
 );
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum FixedEntryResolver {
-    SharedPool,
-    RequiredLaneDemand,
-}
-
-// A process observes a fixed source snapshot. Each thread keeps its own Rc graphs.
-// The resolver belongs in the key because its diagnostics and required-lane coverage
-// are part of the observation. Only successful graphs are cached.
+// Fixed required-lane readers share successful graphs on one thread. The independent
+// whole-pool comparator never populates this store.
 thread_local! {
-    #[allow(clippy::type_complexity)]
-    pub(super) static PROCESS_RESOLVE_STORE: RefCell<
-        HashMap<(FixedEntryResolver, Vec<String>, String), EntryGraph>,
-    > = RefCell::new(HashMap::new());
+    pub(super) static PROCESS_RESOLVE_STORE: RefCell<HashMap<(Vec<String>, String), EntryGraph>> =
+        RefCell::new(HashMap::new());
 
-    // The thread's ONE shared resolve index (union-resolve S1,
-    // resolver-graph-major-design (plan doc deleted 2026-08-28) gunbc.design_argument::self_hosting). Every fixed-entry consumer routed
-    // through resolve_entry_graph_shared (the executor prelude: plan entry + output
-    // policy + group syntax, plus the floor runner) resolves against this single
-    // MultiEntryIndex, so its parse/typed caches share the union of all those closures:
-    // the shared std/spec prefix typechecks ONCE, not once per prelude entry. Keyed by
-    // source_roots — a run's roots are fixed, so this is a get-or-build over exactly one pool
-    // per slot (below). Thread-local by the same Rc-not-Send reason as the store:
-    // each shard keeps its own index rather than smuggling Rc across threads.
-    //
+    // Whole-population operations share one thread-local index per duplicate policy.
+
     // TWO SLOTS, ONE PER POOL SEMANTICS, and the pair is what makes the memo safe rather than
     // merely faster. `primary-precedence` (root[0] wins, later roots fill only absent modules)
     // and strict are DIFFERENT POOLS over the same roots: serving one where the other was asked
@@ -1317,6 +1276,7 @@ pub(crate) fn memoized_process_shared_index(
 /// `emit_host::resolve_roots_for_call_edge_pool` makes; it keeps a fixture out of the shared
 /// memo, where `try_process_shared_index_for_pool` refuses a second pool.
 #[track_caller]
+#[cfg(test)]
 pub(crate) fn try_index_for_run_or_owned_pool(
     source_roots: &[String],
 ) -> Result<Rc<MultiEntryIndex>, String> {
@@ -1452,48 +1412,25 @@ pub(crate) fn process_resolve_census() -> String {
     format!("resolve_store_entries={store} shared_index=[{slots}]")
 }
 
-pub fn resolve_entry_graph_shared(
+pub(crate) fn resolve_required_lane_graph(
     source_roots: &[String],
     entry_file: &str,
-) -> Result<
-    (
-        Rc<v1_compiler_compile::ResolvedGraph>,
-        Rc<HashMap<String, Rc<NewlineIndex>>>,
-    ),
-    String,
-> {
-    FixedEntryResolver::SharedPool.resolve(source_roots, entry_file)
-}
-
-impl FixedEntryResolver {
-    pub(super) fn resolve(
-        self,
-        source_roots: &[String],
-        entry_file: &str,
-    ) -> Result<EntryGraph, String> {
-        let key = (self, source_roots.to_vec(), entry_file.to_owned());
-        if let Some(hit) = PROCESS_RESOLVE_STORE.with(|store| store.borrow().get(&key).cloned()) {
-            return Ok(hit);
-        }
-        let graph = match self {
-            Self::SharedPool => {
-                let index = process_shared_index_or_refuse(source_roots);
-                resolve_entry_with_index(&index, entry_file)?
-            }
-            Self::RequiredLaneDemand => {
-                let entry = demand_acquire::resolve_required_lane_entry(source_roots, entry_file)?;
-                (entry.graph, entry.source_indices)
-            }
-        };
-        PROCESS_RESOLVE_STORE.with(|store| store.borrow_mut().insert(key, graph.clone()));
-        Ok(graph)
+) -> Result<EntryGraph, String> {
+    let key = (source_roots.to_vec(), entry_file.to_owned());
+    if let Some(hit) = PROCESS_RESOLVE_STORE.with(|store| store.borrow().get(&key).cloned()) {
+        return Ok(hit);
     }
+    let entry = demand_acquire::resolve_required_lane_entry(source_roots, entry_file)?;
+    let graph = (entry.graph, entry.source_indices);
+    PROCESS_RESOLVE_STORE.with(|store| store.borrow_mut().insert(key, graph.clone()));
+    Ok(graph)
 }
 
 /// Empty caches over an already-indexed `source_files` map. Recorded as
 /// `ScratchCachesOverExistingSet` so the sharing control can count it without treating it as a
 /// second `NameSetIndex` (`MultiEntryIndexBuiltTwiceForOneNameSet` remains two name-set indexes).
 #[track_caller]
+#[cfg(test)]
 pub(crate) fn new_multi_entry_index_scratch_over(
     source_files: ModuleSourceIndex,
     source_roots: &[String],
@@ -1569,7 +1506,9 @@ fn multi_entry_index_shell_body(
         entry_closure_sources: RefCell::new(HashMap::new()),
         both_closure_edges: RefCell::new(None),
         generator_edges: RefCell::new(None),
+        #[cfg(test)]
         scratch_underlay: RefCell::new(None),
+        #[cfg(test)]
         underlay_identity: RefCell::new(None),
         closure_name_censuses: RefCell::new(HashMap::new()),
         bare_reference_admission: RefCell::new(HashMap::new()),

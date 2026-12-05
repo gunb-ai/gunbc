@@ -2,11 +2,16 @@ module extdeps.systemd.service_exec
 
 import std.types { String, NonEmptyStr, List, Bool, Int }
 import std.optional { Optional, Present, Absent }
-import std.algebra { list_find_first }
+import std.algebra { list_find_first, list_append }
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import extdeps.uri { Uri, Https }
 import extdeps.exec.command { ArgvCommand, argv_words }
+import extdeps.posix.shell_command_language { PosixShellNameAdmitted, PosixShellNameRefused, admit_posix_shell_name }
+import extdeps.posix.sh_invocation {
+  PosixShOperandPart, PosixShOperandText, PosixShOperandVariable,
+  PosixShExecWithOperandReady, PosixShExecWithOperandRefused, posix_sh_exec_with_operand_command,
+}
 
 // WHAT THE SERVICE MANAGER HANDS A STOP COMMAND, and how a command line is spelled to it. Two
 // upstream facts, both from systemd's own manuals, and nothing about any one consumer: which unit
@@ -26,6 +31,15 @@ data systemd_service_command_lines_authority: ExternalAuthority = ExternalAuthor
   }
 }
 
+// systemd.service(5), "Command lines", the table of special executable prefixes: ":" -- "environment
+// variable substitution (as described below this list) is not applied", and the prefixes may be combined.
+data systemd_service_exec_prefixes_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "www.freedesktop.org/software/systemd/man/255/systemd.service.html#Command%20lines"
+  }
+}
+
 data systemd_exec_process_exit_codes_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -42,7 +56,7 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
     }
   },
   first_citation: extdeps_external_authority_anchor,
-  further_citations: [systemd_service_command_lines_authority, systemd_exec_process_exit_codes_authority]
+  further_citations: [systemd_service_command_lines_authority, systemd_service_exec_prefixes_authority, systemd_exec_process_exit_codes_authority]
 }
 
 // systemd.exec(5), "Environment Variables Set or Propagated by the Service Manager":
@@ -164,19 +178,12 @@ fn service_exit_code_of_wire(word: String) -> ServiceExitCode {
   else { ServiceExitCodeUnlisted { word: word } }
 }
 
-// ONE PIECE OF A COMMAND-LINE WORD: text the manager passes through unchanged, or a variable it
-// substitutes. systemd.service(5), "Command lines": "${FOO}" used as part of a word is replaced by
-// the variable's value with no word splitting, which is the form used here; the bare "$FOO" form
-// word-splits and is not modeled. Keeping the two pieces apart is what lets the renderer refuse a
-// literal that would be read as an expansion, instead of trusting that a string happens not to
-// contain one.
+// ONE PIECE OF A STOP COMMAND'S OPERAND: text passed through unchanged, or a stop variable whose value the
+// command reads when it runs. Keeping the two apart is what lets the renderer refuse a literal that would be
+// read as syntax, instead of trusting that a string happens not to contain one.
 type ExecWordPart
   = ExecLiteral { text: String }
   | ExecVariable { variable: ServiceStopVariable }
-
-type ExecWordRendering
-  = ExecWordRendered { word: NonEmptyStr }
-  | ExecWordRefused { reason: NonEmptyStr }
 
 // A literal is refused, never escaped, when it holds a character the command-line parser would
 // treat as syntax: whitespace or a quote (word boundaries), a backslash (escapes), "$" (expansion)
@@ -187,28 +194,6 @@ fn exec_literal_admissible(text: String) -> Bool {
     || string_contains(s: text, pattern: "'") || string_contains(s: text, pattern: "\\") || string_contains(s: text, pattern: "$") || string_contains(s: text, pattern: "%"))
 }
 
-fn exec_word_render(parts: List<ExecWordPart>) -> ExecWordRendering {
-  let refused = parts |> flat_map(p => match p {
-    ExecLiteral { text } => if exec_literal_admissible(text: text) { [] as List<String> } else { [text] }
-    ExecVariable { variable: _ } => [] as List<String>
-  })
-  match refused.first() {
-    Present { value: bad } =>
-      ExecWordRefused { reason: join(["command-line literal carries a character systemd would read as syntax: ", bad], "") as NonEmptyStr }
-    Absent => {
-      let word = join(parts |> map(p => match p {
-        ExecLiteral { text } => text
-        ExecVariable { variable } => join(["${", service_stop_variable_name(variable: variable) as String, "}"], "")
-      }), "")
-      if string_length(s: word) == 0 {
-        ExecWordRefused { reason: "an empty command-line word cannot be spelled to systemd" as NonEmptyStr }
-      } else {
-        ExecWordRendered { word: word as NonEmptyStr }
-      }
-    }
-  }
-}
-
 type ExecCommandLineRendering
   = ExecCommandLineRendered { line: NonEmptyStr }
   | ExecCommandLineRefused { reason: NonEmptyStr }
@@ -216,12 +201,12 @@ type ExecCommandLineRendering
 // AN ARGV AS ONE ExecStart=/ExecStopPost= VALUE. The manager splits the value on whitespace into
 // words, the first naming the program, and runs it directly: no shell is involved at any point
 // (systemd.service(5), "Command lines"), which is why a typed argv can be handed over at all. Every
-// word passes the same admissibility test as a literal part, except that a word rendered from parts
-// by exec_word_render may carry the "${...}" its variables were spelled as; that form is re-checked
-// below rather than trusted.
+// word passes the same admissibility test as a literal part, so no word reaches the manager carrying an
+// expansion: a stop variable is read from the stop command's environment instead
+// (exec_stop_operand_command_line_full_privileges, which says why).
 fn exec_command_line(command: ArgvCommand) -> ExecCommandLineRendering {
   let words = argv_words(command: command)
-  let refused = words |> filter(w => !exec_literal_admissible(text: w) && !exec_word_is_rendered_expansion(word: w))
+  let refused = words |> filter(w => !exec_literal_admissible(text: w))
   match refused.first() {
     Present { value: bad } =>
       ExecCommandLineRefused { reason: join(["argv word carries a character systemd would read as syntax: ", bad], "") as NonEmptyStr }
@@ -233,15 +218,16 @@ fn exec_command_line(command: ArgvCommand) -> ExecCommandLineRendering {
 // "${NAME}" in a command line from Environment= and EnvironmentFile= as well as from its own stop-time
 // variables (systemd.service(5), "Command lines"). The caller declares which names its unit loads,
 // and a word may carry "${NAME}" only for one of those; the remainder after stripping them must be an
-// admissible literal, exactly as exec_word_is_rendered_expansion reads the modeled variables. An
-// undeclared name, or a "$" anywhere else, refuses.
+// admissible literal. An undeclared name, or a "$" anywhere else, refuses. The manager substitutes these,
+// so on a TRANSIENT unit a daemon-reload between the unit's creation and the command's run passes them
+// literally (exec_stop_operand_command_line_full_privileges states the measurement); a command that runs
+// at start, as every current caller's does, is exposed only for that window.
 fn exec_command_line_with_environment(command: ArgvCommand, environment: List<NonEmptyStr>) -> ExecCommandLineRendering {
   exec_words_line_with_environment(words: argv_words(command: command), environment: environment)
 }
 
 fn exec_words_line_with_environment(words: List<String>, environment: List<NonEmptyStr>) -> ExecCommandLineRendering {
-  let refused = words |> filter(w => !exec_literal_admissible(text: w) && !exec_word_is_rendered_expansion(word: w)
-    && !exec_word_is_environment_reference(word: w, environment: environment))
+  let refused = words |> filter(w => !exec_literal_admissible(text: w) && !exec_word_is_environment_reference(word: w, environment: environment))
   match refused.first() {
     Present { value: bad } =>
       ExecCommandLineRefused { reason: join(["argv word carries a character systemd would read as syntax: ", bad], "") as NonEmptyStr }
@@ -262,28 +248,112 @@ fn exec_word_is_environment_reference(word: String, environment: List<NonEmptySt
 // namespacing and sandboxing (ProtectSystem=, ProtectHome=, ReadWritePaths= and the rest), while the
 // main process keeps them. That is what lets a stop hook write where the unit's own process may not.
 // In a user manager "full privileges" are the user's own; the prefix never grants more than the
-// manager's principal holds. It is the only prefix this repository uses, so it is one function rather
-// than a coproduct of one.
+// manager's principal holds.
 data exec_full_privileges_prefix: String = "+"
 
-fn exec_command_line_full_privileges(command: ArgvCommand) -> ExecCommandLineRendering {
-  match exec_command_line(command: command) {
-    ExecCommandLineRefused { reason } => ExecCommandLineRefused { reason: reason }
-    ExecCommandLineRendered { line } => ExecCommandLineRendered { line: join([exec_full_privileges_prefix, line as String], "") as NonEmptyStr }
+// THE ":" COMMAND-LINE PREFIX, from the same table: the manager applies no environment-variable
+// substitution to that one command. Prefixes combine, in any order.
+data exec_no_substitution_prefix: String = ":"
+
+// WHY A STOP VARIABLE IS NEVER SPELLED "${NAME}" ON A TRANSIENT UNIT'S COMMAND LINE. systemd.service(5)
+// documents "${NAME}" as substituted by the manager when the command runs, and on a unit loaded from a
+// unit file that holds. A TRANSIENT unit (systemd-run) is serialized by the manager to
+// /run/systemd/transient/<unit>.service with every "$" of a substituted command doubled, and
+// `systemctl daemon-reload` re-reads that file, where "$$" is the documented literal dollar. So a reload
+// while the unit runs makes its stop command run with "${NAME}" passed through LITERALLY. Measured on
+// systemd 255.4-1ubuntu8.18 (srv1, 2026-12-04): the stop hook
+// `install -d .../r+${INVOCATION_ID}+${SERVICE_RESULT}+${EXIT_CODE}+${EXIT_STATUS}` wrote
+// r+<32 hex>+success+exited+0 with no reload and r+${INVOCATION_ID}+${SERVICE_RESULT}+${EXIT_CODE}+${EXIT_STATUS}
+// after one. Spelling "$$" to the manager does not repair it: the serializer doubles that to "$$$$", a
+// reload reads back "$$", and a shell expands "$$" to its own process id -- the same measurement wrote
+// <pid>0+<pid>{INVOCATION_ID}+... into the hook's working directory. Deploys and lab advances reload
+// routinely, so every stop hook running across one lost its record.
+//
+// THE STABLE FORM TAKES NO SUBSTITUTION FROM THE MANAGER. The ":" prefix turns it off for the one command,
+// and the serializer then writes that command with its "$" undoubled, so the line a reload reads is the
+// line that was sent. The values are still the manager's: systemd.exec(5) places $INVOCATION_ID,
+// $SERVICE_RESULT, $EXIT_CODE and $EXIT_STATUS in the stop command's ENVIRONMENT, and a POSIX shell reads
+// them from there when it runs, composes the operand and execs the command with it
+// (extdeps.posix.sh_invocation posix_sh_exec_with_operand_command). Measured the same day, with and
+// without a reload while the unit ran: both wrote <prefix>+<32 hex>+success+exited+0. An unset variable
+// becomes the empty string, exactly as the manager's substitution made it.
+//
+// The command line is `+:sh -c '<program>' sh <command...>`: the program is the one word with whitespace
+// and quotes in it, so it is the one word spelled inside single quotes (exec_unsubstituted_word).
+type ExecStopOperandScan
+  = ExecStopOperandScanning { parts: List<PosixShOperandPart> }
+  | ExecStopOperandScanRefused { reason: NonEmptyStr }
+
+fn exec_stop_operand_step(acc: ExecStopOperandScan, part: ExecWordPart) -> ExecStopOperandScan {
+  match acc {
+    ExecStopOperandScanRefused { reason } => ExecStopOperandScanRefused { reason: reason }
+    ExecStopOperandScanning { parts } =>
+      match part {
+        ExecLiteral { text } =>
+          if exec_literal_admissible(text: text) {
+            ExecStopOperandScanning { parts: list_append(left: parts, right: [PosixShOperandText { text: text }]) }
+          } else {
+            ExecStopOperandScanRefused { reason: join(["command-line literal carries a character systemd would read as syntax: ", text], "") as NonEmptyStr }
+          }
+        ExecVariable { variable } =>
+          match admit_posix_shell_name(spelling: service_stop_variable_name(variable: variable) as String) {
+            PosixShellNameAdmitted { name } => ExecStopOperandScanning { parts: list_append(left: parts, right: [PosixShOperandVariable { name: name }]) }
+            PosixShellNameRefused { spelling } => ExecStopOperandScanRefused { reason: join(["stop variable is not a shell name: ", spelling], "") as NonEmptyStr }
+          }
+      }
   }
 }
 
-// A WORD WHOSE ONLY SYNTAX IS "${NAME}" FOR A MODELED VARIABLE. Re-reading the rendered word, not
-// trusting a flag beside it: strip every modeled expansion, and the remainder must be an
-// admissible literal. A "$" anywhere else -- an unmodeled variable, a bare $FOO -- survives the
-// strip and refuses.
-fn exec_word_is_rendered_expansion(word: String) -> Bool {
-  let stripped = fold(
-    [InvocationIdVariable, ServiceResultVariable, ExitCodeVariable, ExitStatusVariable],
-    init: word,
-    f: (acc, v) => replace(acc, join(["${", service_stop_variable_name(variable: v) as String, "}"], ""), ""),
-  )
-  stripped != word && exec_literal_admissible(text: stripped)
+type ExecStopOperandCommand
+  = ExecStopOperandCommandReady { command: ArgvCommand }
+  | ExecStopOperandCommandRefused { reason: NonEmptyStr }
+
+// THE STOP COMMAND'S ARGV: `command` with ONE more operand, composed from `operand` by the process itself
+// when it runs, from the stop variables in its environment.
+fn exec_stop_operand_command(command: List<String>, operand: List<ExecWordPart>) -> ExecStopOperandCommand {
+  match fold(operand, init: ExecStopOperandScanning { parts: [] }, f: (acc, p) => exec_stop_operand_step(acc: acc, part: p)) {
+    ExecStopOperandScanRefused { reason } => ExecStopOperandCommandRefused { reason: reason }
+    ExecStopOperandScanning { parts } =>
+      match posix_sh_exec_with_operand_command(command: command, operand: parts) {
+        PosixShExecWithOperandRefused { reason } => ExecStopOperandCommandRefused { reason: reason }
+        PosixShExecWithOperandReady { command: sh } => ExecStopOperandCommandReady { command: sh }
+      }
+  }
+}
+
+// THE SAME ARGV AS ONE ExecStopPost= VALUE, with full privileges ("+") and no manager substitution (":").
+fn exec_stop_operand_command_line_full_privileges(command: List<String>, operand: List<ExecWordPart>) -> ExecCommandLineRendering {
+  match exec_stop_operand_command(command: command, operand: operand) {
+    ExecStopOperandCommandRefused { reason } => ExecCommandLineRefused { reason: reason }
+    ExecStopOperandCommandReady { command: sh } => exec_command_line_unsubstituted_full_privileges(command: sh)
+  }
+}
+
+// ONE WORD ON A LINE THE MANAGER DOES NOT SUBSTITUTE. A word with no syntax character is spelled bare. A
+// word holding whitespace, '"' or "$" is spelled inside single quotes, which make it one word and its
+// whitespace and '"' literal (systemd.service(5), "Command lines": quoting); its "$" is literal only because
+// the line carries ":". Inside the quotes a backslash still begins an escape, a "'" ends the quote, a newline ends
+// the line and a "%" is a specifier, so a word holding any of those refuses rather than being escaped.
+fn exec_unsubstituted_word(word: String) -> String? {
+  if exec_literal_admissible(text: word) {
+    Present { value: word }
+  } else if string_contains(s: word, pattern: "'") || string_contains(s: word, pattern: "\\") || string_contains(s: word, pattern: "\n") || string_contains(s: word, pattern: "%") {
+    Absent
+  } else {
+    Present { value: join(["'", word, "'"], "") }
+  }
+}
+
+fn exec_command_line_unsubstituted_full_privileges(command: ArgvCommand) -> ExecCommandLineRendering {
+  let words = argv_words(command: command)
+  match words |> filter(w => match exec_unsubstituted_word(word: w) { Absent => true  Present { value: _ } => false }) |> first {
+    Present { value: bad } =>
+      ExecCommandLineRefused { reason: join(["argv word cannot be spelled to systemd even inside quotes: ", bad], "") as NonEmptyStr }
+    Absent =>
+      ExecCommandLineRendered {
+        line: join([exec_full_privileges_prefix, exec_no_substitution_prefix, join(words |> flat_map(w => match exec_unsubstituted_word(word: w) { Present { value: spelled } => [spelled]  Absent => [] as List<String> }), " ")], "") as NonEmptyStr,
+      }
+  }
 }
 
 // EXEC-SETUP FAILURES: systemd.exec(5), "Process Exit Codes". When the manager cannot finish

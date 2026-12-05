@@ -27,8 +27,8 @@ import gunbc.roadmap.dispatch_worker_unit_confinement { session_process_bounds }
 import extdeps.shell
 import gunbc.host.host_layout { srv1_host_layout }
 import gunbc.spool_queue { SpoolAttemptExit, RolePending, RoleRefused, spool_open, spool_role_path }
-import gunbc.roadmap.roadmap_attempt_exit_spool { attempt_exit_entry_parts, AttemptWorkerRole, attempt_exit_record_put_mkdir_name, attempt_exit_record_observe, attempt_exit_spool_prepare, AttemptExitRecordNone, AttemptExitRecordPutFailed, AttemptExitRecordWriterUnsubstituted }
-import extdeps.systemd.service_exec { exec_word_render, ExecWordRendered, ExecWordRefused }
+import gunbc.roadmap.roadmap_attempt_exit_spool { attempt_exit_entry_parts, attempt_exit_stop_variable_spelling, AttemptWorkerRole, attempt_exit_record_put_mkdir_name, attempt_exit_record_observe, attempt_exit_spool_prepare, AttemptExitRecordNone, AttemptExitRecordPutFailed, AttemptExitRecordWriterUnsubstituted }
+import extdeps.systemd.service_exec { ExecLiteral, ExecVariable }
 import gunbc.deployment_risk { deployment_id }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision, srv1_lab_dashboard_instance, srv1_dashboard_lab_id, host_capacity_carrier_of }
 import gunbc.roadmap.roadmap_session_attempt_slots_root { session_attempt_slots_store, session_attempt_slots_path, session_attempt_slots_directory, SessionAttemptSlotsStoreReady, SessionAttemptSlotsStoreUnready }
@@ -725,16 +725,20 @@ fn launched_with_unexpired_deadline(dir: String) -> Bool {
   }
 }
 
-// THE ARTIFACT IS SEEDED FROM THE RENDERER, not hand-written: it is the path the unit's ExecStopPost
-// would create, created as-is by something that never went through the manager's substitution.
+// THE ARTIFACT IS SEEDED FROM THE HOOK'S OWN PARTS, not hand-written: the path the unit's ExecStopPost
+// creates, with each stop variable left in the "${NAME}" spelling a daemon-reload made the manager pass
+// through literally to the hook's earlier form (the spelling the readers refuse).
+fn unsubstituted_exit_entry_path(inbox: String) -> String {
+  join(attempt_exit_entry_parts(inbox: inbox, node_id: node_a, attempt_key: key_a, role: AttemptWorkerRole) |> map(p => match p {
+    ExecLiteral { text } => text
+    ExecVariable { variable } => attempt_exit_stop_variable_spelling(variable: variable)
+  }), "")
+}
+
 fn plant_unsubstituted_worker_exit_entry(instance_root: String) -> Bool {
   match attempt_exit_inbox_dir(instance_root: instance_root) {
     Absent => false
-    Present { value: inbox } =>
-      match exec_word_render(parts: attempt_exit_entry_parts(inbox: inbox, node_id: node_a, attempt_key: key_a, role: AttemptWorkerRole)) {
-        ExecWordRefused { reason: _ } => false
-        ExecWordRendered { word } => shell.Mkdir.Parents(path: word as FilePath).success
-      }
+    Present { value: inbox } => shell.Mkdir.Parents(path: unsubstituted_exit_entry_path(inbox: inbox) as FilePath).success
   }
 }
 
@@ -984,12 +988,9 @@ test fn the_spool_put_refuses_a_name_whose_stop_variables_were_never_substituted
   match attempt_exit_inbox_dir(instance_root: dir) {
    Absent => false
    Present { value: inbox } =>
-  match exec_word_render(parts: attempt_exit_entry_parts(inbox: inbox, node_id: node_a, attempt_key: key_a, role: AttemptWorkerRole)) {
-    ExecWordRefused { reason: _ } => false
-    ExecWordRendered { word } =>
-      // The renderer's own word, with the inbox stripped: the entry name exactly as a stop hook would
-      // have created it, variables unexpanded.
-      match entry_name_under(inbox: inbox, word: word as String) {
+      // The hook's own parts, with the inbox stripped: the entry name exactly as a stop hook
+      // created it under a reload, variables unexpanded.
+      match entry_name_under(inbox: inbox, word: unsubstituted_exit_entry_path(inbox: inbox)) {
         Absent => false
         Present { value: name } =>
           made
@@ -1002,7 +1003,6 @@ test fn the_spool_put_refuses_a_name_whose_stop_variables_were_never_substituted
             _ => false
           })
       }
-  }
   }
 }
 

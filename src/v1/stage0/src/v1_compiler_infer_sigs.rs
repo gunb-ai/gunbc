@@ -88,44 +88,93 @@ pub struct CallEdge {
     pub callee: String,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct FlattenAccum {
-    pub seen: Rc<HashMap<String, bool>>,
-    pub out: Rc<Vec<Rc<ResolvedFuncEnv>>>,
-}
-
 pub fn flatten_parent_envs(
     direct_parents: Rc<Vec<Rc<ResolvedFuncEnv>>>,
 ) -> Rc<Vec<Rc<ResolvedFuncEnv>>> {
+    merge_func_env_views_by_owner(Rc::new({
+        let mut __result = Vec::new();
+        for p in v1_rt::reverse(direct_parents.clone()).iter().cloned() {
+            __result.extend(
+                (*v1_rt::concat(Rc::new(vec![p.clone()]), p.parents.clone()))
+                    .iter()
+                    .cloned(),
+            );
+        }
+        __result
+    }))
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FuncEnvViewMerge {
+    pub by_owner: Rc<HashMap<String, Rc<ResolvedFuncEnv>>>,
+    pub owner_order: Rc<Vec<String>>,
+}
+
+pub fn merge_func_sig_maps(
+    base: Rc<HashMap<String, Rc<ResolvedFuncSig>>>,
+    incoming: Rc<HashMap<String, Rc<ResolvedFuncSig>>>,
+) -> Rc<HashMap<String, Rc<ResolvedFuncSig>>> {
+    Rc::new(v1_rt::map_keys(&incoming)).iter().cloned().fold(
+        base.clone(),
+        |acc: Rc<HashMap<String, Rc<ResolvedFuncSig>>>, name: String| match v1_rt::map_get(
+            &incoming,
+            name.clone(),
+        ) {
+            Some(sig) => v1_rt::rc_map_insert(acc.clone(), name.clone(), sig.clone()),
+            std::option::Option::None => acc.clone(),
+        },
+    )
+}
+
+pub fn merge_func_env_views_by_owner(
+    views: Rc<Vec<Rc<ResolvedFuncEnv>>>,
+) -> Rc<Vec<Rc<ResolvedFuncEnv>>> {
     {
-        let ordered = Rc::new({
+        let merged = views.iter().cloned().fold(
+            Rc::new(FuncEnvViewMerge {
+                by_owner: v1_rt::rc_empty_map::<String, Rc<ResolvedFuncEnv>>(),
+                owner_order: Rc::new(vec![]),
+            }),
+            |acc: Rc<FuncEnvViewMerge>, view: Rc<ResolvedFuncEnv>| match v1_rt::map_get(
+                &acc.by_owner.clone(),
+                view.name.clone(),
+            ) {
+                Some(existing) => Rc::new(FuncEnvViewMerge {
+                    by_owner: v1_rt::rc_map_insert(
+                        acc.by_owner.clone(),
+                        view.name.clone(),
+                        Rc::new(ResolvedFuncEnv {
+                            name: view.name.clone(),
+                            local: merge_func_sig_maps(existing.local.clone(), view.local.clone()),
+                            parents: Rc::new(vec![]),
+                        }),
+                    ),
+                    owner_order: acc.owner_order.clone(),
+                }),
+                std::option::Option::None => Rc::new(FuncEnvViewMerge {
+                    by_owner: v1_rt::rc_map_insert(
+                        acc.by_owner.clone(),
+                        view.name.clone(),
+                        view.clone(),
+                    ),
+                    owner_order: v1_rt::rc_list_push(acc.owner_order.clone(), view.name.clone()),
+                }),
+            },
+        );
+        Rc::new({
             let mut __result = Vec::new();
-            for p in v1_rt::reverse(direct_parents.clone()).iter().cloned() {
+            for owner in merged.owner_order.clone().iter().cloned() {
                 __result.extend(
-                    (*v1_rt::concat(Rc::new(vec![p.clone()]), p.parents.clone()))
-                        .iter()
-                        .cloned(),
+                    (*match v1_rt::map_get(&merged.by_owner.clone(), owner.clone()) {
+                        Some(env) => Rc::new(vec![env.clone()]),
+                        std::option::Option::None => Rc::new(vec![]),
+                    })
+                    .iter()
+                    .cloned(),
                 );
             }
             __result
-        });
-        let dedup = ordered.iter().cloned().fold(
-            Rc::new(FlattenAccum {
-                seen: v1_rt::rc_empty_map::<String, bool>(),
-                out: Rc::new(vec![]),
-            }),
-            |acc: Rc<FlattenAccum>, p: Rc<ResolvedFuncEnv>| {
-                if crate::v1_compiler_infer_types::emit_map_has(acc.seen.clone(), p.name.clone()) {
-                    acc.clone()
-                } else {
-                    Rc::new(FlattenAccum {
-                        seen: v1_rt::rc_map_insert(acc.seen.clone(), p.name.clone(), true),
-                        out: v1_rt::rc_list_push(acc.out.clone(), p.clone()),
-                    })
-                }
-            },
-        );
-        dedup.out.clone()
+        })
     }
 }
 
@@ -207,6 +256,7 @@ pub enum CallTargetOutcome {
     },
     BuiltinCallableResolved {
         primitive_name: String,
+        declared: Option<Rc<DeclaredCallableIdentity>>,
     },
     LocallyBoundCallee {
         name: String,
@@ -228,9 +278,7 @@ pub fn call_target_is_locally_bound(outcome: Rc<CallTargetOutcome>) -> bool {
         CallTargetOutcome::LocallyBoundCallee { .. } => true,
         CallTargetOutcome::DeclaredCallableResolved { .. } => false,
         CallTargetOutcome::DeclaredCallableIdentityResolved { .. } => false,
-        CallTargetOutcome::BuiltinCallableResolved {
-            primitive_name: _, ..
-        } => false,
+        CallTargetOutcome::BuiltinCallableResolved { .. } => false,
         CallTargetOutcome::CallableUnresolved { name: _, .. } => false,
         CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => false,
         CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => false,
@@ -242,9 +290,7 @@ pub fn call_target_local_binding(outcome: Rc<CallTargetOutcome>) -> Option<Rc<Ty
         CallTargetOutcome::LocallyBoundCallee { binding: b, .. } => Some(b.clone()),
         CallTargetOutcome::DeclaredCallableResolved { .. } => std::option::Option::None,
         CallTargetOutcome::DeclaredCallableIdentityResolved { .. } => std::option::Option::None,
-        CallTargetOutcome::BuiltinCallableResolved {
-            primitive_name: _, ..
-        } => std::option::Option::None,
+        CallTargetOutcome::BuiltinCallableResolved { .. } => std::option::Option::None,
         CallTargetOutcome::CallableUnresolved { name: _, .. } => std::option::Option::None,
         CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => std::option::Option::None,
         CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => std::option::Option::None,
@@ -255,9 +301,7 @@ pub fn call_target_declared_sig(outcome: Rc<CallTargetOutcome>) -> Option<Rc<Res
     match (*outcome.clone()).clone() {
         CallTargetOutcome::DeclaredCallableResolved { sig: s, .. } => Some(s.clone()),
         CallTargetOutcome::DeclaredCallableIdentityResolved { .. } => std::option::Option::None,
-        CallTargetOutcome::BuiltinCallableResolved {
-            primitive_name: _, ..
-        } => std::option::Option::None,
+        CallTargetOutcome::BuiltinCallableResolved { .. } => std::option::Option::None,
         CallTargetOutcome::LocallyBoundCallee { .. } => std::option::Option::None,
         CallTargetOutcome::CallableUnresolved { name: _, .. } => std::option::Option::None,
         CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => std::option::Option::None,

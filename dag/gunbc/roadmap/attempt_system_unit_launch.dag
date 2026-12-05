@@ -380,11 +380,14 @@ fn attempt_system_unit_properties(instance: HostDashboardInstance, plan: Dispatc
   )
 }
 
-// REVIEWER AND OBLIGATION UNITS SPELL PROPERTIES AS `-p NAME=VALUE` (two argv words). systemd-run
-// specifier-escapes `$` inside a single `--property=NAME=VALUE` word, so ExecStopPost stored
-// `$${INVOCATION_ID}` and mkdir created a directory whose name still contained `${` (lab,
-// 2026-10-14, bright-moth-475; same class as 2026-10-13). The launcher rebuilds this property from
-// plan.exit_hook; it must use the two-word form so the manager still expands the stop variables.
+// REVIEWER AND OBLIGATION UNITS SPELL PROPERTIES AS `-p NAME=VALUE` (two argv words), and the launcher
+// rebuilds this property from plan.exit_hook in the same form. The 2026-10-14 lab artifact (bright-moth-475;
+// same class as 2026-10-13) -- ExecStopPost stored as `$${INVOCATION_ID}`, an inbox directory still
+// spelling `${` -- was read then as the single-word `--property=` spelling escaping `$`. The doubled `$` is
+// the manager's own serialization of every transient unit (/run/systemd/transient), under either spelling,
+// and what turned it into a literal name was a daemon-reload while the unit ran (reproduced 2026-12-04;
+// extdeps.systemd.service_exec exec_stop_operand_command_line_full_privileges). The hook no longer asks the
+// manager to substitute anything, so neither spelling can produce that name now.
 fn attempt_system_unit_systemd_run_command(instance: HostDashboardInstance, plan: DispatchWorkerUnitPlan, granted: Kibibyte, user: NonEmptyStr) -> SystemdRunCommandReading {
   attempt_system_unit_systemd_run_command_of(
     unit: plan.unit,
