@@ -7,11 +7,11 @@ import std.optional { Present, Absent }
 import std.list { first_where }
 import std.decl_ref { DeclarationRef }
 import product.host_identity { HostIdentity }
-import gunbc.compute.remote_build_hosts { remote_build_host_is_serving }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_restricted_compile }
 import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_e2d4b7, operator_host_srv3, operator_host_srv4 }
 import gunbc.design_ruling { srv14_serving_memory_charge_retirement_operator_approved_2026_11_24, remote_build_capacity_ruling_default_approved_2026_11_27, remote_build_capacity_ruling_ci_cost_option_a_default_approved_2026_11_27, remote_build_capacity_ruling_srv4_seat_card_default_approved_2026_11_27 }
 import gunbc.roadmap.roadmap_dashboard_instance { dashboard_instance_for_host, DashboardInstanceForHost, DashboardInstanceHostUnknown, compute_build_memory_ceiling_default }
-import gunbc.live_deploy.serving_child_observations { serving_child_residency, user_work_request_footprint_of, user_work_serving_census_headroom }
+import gunbc.live_deploy.serving_child_observations { serving_child_residency, serving_child_engine_bound, user_work_request_footprint_of, user_work_serving_census_headroom }
 
 // THE PER-SLOT ROW, APART FROM THE FLEET ALLOCATION THAT CONSUMES IT. What one runner slot is
 // granted is a leaf fact; gunbc.runner.runner_slot_allocation derives widths, walls and floor-outcome
@@ -427,11 +427,20 @@ data ruled_build_pool_reservations: List<RuledBuildPoolReservation> = [
 // closes the srv3 OOM defect class); the headroom is charged ONCE per slice, not per seat (the
 // census is one bounded gunbc run per host on the converge schedule; the manager's 2026-11-27
 // ruling fixed per-request vs per-host by the actuator shape). Every constant is read from its
-// own row: if the instrument raises the child bound, these pools re-price themselves.
+// own row: if the instrument raises the child bound, these pools re-price themselves (a restricted host's
+// raised residency row does not; see below).
+//
+// A HOST ON THE RESTRICTED COMPILE ROW KEEPS THE BYTES ITS RULING SET (gunbc.design_ruling
+// remote_build_srv3_srv4_pool_sizes_kept_for_restricted_compile_operator_approved_2026_12_04: "the pool BYTES stay
+// the rulings'"). Those rulings were priced with the engine bound as the child, so a restricted host's seat-driven
+// pool is priced at that bound and does not re-price when its own residency row is raised: the raised residency
+// prices the restricted REQUEST (gunbc.compute.restricted_compile_capacity), and how many of those fit in the kept
+// pool is derived there, never the pool re-sized to fit them.
 fn ruled_seats_driven_pool(host: HostIdentity, seats: Nat) -> ByteSize {
+  let residency = if remote_build_host_is_restricted_compile(host: host) { serving_child_engine_bound.bytes } else { serving_child_residency(host: host) }
   let footprint = user_work_request_footprint_of(
     unit_memory_max: compute_build_memory_ceiling_default,
-    child_residency: serving_child_residency(host: host),
+    child_residency: residency,
   )
   // Nat throughout (byte_size_count returns Nat, std.nat nat_mul is Nat-closed), so the product
   // needs no checked crossing: byte_size takes a Nat count directly. The census headroom joins
