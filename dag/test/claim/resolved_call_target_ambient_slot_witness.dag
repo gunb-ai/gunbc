@@ -1,0 +1,107 @@
+module test.claim.resolved_call_target_ambient_slot_witness
+
+import std.types { String, Bool, Int, List }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import gunbc.instruments.multi_module_compile_fixture {
+  MultiModuleCompileFixture,
+  MultiModuleCompileFixtureOutcome,
+  FixtureInstrumentRefused,
+  FixtureCompileRefused,
+  FixtureCompileCompleted,
+  fixture_source,
+  compile_fixture,
+  fixture_blocking_rows,
+  fixture_has_class,
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// THE POPULATION THE BARE-NAME SLOT WOULD HAVE SERVED, MEASURED AS BEING REFUSED BEFORE IT IS
+// DELETED.
+//
+// `eval_call` reaches its bare `fn_nodes` slot only when the site-relative tier has nothing to
+// read and the checker left the head unresolved. The load-order defect that slot carries — two
+// modules declare one spelling, the walk's winner's body runs for both — is therefore only
+// OBSERVABLE at a site where a bare ambiguous head survives to evaluation. This witness measures
+// whether such a site can exist: it authors the homonym pair and the ambiguous caller as bytes
+// and asks the compiler, through the hermetic multi-module fixture (its manifest is its whole
+// closure, so the fixture owns both sides of the collision and no corpus spelling is involved).
+//
+// WHAT IT FOUND, measured on the revision it was authored against: the FRONTEND refuses, with
+// `AmbiguousReference` naming the two candidate modules. The claim below pins that, because it is
+// the premise for the deletion in the handback: with the ambiguous site refused and an unimported
+// bare head already refused (bold-ferret-608, main 89ad2f69), the remaining population of the bare
+// slot is names with exactly ONE declarer in the closure — where the checker's record and the
+// slot's winner cannot differ. A tier is deleted on an observed-empty population, not on an
+// argument about what would happen.
+//
+// THE SCOPE IT DOES NOT COVER, stated so the receipt cannot claim it: this is the compile seam, and
+// the instrument's own note says it observes nothing about the interpreter's disposition of the
+// same program. What the interpreter was ACTUALLY served is the ledger
+// (`GUNBC_CALL_TARGET_TRACE`, `census_call_tier` in `v1_interpreter.rs`), read beside these claims;
+// the executed answers are in `test.claim.resolved_call_target_evaluation_witness`. Neither is a
+// proxy for the other.
+
+data rc_home_source: String = "module probe.rc_home\n\nfn resolved_target_homonym() -> Int { 1 }\n"
+
+data rc_rival_source: String = "module probe.rc_rival\n\nfn resolved_target_homonym() -> Int { 2 }\n"
+
+// THE AMBIGUOUS SITE. Both sides of the homonym are in scope and neither is bound by name, which is
+// the state the bare slot exists to answer.
+data rc_ambiguous_caller_source: String =
+  "module probe.rc_caller\n\nimport probe.rc_home\nimport probe.rc_rival\n\nfn pick() -> Int { resolved_target_homonym() }\n"
+
+// THE SAME CALLER, QUALIFIED. The control against an over-refusing reading of the claim below: this
+// compiles clean, so a refusal above is the AMBIGUITY's and not the fixture's, not the imports', and
+// not the homonym pair's.
+data rc_qualified_caller_source: String =
+  "module probe.rc_caller\n\nimport probe.rc_home\nimport probe.rc_rival\n\nfn pick() -> Int { probe.rc_home.resolved_target_homonym() }\n"
+
+fn homonym_pair_and(caller: String) -> MultiModuleCompileFixtureOutcome {
+  compile_fixture(MultiModuleCompileFixture {
+    sources: [
+      fixture_source("probe/rc_home.dag", rc_home_source),
+      fixture_source("probe/rc_rival.dag", rc_rival_source),
+      fixture_source("probe/rc_caller.dag", caller),
+    ],
+    entry: "probe/rc_caller.dag",
+  })
+}
+
+// THE REFUSAL, AND NOT MERELY A REFUSAL: the class is `AmbiguousReference`, the compiler's own
+// judgment that two candidates answer the bare head. Any other blocking class means the fixture
+// broke, and an instrument refusal means no subject was formed — neither is allowed to read as this
+// claim's green, which is why the reads go through the coproduct instead of an accessor.
+test fn an_ambiguous_bare_head_refuses_at_the_compile_seam() -> Bool {
+  match homonym_pair_and(rc_ambiguous_caller_source) {
+    FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
+      fixture_has_class(rows: rows, wanted: "AmbiguousReference")
+    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: _, source_digest: _, compiler_digest: _ } =>
+      false
+    FixtureInstrumentRefused { cause: _ } => false
+  }
+}
+
+// THE CONTROL. Qualified, the same caller compiles clean. Without this arm the claim above is
+// satisfied by ANY refusal, including one the fixture itself caused.
+test fn the_qualified_head_from_the_same_closure_compiles_clean() -> Bool {
+  match homonym_pair_and(rc_qualified_caller_source) {
+    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
+      (fixture_blocking_rows(rows: rows) |> count) == 0
+    FixtureCompileRefused { module_count: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
+    FixtureInstrumentRefused { cause: _ } => false
+  }
+}
+
+// THE SUBJECT REALLY WAS THE CALLER. `module_count` is read from the RESOLVED graph rather than
+// from the length of the supplied list, so this is a join between two producers: it fails if the
+// entry's import closure was resolved down to fewer modules than the manifest carries — in which
+// case the refusal above would be about an unwired import rather than about an ambiguous head.
+test fn all_three_fixture_modules_reach_the_resolved_graph() -> Bool {
+  match homonym_pair_and(rc_qualified_caller_source) {
+    FixtureCompileCompleted { module_count: n, emitted_files: _, resolved_rust_functions: _, diagnostics: _, source_digest: _, compiler_digest: _ } =>
+      n == 3
+    FixtureCompileRefused { module_count: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
+    FixtureInstrumentRefused { cause: _ } => false
+  }
+}

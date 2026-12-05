@@ -256,6 +256,7 @@ pub enum CallTargetOutcome {
     },
     BuiltinCallableResolved {
         primitive_name: String,
+        declared: Option<Rc<DeclaredCallableIdentity>>,
     },
     LocallyBoundCallee {
         name: String,
@@ -277,9 +278,7 @@ pub fn call_target_is_locally_bound(outcome: Rc<CallTargetOutcome>) -> bool {
         CallTargetOutcome::LocallyBoundCallee { .. } => true,
         CallTargetOutcome::DeclaredCallableResolved { .. } => false,
         CallTargetOutcome::DeclaredCallableIdentityResolved { .. } => false,
-        CallTargetOutcome::BuiltinCallableResolved {
-            primitive_name: _, ..
-        } => false,
+        CallTargetOutcome::BuiltinCallableResolved { .. } => false,
         CallTargetOutcome::CallableUnresolved { name: _, .. } => false,
         CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => false,
         CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => false,
@@ -291,9 +290,7 @@ pub fn call_target_local_binding(outcome: Rc<CallTargetOutcome>) -> Option<Rc<Ty
         CallTargetOutcome::LocallyBoundCallee { binding: b, .. } => Some(b.clone()),
         CallTargetOutcome::DeclaredCallableResolved { .. } => std::option::Option::None,
         CallTargetOutcome::DeclaredCallableIdentityResolved { .. } => std::option::Option::None,
-        CallTargetOutcome::BuiltinCallableResolved {
-            primitive_name: _, ..
-        } => std::option::Option::None,
+        CallTargetOutcome::BuiltinCallableResolved { .. } => std::option::Option::None,
         CallTargetOutcome::CallableUnresolved { name: _, .. } => std::option::Option::None,
         CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => std::option::Option::None,
         CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => std::option::Option::None,
@@ -304,9 +301,7 @@ pub fn call_target_declared_sig(outcome: Rc<CallTargetOutcome>) -> Option<Rc<Res
     match (*outcome.clone()).clone() {
         CallTargetOutcome::DeclaredCallableResolved { sig: s, .. } => Some(s.clone()),
         CallTargetOutcome::DeclaredCallableIdentityResolved { .. } => std::option::Option::None,
-        CallTargetOutcome::BuiltinCallableResolved {
-            primitive_name: _, ..
-        } => std::option::Option::None,
+        CallTargetOutcome::BuiltinCallableResolved { .. } => std::option::Option::None,
         CallTargetOutcome::LocallyBoundCallee { .. } => std::option::Option::None,
         CallTargetOutcome::CallableUnresolved { name: _, .. } => std::option::Option::None,
         CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => std::option::Option::None,

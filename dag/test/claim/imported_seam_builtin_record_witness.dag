@@ -1,0 +1,86 @@
+module test.claim.imported_seam_builtin_record_witness
+
+import std.logic { Bool }
+import std.types { Int, List, String }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import gunbc.compile_diagnostic_census {
+  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
+}
+import test.fixture.imported_seam_builtin_data_item { chars_of_ab_count, chars_of_cd_count }
+
+// `compile_dag_diagnostic_census` walks the checkout, so the honest stamp on this file is
+// ReadsLiveTree, exactly as `test.claim.direct_call_argument_type_witness` states of its own
+// census claims. SubstrateInputsOnly here would be the stamp that buys execution by lying.
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+// THE CALL-SITE SHAPE OF THE DEFICIT THE CHECKER NOW CLOSES. A head that is BOTH a builtin and a
+// declared import resolves through the builtin arm of `call_target_for_direct_call`
+// (`src/v1/04_infer.dag`). Until that arm carried the declaration it resolved with -- the same one
+// rule `resolved_declaration_call_target` (`src/v1/04_lookup.dag`) already applied to the declared
+// arms -- the record named only a primitive, with no declaration to realize it through. For
+// `std.host_text.chars` that left the interpreter holding a primitive its host table does not
+// realize, and its located refusal; the wet regen route, which evaluates `data` initializers, hit
+// it as `no host realization for extdeps.tailscale.serve.chars (chars)` while every claim stayed
+// green, because no claim evaluated one.
+
+// THE DATA-ITEM SHAPE -- the serve.dag:400 shape, in a fixture. 2 is reachable only through the
+// imported declaration having been REALIZED, so this refuses to pass on a spelling answer that
+// merely looked right.
+test fn the_data_item_call_to_the_imported_builtin_evaluates_to_its_value() -> Bool {
+  test.fixture.imported_seam_builtin_data_item.chars_of_ab_count() == 2
+}
+
+// THE SAME CALL AT THE CALL SITE, held beside the data item: same record path, different position.
+// A regression that touches only the initializer path or only the call path shows up as a
+// difference between these two.
+test fn the_call_site_call_to_the_imported_builtin_evaluates_to_its_value() -> Bool {
+  test.fixture.imported_seam_builtin_data_item.chars_of_cd_count() == 2
+}
+
+// THE CONTROL, AND WHAT IT MEASURED. The obvious control -- the same source with the import of
+// `chars` deleted -- is NOT a compile refusal, and that is a finding, not an oversight: measured on
+// this head, a bare `chars` with no import compiles CLEAN. The builtin arm of
+// `call_target_for_direct_call` resolves the head, so PR 0's frontend refusal ("function 'chars'
+// not found in scope") never fires for a builtin-armed head. What separates the two shapes is the
+// record's completeness, read at the CALL: with the import the record names the declaration and the
+// call is realized; without it the record names nothing, no host table entry realizes the primitive,
+// and the call refuses with the interpreter's located refusal -- never a spelling answer. That
+// runtime pair is pinned by the interpreter's
+// `the_same_head_with_no_declaration_in_scope_refuses_located_not_by_spelling` (a `test fn` can
+// assert a value, not an error), and this census claim pins the half beneath it: the positive
+// fixture's shape is an ordinary clean compile, so the two claims above are not passing on a module
+// that should never have resolved.
+data unimported_seam_builtin_head_source: String = "module probe_unimported_seam_builtin_head\nfn f() -> Int { count(chars(text: \"ab\")) }\n"
+
+data imported_seam_builtin_head_source: String = "module probe_imported_seam_builtin_head\nimport std.host_text { chars }\nfn f() -> Int { count(chars(text: \"ab\")) }\n"
+
+fn blocking_total(c: CompileDiagnosticCensus) -> Int {
+  match c {
+    CensusNotRunnable { cause: _ } => -1
+    CensusObserved { rows: rows } => {
+      let rs: List<CompileDiagnosticCensusRow> = rows
+      rs |> filter(r => r.blocking) |> fold(init: 0, f: (acc, r) => acc + r.count)
+    }
+  }
+}
+
+// THE FINDING, PINNED RATHER THAN ASSUMED AWAY: deleting the import does NOT make this head a
+// compile refusal. `blocking_total` over it is 0, measured -- the builtin arm of
+// `call_target_for_direct_call` resolves the head, so PR 0's frontend refusal ("function 'chars'
+// not found in scope") never fires for a builtin-armed head. The two shapes are therefore
+// indistinguishable at the frontend and separated only by the record at the call: with the import the
+// record names the declaration and the call is realized; without it the record names nothing, no host
+// table entry realizes the primitive, and the call refuses with the interpreter's located refusal --
+// never a spelling answer, never a silent hang. That runtime half is pinned by the interpreter's
+// `the_same_head_with_no_declaration_in_scope_refuses_located_not_by_spelling`, which is where a
+// refusal can be asserted: a `test fn` asserts a value, not an error. This claim asserts the compile
+// half of both -- both sources clean -- so the two value claims above cannot be passing on a module
+// that should never have resolved, and it reds if a future frontend cut moves the refusal earlier,
+// which would move the control below rather than passing silently.
+test fn the_bare_seam_head_is_resolved_by_the_builtin_arm_not_refused_by_the_frontend() -> Bool {
+  blocking_total(c: compile_dag_diagnostic_census(unimported_seam_builtin_head_source)) == 0
+}
+
+test fn the_same_head_with_its_declaration_imported_compiles_clean() -> Bool {
+  blocking_total(c: compile_dag_diagnostic_census(imported_seam_builtin_head_source)) == 0
+}

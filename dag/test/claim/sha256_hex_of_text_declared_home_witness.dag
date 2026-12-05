@@ -64,7 +64,28 @@ test fn w_declared_sha256_seam_emits_the_unrealized_refusal_not_recursion() -> B
     "module test.claim.content_hash_sha256_probe\nimport std.types { String }\nimport std.content_hash { sha256_hex_of_text }\nfn probe() -> String { sha256_hex_of_text(text: \"abc\") }\n",
     "src/std_content_hash.rs",
     ["unrealized host seam 'sha256_hex_of_text' in std.content_hash"],
-    ["sha256_hex_of_text(text)\n"]
+    ["sha256_hex_of_text(text)\n", "crate::std_content_hash::sha256_hex_of_text("]
+  )
+}
+
+// THE CALL SIDE OF THE SAME RECORD, WHICH IS WHERE THE NAME SEARCH USED TO LEAK. The checker now
+// records the seam declaration on EVERY projected call target -- both fidelity classes, one rule
+// (`04_lookup` resolved_declaration_call_target) -- so the emitter reads a `projected_from` for this
+// call too. Reading it blindly emits `crate::std_content_hash::sha256_hex_of_text(..)`: a call to a
+// declaration whose whole body is the self-call re-entering this very primitive, i.e. a function
+// that compiles and never returns. `05_emit_rust`'s `call_target_is_unrealized_primitive` therefore
+// asks the interpreter's own disposition (`projected_declaration_is_the_primitives_seam`, the roster's
+// fidelity and primitive identity -- `primitive_call_disposition` in v1_interpreter.rs): a projected
+// declaration that IS this primitive's seam leaves the call on the located refusal, the twin of the
+// definition's panic above. Red at the blind read (the forbidden declaration emission appears);
+// green with the guard. And the bridge spelling stays forbidden too: the primitive has no
+// `rt_function_registry` row, so an emitted `v1_rt::sha256_hex_of_text` would be an undefined symbol.
+test fn w_call_to_the_unrealized_seam_emits_the_refusal_not_the_declaration() -> Bool {
+  compile_dag_rust_emit_check(
+    "module test.claim.content_hash_sha256_call_probe\nimport std.types { String }\nimport std.content_hash { sha256_hex_of_text }\nfn probe() -> String { sha256_hex_of_text(text: \"abc\") }\n",
+    "src/test_claim_content_hash_sha256_call_probe.rs",
+    ["v1_rt::unrealized_host_seam", "primitive sha256_hex_of_text"],
+    ["crate::std_content_hash::sha256_hex_of_text(", "v1_rt::sha256_hex_of_text("]
   )
 }
 

@@ -222,7 +222,7 @@ pub fn resolved_declaration_call_target(
                         crate::std_primitive_projection::primitive_identity_runtime_name(
                             row.primitive.clone(),
                         ),
-                    projected_from: std::option::Option::None,
+                    projected_from: Some(declared.clone()),
                 })
             }
             ProjectionFidelity::ModeledProjection => {
@@ -287,10 +287,12 @@ pub fn resolved_plain_call_target_for_outcome(
             resolved_declaration_call_target(d.clone())
         }
         CallTargetOutcome::BuiltinCallableResolved {
-            primitive_name: n, ..
+            primitive_name: n,
+            declared: d,
+            ..
         } => Rc::new(CallTargetIdentity::RuntimePrimitiveCall {
             primitive_name: n.clone(),
-            projected_from: std::option::Option::None,
+            projected_from: d.clone(),
         }),
         CallTargetOutcome::LocallyBoundCallee { name: n, .. } => {
             Rc::new(CallTargetIdentity::LocallyBoundCall { name: n.clone() })

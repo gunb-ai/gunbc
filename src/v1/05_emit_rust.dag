@@ -20,6 +20,7 @@ import std.repair_input_origin {
 }
 import std.primitive_projection {
   primitive_identity_runtime_name, primitive_projection_row_for_declaration,
+  ProjectionFidelity, HostRealizedSeam,
   never_type_declaration, never_eliminator_declaration, never_projection_declarations
 }
 import gunbc.rust_emitted_crate { EmittedRustCrate, EmittedCrateDependencyDemand }
@@ -10451,6 +10452,43 @@ fn rust_host_seam_is_unrealized(module_path: String, name: String, body: Node, s
     && rust_runtime_primitive_has_bridge(primitive_name: rust_seam_primitive_name(module_path: module_path, name: name)) == false
 }
 
+// THE CALL ARM'S DISPOSITION, WHICH IS THE INTERPRETER'S. v1_interpreter.rs answers a recorded
+// `RuntimePrimitiveCall` with `primitive_call_disposition`: realize from the host table, or execute
+// the projected declaration, or refuse -- and the declaration is refused precisely when it is the
+// SEAM OF THE VERY PRIMITIVE being called, whose body is the bare self-call that re-enters the
+// primitive. The same predicate governs here, so the two realizations cannot disagree about which
+// records are honest: this arm is reached only when the target has NO realization for the primitive
+// (`is_rt` consulted the registry first), so emitting the seam declaration would be the silent
+// sibling of the refusal below -- a well-formed, compiling, NONTERMINATING function, the class
+// gunbc.recurring_failure_mode.host_seam_self_call_diverges_when_its_arm_is_absent names. The roster joins
+// a declaration to its primitive and carries the fidelity; a declaration nobody has rostered is its
+// own primitive's seam by name, the fallback `rust_seam_primitive_name` already uses.
+fn projected_declaration_is_the_primitives_seam(declared: DeclaredCallableIdentity, primitive_name: String) -> Bool {
+  match primitive_projection_row_for_declaration(declaration: decl_ref(module_path: declared.owner_module_path, decl_name: declared.decl_name)) {
+    Present { value: row } =>
+      match row.fidelity {
+        HostRealizedSeam => primitive_identity_runtime_name(identity: row.primitive) == primitive_name
+        _ => false
+      }
+    Absent => declared.decl_name == primitive_name
+  }
+}
+
+// THE LOCATED EMISSION REFUSAL FOR THAT RECORD, in the emitter's own refusal vehicle. It names the
+// calling module, the primitive, and the seam, because the repair is a roster decision: the primitive
+// needs a row in `extdeps.languages.rust.emit`'s `rt_function_registry` and a body in
+// `v1.runtime_rust`, or its consumers go. `compile_error!` is what the emitter uses for every other
+// "this source cannot be lowered" answer (the map-rendering refusal, the unestablished-resource
+// refusal), so whatever scans an emitted crate for `compile_error!` finds this too.
+fn unrealized_seam_emission_refusal(scope_module: String, primitive_name: String, declared: DeclaredCallableIdentity) -> String {
+  emit_rust_compile_error_expr(message: concat(
+    concat(concat("EMIT REFUSED: ", scope_module), " calls primitive "),
+    concat(concat(concat(primitive_name, " which this target does not realize; its only declaration is the seam "),
+      concat(concat(declared.owner_module_path, "."), declared.decl_name)),
+      " whose body re-enters the primitive: give it a row in extdeps.languages.rust.emit rt_function_registry and a body in v1.runtime_rust, or delete this call"))
+  )
+}
+
 // A NULLARY REALIZED SEAM BELOW THE ROSTER IS ITS OWN BRIDGE CALL. std.error_primitives is
 // imported (transitively) by every module the projection roster's own imports reach, so no
 // closure of it can contain the roster; its self-call therefore never resolves to the roster's
@@ -13249,8 +13287,20 @@ fn call_target_is_unrealized_primitive(target: CallTargetIdentity) -> Bool {
       if rust_runtime_primitive_has_bridge(primitive_name: primitive_name) {
         false
       } else {
+        // A RECORD CARRYING ITS SEAM IS STILL UNREALIZED ON THIS TARGET. `04_lookup` now records
+        // the seam declaration for BOTH projected classes (one rule), so "has a projected
+        // declaration" no longer means "has something to emit": the seam's whole body is the
+        // self-call that re-enters this very primitive, and emitting it is the well-formed,
+        // compiling, NONTERMINATING function this predicate exists to keep out. The answer stays
+        // the located refusal the emitter already writes -- the definition's own body is
+        // `panic!("unrealized host seam '<name>' in <module> ... It compiles as a refusal rather
+        // than as recursion...")` (emit_fn_def above), and this arm writes the call-side twin
+        // naming the primitive and the row it needs. The interpreter refuses the same record
+        // (`primitive_call_disposition`), so the two realizations answer one way; what is NOT
+        // available on either side is the silent self-call.
         match call_target_projected_declaration(target: target) {
-          Present { value: _ } => false
+          Present { value: declared } =>
+            projected_declaration_is_the_primitives_seam(declared: declared, primitive_name: primitive_name)
           Absent => true
         }
       }
@@ -14341,7 +14391,15 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
       RuntimePrimitiveCall { primitive_name: unbridged_primitive, projected_from: projected_from } =>
         match projected_from {
           Present { value: declared } =>
-            if declared.owner_module_path == scope.module_name { emit_ident(name: declared.decl_name, target: Rust) }
+            if projected_declaration_is_the_primitives_seam(declared: declared, primitive_name: unbridged_primitive) {
+              // UNREACHABLE WHILE `call_target_is_unrealized_primitive` ANSWERS FIRST -- it routes
+              // exactly this record to the located refusal the call chain emits. The guard is here
+              // so the two can never disagree into silence: if the routing ever changes, the answer
+              // is a compile error naming the primitive and the seam, never the declaration's
+              // self-call below (`compile_error!` in a func position would carry `(args)`, so it is
+              // the shape for a branch no call reaches, not for the call's own text).
+              unrealized_seam_emission_refusal(scope_module: scope.module_name, primitive_name: unbridged_primitive, declared: declared)
+            } else if declared.owner_module_path == scope.module_name { emit_ident(name: declared.decl_name, target: Rust) }
             else { concat("crate::", module_to_filename(name: declared.owner_module_path), "::", emit_ident(name: declared.decl_name, target: Rust)) }
           Absent =>
             emit_error_expr(message: concat("primitive ", unbridged_primitive, " has no v1_rt realization and no declaration to emit"), target: Rust)
