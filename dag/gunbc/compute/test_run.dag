@@ -4,6 +4,8 @@ import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, GitRef }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.algebra { trim }
 import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.tools.env { env_absolute_program, env_prefixed_args }
+import extdeps.git { git_temporary_index_env_binding }
 import gunbc.output_policy { OutcomeIsData }
 import extdeps.gunbc
 import extdeps.bazel.label { render_label }
@@ -52,6 +54,84 @@ fn test_exec(git: String, workdir: String, args: List<String>) -> gunbc.compute.
 // the same staging the belt performs when it commits the attempt, so the snapshot IS the tree the
 // belt would commit; the commit object is reachable only by its id and is garbage the moment nothing
 // names it, which is what "moves no ref" means.
+//
+// THE STAGING HAPPENS IN A PRIVATE INDEX, NEVER IN THE WORKTREE'S OWN. The snapshot is an observation
+// of the worktree, and an observation that stages the developer's every change into their own index
+// has changed what they will commit next: a lab user who ran a remote compile found their whole tree
+// staged. git's interface for "operate on this index" is GIT_INDEX_FILE (extdeps.git
+// git_temporary_index_env_binding), so every staging step runs under it, against a copy of the
+// worktree's index made for this one snapshot. Copying -- rather than reading HEAD into an empty one --
+// keeps every bit the worktree's index carries (skip-worktree entries of a sparse checkout, the stat
+// cache), so the tree written is exactly the tree `git add -A` on the real index wrote before; a
+// worktree that has no index yet starts the private one empty, which is also what `add -A` did, and
+// only an absent index does: one that exists and could not be copied refuses. The
+// copy lives in a fresh directory under the repository's own git directory, so it is never a shared
+// name and never appears in the worktree, and it is removed on every path; one that cannot be removed
+// refuses the snapshot rather than leave a stray index behind.
+type SnapshotPrivateIndex
+  = SnapshotIndexReady { directory: String, index: String }
+  | SnapshotIndexRefused { step: String, detail: String }
+
+fn snapshot_tool(workdir: String, args: List<String>) -> gunbc.compute.work_provider_local.ComputeExec {
+  gunbc.compute.work_provider_local.compute_exec(program: env_absolute_program().invocation as String, workdir: workdir, args: args)
+}
+
+fn snapshot_git_in_index(git: String, worktree: String, index: String, args: List<String>) -> gunbc.compute.work_provider_local.ComputeExec {
+  snapshot_tool(workdir: worktree, args: env_prefixed_args(bindings: [git_temporary_index_env_binding(index_path: index)], command_argv: concat([git], args)))
+}
+
+fn snapshot_exec_detail(exit_code: Int, stderr: String) -> String {
+  join([to_string(value: exit_code), ": ", stderr], "")
+}
+
+fn snapshot_private_index(git: String, worktree: String) -> SnapshotPrivateIndex {
+  match test_exec(git: git, workdir: worktree, args: ["rev-parse", "--absolute-git-dir"]) {
+    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotIndexRefused { step: "git rev-parse --absolute-git-dir", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
+    gunbc.compute.work_provider_local.ComputeExecOk { stdout: git_dir, stderr: _ } =>
+      match test_exec(git: git, workdir: worktree, args: ["rev-parse", "--path-format=absolute", "--git-path", "index"]) {
+        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotIndexRefused { step: "git rev-parse --git-path index", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
+        gunbc.compute.work_provider_local.ComputeExecOk { stdout: own_index, stderr: _ } =>
+          match snapshot_tool(workdir: worktree, args: ["mktemp", "-d", concat(trim(s: git_dir), "/gunbc-snapshot-index.XXXXXXXX")]) {
+            gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotIndexRefused { step: "mktemp -d", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
+            gunbc.compute.work_provider_local.ComputeExecOk { stdout: made, stderr: _ } => {
+              let directory = trim(s: made)
+              let index = concat(directory, "/index")
+              match snapshot_tool(workdir: worktree, args: ["cp", "-p", "--", trim(s: own_index), index]) {
+                gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => SnapshotIndexReady { directory: directory, index: index }
+                gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } =>
+                  match snapshot_tool(workdir: worktree, args: ["test", "-e", trim(s: own_index)]) {
+                    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => SnapshotIndexReady { directory: directory, index: index }
+                    gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => {
+                      let left = match snapshot_tool(workdir: worktree, args: ["rm", "-rf", "--", directory]) {
+                        gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => ""
+                        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: rm_err } => concat("; the private index directory could not be removed: ", rm_err)
+                      }
+                      SnapshotIndexRefused { step: "copying the worktree's index", detail: concat(snapshot_exec_detail(exit_code: exit_code, stderr: stderr), left) }
+                    }
+                  }
+              }
+            }
+          }
+      }
+  }
+}
+
+fn snapshot_in_private_index(git: String, worktree: String, index: String) -> SnapshotResolution {
+  match snapshot_git_in_index(git: git, worktree: worktree, index: index, args: ["add", "-A"]) {
+    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotRefused { step: "git add -A", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
+    gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } =>
+      match snapshot_git_in_index(git: git, worktree: worktree, index: index, args: ["write-tree"]) {
+        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotRefused { step: "git write-tree", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
+        gunbc.compute.work_provider_local.ComputeExecOk { stdout: tree, stderr: _ } =>
+          match test_exec(git: git, workdir: worktree, args: snapshot_commit_tree_args(tree: trim(s: tree), message: "gunbc compute snapshot of the attempt worktree")) {
+            gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotRefused { step: "git commit-tree", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
+            gunbc.compute.work_provider_local.ComputeExecOk { stdout: commit, stderr: _ } =>
+              if trim(s: commit) == "" { SnapshotRefused { step: "git commit-tree", detail: "printed no commit id" } } else { SnapshotResolved { commit: trim(s: commit) } }
+          }
+      }
+  }
+}
+
 // THE SNAPSHOT COMMIT'S IDENTITY IS MODELED, NEVER AMBIENT. `git commit-tree` needs an author and a
 // committer; a box with no git user.name/user.email -- a GitHub-hosted runner, a fresh machine -- kills the
 // snapshot outright ('empty ident name ... not allowed', run 45003889136). The snapshot moves no ref and is
@@ -68,18 +148,15 @@ fn snapshot_commit_tree_args(tree: String, message: String) -> List<String> {
 }
 
 fn snapshot_worktree(git: String, worktree: String) -> SnapshotResolution {
-  match test_exec(git: git, workdir: worktree, args: ["add", "-A"]) {
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotRefused { step: "git add -A", detail: join([to_string(value: exit_code), ": ", stderr], "") }
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } =>
-      match test_exec(git: git, workdir: worktree, args: ["write-tree"]) {
-        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotRefused { step: "git write-tree", detail: join([to_string(value: exit_code), ": ", stderr], "") }
-        gunbc.compute.work_provider_local.ComputeExecOk { stdout: tree, stderr: _ } =>
-          match test_exec(git: git, workdir: worktree, args: snapshot_commit_tree_args(tree: trim(s: tree), message: "gunbc compute snapshot of the attempt worktree")) {
-            gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotRefused { step: "git commit-tree", detail: join([to_string(value: exit_code), ": ", stderr], "") }
-            gunbc.compute.work_provider_local.ComputeExecOk { stdout: commit, stderr: _ } =>
-              if trim(s: commit) == "" { SnapshotRefused { step: "git commit-tree", detail: "printed no commit id" } } else { SnapshotResolved { commit: trim(s: commit) } }
-          }
+  match snapshot_private_index(git: git, worktree: worktree) {
+    SnapshotIndexRefused { step, detail } => SnapshotRefused { step: step, detail: detail }
+    SnapshotIndexReady { directory, index } => {
+      let snapshot = snapshot_in_private_index(git: git, worktree: worktree, index: index)
+      match snapshot_tool(workdir: worktree, args: ["rm", "-rf", "--", directory]) {
+        gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => snapshot
+        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotRefused { step: "removing the snapshot's private index", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
       }
+    }
   }
 }
 

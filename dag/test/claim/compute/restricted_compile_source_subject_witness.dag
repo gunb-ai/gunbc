@@ -1,0 +1,175 @@
+module test.claim.compute.restricted_compile_source_subject_witness
+
+import std.types { String, Bool, Int, List, NonEmptyStr }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import std.content_hash { Sha256Digest, sha256_hex_digest, serialize_content_hash }
+import std.cache_identity { source_subject_artifact_kind, compute_work_artifact_kind, typed_module_artifact_kind }
+import std.materialization_provider {
+  ArtifactRequest, SourceSubjectRequest, request_key, request_kind,
+  addressed_request, RequestAddressed, RequestAddressRefused,
+}
+import std.materialization_store_grant { MaterializationStoreRoot, DurableHostVolume, PersistentInstanceWorkspace, FrameJobWorkspace, WitnessScratchRoot }
+import gunbc.persistent_instance_roots { MacbookLocal, Srv2Deploy, RemoteBuildServing, RestrictedCompileServing }
+import gunbc.materialization_store_budgets { materialization_store_family_budgets_for, materialization_store_durable_family_budgets }
+import extdeps.realization.materialization_store_local { store_marker_catalog_field }
+import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex }
+import gunbc.compute.work_provider_local { compute_materialization_plan, ComputeMaterializationPlanned, ComputeMaterializationRefused, ComputeMemoized, ComputeRecomputed }
+import gunbc.compute.restricted_compile_source_subject {
+  RestrictedCompileSourceSubject,
+  restricted_compile_source_subject_text, restricted_compile_source_subject_decode,
+  RestrictedCompileSourceSubjectDecoded, RestrictedCompileSourceSubjectUndecodable,
+}
+
+// The source subject record of gunbc.compute.restricted_compile_source_subject, decided without a store: the
+// catalog each store scope declares, the key the request derives, the ladder's judgment over each catalog,
+// and the record's one part. The real store path is test.claim.compute.restricted_compile_source_subject_wet_witness.
+
+fn hex40(c: String) -> String {
+  join([c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c], "")
+}
+
+fn hex64(c: String) -> String {
+  join([hex40(c: c), c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c], "")
+}
+
+// A fixture request from single hex digits, each repeated to its field's width. Every digit used here is valid hex,
+// so the request exists; a malformed one is none and every claim over it is false.
+fn subject_req(tree: String, revision: String, environment: String) -> ArtifactRequest? {
+  match git_object_id_from_untagged_hex(hex: hex40(c: tree)) {
+    Absent => none
+    Present { value: t } =>
+      match git_object_id_from_untagged_hex(hex: hex40(c: revision)) {
+        Absent => none
+        Present { value: r } =>
+          match sha256_hex_digest(hex: hex64(c: environment)) {
+            Absent => none
+            Present { value: e } => Present { value: SourceSubjectRequest { tree: t, provider_revision: r, environment: e } }
+          }
+      }
+  }
+}
+
+fn key_text(req: ArtifactRequest?) -> String {
+  match req { Absent => ""  Present { value: r } => serialize_content_hash(hash: request_key(req: r)) as String }
+}
+
+fn digest(c: String) -> Sha256Digest? {
+  sha256_hex_digest(hex: hex64(c: c))
+}
+
+// THE CATALOG EVERY OTHER STORE ALREADY CARRIES IN ITS MARKER. The literal is not a reading of this tree: it is
+// the catalog field of the markers already written on every initialized store (extdeps.realization.materialization_store_local
+// store_marker_content), and a store refuses to reopen under any other catalog. A change that moved any of these
+// scopes off it would refuse every such store at its next open, so this is the boundary it is compared with.
+data catalog_already_written: String = "12:compute_work=1073741824;12:typed_module=4294967296;"
+
+test fn every_other_store_scope_keeps_the_catalog_its_marker_already_carries() -> Bool {
+  let others: List<MaterializationStoreRoot> = [
+    DurableHostVolume,
+    PersistentInstanceWorkspace { scope: MacbookLocal },
+    PersistentInstanceWorkspace { scope: Srv2Deploy },
+    PersistentInstanceWorkspace { scope: RemoteBuildServing },
+    FrameJobWorkspace { frame: 7 },
+    WitnessScratchRoot { root: "/tmp/gunbc_witness" },
+  ]
+  all(others, r => store_marker_catalog_field(budgets: materialization_store_family_budgets_for(root: r)) == catalog_already_written)
+    && store_marker_catalog_field(budgets: materialization_store_durable_family_budgets) == catalog_already_written
+}
+
+// The restricted compile store alone adds the family, and only that row: its catalog is the shared rows plus one.
+test fn only_the_restricted_compile_store_declares_source_subjects() -> Bool {
+  let restricted = materialization_store_family_budgets_for(root: PersistentInstanceWorkspace { scope: RestrictedCompileServing })
+  let field = store_marker_catalog_field(budgets: restricted)
+  count(restricted) == count(materialization_store_durable_family_budgets) + 1
+    && any(restricted, b => b.family == source_subject_artifact_kind)
+    && any(restricted, b => b.family == compute_work_artifact_kind)
+    && any(restricted, b => b.family == typed_module_artifact_kind)
+    && field != catalog_already_written
+    && string_contains(s: field, pattern: "14:source_subject=268435456;")
+}
+
+// THE KEY IS EXACTLY THE THREE INPUTS: one request keys equal to itself, and moving any one input moves the key.
+// The request is admitted to the persistent store, its tree and revision as git object identities.
+test fn the_source_subject_key_moves_with_each_of_its_inputs_and_nothing_else() -> Bool {
+  let base = subject_req(tree: "a", revision: "b", environment: "c")
+  let admitted = match base {
+    Absent => false
+    Present { value: r } =>
+      request_kind(req: r) == source_subject_artifact_kind
+        && match addressed_request(req: r) {
+          RequestAddressed { addressed: _ } => true
+          RequestAddressRefused { components: _, scope: _ } => false
+        }
+  }
+  admitted
+    && key_text(req: base) != ""
+    && key_text(req: base) == key_text(req: subject_req(tree: "a", revision: "b", environment: "c"))
+    && key_text(req: base) != key_text(req: subject_req(tree: "d", revision: "b", environment: "c"))
+    && key_text(req: base) != key_text(req: subject_req(tree: "a", revision: "d", environment: "c"))
+    && key_text(req: base) != key_text(req: subject_req(tree: "a", revision: "b", environment: "d"))
+    && key_text(req: base) != key_text(req: subject_req(tree: "b", revision: "a", environment: "c"))
+}
+
+fn plan_word(budgets_root: MaterializationStoreRoot) -> String {
+  match subject_req(tree: "a", revision: "b", environment: "c") {
+    Absent => "malformed"
+    Present { value: req } => plan_word_of(budgets_root: budgets_root, req: req)
+  }
+}
+
+fn plan_word_of(budgets_root: MaterializationStoreRoot, req: ArtifactRequest) -> String {
+  match compute_materialization_plan(budgets: materialization_store_family_budgets_for(root: budgets_root), req: req) {
+    ComputeMaterializationRefused { detail: _ } => "refused"
+    ComputeMaterializationPlanned { plan } => match plan { ComputeMemoized => "memoized"  ComputeRecomputed { verdict: _ } => "recomputed" }
+  }
+}
+
+// THE LADDER ANSWERS FROM THE STORE'S OWN CATALOG: memoize where the family is declared, refuse where it is not.
+test fn the_ladder_memoizes_source_subjects_only_where_the_catalog_declares_them() -> Bool {
+  plan_word(budgets_root: PersistentInstanceWorkspace { scope: RestrictedCompileServing }) == "memoized"
+    && plan_word(budgets_root: PersistentInstanceWorkspace { scope: RemoteBuildServing }) == "refused"
+    && plan_word(budgets_root: DurableHostVolume) == "refused"
+}
+
+fn decodes_to(text: String, expected: RestrictedCompileSourceSubject) -> Bool {
+  match restricted_compile_source_subject_decode(text: text) {
+    RestrictedCompileSourceSubjectDecoded { subject } =>
+      subject.manifest.hex == expected.manifest.hex && subject.build_manifest.hex == expected.build_manifest.hex && subject.paths == expected.paths
+    RestrictedCompileSourceSubjectUndecodable { reason: _ } => false
+  }
+}
+
+fn undecodable(text: String) -> Bool {
+  match restricted_compile_source_subject_decode(text: text) {
+    RestrictedCompileSourceSubjectDecoded { subject: _ } => false
+    RestrictedCompileSourceSubjectUndecodable { reason: _ } => true
+  }
+}
+
+// THE RECORD READS BACK AS EXACTLY WHAT WAS WRITTEN, IN ORDER, AND ANYTHING ELSE REFUSES.
+test fn the_record_round_trips_and_every_other_text_refuses() -> Bool {
+  match digest(c: "1") {
+    Absent => false
+    Present { value: one } =>
+      match digest(c: "2") {
+        Absent => false
+        Present { value: two } => record_round_trips(one: one, two: two)
+      }
+  }
+}
+
+fn record_round_trips(one: Sha256Digest, two: Sha256Digest) -> Bool {
+  let subject = RestrictedCompileSourceSubject { manifest: one, build_manifest: two, paths: ["Cargo.toml", "src/lib.rs", "Cargo.lock"] }
+  let text = restricted_compile_source_subject_text(subject: subject)
+  let m = one.hex as String
+  let b = two.hex as String
+  decodes_to(text: text, expected: subject)
+    && text == join(["manifest ", m, "\nbuild_manifest ", b, "\nCargo.toml\nsrc/lib.rs\nCargo.lock\n"], "")
+    && undecodable(text: join(["manifest ", m, "\nbuild_manifest ", b, "\nCargo.toml"], ""))
+    && undecodable(text: join(["manifest ", m, "\nbuild_manifest ", b, "\n"], ""))
+    && undecodable(text: join(["manifest ", m, "\nbuild_manifest ", b, "\nCargo.toml\n\nsrc/lib.rs\n"], ""))
+    && undecodable(text: join(["build_manifest ", b, "\nmanifest ", m, "\nCargo.toml\n"], ""))
+    && undecodable(text: join(["manifest ", m, "\nbuild_manifest ", "ABC", "\nCargo.toml\n"], ""))
+    && undecodable(text: "")
+}
